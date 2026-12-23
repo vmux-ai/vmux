@@ -210,7 +210,13 @@ impl PagingFixture {
         std::fs::write(&file, body).unwrap();
         let mut app = App::new();
         app.add_plugins((
-            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            (
+                bevy_app::TaskPoolPlugin::default(),
+                bevy_time::TimePlugin,
+                vmux_ecs::time::TimePlugin,
+                vmux_ecs::OperationPlugin,
+                vmux_job::JobsPlugin,
+            ),
             vmux_session::history::HistoryPlugin,
             HistoryReadPlugin,
         ));
@@ -500,9 +506,18 @@ impl FailedReadFixture {
             release.push(release_tx);
         }
         let mut app = App::new();
-        app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-            .insert_resource(workers)
-            .add_plugins((vmux_session::history::HistoryPlugin, HistoryReadPlugin));
+        app.add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            bevy_time::TimePlugin,
+            vmux_ecs::time::TimePlugin,
+            vmux_ecs::OperationPlugin,
+        ))
+        .insert_resource(workers)
+        .add_plugins((
+            vmux_job::JobsPlugin,
+            vmux_session::history::HistoryPlugin,
+            HistoryReadPlugin,
+        ));
         app.world_mut().spawn(SourcePaths {
             codex: directory.path().to_path_buf(),
             claude: directory.path().join("claude"),
@@ -579,28 +594,22 @@ impl FailedReadFixture {
             .run_system_once(move |versions: HistoryVersions| versions.capture(session, false))
             .unwrap()
             .unwrap();
+        let mut history = HistoryReceived::messages(Vec::new(), false);
+        history.entries.push((Some("stable".into()), message));
         let operation = self
             .app
             .world_mut()
             .spawn((
                 ChildOf(session),
                 read,
-                ConversationLoadTask {
-                    revision: 1,
-                    task: vmux_job::BlockingPool::new("test-catalog", 1, 1)
-                        .spawn(None, move || {
-                            let mut history = HistoryReceived::messages(Vec::new(), false);
-                            history.entries.push((Some("stable".into()), message));
-                            Ok(conversation::ReadResult {
-                                path: None,
-                                watch_paths: Vec::new(),
-                                history,
-                                cursor: 1,
-                                complete: true,
-                            })
-                        })
-                        .unwrap(),
-                },
+                ConversationLoadRevision(1),
+                ConversationReadOutcome(Some(Ok(conversation::ReadResult {
+                    path: None,
+                    watch_paths: Vec::new(),
+                    history,
+                    cursor: 1,
+                    complete: true,
+                }))),
             ))
             .id();
         self.app.world_mut().entity_mut(session).insert((
@@ -806,7 +815,7 @@ fn history_that_arrives_after_local_input_is_not_retried_as_a_new_snapshot() {
         fixture
             .app
             .world_mut()
-            .query::<&ConversationLoadTask>()
+            .query::<&ConversationLoadRevision>()
             .iter(fixture.app.world())
             .next()
             .is_none()

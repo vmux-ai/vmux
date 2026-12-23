@@ -3,8 +3,11 @@ use std::fs::TryLockError;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
 use vmux_ecs::time::Clock;
-use vmux_job::Job;
+use vmux_ecs::{Operation, OperationState};
+use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
 use vmux_path::{AtomicFile, BoundedFile, FileLock};
 
 use super::codec::{
@@ -56,8 +59,6 @@ impl FileJob {
         if cancel.is_canceled() {
             return Err("preference IO canceled before dispatch".to_string());
         }
-        let parent = self.path.parent().ok_or("preference file has no parent")?;
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         let _guard = Self::open_and_acquire_lock(
             &self.path,
             deadline.min(Clock::real().deadline(Self::LOCK_TIMEOUT)),
@@ -87,10 +88,9 @@ impl FileJob {
     }
 
     pub(crate) fn load_onboarding(path: &Path) -> Result<StoredOnboarding, String> {
-        let Some(parent) = path.parent() else {
+        if path.parent().is_none() {
             return Ok(StoredOnboarding::default());
-        };
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        }
         let _guard = Self::open_and_acquire_lock(
             path,
             Clock::real().deadline(Self::INTERACTIVE_LOCK_TIMEOUT),
@@ -105,10 +105,9 @@ impl FileJob {
         path: &Path,
         onboarding: &StoredOnboarding,
     ) -> Result<(), String> {
-        let Some(parent) = path.parent() else {
+        if path.parent().is_none() {
             return Err("session preferences file has no parent".into());
-        };
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        }
         let _guard = Self::open_and_acquire_lock(
             path,
             Clock::real().deadline(Self::INTERACTIVE_LOCK_TIMEOUT),
@@ -133,11 +132,58 @@ impl FileJob {
     }
 }
 
-impl Job for FileJob {
-    type Output = Result<Content, String>;
+pub(super) struct PreferenceIoPlugin;
 
-    fn run_with_cancel(self, cancel: &vmux_job::CancelToken) -> Self::Output {
-        self.execute_until_cancellable(Clock::real().deadline(Self::LOCK_TIMEOUT), cancel)
+impl Plugin for PreferenceIoPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(BlockingTaskPlugin::<PreferenceIoOutcome>::default())
+            .add_systems(Update, submit_preference_io.in_set(JobSet::Submit));
+    }
+}
+
+#[derive(Component, Clone)]
+pub(super) struct PendingPreferenceIo {
+    pub(super) job: FileJob,
+}
+
+#[derive(Component)]
+pub(super) struct PreferenceIoOutcome(pub(super) Option<Result<Content, String>>);
+
+type PendingPreferenceIoQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static PendingPreferenceIo,
+        &'static OperationState,
+    ),
+    (
+        With<Operation>,
+        Without<BlockingTaskRunning<PreferenceIoOutcome>>,
+    ),
+>;
+
+fn submit_preference_io(
+    pending: PendingPreferenceIoQuery,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, request, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
+        }
+        let job = request.job.clone();
+        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
+            PreferenceIoOutcome(Some(job.execute_until_cancellable(
+                Clock::real().deadline(FileJob::LOCK_TIMEOUT),
+                &cancel,
+            )))
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<PendingPreferenceIo>()
+                .try_insert(OperationState::Running);
+        }
     }
 }
 
@@ -176,6 +222,7 @@ impl PreferenceStorageIo for FileJob {
         cancel: &vmux_job::CancelToken,
     ) -> Result<std::fs::File, String> {
         let parent = path.parent().ok_or("preference file has no parent")?;
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         let name = path
             .file_name()
             .ok_or("preference file has no name")?

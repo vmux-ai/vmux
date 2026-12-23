@@ -1,12 +1,10 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
-use std::task::Waker;
 use std::time::Instant;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_tasks::{IoTaskPool, Task};
-use vmux_ecs::{EntityTarget, JobWake, TaskPoll};
+use vmux_ecs::EntityTarget;
+use vmux_job::{BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, Lane};
 use vmux_session::ArchiveState;
 use vmux_session::provider::{ArchiveRead, ArchivesReceived, Generation, Source, Started};
 
@@ -17,32 +15,20 @@ pub(super) struct RefreshPlugin;
 
 impl bevy_app::prelude::Plugin for RefreshPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            (finish, refresh)
-                .chain()
-                .in_set(ExternalPhase::ArchiveRefresh),
-        );
+        app.add_plugins(BlockingTaskPlugin::<ArchiveRefreshOutcome>::default())
+            .add_systems(
+                Update,
+                (finish, refresh)
+                    .chain()
+                    .in_set(ExternalPhase::ArchiveRefresh),
+            );
     }
 }
 
 #[derive(Component)]
-#[component(storage = "SparseSet")]
-pub(super) struct RefreshTask(
-    pub(super) Task<Result<Option<HashMap<String, ArchiveState>>, String>>,
+pub(super) struct ArchiveRefreshOutcome(
+    pub(super) Option<Result<Option<HashMap<String, ArchiveState>>, String>>,
 );
-
-impl RefreshTask {
-    fn spawn(root: PathBuf, wake: Option<Waker>) -> Self {
-        Self(IoTaskPool::get().spawn(async move {
-            let result = codex::Reader::at(&root).archives();
-            if let Some(wake) = wake {
-                wake.wake();
-            }
-            result
-        }))
-    }
-}
 
 fn refresh(
     storage: StorageReads,
@@ -55,8 +41,8 @@ fn refresh(
         ),
         (With<Source>, With<RefreshRequested>),
     >,
-    wake: Option<Res<JobWake>>,
     mut commands: Commands,
+    mut submit: BlockingSubmit,
 ) {
     let Some((source, _, generation, target)) = sources
         .iter()
@@ -68,6 +54,7 @@ fn refresh(
         return;
     }
     if let Some(paths) = storage.paths() {
+        let root = paths.codex.clone();
         let operation = commands
             .spawn((
                 ArchiveRead {
@@ -80,12 +67,14 @@ fn refresh(
                 vmux_ecs::Operation::bundle("provider archive read")
                     .expect("archive read operation kind")
                     .running(),
-                RefreshTask::spawn(
-                    paths.codex.clone(),
-                    wake.as_deref().map(|wake: &JobWake| wake.0.clone()),
-                ),
             ))
             .id();
+        if !submit.spawn(operation, Lane::Short, move || {
+            ArchiveRefreshOutcome(Some(codex::Reader::at(&root).archives()))
+        }) {
+            commands.entity(operation).despawn();
+            return;
+        }
         commands
             .entity(source)
             .insert(EntityTarget::<ArchiveRead>::new(operation));
@@ -93,17 +82,38 @@ fn refresh(
     }
 }
 
+type CompletedRefreshes<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Option<&'static mut ArchiveRefreshOutcome>,
+        Option<&'static BlockingTaskFailed<ArchiveRefreshOutcome>>,
+    ),
+    Or<(
+        With<ArchiveRefreshOutcome>,
+        With<BlockingTaskFailed<ArchiveRefreshOutcome>>,
+    )>,
+>;
+
 fn finish(
-    mut tasks: Query<(Entity, &mut RefreshTask)>,
+    mut tasks: CompletedRefreshes,
     mut observations: MessageWriter<ArchivesReceived>,
-    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    for (operation, mut task) in &mut tasks {
-        let Some(result) = TaskPoll(wake.as_deref()).poll(&mut task.0) else {
-            continue;
+    for (operation, outcome, failed) in &mut tasks {
+        let result = match (outcome, failed) {
+            (Some(mut outcome), _) => outcome
+                .0
+                .take()
+                .unwrap_or_else(|| Err("archive refresh result consumed".into())),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
         };
         observations.write(ArchivesReceived { operation, result });
-        commands.entity(operation).remove::<RefreshTask>();
+        commands.entity(operation).remove::<(
+            ArchiveRefreshOutcome,
+            BlockingTaskFailed<ArchiveRefreshOutcome>,
+        )>();
     }
 }

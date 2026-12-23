@@ -5,7 +5,7 @@ use serde::Deserialize;
 use vmux_api::session::{AgentAttachment, AssistantBlock, Message};
 use vmux_session::SourceUpdatedAt;
 
-pub(super) use self::archive::{ArchiveFailure, CodexArchiveReadJob, CodexArchiveWriteJob};
+pub(super) use self::archive::ArchiveFailure;
 pub(super) use self::reader::Reader;
 use super::conversation::{Decoder as ConversationDecoder, JsonText};
 

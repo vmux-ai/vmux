@@ -6,8 +6,10 @@ use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_api::protocol::AgentPromptEnvelope;
 use vmux_api::session::Message;
-use vmux_ecs::Operation;
-use vmux_job::{Job, JobPlugin, JobRequest, JobResult, JobSet};
+use vmux_ecs::{Operation, OperationState};
+use vmux_job::{
+    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
+};
 use vmux_path::BoundedFile;
 use vmux_session::host::{HandoffMessages, ImportedConversation};
 
@@ -18,8 +20,8 @@ pub(super) struct HandoffPlugin;
 impl Plugin for HandoffPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            JobPlugin::<LoadHandoffJob>::default(),
-            JobPlugin::<SaveHandoffJob>::default(),
+            BlockingTaskPlugin::<LoadHandoffOutcome>::default(),
+            BlockingTaskPlugin::<SaveHandoffOutcome>::default(),
         ))
         .add_systems(Startup, spawn)
         .add_observer(clear_saved_on_session_id_remove)
@@ -30,6 +32,7 @@ impl Plugin for HandoffPlugin {
                 request_save
                     .after(vmux_ecs::service::ServiceMessageSet)
                     .before(JobSet::Submit),
+                (submit_load, submit_save).in_set(JobSet::Submit),
                 apply_load.after(JobSet::Apply),
                 apply_save.after(JobSet::Apply),
             ),
@@ -109,42 +112,95 @@ impl TryFrom<&HandoffRecord> for Vec<u8> {
     }
 }
 
-#[derive(Clone)]
-struct LoadHandoffJob(PathBuf);
+#[derive(Component, Clone)]
+struct PendingLoadHandoff(PathBuf);
 
-impl Job for LoadHandoffJob {
-    type Output = Option<HandoffRecord>;
+#[derive(Component)]
+struct LoadHandoffOutcome(Option<HandoffRecord>);
 
-    fn run_with_cancel(self, cancel: &vmux_job::CancelToken) -> Self::Output {
-        if cancel.is_canceled() {
-            return None;
-        }
-        let bytes = BoundedFile::read_regular(&self.0, HandoffRecord::LIMIT as u64).ok()?;
-        HandoffRecord::try_from(bytes.as_slice()).ok()
-    }
-}
-
-#[derive(Clone)]
-struct SaveHandoffJob {
+#[derive(Component, Clone)]
+struct PendingSaveHandoff {
     path: PathBuf,
     bytes: Arc<[u8]>,
 }
 
-impl Job for SaveHandoffJob {
-    type Output = Result<(), String>;
+#[derive(Component)]
+struct SaveHandoffOutcome(Result<(), String>);
 
-    fn run_with_cancel(self, cancel: &vmux_job::CancelToken) -> Self::Output {
-        if cancel.is_canceled() {
-            return Err("handoff write canceled".into());
+type PendingLoads<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static PendingLoadHandoff, &'static OperationState),
+    (
+        With<Operation>,
+        Without<BlockingTaskRunning<LoadHandoffOutcome>>,
+    ),
+>;
+
+type PendingSaves<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static PendingSaveHandoff, &'static OperationState),
+    (
+        With<Operation>,
+        Without<BlockingTaskRunning<SaveHandoffOutcome>>,
+    ),
+>;
+
+fn submit_load(pending: PendingLoads, mut submit: BlockingSubmit, mut commands: Commands) {
+    for (entity, request, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
         }
-        let parent = self
-            .path
-            .parent()
-            .ok_or_else(|| format!("invalid handoff path {}", self.path.display()))?;
-        std::fs::create_dir_all(parent)
-            .map_err(|error| format!("create handoff directory {}: {error}", parent.display()))?;
-        vmux_path::AtomicFile::write(&self.path, &self.bytes)
-            .map_err(|error| format!("write handoff record {}: {error}", self.path.display()))
+        let path = request.0.clone();
+        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
+            let record = if cancel.is_canceled() {
+                None
+            } else {
+                BoundedFile::read_regular(&path, HandoffRecord::LIMIT as u64)
+                    .ok()
+                    .and_then(|bytes| HandoffRecord::try_from(bytes.as_slice()).ok())
+            };
+            LoadHandoffOutcome(record)
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<PendingLoadHandoff>()
+                .try_insert(OperationState::Running);
+        }
+    }
+}
+
+fn submit_save(pending: PendingSaves, mut submit: BlockingSubmit, mut commands: Commands) {
+    for (entity, request, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
+        }
+        let path = request.path.clone();
+        let bytes = request.bytes.clone();
+        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
+            let outcome = if cancel.is_canceled() {
+                Err("handoff write canceled".into())
+            } else {
+                (|| -> Result<(), String> {
+                    let parent = path
+                        .parent()
+                        .ok_or_else(|| format!("invalid handoff path {}", path.display()))?;
+                    std::fs::create_dir_all(parent).map_err(|error| {
+                        format!("create handoff directory {}: {error}", parent.display())
+                    })?;
+                    vmux_path::AtomicFile::write(&path, &bytes).map_err(|error| {
+                        format!("write handoff record {}: {error}", path.display())
+                    })
+                })()
+            };
+            SaveHandoffOutcome(outcome)
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<PendingSaveHandoff>()
+                .try_insert(OperationState::Running);
+        }
     }
 }
 
@@ -205,18 +261,33 @@ fn request_load(
                 agent_id: agent_id.0.clone(),
                 acp_session_id: session_id.clone(),
             },
-            JobRequest(LoadHandoffJob(path)),
+            PendingLoadHandoff(path),
         ));
     }
 }
 
+type CompletedLoads<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static LoadHandoff,
+        Option<&'static LoadHandoffOutcome>,
+        Option<&'static BlockingTaskFailed<LoadHandoffOutcome>>,
+    ),
+    Or<(
+        With<LoadHandoffOutcome>,
+        With<BlockingTaskFailed<LoadHandoffOutcome>>,
+    )>,
+>;
+
 fn apply_load(
-    completed: Query<(Entity, &LoadHandoff, &JobResult<LoadHandoffJob>)>,
+    completed: CompletedLoads,
     sessions: Query<(&vmux_session::AgentId, &AcpSessionId), Without<ImportedConversation>>,
     mut commands: Commands,
 ) {
-    for (operation, load, result) in &completed {
-        if let Ok(Some(record)) = &result.0
+    for (operation, load, outcome, _) in &completed {
+        if let Some(LoadHandoffOutcome(Some(record))) = outcome
             && let Ok((agent_id, session_id)) = sessions.get(load.session)
             && agent_id.0 == load.agent_id
             && *session_id == load.acp_session_id
@@ -291,21 +362,37 @@ fn request_save(
         commands.spawn((
             Operation::bundle("acp.handoff.save").unwrap(),
             SaveHandoff,
-            JobRequest(SaveHandoffJob {
+            PendingSaveHandoff {
                 path,
                 bytes: bytes.into(),
-            }),
+            },
         ));
     }
 }
 
-fn apply_save(
-    completed: Query<(Entity, &JobResult<SaveHandoffJob>), With<SaveHandoff>>,
-    mut commands: Commands,
-) {
-    for (operation, result) in &completed {
-        if let Err(error) = &result.0 {
+type CompletedSaves<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Option<&'static SaveHandoffOutcome>,
+        Option<&'static BlockingTaskFailed<SaveHandoffOutcome>>,
+    ),
+    (
+        With<SaveHandoff>,
+        Or<(
+            With<SaveHandoffOutcome>,
+            With<BlockingTaskFailed<SaveHandoffOutcome>>,
+        )>,
+    ),
+>;
+
+fn apply_save(completed: CompletedSaves, mut commands: Commands) {
+    for (operation, outcome, failed) in &completed {
+        if let Some(SaveHandoffOutcome(Err(error))) = outcome {
             tracing::warn!("acp: failed to persist handoff metadata: {error}");
+        } else if let Some(failed) = failed {
+            tracing::warn!("acp: failed to persist handoff metadata: {}", failed.error);
         }
         commands.entity(operation).despawn();
     }

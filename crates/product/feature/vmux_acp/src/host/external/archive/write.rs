@@ -1,11 +1,8 @@
-use std::path::PathBuf;
-use std::task::Waker;
-
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_tasks::{IoTaskPool, Task};
+use vmux_ecs::EntityTarget;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_ecs::{EntityTarget, JobWake, TaskPoll};
+use vmux_job::{BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, Lane};
 use vmux_session::provider::{ArchiveWrite, ArchiveWritten, Source};
 use vmux_session::{
     ArchiveState, ProviderArchiveCompleted, ProviderArchiveWriteRequest, ProviderKind,
@@ -21,20 +18,28 @@ pub(super) struct WritePlugin;
 
 impl bevy_app::prelude::Plugin for WritePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(DeadlinePlugin::<ArchiveRetryDeadline>::default())
-            .add_observer(cancel)
-            .add_systems(
-                Update,
-                (retire_contexts, finish, write)
-                    .chain()
-                    .in_set(ExternalPhase::ArchiveWrite),
-            );
+        app.add_plugins((
+            DeadlinePlugin::<ArchiveRetryDeadline>::default(),
+            BlockingTaskPlugin::<ArchiveWriteOutcome>::default(),
+        ))
+        .add_observer(cancel)
+        .add_systems(
+            Update,
+            (retire_contexts, finish, write)
+                .chain()
+                .in_set(ExternalPhase::ArchiveWrite),
+        );
     }
 }
 
 #[derive(Component)]
+pub(super) struct ArchiveWriteOutcome(
+    pub(super) Option<Result<ArchiveState, codex::ArchiveFailure>>,
+);
+
+#[derive(Component)]
 #[component(storage = "SparseSet")]
-pub(super) struct WriteTask(pub(super) Task<Result<ArchiveState, codex::ArchiveFailure>>);
+pub(super) struct WriteInFlight;
 
 #[derive(Component)]
 #[component(storage = "SparseSet")]
@@ -49,46 +54,37 @@ pub(super) struct WriteAttempt {
     pub(super) count: u8,
 }
 
-impl WriteTask {
-    fn spawn(request: ProviderArchiveWriteRequest, root: PathBuf, wake: Option<Waker>) -> Self {
-        Self(IoTaskPool::get().spawn(async move {
-            let result = codex::Reader::at(&root).set_archive(&request.id.0, request.archived);
-            if let Some(wake) = wake {
-                wake.wake();
-            }
-            result
-        }))
-    }
-}
+type QueuedWrites<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static EntityTarget<Source>,
+        &'static ArchiveWrite,
+        &'static ProviderKind,
+        &'static ProviderSessionId,
+        &'static vmux_ecs::OperationState,
+        &'static vmux_ecs::Cwd,
+        &'static WriteAttempt,
+    ),
+    (
+        Without<WriteInFlight>,
+        Without<Retired>,
+        Without<Deadline<ArchiveRetryDeadline>>,
+    ),
+>;
 
 fn write(
     storage: StorageReads,
     mut requests: MessageReader<ProviderArchiveWriteRequest>,
-    tasks: Query<(), With<WriteTask>>,
-    queued: Query<
-        (
-            Entity,
-            &EntityTarget<Source>,
-            &ArchiveWrite,
-            &ProviderKind,
-            &ProviderSessionId,
-            &vmux_ecs::OperationState,
-            &vmux_ecs::Cwd,
-            &WriteAttempt,
-        ),
-        (
-            Without<WriteTask>,
-            Without<Retired>,
-            Without<Deadline<ArchiveRetryDeadline>>,
-        ),
-    >,
-    wake: Option<Res<JobWake>>,
+    tasks: Query<(), With<WriteInFlight>>,
+    queued: QueuedWrites,
     mut completed: MessageWriter<ProviderArchiveCompleted>,
     mut commands: Commands,
+    mut submit: BlockingSubmit,
 ) {
     let paths = storage.paths();
     let mut source = storage.source(SourceKind::Codex);
-    let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
     let mut running = !tasks.is_empty();
     if !running {
         let mut next = None;
@@ -107,25 +103,23 @@ fn write(
             }
         }
         if let Some((_, entity)) = next {
-            let (_, _, request, kind, id, _, root, attempt) =
+            let (_, _, request, _, id, _, root, attempt) =
                 queued.get(entity).expect("queued archive operation");
-            commands.entity(entity).insert((
-                vmux_ecs::OperationState::Running,
-                WriteTask::spawn(
-                    ProviderArchiveWriteRequest {
-                        kind: kind.clone(),
-                        id: id.clone(),
-                        archived: request.archived,
-                        revision: request.revision,
+            let root = root.0.clone();
+            let sid = id.0.clone();
+            let archived = request.archived;
+            if submit.spawn(entity, Lane::Short, move || {
+                ArchiveWriteOutcome(Some(codex::Reader::at(&root).set_archive(&sid, archived)))
+            }) {
+                commands.entity(entity).insert((
+                    vmux_ecs::OperationState::Running,
+                    WriteInFlight,
+                    WriteAttempt {
+                        count: attempt.count + 1,
                     },
-                    root.0.clone(),
-                    wake.clone(),
-                ),
-                WriteAttempt {
-                    count: attempt.count + 1,
-                },
-            ));
-            running = true;
+                ));
+                running = true;
+            }
         }
     }
     for request in requests.read() {
@@ -164,12 +158,19 @@ fn write(
             ))
             .id();
         if !running {
-            commands.entity(operation).insert((
-                vmux_ecs::OperationState::Running,
-                WriteTask::spawn(request.clone(), paths.codex.clone(), wake.clone()),
-                WriteAttempt { count: 1 },
-            ));
-            running = true;
+            let root = paths.codex.clone();
+            let sid = request.id.0.clone();
+            let archived = request.archived;
+            if submit.spawn(operation, Lane::Short, move || {
+                ArchiveWriteOutcome(Some(codex::Reader::at(&root).set_archive(&sid, archived)))
+            }) {
+                commands.entity(operation).insert((
+                    vmux_ecs::OperationState::Running,
+                    WriteInFlight,
+                    WriteAttempt { count: 1 },
+                ));
+                running = true;
+            }
         }
     }
 }
@@ -183,7 +184,7 @@ fn cancel(
         &ProviderKind,
         &ProviderSessionId,
         &vmux_ecs::OperationState,
-        Has<WriteTask>,
+        Has<WriteInFlight>,
         Has<Deadline<ArchiveRetryDeadline>>,
         Has<NativeDrained>,
     )>,
@@ -233,7 +234,7 @@ fn retire_contexts(
         &ProviderSessionId,
         &vmux_ecs::OperationState,
         Option<&vmux_session::provider::NativeContext>,
-        Has<WriteTask>,
+        Has<WriteInFlight>,
         Has<Deadline<ArchiveRetryDeadline>>,
         Has<NativeDrained>,
     )>,
@@ -282,28 +283,53 @@ fn retire_contexts(
     }
 }
 
-fn finish(
-    mut tasks: Query<(
+type CompletedWrites<'w, 's> = Query<
+    'w,
+    's,
+    (
         Entity,
-        &EntityTarget<Source>,
-        &ArchiveWrite,
-        &ProviderKind,
-        &ProviderSessionId,
-        &mut WriteTask,
-        &WriteAttempt,
+        &'static EntityTarget<Source>,
+        &'static ArchiveWrite,
+        &'static ProviderKind,
+        &'static ProviderSessionId,
+        Option<&'static mut ArchiveWriteOutcome>,
+        Option<&'static BlockingTaskFailed<ArchiveWriteOutcome>>,
+        &'static WriteAttempt,
         Has<Retired>,
+    ),
+    Or<(
+        With<ArchiveWriteOutcome>,
+        With<BlockingTaskFailed<ArchiveWriteOutcome>>,
     )>,
+>;
+
+fn finish(
+    mut tasks: CompletedWrites,
     clock: Option<Res<Clock>>,
     current: ContextReads,
     mut observations: MessageWriter<ArchiveWritten>,
     mut completed: MessageWriter<ProviderArchiveCompleted>,
-    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    for (operation, parent, request, kind, id, mut task, attempt, retired) in &mut tasks {
-        let Some(result) = TaskPoll(wake.as_deref()).poll(&mut task.0) else {
-            continue;
+    for (operation, parent, request, kind, id, outcome, failed, attempt, retired) in &mut tasks {
+        let result = match (outcome, failed) {
+            (Some(mut outcome), _) => outcome.0.take().unwrap_or_else(|| {
+                Err(codex::ArchiveFailure {
+                    message: "archive write result consumed".into(),
+                    retryable: false,
+                })
+            }),
+            (None, Some(failed)) => Err(codex::ArchiveFailure {
+                message: failed.error.to_string(),
+                retryable: false,
+            }),
+            (None, None) => continue,
         };
+        commands.entity(operation).remove::<(
+            WriteInFlight,
+            ArchiveWriteOutcome,
+            BlockingTaskFailed<ArchiveWriteOutcome>,
+        )>();
         let current =
             !retired && current.matches(operation, vmux_ecs::EntityTargetOps(*parent).entity());
         if current
@@ -313,14 +339,12 @@ fn finish(
         {
             let delay = std::time::Duration::from_millis(40 << (attempt.count.saturating_sub(1)));
             let mut target = commands.entity(operation);
-            target
-                .insert((
-                    vmux_ecs::OperationState::Pending,
-                    WriteAttempt {
-                        count: attempt.count,
-                    },
-                ))
-                .remove::<WriteTask>();
+            target.insert((
+                vmux_ecs::OperationState::Pending,
+                WriteAttempt {
+                    count: attempt.count,
+                },
+            ));
             if let Some(clock) = clock.as_deref() {
                 target.insert(Deadline::<ArchiveRetryDeadline>::after(clock, delay));
             }
@@ -358,7 +382,6 @@ fn finish(
             revision: request.revision,
             success,
         });
-        commands.entity(operation).remove::<WriteTask>();
         if !success {
             commands
                 .entity(operation)

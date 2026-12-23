@@ -3,8 +3,8 @@ use std::collections::HashSet;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::page::PageReady;
-use vmux_ecs::{CreatedAt, EntityTarget, JobWake};
-use vmux_job::{BlockingRuntime, Job, JobPlugin};
+use vmux_ecs::{CreatedAt, EntityTarget};
+use vmux_job::{BlockingSubmit, BlockingTaskPlugin, Lane};
 use vmux_session::history::{
     Prepare as HistoryPrepare, Read as HistoryRead, Ready as HistoryReady,
     Versions as HistoryVersions,
@@ -17,8 +17,8 @@ use vmux_session::{
 
 pub(super) use self::jobs::{ConversationBeforeJob, ConversationReadJob};
 use super::state::{
-    ConversationCursor, ConversationFile, ConversationLoadPending, ConversationLoadTask,
-    ConversationRevision, ConversationSourceScope, ConversationWatchPaths,
+    ConversationCursor, ConversationFile, ConversationLoadPending, ConversationLoadRevision,
+    ConversationReadOutcome, ConversationRevision, ConversationSourceScope, ConversationWatchPaths,
     FailedConversationReadRequested,
 };
 use super::{ConversationSource, ExternalPhase};
@@ -32,11 +32,10 @@ pub(super) struct HistoryReadPlugin;
 impl bevy_app::prelude::Plugin for HistoryReadPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            JobPlugin::<(ConversationReadJob, ConversationBeforeJob)>::default(),
+            BlockingTaskPlugin::<ConversationReadOutcome>::default(),
             queue::QueuePlugin,
             finish::FinishPlugin,
         ))
-        .init_resource::<BlockingRuntime>()
         .add_message::<SnapshotReceived>()
         .add_message::<ConversationAppendReceived>()
         .add_message::<vmux_session::OperationReceived>()
@@ -178,9 +177,8 @@ fn start_reads(
         ),
     >,
     versions: HistoryVersions,
-    workers: Res<BlockingRuntime>,
-    wake: Option<Res<JobWake>>,
     mut commands: Commands,
+    mut submit: BlockingSubmit,
 ) {
     let mut visible = HashSet::new();
     for view in &views {
@@ -219,31 +217,32 @@ fn start_reads(
             before,
         };
         let path = file.0.clone();
-        let Some(task) = workers.spawn_long(
-            wake.as_deref().map(|wake: &JobWake| wake.0.clone()),
-            move || {
-                ConversationBeforeJob {
-                    source,
-                    path,
-                    boundary: page.before,
-                    known,
-                }
-                .run()
-            },
-        ) else {
+        let operation = commands.spawn_empty().id();
+        if submit
+            .try_spawn(operation, Lane::Long, move || {
+                ConversationReadOutcome(Some(super::conversation::ReadResult::try_from(
+                    ConversationBeforeJob {
+                        source,
+                        path,
+                        boundary: page.before,
+                        known,
+                    },
+                )))
+            })
+            .is_err()
+        {
+            commands.entity(operation).despawn();
             if (window.generation, window.request_id) == (page.generation, page.request_id) {
                 window.loading = false;
             }
             continue;
-        };
-        let operation = commands
-            .spawn((
-                ChildOf(session),
-                read,
-                page,
-                ConversationLoadTask { revision: 0, task },
-            ))
-            .id();
+        }
+        commands.entity(operation).insert((
+            ChildOf(session),
+            read,
+            page,
+            ConversationLoadRevision(0),
+        ));
         commands.entity(session).insert((
             EntityTarget::<HistoryRead>::new(operation),
             ConversationLoadPending,

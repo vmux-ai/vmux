@@ -2,7 +2,6 @@ use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
 use ignore::WalkBuilder;
-use vmux_job::Job;
 
 use crate::event::{ChatMediaEntries, ChatMediaEntry};
 
@@ -56,12 +55,8 @@ impl ComposerFileQuery {
         }
         results
     }
-}
 
-impl Job for ComposerFileQuery {
-    type Output = ChatMediaEntries;
-
-    fn run(self) -> Self::Output {
+    pub(super) fn execute(self) -> ChatMediaEntries {
         let query = percent_encoding::percent_decode_str(&self.query)
             .decode_utf8_lossy()
             .trim_start_matches("./")

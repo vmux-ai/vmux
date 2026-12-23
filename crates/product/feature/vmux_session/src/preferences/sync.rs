@@ -4,10 +4,10 @@ use std::time::{Duration, Instant};
 use vmux_ecs::{
     Active, BaseRevision, EntityTarget, Operation, OperationError, OperationState, Revision,
 };
-use vmux_job::{JobOwner, JobOwnership, JobPlugin, JobRequest, JobResult, JobSet};
+use vmux_job::{BlockingTaskFailed, JobSet};
 
 use super::codec::Content;
-use super::file::FileJob;
+use super::file::{FileJob, PendingPreferenceIo, PreferenceIoOutcome, PreferenceIoPlugin};
 use super::{
     AgentPreferences, Drain, File, FilePath, Kind, Loaded, ModelSelectionSet, Queued, Ready, Root,
 };
@@ -16,9 +16,12 @@ pub(super) struct SyncPlugin;
 
 impl BevyPlugin for SyncPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(JobPlugin::<FileJob>::default())
+        app.add_plugins(PreferenceIoPlugin)
             .configure_sets(Update, SubmitSet.before(JobSet::Submit))
-            .add_systems(Update, (rearm, read).chain().in_set(SubmitSet))
+            .add_systems(
+                Update,
+                (rearm, cancel_reparented, read).chain().in_set(SubmitSet),
+            )
             .add_systems(
                 Update,
                 finish.after(JobSet::Apply).before(ModelSelectionSet),
@@ -38,6 +41,21 @@ pub(super) struct SubmitSet;
 #[derive(Component)]
 #[component(storage = "SparseSet")]
 struct Unavailable;
+
+#[derive(Component, Clone, Copy)]
+struct ExpectedRoot(Entity);
+
+fn cancel_reparented(
+    mut operations: Query<(Option<&ChildOf>, &ExpectedRoot, &mut OperationState), With<Operation>>,
+) {
+    for (parent, expected, mut state) in &mut operations {
+        if matches!(*state, OperationState::Pending | OperationState::Running)
+            && parent.map(ChildOf::parent) != Some(expected.0)
+        {
+            *state = OperationState::Canceled;
+        }
+    }
+}
 
 #[derive(EntityEvent)]
 struct Finalize {
@@ -98,7 +116,10 @@ fn read(
         let operation = commands
             .spawn((
                 Operation::bundle("agent-preferences.read").unwrap(),
-                JobRequest(FileJob::read(path, *kind)),
+                PendingPreferenceIo {
+                    job: FileJob::read(path, *kind),
+                },
+                ExpectedRoot(parent.parent()),
                 EntityTarget::<File>::new(entity),
                 BaseRevision(revision.0),
                 *kind,
@@ -142,7 +163,10 @@ fn write(
         let operation = commands
             .spawn((
                 Operation::bundle("agent-preferences.write").unwrap(),
-                JobRequest(FileJob::write(path, *kind, update)),
+                PendingPreferenceIo {
+                    job: FileJob::write(path, *kind, update),
+                },
+                ExpectedRoot(parent.parent()),
                 EntityTarget::<File>::new(entity),
                 BaseRevision(revision.0),
                 *kind,
@@ -157,20 +181,31 @@ fn write(
     }
 }
 
-fn finish(
-    mut jobs: Query<
-        (
-            Entity,
-            &EntityTarget<File>,
-            &BaseRevision,
-            &Kind,
-            &ChildOf,
-            &JobOwner<FileJob>,
-            &mut JobResult<FileJob>,
-            &mut OperationState,
-        ),
+type FinishedPreferenceJobs<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static EntityTarget<File>,
+        &'static BaseRevision,
+        &'static Kind,
+        &'static ChildOf,
+        &'static ExpectedRoot,
+        Option<&'static mut PreferenceIoOutcome>,
+        Option<&'static BlockingTaskFailed<PreferenceIoOutcome>>,
+        &'static mut OperationState,
+    ),
+    (
         Without<File>,
-    >,
+        Or<(
+            With<PreferenceIoOutcome>,
+            With<BlockingTaskFailed<PreferenceIoOutcome>>,
+        )>,
+    ),
+>;
+
+fn finish(
+    mut jobs: FinishedPreferenceJobs,
     mut files: Query<(
         &ChildOf,
         &Kind,
@@ -182,7 +217,9 @@ fn finish(
     roots: Query<(), (With<Root>, With<Active>)>,
     mut commands: Commands,
 ) {
-    for (operation, target, captured, kind, owner, job_owner, mut result, mut state) in &mut jobs {
+    for (operation, target, captured, kind, owner, expected_root, outcome, failed, mut state) in
+        &mut jobs
+    {
         if !matches!(*state, OperationState::Pending | OperationState::Running) {
             continue;
         }
@@ -192,7 +229,7 @@ fn finish(
             *state = OperationState::Canceled;
             continue;
         };
-        if !job_owner.accepts(Some(owner))
+        if owner.parent() != expected_root.0
             || owner.parent() != parent.parent()
             || *kind != *current_kind
             || file.pending != Some(operation)
@@ -201,16 +238,26 @@ fn finish(
             continue;
         }
         file.pending = None;
-        let value = std::mem::replace(&mut result.0, Err("preference result consumed".to_string()));
+        commands
+            .entity(operation)
+            .remove::<(PreferenceIoOutcome, BlockingTaskFailed<PreferenceIoOutcome>)>();
+        let value = match (outcome, failed) {
+            (Some(mut outcome), _) => outcome
+                .0
+                .take()
+                .unwrap_or_else(|| Err("preference result consumed".to_string())),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
+        };
         match value {
-            Ok(Ok(Content::Written)) => {
+            Ok(Content::Written) => {
                 saved.0 = captured.0;
                 *state = OperationState::Succeeded;
                 commands
                     .entity(vmux_ecs::EntityTargetOps(*target).entity())
                     .try_remove::<Unavailable>();
             }
-            Ok(Ok(content)) => {
+            Ok(content) => {
                 *state = OperationState::Succeeded;
                 if roots.contains(parent.parent()) && revision.0 == captured.0 {
                     commands.trigger(Loaded {
@@ -222,7 +269,7 @@ fn finish(
                         .try_remove::<(Unavailable, OperationError)>();
                 }
             }
-            Ok(Err(error)) | Err(error) => {
+            Err(error) => {
                 file.retry_allowed = false;
                 *state = OperationState::Failed;
                 if let Ok(failure) = OperationError::new(error.clone()) {

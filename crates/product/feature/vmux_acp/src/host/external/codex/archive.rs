@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use chrono::Utc;
-use vmux_job::Job;
 use vmux_session::ArchiveState;
 
 #[derive(Debug)]
@@ -42,11 +41,11 @@ impl CodexArchiveReadJob {
     }
 }
 
-impl Job for CodexArchiveReadJob {
-    type Output = Result<Option<HashMap<String, ArchiveState>>, String>;
+impl TryFrom<CodexArchiveReadJob> for Option<HashMap<String, ArchiveState>> {
+    type Error = String;
 
-    fn run(self) -> Self::Output {
-        let Some(path) = StateDatabase(&self.0).locate()? else {
+    fn try_from(job: CodexArchiveReadJob) -> Result<Self, Self::Error> {
+        let Some(path) = StateDatabase(&job.0).locate()? else {
             return Ok(None);
         };
         let connection = rusqlite::Connection::open_with_flags(
@@ -77,9 +76,11 @@ impl Job for CodexArchiveReadJob {
         for row in rows {
             let (id, archived, archived_at, updated_at) = row.map_err(|error| error.to_string())?;
             let state = if archived {
-                ArchiveState::Archived(Self::milliseconds(archived_at.unwrap_or(updated_at)))
+                ArchiveState::Archived(CodexArchiveReadJob::milliseconds(
+                    archived_at.unwrap_or(updated_at),
+                ))
             } else {
-                ArchiveState::Active(Self::milliseconds(updated_at))
+                ArchiveState::Active(CodexArchiveReadJob::milliseconds(updated_at))
             };
             archives.insert(id, state);
         }
@@ -94,11 +95,11 @@ pub(crate) struct CodexArchiveWriteJob {
     pub(crate) archived: bool,
 }
 
-impl Job for CodexArchiveWriteJob {
-    type Output = Result<ArchiveState, ArchiveFailure>;
+impl TryFrom<CodexArchiveWriteJob> for ArchiveState {
+    type Error = ArchiveFailure;
 
-    fn run(self) -> Self::Output {
-        let Some(path) = StateDatabase(&self.root)
+    fn try_from(job: CodexArchiveWriteJob) -> Result<Self, Self::Error> {
+        let Some(path) = StateDatabase(&job.root)
             .locate()
             .map_err(ArchiveFailure::fatal)?
         else {
@@ -117,21 +118,21 @@ impl Job for CodexArchiveWriteJob {
             .busy_timeout(Duration::from_millis(500))
             .map_err(ArchiveFailure::sqlite)?;
         let now = Utc::now().timestamp();
-        let archived_at = self.archived.then_some(now);
+        let archived_at = job.archived.then_some(now);
         let changed = connection
             .execute(
                 "UPDATE threads SET archived = ?1, archived_at = ?2, updated_at = ?3 WHERE id = ?4",
-                rusqlite::params![self.archived, archived_at, now, self.sid],
+                rusqlite::params![job.archived, archived_at, now, job.sid],
             )
             .map_err(ArchiveFailure::sqlite)?;
         if changed != 1 {
             return Err(ArchiveFailure::fatal(format!(
                 "Codex session not found: {}",
-                self.sid
+                job.sid
             )));
         }
         let now = CodexArchiveReadJob::milliseconds(now);
-        Ok(if self.archived {
+        Ok(if job.archived {
             ArchiveState::Archived(now)
         } else {
             ArchiveState::Active(now)

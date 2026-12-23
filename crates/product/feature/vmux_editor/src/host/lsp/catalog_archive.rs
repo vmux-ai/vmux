@@ -1,60 +1,102 @@
 use std::fmt::Write;
 use std::io::{Cursor, Read};
 
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
 use sha2::{Digest, Sha256};
-use vmux_job::{CancelToken, Job};
+use vmux_ecs::{Operation, OperationState};
+use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
 
 use super::package_path::Sha256Digest;
 
-#[derive(Clone)]
+pub(super) struct CatalogArchivePlugin;
+
+impl Plugin for CatalogArchivePlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(BlockingTaskPlugin::<DecodeArchiveOutcome>::default())
+            .add_systems(Update, submit_decode.in_set(JobSet::Submit));
+    }
+}
+
+#[derive(Component, Clone)]
 pub(super) struct DecodeArchive {
     pub(super) bytes: Vec<u8>,
     pub(super) sha256: Sha256Digest,
 }
 
-impl Job for DecodeArchive {
-    type Output = Result<RegistryBytes, String>;
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        if cancel.is_canceled() {
-            return Err("registry archive decode canceled".into());
-        }
-        if self.bytes.len() > 32 * 1024 * 1024 {
-            return Err("registry archive exceeds 33554432 bytes".into());
-        }
-        let digest = Sha256::digest(&self.bytes);
-        let mut hex = String::with_capacity(64);
-        for byte in digest {
-            write!(&mut hex, "{byte:02x}").unwrap();
-        }
-        if hex != self.sha256.as_str() {
-            return Err("registry archive checksum mismatch".into());
-        }
-        let mut archive =
-            zip::ZipArchive::new(Cursor::new(self.bytes)).map_err(|error| error.to_string())?;
-        let mut entry = archive
-            .by_name("registry.json")
-            .map_err(|error| error.to_string())?;
-        if entry.size() > 32 * 1024 * 1024 {
-            return Err("registry document exceeds 33554432 bytes".into());
-        }
-        let mut bytes = Vec::new();
-        let mut buffer = [0; 65536];
-        loop {
-            if cancel.is_canceled() {
-                return Err("registry archive decode canceled".into());
-            }
-            let read = entry.read(&mut buffer).map_err(|error| error.to_string())?;
-            if read == 0 {
-                break;
-            }
-            if bytes.len().saturating_add(read) > 32 * 1024 * 1024 {
-                return Err("registry document exceeds 33554432 bytes".into());
-            }
-            bytes.extend_from_slice(&buffer[..read]);
-        }
-        Ok(RegistryBytes(bytes))
-    }
-}
+#[derive(Component)]
+pub(super) struct DecodeArchiveOutcome(pub(super) Result<RegistryBytes, String>);
 
 pub(super) struct RegistryBytes(pub(super) Vec<u8>);
+
+type PendingDecodeArchive<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static DecodeArchive, &'static OperationState),
+    (
+        With<Operation>,
+        Without<BlockingTaskRunning<DecodeArchiveOutcome>>,
+    ),
+>;
+
+fn submit_decode(
+    pending: PendingDecodeArchive,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, request, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
+        }
+        let bytes = request.bytes.clone();
+        let sha256 = request.sha256.clone();
+        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
+            let result = (|| -> Result<RegistryBytes, String> {
+                if cancel.is_canceled() {
+                    return Err("registry archive decode canceled".into());
+                }
+                if bytes.len() > 32 * 1024 * 1024 {
+                    return Err("registry archive exceeds 33554432 bytes".into());
+                }
+                let digest = Sha256::digest(&bytes);
+                let mut hex = String::with_capacity(64);
+                for byte in digest {
+                    write!(&mut hex, "{byte:02x}").unwrap();
+                }
+                if hex != sha256.as_str() {
+                    return Err("registry archive checksum mismatch".into());
+                }
+                let mut archive =
+                    zip::ZipArchive::new(Cursor::new(bytes)).map_err(|error| error.to_string())?;
+                let mut entry = archive
+                    .by_name("registry.json")
+                    .map_err(|error| error.to_string())?;
+                if entry.size() > 32 * 1024 * 1024 {
+                    return Err("registry document exceeds 33554432 bytes".into());
+                }
+                let mut output = Vec::new();
+                let mut buffer = [0; 65536];
+                loop {
+                    if cancel.is_canceled() {
+                        return Err("registry archive decode canceled".into());
+                    }
+                    let read = entry.read(&mut buffer).map_err(|error| error.to_string())?;
+                    if read == 0 {
+                        break;
+                    }
+                    if output.len().saturating_add(read) > 32 * 1024 * 1024 {
+                        return Err("registry document exceeds 33554432 bytes".into());
+                    }
+                    output.extend_from_slice(&buffer[..read]);
+                }
+                Ok(RegistryBytes(output))
+            })();
+            DecodeArchiveOutcome(result)
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<DecodeArchive>()
+                .try_insert(OperationState::Running);
+        }
+    }
+}

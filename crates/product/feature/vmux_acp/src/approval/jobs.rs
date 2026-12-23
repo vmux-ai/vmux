@@ -3,11 +3,111 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
 use vmux_ecs::time::Clock;
-use vmux_job::{CancelToken, Job};
+use vmux_ecs::{Operation, OperationState};
+use vmux_job::{
+    BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, CancelToken, JobSet, Lane,
+};
 use vmux_path::{AtomicFile, BoundedFile, FileLock};
 
 use crate::approval::codec::{Codec, Content};
+
+pub(super) struct ApprovalJobsPlugin;
+
+impl Plugin for ApprovalJobsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins((
+            BlockingTaskPlugin::<FileIoOutcome>::default(),
+            BlockingTaskPlugin::<ScopeResolveOutcome>::default(),
+        ))
+        .add_systems(
+            Update,
+            (submit_file_io, submit_scope_resolve).in_set(JobSet::Submit),
+        );
+    }
+}
+
+#[derive(Component, Clone)]
+pub(super) struct PendingFileIo(pub(super) FileJob);
+
+#[derive(Component)]
+pub(super) struct FileIoOutcome(pub(super) Option<Result<Content, String>>);
+
+#[derive(Component, Clone)]
+pub(super) struct PendingScopeResolve(pub(super) PathBuf);
+
+#[derive(Component)]
+pub(super) struct ScopeResolveOutcome(pub(super) Option<Result<ResolvedScope, String>>);
+
+pub(super) struct ResolvedScope {
+    pub(super) repository: Option<PathBuf>,
+    pub(super) directory: Option<PathBuf>,
+}
+
+type PendingFileIoQuery<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static PendingFileIo, &'static OperationState),
+    (With<Operation>, Without<BlockingTaskRunning<FileIoOutcome>>),
+>;
+
+type PendingScopeQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static PendingScopeResolve,
+        &'static OperationState,
+    ),
+    (
+        With<Operation>,
+        Without<BlockingTaskRunning<ScopeResolveOutcome>>,
+    ),
+>;
+
+fn submit_file_io(pending: PendingFileIoQuery, mut submit: BlockingSubmit, mut commands: Commands) {
+    for (entity, request, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
+        }
+        let job = request.0.clone();
+        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
+            FileIoOutcome(Some(Content::try_from((
+                &job,
+                Clock::real().now() + Duration::from_secs(2),
+                &cancel,
+            ))))
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<PendingFileIo>()
+                .try_insert(OperationState::Running);
+        }
+    }
+}
+
+fn submit_scope_resolve(
+    pending: PendingScopeQuery,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, request, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
+        }
+        let job = ScopeJob(request.0.clone());
+        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
+            ScopeResolveOutcome(Some(ResolvedScope::try_from((&job, &cancel))))
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<PendingScopeResolve>()
+                .try_insert(OperationState::Running);
+        }
+    }
+}
 
 #[derive(Clone)]
 pub(crate) struct FileJob {
@@ -32,17 +132,19 @@ impl FileJob {
             expected,
         }
     }
+}
 
-    pub(crate) fn execute(
-        &self,
-        deadline: Instant,
-        cancel: &CancelToken,
-    ) -> Result<Content, String> {
+impl TryFrom<(&FileJob, Instant, &CancelToken)> for Content {
+    type Error = String;
+
+    fn try_from(
+        (job, deadline, cancel): (&FileJob, Instant, &CancelToken),
+    ) -> Result<Self, String> {
         if cancel.is_canceled() {
             return Err("approval IO canceled before dispatch".into());
         }
-        let parent = self.path.parent().ok_or("approval file has no parent")?;
-        let name = self
+        let parent = job.path.parent().ok_or("approval file has no parent")?;
+        let name = job
             .path
             .file_name()
             .ok_or("approval file has no name")?
@@ -66,85 +168,73 @@ impl FileJob {
         if cancel.is_canceled() {
             return Err("approval IO canceled before file access".into());
         }
-        let original = BoundedFile::read_optional_regular(&self.path, Codec::LIMIT as u64)
+        let original = BoundedFile::read_optional_regular(&job.path, Codec::LIMIT as u64)
             .map_err(|e| e.to_string())?;
         let fingerprint = original.as_deref().map(Codec::fingerprint);
-        if let Some(bytes) = &self.bytes {
-            if fingerprint != self.expected {
+        if let Some(bytes) = &job.bytes {
+            if fingerprint != job.expected {
                 return Err("approval file changed before replacement write".into());
             }
-            AtomicFile::write(&self.path, bytes).map_err(|e| e.to_string())?;
+            AtomicFile::write(&job.path, bytes).map_err(|e| e.to_string())?;
             return Ok(Content::Written(Codec::fingerprint(bytes)));
         }
         let (records, fingerprint) = match original {
             Some(bytes) => (Vec::from(Codec::try_from(bytes.as_slice())?), fingerprint),
-            None => self.try_migrate_legacy()?.unwrap_or_default(),
+            None => {
+                if job.path.extension().and_then(|ext| ext.to_str()) == Some("ron") {
+                    let legacy = job.path.with_extension("json");
+                    match BoundedFile::read_optional_regular(&legacy, Codec::LIMIT as u64)
+                        .map_err(|e| e.to_string())?
+                    {
+                        Some(bytes) => match Codec::migrate_legacy_json(&bytes) {
+                            Ok((records, encoded)) => {
+                                AtomicFile::write(&job.path, &encoded)
+                                    .map_err(|e| e.to_string())?;
+                                let mut backup = legacy.as_os_str().to_os_string();
+                                backup.push(".migrated");
+                                let _ = std::fs::rename(&legacy, Path::new(&backup));
+                                (records, Some(Codec::fingerprint(&encoded)))
+                            }
+                            Err(_) => {
+                                tracing::warn!(
+                                    "failed to migrate legacy approvals {}; leaving legacy file untouched",
+                                    legacy.display()
+                                );
+                                Default::default()
+                            }
+                        },
+                        None => Default::default(),
+                    }
+                } else {
+                    Default::default()
+                }
+            }
         };
         Ok(Content::Read {
             records,
             fingerprint,
         })
     }
-
-    fn try_migrate_legacy(
-        &self,
-    ) -> Result<Option<(Vec<(String, String, String)>, Option<u64>)>, String> {
-        if self.path.extension().and_then(|ext| ext.to_str()) != Some("ron") {
-            return Ok(None);
-        }
-        let legacy = self.path.with_extension("json");
-        let Some(bytes) = BoundedFile::read_optional_regular(&legacy, Codec::LIMIT as u64)
-            .map_err(|e| e.to_string())?
-        else {
-            return Ok(None);
-        };
-        let Ok((records, encoded)) = Codec::migrate_legacy_json(&bytes) else {
-            tracing::warn!(
-                "failed to migrate legacy approvals {}; leaving legacy file untouched",
-                legacy.display()
-            );
-            return Ok(None);
-        };
-        AtomicFile::write(&self.path, &encoded).map_err(|e| e.to_string())?;
-        let mut backup = legacy.as_os_str().to_os_string();
-        backup.push(".migrated");
-        let _ = std::fs::rename(&legacy, Path::new(&backup));
-        Ok(Some((records, Some(Codec::fingerprint(&encoded)))))
-    }
-}
-
-impl Job for FileJob {
-    type Output = Result<Content, String>;
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        self.execute(Clock::real().now() + Duration::from_secs(2), cancel)
-    }
 }
 
 #[derive(Clone)]
 pub(crate) struct ScopeJob(pub(crate) PathBuf);
 
-impl ScopeJob {
-    pub(crate) fn execute(
-        &self,
-        cancel: &CancelToken,
-    ) -> Result<(Option<PathBuf>, Option<PathBuf>), String> {
+impl TryFrom<(&ScopeJob, &CancelToken)> for ResolvedScope {
+    type Error = String;
+
+    fn try_from((job, cancel): (&ScopeJob, &CancelToken)) -> Result<Self, String> {
         if cancel.is_canceled() {
             return Err("approval scope resolution canceled".into());
         }
-        let repository = vmux_git::worktree::CheckoutInfo::try_from(self.0.as_path())
+        let repository = vmux_git::worktree::CheckoutInfo::try_from(job.0.as_path())
             .ok()
             .map(|checkout| checkout.common_dir);
-        let directory = std::fs::canonicalize(&self.0).ok();
-        Ok((repository, directory))
-    }
-}
-
-impl Job for ScopeJob {
-    type Output = Result<(Option<PathBuf>, Option<PathBuf>), String>;
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        self.execute(cancel)
+        let directory = std::fs::canonicalize(&job.0).ok();
+        Ok(Self {
+            repository,
+            directory,
+        })
     }
 }
 
@@ -158,21 +248,21 @@ mod tests {
         let path = directory.path().join("approvals.ron");
         let original = b"(by_agent: {\"one\": {\"/scope\": [\"edit\"]}})\n";
         std::fs::write(&path, original).unwrap();
-        let Content::Read { fingerprint, .. } = FileJob::read(path.clone())
-            .execute(
-                Instant::now() + Duration::from_secs(2),
-                &CancelToken::none(),
-            )
-            .unwrap()
-        else {
+        let Content::Read { fingerprint, .. } = Content::try_from((
+            &FileJob::read(path.clone()),
+            Instant::now() + Duration::from_secs(2),
+            &CancelToken::none(),
+        ))
+        .unwrap() else {
             panic!("read returned no records");
         };
         let replacement = b"(by_agent: {\"other\": {\"/scope\": [\"run\"]}})\n";
         std::fs::write(&path, replacement).unwrap();
-        let result = FileJob::write(path.clone(), original.to_vec(), fingerprint).execute(
+        let result = Content::try_from((
+            &FileJob::write(path.clone(), original.to_vec(), fingerprint),
             Instant::now() + Duration::from_secs(2),
             &CancelToken::none(),
-        );
+        ));
         assert!(result.is_err());
         assert_eq!(std::fs::read(path).unwrap(), replacement);
     }
@@ -184,12 +274,12 @@ mod tests {
         let source = std::fs::File::create(&path).unwrap();
         source.set_len(16 * 1024 * 1024 + 1).unwrap();
         assert!(
-            FileJob::read(path.clone())
-                .execute(
-                    Instant::now() + Duration::from_secs(2),
-                    &CancelToken::none(),
-                )
-                .is_err()
+            Content::try_from((
+                &FileJob::read(path.clone()),
+                Instant::now() + Duration::from_secs(2),
+                &CancelToken::none(),
+            ))
+            .is_err()
         );
         assert_eq!(std::fs::metadata(path).unwrap().len(), 16 * 1024 * 1024 + 1);
     }
@@ -210,9 +300,12 @@ mod tests {
         lock.lock().unwrap();
         let start = Instant::now();
         assert!(
-            FileJob::read(path.clone())
-                .execute(start + Duration::from_millis(40), &CancelToken::none(),)
-                .is_err()
+            Content::try_from((
+                &FileJob::read(path.clone()),
+                start + Duration::from_millis(40),
+                &CancelToken::none(),
+            ))
+            .is_err()
         );
         assert!(start.elapsed() < Duration::from_secs(1));
         assert_eq!(std::fs::read(path).unwrap(), original);
@@ -227,12 +320,12 @@ mod tests {
         let Content::Read {
             records,
             fingerprint,
-        } = FileJob::read(canonical.clone())
-            .execute(
-                Instant::now() + Duration::from_secs(2),
-                &CancelToken::none(),
-            )
-            .unwrap()
+        } = Content::try_from((
+            &FileJob::read(canonical.clone()),
+            Instant::now() + Duration::from_secs(2),
+            &CancelToken::none(),
+        ))
+        .unwrap()
         else {
             panic!("expected read result");
         };

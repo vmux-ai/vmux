@@ -9,7 +9,6 @@ use std::time::Duration;
 
 use bevy_ecs::prelude::Resource;
 use vmux_ecs::{TokioRuntime, TokioTaskHandle};
-use vmux_job::Job;
 
 use crate::platform::{Host, SessionPlatform};
 
@@ -64,25 +63,51 @@ impl Source {
     }
 }
 
-impl Job for VideoServerStart {
-    type Output = io::Result<(VideoServerHandle, TokioTaskHandle)>;
+impl TryFrom<VideoServerStart> for (VideoServerHandle, TokioTaskHandle) {
+    type Error = io::Error;
 
-    fn run(self) -> Self::Output {
+    fn try_from(start: VideoServerStart) -> Result<Self, Self::Error> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let port = listener.local_addr()?.port();
         let files = Arc::new(Mutex::new(HashMap::new()));
         let shutdown = Arc::new(AtomicBool::new(false));
         let worker_files = Arc::clone(&files);
         let worker_shutdown = Arc::clone(&shutdown);
-        let worker_runtime = self.0.clone();
-        let join = self.0.handle.spawn_blocking(move || {
+        let worker_runtime = start.0.clone();
+        let join = start.0.handle.spawn_blocking(move || {
             for stream in listener.incoming().flatten() {
                 if worker_shutdown.load(Ordering::Acquire) {
                     break;
                 }
                 let files = Arc::clone(&worker_files);
                 worker_runtime.spawn_blocking(move || {
-                    let _ = Self::serve(stream, port, &files);
+                    let mut stream = stream;
+                    let _ = (|| -> io::Result<()> {
+                        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+                        stream.set_write_timeout(Some(Duration::from_secs(15)))?;
+                        let Some(request) = VideoRequest::read(&mut stream)? else {
+                            return Ok(());
+                        };
+                        if request.host != format!("127.0.0.1:{port}") {
+                            return VideoRequest::write_error(&mut stream, 403, "Forbidden");
+                        }
+                        if request.method != "GET" && request.method != "HEAD" {
+                            return VideoRequest::write_error(
+                                &mut stream,
+                                405,
+                                "Method Not Allowed",
+                            );
+                        }
+                        let source = files
+                            .lock()
+                            .unwrap_or_else(|error| error.into_inner())
+                            .get(request.target.strip_prefix('/').unwrap_or_default())
+                            .and_then(Weak::upgrade);
+                        let Some(source) = source else {
+                            return VideoRequest::write_error(&mut stream, 404, "Not Found");
+                        };
+                        request.write_response(&mut stream, &source)
+                    })();
                 });
             }
             drop(worker_runtime);
@@ -96,35 +121,6 @@ impl Job for VideoServerStart {
             },
             task,
         ))
-    }
-}
-
-impl VideoServerStart {
-    fn serve(
-        mut stream: TcpStream,
-        port: u16,
-        files: &Mutex<HashMap<String, Weak<RegisteredFile>>>,
-    ) -> io::Result<()> {
-        stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-        stream.set_write_timeout(Some(Duration::from_secs(15)))?;
-        let Some(request) = VideoRequest::read(&mut stream)? else {
-            return Ok(());
-        };
-        if request.host != format!("127.0.0.1:{port}") {
-            return VideoRequest::write_error(&mut stream, 403, "Forbidden");
-        }
-        if request.method != "GET" && request.method != "HEAD" {
-            return VideoRequest::write_error(&mut stream, 405, "Method Not Allowed");
-        }
-        let source = files
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .get(request.target.strip_prefix('/').unwrap_or_default())
-            .and_then(Weak::upgrade);
-        let Some(source) = source else {
-            return VideoRequest::write_error(&mut stream, 404, "Not Found");
-        };
-        request.write_response(&mut stream, &source)
     }
 }
 
@@ -350,7 +346,8 @@ mod tests {
         let path = directory.path().join("clip.mov");
         std::fs::write(&path, b"0123456789").unwrap();
         let runtime = TokioRuntime::new();
-        let (handle, task) = VideoServerStart(runtime).run().unwrap();
+        let (handle, task) =
+            <(VideoServerHandle, TokioTaskHandle)>::try_from(VideoServerStart(runtime)).unwrap();
         let server = VideoServer {
             state: Some(Ok(handle.clone())),
             task: Some(task),

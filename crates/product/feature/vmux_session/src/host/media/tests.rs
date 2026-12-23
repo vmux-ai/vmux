@@ -6,7 +6,13 @@ use hydration::AttachmentHydrator;
 #[test]
 fn video_paths_in_user_text_hydrate_without_modifying_the_prompt() {
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), ChatMediaPlugin));
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
+        ChatMediaPlugin,
+    ));
     let original = r"inspect /tmp/Screen\ Recording.mov";
     let webview = app.world_mut().spawn(SessionView).id();
     app.world_mut()
@@ -90,7 +96,13 @@ fn video_paths_in_user_text_hydrate_without_modifying_the_prompt() {
 #[test]
 fn media_projection_rejects_stale_results() {
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), ChatMediaPlugin));
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
+        ChatMediaPlugin,
+    ));
     let webview = app.world_mut().spawn(SessionView).id();
     app.world_mut()
         .trigger(ChatMediaQuery::new(webview, Some("old".into())));
@@ -136,20 +148,14 @@ fn media_projection_rejects_stale_results() {
             .0
             .loading
     );
-    let stale_task = IoTaskPool::get().spawn(async move {
-        ChatMediaEntries {
+    app.world_mut().spawn((
+        ChatMediaListTask { webview },
+        ChatMediaListOutcome(ChatMediaEntries {
             request_id: stale,
             query: "old".into(),
             entries: Vec::new(),
-        }
-    });
-    while !stale_task.is_finished() {
-        std::thread::yield_now();
-    }
-    app.world_mut().spawn(ChatMediaListTask {
-        webview,
-        task: stale_task,
-    });
+        }),
+    ));
     app.update();
     assert_eq!(
         app.world()
@@ -160,20 +166,14 @@ fn media_projection_rejects_stale_results() {
             .name,
         "old.rs"
     );
-    let current_task = IoTaskPool::get().spawn(async move {
-        ChatMediaEntries {
+    app.world_mut().spawn((
+        ChatMediaListTask { webview },
+        ChatMediaListOutcome(ChatMediaEntries {
             request_id: current,
             query: "new".into(),
             entries: Vec::new(),
-        }
-    });
-    while !current_task.is_finished() {
-        std::thread::yield_now();
-    }
-    app.world_mut().spawn(ChatMediaListTask {
-        webview,
-        task: current_task,
-    });
+        }),
+    ));
     app.update();
     assert!(
         app.world()
@@ -201,11 +201,11 @@ fn project_file_query_lists_source_files_for_bare_and_typed_mentions() {
     std::fs::write(root.join("src/main.rs"), "fn main() {}").unwrap();
     std::fs::write(root.join("docs/readme.md"), "docs").unwrap();
 
-    let all = ComposerFileQuery::new(1, root.clone(), String::new()).run();
+    let all = ComposerFileQuery::new(1, root.clone(), String::new()).execute();
     assert!(all.entries.iter().any(|entry| entry.name == "main.rs"));
     assert!(all.entries.iter().any(|entry| entry.name == "readme.md"));
 
-    let matched = ComposerFileQuery::new(2, root.clone(), "main".to_string()).run();
+    let matched = ComposerFileQuery::new(2, root.clone(), "main".to_string()).execute();
     assert_eq!(matched.entries[0].name, "main.rs");
     assert_eq!(matched.entries[0].parent, "src");
     assert_eq!(matched.entries[0].display_path(), "src/main.rs");
@@ -215,7 +215,13 @@ fn project_file_query_lists_source_files_for_bare_and_typed_mentions() {
 #[test]
 fn closing_the_file_selector_clears_its_projection() {
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), ChatMediaPlugin));
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
+        ChatMediaPlugin,
+    ));
     let webview = app.world_mut().spawn(SessionView).id();
     app.world_mut()
         .trigger(ChatMediaQuery::new(webview, Some(String::new())));
@@ -242,7 +248,13 @@ fn closing_the_file_selector_clears_its_projection() {
 #[test]
 fn attachment_projection_deduplicates_requests_and_hydrates_every_surface() {
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), ChatMediaPlugin));
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
+        ChatMediaPlugin,
+    ));
     let image = ChatAttachment {
         path: "/tmp/image.png".into(),
         name: "image.png".into(),
@@ -339,7 +351,13 @@ fn attachment_projection_deduplicates_requests_and_hydrates_every_surface() {
 #[test]
 fn attachment_projection_removes_selected_paths() {
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), ChatMediaPlugin));
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
+        ChatMediaPlugin,
+    ));
     let webview = app.world_mut().spawn(SessionView).id();
     app.world_mut().trigger(ApplySelectedAttachments {
         webview,
@@ -384,7 +402,7 @@ fn media_query_paths_decode_percent_escapes() {
     std::fs::write(root.join("Pictures/My Image%.png"), "png").unwrap();
 
     let matched =
-        ComposerFileQuery::new(1, root.clone(), "Pictures/My%20Image%25.png".to_string()).run();
+        ComposerFileQuery::new(1, root.clone(), "Pictures/My%20Image%25.png".to_string()).execute();
     assert_eq!(matched.entries.len(), 1);
     assert_eq!(matched.entries[0].name, "My Image%.png");
     assert_eq!(matched.entries[0].parent, "Pictures");
@@ -409,7 +427,7 @@ fn media_thumbnail_is_small_png_data_url() {
     let thumbnail = image::load_from_memory(&bytes).unwrap();
     assert_eq!(
         thumbnail.width().max(thumbnail.height()),
-        ChatAttachmentTask::THUMBNAIL_MAX_EDGE,
+        crate::MediaThumbnail::MAX_EDGE,
         "a preview is bounded by the edge the composer and the transcript draw it at"
     );
 }

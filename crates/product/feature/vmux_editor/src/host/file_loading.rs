@@ -6,12 +6,14 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::event::FileEncoding;
 use vmux_ecs::{JobWake, Operation, OperationState, OperationTarget};
-use vmux_job::{JobPlugin, JobRequest, JobResult, JobSet};
+use vmux_job::{BlockingTaskFailed, BlockingTaskRunning, JobSet};
 
 use super::edit::highlight_cache::HighlightCache;
 use super::editor::{Editor, FileView};
 use super::explorer::OutlineDirty;
-use super::file_jobs::{Bytes, Directory, Inspect};
+use super::file_jobs::{
+    Bytes, BytesOutcome, Directory, DirectoryOutcome, FileJobsPlugin, Inspect, InspectOutcome,
+};
 use super::file_lifecycle::{
     EditorFileLoadedSet, FileBuffer, FileChangesSet, FileDir, ForcedEncoding, LoadFailure,
     MissingFileView,
@@ -27,28 +29,23 @@ pub(super) struct FileLoadingPlugin;
 
 impl Plugin for FileLoadingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            vmux_runner::WinitWakePlugin,
-            JobPlugin::<Inspect>::default(),
-            JobPlugin::<Directory>::default(),
-            JobPlugin::<Bytes>::default(),
-        ))
-        .add_message::<Failed>()
-        .add_systems(
-            Update,
-            (cancel, accept)
-                .chain()
-                .after(FileChangesSet)
-                .before(JobSet::Submit),
-        )
-        .add_systems(
-            Update,
-            (inspected, classify, prepare, listed, read, loaded, failed)
-                .chain()
-                .in_set(JobSet::Apply)
-                .in_set(EditorFileLoadedSet),
-        )
-        .add_systems(PostUpdate, cancel.before(JobSet::Cleanup));
+        app.add_plugins((vmux_runner::WinitWakePlugin, FileJobsPlugin))
+            .add_message::<Failed>()
+            .add_systems(
+                Update,
+                (cancel, accept)
+                    .chain()
+                    .after(FileChangesSet)
+                    .before(JobSet::Submit),
+            )
+            .add_systems(
+                Update,
+                (inspected, classify, prepare, listed, read, loaded, failed)
+                    .chain()
+                    .in_set(JobSet::Apply)
+                    .in_set(EditorFileLoadedSet),
+            )
+            .add_systems(PostUpdate, cancel.before(JobSet::Cleanup));
     }
 }
 
@@ -194,14 +191,26 @@ fn accept(
             Operation::bundle("editor.file.inspect").unwrap(),
             Name::new("Inspect editor file"),
             ChildOf(operation),
-            JobRequest(Inspect { path: path.clone() }),
+            Inspect { path: path.clone() },
         ));
         commands.entity(entity).insert(FileLoadTask { operation });
     }
 }
 
+type RunningFileJobs<'w, 's> = Query<
+    'w,
+    's,
+    &'static ChildOf,
+    Or<(
+        With<BlockingTaskRunning<InspectOutcome>>,
+        With<BlockingTaskRunning<DirectoryOutcome>>,
+        With<BlockingTaskRunning<BytesOutcome>>,
+    )>,
+>;
+
 fn cancel(
     operations: Query<(Entity, &OperationState, Option<&OperationTarget>), With<Load>>,
+    running: RunningFileJobs,
     loads: Loads,
     mut commands: Commands,
 ) {
@@ -230,27 +239,41 @@ fn cancel(
             }
             commands.entity(target.entity()).remove::<FileLoadTask>();
         }
+        if running.iter().any(|parent| parent.parent() == operation) {
+            commands.entity(operation).insert(OperationState::Canceled);
+            continue;
+        }
         commands.entity(operation).despawn();
     }
 }
 
-fn inspected(
-    jobs: Query<(Entity, &JobResult<Inspect>, &ChildOf)>,
-    loads: Loads,
-    mut commands: Commands,
-) {
-    for (job, result, parent) in &jobs {
+type BlockingOutcome<'w, 's, O> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Option<&'static O>,
+        Option<&'static BlockingTaskFailed<O>>,
+        &'static ChildOf,
+    ),
+    Or<(With<O>, With<BlockingTaskFailed<O>>)>,
+>;
+
+fn inspected(jobs: BlockingOutcome<InspectOutcome>, loads: Loads, mut commands: Commands) {
+    for (job, outcome, failed, parent) in &jobs {
         let operation = parent.parent();
         commands.entity(job).despawn();
         if loads.current(operation).is_none() {
             continue;
         }
-        let metadata = match &result.0 {
-            Ok(result) => result.as_ref().cloned().map_err(|error| error.to_string()),
-            Err(error) => Err(error.clone()),
+        let metadata = match (outcome, failed) {
+            (Some(outcome), _) => outcome.0.as_ref().cloned().map_err(|e| e.to_string()),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
         };
         commands.entity(operation).insert(Metadata(metadata));
-        if matches!(&result.0, Ok(Err(error)) if error.kind() == std::io::ErrorKind::NotFound) {
+        if matches!(outcome, Some(InspectOutcome(Err(e))) if e.kind() == std::io::ErrorKind::NotFound)
+        {
             commands.entity(operation).insert(Missing);
         }
     }
@@ -271,9 +294,9 @@ fn classify(
                 Operation::bundle("editor.file.directory").unwrap(),
                 Name::new("Read editor directory"),
                 ChildOf(operation),
-                JobRequest(Directory {
+                Directory {
                     path: path.to_path_buf(),
-                }),
+                },
             ));
             commands.entity(operation).remove::<Metadata>();
             if let Some(wake) = &wake {
@@ -349,10 +372,10 @@ fn prepare(
             Operation::bundle("editor.file.bytes").unwrap(),
             Name::new("Read editor file bytes"),
             ChildOf(operation),
-            JobRequest(Bytes {
+            Bytes {
                 path: path.to_path_buf(),
                 maximum: Highlighter::MAX_VIEW_BYTES,
-            }),
+            },
         ));
         if let Some(wake) = &wake {
             let _ = catch_unwind(AssertUnwindSafe(|| wake.0.wake_by_ref()));
@@ -361,29 +384,30 @@ fn prepare(
 }
 
 fn listed(
-    jobs: Query<(Entity, &JobResult<Directory>, &ChildOf)>,
+    jobs: BlockingOutcome<DirectoryOutcome>,
     loads: Loads,
     mut failures: MessageWriter<Failed>,
     mut commands: Commands,
 ) {
-    for (job, result, parent) in &jobs {
+    for (job, outcome, failed, parent) in &jobs {
         let operation = parent.parent();
         commands.entity(job).despawn();
         let Some((view, _, _)) = loads.current(operation) else {
             continue;
         };
-        let mut entries = match &result.0 {
-            Ok(Ok(entries)) => entries.clone(),
-            Ok(Err(_)) => Vec::new(),
-            Err(error) => {
+        let mut entries = match (outcome, failed) {
+            (Some(DirectoryOutcome(Ok(entries))), _) => entries.clone(),
+            (Some(DirectoryOutcome(Err(_))), _) => Vec::new(),
+            (None, Some(failed)) => {
                 failures.write(Failed {
                     operation,
                     reason: LoadFailure::Fatal,
-                    message: error.clone(),
+                    message: failed.error.to_string(),
                     missing: false,
                 });
                 continue;
             }
+            (None, None) => continue,
         };
         entries.sort_by(|left, right| {
             right
@@ -400,25 +424,26 @@ fn listed(
 }
 
 fn read(
-    jobs: Query<(Entity, &JobResult<Bytes>, &ChildOf)>,
+    jobs: BlockingOutcome<BytesOutcome>,
     loads: Loads,
     mut failures: MessageWriter<Failed>,
     mut commands: Commands,
 ) {
-    for (job, result, parent) in &jobs {
+    for (job, outcome, failed, parent) in &jobs {
         let operation = parent.parent();
         commands.entity(job).despawn();
         let Some((_, path, encoding)) = loads.current(operation) else {
             continue;
         };
-        let bytes = match &result.0 {
-            Ok(result) => result.as_ref().map_err(|error| error.to_string()),
-            Err(error) => Err(error.clone()),
+        let bytes = match (outcome, failed) {
+            (Some(outcome), _) => outcome.0.as_ref().map_err(|error| error.to_string()),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
         };
         let bytes = match bytes {
             Ok(bytes) => bytes,
             Err(error) => {
-                let missing = matches!(&result.0, Ok(Err(error)) if error.kind() == std::io::ErrorKind::NotFound);
+                let missing = matches!(outcome, Some(BytesOutcome(Err(error))) if error.kind() == std::io::ErrorKind::NotFound);
                 failures.write(Failed {
                     operation,
                     reason: LoadFailure::Fatal,

@@ -173,6 +173,8 @@ fn acp_history_loading_waits_for_protocol_replay() {
         bevy_app::TaskPoolPlugin::default(),
         bevy_time::TimePlugin,
         vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
         vmux_session::provider::ProviderPlugin,
         vmux_session::history::HistoryPlugin,
     ))
@@ -221,7 +223,7 @@ fn acp_history_loading_waits_for_protocol_replay() {
     assert!(app.world().entity(session).contains::<TranscriptLoading>());
     assert!(
         app.world_mut()
-            .query::<&ConversationLoadTask>()
+            .query::<&ConversationLoadRevision>()
             .iter(app.world())
             .next()
             .is_none()

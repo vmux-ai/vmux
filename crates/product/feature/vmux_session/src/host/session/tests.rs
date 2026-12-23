@@ -19,7 +19,12 @@ impl StartFixture {
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             (EcsTimePlugin, UiIpcPlugin, AgentRequestDispatchPlugin),
             (RegistryPlugin, vmux_command::CommandRuntimePlugin),
-            (crate::QueuePlugin, OperationPlugin, ChatHostPlugin),
+            (
+                crate::QueuePlugin,
+                OperationPlugin,
+                vmux_job::JobsPlugin,
+                ChatHostPlugin,
+            ),
         ))
         .add_message::<CreateRequest>()
         .add_message::<PageOpenRequest>();

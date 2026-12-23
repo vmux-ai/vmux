@@ -43,10 +43,10 @@ use super::catalog::{
 use super::history::HistoryReadPlugin;
 use super::import::{ImportPlugin, ProviderResumeStatus};
 use super::state::{
-    ConversationCursor, ConversationFile, ConversationLoadPending, ConversationLoadTask,
-    ConversationRefreshRequested, ConversationRevision, ConversationSourceScope,
-    FailedConversationReadRequested, NativeReaders, Runtime, ScanRequested, ScanTask, SourceKind,
-    SourceWatch,
+    ConversationCursor, ConversationFile, ConversationLoadPending, ConversationLoadRevision,
+    ConversationReadOutcome, ConversationRefreshRequested, ConversationRevision,
+    ConversationSourceScope, FailedConversationReadRequested, NativeReaders, Runtime,
+    ScanRequested, ScanTask, SourceKind, SourceWatch,
 };
 use super::watch_state::{
     ConversationTarget, ConversationWatch, ProviderConversationChanged, SourceChange,
@@ -336,6 +336,8 @@ impl CatalogFixture {
             bevy_app::TaskPoolPlugin::default(),
             bevy_time::TimePlugin,
             vmux_ecs::time::TimePlugin,
+            vmux_ecs::OperationPlugin,
+            vmux_job::JobsPlugin,
             vmux_session::provider::ProviderPlugin,
             vmux_session::history::HistoryPlugin,
         ))

@@ -4,8 +4,6 @@ use std::path::{Path, PathBuf};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::watch::{FileWatch, FileWatchEventKind, FileWatchPlugin, FileWatchSet, WatchMode};
-#[cfg(test)]
-use vmux_job::Job;
 use vmux_path::PathIdentity;
 #[cfg(test)]
 use vmux_session::history::FileFacts;
@@ -145,15 +143,14 @@ impl ConversationSource {
         hint: Option<PathBuf>,
         known: Option<FileFacts>,
     ) -> Result<conversation::ReadResult, String> {
-        history::ConversationReadJob {
+        conversation::ReadResult::try_from(history::ConversationReadJob {
             source: self,
             paths: paths.clone(),
             cursor,
             native,
             hint,
             known,
-        }
-        .run()
+        })
     }
 }
 
