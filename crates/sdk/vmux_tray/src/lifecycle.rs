@@ -14,9 +14,27 @@ pub(crate) struct LifecyclePlugin;
 
 impl Plugin for LifecyclePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, create.in_set(TraySet::Create))
-            .add_systems(Update, update.in_set(TraySet::Update))
-            .add_systems(Update, remove.in_set(TraySet::Remove));
+        app.add_systems(
+            Update,
+            create
+                .pipe(record_actions)
+                .in_set(TraySet::Create)
+                .run_if(on_message::<CreateTrayRequest>),
+        )
+        .add_systems(
+            Update,
+            update
+                .pipe(record_actions)
+                .in_set(TraySet::Update)
+                .run_if(on_message::<UpdateTrayRequest>),
+        )
+        .add_systems(
+            Update,
+            remove
+                .pipe(record_actions)
+                .in_set(TraySet::Remove)
+                .run_if(on_message::<RemoveTrayRequest>),
+        );
     }
 }
 
@@ -24,9 +42,9 @@ fn create(
     mut commands: Commands,
     mut requests: MessageReader<CreateTrayRequest>,
     backend: Res<TrayBackend>,
-    mut recorded: ResMut<TrayRecordedActions>,
     mut existing: Query<(Entity, &mut TrayIcon, Option<&mut TrayHandleGuard>)>,
-) {
+) -> Vec<TrayRecordedAction> {
+    let mut actions = Vec::new();
     let mut pending: HashMap<TrayId, (Entity, TrayIcon, Option<NativeTrayHandle>)> = HashMap::new();
     for request in requests.read() {
         let Ok(next_icon) = TrayIcon::try_from(request) else {
@@ -38,7 +56,7 @@ fn create(
         {
             *icon = next_icon;
             match *backend {
-                TrayBackend::Headless => recorded.actions.push(TrayRecordedAction::Update {
+                TrayBackend::Headless => actions.push(TrayRecordedAction::Update {
                     id: icon.id.clone(),
                     tooltip: icon.tooltip.clone(),
                     title: icon.title.clone(),
@@ -63,7 +81,7 @@ fn create(
         if let Some((_, icon, handle)) = pending.get_mut(&next_icon.id) {
             *icon = next_icon;
             match *backend {
-                TrayBackend::Headless => recorded.actions.push(TrayRecordedAction::Update {
+                TrayBackend::Headless => actions.push(TrayRecordedAction::Update {
                     id: icon.id.clone(),
                     tooltip: icon.tooltip.clone(),
                     title: icon.title.clone(),
@@ -83,7 +101,7 @@ fn create(
         }
         let native = match *backend {
             TrayBackend::Headless => {
-                recorded.actions.push(TrayRecordedAction::Create {
+                actions.push(TrayRecordedAction::Create {
                     id: next_icon.id.clone(),
                     tooltip: next_icon.tooltip.clone(),
                     title: next_icon.title.clone(),
@@ -107,14 +125,15 @@ fn create(
             });
         }
     }
+    actions
 }
 
 fn update(
     mut requests: MessageReader<UpdateTrayRequest>,
     backend: Res<TrayBackend>,
-    mut recorded: ResMut<TrayRecordedActions>,
     mut trays: Query<(&mut TrayIcon, Option<&mut TrayHandleGuard>)>,
-) {
+) -> Vec<TrayRecordedAction> {
+    let mut actions = Vec::new();
     for request in requests.read() {
         let Some((mut icon, guard)) = trays.iter_mut().find(|(icon, _)| icon.id == request.id)
         else {
@@ -133,7 +152,7 @@ fn update(
             icon.menu.clone_from(menu);
         }
         match *backend {
-            TrayBackend::Headless => recorded.actions.push(TrayRecordedAction::Update {
+            TrayBackend::Headless => actions.push(TrayRecordedAction::Update {
                 id: icon.id.clone(),
                 tooltip: icon.tooltip.clone(),
                 title: icon.title.clone(),
@@ -150,15 +169,16 @@ fn update(
             }
         }
     }
+    actions
 }
 
 fn remove(
     mut commands: Commands,
     mut requests: MessageReader<RemoveTrayRequest>,
     backend: Res<TrayBackend>,
-    mut recorded: ResMut<TrayRecordedActions>,
     trays: Query<(Entity, &TrayIcon)>,
-) {
+) -> Vec<TrayRecordedAction> {
+    let mut actions = Vec::new();
     let mut removed_entities = HashSet::new();
     for request in requests.read() {
         for (entity, icon) in &trays {
@@ -167,10 +187,18 @@ fn remove(
             }
             commands.entity(entity).despawn();
             if *backend == TrayBackend::Headless {
-                recorded.actions.push(TrayRecordedAction::Remove {
+                actions.push(TrayRecordedAction::Remove {
                     id: icon.id.clone(),
                 });
             }
         }
     }
+    actions
+}
+
+fn record_actions(
+    In(actions): In<Vec<TrayRecordedAction>>,
+    mut recorded: ResMut<TrayRecordedActions>,
+) {
+    recorded.actions.extend(actions);
 }

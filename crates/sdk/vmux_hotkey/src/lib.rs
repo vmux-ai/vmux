@@ -37,9 +37,25 @@ impl Plugin for HotkeyPlugin {
                 )
                     .chain(),
             )
-            .add_systems(Update, unregister.in_set(HotkeySet::Unregister))
-            .add_systems(Update, register.in_set(HotkeySet::Register))
-            .add_systems(Update, dispatch_injected.in_set(HotkeySet::Dispatch));
+            .add_systems(
+                Update,
+                unregister
+                    .in_set(HotkeySet::Unregister)
+                    .run_if(on_message::<UnregisterHotkeyRequest>),
+            )
+            .add_systems(
+                Update,
+                register
+                    .pipe(apply_registrations)
+                    .in_set(HotkeySet::Register)
+                    .run_if(on_message::<RegisterHotkeyRequest>),
+            )
+            .add_systems(
+                Update,
+                dispatch_injected
+                    .in_set(HotkeySet::Dispatch)
+                    .run_if(on_message::<InjectHotkeyPress>),
+            );
     }
 }
 
@@ -59,9 +75,6 @@ fn unregister(
     registrations: Query<(Entity, &HotkeyRegistration)>,
 ) {
     let ids: HashSet<&HotkeyId> = requests.read().map(|request| &request.id).collect();
-    if ids.is_empty() {
-        return;
-    }
     for (entity, registration) in &registrations {
         if ids.contains(&registration.id) {
             commands.entity(entity).despawn();
@@ -70,13 +83,11 @@ fn unregister(
 }
 
 fn register(
-    mut commands: Commands,
     backend: Res<HotkeyBackend>,
     mut sequence: ResMut<HotkeySequence>,
     mut requests: MessageReader<RegisterHotkeyRequest>,
     registrations: Query<&HotkeyRegistration>,
-    mut failures: MessageWriter<HotkeyRegistrationFailed>,
-) {
+) -> Vec<Result<(HotkeyRegistration, HotkeyHandleGuard), HotkeyRegistrationFailed>> {
     let mut active_ids = HashSet::new();
     let mut active_chords = HashSet::new();
     for registration in &registrations {
@@ -84,29 +95,30 @@ fn register(
         active_chords.insert(registration.chord);
     }
 
+    let mut outcomes = Vec::new();
     for request in requests.read() {
         if request.id.0.trim().is_empty() {
-            failures.write(HotkeyRegistrationFailed {
+            outcomes.push(Err(HotkeyRegistrationFailed {
                 id: request.id.clone(),
                 chord: request.chord,
                 reason: "hotkey id must not be empty".to_string(),
-            });
+            }));
             continue;
         }
         if active_ids.contains(&request.id) {
-            failures.write(HotkeyRegistrationFailed {
+            outcomes.push(Err(HotkeyRegistrationFailed {
                 id: request.id.clone(),
                 chord: request.chord,
                 reason: format!("hotkey id `{}` is already registered", request.id),
-            });
+            }));
             continue;
         }
         if active_chords.contains(&request.chord) {
-            failures.write(HotkeyRegistrationFailed {
+            outcomes.push(Err(HotkeyRegistrationFailed {
                 id: request.id.clone(),
                 chord: request.chord,
                 reason: format!("hotkey chord `{}` is already registered", request.chord),
-            });
+            }));
             continue;
         }
 
@@ -122,22 +134,41 @@ fn register(
             Ok(guard) => {
                 active_ids.insert(request.id.clone());
                 active_chords.insert(request.chord);
-                commands.spawn((
+                outcomes.push(Ok((
                     HotkeyRegistration {
                         id: request.id.clone(),
                         chord: request.chord,
                         active: true,
                     },
-                    Active,
                     guard,
-                ));
+                )));
             }
             Err(reason) => {
-                failures.write(HotkeyRegistrationFailed {
+                outcomes.push(Err(HotkeyRegistrationFailed {
                     id: request.id.clone(),
                     chord: request.chord,
                     reason,
-                });
+                }));
+            }
+        }
+    }
+    outcomes
+}
+
+fn apply_registrations(
+    In(outcomes): In<
+        Vec<Result<(HotkeyRegistration, HotkeyHandleGuard), HotkeyRegistrationFailed>>,
+    >,
+    mut commands: Commands,
+    mut failures: MessageWriter<HotkeyRegistrationFailed>,
+) {
+    for outcome in outcomes {
+        match outcome {
+            Ok((registration, guard)) => {
+                commands.spawn((registration, Active, guard));
+            }
+            Err(failure) => {
+                failures.write(failure);
             }
         }
     }

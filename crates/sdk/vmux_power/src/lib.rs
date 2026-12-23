@@ -20,14 +20,24 @@ impl Plugin for PowerPlugin {
             .add_message::<ScreenLocked>()
             .add_message::<ScreenUnlocked>()
             .configure_sets(Update, (PowerSet::Poll, PowerSet::SyncBlockers).chain())
-            .add_systems(Startup, read_initial)
+            .add_systems(Startup, sample_state.pipe(apply_state))
             .add_systems(
                 Update,
-                (refresh_state, drain_lifecycle).in_set(PowerSet::Poll),
+                (
+                    sample_state
+                        .pipe(apply_state)
+                        .run_if(on_message::<RefreshPowerStateRequest>),
+                    drain_lifecycle.run_if(resource_exists::<MockPowerBackend>),
+                )
+                    .in_set(PowerSet::Poll),
             )
             .add_systems(
                 Update,
-                (acquire_blockers, release_blockers).in_set(PowerSet::SyncBlockers),
+                (
+                    acquire_blockers.run_if(any_with_component::<SleepBlocker>),
+                    release_blockers.run_if(any_with_component::<SleepAssertionGuard>),
+                )
+                    .in_set(PowerSet::SyncBlockers),
             );
     }
 }
@@ -123,38 +133,18 @@ pub struct MockPowerBackend {
     pub released: Arc<Mutex<Vec<u64>>>,
 }
 
-fn read_initial(
-    mut state: ResMut<PowerState>,
-    mock: Option<Res<MockPowerBackend>>,
-    mut updated: MessageWriter<PowerStateUpdated>,
-) {
-    let next = match mock {
+fn sample_state(mock: Option<Res<MockPowerBackend>>) -> PowerState {
+    match mock {
         Some(backend) => backend.snapshot.clone(),
         None => Host::read_state(),
-    };
-    if next != *state {
-        let previous = state.clone();
-        *state = next.clone();
-        updated.write(PowerStateUpdated {
-            previous,
-            current: next,
-        });
     }
 }
 
-fn refresh_state(
-    mut requests: MessageReader<RefreshPowerStateRequest>,
+fn apply_state(
+    In(next): In<PowerState>,
     mut state: ResMut<PowerState>,
-    mock: Option<Res<MockPowerBackend>>,
     mut updated: MessageWriter<PowerStateUpdated>,
 ) {
-    if requests.read().count() == 0 {
-        return;
-    }
-    let next = match mock {
-        Some(backend) => backend.snapshot.clone(),
-        None => Host::read_state(),
-    };
     if next != *state {
         let previous = state.clone();
         *state = next.clone();
@@ -166,15 +156,12 @@ fn refresh_state(
 }
 
 fn drain_lifecycle(
-    mock: Option<ResMut<MockPowerBackend>>,
+    mut backend: ResMut<MockPowerBackend>,
     mut will_sleep: MessageWriter<SystemWillSleep>,
     mut did_wake: MessageWriter<SystemDidWake>,
     mut screen_locked: MessageWriter<ScreenLocked>,
     mut screen_unlocked: MessageWriter<ScreenUnlocked>,
 ) {
-    let Some(mut backend) = mock else {
-        return;
-    };
     for _ in 0..std::mem::take(&mut backend.pending_will_sleep) {
         will_sleep.write(SystemWillSleep);
     }

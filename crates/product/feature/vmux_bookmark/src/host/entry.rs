@@ -16,21 +16,30 @@ impl Plugin for EntryPlugin {
         app.add_systems(
             Update,
             (
-                toggle,
+                toggle.run_if(on_message::<ToggleForUrlRequest>),
                 ApplyDeferred,
-                add,
+                add.run_if(on_message::<AddRequest>),
                 ApplyDeferred,
-                remove,
+                remove.run_if(on_message::<RemoveRequest>),
                 ApplyDeferred,
-                rename,
-                move_item,
-                move_pin,
-                reorder_pin,
+                rename.run_if(on_message::<RenameRequest>),
+                move_item.run_if(on_message::<MoveRequest>),
+                move_pin.run_if(on_message::<MovePinRequest>),
+                reorder_pin.run_if(on_message::<ReorderPinRequest>),
             )
                 .chain()
                 .in_set(EntryPhase),
         )
-        .add_systems(Update, (pin, pin_url, unpin).chain().in_set(PinPhase));
+        .add_systems(
+            Update,
+            (
+                pin.run_if(on_message::<PinRequest>),
+                pin_url.run_if(on_message::<PinUrlRequest>),
+                unpin.run_if(on_message::<UnpinRequest>),
+            )
+                .chain()
+                .in_set(PinPhase),
+        );
     }
 }
 
@@ -248,9 +257,6 @@ fn reorder_pin(
     mut commands: Commands,
 ) {
     let requests: Vec<_> = reader.read().cloned().collect();
-    if requests.is_empty() {
-        return;
-    }
     let mut pins = pin_orders
         .iter()
         .map(|(entity, uuid, order)| (entity, uuid.0.clone(), order.0))

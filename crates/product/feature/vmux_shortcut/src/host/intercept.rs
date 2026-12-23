@@ -22,9 +22,15 @@ impl Plugin for ShortcutInterceptPlugin {
                 Update,
                 sync_capture
                     .in_set(ShortcutCaptureSet)
-                    .after(ComputeFocusSet),
+                    .after(ComputeFocusSet)
+                    .run_if(any_with_component::<ShortcutCapture>),
             )
-            .add_systems(Update, capture_native_keys.in_set(DomainSet::Domain));
+            .add_systems(
+                Update,
+                capture_native_keys
+                    .in_set(DomainSet::Domain)
+                    .run_if(on_message::<NativeKeyInput>),
+            );
     }
 }
 

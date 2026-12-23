@@ -21,7 +21,14 @@ impl Plugin for VaultToolPlugin {
             .add_message::<ToolQueryRequest>()
             .add_message::<ToolQueryHandled>()
             .add_message::<ServiceRequest>()
-            .add_systems(Update, (status, open).in_set(ToolDispatchSet));
+            .add_systems(
+                Update,
+                (
+                    status.run_if(any_with_component::<VaultStatusTool>),
+                    open.run_if(any_with_component::<OpenVaultTool>),
+                )
+                    .in_set(ToolDispatchSet),
+            );
     }
 }
 

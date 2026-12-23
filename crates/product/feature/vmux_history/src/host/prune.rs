@@ -14,8 +14,10 @@ struct NextPruneAt(i64);
 
 impl Plugin for HistoryPrunePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<NextPruneAt>()
-            .add_systems(Update, sweep);
+        app.init_resource::<NextPruneAt>().add_systems(
+            Update,
+            sweep.run_if(any_with_component::<Visit>.or_else(any_with_component::<Url>)),
+        );
     }
 }
 
@@ -26,11 +28,7 @@ fn sweep(
     urls: Query<(Entity, &LastVisitedAt), With<Url>>,
 ) {
     let now = UnixMillis::now().0;
-    if next_prune.0 == 0 {
-        if visits.is_empty() && urls.is_empty() {
-            return;
-        }
-    } else if now < next_prune.0 {
+    if next_prune.0 != 0 && now < next_prune.0 {
         return;
     }
     next_prune.0 = now.saturating_add(HistoryPrunePlugin::INTERVAL_MS);

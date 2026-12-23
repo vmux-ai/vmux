@@ -43,7 +43,10 @@ impl Plugin for HistoryQueryPlugin {
             Update,
             broadcast_changed.after(super::spawn::HistoryWriteSet),
         )
-        .add_systems(PostUpdate, publish_pages);
+        .add_systems(
+            PostUpdate,
+            publish_pages.run_if(any_with_component::<HistoryPageState>),
+        );
     }
 }
 

@@ -17,8 +17,20 @@ pub(crate) struct DispatchPlugin;
 
 impl Plugin for DispatchPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, admit.in_set(NotifySet::Admit))
-            .add_systems(Update, collect.in_set(NotifySet::Collect));
+        app.add_systems(
+            Update,
+            admit
+                .pipe(apply_deliveries)
+                .in_set(NotifySet::Admit)
+                .run_if(on_message::<ShowNotificationRequest>),
+        )
+        .add_systems(
+            Update,
+            collect
+                .pipe(apply_deliveries)
+                .in_set(NotifySet::Collect)
+                .run_if(any_with_component::<JobResult<DeliverNotificationJob>>),
+        );
     }
 }
 
@@ -76,7 +88,6 @@ type CompletedDeliveries<'w, 's> = Query<
     ),
 >;
 
-#[allow(clippy::too_many_arguments)]
 fn admit(
     mut commands: Commands,
     mut requests: MessageReader<ShowNotificationRequest>,
@@ -84,46 +95,31 @@ fn admit(
     backend: Res<NotificationBackend>,
     mut dry_run: ResMut<NotificationDryRunLog>,
     existing: ExistingNotifications,
-    mut delivered: MessageWriter<NotificationDelivered>,
-    mut failed: MessageWriter<NotificationFailed>,
-) {
+) -> Vec<Result<ActiveNotification, NotificationFailed>> {
     let mut known_ids: HashSet<NotificationId> = existing.iter().copied().collect();
+    let mut outcomes = Vec::new();
     for request in requests.read() {
         if permission.status == NotificationPermission::Denied {
-            let reason = "notification permission denied".to_string();
-            failed.write(NotificationFailed {
+            outcomes.push(Err(NotificationFailed {
                 id: request.id,
-                reason: reason.clone(),
-            });
-            commands.trigger(NotificationFailed {
-                id: request.id,
-                reason,
-            });
+                reason: "notification permission denied".to_string(),
+            }));
             continue;
         }
         if known_ids.contains(&request.id) {
-            let reason = "duplicate active notification id".to_string();
-            failed.write(NotificationFailed {
+            outcomes.push(Err(NotificationFailed {
                 id: request.id,
-                reason: reason.clone(),
-            });
-            commands.trigger(NotificationFailed {
-                id: request.id,
-                reason,
-            });
+                reason: "duplicate active notification id".to_string(),
+            }));
             continue;
         }
         let validated = match ActiveNotification::try_from(request) {
             Ok(notification) => notification,
             Err(reason) => {
-                failed.write(NotificationFailed {
-                    id: request.id,
-                    reason: reason.clone(),
-                });
-                commands.trigger(NotificationFailed {
+                outcomes.push(Err(NotificationFailed {
                     id: request.id,
                     reason,
-                });
+                }));
                 continue;
             }
         };
@@ -131,18 +127,12 @@ fn admit(
         match *backend {
             NotificationBackend::DryRun => {
                 if let Some(reason) = dry_run.fail_next.take() {
-                    failed.write(NotificationFailed {
-                        id,
-                        reason: reason.clone(),
-                    });
-                    commands.trigger(NotificationFailed { id, reason });
+                    outcomes.push(Err(NotificationFailed { id, reason }));
                     continue;
                 }
                 known_ids.insert(id);
                 dry_run.dispatched.push(validated.clone());
-                commands.spawn((id, validated));
-                delivered.write(NotificationDelivered { id });
-                commands.trigger(NotificationDelivered { id });
+                outcomes.push(Ok(validated));
             }
             NotificationBackend::Native => {
                 known_ids.insert(id);
@@ -156,35 +146,47 @@ fn admit(
             }
         }
     }
+    outcomes
 }
 
 fn collect(
     mut commands: Commands,
     completed: CompletedDeliveries,
-    mut delivered: MessageWriter<NotificationDelivered>,
-    mut failed: MessageWriter<NotificationFailed>,
-) {
+) -> Vec<Result<ActiveNotification, NotificationFailed>> {
+    let mut outcomes = Vec::new();
     for (entity, pending, state, result) in &completed {
         commands.entity(entity).despawn();
         if *state == OperationState::Canceled {
             continue;
         }
-        let id = pending.0.id;
         match &result.0 {
-            Ok(Ok(())) => {
-                commands.spawn((id, pending.0.clone()));
+            Ok(Ok(())) => outcomes.push(Ok(pending.0.clone())),
+            Ok(Err(reason)) | Err(reason) => outcomes.push(Err(NotificationFailed {
+                id: pending.0.id,
+                reason: reason.clone(),
+            })),
+        }
+    }
+    outcomes
+}
+
+fn apply_deliveries(
+    In(outcomes): In<Vec<Result<ActiveNotification, NotificationFailed>>>,
+    mut commands: Commands,
+    mut delivered: MessageWriter<NotificationDelivered>,
+    mut failed: MessageWriter<NotificationFailed>,
+) {
+    for outcome in outcomes {
+        match outcome {
+            Ok(notification) => {
+                let id = notification.id;
+                commands.spawn((id, notification));
                 delivered.write(NotificationDelivered { id });
                 commands.trigger(NotificationDelivered { id });
             }
-            Ok(Err(reason)) | Err(reason) => {
-                failed.write(NotificationFailed {
-                    id,
-                    reason: reason.clone(),
-                });
-                commands.trigger(NotificationFailed {
-                    id,
-                    reason: reason.clone(),
-                });
+            Err(failure) => {
+                failed.write(failure.clone());
+                commands.trigger(failure);
             }
         }
     }

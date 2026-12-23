@@ -16,7 +16,14 @@ impl Plugin for VaultAgentPlugin {
             .add_tool_query::<AgentVaultStatus>()
             .add_systems(
                 PostUpdate,
-                (collect_queries, answer_queries)
+                (
+                    collect_queries
+                        .pipe(send_status_replies)
+                        .run_if(on_message::<ToolQueryMessage<AgentVaultStatus>>),
+                    answer_queries
+                        .pipe(send_status_replies)
+                        .run_if(any_with_component::<PendingVaultStatus>),
+                )
                     .chain()
                     .after(GenerationSet::of::<VaultNamespace>()),
             );
@@ -29,17 +36,15 @@ struct PendingVaultStatus(AgentRequestId);
 fn collect_queries(
     mut requests: MessageReader<ToolQueryMessage<AgentVaultStatus>>,
     registry: Query<(Entity, &Generation<VaultNamespace>), With<crate::host::VaultRegistry>>,
-    mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
-) {
+) -> Vec<(AgentRequestId, Result<String, String>)> {
+    let mut replies = Vec::new();
     for request in requests.read() {
         let Ok((namespace, generation)) = registry.single() else {
-            service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                AgentQueryResult::text(
-                    request.request_id,
-                    Err("Vault status is unavailable".to_string()),
-                ),
-            )));
+            replies.push((
+                request.request_id,
+                Err("Vault status is unavailable".to_string()),
+            ));
             continue;
         };
         commands.spawn((
@@ -48,6 +53,7 @@ fn collect_queries(
             vmux_ecs::GenerationOps(*generation).snapshot(),
         ));
     }
+    replies
 }
 
 fn answer_queries(
@@ -63,9 +69,9 @@ fn answer_queries(
         Option<&crate::host::VaultStatusProjection>,
         &Generation<VaultNamespace>,
     )>,
-    mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
-) {
+) -> Vec<(AgentRequestId, Result<String, String>)> {
+    let mut replies = Vec::new();
     for (entity, request, target, accepted, stale) in &requests {
         let result = if stale {
             Err("Vault status owner replaced".to_string())
@@ -83,10 +89,20 @@ fn answer_queries(
                 Err(_) => Err("Vault status owner retired".to_string()),
             }
         };
-        service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(request.0, result),
-        )));
+        replies.push((request.0, result));
         commands.entity(entity).despawn();
+    }
+    replies
+}
+
+fn send_status_replies(
+    In(replies): In<Vec<(AgentRequestId, Result<String, String>)>>,
+    mut service_requests: MessageWriter<ServiceRequest>,
+) {
+    for (request_id, result) in replies {
+        service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
+            AgentQueryResult::text(request_id, result),
+        )));
     }
 }
 

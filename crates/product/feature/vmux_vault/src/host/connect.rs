@@ -60,7 +60,11 @@ impl Plugin for ConnectionPlugin {
                     .after(NativeDialogSet::Collect)
                     .after(KeyAuthoritySet)
                     .after(SyncSet)
-                    .before(OperationSet),
+                    .before(OperationSet)
+                    .run_if(
+                        any_with_component::<super::ReadyVaultOperation>
+                            .or_else(any_with_component::<ConnectActive>),
+                    ),
             )
             .add_plugins((
                 intake::IntakePlugin,

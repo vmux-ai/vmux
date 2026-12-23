@@ -63,9 +63,15 @@ impl Plugin for ShortcutPlugin {
             Update,
             normalize_alias
                 .after(PageOpenSet::ResolveTarget)
-                .before(PageOpenSet::HandleKnownPages),
+                .before(PageOpenSet::HandleKnownPages)
+                .run_if(any_with_component::<PageOpenTask>),
         )
-        .add_systems(Update, publish_state.after(ProbeExpireSet));
+        .add_systems(
+            Update,
+            publish_state
+                .after(ProbeExpireSet)
+                .run_if(any_with_component::<Shortcuts>),
+        );
     }
 }
 

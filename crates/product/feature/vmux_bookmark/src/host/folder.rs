@@ -16,14 +16,14 @@ impl Plugin for FolderPlugin {
         app.add_systems(
             Update,
             (
-                add,
+                add.run_if(on_message::<CreateFolderRequest>),
                 ApplyDeferred,
-                reparent,
+                reparent.run_if(on_message::<MoveFolderRequest>),
                 ApplyDeferred,
-                remove,
+                remove.run_if(on_message::<RemoveFolderRequest>),
                 ApplyDeferred,
-                rename,
-                toggle,
+                rename.run_if(on_message::<RenameFolderRequest>),
+                toggle.run_if(on_message::<ToggleFolderRequest>),
             )
                 .chain()
                 .in_set(FolderPhase),

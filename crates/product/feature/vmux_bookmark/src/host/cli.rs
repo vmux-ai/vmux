@@ -12,8 +12,17 @@ pub(super) struct BookmarkCliPlugin;
 
 impl Plugin for BookmarkCliPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, pin.in_set(CliToolSet::Route))
-            .add_systems(Update, format_list.in_set(CliToolSet::Format));
+        app.add_systems(
+            Update,
+            pin.in_set(CliToolSet::Route)
+                .run_if(any_with_component::<AgentBookmarkPin>),
+        )
+        .add_systems(
+            Update,
+            format_list
+                .in_set(CliToolSet::Format)
+                .run_if(any_with_component::<CliToolCompleted>),
+        );
     }
 }
 

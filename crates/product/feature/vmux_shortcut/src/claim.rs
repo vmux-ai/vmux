@@ -15,7 +15,16 @@ impl Plugin for ClaimPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(UiStatePlugin::<KeyClaimsUiState>::default())
             .add_observer(receive)
-            .add_systems(Update, (spawn, publish).chain());
+            .add_systems(
+                Update,
+                (
+                    spawn,
+                    publish
+                        .run_if(any_with_component::<Keymap>)
+                        .run_if(any_with_component::<KeyContext>),
+                )
+                    .chain(),
+            );
     }
 }
 

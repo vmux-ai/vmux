@@ -29,15 +29,17 @@ impl Plugin for AdmitPlugin {
         app.add_systems(
             Update,
             (
-                lock,
+                lock.run_if(on_message::<LockVault>),
                 retire_namespaces,
                 retire_requests,
-                receive_load,
-                receive_observe,
-                materialize,
-                reads,
-                creates,
-                stores,
+                receive_load.run_if(any_with_component::<KeyIngress>),
+                receive_observe.run_if(any_with_component::<KeyIngress>),
+                materialize.run_if(any_with_component::<KeyRequester>),
+                reads.run_if(
+                    any_with_component::<LoadKey>.or_else(any_with_component::<ObserveKey>),
+                ),
+                creates.run_if(any_with_component::<CreateKey>),
+                stores.run_if(any_with_component::<StoreKey>),
             )
                 .chain()
                 .in_set(KeyPhase::Admit),

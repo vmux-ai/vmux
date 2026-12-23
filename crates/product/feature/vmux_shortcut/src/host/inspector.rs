@@ -25,7 +25,12 @@ impl Plugin for ShortcutProbePlugin {
             .add_observer(probe_clear_request)
             .add_observer(probe_press)
             .add_observer(on_probe_deadline)
-            .add_systems(Update, expire_probe.in_set(ProbeExpireSet));
+            .add_systems(
+                Update,
+                expire_probe
+                    .in_set(ProbeExpireSet)
+                    .run_if(any_with_component::<Shortcuts>),
+            );
     }
 }
 

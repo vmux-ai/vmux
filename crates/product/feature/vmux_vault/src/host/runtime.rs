@@ -28,8 +28,8 @@ impl Plugin for RuntimePlugin {
                 (
                     drain_watch,
                     start_scan,
-                    launch_scan,
-                    drain_scan,
+                    launch_scan.run_if(any_with_component::<VaultScanRequest>),
+                    drain_scan.run_if(any_with_component::<VaultScanTask>),
                     queue_auto_sync,
                 )
                     .chain()

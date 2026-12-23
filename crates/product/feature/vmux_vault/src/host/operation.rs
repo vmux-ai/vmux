@@ -69,11 +69,15 @@ impl Plugin for OperationPlugin {
             Update,
             (cancel_superseded, start)
                 .chain()
-                .in_set(OperationPhase::Prepare),
+                .in_set(OperationPhase::Prepare)
+                .run_if(any_with_component::<PendingVaultOperation>),
         )
         .add_systems(
             Update,
-            (drain, drain_outcomes)
+            (
+                drain.run_if(any_with_component::<VaultOperationTask>),
+                drain_outcomes.run_if(any_with_component::<VaultOperationOutcome>),
+            )
                 .chain()
                 .in_set(OperationPhase::Complete),
         );

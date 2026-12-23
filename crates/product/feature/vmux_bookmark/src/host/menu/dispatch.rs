@@ -26,7 +26,8 @@ impl Plugin for BookmarkMenuDispatchPlugin {
                 forward_message::<NewFolderInputRequest>,
                 forward_message::<RenameInputRequest>,
             )
-                .in_set(MenuSet::Dispatch),
+                .in_set(MenuSet::Dispatch)
+                .run_if(on_message::<Selection>),
         );
     }
 }

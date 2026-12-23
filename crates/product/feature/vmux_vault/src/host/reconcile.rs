@@ -37,7 +37,8 @@ impl Plugin for ReconcilePlugin {
                 ReconcilePhase::Commit,
             )
                 .chain()
-                .in_set(ReconcileSet),
+                .in_set(ReconcileSet)
+                .run_if(any_with_component::<ReconcileSession>),
         )
         .add_plugins((
             intake::IntakePlugin,
