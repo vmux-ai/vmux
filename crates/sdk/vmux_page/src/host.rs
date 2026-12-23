@@ -48,7 +48,7 @@ impl Plugin for PageHostPlugin {
         app.insert_resource(BackendMode(native_enabled))
             .init_resource::<RegisteredPermissions>()
             .init_non_send::<crate::PageCatalog>()
-            .add_observer(on_hosted_page_removed)
+            .add_observer(on_remove)
             .add_plugins(PageHostInteractionPlugin)
             .configure_sets(PreUpdate, PageHostSet::Drain)
             .configure_sets(Update, PageHostSet::Manage)
@@ -134,10 +134,7 @@ fn sync_permissions(
     }
 }
 
-fn on_hosted_page_removed(
-    trigger: On<Remove<HostedPage>>,
-    mut catalog: NonSendMut<crate::PageCatalog>,
-) {
+fn on_remove(trigger: On<Remove<HostedPage>>, mut catalog: NonSendMut<crate::PageCatalog>) {
     catalog.remove_hosted(trigger.event_target());
 }
 
