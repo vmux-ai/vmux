@@ -2,21 +2,20 @@ use std::collections::BTreeSet;
 
 use dioxus::prelude::*;
 use vmux_ui::components::manager::{
-    ManagerButton, ManagerCard, ManagerCollection, ManagerDetails, ManagerEmpty, ManagerList,
-    ManagerRow, ManagerSection, ManagerSpinner, ManagerView,
+    ManagerButton, ManagerButtonVariant, ManagerCard, ManagerCollection, ManagerDetails,
+    ManagerEmpty, ManagerList, ManagerRow, ManagerSection, ManagerSpinner, ManagerView,
 };
 use vmux_ui::hooks::send;
-use vmux_ui::i18n::translate;
+use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::icon::{LineIcon, LineIconView};
 
 use super::sources::{HomebrewSourceCard, McpRegistryCard};
-use super::{
-    ToolEntry, ToolItemUiExt, ToolOperationKindUiExt, ToolOperationNoticeUiExt,
-    ToolProviderMetadataUiExt, ToolSelection, ToolSelectionExt, ToolStatusUiExt, ToolThumbnail,
-};
+use super::{ToolEntry, ToolThumbnail};
 use vmux_tool::state::{
-    ToolItem, ToolOperationKey, ToolOperationKind, ToolProviderMetadata, ToolsSelectRequest,
-    ToolsUiState,
+    ToolAdoptRequest, ToolApplyRequest, ToolForgetRequest, ToolImportRequest, ToolInstallRequest,
+    ToolItem, ToolLinkRequest, ToolOperationKey, ToolOperationKind, ToolOperationNotice,
+    ToolProvider, ToolProviderMetadata, ToolSelectionKey, ToolStatus, ToolUninstallRequest,
+    ToolUnlinkRequest, ToolUpdateRequest, ToolsSelectRequest, ToolsUiState,
 };
 
 #[component]
@@ -38,7 +37,7 @@ pub(super) fn ToolManager(state: ToolsUiState, view: ManagerView) -> Element {
                 item: item.clone(),
                 provider: provider.clone(),
             };
-            if item.installed() {
+            if matches!(item.status, ToolStatus::Installed | ToolStatus::Outdated) {
                 installed.push(entry);
             } else {
                 available.push(entry);
@@ -47,7 +46,10 @@ pub(super) fn ToolManager(state: ToolsUiState, view: ManagerView) -> Element {
     }
     let selected_tool = selection.as_ref().and_then(|selection| {
         tools_view.categories.iter().find_map(|category| {
-            let item = category.items.iter().find(|item| selection.matches(item))?;
+            let item = category
+                .items
+                .iter()
+                .find(|item| selection.provider == item.provider && selection.id == item.id)?;
             let provider = snapshot.provider(&category.provider)?;
             Some((item.clone(), provider.clone()))
         })
@@ -67,22 +69,7 @@ pub(super) fn ToolManager(state: ToolsUiState, view: ManagerView) -> Element {
                         }
                     }
                     if let Some(result) = notice {
-                        {
-                            rsx! {
-                        div {
-                            class: if result.success {
-                                "rounded-xl bg-success/10 px-4 py-3 text-xs text-success ring-1 ring-inset ring-success/20"
-                            } else {
-                                "rounded-xl bg-destructive/10 px-4 py-3 text-xs text-destructive ring-1 ring-inset ring-destructive/20"
-                            },
-                            if result.success {
-                                {result.result_message()}
-                            } else {
-                                "{result.message}"
-                            }
-                        }
-                            }
-                        }
+                        ToolNoticeBanner { notice: result }
                     }
                     if !snapshot.error.is_empty() {
                         div { class: "whitespace-pre-wrap rounded-xl bg-warning/10 px-4 py-3 text-xs text-warning ring-1 ring-inset ring-warning/20",
@@ -142,13 +129,49 @@ pub(super) fn ToolManager(state: ToolsUiState, view: ManagerView) -> Element {
 }
 
 #[component]
+fn ToolNoticeBanner(notice: ToolOperationNotice) -> Element {
+    let message = if notice.success {
+        let id = notice.operation.item_id.as_str();
+        match notice.operation.kind {
+            ToolOperationKind::Apply => translate("tools-result-applied"),
+            ToolOperationKind::Import => translate("tools-result-imported"),
+            kind => translate_with(
+                match kind {
+                    ToolOperationKind::Install => "tools-result-installed",
+                    ToolOperationKind::Update => "tools-result-updated",
+                    ToolOperationKind::Uninstall => "tools-result-uninstalled",
+                    ToolOperationKind::Forget => "tools-result-forgotten",
+                    ToolOperationKind::Adopt => "tools-result-managed",
+                    ToolOperationKind::Link => "tools-result-linked",
+                    ToolOperationKind::Unlink => "tools-result-unlinked",
+                    ToolOperationKind::Apply | ToolOperationKind::Import => unreachable!(),
+                },
+                &[("name", TranslationValue::String(id))],
+            ),
+        }
+    } else {
+        notice.message
+    };
+    rsx! {
+        div {
+            class: if notice.success {
+                "rounded-xl bg-success/10 px-4 py-3 text-xs text-success ring-1 ring-inset ring-success/20"
+            } else {
+                "rounded-xl bg-destructive/10 px-4 py-3 text-xs text-destructive ring-1 ring-inset ring-destructive/20"
+            },
+            "{message}"
+        }
+    }
+}
+
+#[component]
 fn ToolSection(
     label: String,
     entries: Vec<ToolEntry>,
     view: ManagerView,
-    selection: Option<ToolSelection>,
+    selection: Option<ToolSelectionKey>,
     pending: BTreeSet<ToolOperationKey>,
-    onselect: EventHandler<ToolSelection>,
+    onselect: EventHandler<ToolSelectionKey>,
 ) -> Element {
     let count = entries.len();
     rsx! {
@@ -160,7 +183,9 @@ fn ToolSection(
                             key: "{entry.provider.provider.id()}:{entry.item.id}",
                             item: entry.item.clone(),
                             provider: entry.provider,
-                            selected: selection.as_ref().is_some_and(|selected| selected.matches(&entry.item)),
+                            selected: selection.as_ref().is_some_and(|selected| {
+                                selected.provider == entry.item.provider && selected.id == entry.item.id
+                            }),
                             pending: pending.clone(),
                             onselect,
                         }
@@ -169,7 +194,9 @@ fn ToolSection(
                             key: "{entry.provider.provider.id()}:{entry.item.id}",
                             item: entry.item.clone(),
                             provider: entry.provider,
-                            selected: selection.as_ref().is_some_and(|selected| selected.matches(&entry.item)),
+                            selected: selection.as_ref().is_some_and(|selected| {
+                                selected.provider == entry.item.provider && selected.id == entry.item.id
+                            }),
                             pending: pending.clone(),
                             onselect,
                         }
@@ -186,11 +213,14 @@ fn ToolRow(
     provider: ToolProviderMetadata,
     selected: bool,
     pending: BTreeSet<ToolOperationKey>,
-    onselect: EventHandler<ToolSelection>,
+    onselect: EventHandler<ToolSelectionKey>,
 ) -> Element {
     let version = item.version.clone().unwrap_or_default();
     let show_icon = provider.thumbnails;
-    let selection = ToolSelection::of(&item);
+    let selection = ToolSelectionKey {
+        provider: item.provider.clone(),
+        id: item.id.clone(),
+    };
     rsx! {
         ManagerRow {
             show_icon,
@@ -223,10 +253,13 @@ fn ToolCard(
     provider: ToolProviderMetadata,
     selected: bool,
     pending: BTreeSet<ToolOperationKey>,
-    onselect: EventHandler<ToolSelection>,
+    onselect: EventHandler<ToolSelectionKey>,
 ) -> Element {
     let version = item.version.clone().unwrap_or_default();
-    let selection = ToolSelection::of(&item);
+    let selection = ToolSelectionKey {
+        provider: item.provider.clone(),
+        id: item.id.clone(),
+    };
     rsx! {
         ManagerCard {
             show_icon: provider.thumbnails,
@@ -255,7 +288,7 @@ fn ToolCard(
 
 #[component]
 fn ToolQuickInstall(item: ToolItem, pending: BTreeSet<ToolOperationKey>) -> Element {
-    if !item.installable() {
+    if !item.operations.contains(&ToolOperationKind::Install) {
         return rsx! {};
     }
     let operation = ToolOperationKey::new(
@@ -275,7 +308,10 @@ fn ToolQuickInstall(item: ToolItem, pending: BTreeSet<ToolOperationKey>) -> Elem
             disabled,
             onclick: move |event| {
                 event.stop_propagation();
-                ToolOperationKind::Install.send(provider.clone(), id.clone(), String::new());
+                let _ = send(&ToolInstallRequest {
+                    provider: provider.clone(),
+                    id: id.clone(),
+                });
             },
             LineIconView { icon: LineIcon::Plus, class: "size-3.5".to_string() }
         }
@@ -290,6 +326,11 @@ fn ToolDetails(
     onclose: EventHandler<MouseEvent>,
 ) -> Element {
     let version = item.version.clone().unwrap_or_default();
+    let provider_title = if provider.title_message_id.is_empty() {
+        provider.title.clone()
+    } else {
+        translate(&provider.title_message_id)
+    };
     rsx! {
         ManagerDetails {
             show_icon: provider.thumbnails,
@@ -317,7 +358,7 @@ fn ToolDetails(
                         ToolMeta { item: item.clone(), provider: provider.clone() }
                     }
                     div { class: "mt-3 break-all font-mono text-[10px] text-muted-foreground/65", "{item.id}" }
-                    div { class: "mt-2 text-[10px] text-muted-foreground/60", {provider.localized_title()} }
+                    div { class: "mt-2 text-[10px] text-muted-foreground/60", "{provider_title}" }
                 }
             }
         }
@@ -326,14 +367,29 @@ fn ToolDetails(
 
 #[component]
 fn ToolMeta(item: ToolItem, provider: ToolProviderMetadata) -> Element {
+    let status_dot = match item.status {
+        ToolStatus::Installed => "bg-success",
+        ToolStatus::Outdated => "bg-warning",
+        ToolStatus::Conflict | ToolStatus::Failed => "bg-rose-500",
+        ToolStatus::Missing => "bg-muted-foreground/40",
+        ToolStatus::Available => "bg-primary/70",
+    };
+    let status_label = translate(match item.status {
+        ToolStatus::Available => "tools-status-available",
+        ToolStatus::Installed => "common-installed",
+        ToolStatus::Outdated => "lsp-status-outdated",
+        ToolStatus::Missing => "tools-status-missing",
+        ToolStatus::Conflict => "tools-status-conflict",
+        ToolStatus::Failed => "common-failed",
+    });
     rsx! {
         span { class: "shrink-0 text-[10px] text-muted-foreground/60", "{provider.short_label}" }
         if item.managed {
             span { class: "shrink-0 text-[10px] text-muted-foreground/60", {format!("· {}", translate("tools-managed"))} }
         }
         span { class: "flex shrink-0 items-center gap-1 text-[10px] text-muted-foreground/70",
-            span { class: "size-1.5 rounded-full {item.status.dot_class()}" }
-            {item.status.label()}
+            span { class: "size-1.5 rounded-full {status_dot}" }
+            "{status_label}"
         }
     }
 }
@@ -350,21 +406,71 @@ fn ToolActions(item: ToolItem, pending: BTreeSet<ToolOperationKey>) -> Element {
                 let operation = ToolOperationKey::new(operation_provider.clone(), kind, operation_id.clone());
                 let key = format!("{}:{kind:?}:{operation_id}", provider_id.id());
                 rsx! {
-                    ManagerButton {
+                    ToolActionButton {
                         key: "{key}",
-                        variant: kind.variant(),
+                        kind,
+                        provider: operation_provider,
+                        id: operation_id,
                         disabled: pending.contains(&operation),
-                        onclick: move |_| {
-                            kind.send(
-                                operation_provider.clone(),
-                                operation_id.clone(),
-                                String::new(),
-                            );
-                        },
-                        {kind.label()}
                     }
                 }
             }
+        }
+    }
+}
+
+#[component]
+fn ToolActionButton(
+    kind: ToolOperationKind,
+    provider: ToolProvider,
+    id: String,
+    disabled: bool,
+) -> Element {
+    let variant = match kind {
+        ToolOperationKind::Install | ToolOperationKind::Link => ManagerButtonVariant::Primary,
+        ToolOperationKind::Uninstall | ToolOperationKind::Forget | ToolOperationKind::Unlink => {
+            ManagerButtonVariant::Danger
+        }
+        _ => ManagerButtonVariant::Secondary,
+    };
+    let label = translate(match kind {
+        ToolOperationKind::Install => "common-install",
+        ToolOperationKind::Update => "common-update",
+        ToolOperationKind::Uninstall => "common-uninstall",
+        ToolOperationKind::Forget => "tools-forget",
+        ToolOperationKind::Adopt => "tools-manage",
+        ToolOperationKind::Link => "tools-link",
+        ToolOperationKind::Unlink => "tools-unlink",
+        ToolOperationKind::Apply => "tools-apply",
+        ToolOperationKind::Import => "tools-import",
+    });
+    rsx! {
+        ManagerButton {
+            variant,
+            disabled,
+            onclick: move |_| {
+                let provider = provider.clone();
+                let id = id.clone();
+                let _ = match kind {
+                    ToolOperationKind::Install => send(&ToolInstallRequest { provider, id }),
+                    ToolOperationKind::Update => send(&ToolUpdateRequest { provider, id }),
+                    ToolOperationKind::Uninstall => send(&ToolUninstallRequest { provider, id }),
+                    ToolOperationKind::Forget => send(&ToolForgetRequest { provider, id }),
+                    ToolOperationKind::Adopt => send(&ToolAdoptRequest {
+                        provider,
+                        id,
+                        value: String::new(),
+                    }),
+                    ToolOperationKind::Link => send(&ToolLinkRequest { provider, id }),
+                    ToolOperationKind::Unlink => send(&ToolUnlinkRequest { provider, id }),
+                    ToolOperationKind::Apply => send(&ToolApplyRequest { provider }),
+                    ToolOperationKind::Import => send(&ToolImportRequest {
+                        provider,
+                        value: String::new(),
+                    }),
+                };
+            },
+            "{label}"
         }
     }
 }

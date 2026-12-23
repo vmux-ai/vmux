@@ -24,71 +24,23 @@ pub(super) struct DispatchPlugin;
 impl Plugin for DispatchPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(decode::<KeyInputRequest>)
-            .add_observer(decode::<ExInputRequest>);
+            .add_observer(decode::<ExInputRequest>)
+            .add_observer(route_text)
+            .add_observer(route_selection)
+            .add_observer(route_history)
+            .add_observer(route_operator)
+            .add_observer(route_effect);
         #[cfg(test)]
-        app.add_observer(decode_fixture);
+        app.add_observer(decode::<ParsedFixtureRequest>);
     }
 }
 
-#[cfg(test)]
-fn decode_fixture(
-    trigger: On<ParsedFixtureRequest>,
-    documents: Query<(
-        EditCore,
-        Option<&Editor>,
-        Option<&EditorKeymap>,
-        &mut crate::keymap::vim::VimKeymap,
-    )>,
-    modes: Query<&SharedFileViewMode>,
-    preview: PreviewAccess,
-    dispatch: CommandDispatch,
-) {
-    decode(trigger, documents, modes, preview, dispatch);
-}
-
-#[derive(bevy_ecs::system::SystemParam)]
-struct CommandDispatch<'w, 's> {
-    commands: Commands<'w, 's>,
-}
-
-trait TextCommandDispatch {
-    fn encode_text(
-        &mut self,
-        command: EditCommand,
-        entity: Entity,
-        document: Option<uuid::Uuid>,
-    ) -> Option<EditCommand>;
-}
-
-trait SelectionCommandDispatch {
-    fn encode_selection(
-        &mut self,
-        command: EditCommand,
-        entity: Entity,
-        document: Option<uuid::Uuid>,
-    ) -> Option<EditCommand>;
-}
-
-trait HistoryCommandDispatch {
-    fn encode_history(
-        &mut self,
-        command: EditCommand,
-        entity: Entity,
-        document: Option<uuid::Uuid>,
-    ) -> Option<EditCommand>;
-}
-
-trait OperatorCommandDispatch {
-    fn encode_operator(
-        &mut self,
-        command: EditCommand,
-        entity: Entity,
-        document: Option<uuid::Uuid>,
-    ) -> Option<EditCommand>;
-}
-
-trait EffectCommandDispatch {
-    fn emit_effect(&mut self, command: EditCommand, entity: Entity, document: Option<uuid::Uuid>);
+#[derive(EntityEvent)]
+struct DecodedCommand {
+    #[event_target]
+    entity: Entity,
+    document: Option<uuid::Uuid>,
+    command: EditCommand,
 }
 
 fn decode<T: SyntaxInput>(
@@ -101,7 +53,7 @@ fn decode<T: SyntaxInput>(
     )>,
     modes: Query<&SharedFileViewMode>,
     preview: PreviewAccess,
-    mut dispatch: CommandDispatch,
+    mut commands: Commands,
 ) {
     let entity = trigger.event_target();
     let input = trigger.event();
@@ -151,383 +103,264 @@ fn decode<T: SyntaxInput>(
     }
     let document = Some(core.revision.identity);
     for command in decoded {
-        let Some(command) = dispatch.encode_text(command, entity, document) else {
-            continue;
-        };
-        let Some(command) = dispatch.encode_selection(command, entity, document) else {
-            continue;
-        };
-        let Some(command) = dispatch.encode_history(command, entity, document) else {
-            continue;
-        };
-        let Some(command) = dispatch.encode_operator(command, entity, document) else {
-            continue;
-        };
-        dispatch.emit_effect(command, entity, document);
+        commands.trigger(DecodedCommand {
+            entity,
+            document,
+            command,
+        });
     }
 }
 
-impl TextCommandDispatch for CommandDispatch<'_, '_> {
-    fn encode_text(
-        &mut self,
-        command: EditCommand,
-        entity: Entity,
-        document: Option<uuid::Uuid>,
-    ) -> Option<EditCommand> {
-        match command {
-            EditCommand::InsertText(t) => {
-                self.commands.trigger(InsertTextRequest {
-                    entity,
-                    document,
-                    text: t,
-                });
-            }
-            EditCommand::OvertypeText(t) => {
-                self.commands.trigger(OvertypeTextRequest {
-                    entity,
-                    document,
-                    text: t,
-                });
-            }
-            EditCommand::ReplaceText(t) => {
-                self.commands.trigger(ReplaceTextRequest {
-                    entity,
-                    document,
-                    text: t,
-                });
-            }
-            EditCommand::InsertNewline => {
-                self.commands
-                    .trigger(InsertNewlineRequest { entity, document });
-            }
-            EditCommand::InsertTab => {
-                self.commands.trigger(InsertTabRequest { entity, document });
-            }
-            EditCommand::DeleteBack => {
-                self.commands
-                    .trigger(DeleteBackRequest { entity, document });
-            }
-            EditCommand::DeleteForward => {
-                self.commands
-                    .trigger(DeleteForwardRequest { entity, document });
-            }
-            EditCommand::DeleteWordBack => {
-                self.commands
-                    .trigger(DeleteWordBackRequest { entity, document });
-            }
-            EditCommand::ReplaceChar { ch, count } => {
-                self.commands.trigger(ReplaceCharRequest {
-                    entity,
-                    document,
-                    ch,
-                    count,
-                });
-            }
-            effect => return Some(effect),
-        }
-        None
+fn route_text(trigger: On<DecodedCommand>, mut commands: Commands) {
+    let entity = trigger.event_target();
+    let document = trigger.document;
+    match &trigger.command {
+        EditCommand::InsertText(text) => commands.trigger(InsertTextRequest {
+            entity,
+            document,
+            text: text.clone(),
+        }),
+        EditCommand::OvertypeText(text) => commands.trigger(OvertypeTextRequest {
+            entity,
+            document,
+            text: text.clone(),
+        }),
+        EditCommand::ReplaceText(text) => commands.trigger(ReplaceTextRequest {
+            entity,
+            document,
+            text: text.clone(),
+        }),
+        EditCommand::InsertNewline => commands.trigger(InsertNewlineRequest { entity, document }),
+        EditCommand::InsertTab => commands.trigger(InsertTabRequest { entity, document }),
+        EditCommand::DeleteBack => commands.trigger(DeleteBackRequest { entity, document }),
+        EditCommand::DeleteForward => commands.trigger(DeleteForwardRequest { entity, document }),
+        EditCommand::DeleteWordBack => commands.trigger(DeleteWordBackRequest { entity, document }),
+        EditCommand::ReplaceChar { ch, count } => commands.trigger(ReplaceCharRequest {
+            entity,
+            document,
+            ch: *ch,
+            count: *count,
+        }),
+        _ => {}
     }
 }
 
-impl SelectionCommandDispatch for CommandDispatch<'_, '_> {
-    fn encode_selection(
-        &mut self,
-        command: EditCommand,
-        entity: Entity,
-        document: Option<uuid::Uuid>,
-    ) -> Option<EditCommand> {
-        match command {
-            EditCommand::Move(m) => {
-                self.commands.trigger(MoveRequest {
-                    entity,
-                    document,
-                    motion: m,
-                });
-            }
-            EditCommand::Select(m) => {
-                self.commands.trigger(SelectRequest {
-                    entity,
-                    document,
-                    motion: m,
-                });
-            }
-            EditCommand::SetMode(m) => {
-                self.commands.trigger(ModeRequest {
-                    entity,
-                    document,
-                    mode: m,
-                });
-            }
-            EditCommand::BeginBlockInsert { after } => {
-                self.commands.trigger(BeginBlockInsertRequest {
-                    entity,
-                    document,
-                    after,
-                });
-            }
-            EditCommand::FinishBlockInsert { text } => {
-                self.commands.trigger(FinishBlockInsertRequest {
-                    entity,
-                    document,
-                    text,
-                });
-            }
-            EditCommand::SwapSelectionEnds => {
-                self.commands
-                    .trigger(SwapSelectionRequest { entity, document });
-            }
-            EditCommand::SelectTextObject(obj) => {
-                self.commands.trigger(SelectObjectRequest {
-                    entity,
-                    document,
-                    object: obj,
-                });
-            }
-            EditCommand::SelectAllOccurrences => {
-                self.commands
-                    .trigger(SelectOccurrencesRequest { entity, document });
-            }
-            EditCommand::CollapseCarets => {
-                self.commands
-                    .trigger(CollapseCaretsRequest { entity, document });
-            }
-            EditCommand::AddCaretVertically(direction) => {
-                self.commands.trigger(AddCaretRequest {
-                    entity,
-                    document,
-                    direction,
-                });
-            }
-            effect => return Some(effect),
+fn route_selection(trigger: On<DecodedCommand>, mut commands: Commands) {
+    let entity = trigger.event_target();
+    let document = trigger.document;
+    match &trigger.command {
+        EditCommand::Move(motion) => commands.trigger(MoveRequest {
+            entity,
+            document,
+            motion: *motion,
+        }),
+        EditCommand::Select(motion) => commands.trigger(SelectRequest {
+            entity,
+            document,
+            motion: *motion,
+        }),
+        EditCommand::SetMode(mode) => commands.trigger(ModeRequest {
+            entity,
+            document,
+            mode: *mode,
+        }),
+        EditCommand::BeginBlockInsert { after } => commands.trigger(BeginBlockInsertRequest {
+            entity,
+            document,
+            after: *after,
+        }),
+        EditCommand::FinishBlockInsert { text } => commands.trigger(FinishBlockInsertRequest {
+            entity,
+            document,
+            text: text.clone(),
+        }),
+        EditCommand::SwapSelectionEnds => {
+            commands.trigger(SwapSelectionRequest { entity, document })
         }
-        None
+        EditCommand::SelectTextObject(object) => commands.trigger(SelectObjectRequest {
+            entity,
+            document,
+            object: *object,
+        }),
+        EditCommand::SelectAllOccurrences => {
+            commands.trigger(SelectOccurrencesRequest { entity, document })
+        }
+        EditCommand::CollapseCarets => commands.trigger(CollapseCaretsRequest { entity, document }),
+        EditCommand::AddCaretVertically(direction) => commands.trigger(AddCaretRequest {
+            entity,
+            document,
+            direction: *direction,
+        }),
+        _ => {}
     }
 }
 
-impl HistoryCommandDispatch for CommandDispatch<'_, '_> {
-    fn encode_history(
-        &mut self,
-        command: EditCommand,
-        entity: Entity,
-        document: Option<uuid::Uuid>,
-    ) -> Option<EditCommand> {
-        match command {
-            EditCommand::Undo => {
-                self.commands.trigger(UndoRequest { entity, document });
-            }
-            EditCommand::Redo => {
-                self.commands.trigger(RedoRequest { entity, document });
-            }
-            EditCommand::UndoTime { forward, count } => {
-                self.commands.trigger(UndoTimeRequest {
-                    entity,
-                    document,
-                    forward,
-                    count,
-                });
-            }
-            EditCommand::SetSearch { pattern, forward } => {
-                self.commands.trigger(SearchRequest {
-                    entity,
-                    document,
-                    pattern,
-                    forward,
-                });
-            }
-            EditCommand::SearchWord { forward } => {
-                self.commands.trigger(SearchWordRequest {
-                    entity,
-                    document,
-                    forward,
-                });
-            }
-            EditCommand::ClearSearchHighlight => {
-                self.commands
-                    .trigger(ClearSearchHighlightRequest { entity, document });
-            }
-            EditCommand::SetMark(name) => {
-                self.commands.trigger(MarkRequest {
-                    entity,
-                    document,
-                    name,
-                });
-            }
-            EditCommand::GotoMark { name, linewise } => {
-                self.commands.trigger(GotoMarkRequest {
-                    entity,
-                    document,
-                    name,
-                    linewise,
-                });
-            }
-            EditCommand::JumpList { back, count } => {
-                self.commands.trigger(JumpRequest {
-                    entity,
-                    document,
-                    back,
-                    count,
-                });
-            }
-            EditCommand::ChangeList { back, count } => {
-                self.commands.trigger(ChangeRequest {
-                    entity,
-                    document,
-                    back,
-                    count,
-                });
-            }
-            effect => return Some(effect),
+fn route_history(trigger: On<DecodedCommand>, mut commands: Commands) {
+    let entity = trigger.event_target();
+    let document = trigger.document;
+    match &trigger.command {
+        EditCommand::Undo => commands.trigger(UndoRequest { entity, document }),
+        EditCommand::Redo => commands.trigger(RedoRequest { entity, document }),
+        EditCommand::UndoTime { forward, count } => commands.trigger(UndoTimeRequest {
+            entity,
+            document,
+            forward: *forward,
+            count: *count,
+        }),
+        EditCommand::SetSearch { pattern, forward } => commands.trigger(SearchRequest {
+            entity,
+            document,
+            pattern: pattern.clone(),
+            forward: *forward,
+        }),
+        EditCommand::SearchWord { forward } => commands.trigger(SearchWordRequest {
+            entity,
+            document,
+            forward: *forward,
+        }),
+        EditCommand::ClearSearchHighlight => {
+            commands.trigger(ClearSearchHighlightRequest { entity, document })
         }
-        None
+        EditCommand::SetMark(name) => commands.trigger(MarkRequest {
+            entity,
+            document,
+            name: *name,
+        }),
+        EditCommand::GotoMark { name, linewise } => commands.trigger(GotoMarkRequest {
+            entity,
+            document,
+            name: *name,
+            linewise: *linewise,
+        }),
+        EditCommand::JumpList { back, count } => commands.trigger(JumpRequest {
+            entity,
+            document,
+            back: *back,
+            count: *count,
+        }),
+        EditCommand::ChangeList { back, count } => commands.trigger(ChangeRequest {
+            entity,
+            document,
+            back: *back,
+            count: *count,
+        }),
+        _ => {}
     }
 }
 
-impl OperatorCommandDispatch for CommandDispatch<'_, '_> {
-    fn encode_operator(
-        &mut self,
-        command: EditCommand,
-        entity: Entity,
-        document: Option<uuid::Uuid>,
-    ) -> Option<EditCommand> {
-        match command {
-            EditCommand::Op {
-                operator,
-                target,
-                register,
-            } => {
-                self.commands.trigger(OperatorRequest {
-                    entity,
-                    document,
-                    operator,
-                    target,
-                    register,
-                });
-            }
-            EditCommand::Put {
-                before,
-                count,
-                register,
-            } => {
-                self.commands.trigger(PutRequest {
-                    entity,
-                    document,
-                    before,
-                    count,
-                    register,
-                });
-            }
-            EditCommand::JoinLines { count, spaces } => {
-                self.commands.trigger(JoinLinesRequest {
-                    entity,
-                    document,
-                    count,
-                    spaces,
-                });
-            }
-            EditCommand::OpenLine { above } => {
-                self.commands.trigger(OpenLineRequest {
-                    entity,
-                    document,
-                    above,
-                });
-            }
-            EditCommand::Substitute {
-                range,
-                pattern,
-                replacement,
-                all,
-            } => {
-                self.commands.trigger(SubstituteRequest {
-                    entity,
-                    document,
-                    range,
-                    pattern,
-                    replacement,
-                    all,
-                });
-            }
-            EditCommand::ExDelete(range) => {
-                self.commands.trigger(DeleteLinesRequest {
-                    entity,
-                    document,
-                    range,
-                });
-            }
-            EditCommand::ExYank(range) => {
-                self.commands.trigger(YankLinesRequest {
-                    entity,
-                    document,
-                    range,
-                });
-            }
-            EditCommand::Reshape(shape) => {
-                self.commands.trigger(ReshapeRequest {
-                    entity,
-                    document,
-                    shape,
-                });
-            }
-            EditCommand::Increment(delta) => {
-                self.commands.trigger(IncrementRequest {
-                    entity,
-                    document,
-                    delta,
-                });
-            }
-            effect => return Some(effect),
-        }
-        None
+fn route_operator(trigger: On<DecodedCommand>, mut commands: Commands) {
+    let entity = trigger.event_target();
+    let document = trigger.document;
+    match &trigger.command {
+        EditCommand::Op {
+            operator,
+            target,
+            register,
+        } => commands.trigger(OperatorRequest {
+            entity,
+            document,
+            operator: *operator,
+            target: *target,
+            register: *register,
+        }),
+        EditCommand::Put {
+            before,
+            count,
+            register,
+        } => commands.trigger(PutRequest {
+            entity,
+            document,
+            before: *before,
+            count: *count,
+            register: *register,
+        }),
+        EditCommand::JoinLines { count, spaces } => commands.trigger(JoinLinesRequest {
+            entity,
+            document,
+            count: *count,
+            spaces: *spaces,
+        }),
+        EditCommand::OpenLine { above } => commands.trigger(OpenLineRequest {
+            entity,
+            document,
+            above: *above,
+        }),
+        EditCommand::Substitute {
+            range,
+            pattern,
+            replacement,
+            all,
+        } => commands.trigger(SubstituteRequest {
+            entity,
+            document,
+            range: *range,
+            pattern: pattern.clone(),
+            replacement: replacement.clone(),
+            all: *all,
+        }),
+        EditCommand::ExDelete(range) => commands.trigger(DeleteLinesRequest {
+            entity,
+            document,
+            range: *range,
+        }),
+        EditCommand::ExYank(range) => commands.trigger(YankLinesRequest {
+            entity,
+            document,
+            range: *range,
+        }),
+        EditCommand::Reshape(shape) => commands.trigger(ReshapeRequest {
+            entity,
+            document,
+            shape: *shape,
+        }),
+        EditCommand::Increment(delta) => commands.trigger(IncrementRequest {
+            entity,
+            document,
+            delta: *delta,
+        }),
+        _ => {}
     }
 }
 
-impl EffectCommandDispatch for CommandDispatch<'_, '_> {
-    fn emit_effect(&mut self, command: EditCommand, entity: Entity, document: Option<uuid::Uuid>) {
-        match command {
-            EditCommand::Save => self.commands.trigger(SaveRequest {
-                entity,
-                document,
-                encoding: None,
-            }),
-            EditCommand::Paste => self.commands.trigger(PasteRequest { entity, document }),
-            EditCommand::ScrollViewport(lines) => self.commands.trigger(ScrollRequest {
-                entity,
-                document,
-                lines,
-            }),
-            EditCommand::ScrollCursorTo(placement) => self.commands.trigger(ScrollCursorRequest {
-                entity,
-                document,
-                placement,
-            }),
-            EditCommand::FoldToggle => self
-                .commands
-                .trigger(FoldToggleRequest { entity, document }),
-            EditCommand::FoldOpen => self.commands.trigger(FoldOpenRequest { entity, document }),
-            EditCommand::FoldClose => self.commands.trigger(FoldCloseRequest { entity, document }),
-            EditCommand::FoldToggleRecursive => self
-                .commands
-                .trigger(FoldToggleRecursiveRequest { entity, document }),
-            EditCommand::FoldAll => self.commands.trigger(FoldAllRequest { entity, document }),
-            EditCommand::UnfoldAll => self.commands.trigger(UnfoldAllRequest { entity, document }),
-            EditCommand::Hover => self.commands.trigger(EditorHoverRequest::from(entity)),
-            EditCommand::GotoDefinition => {
-                self.commands.trigger(EditorDefinitionRequest::from(entity))
-            }
-            EditCommand::FindReferences => {
-                self.commands.trigger(EditorReferencesRequest::from(entity))
-            }
-            EditCommand::BeginRename => self.commands.trigger(EditorRenameRequest::from(entity)),
-            EditCommand::TriggerCompletion => {
-                self.commands.trigger(EditorCompletionRequest::from(entity))
-            }
-            EditCommand::OpenFind { forward } => self
-                .commands
-                .trigger(FileFindOpenRequest::new(entity, forward)),
-            EditCommand::OpenCommandLine => {
-                self.commands
-                    .write_message(CommandInvocation::new(entity, "browser_open_ex_bar"));
-            }
-            _ => {}
+fn route_effect(trigger: On<DecodedCommand>, mut commands: Commands) {
+    let entity = trigger.event_target();
+    let document = trigger.document;
+    match &trigger.command {
+        EditCommand::Save => commands.trigger(SaveRequest {
+            entity,
+            document,
+            encoding: None,
+        }),
+        EditCommand::Paste => commands.trigger(PasteRequest { entity, document }),
+        EditCommand::ScrollViewport(lines) => commands.trigger(ScrollRequest {
+            entity,
+            document,
+            lines: *lines,
+        }),
+        EditCommand::ScrollCursorTo(placement) => commands.trigger(ScrollCursorRequest {
+            entity,
+            document,
+            placement: *placement,
+        }),
+        EditCommand::FoldToggle => commands.trigger(FoldToggleRequest { entity, document }),
+        EditCommand::FoldOpen => commands.trigger(FoldOpenRequest { entity, document }),
+        EditCommand::FoldClose => commands.trigger(FoldCloseRequest { entity, document }),
+        EditCommand::FoldToggleRecursive => {
+            commands.trigger(FoldToggleRecursiveRequest { entity, document })
         }
+        EditCommand::FoldAll => commands.trigger(FoldAllRequest { entity, document }),
+        EditCommand::UnfoldAll => commands.trigger(UnfoldAllRequest { entity, document }),
+        EditCommand::Hover => commands.trigger(EditorHoverRequest::from(entity)),
+        EditCommand::GotoDefinition => commands.trigger(EditorDefinitionRequest::from(entity)),
+        EditCommand::FindReferences => commands.trigger(EditorReferencesRequest::from(entity)),
+        EditCommand::BeginRename => commands.trigger(EditorRenameRequest::from(entity)),
+        EditCommand::TriggerCompletion => commands.trigger(EditorCompletionRequest::from(entity)),
+        EditCommand::OpenFind { forward } => {
+            commands.trigger(FileFindOpenRequest::new(entity, *forward))
+        }
+        EditCommand::OpenCommandLine => {
+            commands.write_message(CommandInvocation::new(entity, "browser_open_ex_bar"));
+        }
+        _ => {}
     }
 }
