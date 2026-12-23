@@ -1,11 +1,11 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentRequestId, ClientMessage};
-use vmux_ecs::JsonArguments;
 use vmux_ecs::service::ServiceRequest;
+use vmux_ecs::{JsonArguments, ToolCallSet};
 use vmux_tool::{
-    ToolCommand, ToolCommandFallback, ToolDispatchError, ToolDispatchFlush, ToolInvocation,
-    ToolQuery, ToolQueryRequest, ToolResolveSet,
+    ToolCommand, ToolCommandFallback, ToolDispatchError, ToolInvocation, ToolQuery,
+    ToolQueryRequest,
 };
 
 use crate::host::event::{AgentRequestInput, AgentToolCallRequest, CommandOrigin};
@@ -22,12 +22,12 @@ impl bevy_app::prelude::Plugin for ToolCallPlugin {
                 (handle_tool_calls, ApplyDeferred)
                     .chain()
                     .in_set(CommandSet::ToolCalls)
-                    .before(ToolResolveSet),
+                    .before(ToolCallSet::Resolve),
             )
             .add_systems(
                 Update,
                 (forward_commands, forward_queries, report_errors)
-                    .after(ToolDispatchFlush)
+                    .after(ToolCallSet::Flush)
                     .before(CommandSet::Commands),
             );
     }
@@ -146,7 +146,7 @@ mod tests {
     use serde::Deserialize;
     use vmux_api::protocol::AgentRequest;
     use vmux_feature::manifest::FeaturePlugin;
-    use vmux_tool::{AddedTool, ToolDispatchSet, ToolQuery, ToolRegistryPlugin};
+    use vmux_tool::{AddedTool, ToolQuery, ToolRegistryPlugin};
 
     #[vmux_tool::input]
     #[derive(Component, Deserialize)]
@@ -204,7 +204,7 @@ mod tests {
         .add_systems(
             Update,
             (
-                create_test_query.in_set(ToolDispatchSet),
+                create_test_query.in_set(ToolCallSet::Dispatch),
                 capture.after(CommandSet::Commands),
             ),
         );

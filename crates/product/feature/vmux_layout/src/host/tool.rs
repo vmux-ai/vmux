@@ -7,13 +7,13 @@ use vmux_api::protocol::{
     AgentResolveTarget, ClientMessage, ResolvedTarget, layout,
 };
 use vmux_api::target::TargetSpec;
-use vmux_ecs::cli::CliInvocation;
+use vmux_ecs::cli::{CliInvocation, CliToolSet};
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
-use vmux_ecs::{AgentOpenBeside, AgentPaneDirection, ProcessAnchor};
+use vmux_ecs::{AgentOpenBeside, AgentPaneDirection, ProcessAnchor, ToolCallSet, ToolQuerySet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
-    AddedTool, CliResponder, CliToolSet, ToolCommand, ToolCommandFallback, ToolDispatchSet,
-    ToolQuery, ToolQueryHandled, ToolQueryRequest, ToolQueryRouteSet,
+    AddedTool, CliResponder, ToolCommand, ToolCommandFallback, ToolQuery, ToolQueryHandled,
+    ToolQueryRequest,
 };
 
 use super::agent::{AgentReadLayout, AgentSelectTab, AgentUpdateLayout};
@@ -34,12 +34,12 @@ impl Plugin for LayoutToolPlugin {
             .add_message::<LayoutApplyResponse>()
             .add_systems(
                 Update,
-                (open_page, read, update, select_tab).in_set(ToolDispatchSet),
+                (open_page, read, update, select_tab).in_set(ToolCallSet::Dispatch),
             )
             .add_systems(
                 Update,
                 route_queries
-                    .in_set(ToolQueryRouteSet)
+                    .in_set(ToolQuerySet::Route)
                     .after(ServiceMessageSet),
             )
             .add_systems(

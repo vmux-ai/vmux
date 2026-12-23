@@ -30,7 +30,7 @@ impl Plugin for AcpInventoryPlugin {
                 publish,
             )
                 .chain()
-                .in_set(vmux_tool::observation::ObservationSet),
+                .in_set(vmux_ecs::ToolOperationSet::Observe),
         );
     }
 }

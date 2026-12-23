@@ -9,14 +9,11 @@ use vmux_api::BinEvent;
 use vmux_api::protocol::{AgentPayload, AgentQueryResult, AgentRequest, AgentSpace, ClientMessage};
 use vmux_api::target::TargetSpec;
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
-use vmux_ecs::{Active, Order, ProcessAnchor};
+use vmux_ecs::{Active, Order, ProcessAnchor, ToolCallSet, ToolQuerySet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_layout::space::{Space, SpaceId};
 use vmux_layout::window::{FocusedWindow, WindowHierarchy};
-use vmux_tool::{
-    AddedTool, ToolCommand, ToolDispatchSet, ToolQuery, ToolQueryHandled, ToolQueryRequest,
-    ToolQueryRouteSet,
-};
+use vmux_tool::{AddedTool, ToolCommand, ToolQuery, ToolQueryHandled, ToolQueryRequest};
 
 use super::cli::SpaceCliPlugin;
 use super::{
@@ -41,12 +38,12 @@ impl Plugin for SpaceToolPlugin {
                     select_project,
                     create_worktree,
                 )
-                    .in_set(ToolDispatchSet),
+                    .in_set(ToolCallSet::Dispatch),
             )
             .add_systems(
                 Update,
                 answer_queries
-                    .in_set(ToolQueryRouteSet)
+                    .in_set(ToolQuerySet::Route)
                     .after(ServiceMessageSet),
             );
     }

@@ -4,13 +4,12 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::profile::{CurrentProfile, ProfilePaths};
-use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState};
+use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState, ToolOperationSet};
 use vmux_job::{JobRequest, JobResult};
 use vmux_tool::ToolProviderId;
 use vmux_tool::io::{FindExecutable, ReadDirectory, ReadFile};
 use vmux_tool::observation::{
-    Accepted, Finished, Observation, ObservationSet, ObserveProviderRequest, ObservedPackage,
-    ObservedTool,
+    Accepted, Finished, Observation, ObserveProviderRequest, ObservedPackage, ObservedTool,
 };
 use vmux_tool::state::ToolStatus;
 
@@ -35,7 +34,7 @@ impl Plugin for LspInventoryPlugin {
                 publish,
             )
                 .chain()
-                .in_set(ObservationSet),
+                .in_set(ToolOperationSet::Observe),
         );
     }
 }

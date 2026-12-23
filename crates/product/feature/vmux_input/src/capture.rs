@@ -5,9 +5,10 @@ use std::result::Result;
 use vmux_api::protocol::{
     AgentImage, AgentPayload, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage,
 };
+use vmux_ecs::ToolCallSet;
 use vmux_ecs::service::ServiceRequest;
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::{AddedTool, ToolDispatchSet, ToolQuery, ToolQueryAppExt, ToolQueryMessage};
+use vmux_tool::{AddedTool, ToolQuery, ToolQueryAppExt, ToolQueryMessage};
 
 #[vmux_api::agent(Eq)]
 struct AgentScreenshot {
@@ -44,7 +45,7 @@ impl Plugin for CapturePlugin {
             .add_message::<RecordStopResponse>()
             .add_systems(
                 Update,
-                (screenshot, record_start, record_stop).in_set(ToolDispatchSet),
+                (screenshot, record_start, record_stop).in_set(ToolCallSet::Dispatch),
             )
             .add_systems(
                 PostUpdate,

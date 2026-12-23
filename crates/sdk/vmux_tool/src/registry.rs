@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use serde::Serialize;
 use serde_json::Value;
 use vmux_api::protocol::{AgentCommandTool, AgentRequest};
-use vmux_ecs::{HostShell, JsonArguments, RegistrationOrder};
+use vmux_ecs::{HostShell, JsonArguments, RegistrationOrder, ToolCallSet};
 use vmux_feature::manifest::{FeatureManifest, Tool, ToolAvailability, ToolDisclosure};
 
 use vmux_api::JsonSchema;
@@ -38,14 +38,23 @@ impl Plugin for ToolRegistryPlugin {
         .configure_sets(
             Update,
             (
-                ToolResolveSet,
+                ToolCallSet::Resolve,
                 ToolResolveFlush,
-                ToolRequestSet,
+                ToolCallSet::Request,
                 ToolRequestFlush,
-                ToolDispatchSet,
-                ToolDispatchFlush,
+                ToolCallSet::Dispatch,
+                ToolCallSet::Flush,
             )
                 .chain(),
+        )
+        .configure_sets(
+            Update,
+            (
+                ToolResolveSet.in_set(ToolCallSet::Resolve),
+                ToolRequestSet.in_set(ToolCallSet::Request),
+                ToolDispatchSet.in_set(ToolCallSet::Dispatch),
+                ToolDispatchFlush.in_set(ToolCallSet::Flush),
+            ),
         )
         .add_systems(Update, (catalogs, invocations).in_set(ToolResolveSet))
         .add_systems(

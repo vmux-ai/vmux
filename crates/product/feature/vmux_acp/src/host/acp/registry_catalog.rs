@@ -28,7 +28,7 @@ impl Plugin for RegistryPlugin {
                 (request, retire, start, downloaded, cached, written, publish)
                     .chain()
                     .after(DomainSet::Command)
-                    .after(vmux_tool::observation::ObservationSet)
+                    .after(vmux_ecs::ToolOperationSet::Observe)
                     .before(vmux_job::JobSet::Submit),
             );
     }

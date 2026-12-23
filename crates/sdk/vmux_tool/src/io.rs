@@ -39,7 +39,10 @@ impl Plugin for ObservationIoPlugin {
         ))
         .configure_sets(
             Update,
-            crate::observation::ObservationSet.in_set(crate::ToolTaskSet::Start),
+            (
+                vmux_ecs::ToolOperationSet::Observe.in_set(crate::ToolTaskSet::Start),
+                crate::observation::ObservationSet.in_set(vmux_ecs::ToolOperationSet::Observe),
+            ),
         )
         .configure_sets(Update, JobSet::Submit.after(crate::ToolTaskSet::Start));
     }

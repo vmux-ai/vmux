@@ -4,14 +4,14 @@ use std::marker::PhantomData;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
+use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget, ToolOperationSet};
 use vmux_tool::state::{
     ToolInstallRequest, ToolOperationKey, ToolOperationKind, ToolUninstallRequest,
     ToolUpdateRequest,
 };
 use vmux_tool::{
-    ToolOperationFailed, ToolOperationFinished, ToolOperationRequest, ToolOperationRouteSet,
-    ToolProviderTarget, ToolStoreOperation, ToolStoreTarget,
+    ToolOperationFailed, ToolOperationFinished, ToolOperationRequest, ToolProviderTarget,
+    ToolStoreOperation, ToolStoreTarget,
 };
 
 use super::{Accepted, Configuration, Context, Done, Preparation, Removal, Selection};
@@ -30,7 +30,7 @@ impl Plugin for RoutingPlugin {
                 install::<ToolUpdateRequest>,
                 uninstall,
             )
-                .in_set(ToolOperationRouteSet),
+                .in_set(ToolOperationSet::Route),
         )
         .add_systems(
             PostUpdate,

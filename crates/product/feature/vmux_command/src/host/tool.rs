@@ -8,12 +8,12 @@ use vmux_api::protocol::{
 };
 use vmux_ecs::cli::{CliInvocation, CliToolSet};
 use vmux_ecs::service::ServiceRequest;
-use vmux_ecs::{JsonArguments, ProcessAnchor};
+use vmux_ecs::{JsonArguments, ProcessAnchor, ToolCallSet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
     AddedTool, CliRenderedOutput, CliResponder, CliToolCompleted, CliToolRequest, CompletedCliTool,
-    ToolCommand, ToolCommandFallback, ToolDispatchSet, ToolQuery, ToolQueryAppExt,
-    ToolQueryMessage, UnclaimedToolInvocation,
+    ToolCommand, ToolCommandFallback, ToolQuery, ToolQueryAppExt, ToolQueryMessage,
+    UnclaimedToolInvocation,
 };
 
 use crate::cli_commands::{AgentUi, AgentUiList};
@@ -43,7 +43,7 @@ impl Plugin for CommandToolPlugin {
                         .pipe(apply_invocations)
                         .run_if(any_with_component::<UnclaimedToolInvocation>),
                 )
-                    .in_set(ToolDispatchSet),
+                    .in_set(ToolCallSet::Dispatch),
             )
             .add_systems(
                 PostUpdate,

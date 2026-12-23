@@ -6,13 +6,14 @@ use vmux_api::inspect::{TraceBoundary, TraceQuery, WorldInspectQuery};
 use vmux_api::protocol::{
     AgentPayload, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage,
 };
+use vmux_ecs::ToolCallSet;
 use vmux_ecs::service::ServiceRequest;
 use vmux_inspect::{
     InspectDiffPrepareRequest, InspectEntityRequest, InspectGraphRequest, InspectResourceRequest,
     InspectRuntimesRequest, InspectSnapshotCaptureRequest, InspectSnapshotsListRequest,
     InspectTraceControlRequest, InspectTraceQueryRequest, InspectWorldRequest,
 };
-use vmux_tool::{AddedTool, ToolDispatchSet, ToolQuery, ToolQueryAppExt, ToolQueryMessage};
+use vmux_tool::{AddedTool, ToolQuery, ToolQueryAppExt, ToolQueryMessage};
 
 use super::super::InspectCorrelationSeq;
 use super::PendingToolReply;
@@ -30,7 +31,8 @@ impl Plugin for ToolDispatchPlugin {
             .add_tool_query::<AgentInspectTrace>()
             .add_systems(
                 Update,
-                (runtimes, graph, world, entity, snapshot, diff, trace).in_set(ToolDispatchSet),
+                (runtimes, graph, world, entity, snapshot, diff, trace)
+                    .in_set(ToolCallSet::Dispatch),
             )
             .add_systems(
                 PostUpdate,

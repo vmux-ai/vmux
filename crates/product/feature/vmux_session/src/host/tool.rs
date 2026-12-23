@@ -7,14 +7,11 @@ use vmux_api::protocol::{
     AgentPayload, AgentQueryResult, AgentRequest, ApprovalDecision, ClientMessage,
 };
 use vmux_api::session::{AssistantBlock, Message};
-use vmux_ecs::ProcessAnchor;
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
+use vmux_ecs::{ProcessAnchor, ToolCallSet, ToolQuerySet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_session::{AgentId, RunApproval, RunError, RunState, Session, SessionId, Transcripts};
-use vmux_tool::{
-    AddedTool, ToolCommand, ToolDispatchSet, ToolQuery, ToolQueryHandled, ToolQueryRequest,
-    ToolQueryRouteSet,
-};
+use vmux_tool::{AddedTool, ToolCommand, ToolQuery, ToolQueryHandled, ToolQueryRequest};
 
 use super::compare::{AgentCompareSessions, ComparePlan};
 use super::session::{
@@ -40,12 +37,12 @@ impl Plugin for ChatToolPlugin {
                     status,
                     approve,
                 )
-                    .in_set(ToolDispatchSet),
+                    .in_set(ToolCallSet::Dispatch),
             )
             .add_systems(
                 Update,
                 route_queries
-                    .in_set(ToolQueryRouteSet)
+                    .in_set(ToolQuerySet::Route)
                     .after(ServiceMessageSet),
             );
     }

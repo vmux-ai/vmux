@@ -2,6 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
 use vmux_api::protocol::{AgentPayload, AgentRequest};
+use vmux_ecs::ToolCallSet;
 use vmux_feature::manifest::FeaturePlugin;
 
 use super::{
@@ -9,7 +10,7 @@ use super::{
     AgentSimulatorRecordVideo, AgentSimulatorScreenshot, AgentSimulatorSwipe, AgentSimulatorTap,
     AgentSimulatorTypeText, AgentSimulatorUiConfig, AgentSimulatorVisualDiff, SimulatorButton,
 };
-use vmux_tool::{AddedTool, ToolDispatchSet, ToolQuery};
+use vmux_tool::{AddedTool, ToolQuery};
 
 pub struct SimulatorToolPlugin;
 
@@ -48,7 +49,7 @@ impl Plugin for SimulatorToolPlugin {
                         .pipe(apply_queries)
                         .run_if(any_with_component::<SimulatorUiConfig>),
                 )
-                    .in_set(ToolDispatchSet),
+                    .in_set(ToolCallSet::Dispatch),
             );
     }
 }

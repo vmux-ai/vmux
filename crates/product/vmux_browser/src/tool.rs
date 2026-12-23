@@ -3,12 +3,10 @@ use bevy_ecs::prelude::{Added, Commands, Component, Entity, IntoScheduleConfigs,
 use serde::Deserialize;
 use vmux_api::browser::AgentOpenBrowser;
 use vmux_api::protocol::{AgentPayload, AgentRequest, ProcessId};
-use vmux_ecs::ProcessAnchor;
 use vmux_ecs::cli::{CliInvocation, CliResult, CliToolSet};
+use vmux_ecs::{ProcessAnchor, ToolCallSet};
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::{
-    AddedTool, CliRenderedOutput, CliToolRequest, CompletedCliTool, ToolCommand, ToolDispatchSet,
-};
+use vmux_tool::{AddedTool, CliRenderedOutput, CliToolRequest, CompletedCliTool, ToolCommand};
 
 use crate::cli_commands::BrowserOpen;
 
@@ -78,7 +76,7 @@ impl Plugin for BrowserToolPlugin {
         .add_systems(Startup, register_agent_policy)
         .add_systems(
             Update,
-            (navigate, go_back, go_forward, history_search).in_set(ToolDispatchSet),
+            (navigate, go_back, go_forward, history_search).in_set(ToolCallSet::Dispatch),
         )
         .add_systems(Update, route_open.in_set(CliToolSet::Route))
         .add_systems(Update, format_open.in_set(CliToolSet::Format));

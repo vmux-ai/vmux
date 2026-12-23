@@ -11,9 +11,10 @@ use vmux_api::annotation::{AnnotationAnchor, AnnotationItem, AnnotationStatus, V
 use vmux_api::protocol::{
     AgentPayload, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage,
 };
+use vmux_ecs::ToolCallSet;
 use vmux_ecs::service::ServiceRequest;
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::{AddedTool, ToolDispatchSet, ToolQuery, ToolQueryAppExt, ToolQueryMessage};
+use vmux_tool::{AddedTool, ToolQuery, ToolQueryAppExt, ToolQueryMessage};
 
 use super::store::{AnnotationRecord, AnnotationRecords, AnnotationState, WallTimestamp};
 
@@ -40,7 +41,7 @@ impl Plugin for AnnotationToolPlugin {
                         .pipe(apply_queries)
                         .run_if(any_with_component::<AnnotationResolveTool>),
                 )
-                    .in_set(ToolDispatchSet),
+                    .in_set(ToolCallSet::Dispatch),
             )
             .add_systems(
                 PostUpdate,
