@@ -65,6 +65,8 @@ mod sdk_product_gating;
 #[cfg(feature = "development")]
 #[path = "conventions/sdk_publish.rs"]
 mod sdk_publish;
+#[path = "conventions/sdk_result_string.rs"]
+mod sdk_result_string;
 #[path = "conventions/storage_layout.rs"]
 mod storage_layout;
 #[path = "conventions/system_composability.rs"]
