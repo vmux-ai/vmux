@@ -151,6 +151,7 @@ impl TarLink {
     }
 }
 
+#[derive(Clone, Copy)]
 struct ExpandedSize {
     written: u64,
     limit: u64,
@@ -164,11 +165,11 @@ impl ExpandedSize {
     }
 
     fn copy_entry(
-        &mut self,
+        self,
         reader: impl Read,
         output: &Path,
         declared: u64,
-    ) -> Result<(), ArchiveError> {
+    ) -> Result<Self, ArchiveError> {
         let max_bytes = self.limit;
         if self
             .written
@@ -190,12 +191,15 @@ impl ExpandedSize {
                 return Err(error);
             }
         };
-        self.written = self
+        let written = self
             .written
             .checked_add(written)
             .filter(|total| *total <= max_bytes)
             .ok_or(ArchiveError::SizeLimitExceeded { max_bytes })?;
-        Ok(())
+        Ok(Self {
+            written,
+            limit: max_bytes,
+        })
     }
 
     fn copy_bounded(
@@ -257,12 +261,13 @@ impl ArchiveKind {
             Self::Gz | Self::Raw => {
                 let output = ArchivePath::parse(Path::new(single_name))?.join(destination);
                 let input = Self::open_regular_file(file)?;
-                let mut expanded = ExpandedSize::new(ExpandedSize::MAX_BYTES);
+                let expanded = ExpandedSize::new(ExpandedSize::MAX_BYTES);
                 if self == Self::Gz {
-                    expanded.copy_entry(flate2::read::GzDecoder::new(input), &output, 0)
+                    expanded.copy_entry(flate2::read::GzDecoder::new(input), &output, 0)?;
                 } else {
-                    expanded.copy_entry(input, &output, 0)
+                    expanded.copy_entry(input, &output, 0)?;
                 }
+                Ok(())
             }
             Self::TarGz => Self::extract_tar_gz(file, destination),
             Self::Zip => Self::extract_zip(file, destination),
@@ -315,7 +320,7 @@ impl ArchiveKind {
             }
             let size = entry.size();
             let mode = entry.header().mode().ok();
-            expanded.copy_entry(&mut entry, &output, size)?;
+            expanded = expanded.copy_entry(&mut entry, &output, size)?;
             if let Some(mode) = mode {
                 Host::set_archive_mode(&output, mode).map_err(ArchiveError::Platform)?;
             }
@@ -373,7 +378,7 @@ impl ArchiveKind {
                 continue;
             }
             let size = entry.size();
-            expanded.copy_entry(&mut entry, &output, size)?;
+            expanded = expanded.copy_entry(&mut entry, &output, size)?;
             if let Some(mode) = mode.0 {
                 Host::set_archive_mode(&output, mode).map_err(ArchiveError::Platform)?;
             }
