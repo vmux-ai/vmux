@@ -3,7 +3,7 @@ use vmux_api::extension::{ExtInstallPhase, ExtInstallProgress};
 use vmux_ecs::{
     JobWake, Operation, OperationCompleted, OperationError, OperationState, OperationTarget,
 };
-use vmux_job::{JobPlugin, JobRequest, JobResult, JobSet};
+use vmux_job::{BlockingTaskFailed, JobSet};
 
 use crate::filesystem::{MaterializeCompleted, MaterializeRequest};
 use crate::host::Binding;
@@ -12,7 +12,10 @@ use crate::{
     Catalog, ExtensionSet, Install, InstallOwner, InstallRequest, catalog::CatalogProgress, store,
 };
 
-use jobs::{DownloadJob, DownloadProgressChannel, UnpackJob};
+use jobs::{
+    DownloadOutcome, DownloadProgressChannel, InstallJobsPlugin, PendingDownload, PendingUnpack,
+    UnpackOutcome,
+};
 use package::{ResolvedInstall, Staging};
 
 mod jobs;
@@ -24,30 +27,28 @@ pub(crate) struct InstallPlugin;
 
 impl Plugin for InstallPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            JobPlugin::<DownloadJob>::default(),
-            JobPlugin::<UnpackJob>::default(),
-        ))
-        .add_message::<ExtensionInstallRequest>()
-        .add_message::<ExtensionInstallCompleted>()
-        .add_systems(
-            Update,
-            (
-                start,
-                download
-                    .run_if(any_with_component::<Resolved>)
-                    .run_if(any_with_component::<InstallOwner>),
-                unpack.run_if(any_with_component::<DownloadProgressChannel>),
-                materialize.run_if(
-                    any_with_component::<JobResult<UnpackJob>>
-                        .or_else(on_message::<MaterializeCompleted>),
-                ),
-                finish.run_if(any_with_component::<ExtensionInstallOperation>),
-            )
-                .chain()
-                .after(ExtensionSet::Step)
-                .after(JobSet::Collect),
-        );
+        app.add_plugins(InstallJobsPlugin)
+            .add_message::<ExtensionInstallRequest>()
+            .add_message::<ExtensionInstallCompleted>()
+            .add_systems(
+                Update,
+                (
+                    start,
+                    download
+                        .run_if(any_with_component::<Resolved>)
+                        .run_if(any_with_component::<InstallOwner>),
+                    unpack.run_if(any_with_component::<DownloadProgressChannel>),
+                    materialize.run_if(
+                        any_with_component::<UnpackOutcome>
+                            .or_else(any_with_component::<BlockingTaskFailed<UnpackOutcome>>)
+                            .or_else(on_message::<MaterializeCompleted>),
+                    ),
+                    finish.run_if(any_with_component::<ExtensionInstallOperation>),
+                )
+                    .chain()
+                    .after(ExtensionSet::Step)
+                    .after(JobSet::Collect),
+            );
     }
 }
 
@@ -146,14 +147,15 @@ fn download(
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
         }
-        let (job, channel) = DownloadJob::pair(
-            resolved.0.clone(),
-            wake.as_deref().map(|wake| wake.0.clone()),
-        );
-        commands
-            .entity(entity)
-            .remove::<Resolved>()
-            .insert((channel, JobRequest(job)));
+        let (progress, receiver) = crossbeam_channel::bounded(16);
+        commands.entity(entity).remove::<Resolved>().insert((
+            DownloadProgressChannel(receiver),
+            PendingDownload {
+                install: resolved.0.clone(),
+                progress,
+                wake: wake.as_deref().map(|wake| wake.0.clone()),
+            },
+        ));
         catalog.update(ExtInstallProgress {
             key: request.source.clone(),
             phase: ExtInstallPhase::Downloading,
@@ -166,20 +168,27 @@ fn download(
     }
 }
 
-fn unpack(
-    operations: Query<(
+type UnpackOperations<'w, 's> = Query<
+    'w,
+    's,
+    (
         Entity,
-        &ExtensionInstallRequest,
-        &InstallRequest,
-        &DownloadProgressChannel,
-        Option<&JobResult<DownloadJob>>,
-        &OperationState,
-    )>,
+        &'static ExtensionInstallRequest,
+        &'static InstallRequest,
+        &'static DownloadProgressChannel,
+        Option<&'static DownloadOutcome>,
+        Option<&'static BlockingTaskFailed<DownloadOutcome>>,
+        &'static OperationState,
+    ),
+>;
+
+fn unpack(
+    operations: UnpackOperations,
     mut catalog: CatalogProgress,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    for (entity, request, install, progress, result, state) in &operations {
+    for (entity, request, install, progress, outcome, failed, state) in &operations {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
         }
@@ -201,18 +210,21 @@ fn unpack(
                 message: "downloading".into(),
             });
         }
-        let Some(result) = result else { continue };
+        if outcome.is_none() && failed.is_none() {
+            continue;
+        }
         commands.entity(entity).remove::<(
             DownloadProgressChannel,
-            JobResult<DownloadJob>,
-            vmux_job::JobOwner<DownloadJob>,
+            DownloadOutcome,
+            BlockingTaskFailed<DownloadOutcome>,
         )>();
-        match &result.0 {
-            Ok(Ok(downloaded)) => {
-                commands.entity(entity).insert(JobRequest(UnpackJob {
+        match (outcome, failed) {
+            (Some(DownloadOutcome(Ok(downloaded))), _) => {
+                commands.entity(entity).insert(PendingUnpack {
                     downloaded: downloaded.clone(),
-                    request: install.clone(),
-                }));
+                    expected_id: install.id.clone(),
+                    expected_profile: install.profile.clone(),
+                });
                 catalog.update(ExtInstallProgress {
                     key: request.source.clone(),
                     phase: ExtInstallPhase::Unpacking,
@@ -223,30 +235,52 @@ fn unpack(
                     wake.0.wake_by_ref()
                 }
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(DownloadOutcome(Err(error))), _) => {
                 commands.trigger(OperationCompleted {
                     entity,
                     result: Err(error.clone()),
                 });
             }
+            (None, Some(failed)) => {
+                commands.trigger(OperationCompleted {
+                    entity,
+                    result: Err(failed.error.to_string()),
+                });
+            }
+            (None, None) => {}
         }
     }
 }
 
+type UnpackedInstalls<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static InstallRequest,
+        Option<&'static UnpackOutcome>,
+        Option<&'static BlockingTaskFailed<UnpackOutcome>>,
+    ),
+    (
+        With<InstallOwner>,
+        Or<(With<UnpackOutcome>, With<BlockingTaskFailed<UnpackOutcome>>)>,
+    ),
+>;
+
 fn materialize(
-    unpacked: Query<(Entity, &InstallRequest, &JobResult<UnpackJob>), With<InstallOwner>>,
+    unpacked: UnpackedInstalls,
     mut completed: MessageReader<MaterializeCompleted>,
     current: Query<&InstallRequest, With<InstallOwner>>,
     mut materialize: MessageWriter<MaterializeRequest>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    for (entity, install, result) in &unpacked {
+    for (entity, install, outcome, failed) in &unpacked {
         commands
             .entity(entity)
-            .remove::<(JobResult<UnpackJob>, vmux_job::JobOwner<UnpackJob>)>();
-        match &result.0 {
-            Ok(Ok(output)) => {
+            .remove::<(UnpackOutcome, BlockingTaskFailed<UnpackOutcome>)>();
+        match (outcome, failed) {
+            (Some(UnpackOutcome(Ok(output))), _) => {
                 materialize.write(
                     MaterializeRequest::new(
                         install.ticket.clone(),
@@ -254,21 +288,31 @@ fn materialize(
                         Box::new(output.entry.clone()),
                         output.source.clone(),
                     )
-                    .with_lifetime(output.staging.0.clone()),
+                    .with_lifetime(output.staging.clone()),
                 );
-                commands
-                    .entity(entity)
-                    .insert((Materializing, output.staging.clone()));
+                commands.entity(entity).insert((
+                    Materializing,
+                    Staging {
+                        _dir: output.staging.clone(),
+                    },
+                ));
                 if let Some(wake) = &wake {
                     wake.0.wake_by_ref()
                 }
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(UnpackOutcome(Err(error))), _) => {
                 commands.trigger(OperationCompleted {
                     entity,
                     result: Err(error.clone()),
                 });
             }
+            (None, Some(failed)) => {
+                commands.trigger(OperationCompleted {
+                    entity,
+                    result: Err(failed.error.to_string()),
+                });
+            }
+            (None, None) => {}
         }
     }
     for completion in completed.read() {
@@ -352,6 +396,8 @@ fn finish(
             ExtensionInstallRequest,
             Resolved,
             DownloadProgressChannel,
+            PendingDownload,
+            PendingUnpack,
             Materializing,
             Staging,
         )>();

@@ -1,10 +1,8 @@
-use super::super::media_jobs::ReadPixelSizeJob;
 use super::*;
 use bevy_tasks::TaskPoolBuilder;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
-use vmux_job::Job;
 
 struct Fixture {
     app: App,
@@ -147,7 +145,7 @@ exit 1
         )
     }
 
-    fn concurrent_pixels(&self) -> [Option<(u32, u32)>; 2] {
+    fn concurrent_pixels(&mut self) -> [Option<(u32, u32)>; 2] {
         for (name, width, height) in [("first", 7u32, 13u32), ("second", 19u32, 23u32)] {
             let mut png = vec![0; 24];
             png[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
@@ -184,51 +182,83 @@ done
         .unwrap();
         fs::set_permissions(&tmp, fs::Permissions::from_mode(0o700)).unwrap();
         fs::rename(&tmp, &path).unwrap();
-        let axe = Axe::at(path);
-        let device = SimulatorDevice {
-            udid: "SHARED".into(),
-            name: "Phone".into(),
-            version: None,
-        };
-        std::thread::scope(|threads| {
-            let first = threads.spawn(|| {
-                ReadPixelSizeJob {
-                    axe: axe.path.clone(),
-                    udid: device.udid.clone(),
-                }
-                .run()
-            });
-            let second = threads.spawn(|| {
-                ReadPixelSizeJob {
-                    axe: axe.path.clone(),
-                    udid: device.udid.clone(),
-                }
-                .run()
-            });
-            let deadline = Instant::now() + Duration::from_secs(15);
-            let mut ready = false;
-            while Instant::now() < deadline {
-                if self.directory.join("first-ready").is_file()
-                    && self.directory.join("second-ready").is_file()
-                {
-                    ready = true;
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(5));
+        let mut app = App::new();
+        app.add_plugins((
+            vmux_ecs::OperationPlugin,
+            vmux_ecs::TokioRuntimePlugin::default(),
+            session::AttachmentSessionPlugin,
+        ))
+        .add_systems(
+            Update,
+            poll::<Pixels>
+                .before(SessionSet)
+                .run_if(any_with_component::<NativeTask<Pixels>>),
+        );
+        let first = app
+            .world_mut()
+            .spawn((
+                Operation::bundle("simulator.attach").unwrap().running(),
+                Attempt,
+                Phase::Pixels,
+                AttemptAxe { path: path.clone() },
+                AttemptDevice {
+                    udid: "SHARED".into(),
+                    name: "Phone".into(),
+                    version: None,
+                },
+            ))
+            .id();
+        let second = app
+            .world_mut()
+            .spawn((
+                Operation::bundle("simulator.attach").unwrap().running(),
+                Attempt,
+                Phase::Pixels,
+                AttemptAxe { path },
+                AttemptDevice {
+                    udid: "SHARED".into(),
+                    name: "Phone".into(),
+                    version: None,
+                },
+            ))
+            .id();
+        app.update();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let mut ready = false;
+        while Instant::now() < deadline {
+            if self.directory.join("first-ready").is_file()
+                && self.directory.join("second-ready").is_file()
+            {
+                ready = true;
+                break;
             }
-            let release = fs::write(self.directory.join("release-pixels"), "");
-            let results = [first.join().unwrap(), second.join().unwrap()];
-            release.unwrap();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        fs::write(self.directory.join("release-pixels"), "").unwrap();
+        let poll_deadline = Instant::now() + Duration::from_secs(15);
+        while app.world().get::<Pixels>(first).is_none()
+            || app.world().get::<Pixels>(second).is_none()
+        {
             assert!(
-                ready,
-                "both native snapshot commands must overlap (first_ready={}, second_ready={}, results={results:?}, outputs={:?}, stderr={:?})",
-                self.directory.join("first-ready").is_file(),
-                self.directory.join("second-ready").is_file(),
-                fs::read_to_string(self.directory.join("pixel-outputs")),
-                fs::read_to_string(self.directory.join("pixel-stderr")),
+                Instant::now() < poll_deadline,
+                "pixel reads did not complete"
             );
-            results
-        })
+            app.update();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let results = [
+            app.world().get::<Pixels>(first).unwrap().0,
+            app.world().get::<Pixels>(second).unwrap().0,
+        ];
+        assert!(
+            ready,
+            "both native snapshot commands must overlap (first_ready={}, second_ready={}, results={results:?}, outputs={:?}, stderr={:?})",
+            self.directory.join("first-ready").is_file(),
+            self.directory.join("second-ready").is_file(),
+            fs::read_to_string(self.directory.join("pixel-outputs")),
+            fs::read_to_string(self.directory.join("pixel-stderr")),
+        );
+        results
     }
 
     fn release_boot(&self) {
@@ -384,7 +414,7 @@ fn replacing_a_route_retains_accepted_io_until_drain_and_rejects_its_result() {
 
 #[test]
 fn concurrent_pixel_reads_preserve_each_snapshot_and_release_owned_files() {
-    let fixture = Fixture::new(r#"{"devices":{}}"#, r#"{"devices":{}}"#, false, 0);
+    let mut fixture = Fixture::new(r#"{"devices":{}}"#, r#"{"devices":{}}"#, false, 0);
     let mut results = fixture.concurrent_pixels();
     results.sort();
     assert_eq!(results, [Some((7, 13)), Some((19, 23))]);

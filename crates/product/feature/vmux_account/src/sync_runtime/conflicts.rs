@@ -1,3 +1,4 @@
+use std::marker::PhantomData;
 use std::path::PathBuf;
 
 use bevy_app::{App, Update};
@@ -5,13 +6,15 @@ use bevy_ecs::prelude::*;
 use rusqlite::{Connection, TransactionBehavior, params};
 use uuid::Uuid;
 use vmux_ecs::record::{Deleted, Record};
-use vmux_ecs::{JobWake, Revision, Uuid as Id};
-use vmux_job::{Job, JobPlugin, JobRequest, JobResult};
+use vmux_ecs::{JobWake, Operation, OperationState, Revision, Uuid as Id};
+use vmux_job::{
+    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
+};
 
 use super::store::{SyncDb, SyncTx};
 use super::{
     Adoption, Busy, Conflict, Context, ImportRequest, KeepLocalRequest, Outbound, Refresh,
-    RemoteProfile, Results, SyncPhase, UseRemoteRequest,
+    RemoteProfile, SyncPhase, TaskOwner, TaskResults, UseRemoteRequest,
 };
 use crate::mutations::{ImportProfileRequest, MutationCompleted, RemoteRenameRequest, Target};
 use crate::sync::{CheckpointChange, ExpectedScope, Origin, Pending};
@@ -21,15 +24,24 @@ pub(super) struct ConflictsPlugin;
 
 impl bevy_app::Plugin for ConflictsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(JobPlugin::<Replace>::default())
+        app.add_plugins(BlockingTaskPlugin::<ReplaceOutcome>::default())
             .add_observer(wake::<Replace>)
+            .add_systems(
+                Update,
+                submit_replace
+                    .in_set(JobSet::Submit)
+                    .run_if(any_with_component::<Replace>),
+            )
             .add_systems(
                 Update,
                 (
                     resolve_local.run_if(on_message::<KeepLocalRequest>),
                     resolve_remote.run_if(on_message::<UseRemoteRequest>),
                     import_remote.run_if(on_message::<ImportRequest>),
-                    receive_resolution.run_if(any_with_component::<JobResult<Replace>>),
+                    receive_resolution.run_if(
+                        any_with_component::<ReplaceOutcome>
+                            .or_else(any_with_component::<BlockingTaskFailed<ReplaceOutcome>>),
+                    ),
                     finish_adoption
                         .run_if(on_message::<MutationCompleted>)
                         .run_if(any_with_component::<Adopting>),
@@ -43,7 +55,7 @@ impl bevy_app::Plugin for ConflictsPlugin {
 #[derive(Component)]
 struct Adopting(Uuid);
 
-#[derive(Clone)]
+#[derive(Component, Clone)]
 struct Replace {
     data: PathBuf,
     pending: Pending,
@@ -51,73 +63,110 @@ struct Replace {
     conflict_id: Uuid,
 }
 
-impl Job for Replace {
-    type Output = Result<(), String>;
+#[derive(Component)]
+struct ReplaceOutcome(Option<Result<(), String>>);
 
-    fn run(self) -> Self::Output {
-        let mut db = SyncDb(
-            Connection::open(self.data.join("accounts.sqlite"))
-                .map_err(|error| error.to_string())?,
-        );
-        db.ensure_schema()?;
-        let transaction =
-            db.0.transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(|error| error.to_string())?;
-        let tx = SyncTx(&transaction);
-        let account_json: String = transaction
-            .query_row(
-                "select value from records where id=?1",
-                [self.scope.account_id.to_string()],
-                |row| row.get(0),
-            )
-            .map_err(|error| error.to_string())?;
-        let account: Record =
-            serde_json::from_str(&account_json).map_err(|error| error.to_string())?;
-        let binding = account
-            .components
-            .iter()
-            .find(|value| value.key == "account_binding" && value.version == 1)
-            .and_then(|value| serde_json::from_value::<crate::Binding>(value.value.clone()).ok());
-        let conflict = tx
-            .entry(&self.pending.origin, self.conflict_id)?
-            .ok_or("Profile conflict changed")?;
-        let profile_json: String = transaction
-            .query_row(
-                "select value from records where id=?1",
-                [self.pending.profile_id.to_string()],
-                |row| row.get(0),
-            )
-            .map_err(|error| error.to_string())?;
-        let profile: Record =
-            serde_json::from_str(&profile_json).map_err(|error| error.to_string())?;
-        let account_id = Id(account.id.to_string());
-        let conflict_rev = conflict.conflict.as_ref().map_or(0, |r| r.revision);
-        let unchanged = self.scope == (&account_id, binding.as_ref(), account.revision)
-            && profile.revision == self.pending.local_revision
-            && profile.scope_id == self.scope.account_id
-            && conflict.conflicted
-            && conflict.profile_id == self.pending.profile_id
-            && conflict_rev == self.pending.base_revision.unwrap_or(0);
-        if !unchanged {
-            return Err("Profile or Account changed before conflict resolution".into());
+type PendingReplace<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Replace,
+        Option<&'static ChildOf>,
+        &'static OperationState,
+    ),
+    (
+        With<Operation>,
+        Without<BlockingTaskRunning<ReplaceOutcome>>,
+    ),
+>;
+
+fn submit_replace(pending: PendingReplace, mut submit: BlockingSubmit, mut commands: Commands) {
+    for (entity, job, parent, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<Replace>();
+            continue;
         }
-        transaction
-            .execute(
-                "delete from profile_outbox where profile_id=?1 and server=?2 and account_id=?3 and json_extract(value,'$.local_revision') <= ?4",
-                params![
-                    self.pending.profile_id.to_string(),
-                    self.pending.origin.server,
-                    self.pending.origin.account.to_string(),
-                    self.pending.local_revision
-                ],
-            )
-            .map_err(|error| error.to_string())?;
-        tx.enqueue(&self.pending)?;
-        transaction.commit().map_err(|error| error.to_string())
+        let job = job.clone();
+        if submit.spawn(entity, Lane::Short, move || {
+            let result = (|| -> Result<(), String> {
+                let mut db = SyncDb(
+                    Connection::open(job.data.join("accounts.sqlite"))
+                        .map_err(|error| error.to_string())?,
+                );
+                db.ensure_schema()?;
+                let transaction = db
+                    .0
+                    .transaction_with_behavior(TransactionBehavior::Immediate)
+                    .map_err(|error| error.to_string())?;
+                let tx = SyncTx(&transaction);
+                let account_json: String = transaction
+                    .query_row(
+                        "select value from records where id=?1",
+                        [job.scope.account_id.to_string()],
+                        |row| row.get(0),
+                    )
+                    .map_err(|error| error.to_string())?;
+                let account: Record =
+                    serde_json::from_str(&account_json).map_err(|error| error.to_string())?;
+                let binding = account
+                    .components
+                    .iter()
+                    .find(|value| value.key == "account_binding" && value.version == 1)
+                    .and_then(|value| {
+                        serde_json::from_value::<crate::Binding>(value.value.clone()).ok()
+                    });
+                let conflict = tx
+                    .entry(&job.pending.origin, job.conflict_id)?
+                    .ok_or("Profile conflict changed")?;
+                let profile_json: String = transaction
+                    .query_row(
+                        "select value from records where id=?1",
+                        [job.pending.profile_id.to_string()],
+                        |row| row.get(0),
+                    )
+                    .map_err(|error| error.to_string())?;
+                let profile: Record =
+                    serde_json::from_str(&profile_json).map_err(|error| error.to_string())?;
+                let account_id = Id(account.id.to_string());
+                let conflict_rev = conflict.conflict.as_ref().map_or(0, |r| r.revision);
+                let unchanged = job.scope == (&account_id, binding.as_ref(), account.revision)
+                    && profile.revision == job.pending.local_revision
+                    && profile.scope_id == job.scope.account_id
+                    && conflict.conflicted
+                    && conflict.profile_id == job.pending.profile_id
+                    && conflict_rev == job.pending.base_revision.unwrap_or(0);
+                if !unchanged {
+                    return Err("Profile or Account changed before conflict resolution".into());
+                }
+                transaction
+                    .execute(
+                        "delete from profile_outbox where profile_id=?1 and server=?2 and account_id=?3 and json_extract(value,'$.local_revision') <= ?4",
+                        params![
+                            job.pending.profile_id.to_string(),
+                            job.pending.origin.server,
+                            job.pending.origin.account.to_string(),
+                            job.pending.local_revision
+                        ],
+                    )
+                    .map_err(|error| error.to_string())?;
+                tx.enqueue(&job.pending)?;
+                transaction.commit().map_err(|error| error.to_string())
+            })();
+            ReplaceOutcome(Some(result))
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<Replace>()
+                .try_insert((
+                    OperationState::Running,
+                    TaskOwner::<ReplaceOutcome>(parent.map(ChildOf::parent), PhantomData),
+                ));
+        }
     }
 }
 
-fn wake<J: Job>(_input: On<Add<JobRequest<J>>>, wake: Option<Res<JobWake>>) {
+fn wake<T: Component>(_input: On<Add<T>>, wake: Option<Res<JobWake>>) {
     if let Some(wake) = wake {
         wake.0.wake_by_ref();
     }
@@ -233,12 +282,12 @@ fn resolve_local(
             };
             commands.entity(conflict_entity).insert((
                 Busy,
-                JobRequest(Replace {
+                Replace {
                     data: path.0.clone(),
                     pending,
                     scope: scope.clone(),
                     conflict_id: request.conflict_id,
-                }),
+                },
             ));
         }
     }
@@ -361,22 +410,34 @@ fn import_remote(
     }
 }
 
-fn receive_resolution(mut replaced: Results<Replace>, mut commands: Commands) {
-    for (entity, result, owner, parent) in &mut replaced {
-        if !vmux_job::JobOwnership::accepts(owner, parent) {
+fn receive_resolution(mut replaced: TaskResults<ReplaceOutcome>, mut commands: Commands) {
+    for (entity, outcome, failed, owner, parent) in &mut replaced {
+        if owner.0 != parent.map(ChildOf::parent) {
+            commands.entity(entity).remove::<(
+                ReplaceOutcome,
+                BlockingTaskFailed<ReplaceOutcome>,
+                TaskOwner<ReplaceOutcome>,
+                Replace,
+            )>();
             continue;
         }
         if let Some(parent) = parent {
             commands.entity(parent.parent()).insert(Refresh);
         }
-        if result.0.as_ref().is_ok_and(|result| result.is_ok()) {
+        let ok = matches!(
+            (outcome.and_then(|mut o| o.0.take()), failed),
+            (Some(Ok(())), _)
+        );
+        if ok {
             commands.entity(entity).despawn();
         } else {
-            commands
-                .entity(entity)
-                .remove::<Busy>()
-                .remove::<JobResult<Replace>>()
-                .remove::<JobRequest<Replace>>();
+            commands.entity(entity).remove::<(
+                Busy,
+                ReplaceOutcome,
+                BlockingTaskFailed<ReplaceOutcome>,
+                TaskOwner<ReplaceOutcome>,
+                Replace,
+            )>();
         }
     }
 }

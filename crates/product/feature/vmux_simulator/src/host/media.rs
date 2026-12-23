@@ -1,19 +1,22 @@
 use std::path::PathBuf;
-use std::process::Child;
+use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_tasks::{IoTaskPool, Task};
-use vmux_ecs::{JobWake, TaskPoll, UiEvent, UiIpcEventPlugin};
-use vmux_job::Job;
+use bevy_tasks::IoTaskPool;
+use vmux_ecs::time::Clock;
+use vmux_ecs::{JobWake, OperationBundle, UiEvent, UiIpcEventPlugin};
+use vmux_job::{BlockingTaskFailed, JobSet};
 
 use super::media_jobs::{
-    CaptureScreenshotJob, ReadMediaFileJob, StartRecordingJob, StopRecordingJob, WriteMediaFileJob,
+    PendingScreenshot, PendingStopRecording, PendingVisualDiff, ScreenshotOutcome,
+    SimulatorMediaJobsPlugin, StopRecordingOutcome, VisualDiffTaskOutcome,
 };
 pub(super) use super::media_logs::SimulatorConsoleLogsState;
 use super::media_logs::SimulatorMediaLogsPlugin;
-use super::media_tools::{PngVisualDiff, SimulatorMediaToolsPlugin};
+use super::media_tools::SimulatorMediaToolsPlugin;
 pub use super::media_tools::{
     SimulatorConsoleLogsToolRequest, SimulatorRecordVideoRequest, SimulatorUiConfigToolRequest,
     SimulatorVisualDiffToolRequest,
@@ -22,12 +25,14 @@ use super::{Axe, SimulatorDevice};
 use crate::event::{
     SimulatorRecordToggleRequest, SimulatorSaveBaselineRequest, SimulatorVisualDiffRequest,
 };
+use crate::platform::{Host, SimulatorPlatform};
 
 pub(super) struct SimulatorMediaPlugin;
 
 impl Plugin for SimulatorMediaPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
+            SimulatorMediaJobsPlugin,
             SimulatorMediaLogsPlugin,
             SimulatorMediaToolsPlugin,
             UiIpcEventPlugin::<(
@@ -42,7 +47,21 @@ impl Plugin for SimulatorMediaPlugin {
         .add_observer(on_visual_diff_ui)
         .add_systems(
             Update,
-            poll_ui_tasks.run_if(any_with_component::<PendingMediaUiTask>),
+            (
+                apply_stop_recording_ui.run_if(
+                    any_with_component::<StopRecordingOutcome>
+                        .or_else(any_with_component::<BlockingTaskFailed<StopRecordingOutcome>>),
+                ),
+                apply_save_baseline_ui.run_if(
+                    any_with_component::<ScreenshotOutcome>
+                        .or_else(any_with_component::<BlockingTaskFailed<ScreenshotOutcome>>),
+                ),
+                apply_visual_diff_ui.run_if(
+                    any_with_component::<VisualDiffTaskOutcome>
+                        .or_else(any_with_component::<BlockingTaskFailed<VisualDiffTaskOutcome>>),
+                ),
+            )
+                .in_set(JobSet::Apply),
         );
     }
 }
@@ -55,33 +74,47 @@ pub(super) struct SimulatorRecordingState {
 
 impl Drop for SimulatorRecordingState {
     fn drop(&mut self) {
-        let job = StopRecordingJob {
-            handle: Arc::clone(&self.handle),
-            verify_output: None,
+        let Some(mut child) = self.handle.lock().ok().and_then(|mut guard| guard.take()) else {
+            return;
+        };
+        let mut stop = move || {
+            Host::interrupt_child(&child);
+            let deadline = Clock::real().now() + Duration::from_secs(5);
+            let mut stopped = false;
+            while Clock::real().now() < deadline {
+                match child.try_wait() {
+                    Ok(Some(_)) => {
+                        stopped = true;
+                        break;
+                    }
+                    Ok(None) => std::thread::sleep(Duration::from_millis(40)),
+                    Err(_) => return,
+                }
+            }
+            if !stopped {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
         };
         if let Some(pool) = IoTaskPool::try_get() {
             pool.spawn(async move {
-                let _ = job.run();
+                stop();
             })
             .detach();
         } else {
-            let _ = job.run();
+            stop();
         }
     }
 }
 
-enum MediaUiOutcome {
-    RecordingStopped(Result<String, String>),
-    BaselineSaved(Result<String, String>),
-    VisualDiff(Result<(u32, String, String), String>),
+#[derive(Component)]
+struct MediaUiTarget {
+    target: Entity,
+    udid: String,
 }
 
 #[derive(Component)]
-struct PendingMediaUiTask {
-    target: Entity,
-    udid: String,
-    task: Task<MediaUiOutcome>,
-}
+struct MediaUiSavedPath(String);
 
 #[derive(Component, Default, Clone)]
 pub(super) struct SimulatorVisualDiffState {
@@ -137,23 +170,21 @@ fn on_record_toggle(
         let saved = active.output_path.clone();
         let udid = device.udid.clone();
         commands.entity(entity).remove::<SimulatorRecordingState>();
-        let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-        commands.spawn(PendingMediaUiTask {
-            target: entity,
-            udid,
-            task: IoTaskPool::get().spawn(async move {
-                let result = StopRecordingJob {
-                    handle,
-                    verify_output: Some(PathBuf::from(&saved)),
-                }
-                .run()
-                .map(|()| saved);
-                if let Some(wake) = wake {
-                    wake.wake();
-                }
-                MediaUiOutcome::RecordingStopped(result)
-            }),
-        });
+        commands.spawn((
+            OperationBundle::named("simulator-stop-recording-ui"),
+            MediaUiTarget {
+                target: entity,
+                udid,
+            },
+            MediaUiSavedPath(saved.clone()),
+            PendingStopRecording {
+                handle,
+                verify_output: Some(PathBuf::from(&saved)),
+            },
+        ));
+        if let Some(wake) = wake.as_ref() {
+            wake.0.wake_by_ref();
+        }
         return;
     }
     if start_pending {
@@ -161,12 +192,32 @@ fn on_record_toggle(
     }
     commands.entity(entity).insert(RecordStartPending);
     let path = MediaPathGenerator::temp_file("recording", "mp4");
-    match (StartRecordingJob {
-        udid: device.udid.clone(),
-        output: path.clone(),
-    })
-    .run()
+    let raw = path.to_string_lossy();
+    let started = if raw.is_empty() || raw.starts_with('-') {
+        Err("invalid simulator recording output path".to_string())
+    } else if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty())
+        && let Err(error) = std::fs::create_dir_all(parent)
     {
+        Err(format!("could not create recording directory: {error}"))
+    } else {
+        Command::new("xcrun")
+            .args([
+                "simctl",
+                "io",
+                &device.udid,
+                "recordVideo",
+                "--codec=h264",
+                "--force",
+                "--",
+            ])
+            .arg(&path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|error| format!("could not start simulator video recording: {error}"))
+    };
+    match started {
         Ok(child) => {
             commands.entity(entity).insert(SimulatorRecordingState {
                 output_path: path.to_string_lossy().into_owned(),
@@ -198,28 +249,23 @@ fn on_save_baseline(
     let Ok((device, axe)) = devices.get(entity) else {
         return;
     };
-    let device = device.clone();
-    let axe = axe.clone();
-    let udid = device.udid.clone();
     let path = MediaPathGenerator::temp_file("baseline", "png");
-    let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-    commands.spawn(PendingMediaUiTask {
-        target: entity,
-        udid,
-        task: IoTaskPool::get().spawn(async move {
-            let result = CaptureScreenshotJob {
-                axe: axe.path,
-                udid: device.udid,
-                path: path.clone(),
-            }
-            .run()
-            .map(|_| path.to_string_lossy().into_owned());
-            if let Some(wake) = wake {
-                wake.wake();
-            }
-            MediaUiOutcome::BaselineSaved(result)
-        }),
-    });
+    commands.spawn((
+        OperationBundle::named("simulator-save-baseline-ui"),
+        MediaUiTarget {
+            target: entity,
+            udid: device.udid.clone(),
+        },
+        MediaUiSavedPath(path.to_string_lossy().into_owned()),
+        PendingScreenshot {
+            axe: axe.path.clone(),
+            udid: device.udid.clone(),
+            path,
+        },
+    ));
+    if let Some(wake) = wake.as_ref() {
+        wake.0.wake_by_ref();
+    }
 }
 
 fn on_visual_diff_ui(
@@ -239,109 +285,215 @@ fn on_visual_diff_ui(
         return;
     }
     let baseline_path = PathBuf::from(&state.baseline_path);
-    let device = device.clone();
-    let axe = axe.clone();
-    let udid = device.udid.clone();
-    let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-    commands.spawn(PendingMediaUiTask {
-        target: entity,
-        udid,
-        task: IoTaskPool::get().spawn(async move {
-            let result = (|| {
-                let baseline_bytes = ReadMediaFileJob {
-                    path: baseline_path,
-                }
-                .run()?;
-                let current_path = MediaPathGenerator::temp_file("current", "png");
-                let current_bytes = CaptureScreenshotJob {
-                    axe: axe.path,
-                    udid: device.udid,
-                    path: current_path.clone(),
-                }
-                .run();
-                let _ = std::fs::remove_file(&current_path);
-                let current_bytes = current_bytes?;
-                let outcome = PngVisualDiff {
-                    baseline: &baseline_bytes,
-                    current: &current_bytes,
-                    channel_threshold: 4,
-                }
-                .compare()?;
-                let diff_path = MediaPathGenerator::temp_file("diff", "png");
-                WriteMediaFileJob {
-                    path: diff_path.clone(),
-                    bytes: outcome.diff_png,
-                }
-                .run()?;
-                let status = format!(
-                    "{:.2}% changed ({}/{})",
-                    f64::from(outcome.diff_ratio_bps) / 100.0,
-                    outcome.mismatched_pixels,
-                    outcome.total_pixels
-                );
-                Ok((
-                    outcome.diff_ratio_bps,
-                    diff_path.to_string_lossy().into_owned(),
-                    status,
-                ))
-            })();
-            if let Some(wake) = wake {
-                wake.wake();
-            }
-            MediaUiOutcome::VisualDiff(result)
-        }),
-    });
+    commands.spawn((
+        OperationBundle::named("simulator-visual-diff-ui"),
+        MediaUiTarget {
+            target: entity,
+            udid: device.udid.clone(),
+        },
+        PendingVisualDiff {
+            baseline_path,
+            current_path: None,
+            capture: Some((axe.path.clone(), device.udid.clone())),
+            diff_output: None,
+        },
+    ));
+    if let Some(wake) = wake.as_ref() {
+        wake.0.wake_by_ref();
+    }
 }
 
-fn poll_ui_tasks(
-    mut tasks: Query<(Entity, &mut PendingMediaUiTask)>,
+type CompletedStopRecordingUi<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static MediaUiTarget,
+        &'static MediaUiSavedPath,
+        Option<&'static StopRecordingOutcome>,
+        Option<&'static BlockingTaskFailed<StopRecordingOutcome>>,
+    ),
+    Or<(
+        With<StopRecordingOutcome>,
+        With<BlockingTaskFailed<StopRecordingOutcome>>,
+    )>,
+>;
+
+type CompletedSaveBaselineUi<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static MediaUiTarget,
+        &'static MediaUiSavedPath,
+        Option<&'static ScreenshotOutcome>,
+        Option<&'static BlockingTaskFailed<ScreenshotOutcome>>,
+    ),
+    Or<(
+        With<ScreenshotOutcome>,
+        With<BlockingTaskFailed<ScreenshotOutcome>>,
+    )>,
+>;
+
+type CompletedVisualDiffUi<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static MediaUiTarget,
+        Option<&'static VisualDiffTaskOutcome>,
+        Option<&'static BlockingTaskFailed<VisualDiffTaskOutcome>>,
+    ),
+    Or<(
+        With<VisualDiffTaskOutcome>,
+        With<BlockingTaskFailed<VisualDiffTaskOutcome>>,
+    )>,
+>;
+
+fn apply_stop_recording_ui(
+    tasks: CompletedStopRecordingUi,
     devices: Query<&SimulatorDevice>,
     mut diffs: Query<&mut SimulatorVisualDiffState>,
-    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let poll = TaskPoll(wake.as_deref());
-    for (task_entity, mut pending) in &mut tasks {
-        let Some(outcome) = poll.poll(&mut pending.task) else {
-            continue;
-        };
+    for (task_entity, target, saved, outcome, failed) in &tasks {
         commands.entity(task_entity).despawn();
-        let target = pending.target;
         if devices
-            .get(target)
+            .get(target.target)
             .ok()
-            .is_none_or(|device| device.udid != pending.udid)
+            .is_none_or(|device| device.udid != target.udid)
         {
             continue;
         }
-        let apply = |state: &mut SimulatorVisualDiffState, outcome: MediaUiOutcome| match outcome {
-            MediaUiOutcome::RecordingStopped(Ok(saved)) => {
-                state.last_recording_path = saved;
-            }
-            MediaUiOutcome::RecordingStopped(Err(error))
-            | MediaUiOutcome::BaselineSaved(Err(error))
-            | MediaUiOutcome::VisualDiff(Err(error)) => {
-                state.diff_ratio_bps = None;
-                state.diff_status = error;
-            }
-            MediaUiOutcome::BaselineSaved(Ok(path)) => {
-                state.baseline_path = path;
-                state.diff_ratio_bps = None;
-                state.diff_image_path.clear();
-                state.diff_status = "Baseline saved".to_string();
-            }
-            MediaUiOutcome::VisualDiff(Ok((bps, diff_image_path, status))) => {
-                state.diff_ratio_bps = Some(bps);
-                state.diff_image_path = diff_image_path;
-                state.diff_status = status;
-            }
+        let result = match (outcome, failed) {
+            (Some(StopRecordingOutcome(Ok(()))), _) => Ok(saved.0.clone()),
+            (Some(StopRecordingOutcome(Err(error))), _) => Err(error.clone()),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
         };
-        if let Ok(mut state) = diffs.get_mut(target) {
-            apply(&mut state, outcome);
+        if let Ok(mut state) = diffs.get_mut(target.target) {
+            match result {
+                Ok(path) => state.last_recording_path = path,
+                Err(error) => {
+                    state.diff_ratio_bps = None;
+                    state.diff_status = error;
+                }
+            }
         } else {
             let mut state = SimulatorVisualDiffState::default();
-            apply(&mut state, outcome);
-            commands.entity(target).insert(state);
+            match result {
+                Ok(path) => state.last_recording_path = path,
+                Err(error) => state.diff_status = error,
+            }
+            commands.entity(target.target).insert(state);
+        }
+    }
+}
+
+fn apply_save_baseline_ui(
+    tasks: CompletedSaveBaselineUi,
+    devices: Query<&SimulatorDevice>,
+    mut diffs: Query<&mut SimulatorVisualDiffState>,
+    mut commands: Commands,
+) {
+    for (task_entity, target, saved, outcome, failed) in &tasks {
+        commands.entity(task_entity).despawn();
+        if devices
+            .get(target.target)
+            .ok()
+            .is_none_or(|device| device.udid != target.udid)
+        {
+            continue;
+        }
+        let result = match (outcome, failed) {
+            (Some(ScreenshotOutcome(Ok(_))), _) => Ok(saved.0.clone()),
+            (Some(ScreenshotOutcome(Err(error))), _) => Err(error.clone()),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
+        };
+        if let Ok(mut state) = diffs.get_mut(target.target) {
+            match result {
+                Ok(path) => {
+                    state.baseline_path = path;
+                    state.diff_ratio_bps = None;
+                    state.diff_image_path.clear();
+                    state.diff_status = "Baseline saved".to_string();
+                }
+                Err(error) => {
+                    state.diff_ratio_bps = None;
+                    state.diff_status = error;
+                }
+            }
+        } else {
+            let mut state = SimulatorVisualDiffState::default();
+            match result {
+                Ok(path) => {
+                    state.baseline_path = path;
+                    state.diff_status = "Baseline saved".to_string();
+                }
+                Err(error) => state.diff_status = error,
+            }
+            commands.entity(target.target).insert(state);
+        }
+    }
+}
+
+fn apply_visual_diff_ui(
+    tasks: CompletedVisualDiffUi,
+    devices: Query<&SimulatorDevice>,
+    mut diffs: Query<&mut SimulatorVisualDiffState>,
+    mut commands: Commands,
+) {
+    for (task_entity, target, outcome, failed) in &tasks {
+        commands.entity(task_entity).despawn();
+        if devices
+            .get(target.target)
+            .ok()
+            .is_none_or(|device| device.udid != target.udid)
+        {
+            continue;
+        }
+        let result = match (outcome, failed) {
+            (Some(VisualDiffTaskOutcome(Ok(saved))), _) => {
+                let status = format!(
+                    "{:.2}% changed ({}/{})",
+                    f64::from(saved.diff_ratio_bps) / 100.0,
+                    saved.mismatched_pixels,
+                    saved.total_pixels
+                );
+                Ok((
+                    saved.diff_ratio_bps,
+                    saved.diff_path.to_string_lossy().into_owned(),
+                    status,
+                ))
+            }
+            (Some(VisualDiffTaskOutcome(Err(error))), _) => Err(error.clone()),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
+        };
+        if let Ok(mut state) = diffs.get_mut(target.target) {
+            match result {
+                Ok((bps, diff_image_path, status)) => {
+                    state.diff_ratio_bps = Some(bps);
+                    state.diff_image_path = diff_image_path;
+                    state.diff_status = status;
+                }
+                Err(error) => {
+                    state.diff_ratio_bps = None;
+                    state.diff_status = error;
+                }
+            }
+        } else {
+            let mut state = SimulatorVisualDiffState::default();
+            match result {
+                Ok((bps, diff_image_path, status)) => {
+                    state.diff_ratio_bps = Some(bps);
+                    state.diff_image_path = diff_image_path;
+                    state.diff_status = status;
+                }
+                Err(error) => state.diff_status = error,
+            }
+            commands.entity(target.target).insert(state);
         }
     }
 }
@@ -359,8 +511,11 @@ mod tests {
     #[test]
     fn logs_ui_events_toggle_filter_and_clear_state() {
         let mut app = App::new();
-        app.add_message::<SimulatorControlResponse>()
-            .add_plugins(SimulatorMediaPlugin);
+        app.add_message::<SimulatorControlResponse>().add_plugins((
+            vmux_ecs::OperationPlugin,
+            vmux_job::JobsPlugin,
+            SimulatorMediaPlugin,
+        ));
         let entity = app.world_mut().spawn_empty().id();
         app.world_mut().trigger(UiEvent {
             page: entity,
@@ -409,8 +564,12 @@ mod tests {
     #[test]
     fn media_plugin_registers_all_ui_ipc_events() {
         let mut app = App::new();
-        app.add_message::<SimulatorControlResponse>()
-            .add_plugins((vmux_ecs::UiIpcPlugin, SimulatorMediaPlugin));
+        app.add_message::<SimulatorControlResponse>().add_plugins((
+            vmux_ecs::OperationPlugin,
+            vmux_job::JobsPlugin,
+            vmux_ecs::UiIpcPlugin,
+            SimulatorMediaPlugin,
+        ));
         let page = app
             .world_mut()
             .spawn((

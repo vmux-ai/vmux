@@ -1,6 +1,6 @@
-use super::super::device::{Axe, SimulatorDevice};
+use super::super::device::{AccessibilityTree, Axe, PngHeader, SimulatorDevice};
 use super::super::input::{DeviceTouchSession, HidBroker, SimulatorClipboard, SimulatorKeyboard};
-use super::super::media_jobs::{ReadPixelSizeJob, ReadPointSizeJob};
+use super::super::media_jobs::MAX_MEDIA_READ_BYTES;
 use super::super::stream::StreamServer;
 use super::super::{DevicePixels, DevicePoints};
 use super::{
@@ -11,12 +11,13 @@ use crate::platform::{HidBrokerPlatform, Host};
 use crate::url::SimulatorRoute;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use std::process::{Command, Stdio};
+use std::time::Duration;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{
     EntityTarget, JobWake, OperationCompleted, OperationState, OperationTarget, PageMetadata,
     TokioRuntime,
 };
-use vmux_job::Job;
 
 pub(super) struct AttachmentSessionPlugin;
 
@@ -64,12 +65,25 @@ fn read_points(requests: PointRequests, wake: Option<Res<JobWake>>, mut commands
             commands.entity(entity).insert(Phase::Pixels);
             continue;
         }
-        let job = ReadPointSizeJob {
-            axe: axe.path.clone(),
-            udid: device.udid.clone(),
-        };
+        let axe = axe.path.clone();
+        let udid = device.udid.clone();
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-        let task = NativeTask::spawn(async move { Ok(Points(job.run())) }, wake);
+        let task = NativeTask::spawn(
+            async move {
+                let points = (|| {
+                    let output = Command::new(&axe)
+                        .args(["describe-ui", "--udid", &udid])
+                        .output()
+                        .ok()?;
+                    if !output.status.success() {
+                        return None;
+                    }
+                    Option::<(f32, f32)>::from(AccessibilityTree(&output.stdout))
+                })();
+                Ok(Points(points))
+            },
+            wake,
+        );
         commands.entity(entity).insert((Busy, task));
     }
 }
@@ -99,12 +113,52 @@ fn read_pixels(requests: PixelRequests, wake: Option<Res<JobWake>>, mut commands
             commands.entity(entity).insert(Phase::Hid);
             continue;
         }
-        let job = ReadPixelSizeJob {
-            axe: axe.path.clone(),
-            udid: device.udid.clone(),
-        };
+        let axe = axe.path.clone();
+        let udid = device.udid.clone();
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-        let task = NativeTask::spawn(async move { Ok(Pixels(job.run())) }, wake);
+        let task = NativeTask::spawn(
+            async move {
+                let pixels = (|| {
+                    let path = std::env::temp_dir().join(format!(
+                        "vmux-simulator-{}-{}.png",
+                        std::process::id(),
+                        uuid::Uuid::new_v4().simple()
+                    ));
+                    let mut status = None;
+                    for attempt in 0..5 {
+                        match Command::new(&axe)
+                            .args(["screenshot", "--udid", &udid, "--output"])
+                            .arg(&path)
+                            .stdout(Stdio::null())
+                            .stderr(Stdio::null())
+                            .status()
+                        {
+                            Ok(result) => {
+                                status = Some(result);
+                                break;
+                            }
+                            Err(error)
+                                if error.kind() == std::io::ErrorKind::ExecutableFileBusy
+                                    && attempt < 4 =>
+                            {
+                                std::thread::sleep(Duration::from_millis(10));
+                            }
+                            Err(_) => return None,
+                        }
+                    }
+                    let status = status?;
+                    if !status.success() {
+                        let _ = std::fs::remove_file(path);
+                        return None;
+                    }
+                    let bytes = vmux_path::BoundedFile::read_regular(&path, MAX_MEDIA_READ_BYTES);
+                    let _ = std::fs::remove_file(path);
+                    Option::<(u32, u32)>::from(PngHeader(&bytes.ok()?))
+                })();
+                Ok(Pixels(pixels))
+            },
+            wake,
+        );
         commands.entity(entity).insert((Busy, task));
     }
 }

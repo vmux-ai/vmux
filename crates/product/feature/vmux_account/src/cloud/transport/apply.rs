@@ -3,9 +3,12 @@ use std::time::{Duration, Instant};
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::time::DeadlineReached;
-use vmux_job::{JobOwner, JobOwnership, JobRequest, JobResult, JobSet};
+use vmux_job::{BlockingTaskFailed, JobSet};
 
-use super::{NativePeer, Open, PollDelay, Reply, RoundTrip, Transport};
+use super::{
+    NativePeer, Open, OpenOutcome, OpenOwner, PollDelay, Reply, RoundTrip, RoundTripOutcome,
+    RoundTripOwner, Transport,
+};
 use crate::connection::{
     Authorization, Authorized, Challenge, Grant, PollReady, Registered, Rejected, RemoteAccount,
     SessionToken, Slowed, TransportReady, Verified, Waiting,
@@ -20,9 +23,15 @@ impl bevy_app::Plugin for ApplyPlugin {
         app.add_observer(on_poll_delay).add_systems(
             Update,
             (
-                receive_open.run_if(any_with_component::<JobResult<Open>>),
+                receive_open.run_if(
+                    any_with_component::<OpenOutcome>
+                        .or_else(any_with_component::<BlockingTaskFailed<OpenOutcome>>),
+                ),
                 (
-                    receive.run_if(any_with_component::<JobResult<RoundTrip>>),
+                    receive.run_if(
+                        any_with_component::<RoundTripOutcome>
+                            .or_else(any_with_component::<BlockingTaskFailed<RoundTripOutcome>>),
+                    ),
                     translate.run_if(any_with_component::<Reply>),
                 )
                     .chain(),
@@ -33,46 +42,58 @@ impl bevy_app::Plugin for ApplyPlugin {
     }
 }
 
-fn receive_open(mut results: Results<Open>, mut commands: Commands) {
-    for (entity, mut result, owner, parent) in &mut results {
-        if !owner.accepts(parent) {
+fn receive_open(mut results: OpenResults, mut commands: Commands) {
+    for (entity, outcome, failed, owner, parent) in &mut results {
+        commands.entity(entity).remove::<(
+            OpenOutcome,
+            BlockingTaskFailed<OpenOutcome>,
+            OpenOwner,
+            Open,
+        )>();
+        if owner.0 != parent.map(ChildOf::parent) {
             continue;
         }
-        let value = std::mem::replace(&mut result.0, Err("connection result consumed".into()));
+        let value = match (outcome, failed) {
+            (Some(mut outcome), _) => outcome
+                .0
+                .take()
+                .unwrap_or_else(|| Err("connection result consumed".into())),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
+        };
         match value {
-            Ok(Ok(peer)) => {
+            Ok(peer) => {
                 commands.entity(entity).insert((peer, TransportReady));
             }
-            Ok(Err(error)) | Err(error) => {
+            Err(error) => {
                 commands
                     .entity(entity)
                     .insert(Rejected(Failure::storage(error)));
             }
         }
-        commands
-            .entity(entity)
-            .remove::<JobResult<Open>>()
-            .remove::<JobRequest<Open>>()
-            .remove::<Open>();
     }
 }
 
-fn receive(mut results: Results<RoundTrip>, mut commands: Commands) {
-    for (entity, mut result, owner, parent) in &mut results {
-        if !owner.accepts(parent) {
+fn receive(mut results: RoundTripResults, mut commands: Commands) {
+    for (entity, outcome, failed, owner, parent) in &mut results {
+        commands.entity(entity).remove::<(
+            RoundTripOutcome,
+            BlockingTaskFailed<RoundTripOutcome>,
+            RoundTripOwner,
+            RoundTrip,
+        )>();
+        if owner.0 != parent.map(ChildOf::parent) {
             continue;
         }
-        let value = std::mem::replace(&mut result.0, Err("request result consumed".into()));
-        let response = match value {
-            Ok(response) => response,
-            Err(error) => Err(error),
+        let response = match (outcome, failed) {
+            (Some(mut outcome), _) => outcome
+                .0
+                .take()
+                .unwrap_or_else(|| Err("request result consumed".into())),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
         };
-        commands
-            .entity(entity)
-            .insert(Reply(Some(response)))
-            .remove::<JobResult<RoundTrip>>()
-            .remove::<JobRequest<RoundTrip>>()
-            .remove::<RoundTrip>();
+        commands.entity(entity).insert(Reply(Some(response)));
     }
 }
 
@@ -200,15 +221,33 @@ fn closed(peers: Query<(Entity, &Transport), With<NativePeer>>, mut commands: Co
     }
 }
 
-type Results<'w, 's, J> = Query<
+type OpenResults<'w, 's> = Query<
     'w,
     's,
     (
         Entity,
-        &'static mut JobResult<J>,
-        &'static JobOwner<J>,
+        Option<&'static mut OpenOutcome>,
+        Option<&'static BlockingTaskFailed<OpenOutcome>>,
+        &'static OpenOwner,
         Option<&'static ChildOf>,
     ),
+    Or<(With<OpenOutcome>, With<BlockingTaskFailed<OpenOutcome>>)>,
+>;
+
+type RoundTripResults<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Option<&'static mut RoundTripOutcome>,
+        Option<&'static BlockingTaskFailed<RoundTripOutcome>>,
+        &'static RoundTripOwner,
+        Option<&'static ChildOf>,
+    ),
+    Or<(
+        With<RoundTripOutcome>,
+        With<BlockingTaskFailed<RoundTripOutcome>>,
+    )>,
 >;
 
 #[cfg(test)]

@@ -2,9 +2,9 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use ring::rand::SecureRandom;
 use uuid::Uuid;
-use vmux_ecs::JobWake;
+use vmux_ecs::{JobWake, Operation, OperationState};
 use vmux_job::{
-    CancelToken, Job, JobOwner, JobOwnership, JobPlugin, JobRequest, JobResult, JobSet,
+    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
 };
 use zeroize::Zeroizing;
 
@@ -21,8 +21,8 @@ impl bevy_app::Plugin for CredentialsPlugin {
     fn build(&self, app: &mut App) {
         if Host::supports_secure_credentials() {
             app.add_plugins((
-                JobPlugin::<ReadKey>::default(),
-                JobPlugin::<ReadStoredKey>::default(),
+                BlockingTaskPlugin::<ReadKeyOutcome>::default(),
+                BlockingTaskPlugin::<ReadStoredKeyOutcome>::default(),
             ))
             .add_systems(
                 Update,
@@ -33,8 +33,23 @@ impl bevy_app::Plugin for CredentialsPlugin {
             .add_systems(
                 Update,
                 (
-                    receive.run_if(any_with_component::<JobResult<ReadKey>>),
-                    receive_stored.run_if(any_with_component::<JobResult<ReadStoredKey>>),
+                    submit_read_key.run_if(any_with_component::<ReadKey>),
+                    submit_read_stored_key.run_if(any_with_component::<ReadStoredKey>),
+                )
+                    .in_set(JobSet::Submit),
+            )
+            .add_systems(
+                Update,
+                (
+                    receive.run_if(
+                        any_with_component::<ReadKeyOutcome>
+                            .or_else(any_with_component::<BlockingTaskFailed<ReadKeyOutcome>>),
+                    ),
+                    receive_stored.run_if(
+                        any_with_component::<ReadStoredKeyOutcome>.or_else(
+                            any_with_component::<BlockingTaskFailed<ReadStoredKeyOutcome>>,
+                        ),
+                    ),
                 )
                     .in_set(JobSet::Apply),
             );
@@ -63,6 +78,12 @@ struct ReadKey {
     scope: String,
 }
 
+#[derive(Component)]
+struct ReadKeyOwner(Option<Entity>);
+
+#[derive(Component)]
+struct ReadKeyOutcome(Option<Result<KeyMaterial, String>>);
+
 #[derive(Clone, Component)]
 #[component(immutable)]
 struct ReadStoredKey {
@@ -70,27 +91,85 @@ struct ReadStoredKey {
     scope: String,
 }
 
-impl Job for ReadStoredKey {
-    type Output = Result<Option<KeyMaterial>, String>;
+#[derive(Component)]
+struct ReadStoredKeyOwner(Option<Entity>);
 
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        if cancel.is_canceled() {
-            return Err("account credential read canceled".into());
+#[derive(Component)]
+struct ReadStoredKeyOutcome(Option<Result<Option<KeyMaterial>, String>>);
+
+type PendingReadKey<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ReadKey,
+        Option<&'static ChildOf>,
+        &'static OperationState,
+    ),
+    (
+        With<Operation>,
+        Without<BlockingTaskRunning<ReadKeyOutcome>>,
+    ),
+>;
+
+type PendingReadStoredKey<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ReadStoredKey,
+        Option<&'static ChildOf>,
+        &'static OperationState,
+    ),
+    (
+        With<Operation>,
+        Without<BlockingTaskRunning<ReadStoredKeyOutcome>>,
+    ),
+>;
+
+fn submit_read_stored_key(
+    pending: PendingReadStoredKey,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, job, parent, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<ReadStoredKey>();
+            continue;
         }
-        let Some(bytes) = Host::load_existing_account_credential(self.data, self.scope)? else {
-            return Ok(None);
-        };
-        let id = Uuid::from_slice(&bytes[..16]).map_err(|_| "invalid account device identity")?;
-        if id.is_nil() {
-            return Err("invalid account device identity".into());
+        let data = job.data.clone();
+        let scope = job.scope.clone();
+        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
+            let result = (|| -> Result<Option<KeyMaterial>, String> {
+                if cancel.is_canceled() {
+                    return Err("account credential read canceled".into());
+                }
+                let Some(bytes) = Host::load_existing_account_credential(data, scope)? else {
+                    return Ok(None);
+                };
+                let id = Uuid::from_slice(&bytes[..16])
+                    .map_err(|_| "invalid account device identity")?;
+                if id.is_nil() {
+                    return Err("invalid account device identity".into());
+                }
+                let mut seed = Zeroizing::new([0u8; 32]);
+                seed.copy_from_slice(&bytes[16..]);
+                Ok(Some(KeyMaterial {
+                    id,
+                    seed,
+                    reused: true,
+                }))
+            })();
+            ReadStoredKeyOutcome(Some(result))
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<ReadStoredKey>()
+                .try_insert((
+                    OperationState::Running,
+                    ReadStoredKeyOwner(parent.map(ChildOf::parent)),
+                ));
         }
-        let mut seed = Zeroizing::new([0u8; 32]);
-        seed.copy_from_slice(&bytes[16..]);
-        Ok(Some(KeyMaterial {
-            id,
-            seed,
-            reused: true,
-        }))
     }
 }
 
@@ -112,13 +191,10 @@ fn read_stored(
                 ))));
             continue;
         }
-        let operation = ReadStoredKey {
+        commands.entity(request.entity).insert(ReadStoredKey {
             data: request.data.clone(),
             scope: request.scope.clone(),
-        };
-        commands
-            .entity(request.entity)
-            .insert((operation.clone(), JobRequest(operation)));
+        });
         if let Some(wake) = &wake {
             wake.0.wake_by_ref();
         }
@@ -130,52 +206,78 @@ type StoredResults<'w, 's> = Query<
     's,
     (
         Entity,
-        &'static mut JobResult<ReadStoredKey>,
-        &'static JobOwner<ReadStoredKey>,
+        Option<&'static mut ReadStoredKeyOutcome>,
+        Option<&'static BlockingTaskFailed<ReadStoredKeyOutcome>>,
+        &'static ReadStoredKeyOwner,
         Option<&'static ChildOf>,
     ),
+    Or<(
+        With<ReadStoredKeyOutcome>,
+        With<BlockingTaskFailed<ReadStoredKeyOutcome>>,
+    )>,
 >;
 
 fn receive_stored(mut results: StoredResults, mut commands: Commands) {
-    for (entity, mut result, owner, parent) in &mut results {
-        if !owner.accepts(parent) {
+    for (entity, outcome, failed, owner, parent) in &mut results {
+        commands.entity(entity).remove::<(
+            ReadStoredKeyOutcome,
+            BlockingTaskFailed<ReadStoredKeyOutcome>,
+            ReadStoredKeyOwner,
+            ReadStoredKey,
+        )>();
+        if owner.0 != parent.map(ChildOf::parent) {
             continue;
         }
-        let value = match std::mem::replace(&mut result.0, Err("credential result consumed".into()))
-        {
-            Ok(value) => value,
-            Err(error) => Err(error),
+        let value = match (outcome, failed) {
+            (Some(mut outcome), _) => outcome
+                .0
+                .take()
+                .unwrap_or_else(|| Err("credential result consumed".into())),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
         };
         commands
             .entity(entity)
-            .insert(StoredKeyPrepared(Some(value)))
-            .remove::<JobResult<ReadStoredKey>>()
-            .remove::<JobRequest<ReadStoredKey>>()
-            .remove::<ReadStoredKey>();
+            .insert(StoredKeyPrepared(Some(value)));
     }
 }
 
-impl Job for ReadKey {
-    type Output = Result<KeyMaterial, String>;
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        if cancel.is_canceled() {
-            return Err("account credential read canceled".into());
+fn submit_read_key(pending: PendingReadKey, mut submit: BlockingSubmit, mut commands: Commands) {
+    for (entity, job, parent, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<ReadKey>();
+            continue;
         }
-        let mut proposed = Zeroizing::new([0u8; 48]);
-        proposed[..16].copy_from_slice(Uuid::new_v4().as_bytes());
-        ring::rand::SystemRandom::new()
-            .fill(&mut proposed[16..])
-            .map_err(|_| "device key generation failed")?;
-        let (stored, reused) =
-            Host::load_or_create_account_credential(self.data, self.scope, proposed.as_ref())?;
-        let id = Uuid::from_slice(&stored[..16]).map_err(|_| "invalid account device identity")?;
-        if id.is_nil() {
-            return Err("invalid account device identity".into());
+        let data = job.data.clone();
+        let scope = job.scope.clone();
+        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
+            let result = (|| -> Result<KeyMaterial, String> {
+                if cancel.is_canceled() {
+                    return Err("account credential read canceled".into());
+                }
+                let mut proposed = Zeroizing::new([0u8; 48]);
+                proposed[..16].copy_from_slice(Uuid::new_v4().as_bytes());
+                ring::rand::SystemRandom::new()
+                    .fill(&mut proposed[16..])
+                    .map_err(|_| "device key generation failed")?;
+                let (stored, reused) =
+                    Host::load_or_create_account_credential(data, scope, proposed.as_ref())?;
+                let id = Uuid::from_slice(&stored[..16])
+                    .map_err(|_| "invalid account device identity")?;
+                if id.is_nil() {
+                    return Err("invalid account device identity".into());
+                }
+                let mut seed = Zeroizing::new([0u8; 32]);
+                seed.copy_from_slice(&stored[16..]);
+                Ok(KeyMaterial { id, seed, reused })
+            })();
+            ReadKeyOutcome(Some(result))
+        }) {
+            commands.entity(entity).try_remove::<ReadKey>().try_insert((
+                OperationState::Running,
+                ReadKeyOwner(parent.map(ChildOf::parent)),
+            ));
         }
-        let mut seed = Zeroizing::new([0u8; 32]);
-        seed.copy_from_slice(&stored[16..]);
-        Ok(KeyMaterial { id, seed, reused })
     }
 }
 
@@ -197,13 +299,10 @@ fn read(
                 )));
             continue;
         }
-        let operation = ReadKey {
+        commands.entity(request.entity).insert(ReadKey {
             data: request.data.clone(),
             scope: request.scope.clone(),
-        };
-        commands
-            .entity(request.entity)
-            .insert((operation.clone(), JobRequest(operation)));
+        });
         if let Some(wake) = &wake {
             wake.0.wake_by_ref();
         }
@@ -211,26 +310,31 @@ fn read(
 }
 
 fn receive(mut ready: Results, mut commands: Commands) {
-    for (entity, mut result, owner, parent) in &mut ready {
-        if !owner.accepts(parent) {
+    for (entity, outcome, failed, owner, parent) in &mut ready {
+        commands.entity(entity).remove::<(
+            ReadKeyOutcome,
+            BlockingTaskFailed<ReadKeyOutcome>,
+            ReadKeyOwner,
+            ReadKey,
+        )>();
+        if owner.0 != parent.map(ChildOf::parent) {
             continue;
         }
-        let value = std::mem::replace(&mut result.0, Err("credential result consumed".into()));
-        match value {
-            Ok(key) => {
-                commands.entity(entity).insert(KeyPrepared(Some(key)));
+        match (outcome, failed) {
+            (Some(mut outcome), _) => {
+                let value = outcome
+                    .0
+                    .take()
+                    .unwrap_or_else(|| Err("credential result consumed".into()));
+                commands.entity(entity).insert(KeyPrepared(Some(value)));
             }
-            Err(error) => {
+            (None, Some(failed)) => {
                 commands
                     .entity(entity)
-                    .insert(Rejected(Failure::storage(error)));
+                    .insert(Rejected(Failure::storage(failed.error.to_string())));
             }
+            (None, None) => {}
         }
-        commands
-            .entity(entity)
-            .remove::<JobResult<ReadKey>>()
-            .remove::<JobRequest<ReadKey>>()
-            .remove::<ReadKey>();
     }
 }
 
@@ -239,8 +343,13 @@ type Results<'w, 's> = Query<
     's,
     (
         Entity,
-        &'static mut JobResult<ReadKey>,
-        &'static JobOwner<ReadKey>,
+        Option<&'static mut ReadKeyOutcome>,
+        Option<&'static BlockingTaskFailed<ReadKeyOutcome>>,
+        &'static ReadKeyOwner,
         Option<&'static ChildOf>,
     ),
+    Or<(
+        With<ReadKeyOutcome>,
+        With<BlockingTaskFailed<ReadKeyOutcome>>,
+    )>,
 >;

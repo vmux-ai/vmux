@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
 use vmux_ecs::{Cwd, JobWake, OperationCompleted};
-use vmux_job::{JobRequest, JobResult, JobSet};
+use vmux_job::{BlockingTaskFailed, JobSet};
 
 use crate::core::{
     CleanupCompleted, CleanupRequest, ExtensionSet, InstallOwner, InstallRequest, LoadCompleted,
@@ -12,7 +12,8 @@ use crate::core::{
 };
 
 use super::jobs::{
-    CleanupJob, Executing, Lease, MaterializeJob, QueueClock, Queued, ReadJob, Starting, WriteJob,
+    CleanupJob, CleanupOutcome, Executing, Lease, MaterializeJob, MaterializeOutcome,
+    PendingSubmission, QueueClock, Queued, ReadJob, ReadOutcome, WriteJob, WriteOutcome,
 };
 use super::{MaterializeCompleted, MaterializeRequest};
 
@@ -23,18 +24,22 @@ impl Plugin for QueuePlugin {
         app.add_systems(
             Update,
             (
-                finish_reads
-                    .pipe(complete_operations)
-                    .run_if(any_with_component::<JobResult<ReadJob>>),
-                finish_writes
-                    .pipe(complete_operations)
-                    .run_if(any_with_component::<JobResult<WriteJob>>),
-                finish_cleanups
-                    .pipe(complete_operations)
-                    .run_if(any_with_component::<JobResult<CleanupJob>>),
-                finish_materializations
-                    .pipe(complete_operations)
-                    .run_if(any_with_component::<JobResult<MaterializeJob>>),
+                finish_reads.pipe(complete_operations).run_if(
+                    any_with_component::<ReadOutcome>
+                        .or_else(any_with_component::<BlockingTaskFailed<ReadOutcome>>),
+                ),
+                finish_writes.pipe(complete_operations).run_if(
+                    any_with_component::<WriteOutcome>
+                        .or_else(any_with_component::<BlockingTaskFailed<WriteOutcome>>),
+                ),
+                finish_cleanups.pipe(complete_operations).run_if(
+                    any_with_component::<CleanupOutcome>
+                        .or_else(any_with_component::<BlockingTaskFailed<CleanupOutcome>>),
+                ),
+                finish_materializations.pipe(complete_operations).run_if(
+                    any_with_component::<MaterializeOutcome>
+                        .or_else(any_with_component::<BlockingTaskFailed<MaterializeOutcome>>),
+                ),
             )
                 .in_set(JobSet::Apply)
                 .before(ExtensionSet::Step),
@@ -51,11 +56,7 @@ impl Plugin for QueuePlugin {
             )
                 .chain()
                 .after(ExtensionSet::Step),
-        )
-        .add_observer(read)
-        .add_observer(write)
-        .add_observer(cleanup)
-        .add_observer(materialize);
+        );
     }
 }
 
@@ -217,55 +218,92 @@ fn start(
         if !occupied.insert(directory.0.clone()) {
             continue;
         }
-        commands.entity(entity).remove::<Queued>().insert(Executing);
-        commands.trigger(Starting { entity });
+        commands
+            .entity(entity)
+            .remove::<Queued>()
+            .insert((Executing, PendingSubmission));
         if let Some(wake) = &wake {
             wake.0.wake_by_ref();
         }
     }
 }
 
-fn read(event: On<Starting>, jobs: Query<&ReadJob>, mut commands: Commands) {
-    if let Ok(job) = jobs.get(event.entity) {
-        commands
-            .entity(event.entity)
-            .insert(JobRequest(job.clone()));
-    }
-}
+type CompletedReads<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ReadJob,
+        Option<&'static ReadOutcome>,
+        Option<&'static BlockingTaskFailed<ReadOutcome>>,
+    ),
+    (
+        With<Executing>,
+        Or<(With<ReadOutcome>, With<BlockingTaskFailed<ReadOutcome>>)>,
+    ),
+>;
 
-fn write(event: On<Starting>, jobs: Query<&WriteJob>, mut commands: Commands) {
-    if let Ok(job) = jobs.get(event.entity) {
-        commands
-            .entity(event.entity)
-            .insert(JobRequest(job.clone()));
-    }
-}
+type CompletedWrites<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static WriteJob,
+        Option<&'static WriteOutcome>,
+        Option<&'static BlockingTaskFailed<WriteOutcome>>,
+    ),
+    (
+        With<Executing>,
+        Or<(With<WriteOutcome>, With<BlockingTaskFailed<WriteOutcome>>)>,
+    ),
+>;
 
-fn cleanup(event: On<Starting>, jobs: Query<&CleanupJob>, mut commands: Commands) {
-    if let Ok(job) = jobs.get(event.entity) {
-        commands
-            .entity(event.entity)
-            .insert(JobRequest(job.clone()));
-    }
-}
+type CompletedCleanups<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static CleanupJob,
+        Option<&'static CleanupOutcome>,
+        Option<&'static BlockingTaskFailed<CleanupOutcome>>,
+    ),
+    (
+        With<Executing>,
+        Or<(
+            With<CleanupOutcome>,
+            With<BlockingTaskFailed<CleanupOutcome>>,
+        )>,
+    ),
+>;
 
-fn materialize(event: On<Starting>, jobs: Query<&MaterializeJob>, mut commands: Commands) {
-    if let Ok(job) = jobs.get(event.entity) {
-        commands
-            .entity(event.entity)
-            .insert(JobRequest(job.clone()));
-    }
-}
+type CompletedMaterializations<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static MaterializeJob,
+        Option<&'static MaterializeOutcome>,
+        Option<&'static BlockingTaskFailed<MaterializeOutcome>>,
+    ),
+    (
+        With<Executing>,
+        Or<(
+            With<MaterializeOutcome>,
+            With<BlockingTaskFailed<MaterializeOutcome>>,
+        )>,
+    ),
+>;
 
 fn finish_reads(
-    tasks: Query<(Entity, &ReadJob, &JobResult<ReadJob>), With<Executing>>,
+    tasks: CompletedReads,
     mut completed: MessageWriter<LoadCompleted>,
 ) -> Vec<(Entity, Result<(), String>)> {
     let mut outcomes = Vec::new();
-    for (entity, job, result) in &tasks {
-        let result = match &result.0 {
-            Ok(result) => result.clone(),
-            Err(error) => Err(error.clone()),
+    for (entity, job, outcome, failed) in &tasks {
+        let result = match (outcome, failed) {
+            (Some(outcome), _) => outcome.0.clone(),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
         };
         let completion = match &result {
             Ok(_) => Ok(()),
@@ -281,14 +319,15 @@ fn finish_reads(
 }
 
 fn finish_writes(
-    tasks: Query<(Entity, &WriteJob, &JobResult<WriteJob>), With<Executing>>,
+    tasks: CompletedWrites,
     mut completed: MessageWriter<WriteCompleted>,
 ) -> Vec<(Entity, Result<(), String>)> {
     let mut outcomes = Vec::new();
-    for (entity, job, result) in &tasks {
-        let result = match &result.0 {
-            Ok(result) => result.clone(),
-            Err(error) => Err(error.clone()),
+    for (entity, job, outcome, failed) in &tasks {
+        let result = match (outcome, failed) {
+            (Some(outcome), _) => outcome.0.clone(),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
         };
         let completion = match &result {
             Ok(_) => Ok(()),
@@ -306,14 +345,15 @@ fn finish_writes(
 }
 
 fn finish_cleanups(
-    tasks: Query<(Entity, &CleanupJob, &JobResult<CleanupJob>), With<Executing>>,
+    tasks: CompletedCleanups,
     mut completed: MessageWriter<CleanupCompleted>,
 ) -> Vec<(Entity, Result<(), String>)> {
     let mut outcomes = Vec::new();
-    for (entity, job, result) in &tasks {
-        let result = match &result.0 {
-            Ok(result) => result.clone(),
-            Err(error) => Err(error.clone()),
+    for (entity, job, outcome, failed) in &tasks {
+        let result = match (outcome, failed) {
+            (Some(outcome), _) => outcome.0.clone(),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
         };
         let completion = match &result {
             Ok(_) => Ok(()),
@@ -331,14 +371,15 @@ fn finish_cleanups(
 }
 
 fn finish_materializations(
-    tasks: Query<(Entity, &MaterializeJob, &JobResult<MaterializeJob>), With<Executing>>,
+    tasks: CompletedMaterializations,
     mut completed: MessageWriter<MaterializeCompleted>,
 ) -> Vec<(Entity, Result<(), String>)> {
     let mut outcomes = Vec::new();
-    for (entity, job, result) in &tasks {
-        let result = match &result.0 {
-            Ok(result) => result.clone(),
-            Err(error) => Err(error.clone()),
+    for (entity, job, outcome, failed) in &tasks {
+        let result = match (outcome, failed) {
+            (Some(outcome), _) => outcome.0.clone(),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
         };
         let completion = match &result {
             Ok(_) => Ok(()),

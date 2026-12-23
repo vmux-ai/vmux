@@ -1,3 +1,4 @@
+use std::marker::PhantomData;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -6,13 +7,15 @@ use bevy_ecs::prelude::*;
 use rusqlite::{Connection, params};
 use uuid::Uuid;
 use vmux_ecs::record::Deleted;
-use vmux_ecs::{JobWake, Operation, Revision, Uuid as Id};
-use vmux_job::{Job, JobPlugin, JobRequest, JobResult};
+use vmux_ecs::{JobWake, Operation, OperationState, Revision, Uuid as Id};
+use vmux_job::{
+    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
+};
 
 use super::store::SyncDb;
 use super::{
     BaseRevision, Busy, Conflict, Context, Delayed, Outbound, Pause, Refresh, RemoteDeleted,
-    RemoteRevision, Results, Seed, SyncPhase, SyncedRevision,
+    RemoteRevision, Seed, SyncPhase, SyncedRevision, TaskOwner, TaskResults,
 };
 use crate::mutations::{MutationCompleted, Target};
 use crate::sync::{Checkpoint, Origin, Pending};
@@ -22,14 +25,23 @@ pub(super) struct InventoryPlugin;
 
 impl bevy_app::Plugin for InventoryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(JobPlugin::<Load>::default())
-            .add_observer(wake::<Load>)
+        app.add_plugins(BlockingTaskPlugin::<LoadOutcome>::default())
+            .add_observer(wake::<PendingLoad>)
+            .add_systems(
+                Update,
+                submit_load
+                    .in_set(JobSet::Submit)
+                    .run_if(any_with_component::<PendingLoad>),
+            )
             .add_systems(
                 Update,
                 (
                     refresh.run_if(on_message::<MutationCompleted>),
                     load.run_if(any_with_component::<Root>),
-                    receive_load.run_if(any_with_component::<JobResult<Load>>),
+                    receive_load.run_if(
+                        any_with_component::<LoadOutcome>
+                            .or_else(any_with_component::<BlockingTaskFailed<LoadOutcome>>),
+                    ),
                     restore_outbound.run_if(any_with_component::<Loaded>),
                     restore_checkpoints.run_if(any_with_component::<Loaded>),
                     finish_load.run_if(any_with_component::<Loaded>),
@@ -51,6 +63,24 @@ pub(super) struct Loaded {
     pub(super) through: u32,
 }
 
+pub(super) struct LoadedPage {
+    pub(super) pending: Vec<(u32, Pending)>,
+    pub(super) checkpoints: Vec<Checkpoint>,
+    pub(super) next: Option<u32>,
+    pub(super) through: u32,
+}
+
+impl From<LoadedPage> for Loaded {
+    fn from(page: LoadedPage) -> Self {
+        Self {
+            pending: page.pending,
+            checkpoints: page.checkpoints,
+            next: page.next,
+            through: page.through,
+        }
+    }
+}
+
 #[derive(Component, Clone, Copy)]
 pub(super) struct Inventory {
     pub(super) id: Uuid,
@@ -68,84 +98,124 @@ pub(super) struct Load {
     pub(super) inventory: Inventory,
 }
 
-impl Job for Load {
-    type Output = Result<Loaded, String>;
+#[derive(Component)]
+pub(super) struct PendingLoad;
 
-    fn run(self) -> Self::Output {
-        let mut db = SyncDb(
-            Connection::open(self.data.join("accounts.sqlite"))
-                .map_err(|error| error.to_string())?,
-        );
-        db.ensure_schema()?;
-        let transaction = db.0.transaction().map_err(|error| error.to_string())?;
-        let through = match self.inventory.through {
-            Some(value) => value,
-            None => transaction
-                .query_row(
-                    "select coalesce(max(sequence), 0) from profile_outbox where server=?1 and account_id=?2",
-                    params![self.origin.server, self.origin.account.to_string()],
-                    |row| row.get(0),
-                )
-                .map_err(|error| error.to_string())?,
-        };
-        let mut outbox = transaction
-            .prepare(
-                "select sequence, value from profile_outbox where server=?1 and account_id=?2 and sequence>?3 and sequence<=?4 order by sequence limit 17",
-            )
-            .map_err(|error| error.to_string())?;
-        let mut rows = outbox
-            .query(params![
-                self.origin.server,
-                self.origin.account.to_string(),
-                self.inventory.after,
-                through
-            ])
-            .map_err(|error| error.to_string())?;
-        let mut pending = Vec::new();
-        while let Some(row) = rows.next().map_err(|error| error.to_string())? {
-            let sequence = row.get(0).map_err(|error| error.to_string())?;
-            let value: String = row.get(1).map_err(|error| error.to_string())?;
-            pending.push((
-                sequence,
-                serde_json::from_str(&value).map_err(|error| error.to_string())?,
-            ));
+#[derive(Component)]
+pub(super) struct LoadOutcome(pub(super) Option<Result<LoadedPage, String>>);
+
+type PendingLoads<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Load,
+        Option<&'static ChildOf>,
+        &'static OperationState,
+    ),
+    (
+        With<Operation>,
+        With<PendingLoad>,
+        Without<BlockingTaskRunning<LoadOutcome>>,
+    ),
+>;
+
+fn submit_load(pending: PendingLoads, mut submit: BlockingSubmit, mut commands: Commands) {
+    for (entity, job, parent, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<PendingLoad>();
+            continue;
         }
-        let next = if pending.len() > 16 {
-            pending.pop();
-            pending.last().map(|entry| entry.0)
-        } else {
-            None
-        };
-        let mut checkpoints = Vec::new();
-        if next.is_none() {
-            let mut state = transaction
-                .prepare(
-                    "select profile_id, remote_revision, local_revision, deleted from profile_checkpoint where server=?1 and account_id=?2 limit 4096",
-                )
-                .map_err(|error| error.to_string())?;
-            let mut rows = state
-                .query(params![self.origin.server, self.origin.account.to_string()])
-                .map_err(|error| error.to_string())?;
-            while let Some(row) = rows.next().map_err(|error| error.to_string())? {
-                let id: String = row.get(0).map_err(|error| error.to_string())?;
-                checkpoints.push(Checkpoint {
-                    profile_id: id.parse().map_err(|error: uuid::Error| error.to_string())?,
-                    remote_revision: row.get(1).map_err(|error| error.to_string())?,
-                    local_revision: row.get(2).map_err(|error| error.to_string())?,
-                    deleted: row.get(3).map_err(|error| error.to_string())?,
-                });
-            }
+        let job = job.clone();
+        if submit.spawn(entity, Lane::Short, move || {
+            let result = (|| -> Result<LoadedPage, String> {
+                let mut db = SyncDb(
+                    Connection::open(job.data.join("accounts.sqlite"))
+                        .map_err(|error| error.to_string())?,
+                );
+                db.ensure_schema()?;
+                let transaction = db.0.transaction().map_err(|error| error.to_string())?;
+                let through = match job.inventory.through {
+                    Some(value) => value,
+                    None => transaction
+                        .query_row(
+                            "select coalesce(max(sequence), 0) from profile_outbox where server=?1 and account_id=?2",
+                            params![job.origin.server, job.origin.account.to_string()],
+                            |row| row.get(0),
+                        )
+                        .map_err(|error| error.to_string())?,
+                };
+                let mut outbox = transaction
+                    .prepare(
+                        "select sequence, value from profile_outbox where server=?1 and account_id=?2 and sequence>?3 and sequence<=?4 order by sequence limit 17",
+                    )
+                    .map_err(|error| error.to_string())?;
+                let mut rows = outbox
+                    .query(params![
+                        job.origin.server,
+                        job.origin.account.to_string(),
+                        job.inventory.after,
+                        through
+                    ])
+                    .map_err(|error| error.to_string())?;
+                let mut pending = Vec::new();
+                while let Some(row) = rows.next().map_err(|error| error.to_string())? {
+                    let sequence = row.get(0).map_err(|error| error.to_string())?;
+                    let value: String = row.get(1).map_err(|error| error.to_string())?;
+                    pending.push((
+                        sequence,
+                        serde_json::from_str(&value).map_err(|error| error.to_string())?,
+                    ));
+                }
+                let next = if pending.len() > 16 {
+                    pending.pop();
+                    pending.last().map(|entry| entry.0)
+                } else {
+                    None
+                };
+                let mut checkpoints = Vec::new();
+                if next.is_none() {
+                    let mut state = transaction
+                        .prepare(
+                            "select profile_id, remote_revision, local_revision, deleted from profile_checkpoint where server=?1 and account_id=?2 limit 4096",
+                        )
+                        .map_err(|error| error.to_string())?;
+                    let mut rows = state
+                        .query(params![job.origin.server, job.origin.account.to_string()])
+                        .map_err(|error| error.to_string())?;
+                    while let Some(row) = rows.next().map_err(|error| error.to_string())? {
+                        let id: String = row.get(0).map_err(|error| error.to_string())?;
+                        checkpoints.push(Checkpoint {
+                            profile_id: id
+                                .parse()
+                                .map_err(|error: uuid::Error| error.to_string())?,
+                            remote_revision: row.get(1).map_err(|error| error.to_string())?,
+                            local_revision: row.get(2).map_err(|error| error.to_string())?,
+                            deleted: row.get(3).map_err(|error| error.to_string())?,
+                        });
+                    }
+                }
+                Ok(LoadedPage {
+                    pending,
+                    checkpoints,
+                    next,
+                    through,
+                })
+            })();
+            LoadOutcome(Some(result))
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<PendingLoad>()
+                .try_insert((
+                    OperationState::Running,
+                    TaskOwner::<LoadOutcome>(parent.map(ChildOf::parent), PhantomData),
+                ));
         }
-        Ok(Loaded {
-            pending,
-            checkpoints,
-            next,
-            through,
-        })
     }
 }
 
-fn wake<J: Job>(_input: On<Add<JobRequest<J>>>, wake: Option<Res<JobWake>>) {
+fn wake<T: Component>(_input: On<Add<T>>, wake: Option<Res<JobWake>>) {
     if let Some(wake) = wake {
         wake.0.wake_by_ref();
     }
@@ -220,8 +290,8 @@ fn load(roots: LoadRoots<'_, '_>, context: Context, mut commands: Commands) {
         commands.spawn((
             Operation::bundle("account.profile-outbox-read").unwrap(),
             ChildOf(root),
-            request.clone(),
-            JobRequest(request),
+            request,
+            PendingLoad,
         ));
         let mut root = commands.entity(root);
         root.insert((origin, OutboxLoading, inventory));
@@ -232,14 +302,20 @@ fn load(roots: LoadRoots<'_, '_>, context: Context, mut commands: Commands) {
 }
 
 fn receive_load(
-    mut results: Results<Load>,
+    mut results: TaskResults<LoadOutcome>,
     requests: Query<&Load>,
     context: Context,
     inventories: Query<&Inventory, With<Root>>,
     mut commands: Commands,
 ) {
-    for (operation, mut result, owner, parent) in &mut results {
-        if !vmux_job::JobOwnership::accepts(owner, parent) {
+    for (operation, outcome, failed, owner, parent) in &mut results {
+        if owner.0 != parent.map(ChildOf::parent) {
+            commands.entity(operation).remove::<(
+                LoadOutcome,
+                BlockingTaskFailed<LoadOutcome>,
+                TaskOwner<LoadOutcome>,
+                PendingLoad,
+            )>();
             continue;
         }
         let Some(parent) = parent else {
@@ -265,14 +341,21 @@ fn receive_load(
             commands.entity(operation).despawn();
             continue;
         }
-        let value = std::mem::replace(&mut result.0, Err("consumed".into()));
-        if let Ok(Ok(loaded)) = value {
-            let loaded: Loaded = loaded;
+        let value = match (outcome, failed) {
+            (Some(mut outcome), _) => outcome.0.take().unwrap_or_else(|| Err("consumed".into())),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
+        };
+        if let Ok(loaded) = value {
             commands
                 .entity(operation)
-                .insert(loaded)
-                .remove::<JobResult<Load>>()
-                .remove::<JobRequest<Load>>();
+                .insert(Loaded::from(loaded))
+                .remove::<(
+                    LoadOutcome,
+                    BlockingTaskFailed<LoadOutcome>,
+                    TaskOwner<LoadOutcome>,
+                    PendingLoad,
+                )>();
         } else {
             commands.entity(root).remove::<OutboxLoading>().insert((
                 Refresh,
@@ -389,5 +472,33 @@ fn finish_load(
             commands.entity(root).remove::<Inventory>().insert(Seed);
         }
         commands.entity(operation).despawn();
+    }
+}
+
+#[cfg(test)]
+pub(super) fn run_load_for_test(request: Load) -> Result<Loaded, String> {
+    let mut app = App::new();
+    app.add_plugins((
+        vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
+        BlockingTaskPlugin::<LoadOutcome>::default(),
+    ))
+    .add_systems(Update, submit_load.in_set(JobSet::Submit));
+    let entity = app
+        .world_mut()
+        .spawn((
+            Operation::bundle("account.profile-outbox-read").unwrap(),
+            request,
+            PendingLoad,
+        ))
+        .id();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        app.update();
+        if let Some(mut outcome) = app.world_mut().get_mut::<LoadOutcome>(entity) {
+            return outcome.0.take().unwrap().map(Loaded::from);
+        }
+        assert!(std::time::Instant::now() < deadline, "load timed out");
+        std::thread::sleep(Duration::from_millis(1));
     }
 }

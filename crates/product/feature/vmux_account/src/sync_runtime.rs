@@ -1,3 +1,4 @@
+use std::marker::PhantomData;
 use std::time::Duration;
 
 use bevy_app::{App, Update};
@@ -8,7 +9,7 @@ use uuid::Uuid;
 use vmux_ecs::record::{Deleted, Record};
 use vmux_ecs::{JobWake, Operation, Revision, Uuid as Id};
 use vmux_flag::{FlagSet, Flags};
-use vmux_job::{JobOwner, JobResult};
+use vmux_job::BlockingTaskFailed;
 
 use crate::mutations::{RemoteRenameRequest, Target};
 use crate::sync::{ExpectedScope, Origin};
@@ -24,6 +25,7 @@ mod discovery;
 mod inventory;
 mod projection;
 mod settlement;
+mod settlement_jobs;
 pub(crate) mod store;
 mod transfer;
 
@@ -453,13 +455,18 @@ impl Adoption<'_> {
     }
 }
 
-type Results<'w, 's, J> = Query<
+#[derive(Component)]
+struct TaskOwner<Out: Component>(Option<Entity>, PhantomData<fn() -> Out>);
+
+type TaskResults<'w, 's, Out> = Query<
     'w,
     's,
     (
         Entity,
-        &'static mut JobResult<J>,
-        &'static JobOwner<J>,
+        Option<&'static mut Out>,
+        Option<&'static BlockingTaskFailed<Out>>,
+        &'static TaskOwner<Out>,
         Option<&'static ChildOf>,
     ),
+    Or<(With<Out>, With<BlockingTaskFailed<Out>>)>,
 >;

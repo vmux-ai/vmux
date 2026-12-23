@@ -170,12 +170,13 @@ impl SyncTx<'_> {
 #[cfg(test)]
 mod tests {
     use vmux_ecs::record::Receipt;
-    use vmux_job::Job;
 
     use super::*;
-    use crate::sync_runtime::inventory::{Inventory, Load};
-    use crate::sync_runtime::settlement::{Acknowledge, SaveConflict};
-    use crate::sync_runtime::transfer::Seal;
+    use crate::sync_runtime::inventory::{Inventory, Load, run_load_for_test};
+    use crate::sync_runtime::settlement::{
+        Acknowledge, SaveConflict, run_acknowledge_for_test, run_save_conflict_for_test,
+    };
+    use crate::sync_runtime::transfer::{Seal, run_seal_for_test};
 
     struct Fixture {
         directory: tempfile::TempDir,
@@ -221,7 +222,7 @@ mod tests {
         }
 
         fn load(&self, after: u32, through: Option<u32>) -> crate::sync_runtime::inventory::Loaded {
-            Load {
+            run_load_for_test(Load {
                 data: self.directory.path().to_path_buf(),
                 origin: self.origin.clone(),
                 inventory: Inventory {
@@ -229,28 +230,25 @@ mod tests {
                     after,
                     through,
                 },
-            }
-            .run()
+            })
             .unwrap()
         }
 
         fn seal(&self, operation: Uuid, revision: u64) -> Result<Pending, String> {
-            Seal {
+            run_seal_for_test(Seal {
                 data: self.directory.path().to_path_buf(),
                 origin: self.origin.clone(),
                 operation,
                 revision,
-            }
-            .run()
+            })
         }
 
         fn acknowledge(&self, receipt: Receipt) -> Checkpoint {
-            Acknowledge {
+            run_acknowledge_for_test(Acknowledge {
                 data: self.directory.path().to_path_buf(),
                 origin: self.origin.clone(),
                 receipt,
-            }
-            .run()
+            })
             .unwrap()
         }
     }
@@ -313,13 +311,12 @@ mod tests {
         for revision in 1..=20 {
             expected.push(fixture.enqueue(blocked, revision, "Blocked profile"));
         }
-        SaveConflict {
+        run_save_conflict_for_test(SaveConflict {
             data: fixture.directory.path().to_path_buf(),
             origin: fixture.origin.clone(),
             operation: expected[0],
             current: None,
-        }
-        .run()
+        })
         .unwrap();
         for _ in 0..13 {
             expected.push(fixture.enqueue(Uuid::new_v4(), 1, "Unrelated profile"));

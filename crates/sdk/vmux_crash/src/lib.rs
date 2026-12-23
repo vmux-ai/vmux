@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::OperationBundle;
 use vmux_ecs::time::Clock;
-use vmux_job::{JobPlugin, JobRequest, JobResult, JobSet};
+use vmux_job::{BlockingTaskFailed, JobSet};
 
 pub use model::{
     BreadcrumbRing, CrashBreadcrumb, CrashConfig, CrashConsent, CrashReport, CrashReportFormat,
@@ -13,7 +13,8 @@ pub use model::{
 };
 
 use jobs::{
-    PurgeReportsJob, PurgeReportsOp, ScanReportsJob, ScanReportsOp, WriteReportJob, WriteReportOp,
+    CrashJobsPlugin, PurgeReportsJob, PurgeReportsOp, PurgeReportsOutcome, ScanReportsJob,
+    ScanReportsOp, ScanReportsOutcome, WriteReportJob, WriteReportOp, WriteReportOutcome,
 };
 
 mod jobs;
@@ -33,7 +34,7 @@ pub struct CrashPlugin;
 
 impl Plugin for CrashPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(JobPlugin::<(WriteReportJob, ScanReportsJob, PurgeReportsJob)>::default())
+        app.add_plugins(CrashJobsPlugin)
             .init_resource::<Clock>()
             .init_resource::<CrashConfig>()
             .init_resource::<CrashReportFormat>()
@@ -139,12 +140,12 @@ fn dispatch_write(
         commands.spawn((
             OperationBundle::named("crash-write"),
             WriteReportOp,
-            JobRequest(WriteReportJob {
+            WriteReportJob {
                 report_dir: config.report_dir.clone(),
                 max_retained_reports: config.max_retained_reports,
                 format: *format,
                 report,
-            }),
+            },
         ));
     }
 }
@@ -164,10 +165,10 @@ fn dispatch_scan(
     commands.spawn((
         OperationBundle::named("crash-scan"),
         ScanReportsOp,
-        JobRequest(ScanReportsJob {
+        ScanReportsJob {
             report_dir: config.report_dir.clone(),
             max_retained_reports: config.max_retained_reports,
-        }),
+        },
     ));
 }
 
@@ -186,22 +187,73 @@ fn dispatch_purge(
     commands.spawn((
         OperationBundle::named("crash-purge"),
         PurgeReportsOp,
-        JobRequest(PurgeReportsJob {
+        PurgeReportsJob {
             report_dir: config.report_dir.clone(),
-        }),
+        },
     ));
 }
 
+type CompletedWrites<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Option<&'static WriteReportOutcome>,
+        Option<&'static BlockingTaskFailed<WriteReportOutcome>>,
+    ),
+    (
+        With<WriteReportOp>,
+        Or<(
+            With<WriteReportOutcome>,
+            With<BlockingTaskFailed<WriteReportOutcome>>,
+        )>,
+    ),
+>;
+
+type CompletedScans<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Option<&'static ScanReportsOutcome>,
+        Option<&'static BlockingTaskFailed<ScanReportsOutcome>>,
+    ),
+    (
+        With<ScanReportsOp>,
+        Or<(
+            With<ScanReportsOutcome>,
+            With<BlockingTaskFailed<ScanReportsOutcome>>,
+        )>,
+    ),
+>;
+
+type CompletedPurges<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Option<&'static PurgeReportsOutcome>,
+        Option<&'static BlockingTaskFailed<PurgeReportsOutcome>>,
+    ),
+    (
+        With<PurgeReportsOp>,
+        Or<(
+            With<PurgeReportsOutcome>,
+            With<BlockingTaskFailed<PurgeReportsOutcome>>,
+        )>,
+    ),
+>;
+
 fn apply_write(
-    results: Query<(Entity, &JobResult<WriteReportJob>), With<WriteReportOp>>,
+    results: CompletedWrites,
     config: Res<CrashConfig>,
     mut pending: ResMut<PendingCrashReports>,
     mut persisted: MessageWriter<CrashReportPersisted>,
     mut uploads: MessageWriter<CrashUploadRequested>,
     mut commands: Commands,
 ) {
-    for (entity, result) in &results {
-        if let Ok(Ok(written)) = &result.0 {
+    for (entity, outcome, _failed) in &results {
+        if let Some(WriteReportOutcome(Ok(written))) = outcome {
             pending.reports = written.retained_reports.clone();
             persisted.write(CrashReportPersisted {
                 report_id: written.report_id.clone(),
@@ -218,15 +270,15 @@ fn apply_write(
 }
 
 fn apply_scan(
-    results: Query<(Entity, &JobResult<ScanReportsJob>), With<ScanReportsOp>>,
+    results: CompletedScans,
     config: Res<CrashConfig>,
     mut pending: ResMut<PendingCrashReports>,
     mut discovered: MessageWriter<CrashReportsDiscovered>,
     mut uploads: MessageWriter<CrashUploadRequested>,
     mut commands: Commands,
 ) {
-    for (entity, result) in &results {
-        if let Ok(Ok(scanned)) = &result.0 {
+    for (entity, outcome, _failed) in &results {
+        if let Some(ScanReportsOutcome(Ok(scanned))) = outcome {
             let count = scanned.reports.len();
             if config.consent == CrashConsent::OptInUpload {
                 for summary in &scanned.reports {
@@ -243,12 +295,12 @@ fn apply_scan(
 }
 
 fn apply_purge(
-    results: Query<(Entity, &JobResult<PurgeReportsJob>), With<PurgeReportsOp>>,
+    results: CompletedPurges,
     mut pending: ResMut<PendingCrashReports>,
     mut commands: Commands,
 ) {
-    for (entity, result) in &results {
-        if let Ok(Ok(_)) = &result.0 {
+    for (entity, outcome, _failed) in &results {
+        if let Some(PurgeReportsOutcome(Ok(_))) = outcome {
             pending.reports.clear();
         }
         commands.entity(entity).try_despawn();
