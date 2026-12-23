@@ -82,7 +82,6 @@ crates/product/vmux_browser/src/page_lifecycle.rs::OpenDropdownState
 crates/product/vmux_browser/src/page_read.rs::ReadScrollStep
 crates/product/vmux_browser/src/page_wait.rs::WaitCondition
 crates/product/vmux_browser/src/platform.rs::BrowserPlatform
-crates/product/vmux_browser/src/platform.rs::SchemeProxy
 crates/product/vmux_browser/src/platform/macos/renderer.rs::PageSurfaceLifecycle
 crates/product/vmux_browser/src/platform/macos/surface_open.rs::SurfaceOpener
 crates/product/vmux_browser/src/present/frame.rs::WindowedFrameRectLayout

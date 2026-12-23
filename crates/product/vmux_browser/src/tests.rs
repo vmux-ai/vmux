@@ -1,6 +1,5 @@
 use super::*;
 use crate::host::*;
-use crate::scheme_proxy::SchemeProxy;
 use vmux_ecs::overlay::WindowOverlay;
 use vmux_ecs::{
     PageIdentity, PageMetadata, PageOpenHandled, PageOpenRequest, PageOpenSet, PageOpenTarget,
@@ -60,8 +59,8 @@ fn custom_scheme_proxy_rejects_invalid_favicon_and_map_requests_and_passes_throu
         .resource::<scheme_proxy::map_tile::MapTileProxySender>()
         .clone();
     let handle = |url: &str, responser: bevy_cef::core::prelude::Responser| {
-        scheme_proxy::favicon::FaviconProxyRequest::handle_cef(url, responser.clone(), &favicon)
-            || scheme_proxy::map_tile::MapTileRequest::handle_cef(url, responser, &map_tile)
+        scheme_proxy::favicon::FaviconProxyEnvelope::handle_cef(url, responser.clone(), &favicon)
+            || scheme_proxy::map_tile::MapTileProxyEnvelope::handle_cef(url, responser, &map_tile)
     };
     let (tx, rx) = async_channel::bounded(1);
     assert!(handle(

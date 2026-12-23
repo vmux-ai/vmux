@@ -10,8 +10,6 @@ use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest};
 use vmux_job::blocking::{BlockingPool, BlockingTask};
 use vmux_path::{AtomicFile, BoundedFile};
 
-use super::SchemeProxy;
-
 const MAX_TILE_BYTES: usize = 512 * 1024;
 const TILE_WORKER_COUNT: usize = 4;
 const TILE_QUEUE_CAPACITY: usize = 128;
@@ -159,10 +157,8 @@ impl MapTileRequest {
     }
 }
 
-impl SchemeProxy for MapTileRequest {
-    type Sender = MapTileProxySender;
-
-    fn parse(request_url: &str) -> Result<Option<Self>, &'static str> {
+impl MapTileProxyEnvelope {
+    pub(crate) fn parse(request_url: &str) -> Result<Option<MapTileRequest>, &'static str> {
         let parsed = url::Url::parse(request_url).map_err(|_| "map tile URL is invalid")?;
         if parsed.scheme() != "vmux" || parsed.host_str() != Some("map") {
             return Ok(None);
@@ -193,26 +189,23 @@ impl SchemeProxy for MapTileRequest {
         if zoom > 18 || x >= (1u32 << zoom) || y >= (1u32 << zoom) {
             return Err("map tile coordinates out of range");
         }
-        Ok(Some(Self { theme, zoom, x, y }))
+        Ok(Some(MapTileRequest { theme, zoom, x, y }))
     }
 
-    fn enqueue(self, sender: &Self::Sender, responser: Responser) {
-        if let Err(error) = sender.0.try_send(MapTileProxyEnvelope {
-            request: self,
-            responser,
-        }) {
+    pub(crate) fn enqueue(self, sender: &MapTileProxySender) {
+        if let Err(error) = sender.0.try_send(self) {
             let _ = error
                 .into_inner()
                 .responser
                 .0
-                .send_blocking(Self::png_response(TRANSPARENT_PNG.to_vec()));
+                .send_blocking(MapTileRequest::png_response(TRANSPARENT_PNG.to_vec()));
         }
     }
 
-    fn handle_cef(url: &str, responser: Responser, sender: &Self::Sender) -> bool {
+    pub(crate) fn handle_cef(url: &str, responser: Responser, sender: &MapTileProxySender) -> bool {
         match Self::parse(url) {
             Ok(Some(request)) => {
-                request.enqueue(sender, responser);
+                Self { request, responser }.enqueue(sender);
                 true
             }
             Ok(None) => false,
@@ -278,7 +271,7 @@ mod tests {
 
     #[test]
     fn parses_valid_tiles_and_rejects_invalid_requests() {
-        let req = MapTileRequest::parse("vmux://map/tiles/light/13/3888/3124.png")
+        let req = MapTileProxyEnvelope::parse("vmux://map/tiles/light/13/3888/3124.png")
             .unwrap()
             .unwrap();
         assert_eq!(req.theme, MapTileTheme::Light);
@@ -288,7 +281,7 @@ mod tests {
             "https://tile.openstreetmap.org/13/3888/3124.png"
         );
 
-        let dark = MapTileRequest::parse("vmux://map/tiles/dark/2/3/1.png")
+        let dark = MapTileProxyEnvelope::parse("vmux://map/tiles/dark/2/3/1.png")
             .unwrap()
             .unwrap();
         assert_eq!(
@@ -297,13 +290,13 @@ mod tests {
         );
 
         assert_eq!(
-            MapTileRequest::parse("vmux://editor/assets/index.css").unwrap(),
+            MapTileProxyEnvelope::parse("vmux://editor/assets/index.css").unwrap(),
             None
         );
-        assert!(MapTileRequest::parse("vmux://map/tiles/osm/2/0/0.png").is_err());
-        assert!(MapTileRequest::parse("vmux://map/tiles/light/19/0/0.png").is_err());
-        assert!(MapTileRequest::parse("vmux://map/tiles/light/2/4/0.png").is_err());
-        assert!(MapTileRequest::parse("vmux://map/tiles/light/2/0/0.svg").is_err());
+        assert!(MapTileProxyEnvelope::parse("vmux://map/tiles/osm/2/0/0.png").is_err());
+        assert!(MapTileProxyEnvelope::parse("vmux://map/tiles/light/19/0/0.png").is_err());
+        assert!(MapTileProxyEnvelope::parse("vmux://map/tiles/light/2/4/0.png").is_err());
+        assert!(MapTileProxyEnvelope::parse("vmux://map/tiles/light/2/0/0.svg").is_err());
     }
 
     #[test]
@@ -313,7 +306,7 @@ mod tests {
         app.world_mut().resource_mut::<MapTileProxyRuntime>().client = None;
         let sender = app.world().resource::<MapTileProxySender>().clone();
         let (tx, rx) = async_channel::bounded(1);
-        assert!(MapTileRequest::handle_cef(
+        assert!(MapTileProxyEnvelope::handle_cef(
             "vmux://map/tiles/light/18/262143/262143.png",
             Responser(tx),
             &sender,
