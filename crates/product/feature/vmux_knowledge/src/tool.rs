@@ -20,21 +20,21 @@ impl Plugin for KnowledgeToolPlugin {
             .add_systems(
                 Update,
                 (
-                    list.pipe(apply_tool_commands)
+                    list.pipe(apply_invocations)
                         .run_if(any_with_component::<ListKnowledge>),
                     outline
-                        .pipe(apply_tool_commands)
+                        .pipe(apply_invocations)
                         .run_if(any_with_component::<OutlineKnowledge>),
                     search
-                        .pipe(apply_tool_commands)
+                        .pipe(apply_invocations)
                         .run_if(any_with_component::<SearchKnowledge>),
-                    read.pipe(apply_tool_commands)
+                    read.pipe(apply_invocations)
                         .run_if(any_with_component::<ReadKnowledge>),
                     write
-                        .pipe(apply_tool_commands)
+                        .pipe(apply_invocations)
                         .run_if(any_with_component::<WriteKnowledge>),
                     patch
-                        .pipe(apply_tool_commands)
+                        .pipe(apply_invocations)
                         .run_if(any_with_component::<PatchKnowledge>),
                 )
                     .in_set(ToolDispatchSet),
@@ -280,7 +280,7 @@ fn patch(
     outcomes
 }
 
-fn apply_tool_commands(
+fn apply_invocations(
     In(outcomes): In<Vec<(Entity, Result<AgentRequest, String>)>>,
     mut commands: Commands,
 ) {

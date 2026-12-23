@@ -26,10 +26,10 @@ impl Plugin for SettingToolPlugin {
                 Update,
                 (
                     get_settings
-                        .pipe(apply_tool_queries)
+                        .pipe(apply_queries)
                         .run_if(any_with_component::<GetSettingsTool>),
                     update_settings
-                        .pipe(apply_tool_commands)
+                        .pipe(apply_invocations)
                         .run_if(any_with_component::<UpdateSettingsTool>),
                 )
                     .in_set(ToolDispatchSet),
@@ -122,7 +122,7 @@ fn update_settings(
     outcomes
 }
 
-fn apply_tool_queries(
+fn apply_queries(
     In(outcomes): In<Vec<(Entity, Result<AgentRequest, String>)>>,
     mut commands: Commands,
 ) {
@@ -131,7 +131,7 @@ fn apply_tool_queries(
     }
 }
 
-fn apply_tool_commands(
+fn apply_invocations(
     In(outcomes): In<Vec<(Entity, Result<AgentRequest, String>)>>,
     mut commands: Commands,
 ) {

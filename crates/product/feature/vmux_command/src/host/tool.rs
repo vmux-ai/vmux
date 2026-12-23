@@ -34,13 +34,13 @@ impl Plugin for CommandToolPlugin {
             .add_systems(
                 Update,
                 (
-                    open.pipe(apply_tool_commands)
+                    open.pipe(apply_invocations)
                         .run_if(any_with_component::<OpenCommandBarTool>),
                     notify
-                        .pipe(apply_tool_commands)
+                        .pipe(apply_invocations)
                         .run_if(any_with_component::<NotifyTool>),
                     dispatch
-                        .pipe(apply_tool_commands)
+                        .pipe(apply_invocations)
                         .run_if(any_with_component::<UnclaimedToolInvocation>),
                 )
                     .in_set(ToolDispatchSet),
@@ -168,7 +168,7 @@ fn notify(
     outcomes
 }
 
-fn apply_tool_commands(
+fn apply_invocations(
     In(outcomes): In<Vec<(Entity, Result<AgentRequest, String>)>>,
     mut commands: Commands,
 ) {

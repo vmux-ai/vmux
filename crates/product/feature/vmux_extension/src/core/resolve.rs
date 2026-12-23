@@ -85,7 +85,7 @@ fn reset(
         };
         let repair = writing.is_some() || repair_required || repair_suspended;
         if repair {
-            state.dirty = Some(next_dirty(&state));
+            state.dirty = Some(1);
         }
         commands
             .entity(owner)
@@ -274,7 +274,8 @@ fn restore(
         }
         state.phase = vmux_ecs::store::Phase::Ready;
         if snapshot.requires_save() {
-            state.dirty = Some(next_dirty(&state));
+            let max = state.loaded.max(state.dirty).max(state.saving).unwrap_or(0);
+            state.dirty = Some(max.saturating_add(1));
         }
         commands.entity(ticket.owner).insert(Loaded);
         updates.write(Reconcile {
@@ -496,17 +497,9 @@ fn evidence(
         commands.entity(owner).remove::<PreparedEvidence>();
         if touched {
             *revision = revision.saturating_next();
-            state.dirty = Some(next_dirty(&state));
+            let max = state.loaded.max(state.dirty).max(state.saving).unwrap_or(0);
+            state.dirty = Some(max.saturating_add(1));
             changed.write(Changed(owner));
         }
     }
-}
-
-fn next_dirty(state: &State) -> u64 {
-    state
-        .loaded
-        .unwrap_or_default()
-        .max(state.dirty.unwrap_or_default())
-        .max(state.saving.unwrap_or_default())
-        .saturating_add(1)
 }

@@ -31,13 +31,13 @@ impl Plugin for AnnotationToolPlugin {
                 Update,
                 (
                     dispatch_list
-                        .pipe(apply_tool_queries)
+                        .pipe(apply_queries)
                         .run_if(any_with_component::<AnnotationListTool>),
                     dispatch_add
-                        .pipe(apply_tool_queries)
+                        .pipe(apply_queries)
                         .run_if(any_with_component::<AnnotationAddTool>),
                     dispatch_resolve
-                        .pipe(apply_tool_queries)
+                        .pipe(apply_queries)
                         .run_if(any_with_component::<AnnotationResolveTool>),
                 )
                     .in_set(ToolDispatchSet),
@@ -151,7 +151,7 @@ fn dispatch_resolve(
     outcomes
 }
 
-fn apply_tool_queries(
+fn apply_queries(
     In(outcomes): In<Vec<(Entity, Result<AgentRequest, String>)>>,
     mut commands: Commands,
 ) {

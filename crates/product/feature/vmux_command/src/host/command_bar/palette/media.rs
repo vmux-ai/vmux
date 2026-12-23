@@ -38,7 +38,7 @@ impl Plugin for PaletteMediaPlugin {
             .add_observer(remove_attachment)
             .add_observer(receive_attachments)
             .add_observer(receive_entries)
-            .add_observer(dispatch_command)
+            .add_observer(dispatch)
             .add_observer(move_cursor)
             .add_observer(highlight)
             .add_observer(activate)
@@ -154,7 +154,7 @@ fn update(
     commands.entity(target).insert(PendingMediaQuery(query));
 }
 
-fn dispatch_command(
+fn dispatch(
     trigger: On<CommandDispatch>,
     next: Query<(), With<CommandBarMediaNextBinding>>,
     previous: Query<(), With<CommandBarMediaPreviousBinding>>,

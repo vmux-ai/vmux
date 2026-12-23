@@ -43,10 +43,7 @@ impl Plugin for CommandPlugin {
                 .before(DispatchCommandInvocations)
                 .run_if(on_message::<CommandInvocation>),
         )
-        .add_systems(
-            Last,
-            wake.run_if(on_message::<CommandInvocation>.or_else(settle_active)),
-        );
+        .add_systems(Last, wake.run_if(wake_needed));
     }
 }
 
@@ -157,8 +154,8 @@ struct Settle {
     timer: Option<Task<()>>,
 }
 
-fn settle_active(settle: Res<Settle>) -> bool {
-    settle.until.is_some()
+fn wake_needed(mut reader: MessageReader<CommandInvocation>, settle: Res<Settle>) -> bool {
+    reader.read().count() > 0 || settle.until.is_some()
 }
 
 fn wake(

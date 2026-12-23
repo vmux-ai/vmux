@@ -20,19 +20,19 @@ impl Plugin for SimulatorControlPlugin {
             PostUpdate,
             (
                 handle_tap_requests
-                    .pipe(send_control_responses)
+                    .pipe(send_responses)
                     .run_if(on_message::<SimulatorTapRequest>),
                 handle_swipe_requests
-                    .pipe(send_control_responses)
+                    .pipe(send_responses)
                     .run_if(on_message::<SimulatorSwipeRequest>),
                 handle_type_text_requests
-                    .pipe(send_control_responses)
+                    .pipe(send_responses)
                     .run_if(on_message::<SimulatorTypeTextRequest>),
                 handle_key_press_requests
-                    .pipe(send_control_responses)
+                    .pipe(send_responses)
                     .run_if(on_message::<SimulatorKeyPressRequest>),
                 handle_button_press_requests
-                    .pipe(send_control_responses)
+                    .pipe(send_responses)
                     .run_if(on_message::<SimulatorButtonPressRequest>),
             )
                 .chain()
@@ -303,7 +303,7 @@ fn handle_button_press_requests(
     responses
 }
 
-fn send_control_responses(
+fn send_responses(
     In(outcomes): In<Vec<SimulatorControlResponse>>,
     mut responses: MessageWriter<SimulatorControlResponse>,
 ) {

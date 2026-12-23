@@ -20,32 +20,32 @@ impl Plugin for SimulatorToolPlugin {
                 Update,
                 (
                     screenshot
-                        .pipe(apply_tool_queries)
+                        .pipe(apply_queries)
                         .run_if(any_with_component::<SimulatorScreenshot>),
-                    tap.pipe(apply_tool_queries)
+                    tap.pipe(apply_queries)
                         .run_if(any_with_component::<SimulatorTap>),
                     swipe
-                        .pipe(apply_tool_queries)
+                        .pipe(apply_queries)
                         .run_if(any_with_component::<SimulatorSwipe>),
                     type_text
-                        .pipe(apply_tool_queries)
+                        .pipe(apply_queries)
                         .run_if(any_with_component::<SimulatorType>),
-                    key.pipe(apply_tool_queries)
+                    key.pipe(apply_queries)
                         .run_if(any_with_component::<SimulatorKey>),
                     button
-                        .pipe(apply_tool_queries)
+                        .pipe(apply_queries)
                         .run_if(any_with_component::<SimulatorButtonInput>),
                     record_video
-                        .pipe(apply_tool_queries)
+                        .pipe(apply_queries)
                         .run_if(any_with_component::<SimulatorRecordVideo>),
                     visual_diff
-                        .pipe(apply_tool_queries)
+                        .pipe(apply_queries)
                         .run_if(any_with_component::<SimulatorVisualDiff>),
                     console_logs
-                        .pipe(apply_tool_queries)
+                        .pipe(apply_queries)
                         .run_if(any_with_component::<SimulatorConsoleLogs>),
                     ui_config
-                        .pipe(apply_tool_queries)
+                        .pipe(apply_queries)
                         .run_if(any_with_component::<SimulatorUiConfig>),
                 )
                     .in_set(ToolDispatchSet),
@@ -451,7 +451,7 @@ fn ui_config(
     outcomes
 }
 
-fn apply_tool_queries(
+fn apply_queries(
     In(outcomes): In<Vec<(Entity, Result<AgentRequest, String>)>>,
     mut commands: Commands,
 ) {

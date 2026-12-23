@@ -39,7 +39,7 @@ impl Plugin for StorePlugin {
                 Update,
                 save_dirty_annotations
                     .in_set(AnnotationSet::Persist)
-                    .run_if(store_is_dirty),
+                    .run_if(is_dirty),
             )
             .add_systems(
                 Update,
@@ -241,7 +241,7 @@ fn space_needs_load(states: Query<&AnnotationState>) -> bool {
         .any(|state| state.loaded_space_id.as_deref() != Some(state.active_space_id.as_str()))
 }
 
-fn store_is_dirty(states: Query<&AnnotationState>) -> bool {
+fn is_dirty(states: Query<&AnnotationState>) -> bool {
     states.iter().any(|state| state.dirty_store)
 }
 

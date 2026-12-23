@@ -26,7 +26,7 @@ impl Plugin for SettingsSavePlugin {
                 Update,
                 (
                     request.run_if(on_message::<SettingsSaveRequest>),
-                    flush.run_if(save_debounce_pending),
+                    flush.run_if(debounce_pending),
                     persist
                         .pipe(record_write_hashes)
                         .run_if(on_message::<SettingsWriteRequest>),
@@ -39,7 +39,7 @@ impl Plugin for SettingsSavePlugin {
     }
 }
 
-fn save_debounce_pending(debounces: Query<&SettingsSaveDebounce>) -> bool {
+fn debounce_pending(debounces: Query<&SettingsSaveDebounce>) -> bool {
     debounces.iter().any(|debounce| debounce.due.is_some())
 }
 

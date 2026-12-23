@@ -24,16 +24,16 @@ impl Plugin for QueuePlugin {
             Update,
             (
                 finish_reads
-                    .pipe(complete_queue_operations)
+                    .pipe(complete_operations)
                     .run_if(any_with_component::<JobResult<ReadJob>>),
                 finish_writes
-                    .pipe(complete_queue_operations)
+                    .pipe(complete_operations)
                     .run_if(any_with_component::<JobResult<WriteJob>>),
                 finish_cleanups
-                    .pipe(complete_queue_operations)
+                    .pipe(complete_operations)
                     .run_if(any_with_component::<JobResult<CleanupJob>>),
                 finish_materializations
-                    .pipe(complete_queue_operations)
+                    .pipe(complete_operations)
                     .run_if(any_with_component::<JobResult<MaterializeJob>>),
             )
                 .in_set(JobSet::Apply)
@@ -354,7 +354,7 @@ fn finish_materializations(
     outcomes
 }
 
-fn complete_queue_operations(
+fn complete_operations(
     In(outcomes): In<Vec<(Entity, Result<(), String>)>>,
     mut commands: Commands,
 ) {

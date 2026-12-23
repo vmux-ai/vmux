@@ -14,7 +14,7 @@ impl Plugin for ExtensionToolPlugin {
             .add_systems(
                 Update,
                 encode_install
-                    .pipe(apply_tool_commands)
+                    .pipe(apply_invocations)
                     .in_set(ToolDispatchSet)
                     .run_if(any_with_component::<BrowserInstallExtension>),
             );
@@ -50,7 +50,7 @@ fn encode_install(
     outcomes
 }
 
-fn apply_tool_commands(
+fn apply_invocations(
     In(outcomes): In<Vec<(Entity, Result<AgentRequest, String>)>>,
     mut commands: Commands,
 ) {

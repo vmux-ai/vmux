@@ -18,7 +18,7 @@ impl Plugin for TeamToolPlugin {
             .add_systems(
                 Update,
                 rename_profile
-                    .pipe(apply_tool_commands)
+                    .pipe(apply_invocations)
                     .in_set(ToolDispatchSet)
                     .run_if(any_with_component::<RenameProfileTool>),
             );
@@ -50,7 +50,7 @@ fn rename_profile(
     outcomes
 }
 
-fn apply_tool_commands(
+fn apply_invocations(
     In(outcomes): In<Vec<(Entity, Result<AgentRequest, String>)>>,
     mut commands: Commands,
 ) {

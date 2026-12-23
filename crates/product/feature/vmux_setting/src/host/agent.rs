@@ -24,7 +24,7 @@ impl Plugin for AgentSettingsPlugin {
         app.add_agent_request::<AgentUpdateSettings>().add_systems(
             Update,
             update_settings
-                .pipe(apply_agent_updates)
+                .pipe(apply_updates)
                 .after(AgentRequestRouteSet)
                 .after(SettingsSyncSet::Pull)
                 .before(SettingsSyncSet::Push)
@@ -72,7 +72,7 @@ fn update_settings(
     (should_save, responses)
 }
 
-fn apply_agent_updates(
+fn apply_updates(
     In((should_save, outcomes)): In<(bool, Vec<AgentCommandResponse>)>,
     mut save: MessageWriter<SettingsSaveRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,
