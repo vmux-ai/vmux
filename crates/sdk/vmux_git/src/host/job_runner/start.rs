@@ -1,129 +1,45 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::{Operation, OperationBundle, OperationRetained};
-use vmux_job::{JobPlugin as VmuxJobPlugin, JobRequest, JobResult};
+use vmux_ecs::{JobWake, Operation, OperationRetained};
+use vmux_job::{BlockingRuntime, BlockingTask, Lane, SpawnError};
 
 use crate::event::GitOperationError;
 
-use super::super::job::{
-    AmendJob, BranchFilesJob, CheckoutCommitJob, CherryPickJob, CommitJob, CreateBranchJob,
-    DeleteBranchJob, DiffJob, DiscardJob, FastForwardJob, FetchJob, GitReadJob, HunkJob, MergeJob,
-    PullJob, PushJob, RebaseJob, RepositoryJob, RevertJob, StageAllJob, StageJob, StashDropJob,
-    StashPopJob, StashPushJob, UnstageJob,
-};
+use super::super::job::{GitReadJob, RepositoryJob};
 use super::super::read::RepositoryReadRequest;
 use super::super::repository::GitRepository;
-use super::work::{GitExec, GitWork};
-use super::{FailureOutput, GitJob, GitJobRetired, GitJobRunning, GitJobs, JobPhaseSet};
+use super::{
+    BranchFilesOutput, DiffOutput, FailureOutput, GitJob, GitJobRetired, GitJobRunning, GitJobs,
+    GitMutation, JobPhaseSet, OperationOutput,
+};
+use operations::OperationStartPlugin;
+use working_tree::WorkingTreeStartPlugin;
 
-type PrimaryGitJobs = (
-    GitExec<BranchFilesJob>,
-    GitExec<DiffJob>,
-    GitExec<StageJob>,
-    GitExec<UnstageJob>,
-    GitExec<DiscardJob>,
-    GitExec<CommitJob>,
-    GitExec<FetchJob>,
-    GitExec<PullJob>,
-    GitExec<PushJob>,
-    GitExec<StageAllJob>,
-    GitExec<HunkJob>,
-);
-
-type ExtendedGitJobs = (
-    GitExec<AmendJob>,
-    GitExec<CheckoutCommitJob>,
-    GitExec<CherryPickJob>,
-    GitExec<CreateBranchJob>,
-    GitExec<DeleteBranchJob>,
-    GitExec<FastForwardJob>,
-    GitExec<MergeJob>,
-    GitExec<RebaseJob>,
-    GitExec<RevertJob>,
-    GitExec<StashDropJob>,
-    GitExec<StashPopJob>,
-    GitExec<StashPushJob>,
-);
+mod operations;
+mod working_tree;
 
 pub(super) struct StartPlugin;
 
 impl Plugin for StartPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            VmuxJobPlugin::<PrimaryGitJobs>::default(),
-            VmuxJobPlugin::<ExtendedGitJobs>::default(),
-        ))
-        .add_systems(
-            Update,
-            (
-                (
-                    repository_jobs,
-                    submit_work::<BranchFilesJob>,
-                    submit_work::<DiffJob>,
-                    submit_work::<StageJob>,
-                    submit_work::<UnstageJob>,
-                    submit_work::<DiscardJob>,
-                    submit_work::<CommitJob>,
-                    submit_work::<FetchJob>,
-                    submit_work::<PullJob>,
-                    submit_work::<PushJob>,
-                    submit_work::<StageAllJob>,
-                    submit_work::<HunkJob>,
-                ),
-                (
-                    submit_work::<AmendJob>,
-                    submit_work::<CheckoutCommitJob>,
-                    submit_work::<CherryPickJob>,
-                    submit_work::<CreateBranchJob>,
-                    submit_work::<DeleteBranchJob>,
-                    submit_work::<FastForwardJob>,
-                    submit_work::<MergeJob>,
-                    submit_work::<RebaseJob>,
-                    submit_work::<RevertJob>,
-                    submit_work::<StashDropJob>,
-                    submit_work::<StashPopJob>,
-                    submit_work::<StashPushJob>,
-                ),
-            )
-                .chain()
-                .in_set(JobPhaseSet::Start),
-        )
-        .add_systems(
-            Update,
-            (
-                (
-                    apply_work::<BranchFilesJob>,
-                    apply_work::<DiffJob>,
-                    apply_work::<StageJob>,
-                    apply_work::<UnstageJob>,
-                    apply_work::<DiscardJob>,
-                    apply_work::<CommitJob>,
-                    apply_work::<FetchJob>,
-                    apply_work::<PullJob>,
-                    apply_work::<PushJob>,
-                    apply_work::<StageAllJob>,
-                    apply_work::<HunkJob>,
-                ),
-                (
-                    apply_work::<AmendJob>,
-                    apply_work::<CheckoutCommitJob>,
-                    apply_work::<CherryPickJob>,
-                    apply_work::<CreateBranchJob>,
-                    apply_work::<DeleteBranchJob>,
-                    apply_work::<FastForwardJob>,
-                    apply_work::<MergeJob>,
-                    apply_work::<RebaseJob>,
-                    apply_work::<RevertJob>,
-                    apply_work::<StashDropJob>,
-                    apply_work::<StashPopJob>,
-                    apply_work::<StashPushJob>,
-                ),
-            )
-                .in_set(JobPhaseSet::Poll),
-        );
+        app.add_plugins((WorkingTreeStartPlugin, OperationStartPlugin))
+            .add_systems(Update, repository_jobs.in_set(JobPhaseSet::Start))
+            .add_systems(
+                Update,
+                (poll_branch_files, poll_diffs, poll_operations).in_set(JobPhaseSet::Poll),
+            );
     }
 }
+
+#[derive(Component)]
+pub(super) struct BranchFilesTask(pub(super) BlockingTask<BranchFilesOutput>);
+
+#[derive(Component)]
+pub(super) struct DiffTask(pub(super) BlockingTask<DiffOutput>);
+
+#[derive(Component)]
+pub(super) struct OperationTask(pub(super) BlockingTask<OperationOutput>);
 
 #[derive(SystemParam)]
 pub(super) struct PendingGitJobs<'w, 's, J: Component> {
@@ -167,7 +83,7 @@ impl<J: Component + Clone> PendingGitJobs<'_, '_, J> {
         None
     }
 
-    fn ready(&self) -> Vec<(Entity, J)> {
+    pub(super) fn ready(&self) -> Vec<(Entity, J)> {
         let mut ready = Vec::new();
         for (owner, queue) in &self.queues {
             if ready.len() >= 8 {
@@ -205,67 +121,160 @@ impl<J: Component + Clone> PendingGitJobs<'_, '_, J> {
     }
 }
 
+#[derive(SystemParam)]
+pub(super) struct GitTaskSpawner<'w, 's> {
+    runtime: Res<'w, BlockingRuntime>,
+    wake: Option<Res<'w, JobWake>>,
+    commands: Commands<'w, 's>,
+}
+
+impl GitTaskSpawner<'_, '_> {
+    pub(super) fn spawn<T, C>(
+        &mut self,
+        entity: Entity,
+        lane: Lane,
+        wrap: fn(BlockingTask<T>) -> C,
+        run: impl FnOnce() -> T + Send + 'static,
+    ) where
+        T: Send + 'static,
+        C: Component,
+    {
+        let wake = self.wake.as_deref().map(|wake| wake.0.clone());
+        match self.runtime.try_spawn(lane, wake, run) {
+            Ok(task) => {
+                self.commands
+                    .entity(entity)
+                    .insert((GitJobRunning, wrap(task)));
+            }
+            Err(SpawnError::Full) => {}
+            Err(error) => {
+                self.commands
+                    .entity(entity)
+                    .insert(FailureOutput(GitOperationError {
+                        message: error.to_string(),
+                    }));
+            }
+        }
+    }
+}
+
 fn repository_jobs(jobs: PendingGitJobs<RepositoryJob>, mut commands: Commands) {
     for (entity, _) in jobs.ready() {
         commands.trigger(RepositoryReadRequest { entity });
     }
 }
 
-fn submit_work<W: GitWork>(jobs: PendingGitJobs<W>, mut commands: Commands) {
-    let batch: Vec<(Entity, W, Option<GitRepository>)> = if W::requires_repository() {
-        jobs.ready_with_repository()
-            .into_iter()
-            .map(|(entity, work, repository)| (entity, work, Some(repository)))
-            .collect()
-    } else {
-        jobs.ready()
-            .into_iter()
-            .map(|(entity, work)| (entity, work, None))
-            .collect()
-    };
-    for (entity, work, repository) in batch {
-        let mut entity_commands = commands.entity(entity);
-        if !jobs.has_operation(entity) {
-            entity_commands.insert(OperationBundle::named("git.read"));
+fn poll_branch_files(
+    mut tasks: Query<(
+        Entity,
+        &mut BranchFilesTask,
+        Has<GitJobRetired>,
+        Has<GitJob>,
+    )>,
+    mut commands: Commands,
+) {
+    for (entity, mut task, retired, attached) in &mut tasks {
+        if retired || !attached {
+            task.0.cancel();
+            commands.entity(entity).try_despawn();
+            continue;
         }
-        entity_commands.insert((GitJobRunning, JobRequest(GitExec::new(work, repository))));
+        if !task.0.is_finished() {
+            continue;
+        }
+        let mut entity_commands = commands.entity(entity);
+        entity_commands.remove::<(GitJobRunning, OperationRetained, BranchFilesTask)>();
+        match task.0.poll() {
+            Some(Ok(output)) => {
+                entity_commands.insert(output);
+            }
+            Some(Err(panic)) => {
+                entity_commands.insert(FailureOutput::from(panic));
+            }
+            None => {
+                entity_commands.insert(FailureOutput(GitOperationError {
+                    message: "blocking job failed".to_string(),
+                }));
+            }
+        }
     }
 }
 
-type CompletedWork<'w, 's, W> = Query<
+fn poll_diffs(
+    mut tasks: Query<(Entity, &mut DiffTask, Has<GitJobRetired>, Has<GitJob>)>,
+    mut commands: Commands,
+) {
+    for (entity, mut task, retired, attached) in &mut tasks {
+        if retired || !attached {
+            task.0.cancel();
+            commands.entity(entity).try_despawn();
+            continue;
+        }
+        if !task.0.is_finished() {
+            continue;
+        }
+        let mut entity_commands = commands.entity(entity);
+        entity_commands.remove::<(GitJobRunning, OperationRetained, DiffTask)>();
+        match task.0.poll() {
+            Some(Ok(output)) => {
+                entity_commands.insert(output);
+            }
+            Some(Err(panic)) => {
+                entity_commands.insert(FailureOutput::from(panic));
+            }
+            None => {
+                entity_commands.insert(FailureOutput(GitOperationError {
+                    message: "blocking job failed".to_string(),
+                }));
+            }
+        }
+    }
+}
+
+type OperationTasks<'w, 's> = Query<
     'w,
     's,
     (
         Entity,
-        &'static mut JobResult<GitExec<W>>,
+        &'static mut OperationTask,
         Has<GitJobRetired>,
+        Has<GitJob>,
+        Has<GitMutation>,
     ),
 >;
 
-fn apply_work<W: GitWork>(mut jobs: CompletedWork<W>, mut commands: Commands) {
-    for (entity, result, retired) in &mut jobs {
-        if retired {
-            commands.entity(entity).remove::<(
-                GitJobRunning,
-                GitJobRetired,
-                GitRepository,
-                OperationRetained,
-                JobResult<GitExec<W>>,
-            )>();
+fn poll_operations(mut tasks: OperationTasks, mut commands: Commands) {
+    for (entity, mut task, retired, attached, mutation) in &mut tasks {
+        if retired || !attached {
+            task.0.cancel();
+            if mutation {
+                commands.entity(entity).remove::<(
+                    GitJobRunning,
+                    GitJobRetired,
+                    GitRepository,
+                    OperationRetained,
+                    OperationTask,
+                )>();
+            } else {
+                commands.entity(entity).try_despawn();
+            }
+            continue;
+        }
+        if !task.0.is_finished() {
             continue;
         }
         let mut entity_commands = commands.entity(entity);
-        entity_commands.remove::<(GitJobRunning, OperationRetained, JobResult<GitExec<W>>)>();
-        match &result.0 {
-            Ok(_) => {
-                let placeholder = Err(String::new());
-                if let Ok(output) = std::mem::replace(&mut result.into_inner().0, placeholder) {
-                    entity_commands.insert(output);
-                }
+        entity_commands.remove::<(GitJobRunning, OperationRetained, OperationTask)>();
+        match task.0.poll() {
+            Some(Ok(output)) => {
+                entity_commands.insert(output);
             }
-            Err(message) => {
+            Some(Err(panic)) => {
+                entity_commands.insert(FailureOutput::from(panic));
+            }
+            None => {
                 entity_commands.insert(FailureOutput(GitOperationError {
-                    message: message.clone(),
+                    message: "blocking job failed".to_string(),
                 }));
             }
         }

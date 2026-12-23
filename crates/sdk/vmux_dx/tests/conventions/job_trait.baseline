@@ -83,7 +83,7 @@ crates/sdk/vmux_feature/src/cache/io.rs|Job|4
 crates/sdk/vmux_feature/src/host/client.rs|Job|8
 crates/sdk/vmux_feature/src/http.rs|Job|1
 crates/sdk/vmux_git/src/core/worktree/checkout_query.rs|Job|1
-crates/sdk/vmux_git/src/host/job_runner/work.rs|Job|3
+crates/sdk/vmux_git/src/host/job_runner/work.rs|Job|2
 crates/sdk/vmux_mcp/src/cli_tools/mcp_finish.rs|Job|2
 crates/sdk/vmux_mcp/src/dotfile_staging.rs|Job|2
 crates/sdk/vmux_mcp/src/mcp_gateway/transport.rs|Job|1

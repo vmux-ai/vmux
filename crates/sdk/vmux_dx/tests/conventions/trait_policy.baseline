@@ -98,7 +98,6 @@ crates/sdk/vmux_git/src/core/repository/review_window.rs::RepositoryDiffExt
 crates/sdk/vmux_git/src/core/repository/review_window.rs::ReviewWindowOps
 crates/sdk/vmux_git/src/core/repository/snapshot.rs::RepositorySnapshotExt
 crates/sdk/vmux_git/src/core/repository/snapshot.rs::RepositorySummaryLoader
-crates/sdk/vmux_git/src/host/job_runner/work.rs::GitWork
 crates/sdk/vmux_git/src/host/watch/info.rs::RepoInfoLookup
 crates/sdk/vmux_git/src/platform.rs::GitPlatform
 crates/sdk/vmux_git/src/ui/model.rs::FileStatusView
