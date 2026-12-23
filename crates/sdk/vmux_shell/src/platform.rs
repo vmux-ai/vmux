@@ -1,15 +1,11 @@
-use std::path::Path;
-
-use crate::ShellError;
-
 #[cfg(target_os = "linux")]
-pub(crate) use linux::Platform as Host;
+pub(crate) use linux::LinuxShellPlatformPlugin as ShellPlatformPlugin;
 #[cfg(target_os = "macos")]
-pub(crate) use macos::Platform as Host;
+pub(crate) use macos::MacOsShellPlatformPlugin as ShellPlatformPlugin;
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
-pub(crate) use other::Platform as Host;
+pub(crate) use other::FallbackShellPlatformPlugin as ShellPlatformPlugin;
 #[cfg(target_os = "windows")]
-pub(crate) use windows::Platform as Host;
+pub(crate) use windows::WindowsShellPlatformPlugin as ShellPlatformPlugin;
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -19,11 +15,3 @@ mod macos;
 mod other;
 #[cfg(target_os = "windows")]
 mod windows;
-
-pub(crate) trait ShellPlatform {
-    fn open_external(url: &str) -> Result<(), ShellError>;
-
-    fn reveal_path(path: &Path) -> Result<(), ShellError>;
-
-    fn trash_path(path: &Path) -> Result<(), ShellError>;
-}

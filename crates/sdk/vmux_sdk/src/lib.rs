@@ -147,6 +147,7 @@ pub mod widgets;
     feature = "dialog",
     feature = "display",
     feature = "hotkey",
+    feature = "jobs",
     feature = "shell",
     feature = "flag",
     feature = "webview",

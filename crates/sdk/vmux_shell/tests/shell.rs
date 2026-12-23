@@ -38,7 +38,7 @@ fn drain_completions(app: &mut App, expected: usize) -> Vec<ShellOperationComple
 fn open_external_url_enforces_scheme_allowlist_and_sanitizes_input() {
     let mut app = dry_run_app();
     let cases = [
-        (1, "https://example.com/docs?q=1", true),
+        (1, "https://example.com/docs?q=1&tab=api", true),
         (2, "http://example.com", true),
         (3, "mailto:support@vmux.ai", true),
         (4, "HTTPS://Vmux.ai/path", true),
@@ -92,7 +92,7 @@ fn open_external_url_enforces_scheme_allowlist_and_sanitizes_input() {
         ShellDryRunEntry {
             id: ShellOperationId(1),
             kind: ShellOperationKind::OpenExternalUrl,
-            target: "https://example.com/docs?q=1".to_string(),
+            target: "https://example.com/docs?q=1&tab=api".to_string(),
         }
     );
     assert_eq!(log.entries[2].target, "mailto:support@vmux.ai");

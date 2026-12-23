@@ -4,10 +4,12 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::{JobWake, OperationBundle, OperationState};
-use vmux_job::{JobPlugin, JobRequest, JobResult};
+use vmux_job::BlockingTaskFailed;
 
 use crate::storage::jobs::{
-    DemoCaptureShotJob, DemoFinalizeManifestJob, DemoLoadJob, DemoRecordVideoJob, DemoUtilityJob,
+    DemoCaptureShotOutcome, DemoFinalizeManifestOutcome, DemoJobsPlugin, DemoLoadOutcome,
+    DemoRecordVideoOutcome, DemoUtilityOutcome, PendingDemoCaptureShot,
+    PendingDemoFinalizeManifest, PendingDemoLoad, PendingDemoRecordVideo, PendingDemoUtility,
 };
 
 use super::batch::ScreenshotBatch;
@@ -30,13 +32,7 @@ pub(crate) struct DemoSchedulerPlugin;
 impl bevy_app::Plugin for DemoSchedulerPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<DemoRunCompleted>()
-            .add_plugins((
-                JobPlugin::<DemoUtilityJob>::default(),
-                JobPlugin::<DemoLoadJob>::default(),
-                JobPlugin::<DemoCaptureShotJob>::default(),
-                JobPlugin::<DemoRecordVideoJob>::default(),
-                JobPlugin::<DemoFinalizeManifestJob>::default(),
-            ))
+            .add_plugins(DemoJobsPlugin)
             .configure_sets(
                 Update,
                 (
@@ -112,23 +108,23 @@ fn intake(
             OperationBundle::named("demo.utility"),
             DemoRunPhase::Utility,
             bound,
-            JobRequest(DemoUtilityJob {
+            PendingDemoUtility {
                 root: request.root.clone(),
                 options,
-            }),
+            },
         ));
     } else {
         commands.entity(entity).remove::<DemoRunRequest>().insert((
             OperationBundle::named("demo.run"),
             DemoRunPhase::Loading,
             bound,
-            JobRequest(DemoLoadJob {
+            PendingDemoLoad {
                 root: request.root.clone(),
                 spec: options.spec,
                 demos_ron: options.demos_ron,
                 out_dir: options.out_dir,
                 wallpaper: options.wallpaper,
-            }),
+            },
         ));
     }
     if let Some(wake) = wake.as_ref() {
@@ -159,50 +155,64 @@ impl DemoRunFinisher<'_, '_> {
     }
 }
 
+type BlockingOutcome<'w, 's, D, O> = Query<
+    'w,
+    's,
+    (
+        D,
+        Option<&'static O>,
+        Option<&'static BlockingTaskFailed<O>>,
+    ),
+    Or<(With<O>, With<BlockingTaskFailed<O>>)>,
+>;
+
 fn collect_utility(
-    mut runs: Query<(
-        Entity,
-        &DemoRunBound,
-        &mut DemoRunPhase,
-        &JobResult<DemoUtilityJob>,
-    )>,
+    mut runs: BlockingOutcome<
+        (Entity, &'static DemoRunBound, &'static mut DemoRunPhase),
+        DemoUtilityOutcome,
+    >,
     mut finisher: DemoRunFinisher,
 ) {
-    for (run_entity, run, mut phase, result) in &mut runs {
+    for ((run_entity, run, mut phase), outcome, failed) in &mut runs {
         finisher
             .commands
             .entity(run_entity)
-            .remove::<JobResult<DemoUtilityJob>>();
+            .remove::<(DemoUtilityOutcome, BlockingTaskFailed<DemoUtilityOutcome>)>();
         *phase = DemoRunPhase::Done;
-        let outcome = match &result.0 {
-            Ok(Ok(())) => Ok(()),
-            Ok(Err(error)) | Err(error) => Err(error.clone()),
+        let result = match (outcome, failed) {
+            (Some(outcome), _) => outcome.0.clone(),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
         };
-        finisher.complete(run_entity, run, outcome);
+        finisher.complete(run_entity, run, result);
     }
 }
 
 fn collect_load(
-    mut runs: Query<(
-        Entity,
-        &mut DemoRunBound,
-        &mut DemoRunPhase,
-        &JobResult<DemoLoadJob>,
-    )>,
+    mut runs: BlockingOutcome<
+        (Entity, &'static mut DemoRunBound, &'static mut DemoRunPhase),
+        DemoLoadOutcome,
+    >,
     mut finisher: DemoRunFinisher,
 ) {
-    for (run_entity, mut run, mut phase, result) in &mut runs {
+    for ((run_entity, mut run, mut phase), outcome, failed) in &mut runs {
         finisher
             .commands
             .entity(run_entity)
-            .remove::<JobResult<DemoLoadJob>>();
-        let loaded = match &result.0 {
-            Ok(Ok(loaded)) => loaded.clone(),
-            Ok(Err(error)) | Err(error) => {
+            .remove::<(DemoLoadOutcome, BlockingTaskFailed<DemoLoadOutcome>)>();
+        let loaded = match (outcome, failed) {
+            (Some(DemoLoadOutcome(Ok(loaded))), _) => loaded.clone(),
+            (Some(DemoLoadOutcome(Err(error))), _) => {
                 *phase = DemoRunPhase::Done;
                 finisher.complete(run_entity, &run, Err(error.clone()));
                 continue;
             }
+            (None, Some(failed)) => {
+                *phase = DemoRunPhase::Done;
+                finisher.complete(run_entity, &run, Err(failed.error.to_string()));
+                continue;
+            }
+            (None, None) => continue,
         };
         let selected: BTreeSet<&str> = run.options.only.iter().map(String::as_str).collect();
         let stale_set: BTreeSet<&str> = loaded.stale_slugs.iter().map(String::as_str).collect();
@@ -256,56 +266,64 @@ fn collect_load(
 }
 
 fn collect_shot_tasks(
-    mut tasks: Query<(
-        Entity,
-        &DemoTask,
-        &mut DemoTaskPhase,
-        &JobResult<DemoCaptureShotJob>,
-    )>,
+    mut tasks: BlockingOutcome<
+        (Entity, &'static DemoTask, &'static mut DemoTaskPhase),
+        DemoCaptureShotOutcome,
+    >,
     mut commands: Commands,
 ) {
-    for (entity, task, mut phase, result) in &mut tasks {
-        commands
-            .entity(entity)
-            .remove::<JobResult<DemoCaptureShotJob>>();
-        *phase = match &result.0 {
-            Ok(Ok(_)) => {
+    for ((entity, task, mut phase), outcome, failed) in &mut tasks {
+        commands.entity(entity).remove::<(
+            DemoCaptureShotOutcome,
+            BlockingTaskFailed<DemoCaptureShotOutcome>,
+        )>();
+        *phase = match (outcome, failed) {
+            (Some(DemoCaptureShotOutcome(Ok(_))), _) => {
                 commands.entity(entity).insert(OperationState::Succeeded);
                 DemoTaskPhase::Succeeded
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(DemoCaptureShotOutcome(Err(error))), _) => {
                 commands.entity(entity).insert(OperationState::Failed);
                 DemoTaskPhase::Failed(format!("[{}] {error}", task.slug))
             }
+            (None, Some(failed)) => {
+                commands.entity(entity).insert(OperationState::Failed);
+                DemoTaskPhase::Failed(format!("[{}] {}", task.slug, failed.error))
+            }
+            (None, None) => continue,
         };
     }
 }
 
 fn collect_video_tasks(
-    mut tasks: Query<(
-        Entity,
-        &DemoTask,
-        &mut DemoTaskPhase,
-        &JobResult<DemoRecordVideoJob>,
-    )>,
+    mut tasks: BlockingOutcome<
+        (Entity, &'static DemoTask, &'static mut DemoTaskPhase),
+        DemoRecordVideoOutcome,
+    >,
     mut commands: Commands,
 ) {
-    for (entity, task, mut phase, result) in &mut tasks {
-        commands
-            .entity(entity)
-            .remove::<JobResult<DemoRecordVideoJob>>();
-        match &result.0 {
-            Ok(Ok(recorded)) => {
+    for ((entity, task, mut phase), outcome, failed) in &mut tasks {
+        commands.entity(entity).remove::<(
+            DemoRecordVideoOutcome,
+            BlockingTaskFailed<DemoRecordVideoOutcome>,
+        )>();
+        match (outcome, failed) {
+            (Some(DemoRecordVideoOutcome(Ok(recorded))), _) => {
                 *phase = DemoTaskPhase::Succeeded;
                 commands.entity(entity).insert((
                     OperationState::Succeeded,
                     DemoTaskRecorded(recorded.clone()),
                 ));
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(DemoRecordVideoOutcome(Err(error))), _) => {
                 commands.entity(entity).insert(OperationState::Failed);
                 *phase = DemoTaskPhase::Failed(format!("[{}] {error}", task.slug));
             }
+            (None, Some(failed)) => {
+                commands.entity(entity).insert(OperationState::Failed);
+                *phase = DemoTaskPhase::Failed(format!("[{}] {}", task.slug, failed.error));
+            }
+            (None, None) => {}
         }
     }
 }
@@ -366,7 +384,7 @@ fn dispatch(
             if let Some(batch) = shot {
                 commands.entity(task_entity).insert((
                     OperationState::Running,
-                    JobRequest(DemoCaptureShotJob {
+                    PendingDemoCaptureShot {
                         batch_id: batch.0.id.clone(),
                         shots: batch.0.shots.clone(),
                         catalog: catalog_res.catalog.clone(),
@@ -374,12 +392,12 @@ fn dispatch(
                         wallpaper: catalog_res.wallpaper.clone(),
                         app_bundle: run.options.app_bundle.clone(),
                         web_dist: run.options.web_dist.clone(),
-                    }),
+                    },
                 ));
             } else if let Some(video) = video {
                 commands.entity(task_entity).insert((
                     OperationState::Running,
-                    JobRequest(DemoRecordVideoJob {
+                    PendingDemoRecordVideo {
                         demo: video.0.clone(),
                         catalog: catalog_res.catalog.clone(),
                         root: run.root.clone(),
@@ -387,7 +405,7 @@ fn dispatch(
                         out_dir: run.options.out_dir.clone(),
                         app_bundle: run.options.app_bundle.clone(),
                         web_dist: run.options.web_dist.clone(),
-                    }),
+                    },
                 ));
             }
             if let Some(wake) = wake.as_ref() {
@@ -453,10 +471,10 @@ fn finalize(
             *run_phase = DemoRunPhase::Finalizing;
             finisher.commands.entity(run_entity).insert((
                 OperationState::Running,
-                JobRequest(DemoFinalizeManifestJob {
+                PendingDemoFinalizeManifest {
                     out_dir: run.options.out_dir.clone(),
                     recorded,
-                }),
+                },
             ));
             if let Some(wake) = wake.as_ref() {
                 wake.0.wake_by_ref();
@@ -469,25 +487,24 @@ fn finalize(
 }
 
 fn collect_finalize(
-    mut runs: Query<(
-        Entity,
-        &DemoRunBound,
-        &mut DemoRunPhase,
-        &JobResult<DemoFinalizeManifestJob>,
-    )>,
+    mut runs: BlockingOutcome<
+        (Entity, &'static DemoRunBound, &'static mut DemoRunPhase),
+        DemoFinalizeManifestOutcome,
+    >,
     mut finisher: DemoRunFinisher,
 ) {
-    for (run_entity, run, mut run_phase, result) in &mut runs {
-        finisher
-            .commands
-            .entity(run_entity)
-            .remove::<JobResult<DemoFinalizeManifestJob>>();
+    for ((run_entity, run, mut run_phase), outcome, failed) in &mut runs {
+        finisher.commands.entity(run_entity).remove::<(
+            DemoFinalizeManifestOutcome,
+            BlockingTaskFailed<DemoFinalizeManifestOutcome>,
+        )>();
         *run_phase = DemoRunPhase::Done;
-        let outcome = match &result.0 {
-            Ok(Ok(())) => Ok(()),
-            Ok(Err(error)) | Err(error) => Err(error.clone()),
+        let result = match (outcome, failed) {
+            (Some(outcome), _) => outcome.0.clone(),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
         };
-        finisher.complete(run_entity, run, outcome);
+        finisher.complete(run_entity, run, result);
     }
 }
 
@@ -667,13 +684,13 @@ mod tests {
                         ..Default::default()
                     },
                 },
-                JobRequest(DemoLoadJob {
+                PendingDemoLoad {
                     root: dir.path().to_path_buf(),
                     spec: spec_path,
                     demos_ron: dir.path().join("demos.ron"),
                     out_dir: dir.path().join("out"),
                     wallpaper: None,
-                }),
+                },
             ))
             .id();
         for _ in 0..80 {

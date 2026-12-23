@@ -5,55 +5,47 @@ use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use url::Url;
 use vmux_ecs::{Active, Operation, OperationBundle, OperationState};
-use vmux_job::{Job, JobPlugin, JobReady, JobRequest, JobResult, JobSet};
+use vmux_job::{BlockingTaskFailed, BlockingTaskPlugin, JobSet};
 
-use jobs::{OpenExternalJob, RevealPathJob, TrashPathJob};
-
-mod jobs;
 mod platform;
 
 pub struct ShellPlugin;
 
 impl Plugin for ShellPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(JobPlugin::<(OpenExternalJob, RevealPathJob, TrashPathJob)>::default())
-            .init_resource::<AllowedUrlSchemes>()
-            .init_resource::<DeepLinkSchemes>()
-            .init_resource::<ShellBackend>()
-            .init_resource::<ShellDryRunLog>()
-            .add_message::<OpenExternalUrlRequest>()
-            .add_message::<RevealPathRequest>()
-            .add_message::<TrashPathRequest>()
-            .add_message::<ShellOperationCompleted>()
-            .add_message::<DeepLinkIngress>()
-            .add_message::<DeepLinkReceived>()
-            .add_message::<DeepLinkRejected>()
-            .configure_sets(
-                Update,
-                (
-                    ShellSet::Dispatch.before(JobSet::Submit),
-                    ShellSet::Complete.in_set(JobSet::Apply),
-                ),
+        app.add_plugins((
+            BlockingTaskPlugin::<ShellTaskOutcome>::default(),
+            platform::ShellPlatformPlugin,
+        ))
+        .init_resource::<AllowedUrlSchemes>()
+        .init_resource::<DeepLinkSchemes>()
+        .init_resource::<ShellBackend>()
+        .init_resource::<ShellDryRunLog>()
+        .add_message::<OpenExternalUrlRequest>()
+        .add_message::<RevealPathRequest>()
+        .add_message::<TrashPathRequest>()
+        .add_message::<ShellOperationCompleted>()
+        .add_message::<DeepLinkIngress>()
+        .add_message::<DeepLinkReceived>()
+        .add_message::<DeepLinkRejected>()
+        .configure_sets(
+            Update,
+            (
+                ShellSet::Dispatch.before(JobSet::Submit),
+                ShellSet::Complete.in_set(JobSet::Apply),
+            ),
+        )
+        .add_systems(
+            Update,
+            (
+                dispatch_open_external,
+                dispatch_reveal_path,
+                dispatch_trash_path,
+                dispatch_deep_links,
             )
-            .add_systems(
-                Update,
-                (
-                    dispatch_open_external,
-                    dispatch_reveal_path,
-                    dispatch_trash_path,
-                    dispatch_deep_links,
-                )
-                    .in_set(ShellSet::Dispatch),
-            )
-            .add_systems(
-                Update,
-                (
-                    complete::<OpenExternalJob>,
-                    complete::<RevealPathJob>,
-                    complete::<TrashPathJob>,
-                )
-                    .in_set(ShellSet::Complete),
-            );
+                .in_set(ShellSet::Dispatch),
+        )
+        .add_systems(Update, complete.in_set(ShellSet::Complete));
     }
 }
 
@@ -216,6 +208,30 @@ pub struct DeepLinkRejected {
     pub reason: DeepLinkError,
 }
 
+#[derive(Component, Clone, Debug)]
+pub(crate) struct PendingOpenExternal {
+    pub(crate) url: String,
+    pub(crate) dry_run: bool,
+    pub(crate) forced_error: Option<ShellError>,
+}
+
+#[derive(Component, Clone, Debug)]
+pub(crate) struct PendingRevealPath {
+    pub(crate) path: PathBuf,
+    pub(crate) dry_run: bool,
+    pub(crate) forced_error: Option<ShellError>,
+}
+
+#[derive(Component, Clone, Debug)]
+pub(crate) struct PendingTrashPath {
+    pub(crate) path: PathBuf,
+    pub(crate) dry_run: bool,
+    pub(crate) forced_error: Option<ShellError>,
+}
+
+#[derive(Component, Clone, Debug)]
+pub(crate) struct ShellTaskOutcome(pub(crate) Result<(), ShellError>);
+
 fn dispatch_open_external(
     mut requests: MessageReader<OpenExternalUrlRequest>,
     allowed: Res<AllowedUrlSchemes>,
@@ -290,11 +306,11 @@ fn dispatch_open_external(
             Name::new("Shell open external URL"),
             Active,
             request.id,
-            JobRequest(OpenExternalJob {
+            PendingOpenExternal {
                 url: normalized,
                 dry_run,
                 forced_error,
-            }),
+            },
         ));
     }
 }
@@ -337,11 +353,11 @@ fn dispatch_reveal_path(
             Name::new("Shell reveal path"),
             Active,
             request.id,
-            JobRequest(RevealPathJob {
+            PendingRevealPath {
                 path: request.path.clone(),
                 dry_run,
                 forced_error,
-            }),
+            },
         ));
     }
 }
@@ -384,11 +400,11 @@ fn dispatch_trash_path(
             Name::new("Shell trash path"),
             Active,
             request.id,
-            JobRequest(TrashPathJob {
+            PendingTrashPath {
                 path: request.path.clone(),
                 dry_run,
                 forced_error,
-            }),
+            },
         ));
     }
 }
@@ -448,30 +464,52 @@ fn dispatch_deep_links(
     }
 }
 
-fn complete<J: Job<Output = Result<(), ShellError>>>(
-    mut ready: MessageReader<JobReady<J>>,
-    jobs: Query<(&ShellOperationId, &JobResult<J>), With<Operation>>,
+type CompletedShellTasks<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ShellOperationId,
+        Option<&'static ShellTaskOutcome>,
+        Option<&'static BlockingTaskFailed<ShellTaskOutcome>>,
+    ),
+    (
+        With<Operation>,
+        Or<(
+            With<ShellTaskOutcome>,
+            With<BlockingTaskFailed<ShellTaskOutcome>>,
+        )>,
+    ),
+>;
+
+fn complete(
+    tasks: CompletedShellTasks,
     mut completed: MessageWriter<ShellOperationCompleted>,
     mut commands: Commands,
 ) {
-    for event in ready.read() {
-        let Ok((id, result)) = jobs.get(event.entity) else {
-            continue;
-        };
-        let (state, outcome) = match &result.0 {
-            Ok(Ok(())) => (OperationState::Succeeded, ShellOutcome::Ok),
-            Ok(Err(error)) => (OperationState::Failed, ShellOutcome::Failed(error.clone())),
-            Err(error) => (
+    for (entity, id, outcome, failed) in &tasks {
+        let (state, shell_outcome) = if let Some(outcome) = outcome {
+            match &outcome.0 {
+                Ok(()) => (OperationState::Succeeded, ShellOutcome::Ok),
+                Err(error) => (OperationState::Failed, ShellOutcome::Failed(error.clone())),
+            }
+        } else if let Some(failed) = failed {
+            (
                 OperationState::Failed,
                 ShellOutcome::Failed(ShellError::JobExecution {
-                    message: error.clone(),
+                    message: failed.error.to_string(),
                 }),
-            ),
+            )
+        } else {
+            continue;
         };
-        completed.write(ShellOperationCompleted { id: *id, outcome });
+        completed.write(ShellOperationCompleted {
+            id: *id,
+            outcome: shell_outcome,
+        });
         commands
-            .entity(event.entity)
-            .try_remove::<JobResult<J>>()
+            .entity(entity)
+            .try_remove::<(ShellTaskOutcome, BlockingTaskFailed<ShellTaskOutcome>)>()
             .try_insert(state);
     }
 }
