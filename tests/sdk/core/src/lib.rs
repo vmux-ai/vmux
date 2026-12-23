@@ -8,8 +8,8 @@ use std::collections::HashSet;
 use vmux_app::VmuxEcsPlugin;
 use vmux_app::ecs::store::SchemaPlugin;
 use vmux_app::ecs::{
-    Cwd, IdentityIndex, IdentityIndexPlugin, IdentityIndexSet,
-    OperationCompleted, OperationState, Revision,
+    Cwd, IdentityIndex, IdentityIndexPlugin, IdentityIndexSet, OperationCompleted, OperationState,
+    Revision,
 };
 
 pub struct DocumentsPlugin;
@@ -62,7 +62,12 @@ fn rename(
         if !consumed.insert(request.operation) {
             continue;
         }
-        let entity = match identities.scoped.entity(&(request.owner, request.id.clone())).map_err(|vmux_ecs::IdentityLookupError::Duplicate((_, id))| vmux_ecs::IdentityLookupError::Duplicate(id)) {
+        let entity = match identities
+            .scoped
+            .entity(&(request.owner, request.id.clone()))
+            .map_err(|vmux_app::ecs::IdentityLookupError::Duplicate((_, id))| {
+                vmux_app::ecs::IdentityLookupError::Duplicate(id)
+            }) {
             Ok(Some(entity)) => entity,
             _ => {
                 commands.trigger(OperationCompleted {
@@ -175,11 +180,15 @@ mod tests {
             .world()
             .resource::<IdentityIndex<DocumentId, Document>>();
         assert_eq!(
-            index.scoped.entity(&(first_root, id.clone())).map_err(|vmux_ecs::IdentityLookupError::Duplicate((_, id))| vmux_ecs::IdentityLookupError::Duplicate(id)),
+            index.scoped.entity(&(first_root, id.clone())).map_err(
+                |IdentityLookupError::Duplicate((_, id))| { IdentityLookupError::Duplicate(id) }
+            ),
             Ok(Some(first))
         );
         assert_eq!(
-            index.scoped.entity(&(second_root, id.clone())).map_err(|vmux_ecs::IdentityLookupError::Duplicate((_, id))| vmux_ecs::IdentityLookupError::Duplicate(id)),
+            index.scoped.entity(&(second_root, id.clone())).map_err(
+                |IdentityLookupError::Duplicate((_, id))| { IdentityLookupError::Duplicate(id) }
+            ),
             Ok(Some(second))
         );
         assert_eq!(

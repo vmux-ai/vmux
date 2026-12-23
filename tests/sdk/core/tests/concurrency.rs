@@ -128,10 +128,15 @@ fn sdk_consumer_generation_sequences_and_stale_work_guarding_cancel_outdated_ope
             SequenceCounter::<DocumentEpoch>::starting_at(100),
         ))
         .id();
-    let seq = { let c = &mut app
+    let seq = {
+        let c = &mut app
             .world_mut()
             .get_mut::<SequenceCounter<DocumentEpoch>>(owner)
-            .unwrap(); let value = c.next; c.next = c.next.saturating_add(1); value };
+            .unwrap();
+        let value = c.next;
+        c.next = c.next.saturating_add(1);
+        value
+    };
     assert_eq!(seq, 100);
 
     let snapshot =
@@ -167,10 +172,14 @@ fn sdk_consumer_generation_sequences_and_stale_work_guarding_cancel_outdated_ope
             .is_none()
     );
 
-    { let g = &mut app
+    {
+        let g = &mut app
             .world_mut()
             .get_mut::<Generation<DocumentEpoch>>(owner)
-            .unwrap(); g.value = g.value.saturating_add(1); g.value };
+            .unwrap();
+        g.value = g.value.saturating_add(1);
+        g.value
+    };
     app.update();
 
     assert!(
