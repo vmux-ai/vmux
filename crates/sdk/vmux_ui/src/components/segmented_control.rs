@@ -97,7 +97,7 @@ pub fn SegmentedControl(
                                     let target = nav_ids[target_idx].clone();
                                     let target_id = format!("vmux-seg-{scope_id}-{target}");
                                     onselect.call(target);
-                                    crate::transport::Host::focus_element(&target_id);
+                                    crate::transport::HostBinding::focus_element(&target_id);
                                 }
                             },
                             if let Some(icon) = item.icon {

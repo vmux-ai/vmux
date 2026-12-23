@@ -5,37 +5,44 @@ use std::path::{Path, PathBuf};
 
 use crate::platform::{Host, PathPlatform};
 
-pub struct GitCheckoutRoot;
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GitCheckoutRoot(PathBuf);
 
 impl GitCheckoutRoot {
     const MAX_POINTER_BYTES: u64 = 64 * 1024;
     const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
 
     pub fn primary_for_checkout(checkout: &Path) -> PathBuf {
+        Self::resolve(checkout).0
+    }
+
+    fn resolve(checkout: &Path) -> Self {
         let dot_git = checkout.join(".git");
         let Some(text) = Self::read_bounded_regular_file(&dot_git, Self::MAX_POINTER_BYTES) else {
-            return checkout.to_path_buf();
+            return Self(checkout.to_path_buf());
         };
         let Some(gitdir) = text.trim().strip_prefix("gitdir:").map(str::trim) else {
-            return checkout.to_path_buf();
+            return Self(checkout.to_path_buf());
         };
         let gitdir = Self::resolve_relative(checkout, gitdir);
         let Ok(gitdir) = std::fs::canonicalize(&gitdir) else {
-            return checkout.to_path_buf();
+            return Self(checkout.to_path_buf());
         };
         let commondir_file = gitdir.join("commondir");
         let Some(commondir) =
             Self::read_bounded_regular_file(&commondir_file, Self::MAX_POINTER_BYTES)
         else {
-            return checkout.to_path_buf();
+            return Self(checkout.to_path_buf());
         };
         let common = Self::resolve_relative(&gitdir, commondir.trim());
         let Ok(common) = std::fs::canonicalize(&common) else {
-            return checkout.to_path_buf();
+            return Self(checkout.to_path_buf());
         };
-        WorktreeCommonDir(&common)
-            .primary()
-            .unwrap_or_else(|| checkout.to_path_buf())
+        Self(
+            WorktreeCommonDir(&common)
+                .primary()
+                .unwrap_or_else(|| checkout.to_path_buf()),
+        )
     }
 
     fn resolve_relative(base: &Path, target: &str) -> PathBuf {

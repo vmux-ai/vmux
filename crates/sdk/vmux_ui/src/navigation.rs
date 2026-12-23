@@ -2,7 +2,10 @@ use crate::hooks::send;
 use dioxus::prelude::{Key, ModifiersInteraction, MouseEvent};
 use vmux_api::open_target::{OpenRequest, OpenTarget};
 
-pub struct PageNavigation;
+pub struct PageNavigation {
+    url: String,
+    target: OpenTarget,
+}
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct NavigationGesture {
@@ -40,25 +43,41 @@ impl PageNavigation {
     }
 
     pub fn gesture(url: impl Into<String>, gesture: NavigationGesture) {
-        Self::open(url, gesture.open_target());
+        Self {
+            url: url.into(),
+            target: gesture.open_target(),
+        }
+        .dispatch();
     }
 
     pub fn replace(url: impl Into<String>) {
-        Self::open(url, OpenTarget::InPlace);
+        Self {
+            url: url.into(),
+            target: OpenTarget::InPlace,
+        }
+        .dispatch();
     }
 
     pub fn stack(url: impl Into<String>) {
-        Self::open(url, OpenTarget::InNewStack);
+        Self {
+            url: url.into(),
+            target: OpenTarget::InNewStack,
+        }
+        .dispatch();
     }
 
     pub fn tab(url: impl Into<String>) {
-        Self::open(url, OpenTarget::InNewTab);
+        Self {
+            url: url.into(),
+            target: OpenTarget::InNewTab,
+        }
+        .dispatch();
     }
 
-    fn open(url: impl Into<String>, open: OpenTarget) {
+    fn dispatch(self) {
         let _ = send(&OpenRequest {
-            value: url.into(),
-            open: Some(open),
+            value: self.url,
+            open: Some(self.target),
         });
     }
 }

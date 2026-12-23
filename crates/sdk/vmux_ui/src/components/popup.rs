@@ -41,7 +41,7 @@ impl Dismissal {
         on_open_change: Callback<bool>,
     ) -> (Memo<bool>, Callback<bool>) {
         let (open, set_open) =
-            crate::primitives::ControlledState::use_state(open, default_open, on_open_change);
+            crate::primitives::use_controlled_state(open, default_open, on_open_change);
         Self::use_listener(open(), EventHandler::new(move |()| set_open.call(false)));
         (open, set_open)
     }

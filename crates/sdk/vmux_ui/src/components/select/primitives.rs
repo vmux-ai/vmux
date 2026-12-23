@@ -5,7 +5,7 @@ use crate::components::icon::Icon;
 use crate::components::popup::{Dismissal, Surface};
 use crate::i18n::translate;
 use crate::navigation::{ListKeyNav, ListNavIntent};
-use crate::primitives::{Attributes, ControlledState};
+use crate::primitives::{Attributes, use_controlled_state};
 use dioxus::prelude::*;
 
 #[derive(Clone, Copy)]
@@ -144,7 +144,7 @@ pub fn Select<T: Clone + PartialEq + 'static>(props: SelectProps<T>) -> Element 
     let listbox_id = use_signal(|| format!("vmux-select-list-{owner}"));
     let trigger_ref = use_signal(|| None::<std::rc::Rc<MountedData>>);
     let (value, set_value) =
-        ControlledState::use_state(props.value, props.default_value, props.on_value_change);
+        use_controlled_state(props.value, props.default_value, props.on_value_change);
     let mut selected_label_sync = selected_label;
     use_effect(move || {
         if value().is_none() {

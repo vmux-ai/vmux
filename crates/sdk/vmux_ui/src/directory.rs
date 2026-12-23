@@ -90,7 +90,11 @@ pub fn DirectoryNavigator(
                         rsx! {
                             div {
                                 key: "{entry.path}",
-                                class: DirectoryRowStyle::parent(entry.name == current_name),
+                                class: DirectoryRowStyle {
+                                    selected: entry.name == current_name,
+                                    parent: true,
+                                }
+                                .class(),
                                 title: "{entry.path}",
                                 onclick: move |event: Event<MouseData>| {
                                     event.stop_propagation();
@@ -113,7 +117,11 @@ pub fn DirectoryNavigator(
                             div {
                                 key: "{entry.path}",
                                 id: "dir-row-{index}",
-                                class: DirectoryRowStyle::class(index == selected),
+                                class: DirectoryRowStyle {
+                                    selected: index == selected,
+                                    parent: false,
+                                }
+                                .class(),
                                 title: "{entry.path}",
                                 onclick: move |event: Event<MouseData>| {
                                     event.stop_propagation();
@@ -137,7 +145,11 @@ pub fn DirectoryNavigator(
                             rsx! {
                                 div {
                                     key: "{entry.path}",
-                                    class: DirectoryRowStyle::class(false),
+                                    class: DirectoryRowStyle {
+                                        selected: false,
+                                        parent: false,
+                                    }
+                                    .class(),
                                     title: "{entry.path}",
                                     onclick: move |event: Event<MouseData>| {
                                         event.stop_propagation();
@@ -219,25 +231,28 @@ impl DirectoryKeys {
     }
 }
 
-struct DirectoryRowStyle;
+struct DirectoryRowStyle {
+    selected: bool,
+    parent: bool,
+}
 
 impl DirectoryRowStyle {
     const ROW: &'static str = "relative flex h-8 min-w-0 cursor-default items-center gap-2 rounded-lg px-2.5 outline-none transition-colors duration-150";
 
-    fn class(selected: bool) -> String {
-        let tone = if selected {
-            "[--directory-tint:18%] bg-[linear-gradient(110deg,color-mix(in_oklab,var(--primary-action-start)_var(--directory-tint),transparent),color-mix(in_oklab,var(--primary-action-middle)_var(--directory-tint),transparent),color-mix(in_oklab,var(--primary-action-end)_var(--directory-tint),transparent))] text-foreground"
-        } else {
-            "text-foreground/80 hover:bg-foreground/[0.035] hover:text-foreground"
-        };
-        cn([Self::ROW, tone])
-    }
-
-    fn parent(selected: bool) -> String {
-        let tone = if selected {
-            "[--directory-tint:9%] bg-[linear-gradient(110deg,color-mix(in_oklab,var(--primary-action-start)_var(--directory-tint),transparent),color-mix(in_oklab,var(--primary-action-middle)_var(--directory-tint),transparent),color-mix(in_oklab,var(--primary-action-end)_var(--directory-tint),transparent))] text-foreground/80"
-        } else {
-            "text-foreground/45 hover:bg-foreground/[0.035] hover:text-foreground/80"
+    fn class(self) -> String {
+        let tone = match (self.parent, self.selected) {
+            (false, true) => {
+                "[--directory-tint:18%] bg-[linear-gradient(110deg,color-mix(in_oklab,var(--primary-action-start)_var(--directory-tint),transparent),color-mix(in_oklab,var(--primary-action-middle)_var(--directory-tint),transparent),color-mix(in_oklab,var(--primary-action-end)_var(--directory-tint),transparent))] text-foreground"
+            }
+            (false, false) => {
+                "text-foreground/80 hover:bg-foreground/[0.035] hover:text-foreground"
+            }
+            (true, true) => {
+                "[--directory-tint:9%] bg-[linear-gradient(110deg,color-mix(in_oklab,var(--primary-action-start)_var(--directory-tint),transparent),color-mix(in_oklab,var(--primary-action-middle)_var(--directory-tint),transparent),color-mix(in_oklab,var(--primary-action-end)_var(--directory-tint),transparent))] text-foreground/80"
+            }
+            (true, false) => {
+                "text-foreground/45 hover:bg-foreground/[0.035] hover:text-foreground/80"
+            }
         };
         cn([Self::ROW, tone])
     }

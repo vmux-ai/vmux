@@ -298,7 +298,7 @@ fn concurrent_local_edit_is_preserved_without_overwrite() {
     let root = tempfile::tempdir().unwrap();
     let target_path = root.path().join("settings.ron");
     std::fs::write(&target_path, "(v: 1)\n").unwrap();
-    let local_captured = VaultSync::collect(root.path()).unwrap();
+    let local_captured = VaultSync(root.path()).collect().unwrap();
     let baseline = local_captured.clone();
     let mut remote = local_captured.clone();
     remote.insert(

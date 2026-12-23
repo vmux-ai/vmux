@@ -32,7 +32,7 @@ impl EntryKind {
         });
         context.update(&mode.to_be_bytes());
         context.update(data);
-        Hex::encode(context.finish().as_ref())
+        String::from(Hex::from(context.finish().as_ref()))
     }
 }
 
@@ -97,7 +97,7 @@ impl<'a> VaultCrypto<'a> {
 
     fn object_id(&self, path: &str) -> String {
         let key = hmac::Key::new(hmac::HMAC_SHA256, self.key);
-        Hex::encode(hmac::sign(&key, path.as_bytes()).as_ref())
+        String::from(Hex::from(hmac::sign(&key, path.as_bytes()).as_ref()))
     }
 
     fn object_aad(path: &str) -> Vec<u8> {
@@ -107,7 +107,7 @@ impl<'a> VaultCrypto<'a> {
     }
 }
 
-pub(crate) struct Hex;
+pub(crate) struct Hex(String);
 
 impl Hex {
     pub(crate) fn random(bytes: usize) -> Result<String, String> {
@@ -115,40 +115,58 @@ impl Hex {
         SystemRandom::new()
             .fill(&mut value)
             .map_err(|_| "failed to generate secure random data".to_string())?;
-        Ok(Self::encode(&value))
+        Ok(Self::from(value.as_slice()).0)
     }
+}
 
-    pub(super) fn encode(bytes: &[u8]) -> String {
+impl From<&[u8]> for Hex {
+    fn from(bytes: &[u8]) -> Self {
         let digits = b"0123456789abcdef";
         let mut output = String::with_capacity(bytes.len() * 2);
         for byte in bytes {
             output.push(digits[(byte >> 4) as usize] as char);
             output.push(digits[(byte & 0x0f) as usize] as char);
         }
-        output
+        Self(output)
     }
+}
 
-    pub(super) fn decode(source: &str) -> Result<Vec<u8>, String> {
+impl From<Hex> for String {
+    fn from(hex: Hex) -> Self {
+        hex.0
+    }
+}
+
+pub(super) struct HexBytes(Vec<u8>);
+
+impl TryFrom<&str> for HexBytes {
+    type Error = String;
+
+    fn try_from(source: &str) -> Result<Self, Self::Error> {
         if !source.len().is_multiple_of(2) {
             return Err("invalid hexadecimal data".to_string());
         }
-        source
-            .as_bytes()
-            .chunks_exact(2)
-            .map(|pair| {
-                let high = Self::decode_digit(pair[0])?;
-                let low = Self::decode_digit(pair[1])?;
-                Ok((high << 4) | low)
-            })
-            .collect()
-    }
-
-    fn decode_digit(byte: u8) -> Result<u8, String> {
-        match byte {
-            b'0'..=b'9' => Ok(byte - b'0'),
-            b'a'..=b'f' => Ok(byte - b'a' + 10),
-            _ => Err("invalid hexadecimal data".to_string()),
+        let mut bytes = Vec::with_capacity(source.len() / 2);
+        for pair in source.as_bytes().chunks_exact(2) {
+            let high = match pair[0] {
+                b'0'..=b'9' => pair[0] - b'0',
+                b'a'..=b'f' => pair[0] - b'a' + 10,
+                _ => return Err("invalid hexadecimal data".to_string()),
+            };
+            let low = match pair[1] {
+                b'0'..=b'9' => pair[1] - b'0',
+                b'a'..=b'f' => pair[1] - b'a' + 10,
+                _ => return Err("invalid hexadecimal data".to_string()),
+            };
+            bytes.push((high << 4) | low);
         }
+        Ok(Self(bytes))
+    }
+}
+
+impl From<HexBytes> for Vec<u8> {
+    fn from(bytes: HexBytes) -> Self {
+        bytes.0
     }
 }
 
@@ -297,24 +315,29 @@ pub(super) struct LocalStateEntry {
     pub(super) modified_nanos: u32,
 }
 
-impl VaultRepositoryPath {
-    pub(crate) fn write_encrypted_snapshot(
+pub(super) struct EncryptedSnapshotWriter<'a> {
+    pub(super) root: &'a Path,
+    pub(super) vault_id: &'a str,
+    pub(super) key: &'a [u8],
+}
+
+impl EncryptedSnapshotWriter<'_> {
+    pub(super) fn write(
         &self,
-        vault_id: &str,
-        key: &[u8],
         files: &BTreeMap<String, LocalEntry>,
         previous: Option<&BTreeMap<String, LocalEntry>>,
     ) -> Result<(), String> {
-        let repository = self.path();
-        let crypto = VaultCrypto::new(key)?;
+        let repository = self.root;
+        let vault = VaultRepositoryPath::at(repository);
+        let crypto = VaultCrypto::new(self.key)?;
         if previous.is_some_and(|previous| Self::same_files(previous, files))
             && repository.join(MANIFEST_FILE).is_file()
             && repository.join(INDEX_FILE).is_file()
-            && self
+            && vault
                 .manifest()
                 .is_ok_and(|manifest| manifest.version == MANIFEST_VERSION)
         {
-            return self.validate_encrypted_worktree();
+            return vault.validate_encrypted_worktree();
         }
         let objects = repository.join(OBJECTS_DIR);
         std::fs::create_dir_all(&objects).map_err(|error| error.to_string())?;
@@ -364,22 +387,37 @@ impl VaultRepositoryPath {
         let manifest = RemoteManifest {
             version: MANIFEST_VERSION,
             cipher: "AES-256-GCM".to_string(),
-            vault_id: vault_id.to_string(),
+            vault_id: self.vault_id.to_string(),
             index: INDEX_FILE.to_string(),
         };
-        self.write_manifest(&manifest)?;
-        self.validate_encrypted_worktree()
+        vault.write_manifest(&manifest)?;
+        vault.validate_encrypted_worktree()
     }
 
-    pub(crate) fn load_encrypted_snapshot(
-        &self,
-        key: &[u8],
-    ) -> Result<(RemoteManifest, BTreeMap<String, LocalEntry>), String> {
-        let crypto = VaultCrypto::new(key)?;
-        let manifest = self.manifest()?;
-        let encrypted_index =
-            crate::storage::VaultFileIo::read_regular_bounded(&self.path().join(&manifest.index))
-                .map_err(|error| format!("failed to read encrypted Vault index: {error}"))?;
+    fn same_files(
+        left: &BTreeMap<String, LocalEntry>,
+        right: &BTreeMap<String, LocalEntry>,
+    ) -> bool {
+        left.len() == right.len()
+            && left
+                .iter()
+                .all(|(path, entry)| LocalEntry::same(Some(entry), right.get(path)))
+    }
+}
+
+pub(super) struct EncryptedSnapshotReader<'a> {
+    pub(super) root: &'a Path,
+    pub(super) key: &'a [u8],
+}
+
+impl EncryptedSnapshotReader<'_> {
+    pub(super) fn load(&self) -> Result<(RemoteManifest, BTreeMap<String, LocalEntry>), String> {
+        let vault = VaultRepositoryPath::at(self.root);
+        let crypto = VaultCrypto::new(self.key)?;
+        let manifest = vault.manifest()?;
+        let encrypted_index = crate::storage::VaultFile(&self.root.join(&manifest.index))
+            .read_regular_bounded()
+            .map_err(|error| format!("failed to read encrypted Vault index: {error}"))?;
         let index_source = crypto.decrypt(VaultCrypto::INDEX_AAD, &encrypted_index)?;
         let index_source = std::str::from_utf8(&index_source)
             .map_err(|error| format!("invalid encrypted Vault index: {error}"))?;
@@ -397,10 +435,10 @@ impl VaultRepositoryPath {
             if file.object != crypto.object_id(&file.path) {
                 return Err(format!("encrypted Vault object mismatch for {}", file.path));
             }
-            let encrypted = crate::storage::VaultFileIo::read_regular_bounded(
-                &self.path().join(OBJECTS_DIR).join(&file.object),
-            )
-            .map_err(|error| format!("missing encrypted Vault object: {error}"))?;
+            let encrypted =
+                crate::storage::VaultFile(&self.root.join(OBJECTS_DIR).join(&file.object))
+                    .read_regular_bounded()
+                    .map_err(|error| format!("missing encrypted Vault object: {error}"))?;
             let data = crypto
                 .decrypt(&VaultCrypto::object_aad(&file.path), &encrypted)?
                 .to_vec();
@@ -424,15 +462,5 @@ impl VaultRepositoryPath {
             }
         }
         Ok((manifest, files))
-    }
-
-    fn same_files(
-        left: &BTreeMap<String, LocalEntry>,
-        right: &BTreeMap<String, LocalEntry>,
-    ) -> bool {
-        left.len() == right.len()
-            && left
-                .iter()
-                .all(|(path, entry)| LocalEntry::same(Some(entry), right.get(path)))
     }
 }

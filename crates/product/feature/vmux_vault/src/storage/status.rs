@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use super::VaultStorage;
 #[cfg(feature = "host")]
-use super::connect::GitHubAuthorization;
+use super::connect::GitHubAccountQuery;
 use super::connect::VaultRepository;
 use super::keys::KeyStore;
 use super::recovery::RecoveryEnvelope;
@@ -61,7 +61,7 @@ impl VaultStatus {
     ) -> Self {
         let mut status = Self::current(storage, keys);
         if !status.initialized || status.remote.is_empty() {
-            match GitHubAuthorization::identity_and_repositories() {
+            match GitHubAccountQuery::github().identity_and_repositories() {
                 Ok((owner, owners, repositories)) => {
                     status.github_owner = owner;
                     status.github_owners = owners;
@@ -103,8 +103,7 @@ impl VaultStatus {
         if initialized {
             status.remote = git.optional(&["remote", "get-url", "origin"]);
             status.branch = git.optional(&["branch", "--show-current"]);
-            if let Ok((tracked, dirty, pending_paths)) =
-                VaultLocalState::inventory(root, repository)
+            if let Ok((tracked, dirty, pending_paths)) = VaultLocalState(repository).inventory(root)
             {
                 status.tracked_count = tracked;
                 status.dirty = dirty;

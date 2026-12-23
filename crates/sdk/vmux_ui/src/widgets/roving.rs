@@ -1,15 +1,14 @@
 use std::collections::{HashMap, HashSet};
 
-use bevy_app::{App, Update};
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
 use vmux_ecs::{Disabled, Order};
 
-#[vmux_ecs::plugin(configure)]
 pub struct RovingFocusPlugin;
 
-impl RovingFocusPlugin {
-    fn configure(&self, app: &mut App) {
+impl Plugin for RovingFocusPlugin {
+    fn build(&self, app: &mut App) {
         app.add_message::<RovingFocusRequest>()
             .add_message::<RovingStepRequest>()
             .add_message::<RovingTypeaheadRequest>()

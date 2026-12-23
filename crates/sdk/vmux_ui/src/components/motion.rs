@@ -78,20 +78,36 @@ pub fn Collapsible(
     }
 }
 
-pub struct Disclosure;
+pub struct Disclosure {
+    duration_ms: u32,
+}
+
+impl Default for Disclosure {
+    fn default() -> Self {
+        Self {
+            duration_ms: crate::motion::Motion::CONTENT_MS,
+        }
+    }
+}
 
 impl Disclosure {
+    const RUNTIME: &str = include_str!("disclosure.js");
+
     pub fn install() {
-        crate::transport::Host::run_script(Self::runtime());
+        Self::default().apply();
     }
 
     pub fn runtime() -> String {
-        Self::RUNTIME.replace(
-            "__VMUX_DISCLOSURE_MS__",
-            &crate::motion::Motion::CONTENT_MS.to_string(),
-        )
+        Self::default().script()
     }
-    const RUNTIME: &str = include_str!("disclosure.js");
+
+    fn apply(&self) {
+        crate::transport::HostBinding::run_script(self.script());
+    }
+
+    fn script(&self) -> String {
+        Self::RUNTIME.replace("__VMUX_DISCLOSURE_MS__", &self.duration_ms.to_string())
+    }
 }
 
 #[cfg(test)]

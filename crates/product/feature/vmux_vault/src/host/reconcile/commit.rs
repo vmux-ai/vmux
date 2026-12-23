@@ -6,9 +6,9 @@ use super::{
     ReconcilePhase, ReconcileRetire, ReconcileRoot, ReconcileSession, ReconcileValidating,
     ReconcileVerifying, RelativePath, RonField, TextMergeTask, TomlField, VerifyFingerprintsTask,
 };
+use crate::platform::{Platform, VaultPlatform};
 use crate::storage::{
-    EntryKind, FileAttributes, FileTimestamp, LocalEntry, LocalFingerprint, SnapshotPath,
-    VaultFileIo,
+    EntryKind, FileTimestamp, LocalEntry, LocalFingerprint, SnapshotPath, VaultRoot,
 };
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -201,7 +201,7 @@ fn submit_verify_fingerprints(
                         let (modified_secs, modified_nanos) = FileTimestamp(&metadata).get();
                         Some(LocalFingerprint {
                             kind,
-                            mode: FileAttributes::mode(&metadata),
+                            mode: Platform::file_mode(&metadata),
                             size: metadata.len(),
                             modified_secs,
                             modified_nanos,
@@ -315,7 +315,7 @@ fn submit_apply_mutation(
         let relative = relative.to_string();
         let entry = entry.clone();
         let task = tasks.spawn(wake, move || {
-            VaultFileIo::apply_mutation(&root, &relative, entry.as_ref())
+            VaultRoot(&root).apply_mutation(&relative, entry.as_ref())
         });
         commands.entity(entity).insert(ApplyMutationTask(task));
     }

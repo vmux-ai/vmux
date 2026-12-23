@@ -160,58 +160,100 @@ impl ScrollPreload {
     }
 }
 
-pub struct ScrollIntoView;
+pub struct ScrollIntoView<'a>(&'a str);
 
-impl ScrollIntoView {
-    pub async fn section_at_top(container: &str) -> Option<u32> {
-        crate::transport::Host::section_at_top(container).await
+impl<'a> ScrollIntoView<'a> {
+    pub async fn section_at_top(container: &'a str) -> Option<u32> {
+        let target = Self(container);
+        let answer =
+            crate::transport::HostBinding::with_current(|host| host.section_at_top(target.0))
+                .unwrap_or_else(|_| Box::pin(std::future::ready(None)));
+        answer.await
     }
 
-    pub fn section(container: &str, element: &str, behavior: ScrollBehavior) {
-        crate::transport::Host::scroll_section(container, element, behavior);
-    }
-    pub fn nearest(element_id: &str) -> bool {
-        crate::transport::Host::scroll_item_into_view(element_id)
-    }
-
-    pub fn nearest_vertical(element_id: &str) -> bool {
-        crate::transport::Host::scroll_item_into_view_vertical(element_id)
+    pub fn section(container: &'a str, element: &str, behavior: ScrollBehavior) {
+        let target = Self(container);
+        let _ = crate::transport::HostBinding::with_current(|host| {
+            host.scroll_section(target.0, element, behavior)
+        });
     }
 
-    pub fn element_to(element_id: &str, top: f64) {
-        crate::transport::Host::scroll_element_to(element_id, top.max(0.0));
+    pub fn nearest(element_id: &'a str) -> bool {
+        let target = Self(element_id);
+        let _ = crate::transport::HostBinding::with_current(|host| {
+            host.scroll_element_into_view(target.0)
+        });
+        true
     }
 
-    pub fn element_to_smooth(element_id: &str, top: f64) {
-        crate::transport::Host::scroll_element_to_smooth(element_id, top.max(0.0));
+    pub fn nearest_vertical(element_id: &'a str) -> bool {
+        let target = Self(element_id);
+        let _ = crate::transport::HostBinding::with_current(|host| {
+            host.scroll_element_into_view_vertical(target.0)
+        });
+        true
+    }
+
+    pub fn element_to(element_id: &'a str, top: f64) {
+        let target = Self(element_id);
+        let _ = crate::transport::HostBinding::with_current(|host| {
+            host.scroll_element_to(target.0, top.max(0.0))
+        });
+    }
+
+    pub fn element_to_smooth(element_id: &'a str, top: f64) {
+        let target = Self(element_id);
+        let _ = crate::transport::HostBinding::with_current(|host| {
+            host.scroll_element_to_smooth(target.0, top.max(0.0))
+        });
     }
 
     pub fn first_rendered(element_ids: &[&str]) {
-        crate::transport::Host::reveal_first_rendered(element_ids, false);
+        let _ = crate::transport::HostBinding::with_current(|host| {
+            host.reveal_first_rendered(element_ids, false)
+        });
     }
 
     pub fn first_rendered_centered(element_ids: &[&str]) {
-        crate::transport::Host::reveal_first_rendered(element_ids, true);
+        let _ = crate::transport::HostBinding::with_current(|host| {
+            host.reveal_first_rendered(element_ids, true)
+        });
     }
 }
 
-pub struct ScrollRetention;
+pub struct ScrollRetention(crate::transport::HostBinding);
 
 impl ScrollRetention {
     pub fn preserve_next_render() {
-        crate::transport::Host::preserve_scroll();
+        if let Some(host) = crate::transport::HostBinding::current() {
+            Self(host).preserve();
+        }
+    }
+
+    fn preserve(self) {
+        self.0.0.preserve_scroll();
     }
 }
 
-pub struct StickySections;
+pub struct StickySections(&'static str);
+
+impl Default for StickySections {
+    fn default() -> Self {
+        Self(include_str!("sticky_sections.js"))
+    }
+}
 
 impl StickySections {
     pub fn install() {
-        crate::transport::Host::run_script(Self::runtime().to_string());
+        Self::default().apply();
     }
 
     pub fn runtime() -> &'static str {
-        include_str!("sticky_sections.js")
+        Self::default().0
+    }
+
+    fn apply(&self) {
+        crate::transport::HostBinding::run_script(self.0.to_string());
     }
 }
 

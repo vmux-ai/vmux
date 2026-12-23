@@ -62,7 +62,7 @@ fn SetupWelcome() -> Element {
     rsx! {
         div {
             class: "flex h-[var(--vmux-welcome-height)] w-full flex-col gap-[var(--vmux-welcome-gap)]",
-            style: WelcomeLayout::style(),
+            style: WelcomeLayout::STYLE,
             div { class: "h-[var(--vmux-welcome-guide-height)] shrink-0",
                 MessageFrame {
                     name: translate("onboarding-guide"),

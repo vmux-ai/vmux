@@ -1,12 +1,12 @@
-use bevy_app::{App, Update};
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
-#[vmux_ecs::plugin(resources(PaletteState), configure)]
 pub struct PalettePlugin;
 
-impl PalettePlugin {
-    fn configure(&self, app: &mut App) {
-        app.add_message::<PaletteOpenRequest>()
+impl Plugin for PalettePlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<PaletteState>()
+            .add_message::<PaletteOpenRequest>()
             .add_message::<PaletteCloseRequest>()
             .add_message::<PaletteQueryRequest>()
             .add_message::<PaletteStepSelectionRequest>()

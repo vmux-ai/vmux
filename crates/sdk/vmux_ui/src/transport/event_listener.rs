@@ -1,8 +1,7 @@
 use std::fmt;
 
-use crate::transport::Host;
-use crate::transport::HostPayload;
-use vmux_api::{PageReady, UiEvent, UiState, UiStateFrame};
+use crate::transport::HostBinding;
+use vmux_api::UiEvent;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EventListenerError {
@@ -46,7 +45,7 @@ where
 {
     let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(payload)
         .map_err(|_| EventListenerError::SerializePayload)?;
-    Host::emit(T::id(), &bytes)
+    HostBinding::with_current(|host| host.send(T::id(), &bytes))?
 }
 
 pub trait UiEventExt {
@@ -91,58 +90,6 @@ impl<'a, T> DeferredSend<'a, T> {
     {
         let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(self.0)
             .map_err(|_| EventListenerError::SerializePayload)?;
-        Host::emit_deferred(T::id(), &bytes)
-    }
-}
-
-impl Host {
-    pub(crate) fn listen_state<T, F>(on_event: F) -> Result<(), EventListenerError>
-    where
-        T: UiState + rkyv::Archive + 'static,
-        T::Archived: rkyv::Deserialize<T, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
-            + for<'a> rkyv::bytecheck::CheckBytes<
-                rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>,
-            >,
-        UiStateFrame<T, T::Update>: rkyv::Archive + Clone + 'static,
-        <UiStateFrame<T, T::Update> as rkyv::Archive>::Archived:
-            rkyv::Deserialize<
-                    UiStateFrame<T, T::Update>,
-                    rkyv::api::high::HighDeserializer<rkyv::rancor::Error>,
-                > + for<'a> rkyv::bytecheck::CheckBytes<
-                    rkyv::api::high::HighValidator<'a, rkyv::rancor::Error>,
-                >,
-        F: FnMut(UiStateFrame<T, T::Update>) -> bool + 'static,
-    {
-        let on_event = std::rc::Rc::new(std::cell::RefCell::new(on_event));
-        let typed_handler = std::rc::Rc::clone(&on_event);
-        let _ = Self::with_installed(|host| {
-            host.listen_typed(
-                T::id(),
-                Box::new(move |value| {
-                    if let Some(msg) = value.downcast_ref::<UiStateFrame<T, T::Update>>() {
-                        let Ok(mut handler) = typed_handler.try_borrow_mut() else {
-                            return true;
-                        };
-                        return handler(msg.clone());
-                    }
-                    true
-                }),
-            )
-        })??;
-        Self::listen(
-            T::id(),
-            Box::new(move |bytes| {
-                if let Ok(HostPayload(msg)) = HostPayload::try_from(bytes)
-                    && let Ok(mut handler) = on_event.try_borrow_mut()
-                {
-                    return handler(msg);
-                }
-                true
-            }),
-        )
-    }
-
-    pub(crate) fn announce_ready() -> Result<(), EventListenerError> {
-        send(&PageReady)
+        HostBinding::with_current(|host| host.send_deferred(T::id(), &bytes))?
     }
 }

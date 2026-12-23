@@ -17,13 +17,19 @@ pub const PROMPT_MENU_ROW_IDLE: &str =
     "text-foreground-secondary hover:bg-foreground/[0.05] hover:text-foreground";
 pub const PROMPT_MENU_INDENT: &str = "pl-8";
 
-pub struct PromptMenuRow;
+pub struct PromptMenuRow {
+    at_cursor: bool,
+}
 
 impl PromptMenuRow {
     const CURSOR: &'static str = "bg-foreground/[0.09] text-foreground";
 
     pub fn class(at_cursor: bool) -> String {
-        match at_cursor {
+        Self { at_cursor }.classes()
+    }
+
+    fn classes(self) -> String {
+        match self.at_cursor {
             true => cn([PROMPT_MENU_ROW, Self::CURSOR]),
             false => cn([PROMPT_MENU_ROW, PROMPT_MENU_ROW_IDLE]),
         }

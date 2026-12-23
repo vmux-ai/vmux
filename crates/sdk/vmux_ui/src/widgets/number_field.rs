@@ -1,13 +1,12 @@
-use bevy_app::{App, Update};
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
 use vmux_ecs::Disabled;
 
-#[vmux_ecs::plugin(configure)]
 pub struct NumberFieldPlugin;
 
-impl NumberFieldPlugin {
-    fn configure(&self, app: &mut App) {
+impl Plugin for NumberFieldPlugin {
+    fn build(&self, app: &mut App) {
         app.add_message::<NumberFieldSetRequest>()
             .add_message::<NumberFieldStepRequest>()
             .add_message::<NumberFieldBoundsRequest>()

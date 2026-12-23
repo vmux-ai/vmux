@@ -1,15 +1,14 @@
 use std::collections::HashSet;
 
-use bevy_app::{App, Update};
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
 use vmux_ecs::Disabled;
 
-#[vmux_ecs::plugin(configure)]
 pub struct PopoverPlugin;
 
-impl PopoverPlugin {
-    fn configure(&self, app: &mut App) {
+impl Plugin for PopoverPlugin {
+    fn build(&self, app: &mut App) {
         app.add_message::<PopoverOpenRequest>()
             .add_message::<PopoverCloseRequest>()
             .add_message::<PopoverToggleRequest>()

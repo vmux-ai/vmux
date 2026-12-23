@@ -1,5 +1,6 @@
 use crate::listener_guard::GuardedListener;
-use crate::transport::Host;
+use crate::transport::HostBinding;
+use crate::transport::event_listener::send;
 use dioxus::core::{Runtime, current_scope_id};
 use dioxus::prelude::*;
 use std::any::{Any, TypeId};
@@ -130,9 +131,7 @@ where
     use_drop(move || listener_guard.deactivate());
     let mut error = use_signal(|| None::<String>);
     let mut listening = use_signal(|| false);
-    let retry_tick = use_signal(|| 0u32);
     use_effect(move || {
-        let current_retry = retry_tick();
         if listening() {
             return;
         }
@@ -142,20 +141,19 @@ where
             return;
         };
         let scope = current_scope_id();
-        match Host::listen_state::<T, _>(move |frame| {
+        match HostBinding::listen_state::<T, _>(move |frame| {
             let listener = listener.clone();
             runtime.in_scope(scope, || listener.call(frame))
         }) {
             Ok(()) => {
                 listening.set(true);
                 error.set(None);
-                if let Err(cause) = Host::announce_ready() {
+                if let Err(cause) = send(&vmux_api::PageReady) {
                     error.set(Some(format!("page ready emit failed: {cause}")));
                 }
             }
             Err(cause) => {
                 error.set(Some(format!("host listen failed: {cause}")));
-                Host::schedule_listener_retry(retry_tick, current_retry);
             }
         }
     });

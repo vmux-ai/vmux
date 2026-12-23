@@ -90,8 +90,10 @@ impl DropdownPopupOwner {
     }
 
     fn mount(self) {
-        crate::transport::Host::show_dropdown_popover(&self.id());
-        crate::transport::Host::run_script(self.install_script());
+        let _ = crate::transport::HostBinding::with_current(|host| {
+            host.show_dropdown_popover(&self.id())
+        });
+        crate::transport::HostBinding::run_script(self.install_script());
     }
 }
 
@@ -284,7 +286,7 @@ fn DropdownKeyboardNavigation(root_id: String) -> Element {
                 DropdownPopupOwner::CONNECTION_WATCHER,
             )
             .replace("__VMUX_DROPDOWN_ROOT__", &root_json);
-        crate::transport::Host::run_script(script);
+        crate::transport::HostBinding::run_script(script);
     }));
     rsx! {}
 }

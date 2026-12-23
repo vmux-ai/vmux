@@ -90,22 +90,18 @@ impl From<Attributes> for Vec<Attribute> {
     }
 }
 
-pub struct ControlledState;
-
-impl ControlledState {
-    pub fn use_state<T: Clone + PartialEq + 'static>(
-        prop: ReadSignal<Option<T>>,
-        default: T,
-        on_change: Callback<T>,
-    ) -> (Memo<T>, Callback<T>) {
-        let mut internal_value = use_signal(|| prop.cloned().unwrap_or(default));
-        let value = use_memo(move || prop.cloned().unwrap_or_else(&*internal_value));
-        let set_value = use_callback(move |next: T| {
-            internal_value.set(next.clone());
-            on_change.call(next);
-        });
-        (value, set_value)
-    }
+pub fn use_controlled_state<T: Clone + PartialEq + 'static>(
+    prop: ReadSignal<Option<T>>,
+    default: T,
+    on_change: Callback<T>,
+) -> (Memo<T>, Callback<T>) {
+    let mut internal_value = use_signal(|| prop.cloned().unwrap_or(default));
+    let value = use_memo(move || prop.cloned().unwrap_or_else(&*internal_value));
+    let set_value = use_callback(move |next: T| {
+        internal_value.set(next.clone());
+        on_change.call(next);
+    });
+    (value, set_value)
 }
 
 #[cfg(test)]

@@ -7,7 +7,6 @@ use crossbeam_channel::{RecvTimeoutError, Sender, unbounded};
 use serde::Deserialize;
 use vmux_job::process::{OwnedProcessGroup, OwnedProcessGroupIo};
 
-use super::VaultStorage;
 use super::repository::{GitHubCli, GitRepository};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -71,27 +70,26 @@ struct GhOrganization {
     viewer_can_create_repositories: bool,
 }
 
-pub(super) struct GitHubAuthorization;
+pub(super) struct GitHubAuthProcess(Command);
 
-impl GitHubAuthorization {
-    const MAX_LINE_BYTES: u64 = 16 * 1024;
+impl GitHubAuthProcess {
     const MAX_RETAINED_LINES: usize = 256;
 
-    pub(super) fn run<F, C>(
-        command: &mut Command,
-        progress: &mut F,
-        canceled: &C,
-    ) -> Result<(), String>
+    pub(super) fn new(command: Command) -> Self {
+        Self(command)
+    }
+
+    pub(super) fn run<F, C>(mut self, progress: &mut F, canceled: &C) -> Result<(), String>
     where
         F: FnMut(String),
         C: Fn() -> bool,
     {
-        command
+        self.0
             .env("BROWSER", "/usr/bin/true")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let mut child = OwnedProcessGroup::spawn(command)
+        let mut child = OwnedProcessGroup::spawn(&mut self.0)
             .map_err(|error| format!("failed to run gh: {error}"))?;
         let stdout = OwnedProcessGroupIo::child_mut(&mut child)
             .stdout
@@ -106,8 +104,8 @@ impl GitHubAuthorization {
         let mut reported_code = false;
         let status = std::thread::scope(|scope| {
             let stdout_sender = sender.clone();
-            scope.spawn(move || Self::read_lines(stdout, stdout_sender));
-            scope.spawn(move || Self::read_lines(stderr, sender));
+            scope.spawn(move || ProcessLineStream(stdout).forward(stdout_sender));
+            scope.spawn(move || ProcessLineStream(stderr).forward(sender));
             loop {
                 if canceled() {
                     OwnedProcessGroupIo::kill_and_reap(&mut child);
@@ -115,8 +113,8 @@ impl GitHubAuthorization {
                 }
                 match receiver.recv_timeout(Duration::from_millis(50)) {
                     Ok(line) => {
-                        if !reported_code && let Some(code) = Self::device_code(&line) {
-                            progress(code);
+                        if !reported_code && let Some(code) = GitHubDeviceCode::extract(&line) {
+                            progress(code.0);
                             reported_code = true;
                         }
                         if lines.len() >= Self::MAX_RETAINED_LINES {
@@ -124,8 +122,7 @@ impl GitHubAuthorization {
                         }
                         lines.push(line);
                     }
-                    Err(RecvTimeoutError::Timeout) => {}
-                    Err(RecvTimeoutError::Disconnected) => {}
+                    Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {}
                 }
                 match OwnedProcessGroupIo::child_mut(&mut child).try_wait() {
                     Ok(Some(status)) => {
@@ -142,8 +139,8 @@ impl GitHubAuthorization {
             }
         })?;
         for line in receiver.try_iter() {
-            if !reported_code && let Some(code) = Self::device_code(&line) {
-                progress(code);
+            if !reported_code && let Some(code) = GitHubDeviceCode::extract(&line) {
+                progress(code.0);
                 reported_code = true;
             }
             if lines.len() >= Self::MAX_RETAINED_LINES {
@@ -162,22 +159,15 @@ impl GitHubAuthorization {
             Err(message)
         }
     }
+}
 
-    pub(super) fn device_code(line: &str) -> Option<String> {
-        line.split(|character: char| !(character.is_ascii_alphanumeric() || character == '-'))
-            .find(|token| {
-                let bytes = token.as_bytes();
-                bytes.len() == 9
-                    && bytes[4] == b'-'
-                    && bytes.iter().enumerate().all(|(index, byte)| {
-                        index == 4 || byte.is_ascii_uppercase() || byte.is_ascii_digit()
-                    })
-            })
-            .map(str::to_string)
-    }
+struct ProcessLineStream<R>(R);
 
-    fn read_lines<R: Read>(reader: R, sender: Sender<String>) {
-        let mut reader = BufReader::new(reader);
+impl<R: Read> ProcessLineStream<R> {
+    const MAX_LINE_BYTES: u64 = 16 * 1024;
+
+    fn forward(self, sender: Sender<String>) {
+        let mut reader = BufReader::new(self.0);
         let mut buf = Vec::new();
         while Read::by_ref(&mut reader)
             .take(Self::MAX_LINE_BYTES)
@@ -197,8 +187,34 @@ impl GitHubAuthorization {
     }
 }
 
-impl VaultStorage {
-    pub fn connect_github_with_progress<F, C>(
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct GitHubDeviceCode(pub(super) String);
+
+impl GitHubDeviceCode {
+    pub(super) fn extract(line: &str) -> Option<Self> {
+        line.split(|character: char| !(character.is_ascii_alphanumeric() || character == '-'))
+            .find(|token| {
+                let bytes = token.as_bytes();
+                bytes.len() == 9
+                    && bytes[4] == b'-'
+                    && bytes.iter().enumerate().all(|(index, byte)| {
+                        index == 4 || byte.is_ascii_uppercase() || byte.is_ascii_digit()
+                    })
+            })
+            .map(|token| Self(token.to_string()))
+    }
+}
+
+pub(super) struct GitHubConnect {
+    host: &'static str,
+}
+
+impl GitHubConnect {
+    pub(super) fn github() -> Self {
+        Self { host: "github.com" }
+    }
+
+    pub(super) fn run_with_progress<F, C>(
         &self,
         mut progress: F,
         canceled: C,
@@ -207,14 +223,14 @@ impl VaultStorage {
         F: FnMut(String),
         C: Fn() -> bool,
     {
-        let has_saved_account = GitHubAuthorization::has_saved_account()?;
+        let has_saved_account = GitHubAccountQuery { host: self.host }.has_saved_account()?;
         let mut command = GitHubCli::command()?;
         if has_saved_account {
             command.args([
                 "auth",
                 "refresh",
                 "--hostname",
-                "github.com",
+                self.host,
                 "--reset-scopes",
                 "--clipboard",
             ]);
@@ -223,7 +239,7 @@ impl VaultStorage {
                 "auth",
                 "login",
                 "--hostname",
-                "github.com",
+                self.host,
                 "--git-protocol",
                 "https",
                 "--web",
@@ -231,7 +247,7 @@ impl VaultStorage {
                 "--skip-ssh-key",
             ]);
         }
-        GitHubAuthorization::run(&mut command, &mut progress, &canceled)?;
+        GitHubAuthProcess::new(command).run(&mut progress, &canceled)?;
         if canceled() {
             return Err("GitHub authorization canceled".to_string());
         }
@@ -243,12 +259,21 @@ impl VaultStorage {
     }
 }
 
-impl GitHubAuthorization {
+pub(super) struct GitHubAccountQuery {
+    host: &'static str,
+}
+
+impl GitHubAccountQuery {
     const VIEWER_QUERY: &'static str = "query { viewer { login organizations(first: 100) { nodes { login viewerCanCreateRepositories } } } }";
 
-    pub(super) fn identity_and_repositories()
-    -> Result<(String, Vec<String>, Vec<VaultRepository>), String> {
-        if !Self::has_saved_account()? {
+    pub(super) fn github() -> Self {
+        Self { host: "github.com" }
+    }
+
+    pub(super) fn identity_and_repositories(
+        &self,
+    ) -> Result<(String, Vec<String>, Vec<VaultRepository>), String> {
+        if !self.has_saved_account()? {
             return Ok((String::new(), Vec::new(), Vec::new()));
         }
         let mut command = GitHubCli::command()?;
@@ -259,7 +284,7 @@ impl GitHubAuthorization {
             .output()
             .map_err(|error| format!("failed to run gh: {error}"))?;
         let source = GitRepository::output_text(output)?;
-        let (owner, owners) = Self::owners_from_graphql(&source)?;
+        let GraphQlOwners { owner, owners } = GraphQlOwners::try_from(source.as_str())?;
         let mut repositories = Vec::new();
         for repository_owner in &owners {
             let output = GitHubCli::command()?
@@ -298,7 +323,26 @@ impl GitHubAuthorization {
         Ok((owner, owners, repositories))
     }
 
-    pub(super) fn owners_from_graphql(source: &str) -> Result<(String, Vec<String>), String> {
+    fn has_saved_account(&self) -> Result<bool, String> {
+        let output = GitHubCli::command()?
+            .args(["auth", "status", "--hostname", self.host, "--json", "hosts"])
+            .output()
+            .map_err(|error| format!("failed to run gh: {error}"))?;
+        let source = String::from_utf8_lossy(&output.stdout);
+        SavedGitHubAccount::try_from(source.as_ref()).map(|saved| saved.0)
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct GraphQlOwners {
+    pub(super) owner: String,
+    pub(super) owners: Vec<String>,
+}
+
+impl TryFrom<&str> for GraphQlOwners {
+    type Error = String;
+
+    fn try_from(source: &str) -> Result<Self, Self::Error> {
         let viewer = serde_json::from_str::<GhViewerResponse>(source)
             .map_err(|error| error.to_string())?
             .data
@@ -318,31 +362,20 @@ impl GitHubAuthorization {
         if let Some(index) = owners.iter().position(|candidate| candidate == &owner) {
             owners.swap(0, index);
         }
-        Ok((owner, owners))
+        Ok(Self { owner, owners })
     }
+}
 
-    fn has_saved_account() -> Result<bool, String> {
-        let output = GitHubCli::command()?
-            .args([
-                "auth",
-                "status",
-                "--hostname",
-                "github.com",
-                "--json",
-                "hosts",
-            ])
-            .output()
-            .map_err(|error| format!("failed to run gh: {error}"))?;
-        let source = String::from_utf8_lossy(&output.stdout);
-        Self::saved_account(&source)
-    }
+pub(super) struct SavedGitHubAccount(pub(super) bool);
 
-    pub(super) fn saved_account(source: &str) -> Result<bool, String> {
+impl TryFrom<&str> for SavedGitHubAccount {
+    type Error = String;
+
+    fn try_from(source: &str) -> Result<Self, Self::Error> {
         let status =
             serde_json::from_str::<GhAuthStatus>(source).map_err(|error| error.to_string())?;
-        Ok(status
-            .hosts
-            .get("github.com")
-            .is_some_and(|accounts| accounts.iter().any(|account| !account.login.is_empty())))
+        Ok(Self(status.hosts.get("github.com").is_some_and(
+            |accounts| accounts.iter().any(|account| !account.login.is_empty()),
+        )))
     }
 }
