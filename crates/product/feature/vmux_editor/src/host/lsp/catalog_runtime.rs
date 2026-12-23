@@ -7,18 +7,20 @@ use serde_json::Value;
 use vmux_artifact::http::{Authorization, Get};
 use vmux_ecs::profile::{ActiveProfile, ProfileDirectories, ProfilePaths};
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget, ToolOperationSet};
-use vmux_job::{JobPlugin, JobRequest, JobResult};
+use vmux_job::{BlockingTaskFailed, BlockingTaskRunning, JobRequest, JobResult};
 use vmux_tool::io::{ReadFile, WriteFile};
 
 use super::catalog::{CatalogReady, Package};
-use super::catalog_archive::{DecodeArchive, RegistryBytes};
+use super::catalog_archive::{
+    CatalogArchivePlugin, DecodeArchive, DecodeArchiveOutcome, RegistryBytes,
+};
 use super::package_path::Sha256Digest;
 
 pub(super) struct CatalogRuntimePlugin;
 
 impl Plugin for CatalogRuntimePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(JobPlugin::<DecodeArchive>::default())
+        app.add_plugins(CatalogArchivePlugin)
             .add_message::<RefreshRequest>()
             .add_systems(Startup, spawn)
             .add_systems(PostUpdate, (wake, restart.after(vmux_job::JobSet::Cleanup)))
@@ -134,8 +136,20 @@ fn wake(changes: Query<Entity, Changed<Catalog>>, wake: Option<Res<vmux_ecs::Job
     }
 }
 
+type RetiringCatalogs<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut Catalog,
+        &'static Source,
+        &'static mut OperationState,
+        Has<BlockingTaskRunning<DecodeArchiveOutcome>>,
+    ),
+>;
+
 fn retire(
-    mut catalogs: Query<(Entity, &mut Catalog, &Source, &mut OperationState)>,
+    mut catalogs: RetiringCatalogs,
     profiles: Query<(Entity, &ProfileDirectories), With<ActiveProfile>>,
     native: Query<&OperationTarget>,
     mut commands: Commands,
@@ -145,12 +159,12 @@ fn retire(
         .map(|(_, paths)| paths.0.lsp())
         .unwrap_or_else(|| ProfilePaths::current().lsp())
         .join("registries/registry.json");
-    for (entity, mut catalog, source, mut state) in &mut catalogs {
+    for (entity, mut catalog, source, mut state, decoding) in &mut catalogs {
         if source.cache == cache && source.profile == profile.map(|(entity, _)| entity) {
             continue;
         }
         *state = OperationState::Canceled;
-        if native.iter().any(|target| target.entity() == entity) {
+        if decoding || native.iter().any(|target| target.entity() == entity) {
             continue;
         }
         catalog.loading = false;
@@ -164,6 +178,9 @@ fn retire(
                 Release,
                 Archive,
                 Decoding,
+                DecodeArchive,
+                DecodeArchiveOutcome,
+                BlockingTaskFailed<DecodeArchiveOutcome>,
                 Writing,
                 Received,
             )>()
@@ -359,10 +376,10 @@ fn archive(
         if let Some(bytes) = bytes {
             commands.entity(entity).insert((
                 Decoding,
-                JobRequest(DecodeArchive {
+                DecodeArchive {
                     bytes: bytes.clone(),
                     sha256: archive.sha256.clone(),
-                }),
+                },
             ));
         } else {
             commands.entity(entity).insert(Received(None));
@@ -370,19 +387,37 @@ fn archive(
     }
 }
 
-fn decoded(
-    requests: Query<(Entity, &Source, &OperationState, &JobResult<DecodeArchive>), With<Decoding>>,
-    mut commands: Commands,
-) {
-    for (entity, source, state, result) in &requests {
+type DecodedCatalogs<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Source,
+        &'static OperationState,
+        Option<&'static DecodeArchiveOutcome>,
+        Option<&'static BlockingTaskFailed<DecodeArchiveOutcome>>,
+    ),
+    (
+        With<Decoding>,
+        Or<(
+            With<DecodeArchiveOutcome>,
+            With<BlockingTaskFailed<DecodeArchiveOutcome>>,
+        )>,
+    ),
+>;
+
+fn decoded(requests: DecodedCatalogs, mut commands: Commands) {
+    for (entity, source, state, outcome, failed) in &requests {
         if *state != OperationState::Running {
             continue;
         }
-        commands
-            .entity(entity)
-            .remove::<(Decoding, JobResult<DecodeArchive>)>();
-        let bytes = match &result.0 {
-            Ok(Ok(RegistryBytes(bytes))) => Some(bytes),
+        commands.entity(entity).remove::<(
+            Decoding,
+            DecodeArchiveOutcome,
+            BlockingTaskFailed<DecodeArchiveOutcome>,
+        )>();
+        let bytes = match (outcome, failed) {
+            (Some(DecodeArchiveOutcome(Ok(RegistryBytes(bytes)))), _) => Some(bytes),
             _ => None,
         };
         if let Some(bytes) = bytes

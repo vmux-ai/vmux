@@ -1,20 +1,39 @@
 use std::path::{Path, PathBuf};
 
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_tasks::{IoTaskPool, Task};
-use vmux_job::Job;
+use vmux_ecs::{Operation, OperationBundle, OperationState};
+use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
 
 use super::super::session::ChatAttachmentProjection;
 use super::video::{Source as VideoSource, VideoServer, VideoServerHandle, VideoServerStart};
 use crate::event::{ChatAttachment, ChatItem, ChatSnapshot, ChatTranscriptState};
+
+pub(super) struct ChatAttachmentJobsPlugin;
+
+impl Plugin for ChatAttachmentJobsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(BlockingTaskPlugin::<ChatAttachmentOutcome>::default())
+            .add_systems(Update, submit_attachments.in_set(JobSet::Submit));
+    }
+}
 
 #[derive(Component)]
 pub(crate) struct ChatAttachmentTask {
     pub(super) webview: Entity,
     pub(super) delivery: ChatAttachmentDelivery,
     pub(super) paths: Vec<String>,
-    pub(super) task: Task<AttachmentResult>,
 }
+
+#[derive(Component, Clone)]
+pub(super) struct PendingChatAttachment {
+    pub(super) delivery: ChatAttachmentDelivery,
+    pub(super) paths: Vec<PathBuf>,
+    pub(super) video_server: Option<VideoServerHandle>,
+}
+
+#[derive(Component)]
+pub(super) struct ChatAttachmentOutcome(pub(super) AttachmentResult);
 
 #[derive(Default)]
 pub(super) struct AttachmentResult {
@@ -57,7 +76,9 @@ impl AttachmentTasks<'_, '_> {
             });
         let video_server = if needs_video {
             if self.video_server.state.is_none() {
-                match VideoServerStart(self.runtime.clone()).run() {
+                match <(VideoServerHandle, vmux_ecs::TokioTaskHandle)>::try_from(VideoServerStart(
+                    self.runtime.clone(),
+                )) {
                     Ok((handle, task)) => {
                         self.video_server.state = Some(Ok(handle));
                         self.video_server.task = Some(task);
@@ -75,32 +96,119 @@ impl AttachmentTasks<'_, '_> {
         } else {
             None
         };
-        let wake = self
-            .wake
-            .as_deref()
-            .map(|wake: &vmux_ecs::JobWake| wake.0.clone());
-        let job = ChatAttachmentJob {
-            delivery,
-            paths,
-            video_server,
-        };
-        let task = IoTaskPool::get().spawn(async move {
-            let result = job.run();
-            if let Some(wake) = wake {
-                wake.wake();
-            }
-            result
-        });
-        self.commands.spawn(ChatAttachmentTask {
-            webview,
-            delivery,
-            paths: requested,
-            task,
-        });
+        self.commands.spawn((
+            OperationBundle::named("session.chat_attachment"),
+            ChatAttachmentTask {
+                webview,
+                delivery,
+                paths: requested,
+            },
+            PendingChatAttachment {
+                delivery,
+                paths,
+                video_server,
+            },
+        ));
+        if let Some(wake) = &self.wake {
+            wake.0.wake_by_ref();
+        }
     }
 
     pub(super) fn selected(&mut self, webview: Entity, paths: Vec<PathBuf>) {
         self.spawn(webview, ChatAttachmentDelivery::Selected, paths);
+    }
+}
+
+type PendingAttachmentQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static PendingChatAttachment,
+        &'static OperationState,
+    ),
+    (
+        With<Operation>,
+        Without<BlockingTaskRunning<ChatAttachmentOutcome>>,
+    ),
+>;
+
+fn submit_attachments(
+    pending: PendingAttachmentQuery,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, request, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
+        }
+        let delivery = request.delivery;
+        let paths = request.paths.clone();
+        let video_server = request.video_server.clone();
+        if submit.spawn(entity, Lane::Short, move || {
+            let read_attachment = |path: &Path| -> Option<ChatAttachment> {
+                let metadata = std::fs::symlink_metadata(path).ok()?;
+                if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
+                    return None;
+                }
+                let name = path.file_name()?.to_string_lossy().into_owned();
+                let mime_type = AttachmentMedia(path).mime();
+                Some(ChatAttachment {
+                    path: path.to_string_lossy().into_owned(),
+                    name,
+                    mime_type,
+                    size: metadata.len(),
+                    preview_data_url: String::new(),
+                    media_url: String::new(),
+                })
+            };
+            let mut result = AttachmentResult::default();
+            for path in paths {
+                if matches!(delivery, ChatAttachmentDelivery::Hydrated)
+                    && vmux_api::media::MediaKind::from_path(&path.to_string_lossy())
+                        == Some(vmux_api::media::MediaKind::Video)
+                {
+                    let local = VideoSource::path(&path.to_string_lossy());
+                    let Some(mut attachment) = read_attachment(&local) else {
+                        continue;
+                    };
+                    let Some(server) = video_server.as_ref() else {
+                        continue;
+                    };
+                    let Ok(source) = server.open(&local) else {
+                        continue;
+                    };
+                    attachment.path = path.to_string_lossy().into_owned();
+                    attachment.media_url = source.url();
+                    result.videos.insert(attachment.path.clone(), source);
+                    result.attachments.push(attachment);
+                    continue;
+                }
+                let attachment = match delivery {
+                    ChatAttachmentDelivery::Hydrated => {
+                        read_attachment(&path).and_then(|mut attachment| {
+                            if !attachment.mime_type.starts_with("image/") {
+                                return None;
+                            }
+                            attachment.preview_data_url =
+                                AttachmentMedia(Path::new(&attachment.path))
+                                    .thumbnail_data_url(attachment.size);
+                            (!attachment.preview_data_url.is_empty()).then_some(attachment)
+                        })
+                    }
+                    ChatAttachmentDelivery::Selected => read_attachment(&path),
+                };
+                if let Some(attachment) = attachment {
+                    result.attachments.push(attachment);
+                }
+            }
+            ChatAttachmentOutcome(result)
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<PendingChatAttachment>()
+                .try_insert(OperationState::Running);
+        }
     }
 }
 
@@ -203,89 +311,6 @@ impl AttachmentHydrator<'_, '_> {
     }
 }
 
-impl ChatAttachmentTask {
-    const THUMBNAIL_SOURCE_LIMIT: u64 = crate::MediaThumbnail::SOURCE_LIMIT;
-    pub(crate) const THUMBNAIL_TOTAL_LIMIT: u64 = crate::MediaThumbnail::TOTAL_LIMIT;
-    pub(super) const THUMBNAIL_MAX_EDGE: u32 = crate::MediaThumbnail::MAX_EDGE;
-}
-
-#[derive(Clone)]
-struct ChatAttachmentJob {
-    delivery: ChatAttachmentDelivery,
-    paths: Vec<PathBuf>,
-    video_server: Option<VideoServerHandle>,
-}
-
-impl Job for ChatAttachmentJob {
-    type Output = AttachmentResult;
-
-    fn run(self) -> Self::Output {
-        let mut result = AttachmentResult::default();
-        for path in self.paths {
-            if matches!(self.delivery, ChatAttachmentDelivery::Hydrated)
-                && vmux_api::media::MediaKind::from_path(&path.to_string_lossy())
-                    == Some(vmux_api::media::MediaKind::Video)
-            {
-                let local = VideoSource::path(&path.to_string_lossy());
-                let Some(mut attachment) = Self::read_attachment(&local) else {
-                    continue;
-                };
-                let Some(server) = self.video_server.as_ref() else {
-                    continue;
-                };
-                let Ok(source) = server.open(&local) else {
-                    continue;
-                };
-                attachment.path = path.to_string_lossy().into_owned();
-                attachment.media_url = source.url();
-                result.videos.insert(attachment.path.clone(), source);
-                result.attachments.push(attachment);
-                continue;
-            }
-            let attachment = match self.delivery {
-                ChatAttachmentDelivery::Hydrated => Self::read_preview(&path),
-                ChatAttachmentDelivery::Selected => Self::read_attachment(&path),
-            };
-            if let Some(attachment) = attachment {
-                result.attachments.push(attachment);
-            }
-        }
-        result
-    }
-}
-
-impl ChatAttachmentJob {
-    fn file_size(path: &Path) -> Option<u64> {
-        let metadata = std::fs::symlink_metadata(path).ok()?;
-        (!metadata.file_type().is_symlink() && metadata.file_type().is_file())
-            .then_some(metadata.len())
-    }
-
-    fn read_attachment(path: &Path) -> Option<ChatAttachment> {
-        let size = Self::file_size(path)?;
-        let name = path.file_name()?.to_string_lossy().into_owned();
-        let mime_type = AttachmentMedia(path).mime();
-        Some(ChatAttachment {
-            path: path.to_string_lossy().into_owned(),
-            name,
-            mime_type,
-            size,
-            preview_data_url: String::new(),
-            media_url: String::new(),
-        })
-    }
-
-    fn read_preview(path: &Path) -> Option<ChatAttachment> {
-        let mut attachment = Self::read_attachment(path)?;
-        if !attachment.mime_type.starts_with("image/") {
-            return None;
-        }
-        attachment.preview_data_url =
-            AttachmentMedia(Path::new(&attachment.path)).thumbnail_data_url(attachment.size);
-        (!attachment.preview_data_url.is_empty()).then_some(attachment)
-    }
-}
-
 #[derive(Clone, Copy)]
 pub(crate) struct AttachmentMedia<'a>(pub(crate) &'a Path);
 
@@ -295,13 +320,13 @@ impl AttachmentMedia<'_> {
     }
 
     pub(crate) fn thumbnail_data_url(self, source_size: u64) -> String {
-        if source_size > ChatAttachmentTask::THUMBNAIL_SOURCE_LIMIT {
+        if source_size > crate::MediaThumbnail::SOURCE_LIMIT {
             return String::new();
         }
         crate::MediaThumbnail::read(
             self.0,
-            ChatAttachmentTask::THUMBNAIL_SOURCE_LIMIT,
-            ChatAttachmentTask::THUMBNAIL_MAX_EDGE,
+            crate::MediaThumbnail::SOURCE_LIMIT,
+            crate::MediaThumbnail::MAX_EDGE,
         )
     }
 }

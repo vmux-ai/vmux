@@ -2,7 +2,6 @@ use std::fs::{File, Metadata, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use vmux_job::Job;
 use vmux_session::AgentFamily;
 use vmux_session::history::{Boundary as HistoryBoundary, FileFacts};
 
@@ -17,30 +16,30 @@ pub(in crate::host::external) struct ConversationBeforeJob {
     pub(in crate::host::external) known: FileFacts,
 }
 
-impl Job for ConversationBeforeJob {
-    type Output = Result<conversation::ReadResult, String>;
+impl TryFrom<ConversationBeforeJob> for conversation::ReadResult {
+    type Error = String;
 
-    fn run(self) -> Self::Output {
+    fn try_from(job: ConversationBeforeJob) -> Result<Self, Self::Error> {
         let file = OpenOptions::new()
             .read(true)
-            .open(&self.path)
+            .open(&job.path)
             .map_err(|error| error.to_string())?;
         let metadata = file.metadata().map_err(|error| error.to_string())?;
-        let family = AgentFamily::of(self.source.kind.trim_start_matches("acp:"));
+        let family = AgentFamily::of(job.source.kind.trim_start_matches("acp:"));
         match SourceKind::try_from(&family).ok() {
             Some(SourceKind::Codex) => codex::Reader::before_open(
-                &self.path,
+                &job.path,
                 file,
                 metadata,
-                self.boundary,
-                Some(&self.known),
+                job.boundary,
+                Some(&job.known),
             ),
             Some(SourceKind::Claude | SourceKind::Vibe) => {
-                conversation::FileConversation::new(&self.path).before_open(
+                conversation::FileConversation::new(&job.path).before_open(
                     file,
                     metadata,
-                    self.boundary,
-                    Some(&self.known),
+                    job.boundary,
+                    Some(&job.known),
                     conversation::ChatDecoder,
                 )
             }
@@ -59,15 +58,15 @@ pub(in crate::host::external) struct ConversationReadJob {
     pub(in crate::host::external) known: Option<FileFacts>,
 }
 
-impl Job for ConversationReadJob {
-    type Output = Result<conversation::ReadResult, String>;
+impl TryFrom<ConversationReadJob> for conversation::ReadResult {
+    type Error = String;
 
-    fn run(self) -> Self::Output {
+    fn try_from(job: ConversationReadJob) -> Result<Self, Self::Error> {
         let source = SourceKind::try_from(&AgentFamily::of(
-            self.source.kind.strip_prefix("acp:").unwrap_or_default(),
+            job.source.kind.strip_prefix("acp:").unwrap_or_default(),
         ))
         .map_err(|_| "unsupported history source")?;
-        let known = self.known.as_ref();
+        let known = job.known.as_ref();
         let tail = conversation::FileConversation::TAIL_BYTES;
         let open_conversation = |path: &Path| -> Result<(File, Metadata), String> {
             let file = OpenOptions::new()
@@ -79,33 +78,33 @@ impl Job for ConversationReadJob {
         };
         let read = match source {
             SourceKind::Codex => {
-                let path = match self.hint {
+                let path = match job.hint {
                     Some(path) => Some(path),
-                    None => codex::Reader::at(&self.paths.codex).locate_rollout(
-                        &self.source.sid,
-                        self.source.created_at,
+                    None => codex::Reader::at(&job.paths.codex).locate_rollout(
+                        &job.source.sid,
+                        job.source.created_at,
                         |path| OpenOptions::new().read(true).open(path),
                     )?,
                 };
                 let Some(path) = path else {
-                    return Ok(conversation::ReadResult::empty(self.cursor));
+                    return Ok(conversation::ReadResult::empty(job.cursor));
                 };
                 let (file, metadata) = open_conversation(&path)?;
-                codex::Reader::conversation_open(&path, file, metadata, self.cursor, known, tail)?
+                codex::Reader::conversation_open(&path, file, metadata, job.cursor, known, tail)?
             }
             SourceKind::Claude => {
-                let claude_projects = self.paths.claude.join("projects");
+                let claude_projects = job.paths.claude.join("projects");
                 let Some(path) =
-                    self.hint.or(conversation::SessionFiles(&claude_projects)
-                        .locate(&self.source.sid, false)?)
+                    job.hint.or(conversation::SessionFiles(&claude_projects)
+                        .locate(&job.source.sid, false)?)
                 else {
-                    return Ok(conversation::ReadResult::empty(self.cursor));
+                    return Ok(conversation::ReadResult::empty(job.cursor));
                 };
                 let (file, metadata) = open_conversation(&path)?;
                 conversation::FileConversation::new(&path).read_open(
                     file,
                     metadata,
-                    self.cursor,
+                    job.cursor,
                     known,
                     tail,
                     conversation::ChatDecoder,
@@ -114,12 +113,12 @@ impl Job for ConversationReadJob {
             SourceKind::Vibe => {
                 let root = std::env::var_os("MISTRAL_VIBE_SESSION_ROOT")
                     .map(PathBuf::from)
-                    .unwrap_or_else(|| self.paths.vibe.join("logs/session"));
-                if root.join("unified").join(&self.source.sid).is_dir() {
+                    .unwrap_or_else(|| job.paths.vibe.join("logs/session"));
+                if root.join("unified").join(&job.source.sid).is_dir() {
                     return vibe::Reader::conversation(
                         &root,
-                        &self.source.sid,
-                        &self.native,
+                        &job.source.sid,
+                        &job.native,
                         |program, args| {
                             Command::new(program)
                                 .args(args)
@@ -130,17 +129,17 @@ impl Job for ConversationReadJob {
                         },
                     );
                 }
-                let Some(path) = self
+                let Some(path) = job
                     .hint
-                    .or(conversation::SessionFiles(&root).locate(&self.source.sid, true)?)
+                    .or(conversation::SessionFiles(&root).locate(&job.source.sid, true)?)
                 else {
-                    return Ok(conversation::ReadResult::empty(self.cursor));
+                    return Ok(conversation::ReadResult::empty(job.cursor));
                 };
                 let (file, metadata) = open_conversation(&path)?;
                 conversation::FileConversation::new(&path).read_open(
                     file,
                     metadata,
-                    self.cursor,
+                    job.cursor,
                     known,
                     tail,
                     conversation::ChatDecoder,

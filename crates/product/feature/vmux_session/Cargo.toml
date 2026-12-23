@@ -26,7 +26,6 @@ host = [
     "vmux_feature/page-binding",
     "preferences",
     "thumbnail",
-    "dep:bevy_tasks",
     "dep:bevy_time",
     "dep:chrono",
     "dep:ignore",
@@ -54,7 +53,6 @@ base64 = { version = "0.22", optional = true }
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy_reflect = { workspace = true }
-bevy_tasks = { workspace = true, optional = true }
 bevy_time = { workspace = true, optional = true }
 chrono = { workspace = true, optional = true }
 dioxus = { workspace = true, optional = true }

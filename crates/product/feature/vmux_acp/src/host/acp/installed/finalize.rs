@@ -2,12 +2,12 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_artifact::store::Receipt;
 use vmux_ecs::{OperationState, OperationTarget};
-use vmux_job::JobResult;
+use vmux_job::{BlockingTaskFailed, BlockingTaskRunning};
 
 use super::{
     Checked, Context, File, Finished, InstalledAgent, InstalledLaunch, InstalledPhase, Probe, Ready,
 };
-use crate::host::acp::package::jobs::{Exists, FileExists};
+use crate::host::acp::package::jobs::{FileExists, FileExistsOutcome};
 use crate::host::acp::registry::RegistryAgent;
 
 pub(super) struct FinalizePlugin;
@@ -22,16 +22,31 @@ impl Plugin for FinalizePlugin {
     }
 }
 
-fn files(
-    files: Query<(Entity, &JobResult<Exists>), (With<File>, Without<Ready>)>,
-    mut commands: Commands,
-) {
-    for (entity, result) in &files {
-        let ready = matches!(&result.0, Ok(Ok(FileExists(true))));
+type CompletedFiles<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Option<&'static FileExistsOutcome>,
+        Option<&'static BlockingTaskFailed<FileExistsOutcome>>,
+    ),
+    (
+        With<File>,
+        Without<Ready>,
+        Or<(
+            With<FileExistsOutcome>,
+            With<BlockingTaskFailed<FileExistsOutcome>>,
+        )>,
+    ),
+>;
+
+fn files(files: CompletedFiles, mut commands: Commands) {
+    for (entity, outcome, _) in &files {
+        let ready = matches!(outcome, Some(FileExistsOutcome(Ok(FileExists(true)))));
         commands
             .entity(entity)
             .insert(Ready(ready))
-            .remove::<JobResult<Exists>>();
+            .remove::<(FileExistsOutcome, BlockingTaskFailed<FileExistsOutcome>)>();
     }
 }
 
@@ -94,7 +109,15 @@ fn publish(
 
 fn release(
     probes: Query<(Entity, &OperationState), With<Probe>>,
-    files: Query<(Entity, &ChildOf, &OperationState), With<File>>,
+    files: Query<
+        (
+            Entity,
+            &ChildOf,
+            &OperationState,
+            Has<BlockingTaskRunning<FileExistsOutcome>>,
+        ),
+        With<File>,
+    >,
     captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
@@ -104,14 +127,14 @@ fn release(
             continue;
         }
         let mut pending = captures.iter().any(|target| target.entity() == entity);
-        for (child, parent, status) in &files {
+        for (child, parent, status, running) in &files {
             if parent.parent() != entity {
                 continue;
             }
             if matches!(status, OperationState::Pending | OperationState::Running) {
                 commands.entity(child).insert(OperationState::Canceled);
             }
-            pending |= captures.iter().any(|target| target.entity() == child);
+            pending |= running || captures.iter().any(|target| target.entity() == child);
         }
         if pending {
             continue;

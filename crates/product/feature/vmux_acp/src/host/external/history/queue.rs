@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{CreatedAt, EntityTarget, JobWake};
-use vmux_job::{BlockingRuntime, Job};
+use vmux_ecs::{CreatedAt, EntityTarget};
+use vmux_job::{BlockingSubmit, Lane};
 use vmux_session::history::{Read as HistoryRead, Versions as HistoryVersions};
 use vmux_session::provider::Entries as ProviderEntries;
 use vmux_session::{
@@ -11,9 +11,9 @@ use vmux_session::{
 
 use super::{ConversationReadJob, HistoryPhase};
 use crate::host::external::state::{
-    ConversationCursor, ConversationFile, ConversationLoadPending, ConversationLoadTask,
-    ConversationRefreshRequested, FailedConversationRead, FailedConversationReadRequested,
-    NativeReaders,
+    ConversationCursor, ConversationFile, ConversationLoadPending, ConversationLoadRevision,
+    ConversationReadOutcome, ConversationRefreshRequested, FailedConversationRead,
+    FailedConversationReadRequested, NativeReaders,
 };
 use crate::host::external::{ConversationSource, SourcePaths};
 
@@ -82,9 +82,8 @@ fn initial(
     >,
     native: Option<Res<NativeReaders>>,
     versions: HistoryVersions,
-    workers: Res<BlockingRuntime>,
-    wake: Option<Res<JobWake>>,
     mut commands: Commands,
+    mut submit: BlockingSubmit,
 ) {
     for (session, kind, provider_sid, created_at, requested, cursor, file) in &sessions {
         if kind.0.starts_with("acp:") {
@@ -112,35 +111,39 @@ fn initial(
         let Some(read) = versions.capture(session, false) else {
             continue;
         };
-        let Some(task) = workers.spawn_long(
-            wake.as_deref().map(|wake: &JobWake| wake.0.clone()),
-            move || {
-                ConversationReadJob {
-                    source,
-                    paths,
-                    cursor,
-                    native,
-                    hint,
-                    known,
-                }
-                .run()
-            },
-        ) else {
+        let operation = commands.spawn_empty().id();
+        if submit
+            .try_spawn(operation, Lane::Long, move || {
+                ConversationReadOutcome(Some(
+                    crate::host::external::conversation::ReadResult::try_from(
+                        ConversationReadJob {
+                            source,
+                            paths,
+                            cursor,
+                            native,
+                            hint,
+                            known,
+                        },
+                    ),
+                ))
+            })
+            .is_err()
+        {
+            commands.entity(operation).despawn();
             continue;
-        };
+        }
         commands
             .entity(session)
-            .insert(ConversationLoadPending)
+            .insert((
+                ConversationLoadPending,
+                EntityTarget::<HistoryRead>::new(operation),
+            ))
             .remove::<ConversationRefreshRequested>();
-        let operation = commands.spawn((
+        commands.entity(operation).insert((
             ChildOf(session),
             read,
-            ConversationLoadTask { revision, task },
+            ConversationLoadRevision(revision),
         ));
-        let operation = operation.id();
-        commands
-            .entity(session)
-            .insert(EntityTarget::<HistoryRead>::new(operation));
     }
 }
 
@@ -166,9 +169,8 @@ fn failed(
     >,
     native: Option<Res<NativeReaders>>,
     versions: HistoryVersions,
-    workers: Res<BlockingRuntime>,
-    wake: Option<Res<JobWake>>,
     mut commands: Commands,
+    mut submit: BlockingSubmit,
 ) {
     if sessions.is_empty() {
         return;
@@ -203,42 +205,43 @@ fn failed(
         let Some(read) = versions.capture(session, true) else {
             continue;
         };
-        let Some(task) = workers.spawn_long(
-            wake.as_deref().map(|wake: &JobWake| wake.0.clone()),
-            move || {
-                ConversationReadJob {
-                    source,
-                    paths,
-                    cursor,
-                    native,
-                    hint,
-                    known,
-                }
-                .run()
-            },
-        ) else {
+        let operation = commands.spawn_empty().id();
+        if submit
+            .try_spawn(operation, Lane::Long, move || {
+                ConversationReadOutcome(Some(
+                    crate::host::external::conversation::ReadResult::try_from(
+                        ConversationReadJob {
+                            source,
+                            paths,
+                            cursor,
+                            native,
+                            hint,
+                            known,
+                        },
+                    ),
+                ))
+            })
+            .is_err()
+        {
+            commands.entity(operation).despawn();
             commands
                 .entity(session)
                 .insert(FailedConversationReadRequested);
             continue;
-        };
+        }
         commands
             .entity(session)
-            .insert(ConversationLoadPending)
+            .insert((
+                ConversationLoadPending,
+                EntityTarget::<HistoryRead>::new(operation),
+            ))
             .remove::<FailedConversationReadRequested>();
-        let mut operation = commands.spawn((
+        commands.entity(operation).insert((
             ChildOf(session),
             read,
-            ConversationLoadTask {
-                revision: created_at.0,
-                task,
-            },
+            ConversationLoadRevision(created_at.0),
+            FailedConversationRead,
         ));
-        operation.insert(FailedConversationRead);
-        let operation = operation.id();
-        commands
-            .entity(session)
-            .insert(EntityTarget::<HistoryRead>::new(operation));
     }
 }
 
@@ -264,9 +267,8 @@ fn refreshes(
     >,
     native: Option<Res<NativeReaders>>,
     versions: HistoryVersions,
-    workers: Res<BlockingRuntime>,
-    wake: Option<Res<JobWake>>,
     mut commands: Commands,
+    mut submit: BlockingSubmit,
 ) {
     for (session, kind, provider_sid, created_at, requested, cursor, file) in &sessions {
         let Some(source) = ConversationSource::new(kind, provider_sid, created_at.0) else {
@@ -287,34 +289,38 @@ fn refreshes(
         let Some(read) = versions.capture(session, false) else {
             continue;
         };
-        let Some(task) = workers.spawn_long(
-            wake.as_deref().map(|wake: &JobWake| wake.0.clone()),
-            move || {
-                ConversationReadJob {
-                    source,
-                    paths,
-                    cursor,
-                    native,
-                    hint,
-                    known,
-                }
-                .run()
-            },
-        ) else {
+        let operation = commands.spawn_empty().id();
+        if submit
+            .try_spawn(operation, Lane::Long, move || {
+                ConversationReadOutcome(Some(
+                    crate::host::external::conversation::ReadResult::try_from(
+                        ConversationReadJob {
+                            source,
+                            paths,
+                            cursor,
+                            native,
+                            hint,
+                            known,
+                        },
+                    ),
+                ))
+            })
+            .is_err()
+        {
+            commands.entity(operation).despawn();
             continue;
-        };
+        }
         commands
             .entity(session)
-            .insert(ConversationLoadPending)
+            .insert((
+                ConversationLoadPending,
+                EntityTarget::<HistoryRead>::new(operation),
+            ))
             .remove::<ConversationRefreshRequested>();
-        let operation = commands.spawn((
+        commands.entity(operation).insert((
             ChildOf(session),
             read,
-            ConversationLoadTask { revision, task },
+            ConversationLoadRevision(revision),
         ));
-        let operation = operation.id();
-        commands
-            .entity(session)
-            .insert(EntityTarget::<HistoryRead>::new(operation));
     }
 }

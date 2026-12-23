@@ -109,10 +109,12 @@ pub(super) struct ConversationSourceScope(pub(super) ProviderSessionKey);
 
 #[derive(Component)]
 #[component(storage = "SparseSet")]
-pub(super) struct ConversationLoadTask {
-    pub(super) revision: i64,
-    pub(super) task: BlockingTask<Result<conversation::ReadResult, String>>,
-}
+pub(super) struct ConversationLoadRevision(pub(super) i64);
+
+#[derive(Component)]
+pub(super) struct ConversationReadOutcome(
+    pub(super) Option<Result<conversation::ReadResult, String>>,
+);
 
 #[derive(Component)]
 #[component(storage = "SparseSet")]

@@ -10,7 +10,7 @@ use vmux_ecs::{OperationState, OperationTarget};
 use vmux_job::JobPlugin;
 
 use self::jobs::{
-    CloseStaging, CreateStaging, Download, Exists, Extract, MakeExecutable,
+    CloseStaging, CreateStaging, Download, Extract, MakeExecutable, PackageJobsPlugin,
     Remove as RemovePackage, Transferred, Unlink, WriteReceipt,
 };
 use super::installer::ResolvedAgent;
@@ -38,7 +38,7 @@ impl Plugin for PackagePreparationPlugin {
                 JobPlugin::<Extract>::default(),
                 JobPlugin::<MakeExecutable>::default(),
                 JobPlugin::<WriteReceipt>::default(),
-                JobPlugin::<Exists>::default(),
+                PackageJobsPlugin,
                 plan::PlanPlugin,
                 removal::RemovalPlugin,
                 inspect::InspectPlugin,

@@ -5,39 +5,54 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tracing::warn;
 use vmux_ecs::{Active, BaseRevision, Cwd, EntityTarget, Operation, OperationState, Revision};
-use vmux_job::{JobOwner, JobOwnership, JobPlugin, JobRequest, JobResult, JobSet};
+use vmux_job::{BlockingTaskFailed, JobSet};
 
 use super::codec::{Codec, Content};
-use super::jobs::{FileJob, ScopeJob};
+use super::jobs::{
+    ApprovalJobsPlugin, FileIoOutcome, FileJob, PendingFileIo, PendingScopeResolve, ResolvedScope,
+    ScopeJob, ScopeResolveOutcome,
+};
 use super::{File, Loaded, Reconcile, Records, Saved, ScopeRequest, Scoped};
 
 pub(crate) struct ApprovalSyncPlugin;
 
 impl bevy_app::Plugin for ApprovalSyncPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            JobPlugin::<FileJob>::default(),
-            JobPlugin::<ScopeJob>::default(),
-        ))
-        .configure_sets(
-            Update,
-            crate::approval::Prepare.after(vmux_ecs::service::ServiceMessageSet),
-        )
-        .add_systems(
-            Update,
-            (read, scope)
-                .after(crate::approval::Prepare)
-                .before(JobSet::Submit),
-        )
-        .add_systems(
-            Update,
-            (finish, finish_scope)
-                .after(JobSet::Apply)
-                .before(crate::approval::Resolve),
-        )
-        .add_systems(PostUpdate, write)
-        .add_message::<AppExit>()
-        .add_systems(Last, flush);
+        app.add_plugins(ApprovalJobsPlugin)
+            .configure_sets(
+                Update,
+                crate::approval::Prepare.after(vmux_ecs::service::ServiceMessageSet),
+            )
+            .add_systems(
+                Update,
+                (cancel_reparented, read, scope)
+                    .after(crate::approval::Prepare)
+                    .before(JobSet::Submit),
+            )
+            .add_systems(
+                Update,
+                (finish, finish_scope)
+                    .after(JobSet::Apply)
+                    .before(crate::approval::Resolve),
+            )
+            .add_systems(PostUpdate, write)
+            .add_message::<AppExit>()
+            .add_systems(Last, flush);
+    }
+}
+
+#[derive(Component, Clone, Copy)]
+struct ExpectedOwner(Option<Entity>);
+
+fn cancel_reparented(
+    mut operations: Query<(Option<&ChildOf>, &ExpectedOwner, &mut OperationState), With<Operation>>,
+) {
+    for (parent, expected, mut state) in &mut operations {
+        if matches!(*state, OperationState::Pending | OperationState::Running)
+            && parent.map(ChildOf::parent) != expected.0
+        {
+            *state = OperationState::Canceled;
+        }
     }
 }
 
@@ -52,7 +67,8 @@ fn read(mut files: Query<(Entity, &mut File)>, mut commands: Commands) {
         let operation = commands
             .spawn((
                 Operation::bundle("approval.read").unwrap(),
-                JobRequest(FileJob::read(path)),
+                PendingFileIo(FileJob::read(path)),
+                ExpectedOwner(None),
                 EntityTarget::<File>::new(file),
                 BaseRevision(0),
             ))
@@ -78,7 +94,7 @@ fn scope(
         }
         commands
             .entity(entity)
-            .insert((JobRequest(ScopeJob(cwd.0.clone())), ScopeDispatched));
+            .insert((PendingScopeResolve(cwd.0.clone()), ScopeDispatched));
     }
 }
 
@@ -86,8 +102,10 @@ fn write(
     grants: Records,
     requests: Query<&ScopeRequest>,
     mut files: Query<(Entity, &mut File, &Revision, &BaseRevision)>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
+    let mut queued = false;
     for (file, mut state, revision, saved) in &mut files {
         if !state.loaded
             || state.write_failed
@@ -117,31 +135,44 @@ fn write(
         let operation = commands
             .spawn((
                 Operation::bundle("approval.write").unwrap(),
-                JobRequest(FileJob::write(path, bytes, state.fingerprint)),
+                PendingFileIo(FileJob::write(path, bytes, state.fingerprint)),
+                ExpectedOwner(None),
                 EntityTarget::<File>::new(file),
                 BaseRevision(revision.0),
             ))
             .id();
         state.write = Some(operation);
+        queued = true;
+    }
+    if queued && let Some(wake) = wake {
+        wake.0.wake_by_ref();
     }
 }
 
-fn finish(
-    mut results: Query<(
+type CompletedFileIo<'w, 's> = Query<
+    'w,
+    's,
+    (
         Entity,
-        &EntityTarget<File>,
-        &BaseRevision,
-        &mut JobResult<FileJob>,
-        &JobOwner<FileJob>,
-        Option<&ChildOf>,
-    )>,
+        &'static EntityTarget<File>,
+        &'static BaseRevision,
+        Option<&'static mut FileIoOutcome>,
+        Option<&'static BlockingTaskFailed<FileIoOutcome>>,
+        &'static ExpectedOwner,
+        Option<&'static ChildOf>,
+    ),
+    Or<(With<FileIoOutcome>, With<BlockingTaskFailed<FileIoOutcome>>)>,
+>;
+
+fn finish(
+    mut results: CompletedFileIo,
     mut loaded: MessageWriter<Loaded>,
     mut saved: MessageWriter<Saved>,
     files: Query<&File>,
     mut commands: Commands,
 ) {
-    for (operation, target, revision, mut result, owner, parent) in &mut results {
-        if !owner.accepts(parent) {
+    for (operation, target, revision, outcome, failed, owner, parent) in &mut results {
+        if parent.map(ChildOf::parent) != owner.0 {
             continue;
         }
         let Ok(file) = files.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
@@ -153,12 +184,19 @@ fn finish(
         if !is_read && !is_write {
             continue;
         }
-        let output = std::mem::replace(&mut result.0, Err("approval result consumed".into()));
+        let output = match (outcome, failed) {
+            (Some(mut outcome), _) => outcome
+                .0
+                .take()
+                .unwrap_or_else(|| Err("approval result consumed".into())),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
+        };
         match output {
-            Ok(Ok(Content::Read {
+            Ok(Content::Read {
                 records,
                 fingerprint,
-            })) if is_read => {
+            }) if is_read => {
                 loaded.write(Loaded {
                     file: vmux_ecs::EntityTargetOps(*target).entity(),
                     operation,
@@ -166,7 +204,7 @@ fn finish(
                     result: Ok(records),
                 });
             }
-            Ok(Ok(Content::Written(fingerprint))) if is_write => {
+            Ok(Content::Written(fingerprint)) if is_write => {
                 saved.write(Saved {
                     file: vmux_ecs::EntityTargetOps(*target).entity(),
                     operation,
@@ -175,7 +213,7 @@ fn finish(
                     result: Ok(()),
                 });
             }
-            Ok(Err(error)) | Err(error) => {
+            Err(error) => {
                 warn!("approval file IO failed: {error}");
                 if is_read {
                     loaded.write(Loaded {
@@ -196,26 +234,55 @@ fn finish(
             }
             _ => {}
         }
-        commands.entity(operation).remove::<JobResult<FileJob>>();
+        commands
+            .entity(operation)
+            .remove::<(FileIoOutcome, BlockingTaskFailed<FileIoOutcome>)>();
     }
 }
 
+type CompletedScopeResolve<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Option<&'static mut ScopeResolveOutcome>,
+        Option<&'static BlockingTaskFailed<ScopeResolveOutcome>>,
+    ),
+    (
+        With<ScopeRequest>,
+        Or<(
+            With<ScopeResolveOutcome>,
+            With<BlockingTaskFailed<ScopeResolveOutcome>>,
+        )>,
+    ),
+>;
+
 fn finish_scope(
-    mut results: Query<(Entity, &mut JobResult<ScopeJob>), With<ScopeRequest>>,
+    mut results: CompletedScopeResolve,
     mut scoped: MessageWriter<Scoped>,
     mut commands: Commands,
 ) {
-    for (operation, mut result) in &mut results {
-        let result = std::mem::replace(&mut result.0, Err("approval scope result consumed".into()));
+    for (operation, outcome, failed) in &mut results {
+        let result = match (outcome, failed) {
+            (Some(mut outcome), _) => outcome
+                .0
+                .take()
+                .unwrap_or_else(|| Err("approval scope result consumed".into())),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
+        };
         match result {
-            Ok(Ok((repository, directory))) => {
+            Ok(ResolvedScope {
+                repository,
+                directory,
+            }) => {
                 scoped.write(Scoped {
                     operation,
                     repository,
                     directory,
                 });
             }
-            Ok(Err(error)) | Err(error) => {
+            Err(error) => {
                 warn!("approval scope IO failed: {error}");
                 let op_error = vmux_ecs::OperationError::new(error).unwrap_or_else(|_| {
                     vmux_ecs::OperationError::new("approval scope IO failed").unwrap()
@@ -226,7 +293,9 @@ fn finish_scope(
                     .insert((OperationState::Failed, op_error));
             }
         }
-        commands.entity(operation).remove::<JobResult<ScopeJob>>();
+        commands
+            .entity(operation)
+            .remove::<(ScopeResolveOutcome, BlockingTaskFailed<ScopeResolveOutcome>)>();
     }
 }
 
@@ -246,8 +315,11 @@ fn flush(world: &mut World) {
         if Instant::now() >= deadline {
             break;
         }
-        match ScopeJob(path).execute(&vmux_job::CancelToken::none()) {
-            Ok((repository, directory)) => {
+        match ResolvedScope::try_from((&ScopeJob(path), &vmux_job::CancelToken::none())) {
+            Ok(ResolvedScope {
+                repository,
+                directory,
+            }) => {
                 world.write_message(Scoped {
                     operation,
                     repository,
@@ -340,9 +412,11 @@ impl Command for FlushFile {
             ))
             .id();
         world.get_mut::<File>(file).unwrap().write = Some(operation);
-        match FileJob::write(path, bytes, fingerprint)
-            .execute(deadline, &vmux_job::CancelToken::none())
-        {
+        match Content::try_from((
+            &FileJob::write(path, bytes, fingerprint),
+            deadline,
+            &vmux_job::CancelToken::none(),
+        )) {
             Ok(Content::Written(fingerprint)) => {
                 world.write_message(Saved {
                     file,
@@ -395,7 +469,11 @@ impl Command for FlushRead {
             ))
             .id();
         world.get_mut::<File>(file).unwrap().read = Some(operation);
-        match FileJob::read(path).execute(deadline, &vmux_job::CancelToken::none()) {
+        match Content::try_from((
+            &FileJob::read(path),
+            deadline,
+            &vmux_job::CancelToken::none(),
+        )) {
             Ok(Content::Read {
                 records,
                 fingerprint,

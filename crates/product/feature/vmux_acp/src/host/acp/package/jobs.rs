@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
 pub(crate) use vmux_artifact::install_io::{
     Download, Extract, MakeExecutable, Remove, Transferred, Unlink, WriteReceipt,
 };
@@ -7,27 +9,63 @@ pub(crate) use vmux_artifact::temporary::{
     CloseTemporary as CloseStaging, CreateTemporary as CreateStaging,
     TemporaryDirectory as Staging, TemporaryTransfer as StagingTransfer,
 };
-use vmux_job::{CancelToken, Job};
+use vmux_ecs::{Operation, OperationState};
+use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
 
-#[derive(Clone)]
+pub(crate) struct PackageJobsPlugin;
+
+impl Plugin for PackageJobsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(BlockingTaskPlugin::<FileExistsOutcome>::default())
+            .add_systems(Update, submit_exists.in_set(JobSet::Submit));
+    }
+}
+
+#[derive(Component, Clone)]
 pub(crate) struct Exists {
     pub(crate) path: PathBuf,
 }
 
-impl Job for Exists {
-    type Output = Result<FileExists, String>;
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        if cancel.is_canceled() {
-            return Err("ACP file observation canceled".into());
-        }
-        match std::fs::metadata(self.path) {
-            Ok(metadata) => Ok(FileExists(metadata.is_file())),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(FileExists(false)),
-            Err(error) => Err(error.to_string()),
-        }
-    }
-}
+#[derive(Component)]
+pub(crate) struct FileExistsOutcome(pub(crate) Result<FileExists, String>);
 
 #[derive(Clone, Copy)]
 pub(crate) struct FileExists(pub(crate) bool);
+
+type PendingExists<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static Exists, &'static OperationState),
+    (
+        With<Operation>,
+        Without<BlockingTaskRunning<FileExistsOutcome>>,
+    ),
+>;
+
+fn submit_exists(pending: PendingExists, mut submit: BlockingSubmit, mut commands: Commands) {
+    for (entity, request, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
+        }
+        let path = request.path.clone();
+        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
+            let outcome = if cancel.is_canceled() {
+                Err("ACP file observation canceled".into())
+            } else {
+                match std::fs::metadata(path) {
+                    Ok(metadata) => Ok(FileExists(metadata.is_file())),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        Ok(FileExists(false))
+                    }
+                    Err(error) => Err(error.to_string()),
+                }
+            };
+            FileExistsOutcome(outcome)
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<Exists>()
+                .try_insert(OperationState::Running);
+        }
+    }
+}

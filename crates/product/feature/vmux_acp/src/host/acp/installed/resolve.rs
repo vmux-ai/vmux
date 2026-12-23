@@ -3,7 +3,6 @@ use bevy_ecs::prelude::*;
 use sha2::{Digest, Sha256};
 use vmux_artifact::store::{PackageStore, Receipt};
 use vmux_ecs::{Operation, OperationRetained, OperationState};
-use vmux_job::JobRequest;
 
 use super::{
     Binary, Checked, File, Finished, InstalledLaunch, InstalledPhase, Node, Probe, Selected, Uv,
@@ -84,7 +83,7 @@ fn binary(
             ChildOf(entity),
             Operation::bundle("acp.installed.file").unwrap().running(),
             OperationRetained,
-            JobRequest(Exists { path }),
+            Exists { path },
         ));
     }
 }
@@ -139,7 +138,7 @@ fn node(
                 ChildOf(entity),
                 Operation::bundle("acp.installed.file").unwrap().running(),
                 OperationRetained,
-                JobRequest(Exists { path }),
+                Exists { path },
             ));
         }
     }
@@ -203,7 +202,7 @@ fn uv(
             ChildOf(entity),
             Operation::bundle("acp.installed.file").unwrap().running(),
             OperationRetained,
-            JobRequest(Exists { path }),
+            Exists { path },
         ));
     }
 }

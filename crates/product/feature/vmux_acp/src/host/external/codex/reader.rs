@@ -3,7 +3,6 @@ use std::fs::{File, Metadata, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use vmux_job::Job;
 use vmux_session::{ArchiveState, ProviderSession};
 
 use super::CodexConversationDecoder;
@@ -37,7 +36,7 @@ impl Reader {
     }
 
     pub(crate) fn archives(&self) -> Result<Option<HashMap<String, ArchiveState>>, String> {
-        CodexArchiveReadJob(self.root.clone()).run()
+        Option::<HashMap<String, ArchiveState>>::try_from(CodexArchiveReadJob(self.root.clone()))
     }
 
     pub(crate) fn set_archive(
@@ -45,12 +44,11 @@ impl Reader {
         sid: &str,
         archived: bool,
     ) -> Result<ArchiveState, ArchiveFailure> {
-        CodexArchiveWriteJob {
+        ArchiveState::try_from(CodexArchiveWriteJob {
             root: self.root.clone(),
             sid: sid.to_string(),
             archived,
-        }
-        .run()
+        })
     }
 
     pub(crate) fn locate_rollout(

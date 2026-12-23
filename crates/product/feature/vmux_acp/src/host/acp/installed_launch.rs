@@ -1,8 +1,11 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_artifact::store::Receipt;
-use vmux_ecs::{OperationState, OperationTarget};
-use vmux_job::{Job, JobPlugin, JobRequest, JobResult};
+use vmux_ecs::{Operation, OperationState, OperationTarget};
+use vmux_job::{
+    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobRequest,
+    JobResult, JobSet, Lane,
+};
 use vmux_session::provider::Read as CatalogRead;
 use vmux_tool::io::WriteFile;
 
@@ -15,16 +18,17 @@ pub(super) struct InstalledLaunchPlugin;
 
 impl Plugin for InstalledLaunchPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(JobPlugin::<LoginEnvironment>::default())
+        app.add_plugins(BlockingTaskPlugin::<LoginEnvironmentOutcome>::default())
             .add_systems(
                 Update,
                 (invalidate, start, written, environment, completed)
                     .chain()
                     .in_set(PreparationSet)
                     .after(InstalledSet)
-                    .before(vmux_job::JobSet::Submit),
+                    .before(JobSet::Submit),
             )
-            .add_systems(PostUpdate, release.after(vmux_job::JobSet::Cleanup));
+            .add_systems(Update, submit_environment.in_set(JobSet::Submit))
+            .add_systems(PostUpdate, release.after(JobSet::Cleanup));
     }
 }
 
@@ -53,23 +57,51 @@ struct Written;
 #[component(storage = "SparseSet")]
 struct Environment;
 
-#[derive(Clone)]
-struct LoginEnvironment {
+#[derive(Component, Clone)]
+struct PendingLoginEnvironment {
     shell: String,
 }
 
-impl Job for LoginEnvironment {
-    type Output = Result<Vec<(String, String)>, String>;
+#[derive(Component)]
+struct LoginEnvironmentOutcome(Result<Vec<(String, String)>, String>);
 
-    fn lane(&self) -> vmux_job::blocking::Lane {
-        vmux_job::blocking::Lane::Process
-    }
+type PendingEnvironmentQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static PendingLoginEnvironment,
+        &'static OperationState,
+    ),
+    (
+        With<Operation>,
+        Without<BlockingTaskRunning<LoginEnvironmentOutcome>>,
+    ),
+>;
 
-    fn run_with_cancel(self, cancel: &vmux_job::CancelToken) -> Self::Output {
-        if cancel.is_canceled() {
-            return Err("ACP catalog environment canceled".into());
+fn submit_environment(
+    pending: PendingEnvironmentQuery,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, request, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
         }
-        Ok(vmux_process::LoginShellEnvironment::get_cancellable(&self.shell, cancel).to_vec())
+        let shell = request.shell.clone();
+        if submit.spawn_with_cancel(entity, Lane::Process, move |cancel| {
+            let outcome = if cancel.is_canceled() {
+                Err("ACP catalog environment canceled".into())
+            } else {
+                Ok(vmux_process::LoginShellEnvironment::get_cancellable(&shell, &cancel).to_vec())
+            };
+            LoginEnvironmentOutcome(outcome)
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<PendingLoginEnvironment>()
+                .try_insert(OperationState::Running);
+        }
     }
 }
 
@@ -198,32 +230,41 @@ fn environment(
         if *state == OperationState::Running {
             commands.entity(entity).insert((
                 Environment,
-                JobRequest(LoginEnvironment {
+                PendingLoginEnvironment {
                     shell: request.shell.clone(),
-                }),
+                },
             ));
         }
     }
 }
 
-fn completed(
-    requests: Query<
-        (
-            Entity,
-            &InstalledLaunch,
-            &OperationState,
-            &JobResult<LoginEnvironment>,
-        ),
-        (With<Prepared>, Without<Completed>),
-    >,
-    mut commands: Commands,
-) {
-    for (entity, prepared, state, result) in &requests {
+type CompletedEnvironments<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static InstalledLaunch,
+        &'static OperationState,
+        Option<&'static LoginEnvironmentOutcome>,
+        Option<&'static BlockingTaskFailed<LoginEnvironmentOutcome>>,
+    ),
+    (
+        With<Prepared>,
+        Without<Completed>,
+        Or<(
+            With<LoginEnvironmentOutcome>,
+            With<BlockingTaskFailed<LoginEnvironmentOutcome>>,
+        )>,
+    ),
+>;
+
+fn completed(requests: CompletedEnvironments, mut commands: Commands) {
+    for (entity, prepared, state, outcome, failed) in &requests {
         if *state != OperationState::Running {
             continue;
         }
-        let launch = match &result.0 {
-            Ok(Ok(environment)) => Ok(AcpLaunch {
+        let launch = match (outcome, failed) {
+            (Some(LoginEnvironmentOutcome(Ok(environment))), _) => Ok(AcpLaunch {
                 command: prepared.agent.command.clone(),
                 args: prepared.agent.args.clone(),
                 env: AcpEnvironment::catalog(
@@ -233,7 +274,9 @@ fn completed(
                 )
                 .into(),
             }),
-            Ok(Err(error)) | Err(error) => Err(error.clone()),
+            (Some(LoginEnvironmentOutcome(Err(error))), _) => Err(error.clone()),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
         };
         let state = if launch.is_ok() {
             OperationState::Succeeded
@@ -243,7 +286,10 @@ fn completed(
         commands
             .entity(entity)
             .insert((state, Completed(launch)))
-            .remove::<JobResult<LoginEnvironment>>();
+            .remove::<(
+                LoginEnvironmentOutcome,
+                BlockingTaskFailed<LoginEnvironmentOutcome>,
+            )>();
     }
 }
 
@@ -254,6 +300,7 @@ fn release(
             &OperationState,
             Option<&OperationTarget>,
             Has<Lease>,
+            Has<BlockingTaskRunning<LoginEnvironmentOutcome>>,
         ),
         With<Request>,
     >,
@@ -262,8 +309,9 @@ fn release(
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    for (entity, state, target, leased) in &requests {
+    for (entity, state, target, leased, running_env) in &requests {
         if matches!(state, OperationState::Pending | OperationState::Running)
+            || running_env
             || captures.iter().any(|target| target.entity() == entity)
         {
             continue;

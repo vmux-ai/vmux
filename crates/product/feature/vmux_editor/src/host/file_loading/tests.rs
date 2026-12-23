@@ -292,25 +292,23 @@ fn file_growth_is_refused_by_the_accepted_native_read_limit() {
         .world_mut()
         .spawn((
             Operation::bundle("test.file.read").unwrap(),
-            JobRequest(Bytes {
+            Bytes {
                 path: path.clone(),
                 maximum: 4,
-            }),
+            },
         ))
         .id();
     std::fs::write(&path, "123456789").unwrap();
     host.app.update();
-    while host.app.world().get::<JobResult<Bytes>>(job).is_none() {
+    while host.app.world().get::<BytesOutcome>(job).is_none() {
         host.frame();
     }
     assert!(
         host.app
             .world()
-            .get::<JobResult<Bytes>>(job)
+            .get::<BytesOutcome>(job)
             .unwrap()
             .0
-            .as_ref()
-            .unwrap()
             .is_err()
     );
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "123456789");

@@ -8,6 +8,7 @@ use vmux_api::command_bar::{
     CommandBarUiState, CommandPaletteRemoveAttachmentRequest, PromptRequest,
 };
 use vmux_api::prompt_media::{PromptComposerAttachment, PromptMediaOption};
+use vmux_job::{BlockingTaskFailed, JobSet};
 use vmux_ui::file_icon::FilePath;
 
 use super::super::prompt::ChatPromptFocusRevision;
@@ -16,7 +17,8 @@ use super::super::session::{
     ChatTranscriptProjection, SessionView,
 };
 use super::hydration::{
-    AttachmentHydrator, AttachmentTasks, ChatAttachmentDelivery, ChatAttachmentTask,
+    AttachmentHydrator, AttachmentTasks, ChatAttachmentDelivery, ChatAttachmentJobsPlugin,
+    ChatAttachmentOutcome, ChatAttachmentTask,
 };
 use super::video::{Source as VideoSource, VideoServer};
 use crate as vmux_session;
@@ -29,18 +31,21 @@ pub(super) struct AttachmentsPlugin;
 
 impl Plugin for AttachmentsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_ecs::TokioRuntimePlugin::default())
-            .init_resource::<VideoServer>()
-            .add_observer(attach_paths)
-            .add_observer(remove)
-            .add_observer(remove_command_bar_video)
-            .add_observer(clear_command_bar_videos)
-            .add_observer(clear_command_bar_videos_on_dismiss)
-            .add_observer(hydrate)
-            .add_observer(apply_selected)
-            .add_observer(apply_hydrated)
-            .add_systems(Update, drain)
-            .add_systems(PostUpdate, project);
+        app.add_plugins((
+            vmux_ecs::TokioRuntimePlugin::default(),
+            ChatAttachmentJobsPlugin,
+        ))
+        .init_resource::<VideoServer>()
+        .add_observer(attach_paths)
+        .add_observer(remove)
+        .add_observer(remove_command_bar_video)
+        .add_observer(clear_command_bar_videos)
+        .add_observer(clear_command_bar_videos_on_dismiss)
+        .add_observer(hydrate)
+        .add_observer(apply_selected)
+        .add_observer(apply_hydrated)
+        .add_systems(Update, drain.in_set(JobSet::Apply))
+        .add_systems(PostUpdate, project);
     }
 }
 
@@ -376,16 +381,32 @@ fn apply_hydrated(
     }
 }
 
+type CompletedAttachmentTasks<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static mut ChatAttachmentTask,
+        Option<&'static mut ChatAttachmentOutcome>,
+        Option<&'static BlockingTaskFailed<ChatAttachmentOutcome>>,
+    ),
+    Or<(
+        With<ChatAttachmentOutcome>,
+        With<BlockingTaskFailed<ChatAttachmentOutcome>>,
+    )>,
+>;
+
 fn drain(
-    mut tasks: Query<(Entity, &mut ChatAttachmentTask)>,
+    mut tasks: CompletedAttachmentTasks,
     views: Query<(), With<SessionView>>,
     mut delivery: NonSessionAttachmentDelivery,
-    wake: Option<Res<vmux_ecs::JobWake>>,
 ) {
     let mut inserted_videos: HashMap<Entity, HashMap<String, VideoSource>> = HashMap::new();
-    for (entity, mut pending) in &mut tasks {
-        let Some(result) = vmux_ecs::TaskPoll(wake.as_deref()).poll(&mut pending.task) else {
-            continue;
+    for (entity, mut pending, outcome, failed) in &mut tasks {
+        let result = match (outcome, failed) {
+            (Some(mut outcome), _) => std::mem::take(&mut outcome.0),
+            (None, Some(_)) => super::hydration::AttachmentResult::default(),
+            (None, None) => continue,
         };
         if views.contains(pending.webview) {
             match pending.delivery {
@@ -545,7 +566,13 @@ mod tests {
 
         let mut app = App::new();
         app.add_plugins((
-            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            (
+                bevy_app::TaskPoolPlugin::default(),
+                bevy_time::TimePlugin,
+                vmux_ecs::time::TimePlugin,
+                vmux_ecs::OperationPlugin,
+                vmux_job::JobsPlugin,
+            ),
             AttachmentsPlugin,
         ))
         .init_resource::<RecordedCommandBarAttachments>()

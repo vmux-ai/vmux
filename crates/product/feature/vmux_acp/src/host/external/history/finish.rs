@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{EntityTarget, PipelinePlugin, PresentSet};
+use vmux_job::BlockingTaskFailed;
 use vmux_session::history::{
     Committed as HistoryCommitted, Read as HistoryRead, Received as HistoryReceived,
     Versions as HistoryVersions,
@@ -12,9 +13,9 @@ use vmux_session::{SessionId, TranscriptLoading};
 use super::HistoryPhase;
 use crate::host::external::conversation::ReadResult;
 use crate::host::external::state::{
-    ConversationCursor, ConversationFile, ConversationLoadPending, ConversationLoadTask,
-    ConversationReadReady, ConversationRefreshRequested, ConversationRevision,
-    ConversationWatchPaths, FailedConversationRead,
+    ConversationCursor, ConversationFile, ConversationLoadPending, ConversationLoadRevision,
+    ConversationReadOutcome, ConversationReadReady, ConversationRefreshRequested,
+    ConversationRevision, ConversationWatchPaths, FailedConversationRead,
 };
 
 pub(super) struct FinishPlugin;
@@ -30,16 +31,35 @@ impl bevy_app::prelude::Plugin for FinishPlugin {
     }
 }
 
+type CompletedConversationLoads<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ConversationLoadRevision,
+        Option<&'static mut ConversationReadOutcome>,
+        Option<&'static BlockingTaskFailed<ConversationReadOutcome>>,
+    ),
+    Or<(
+        With<ConversationReadOutcome>,
+        With<BlockingTaskFailed<ConversationReadOutcome>>,
+    )>,
+>;
+
 fn finish(
-    mut tasks: Query<(Entity, &mut ConversationLoadTask)>,
+    mut tasks: CompletedConversationLoads,
     mut received: MessageWriter<HistoryReceived>,
     mut commands: Commands,
 ) {
-    for (operation, mut task) in &mut tasks {
-        let Some(result) = task.task.poll() else {
-            continue;
+    for (operation, revision, outcome, failed) in &mut tasks {
+        let result = match (outcome, failed) {
+            (Some(mut outcome), _) => outcome
+                .0
+                .take()
+                .unwrap_or_else(|| Err("provider history result consumed".into())),
+            (None, Some(_)) => Err("provider history worker panicked".into()),
+            (None, None) => continue,
         };
-        let result = result.unwrap_or_else(|_| Err("provider history worker panicked".into()));
         let mut read = match result {
             Ok(read) => read,
             Err(error) => {
@@ -49,13 +69,17 @@ fn finish(
             }
         };
         read.history.operation = operation;
-        read.history.updated_at = task.revision;
+        read.history.updated_at = revision.0;
         received.write(read.history);
         commands
             .entity(operation)
-            .remove::<ConversationLoadTask>()
+            .remove::<(
+                ConversationLoadRevision,
+                ConversationReadOutcome,
+                BlockingTaskFailed<ConversationReadOutcome>,
+            )>()
             .insert(ConversationReadReady {
-                revision: task.revision,
+                revision: revision.0,
                 path: read.path,
                 watch_paths: read.watch_paths,
                 cursor: read.cursor,

@@ -4,10 +4,10 @@ use vmux_artifact::http::Get;
 use vmux_artifact::package_path::{PackageName, Sha256Digest};
 use vmux_artifact::store::Receipt;
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
-use vmux_job::{JobRequest, JobResult};
+use vmux_job::{BlockingTaskFailed, JobRequest, JobResult};
 use vmux_tool::io::ReadFile;
 
-use super::jobs::{CreateStaging, Exists, StagingTransfer};
+use super::jobs::{CreateStaging, Exists, FileExistsOutcome, StagingTransfer};
 use super::{
     Binary, Checksumming, FileProbe, FileReady, Inspected, Inspecting, Lease, Observed, Plan,
     PreparationPhase, Prepared, ProbeFailure, Ready, ReceiptProbe, RemoveRequest, Request,
@@ -76,35 +76,57 @@ fn observe(
                 Operation::bundle("acp.package.file.observe")
                     .unwrap()
                     .running(),
-                JobRequest(Exists {
+                Exists {
                     path: request
                         .store
                         .package_dir(&plan.name)
                         .join(expected.as_path()),
-                }),
+                },
             ));
         }
     }
 }
 
-fn files(
-    requests: Query<(Entity, &JobResult<Exists>, &OperationState), With<FileProbe>>,
-    mut commands: Commands,
-) {
-    for (entity, result, state) in &requests {
+type CompletedFileProbes<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Option<&'static FileExistsOutcome>,
+        Option<&'static BlockingTaskFailed<FileExistsOutcome>>,
+        &'static OperationState,
+    ),
+    (
+        With<FileProbe>,
+        Or<(
+            With<FileExistsOutcome>,
+            With<BlockingTaskFailed<FileExistsOutcome>>,
+        )>,
+    ),
+>;
+
+fn files(requests: CompletedFileProbes, mut commands: Commands) {
+    for (entity, outcome, failed, state) in &requests {
         if *state != OperationState::Running {
             continue;
         }
-        let ready = match &result.0 {
-            Ok(Ok(facts)) => facts.0,
-            Ok(Err(error)) | Err(error) => {
+        let ready = match (outcome, failed) {
+            (Some(FileExistsOutcome(Ok(facts))), _) => facts.0,
+            (Some(FileExistsOutcome(Err(error))), _) => {
                 commands.entity(entity).insert(ProbeFailure(error.clone()));
                 false
             }
+            (None, Some(failed)) => {
+                commands
+                    .entity(entity)
+                    .insert(ProbeFailure(failed.error.to_string()));
+                false
+            }
+            (None, None) => continue,
         };
         commands
             .entity(entity)
-            .remove::<JobResult<Exists>>()
+            .remove::<(FileExistsOutcome, BlockingTaskFailed<FileExistsOutcome>)>()
             .insert((Observed, FileReady(ready), OperationState::Succeeded));
     }
 }

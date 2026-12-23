@@ -11,16 +11,16 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::event::EditorCapability;
 use vmux_ecs::{JobWake, OperationState};
-use vmux_job::{JobPlugin, JobRequest, JobResult, JobSet};
+use vmux_job::JobSet;
 use vmux_lsp::{
     DocumentBinding, DocumentPath, LaunchServer, Root as WorkspaceRoot, Server, ServerBinding,
-    ServerCompleted, ServerFailure, StartServer, Stopped,
+    ServerFailure, StartServer, Stopped,
 };
 use vmux_path::PathIdentity;
 
 use super::{
     DocumentPhase, DocumentSet, LspContext, LspInitialized, LspManager, LspOpened,
-    LspServerStartTask, LspSynced, RequestStamp, StartJob,
+    LspServerStartTask, LspSynced, PendingServerStart, RequestStamp,
 };
 use crate::host::editor::{EditReadOnly, FileView};
 use crate::host::language::LspEditDirty;
@@ -32,14 +32,7 @@ pub(super) struct ServersPlugin;
 
 impl Plugin for ServersPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(JobPlugin::<StartJob>::default())
-            .configure_sets(Update, vmux_lsp::Set::Servers.after(JobSet::Apply))
-            .add_systems(
-                Update,
-                finish_server_starts
-                    .after(JobSet::Apply)
-                    .before(vmux_lsp::Set::Servers),
-            )
+        app.configure_sets(Update, vmux_lsp::Set::Servers.after(JobSet::Apply))
             .add_systems(
                 Update,
                 launch_servers
@@ -178,7 +171,7 @@ fn launch_servers(
         );
         commands.entity(launch.operation).insert((
             LspServerStartTask(launch.clone()),
-            JobRequest(StartJob {
+            PendingServerStart {
                 spec,
                 root: key.root.clone(),
                 diagnostics: context.diagnostics.scoped(launch.server),
@@ -187,28 +180,11 @@ fn launch_servers(
                     ..context.inputs.clone()
                 },
                 wake: wake.as_ref().map(|wake| wake.0.clone()),
-            }),
+            },
         ));
         if let Some(wake) = &wake {
             wake.0.wake_by_ref();
         }
-    }
-}
-
-fn finish_server_starts(
-    mut starts: Query<(Entity, &LspServerStartTask, &mut JobResult<StartJob>)>,
-    mut commands: Commands,
-) {
-    for (entity, start, mut result) in &mut starts {
-        let value = std::mem::replace(&mut result.0, Err("startup result consumed".into()));
-        let transport = match value {
-            Ok(value) => value.map(vmux_lsp::Transport::from),
-            Err(error) => Err(error),
-        };
-        commands
-            .entity(entity)
-            .insert(ServerCompleted::new(start.0.clone(), transport))
-            .remove::<(LspServerStartTask, JobResult<StartJob>)>();
     }
 }
 

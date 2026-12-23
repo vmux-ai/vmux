@@ -1,18 +1,22 @@
+use std::path::PathBuf;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_tasks::{IoTaskPool, Task};
-use std::path::PathBuf;
-use vmux_job::Job;
+use vmux_ecs::{Cwd, OperationBundle, OperationState, OperationTarget};
+use vmux_job::{BlockingTaskFailed, JobSet};
+use vmux_window::dialog::{FilePickRequest, FilePickResult, NativeDialogPlugin, NativeDialogSet};
 
 use attachments::AttachmentsPlugin;
 pub use attachments::ChatAttachmentHydrationRequest;
 pub(crate) use hydration::AttachmentMedia;
 use hydration::AttachmentTasks;
 #[cfg(test)]
-use hydration::ChatAttachmentTask;
-#[cfg(test)]
 use jobs::ClipboardTiff;
-use jobs::{ChatMediaListJob, ChatMediaPreviewJob, ClipboardImageJob};
+use jobs::{
+    ChatMediaListOutcome, ChatMediaPreviewOutcome, ClipboardImageOutcome, MediaJobsPlugin,
+    PendingChatMediaList, PendingChatMediaPreview, PendingClipboardImage, PendingComposerFileQuery,
+};
+#[cfg(test)]
 use search::ComposerFileQuery;
 
 #[cfg(test)]
@@ -20,13 +24,11 @@ use super::session::ChatAttachmentProjection;
 use super::session::{ChatMediaProjection, SessionView, SessionViews};
 use crate as vmux_session;
 use crate::event::{
-    ChatAttachPaths, ChatMediaEntries, ChatMediaListRequest, ChatMediaQueryRequest, ChatPasteMedia,
-    ChatPickFiles, ChatRemoveAttachment,
+    ChatAttachPaths, ChatMediaListRequest, ChatMediaQueryRequest, ChatPasteMedia, ChatPickFiles,
+    ChatRemoveAttachment,
 };
 #[cfg(test)]
-use crate::event::{ChatAttachment, ChatItem, ChatMediaEntry};
-use vmux_ecs::{Cwd, OperationBundle, OperationState, OperationTarget};
-use vmux_window::dialog::{FilePickRequest, FilePickResult, NativeDialogPlugin, NativeDialogSet};
+use crate::event::{ChatAttachment, ChatItem, ChatMediaEntries, ChatMediaEntry};
 
 pub(crate) mod attachments;
 pub(crate) mod hydration;
@@ -49,6 +51,7 @@ impl Plugin for ChatMediaPlugin {
                 ChatRemoveAttachment,
             )>::default(),
             AttachmentsPlugin,
+            MediaJobsPlugin,
         ))
         .add_observer(pick_files)
         .add_observer(paste)
@@ -59,8 +62,8 @@ impl Plugin for ChatMediaPlugin {
             Update,
             (
                 finish_pick_files.after(NativeDialogSet::Collect),
-                drain_list_tasks,
-                drain_preview_tasks,
+                (drain_list_tasks, drain_preview_tasks, drain_clipboard_tasks)
+                    .in_set(JobSet::Apply),
             ),
         );
     }
@@ -74,13 +77,16 @@ struct PendingFilePick {
 #[derive(Component)]
 struct ChatMediaListTask {
     webview: Entity,
-    task: Task<ChatMediaEntries>,
 }
 
 #[derive(Component)]
 struct ChatMediaPreviewTask {
     webview: Entity,
-    task: Task<ChatMediaEntries>,
+}
+
+#[derive(Component)]
+struct ClipboardImageTask {
+    webview: Entity,
 }
 
 #[derive(EntityEvent)]
@@ -102,22 +108,19 @@ fn list_request(
     mut commands: Commands,
 ) {
     let request = trigger.event().payload.clone();
-    let waker = wake.as_deref().map(|wake| wake.0.clone());
-    let task = IoTaskPool::get().spawn(async move {
-        let entries = ChatMediaListJob {
+    commands.spawn((
+        OperationBundle::named("session.media_list"),
+        ChatMediaListTask {
+            webview: trigger.event().page,
+        },
+        PendingChatMediaList {
             request_id: request.request_id,
             query: request.query,
-        }
-        .run();
-        if let Some(waker) = waker {
-            waker.wake();
-        }
-        entries
-    });
-    commands.spawn(ChatMediaListTask {
-        webview: trigger.event().page,
-        task,
-    });
+        },
+    ));
+    if let Some(wake) = &wake {
+        wake.0.wake_by_ref();
+    }
 }
 
 fn query_request(trigger: On<vmux_ecs::UiEvent<ChatMediaQueryRequest>>, mut commands: Commands) {
@@ -177,17 +180,18 @@ fn query(
         );
         return;
     };
-    let wake = wake
-        .as_deref()
-        .map(|wake: &vmux_ecs::JobWake| wake.0.clone());
-    let task = IoTaskPool::get().spawn(async move {
-        let result = ComposerFileQuery::new(request_id, root, query).run();
-        if let Some(wake) = wake {
-            wake.wake();
-        }
-        result
-    });
-    commands.spawn(ChatMediaListTask { webview, task });
+    commands.spawn((
+        OperationBundle::named("session.composer_file_query"),
+        ChatMediaListTask { webview },
+        PendingComposerFileQuery {
+            request_id,
+            root,
+            query,
+        },
+    ));
+    if let Some(wake) = &wake {
+        wake.0.wake_by_ref();
+    }
 }
 
 fn pick_files(trigger: On<vmux_ecs::UiEvent<ChatPickFiles>>, mut commands: Commands) {
@@ -228,21 +232,71 @@ fn finish_pick_files(
     }
 }
 
-fn paste(trigger: On<vmux_ecs::UiEvent<ChatPasteMedia>>, mut tasks: AttachmentTasks) {
-    let Some(path) = ClipboardImageJob.run() else {
-        return;
-    };
-    tasks.selected(trigger.event().page, vec![path]);
+fn paste(
+    trigger: On<vmux_ecs::UiEvent<ChatPasteMedia>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
+    mut commands: Commands,
+) {
+    commands.spawn((
+        OperationBundle::named("session.clipboard_image"),
+        ClipboardImageTask {
+            webview: trigger.event().page,
+        },
+        PendingClipboardImage,
+    ));
+    if let Some(wake) = &wake {
+        wake.0.wake_by_ref();
+    }
 }
 
+type CompletedClipboardTasks<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ClipboardImageTask,
+        Option<&'static ClipboardImageOutcome>,
+        Option<&'static BlockingTaskFailed<ClipboardImageOutcome>>,
+    ),
+    Or<(
+        With<ClipboardImageOutcome>,
+        With<BlockingTaskFailed<ClipboardImageOutcome>>,
+    )>,
+>;
+
+fn drain_clipboard_tasks(tasks: CompletedClipboardTasks, mut attachments: AttachmentTasks) {
+    for (entity, pending, outcome, _) in &tasks {
+        if let Some(ClipboardImageOutcome(Some(path))) = outcome {
+            attachments.selected(pending.webview, vec![path.clone()]);
+        }
+        attachments.commands.entity(entity).despawn();
+    }
+}
+
+type CompletedListTasks<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChatMediaListTask,
+        Option<&'static ChatMediaListOutcome>,
+        Option<&'static BlockingTaskFailed<ChatMediaListOutcome>>,
+    ),
+    Or<(
+        With<ChatMediaListOutcome>,
+        With<BlockingTaskFailed<ChatMediaListOutcome>>,
+    )>,
+>;
+
 fn drain_list_tasks(
-    mut tasks: Query<(Entity, &mut ChatMediaListTask)>,
+    tasks: CompletedListTasks,
     mut projections: Query<&mut ChatMediaProjection, With<SessionView>>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    for (entity, mut pending) in &mut tasks {
-        let Some(entries) = vmux_ecs::TaskPoll(wake.as_deref()).poll(&mut pending.task) else {
+    for (entity, pending, outcome, _) in &tasks {
+        let Some(ChatMediaListOutcome(entries)) = outcome else {
+            commands.entity(entity).despawn();
             continue;
         };
         if let Ok(mut projection) = projections.get_mut(pending.webview) {
@@ -262,58 +316,68 @@ fn drain_list_tasks(
         } else {
             commands.trigger(vmux_ecs::UiStateWrite::<
                 vmux_api::command_bar::CommandBarUiState,
-            >::from_event(pending.webview, &entries));
+            >::from_event(pending.webview, entries));
         }
         if entries
             .entries
             .iter()
             .any(|entry| !entry.is_dir && entry.mime_type.starts_with("image/"))
         {
-            let wake = wake
-                .as_deref()
-                .map(|wake: &vmux_ecs::JobWake| wake.0.clone());
-            let task = IoTaskPool::get().spawn(async move {
-                let result = ChatMediaPreviewJob(entries).run();
-                if let Some(wake) = wake {
-                    wake.wake();
-                }
-                result
-            });
-            commands.spawn(ChatMediaPreviewTask {
-                webview: pending.webview,
-                task,
-            });
+            commands.spawn((
+                OperationBundle::named("session.media_preview"),
+                ChatMediaPreviewTask {
+                    webview: pending.webview,
+                },
+                PendingChatMediaPreview(entries.clone()),
+            ));
+            if let Some(wake) = &wake {
+                wake.0.wake_by_ref();
+            }
         }
         commands.entity(entity).despawn();
     }
 }
 
+type CompletedPreviewTasks<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChatMediaPreviewTask,
+        Option<&'static ChatMediaPreviewOutcome>,
+        Option<&'static BlockingTaskFailed<ChatMediaPreviewOutcome>>,
+    ),
+    Or<(
+        With<ChatMediaPreviewOutcome>,
+        With<BlockingTaskFailed<ChatMediaPreviewOutcome>>,
+    )>,
+>;
+
 fn drain_preview_tasks(
-    mut tasks: Query<(Entity, &mut ChatMediaPreviewTask)>,
+    tasks: CompletedPreviewTasks,
     mut projections: Query<&mut ChatMediaProjection, With<SessionView>>,
-    wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    for (entity, mut pending) in &mut tasks {
-        let Some(entries) = vmux_ecs::TaskPoll(wake.as_deref()).poll(&mut pending.task) else {
-            continue;
-        };
-        if let Ok(mut projection) = projections.get_mut(pending.webview) {
-            if projection.0.request_id == entries.request_id && projection.0.query == entries.query
-            {
-                projection.0.entries.clone_from(&entries.entries);
-                projection.0.loading = false;
-                commands.trigger(
-                    vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
-                        pending.webview,
-                        &projection.0,
-                    ),
-                );
+    for (entity, pending, outcome, _) in &tasks {
+        if let Some(ChatMediaPreviewOutcome(entries)) = outcome {
+            if let Ok(mut projection) = projections.get_mut(pending.webview) {
+                if projection.0.request_id == entries.request_id
+                    && projection.0.query == entries.query
+                {
+                    projection.0.entries.clone_from(&entries.entries);
+                    projection.0.loading = false;
+                    commands.trigger(
+                        vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
+                            pending.webview,
+                            &projection.0,
+                        ),
+                    );
+                }
+            } else {
+                commands.trigger(vmux_ecs::UiStateWrite::<
+                    vmux_api::command_bar::CommandBarUiState,
+                >::from_event(pending.webview, entries));
             }
-        } else {
-            commands.trigger(vmux_ecs::UiStateWrite::<
-                vmux_api::command_bar::CommandBarUiState,
-            >::from_event(pending.webview, &entries));
         }
         commands.entity(entity).despawn();
     }

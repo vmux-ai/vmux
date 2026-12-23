@@ -6,8 +6,13 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::FileUiStateWrite;
 use vmux_ecs::event::{FileDiagnostic, FileHover, FileHoverState, LspServerState, OutlineEvent};
-use vmux_job::Job;
-use vmux_lsp::{DocumentBinding, DocumentPath, LaunchServer, Root as WorkspaceRoot, Server};
+use vmux_ecs::{Operation, OperationState};
+use vmux_job::{
+    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
+};
+use vmux_lsp::{
+    DocumentBinding, DocumentPath, LaunchServer, Root as WorkspaceRoot, Server, ServerCompleted,
+};
 
 use crate::host::editor::{EditReadOnly, FileView};
 use crate::lsp::client::ServerClient;
@@ -51,12 +56,20 @@ struct DiagnosticsSet;
 impl Plugin for ManagerPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
+            BlockingTaskPlugin::<ServerStartOutcome>::default(),
             lifecycle::ServersPlugin,
             dispatch::RequestsPlugin,
             reporting::DiagnosticsPlugin,
             offers::CodeActionsPlugin,
         ))
         .add_systems(Startup, start)
+        .add_systems(Update, submit_server_starts.in_set(JobSet::Submit))
+        .add_systems(
+            Update,
+            finish_server_starts
+                .after(JobSet::Apply)
+                .before(vmux_lsp::Set::Servers),
+        )
         .configure_sets(
             Update,
             (
@@ -229,8 +242,8 @@ struct LspContext {
 #[derive(Component)]
 struct LspServerStartTask(LaunchServer);
 
-#[derive(Clone)]
-struct StartJob {
+#[derive(Component, Clone)]
+struct PendingServerStart {
     spec: ServerSpec,
     root: PathBuf,
     diagnostics: LspDiagnosticsSender,
@@ -238,22 +251,83 @@ struct StartJob {
     wake: Option<std::task::Waker>,
 }
 
-impl Job for StartJob {
-    type Output = Result<ServerClient, String>;
+#[derive(Component)]
+struct ServerStartOutcome(Option<Result<ServerClient, String>>);
 
-    fn run(self) -> Self::Output {
-        ServerClient::spawn_with_wake(
-            &self.spec,
-            &self.root,
-            self.diagnostics,
-            self.inputs,
-            self.wake,
-        )
-        .map_err(|error| error.to_string())
+type PendingStarts<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static PendingServerStart, &'static OperationState),
+    (
+        With<Operation>,
+        Without<BlockingTaskRunning<ServerStartOutcome>>,
+    ),
+>;
+
+fn submit_server_starts(
+    pending: PendingStarts,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, request, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
+        }
+        let request = request.clone();
+        if submit.spawn(entity, Lane::Long, move || {
+            ServerStartOutcome(Some(
+                ServerClient::spawn_with_wake(
+                    &request.spec,
+                    &request.root,
+                    request.diagnostics,
+                    request.inputs,
+                    request.wake,
+                )
+                .map_err(|error| error.to_string()),
+            ))
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<PendingServerStart>()
+                .try_insert(OperationState::Running);
+        }
     }
+}
 
-    fn lane(&self) -> vmux_job::blocking::Lane {
-        vmux_job::blocking::Lane::Long
+type CompletedStarts<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static LspServerStartTask,
+        Option<&'static mut ServerStartOutcome>,
+        Option<&'static BlockingTaskFailed<ServerStartOutcome>>,
+    ),
+    Or<(
+        With<ServerStartOutcome>,
+        With<BlockingTaskFailed<ServerStartOutcome>>,
+    )>,
+>;
+
+fn finish_server_starts(mut starts: CompletedStarts, mut commands: Commands) {
+    for (entity, start, outcome, failed) in &mut starts {
+        let value = match (outcome, failed) {
+            (Some(mut outcome), _) => outcome
+                .0
+                .take()
+                .unwrap_or_else(|| Err("startup result consumed".into())),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
+        };
+        let transport = value.map(vmux_lsp::Transport::from);
+        commands
+            .entity(entity)
+            .insert(ServerCompleted::new(start.0.clone(), transport))
+            .remove::<(
+                LspServerStartTask,
+                ServerStartOutcome,
+                BlockingTaskFailed<ServerStartOutcome>,
+            )>();
     }
 }
 
