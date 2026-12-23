@@ -142,7 +142,12 @@ impl EmbeddedWorker {
         let handle = runtime.handle.clone();
         let worker = runtime.handle.spawn_blocking(move || {
             let mut app = App::new();
-            app.add_plugins((ProcessPlugin, AcpServicePlugin));
+            app.add_plugins((
+                vmux_ecs::time::TimePlugin,
+                vmux_ecs::OperationPlugin,
+                ProcessPlugin,
+                AcpServicePlugin,
+            ));
             let server = app
                 .world_mut()
                 .spawn((
