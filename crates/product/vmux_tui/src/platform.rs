@@ -87,7 +87,7 @@ pub(crate) trait TuiPlatform: TuiHostOs {
             .unwrap_or_else(|| PathBuf::from("/"))
     }
 
-    #[cfg(feature = "runtime")]
+    #[cfg(all(feature = "runtime", any(target_os = "macos", test)))]
     fn plist_has_dark_style(bytes: &[u8]) -> bool {
         const KEY: &[u8] = b"AppleInterfaceStyle";
         bytes.windows(KEY.len()).enumerate().any(|(idx, window)| {
