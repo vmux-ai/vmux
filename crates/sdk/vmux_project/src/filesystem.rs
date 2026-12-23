@@ -9,12 +9,12 @@ use bevy_tasks::{IoTaskPool, Task, TaskPool};
 use serde::{Deserialize, Serialize};
 use vmux_ecs::{Cwd, OperationState};
 
-use crate::platform::{Host, ProjectPlatform};
+use crate::platform::{ImportedAliases, ProjectPlatformPlugin, ProjectStoreFile};
 use crate::registration::Writing;
 
 use crate::{
-    AliasCompleted, AliasRequest, Error, LoadCompleted, LoadRequest, Record, Root, Snapshot,
-    StoreSet, Ticket, WriteResult, WriteTaskRequest,
+    AliasCompleted, AliasRequest, Error, LoadCompleted, Record, Root, Snapshot, StoreSet, Ticket,
+    WriteResult, WriteTaskRequest,
 };
 
 pub struct FilesystemPlugin;
@@ -22,12 +22,10 @@ pub struct FilesystemPlugin;
 impl Plugin for FilesystemPlugin {
     fn build(&self, app: &mut App) {
         IoTaskPool::get_or_init(TaskPool::new);
-        app.add_message::<AliasRequest>()
+        app.add_plugins(ProjectPlatformPlugin)
+            .add_message::<AliasRequest>()
             .add_message::<AliasCompleted>()
             .configure_sets(Update, FileSet.after(StoreSet::Write))
-            .add_systems(Update, read.after(StoreSet::Load).before(FileSet))
-            .add_systems(Update, write.after(StoreSet::Write).before(FileSet))
-            .add_systems(Update, aliases.after(StoreSet::Write).before(FileSet))
             .add_systems(
                 Update,
                 (finish_reads, finish_aliases, finish_writes)
@@ -39,26 +37,26 @@ impl Plugin for FilesystemPlugin {
 }
 
 #[vmux_ecs::system_set]
-struct FileSet;
+pub(crate) struct FileSet;
 
 #[derive(Resource, Clone)]
 pub struct FileWake(pub Waker);
 
 #[derive(Component)]
-struct QueuedRead {
-    ticket: Ticket,
+pub(crate) struct QueuedRead {
+    pub(crate) ticket: Ticket,
 }
 
 #[derive(Component)]
-struct QueuedWrite {
-    ticket: Ticket,
-    snapshot: Snapshot,
+pub(crate) struct QueuedWrite {
+    pub(crate) ticket: Ticket,
+    pub(crate) snapshot: Snapshot,
 }
 
 #[derive(Component)]
-struct QueuedAliases {
-    ticket: Ticket,
-    directory: PathBuf,
+pub(crate) struct QueuedAliases {
+    pub(crate) ticket: Ticket,
+    pub(crate) directory: PathBuf,
 }
 
 #[derive(Component)]
@@ -83,13 +81,15 @@ pub struct FileStore;
 
 impl FileStore {
     pub fn read(root: &Path) -> Result<Snapshot, Error> {
-        let stored: StoredSnapshot = match Host::read_to_string(&root.join(".projects.ron")) {
-            Ok(source) => {
-                ron::from_str(&source).map_err(|error| Error::Unavailable(error.to_string()))?
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => StoredSnapshot::default(),
-            Err(error) => return Err(Error::Unavailable(error.to_string())),
-        };
+        let stored: StoredSnapshot =
+            match ProjectStoreFile::try_from(root.join(".projects.ron").as_path()) {
+                Ok(source) => ron::from_str(&source.0)
+                    .map_err(|error| Error::Unavailable(error.to_string()))?,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    StoredSnapshot::default()
+                }
+                Err(error) => return Err(Error::Unavailable(error.to_string())),
+            };
         if stored.version > 1 {
             return Err(Error::Unavailable(
                 "unsupported project store version".to_string(),
@@ -101,15 +101,15 @@ impl FileStore {
             archived: stored.archived,
         };
         if stored.version == 0 {
-            let archive: LegacyArchive = match Host::read_to_string(&root.join(".archive.ron")) {
-                Ok(source) => {
-                    ron::from_str(&source).map_err(|error| Error::Unavailable(error.to_string()))?
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    LegacyArchive::default()
-                }
-                Err(error) => return Err(Error::Unavailable(error.to_string())),
-            };
+            let archive: LegacyArchive =
+                match ProjectStoreFile::try_from(root.join(".archive.ron").as_path()) {
+                    Ok(source) => ron::from_str(&source.0)
+                        .map_err(|error| Error::Unavailable(error.to_string()))?,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        LegacyArchive::default()
+                    }
+                    Err(error) => return Err(Error::Unavailable(error.to_string())),
+                };
             snapshot.archived.extend(archive.projects);
         }
         Ok(snapshot)
@@ -130,17 +130,6 @@ impl FileStore {
             .map_err(|error| Error::Unavailable(error.to_string()))?;
         Ok(hidden)
     }
-
-    fn aliases(root: &Path, directory: &Path) -> Result<Vec<PathBuf>, Error> {
-        let directory = vmux_path::PathIdentity::resolve(directory);
-        let mut paths = Vec::new();
-        if let Ok(relative) = directory.as_path().strip_prefix(root) {
-            paths.push(relative.to_path_buf());
-        }
-        let imports = root.join("imported");
-        paths.extend(Host::imported_aliases(root, &imports, &directory)?);
-        Ok(paths)
-    }
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -158,89 +147,6 @@ struct StoredSnapshot {
 #[derive(Default, Deserialize)]
 struct LegacyArchive {
     projects: BTreeSet<String>,
-}
-
-fn read(
-    mut requests: MessageReader<LoadRequest>,
-    roots: Query<(Entity, &Root)>,
-    wake: Option<Res<FileWake>>,
-    mut completed: MessageWriter<LoadCompleted>,
-    mut commands: WorldCommands,
-) {
-    for request in requests.read() {
-        if !roots
-            .get(request.ticket.owner)
-            .is_ok_and(|(_, root)| root.0 == request.ticket.directory)
-        {
-            continue;
-        }
-        let directory = Host::canonicalize_root(&request.ticket.directory);
-        if roots.iter().any(|(owner, root)| {
-            owner != request.ticket.owner
-                && Host::roots_match(&Host::canonicalize_root(&root.0), &directory)
-        }) {
-            completed.write(LoadCompleted {
-                ticket: request.ticket.clone(),
-                result: Err(Error::Duplicate),
-            });
-            if let Some(wake) = wake.as_deref() {
-                wake.0.wake_by_ref();
-            }
-            continue;
-        }
-        commands.spawn((
-            Cwd(directory),
-            QueuedRead {
-                ticket: request.ticket.clone(),
-            },
-        ));
-    }
-}
-
-fn write(
-    mut requests: MessageReader<WriteTaskRequest>,
-    roots: Query<&Root>,
-    mut commands: WorldCommands,
-) {
-    for request in requests.read() {
-        if !roots
-            .get(request.ticket.owner)
-            .is_ok_and(|root| root.0 == request.ticket.directory)
-        {
-            continue;
-        }
-        let directory = Host::canonicalize_root(&request.ticket.directory);
-        commands.spawn((
-            Cwd(directory),
-            QueuedWrite {
-                ticket: request.ticket.clone(),
-                snapshot: request.snapshot.clone(),
-            },
-        ));
-    }
-}
-
-fn aliases(
-    mut requests: MessageReader<AliasRequest>,
-    roots: Query<&Root>,
-    mut commands: WorldCommands,
-) {
-    for request in requests.read() {
-        if !roots
-            .get(request.ticket.owner)
-            .is_ok_and(|root| root.0 == request.ticket.directory)
-        {
-            continue;
-        }
-        let root = Host::canonicalize_root(&request.ticket.directory);
-        commands.spawn((
-            Cwd(root),
-            QueuedAliases {
-                ticket: request.ticket.clone(),
-                directory: request.directory.clone(),
-            },
-        ));
-    }
 }
 
 type ActiveIo<'w, 's> =
@@ -303,7 +209,17 @@ impl FileOwners<'_, '_> {
         let root = root.to_path_buf();
         let directory = request.directory.clone();
         let task = IoTaskPool::get().spawn(async move {
-            let result = FileStore::aliases(&root, &directory);
+            let resolved = vmux_path::PathIdentity::resolve(&directory);
+            let mut paths = Vec::new();
+            if let Ok(relative) = resolved.as_path().strip_prefix(&root) {
+                paths.push(relative.to_path_buf());
+            }
+            let imports = root.join("imported");
+            let result = ImportedAliases::try_from((root.as_path(), imports.as_path(), &resolved))
+                .map(|imported| {
+                    paths.extend(imported.0);
+                    paths
+                });
             if let Some(wake) = wake {
                 wake.wake();
             }

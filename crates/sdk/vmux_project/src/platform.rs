@@ -1,11 +1,13 @@
 use std::path::{Path, PathBuf};
 
+use serde::{Deserialize, Serialize};
+
 #[cfg(not(any(unix, target_os = "windows")))]
-pub(crate) use fallback::Host;
+pub(crate) use fallback::FallbackProjectPlatformPlugin as ProjectPlatformPlugin;
 #[cfg(unix)]
-pub(crate) use unix::Host;
+pub(crate) use unix::UnixProjectPlatformPlugin as ProjectPlatformPlugin;
 #[cfg(target_os = "windows")]
-pub(crate) use windows::Host;
+pub(crate) use windows::WindowsProjectPlatformPlugin as ProjectPlatformPlugin;
 
 use crate::Error;
 
@@ -16,44 +18,80 @@ mod unix;
 #[cfg(target_os = "windows")]
 mod windows;
 
-pub(crate) trait ProjectPlatform {
-    const MAX_STORE_BYTES: u64 = 16 * 1024 * 1024;
+pub(crate) const MAX_STORE_BYTES: u64 = 16 * 1024 * 1024;
 
-    fn is_symlink(path: &Path) -> bool {
-        std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_symlink())
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ProjectStoreFile(pub(crate) String);
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct CanonicalRoot(pub(crate) PathBuf);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct RootMatch(pub(crate) bool);
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct RelativeRootPath(pub(crate) Option<PathBuf>);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct PathSymlinkStatus(pub(crate) bool);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct DirectorySymlink;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct EnsuredDirectory;
+
+impl TryFrom<&Path> for EnsuredDirectory {
+    type Error = Error;
+
+    fn try_from(path: &Path) -> Result<Self, Self::Error> {
+        std::fs::create_dir_all(path)
+            .map(|()| Self)
+            .map_err(|error| Error::Unavailable(error.to_string()))
     }
+}
 
-    fn exists_symlink_metadata(path: &Path) -> bool {
-        std::fs::symlink_metadata(path).is_ok()
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ImportedDirectoryLink(pub(crate) PathBuf);
+
+impl TryFrom<(&Path, &Path)> for ImportedDirectoryLink {
+    type Error = Error;
+
+    fn try_from((root, selected): (&Path, &Path)) -> Result<Self, Self::Error> {
+        let imports = root.join("imported");
+        std::fs::create_dir_all(&imports).map_err(|error| Error::Unavailable(error.to_string()))?;
+        let name = selected
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or(Error::InvalidName)?;
+        for suffix in 1..=999 {
+            let candidate = if suffix == 1 {
+                imports.join(name)
+            } else {
+                imports.join(format!("{name}-{suffix}"))
+            };
+            if candidate.canonicalize().ok().as_deref() == Some(selected) {
+                return Ok(Self(candidate));
+            }
+            if std::fs::symlink_metadata(&candidate).is_ok() {
+                continue;
+            }
+            DirectorySymlink::try_from((selected, candidate.as_path()))?;
+            return Ok(Self(candidate));
+        }
+        Err(Error::Duplicate)
     }
+}
 
-    fn create_dir_all(path: &Path) -> Result<(), Error> {
-        std::fs::create_dir_all(path).map_err(|error| Error::Unavailable(error.to_string()))
-    }
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ImportedAliases(pub(crate) Vec<PathBuf>);
 
-    fn read_to_string(path: &Path) -> std::io::Result<String> {
-        vmux_path::BoundedFile::read_regular_to_string(path, Self::MAX_STORE_BYTES)
-    }
+impl TryFrom<(&Path, &Path, &vmux_path::PathIdentity)> for ImportedAliases {
+    type Error = Error;
 
-    fn symlink_dir(original: &Path, link: &Path) -> Result<(), Error>;
-
-    fn canonicalize_root(path: &Path) -> PathBuf {
-        PathBuf::from(vmux_path::PathIdentity::resolve(path))
-    }
-
-    fn roots_match(left: &Path, right: &Path) -> bool {
-        left == right
-    }
-
-    fn strip_root_prefix(root: &Path, path: &Path) -> Option<PathBuf> {
-        path.strip_prefix(root).ok().map(Path::to_path_buf)
-    }
-
-    fn imported_aliases(
-        root: &Path,
-        imports: &Path,
-        directory: &vmux_path::PathIdentity,
-    ) -> Result<Vec<PathBuf>, Error> {
+    fn try_from(
+        (root, imports, directory): (&Path, &Path, &vmux_path::PathIdentity),
+    ) -> Result<Self, Self::Error> {
         let entries = match std::fs::read_dir(imports) {
             Ok(entries) => entries,
             Err(error)
@@ -62,7 +100,7 @@ pub(crate) trait ProjectPlatform {
                     std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
                 ) =>
             {
-                return Ok(Vec::new());
+                return Ok(Self(Vec::new()));
             }
             Err(error) => return Err(Error::Unavailable(error.to_string())),
         };
@@ -78,16 +116,16 @@ pub(crate) trait ProjectPlatform {
             } else {
                 imports.join(target)
             };
-            let resolved_target = Self::canonicalize_root(&target);
-            let resolved_dir = Self::canonicalize_root(directory.as_path());
-            if !Self::roots_match(&resolved_target, &resolved_dir) {
+            let resolved_target = CanonicalRoot::from(target.as_path()).0;
+            let resolved_dir = CanonicalRoot::from(directory.as_path()).0;
+            if !RootMatch::from((resolved_target.as_path(), resolved_dir.as_path())).0 {
                 continue;
             }
-            if let Some(relative) = Self::strip_root_prefix(root, &path) {
+            if let Some(relative) = RelativeRootPath::from((root, path.as_path())).0 {
                 paths.push(relative);
             }
         }
-        Ok(paths)
+        Ok(Self(paths))
     }
 }
 
@@ -100,18 +138,25 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let missing = dir.path().join(".projects.ron");
         assert_eq!(
-            Host::read_to_string(&missing).unwrap_err().kind(),
+            ProjectStoreFile::try_from(missing.as_path())
+                .unwrap_err()
+                .kind(),
             std::io::ErrorKind::NotFound
         );
 
         let regular = dir.path().join("ok.ron");
         std::fs::write(&regular, "(version: 1)").unwrap();
-        assert_eq!(Host::read_to_string(&regular).unwrap(), "(version: 1)");
+        assert_eq!(
+            ProjectStoreFile::try_from(regular.as_path()).unwrap().0,
+            "(version: 1)"
+        );
 
         let oversized = dir.path().join("huge.ron");
-        std::fs::write(&oversized, vec![b'a'; Host::MAX_STORE_BYTES as usize + 1]).unwrap();
+        std::fs::write(&oversized, vec![b'a'; MAX_STORE_BYTES as usize + 1]).unwrap();
         assert_eq!(
-            Host::read_to_string(&oversized).unwrap_err().kind(),
+            ProjectStoreFile::try_from(oversized.as_path())
+                .unwrap_err()
+                .kind(),
             std::io::ErrorKind::InvalidData
         );
 
@@ -119,12 +164,12 @@ mod tests {
         {
             let link = dir.path().join("link.ron");
             std::os::unix::fs::symlink(&regular, &link).unwrap();
-            assert!(Host::read_to_string(&link).is_err());
+            assert!(ProjectStoreFile::try_from(link.as_path()).is_err());
 
             let fifo = dir.path().join("pipe.ron");
             let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
             assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
-            assert!(Host::read_to_string(&fifo).is_err());
+            assert!(ProjectStoreFile::try_from(fifo.as_path()).is_err());
         }
     }
 }

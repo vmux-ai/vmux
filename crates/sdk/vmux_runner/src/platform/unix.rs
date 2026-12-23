@@ -1,0 +1,51 @@
+use bevy_app::{App, Plugin, PreStartup};
+use bevy_ecs::prelude::*;
+use vmux_ecs::ShutdownComplete;
+use vmux_task::TokioTask;
+
+use crate::{SignalListener, SignalShutdownTarget};
+
+pub(crate) struct UnixRunnerPlatformPlugin;
+
+impl Plugin for UnixRunnerPlatformPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(PreStartup, install_signals)
+            .add_systems(ShutdownComplete, stop_signals);
+    }
+}
+
+fn install_signals(
+    mut commands: Commands,
+    target: Option<Res<SignalShutdownTarget>>,
+    existing: Query<(), With<SignalListener>>,
+) {
+    if !existing.is_empty() {
+        return;
+    }
+    let Some(target) = target else {
+        return;
+    };
+    let shutdown_tx = target.shutdown_tx.clone();
+    let task = TokioTask::spawn(&target.runtime, async move {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut sigterm) => {
+                tokio::select! {
+                    _ = tokio::signal::ctrl_c() => {}
+                    _ = sigterm.recv() => {}
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%error, "failed to install SIGTERM handler, waiting for Ctrl-C");
+                let _ = tokio::signal::ctrl_c().await;
+            }
+        }
+        let _ = shutdown_tx.send(()).await;
+    });
+    commands.spawn((SignalListener, task));
+}
+
+fn stop_signals(mut commands: Commands, listeners: Query<Entity, With<SignalListener>>) {
+    for entity in &listeners {
+        commands.entity(entity).despawn();
+    }
+}

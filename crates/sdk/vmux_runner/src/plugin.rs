@@ -72,6 +72,7 @@ impl Plugin for HeadlessRunnerPlugin {
             runner = runner.with_shutdown_timeout(timeout);
         }
         if self.os_signals {
+            app.add_plugins(crate::platform::RunnerPlatformPlugin);
             runner = runner.with_os_signals();
         }
         app.set_runner(AppRunner::from(runner));

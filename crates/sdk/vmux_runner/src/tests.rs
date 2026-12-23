@@ -389,3 +389,36 @@ fn headless_runner_plugin_runs_and_shuts_down_with_managed_runtime() {
         .run();
     assert_eq!(exit, AppExit::Success);
 }
+
+#[test]
+fn os_signal_platform_plugin_spawns_and_cleans_up_signal_listener() {
+    #[derive(Resource, Default)]
+    struct ListenerSeen(bool);
+
+    fn observe_listener(
+        listeners: Query<(), With<SignalListener>>,
+        mut seen: ResMut<ListenerSeen>,
+        mut writer: bevy_ecs::prelude::MessageWriter<ShutdownRequest>,
+    ) {
+        if !listeners.is_empty() {
+            seen.0 = true;
+            writer.write(ShutdownRequest::new(AppExit::Success));
+        }
+    }
+
+    let rt = test_runtime();
+    let mut runner = HeadlessTokioRunner::new(rt.handle().clone()).with_os_signals();
+    let mut app = App::new();
+    app.init_resource::<ListenerSeen>()
+        .add_systems(Update, observe_listener);
+    let exit = runner.run(&mut app);
+    assert_eq!(exit, AppExit::Success);
+    assert!(app.world().resource::<ListenerSeen>().0);
+    assert_eq!(
+        app.world_mut()
+            .query_filtered::<Entity, With<SignalListener>>()
+            .iter(app.world())
+            .count(),
+        0
+    );
+}

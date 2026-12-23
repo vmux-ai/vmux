@@ -9,8 +9,8 @@ use bevy_tasks::futures_lite::future;
 use super::*;
 use crate::Repository;
 use crate::{
-    ArchiveProjectRequest, LoadError, ProjectId, ProjectSaved, Registered, Registrations,
-    RemoveProjectRequest, Revision, SaveProjectRequest, WriteCompleted,
+    ArchiveProjectRequest, LoadError, LoadRequest, ProjectId, ProjectSaved, Registered,
+    Registrations, RemoveProjectRequest, Revision, SaveProjectRequest, WriteCompleted,
 };
 use vmux_ecs::Ready;
 
