@@ -300,21 +300,24 @@ impl SurfaceOpener for SurfaceOpenContext<'_, '_> {
         };
         self.scratch.generations = self.scratch.generations.wrapping_add(1).max(1);
         let generation = self.scratch.generations;
-        let built = WINIT_WINDOWS.with(|winit_windows| {
-            let winit_windows = winit_windows.borrow();
-            let window = winit_windows.get_window(window_entity)?;
-            Some(
-                WryWebViewBuilder {
-                    page,
-                    bounds,
-                    embed: embedder.embed(entity, &build.url, generation),
-                    instance,
-                    appearance,
-                    interactive: !build.blocked,
-                }
-                .build(&**window),
-            )
-        });
+        let built = {
+            let (views, _, _) = self.state.p1();
+            WINIT_WINDOWS.with(|winit_windows| {
+                let winit_windows = winit_windows.borrow();
+                let window = winit_windows.get_window(window_entity)?;
+                Some(
+                    WryWebViewBuilder {
+                        page,
+                        bounds,
+                        embed: embedder.embed(entity, &build.url, generation),
+                        instance,
+                        appearance,
+                        interactive: !build.blocked,
+                    }
+                    .build(&**window, &views.context),
+                )
+            })
+        };
         match built {
             None => {
                 self.scratch.discovery.retry(entity);

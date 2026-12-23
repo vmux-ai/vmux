@@ -7,9 +7,7 @@ use vmux_app::VmuxPlugin;
 use vmux_app::ecs::{
     Operation, OperationCompleted, OperationError, OperationState, OperationTarget,
 };
-use vmux_app::job::blocking::{
-    BlockingCancellation, BlockingPool, BlockingRuntime,
-};
+use vmux_app::job::blocking::{BlockingPool, BlockingRuntime, CancelToken};
 use vmux_app::job::{
     Job, JobOwner, JobOwnership, JobPlugin, JobReady, JobRequest, JobResult, JobSet,
 };
@@ -315,16 +313,14 @@ struct Held {
 impl Job for Held {
     type Output = String;
 
-    fn run(self) -> Self::Output {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
         self.started.send(()).unwrap();
         self.release
             .lock()
             .unwrap()
             .recv_timeout(Duration::from_secs(3))
             .unwrap();
-        self.completed
-            .send(BlockingCancellation::canceled())
-            .unwrap();
+        self.completed.send(cancel.is_canceled()).unwrap();
         "stale".to_string()
     }
 }

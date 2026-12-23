@@ -3,7 +3,7 @@ use std::io::{self, ErrorKind};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Weak};
 
-use vmux_job::BlockingCancellation;
+use vmux_job::CancelToken;
 
 use super::directory::{NativeDirectory, OwnedDirectory};
 use super::{PathReceipt, PathReceiptOps};
@@ -47,6 +47,7 @@ impl LinkPaths {
         &self,
         create: bool,
         receipt: &PathReceipt,
+        cancel: &CancelToken,
     ) -> io::Result<Arc<NativeDirectory>> {
         let parent = self
             .target
@@ -94,7 +95,7 @@ impl LinkPaths {
                 }
                 Err(error) => return Err(error),
             };
-            if BlockingCancellation::canceled() {
+            if cancel.is_canceled() {
                 return Err(io::Error::other("link parent creation canceled"));
             }
         }

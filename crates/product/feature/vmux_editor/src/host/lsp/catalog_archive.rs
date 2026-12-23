@@ -2,7 +2,7 @@ use std::fmt::Write;
 use std::io::{Cursor, Read};
 
 use sha2::{Digest, Sha256};
-use vmux_job::{BlockingCancellation, Job};
+use vmux_job::{CancelToken, Job};
 
 use super::package_path::Sha256Digest;
 
@@ -15,8 +15,8 @@ pub(super) struct DecodeArchive {
 impl Job for DecodeArchive {
     type Output = Result<RegistryBytes, String>;
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("registry archive decode canceled".into());
         }
         if self.bytes.len() > 32 * 1024 * 1024 {
@@ -41,7 +41,7 @@ impl Job for DecodeArchive {
         let mut bytes = Vec::new();
         let mut buffer = [0; 65536];
         loop {
-            if BlockingCancellation::canceled() {
+            if cancel.is_canceled() {
                 return Err("registry archive decode canceled".into());
             }
             let read = entry.read(&mut buffer).map_err(|error| error.to_string())?;

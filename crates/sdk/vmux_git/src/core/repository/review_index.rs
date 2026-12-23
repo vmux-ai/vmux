@@ -134,13 +134,7 @@ impl ContentDiffOps for GitRepository {
             .and_then(|_| writeln!(spool, "+++ {right}"))
             .and_then(|_| writeln!(spool, "@@ -1 +1 @@"))
             .map_err(|error| GitError(format!("failed to write diff spool: {error}")))?;
-        for (index, change) in TextDiff::from_lines(baseline, content)
-            .iter_all_changes()
-            .enumerate()
-        {
-            if index % 256 == 0 && vmux_job::blocking::BlockingCancellation::canceled() {
-                return Err(GitError("git command canceled".to_string()));
-            }
+        for change in TextDiff::from_lines(baseline, content).iter_all_changes() {
             let prefix = match change.tag() {
                 ChangeTag::Equal => ' ',
                 ChangeTag::Delete => '-',

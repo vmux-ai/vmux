@@ -2,9 +2,12 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_ecs::reflect::{AppTypeRegistry, ReflectComponent, ReflectResource};
 use bevy_reflect::Reflect;
+use std::sync::OnceLock;
 use vmux_api::inspect::{MutationActor, TraceBoundary, WorldInspectQuery};
 use vmux_ecs::Uuid;
-use vmux_feature::manifest::{CompositionPlugin, FeatureManifestSource, FeaturePlugin, Profile};
+use vmux_feature::manifest::{
+    CompositionPlugin, FeatureManifest, FeatureManifestSource, FeaturePlugin, Profile,
+};
 
 use crate::{
     DeclaredPlugin, INSPECT_MUTATE_PERMISSION, InspectDiffPrepareRequest, InspectDiffPrepared,
@@ -62,6 +65,11 @@ impl FeatureManifestSource for SampleFeature {
         )),
         pages: [(url: "vmux://sample/", title: "Sample")],
     )"#;
+
+    fn cache() -> &'static OnceLock<FeatureManifest> {
+        static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
+        &CACHE
+    }
 }
 
 fn build_app() -> App {
@@ -982,16 +990,7 @@ fn component_filter_matches_exact_short_name_and_summary_keeps_all_components() 
     assert_eq!(page.total_matching, 1);
     assert!(page.summary.archetype_count <= page.summary.entity_count);
     assert_eq!(page.entities[0].name, "ExactHolder");
-    assert!(
-        page.entities[0]
-            .components
-            .iter()
-            .any(|c| c == "PublicNote")
-    );
-    assert!(
-        page.entities[0]
-            .components
-            .iter()
-            .any(|c| c == "ZetaMarker")
-    );
+    let components = &page.entities[0].components;
+    assert!(components.iter().any(|c| c == "PublicNote"));
+    assert!(components.iter().any(|c| c == "ZetaMarker"));
 }

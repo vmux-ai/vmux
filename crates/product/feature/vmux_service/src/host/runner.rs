@@ -112,6 +112,12 @@ mod tests {
     impl vmux_feature::manifest::FeatureManifestSource for Feature {
         const SOURCE: &'static str =
             "(commands: [(id: \"runner.check\", label: \"Check\", group: \"File\")])";
+
+        fn cache() -> &'static std::sync::OnceLock<vmux_feature::manifest::FeatureManifest> {
+            static CACHE: std::sync::OnceLock<vmux_feature::manifest::FeatureManifest> =
+                std::sync::OnceLock::new();
+            &CACHE
+        }
     }
 
     #[derive(bevy_ecs::prelude::Resource)]

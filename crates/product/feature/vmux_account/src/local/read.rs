@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
 use vmux_ecs::record::Record;
-use vmux_job::{BlockingCancellation, Job};
+use vmux_job::{CancelToken, Job};
 
 use super::db::AccountDb;
 use crate::platform::{AccountPlatform, Host};
@@ -16,8 +16,8 @@ pub(super) struct ReadJob {
 impl Job for ReadJob {
     type Output = Result<Loaded, String>;
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("account IO canceled".into());
         }
         std::fs::create_dir_all(&self.data).map_err(|error| error.to_string())?;
@@ -41,7 +41,7 @@ impl Job for ReadJob {
         let mut records = Vec::new();
         let mut bytes = 0usize;
         while let Some(row) = rows.next().map_err(|error| error.to_string())? {
-            if BlockingCancellation::canceled() {
+            if cancel.is_canceled() {
                 return Err("account IO canceled".into());
             }
             let value: String = row.get(0).map_err(|error| error.to_string())?;
@@ -65,7 +65,7 @@ impl Job for ReadJob {
         };
         if let Some(entries) = entries {
             for entry in entries {
-                if BlockingCancellation::canceled() {
+                if cancel.is_canceled() {
                     return Err("account IO canceled".into());
                 }
                 let entry = entry.map_err(|error| error.to_string())?;

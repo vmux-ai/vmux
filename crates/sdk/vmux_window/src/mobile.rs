@@ -208,20 +208,6 @@ impl MobileRuntime {
             app.world_mut().write_message(lifecycle);
         }
     }
-
-    #[cfg(feature = "mobile-native")]
-    fn install_ui_slot(&self) {
-        with_ui_runtime(|slot| *slot = Some(self.clone()));
-    }
-
-    #[cfg(feature = "mobile-native")]
-    fn current_ui() -> Self {
-        with_ui_runtime(|slot| {
-            slot.as_ref()
-                .expect("mobile host runtime must be installed before Dioxus launches")
-                .clone()
-        })
-    }
 }
 
 impl PageHost for MobileRuntime {
@@ -396,7 +382,6 @@ fn run_headless(app: App) -> AppExit {
 #[cfg(feature = "mobile-native")]
 fn run_mobile(app: App) -> AppExit {
     let runtime = MobileRuntime::from_app(app);
-    runtime.install_ui_slot();
     let background = match runtime.appearance() {
         PageAppearance::Light => (248, 249, 250, 255),
         PageAppearance::Dark | PageAppearance::System => (10, 10, 10, 255),
@@ -416,10 +401,10 @@ fn run_mobile(app: App) -> AppExit {
             Event::MainEventsCleared => event_runtime.tick(),
             _ => {}
         });
-    dioxus::LaunchBuilder::mobile()
-        .with_cfg(config)
-        .launch(MobilePageRoot);
-    AppExit::Success
+    let mut virtual_dom = VirtualDom::new(MobilePageRoot);
+    virtual_dom.insert_any_root_context(Box::new(runtime.clone()));
+    virtual_dom.insert_any_root_context(Box::new(HostBinding(Rc::new(runtime))));
+    dioxus::mobile::launch::launch_virtual_dom(virtual_dom, config)
 }
 
 #[cfg(not(feature = "mobile-native"))]
@@ -430,11 +415,7 @@ fn run_mobile(app: App) -> AppExit {
 #[cfg(feature = "mobile-native")]
 #[component]
 fn MobilePageRoot() -> Element {
-    let runtime = use_context_provider(MobileRuntime::current_ui);
-    use_context_provider({
-        let host = runtime.clone();
-        move || HostBinding(Rc::new(host))
-    });
+    let runtime = use_context::<MobileRuntime>();
     let stylesheet = runtime.stylesheet().map(str::to_string);
     let body = runtime
         .page()
@@ -446,14 +427,6 @@ fn MobilePageRoot() -> Element {
         }
         {body}
     }
-}
-
-#[cfg(feature = "mobile-native")]
-fn with_ui_runtime<R>(f: impl FnOnce(&mut Option<MobileRuntime>) -> R) -> R {
-    thread_local! {
-        static UI_RUNTIME: RefCell<Option<MobileRuntime>> = const { RefCell::new(None) };
-    }
-    UI_RUNTIME.with_borrow_mut(f)
 }
 
 #[cfg(test)]

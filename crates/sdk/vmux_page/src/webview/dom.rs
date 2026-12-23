@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use tracing::warn;
-use vmux_ui::transport::HostScope;
+use vmux_ui::transport::HostBinding;
 
 use crate::webview::dom_request::{DomRequest, RequestQueue};
 use crate::webview::element::Element;
@@ -86,11 +86,14 @@ impl Dom {
             waker: embed.waker.clone(),
         });
         embed.lifecycle.update(LifecycleUpdate::Mounted);
-        let _host = HostScope::enter(host.clone());
         let cap = NEXT_FRAME_CAPABILITY.fetch_add(1, Ordering::AcqRel);
 
         Self {
-            page: Rc::new(RefCell::new(PageDom::mount(component, instance))),
+            page: Rc::new(RefCell::new(PageDom::mount_with_host(
+                component,
+                instance,
+                HostBinding(host.clone()),
+            ))),
             host,
             reactor,
             waker: embed.waker.clone(),
@@ -165,8 +168,8 @@ impl Dom {
         self.host.clear_listeners();
         self.lifecycle.update(LifecycleUpdate::ListenersCleared);
         let _reactor = self.reactor.enter();
-        let _host = HostScope::enter(self.host.clone());
-        *self.page.borrow_mut() = PageDom::mount(component, instance);
+        *self.page.borrow_mut() =
+            PageDom::mount_with_host(component, instance, HostBinding(self.host.clone()));
         self.ready_requested.set(false);
         self.pending_instance.borrow_mut().take();
         self.deferred_events.borrow_mut().clear();
@@ -181,7 +184,6 @@ impl Dom {
         self.clear_transient_requests();
         self.deferred_events.borrow_mut().clear();
         let _reactor = self.reactor.enter();
-        let _host = HostScope::enter(self.host.clone());
         if let Ok(mut page) = self.page.try_borrow_mut() {
             self.pending_instance.borrow_mut().take();
             page.update_instance(instance);
@@ -226,7 +228,6 @@ impl Dom {
     }
 
     fn page_flushed(&self) {
-        let _host = HostScope::enter(self.host.clone());
         if let Ok(mut page) = self.page.try_borrow_mut() {
             page.flushed();
         }
@@ -234,7 +235,6 @@ impl Dom {
 
     fn next_batch(&self) -> Option<Vec<u8>> {
         let _reactor = self.reactor.enter();
-        let _host = HostScope::enter(self.host.clone());
         let mut page = self.page.try_borrow_mut().ok()?;
         if let Some(instance) = self.pending_instance.borrow_mut().take() {
             page.update_instance(instance);
@@ -256,7 +256,6 @@ impl Dom {
 
     fn rebuild_batch(&self) -> Vec<u8> {
         let _reactor = self.reactor.enter();
-        let _host = HostScope::enter(self.host.clone());
         self.reads.clear();
         *self.selection.borrow_mut() = EventSelection::default();
         let mut page = self.page.borrow_mut();
@@ -490,7 +489,6 @@ impl Dom {
     fn handle_event(&self, event: EventRequest, selection: EventSelection) -> EventOutcome {
         let event = dioxus_html::HtmlEvent::from(event);
         let _reactor = self.reactor.enter();
-        let _host = HostScope::enter(self.host.clone());
         let Ok(mut page) = self.page.try_borrow_mut() else {
             warn!("vmux_page: an event arrived while the page was rendering");
             return EventOutcome::unreadable();

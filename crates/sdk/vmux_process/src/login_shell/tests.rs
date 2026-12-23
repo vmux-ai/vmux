@@ -115,7 +115,11 @@ impl CaptureFixture {
 fn oversized_pty_output_is_refused_and_the_owned_child_is_reaped() {
     let mut fixture = CaptureFixture::new("flood-shell", "exec head -c 2097152 /dev/zero");
     assert!(
-        LoginShellEnvironment::capture_via_pty(fixture.paths().shell.to_str().unwrap()).is_none()
+        LoginShellEnvironment::capture_via_pty(
+            fixture.paths().shell.to_str().unwrap(),
+            &CancelToken::none()
+        )
+        .is_none()
     );
     let pid = fixture.process();
     assert_eq!(
@@ -132,7 +136,9 @@ fn configuration_probe_cancellation_drains_and_reaps_before_capture() {
     let runtime = vmux_job::BlockingRuntime::default();
     let shell = fixture.paths().shell.to_string_lossy().into_owned();
     let mut task = runtime
-        .spawn_process(None, move || LoginShellEnvironment::capture_via_pty(&shell))
+        .spawn_process_with_cancel(None, move |cancel| {
+            LoginShellEnvironment::capture_via_pty(&shell, &cancel)
+        })
         .unwrap();
     let pid = fixture.process();
     task.cancel();
@@ -178,7 +184,7 @@ fn canceled_initial_capture_does_not_poison_later_native_cache_reads() {
     let shell = blocked.paths().shell.to_string_lossy().into_owned();
     let runtime = vmux_job::BlockingRuntime::default();
     let mut task = runtime
-        .spawn_process(None, move || captured.get(&shell).to_vec())
+        .spawn_process_with_cancel(None, move |cancel| captured.get(&shell, &cancel).to_vec())
         .unwrap();
     let pid = blocked.process();
     task.cancel();
@@ -206,11 +212,17 @@ fn canceled_initial_capture_does_not_poison_later_native_cache_reads() {
     );
     let expected = [("VMUX_CAPTURE_FIXTURE".to_string(), "retained".to_string())];
     assert_eq!(
-        cache.get(successful.paths().shell.to_str().unwrap()),
+        cache.get(
+            successful.paths().shell.to_str().unwrap(),
+            &CancelToken::none(),
+        ),
         expected
     );
     assert_eq!(
-        cache.get(blocked.paths().shell.to_str().unwrap()),
+        cache.get(
+            blocked.paths().shell.to_str().unwrap(),
+            &CancelToken::none(),
+        ),
         expected,
         "a successful snapshot stays cached"
     );
@@ -239,7 +251,10 @@ fn pty_capture_retains_sparse_environment_output_until_stream_completion() {
         ),
     );
     assert_eq!(
-        LoginShellEnvironment::capture_via_pty(fixture.paths().shell.to_str().unwrap()),
+        LoginShellEnvironment::capture_via_pty(
+            fixture.paths().shell.to_str().unwrap(),
+            &CancelToken::none(),
+        ),
         Some(vec![("VMUX_CAPTURE_FIXTURE".into(), "delayed".into())])
     );
 }

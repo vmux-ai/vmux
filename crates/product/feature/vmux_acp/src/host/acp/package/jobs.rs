@@ -7,7 +7,7 @@ pub(crate) use vmux_artifact::temporary::{
     CloseTemporary as CloseStaging, CreateTemporary as CreateStaging,
     TemporaryDirectory as Staging, TemporaryTransfer as StagingTransfer,
 };
-use vmux_job::{BlockingCancellation, Job};
+use vmux_job::{CancelToken, Job};
 
 #[derive(Clone)]
 pub(crate) struct Exists {
@@ -17,8 +17,8 @@ pub(crate) struct Exists {
 impl Job for Exists {
     type Output = Result<FileExists, String>;
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("ACP file observation canceled".into());
         }
         match std::fs::metadata(self.path) {

@@ -1,14 +1,33 @@
-use std::cell::RefCell;
 use std::fmt;
 use std::ops::Deref;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Weak, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::task::Waker;
 
 use bevy_ecs::prelude::Resource;
 
 type Work = Box<dyn FnOnce() + Send + 'static>;
+
+#[derive(Clone, Default)]
+pub struct CancelToken(Option<Arc<AtomicBool>>);
+
+impl CancelToken {
+    pub fn none() -> Self {
+        Self(None)
+    }
+
+    pub fn is_canceled(&self) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|canceled| canceled.load(Ordering::Acquire))
+    }
+
+    pub fn checker(&self) -> impl Fn() -> bool + Send + Sync + Clone + 'static {
+        let token = self.clone();
+        move || token.is_canceled()
+    }
+}
 
 pub struct BlockingPools {
     short: BlockingPool,
@@ -33,10 +52,19 @@ impl BlockingPools {
         wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
     ) -> Result<BlockingTask<T>, SpawnError> {
+        self.try_spawn_with_cancel(lane, wake, move |_| run())
+    }
+
+    pub fn try_spawn_with_cancel<T: Send + 'static>(
+        &self,
+        lane: Lane,
+        wake: Option<Waker>,
+        run: impl FnOnce(CancelToken) -> T + Send + 'static,
+    ) -> Result<BlockingTask<T>, SpawnError> {
         match lane {
-            Lane::Short => self.short.try_spawn(wake, run),
-            Lane::Long => self.long.try_spawn(wake, run),
-            Lane::Process => self.process.try_spawn(wake, run),
+            Lane::Short => self.short.try_spawn_with_cancel(wake, run),
+            Lane::Long => self.long.try_spawn_with_cancel(wake, run),
+            Lane::Process => self.process.try_spawn_with_cancel(wake, run),
         }
     }
 
@@ -61,7 +89,15 @@ impl BlockingPools {
         wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
     ) -> Result<BlockingTask<T>, SpawnError> {
-        self.process.enqueue(wake, run, true)
+        self.process.try_spawn(wake, run)
+    }
+
+    pub fn spawn_process_with_cancel<T: Send + 'static>(
+        &self,
+        wake: Option<Waker>,
+        run: impl FnOnce(CancelToken) -> T + Send + 'static,
+    ) -> Result<BlockingTask<T>, SpawnError> {
+        self.process.try_spawn_with_cancel(wake, run)
     }
 }
 
@@ -112,28 +148,16 @@ impl BlockingPool {
         let receiver = Arc::new(Mutex::new(receiver));
         let mut running = 0;
         for index in 0..workers {
-            let receiver = Arc::clone(&receiver);
-            let capacity_wake = Arc::clone(&capacity_wake);
-            let name = format!("{name}-{index}");
-            if std::thread::Builder::new()
-                .name(name)
+            let (receiver, capacity_wake) = (Arc::clone(&receiver), Arc::clone(&capacity_wake));
+            let spawned = std::thread::Builder::new()
+                .name(format!("{name}-{index}"))
                 .spawn(move || {
-                    loop {
-                        let work = {
-                            let Ok(receiver) = receiver.lock() else {
-                                return;
-                            };
-                            receiver.recv()
-                        };
-                        let Ok(work) = work else {
-                            return;
-                        };
+                    while let Some(work) = receiver.lock().ok().and_then(|rx| rx.recv().ok()) {
                         capacity_wake.notify();
                         work();
                     }
-                })
-                .is_ok()
-            {
+                });
+            if spawned.is_ok() {
                 running += 1;
             }
         }
@@ -148,7 +172,7 @@ impl BlockingPool {
         wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
     ) -> Option<BlockingTask<T>> {
-        self.enqueue(wake, run, false).ok()
+        self.enqueue(wake, move |_| run(), false).ok()
     }
 
     pub fn try_spawn<T: Send + 'static>(
@@ -156,43 +180,48 @@ impl BlockingPool {
         wake: Option<Waker>,
         run: impl FnOnce() -> T + Send + 'static,
     ) -> Result<BlockingTask<T>, SpawnError> {
+        self.enqueue(wake, move |_| run(), true)
+    }
+
+    pub fn try_spawn_with_cancel<T: Send + 'static>(
+        &self,
+        wake: Option<Waker>,
+        run: impl FnOnce(CancelToken) -> T + Send + 'static,
+    ) -> Result<BlockingTask<T>, SpawnError> {
         self.enqueue(wake, run, true)
     }
 
     fn enqueue<T: Send + 'static>(
         &self,
         wake: Option<Waker>,
-        run: impl FnOnce() -> T + Send + 'static,
+        run: impl FnOnce(CancelToken) -> T + Send + 'static,
         notify_on_full: bool,
     ) -> Result<BlockingTask<T>, SpawnError> {
         let sender = self.sender.as_ref().ok_or(SpawnError::Unavailable)?;
-        let retry_wake = if notify_on_full { wake.clone() } else { None };
+        let retry_wake = notify_on_full.then(|| wake.clone()).flatten();
         let state = Arc::new(Mutex::new(None));
-        let output = Arc::clone(&state);
         let canceled = Arc::new(AtomicBool::new(false));
-        let worker_canceled = Arc::clone(&canceled);
         let finished = Arc::new(AtomicBool::new(false));
-        let worker_finished = Arc::clone(&finished);
+        let (output, worker_canceled, worker_finished) = (
+            Arc::clone(&state),
+            Arc::clone(&canceled),
+            Arc::clone(&finished),
+        );
         let work = Box::new(move || {
-            let completion = TaskCompletion {
+            let _completion = TaskCompletion {
                 finished: worker_finished,
                 wake: CompletionWake(wake),
             };
             if worker_canceled.load(Ordering::Acquire) {
-                drop(run);
                 return;
             }
-            let previous = BlockingCancellation::replace_slot(Some(Arc::clone(&worker_canceled)));
-            let scope = CancellationScope { previous };
-            let result = catch_unwind(AssertUnwindSafe(run));
-            drop(scope);
-            match output.lock() {
-                Ok(mut output) if !worker_canceled.load(Ordering::Acquire) => {
-                    *output = Some(result);
-                }
-                _ => drop(result),
+            let token = CancelToken(Some(Arc::clone(&worker_canceled)));
+            let result = catch_unwind(AssertUnwindSafe(move || run(token)));
+            if let Ok(mut slot) = output.lock()
+                && !worker_canceled.load(Ordering::Acquire)
+            {
+                *slot = Some(result);
             }
-            drop(completion);
         });
         self.capacity_wake.send(sender, work, retry_wake)?;
         Ok(BlockingTask {
@@ -289,152 +318,6 @@ impl Drop for TaskCompletion {
     fn drop(&mut self) {
         self.finished.store(true, Ordering::Release);
         drop(CompletionWake(self.wake.0.take()));
-    }
-}
-
-pub struct BlockingCancellation;
-
-impl BlockingCancellation {
-    fn with_slot<R>(f: impl FnOnce(&mut Option<Arc<AtomicBool>>) -> R) -> R {
-        thread_local! {
-            static CANCELLATION: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
-        }
-        CANCELLATION.with(|current| f(&mut current.borrow_mut()))
-    }
-
-    fn replace_slot(next: Option<Arc<AtomicBool>>) -> Option<Arc<AtomicBool>> {
-        Self::with_slot(|slot| match next {
-            Some(value) => slot.replace(value),
-            None => slot.take(),
-        })
-    }
-
-    pub fn canceled() -> bool {
-        let canceled = Self::with_slot(|current| {
-            current
-                .as_ref()
-                .is_some_and(|canceled| canceled.load(Ordering::Acquire))
-        });
-        if !canceled {
-            return false;
-        }
-        CancellationGroup::with_slot(|current| {
-            current.as_ref().is_none_or(CancellationGroup::all_canceled)
-        })
-    }
-
-    pub fn without<T>(run: impl FnOnce() -> T) -> T {
-        let previous = Self::replace_slot(None);
-        let scope = CancellationScope { previous };
-        let output = run();
-        drop(scope);
-        output
-    }
-}
-
-#[derive(Clone, Default)]
-pub struct CancellationGroup(Arc<Mutex<Vec<Weak<AtomicBool>>>>);
-
-impl CancellationGroup {
-    fn with_slot<R>(f: impl FnOnce(&mut Option<CancellationGroup>) -> R) -> R {
-        thread_local! {
-            static CANCELLATION_GROUP: RefCell<Option<CancellationGroup>> =
-                const { RefCell::new(None) };
-        }
-        CANCELLATION_GROUP.with(|current| f(&mut current.borrow_mut()))
-    }
-
-    pub fn join(&self) -> CancellationParticipant {
-        let canceled = BlockingCancellation::with_slot(|current| current.clone());
-        let (member, _keep_alive) = match canceled {
-            Some(flag) => (Arc::downgrade(&flag), None),
-            None => {
-                let flag = Arc::new(AtomicBool::new(false));
-                (Arc::downgrade(&flag), Some(flag))
-            }
-        };
-        if let Ok(mut members) = self.0.lock() {
-            members.push(member.clone());
-        }
-        CancellationParticipant {
-            guard: ParticipantGuard {
-                group: self.clone(),
-                member: Some(member),
-                _keep_alive,
-            },
-        }
-    }
-
-    fn all_canceled(&self) -> bool {
-        let Ok(mut members) = self.0.lock() else {
-            return true;
-        };
-        members.retain(|member| member.strong_count() > 0);
-        members.iter().all(|member| {
-            member
-                .upgrade()
-                .is_none_or(|canceled| canceled.load(Ordering::Acquire))
-        })
-    }
-}
-
-struct ParticipantGuard {
-    group: CancellationGroup,
-    member: Option<Weak<AtomicBool>>,
-    _keep_alive: Option<Arc<AtomicBool>>,
-}
-
-impl Drop for ParticipantGuard {
-    fn drop(&mut self) {
-        let Some(member) = &self.member else {
-            return;
-        };
-        if let Ok(mut members) = self.group.0.lock()
-            && let Some(index) = members
-                .iter()
-                .position(|candidate| Weak::ptr_eq(candidate, member))
-        {
-            members.swap_remove(index);
-        }
-    }
-}
-
-pub struct CancellationParticipant {
-    guard: ParticipantGuard,
-}
-
-impl CancellationParticipant {
-    pub fn run<T>(&self, run: impl FnOnce() -> T) -> T {
-        let previous =
-            CancellationGroup::with_slot(|current| current.replace(self.guard.group.clone()));
-        let scope = CancellationGroupScope { previous };
-        let output = run();
-        drop(scope);
-        output
-    }
-}
-
-struct CancellationGroupScope {
-    previous: Option<CancellationGroup>,
-}
-
-impl Drop for CancellationGroupScope {
-    fn drop(&mut self) {
-        CancellationGroup::with_slot(|current| {
-            *current = self.previous.take();
-        });
-    }
-}
-
-struct CancellationScope {
-    previous: Option<Arc<AtomicBool>>,
-}
-
-impl Drop for CancellationScope {
-    fn drop(&mut self) {
-        BlockingCancellation::with_slot(|current| {
-            *current = self.previous.take();
-        });
     }
 }
 

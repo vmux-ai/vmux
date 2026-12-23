@@ -39,9 +39,6 @@ impl ReviewDiffDocument {
             None => None,
         };
         for entry in &self.entries[start..end] {
-            if vmux_job::blocking::BlockingCancellation::canceled() {
-                return Err(GitError("git command canceled".to_string()));
-            }
             let path = self
                 .paths
                 .get(entry.path as usize)

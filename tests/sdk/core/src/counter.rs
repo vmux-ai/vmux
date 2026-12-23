@@ -1,6 +1,10 @@
+use std::sync::OnceLock;
+
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_app::manifest::{FeatureManifestOwner, FeatureManifestSource, FeaturePlugin};
+use vmux_app::manifest::{
+    FeatureManifest, FeatureManifestOwner, FeatureManifestSource, FeaturePlugin,
+};
 
 pub struct NativePlugin;
 
@@ -18,6 +22,11 @@ struct Native;
 impl FeatureManifestSource for Native {
     const SOURCE: &'static str =
         r#"(metadata: Some((id: "native.count", version: "1.0.0", provides: ["native.count"])))"#;
+
+    fn cache() -> &'static OnceLock<FeatureManifest> {
+        static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
+        &CACHE
+    }
 }
 
 #[vmux_api::ui_event]

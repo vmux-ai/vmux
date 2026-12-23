@@ -45,17 +45,20 @@ impl DownloadJob {
 impl Job for DownloadJob {
     type Output = Result<DownloadedInstall, String>;
 
-    fn run(self) -> Self::Output {
-        self.install.download(|received, total| {
-            if self
-                .progress
-                .try_send(DownloadProgress { received, total })
-                .is_ok()
-                && let Some(wake) = &self.wake
-            {
-                wake.wake_by_ref();
-            }
-        })
+    fn run_with_cancel(self, cancel: &vmux_job::CancelToken) -> Self::Output {
+        self.install.download(
+            |received, total| {
+                if self
+                    .progress
+                    .try_send(DownloadProgress { received, total })
+                    .is_ok()
+                    && let Some(wake) = &self.wake
+                {
+                    wake.wake_by_ref();
+                }
+            },
+            cancel,
+        )
     }
 
     fn lane(&self) -> vmux_job::blocking::Lane {

@@ -85,6 +85,7 @@ impl Group {
         &mut self,
         child: &mut Child,
         kill_stragglers: bool,
+        cancel: &vmux_job::CancelToken,
     ) -> io::Result<ExitStatus> {
         loop {
             if Host::child_exited(child.id())? {
@@ -95,8 +96,7 @@ impl Group {
                 }
                 return child.wait();
             }
-            if Host::check_signal().is_err() || vmux_job::blocking::BlockingCancellation::canceled()
-            {
+            if Host::check_signal().is_err() || cancel.is_canceled() {
                 self.terminate_and_disarm();
                 return child.wait();
             }
@@ -158,7 +158,9 @@ mod tests {
             .unwrap();
         let pid = child.id();
         let mut group = Host::track_signal_group(pid);
-        let status = group.wait(&mut child, true).unwrap();
+        let status = group
+            .wait(&mut child, true, &vmux_job::CancelToken::none())
+            .unwrap();
         assert!(status.success());
         assert!(!group.guard.armed);
         assert!(group.guard.slot.is_none());

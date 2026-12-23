@@ -2,9 +2,9 @@ use bevy_app::{App, PostUpdate};
 use bevy_ecs::prelude::*;
 use vmux_app::ecs::{
     AtGeneration, Dirty, DirtyPlugin, DirtySet, Generation, GenerationMut, GenerationOps,
-    GenerationPlugin, GlobalSequence, LeaseGranted, LeaseMode, LeasePlugin,
-    LeaseRequest, Operation, OperationState, OperationTarget, SelectRequest, Selected,
-    SelectionPlugin, SequenceCounter, SequenceCounterMut, Stale,
+    GenerationPlugin, GlobalSequence, LeaseGranted, LeaseMode, LeasePlugin, LeaseRequest,
+    Operation, OperationState, OperationTarget, SelectRequest, Selected, SelectionPlugin,
+    SequenceCounter, SequenceCounterMut, Stale,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -138,12 +138,8 @@ fn sdk_consumer_generation_sequences_and_stale_work_guarding_cancel_outdated_ope
     .next();
     assert_eq!(seq, 100);
 
-    let snapshot = GenerationOps(
-        *app.world()
-            .get::<Generation<DocumentEpoch>>(owner)
-            .unwrap(),
-    )
-    .snapshot();
+    let snapshot =
+        GenerationOps(*app.world().get::<Generation<DocumentEpoch>>(owner).unwrap()).snapshot();
     assert_eq!(snapshot, AtGeneration::<DocumentEpoch>::new(1));
 
     let child_work = app
@@ -164,7 +160,11 @@ fn sdk_consumer_generation_sequences_and_stale_work_guarding_cancel_outdated_ope
         .id();
 
     app.update();
-    assert!(app.world().get::<Stale<DocumentEpoch>>(child_work).is_none());
+    assert!(
+        app.world()
+            .get::<Stale<DocumentEpoch>>(child_work)
+            .is_none()
+    );
     assert!(
         app.world()
             .get::<Stale<DocumentEpoch>>(targeted_work)
@@ -180,7 +180,11 @@ fn sdk_consumer_generation_sequences_and_stale_work_guarding_cancel_outdated_ope
     .advance();
     app.update();
 
-    assert!(app.world().get::<Stale<DocumentEpoch>>(child_work).is_some());
+    assert!(
+        app.world()
+            .get::<Stale<DocumentEpoch>>(child_work)
+            .is_some()
+    );
     assert_eq!(
         app.world().get::<OperationState>(child_work),
         Some(&OperationState::Canceled)

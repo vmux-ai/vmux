@@ -3,11 +3,12 @@ use std::ffi::c_void;
 use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::message::{Message, MessageReader};
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::NonSendMut;
+use bevy_ecs::system::{NonSendMut, Res};
 #[cfg(target_os = "ios")]
 use dioxus::mobile::tao::platform::ios::WindowExtIOS;
 #[cfg(target_os = "ios")]
 use dioxus::mobile::wry::WebViewExtIOS;
+use vmux_ecs::channel::{AsyncChannelPlugin, ChannelSet, MessageSender};
 use vmux_remote::client::{InvalidateSet, RuntimeHandle, SessionClosed, SessionOpened};
 
 pub(crate) struct MobileTransitionPlugin;
@@ -16,8 +17,10 @@ impl BevyPlugin for MobileTransitionPlugin {
     fn build(&self, app: &mut App) {
         app.init_non_send::<platform::SheetHost>()
             .add_message::<SheetRootInstalled>()
-            .add_message::<SheetDismissDue>()
-            .add_message::<SheetDismissCompleted>()
+            .add_plugins((
+                AsyncChannelPlugin::message::<SheetDismissDue>(),
+                AsyncChannelPlugin::message::<SheetDismissCompleted>(),
+            ))
             .add_systems(
                 PreUpdate,
                 (
@@ -28,6 +31,7 @@ impl BevyPlugin for MobileTransitionPlugin {
                     open_sheet,
                 )
                     .chain()
+                    .after(ChannelSet::Drain)
                     .after(InvalidateSet),
             );
     }
@@ -102,9 +106,10 @@ fn install_sheet(
 fn dismiss_sheet(
     mut host: NonSendMut<platform::SheetHost>,
     mut due: MessageReader<SheetDismissDue>,
+    completed_sender: Res<MessageSender<SheetDismissCompleted>>,
 ) {
     for event in due.read() {
-        host.dismiss(event.0);
+        host.dismiss(event.0, &completed_sender);
     }
 }
 
@@ -126,9 +131,11 @@ fn open_sheet(mut host: NonSendMut<platform::SheetHost>, mut opened: MessageRead
 fn close_sheet(
     mut host: NonSendMut<platform::SheetHost>,
     mut closed: MessageReader<SessionClosed>,
+    due_sender: Res<MessageSender<SheetDismissDue>>,
+    completed_sender: Res<MessageSender<SheetDismissCompleted>>,
 ) {
     if closed.read().count() > 0 {
-        host.close();
+        host.close(&due_sender, &completed_sender);
     }
 }
 
@@ -145,7 +152,7 @@ mod platform {
         UIModalPresentationStyle, UIModalTransitionStyle, UIView, UIViewAutoresizing,
         UIViewController,
     };
-    use vmux_remote::client::RuntimeHandle;
+    use vmux_ecs::channel::MessageSender;
 
     use super::{SheetDismissCompleted, SheetDismissDue};
 
@@ -227,7 +234,11 @@ mod platform {
                 .presentViewController_animated_completion(&modal, true, None);
         }
 
-        fn close(&mut self) {
+        fn close(
+            &mut self,
+            due_sender: &MessageSender<SheetDismissDue>,
+            completed_sender: &MessageSender<SheetDismissCompleted>,
+        ) {
             if self.closing.is_some() {
                 self.reopen_after_close = false;
                 return;
@@ -241,19 +252,22 @@ mod platform {
             self.closing = Some((modal, generation));
             self.reopen_after_close = false;
             let when = DispatchTime::NOW.time(DISMISS_DELAY_NS);
+            let sender = due_sender.0.clone();
             if DispatchQueue::main()
                 .after(when, move || {
-                    let runtime = RuntimeHandle::ui();
-                    runtime.send(SheetDismissDue(generation));
-                    runtime.update();
+                    let _ = sender.send(SheetDismissDue(generation));
                 })
                 .is_err()
             {
-                self.dismiss(generation);
+                self.dismiss(generation, completed_sender);
             }
         }
 
-        fn dismiss(&mut self, generation: u64) {
+        fn dismiss(
+            &mut self,
+            generation: u64,
+            completed_sender: &MessageSender<SheetDismissCompleted>,
+        ) {
             let Some((modal, current)) = self.closing.as_ref() else {
                 return;
             };
@@ -265,10 +279,9 @@ mod platform {
                 self.finish(generation);
                 return;
             }
+            let sender = completed_sender.0.clone();
             let completion = RcBlock::new(move || {
-                let runtime = RuntimeHandle::ui();
-                runtime.send(SheetDismissCompleted(generation));
-                runtime.update();
+                let _ = sender.send(SheetDismissCompleted(generation));
             });
             modal.dismissViewControllerAnimated_completion(true, Some(&completion));
         }
@@ -335,15 +348,23 @@ mod platform {
             }
         }
 
-        pub(super) fn close(&mut self) {
+        pub(super) fn close(
+            &mut self,
+            due_sender: &MessageSender<SheetDismissDue>,
+            completed_sender: &MessageSender<SheetDismissCompleted>,
+        ) {
             if let Some(sheet) = self.sheet.as_mut() {
-                sheet.close();
+                sheet.close(due_sender, completed_sender);
             }
         }
 
-        pub(super) fn dismiss(&mut self, generation: u64) {
+        pub(super) fn dismiss(
+            &mut self,
+            generation: u64,
+            completed_sender: &MessageSender<SheetDismissCompleted>,
+        ) {
             if let Some(sheet) = self.sheet.as_mut() {
-                sheet.dismiss(generation);
+                sheet.dismiss(generation, completed_sender);
             }
         }
 
@@ -358,6 +379,10 @@ mod platform {
 #[cfg(not(target_os = "ios"))]
 mod platform {
     use std::ffi::c_void;
+
+    use vmux_ecs::channel::MessageSender;
+
+    use super::{SheetDismissCompleted, SheetDismissDue};
 
     #[derive(Default)]
     pub(super) struct SheetHost(());
@@ -374,9 +399,19 @@ mod platform {
 
         pub(super) fn open(&mut self) {}
 
-        pub(super) fn close(&mut self) {}
+        pub(super) fn close(
+            &mut self,
+            _due_sender: &MessageSender<SheetDismissDue>,
+            _completed_sender: &MessageSender<SheetDismissCompleted>,
+        ) {
+        }
 
-        pub(super) fn dismiss(&mut self, _generation: u64) {}
+        pub(super) fn dismiss(
+            &mut self,
+            _generation: u64,
+            _completed_sender: &MessageSender<SheetDismissCompleted>,
+        ) {
+        }
 
         pub(super) fn finish(&mut self, _generation: u64) {}
     }

@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use bevy_ecs::prelude::Component;
-use vmux_job::Job;
 use vmux_job::blocking::Lane;
+use vmux_job::{CancelToken, Job};
 
 use crate::execution::Failure;
 use crate::storage_runtime::jobs::{Done, StorageJob};
@@ -25,8 +25,8 @@ impl Job for Rename {
         Lane::Process
     }
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Layout reset canceled"));
         }
         std::fs::rename(self.source, self.destination)
@@ -50,7 +50,7 @@ impl<J: StorageJob> Job for Scoped<J> {
         self.0.lane()
     }
 
-    fn run(self) -> Self::Output {
-        self.0.run()
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        self.0.run_with_cancel(cancel)
     }
 }

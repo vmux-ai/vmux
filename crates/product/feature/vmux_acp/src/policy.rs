@@ -78,6 +78,12 @@ mod tests {
 
     impl FeatureManifestSource for ForeignFeature {
         const SOURCE: &'static str = "(policies: Some((unrelated: true)))";
+
+        fn cache() -> &'static std::sync::OnceLock<vmux_feature::manifest::FeatureManifest> {
+            static CACHE: std::sync::OnceLock<vmux_feature::manifest::FeatureManifest> =
+                std::sync::OnceLock::new();
+            &CACHE
+        }
     }
 
     #[test]

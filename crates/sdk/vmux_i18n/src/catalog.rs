@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{OnceLock, RwLock};
 
+use crate::cache::BundleCache;
 use crate::candidates::LocaleCandidates;
 use crate::{DEFAULT_LOCALE, Locale};
 
@@ -29,6 +30,7 @@ pub(crate) struct CatalogState {
     current_gen: AtomicU64,
     external_gen: AtomicU64,
     external: RwLock<HashMap<String, (u64, String)>>,
+    cache: RwLock<BundleCache>,
 }
 
 impl CatalogState {
@@ -39,7 +41,24 @@ impl CatalogState {
             current_gen: AtomicU64::new(0),
             external_gen: AtomicU64::new(0),
             external: RwLock::new(HashMap::new()),
+            cache: RwLock::new(BundleCache::default()),
         })
+    }
+
+    pub(crate) fn with_cache_read<R>(&self, f: impl FnOnce(&BundleCache) -> R) -> R {
+        let guard = self
+            .cache
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        f(&guard)
+    }
+
+    pub(crate) fn with_cache_write<R>(&self, f: impl FnOnce(&mut BundleCache) -> R) -> R {
+        let mut guard = self
+            .cache
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        f(&mut guard)
     }
 
     pub(crate) fn preferred() -> Locale {

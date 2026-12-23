@@ -124,6 +124,8 @@ mod present;
 #[cfg(feature = "host")]
 mod schedule;
 #[cfg(feature = "host")]
+mod scheme_proxy;
+#[cfg(feature = "host")]
 mod scroll;
 #[cfg(feature = "host")]
 mod settings;
@@ -231,6 +233,7 @@ impl bevy::prelude::Plugin for BrowserPlugin {
             BrowserToolPlugin,
             native_history::NativeHistoryPlugin,
             platform::BrowserPlatformPlugin,
+            scheme_proxy::SchemeProxyPlugin,
         ));
         for authority in BridgeOrigin::BUILTIN {
             app.world_mut().spawn(BridgeOrigin(authority));

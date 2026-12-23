@@ -198,7 +198,7 @@ mod tests {
     use vmux_api::{BinEvent, UiStateFrame};
     use vmux_ecs::event::{NoteBlockKind, NoteInline};
     use vmux_ui::hooks::EventListenerError;
-    use vmux_ui::transport::{BytesListener, HostScope, PageHost, TextOffsetAnswer};
+    use vmux_ui::transport::{BytesListener, HostBinding, PageHost, TextOffsetAnswer};
 
     #[derive(Default)]
     struct NoteHost {
@@ -323,9 +323,9 @@ mod tests {
         dioxus::html::set_event_converter(Box::new(dioxus::html::SerializedHtmlEventConverter));
         let host = Rc::new(NoteHost::default());
         host.section.set(10);
-        let _host = HostScope::enter(host.clone());
         let probe = NavigationProbe::default();
         let mut dom = VirtualDom::new(OutlineNote);
+        dom.provide_root_context(HostBinding(host.clone()));
         dom.provide_root_context(probe.clone());
         let initial = dom.rebuild_to_vec();
         let mut scroll = None;

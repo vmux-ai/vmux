@@ -29,10 +29,7 @@ impl Highlighter {
         {
             let mut state = FileHighlightState::new(FileHighlightState::syntax(path));
             let mut lines = Vec::new();
-            for (index, line) in LinesWithEndings::from(content).enumerate() {
-                if index % 256 == 0 && vmux_job::blocking::BlockingCancellation::canceled() {
-                    break;
-                }
+            for line in LinesWithEndings::from(content) {
                 lines.push(state.highlight_line(line));
             }
             lines
@@ -41,10 +38,7 @@ impl Highlighter {
         {
             let _ = path;
             let mut lines = Vec::new();
-            for (index, line) in content.split_inclusive('\n').enumerate() {
-                if index % 256 == 0 && vmux_job::blocking::BlockingCancellation::canceled() {
-                    break;
-                }
+            for line in content.split_inclusive('\n') {
                 lines.push(FileHighlight::plain_line(line));
             }
             lines
@@ -73,6 +67,7 @@ pub(crate) struct FileHighlight {
     lines: Vec<Vec<StyledSpan>>,
     #[cfg(feature = "syntaxes")]
     state: Option<FileHighlightState>,
+    cancel: vmux_job::blocking::CancelToken,
     #[cfg(test)]
     highlighted_lines: usize,
 }
@@ -166,9 +161,16 @@ impl FileHighlight {
             lines: Vec::new(),
             #[cfg(feature = "syntaxes")]
             state: None,
+            cancel: vmux_job::blocking::CancelToken::none(),
             #[cfg(test)]
             highlighted_lines: 0,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_cancel(mut self, cancel: vmux_job::blocking::CancelToken) -> Self {
+        self.cancel = cancel;
+        self
     }
 
     #[cfg(test)]
@@ -195,7 +197,7 @@ impl FileHighlight {
             .as_mut()
             .expect("the file syntax state is initialized");
         while self.lines.len() < number as usize && self.offset < self.content.len() {
-            if vmux_job::blocking::BlockingCancellation::canceled() {
+            if self.cancel.is_canceled() {
                 return Err(super::repository::GitError(
                     "git command canceled".to_string(),
                 ));
@@ -283,10 +285,12 @@ mod tests {
         let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel(1);
         let (resume_tx, resume_rx) = std::sync::mpsc::sync_channel(1);
         let (done_tx, done_rx) = std::sync::mpsc::sync_channel(1);
-        let task = crate::GitRuntimeOps(&runtime)
-            .spawn(None, move || {
+        let task = runtime
+            .interactive
+            .try_spawn_with_cancel(None, move |cancel| {
                 let mut highlight =
-                    FileHighlight::new("line\nline\n".to_string(), Path::new("file.txt"));
+                    FileHighlight::new("line\nline\n".to_string(), Path::new("file.txt"))
+                        .with_cancel(cancel);
                 highlight.line(1).unwrap();
                 ready_tx.send(()).unwrap();
                 resume_rx.recv().unwrap();

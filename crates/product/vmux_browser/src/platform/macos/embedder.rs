@@ -18,9 +18,8 @@ use vmux_page::{
 use vmux_ui::hooks::EventListenerError;
 
 use super::simulator_frame::{SimulatorFramePool, SimulatorFrameProxy, SimulatorFrameRequest};
-use crate::platform::SchemeProxy;
-use crate::platform::favicon::{FaviconProxyRequest, FaviconProxySender};
-use crate::platform::map_tile::{MapTileProxySender, MapTileRequest};
+use crate::scheme_proxy::favicon::{FaviconProxyEnvelope, FaviconProxySender};
+use crate::scheme_proxy::map_tile::{MapTileProxyEnvelope, MapTileProxySender};
 use vmux_webview::mailbox::{
     PageConsoleSender, PageConsoleUpdate, PageLifecycleEnvelope, PageLifecycleSender,
     PageMetadataSender, PageMetadataUpdate,
@@ -374,11 +373,15 @@ impl PageAssets {
 
 impl RendererAssets for PageAssets {
     fn fetch(&self, url: &str, reply: AssetReply) {
-        match FaviconProxyRequest::parse(url) {
+        match FaviconProxyEnvelope::parse(url) {
             Ok(Some(request)) => {
                 if let Some(sender) = &self.favicon {
                     let (tx, rx) = async_channel::bounded::<CefResponse>(1);
-                    request.enqueue(sender, Responser(tx));
+                    FaviconProxyEnvelope {
+                        request,
+                        responser: Responser(tx),
+                    }
+                    .enqueue(sender);
                     RendererWake::wake(&self.waker);
                     Self::forward_response(rx, reply, "favicon proxy");
                 } else {
@@ -393,11 +396,15 @@ impl RendererAssets for PageAssets {
                 return;
             }
         }
-        match MapTileRequest::parse(url) {
+        match MapTileProxyEnvelope::parse(url) {
             Ok(Some(request)) => {
                 if let Some(sender) = &self.map_tile {
                     let (tx, rx) = async_channel::bounded::<CefResponse>(1);
-                    request.enqueue(sender, Responser(tx));
+                    MapTileProxyEnvelope {
+                        request,
+                        responser: Responser(tx),
+                    }
+                    .enqueue(sender);
                     RendererWake::wake(&self.waker);
                     Self::forward_response(rx, reply, "map tile proxy");
                 } else {

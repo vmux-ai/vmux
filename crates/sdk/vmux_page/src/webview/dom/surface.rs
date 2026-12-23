@@ -123,11 +123,9 @@ impl SurfaceHost {
         id: &str,
         payload: &[u8],
     ) -> bool {
-        let host: Rc<dyn PageHost> = self.clone();
         Self::dispatch(
             &self.listeners,
             reactor,
-            &host,
             &self.waker,
             &self.lifecycle,
             id,
@@ -141,11 +139,9 @@ impl SurfaceHost {
         id: &str,
         value: &dyn std::any::Any,
     ) -> bool {
-        let host: Rc<dyn PageHost> = self.clone();
         Self::dispatch(
             &self.typed_listeners,
             reactor,
-            &host,
             &self.waker,
             &self.lifecycle,
             id,
@@ -161,14 +157,12 @@ impl SurfaceHost {
     fn dispatch<L>(
         listeners: &ListenerMap<L>,
         reactor: &tokio::runtime::Handle,
-        host: &Rc<dyn PageHost>,
         waker: &Rc<dyn Wake>,
         lifecycle: &Rc<dyn LifecycleSink>,
         id: &str,
         mut call: impl FnMut(&mut L) -> bool,
     ) -> bool {
         let _reactor = reactor.enter();
-        let _host = vmux_ui::transport::HostScope::enter(host.clone());
         let Ok(mut borrowed) = listeners.try_borrow_mut() else {
             tracing::warn!(
                 "vmux_page: a host emit arrived while the page was registering listeners"

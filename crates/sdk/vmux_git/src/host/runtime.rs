@@ -1,17 +1,13 @@
 use std::task::Waker;
 
 use bevy_ecs::prelude::Resource;
-#[cfg(test)]
-use vmux_job::blocking::BlockingCancellation;
 use vmux_job::blocking::BlockingPool;
 
 pub use vmux_job::blocking::BlockingTask as GitTask;
-#[cfg(test)]
-use vmux_job::blocking::CancellationGroup as GitCancellationGroup;
 
 #[derive(Resource)]
 pub struct GitRuntime {
-    interactive: BlockingPool,
+    pub(crate) interactive: BlockingPool,
     background: BlockingPool,
     operations: BlockingPool,
 }
@@ -132,11 +128,15 @@ mod tests {
         let alias = format!("alias.vmux-wait=!touch {}; sleep 10", marker.display());
         let root = directory.path().to_path_buf();
         let (done_tx, done_rx) = mpsc::sync_channel(1);
-        let task = GitRuntimeOps(&runtime)
-            .spawn(None, move || {
+        let task = runtime
+            .interactive
+            .try_spawn_with_cancel(None, move |cancel| {
                 let started = Instant::now();
-                let result =
-                    super::super::repository::GitCommand::run(&root, &["-c", &alias, "vmux-wait"]);
+                let result = super::super::repository::GitCommand::run_cancellable(
+                    &root,
+                    &["-c", &alias, "vmux-wait"],
+                    &cancel,
+                );
                 done_tx.send((started.elapsed(), result)).unwrap();
             })
             .unwrap();
@@ -149,50 +149,6 @@ mod tests {
         let (elapsed, result) = done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         assert!(elapsed < Duration::from_secs(2));
         assert_eq!(result.unwrap_err().0, "git command canceled");
-    }
-
-    #[test]
-    fn shared_cancellation_waits_for_the_last_participant() {
-        let runtime = GitRuntime::default();
-        let group = GitCancellationGroup::default();
-        let (started_tx, started_rx) = mpsc::sync_channel(2);
-        let (stopped_tx, stopped_rx) = mpsc::sync_channel(0);
-        let leader_group = group.clone();
-        let leader_started = started_tx.clone();
-        let leader_stopped = stopped_tx.clone();
-        let leader = GitRuntimeOps(&runtime)
-            .spawn(None, move || {
-                let leader = leader_group.join();
-                leader.run(|| {
-                    leader_started.send(()).unwrap();
-                    while !BlockingCancellation::canceled() {
-                        std::thread::yield_now();
-                    }
-                    leader_stopped.send(()).unwrap();
-                });
-            })
-            .unwrap();
-        let follower_group = group.clone();
-        let follower = GitRuntimeOps(&runtime)
-            .spawn(None, move || {
-                let follower = follower_group.join();
-                follower.run(|| {
-                    started_tx.send(()).unwrap();
-                    while !BlockingCancellation::canceled() {
-                        std::thread::yield_now();
-                    }
-                    stopped_tx.send(()).unwrap();
-                });
-            })
-            .unwrap();
-        started_rx.recv_timeout(Duration::from_secs(1)).unwrap();
-        started_rx.recv_timeout(Duration::from_secs(1)).unwrap();
-
-        drop(leader);
-        assert!(stopped_rx.recv_timeout(Duration::from_millis(50)).is_err());
-        drop(follower);
-        stopped_rx.recv_timeout(Duration::from_secs(1)).unwrap();
-        stopped_rx.recv_timeout(Duration::from_secs(1)).unwrap();
     }
 
     #[test]

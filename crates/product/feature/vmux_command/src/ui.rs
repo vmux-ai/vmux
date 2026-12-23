@@ -460,7 +460,7 @@ mod tests {
     use vmux_api::command_bar::{CommandBarFocusEffect, CommandBarOpenEvent};
     use vmux_api::{BinEvent, UiStateFrame};
     use vmux_ui::transport::{
-        BytesListener, HostBinding, HostScope, PageHost, event_listener::EventListenerError,
+        BytesListener, HostBinding, PageHost, event_listener::EventListenerError,
     };
 
     #[component]
@@ -533,7 +533,6 @@ mod tests {
     impl FocusPage {
         fn new() -> Self {
             let host = Rc::new(FocusHost::default());
-            let _scope = HostScope::enter(host.clone());
             let mut dom = VirtualDom::new(StartFocusFixture);
             dom.provide_root_context(HostBinding(host.clone()));
             dom.rebuild_in_place();
@@ -543,7 +542,6 @@ mod tests {
         }
 
         fn publish(&mut self, open_id: u64, focus: u64) {
-            let _scope = HostScope::enter(self.host.clone());
             self.host.publish(open_id, focus);
             self.dom.render_immediate_to_vec();
             self.dom.render_immediate_to_vec();
@@ -551,7 +549,6 @@ mod tests {
 
         #[cfg(feature = "host")]
         fn receive(&mut self, bytes: &[u8]) {
-            let _scope = HostScope::enter(self.host.clone());
             self.host.receive(bytes);
             self.dom.render_immediate_to_vec();
             self.dom.render_immediate_to_vec();

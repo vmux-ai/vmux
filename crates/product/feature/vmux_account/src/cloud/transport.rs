@@ -6,7 +6,7 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use vmux_ecs::time::DeadlinePlugin;
 use vmux_job::blocking::Lane;
-use vmux_job::{BlockingCancellation, Job, JobPlugin};
+use vmux_job::{CancelToken, Job, JobPlugin};
 use vmux_transport::SingleWorkerRuntime;
 use vmux_transport::framing::{FrameStream, RoundTripError};
 use vmux_transport::quic::MessageType;
@@ -108,10 +108,10 @@ impl Job for Open {
         Lane::Long
     }
 
-    fn run(self) -> Self::Output {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
         let runtime = Arc::new(SingleWorkerRuntime::new().map_err(|error| error.to_string())?);
         let opened = runtime.block_on(async {
-            let canceled = Cancellation::wait();
+            let canceled = Cancellation(cancel).wait();
             tokio::select! {
                 _ = canceled => Err("account connection canceled".to_string()),
                 result = tokio::time::timeout(Duration::from_secs(10), async {
@@ -155,9 +155,9 @@ impl Job for RoundTrip {
         Lane::Long
     }
 
-    fn run(self) -> Self::Output {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
         self.runtime.block_on(async {
-            let canceled = Cancellation::wait();
+            let canceled = Cancellation(cancel).wait();
             tokio::select! {
                 _ = canceled => Err("account request canceled".to_string()),
                 result = tokio::time::timeout(Duration::from_secs(10), async {
@@ -188,12 +188,12 @@ impl Job for RoundTrip {
     }
 }
 
-struct Cancellation;
+struct Cancellation<'a>(&'a CancelToken);
 
-impl Cancellation {
-    async fn wait() {
+impl Cancellation<'_> {
+    async fn wait(self) {
         loop {
-            if BlockingCancellation::canceled() {
+            if self.0.is_canceled() {
                 return;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;

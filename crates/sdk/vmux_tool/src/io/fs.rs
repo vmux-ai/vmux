@@ -4,7 +4,7 @@ use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::Component;
-use vmux_job::{BlockingCancellation, Job};
+use vmux_job::{CancelToken, Job};
 
 use crate::platform::{Host, ToolPlatform};
 
@@ -17,8 +17,8 @@ pub struct ReadFile {
 impl Job for ReadFile {
     type Output = Result<FileBytes, String>;
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("file read canceled".into());
         }
         let mut options = OpenOptions::new();
@@ -46,7 +46,7 @@ impl Job for ReadFile {
         let mut bytes = Vec::new();
         let mut buffer = [0; 65536];
         loop {
-            if BlockingCancellation::canceled() {
+            if cancel.is_canceled() {
                 return Err("file read canceled".into());
             }
             let read = file.read(&mut buffer).map_err(|error| error.to_string())?;
@@ -77,7 +77,7 @@ pub struct ReadDirectory {
 impl Job for ReadDirectory {
     type Output = Result<DirectoryEntries, String>;
 
-    fn run(self) -> Self::Output {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
         let directory = match std::fs::read_dir(&self.path) {
             Ok(directory) => directory,
             Err(error) if error.kind() == ErrorKind::NotFound => {
@@ -99,7 +99,7 @@ impl Job for ReadDirectory {
         let limit = self.limit.clamp(1, 100_000);
         let mut entries = Vec::new();
         for entry in directory {
-            if BlockingCancellation::canceled() {
+            if cancel.is_canceled() {
                 return Err("directory read canceled".into());
             }
             if entries.len() == limit {
@@ -144,8 +144,8 @@ pub struct WriteFile {
 impl Job for WriteFile {
     type Output = Result<(), String>;
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("file write canceled".into());
         }
         if self.bytes.len() > 64 * 1024 * 1024 {
@@ -167,8 +167,8 @@ pub struct InspectLink {
 impl Job for InspectLink {
     type Output = Result<LinkFacts, String>;
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("link inspection canceled".into());
         }
         let source = vmux_path::PathIdentity::resolve(&self.source)
@@ -223,8 +223,8 @@ pub struct FindExecutable {
 impl Job for FindExecutable {
     type Output = Result<ExecutableFacts, String>;
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("executable lookup canceled".into());
         }
         let path = vmux_path::Executable::find(&self.command).map(vmux_path::Executable::into_path);

@@ -1,10 +1,19 @@
 #![allow(non_snake_case)]
 
-use bevy_app::{App as BevyApp, AppExit, Plugin};
+use std::sync::Arc;
+use std::task::{Wake, Waker};
+
+use bevy_app::{App as BevyApp, AppExit, Plugin, PreUpdate};
+use bevy_ecs::message::{Message, MessageReader};
+use bevy_ecs::schedule::IntoScheduleConfigs;
+use bevy_ecs::system::Commands;
 use dioxus::mobile::tao::event::Event;
+use dioxus::mobile::tao::window::Window;
 use dioxus::prelude::*;
 #[cfg(target_os = "ios")]
 use objc2_ui_kit::{UITraitCollection, UIUserInterfaceStyle};
+use vmux_ecs::JobWake;
+use vmux_ecs::channel::{ChannelSet, ChannelWake};
 use vmux_remote::client::{
     CloseTeam, DisconnectRequest, LeaveScreen, MobileAuthStage, MobileConnectionUiState,
     MobileHost, MobileScreenRoute, MobileSessionUiState, OpenTeam, PairLinkChanged, PairRequest,
@@ -51,6 +60,7 @@ impl Plugin for MobilePlugin {
             vmux_inspect::RuntimeIdentity::local_mobile(),
         ));
         app.insert_resource(vmux_inspect::MobileInspectOptIn { enabled: false })
+            .add_message::<InstallWindowWake>()
             .add_plugins((
                 vmux_inspect::InspectProbePlugin,
                 vmux_bridge::BridgePlugin,
@@ -59,7 +69,30 @@ impl Plugin for MobilePlugin {
                 MobileQrPlugin,
                 MobileTransitionPlugin,
             ))
+            .add_systems(PreUpdate, install_window_wake.before(ChannelSet::BindWake))
             .set_runner(MobileRunner::run);
+    }
+}
+
+#[derive(Message, Clone)]
+struct InstallWindowWake(Waker);
+
+struct MobileWindowWake(Arc<Window>);
+
+impl Wake for MobileWindowWake {
+    fn wake(self: Arc<Self>) {
+        self.wake_by_ref();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        self.0.request_redraw();
+    }
+}
+
+fn install_window_wake(mut events: MessageReader<InstallWindowWake>, mut commands: Commands) {
+    for event in events.read() {
+        commands.insert_resource(JobWake(event.0.clone()));
+        commands.insert_resource(ChannelWake(event.0.clone()));
     }
 }
 
@@ -94,10 +127,9 @@ impl MobileRunner {
                 Event::MainEventsCleared => event_runtime.update(),
                 _ => {}
             });
-        dioxus::LaunchBuilder::mobile()
-            .with_cfg(config)
-            .launch(AppBody);
-        AppExit::Success
+        let mut virtual_dom = VirtualDom::new(AppBody);
+        virtual_dom.insert_any_root_context(Box::new(runtime));
+        dioxus::mobile::launch::launch_virtual_dom(virtual_dom, config)
     }
 
     #[cfg(target_os = "ios")]
@@ -118,11 +150,13 @@ impl MobileRunner {
 
 #[component]
 fn AppBody() -> Element {
-    let runtime = use_context_provider(RuntimeHandle::ui);
+    let runtime = use_context::<RuntimeHandle>();
     use_hook({
         let runtime = runtime.clone();
         move || {
             let window = dioxus::mobile::window();
+            let waker = Waker::from(Arc::new(MobileWindowWake(window.window.clone())));
+            runtime.send(InstallWindowWake(waker));
             MobileSheetHost::new(runtime.clone()).install(&window);
             MobileQrHost::new(runtime).install(&window);
         }

@@ -6,14 +6,12 @@ use std::time::Duration;
 use async_channel::{Receiver, Sender};
 use bevy::prelude::*;
 use bevy_cef::core::prelude::{CefResponse, Responser};
-use vmux_ecs::profile::ProfilePaths;
+use vmux_ecs::profile::{ProfilePaths, SessionEnvironment};
 use vmux_ecs::{JobWake, JobWakeOps};
 use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
 use vmux_job::blocking::{BlockingPool, BlockingTask};
 use vmux_path::{AtomicFile, BoundedFile};
 use vmux_ui::favicon::FaviconSource;
-
-use super::SchemeProxy;
 
 const MAX_FAVICON_BYTES: usize = 128 * 1024;
 const MAX_REDIRECTS: usize = 5;
@@ -167,7 +165,8 @@ impl FaviconProxyRequest {
     }
 
     fn load_or_fetch(&self, client: Option<&HttpClient>) -> Option<(Vec<u8>, &'static str)> {
-        let cache = ProfilePaths::current()
+        let paths = ProfilePaths::current();
+        let cache = paths
             .shared_data()
             .join("cache")
             .join("favicons")
@@ -177,9 +176,7 @@ impl FaviconProxyRequest {
         {
             return Some((cached, mime));
         }
-        let is_test = std::env::var_os("VMUX_TEST").is_some_and(|v| v == "1");
-        let is_demo = std::env::var_os("VMUX_DEMO_ISOLATED").is_some_and(|v| v == "1");
-        if is_test && !is_demo {
+        if SessionEnvironment::is_test() && paths.isolates_agent_home() {
             return None;
         }
         let client = client?;
@@ -193,10 +190,8 @@ impl FaviconProxyRequest {
     }
 }
 
-impl SchemeProxy for FaviconProxyRequest {
-    type Sender = FaviconProxySender;
-
-    fn parse(request_url: &str) -> Result<Option<Self>, &'static str> {
+impl FaviconProxyEnvelope {
+    pub(crate) fn parse(request_url: &str) -> Result<Option<FaviconProxyRequest>, &'static str> {
         let parsed = url::Url::parse(request_url).map_err(|_| "favicon URL is invalid")?;
         if parsed.scheme() != "vmux" || parsed.host_str() != Some("favicon") {
             return Ok(None);
@@ -216,11 +211,11 @@ impl SchemeProxy for FaviconProxyRequest {
                 .host_str()
                 .ok_or("favicon target host is missing")?
                 .to_ascii_lowercase();
-            if !Self::is_public_dns_host(&host) {
+            if !FaviconProxyRequest::is_public_dns_host(&host) {
                 return Err("favicon target host is invalid");
             }
             let digest = FaviconSource::url_digest(&decoded);
-            return Ok(Some(Self {
+            return Ok(Some(FaviconProxyRequest {
                 original_url: Some(decoded),
                 host,
                 cache_key: format!("url-{digest}"),
@@ -233,21 +228,18 @@ impl SchemeProxy for FaviconProxyRequest {
             return Err("favicon must end with .png");
         };
         let host = raw_host.to_ascii_lowercase();
-        if !Self::is_public_dns_host(&host) {
+        if !FaviconProxyRequest::is_public_dns_host(&host) {
             return Err("favicon host is invalid");
         }
-        Ok(Some(Self {
+        Ok(Some(FaviconProxyRequest {
             original_url: None,
             cache_key: format!("host-{host}"),
             host,
         }))
     }
 
-    fn enqueue(self, sender: &Self::Sender, responser: Responser) {
-        if let Err(error) = sender.0.try_send(FaviconProxyEnvelope {
-            request: self,
-            responser,
-        }) {
+    pub(crate) fn enqueue(self, sender: &FaviconProxySender) {
+        if let Err(error) = sender.0.try_send(self) {
             let _ = error.into_inner().responser.0.send_blocking(CefResponse {
                 mime_type: "text/plain".to_string(),
                 status_code: 404,
@@ -256,10 +248,10 @@ impl SchemeProxy for FaviconProxyRequest {
         }
     }
 
-    fn handle_cef(url: &str, responser: Responser, sender: &Self::Sender) -> bool {
+    pub(crate) fn handle_cef(url: &str, responser: Responser, sender: &FaviconProxySender) -> bool {
         match Self::parse(url) {
             Ok(Some(request)) => {
-                request.enqueue(sender, responser);
+                Self { request, responser }.enqueue(sender);
                 true
             }
             Ok(None) => false,
@@ -361,7 +353,7 @@ mod tests {
 
     #[test]
     fn parses_public_dns_favicon_hosts_and_rejects_private_or_malformed() {
-        let req = FaviconProxyRequest::parse("vmux://favicon/host/github.com.png")
+        let req = FaviconProxyEnvelope::parse("vmux://favicon/host/github.com.png")
             .unwrap()
             .unwrap();
         assert_eq!(req.host, "github.com");
@@ -373,14 +365,14 @@ mod tests {
             ]
         );
         assert_eq!(
-            FaviconProxyRequest::parse("vmux://history/assets/favicons/history.svg").unwrap(),
+            FaviconProxyEnvelope::parse("vmux://history/assets/favicons/history.svg").unwrap(),
             None
         );
-        assert!(FaviconProxyRequest::parse("vmux://favicon/host/127.0.0.1.png").is_err());
-        assert!(FaviconProxyRequest::parse("vmux://favicon/host/localhost.png").is_err());
-        assert!(FaviconProxyRequest::parse("vmux://favicon/host/foo.local.png").is_err());
-        assert!(FaviconProxyRequest::parse("vmux://favicon/host/a..b.com.png").is_err());
-        assert!(FaviconProxyRequest::parse("vmux://favicon/host/github.com.svg").is_err());
+        assert!(FaviconProxyEnvelope::parse("vmux://favicon/host/127.0.0.1.png").is_err());
+        assert!(FaviconProxyEnvelope::parse("vmux://favicon/host/localhost.png").is_err());
+        assert!(FaviconProxyEnvelope::parse("vmux://favicon/host/foo.local.png").is_err());
+        assert!(FaviconProxyEnvelope::parse("vmux://favicon/host/a..b.com.png").is_err());
+        assert!(FaviconProxyEnvelope::parse("vmux://favicon/host/github.com.svg").is_err());
     }
 
     #[test]
@@ -390,7 +382,7 @@ mod tests {
             "https://en.wikipedia.org/wiki/Kyoto",
         )
         .unwrap();
-        let req = FaviconProxyRequest::parse(&proxy_url).unwrap().unwrap();
+        let req = FaviconProxyEnvelope::parse(&proxy_url).unwrap().unwrap();
         assert_eq!(req.host, "en.wikipedia.org");
         assert_eq!(
             req.candidate_urls(),
@@ -400,8 +392,8 @@ mod tests {
                 "https://www.google.com/s2/favicons?domain=en.wikipedia.org&sz=64",
             ]
         );
-        assert!(FaviconProxyRequest::parse("vmux://favicon/url/not_valid_base64!!!").is_err());
-        assert!(FaviconProxyRequest::parse("vmux://favicon/url/").is_err());
+        assert!(FaviconProxyEnvelope::parse("vmux://favicon/url/not_valid_base64!!!").is_err());
+        assert!(FaviconProxyEnvelope::parse("vmux://favicon/url/").is_err());
     }
 
     #[test]
@@ -450,12 +442,12 @@ mod tests {
         let (tx1, rx1) = async_channel::bounded(1);
         let (tx2, rx2) = async_channel::bounded(1);
         let url = "vmux://favicon/host/dedup-test.example.invalid.png";
-        assert!(FaviconProxyRequest::handle_cef(
+        assert!(FaviconProxyEnvelope::handle_cef(
             url,
             Responser(tx1),
             &sender
         ));
-        assert!(FaviconProxyRequest::handle_cef(
+        assert!(FaviconProxyEnvelope::handle_cef(
             url,
             Responser(tx2),
             &sender

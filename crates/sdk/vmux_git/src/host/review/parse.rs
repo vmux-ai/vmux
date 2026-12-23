@@ -4,6 +4,8 @@ use serde_json::Value;
 
 use crate::review::GitReviewRemoteComment;
 
+use vmux_job::blocking::CancelToken;
+
 use super::cli::GitHubCli;
 
 pub(super) struct SyncedGitHubPr {
@@ -17,12 +19,14 @@ pub(super) struct SyncedGitHubPr {
 pub(super) struct GitHubPrSync<'a>(pub(super) &'a Path);
 
 impl GitHubPrSync<'_> {
-    pub(super) fn run(&self, pr_override: Option<u64>) -> Result<SyncedGitHubPr, String> {
-        let cli = GitHubCli(self.0.to_path_buf());
-        let pr_bytes = cli.fetch_pr_view_json(pr_override)?;
-        let (pr_number, title, url, state) = Self::parse_pr_view(&pr_bytes)?;
-        let comments_bytes = cli.fetch_pr_comments_json(pr_number)?;
-        let comments = Self::parse_review_comments(&comments_bytes)?;
+    pub(super) fn run(
+        &self,
+        pr: Option<u64>,
+        cancel: CancelToken,
+    ) -> Result<SyncedGitHubPr, String> {
+        let cli = GitHubCli(self.0.to_path_buf(), cancel);
+        let (pr_number, title, url, state) = Self::parse_pr_view(&cli.fetch_pr_view_json(pr)?)?;
+        let comments = Self::parse_review_comments(&cli.fetch_pr_comments_json(pr_number)?)?;
         Ok(SyncedGitHubPr {
             pr_number,
             title,
@@ -69,25 +73,18 @@ impl GitHubPrSync<'_> {
                 continue;
             };
             for entry in entries {
-                let path = entry.get("path").and_then(Value::as_str).unwrap_or("");
+                let text = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or("");
+                let path = text("path");
                 let line = entry
                     .get("line")
+                    .or_else(|| entry.get("original_line"))
                     .and_then(Value::as_u64)
-                    .or_else(|| entry.get("original_line").and_then(Value::as_u64))
                     .unwrap_or(0) as u32;
-                let body = entry
-                    .get("body")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .trim();
+                let body = text("body").trim();
                 if path.is_empty() || line == 0 || body.is_empty() {
                     continue;
                 }
-                let side = if entry
-                    .get("side")
-                    .and_then(Value::as_str)
-                    .is_some_and(|s| s.eq_ignore_ascii_case("LEFT"))
-                {
+                let side = if text("side").eq_ignore_ascii_case("LEFT") {
                     "LEFT"
                 } else {
                     "RIGHT"
@@ -104,16 +101,8 @@ impl GitHubPrSync<'_> {
                     line,
                     side: side.to_string(),
                     body: body.to_string(),
-                    url: entry
-                        .get("html_url")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_string(),
-                    created_at: entry
-                        .get("created_at")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_string(),
+                    url: text("html_url").to_string(),
+                    created_at: text("created_at").to_string(),
                 });
             }
         }

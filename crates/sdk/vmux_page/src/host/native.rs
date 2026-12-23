@@ -141,7 +141,7 @@ impl NativePages<'_> {
                 appearance: native_appearance,
                 interactive,
             }
-            .build_with_runtime(&**window, self.runtime.clone())
+            .build_with_runtime(&**window, self.runtime.clone(), &self.views.context)
             .map_err(|error| error.to_string())
         })?;
         let _ = webview

@@ -18,11 +18,11 @@ mod tests;
 pub const DEFAULT_LOCALE: &str = "en-US";
 
 pub fn translate(id: &str) -> String {
-    BundleCache::with(|cache| cache.translate_current(id, &[]))
+    BundleCache::translate_current(CatalogState::global(), id, &[])
 }
 
 pub fn translate_with(id: &str, args: &[(&str, TranslationValue<'_>)]) -> String {
-    BundleCache::with(|cache| cache.translate_current(id, args))
+    BundleCache::translate_current(CatalogState::global(), id, args)
 }
 
 pub fn translate_humanized(id: &str) -> String {
@@ -87,7 +87,7 @@ impl Locale {
     }
 
     pub fn translate_with(&self, id: &str, args: &[(&str, TranslationValue<'_>)]) -> String {
-        BundleCache::with(|cache| cache.translate_for(self, id, args))
+        BundleCache::translate_for(CatalogState::global(), self, id, args)
     }
 
     pub fn load_overrides(&self, dir: &Path) {
@@ -96,8 +96,9 @@ impl Locale {
 
     pub fn register_catalog(&self, source: &str) -> Result<(), String> {
         let bundle = FluentCatalog(&self.0).build_bundle(Some(source))?;
-        let ext_gen = CatalogState::global().insert_external(&self.0, source);
-        BundleCache::with(|cache| cache.insert_registered(&self.0, ext_gen, bundle));
+        let state = CatalogState::global();
+        let ext_gen = state.insert_external(&self.0, source);
+        state.with_cache_write(|cache| cache.insert_registered(&self.0, ext_gen, bundle));
         Ok(())
     }
 }

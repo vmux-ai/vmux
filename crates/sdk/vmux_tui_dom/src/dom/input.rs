@@ -1,7 +1,6 @@
 use std::rc::Rc;
 
 use dioxus_core::{ElementId, Event};
-use vmux_ui::transport::HostScope;
 
 use crate::elements::{
     CHANGE_EVENT, KEY_EVENT, MOUSE_EVENT, NodeKind, SUBMIT_EVENT, ScrollWheelEvent,
@@ -169,7 +168,6 @@ pub(super) trait DomInputDispatch {
 
 impl DomInputDispatch for TuiDom {
     fn dispatch_key_input(&mut self, key: TuiKeyEvent) -> bool {
-        let _scope = HostScope::enter(self.host.clone());
         let modal = self.tree.topmost_modal();
         if let Some(input_id) = self.tree.active_text_input(self.focused, modal)
             && self.handle_text_input_key(input_id, key)
@@ -203,7 +201,6 @@ impl DomInputDispatch for TuiDom {
     }
 
     fn dispatch_paste_input(&mut self, pasted: &str) -> bool {
-        let _scope = HostScope::enter(self.host.clone());
         let modal = self.tree.topmost_modal();
         let Some(input_id) = self.tree.active_text_input(self.focused, modal) else {
             return false;
@@ -253,7 +250,6 @@ impl DomInputDispatch for TuiDom {
     }
 
     fn dispatch_mouse_input(&mut self, target: ElementId, mouse: TuiMouseEvent) -> bool {
-        let _scope = HostScope::enter(self.host.clone());
         let modal = self.tree.topmost_modal();
         if modal.is_some_and(|m| !self.tree.is_descendant(target, m)) {
             return false;
@@ -272,7 +268,6 @@ impl DomInputDispatch for TuiDom {
     }
 
     fn dispatch_wheel_input(&mut self, target: ElementId, wheel: ScrollWheelEvent) -> bool {
-        let _scope = HostScope::enter(self.host.clone());
         let modal = self.tree.topmost_modal();
         if modal.is_some_and(|m| !self.tree.is_descendant(target, m)) {
             return false;

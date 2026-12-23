@@ -6,8 +6,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_app::VmuxPlugin;
 use vmux_app::menu::{
-    About, Entry, EventSender, MenuAction, MenuActionPlugin, MenuSet, MenuWake,
-    Selected, Transient,
+    About, Entry, EventSender, MenuAction, MenuActionPlugin, MenuSet, MenuWake, Selected, Transient,
 };
 
 struct WakeCounter(AtomicUsize);

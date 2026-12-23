@@ -6,8 +6,8 @@ use std::process::Output;
 use std::sync::{Arc, Mutex};
 
 use bevy_ecs::prelude::Component;
-use vmux_job::Job;
 use vmux_job::blocking::Lane;
+use vmux_job::{CancelToken, Job};
 
 use crate::environment::Environment;
 use crate::execution::{Execution, Failure};
@@ -40,8 +40,8 @@ impl Job for Inspect {
         Lane::Process
     }
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Storage IO canceled"));
         }
         match fs::symlink_metadata(self.0) {
@@ -68,8 +68,8 @@ impl Job for Canonicalize {
         Lane::Process
     }
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Storage IO canceled"));
         }
         self.0
@@ -95,14 +95,14 @@ impl Job for ReadDirectory {
         Lane::Process
     }
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Storage IO canceled"));
         }
         let entries = fs::read_dir(&self.0).map_err(|error| Failure::message(error.to_string()))?;
         let mut observed = Vec::new();
         for entry in entries {
-            if vmux_job::blocking::BlockingCancellation::canceled() {
+            if cancel.is_canceled() {
                 return Err(Failure::message("Storage IO canceled"));
             }
             if observed.len() >= MAX_DIRECTORY_ENTRIES {
@@ -144,8 +144,8 @@ impl Job for ReadDirectoryBatch {
         Lane::Process
     }
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Storage IO canceled"));
         }
         let cursor = match self.cursor {
@@ -169,7 +169,7 @@ impl Job for ReadDirectoryBatch {
                 });
             };
             while observed.len() < target {
-                if vmux_job::blocking::BlockingCancellation::canceled() {
+                if cancel.is_canceled() {
                     *guard = None;
                     return Err(Failure::message("Storage IO canceled"));
                 }
@@ -221,8 +221,8 @@ impl Job for ReadFile {
         Lane::Process
     }
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Storage IO canceled"));
         }
         let mut options = OpenOptions::new();
@@ -265,8 +265,8 @@ impl Job for Open {
         Lane::Process
     }
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Storage IO canceled"));
         }
         let file = self
@@ -304,8 +304,8 @@ impl Job for Remove {
         Lane::Process
     }
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Storage IO canceled"));
         }
         let _lock = self.lock;
@@ -340,13 +340,14 @@ impl Job for Capture {
         Lane::Process
     }
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Storage IO canceled"));
         }
         let mut command = self.environment.command(self.program, &self.directory);
         command.args(self.arguments);
         Execution::new(command)
+            .with_cancel(cancel)
             .output_any(None)
             .map(ToolOutput)
             .map_err(Failure::from_error)

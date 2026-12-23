@@ -66,10 +66,7 @@ impl Plugin for ConsumerWatchPlugin {
     }
 }
 
-fn collect_events(
-    mut reader: MessageReader<FileWatchEvent>,
-    mut observed: ResMut<ObservedPaths>,
-) {
+fn collect_events(mut reader: MessageReader<FileWatchEvent>, mut observed: ResMut<ObservedPaths>) {
     for event in reader.read() {
         observed.0.extend(event.paths.iter().cloned());
     }
@@ -85,9 +82,14 @@ fn collect_reconciled(
 }
 
 fn wait_for_path(app: &mut App, receiver: &mpsc::Receiver<()>, target: &Path) {
-    let canonical = target
-        .canonicalize()
-        .unwrap_or_else(|_| target.parent().unwrap().canonicalize().unwrap().join(target.file_name().unwrap()));
+    let canonical = target.canonicalize().unwrap_or_else(|_| {
+        target
+            .parent()
+            .unwrap()
+            .canonicalize()
+            .unwrap()
+            .join(target.file_name().unwrap())
+    });
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());

@@ -238,10 +238,7 @@ impl UnifiedDiffBody<'_> {
                 .count()
                 > 1;
 
-        for (index, raw) in diff.lines().enumerate() {
-            if index % 256 == 0 && vmux_job::blocking::BlockingCancellation::canceled() {
-                break;
-            }
+        for raw in diff.lines() {
             if raw.starts_with("\\ No newline") {
                 continue;
             }

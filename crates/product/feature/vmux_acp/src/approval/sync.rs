@@ -245,7 +245,7 @@ fn flush(world: &mut World) {
         if Instant::now() >= deadline {
             break;
         }
-        match ScopeJob(path).execute() {
+        match ScopeJob(path).execute(&vmux_job::CancelToken::none()) {
             Ok((repository, directory)) => {
                 world.write_message(Scoped {
                     operation,
@@ -339,7 +339,9 @@ impl Command for FlushFile {
             ))
             .id();
         world.get_mut::<File>(file).unwrap().write = Some(operation);
-        match FileJob::write(path, bytes, fingerprint).execute(deadline) {
+        match FileJob::write(path, bytes, fingerprint)
+            .execute(deadline, &vmux_job::CancelToken::none())
+        {
             Ok(Content::Written(fingerprint)) => {
                 world.write_message(Saved {
                     file,
@@ -392,7 +394,7 @@ impl Command for FlushRead {
             ))
             .id();
         world.get_mut::<File>(file).unwrap().read = Some(operation);
-        match FileJob::read(path).execute(deadline) {
+        match FileJob::read(path).execute(deadline, &vmux_job::CancelToken::none()) {
             Ok(Content::Read {
                 records,
                 fingerprint,

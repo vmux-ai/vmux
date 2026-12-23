@@ -14,6 +14,12 @@ struct FixtureFeature;
 impl FeatureManifestSource for FixtureFeature {
     const SOURCE: &'static str =
         r#"(flags:[(key:"account.cloud",type:Boolean,class:Release,default:Boolean(false))])"#;
+
+    fn cache() -> &'static std::sync::OnceLock<crate::manifest::FeatureManifest> {
+        static CACHE: std::sync::OnceLock<crate::manifest::FeatureManifest> =
+            std::sync::OnceLock::new();
+        &CACHE
+    }
 }
 
 pub(crate) struct Server {

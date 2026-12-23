@@ -225,8 +225,16 @@ fn rate_limiter_works_deterministically_with_fake_clock_through_vmux_app() {
     clock.advance(Duration::from_millis(250));
     app.world_mut()
         .run_system_once(move |mut limiters: RateLimiters<String>| {
-            assert!(limiters.check(endpoint, "10.0.0.1".to_string()).is_allowed());
-            assert!(limiters.check(endpoint, "10.0.0.1".to_string()).is_limited());
+            assert!(
+                limiters
+                    .check(endpoint, "10.0.0.1".to_string())
+                    .is_allowed()
+            );
+            assert!(
+                limiters
+                    .check(endpoint, "10.0.0.1".to_string())
+                    .is_limited()
+            );
         })
         .unwrap();
 

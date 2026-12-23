@@ -37,8 +37,11 @@ fn BoundPage() -> Element {
 #[component]
 fn MountWithinAnotherPage() -> Element {
     let host = consume_context::<Rc<BindingHost>>();
-    let _host = vmux_ui::transport::HostScope::enter(host);
-    let mut page = PageDom::mount(BoundPage, crate::Instance::default());
+    let mut page = PageDom::mount_with_host(
+        BoundPage,
+        crate::Instance::default(),
+        vmux_ui::transport::HostBinding(host),
+    );
     page.rebuild();
     rsx! {}
 }

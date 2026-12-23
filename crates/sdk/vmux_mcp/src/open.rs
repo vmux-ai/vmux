@@ -6,7 +6,7 @@ use vmux_ecs::{
     Operation, OperationRetained, OperationState, OperationTarget, PageMetadata, PageOpenRequest,
     PageOpenTarget, UiEvent,
 };
-use vmux_job::{BlockingCancellation, Job, JobPlugin, JobRequest, JobResult};
+use vmux_job::{CancelToken, Job, JobPlugin, JobRequest, JobResult};
 
 use crate::presentation::State;
 use crate::route::ToolRoute;
@@ -158,8 +158,8 @@ struct CreateEmptyFile {
 impl Job for CreateEmptyFile {
     type Output = Result<PathChanged, String>;
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("file creation canceled".into());
         }
         if !self.path.is_absolute() {
@@ -167,7 +167,7 @@ impl Job for CreateEmptyFile {
         }
         let parent = self.path.parent().ok_or("file path has no parent")?;
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        if BlockingCancellation::canceled() {
+        if cancel.is_canceled() {
             return Err("file creation canceled".into());
         }
         match std::fs::OpenOptions::new()

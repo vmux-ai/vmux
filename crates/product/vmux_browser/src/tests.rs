@@ -1,6 +1,5 @@
 use super::*;
 use crate::host::*;
-use crate::platform::SchemeProxy;
 use vmux_ecs::overlay::WindowOverlay;
 use vmux_ecs::{
     PageIdentity, PageMetadata, PageOpenHandled, PageOpenRequest, PageOpenSet, PageOpenTarget,
@@ -48,20 +47,20 @@ fn a_handoff_waits_for_the_frame_from_its_new_navigation() {
 fn custom_scheme_proxy_rejects_invalid_favicon_and_map_requests_and_passes_through_pages() {
     let mut app = App::new();
     app.add_plugins((
-        platform::favicon::FaviconProxyPlugin,
-        platform::map_tile::MapTileProxyPlugin,
+        scheme_proxy::favicon::FaviconProxyPlugin,
+        scheme_proxy::map_tile::MapTileProxyPlugin,
     ));
     let favicon = app
         .world()
-        .resource::<platform::favicon::FaviconProxySender>()
+        .resource::<scheme_proxy::favicon::FaviconProxySender>()
         .clone();
     let map_tile = app
         .world()
-        .resource::<platform::map_tile::MapTileProxySender>()
+        .resource::<scheme_proxy::map_tile::MapTileProxySender>()
         .clone();
     let handle = |url: &str, responser: bevy_cef::core::prelude::Responser| {
-        platform::favicon::FaviconProxyRequest::handle_cef(url, responser.clone(), &favicon)
-            || platform::map_tile::MapTileRequest::handle_cef(url, responser, &map_tile)
+        scheme_proxy::favicon::FaviconProxyEnvelope::handle_cef(url, responser.clone(), &favicon)
+            || scheme_proxy::map_tile::MapTileProxyEnvelope::handle_cef(url, responser, &map_tile)
     };
     let (tx, rx) = async_channel::bounded(1);
     assert!(handle(

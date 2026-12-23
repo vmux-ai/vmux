@@ -1,3 +1,5 @@
+use std::sync::OnceLock;
+
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 use sdk_core::{Document, DocumentId, DocumentsPlugin, RenameRequest};
@@ -23,6 +25,11 @@ impl FeatureManifestSource for Notes {
         cli: Some((commands: [(id: "notes.rename", name: "rename")])),
         mcp_servers: [(id: "notes", name: "Notes", url: "http://localhost:8080/mcp", scopes: ["notes"])],
     )"#;
+
+    fn cache() -> &'static OnceLock<FeatureManifest> {
+        static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
+        &CACHE
+    }
 }
 
 struct Storage;
@@ -31,6 +38,11 @@ impl FeatureManifestSource for Storage {
     const SOURCE: &'static str = r#"(
         metadata: Some((id: "storage", version: "1.2.0", provides: ["storage.files"])),
     )"#;
+
+    fn cache() -> &'static OnceLock<FeatureManifest> {
+        static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
+        &CACHE
+    }
 }
 
 struct Consumer {

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::time::SystemTime;
 
 use bevy_ecs::prelude::Component;
-use vmux_job::{BlockingCancellation, Job};
+use vmux_job::{CancelToken, Job};
 
 use super::links::{PathChanged, PathReceipt, PathReceiptOps};
 use crate::platform::{Host, ToolPlatform};
@@ -17,8 +17,8 @@ pub struct ObservePath {
 impl Job for ObservePath {
     type Output = Result<PathFacts, String>;
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("path observation canceled".into());
         }
         let path = if self.path.is_absolute() {
@@ -85,8 +85,8 @@ pub struct MovePath {
 impl Job for MovePath {
     type Output = Result<PathChanged, String>;
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("path move canceled".into());
         }
         if !self.source.is_absolute() || !self.target.is_absolute() {
@@ -101,7 +101,7 @@ impl Job for MovePath {
         }
         let parent = self.target.parent().ok_or("move target has no parent")?;
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        if BlockingCancellation::canceled() {
+        if cancel.is_canceled() {
             return Err("path move canceled".into());
         }
         Host::move_exclusive(&self.source, &self.target)?;
@@ -124,8 +124,8 @@ impl Job for CopyFile {
         vmux_job::blocking::Lane::Long
     }
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("file copy canceled".into());
         }
         if !self.source.is_absolute() || !self.target.is_absolute() {
@@ -158,7 +158,7 @@ impl Job for CopyFile {
         let mut bytes = 0_u64;
         let mut buffer = [0; 65536];
         loop {
-            if BlockingCancellation::canceled() {
+            if cancel.is_canceled() {
                 drop(target);
                 return Err("file copy canceled".into());
             }
@@ -215,8 +215,8 @@ pub struct CreateDirectory {
 impl Job for CreateDirectory {
     type Output = Result<DirectoryCreated, String>;
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("directory creation canceled".into());
         }
         std::fs::create_dir_all(&self.path).map_err(|error| error.to_string())?;

@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use vmux_job::Job;
+use vmux_job::{CancelToken, Job};
 
 use super::IoJob;
 use super::fs::{Location, Written};
@@ -21,9 +21,10 @@ impl IoJob for StageFiles {
 impl Job for StageFiles {
     type Output = Result<Written, String>;
 
-    fn run(self) -> Self::Output {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
         let transfer = CacheTransfer {
             root: self.destination.root.clone(),
+            cancel: cancel.clone(),
         };
         let destination = self.destination.resolve()?;
         let parent = destination.parent().ok_or("Missing cache staging parent")?;
@@ -62,9 +63,10 @@ impl IoJob for RestoreFiles {
 impl Job for RestoreFiles {
     type Output = Result<Written, String>;
 
-    fn run(self) -> Self::Output {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
         let transfer = CacheTransfer {
             root: self.source.root.clone(),
+            cancel: cancel.clone(),
         };
         let source = self.source.resolve()?;
         let parent = source.parent().ok_or("Missing cache restoration parent")?;
@@ -87,11 +89,12 @@ impl Job for RestoreFiles {
 
 struct CacheTransfer {
     root: PathBuf,
+    cancel: CancelToken,
 }
 
 impl CacheTransfer {
     fn check(&self) -> Result<(), String> {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+        if self.cancel.is_canceled() {
             return Err("Cache transfer canceled".into());
         }
         Ok(())

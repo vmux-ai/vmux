@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use bevy_ecs::prelude::Component;
-use vmux_job::{BlockingCancellation, Job};
+use vmux_job::{CancelToken, Job};
 
 use crate::package_path::PackageName;
 
@@ -16,8 +16,8 @@ pub struct EnsurePackages {
 impl Job for EnsurePackages {
     type Output = Result<(), String>;
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("package activation preparation canceled".into());
         }
         std::fs::create_dir_all(self.path).map_err(|error| error.to_string())
@@ -34,8 +34,8 @@ pub struct Backup {
 impl Job for Backup {
     type Output = Result<BackedUp, String>;
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("package backup canceled".into());
         }
         let _staging = self.staging;
@@ -86,8 +86,8 @@ pub struct Activate {
 impl Job for Activate {
     type Output = Result<(), String>;
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("package activation canceled".into());
         }
         std::fs::rename(

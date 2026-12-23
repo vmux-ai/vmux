@@ -16,10 +16,7 @@ struct Label(&'static str);
 #[derive(Resource, Default)]
 struct Log(Vec<&'static str>);
 
-fn record_admitted(
-    admitted: Query<&Label, Added<OperationAdmitted>>,
-    mut log: ResMut<Log>,
-) {
+fn record_admitted(admitted: Query<&Label, Added<OperationAdmitted>>, mut log: ResMut<Log>) {
     for label in &admitted {
         log.0.push(label.0);
     }

@@ -1,9 +1,10 @@
 use std::path::Path;
 
-pub(crate) struct Downloader;
+pub(crate) struct Downloader<'a>(pub(crate) &'a vmux_job::CancelToken);
 
-impl Downloader {
+impl Downloader<'_> {
     pub(crate) fn fetch(
+        &self,
         url: &str,
         destination: &Path,
         progress: impl FnMut(u64, Option<u64>),
@@ -13,7 +14,7 @@ impl Downloader {
             destination,
             vmux_artifact::download::PACKAGE_MAX_BYTES,
             progress,
-            vmux_job::BlockingCancellation::canceled,
+            self.0.checker(),
         )
     }
 }

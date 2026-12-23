@@ -54,21 +54,6 @@ impl RemoteArtifact {
         }
     }
 
-    #[cfg(feature = "jobs")]
-    pub fn download_to(
-        &self,
-        destination: &Path,
-        max_bytes: u64,
-        progress: impl FnMut(u64, Option<u64>),
-    ) -> Result<(), String> {
-        self.download_to_with_cancel(
-            destination,
-            max_bytes,
-            progress,
-            vmux_job::BlockingCancellation::canceled,
-        )
-    }
-
     pub fn download_to_with_cancel(
         &self,
         destination: &Path,

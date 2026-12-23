@@ -1,8 +1,10 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use wry::raw_window_handle::HasWindowHandle;
+
 use crate::page::Page;
-use crate::platform::{Host, PagePlatform};
+use crate::platform::{Host, PagePlatform, PlatformContext};
 
 use super::dom::Dom;
 use super::embed::Embedding;
@@ -11,24 +13,31 @@ use super::route::PageRoutes;
 use super::shim::Shim;
 use super::{
     Appearance, CallbackMirror, PageInteractiveState, PageNavigationCommitted, PageRouteState,
-    PageSurfaceAppearance, PlatformWebView, WebViewLoadEvent, WryWebView, WryWebViewState,
+    PageSurfaceAppearance, PlatformWebView, WebViewLoadEvent, WebViewPlatformContext, WryWebView,
+    WryWebViewState,
 };
 
-struct WryProtocolConfig {
+struct WryProtocolConfig<'a> {
     page: &'static Page,
     appearance: Appearance,
     frame_capability: u64,
     navigation_page: Rc<Cell<&'static Page>>,
     routes: Rc<PageRoutes>,
+    platform: &'a PlatformContext,
+    load_events: Rc<RefCell<Vec<WebViewLoadEvent>>>,
+    waker: Rc<dyn super::Wake>,
 }
 
-impl From<WryProtocolConfig> for wry::WebViewBuilder<'static> {
-    fn from(config: WryProtocolConfig) -> Self {
-        let builder = Host::configure_webview_builder(wry::WebViewBuilder::new());
+impl From<WryProtocolConfig<'_>> for wry::WebViewBuilder<'static> {
+    fn from(config: WryProtocolConfig<'_>) -> Self {
+        let builder = Host::configure_webview_builder(wry::WebViewBuilder::new(), config.platform);
         let frame_capability_script = format!(
             "globalThis.__vmuxFrameCapability='{}';",
             config.frame_capability
         );
+        let loaded_page = config.navigation_page.clone();
+        let loaded_events = config.load_events;
+        let loaded_waker = config.waker;
         let mut builder = builder
             .with_transparent(config.page.transparent)
             .with_background_color(config.appearance.surface_rgba(config.page.transparent))
@@ -37,6 +46,25 @@ impl From<WryProtocolConfig> for wry::WebViewBuilder<'static> {
             .with_initialization_script(Shim::source())
             .with_navigation_handler(move |url| {
                 PageRoutes::serves_document(&url, config.navigation_page.get())
+            })
+            .with_on_page_load_handler(move |event, url| {
+                if matches!(
+                    event,
+                    wry::PageLoadEvent::Started | wry::PageLoadEvent::Finished
+                ) {
+                    loaded_events
+                        .borrow_mut()
+                        .push(WebViewLoadEvent::NavigationCommitted);
+                    loaded_waker.wake();
+                }
+                if matches!(event, wry::PageLoadEvent::Finished)
+                    && PageRoutes::serves_document(&url, loaded_page.get())
+                {
+                    loaded_events
+                        .borrow_mut()
+                        .push(WebViewLoadEvent::DocumentFinished);
+                    loaded_waker.wake();
+                }
             });
         for scheme in PageRoutes::custom_schemes(config.page) {
             let routes = config.routes.clone();
@@ -61,15 +89,17 @@ pub struct WryWebViewBuilder {
 impl WryWebViewBuilder {
     pub fn build(
         self,
-        window: &impl wry::raw_window_handle::HasWindowHandle,
+        window: &impl HasWindowHandle,
+        context: &WebViewPlatformContext,
     ) -> Result<(WryWebView, WryWebViewState), wry::Error> {
-        self.build_with_runtime(window, vmux_task::TokioRuntime::new())
+        self.build_with_runtime(window, vmux_task::TokioRuntime::new(), context)
     }
 
     pub fn build_with_runtime(
         self,
-        window: &impl wry::raw_window_handle::HasWindowHandle,
+        window: &impl HasWindowHandle,
         runtime: vmux_task::TokioRuntime,
+        context: &WebViewPlatformContext,
     ) -> Result<(WryWebView, WryWebViewState), wry::Error> {
         Host::ensure_webview_runtime()?;
         let blocked = Rc::new(Cell::new(!self.interactive));
@@ -86,8 +116,7 @@ impl WryWebViewBuilder {
         let current_appearance = Rc::new(Cell::new(self.appearance));
         let outbox = self.embed.outbox.clone();
         let load_events = Rc::new(RefCell::new(Vec::new()));
-        let (waker, loaded_waker) = (self.embed.waker.clone(), self.embed.waker.clone());
-        let (loaded_page, loaded_events) = (current_page.clone(), load_events.clone());
+        let waker = self.embed.waker.clone();
         let message = PageMessage::new(
             current_page.clone(),
             outbox.clone(),
@@ -110,26 +139,9 @@ impl WryWebViewBuilder {
             frame_capability: dom.frame_capability(),
             navigation_page: current_page.clone(),
             routes,
-        })
-        .with_on_page_load_handler(move |event, url| {
-            let committed = matches!(
-                event,
-                wry::PageLoadEvent::Started | wry::PageLoadEvent::Finished
-            );
-            if committed {
-                loaded_events
-                    .borrow_mut()
-                    .push(WebViewLoadEvent::NavigationCommitted);
-                loaded_waker.wake();
-            }
-            if matches!(event, wry::PageLoadEvent::Finished)
-                && PageRoutes::serves_document(&url, loaded_page.get())
-            {
-                loaded_events
-                    .borrow_mut()
-                    .push(WebViewLoadEvent::DocumentFinished);
-                loaded_waker.wake();
-            }
+            platform: &context.0,
+            load_events: load_events.clone(),
+            waker: waker.clone(),
         })
         .with_ipc_handler(move |request| {
             message.receive(&request.uri().to_string(), request.body())
@@ -139,18 +151,19 @@ impl WryWebViewBuilder {
         .build_as_child(window)?;
         Host::finalize_webview(&raw);
         PlatformWebView(&raw).set_appearance(self.appearance, self.page.transparent);
+        let mirror = CallbackMirror {
+            page: current_page,
+            appearance: current_appearance,
+            blocked,
+            ipc_epoch,
+        };
         let handle = WryWebView {
             raw,
             dom,
             outbox,
             waker,
             load_events,
-            mirror: CallbackMirror {
-                page: current_page,
-                appearance: current_appearance,
-                blocked,
-                ipc_epoch,
-            },
+            mirror,
         };
         let state = WryWebViewState {
             route: PageRouteState { page: self.page },

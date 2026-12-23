@@ -10,7 +10,7 @@ use vmux_api::BinEvent;
 use vmux_ui::hooks::EventListenerError;
 use vmux_ui::i18n::translate;
 use vmux_ui::scroll::Target;
-use vmux_ui::transport::{BytesListener, HostScope, PageHost};
+use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
 
 use crate::event::{
     DiffKind, DiffLine, GitDiffRow, GitDiffSeekRequest, GitDiffViewport, StyledSpan,
@@ -196,7 +196,6 @@ fn InitialDiffFiles(probe: Rc<RefCell<Option<Signal<Option<GitDiffViewport>>>>>)
 #[test]
 fn known_files_render_pending_bodies_before_the_first_diff_viewport() {
     let requests = Rc::new(ScrollRequests::default());
-    let _host = HostScope::enter(requests);
     let probe = Rc::new(RefCell::new(None));
     let mut dom = VirtualDom::new_with_props(
         InitialDiffFiles,
@@ -204,6 +203,7 @@ fn known_files_render_pending_bodies_before_the_first_diff_viewport() {
             probe: Rc::clone(&probe),
         },
     );
+    dom.provide_root_context(HostBinding(requests));
     let initial = dom.rebuild_to_vec();
     for path in ["first.rs", "second.rs"] {
         assert!(DiffScrollFixture::contains_text(&initial, path));
@@ -303,9 +303,9 @@ fn FoldingDiff() -> Element {
 fn file_selection_scrolls_smoothly_and_can_select_the_same_file_again() {
     dioxus::html::set_event_converter(Box::new(dioxus::html::SerializedHtmlEventConverter));
     let requests = Rc::new(ScrollRequests::default());
-    let _host = HostScope::enter(requests.clone());
     let probe = RevealProbe::default();
     let mut dom = VirtualDom::new(FoldingDiff);
+    dom.provide_root_context(HostBinding(requests.clone()));
     dom.provide_root_context(probe.clone());
     let initial = dom.rebuild_to_vec();
     let scroll_node = initial
@@ -362,8 +362,8 @@ fn folding_and_marking_viewed_retain_the_header_without_an_unconditional_scroll(
     dioxus::html::set_event_converter(Box::new(dioxus::html::SerializedHtmlEventConverter));
     for label in ["git-viewed", "common-collapse"] {
         let requests = Rc::new(ScrollRequests::default());
-        let _host = HostScope::enter(requests.clone());
         let mut dom = VirtualDom::new(FoldingDiff);
+        dom.provide_root_context(HostBinding(requests.clone()));
         let initial = dom.rebuild_to_vec();
         let scroll_node = initial
             .edits
@@ -457,7 +457,6 @@ fn scrolling_loaded_diff_renders_rows_without_another_host_update() {
 fn growing_an_earlier_file_keeps_the_current_file_in_the_rendered_window() {
     dioxus::html::set_event_converter(Box::new(dioxus::html::SerializedHtmlEventConverter));
     let requests = Rc::new(ScrollRequests::default());
-    let _host = HostScope::enter(requests);
     let probe = Rc::new(RefCell::new(None));
     let mut dom = VirtualDom::new_with_props(
         InitialDiffFiles,
@@ -465,6 +464,7 @@ fn growing_an_earlier_file_keeps_the_current_file_in_the_rendered_window() {
             probe: Rc::clone(&probe),
         },
     );
+    dom.provide_root_context(HostBinding(requests));
     let initial = dom.rebuild_to_vec();
     let scroll_node = initial
         .edits
@@ -549,7 +549,6 @@ fn template_node_contains_text(node: &dioxus::core::TemplateNode, target: &str) 
 fn scrolling_to_a_pending_file_requests_that_file_without_navigation() {
     dioxus::html::set_event_converter(Box::new(dioxus::html::SerializedHtmlEventConverter));
     let requests = Rc::new(ReadRequests::default());
-    let _host = HostScope::enter(requests.clone());
     let probe = Rc::new(RefCell::new(None));
     let mut dom = VirtualDom::new_with_props(
         InitialDiffFiles,
@@ -557,6 +556,7 @@ fn scrolling_to_a_pending_file_requests_that_file_without_navigation() {
             probe: probe.clone(),
         },
     );
+    dom.provide_root_context(HostBinding(requests.clone()));
     let initial = dom.rebuild_to_vec();
     let scroll_node = initial
         .edits

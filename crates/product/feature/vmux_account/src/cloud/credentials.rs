@@ -4,7 +4,7 @@ use ring::rand::SecureRandom;
 use uuid::Uuid;
 use vmux_ecs::JobWake;
 use vmux_job::{
-    BlockingCancellation, Job, JobOwner, JobOwnership, JobPlugin, JobRequest, JobResult, JobSet,
+    CancelToken, Job, JobOwner, JobOwnership, JobPlugin, JobRequest, JobResult, JobSet,
 };
 use zeroize::Zeroizing;
 
@@ -54,8 +54,8 @@ struct ReadStoredKey {
 impl Job for ReadStoredKey {
     type Output = Result<Option<KeyMaterial>, String>;
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("account credential read canceled".into());
         }
         let Some(bytes) = Host::load_existing_account_credential(self.data, self.scope)? else {
@@ -139,8 +139,8 @@ fn receive_stored(mut results: StoredResults, mut commands: Commands) {
 impl Job for ReadKey {
     type Output = Result<KeyMaterial, String>;
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("account credential read canceled".into());
         }
         let mut proposed = Zeroizing::new([0u8; 48]);

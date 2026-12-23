@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use vmux_ecs::time::Clock;
-use vmux_job::Job;
+use vmux_job::{CancelToken, Job};
 use vmux_path::{AtomicFile, BoundedFile, FileLock};
 
 use crate::approval::codec::{Codec, Content};
@@ -33,8 +33,12 @@ impl FileJob {
         }
     }
 
-    pub(crate) fn execute(&self, deadline: Instant) -> Result<Content, String> {
-        if vmux_job::BlockingCancellation::canceled() {
+    pub(crate) fn execute(
+        &self,
+        deadline: Instant,
+        cancel: &CancelToken,
+    ) -> Result<Content, String> {
+        if cancel.is_canceled() {
             return Err("approval IO canceled before dispatch".into());
         }
         let parent = self.path.parent().ok_or("approval file has no parent")?;
@@ -44,10 +48,10 @@ impl FileJob {
             .ok_or("approval file has no name")?
             .to_string_lossy();
         let lock = FileLock::open_regular(parent.join(format!(".{name}.lock")))
-            .map_err(|error| error.to_string())?;
+            .map_err(|e| e.to_string())?;
         let deadline = deadline.min(Clock::real().now() + Duration::from_secs(2));
         loop {
-            if vmux_job::BlockingCancellation::canceled() {
+            if cancel.is_canceled() {
                 return Err("approval lock canceled".into());
             }
             if Clock::real().now() >= deadline {
@@ -59,35 +63,26 @@ impl FileJob {
                 Err(TryLockError::Error(error)) => return Err(error.to_string()),
             }
         }
-        if vmux_job::BlockingCancellation::canceled() {
+        if cancel.is_canceled() {
             return Err("approval IO canceled before file access".into());
         }
         let original = BoundedFile::read_optional_regular(&self.path, Codec::LIMIT as u64)
-            .map_err(|error| error.to_string())?;
+            .map_err(|e| e.to_string())?;
         let fingerprint = original.as_deref().map(Codec::fingerprint);
         if let Some(bytes) = &self.bytes {
             if fingerprint != self.expected {
                 return Err("approval file changed before replacement write".into());
             }
-            AtomicFile::write(&self.path, bytes).map_err(|error| error.to_string())?;
+            AtomicFile::write(&self.path, bytes).map_err(|e| e.to_string())?;
             return Ok(Content::Written(Codec::fingerprint(bytes)));
         }
-        if let Some(bytes) = original {
-            let records = Vec::from(Codec::try_from(bytes.as_slice())?);
-            return Ok(Content::Read {
-                records,
-                fingerprint,
-            });
-        }
-        if let Some((records, migrated_fingerprint)) = self.try_migrate_legacy()? {
-            return Ok(Content::Read {
-                records,
-                fingerprint: migrated_fingerprint,
-            });
-        }
+        let (records, fingerprint) = match original {
+            Some(bytes) => (Vec::from(Codec::try_from(bytes.as_slice())?), fingerprint),
+            None => self.try_migrate_legacy()?.unwrap_or_default(),
+        };
         Ok(Content::Read {
-            records: Vec::new(),
-            fingerprint: None,
+            records,
+            fingerprint,
         })
     }
 
@@ -99,21 +94,18 @@ impl FileJob {
         }
         let legacy = self.path.with_extension("json");
         let Some(bytes) = BoundedFile::read_optional_regular(&legacy, Codec::LIMIT as u64)
-            .map_err(|error| error.to_string())?
+            .map_err(|e| e.to_string())?
         else {
             return Ok(None);
         };
-        let (records, encoded) = match Codec::migrate_legacy_json(&bytes) {
-            Ok(migrated) => migrated,
-            Err(error) => {
-                tracing::warn!(
-                    "failed to migrate legacy approvals {}: {error}; leaving legacy file untouched",
-                    legacy.display()
-                );
-                return Ok(None);
-            }
+        let Ok((records, encoded)) = Codec::migrate_legacy_json(&bytes) else {
+            tracing::warn!(
+                "failed to migrate legacy approvals {}; leaving legacy file untouched",
+                legacy.display()
+            );
+            return Ok(None);
         };
-        AtomicFile::write(&self.path, &encoded).map_err(|error| error.to_string())?;
+        AtomicFile::write(&self.path, &encoded).map_err(|e| e.to_string())?;
         let mut backup = legacy.as_os_str().to_os_string();
         backup.push(".migrated");
         let _ = std::fs::rename(&legacy, Path::new(&backup));
@@ -124,8 +116,8 @@ impl FileJob {
 impl Job for FileJob {
     type Output = Result<Content, String>;
 
-    fn run(self) -> Self::Output {
-        self.execute(Clock::real().now() + Duration::from_secs(2))
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        self.execute(Clock::real().now() + Duration::from_secs(2), cancel)
     }
 }
 
@@ -133,8 +125,11 @@ impl Job for FileJob {
 pub(crate) struct ScopeJob(pub(crate) PathBuf);
 
 impl ScopeJob {
-    pub(crate) fn execute(&self) -> Result<(Option<PathBuf>, Option<PathBuf>), String> {
-        if vmux_job::BlockingCancellation::canceled() {
+    pub(crate) fn execute(
+        &self,
+        cancel: &CancelToken,
+    ) -> Result<(Option<PathBuf>, Option<PathBuf>), String> {
+        if cancel.is_canceled() {
             return Err("approval scope resolution canceled".into());
         }
         let repository = vmux_git::worktree::CheckoutInfo::try_from(self.0.as_path())
@@ -148,8 +143,8 @@ impl ScopeJob {
 impl Job for ScopeJob {
     type Output = Result<(Option<PathBuf>, Option<PathBuf>), String>;
 
-    fn run(self) -> Self::Output {
-        self.execute()
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        self.execute(cancel)
     }
 }
 
@@ -164,15 +159,20 @@ mod tests {
         let original = b"(by_agent: {\"one\": {\"/scope\": [\"edit\"]}})\n";
         std::fs::write(&path, original).unwrap();
         let Content::Read { fingerprint, .. } = FileJob::read(path.clone())
-            .execute(Instant::now() + Duration::from_secs(2))
+            .execute(
+                Instant::now() + Duration::from_secs(2),
+                &CancelToken::none(),
+            )
             .unwrap()
         else {
             panic!("read returned no records");
         };
         let replacement = b"(by_agent: {\"other\": {\"/scope\": [\"run\"]}})\n";
         std::fs::write(&path, replacement).unwrap();
-        let result = FileJob::write(path.clone(), original.to_vec(), fingerprint)
-            .execute(Instant::now() + Duration::from_secs(2));
+        let result = FileJob::write(path.clone(), original.to_vec(), fingerprint).execute(
+            Instant::now() + Duration::from_secs(2),
+            &CancelToken::none(),
+        );
         assert!(result.is_err());
         assert_eq!(std::fs::read(path).unwrap(), replacement);
     }
@@ -185,7 +185,10 @@ mod tests {
         source.set_len(16 * 1024 * 1024 + 1).unwrap();
         assert!(
             FileJob::read(path.clone())
-                .execute(Instant::now() + Duration::from_secs(2))
+                .execute(
+                    Instant::now() + Duration::from_secs(2),
+                    &CancelToken::none(),
+                )
                 .is_err()
         );
         assert_eq!(std::fs::metadata(path).unwrap().len(), 16 * 1024 * 1024 + 1);
@@ -208,7 +211,7 @@ mod tests {
         let start = Instant::now();
         assert!(
             FileJob::read(path.clone())
-                .execute(start + Duration::from_millis(40))
+                .execute(start + Duration::from_millis(40), &CancelToken::none(),)
                 .is_err()
         );
         assert!(start.elapsed() < Duration::from_secs(1));
@@ -225,7 +228,10 @@ mod tests {
             records,
             fingerprint,
         } = FileJob::read(canonical.clone())
-            .execute(Instant::now() + Duration::from_secs(2))
+            .execute(
+                Instant::now() + Duration::from_secs(2),
+                &CancelToken::none(),
+            )
             .unwrap()
         else {
             panic!("expected read result");

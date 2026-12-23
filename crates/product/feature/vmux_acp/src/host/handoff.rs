@@ -114,8 +114,8 @@ struct LoadHandoffJob(PathBuf);
 impl Job for LoadHandoffJob {
     type Output = Option<HandoffRecord>;
 
-    fn run(self) -> Self::Output {
-        if vmux_job::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &vmux_job::CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return None;
         }
         let bytes = BoundedFile::read_regular(&self.0, HandoffRecord::LIMIT as u64).ok()?;
@@ -132,8 +132,8 @@ struct SaveHandoffJob {
 impl Job for SaveHandoffJob {
     type Output = Result<(), String>;
 
-    fn run(self) -> Self::Output {
-        if vmux_job::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &vmux_job::CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("handoff write canceled".into());
         }
         let parent = self

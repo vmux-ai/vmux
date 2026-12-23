@@ -173,6 +173,11 @@ mod tests {
                 anchor_group: "files", allowed_groups: ["files", "terminal"], axis: Column,
             )))),
         )])"#;
+
+        fn cache() -> &'static OnceLock<crate::manifest::FeatureManifest> {
+            static CACHE: OnceLock<crate::manifest::FeatureManifest> = OnceLock::new();
+            &CACHE
+        }
     }
 
     #[test]

@@ -12,8 +12,7 @@ use vmux_ecs::{
 };
 
 pub use blocking::{
-    BlockingCancellation, BlockingPool, BlockingPools, BlockingRuntime, BlockingTask,
-    CancellationGroup, CancellationParticipant, Lane, SpawnError,
+    BlockingPool, BlockingPools, BlockingRuntime, BlockingTask, CancelToken, Lane, SpawnError,
 };
 pub use plugin::{JobList, JobPlugin};
 pub use vmux_ecs::JobWake;
@@ -52,7 +51,13 @@ pub(crate) struct RegisteredJob<J: Job>(PhantomData<fn() -> J>);
 pub trait Job: Clone + Send + Sync + 'static {
     type Output: Send + Sync + 'static;
 
-    fn run(self) -> Self::Output;
+    fn run(self) -> Self::Output {
+        self.run_with_cancel(&CancelToken::none())
+    }
+
+    fn run_with_cancel(self, _cancel: &CancelToken) -> Self::Output {
+        self.run()
+    }
 
     fn lane(&self) -> Lane {
         Lane::Short
@@ -312,7 +317,8 @@ fn submit<J: Job>(
         let job = captured.input.clone();
         let lane = job.lane();
         let wake = wake.as_deref().map(|wake| wake.0.clone());
-        match runtime.try_spawn(lane, wake, move || job.run()) {
+        match runtime.try_spawn_with_cancel(lane, wake, move |cancel| job.run_with_cancel(&cancel))
+        {
             Ok(task) => {
                 commands.entity(native).try_insert((
                     OperationState::Running,

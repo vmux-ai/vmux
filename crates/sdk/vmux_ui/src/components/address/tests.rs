@@ -1,7 +1,6 @@
 use super::*;
-use crate::transport::HostBinding;
 use crate::transport::{
-    BytesListener, HostPayload, HostScope, PageHost, event_listener::EventListenerError,
+    BytesListener, HostBinding, HostPayload, PageHost, event_listener::EventListenerError,
 };
 use dioxus::core::{AttributeValue, ElementId, Mutation, VirtualDom};
 use dioxus_html::{
@@ -40,8 +39,8 @@ impl PageHost for TrailProbe {
 #[test]
 fn mounted_trail_installs_and_releases_motion_through_its_page_host() {
     let probe = Rc::new(TrailProbe::default());
-    let _host = HostScope::enter(probe.clone());
     let mut dom = VirtualDom::new(MotionTrail);
+    dom.provide_root_context(HostBinding(probe.clone()));
     dom.rebuild_to_vec();
     dom.render_immediate_to_vec();
     assert_eq!(probe.scripts.borrow().len(), 1);
@@ -151,8 +150,8 @@ fn parent_breadcrumb_click_navigates_even_when_its_hover_menu_is_open() {
 fn single_destination_breadcrumb_navigates_without_an_empty_popup() {
     dioxus::html::set_event_converter(Box::new(SerializedHtmlEventConverter));
     let probe = Rc::new(TrailProbe::default());
-    let _host = HostScope::enter(probe.clone());
     let mut dom = VirtualDom::new(RoutedTrail);
+    dom.provide_root_context(HostBinding(probe.clone()));
     dom.provide_root_context(probe.clone());
     let initial = dom.rebuild_to_vec();
     let target = initial
@@ -193,8 +192,8 @@ fn single_destination_breadcrumb_navigates_without_an_empty_popup() {
 fn declared_routes_render_navigation_and_popup_capture_without_page_operations() {
     dioxus::html::set_event_converter(Box::new(SerializedHtmlEventConverter));
     let probe = Rc::new(TrailProbe::default());
-    let _host = HostScope::enter(probe.clone());
     let mut dom = VirtualDom::new(RoutedTrail);
+    dom.provide_root_context(HostBinding(probe.clone()));
     dom.provide_root_context(probe.clone());
     let initial = dom.rebuild_to_vec();
     let trigger = initial

@@ -1,14 +1,17 @@
+use std::any::Any;
+use std::future::Future;
 use std::rc::Rc;
+use std::task::{Context, Poll, Waker};
 
 use dioxus_core::{Element, Event, VirtualDom};
 use dioxus_html::{EventData, HtmlEvent, PlatformEventData, RenderedElementBacking};
 use dioxus_interpreter_js::MutationState;
+use vmux_ui::hooks::UiStateSnapshots;
+use vmux_ui::transport::HostBinding;
 
+use crate::Instance;
 use crate::event_request::EventOutcome;
 use crate::page_dom_converter::{LiveElements, MountedBacking};
-
-use std::future::Future;
-use std::task::{Context, Poll, Waker};
 
 pub type PageComponent = fn() -> Element;
 
@@ -19,24 +22,18 @@ pub struct PageDom {
     mutations: MutationState,
     unflushed: bool,
     rebuilt: bool,
-    snapshots: vmux_ui::hooks::UiStateSnapshots,
-    host: Option<vmux_ui::transport::HostBinding>,
+    snapshots: UiStateSnapshots,
+    host: Option<HostBinding>,
 }
 
 impl PageDom {
-    pub fn mount(app: PageComponent, instance: crate::Instance) -> Self {
+    pub fn mount(app: PageComponent, instance: Instance) -> Self {
         static ONCE: std::sync::Once = std::sync::Once::new();
         ONCE.call_once(|| dioxus_html::set_event_converter(Box::new(LiveElements::new())));
-
         let dom = VirtualDom::new(app);
         let contexts = instance.provide_to(&dom);
-        let snapshots = vmux_ui::hooks::UiStateSnapshots::default();
+        let snapshots = UiStateSnapshots::default();
         dom.provide_root_context(snapshots.clone());
-        let host = vmux_ui::transport::HostScope::binding();
-        if let Some(host) = &host {
-            dom.provide_root_context(host.clone());
-        }
-
         Self {
             dom,
             component: app,
@@ -45,8 +42,15 @@ impl PageDom {
             unflushed: false,
             rebuilt: false,
             snapshots,
-            host,
+            host: None,
         }
+    }
+
+    pub fn mount_with_host(app: PageComponent, instance: Instance, host: HostBinding) -> Self {
+        let mut page = Self::mount(app, instance);
+        page.dom.provide_root_context(host.clone());
+        page.host = Some(host);
+        page
     }
 
     pub fn rebuild(&mut self) -> Vec<u8> {
@@ -89,15 +93,15 @@ impl PageDom {
         Some(mutations)
     }
 
-    pub fn update_instance(&mut self, instance: crate::Instance) {
+    pub fn update_instance(&mut self, instance: Instance) {
         self.contexts = instance.provide_to(&self.dom);
         self.dom.mark_all_dirty();
     }
 
     fn has_work(&mut self, waker: &Waker) -> bool {
-        let mut context = Context::from_waker(waker);
+        let mut ctx = Context::from_waker(waker);
         matches!(
-            std::pin::pin!(self.dom.wait_for_work()).poll(&mut context),
+            std::pin::pin!(self.dom.wait_for_work()).poll(&mut ctx),
             Poll::Ready(())
         )
     }
@@ -115,10 +119,10 @@ impl PageDom {
         event: HtmlEvent,
         backing: impl RenderedElementBacking + Clone + 'static,
     ) -> EventOutcome {
-        let data = match event.data {
+        let data: Rc<dyn Any> = match event.data {
             EventData::Mounted => Rc::new(PlatformEventData::new(Box::new(MountedBacking::from(
                 backing,
-            )))) as Rc<dyn std::any::Any>,
+            )))),
             data => data.into_any(),
         };
         let dom_event = Event::new(data, event.bubbles);

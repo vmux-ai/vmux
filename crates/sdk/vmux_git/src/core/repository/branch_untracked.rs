@@ -105,10 +105,7 @@ impl BranchUntrackedOps for GitRepository {
             .and_then(|_| writeln!(output, "@@ -0,0 +1 @@"))
             .map_err(|error| GitError(format!("failed to append diff spool: {error}")))?;
         if let Some(content) = content.text {
-            for (index, line) in content.lines().enumerate() {
-                if index % 256 == 0 && vmux_job::blocking::BlockingCancellation::canceled() {
-                    return Err(GitError("git command canceled".to_string()));
-                }
+            for line in content.lines() {
                 writeln!(output, "+{line}")
                     .map_err(|error| GitError(format!("failed to append diff spool: {error}")))?;
             }

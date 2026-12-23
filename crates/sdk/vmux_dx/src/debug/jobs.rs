@@ -6,8 +6,8 @@ use std::task::Waker;
 
 use bevy_ecs::prelude::{Component, Entity, Resource};
 use vmux_ecs::channel::{AsyncChannel, ChannelSender};
-use vmux_job::Job;
 use vmux_job::blocking::Lane;
+use vmux_job::{CancelToken, Job};
 
 use crate::execution::Failure;
 use crate::platform::{DxPlatform, Host};
@@ -54,9 +54,9 @@ impl<J: Job> Clone for Task<J> {
 impl<J: Job> Job for Task<J> {
     type Output = Report<J::Output>;
 
-    fn run(self) -> Self::Output {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
         Report {
-            result: self.job.run(),
+            result: self.job.run_with_cancel(cancel),
             _guard: self.guard,
         }
     }
@@ -367,7 +367,7 @@ mod tests {
                 BoundedCopy {
                     limit: 64 * 1024 * 1024,
                 }
-                .copy(&mut source, &mut destination)
+                .copy(&mut source, &mut destination, &CancelToken::none())
                 .is_ok(),
                 allowed
             );
@@ -393,9 +393,9 @@ mod tests {
         );
         let (started, ready) = mpsc::channel();
         let running = pool
-            .try_spawn(None, move || {
+            .try_spawn_with_cancel(None, move |cancel| {
                 started.send(()).unwrap();
-                job.run()
+                job.run_with_cancel(&cancel)
             })
             .unwrap();
         ready

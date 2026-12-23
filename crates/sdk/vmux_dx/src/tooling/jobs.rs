@@ -6,8 +6,8 @@ use std::process::Command;
 use std::sync::Arc;
 
 use bevy_ecs::prelude::Component;
-use vmux_job::Job;
 use vmux_job::blocking::Lane;
+use vmux_job::{CancelToken, Job};
 
 use crate::execution::Failure;
 use crate::platform::{DxPlatform, Host};
@@ -29,8 +29,8 @@ impl Job for SourceKey {
         Lane::Process
     }
 
-    fn run(self) -> Self::Output {
-        Source::key(&self.0, vmux_job::blocking::BlockingCancellation::canceled)
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        Source::key(&self.0, cancel.checker())
             .map(Fingerprint)
             .map_err(|error| Failure::message(error.to_string()))
     }
@@ -77,8 +77,8 @@ impl Job for Acquire {
         Lane::Process
     }
 
-    fn run(self) -> Self::Output {
-        TargetLock::acquire(&self.root, &self.target)
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        TargetLock::acquire_cancellable(&self.root, &self.target, cancel)
             .map(|lock| Lock(Arc::new(lock)))
             .map_err(Failure::from_error)
     }
@@ -140,10 +140,10 @@ impl<J: StorageJob> Job for Scoped<J> {
         self.0.lane()
     }
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("CLI bootstrap canceled"));
         }
-        self.0.run()
+        self.0.run_with_cancel(cancel)
     }
 }

@@ -72,6 +72,11 @@ impl FeatureManifestSource for SampleFeature {
             ),
         ],
     )"#;
+
+    fn cache() -> &'static std::sync::OnceLock<FeatureManifest> {
+        static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
+        &CACHE
+    }
 }
 
 #[vmux_tool::input]

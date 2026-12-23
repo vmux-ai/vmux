@@ -7,8 +7,8 @@ use bevy_reflect::Reflect;
 use moonshine_save::prelude::Save;
 use vmux_app::VmuxPlugin;
 use vmux_app::ecs::store::{
-    AutoSave, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, State, StorePath,
-    StoreWriteRequest, StoreWriteResult,
+    AutoSave, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, State, StorePath, StoreWriteRequest,
+    StoreWriteResult,
 };
 use vmux_app::ecs::time::{BackoffPolicy, Clock};
 
@@ -277,7 +277,10 @@ fn standalone_vmux_store_macro_and_autosave_work_without_vmux_ecs_store() {
     assert_eq!(writes[0].1, PathBuf::from("/tmp/standalone.ron"));
     assert!(!writes[0].3);
     assert!(
-        app.world().get::<vmux_app::store::State>(store).unwrap()
-            .dirty.is_none()
+        app.world()
+            .get::<vmux_app::store::State>(store)
+            .unwrap()
+            .dirty
+            .is_none()
     );
 }
