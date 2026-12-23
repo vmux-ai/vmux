@@ -4,8 +4,9 @@ use std::time::{Duration, Instant};
 use bevy_app::{App, AppExit, Update};
 use bevy_ecs::prelude::*;
 use tokio::sync::oneshot;
-use vmux_app::VmuxPlugin;
+use vmux_app::VmuxEcsPlugin;
 use vmux_app::ecs::{ShutdownPlugin, ShutdownRequest};
+use vmux_app::job::JobsPlugin;
 use vmux_app::quic::{
     Bytes, LengthPrefixed, QuicFrameReceived, QuicPeerConnected, QuicPeerDisconnected, QuicPeerIo,
     QuicRuntime, QuicServer, QuicServerBound, QuicServerPlugin, QuicServerSet, RateLimitPolicy,
@@ -72,25 +73,21 @@ fn quic_server_plugin_composes_with_headless_runner_and_shutdown() {
     let (addr_tx, addr_rx) = oneshot::channel();
 
     let mut app = App::new();
-    app.add_plugins((
-        VmuxPlugin::builder().jobs(true).build(),
-        ShutdownPlugin,
-        QuicServerPlugin,
-    ))
-    .insert_resource(QuicRuntime::new(runtime.handle().clone()))
-    .insert_resource(BoundChannel(Some(addr_tx)))
-    .init_resource::<PeerLog>()
-    .add_systems(Update, notify_bound.in_set(QuicServerSet::Receive))
-    .add_systems(
-        Update,
-        serve_frames
-            .after(QuicServerSet::Receive)
-            .before(QuicServerSet::Reap),
-    )
-    .set_runner(AppRunner::from(
-        HeadlessTokioRunner::new(runtime.handle().clone())
-            .with_housekeeping_floor(Duration::from_secs(30)),
-    ));
+    app.add_plugins((VmuxEcsPlugin, JobsPlugin, ShutdownPlugin, QuicServerPlugin))
+        .insert_resource(QuicRuntime::new(runtime.handle().clone()))
+        .insert_resource(BoundChannel(Some(addr_tx)))
+        .init_resource::<PeerLog>()
+        .add_systems(Update, notify_bound.in_set(QuicServerSet::Receive))
+        .add_systems(
+            Update,
+            serve_frames
+                .after(QuicServerSet::Receive)
+                .before(QuicServerSet::Reap),
+        )
+        .set_runner(AppRunner::from(
+            HeadlessTokioRunner::new(runtime.handle().clone())
+                .with_housekeeping_floor(Duration::from_secs(30)),
+        ));
     app.world_mut().spawn(
         QuicServer::bind("127.0.0.1:0".parse().unwrap(), server_config)
             .with_max_peers(8)

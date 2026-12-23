@@ -2,13 +2,14 @@ use std::time::Duration;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_app::VmuxPlugin;
+use vmux_app::VmuxEcsPlugin;
 use vmux_app::ecs::time::{Clock, DeadlineScheduler, DeadlineSchedulerOps};
 use vmux_app::ecs::{
     Operation, OperationAdmitted, OperationCompleted, OperationError, OperationPolicy,
     OperationRetry, OperationRetryRequested, OperationRetryWaiting, OperationSet, OperationState,
     OperationTarget, OperationTimeout,
 };
+use vmux_app::job::JobsPlugin;
 
 #[derive(Component)]
 struct Label(&'static str);
@@ -28,7 +29,7 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
     let mut app = App::new();
     app.insert_resource(clock.clone())
         .init_resource::<Log>()
-        .add_plugins(VmuxPlugin::builder().jobs(true).build())
+        .add_plugins((VmuxEcsPlugin, JobsPlugin))
         .add_systems(Update, record_admitted.after(OperationSet::Admit));
 
     let fifo_target = app.world_mut().spawn_empty().id();

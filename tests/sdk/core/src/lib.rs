@@ -268,7 +268,7 @@ mod tests {
         use vmux_app::prelude::*;
 
         let mut app = App::new();
-        app.add_plugins(VmuxPlugin::builder().layout(true).build());
+        app.add_plugins((VmuxEcsPlugin, LayoutPlugin));
         let root = app
             .world_mut()
             .spawn((

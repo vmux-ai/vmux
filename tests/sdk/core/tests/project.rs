@@ -17,7 +17,7 @@ struct Consumer(App);
 impl Consumer {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins(vmux_app::VmuxPlugin::builder().project(true).build());
+        app.add_plugins((vmux_app::VmuxEcsPlugin, vmux_app::project::ProjectPlugin));
         Self(app)
     }
 

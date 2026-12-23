@@ -3,10 +3,11 @@ use std::time::{Duration, Instant};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_app::VmuxPlugin;
+use vmux_app::VmuxEcsPlugin;
 use vmux_app::ecs::{
     Operation, OperationCompleted, OperationError, OperationState, OperationTarget,
 };
+use vmux_app::job::JobsPlugin;
 use vmux_app::job::blocking::{BlockingPool, BlockingRuntime, CancelToken};
 use vmux_app::job::{
     Job, JobOwner, JobOwnership, JobPlugin, JobReady, JobRequest, JobResult, JobSet,
@@ -16,13 +17,10 @@ struct RenamePlugin;
 
 impl Plugin for RenamePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            VmuxPlugin::builder().jobs(true).build(),
-            JobPlugin::<Rename>::default(),
-        ))
-        .add_message::<Commit>()
-        .add_message::<Reparent>()
-        .add_systems(Update, (reparent, commit).chain().in_set(JobSet::Apply));
+        app.add_plugins((VmuxEcsPlugin, JobsPlugin, JobPlugin::<Rename>::default()))
+            .add_message::<Commit>()
+            .add_message::<Reparent>()
+            .add_systems(Update, (reparent, commit).chain().in_set(JobSet::Apply));
     }
 }
 
@@ -336,10 +334,7 @@ struct HeldConsumer {
 impl HeldConsumer {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins((
-            VmuxPlugin::builder().jobs(true).build(),
-            JobPlugin::<Held>::default(),
-        ));
+        app.add_plugins((VmuxEcsPlugin, JobsPlugin, JobPlugin::<Held>::default()));
         let owner = app.world_mut().spawn(Name::new("Original")).id();
         let (started_tx, started_rx) = mpsc::sync_channel(1);
         let (release_tx, release_rx) = mpsc::sync_channel(1);

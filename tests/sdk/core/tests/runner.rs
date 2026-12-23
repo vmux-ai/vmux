@@ -3,13 +3,14 @@ use std::time::{Duration, Instant};
 
 use bevy_app::{App, AppExit, Update};
 use bevy_ecs::prelude::*;
-use vmux_app::VmuxPlugin;
+use vmux_app::VmuxEcsPlugin;
 use vmux_app::ecs::channel::{AsyncChannelPlugin, MessageSender};
 use vmux_app::ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use vmux_app::ecs::{
     Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownPhase, ShutdownPlugin, ShutdownRequest,
     ShutdownState,
 };
+use vmux_app::job::JobsPlugin;
 use vmux_app::runner::{AppRunner, HeadlessTokioRunner};
 
 #[derive(Message, Clone)]
@@ -92,7 +93,8 @@ fn headless_tokio_runner_composes_channels_deadlines_and_shutdown_without_deskto
     let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
     let mut app = App::new();
     app.add_plugins((
-        VmuxPlugin::builder().jobs(true).build(),
+        VmuxEcsPlugin,
+        JobsPlugin,
         ShutdownPlugin,
         AsyncChannelPlugin::message::<IncomingCommand>(),
         DeadlinePlugin::<ReadyTag>::default(),

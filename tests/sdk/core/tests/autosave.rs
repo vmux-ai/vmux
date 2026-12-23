@@ -5,7 +5,7 @@ use bevy_app::{App, AppExit};
 use bevy_ecs::prelude::*;
 use bevy_reflect::Reflect;
 use moonshine_save::prelude::Save;
-use vmux_app::VmuxPlugin;
+use vmux_app::VmuxEcsPlugin;
 use vmux_app::ecs::store::{
     AutoSave, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, State, StorePath, StoreWriteRequest,
     StoreWriteResult,
@@ -71,7 +71,7 @@ fn macro_dirty_tracking_debounces_tracks_single_flight_and_flushes_on_exit() {
             auto_complete: false,
         })
         .add_plugins((
-            VmuxPlugin::builder().build(),
+            VmuxEcsPlugin,
             SchemaPlugin::<EntryStore>::default(),
             AutoSavePlugin::<EntryStore>::default(),
         ))
@@ -168,7 +168,7 @@ fn autosave_backs_off_exponentially_and_recovers_when_storage_succeeds() {
             auto_complete: true,
         })
         .add_plugins((
-            VmuxPlugin::builder().build(),
+            VmuxEcsPlugin,
             SchemaPlugin::<EntryStore>::default(),
             AutoSavePlugin::<EntryStore>::default(),
         ))

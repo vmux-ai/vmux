@@ -2,12 +2,14 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_math::Vec2;
 use vmux_app::flex::{FlexDirection, LogicalComputedNode, UiRect, Val};
-use vmux_app::prelude::{ComputedNode, FlexViewport, LayoutContext, Node, VmuxPlugin};
+use vmux_app::prelude::{
+    ComputedNode, FlexPlugin, FlexViewport, LayoutContext, Node, VmuxEcsPlugin,
+};
 
 #[test]
 fn a_public_facade_lays_out_owned_nodes_without_a_window_or_profile() {
     let mut app = App::new();
-    app.add_plugins(VmuxPlugin::builder().flex(true).build());
+    app.add_plugins((VmuxEcsPlugin, FlexPlugin));
     let owner = app
         .world_mut()
         .spawn(Name::new("Independent application"))

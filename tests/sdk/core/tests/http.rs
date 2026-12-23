@@ -7,12 +7,13 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::oneshot;
-use vmux_app::VmuxPlugin;
+use vmux_app::VmuxEcsPlugin;
 use vmux_app::ecs::{ShutdownPlugin, ShutdownRequest};
 use vmux_app::http::{
     HttpReply, HttpRequest, HttpResponse, HttpRuntime, HttpServer, HttpServerBound,
     HttpServerPlugin, HttpServerSet, Method, StatusCode,
 };
+use vmux_app::job::JobsPlugin;
 use vmux_app::runner::{AppRunner, HeadlessTokioRunner};
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
@@ -84,21 +85,17 @@ fn http_server_plugin_composes_with_headless_runner_and_shutdown() {
     let (addr_tx, addr_rx) = oneshot::channel();
 
     let mut app = App::new();
-    app.add_plugins((
-        VmuxPlugin::builder().jobs(true).build(),
-        ShutdownPlugin,
-        HttpServerPlugin,
-    ))
-    .insert_resource(HttpRuntime::new(runtime.handle().clone()))
-    .insert_resource(BoundChannel(Some(addr_tx)))
-    .add_systems(
-        Update,
-        (notify_bound, serve_routes).in_set(HttpServerSet::Serve),
-    )
-    .set_runner(AppRunner::from(
-        HeadlessTokioRunner::new(runtime.handle().clone())
-            .with_housekeeping_floor(Duration::from_secs(30)),
-    ));
+    app.add_plugins((VmuxEcsPlugin, JobsPlugin, ShutdownPlugin, HttpServerPlugin))
+        .insert_resource(HttpRuntime::new(runtime.handle().clone()))
+        .insert_resource(BoundChannel(Some(addr_tx)))
+        .add_systems(
+            Update,
+            (notify_bound, serve_routes).in_set(HttpServerSet::Serve),
+        )
+        .set_runner(AppRunner::from(
+            HeadlessTokioRunner::new(runtime.handle().clone())
+                .with_housekeeping_floor(Duration::from_secs(30)),
+        ));
     app.world_mut()
         .spawn(HttpServer::bind("127.0.0.1:0".parse().unwrap()));
 
@@ -156,7 +153,8 @@ fn run_async_and_hardened_http_server_work_inside_tokio_runtime() {
 
         let mut app = App::new();
         app.add_plugins((
-            VmuxPlugin::builder().jobs(true).build(),
+            VmuxEcsPlugin,
+        JobsPlugin,
             ShutdownPlugin,
             HttpServerPlugin,
         ))

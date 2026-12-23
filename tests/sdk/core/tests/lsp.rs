@@ -4,7 +4,8 @@ use std::sync::{Arc, Mutex};
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 use serde_json::Value;
-use vmux_app::VmuxPlugin;
+use vmux_app::VmuxEcsPlugin;
+use vmux_app::lsp::LspPlugin;
 use vmux_app::lsp::{
     ChangeDocument, CloseDocument, Diagnostics, DiagnosticsSender, DocumentBinding, LaunchServer,
     Lookup, OpenDocument, ReceivedDiagnostics, Response, RestartServer, Root, Server,
@@ -170,7 +171,7 @@ impl LanguageWorkspace {
 #[test]
 fn headless_language_workspaces_use_one_public_request_lifecycle() {
     let mut app = App::new();
-    app.add_plugins(VmuxPlugin::builder().lsp(true).build());
+    app.add_plugins((VmuxEcsPlugin, LspPlugin));
     let first = LanguageWorkspace::attach(&mut app, "/one");
     let second = LanguageWorkspace::attach(&mut app, "/two");
     let discarded = first.definition(&mut app);
@@ -198,7 +199,7 @@ fn headless_language_workspaces_use_one_public_request_lifecycle() {
 #[test]
 fn stopped_and_failed_servers_restart_without_disrupting_another_workspace() {
     let mut app = App::new();
-    app.add_plugins(VmuxPlugin::builder().lsp(true).build());
+    app.add_plugins((VmuxEcsPlugin, LspPlugin));
     let first = LanguageWorkspace::attach(&mut app, "/one");
     let second = LanguageWorkspace::attach(&mut app, "/two");
     let discarded = first.definition(&mut app);
@@ -272,7 +273,7 @@ fn stopped_and_failed_servers_restart_without_disrupting_another_workspace() {
 #[test]
 fn public_document_and_diagnostic_lifetimes_survive_shared_close_and_refuse_retired_work() {
     let mut app = App::new();
-    app.add_plugins(VmuxPlugin::builder().lsp(true).build());
+    app.add_plugins((VmuxEcsPlugin, LspPlugin));
     let first = LanguageWorkspace::attach(&mut app, "/one");
     let second = LanguageWorkspace::attach(&mut app, "/two");
     first.publish(Some(1), "first");

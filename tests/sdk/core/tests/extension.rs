@@ -2,14 +2,16 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemState;
 use vmux_api::extension::ExtToggleRequest;
-use vmux_app::VmuxPlugin;
+use vmux_app::VmuxEcsPlugin;
+use vmux_app::extension::ExtensionPlugin;
 use vmux_app::extension::snapshot::{ExtEntry, Index};
 use vmux_app::extension::{Catalog, Root, Seed, Toggle, WriteCompleted, WriteTaskRequest};
+use vmux_app::job::JobsPlugin;
 
 #[test]
 fn an_independent_extension_core_keeps_profile_grants_separate_and_commits_after_io() {
     let mut app = App::new();
-    app.add_plugins(VmuxPlugin::builder().extension_core(true).build());
+    app.add_plugins((VmuxEcsPlugin, JobsPlugin, ExtensionPlugin));
     let mut snapshot = Index::default();
     let mut package = ExtEntry {
         id: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
