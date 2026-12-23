@@ -79,7 +79,7 @@ chrono = { version = "0.4", default-features = false, features = [
 ] }
 crossbeam-channel = "0.5"
 polling = "3.11"
-tungstenite = "0.28"
+tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
 url = "2"
 notify = "9"
 dioxus = { version = "0.7.9", default-features = false, features = [
@@ -92,7 +92,22 @@ unic-langid = "0.9"
 sys-locale = "0.3"
 regex = "1"
 smallvec = "1"
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.44", default-features = false, features = ["bundled", "fallible_uint"] }
+libloading = "0.9"
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false }
+objc2-av-foundation = { version = "0.3", default-features = false }
+objc2-core-foundation = { version = "0.3", default-features = false }
+objc2-core-graphics = { version = "0.3", default-features = false }
+objc2-foundation = { version = "0.3", default-features = false }
+objc2-quartz-core = { version = "0.3", default-features = false }
+objc2-screen-capture-kit = { version = "0.3", default-features = false }
+objc2-service-management = { version = "0.3", default-features = false }
+objc2-ui-kit = { version = "0.3", default-features = false }
+objc2-user-notifications = { version = "0.3", default-features = false }
+objc2-web-kit = { version = "0.3", default-features = false }
+windows = "0.62"
 
 alacritty_terminal = "0.26"
 portable-pty = "0.9"

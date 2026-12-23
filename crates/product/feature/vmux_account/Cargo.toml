@@ -30,7 +30,7 @@ vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["r
 vmux_flag = { version = "=0.0.35", path = "../../../sdk/vmux_flag" }
 vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job" }
 vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile" }
-ring = "0.17"
+ring = { workspace = true }
 zeroize = "1"
 url = { workspace = true }
 quinn = { workspace = true, optional = true }

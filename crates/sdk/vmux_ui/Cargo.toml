@@ -22,11 +22,7 @@ syntaxes = ["syntax", "dep:two-face"]
 base64 = "0.22"
 bevy_app = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
-dioxus = { version = "0.7.9", default-features = false, features = [
-    "minimal",
-    "document",
-    "mounted",
-] }
+dioxus = { workspace = true }
 rkyv = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

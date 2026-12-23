@@ -58,16 +58,16 @@ vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 bevy_winit = { workspace = true, optional = true }
-block2 = { version = "0.6", optional = true }
+block2 = { workspace = true, optional = true }
 dispatch2 = { version = "0.3", optional = true }
-objc2 = { version = "0.6", optional = true }
-objc2-app-kit = { version = "0.3", default-features = false, features = [
+objc2 = { workspace = true, optional = true }
+objc2-app-kit = { workspace = true, features = [
     "std",
     "NSResponder",
     "NSView",
     "NSWindow",
 ], optional = true }
-objc2-av-foundation = { version = "0.3", default-features = false, features = [
+objc2-av-foundation = { workspace = true, features = [
     "std",
     "AVAssetWriter",
     "AVAssetWriterInput",
@@ -77,11 +77,11 @@ objc2-av-foundation = { version = "0.3", default-features = false, features = [
     "objc2-core-media",
     "objc2-core-video",
 ], optional = true }
-objc2-core-foundation = { version = "0.3", default-features = false, features = [
+objc2-core-foundation = { workspace = true, features = [
     "std",
     "CFCGTypes",
 ], optional = true }
-objc2-core-graphics = { version = "0.3", default-features = false, features = [
+objc2-core-graphics = { workspace = true, features = [
     "std",
     "CGBitmapContext",
     "CGColorSpace",
@@ -102,13 +102,13 @@ objc2-core-video = { version = "0.3", default-features = false, features = [
     "CVPixelBuffer",
     "CVReturn",
 ], optional = true }
-objc2-foundation = { version = "0.3", default-features = false, features = [
+objc2-foundation = { workspace = true, features = [
     "std",
     "NSArray",
     "NSEnumerator",
     "NSString",
 ], optional = true }
-objc2-screen-capture-kit = { version = "0.3", default-features = false, features = [
+objc2-screen-capture-kit = { workspace = true, features = [
     "std",
     "SCError",
     "SCStream",

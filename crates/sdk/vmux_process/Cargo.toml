@@ -36,7 +36,7 @@ url = { workspace = true }
 libc = "0.2"
 
 [dev-dependencies]
-bevy_time = "0.20.1"
+bevy_time = { workspace = true }
 tempfile = "3"
 
 [lints]

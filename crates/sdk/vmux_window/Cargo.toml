@@ -70,9 +70,9 @@ vmux_task = { version = "=0.0.35", path = "../vmux_task", features = ["tokio"], 
 vmux_ui = { version = "=0.0.35", path = "../vmux_ui", default-features = false, optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-block2 = { version = "0.6", optional = true }
-objc2 = { version = "0.6", optional = true }
-objc2-app-kit = { version = "0.3", default-features = false, features = [
+block2 = { workspace = true, optional = true }
+objc2 = { workspace = true, optional = true }
+objc2-app-kit = { workspace = true, features = [
     "std",
     "block2",
     "objc2-core-graphics",
@@ -97,7 +97,7 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
     "NSVisualEffectView",
     "NSWindow",
 ], optional = true }
-objc2-foundation = { version = "0.3", default-features = false, features = [
+objc2-foundation = { workspace = true, features = [
     "std",
     "block2",
     "NSBundle",
@@ -107,13 +107,13 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
     "NSOperation",
     "NSString",
 ], optional = true }
-objc2-quartz-core = { version = "0.3", default-features = false, features = [
+objc2-quartz-core = { workspace = true, features = [
     "std",
     "CALayer",
     "objc2-core-foundation",
     "objc2-core-graphics",
 ], optional = true }
-objc2-user-notifications = { version = "0.3", default-features = false, features = [
+objc2-user-notifications = { workspace = true, features = [
     "std",
     "UNNotificationContent",
     "UNNotificationRequest",
