@@ -29,6 +29,8 @@ pub use persistence::{
     WindowStateIoFailed, WindowStatePlugin, WindowStateSet, WindowStateStore, WindowStatesLoaded,
     WindowStatesSaved,
 };
+#[cfg(feature = "macos-glass")]
+pub use platform::macos_glass;
 #[cfg(feature = "shutdown-signal")]
 pub use shutdown_signal::ShutdownSignalPlugin;
 #[cfg(feature = "winit")]
@@ -69,16 +71,6 @@ pub mod tray;
 #[cfg(feature = "update")]
 pub mod update;
 mod wake;
-
-#[cfg(all(target_os = "macos", feature = "macos-glass"))]
-pub mod macos_glass {
-    pub use crate::platform::macos::{
-        MacosGlassPlugin, MacosGlassSet, MacosSplashPlugin, MacosSplashSet, NativeSplashPanel,
-        NativeWindowGlass, SplashPanel, SplashPanelActive, SplashPanelHandle,
-        ToggleNativeFullscreen, WindowBackdrop, WindowGlassHandles, WindowGlassInstalled,
-        WindowGlassManaged, WindowSurface,
-    };
-}
 
 #[derive(Resource, Clone)]
 pub struct DesktopConfig {

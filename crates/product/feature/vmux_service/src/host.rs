@@ -21,14 +21,10 @@ mod control;
 pub mod control_delivery;
 mod inspect;
 mod launch_agent;
-#[cfg(target_os = "macos")]
-pub mod launchd;
 pub mod plugin;
 pub mod registry;
 pub mod runner;
 pub mod server;
-#[cfg(target_os = "macos")]
-pub mod sm_app_service;
 pub mod supervisor;
 
 mod daemon;

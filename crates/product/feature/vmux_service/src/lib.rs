@@ -6,8 +6,8 @@ pub use host::{
     ServiceCliPlugin, ServicePaths, bundle, cleanup, cli, pairing, plugin, registry, runner,
     server, supervisor,
 };
-#[cfg(all(feature = "host", target_os = "macos"))]
-pub use host::{launchd, sm_app_service};
+#[cfg(feature = "host")]
+pub use platform::sm_app_service;
 pub use vmux_api::service as event;
 
 #[cfg(feature = "host")]

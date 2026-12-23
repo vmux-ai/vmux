@@ -23,7 +23,7 @@ use vmux_layout::stack::{ActiveTabParam, CloseStackSet, LayoutFocus, Stack};
 use vmux_layout::state::LayoutUiState;
 use vmux_layout::{LayoutRestoreRequest, LayoutStartupSet};
 use vmux_setting::state::SettingsUiState;
-use vmux_setting::{ResolvedScheme, Settings, SettingsLoadSet, SystemAppearance};
+use vmux_setting::{Settings, SettingsLoadSet, SystemAppearance};
 use vmux_space::model::BOOTSTRAP_SPACE_ID;
 use vmux_space::{
     GlobalStartupUrl, SpaceConfig, SpaceKey, SpaceProject, SpaceProjectRecord, Spaces,
@@ -359,17 +359,7 @@ fn seed_bootstrap_workspace(
 }
 
 fn detect_appearance(mut appearance: Query<&mut SystemAppearance>) {
-    let detected = if cfg!(target_os = "macos")
-        && vmux_path::BoundedFile::read_following_symlinks(
-            Host::home_dir().join("Library/Preferences/.GlobalPreferences.plist"),
-            1024 * 1024,
-        )
-        .is_ok_and(|bytes| !Host::plist_has_dark_style(&bytes))
-    {
-        ResolvedScheme::Light
-    } else {
-        ResolvedScheme::Dark
-    };
+    let detected = Host::detect_system_appearance();
     for mut system in &mut appearance {
         system.0 = Some(detected);
     }

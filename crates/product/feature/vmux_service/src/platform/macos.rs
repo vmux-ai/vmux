@@ -11,12 +11,12 @@ use vmux_profile::{ServicePaths, SessionEnvironment};
 use vmux_transport::DeviceId;
 
 use super::ServicePlatform;
+use super::sm_app_service::AppService;
 use super::unix::{self, AuthFileLock, RawStdinGuard};
 use crate::bundle::{AppBundle, EMBEDDED_AGENT_PLIST};
 use crate::cleanup::LegacyRegistrations;
 use crate::pairing::PreparedPairing;
 use crate::registry::{Backend, RegistrationError, RegistrationStep};
-use crate::sm_app_service::{AgentService, MainAppService};
 use crate::storage::service::ServiceFsIo;
 use crate::{
     DaemonBinary, LaunchAgent, RemoteAuthorizationStore, RemoteAuthorizationStoreIo,
@@ -226,14 +226,14 @@ impl ServicePlatform for Host {
         let Some(agent) = &agent.0 else {
             return Ok(false);
         };
-        agent.bootout()?;
+        launchd_bootout(agent)?;
         Ok(true)
     }
 
     fn prepare_detached_spawn(binary: &DaemonBinary) {
         if !SessionEnvironment::requires_inherited_service_environment()
             && AppBundle::try_from(binary.0.as_path()).is_ok()
-            && let Err(error) = AgentService::new(EMBEDDED_AGENT_PLIST).unregister()
+            && let Err(error) = AppService::agent(EMBEDDED_AGENT_PLIST).unregister()
         {
             tracing::debug!(%error, "unregister embedded agent before detached spawn");
         }
@@ -256,29 +256,30 @@ impl ServicePlatform for Host {
                     Ok(())
                 }
                 RegistrationStep::UnregisterMainApp => {
-                    if let Err(e) = MainAppService::unregister() {
+                    if let Err(e) = AppService::main_app().unregister() {
                         tracing::debug!(%e, "unregister main app login item (ignored)");
                     }
                     Ok(())
                 }
                 RegistrationStep::UnregisterEmbeddedAgent => {
-                    let agent = AgentService::new(EMBEDDED_AGENT_PLIST);
+                    let agent = AppService::agent(EMBEDDED_AGENT_PLIST);
                     if let Err(e) = agent.unregister() {
                         tracing::debug!(%e, "unregister embedded agent (ignored)");
                     }
                     Ok(())
                 }
-                RegistrationStep::RegisterEmbeddedAgent => AgentService::new(EMBEDDED_AGENT_PLIST)
+                RegistrationStep::RegisterEmbeddedAgent => AppService::agent(EMBEDDED_AGENT_PLIST)
                     .register()
                     .map_err(RegistrationError::from),
-                RegistrationStep::KickstartEmbeddedAgent => LaunchAgent::for_profile("release")
-                    .kickstart()
-                    .map_err(RegistrationError::from),
-                RegistrationStep::EnsureLaunchAgent => {
-                    LaunchAgent::for_profile(ServicePaths::build_profile())
-                        .ensure_running(&binary.0)
+                RegistrationStep::KickstartEmbeddedAgent => {
+                    launchd_kickstart(&LaunchAgent::for_profile("release"))
                         .map_err(RegistrationError::from)
                 }
+                RegistrationStep::EnsureLaunchAgent => launchd_ensure_running(
+                    &LaunchAgent::for_profile(ServicePaths::build_profile()),
+                    &binary.0,
+                )
+                .map_err(RegistrationError::from),
             };
             step_result?;
         }
@@ -299,7 +300,7 @@ impl ServicePlatform for Host {
         let detached = ServicePaths::build_profile() != "release"
             || SessionEnvironment::requires_inherited_service_environment();
         if !detached {
-            LaunchAgent::current().bootout()?;
+            launchd_bootout(&LaunchAgent::current())?;
         }
         Ok(())
     }
@@ -317,7 +318,7 @@ impl ServicePlatform for Host {
         if detached {
             vmux_job::process::Reaper::start(Self::spawn_detached(&binary.0)?)?;
         } else {
-            LaunchAgent::current().ensure_running(&binary.0)?;
+            launchd_ensure_running(&LaunchAgent::current(), &binary.0)?;
         }
         wait_live()?;
         Ok(0)
@@ -334,14 +335,14 @@ impl ServicePlatform for Host {
 
     fn cli_install_service() -> io::Result<i32> {
         let binary = DaemonBinary::current()?;
-        let plist = LaunchAgent::current().install(&binary.0)?;
+        let plist = launchd_install(&LaunchAgent::current(), &binary.0)?;
         println!("installed: {}", plist.display());
         Ok(0)
     }
 
     fn cli_uninstall_service() -> io::Result<i32> {
         let agent = LaunchAgent::current();
-        agent.uninstall()?;
+        launchd_uninstall(&agent)?;
         let plist = agent.plist_path()?;
         println!("uninstalled: {}", plist.display());
         Ok(0)
@@ -351,7 +352,7 @@ impl ServicePlatform for Host {
         let agent = LaunchAgent::current();
         if reset {
             let remote = RemotePaths::current();
-            let _ = agent.bootout();
+            let _ = launchd_bootout(&agent);
             let _ = fs::remove_file(remote.relay_token());
             let _ = RemoteAuthorizationStoreIo(&RemoteAuthorizationStore::current()).reset();
             let _ = fs::remove_file(remote.relay_device());
@@ -360,7 +361,7 @@ impl ServicePlatform for Host {
         }
         let prepared =
             PreparedPairing::prepare(&RemoteAuthorizationStore::current(), Duration::from_secs(5))?;
-        agent.ensure_running(&DaemonBinary::current()?.0)?;
+        launchd_ensure_running(&agent, &DaemonBinary::current()?.0)?;
         RemoteExposureIo::set_enabled(true)?;
         let pairing_url = prepared.relay.wait_for_pairing(
             "",
@@ -405,5 +406,111 @@ impl ServicePlatform for Host {
     #[cfg(test)]
     fn test_process_state_label(_pid: u32) -> String {
         "n/a".to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reconcile_plist_at_writes_when_missing() {
+        let agent = LaunchAgent::for_profile("dev");
+        let directory = tempfile::tempdir().unwrap();
+        let plist = directory.path().join("service.plist");
+        let _ = std::fs::remove_file(&plist);
+        let bin = PathBuf::from("/usr/local/bin/vmux_service");
+        let log = PathBuf::from("/tmp/vmux-dev.log");
+
+        let rewrote = launchd_reconcile_plist(&agent, &plist, &bin, &log).expect("reconcile");
+
+        assert!(rewrote, "expected reconcile to report write");
+        let on_disk = std::fs::read_to_string(&plist).expect("plist exists");
+        assert_eq!(on_disk, agent.plist_xml(&bin, &log));
+        let _ = std::fs::remove_file(&plist);
+    }
+
+    #[test]
+    fn reconcile_plist_at_rewrites_when_binary_path_drifts() {
+        let agent = LaunchAgent::for_profile("dev");
+        let directory = tempfile::tempdir().unwrap();
+        let plist = directory.path().join("service.plist");
+        let log = PathBuf::from("/tmp/vmux-dev.log");
+        let old_bin = PathBuf::from("/old/worktree/target/debug/vmux_service");
+        let new_bin = PathBuf::from("/new/worktree/target/debug/vmux_service");
+        std::fs::write(&plist, agent.plist_xml(&old_bin, &log)).expect("seed plist");
+
+        let rewrote = launchd_reconcile_plist(&agent, &plist, &new_bin, &log).expect("reconcile");
+
+        assert!(rewrote, "expected reconcile to rewrite drifted plist");
+        let on_disk = std::fs::read_to_string(&plist).expect("plist exists");
+        assert!(
+            on_disk.contains("/new/worktree/target/debug/vmux_service"),
+            "expected new binary path in {on_disk}"
+        );
+        assert!(
+            !on_disk.contains("/old/worktree/target/debug/vmux_service"),
+            "expected old binary path gone from {on_disk}"
+        );
+        let _ = std::fs::remove_file(&plist);
+    }
+
+    #[test]
+    fn reconcile_plist_at_rewrites_when_env_var_key_drifts() {
+        let agent = LaunchAgent::for_profile("dev");
+        let directory = tempfile::tempdir().unwrap();
+        let plist = directory.path().join("service.plist");
+        let bin = PathBuf::from("/usr/local/bin/vmux_service");
+        let log = PathBuf::from("/tmp/vmux-dev.log");
+        let legacy_xml = agent
+            .plist_xml(&bin, &log)
+            .replace("VMUX_BUILD_PROFILE", "VMUX_PROFILE");
+        std::fs::write(&plist, &legacy_xml).expect("seed legacy plist");
+
+        let rewrote = launchd_reconcile_plist(&agent, &plist, &bin, &log).expect("reconcile");
+
+        assert!(
+            rewrote,
+            "expected reconcile to rewrite legacy env-var plist"
+        );
+        let on_disk = std::fs::read_to_string(&plist).expect("plist exists");
+        assert!(
+            on_disk.contains("<key>VMUX_BUILD_PROFILE</key>"),
+            "expected new env var key in {on_disk}"
+        );
+        assert!(
+            !on_disk.contains("<key>VMUX_PROFILE</key>"),
+            "expected legacy env var key gone from {on_disk}"
+        );
+        let _ = std::fs::remove_file(&plist);
+    }
+
+    #[test]
+    fn reconcile_plist_at_no_op_when_matching() {
+        let agent = LaunchAgent::for_profile("dev");
+        let directory = tempfile::tempdir().unwrap();
+        let plist = directory.path().join("service.plist");
+        let bin = PathBuf::from("/usr/local/bin/vmux_service");
+        let log = PathBuf::from("/tmp/vmux-dev.log");
+        let xml = agent.plist_xml(&bin, &log);
+        std::fs::write(&plist, &xml).expect("seed matching plist");
+        let mtime_before = std::fs::metadata(&plist)
+            .expect("metadata")
+            .modified()
+            .expect("mtime");
+
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        let rewrote = launchd_reconcile_plist(&agent, &plist, &bin, &log).expect("reconcile");
+
+        assert!(!rewrote, "expected reconcile to skip matching plist");
+        let mtime_after = std::fs::metadata(&plist)
+            .expect("metadata")
+            .modified()
+            .expect("mtime");
+        assert_eq!(
+            mtime_before, mtime_after,
+            "plist should not have been touched"
+        );
+        let _ = std::fs::remove_file(&plist);
     }
 }

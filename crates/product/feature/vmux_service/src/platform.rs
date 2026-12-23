@@ -23,6 +23,10 @@ mod fallback;
 mod linux;
 #[cfg(target_os = "macos")]
 pub(crate) mod macos;
+#[cfg(target_os = "macos")]
+pub mod sm_app_service;
+#[cfg(not(target_os = "macos"))]
+pub mod sm_app_service {}
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod unix;
 #[cfg(any(target_os = "windows", test))]

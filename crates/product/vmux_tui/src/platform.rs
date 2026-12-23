@@ -80,6 +80,11 @@ pub(crate) trait TuiPlatform: TuiHostOs {
     ) -> bool;
 
     #[cfg(feature = "runtime")]
+    fn detect_system_appearance() -> vmux_setting::ResolvedScheme {
+        vmux_setting::ResolvedScheme::Dark
+    }
+
+    #[cfg(feature = "runtime")]
     fn home_dir() -> PathBuf {
         env::var_os("HOME")
             .filter(|value| !value.is_empty())
