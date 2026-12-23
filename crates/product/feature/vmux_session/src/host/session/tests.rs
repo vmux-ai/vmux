@@ -401,7 +401,7 @@ fn created_session_publishes_the_initial_prompt_before_agent_attachment() {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        (EcsTimePlugin, UiIpcPlugin, vmux_ecs::OperationPlugin),
+        (EcsTimePlugin, UiIpcPlugin, OperationPlugin),
         (crate::history::HistoryPlugin, crate::QueuePlugin),
         (StartPlugin, crate::host::transcript::TranscriptPlugin),
         vmux_ecs::UiStatePlugin::<ChatUiState>::default(),

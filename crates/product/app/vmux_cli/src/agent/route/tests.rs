@@ -50,7 +50,13 @@ fn dispatch(command: &str, pairs: &[(&str, &[&str])]) -> (App, Entity) {
     let _entered = runtime.enter();
     let mut app = App::new();
     app.insert_resource(vmux_ecs::cli::CliWake::current())
-        .add_plugins((vmux_app::VmuxToolPlugin, RoutePlugin));
+        .add_plugins((
+            vmux_ecs::time::TimePlugin,
+            vmux_feature::RegistryPlugin,
+            vmux_job::JobsPlugin,
+            vmux_app::VmuxToolPlugin,
+            RoutePlugin,
+        ));
     let mut arguments = BTreeMap::new();
     for (key, values) in pairs {
         arguments.insert(
