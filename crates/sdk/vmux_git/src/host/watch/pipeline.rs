@@ -148,14 +148,18 @@ fn page_subscriptions_changed(
     mut removed_presented: RemovedComponents<PagePresented>,
     mut removed_transitions: RemovedComponents<vmux_ecs::PageTransition>,
     mut removed_files: RemovedComponents<FileGit>,
-    watch: Option<NonSend<GitWatch>>,
+    retry_deadlines: Query<&Deadline<SubscriptionRetryDeadline>, With<SubscriptionDeadline>>,
+    mut expired_retries: RemovedComponents<Deadline<SubscriptionRetryDeadline>>,
 ) -> bool {
     !presented.is_empty()
         || !transitions.is_empty()
         || removed_presented.read().next().is_some()
         || removed_transitions.read().next().is_some()
         || removed_files.read().next().is_some()
-        || watch.is_some_and(|watch| watch.retry_due(Instant::now()))
+        || expired_retries.read().next().is_some()
+        || retry_deadlines
+            .iter()
+            .any(|deadline| Instant::now() >= deadline.at)
 }
 
 #[cfg(feature = "ui")]

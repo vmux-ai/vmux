@@ -301,13 +301,6 @@ impl GitWatch {
         }
     }
 
-    #[cfg(feature = "ui")]
-    fn retry_due(&self, now: Instant) -> bool {
-        self.subscriptions
-            .values()
-            .any(|subscription| !subscription.complete && now >= subscription.retry_at)
-    }
-
     fn next_retry_at(&self) -> Option<Instant> {
         #[cfg(any(feature = "ui", test))]
         {
