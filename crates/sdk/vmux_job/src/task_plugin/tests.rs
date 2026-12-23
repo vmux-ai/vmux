@@ -182,7 +182,9 @@ fn cancellation_group_cancels_matching_tasks_and_preserves_other_groups() {
 
     release_a_tx.send(()).unwrap();
     release_b_tx.send(()).unwrap();
-    wait_until(&mut app, |world| world.get::<Computed>(entity_b).is_some());
+    wait_until(&mut app, |world| {
+        world.get::<Computed>(entity_b).is_some() && canceled_a.load(Ordering::Acquire)
+    });
 
     assert!(canceled_a.load(Ordering::Acquire));
     assert!(!canceled_b.load(Ordering::Acquire));
@@ -412,6 +414,49 @@ fn unavailable_lane_reports_error_on_try_spawn_and_marks_failed_on_spawn() {
     assert_eq!(
         app.world()
             .get::<BlockingTaskFailed<Computed>>(second)
+            .map(|failed| &failed.error),
+        Some(&BlockingTaskError::Unavailable)
+    );
+
+    let (started_tx, started_rx) = mpsc::sync_channel(1);
+    let (release_tx, release_rx) = mpsc::sync_channel(1);
+    let canceled_seen = Arc::new(AtomicBool::new(false));
+    let worker_flag = Arc::clone(&canceled_seen);
+    let replacing = app.world_mut().spawn_empty().id();
+    app.world_mut()
+        .run_system_once_with(
+            |In((entity, started_tx, release_rx, worker_flag)): In<GateInput>,
+             mut submit: BlockingSubmit| {
+                assert!(
+                    submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
+                        started_tx.send(()).unwrap();
+                        release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+                        worker_flag.store(cancel.is_canceled(), Ordering::Release);
+                        Computed(99)
+                    })
+                );
+            },
+            (replacing, started_tx, release_rx, worker_flag),
+        )
+        .unwrap();
+    started_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+    app.world_mut()
+        .run_system_once(move |mut submit: BlockingSubmit| {
+            assert!(submit.spawn(replacing, Lane::Process, || Computed(100)));
+        })
+        .unwrap();
+    assert!(
+        app.world()
+            .get::<BlockingTaskRunning<Computed>>(replacing)
+            .is_none()
+    );
+    release_tx.send(()).unwrap();
+    wait_until(&mut app, |_| canceled_seen.load(Ordering::Acquire));
+    app.update();
+    assert!(app.world().get::<Computed>(replacing).is_none());
+    assert_eq!(
+        app.world()
+            .get::<BlockingTaskFailed<Computed>>(replacing)
             .map(|failed| &failed.error),
         Some(&BlockingTaskError::Unavailable)
     );

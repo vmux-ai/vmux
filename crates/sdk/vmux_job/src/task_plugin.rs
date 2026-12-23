@@ -179,7 +179,7 @@ impl BlockingSubmit<'_, '_> {
             Err(SpawnError::Unavailable) => {
                 self.commands
                     .entity(entity)
-                    .try_remove::<Out>()
+                    .try_remove::<(Out, BlockingTaskRunning<Out>)>()
                     .try_insert(BlockingTaskFailed::<Out> {
                         error: BlockingTaskError::Unavailable,
                         marker: PhantomData,

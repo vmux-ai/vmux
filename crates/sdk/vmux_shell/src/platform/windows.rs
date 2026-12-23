@@ -55,6 +55,14 @@ type TrashPathQueue<'w, 's> = Query<
     ),
 >;
 
+impl From<&PendingOpenExternal> for Command {
+    fn from(request: &PendingOpenExternal) -> Self {
+        let mut command = Self::new("rundll32.exe");
+        command.args(["url.dll,FileProtocolHandler", &request.url]);
+        command
+    }
+}
+
 fn submit_open_external(
     pending: OpenExternalQueue,
     mut submit: BlockingSubmit,
@@ -64,7 +72,7 @@ fn submit_open_external(
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
         }
-        let url = request.url.clone();
+        let mut command = Command::from(request);
         let dry_run = request.dry_run;
         let forced_error = request.forced_error.clone();
         if submit.spawn(entity, Lane::Short, move || {
@@ -74,14 +82,14 @@ fn submit_open_external(
                     None => Ok(()),
                 }
             } else {
-                match Command::new("cmd").args(["/C", "start", "", &url]).status() {
+                match command.status() {
                     Ok(status) if status.success() => Ok(()),
                     Ok(status) => Err(ShellError::CommandFailed {
-                        program: "cmd /C start".to_string(),
+                        program: "rundll32.exe url.dll,FileProtocolHandler".to_string(),
                         status: status.to_string(),
                     }),
                     Err(error) => Err(ShellError::CommandLaunch {
-                        program: "cmd /C start".to_string(),
+                        program: "rundll32.exe url.dll,FileProtocolHandler".to_string(),
                         message: error.to_string(),
                     }),
                 }
@@ -178,5 +186,29 @@ fn submit_trash_path(pending: TrashPathQueue, mut submit: BlockingSubmit, mut co
                 .try_remove::<PendingTrashPath>()
                 .try_insert(OperationState::Running);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsStr;
+
+    use super::*;
+
+    #[test]
+    fn open_external_command_preserves_ampersand_and_shell_metacharacters_without_cmd() {
+        let url = "https://example.com/search?a=1&b=2&c=%TEMP%|calc";
+        let request = PendingOpenExternal {
+            url: url.to_string(),
+            dry_run: false,
+            forced_error: None,
+        };
+        let command = Command::from(&request);
+        assert_eq!(command.get_program(), OsStr::new("rundll32.exe"));
+        let args: Vec<&OsStr> = command.get_args().collect();
+        assert_eq!(
+            args,
+            [OsStr::new("url.dll,FileProtocolHandler"), OsStr::new(url)]
+        );
     }
 }
