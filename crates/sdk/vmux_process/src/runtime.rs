@@ -7,12 +7,14 @@ use vmux_api::protocol::{AgentCommandExit, AgentRunCompletion, CopyModeKey, Proc
 use vmux_api::{ProcessId, TermSelectionRange};
 
 use channels::{ProcessQuerySenders, ProcessRequestSenders};
+pub use error::ProcessRuntimeError;
 pub(crate) use requests::*;
 
 use crate::capture::CaptureOptions;
 use crate::{ProcessSnapshot, ProcessUpdate};
 
 mod channels;
+mod error;
 mod requests;
 
 pub struct ProcessLaunch {
@@ -66,17 +68,18 @@ struct RequestChannel<'a, R> {
 }
 
 impl<R> RequestChannel<'_, R> {
-    async fn call<T>(self, build: impl FnOnce(oneshot::Sender<T>) -> R) -> Result<T, String> {
+    async fn call<T>(
+        self,
+        build: impl FnOnce(oneshot::Sender<T>) -> R,
+    ) -> Result<T, ProcessRuntimeError> {
         let (reply, receiver) = oneshot::channel();
         self.sender
             .send(build(reply))
-            .map_err(|_| "process runtime unavailable".to_string())?;
+            .map_err(|_| ProcessRuntimeError::Unavailable)?;
         self.wake
             .send(())
-            .map_err(|_| "process runtime unavailable".to_string())?;
-        receiver
-            .await
-            .map_err(|_| "process operation was cancelled".to_string())
+            .map_err(|_| ProcessRuntimeError::Unavailable)?;
+        receiver.await.map_err(|_| ProcessRuntimeError::Cancelled)
     }
 }
 
@@ -127,7 +130,10 @@ impl ProcessRuntime {
         )
     }
 
-    pub async fn create(&self, launch: ProcessLaunch) -> Result<ProcessCreated, String> {
+    pub async fn create(
+        &self,
+        launch: ProcessLaunch,
+    ) -> Result<ProcessCreated, ProcessRuntimeError> {
         self.channel(&self.requests.create)
             .call(|reply| CreateRequest { launch, reply })
             .await?
@@ -136,7 +142,7 @@ impl ProcessRuntime {
     pub async fn subscribe(
         &self,
         process_id: ProcessId,
-    ) -> Result<broadcast::Receiver<ProcessUpdate>, String> {
+    ) -> Result<broadcast::Receiver<ProcessUpdate>, ProcessRuntimeError> {
         self.channel(&self.requests.subscribe)
             .call(|reply| SubscribeRequest { process_id, reply })
             .await?
@@ -145,13 +151,17 @@ impl ProcessRuntime {
     pub async fn subscribe_output(
         &self,
         process_id: ProcessId,
-    ) -> Result<broadcast::Receiver<Vec<u8>>, String> {
+    ) -> Result<broadcast::Receiver<Vec<u8>>, ProcessRuntimeError> {
         self.channel(&self.requests.subscribe_output)
             .call(|reply| SubscribeOutputRequest { process_id, reply })
             .await?
     }
 
-    pub async fn input(&self, process_id: ProcessId, data: Vec<u8>) -> Result<(), String> {
+    pub async fn input(
+        &self,
+        process_id: ProcessId,
+        data: Vec<u8>,
+    ) -> Result<(), ProcessRuntimeError> {
         self.channel(&self.requests.input)
             .call(|reply| InputRequest {
                 process_id,
@@ -166,7 +176,7 @@ impl ProcessRuntime {
         process_id: ProcessId,
         cwd: String,
         path: String,
-    ) -> Result<(), String> {
+    ) -> Result<(), ProcessRuntimeError> {
         self.channel(&self.requests.directory)
             .call(|reply| DirectoryRequest {
                 process_id,
@@ -193,7 +203,7 @@ impl ProcessRuntimeControl {
         col: u16,
         row: u16,
         modifiers: u8,
-    ) -> Result<(), String> {
+    ) -> Result<(), ProcessRuntimeError> {
         self.channel(&self.requests.mouse_wheel)
             .call(|reply| MouseWheelRequest {
                 process_id,
@@ -211,7 +221,7 @@ impl ProcessRuntimeControl {
         process_id: ProcessId,
         top_row: u32,
         follow: bool,
-    ) -> Result<(), String> {
+    ) -> Result<(), ProcessRuntimeError> {
         self.channel(&self.requests.scroll_window)
             .call(|reply| ScrollWindowRequest {
                 process_id,
@@ -222,7 +232,12 @@ impl ProcessRuntimeControl {
             .await?
     }
 
-    pub async fn resize(&self, process_id: ProcessId, cols: u16, rows: u16) -> Result<(), String> {
+    pub async fn resize(
+        &self,
+        process_id: ProcessId,
+        cols: u16,
+        rows: u16,
+    ) -> Result<(), ProcessRuntimeError> {
         self.channel(&self.requests.resize)
             .call(|reply| ResizeRequest {
                 process_id,
@@ -233,25 +248,28 @@ impl ProcessRuntimeControl {
             .await?
     }
 
-    pub async fn list(&self) -> Result<Vec<ProcessInfo>, String> {
+    pub async fn list(&self) -> Result<Vec<ProcessInfo>, ProcessRuntimeError> {
         self.channel(&self.requests.list)
             .call(|reply| ListRequest { reply })
             .await
     }
 
-    pub async fn remove(&self, process_id: ProcessId) -> Result<(), String> {
+    pub async fn remove(&self, process_id: ProcessId) -> Result<(), ProcessRuntimeError> {
         self.channel(&self.requests.remove)
             .call(|reply| RemoveRequest { process_id, reply })
             .await
     }
 
-    pub async fn kill(&self, process_id: ProcessId) -> Result<(), String> {
+    pub async fn kill(&self, process_id: ProcessId) -> Result<(), ProcessRuntimeError> {
         self.channel(&self.requests.kill)
             .call(|reply| KillRequest { process_id, reply })
             .await?
     }
 
-    pub async fn snapshot(&self, process_id: ProcessId) -> Result<ProcessSnapshot, String> {
+    pub async fn snapshot(
+        &self,
+        process_id: ProcessId,
+    ) -> Result<ProcessSnapshot, ProcessRuntimeError> {
         self.channel(&self.requests.snapshot)
             .call(|reply| SnapshotRequest { process_id, reply })
             .await?
@@ -270,7 +288,7 @@ impl ProcessRuntimeSelection {
         &self,
         process_id: ProcessId,
         range: Option<TermSelectionRange>,
-    ) -> Result<(), String> {
+    ) -> Result<(), ProcessRuntimeError> {
         self.channel(&self.requests.set_selection)
             .call(|reply| SetSelectionRequest {
                 process_id,
@@ -285,7 +303,7 @@ impl ProcessRuntimeSelection {
         process_id: ProcessId,
         col: u16,
         row: u16,
-    ) -> Result<(), String> {
+    ) -> Result<(), ProcessRuntimeError> {
         self.channel(&self.requests.extend_selection)
             .call(|reply| ExtendSelectionRequest {
                 process_id,
@@ -301,7 +319,7 @@ impl ProcessRuntimeSelection {
         process_id: ProcessId,
         col: u16,
         row: u16,
-    ) -> Result<(), String> {
+    ) -> Result<(), ProcessRuntimeError> {
         self.channel(&self.requests.select_word)
             .call(|reply| SelectWordRequest {
                 process_id,
@@ -312,7 +330,11 @@ impl ProcessRuntimeSelection {
             .await?
     }
 
-    pub async fn select_line(&self, process_id: ProcessId, row: u16) -> Result<(), String> {
+    pub async fn select_line(
+        &self,
+        process_id: ProcessId,
+        row: u16,
+    ) -> Result<(), ProcessRuntimeError> {
         self.channel(&self.queries.senders.select_line)
             .call(|reply| SelectLineRequest {
                 process_id,
@@ -322,19 +344,22 @@ impl ProcessRuntimeSelection {
             .await?
     }
 
-    pub async fn selection_text(&self, process_id: ProcessId) -> Result<String, String> {
+    pub async fn selection_text(
+        &self,
+        process_id: ProcessId,
+    ) -> Result<String, ProcessRuntimeError> {
         self.channel(&self.queries.senders.selection_text)
             .call(|reply| SelectionTextRequest { process_id, reply })
             .await?
     }
 
-    pub async fn enter_copy_mode(&self, process_id: ProcessId) -> Result<(), String> {
+    pub async fn enter_copy_mode(&self, process_id: ProcessId) -> Result<(), ProcessRuntimeError> {
         self.channel(&self.queries.senders.enter_copy_mode)
             .call(|reply| EnterCopyModeRequest { process_id, reply })
             .await?
     }
 
-    pub async fn exit_copy_mode(&self, process_id: ProcessId) -> Result<(), String> {
+    pub async fn exit_copy_mode(&self, process_id: ProcessId) -> Result<(), ProcessRuntimeError> {
         self.channel(&self.queries.senders.exit_copy_mode)
             .call(|reply| ExitCopyModeRequest { process_id, reply })
             .await?
@@ -344,7 +369,7 @@ impl ProcessRuntimeSelection {
         &self,
         process_id: ProcessId,
         key: CopyModeKey,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<Option<String>, ProcessRuntimeError> {
         self.channel(&self.queries.senders.copy_mode)
             .call(|reply| CopyModeRequest {
                 process_id,
@@ -363,19 +388,19 @@ impl ProcessRuntimeSelection {
 }
 
 impl ProcessRuntimeQueries {
-    pub async fn shutdown(&self) -> Result<(), String> {
+    pub async fn shutdown(&self) -> Result<(), ProcessRuntimeError> {
         self.channel(&self.senders.shutdown)
             .call(|reply| ShutdownRequest { reply })
             .await
     }
 
-    pub async fn count(&self) -> Result<u32, String> {
+    pub async fn count(&self) -> Result<u32, ProcessRuntimeError> {
         self.channel(&self.senders.count)
             .call(|reply| CountRequest { reply })
             .await
     }
 
-    pub async fn output(&self, process_id: ProcessId) -> Result<String, String> {
+    pub async fn output(&self, process_id: ProcessId) -> Result<String, ProcessRuntimeError> {
         self.channel(&self.senders.output)
             .call(|reply| OutputRequest { process_id, reply })
             .await?
@@ -385,7 +410,7 @@ impl ProcessRuntimeQueries {
         &self,
         process_id: ProcessId,
         options: CaptureOptions,
-    ) -> Result<String, String> {
+    ) -> Result<String, ProcessRuntimeError> {
         self.channel(&self.senders.capture)
             .call(|reply| CaptureRequest {
                 process_id,
@@ -395,13 +420,16 @@ impl ProcessRuntimeQueries {
             .await?
     }
 
-    pub async fn transcript(&self, process_id: ProcessId) -> Result<String, String> {
+    pub async fn transcript(&self, process_id: ProcessId) -> Result<String, ProcessRuntimeError> {
         self.channel(&self.senders.transcript)
             .call(|reply| TranscriptRequest { process_id, reply })
             .await?
     }
 
-    pub async fn command_exit(&self, process_id: ProcessId) -> Result<AgentCommandExit, String> {
+    pub async fn command_exit(
+        &self,
+        process_id: ProcessId,
+    ) -> Result<AgentCommandExit, ProcessRuntimeError> {
         self.channel(&self.senders.command_exit)
             .call(|reply| CommandExitRequest { process_id, reply })
             .await?
@@ -410,13 +438,16 @@ impl ProcessRuntimeQueries {
     pub async fn run_completion(
         &self,
         process_id: ProcessId,
-    ) -> Result<AgentRunCompletion, String> {
+    ) -> Result<AgentRunCompletion, ProcessRuntimeError> {
         self.channel(&self.senders.run_completion)
             .call(|reply| RunCompletionRequest { process_id, reply })
             .await?
     }
 
-    pub async fn exit_code(&self, process_id: ProcessId) -> Result<Option<i32>, String> {
+    pub async fn exit_code(
+        &self,
+        process_id: ProcessId,
+    ) -> Result<Option<i32>, ProcessRuntimeError> {
         self.channel(&self.senders.exit_code)
             .call(|reply| ExitCodeRequest { process_id, reply })
             .await?
@@ -424,7 +455,11 @@ impl ProcessRuntimeQueries {
 
     #[cfg(any(test, debug_assertions))]
     #[doc(hidden)]
-    pub async fn feed_output(&self, process_id: ProcessId, data: Vec<u8>) -> Result<(), String> {
+    pub async fn feed_output(
+        &self,
+        process_id: ProcessId,
+        data: Vec<u8>,
+    ) -> Result<(), ProcessRuntimeError> {
         self.channel(&self.senders.feed_output)
             .call(|reply| FeedOutputRequest {
                 process_id,
@@ -436,7 +471,7 @@ impl ProcessRuntimeQueries {
 
     #[cfg(any(test, debug_assertions))]
     #[doc(hidden)]
-    pub async fn is_copy_mode(&self, process_id: ProcessId) -> Result<bool, String> {
+    pub async fn is_copy_mode(&self, process_id: ProcessId) -> Result<bool, ProcessRuntimeError> {
         self.channel(&self.senders.is_copy_mode)
             .call(|reply| IsCopyModeRequest { process_id, reply })
             .await?

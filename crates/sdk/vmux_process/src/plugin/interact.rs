@@ -14,7 +14,7 @@ use super::{
 use crate::emulator::{ProcessEmulator, TerminalText};
 use crate::platform::{Platform, ProcessPlatform};
 use crate::pty::ProcessPty;
-use crate::runtime::{self, RuntimeInbox};
+use crate::runtime::{self, ProcessRuntimeError, RuntimeInbox};
 use crate::selection::{CopyModeScrollOp, ProcessCopyMode, ProcessSelection, SelectionBounds};
 use crate::shell_integration::ShellDirectory;
 use crate::viewport::{ProcessMode, ProcessTerminalMode, ProcessUpdate, ViewportSync};
@@ -76,7 +76,7 @@ fn subscribe(
                 let _ = updates.0.send(ProcessUpdate::Mode(current));
                 Ok(receiver)
             }
-            None => Err(format!("process not found: {}", request.process_id)),
+            None => Err(ProcessRuntimeError::NotFound(request.process_id)),
         };
         let _ = request.reply.send(result);
     }
@@ -104,7 +104,7 @@ fn input(
                 }
                 Ok(())
             }
-            None => Err(format!("process not found: {}", request.process_id)),
+            None => Err(ProcessRuntimeError::NotFound(request.process_id)),
         };
         let _ = request.reply.send(result);
     }
@@ -121,7 +121,7 @@ fn change_directory(
             .find(|process| *process.id == request.process_id)
             .map(|process| (process.entity, process.exited.is_some()));
         let result = match found {
-            None => Err(format!("process not found: {}", request.process_id)),
+            None => Err(ProcessRuntimeError::NotFound(request.process_id)),
             Some((entity, already_exited)) => {
                 let became_exited =
                     already_exited || poll.poll_entity(entity).is_none_or(|(exited, _)| exited);
@@ -136,11 +136,11 @@ fn change_directory(
                             || process.copy_mode.state.is_some()
                             || emulator.mode().contains(TermMode::ALT_SCREEN)
                         {
-                            Err("terminal is not at an empty shell prompt".into())
+                            Err(ProcessRuntimeError::NotAtEmptyShellPrompt)
                         } else if directory.0 != request.cwd {
-                            Err("terminal directory has changed".into())
+                            Err(ProcessRuntimeError::DirectoryChanged)
                         } else if !target.is_absolute() || !target.is_dir() {
-                            Err("terminal directory is unavailable".into())
+                            Err(ProcessRuntimeError::DirectoryUnavailable)
                         } else {
                             let drained = pty.pty_rx.is_empty()
                                 && Platform::is_pty_reader_drained(
@@ -160,7 +160,7 @@ fn change_directory(
                                 })
                         }
                     }
-                    _ => Err(format!("process not found: {}", request.process_id)),
+                    _ => Err(ProcessRuntimeError::NotFound(request.process_id)),
                 }
             }
         };
@@ -188,7 +188,7 @@ fn mouse_wheel(
             .iter_mut()
             .find(|(_, id, ..)| **id == request.process_id)
         {
-            None => Err(format!("process not found: {}", request.process_id)),
+            None => Err(ProcessRuntimeError::NotFound(request.process_id)),
             Some((entity, _, size, input, updates, mut emulator, mut selection, mut copy_mode)) => {
                 let emulator = emulator.0.get();
                 let delta = if request.up { 1 } else { -1 };
@@ -246,7 +246,7 @@ fn scroll_window(
             .iter_mut()
             .find(|(_, id, ..)| **id == request.process_id)
         {
-            None => Err(format!("process not found: {}", request.process_id)),
+            None => Err(ProcessRuntimeError::NotFound(request.process_id)),
             Some((entity, _, updates, mut emulator, mut selection, copy_mode)) => {
                 if let Ok(mut viewport) = viewport_sync.viewports.get_mut(entity) {
                     viewport.following = request.follow;
@@ -288,7 +288,7 @@ fn resize(
             .iter_mut()
             .find(|(_, id, ..)| **id == request.process_id)
         {
-            None => Err(format!("process not found: {}", request.process_id)),
+            None => Err(ProcessRuntimeError::NotFound(request.process_id)),
             Some((
                 entity,
                 _,
@@ -364,7 +364,7 @@ fn kill(
             .iter_mut()
             .find(|(id, ..)| **id == request.process_id)
         {
-            None => Err(format!("process not found: {}", request.process_id)),
+            None => Err(ProcessRuntimeError::NotFound(request.process_id)),
             Some((_, mut pty, mut exit)) => {
                 let code = Platform::kill_pty(pty.0.get()).unwrap_or(-1);
                 exit.code.get_or_insert(code);
@@ -384,7 +384,7 @@ fn snapshot(
             .iter_mut()
             .find(|(id, _)| **id == request.process_id)
             .map(|(_, mut emulator)| emulator.0.get().snapshot())
-            .ok_or_else(|| format!("process not found: {}", request.process_id));
+            .ok_or(ProcessRuntimeError::NotFound(request.process_id));
         let _ = request.reply.send(result);
     }
 }
@@ -428,7 +428,7 @@ fn set_selection(
             .iter_mut()
             .find(|(_, id, ..)| **id == request.process_id)
         {
-            None => Err(format!("process not found: {}", request.process_id)),
+            None => Err(ProcessRuntimeError::NotFound(request.process_id)),
             Some((entity, _, size, updates, mut emulator, mut selection, copy_mode)) => {
                 let bounds = SelectionBounds {
                     cols: size.cols,
@@ -454,7 +454,7 @@ fn extend_selection(
             .iter_mut()
             .find(|(_, id, ..)| **id == request.process_id)
         {
-            None => Err(format!("process not found: {}", request.process_id)),
+            None => Err(ProcessRuntimeError::NotFound(request.process_id)),
             Some((entity, _, size, updates, mut emulator, mut selection, copy_mode)) => {
                 let bounds = SelectionBounds {
                     cols: size.cols,
@@ -480,7 +480,7 @@ fn select_word(
             .iter_mut()
             .find(|(_, id, ..)| **id == request.process_id)
         {
-            None => Err(format!("process not found: {}", request.process_id)),
+            None => Err(ProcessRuntimeError::NotFound(request.process_id)),
             Some((entity, _, updates, mut emulator, mut selection, copy_mode)) => {
                 let emu = emulator.0.get();
                 if SelectionBounds::select_word_at(&mut selection, emu, request.col, request.row) {
@@ -503,7 +503,7 @@ fn select_line(
             .iter_mut()
             .find(|(_, id, ..)| **id == request.process_id)
         {
-            None => Err(format!("process not found: {}", request.process_id)),
+            None => Err(ProcessRuntimeError::NotFound(request.process_id)),
             Some((entity, _, updates, mut emulator, mut selection, copy_mode)) => {
                 let emu = emulator.0.get();
                 if SelectionBounds::select_line_at(&mut selection, emu, request.row) {

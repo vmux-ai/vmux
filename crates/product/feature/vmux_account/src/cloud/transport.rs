@@ -115,9 +115,9 @@ impl Job for Open {
             tokio::select! {
                 _ = canceled => Err("account connection canceled".to_string()),
                 result = tokio::time::timeout(Duration::from_secs(10), async {
-                    let address = vmux_transport::quic::endpoint::QuicAddress::resolve_preferring_ipv4(&self.host, self.port).await?;
+                    let address = vmux_transport::quic::endpoint::QuicAddress::resolve_preferring_ipv4(&self.host, self.port).await.map_err(|error| error.to_string())?;
                     if self.local_only && !address.ip().is_loopback() { return Err("local Account trust requires a loopback address".into()); }
-                    let endpoint = self.trust.endpoint(address)?;
+                    let endpoint = self.trust.endpoint(address).map_err(|error| error.to_string())?;
                     let connection = endpoint.connect(address, &self.host).map_err(|error| error.to_string())?.await.map_err(|error| error.to_string())?;
                     Ok::<_, String>((endpoint, connection))
                 }) => result.map_err(|_| "account connection timed out".to_string())?,

@@ -195,7 +195,11 @@ fn start_commands(
             )
             .await
             .map_err(|_| "vmux_service timed out waiting for command response".to_string())
-            .and_then(|result| result.and_then(CliOutcome::try_from));
+            .and_then(|result| {
+                result
+                    .map_err(|error| error.to_string())
+                    .and_then(CliOutcome::try_from)
+            });
             let _ = sender.send(outcome);
             wake.0.unpark();
         }));
@@ -239,7 +243,9 @@ fn start_queries(
                     .await
                     .map_err(|_| "vmux_service timed out waiting for query response".to_string())
                     .and_then(|result| {
-                        result.and_then(|response| CliOutcome::try_from((response, out_path)))
+                        result
+                            .map_err(|error| error.to_string())
+                            .and_then(|response| CliOutcome::try_from((response, out_path)))
                     });
             let _ = sender.send(outcome);
             wake.0.unpark();

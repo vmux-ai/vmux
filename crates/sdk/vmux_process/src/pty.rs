@@ -15,6 +15,7 @@ use vmux_api::protocol::ProcessId;
 use vmux_profile::ServicePaths;
 
 use crate::platform::{Platform, PlatformPtyReaderState, ProcessPlatform};
+use crate::runtime::ProcessRuntimeError;
 use crate::shell_integration::{ShellInput, ShellIntegration};
 
 #[derive(Component)]
@@ -56,17 +57,25 @@ impl PtyInputWriter {
         &self,
         command: &str,
         pty_drained: bool,
-    ) -> Result<(), String> {
-        let mut writer = self.writer.lock().map_err(|error| error.to_string())?;
-        let mut input = self.shell_input.lock().map_err(|error| error.to_string())?;
+    ) -> Result<(), ProcessRuntimeError> {
+        let mut writer = self
+            .writer
+            .lock()
+            .map_err(|error| ProcessRuntimeError::DirectoryWriteFailed(error.to_string()))?;
+        let mut input = self
+            .shell_input
+            .lock()
+            .map_err(|error| ProcessRuntimeError::DirectoryWriteFailed(error.to_string()))?;
         if !input.ready() || !pty_drained {
-            return Err("terminal is not at an empty shell prompt".into());
+            return Err(ProcessRuntimeError::NotAtEmptyShellPrompt);
         }
         input.typed(command.as_bytes());
         writer
             .write_all(command.as_bytes())
-            .map_err(|error| error.to_string())?;
-        writer.flush().map_err(|error| error.to_string())?;
+            .map_err(|error| ProcessRuntimeError::DirectoryWriteFailed(error.to_string()))?;
+        writer
+            .flush()
+            .map_err(|error| ProcessRuntimeError::DirectoryWriteFailed(error.to_string()))?;
         Ok(())
     }
 

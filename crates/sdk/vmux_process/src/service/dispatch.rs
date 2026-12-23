@@ -173,7 +173,11 @@ impl DirectoryListing {
         cwd: &str,
         path: &str,
     ) -> Result<Vec<String>, String> {
-        let current = self.processes.list().await?;
+        let current = self
+            .processes
+            .list()
+            .await
+            .map_err(|error| error.to_string())?;
         if !current
             .iter()
             .any(|process| process.id == process_id && process.cwd == cwd)

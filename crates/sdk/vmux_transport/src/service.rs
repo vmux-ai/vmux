@@ -13,7 +13,7 @@ use zeroize::{Zeroize, Zeroizing};
 use crate::framing::LengthPrefixed;
 use crate::platform::{Host, LocalReadHalf, LocalWriteHalf, TransportPlatform};
 use crate::service_peer::LocalPeer;
-pub use crate::service_rpc::ServiceRpc;
+pub use crate::service_rpc::{ServiceRpc, ServiceRpcError};
 
 pub type RemoteFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 

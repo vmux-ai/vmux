@@ -5,7 +5,7 @@ use std::sync::Arc;
 use http::{Method, StatusCode};
 use url::Url;
 
-use super::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
+use super::{HttpClient, HttpClientConfig, HttpClientError, HttpClientRequest, RedirectPolicy};
 
 fn serve_responses(responses: Vec<&'static [u8]>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -65,7 +65,13 @@ fn redirects_respect_policy_and_bounded_read_rejects_overflow() {
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     let err = response.read_bounded(5, "payload").unwrap_err();
-    assert!(err.contains("exceeds 5 bytes"), "{err}");
+    assert_eq!(
+        err,
+        HttpClientError::BodyTooLarge {
+            subject: "payload".into(),
+            max_bytes: 5,
+        }
+    );
 
     let no_redir_base = serve_responses(vec![
         b"HTTP/1.1 302 Found\r\nLocation: /other\r\nContent-Length: 0\r\n\r\n",

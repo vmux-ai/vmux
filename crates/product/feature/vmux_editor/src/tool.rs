@@ -202,7 +202,8 @@ impl FileToolExecution<'_> {
                     target: self.target.map(str::to_string),
                 },
             ))?)
-            .await?;
+            .await
+            .map_err(|error| error.to_string())?;
         if result.is_error {
             return Err(result.content);
         }
@@ -223,7 +224,8 @@ impl FileToolExecution<'_> {
     async fn send(&self, request: AgentRequest) -> Result<Value, String> {
         let result = ServiceRpc::new(self.profile.map(str::to_string), Duration::from_secs(60))
             .command(request, self.anchor)
-            .await?;
+            .await
+            .map_err(|error| error.to_string())?;
         Value::try_from(ToolCommandOutput(result))
     }
 }

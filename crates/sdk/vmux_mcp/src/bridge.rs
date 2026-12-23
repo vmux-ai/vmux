@@ -21,14 +21,16 @@ impl AgentBridge {
     ) -> Result<Value, String> {
         let result = ServiceRpc::new(self.0, BRIDGE_RPC_TIMEOUT)
             .command(request, anchor)
-            .await?;
+            .await
+            .map_err(|error| error.to_string())?;
         McpResponse::command_result(result)
     }
 
     pub(crate) async fn query(self, query: AgentRequest) -> Result<Value, String> {
         let result = ServiceRpc::new(self.0, BRIDGE_RPC_TIMEOUT)
             .query(query)
-            .await?;
+            .await
+            .map_err(|error| error.to_string())?;
         Ok(McpResponse::query_response(
             ServiceMessage::AgentQueryResult(result),
         ))

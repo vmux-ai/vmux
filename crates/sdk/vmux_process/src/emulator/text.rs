@@ -8,6 +8,7 @@ use vmux_ecs::event::{CursorShape, TermCursor, TermLine, TermSelectionRange};
 use super::TerminalEmulator;
 use super::render::TermRowRef;
 use crate::capture::{CaptureFormatter, CaptureOptions};
+use crate::runtime::ProcessRuntimeError;
 use crate::viewport::ProcessSnapshot;
 
 pub(crate) trait TerminalText {
@@ -22,7 +23,7 @@ pub(crate) trait TerminalText {
 
     fn snapshot(&self) -> ProcessSnapshot;
 
-    fn capture(&self, options: CaptureOptions) -> Result<String, String>;
+    fn capture(&self, options: CaptureOptions) -> Result<String, ProcessRuntimeError>;
 
     fn visible_text(&self) -> String;
 
@@ -137,9 +138,9 @@ impl TerminalText for TerminalEmulator {
         }
     }
 
-    fn capture(&self, options: CaptureOptions) -> Result<String, String> {
+    fn capture(&self, options: CaptureOptions) -> Result<String, ProcessRuntimeError> {
         if options.alternate_screen && !self.term.mode().contains(TermMode::ALT_SCREEN) {
-            return Err("no alternate screen active".to_string());
+            return Err(ProcessRuntimeError::NoAlternateScreen);
         }
         let grid = self.term.grid();
         let num_cols = grid.columns();

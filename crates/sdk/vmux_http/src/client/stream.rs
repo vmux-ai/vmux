@@ -22,6 +22,8 @@ use rustls::{ClientConfig, ClientConnection, StreamOwned};
 #[cfg(feature = "client-async")]
 use url::Url;
 
+use super::error::HttpClientError;
+
 pub(super) struct ClientDial<'a> {
     pub(super) scheme: &'a str,
     pub(super) host: &'a str,
@@ -37,23 +39,22 @@ pub(super) enum ClientStream {
 }
 
 impl TryFrom<ClientDial<'_>> for ClientStream {
-    type Error = String;
+    type Error = HttpClientError;
 
-    fn try_from(dial: ClientDial<'_>) -> Result<Self, String> {
+    fn try_from(dial: ClientDial<'_>) -> Result<Self, HttpClientError> {
         let addrs: Vec<SocketAddr> = (dial.host, dial.port)
             .to_socket_addrs()
-            .map_err(|error| {
-                format!(
-                    "DNS resolution failed for {}:{}: {error}",
-                    dial.host, dial.port
-                )
+            .map_err(|error| HttpClientError::DnsResolutionFailed {
+                host: dial.host.to_string(),
+                port: dial.port,
+                detail: error.to_string(),
             })?
             .collect();
         if addrs.is_empty() {
-            return Err(format!(
-                "no addresses resolved for {}:{}",
-                dial.host, dial.port
-            ));
+            return Err(HttpClientError::NoAddressesResolved {
+                host: dial.host.to_string(),
+                port: dial.port,
+            });
         }
         let mut last_error = None;
         let mut connected = None;
@@ -66,15 +67,12 @@ impl TryFrom<ClientDial<'_>> for ClientStream {
                 Err(error) => last_error = Some(error),
             }
         }
-        let tcp = connected.ok_or_else(|| {
-            format!(
-                "failed to connect to {}:{}: {}",
-                dial.host,
-                dial.port,
-                last_error
-                    .map(|error| error.to_string())
-                    .unwrap_or_else(|| "unknown error".into())
-            )
+        let tcp = connected.ok_or_else(|| HttpClientError::ConnectFailed {
+            host: dial.host.to_string(),
+            port: dial.port,
+            detail: last_error
+                .map(|error| error.to_string())
+                .unwrap_or_else(|| "unknown error".into()),
         })?;
         let _ = tcp.set_read_timeout(Some(dial.io_timeout));
         let _ = tcp.set_write_timeout(Some(dial.io_timeout));
@@ -82,12 +80,12 @@ impl TryFrom<ClientDial<'_>> for ClientStream {
             "http" => Ok(Self::Plain(tcp)),
             "https" => {
                 let server_name = ServerName::try_from(dial.host.to_string())
-                    .map_err(|_| format!("invalid TLS server name '{}'", dial.host))?;
+                    .map_err(|_| HttpClientError::InvalidTlsServerName(dial.host.to_string()))?;
                 let conn = ClientConnection::new(Arc::clone(dial.tls), server_name)
-                    .map_err(|error| error.to_string())?;
+                    .map_err(|error| HttpClientError::TlsHandshake(error.to_string()))?;
                 Ok(Self::Tls(Box::new(StreamOwned::new(conn, tcp))))
             }
-            other => Err(format!("unsupported URL scheme '{other}'")),
+            other => Err(HttpClientError::UnsupportedScheme(other.to_string())),
         }
     }
 }
@@ -127,26 +125,31 @@ pub(super) struct AsyncGet {
 
 #[cfg(feature = "client-async")]
 impl IntoFuture for AsyncGet {
-    type Output = Result<(StatusCode, HeaderMap, Incoming), String>;
+    type Output = Result<(StatusCode, HeaderMap, Incoming), HttpClientError>;
     type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send>>;
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            let parsed = Url::parse(&self.url).map_err(|error| error.to_string())?;
+            let parsed = Url::parse(&self.url)
+                .map_err(|error| HttpClientError::InvalidUrl(error.to_string()))?;
             let host = parsed
                 .host_str()
-                .ok_or_else(|| "HTTP URL missing host".to_string())?
+                .ok_or(HttpClientError::MissingHost)?
                 .to_string();
             let port = parsed
                 .port_or_known_default()
-                .ok_or_else(|| "unsupported URL scheme".to_string())?;
+                .ok_or_else(|| HttpClientError::UnsupportedScheme(parsed.scheme().to_string()))?;
             let tcp = tokio::time::timeout(
                 self.connect_timeout,
                 tokio::net::TcpStream::connect((host.as_str(), port)),
             )
             .await
-            .map_err(|_| "HTTP connect timed out".to_string())?
-            .map_err(|error| error.to_string())?;
+            .map_err(|_| HttpClientError::ConnectTimedOut)?
+            .map_err(|error| HttpClientError::ConnectFailed {
+                host: host.clone(),
+                port,
+                detail: error.to_string(),
+            })?;
             let path = match parsed.query() {
                 Some(query) => format!("{}?{query}", parsed.path()),
                 None => parsed.path().to_string(),
@@ -164,41 +167,41 @@ impl IntoFuture for AsyncGet {
             }
             let req = builder
                 .body(Full::new(Bytes::new()))
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| HttpClientError::RequestBuild(error.to_string()))?;
             let response = match parsed.scheme() {
                 "http" => {
                     let (mut sender, conn) =
                         hyper::client::conn::http1::handshake(TokioIo::new(tcp))
                             .await
-                            .map_err(|error| error.to_string())?;
+                            .map_err(|error| HttpClientError::Io(error.to_string()))?;
                     tokio::spawn(async move {
                         let _ = conn.await;
                     });
                     sender
                         .send_request(req)
                         .await
-                        .map_err(|error| error.to_string())?
+                        .map_err(|error| HttpClientError::Io(error.to_string()))?
                 }
                 "https" => {
-                    let server_name = ServerName::try_from(host)
-                        .map_err(|_| "invalid TLS server name".to_string())?;
+                    let server_name = ServerName::try_from(host.clone())
+                        .map_err(|_| HttpClientError::InvalidTlsServerName(host))?;
                     let tls_stream = tokio_rustls::TlsConnector::from(self.tls)
                         .connect(server_name, tcp)
                         .await
-                        .map_err(|error| error.to_string())?;
+                        .map_err(|error| HttpClientError::TlsHandshake(error.to_string()))?;
                     let (mut sender, conn) =
                         hyper::client::conn::http1::handshake(TokioIo::new(tls_stream))
                             .await
-                            .map_err(|error| error.to_string())?;
+                            .map_err(|error| HttpClientError::Io(error.to_string()))?;
                     tokio::spawn(async move {
                         let _ = conn.await;
                     });
                     sender
                         .send_request(req)
                         .await
-                        .map_err(|error| error.to_string())?
+                        .map_err(|error| HttpClientError::Io(error.to_string()))?
                 }
-                other => return Err(format!("unsupported URL scheme '{other}'")),
+                other => return Err(HttpClientError::UnsupportedScheme(other.to_string())),
             };
             let (parts, body) = response.into_parts();
             Ok((parts.status, parts.headers, body))

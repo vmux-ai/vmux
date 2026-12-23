@@ -146,20 +146,22 @@ impl ProcessQuery {
                         || request.join_lines
                         || request.alternate_screen;
                     if has_capture_options {
+                        let opts = CaptureOptions {
+                            start_line: request.start_line,
+                            end_line: request.end_line,
+                            escape_sequences: request.escape_sequences,
+                            join_lines: request.join_lines,
+                            alternate_screen: request.alternate_screen,
+                        };
                         self.processes
-                            .capture(
-                                process_id,
-                                CaptureOptions {
-                                    start_line: request.start_line,
-                                    end_line: request.end_line,
-                                    escape_sequences: request.escape_sequences,
-                                    join_lines: request.join_lines,
-                                    alternate_screen: request.alternate_screen,
-                                },
-                            )
+                            .capture(process_id, opts)
                             .await
+                            .map_err(|e| e.to_string())
                     } else {
-                        self.processes.output(process_id).await
+                        self.processes
+                            .output(process_id)
+                            .await
+                            .map_err(|e| e.to_string())
                     }
                 }
                 Err(error) => Err(error),
@@ -171,11 +173,13 @@ impl ProcessQuery {
         if let Some(request) =
             AgentPayload::<Option<AgentReadProcessTranscript>>::try_from(request)?.0
         {
+            let res = self
+                .processes
+                .transcript(request.process_id)
+                .await
+                .map_err(|e| e.to_string());
             return Ok(Some(ServiceMessage::AgentQueryResult(
-                AgentQueryResult::text(
-                    request_id,
-                    self.processes.transcript(request.process_id).await,
-                ),
+                AgentQueryResult::text(request_id, res),
             )));
         }
         if let Some(request) = AgentPayload::<Option<AgentProcessCommandExit>>::try_from(request)?.0
@@ -184,12 +188,11 @@ impl ProcessQuery {
                 .processes
                 .command_exit(request.process_id)
                 .await
-                .map(|result| {
-                    let exit = result
-                        .exit
-                        .map_or_else(|| "null".to_string(), |code| code.to_string());
-                    format!("{{\"seq\":{},\"exit\":{exit}}}", result.sequence)
-                });
+                .map(|r| {
+                    let exit = r.exit.map_or_else(|| "null".to_string(), |c| c.to_string());
+                    format!("{{\"seq\":{},\"exit\":{exit}}}", r.sequence)
+                })
+                .map_err(|e| e.to_string());
             return Ok(Some(ServiceMessage::AgentQueryResult(
                 AgentQueryResult::text(request_id, result),
             )));
@@ -201,13 +204,8 @@ impl ProcessQuery {
                 .processes
                 .run_completion(request.process_id)
                 .await
-                .map(|result| {
-                    serde_json::json!({
-                        "token": result.token,
-                        "exit": result.exit,
-                    })
-                    .to_string()
-                });
+                .map(|r| serde_json::json!({"token": r.token, "exit": r.exit}).to_string())
+                .map_err(|e| e.to_string());
             return Ok(Some(ServiceMessage::AgentQueryResult(
                 AgentQueryResult::text(request_id, result),
             )));

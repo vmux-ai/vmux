@@ -56,7 +56,8 @@ impl ConnectorRemote {
             redirect: RedirectPolicy::None,
             user_agent: Some("Vmux".into()),
             ..Default::default()
-        })?;
+        })
+        .map_err(|error| error.to_string())?;
         let auth = ConnectorAuth {
             id: self.id.clone(),
             credentials: self.credentials.clone(),
@@ -177,13 +178,16 @@ impl ConnectorOauthRefresh {
             form.push(("client_secret", secret));
         }
         let req = HttpClientRequest::post(endpoint)
-            .header_str("Accept", "application/json")?
+            .header_str("Accept", "application/json")
+            .map_err(|error| error.to_string())?
             .form(&form);
-        let response = self.client.send(req)?;
+        let response = self.client.send(req).map_err(|error| error.to_string())?;
         if !response.status().is_success() {
             return Err(format!("Sign in to {} again in Connectors", self.id));
         }
-        let body = response.read_bounded(1024 * 1024, "OAuth refresh response")?;
+        let body = response
+            .read_bounded(1024 * 1024, "OAuth refresh response")
+            .map_err(|error| error.to_string())?;
         let token: RefreshToken =
             serde_json::from_slice(&body).map_err(|error| error.to_string())?;
         if token.access_token.is_empty() {
@@ -230,14 +234,20 @@ impl ConnectorRpcSession {
     fn post(&self, body: &Value) -> Result<HttpClientResponse, String> {
         let parsed = url::Url::parse(&self.url).map_err(|error| error.to_string())?;
         let mut request = HttpClientRequest::post(parsed)
-            .bearer_auth(&self.token)?
-            .header_str("Accept", "application/json, text/event-stream")?
-            .header_str("MCP-Protocol-Version", "2025-03-26")?
-            .json(body)?;
+            .bearer_auth(&self.token)
+            .map_err(|error| error.to_string())?
+            .header_str("Accept", "application/json, text/event-stream")
+            .map_err(|error| error.to_string())?
+            .header_str("MCP-Protocol-Version", "2025-03-26")
+            .map_err(|error| error.to_string())?
+            .json(body)
+            .map_err(|error| error.to_string())?;
         if let Some(session) = self.session.as_deref() {
-            request = request.header_str("Mcp-Session-Id", session)?;
+            request = request
+                .header_str("Mcp-Session-Id", session)
+                .map_err(|error| error.to_string())?;
         }
-        self.client.send(request)
+        self.client.send(request).map_err(|error| error.to_string())
     }
 
     fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {

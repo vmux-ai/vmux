@@ -223,7 +223,8 @@ impl AcpTerminalLauncher {
                 keep_after_exit: true,
                 history_limit: None,
             })
-            .await?;
+            .await
+            .map_err(|error| error.to_string())?;
         let id = created.id;
         let exit_rx = TerminalExitWatcher {
             id,
@@ -368,7 +369,11 @@ impl AcpTerminalController {
         req: KillTerminalRequest,
     ) -> Result<KillTerminalResponse, String> {
         let terminal = self.shared.terminals.snapshot(&req.terminal_id)?;
-        self.shared.processes.kill(terminal.process_id).await?;
+        self.shared
+            .processes
+            .kill(terminal.process_id)
+            .await
+            .map_err(|error| error.to_string())?;
         Ok(KillTerminalResponse::new())
     }
 
@@ -377,7 +382,11 @@ impl AcpTerminalController {
         req: ReleaseTerminalRequest,
     ) -> Result<ReleaseTerminalResponse, String> {
         let terminal = self.shared.terminals.remove(&req.terminal_id)?;
-        self.shared.processes.remove(terminal.process_id).await?;
+        self.shared
+            .processes
+            .remove(terminal.process_id)
+            .await
+            .map_err(|error| error.to_string())?;
         Ok(ReleaseTerminalResponse::new())
     }
 }

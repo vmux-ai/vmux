@@ -28,7 +28,6 @@ crates/sdk/vmux_feature/src/manifest/pages.rs|2
 crates/sdk/vmux_feature/src/settings.rs|5
 crates/sdk/vmux_feature/src/settings/path.rs|1
 crates/sdk/vmux_git/src/core/worktree/checkout_query.rs|1
-crates/sdk/vmux_http/src/client.rs|10
 crates/sdk/vmux_i18n/src/lib.rs|1
 crates/sdk/vmux_mcp/src/mcp.rs|1
 crates/sdk/vmux_mcp/src/mcp_config.rs|1
@@ -39,7 +38,6 @@ crates/sdk/vmux_mcp/src/mcp_oauth.rs|4
 crates/sdk/vmux_mcp/src/mcp_proxy.rs|3
 crates/sdk/vmux_mcp/src/mcp_sync.rs|2
 crates/sdk/vmux_mcp/src/protocol.rs|1
-crates/sdk/vmux_process/src/runtime.rs|30
 crates/sdk/vmux_profile/src/account_credentials.rs|2
 crates/sdk/vmux_profile/src/credentials.rs|2
 crates/sdk/vmux_profile/src/lib.rs|2
@@ -55,5 +53,3 @@ crates/sdk/vmux_tool/src/npm.rs|1
 crates/sdk/vmux_tool/src/registry.rs|1
 crates/sdk/vmux_tool/src/storage/legacy.rs|1
 crates/sdk/vmux_tool/src/storage/local_fs.rs|1
-crates/sdk/vmux_transport/src/quic/endpoint.rs|11
-crates/sdk/vmux_transport/src/service_rpc.rs|4

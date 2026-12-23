@@ -82,7 +82,7 @@ impl ProcessFixture {
         self.rt.block_on(handle).unwrap()
     }
 
-    fn spawn(&mut self, launch: ProcessLaunch) -> Result<ProcessCreated, String> {
+    fn spawn(&mut self, launch: ProcessLaunch) -> Result<ProcessCreated, ProcessRuntimeError> {
         let runtime = self.runtime.clone();
         self.run(async move { runtime.create(launch).await })
     }

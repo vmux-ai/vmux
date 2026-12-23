@@ -12,6 +12,7 @@ use rustls::pki_types::pem::{Error as PemError, PemObject};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
 use rustls::{DigitallySignedStruct, SignatureScheme};
 
+pub use super::QuicEndpointError;
 use super::{ALPN, PROBE_ALPN};
 
 pub const MAX_IDLE_TIMEOUT_MS: u32 = 30_000;
@@ -32,9 +33,9 @@ pub struct SelfSignedIdentity {
 }
 
 impl SelfSignedIdentity {
-    pub fn generate(subject_alt_names: Vec<String>) -> Result<Self, String> {
+    pub fn generate(subject_alt_names: Vec<String>) -> Result<Self, QuicEndpointError> {
         let certified = rcgen::generate_simple_self_signed(subject_alt_names)
-            .map_err(|error| format!("certificate generation failed: {error}"))?;
+            .map_err(|error| QuicEndpointError::CertificateGeneration(error.to_string()))?;
         Ok(Self {
             certificate_pem: certified.cert.pem(),
             private_key_pem: certified.signing_key.serialize_pem(),
@@ -42,7 +43,10 @@ impl SelfSignedIdentity {
         })
     }
 
-    pub fn from_pem(certificate_pem: String, private_key_pem: String) -> Result<Self, String> {
+    pub fn from_pem(
+        certificate_pem: String,
+        private_key_pem: String,
+    ) -> Result<Self, QuicEndpointError> {
         let fingerprint = Self::fingerprint_of_pem(&certificate_pem)?;
         Ok(Self {
             certificate_pem,
@@ -51,11 +55,11 @@ impl SelfSignedIdentity {
         })
     }
 
-    pub fn fingerprint_of_pem(certificate_pem: &str) -> Result<String, String> {
+    pub fn fingerprint_of_pem(certificate_pem: &str) -> Result<String, QuicEndpointError> {
         let certificate = CertificateDer::pem_slice_iter(certificate_pem.as_bytes())
             .next()
-            .ok_or_else(|| "certificate file held no certificate".to_string())?
-            .map_err(|error| format!("certificate parse failed: {error}"))?;
+            .ok_or(QuicEndpointError::MissingCertificate)?
+            .map_err(|error| QuicEndpointError::CertificateParse(error.to_string()))?;
         Ok(Self::fingerprint_of(&certificate))
     }
 
@@ -68,54 +72,63 @@ impl SelfSignedIdentity {
         hex
     }
 
-    pub fn listen(&self, address: SocketAddr) -> Result<Endpoint, String> {
+    pub fn listen(&self, address: SocketAddr) -> Result<Endpoint, QuicEndpointError> {
         let config = self.server_config()?;
         BoundEndpoint::try_from(ServerBind { config, address }).map(|bound| bound.0)
     }
 
-    pub fn listen_answering_probes(&self, address: SocketAddr) -> Result<Endpoint, String> {
+    pub fn listen_answering_probes(
+        &self,
+        address: SocketAddr,
+    ) -> Result<Endpoint, QuicEndpointError> {
         let config = self.server_config_offering(vec![ALPN.to_vec(), PROBE_ALPN.to_vec()])?;
         BoundEndpoint::try_from(ServerBind { config, address }).map(|bound| bound.0)
     }
 
-    pub fn server_endpoint_on(&self, socket: Arc<dyn AsyncUdpSocket>) -> Result<Endpoint, String> {
+    pub fn server_endpoint_on(
+        &self,
+        socket: Arc<dyn AsyncUdpSocket>,
+    ) -> Result<Endpoint, QuicEndpointError> {
         let config = self.server_config()?;
         BoundEndpoint::try_from(AbstractBind {
             server_config: Some(config),
             socket,
-            label: "tunnel endpoint failed",
+            is_server: true,
         })
         .map(|bound| bound.0)
     }
 
-    pub fn server_config(&self) -> Result<ServerConfig, String> {
+    pub fn server_config(&self) -> Result<ServerConfig, QuicEndpointError> {
         self.server_config_offering(vec![ALPN.to_vec()])
     }
 
-    fn server_config_offering(&self, alpn_protocols: Vec<Vec<u8>>) -> Result<ServerConfig, String> {
+    fn server_config_offering(
+        &self,
+        alpn_protocols: Vec<Vec<u8>>,
+    ) -> Result<ServerConfig, QuicEndpointError> {
         let certificates: Vec<CertificateDer<'static>> =
             CertificateDer::pem_slice_iter(self.certificate_pem.as_bytes())
                 .collect::<Result<_, _>>()
-                .map_err(|error| format!("certificate parse failed: {error}"))?;
+                .map_err(|error| QuicEndpointError::CertificateParse(error.to_string()))?;
         let key: PrivateKeyDer<'static> =
             match PrivateKeyDer::from_pem_slice(self.private_key_pem.as_bytes()) {
                 Ok(key) => key,
                 Err(PemError::NoItemsFound) => {
-                    return Err("private key file held no key".to_string());
+                    return Err(QuicEndpointError::MissingPrivateKey);
                 }
-                Err(error) => return Err(format!("private key parse failed: {error}")),
+                Err(error) => return Err(QuicEndpointError::PrivateKeyParse(error.to_string())),
             };
 
         let mut crypto = rustls::ServerConfig::builder_with_provider(Trust::crypto_provider())
             .with_protocol_versions(&[&rustls::version::TLS13])
-            .map_err(|error| format!("TLS config failed: {error}"))?
+            .map_err(|error| QuicEndpointError::TlsConfig(error.to_string()))?
             .with_no_client_auth()
             .with_single_cert(certificates, key)
-            .map_err(|error| format!("TLS config failed: {error}"))?;
+            .map_err(|error| QuicEndpointError::TlsConfig(error.to_string()))?;
         crypto.alpn_protocols = alpn_protocols;
 
         let quic = QuicServerConfig::try_from(crypto)
-            .map_err(|error| format!("QUIC server config failed: {error}"))?;
+            .map_err(|error| QuicEndpointError::QuicServerConfig(error.to_string()))?;
         let mut config = ServerConfig::with_crypto(Arc::new(quic));
         config.transport_config(Trust::transport_config());
         Ok(config)
@@ -129,7 +142,7 @@ pub enum Trust {
 }
 
 impl Trust {
-    pub fn endpoint(&self, remote: SocketAddr) -> Result<Endpoint, String> {
+    pub fn endpoint(&self, remote: SocketAddr) -> Result<Endpoint, QuicEndpointError> {
         let local: SocketAddr = if remote.is_ipv4() {
             (std::net::Ipv4Addr::UNSPECIFIED, 0).into()
         } else {
@@ -148,18 +161,25 @@ impl Trust {
         Ok(endpoint)
     }
 
-    pub fn endpoint_on(&self, socket: Arc<dyn AsyncUdpSocket>) -> Result<Endpoint, String> {
+    pub fn endpoint_on(
+        &self,
+        socket: Arc<dyn AsyncUdpSocket>,
+    ) -> Result<Endpoint, QuicEndpointError> {
         let mut endpoint = BoundEndpoint::try_from(AbstractBind {
             server_config: None,
             socket,
-            label: "QUIC tunnel endpoint failed",
+            is_server: false,
         })?
         .0;
         endpoint.set_default_client_config(self.client_config()?);
         Ok(endpoint)
     }
 
-    pub async fn probe(&self, remote: SocketAddr, server_name: &str) -> Result<(), String> {
+    pub async fn probe(
+        &self,
+        remote: SocketAddr,
+        server_name: &str,
+    ) -> Result<(), QuicEndpointError> {
         let local: SocketAddr = if remote.is_ipv4() {
             (std::net::Ipv4Addr::UNSPECIFIED, 0).into()
         } else {
@@ -170,22 +190,22 @@ impl Trust {
 
         let connection = endpoint
             .connect(remote, server_name)
-            .map_err(|error| format!("probe connect failed: {error}"))?
+            .map_err(|error| QuicEndpointError::ProbeConnect(error.to_string()))?
             .await
-            .map_err(|error| format!("probe handshake failed: {error}"))?;
+            .map_err(|error| QuicEndpointError::ProbeHandshake(error.to_string()))?;
         connection.close(0u32.into(), b"probe");
         endpoint.wait_idle().await;
         Ok(())
     }
 
-    fn client_config(&self) -> Result<ClientConfig, String> {
+    fn client_config(&self) -> Result<ClientConfig, QuicEndpointError> {
         self.client_config_offering(ALPN)
     }
 
-    fn client_config_offering(&self, alpn: &[u8]) -> Result<ClientConfig, String> {
+    fn client_config_offering(&self, alpn: &[u8]) -> Result<ClientConfig, QuicEndpointError> {
         let builder = rustls::ClientConfig::builder_with_provider(Self::crypto_provider())
             .with_protocol_versions(&[&rustls::version::TLS13])
-            .map_err(|error| format!("TLS config failed: {error}"))?;
+            .map_err(|error| QuicEndpointError::TlsConfig(error.to_string()))?;
 
         let mut crypto = match self {
             Self::Desktop { fingerprint } => builder
@@ -204,7 +224,7 @@ impl Trust {
         crypto.alpn_protocols = vec![alpn.to_vec()];
 
         let quic = QuicClientConfig::try_from(crypto)
-            .map_err(|error| format!("QUIC client config failed: {error}"))?;
+            .map_err(|error| QuicEndpointError::QuicClientConfig(error.to_string()))?;
         let mut config = ClientConfig::new(Arc::new(quic));
         config.transport_config(Self::transport_config());
         Ok(config)
@@ -241,31 +261,31 @@ struct ClientBind(SocketAddr);
 struct AbstractBind {
     server_config: Option<ServerConfig>,
     socket: Arc<dyn AsyncUdpSocket>,
-    label: &'static str,
+    is_server: bool,
 }
 
 impl TryFrom<ServerBind> for BoundEndpoint {
-    type Error = String;
+    type Error = QuicEndpointError;
 
     fn try_from(bind: ServerBind) -> Result<Self, Self::Error> {
         Endpoint::server(bind.config, bind.address)
             .map(Self)
-            .map_err(|error| format!("QUIC bind failed: {error}"))
+            .map_err(|error| QuicEndpointError::ServerBind(error.to_string()))
     }
 }
 
 impl TryFrom<ClientBind> for BoundEndpoint {
-    type Error = String;
+    type Error = QuicEndpointError;
 
     fn try_from(bind: ClientBind) -> Result<Self, Self::Error> {
         Endpoint::client(bind.0)
             .map(Self)
-            .map_err(|error| format!("QUIC client bind failed: {error}"))
+            .map_err(|error| QuicEndpointError::ClientBind(error.to_string()))
     }
 }
 
 impl TryFrom<AbstractBind> for BoundEndpoint {
-    type Error = String;
+    type Error = QuicEndpointError;
 
     fn try_from(bind: AbstractBind) -> Result<Self, Self::Error> {
         Endpoint::new_with_abstract_socket(
@@ -275,24 +295,29 @@ impl TryFrom<AbstractBind> for BoundEndpoint {
             Arc::new(TokioRuntime),
         )
         .map(Self)
-        .map_err(|error| format!("{}: {error}", bind.label))
+        .map_err(|error| {
+            if bind.is_server {
+                QuicEndpointError::ServerTunnelBind(error.to_string())
+            } else {
+                QuicEndpointError::ClientTunnelBind(error.to_string())
+            }
+        })
     }
 }
 
 pub struct QuicAddress;
 
 impl QuicAddress {
-    pub async fn resolve_preferring_ipv4(host: &str, port: u16) -> Result<SocketAddr, String> {
-        let resolved: Vec<SocketAddr> = tokio::net::lookup_host((host, port))
+    pub async fn resolve_preferring_ipv4(
+        host: &str,
+        port: u16,
+    ) -> Result<SocketAddr, QuicEndpointError> {
+        let all: Vec<SocketAddr> = tokio::net::lookup_host((host, port))
             .await
-            .map_err(|error| format!("resolve {host}: {error}"))?
+            .map_err(|e| QuicEndpointError::ResolveFailed(host.into(), e.to_string()))?
             .collect();
-        resolved
-            .iter()
-            .find(|address| address.is_ipv4())
-            .or_else(|| resolved.first())
-            .copied()
-            .ok_or_else(|| format!("{host} resolved to nothing"))
+        let first = all.iter().find(|a| a.is_ipv4()).or(all.first()).copied();
+        first.ok_or_else(|| QuicEndpointError::ResolvedEmpty(host.into()))
     }
 }
 

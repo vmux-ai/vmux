@@ -252,7 +252,8 @@ struct SseConnector {
 impl SseConnector {
     fn open(self) -> Result<SseConnection, String> {
         let is_oauth = matches!(self.auth, McpAuthSpec::OAuth { .. });
-        let client = AsyncHttpClient::new(Duration::from_secs(15))?;
+        let client =
+            AsyncHttpClient::new(Duration::from_secs(15)).map_err(|error| error.to_string())?;
         let sse = SseStreamClient {
             timeout: RESPONSE_TIMEOUT,
         };

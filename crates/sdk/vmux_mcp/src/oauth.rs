@@ -122,7 +122,8 @@ impl OauthClient {
             user_agent: Some("Vmux".into()),
             redirect: RedirectPolicy::None,
             ..Default::default()
-        })?;
+        })
+        .map_err(|error| error.to_string())?;
         Ok(Self {
             client,
             #[cfg(test)]
@@ -179,7 +180,10 @@ impl OauthClient {
         &self,
         request: HttpClientRequest,
     ) -> Result<T, String> {
-        let response = self.client.send(request)?;
+        let response = self
+            .client
+            .send(request)
+            .map_err(|error| error.to_string())?;
         let status = response.status();
         let body = Self::read_body(response)?;
         if !status.is_success() {
@@ -189,7 +193,9 @@ impl OauthClient {
     }
 
     fn read_body(response: Response) -> Result<String, String> {
-        let bytes = response.read_bounded(MAX_RESPONSE_BYTES, "OAuth response")?;
+        let bytes = response
+            .read_bounded(MAX_RESPONSE_BYTES, "OAuth response")
+            .map_err(|error| error.to_string())?;
         String::from_utf8(bytes).map_err(|error| error.to_string())
     }
 }
@@ -227,13 +233,15 @@ impl OauthDiscovery {
         let endpoint = self
             .client
             .endpoint_url(endpoint, "OAuth registration endpoint")?;
-        let req = HttpClientRequest::post(endpoint).json(&RegistrationRequest {
-            client_name: "vmux",
-            redirect_uris: [redirect_uri],
-            grant_types: ["authorization_code", "refresh_token"],
-            response_types: ["code"],
-            token_endpoint_auth_method: "none",
-        })?;
+        let req = HttpClientRequest::post(endpoint)
+            .json(&RegistrationRequest {
+                client_name: "vmux",
+                redirect_uris: [redirect_uri],
+                grant_types: ["authorization_code", "refresh_token"],
+                response_types: ["code"],
+                token_endpoint_auth_method: "none",
+            })
+            .map_err(|error| error.to_string())?;
         self.client.send_json(req)
     }
 
@@ -372,7 +380,8 @@ impl OauthDeviceClient {
             .endpoint_url(endpoint, "device authorization endpoint")?;
         let scope = scopes.join(" ");
         let req = HttpClientRequest::post(endpoint)
-            .header_str("Accept", "application/json")?
+            .header_str("Accept", "application/json")
+            .map_err(|error| error.to_string())?
             .form(&[("client_id", client_id), ("scope", scope.as_str())]);
         self.client.send_json(req)
     }
@@ -385,13 +394,18 @@ impl OauthDeviceClient {
     ) -> Result<DeviceToken, String> {
         let endpoint = self.client.endpoint_url(endpoint, "token endpoint")?;
         let req = HttpClientRequest::post(endpoint)
-            .header_str("Accept", "application/json")?
+            .header_str("Accept", "application/json")
+            .map_err(|error| error.to_string())?
             .form(&[
                 ("client_id", client_id),
                 ("device_code", device_code),
                 ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
             ]);
-        let response = self.client.client.send(req)?;
+        let response = self
+            .client
+            .client
+            .send(req)
+            .map_err(|error| error.to_string())?;
         let body = OauthClient::read_body(response)?;
         serde_json::from_str(&body).map_err(|error| error.to_string())
     }
@@ -402,7 +416,9 @@ impl OauthDeviceClient {
         access_token: &str,
     ) -> Result<Option<String>, String> {
         let endpoint = self.client.endpoint_url(endpoint, "account endpoint")?;
-        let req = HttpClientRequest::get(endpoint).bearer_auth(access_token)?;
+        let req = HttpClientRequest::get(endpoint)
+            .bearer_auth(access_token)
+            .map_err(|error| error.to_string())?;
         let value: serde_json::Value = self.client.send_json(req)?;
         Ok(value
             .get("preferred_username")

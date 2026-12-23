@@ -10,11 +10,13 @@ use http_body_util::BodyExt;
 use serde::Serialize;
 pub use url::Url;
 
+pub use error::HttpClientError;
 #[cfg(feature = "client-async")]
 use stream::AsyncGet;
 use wire::{ClientWire, HttpBodyReader, TlsStore};
 
 mod codec;
+mod error;
 mod stream;
 #[cfg(test)]
 mod tests;
@@ -65,12 +67,12 @@ pub struct HttpClient {
 }
 
 impl HttpClient {
-    pub fn new(config: HttpClientConfig) -> Result<Self, String> {
+    pub fn new(config: HttpClientConfig) -> Result<Self, HttpClientError> {
         let tls = TlsStore(&config.extra_root_certs_der).build()?;
         Ok(Self { config, tls })
     }
 
-    pub fn send(&self, request: HttpClientRequest) -> Result<HttpClientResponse, String> {
+    pub fn send(&self, request: HttpClientRequest) -> Result<HttpClientResponse, HttpClientError> {
         let mut current_method = request.method;
         let mut current_url = request.url;
         let mut current_headers = request.headers;
@@ -78,7 +80,7 @@ impl HttpClient {
         let mut history: Vec<Url> = Vec::new();
         loop {
             if self.config.https_only && current_url.scheme() != "https" {
-                return Err("HTTP client requires HTTPS URL".into());
+                return Err(HttpClientError::HttpsRequired);
             }
             let response = ClientWire(&self.config).execute(
                 &self.tls,
@@ -107,17 +109,19 @@ impl HttpClient {
             };
             let next_url = current_url
                 .join(location)
-                .map_err(|error| format!("invalid redirect location: {error}"))?;
+                .map_err(|error| HttpClientError::InvalidRedirectLocation(error.to_string()))?;
             history.push(current_url.clone());
             let follow = match &self.config.redirect {
                 RedirectPolicy::None => false,
                 RedirectPolicy::Limit(max) => {
                     if history.len() > *max {
-                        return Err("too many redirects".into());
+                        return Err(HttpClientError::TooManyRedirects { limit: *max });
                     }
                     true
                 }
-                RedirectPolicy::Custom(guard) => guard(&history, &next_url)?,
+                RedirectPolicy::Custom(guard) => {
+                    guard(&history, &next_url).map_err(HttpClientError::RedirectRejected)?
+                }
             };
             if !follow {
                 return Ok(response);
@@ -175,17 +179,19 @@ impl HttpClientRequest {
         self
     }
 
-    pub fn header_str(self, name: &str, value: &str) -> Result<Self, String> {
+    pub fn header_str(self, name: &str, value: &str) -> Result<Self, HttpClientError> {
         let header_name = HeaderName::from_bytes(name.as_bytes())
-            .map_err(|_| format!("invalid HTTP header name '{name}'"))?;
-        let header_value = HeaderValue::from_str(value)
-            .map_err(|_| format!("invalid HTTP header value for '{name}'"))?;
+            .map_err(|_| HttpClientError::InvalidHeaderName(name.to_string()))?;
+        let header_value =
+            HeaderValue::from_str(value).map_err(|_| HttpClientError::InvalidHeaderValue {
+                name: name.to_string(),
+            })?;
         Ok(self.header(header_name, header_value))
     }
 
-    pub fn bearer_auth(self, token: &str) -> Result<Self, String> {
+    pub fn bearer_auth(self, token: &str) -> Result<Self, HttpClientError> {
         let mut value = HeaderValue::from_str(&format!("Bearer {token}"))
-            .map_err(|_| "invalid bearer authorization header".to_string())?;
+            .map_err(|_| HttpClientError::InvalidBearerAuth)?;
         value.set_sensitive(true);
         Ok(self.header(http::header::AUTHORIZATION, value))
     }
@@ -195,8 +201,9 @@ impl HttpClientRequest {
         self
     }
 
-    pub fn json<T: Serialize + ?Sized>(self, value: &T) -> Result<Self, String> {
-        let body = serde_json::to_vec(value).map_err(|error| error.to_string())?;
+    pub fn json<T: Serialize + ?Sized>(self, value: &T) -> Result<Self, HttpClientError> {
+        let body = serde_json::to_vec(value)
+            .map_err(|error| HttpClientError::JsonSerialize(error.to_string()))?;
         Ok(self
             .header(
                 http::header::CONTENT_TYPE,
@@ -244,26 +251,35 @@ impl HttpClientResponse {
         self.content_length
     }
 
-    pub fn error_for_status(self) -> Result<Self, String> {
+    pub fn error_for_status(self) -> Result<Self, HttpClientError> {
         if self.status.is_client_error() || self.status.is_server_error() {
-            return Err(format!("HTTP {} for {}", self.status, self.url));
+            return Err(HttpClientError::HttpStatus {
+                status: self.status,
+                url: self.url.to_string(),
+            });
         }
         Ok(self)
     }
 
-    pub fn read_bounded(self, max_bytes: usize, subject: &str) -> Result<Vec<u8>, String> {
+    pub fn read_bounded(self, max_bytes: usize, subject: &str) -> Result<Vec<u8>, HttpClientError> {
         if self
             .content_length
             .is_some_and(|length| length > max_bytes as u64)
         {
-            return Err(format!("{subject} exceeds {max_bytes} bytes"));
+            return Err(HttpClientError::BodyTooLarge {
+                subject: subject.to_string(),
+                max_bytes,
+            });
         }
         let mut bytes = Vec::new();
         self.take((max_bytes as u64).saturating_add(1))
             .read_to_end(&mut bytes)
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| HttpClientError::Io(error.to_string()))?;
         if bytes.len() > max_bytes {
-            return Err(format!("{subject} exceeds {max_bytes} bytes"));
+            return Err(HttpClientError::BodyTooLarge {
+                subject: subject.to_string(),
+                max_bytes,
+            });
         }
         Ok(bytes)
     }
@@ -284,7 +300,7 @@ pub struct AsyncHttpClient {
 
 #[cfg(feature = "client-async")]
 impl AsyncHttpClient {
-    pub fn new(connect_timeout: Duration) -> Result<Self, String> {
+    pub fn new(connect_timeout: Duration) -> Result<Self, HttpClientError> {
         let tls = TlsStore(&[]).build()?;
         Ok(Self {
             connect_timeout,
@@ -296,7 +312,7 @@ impl AsyncHttpClient {
         &self,
         url: &str,
         headers: &[(String, String)],
-    ) -> Result<AsyncHttpResponse, String> {
+    ) -> Result<AsyncHttpResponse, HttpClientError> {
         let (status, response_headers, body) = AsyncGet {
             connect_timeout: self.connect_timeout,
             tls: Arc::clone(&self.tls),
@@ -329,12 +345,12 @@ impl AsyncHttpResponse {
         &self.headers
     }
 
-    pub async fn chunk(&mut self) -> Result<Option<Bytes>, String> {
+    pub async fn chunk(&mut self) -> Result<Option<Bytes>, HttpClientError> {
         loop {
             let Some(frame) = self.body.frame().await else {
                 return Ok(None);
             };
-            let frame = frame.map_err(|error| error.to_string())?;
+            let frame = frame.map_err(|error| HttpClientError::Io(error.to_string()))?;
             if let Ok(data) = frame.into_data()
                 && !data.is_empty()
             {

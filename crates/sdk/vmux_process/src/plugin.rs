@@ -14,7 +14,7 @@ use crate::emulator::{ProcessEmulator, TerminalEmulator};
 use crate::platform::{Platform, ProcessPlatform};
 use crate::pty::{ProcessPty, PtyInputWriter, SpawnedPty};
 use crate::run_marker::RunMarker;
-use crate::runtime::{self, ProcessCreated, ProcessWake, RuntimeInbox};
+use crate::runtime::{self, ProcessCreated, ProcessRuntimeError, ProcessWake, RuntimeInbox};
 use crate::selection::{ProcessCopyMode, ProcessSelection};
 #[cfg(test)]
 use crate::viewport::ProcessCommandLifecycle;
@@ -143,7 +143,7 @@ fn create(
         );
         let exists = existing.iter().any(|id| *id == launch.id) || created_ids.contains(&launch.id);
         let result = if exists {
-            Err(format!("process already exists: {}", launch.id))
+            Err(ProcessRuntimeError::AlreadyExists(launch.id))
         } else {
             SpawnedPty::spawn(
                 &runtime.handle,
@@ -157,6 +157,7 @@ fn create(
                 wake.0.clone(),
                 delay,
             )
+            .map_err(ProcessRuntimeError::SpawnFailed)
             .map(|spawned| {
                 let (update_tx, _) = broadcast::channel(256);
                 let (raw_output_tx, _) = broadcast::channel(256);

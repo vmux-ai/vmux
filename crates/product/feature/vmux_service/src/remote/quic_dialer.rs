@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::watch;
 use vmux_transport::framing::{FrameStream, RoundTripError};
-use vmux_transport::quic::endpoint::SelfSignedIdentity;
+use vmux_transport::quic::endpoint::{QuicAddress, SelfSignedIdentity};
 use vmux_transport::quic::tunnel::TunnelSocket;
 use vmux_transport::quic::{Accepted, CloseCode, MessageType, RelaySetup};
 use vmux_transport::{DeviceId, PeerRole};
@@ -232,19 +232,17 @@ impl Relay {
 
     async fn address(&self) -> Result<std::net::SocketAddr, String> {
         let parsed = url::Url::parse(self.url()).map_err(|error| format!("relay url: {error}"))?;
-        let raw_host = parsed.host_str().ok_or("relay url has no host")?;
-        let host = raw_host.trim_start_matches('[').trim_end_matches(']');
+        let host = self.host()?;
         let port = parsed.port().unwrap_or(443);
-        vmux_transport::quic::endpoint::QuicAddress::resolve_preferring_ipv4(host, port).await
+        QuicAddress::resolve_preferring_ipv4(&host, port)
+            .await
+            .map_err(|e| e.to_string())
     }
 
     fn host(&self) -> Result<String, String> {
-        let parsed = url::Url::parse(self.url()).map_err(|error| format!("relay url: {error}"))?;
-        let raw_host = parsed.host_str().ok_or("relay url has no host")?;
-        Ok(raw_host
-            .trim_start_matches('[')
-            .trim_end_matches(']')
-            .to_string())
+        let url = url::Url::parse(self.url()).map_err(|e| format!("relay url: {e}"))?;
+        let raw = url.host_str().ok_or("relay url has no host")?;
+        Ok(raw.trim_matches(['[', ']']).to_string())
     }
 }
 

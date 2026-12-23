@@ -7,6 +7,7 @@ use rustls::{ClientConfig, RootCertStore};
 use url::Url;
 
 use super::codec::{HeaderReader, RequestWriter};
+use super::error::HttpClientError;
 use super::stream::{ClientDial, ClientStream};
 use super::{HttpClientConfig, HttpClientResponse};
 
@@ -83,18 +84,18 @@ impl Read for HttpBodyReader {
 pub(super) struct TlsStore<'a>(pub(super) &'a [Vec<u8>]);
 
 impl TlsStore<'_> {
-    pub(super) fn build(&self) -> Result<Arc<ClientConfig>, String> {
+    pub(super) fn build(&self) -> Result<Arc<ClientConfig>, HttpClientError> {
         let mut roots = RootCertStore::empty();
         roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
         for der in self.0 {
             roots
                 .add(CertificateDer::from(der.clone()))
-                .map_err(|error| format!("invalid root certificate: {error}"))?;
+                .map_err(|error| HttpClientError::InvalidRootCertificate(error.to_string()))?;
         }
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let config = ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
-            .map_err(|error| error.to_string())?
+            .map_err(|error| HttpClientError::TlsConfig(error.to_string()))?
             .with_root_certificates(roots)
             .with_no_client_auth();
         Ok(Arc::new(config))
@@ -111,13 +112,11 @@ impl ClientWire<'_> {
         url: &Url,
         headers: &HeaderMap,
         body: &[u8],
-    ) -> Result<HttpClientResponse, String> {
-        let host = url
-            .host_str()
-            .ok_or_else(|| "HTTP request URL missing host".to_string())?;
+    ) -> Result<HttpClientResponse, HttpClientError> {
+        let host = url.host_str().ok_or(HttpClientError::MissingHost)?;
         let port = url
             .port_or_known_default()
-            .ok_or_else(|| "HTTP request URL unsupported scheme".to_string())?;
+            .ok_or_else(|| HttpClientError::UnsupportedScheme(url.scheme().to_string()))?;
         let mut stream = ClientStream::try_from(ClientDial {
             scheme: url.scheme(),
             host,
