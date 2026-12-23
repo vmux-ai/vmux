@@ -21,7 +21,11 @@ impl Fixture {
             std::fs::write(directory.path().join("agent-modes.json"), data).unwrap();
         }
         let mut app = App::new();
-        app.add_plugins(super::PreferencesPlugin);
+        app.add_plugins((
+            vmux_ecs::time::TimePlugin,
+            vmux_job::JobsPlugin,
+            super::PreferencesPlugin,
+        ));
         app.world_mut()
             .write_message(ProfileRequested(directory.path().to_path_buf()));
         Self { app, directory }

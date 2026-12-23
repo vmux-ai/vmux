@@ -52,6 +52,9 @@ impl Plugin for ConsumerPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             vmux_ecs::time::TimePlugin,
+            vmux_ecs::UiIpcPlugin,
+            vmux_ecs::agent::AgentRequestDispatchPlugin,
+            vmux_feature::RegistryPlugin,
             vmux_layout::LayoutContractPlugin,
             crate::page::PagePlugin,
             crate::navigation::NavigationPlugin,

@@ -376,7 +376,10 @@ mod tests {
     #[test]
     fn space_profile_labels_follow_restored_and_refreshed_canonical_names() {
         let mut app = App::new();
-        app.add_plugins(ProjectionPlugin);
+        app.add_plugins((
+            vmux_ecs::agent::AgentRequestDispatchPlugin,
+            ProjectionPlugin,
+        ));
         let root = app
             .world_mut()
             .spawn((vmux_account::Root, Active, vmux_ecs::Ready))
@@ -435,7 +438,10 @@ mod tests {
     #[test]
     fn team_view_owns_active_profile_and_agent_presentation() {
         let mut app = App::new();
-        app.add_plugins(ProjectionPlugin);
+        app.add_plugins((
+            vmux_ecs::agent::AgentRequestDispatchPlugin,
+            ProjectionPlugin,
+        ));
         let space = app.world_mut().spawn((Space, Active, CurrentSpace)).id();
         app.world_mut().spawn((Profile::user(), User));
         app.world_mut().spawn((

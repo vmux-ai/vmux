@@ -228,7 +228,11 @@ mod tests {
         let mut app = App::new();
         app.add_message::<StartRequest>()
             .add_message::<AgentCommandResponse>()
-            .add_plugins(CompareSessionsPlugin);
+            .add_plugins((
+                vmux_ecs::UiIpcPlugin,
+                vmux_ecs::agent::AgentRequestDispatchPlugin,
+                CompareSessionsPlugin,
+            ));
         let page = app.world_mut().spawn_empty().id();
         app.world_mut().trigger(vmux_ecs::UiEvent {
             page,

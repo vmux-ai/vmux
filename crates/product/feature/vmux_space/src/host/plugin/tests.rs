@@ -30,7 +30,11 @@ impl IdentityFixture {
             (
                 bevy_app::TaskPoolPlugin::default(),
                 bevy_time::TimePlugin,
+                vmux_ecs::UiIpcPlugin,
+                vmux_ecs::agent::AgentRequestDispatchPlugin,
+                vmux_feature::RegistryPlugin,
                 vmux_ecs::OperationPlugin,
+                vmux_layout::worktree::JobsPlugin,
                 vmux_command::CommandRuntimePlugin,
                 vmux_layout::worktree::CheckoutPlugin,
             ),
