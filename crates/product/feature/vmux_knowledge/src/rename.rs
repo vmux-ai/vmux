@@ -19,9 +19,15 @@ pub struct KnowledgeRenamePlugin;
 
 impl Plugin for KnowledgeRenamePlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(prepare)
-            .add_observer(apply)
-            .add_systems(Update, (poll, start, finish).chain());
+        app.add_observer(prepare).add_observer(apply).add_systems(
+            Update,
+            (
+                poll.run_if(any_with_component::<RewriteTask>),
+                start.run_if(any_with_component::<ApplyingRename>),
+                finish.run_if(any_with_component::<ApplyingRename>),
+            )
+                .chain(),
+        );
     }
 
     fn finish(&self, app: &mut App) {

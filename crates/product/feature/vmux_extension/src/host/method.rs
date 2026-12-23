@@ -29,7 +29,12 @@ impl Plugin for ExtensionMethodPlugin {
                 .after(SyncWindowsSet),
         )
         .add_systems(Update, ApplyDeferred.in_set(ExtensionApiSet::IngressFlush))
-        .add_systems(Update, reject_unsupported.in_set(ExtensionApiSet::Decode))
+        .add_systems(
+            Update,
+            reject_unsupported
+                .in_set(ExtensionApiSet::Decode)
+                .run_if(any_with_component::<ExtensionRequest>),
+        )
         .add_systems(Update, ApplyDeferred.in_set(ExtensionApiSet::DecodeFlush))
         .add_systems(Update, ApplyDeferred.in_set(ExtensionApiSet::HandleFlush));
     }
@@ -90,7 +95,12 @@ impl ExtensionMethodAppExt for App {
             .any(|entry| *entry == registration);
         if !already_registered {
             self.world_mut().spawn(registration);
-            self.add_systems(Update, decode::<T>.in_set(ExtensionApiSet::Decode));
+            self.add_systems(
+                Update,
+                decode::<T>
+                    .in_set(ExtensionApiSet::Decode)
+                    .run_if(any_with_component::<ExtensionRequest>),
+            );
         }
         self
     }

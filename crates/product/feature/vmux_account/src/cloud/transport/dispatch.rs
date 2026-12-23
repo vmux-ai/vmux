@@ -21,7 +21,15 @@ impl bevy_app::Plugin for DispatchPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (close, open, send, list, upload, delay).in_set(Set::Dispatch),
+            (
+                close.run_if(on_message::<CloseRequest>),
+                open.run_if(on_message::<OpenRequest>),
+                send.run_if(on_message::<SendRequest>),
+                list.run_if(on_message::<ListRequest>),
+                upload.run_if(on_message::<UploadRequest>),
+                delay.run_if(on_message::<PollRequest>),
+            )
+                .in_set(Set::Dispatch),
         );
     }
 }

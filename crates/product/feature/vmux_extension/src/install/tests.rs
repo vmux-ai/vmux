@@ -210,9 +210,14 @@ fn requester_completion_waits_for_materialization_and_the_core_metadata_commit()
     std::fs::create_dir_all(&staged).unwrap();
     std::fs::write(staged.join("download.crx"), "download").unwrap();
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::OperationPlugin, crate::CorePlugin, InstallPlugin))
-        .add_message::<MaterializeRequest>()
-        .add_message::<MaterializeCompleted>();
+    app.add_plugins((
+        vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
+        crate::CorePlugin,
+        InstallPlugin,
+    ))
+    .add_message::<MaterializeRequest>()
+    .add_message::<MaterializeCompleted>();
     let root = app
         .world_mut()
         .spawn((

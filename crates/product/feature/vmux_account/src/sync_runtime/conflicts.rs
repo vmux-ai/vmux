@@ -26,11 +26,13 @@ impl bevy_app::Plugin for ConflictsPlugin {
             .add_systems(
                 Update,
                 (
-                    resolve_local,
-                    resolve_remote,
-                    import_remote,
-                    receive_resolution,
-                    finish_adoption,
+                    resolve_local.run_if(on_message::<KeepLocalRequest>),
+                    resolve_remote.run_if(on_message::<UseRemoteRequest>),
+                    import_remote.run_if(on_message::<ImportRequest>),
+                    receive_resolution.run_if(any_with_component::<JobResult<Replace>>),
+                    finish_adoption
+                        .run_if(on_message::<MutationCompleted>)
+                        .run_if(any_with_component::<Adopting>),
                 )
                     .chain()
                     .in_set(SyncPhase::Conflicts),

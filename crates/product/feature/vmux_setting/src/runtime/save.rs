@@ -1,5 +1,5 @@
 use bevy_app::{App, AppExit, Last, Plugin, Update};
-use bevy_ecs::message::{MessageReader, Messages};
+use bevy_ecs::message::MessageReader;
 use bevy_ecs::prelude::*;
 use tracing::warn;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
@@ -24,13 +24,23 @@ impl Plugin for SettingsSavePlugin {
             .add_message::<AppExit>()
             .add_systems(
                 Update,
-                (request, flush, persist)
+                (
+                    request.run_if(on_message::<SettingsSaveRequest>),
+                    flush.run_if(save_debounce_pending),
+                    persist
+                        .pipe(record_write_hashes)
+                        .run_if(on_message::<SettingsWriteRequest>),
+                )
                     .chain()
                     .in_set(SettingsSaveSet)
                     .in_set(SettingsPersistenceSet),
             )
-            .add_systems(Last, flush_on_exit);
+            .add_systems(Last, flush_on_exit.run_if(on_message::<AppExit>));
     }
+}
+
+fn save_debounce_pending(debounces: Query<&SettingsSaveDebounce>) -> bool {
+    debounces.iter().any(|debounce| debounce.due.is_some())
 }
 
 fn request(
@@ -84,12 +94,6 @@ fn flush(
 }
 
 fn flush_on_exit(world: &mut World) {
-    let exiting = world
-        .get_resource::<Messages<AppExit>>()
-        .is_some_and(|exits| !exits.is_empty());
-    if !exiting {
-        return;
-    }
     let debounce_entity = {
         let mut q = world.query::<(Entity, &SettingsSaveDebounce)>();
         q.iter(world)
@@ -162,17 +166,30 @@ fn flush_on_exit(world: &mut World) {
 fn persist(
     mut reader: MessageReader<SettingsWriteRequest>,
     path: Option<Single<&SettingsFileLocation>>,
-    mut last_hash: Single<&mut LastSelfWriteHash>,
-) {
+) -> Vec<Result<LastSelfWriteHash, String>> {
+    let mut outcomes = Vec::new();
     for request in reader.read() {
         let Some(path) = path.as_deref() else {
-            warn!("settings: no config path; cannot persist");
+            outcomes.push(Err("settings: no config path; cannot persist".to_string()));
             continue;
         };
         let bytes = request.ron_bytes.as_bytes();
-        match vmux_path::AtomicFile::write(&path.0, bytes) {
-            Ok(()) => **last_hash = LastSelfWriteHash::from(bytes),
-            Err(error) => warn!("settings: failed to persist {}: {error}", path.0.display()),
+        let outcome = vmux_path::AtomicFile::write(&path.0, bytes)
+            .map(|()| LastSelfWriteHash::from(bytes))
+            .map_err(|error| format!("settings: failed to persist {}: {error}", path.0.display()));
+        outcomes.push(outcome);
+    }
+    outcomes
+}
+
+fn record_write_hashes(
+    In(outcomes): In<Vec<Result<LastSelfWriteHash, String>>>,
+    mut last_hash: Single<&mut LastSelfWriteHash>,
+) {
+    for outcome in outcomes {
+        match outcome {
+            Ok(hash) => **last_hash = hash,
+            Err(message) => warn!("{message}"),
         }
     }
 }

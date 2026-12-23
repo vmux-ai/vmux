@@ -39,11 +39,17 @@ impl Plugin for ExtensionCatalogPlugin {
             .add_systems(Startup, spawn)
             .add_systems(
                 Update,
-                (finish, project, publish).chain().after(ExtensionSet::Step),
+                (
+                    finish.run_if(any_with_component::<PendingCatalogOperation>),
+                    project.run_if(any_with_component::<Binding>),
+                    publish.run_if(any_with_component::<ExtensionSubscriber>),
+                )
+                    .chain()
+                    .after(ExtensionSet::Step),
             );
 
         if Host::supports_manager_page() {
-            app.add_systems(Update, open_page);
+            app.add_systems(Update, open_page.run_if(on_message::<OpenManagerRequest>));
         }
     }
 }
@@ -431,6 +437,7 @@ mod scheduling_tests {
         fn build(&self, app: &mut App) {
             app.add_plugins((
                 vmux_ecs::OperationPlugin,
+                vmux_job::JobsPlugin,
                 crate::CorePlugin,
                 ExtensionCatalogPlugin,
             ))

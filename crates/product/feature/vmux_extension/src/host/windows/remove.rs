@@ -18,8 +18,12 @@ pub(super) struct RemovePlugin;
 
 impl Plugin for RemovePlugin {
     fn build(&self, app: &mut App) {
-        app.register_extension_method::<RemoveMethod>()
-            .add_systems(Update, remove.in_set(ExtensionApiSet::Handle));
+        app.register_extension_method::<RemoveMethod>().add_systems(
+            Update,
+            remove
+                .in_set(ExtensionApiSet::Handle)
+                .run_if(any_with_component::<RemoveMethod>),
+        );
     }
 }
 

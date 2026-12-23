@@ -149,7 +149,12 @@ impl Plugin for SimulatorPlugin {
                 .in_set(SimulatorFocusSet),
         )
         .add_message::<ServiceRequest>()
-        .add_systems(Update, announce.after(AttachmentSet))
+        .add_systems(
+            Update,
+            announce
+                .after(AttachmentSet)
+                .run_if(any_with_component::<PageReady>),
+        )
         .add_systems(
             Update,
             (sync_active_view, ApplyDeferred)
@@ -160,11 +165,14 @@ impl Plugin for SimulatorPlugin {
             Update,
             sync_stream_activity
                 .after(AttachmentSet)
-                .after(sync_active_view),
+                .after(sync_active_view)
+                .run_if(any_with_component::<StreamServer>),
         )
         .add_systems(
             PostUpdate,
-            handle_screenshot_requests.in_set(SimulatorToolHandleSet),
+            handle_screenshot_requests
+                .in_set(SimulatorToolHandleSet)
+                .run_if(on_message::<SimulatorScreenshotRequest>),
         )
         .add_plugins(bridge::SimulatorQueryBridgePlugin)
         .add_plugins(media::SimulatorMediaPlugin)

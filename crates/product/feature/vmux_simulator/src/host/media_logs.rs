@@ -27,7 +27,14 @@ impl Plugin for SimulatorMediaLogsPlugin {
             .add_observer(on_logs_clear)
             .add_systems(
                 Update,
-                (sync_logs_query, fetch_initial_logs, poll_logs_ui_tasks).chain(),
+                (
+                    sync_logs_query.run_if(any_with_component::<vmux_ecs::PageMetadata>),
+                    fetch_initial_logs
+                        .run_if(any_with_component::<SimulatorConsoleLogsState>)
+                        .run_if(any_with_component::<SimulatorDevice>),
+                    poll_logs_ui_tasks.run_if(any_with_component::<PendingLogsUiTask>),
+                )
+                    .chain(),
             );
     }
 }

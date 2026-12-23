@@ -16,8 +16,19 @@ pub(super) struct ReplyPlugin;
 impl Plugin for ReplyPlugin {
     fn build(&self, app: &mut App) {
         app.register_extension_method::<ConformanceSnapshotMethod>()
-            .add_systems(Update, snapshot.in_set(ExtensionApiSet::Handle))
-            .add_systems(Update, reply.in_set(ExtensionApiSet::Reply));
+            .add_systems(
+                Update,
+                snapshot
+                    .pipe(apply_responses)
+                    .in_set(ExtensionApiSet::Handle)
+                    .run_if(any_with_component::<ConformanceSnapshotMethod>),
+            )
+            .add_systems(
+                Update,
+                reply
+                    .in_set(ExtensionApiSet::Reply)
+                    .run_if(any_with_component::<ExtensionResponse>),
+            );
     }
 }
 
@@ -32,8 +43,8 @@ fn snapshot(
         Added<ConformanceSnapshotMethod>,
     >,
     model: Single<&ExtensionModel>,
-    mut commands: Commands,
-) {
+) -> Vec<(Entity, Result<serde_json::Value, ExtensionApiError>)> {
+    let mut outcomes = Vec::new();
     for (entity, pending, _) in &requests {
         let response = if pending.conformance_enabled {
             serde_json::to_value(*model)
@@ -44,6 +55,16 @@ fn snapshot(
                 "reserved conformance API is disabled",
             ))
         };
+        outcomes.push((entity, response));
+    }
+    outcomes
+}
+
+fn apply_responses(
+    In(outcomes): In<Vec<(Entity, Result<serde_json::Value, ExtensionApiError>)>>,
+    mut commands: Commands,
+) {
+    for (entity, response) in outcomes {
         commands.entity(entity).insert(ExtensionResponse(response));
     }
 }

@@ -39,7 +39,14 @@ impl bevy_app::Plugin for AccountLinkPlugin {
         .add_observer(disconnect)
         .add_observer(cancel)
         .add_observer(select)
-        .add_systems(Update, complete.in_set(DomainSet::Reconcile));
+        .add_systems(
+            Update,
+            complete
+                .pipe(apply_sync_outcomes)
+                .in_set(DomainSet::Reconcile)
+                .run_if(on_message::<MutationCompleted>)
+                .run_if(any_with_component::<PendingSync>),
+        );
         #[cfg(feature = "profile-sync")]
         app.add_observer(import_profile)
             .add_observer(keep_local)
@@ -430,31 +437,38 @@ fn complete(
     mut results: MessageReader<MutationCompleted>,
     pending: Query<(Entity, &PendingSync), With<Root>>,
     profiles: Query<&Id, With<Profile>>,
-    mut commands: Commands,
-) {
+) -> Vec<(Entity, Option<Failure>)> {
+    let mut outcomes = Vec::new();
     for result in results.read() {
         for (root, pending) in &pending {
             if root != result.root || pending.operation_id != result.operation_id {
                 continue;
             }
-            commands.entity(root).remove::<PendingSync>();
             let expected_profile_id = profiles
                 .get(pending.profile)
                 .ok()
                 .and_then(|id| Uuid::parse_str(&id.0).ok());
-            if result
+            let error = if result
                 .result
                 .as_ref()
                 .is_ok_and(|receipt| Some(receipt.entity_id) != expected_profile_id)
             {
-                commands
-                    .entity(root)
-                    .insert(ConnectionError(Failure::invalid_store()));
-                continue;
-            }
-            if let Err(error) = &result.result {
-                commands.entity(root).insert(ConnectionError(error.clone()));
-            }
+                Some(Failure::invalid_store())
+            } else {
+                result.result.as_ref().err().cloned()
+            };
+            outcomes.push((root, error));
+        }
+    }
+    outcomes
+}
+
+fn apply_sync_outcomes(In(outcomes): In<Vec<(Entity, Option<Failure>)>>, mut commands: Commands) {
+    for (root, error) in outcomes {
+        let mut entity = commands.entity(root);
+        entity.remove::<PendingSync>();
+        if let Some(error) = error {
+            entity.insert(ConnectionError(error));
         }
     }
 }

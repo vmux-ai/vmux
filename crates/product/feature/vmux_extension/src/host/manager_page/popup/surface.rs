@@ -10,7 +10,13 @@ pub(super) struct SurfacePlugin;
 impl Plugin for SurfacePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(PipelinePlugin)
-            .add_systems(Update, close_resized.in_set(DomainSet::Reconcile))
+            .add_systems(
+                Update,
+                close_resized
+                    .in_set(DomainSet::Reconcile)
+                    .run_if(on_message::<WindowResized>)
+                    .run_if(any_with_component::<ExtensionPopup>),
+            )
             .add_systems(PostUpdate, inject_sizing.in_set(PresentSet::Present));
     }
 }

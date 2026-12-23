@@ -2,6 +2,7 @@ use std::result::Result;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::common_conditions::not;
 use bevy_tasks::{IoTaskPool, Task};
 use vmux_ecs::watch::{FileWatch, FileWatchEvent, FileWatchPlugin};
 use vmux_ecs::{JobWake, TaskPoll};
@@ -18,7 +19,19 @@ impl Plugin for KnowledgeIndexPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(FileWatchPlugin)
             .add_systems(Startup, initialize)
-            .add_systems(Update, (drain_watch, finish, ApplyDeferred, start).chain());
+            .add_systems(
+                Update,
+                (
+                    drain_watch.run_if(on_message::<FileWatchEvent>),
+                    finish.run_if(any_with_component::<KnowledgeIndexTask>),
+                    ApplyDeferred,
+                    start
+                        .run_if(any_with_component::<KnowledgeIndexDirty>)
+                        .run_if(any_with_component::<KnowledgeVault>)
+                        .run_if(not(any_with_component::<KnowledgeIndexTask>)),
+                )
+                    .chain(),
+            );
     }
 
     fn finish(&self, app: &mut App) {
@@ -112,13 +125,9 @@ type DirtyIndexes<'w, 's> = Query<
 fn start(
     indexes: DirtyIndexes,
     vault: Single<&KnowledgeVault>,
-    pending: Query<(), With<KnowledgeIndexTask>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    if !pending.is_empty() {
-        return;
-    }
     let Ok((entity, generation)) = indexes.single() else {
         return;
     };

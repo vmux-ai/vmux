@@ -15,7 +15,11 @@ impl Plugin for IndexPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, spawn).add_systems(
             Update,
-            (sync_roots, ApplyDeferred, poll_walks)
+            (
+                sync_roots,
+                ApplyDeferred,
+                poll_walks.run_if(any_with_component::<RootWalkTask>),
+            )
                 .chain()
                 .in_set(CompletionPhase::Walks),
         );

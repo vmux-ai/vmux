@@ -23,10 +23,18 @@ impl Plugin for QueuePlugin {
         app.add_systems(
             Update,
             (
-                finish_reads,
-                finish_writes,
-                finish_cleanups,
-                finish_materializations,
+                finish_reads
+                    .pipe(complete_queue_operations)
+                    .run_if(any_with_component::<JobResult<ReadJob>>),
+                finish_writes
+                    .pipe(complete_queue_operations)
+                    .run_if(any_with_component::<JobResult<WriteJob>>),
+                finish_cleanups
+                    .pipe(complete_queue_operations)
+                    .run_if(any_with_component::<JobResult<CleanupJob>>),
+                finish_materializations
+                    .pipe(complete_queue_operations)
+                    .run_if(any_with_component::<JobResult<MaterializeJob>>),
             )
                 .in_set(JobSet::Apply)
                 .before(ExtensionSet::Step),
@@ -34,12 +42,12 @@ impl Plugin for QueuePlugin {
         .add_systems(
             Update,
             (
-                receive_reads,
-                receive_cleanups,
-                receive_writes,
-                receive_materializations,
+                receive_reads.run_if(on_message::<LoadRequest>),
+                receive_cleanups.run_if(on_message::<CleanupRequest>),
+                receive_writes.run_if(on_message::<WriteTaskRequest>),
+                receive_materializations.run_if(on_message::<MaterializeRequest>),
                 ApplyDeferred,
-                start,
+                start.run_if(any_with_component::<Queued>),
             )
                 .chain()
                 .after(ExtensionSet::Step),
@@ -252,8 +260,8 @@ fn materialize(event: On<Starting>, jobs: Query<&MaterializeJob>, mut commands: 
 fn finish_reads(
     tasks: Query<(Entity, &ReadJob, &JobResult<ReadJob>), With<Executing>>,
     mut completed: MessageWriter<LoadCompleted>,
-    mut commands: Commands,
-) {
+) -> Vec<(Entity, Result<(), String>)> {
+    let mut outcomes = Vec::new();
     for (entity, job, result) in &tasks {
         let result = match &result.0 {
             Ok(result) => result.clone(),
@@ -267,19 +275,16 @@ fn finish_reads(
             ticket: job.request.0.clone(),
             result,
         });
-        commands.trigger(OperationCompleted {
-            entity,
-            result: completion,
-        });
-        commands.entity(entity).despawn();
+        outcomes.push((entity, completion));
     }
+    outcomes
 }
 
 fn finish_writes(
     tasks: Query<(Entity, &WriteJob, &JobResult<WriteJob>), With<Executing>>,
     mut completed: MessageWriter<WriteCompleted>,
-    mut commands: Commands,
-) {
+) -> Vec<(Entity, Result<(), String>)> {
+    let mut outcomes = Vec::new();
     for (entity, job, result) in &tasks {
         let result = match &result.0 {
             Ok(result) => result.clone(),
@@ -295,19 +300,16 @@ fn finish_writes(
             revision: job.request.revision,
             result,
         });
-        commands.trigger(OperationCompleted {
-            entity,
-            result: completion,
-        });
-        commands.entity(entity).despawn();
+        outcomes.push((entity, completion));
     }
+    outcomes
 }
 
 fn finish_cleanups(
     tasks: Query<(Entity, &CleanupJob, &JobResult<CleanupJob>), With<Executing>>,
     mut completed: MessageWriter<CleanupCompleted>,
-    mut commands: Commands,
-) {
+) -> Vec<(Entity, Result<(), String>)> {
+    let mut outcomes = Vec::new();
     for (entity, job, result) in &tasks {
         let result = match &result.0 {
             Ok(result) => result.clone(),
@@ -323,19 +325,16 @@ fn finish_cleanups(
             profile: job.request.profile.clone(),
             result,
         });
-        commands.trigger(OperationCompleted {
-            entity,
-            result: completion,
-        });
-        commands.entity(entity).despawn();
+        outcomes.push((entity, completion));
     }
+    outcomes
 }
 
 fn finish_materializations(
     tasks: Query<(Entity, &MaterializeJob, &JobResult<MaterializeJob>), With<Executing>>,
     mut completed: MessageWriter<MaterializeCompleted>,
-    mut commands: Commands,
-) {
+) -> Vec<(Entity, Result<(), String>)> {
+    let mut outcomes = Vec::new();
     for (entity, job, result) in &tasks {
         let result = match &result.0 {
             Ok(result) => result.clone(),
@@ -350,10 +349,17 @@ fn finish_materializations(
             operation: job.request.operation,
             result,
         });
-        commands.trigger(OperationCompleted {
-            entity,
-            result: completion,
-        });
+        outcomes.push((entity, completion));
+    }
+    outcomes
+}
+
+fn complete_queue_operations(
+    In(outcomes): In<Vec<(Entity, Result<(), String>)>>,
+    mut commands: Commands,
+) {
+    for (entity, result) in outcomes {
+        commands.trigger(OperationCompleted { entity, result });
         commands.entity(entity).despawn();
     }
 }

@@ -5,6 +5,8 @@ use bevy_ecs::prelude::{
     Commands, Component, Entity, IntoScheduleConfigs, Message, MessageReader, MessageWriter, Query,
     ResMut, Resource, Single,
 };
+use bevy_ecs::schedule::SystemCondition;
+use bevy_ecs::schedule::common_conditions::{any_with_component, on_message};
 use serde_json::Value;
 use vmux_api::annotation::{AnnotationAnchor, AnnotationHoverTarget};
 use vmux_ecs::browser::{BrowserSnapshotRequest, BrowserSnapshotResponse};
@@ -25,7 +27,14 @@ impl Plugin for EnrichPlugin {
             .init_resource::<EnrichSequence>()
             .add_systems(
                 Update,
-                (request, request_hover, apply)
+                (
+                    request.run_if(on_message::<AnnotationDomEnrichRequest>),
+                    request_hover.run_if(on_message::<AnnotationHoverSnapshotRequest>),
+                    apply.run_if(on_message::<BrowserSnapshotResponse>).run_if(
+                        any_with_component::<PendingDomEnrich>
+                            .or_else(any_with_component::<PendingHoverSnapshot>),
+                    ),
+                )
                     .chain()
                     .in_set(AnnotationSet::Sync),
             );

@@ -35,7 +35,8 @@ impl Plugin for ProjectionPlugin {
                 Update,
                 (localize_metadata, project_schema, project_fields, publish)
                     .chain()
-                    .after(SettingsSyncSet::Push),
+                    .after(SettingsSyncSet::Push)
+                    .run_if(any_with_component::<Settings>),
             );
     }
 }

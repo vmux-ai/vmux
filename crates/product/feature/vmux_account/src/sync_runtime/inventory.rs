@@ -27,12 +27,12 @@ impl bevy_app::Plugin for InventoryPlugin {
             .add_systems(
                 Update,
                 (
-                    refresh,
-                    load,
-                    receive_load,
-                    restore_outbound,
-                    restore_checkpoints,
-                    finish_load,
+                    refresh.run_if(on_message::<MutationCompleted>),
+                    load.run_if(any_with_component::<Root>),
+                    receive_load.run_if(any_with_component::<JobResult<Load>>),
+                    restore_outbound.run_if(any_with_component::<Loaded>),
+                    restore_checkpoints.run_if(any_with_component::<Loaded>),
+                    finish_load.run_if(any_with_component::<Loaded>),
                 )
                     .chain()
                     .in_set(SyncPhase::Inventory),

@@ -25,7 +25,13 @@ impl Plugin for IngressPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (revoke, ApplyDeferred, drain, ApplyDeferred, accept)
+            (
+                revoke.run_if(on_message::<BridgeAuthorizationRevoked>),
+                ApplyDeferred,
+                drain,
+                ApplyDeferred,
+                accept.run_if(any_with_component::<InboundApiRequest>),
+            )
                 .chain()
                 .in_set(ExtensionApiSet::Ingress),
         );

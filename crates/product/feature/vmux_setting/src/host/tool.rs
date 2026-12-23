@@ -1,8 +1,11 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::common_conditions::any_with_component;
 use serde::Deserialize;
 use serde_json::Value;
-use vmux_api::protocol::{AgentPayload, AgentQueryResult, AgentRequest, ClientMessage, JsonValue};
+use vmux_api::protocol::{
+    AgentPayload, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage, JsonValue,
+};
 use vmux_ecs::cli::{CliInvocation, CliToolSet};
 use vmux_ecs::service::ServiceRequest;
 use vmux_feature::manifest::FeaturePlugin;
@@ -21,18 +24,37 @@ impl Plugin for SettingToolPlugin {
             .add_tool_query::<AgentGetSettings>()
             .add_systems(
                 Update,
-                (get_settings, update_settings).in_set(ToolDispatchSet),
+                (
+                    get_settings
+                        .pipe(apply_tool_queries)
+                        .run_if(any_with_component::<GetSettingsTool>),
+                    update_settings
+                        .pipe(apply_tool_commands)
+                        .run_if(any_with_component::<UpdateSettingsTool>),
+                )
+                    .in_set(ToolDispatchSet),
             )
-            .add_systems(PostUpdate, answer_settings_queries)
-            .add_systems(Update, format_get.in_set(CliToolSet::Format));
+            .add_systems(
+                PostUpdate,
+                answer_settings_queries
+                    .pipe(send_query_results)
+                    .run_if(on_message::<ToolQueryMessage<AgentGetSettings>>),
+            )
+            .add_systems(
+                Update,
+                format_get
+                    .pipe(apply_rendered_outputs)
+                    .in_set(CliToolSet::Format)
+                    .run_if(any_with_component::<CliToolCompleted>),
+            );
     }
 }
 
 fn answer_settings_queries(
     mut queries: MessageReader<ToolQueryMessage<AgentGetSettings>>,
     document: Option<Res<crate::SettingsDocument>>,
-    mut service_requests: MessageWriter<ServiceRequest>,
-) {
+) -> Vec<(AgentRequestId, Result<String, String>)> {
+    let mut replies = Vec::new();
     for request in queries.read() {
         let result = match document.as_deref() {
             Some(document) => {
@@ -40,8 +62,18 @@ fn answer_settings_queries(
             }
             None => Err("settings unavailable".to_string()),
         };
+        replies.push((request.request_id, result));
+    }
+    replies
+}
+
+fn send_query_results(
+    In(replies): In<Vec<(AgentRequestId, Result<String, String>)>>,
+    mut service_requests: MessageWriter<ServiceRequest>,
+) {
+    for (request_id, result) in replies {
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-            AgentQueryResult::text(request.request_id, result),
+            AgentQueryResult::text(request_id, result),
         )));
     }
 }
@@ -59,20 +91,23 @@ struct UpdateSettingsTool {
     value: Value,
 }
 
-fn get_settings(mut commands: Commands, calls: Query<Entity, AddedTool<GetSettingsTool>>) {
+fn get_settings(
+    calls: Query<Entity, AddedTool<GetSettingsTool>>,
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for request in &calls {
-        commands
-            .entity(request)
-            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
-                &AgentGetSettings,
-            ))));
+        outcomes.push((
+            request,
+            AgentRequest::try_from(AgentPayload(&AgentGetSettings)),
+        ));
     }
+    outcomes
 }
 
 fn update_settings(
-    mut commands: Commands,
     requests: Query<(Entity, &UpdateSettingsTool), AddedTool<UpdateSettingsTool>>,
-) {
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, args) in &requests {
         let command = if args.path.trim().is_empty() {
             Err("update_settings.path is empty".to_string())
@@ -82,6 +117,25 @@ fn update_settings(
                 value: JsonValue::from(args.value.clone()),
             }))
         };
+        outcomes.push((entity, command));
+    }
+    outcomes
+}
+
+fn apply_tool_queries(
+    In(outcomes): In<Vec<(Entity, Result<AgentRequest, String>)>>,
+    mut commands: Commands,
+) {
+    for (entity, query) in outcomes {
+        commands.entity(entity).insert(ToolQuery(query));
+    }
+}
+
+fn apply_tool_commands(
+    In(outcomes): In<Vec<(Entity, Result<AgentRequest, String>)>>,
+    mut commands: Commands,
+) {
+    for (entity, command) in outcomes {
         commands.entity(entity).insert(ToolCommand(command));
     }
 }
@@ -89,8 +143,8 @@ fn update_settings(
 fn format_get(
     requests: Query<(Entity, &CliToolRequest, &CliToolCompleted), CompletedCliTool>,
     invocations: Query<&CliInvocation>,
-    mut commands: Commands,
-) {
+) -> Vec<(Entity, Result<String, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, request, completed) in &requests {
         if request.command != "agent.settings.get"
             || completed.image.is_some()
@@ -157,6 +211,16 @@ fn format_get(
                     other => serde_json::to_string_pretty(other).map_err(|error| error.to_string()),
                 }
             });
+        outcomes.push((entity, result));
+    }
+    outcomes
+}
+
+fn apply_rendered_outputs(
+    In(outcomes): In<Vec<(Entity, Result<String, String>)>>,
+    mut commands: Commands,
+) {
+    for (entity, result) in outcomes {
         commands.entity(entity).insert(CliRenderedOutput(result));
     }
 }

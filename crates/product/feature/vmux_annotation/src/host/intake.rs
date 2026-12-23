@@ -4,6 +4,7 @@ use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{
     Commands, Entity, IntoScheduleConfigs, Message, MessageReader, MessageWriter, On, Query, Single,
 };
+use bevy_ecs::schedule::common_conditions::on_message;
 use vmux_api::annotation::{
     AnnotationAnchor, AnnotationClearResolvedRequest, AnnotationCreateRequest,
     AnnotationDeleteRequest, AnnotationDraft, AnnotationDraftBodyRequest,
@@ -46,7 +47,12 @@ impl Plugin for IntakePlugin {
             .add_observer(on_status)
             .add_observer(on_delete)
             .add_observer(on_clear_resolved)
-            .add_systems(Update, toggle_mode.in_set(DomainSet::Domain));
+            .add_systems(
+                Update,
+                toggle_mode
+                    .in_set(DomainSet::Domain)
+                    .run_if(on_message::<AnnotateToggleRequest>),
+            );
     }
 }
 

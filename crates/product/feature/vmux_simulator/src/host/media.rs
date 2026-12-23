@@ -40,7 +40,10 @@ impl Plugin for SimulatorMediaPlugin {
         .add_observer(on_record_toggle)
         .add_observer(on_save_baseline)
         .add_observer(on_visual_diff_ui)
-        .add_systems(Update, poll_ui_tasks);
+        .add_systems(
+            Update,
+            poll_ui_tasks.run_if(any_with_component::<PendingMediaUiTask>),
+        );
     }
 }
 

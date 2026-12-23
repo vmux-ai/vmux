@@ -23,7 +23,16 @@ impl bevy_app::Plugin for RelayAssertionPlugin {
         app.add_systems(
             Update,
             (
-                retire, configure, stored, open, handshake, receive, refresh, fail,
+                retire.run_if(
+                    any_with_component::<RelayAssertion>.or_else(any_with_component::<Peer>),
+                ),
+                configure.run_if(any_with_component::<SecureCredentials>),
+                stored.run_if(any_with_component::<StoredKeyPrepared>),
+                open.run_if(any_with_component::<TransportReady>),
+                handshake.run_if(any_with_component::<Reply>),
+                receive.run_if(any_with_component::<Reply>),
+                refresh.run_if(any_with_component::<PollReady>),
+                fail.run_if(any_with_component::<Rejected>),
             )
                 .chain()
                 .after(crate::Set::Publish),
@@ -444,33 +453,25 @@ fn refresh(
         .as_deref()
         .map_or_else(Instant::now, |clock| clock.now());
     for (entity, step, next) in &peers {
-        if matches!(step, Step::Retry) {
-            commands.entity(entity).remove::<PollReady>();
-            if now >= next.0 {
-                commands.entity(entity).despawn();
-            } else {
-                let remaining = next.0.saturating_duration_since(now);
-                let seconds = remaining
-                    .as_secs()
-                    .saturating_add(u64::from(remaining.subsec_nanos() > 0))
-                    .max(1);
-                polls.write(PollRequest { entity, seconds });
-            }
-            if let Some(wake) = &wake {
-                wake.0.wake_by_ref();
-            }
-            continue;
-        }
-        if !matches!(step, Step::Wait) {
+        if !matches!(step, Step::Retry | Step::Wait) {
             continue;
         }
         commands.entity(entity).remove::<PollReady>();
-        if now < next.0 {
-            let remaining = next.0.saturating_duration_since(now);
-            let seconds = remaining
-                .as_secs()
-                .saturating_add(u64::from(remaining.subsec_nanos() > 0))
-                .clamp(1, RelayAssertion::POLL_SLICE_SECONDS);
+        let rem = next.0.saturating_duration_since(now);
+        let secs = rem
+            .as_secs()
+            .saturating_add(u64::from(rem.subsec_nanos() > 0));
+        if matches!(step, Step::Retry) {
+            if now >= next.0 {
+                commands.entity(entity).despawn();
+            } else {
+                polls.write(PollRequest {
+                    entity,
+                    seconds: secs.max(1),
+                });
+            }
+        } else if now < next.0 {
+            let seconds = secs.clamp(1, RelayAssertion::POLL_SLICE_SECONDS);
             polls.write(PollRequest { entity, seconds });
         } else {
             requests.write(SendRequest {

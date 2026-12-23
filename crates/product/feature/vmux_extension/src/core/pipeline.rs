@@ -26,7 +26,16 @@ impl Plugin for PipelinePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             ExtensionSchedule,
-            (repair, queue, accept, settle, release)
+            (
+                repair.run_if(
+                    any_with_component::<RepairRequired>
+                        .or_else(any_with_component::<RepairSuspended>),
+                ),
+                queue.run_if(any_with_component::<Pending>),
+                accept.run_if(any_with_component::<Pending>),
+                settle.run_if(any_with_component::<InstallRequest>),
+                release.run_if(any_with_component::<ReleasedInstall>),
+            )
                 .chain()
                 .in_set(ExtensionSet::Accept),
         )

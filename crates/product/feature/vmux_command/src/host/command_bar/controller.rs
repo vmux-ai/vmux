@@ -74,7 +74,8 @@ impl bevy_app::Plugin for ControllerPlugin {
                 Update,
                 prewarm
                     .in_set(ControllerSet::Prewarm)
-                    .before(CefSystems::CreateAndResize),
+                    .before(CefSystems::CreateAndResize)
+                    .run_if(any_with_component::<CommandBar>),
             )
             .add_systems(
                 Update,
@@ -88,10 +89,22 @@ impl bevy_app::Plugin for ControllerPlugin {
                 Update,
                 dismiss_requested
                     .after(ReadCommandRequests)
-                    .before(vmux_ecs::workspace::ComputeFocusSet),
+                    .before(vmux_ecs::workspace::ComputeFocusSet)
+                    .run_if(on_message::<LauncherDismissRequest>),
             )
-            .add_systems(PostUpdate, reveal.chain().after(LayoutSystems::Layout))
-            .add_systems(Update, schedule_reveal_tick.after(ReadCommandRequests));
+            .add_systems(
+                PostUpdate,
+                reveal
+                    .chain()
+                    .after(LayoutSystems::Layout)
+                    .run_if(any_with_component::<PendingCommandBarReveal>),
+            )
+            .add_systems(
+                Update,
+                schedule_reveal_tick
+                    .after(ReadCommandRequests)
+                    .run_if(any_with_component::<PendingCommandBarReveal>),
+            );
     }
 }
 
@@ -442,14 +455,10 @@ fn close_panel(trigger: On<CommandBarPanelClose>, mut commands: Commands) {
 }
 
 fn dismiss_requested(
-    mut requests: MessageReader<LauncherDismissRequest>,
     mut surface: CommandBarSurface,
     panel_q: Query<Entity, (With<RendersLauncherPanel>, With<CommandBarPanelActive>)>,
     mut commands: Commands,
 ) {
-    if requests.read().count() == 0 {
-        return;
-    }
     for layout_e in &panel_q {
         commands.trigger(CommandBarPanelClose { layout: layout_e });
     }

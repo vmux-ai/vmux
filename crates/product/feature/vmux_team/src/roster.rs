@@ -15,7 +15,7 @@ impl bevy_app::Plugin for RosterPlugin {
             .add_systems(
                 Update,
                 (
-                    receive.before(Projection),
+                    receive.before(Projection).run_if(on_message::<Members>),
                     project.in_set(Projection),
                     emit.after(Projection),
                 ),

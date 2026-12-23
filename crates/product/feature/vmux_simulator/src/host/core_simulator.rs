@@ -18,9 +18,9 @@ impl Plugin for CoreSimulatorPlugin {
         app.add_observer(clear_hardware_keyboard).add_systems(
             PostUpdate,
             (
-                initialize_hardware_keyboard,
+                initialize_hardware_keyboard.run_if(any_with_component::<SimulatorDevice>),
                 ApplyDeferred,
-                update_hardware_keyboard,
+                update_hardware_keyboard.run_if(any_with_component::<HardwareKeyboardState>),
             )
                 .chain()
                 .in_set(SimulatorInputSet),

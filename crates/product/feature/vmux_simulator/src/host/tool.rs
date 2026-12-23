@@ -19,16 +19,34 @@ impl Plugin for SimulatorToolPlugin {
             .add_systems(
                 Update,
                 (
-                    screenshot,
-                    tap,
-                    swipe,
-                    type_text,
-                    key,
-                    button,
-                    record_video,
-                    visual_diff,
-                    console_logs,
-                    ui_config,
+                    screenshot
+                        .pipe(apply_tool_queries)
+                        .run_if(any_with_component::<SimulatorScreenshot>),
+                    tap.pipe(apply_tool_queries)
+                        .run_if(any_with_component::<SimulatorTap>),
+                    swipe
+                        .pipe(apply_tool_queries)
+                        .run_if(any_with_component::<SimulatorSwipe>),
+                    type_text
+                        .pipe(apply_tool_queries)
+                        .run_if(any_with_component::<SimulatorType>),
+                    key.pipe(apply_tool_queries)
+                        .run_if(any_with_component::<SimulatorKey>),
+                    button
+                        .pipe(apply_tool_queries)
+                        .run_if(any_with_component::<SimulatorButtonInput>),
+                    record_video
+                        .pipe(apply_tool_queries)
+                        .run_if(any_with_component::<SimulatorRecordVideo>),
+                    visual_diff
+                        .pipe(apply_tool_queries)
+                        .run_if(any_with_component::<SimulatorVisualDiff>),
+                    console_logs
+                        .pipe(apply_tool_queries)
+                        .run_if(any_with_component::<SimulatorConsoleLogs>),
+                    ui_config
+                        .pipe(apply_tool_queries)
+                        .run_if(any_with_component::<SimulatorUiConfig>),
                 )
                     .in_set(ToolDispatchSet),
             );
@@ -181,33 +199,39 @@ struct SimulatorUiConfig {
     content_size: Option<ContentSizeArg>,
 }
 
-fn screenshot(mut commands: Commands, calls: Query<Entity, AddedTool<SimulatorScreenshot>>) {
+fn screenshot(
+    calls: Query<Entity, AddedTool<SimulatorScreenshot>>,
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for entity in &calls {
-        commands
-            .entity(entity)
-            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
-                &AgentSimulatorScreenshot,
-            ))));
+        outcomes.push((
+            entity,
+            AgentRequest::try_from(AgentPayload(&AgentSimulatorScreenshot)),
+        ));
     }
+    outcomes
 }
 
-fn tap(mut commands: Commands, requests: Query<(Entity, &SimulatorTap), AddedTool<SimulatorTap>>) {
+fn tap(
+    requests: Query<(Entity, &SimulatorTap), AddedTool<SimulatorTap>>,
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, args) in &requests {
-        commands
-            .entity(entity)
-            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
-                &AgentSimulatorTap {
-                    x: args.x,
-                    y: args.y,
-                },
-            ))));
+        outcomes.push((
+            entity,
+            AgentRequest::try_from(AgentPayload(&AgentSimulatorTap {
+                x: args.x,
+                y: args.y,
+            })),
+        ));
     }
+    outcomes
 }
 
 fn swipe(
-    mut commands: Commands,
     requests: Query<(Entity, &SimulatorSwipe), AddedTool<SimulatorSwipe>>,
-) {
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, args) in &requests {
         let duration_ms = args.duration_ms.unwrap_or(300);
         let query = if (1..=10_000).contains(&duration_ms) {
@@ -221,14 +245,15 @@ fn swipe(
         } else {
             Err("simulator_swipe.duration_ms must be between 1 and 10000".to_string())
         };
-        commands.entity(entity).insert(ToolQuery(query));
+        outcomes.push((entity, query));
     }
+    outcomes
 }
 
 fn type_text(
-    mut commands: Commands,
     requests: Query<(Entity, &SimulatorType), AddedTool<SimulatorType>>,
-) {
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, args) in &requests {
         let query = if args.text.is_empty() {
             Err("simulator_type.text is empty".to_string())
@@ -239,38 +264,42 @@ fn type_text(
                 text: args.text.clone(),
             }))
         };
-        commands.entity(entity).insert(ToolQuery(query));
+        outcomes.push((entity, query));
     }
+    outcomes
 }
 
-fn key(mut commands: Commands, requests: Query<(Entity, &SimulatorKey), AddedTool<SimulatorKey>>) {
+fn key(
+    requests: Query<(Entity, &SimulatorKey), AddedTool<SimulatorKey>>,
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, args) in &requests {
-        commands
-            .entity(entity)
-            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
-                &AgentSimulatorKeyPress {
-                    keycode: args.keycode,
-                },
-            ))));
+        outcomes.push((
+            entity,
+            AgentRequest::try_from(AgentPayload(&AgentSimulatorKeyPress {
+                keycode: args.keycode,
+            })),
+        ));
     }
+    outcomes
 }
 
 fn button(
-    mut commands: Commands,
     requests: Query<(Entity, &SimulatorButtonInput), AddedTool<SimulatorButtonInput>>,
-) {
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, args) in &requests {
         let button = match args.button {
             ButtonArg::Home => SimulatorButton::Home,
             ButtonArg::Lock => SimulatorButton::Lock,
             ButtonArg::Siri => SimulatorButton::Siri,
         };
-        commands
-            .entity(entity)
-            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
-                &AgentSimulatorButtonPress { button },
-            ))));
+        outcomes.push((
+            entity,
+            AgentRequest::try_from(AgentPayload(&AgentSimulatorButtonPress { button })),
+        ));
     }
+    outcomes
 }
 
 pub(super) struct SimulatorPathCheck<'a>(pub(super) &'a str);
@@ -340,35 +369,28 @@ impl SimulatorPathCheck<'_> {
 }
 
 fn record_video(
-    mut commands: Commands,
     requests: Query<(Entity, &SimulatorRecordVideo), AddedTool<SimulatorRecordVideo>>,
-) {
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, args) in &requests {
         let start = matches!(args.action, RecordActionArg::Start);
-        let output = match args.output.as_deref() {
-            Some(path) => {
-                match SimulatorPathCheck(path).validate("simulator_record_video.output") {
-                    Ok(valid) => Some(valid),
-                    Err(error) => {
-                        commands.entity(entity).insert(ToolQuery(Err(error)));
-                        continue;
-                    }
-                }
-            }
-            None => None,
-        };
-        commands
-            .entity(entity)
-            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
-                &AgentSimulatorRecordVideo { start, output },
-            ))));
+        let query = args
+            .output
+            .as_deref()
+            .map(|path| SimulatorPathCheck(path).validate("simulator_record_video.output"))
+            .transpose()
+            .and_then(|output| {
+                AgentRequest::try_from(AgentPayload(&AgentSimulatorRecordVideo { start, output }))
+            });
+        outcomes.push((entity, query));
     }
+    outcomes
 }
 
 fn visual_diff(
-    mut commands: Commands,
     requests: Query<(Entity, &SimulatorVisualDiff), AddedTool<SimulatorVisualDiff>>,
-) {
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, args) in &requests {
         let query = (|| {
             let baseline =
@@ -389,31 +411,32 @@ fn visual_diff(
                 diff_output,
             }))
         })();
-        commands.entity(entity).insert(ToolQuery(query));
+        outcomes.push((entity, query));
     }
+    outcomes
 }
 
 fn console_logs(
-    mut commands: Commands,
     requests: Query<(Entity, &SimulatorConsoleLogs), AddedTool<SimulatorConsoleLogs>>,
-) {
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, args) in &requests {
-        commands
-            .entity(entity)
-            .insert(ToolQuery(AgentRequest::try_from(AgentPayload(
-                &AgentSimulatorConsoleLogs {
-                    seconds: args.seconds.unwrap_or(20).clamp(1, 300),
-                    filter: args.filter.clone(),
-                    limit: args.limit.unwrap_or(100).clamp(1, 500),
-                },
-            ))));
+        outcomes.push((
+            entity,
+            AgentRequest::try_from(AgentPayload(&AgentSimulatorConsoleLogs {
+                seconds: args.seconds.unwrap_or(20).clamp(1, 300),
+                filter: args.filter.clone(),
+                limit: args.limit.unwrap_or(100).clamp(1, 500),
+            })),
+        ));
     }
+    outcomes
 }
 
 fn ui_config(
-    mut commands: Commands,
     requests: Query<(Entity, &SimulatorUiConfig), AddedTool<SimulatorUiConfig>>,
-) {
+) -> Vec<(Entity, Result<AgentRequest, String>)> {
+    let mut outcomes = Vec::new();
     for (entity, args) in &requests {
         let query = if args.appearance.is_none() && args.content_size.is_none() {
             Err("simulator_ui_config requires appearance or content_size".to_string())
@@ -423,6 +446,16 @@ fn ui_config(
                 content_size: args.content_size.map(|value| value.as_str().to_string()),
             }))
         };
+        outcomes.push((entity, query));
+    }
+    outcomes
+}
+
+fn apply_tool_queries(
+    In(outcomes): In<Vec<(Entity, Result<AgentRequest, String>)>>,
+    mut commands: Commands,
+) {
+    for (entity, query) in outcomes {
         commands.entity(entity).insert(ToolQuery(query));
     }
 }

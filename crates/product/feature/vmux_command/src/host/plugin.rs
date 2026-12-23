@@ -30,13 +30,23 @@ impl Plugin for CommandPlugin {
         .add_agent_request::<AgentInvokeCommand>()
         .add_plugins((UiStatePlugin, crate::CommandToolPlugin))
         .add_observer(resolve)
-        .add_systems(Update, invoke.after(AgentRequestRouteSet))
+        .add_systems(
+            Update,
+            invoke
+                .pipe(apply_agent_invocations)
+                .after(AgentRequestRouteSet)
+                .run_if(on_message::<AgentRequestMessage<AgentInvokeCommand>>),
+        )
         .add_systems(
             Update,
             log.after(DomainSet::Command)
-                .before(DispatchCommandInvocations),
+                .before(DispatchCommandInvocations)
+                .run_if(on_message::<CommandInvocation>),
         )
-        .add_systems(Last, wake);
+        .add_systems(
+            Last,
+            wake.run_if(on_message::<CommandInvocation>.or_else(settle_active)),
+        );
     }
 }
 
@@ -63,16 +73,16 @@ fn resolve(
 fn invoke(
     mut requests: MessageReader<AgentRequestMessage<AgentInvokeCommand>>,
     definitions: Query<&CommandDefinition>,
-    mut invocations: MessageWriter<CommandInvocation>,
     agents: Query<(Entity, &Agent, Option<&vmux_ecs::ProcessId>)>,
     user: Query<Entity, With<User>>,
-    mut responses: MessageWriter<AgentCommandResponse>,
-) {
+) -> (Vec<CommandInvocation>, Vec<AgentCommandResponse>) {
+    let mut emitted_invocations = Vec::new();
+    let mut emitted_responses = Vec::new();
     for request in requests.read() {
         let args = match vmux_ecs::JsonArguments::try_from(&request.payload.args) {
             Ok(args) => args.0,
             Err(message) => {
-                responses.write(request.reply.response(AgentCommandResult::Error(message)));
+                emitted_responses.push(request.reply.response(AgentCommandResult::Error(message)));
                 continue;
             }
         };
@@ -98,7 +108,7 @@ fn invoke(
                     .iter()
                     .any(|alias| alias == &request.payload.id)
         }) else {
-            responses.write(request.reply.response(AgentCommandResult::Error(format!(
+            emitted_responses.push(request.reply.response(AgentCommandResult::Error(format!(
                 "unknown app command: {}",
                 request.payload.id
             ))));
@@ -111,13 +121,30 @@ fn invoke(
         };
         match result {
             Ok(invocation) => {
-                invocations.write(invocation);
-                responses.write(request.reply.ok());
+                emitted_invocations.push(invocation);
+                emitted_responses.push(request.reply.ok());
             }
             Err(message) => {
-                responses.write(request.reply.response(AgentCommandResult::Error(message)));
+                emitted_responses.push(request.reply.response(AgentCommandResult::Error(message)));
             }
         }
+    }
+    (emitted_invocations, emitted_responses)
+}
+
+fn apply_agent_invocations(
+    In((emitted_invocations, emitted_responses)): In<(
+        Vec<CommandInvocation>,
+        Vec<AgentCommandResponse>,
+    )>,
+    mut invocations: MessageWriter<CommandInvocation>,
+    mut responses: MessageWriter<AgentCommandResponse>,
+) {
+    for invocation in emitted_invocations {
+        invocations.write(invocation);
+    }
+    for response in emitted_responses {
+        responses.write(response);
     }
 }
 
@@ -128,6 +155,10 @@ const SETTLE_FRAME_INTERVAL: std::time::Duration = std::time::Duration::from_mil
 struct Settle {
     until: Option<std::time::Instant>,
     timer: Option<Task<()>>,
+}
+
+fn settle_active(settle: Res<Settle>) -> bool {
+    settle.until.is_some()
 }
 
 fn wake(

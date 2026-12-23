@@ -23,11 +23,21 @@ impl bevy_app::Plugin for HandshakePlugin {
         app.add_systems(
             Update,
             (
-                guard, key, prepare, authorize, poll, register, challenge, verify, lookup, bind,
-                reject,
+                guard,
+                key.run_if(any_with_component::<TransportReady>),
+                prepare.run_if(any_with_component::<KeyPrepared>),
+                authorize.run_if(any_with_component::<Authorized>),
+                poll.run_if(any_with_component::<Grant>),
+                register.run_if(any_with_component::<SessionToken>),
+                challenge.run_if(any_with_component::<Registered>),
+                verify.run_if(any_with_component::<Challenge>),
+                lookup.run_if(any_with_component::<Verified>),
+                bind.run_if(any_with_component::<RemoteAccount>),
+                reject.run_if(any_with_component::<Rejected>),
             )
                 .chain()
-                .in_set(Flow::Progress),
+                .in_set(Flow::Progress)
+                .run_if(any_with_component::<Connection>),
         );
     }
 }

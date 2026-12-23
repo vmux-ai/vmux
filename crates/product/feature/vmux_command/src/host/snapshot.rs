@@ -20,7 +20,10 @@ impl Plugin for UiStatePlugin {
             .add_plugins(vmux_ecs::UiStatePlugin::<
                 vmux_api::command_bar::CommandBarUiState,
             >::default())
-            .add_systems(PreUpdate, attach);
+            .add_systems(
+                PreUpdate,
+                attach.run_if(any_with_component::<RendersLauncherPanel>),
+            );
     }
 }
 

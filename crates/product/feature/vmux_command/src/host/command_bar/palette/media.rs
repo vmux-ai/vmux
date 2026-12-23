@@ -38,16 +38,36 @@ impl Plugin for PaletteMediaPlugin {
             .add_observer(remove_attachment)
             .add_observer(receive_attachments)
             .add_observer(receive_entries)
-            .add_observer(move_selection)
-            .add_observer(choose)
-            .add_observer(close)
+            .add_observer(dispatch_command)
             .add_observer(move_cursor)
             .add_observer(highlight)
             .add_observer(activate)
             .add_observer(dismiss)
-            .add_systems(PreUpdate, attach)
-            .add_systems(Update, (queue, ApplyDeferred, request).chain())
-            .add_systems(PostUpdate, project.before(super::PaletteProjection));
+            .add_systems(
+                PreUpdate,
+                attach.run_if(
+                    any_with_component::<RendersLauncherPanel>
+                        .or_else(any_with_component::<HostsLauncher>),
+                ),
+            )
+            .add_systems(
+                Update,
+                (
+                    queue.run_if(any_with_component::<PendingMediaQuery>),
+                    ApplyDeferred,
+                    request.run_if(
+                        any_with_component::<MediaRequestDelay>
+                            .or_else(any_with_component::<MediaResponsePending>),
+                    ),
+                )
+                    .chain(),
+            )
+            .add_systems(
+                PostUpdate,
+                project
+                    .before(super::PaletteProjection)
+                    .run_if(any_with_component::<PaletteSnapshot>),
+            );
     }
 }
 
@@ -134,75 +154,43 @@ fn update(
     commands.entity(target).insert(PendingMediaQuery(query));
 }
 
-fn move_selection(
+fn dispatch_command(
     trigger: On<CommandDispatch>,
     next: Query<(), With<CommandBarMediaNextBinding>>,
     previous: Query<(), With<CommandBarMediaPreviousBinding>>,
+    choose: Query<(), With<CommandBarMediaChooseBinding>>,
+    dismiss: Query<(), With<CommandBarMediaDismissBinding>>,
     palettes: Query<&PaletteSnapshot>,
     mut commands: Commands,
 ) {
     let command = trigger.event().command;
-    let next = if next.contains(command) {
-        true
-    } else if previous.contains(command) {
-        false
-    } else {
-        return;
-    };
     let target = trigger.event().invocation.caller;
     let Ok(snapshot) = palettes.get(target) else {
         return;
     };
-    commands.trigger(vmux_ecs::UiEvent {
-        page: target,
-        payload: CommandPaletteMediaMoveRequest {
-            open_id: snapshot.open_id,
-            next,
-        },
-    });
-}
-
-fn choose(
-    trigger: On<CommandDispatch>,
-    bindings: Query<(), With<CommandBarMediaChooseBinding>>,
-    palettes: Query<&PaletteSnapshot>,
-    mut commands: Commands,
-) {
-    if !bindings.contains(trigger.event().command) {
-        return;
+    let open_id = snapshot.open_id;
+    if next.contains(command) || previous.contains(command) {
+        commands.trigger(vmux_ecs::UiEvent {
+            page: target,
+            payload: CommandPaletteMediaMoveRequest {
+                open_id,
+                next: next.contains(command),
+            },
+        });
+    } else if choose.contains(command) {
+        commands.trigger(vmux_ecs::UiEvent {
+            page: target,
+            payload: CommandPaletteMediaActivateRequest {
+                open_id,
+                index: None,
+            },
+        });
+    } else if dismiss.contains(command) {
+        commands.trigger(vmux_ecs::UiEvent {
+            page: target,
+            payload: CommandPaletteMediaDismissRequest { open_id },
+        });
     }
-    let target = trigger.event().invocation.caller;
-    let Ok(snapshot) = palettes.get(target) else {
-        return;
-    };
-    commands.trigger(vmux_ecs::UiEvent {
-        page: target,
-        payload: CommandPaletteMediaActivateRequest {
-            open_id: snapshot.open_id,
-            index: None,
-        },
-    });
-}
-
-fn close(
-    trigger: On<CommandDispatch>,
-    bindings: Query<(), With<CommandBarMediaDismissBinding>>,
-    palettes: Query<&PaletteSnapshot>,
-    mut commands: Commands,
-) {
-    if !bindings.contains(trigger.event().command) {
-        return;
-    }
-    let target = trigger.event().invocation.caller;
-    let Ok(snapshot) = palettes.get(target) else {
-        return;
-    };
-    commands.trigger(vmux_ecs::UiEvent {
-        page: target,
-        payload: CommandPaletteMediaDismissRequest {
-            open_id: snapshot.open_id,
-        },
-    });
 }
 
 fn move_cursor(

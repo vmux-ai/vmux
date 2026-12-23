@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::common_conditions::not;
 use rusqlite::{Connection, TransactionBehavior, params};
 use uuid::Uuid;
 use vmux_ecs::record::Record;
@@ -33,16 +34,29 @@ impl bevy_app::Plugin for SettlementPlugin {
         .add_observer(wake::<SaveConflict>)
         .add_observer(on_sync_pause)
         .add_observer(on_discovery_pause)
-        .add_systems(Update, define.before(vmux_feature::Set::Accept))
-        .add_systems(Update, outbox.after(Set::Write).before(Set::Dispatch))
+        .add_systems(
+            Update,
+            define
+                .before(vmux_feature::Set::Accept)
+                .run_if(not(any_with_component::<ProfileSyncFlag>)),
+        )
+        .add_systems(
+            Update,
+            outbox
+                .after(Set::Write)
+                .before(Set::Dispatch)
+                .run_if(on_message::<WriteRequest>),
+        )
         .add_systems(
             Update,
             (
-                reset,
-                receive_ack,
-                retry_ack,
-                receive_conflict,
-                retry_conflict,
+                reset
+                    .run_if(any_with_component::<Root>)
+                    .run_if(any_with_component::<Origin>),
+                receive_ack.run_if(any_with_component::<JobResult<Acknowledge>>),
+                retry_ack.run_if(any_with_component::<Acknowledge>),
+                receive_conflict.run_if(any_with_component::<JobResult<SaveConflict>>),
+                retry_conflict.run_if(any_with_component::<SaveConflict>),
             )
                 .chain()
                 .in_set(SyncPhase::Settlement),
@@ -156,12 +170,8 @@ fn define(
         (Entity, &vmux_feature::manifest::FeatureManifest),
         With<vmux_feature::manifest::FeatureManifestOwner<crate::Feature>>,
     >,
-    flags: Query<(), With<ProfileSyncFlag>>,
     mut commands: Commands,
 ) {
-    if !flags.is_empty() {
-        return;
-    }
     let Ok(provider) = providers.single() else {
         return;
     };

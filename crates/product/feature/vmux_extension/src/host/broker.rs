@@ -46,7 +46,12 @@ impl Plugin for ExtensionBrokerPlugin {
                 outbound::OutboundPlugin,
             ))
             .add_systems(Startup, spawn)
-            .add_systems(Update, arm_bridge_wake);
+            .add_systems(
+                Update,
+                arm_bridge_wake
+                    .run_if(resource_exists::<JobWake>)
+                    .run_if(any_with_component::<ExtensionBridgeServer>),
+            );
     }
 }
 
@@ -141,12 +146,9 @@ fn spawn(manifests: Query<&vmux_feature::manifest::FeatureManifest>, mut command
 
 fn arm_bridge_wake(
     servers: Query<(Entity, &ExtensionBridgeServer), Without<BridgeWakeArmed>>,
-    wake: Option<Res<JobWake>>,
+    wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    let Some(wake) = wake else {
-        return;
-    };
     for (entity, server) in &servers {
         server.inbound_queue.arm_job_wake(&wake);
         commands.entity(entity).insert(BridgeWakeArmed);

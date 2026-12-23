@@ -22,11 +22,14 @@ impl Plugin for OutboundPlugin {
         app.add_plugins(PipelinePlugin).add_systems(
             PostUpdate,
             (
-                send_fatal,
-                resend_pending,
-                forward_model_events,
+                send_fatal.run_if(on_message::<BridgeFatalReply>),
+                resend_pending.run_if(on_message::<ResendPendingEvents>),
+                forward_model_events.run_if(
+                    on_message::<ExtensionModelEvent>
+                        .or_else(on_message::<super::super::model::VirtualWindowModelEvent>),
+                ),
                 ApplyDeferred,
-                fire_conformance_wake_timer,
+                fire_conformance_wake_timer.run_if(any_with_component::<ConformanceWake>),
             )
                 .chain()
                 .in_set(PresentSet::Present)

@@ -46,9 +46,15 @@ impl Plugin for SettingsPersistencePlugin {
                 Update,
                 reload_settings_on_change
                     .in_set(SettingsPersistenceSet)
-                    .after(SettingsSaveSet),
+                    .after(SettingsSaveSet)
+                    .run_if(has_watch_events),
             )
-            .add_systems(Update, sync_resolved_locale);
+            .add_systems(
+                Update,
+                sync_resolved_locale
+                    .run_if(resource_exists_and_changed::<AppearanceSettings>)
+                    .run_if(resource_exists::<ResolvedLocale>),
+            );
     }
 }
 
@@ -240,6 +246,10 @@ fn load_settings(world: &mut World) {
     }
 }
 
+fn has_watch_events(events: Option<Res<Messages<FileWatchEvent>>>) -> bool {
+    events.is_some_and(|messages| !messages.is_empty())
+}
+
 fn reload_settings_on_change(world: &mut World) {
     let watched = world
         .query::<(Entity, &SettingsFileLocation)>()
@@ -313,19 +323,10 @@ fn reload_settings_on_change(world: &mut World) {
 }
 
 fn sync_resolved_locale(
-    appearance: Option<Res<AppearanceSettings>>,
+    appearance: Res<AppearanceSettings>,
     profile: vmux_ecs::profile::CurrentProfile,
-    mut resolved_locale: Option<ResMut<ResolvedLocale>>,
+    mut resolved_locale: ResMut<ResolvedLocale>,
 ) {
-    let Some(appearance) = appearance else {
-        return;
-    };
-    if !appearance.is_changed() {
-        return;
-    }
-    let Some(resolved_locale) = resolved_locale.as_mut() else {
-        return;
-    };
     let next = vmux_ui::i18n::Locale::requested(Some(&appearance.locale));
     if resolved_locale.0 == next {
         return;

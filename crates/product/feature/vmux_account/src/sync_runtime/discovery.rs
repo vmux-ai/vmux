@@ -25,7 +25,14 @@ impl bevy_app::Plugin for DiscoveryPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (seed, enumerate, receive_list, reconcile)
+            (
+                seed.run_if(any_with_component::<Seed>),
+                enumerate.run_if(any_with_component::<Root>),
+                receive_list
+                    .run_if(any_with_component::<Reading>)
+                    .run_if(any_with_component::<Reply>),
+                reconcile.run_if(any_with_component::<Incoming>),
+            )
                 .chain()
                 .in_set(SyncPhase::Discovery),
         );

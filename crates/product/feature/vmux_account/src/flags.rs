@@ -41,14 +41,18 @@ impl bevy_app::Plugin for ReleaseFlagsPlugin {
                     .after(vmux_feature::Set::Clock)
                     .after(vmux_api::control::ControlCredentialSet)
                     .before(vmux_feature::cache::Bind)
-                    .before(crate::flag_registry::ContextSync),
+                    .before(crate::flag_registry::ContextSync)
+                    .run_if(any_with_component::<FlagCache>)
+                    .run_if(any_with_component::<vmux_feature::flag::Context>),
             );
         #[cfg(feature = "cloud")]
         app.add_systems(
             Update,
             bind_credentials
                 .after(vmux_feature::Set::Clock)
-                .before(vmux_feature::Set::Prepare),
+                .before(vmux_feature::Set::Prepare)
+                .run_if(any_with_component::<crate::Root>)
+                .run_if(any_with_component::<ReleaseProvider>),
         );
     }
 

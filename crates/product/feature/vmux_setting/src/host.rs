@@ -33,7 +33,12 @@ impl Plugin for SettingsPlugin {
             appearance::AppearancePlugin,
         ))
         .add_message::<vmux_ecs::page::SettingsPageSpawnRequest>()
-        .add_systems(Update, respond_settings_spawn.in_set(DomainSet::Domain));
+        .add_systems(
+            Update,
+            respond_settings_spawn
+                .in_set(DomainSet::Domain)
+                .run_if(on_message::<vmux_ecs::page::SettingsPageSpawnRequest>),
+        );
     }
 }
 
