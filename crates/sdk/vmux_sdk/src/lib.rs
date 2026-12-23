@@ -7,14 +7,22 @@ pub use groups::MobilePlugins;
 #[cfg(any(feature = "http-server", feature = "quic-server"))]
 pub use groups::ServerPlugins;
 
+#[cfg(feature = "acl")]
+pub use vmux_acl as acl;
 #[cfg(feature = "contracts")]
 pub use vmux_api as api;
 #[cfg(feature = "artifact")]
 pub use vmux_artifact as artifact;
+#[cfg(feature = "autostart")]
+pub use vmux_autostart as autostart;
+#[cfg(feature = "bridge")]
+pub use vmux_bridge as bridge;
 #[cfg(any(feature = "capture-screenshots", feature = "capture-recording"))]
 pub use vmux_capture as capture;
 #[cfg(feature = "ecs")]
 pub use vmux_channel as channel;
+#[cfg(feature = "crash")]
+pub use vmux_crash as crash;
 #[cfg(feature = "dialog")]
 pub use vmux_dialog as dialog;
 #[cfg(feature = "display")]
@@ -51,10 +59,14 @@ pub use vmux_job as job;
 pub use vmux_lsp as lsp;
 #[cfg(feature = "markdown")]
 pub use vmux_markdown as markdown;
+#[cfg(feature = "notify")]
+pub use vmux_notify as notify;
 #[cfg(feature = "page")]
 pub use vmux_page as page;
 #[cfg(feature = "path")]
 pub use vmux_path as path;
+#[cfg(feature = "power")]
+pub use vmux_power as power;
 #[cfg(feature = "host")]
 pub use vmux_profile as host;
 #[cfg(feature = "project")]
@@ -77,22 +89,24 @@ pub use vmux_test as testing;
 pub use vmux_time as time;
 #[cfg(feature = "transport")]
 pub use vmux_transport as transport;
+#[cfg(feature = "tray")]
+pub use vmux_tray as tray;
 #[cfg(feature = "tui")]
 pub use vmux_tui_dom as tui_dom;
+#[cfg(feature = "typegen")]
+pub use vmux_typegen as typegen;
 #[cfg(feature = "ui")]
 pub use vmux_ui as ui;
 #[cfg(feature = "nav")]
 pub use vmux_ui::nav;
 #[cfg(feature = "syntax")]
 pub use vmux_ui::syntax;
+#[cfg(feature = "update")]
+pub use vmux_update as update;
 #[cfg(feature = "webview")]
 pub use vmux_webview as webview;
 #[cfg(feature = "window")]
 pub use vmux_window as window;
-#[cfg(feature = "tray")]
-pub use vmux_window::tray;
-#[cfg(feature = "update")]
-pub use vmux_window::update;
 
 pub mod bevy {
     pub use bevy_app as app;
@@ -172,5 +186,66 @@ mod tests {
         assert!(app.is_plugin_added::<crate::inspect::InspectOverlayPlugin>());
         assert!(app.is_plugin_added::<crate::window::WindowStatePlugin>());
         assert!(app.is_plugin_added::<crate::window::WindowFileDropPlugin>());
+    }
+}
+
+#[cfg(all(
+    test,
+    feature = "power",
+    feature = "acl",
+    feature = "crash",
+    feature = "autostart",
+    feature = "update",
+    feature = "notify",
+    feature = "tray",
+    feature = "bridge",
+    feature = "typegen"
+))]
+mod wave_b_tests {
+    use crate::prelude::*;
+
+    #[test]
+    fn wave_b_sdk_plugins_are_reexported_and_compose_cleanly() {
+        let mut app = App::new();
+        app.insert_resource(MockPowerBackend::default())
+            .insert_resource(AutostartBackend {
+                kind: AutostartBackendKind::Memory,
+                ..Default::default()
+            })
+            .insert_resource(NotificationBackend::DryRun)
+            .insert_resource(TrayBackend::Headless)
+            .insert_resource(BridgeBackend::Scripted)
+            .add_plugins((
+                MinimalPlugins,
+                PowerPlugin,
+                AclPlugin,
+                CrashPlugin,
+                AutostartPlugin,
+                UpdatePlugin,
+                NotifyPlugin,
+                TrayPlugin,
+                BridgePlugin,
+            ));
+        app.update();
+
+        assert!(app.is_plugin_added::<crate::power::PowerPlugin>());
+        assert!(app.is_plugin_added::<crate::acl::AclPlugin>());
+        assert!(app.is_plugin_added::<crate::crash::CrashPlugin>());
+        assert!(app.is_plugin_added::<crate::autostart::AutostartPlugin>());
+        assert!(app.is_plugin_added::<crate::update::UpdatePlugin>());
+        assert!(app.is_plugin_added::<crate::notify::NotifyPlugin>());
+        assert!(app.is_plugin_added::<crate::tray::TrayPlugin>());
+        assert!(app.is_plugin_added::<crate::bridge::BridgePlugin>());
+
+        let generated = TypeScriptModule::try_from(
+            r#"
+            #[vmux_api::ui_state(Default)]
+            pub struct CounterState {
+                pub value: u32,
+            }
+            "#,
+        )
+        .expect("typegen emits TypeScript module");
+        assert!(generated.content.contains("export interface CounterState"));
     }
 }

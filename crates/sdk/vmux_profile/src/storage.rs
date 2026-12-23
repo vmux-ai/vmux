@@ -164,6 +164,14 @@ pub const STORAGE_CATALOG: &[StorageEntry] = &[
         owner_crate: "vmux_desktop",
     },
     StorageEntry {
+        id: "crash_reports",
+        relative_path: "crash-reports/*.json",
+        scope: StorageScope::ProfileState,
+        format: StorageFormat::JsonCache,
+        vault_sync: VaultSyncPolicy::Ignored,
+        owner_crate: "vmux_desktop",
+    },
+    StorageEntry {
         id: "mcp_trust",
         relative_path: "mcp-trust.ron",
         scope: StorageScope::ProfileState,

@@ -19,7 +19,9 @@ pub use relaunch::RelaunchPlugin;
 #[cfg(feature = "tray")]
 pub use runtime::QuitRequest;
 pub use runtime::{HideAllWindowsRequest, RuntimePlugin, ShowAllWindowsRequest, WakePolicy};
-pub use sdk_host::{DesktopSdkHostPlugin, DesktopSdkHostSet, INSPECT_OVERLAY_HOTKEY_ID};
+pub use sdk_host::{
+    DESKTOP_APP_ID, DesktopSdkHostPlugin, DesktopSdkHostSet, INSPECT_OVERLAY_HOTKEY_ID,
+};
 pub use window::WindowPlugin;
 
 #[cfg(test)]
@@ -216,6 +218,13 @@ mod tests {
             assert!(app.is_plugin_added::<vmux_inspect::InspectOverlayPlugin>());
             assert!(app.is_plugin_added::<vmux_window::WindowStatePlugin>());
             assert!(app.is_plugin_added::<vmux_window::WindowFileDropPlugin>());
+            assert!(app.is_plugin_added::<vmux_power::PowerPlugin>());
+            assert!(app.is_plugin_added::<vmux_acl::AclPlugin>());
+            assert!(app.is_plugin_added::<vmux_crash::CrashPlugin>());
+            assert!(app.is_plugin_added::<vmux_autostart::AutostartPlugin>());
+            assert!(app.is_plugin_added::<vmux_update::UpdatePlugin>());
+            assert!(app.is_plugin_added::<vmux_notify::NotifyPlugin>());
+            assert!(app.is_plugin_added::<vmux_tray::TrayPlugin>());
             let mut schedules = app.world_mut().remove_resource::<Schedules>().unwrap();
             for label in [
                 PreStartup.intern(),

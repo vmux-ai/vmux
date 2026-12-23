@@ -1,6 +1,10 @@
 use bevy_ecs::prelude::*;
+use dioxus::prelude::component;
 use dioxus::prelude::*;
 use vmux_sdk::prelude::*;
+use vmux_sdk::window::tray::{
+    TrayConfig, TrayIconData, TrayItem, TrayItemSelected, TrayItemUpdate, TrayPlugin, TraySet,
+};
 
 fn main() {
     let mut config = DesktopConfig::new("SDK Primitive: TrayPlugin")

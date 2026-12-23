@@ -1,8 +1,12 @@
 use std::time::Duration;
 
 use bevy_ecs::prelude::*;
+use dioxus::prelude::component;
 use dioxus::prelude::*;
 use vmux_sdk::prelude::*;
+use vmux_sdk::window::update::{
+    CheckUpdatesRequest, UpdateConfig, UpdatePlugin, UpdatePolicy, UpdateSet, UpdateStatus,
+};
 
 fn main() {
     let mut config = DesktopConfig::new("SDK Primitive: UpdatePlugin")

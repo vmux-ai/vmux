@@ -1,9 +1,27 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use bevy::ecs::message::Messages;
 use bevy::prelude::*;
-use vmux_desktop::{DesktopSdkHostPlugin, ExternalUrlOpened, INSPECT_OVERLAY_HOTKEY_ID};
+use vmux_acl::{
+    AclDecision, AclEvaluated, AclPlugin, CapabilityGrant, CapabilityId, CheckFsReadAccess,
+    CheckIpcAccess, DenialReason, FsScope, IpcScope, OriginPattern, RegisterCapabilityRequest,
+    RevokeCapabilityRequest, SubjectContext, WindowPattern,
+};
+use vmux_autostart::{
+    AutostartBackend, AutostartBackendKind, AutostartChanged, AutostartConfig, AutostartPlugin,
+    AutostartState, AutostartStatus, DisableAutostartRequest, EnableAutostartRequest,
+    QueryAutostartRequest,
+};
+use vmux_crash::{
+    BreadcrumbRing, CrashConfig, CrashConsent, CrashPlugin, CrashReport, CrashReportPersisted,
+    CrashReportsDiscovered, PendingCrashReports, PurgeCrashReportsRequest, RecordBreadcrumbRequest,
+    ScanCrashReportsRequest, WriteCrashReportRequest,
+};
+use vmux_desktop::{
+    DESKTOP_APP_ID, DesktopSdkHostPlugin, ExternalUrlOpened, INSPECT_OVERLAY_HOTKEY_ID,
+};
 use vmux_dialog::{
     DialogBackend, DialogId, DialogPlugin, DialogTestBackend, FileDialogCompleted,
     FileDialogOutcome, OpenFileDialogRequest,
@@ -22,9 +40,29 @@ use vmux_hotkey::{
     RegisterHotkeyRequest,
 };
 use vmux_inspect::{InspectOverlayPlugin, InspectOverlayState, InspectSnapshot};
+use vmux_notify::{
+    ActiveNotification, DismissNotificationRequest, NotificationBackend, NotificationDelivered,
+    NotificationDismissed, NotificationDryRunLog, NotificationId, NotificationUrgency,
+    NotifyPlugin, ShowNotificationRequest,
+};
+use vmux_power::{
+    MockPowerBackend, PowerPlugin, PowerSource, PowerState, PowerStateUpdated,
+    RefreshPowerStateRequest, SleepAssertionGuard, SleepBlockKind, SleepBlocker, SystemDidWake,
+    SystemWillSleep,
+};
 use vmux_shell::{
     DeepLinkIngress, OpenExternalUrlRequest, ShellBackend, ShellDryRunLog, ShellOperationCompleted,
     ShellOperationId, ShellOutcome, ShellPlugin,
+};
+use vmux_tray::{
+    CreateTrayRequest, InjectTrayIconClick, InjectTrayMenuClick, RemoveTrayRequest, TrayBackend,
+    TrayIcon, TrayIconClicked, TrayId, TrayMenuItemClicked, TrayMenuItemId, TrayMenuItemKind,
+    TrayPlugin, TrayRecordedAction, TrayRecordedActions, UpdateTrayRequest,
+};
+use vmux_update::{
+    CheckUpdateRequest, UpdateArtifact, UpdateArtifactVerified, UpdateAvailable, UpdateChannel,
+    UpdateConfig, UpdateManifest, UpdateManifestReceived, UpdatePhase, UpdatePlugin, UpdateState,
+    UpdateTarget, VerifyStagedArtifactRequest,
 };
 use vmux_window::{
     DisplayWorkArea as WindowDisplayWorkArea, FileDragDropped, FileDragHovered,
@@ -79,6 +117,21 @@ fn build_dogfood_app() -> App {
         }]))
         .insert_resource(HotkeyBackend::Headless)
         .insert_resource(ShellBackend::DryRun)
+        .insert_resource(MockPowerBackend {
+            snapshot: PowerState {
+                source: PowerSource::Ac,
+                battery_percent: Some(92),
+                charging: true,
+                low_power_mode: false,
+            },
+            ..Default::default()
+        })
+        .insert_resource(AutostartBackend {
+            kind: AutostartBackendKind::Memory,
+            ..Default::default()
+        })
+        .insert_resource(NotificationBackend::DryRun)
+        .insert_resource(TrayBackend::Headless)
         .add_plugins((
             vmux_ecs::PrimitivesPlugin,
             vmux_ecs::OperationPlugin,
@@ -387,4 +440,461 @@ fn desktop_sdk_host_installs_all_wave_a_plugins_and_processes_round_trips() {
         .expect("registered flag state");
     assert!(flag_state.enabled);
     assert_eq!(flag_state.source, FlagSource::Local);
+}
+
+const TEST_MINISIGN_PUBLIC_KEY: &str = "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3";
+const TEST_MINISIGN_SIGNATURE: &str = "untrusted comment: signature from minisign secret key\nRUQf6LRCGA9i559r3g7V1qNyJDApGip8MfqcadIgT9CuhV3EMhHoN1mGTkUidF/z7SrlQgXdy8ofjb7bNJJylDOocrCo8KLzZwo=\ntrusted comment: timestamp:1556193335\tfile:test\ny/rUw2y8/hOUYjZU71eHp/Wo1KZ40fGy2VJEDl34XMJM+TX48Ss/17u3IvIfbVR1FkZZSNCisQbuQY+bHwhEBg==";
+const TEST_SHA256_HEX: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+
+#[test]
+fn desktop_sdk_host_installs_all_wave_b_plugins_and_processes_round_trips() {
+    let mut app = build_dogfood_app();
+    let temp = tempfile::tempdir().expect("tempdir");
+    let crash_dir = temp.path().join("crash-reports");
+
+    app.update();
+
+    assert!(app.is_plugin_added::<PowerPlugin>());
+    assert!(app.is_plugin_added::<AclPlugin>());
+    assert!(app.is_plugin_added::<CrashPlugin>());
+    assert!(app.is_plugin_added::<AutostartPlugin>());
+    assert!(app.is_plugin_added::<UpdatePlugin>());
+    assert!(app.is_plugin_added::<NotifyPlugin>());
+    assert!(app.is_plugin_added::<TrayPlugin>());
+
+    assert_eq!(
+        app.world().resource::<PowerState>(),
+        &PowerState {
+            source: PowerSource::Ac,
+            battery_percent: Some(92),
+            charging: true,
+            low_power_mode: false,
+        }
+    );
+    app.world_mut().resource_mut::<MockPowerBackend>().snapshot = PowerState {
+        source: PowerSource::Battery,
+        battery_percent: Some(48),
+        charging: false,
+        low_power_mode: true,
+    };
+    app.world_mut()
+        .resource_mut::<MockPowerBackend>()
+        .pending_will_sleep = 1;
+    app.world_mut()
+        .resource_mut::<MockPowerBackend>()
+        .pending_did_wake = 1;
+    app.world_mut().write_message(RefreshPowerStateRequest);
+    let blocker = app
+        .world_mut()
+        .spawn(SleepBlocker {
+            reason: "agent build".to_string(),
+            kind: SleepBlockKind::PreventAppSuspension,
+        })
+        .id();
+    app.update();
+    assert_eq!(
+        app.world().resource::<PowerState>().source,
+        PowerSource::Battery
+    );
+    assert!(
+        app.world()
+            .resource::<Messages<PowerStateUpdated>>()
+            .iter_current_update_messages()
+            .any(|event| event.current.low_power_mode)
+    );
+    assert_eq!(
+        app.world()
+            .resource::<Messages<SystemWillSleep>>()
+            .iter_current_update_messages()
+            .count(),
+        1
+    );
+    assert_eq!(
+        app.world()
+            .resource::<Messages<SystemDidWake>>()
+            .iter_current_update_messages()
+            .count(),
+        1
+    );
+    assert!(app.world().get::<SleepAssertionGuard>(blocker).is_some());
+    assert_eq!(app.world().resource::<MockPowerBackend>().acquired.len(), 1);
+    app.world_mut().entity_mut(blocker).despawn();
+    app.update();
+    assert_eq!(
+        app.world()
+            .resource::<MockPowerBackend>()
+            .released
+            .lock()
+            .expect("released lock")
+            .as_slice(),
+        &[1]
+    );
+
+    let grant_id = CapabilityId::from("desktop.wave_b.main");
+    app.world_mut().write_message(RegisterCapabilityRequest {
+        grant: CapabilityGrant {
+            id: grant_id.clone(),
+            windows: vec![WindowPattern::Exact("main".to_string())],
+            origins: vec![OriginPattern::Exact("app://desktop".to_string())],
+            ipc: IpcScope {
+                allow_events: vec!["workspace.open".to_string()],
+                deny_events: Vec::new(),
+            },
+            fs: FsScope {
+                allow_roots: vec![PathBuf::from("/workspace")],
+                deny_roots: Vec::new(),
+                read: true,
+                write: false,
+            },
+            ..Default::default()
+        },
+    });
+    app.update();
+    let subject = SubjectContext {
+        window: "main".to_string(),
+        origin: "app://desktop".to_string(),
+    };
+    app.world_mut().write_message(CheckIpcAccess {
+        correlation_id: 101,
+        subject: subject.clone(),
+        event_id: "workspace.open".to_string(),
+    });
+    app.world_mut().write_message(CheckFsReadAccess {
+        correlation_id: 102,
+        subject: subject.clone(),
+        path: PathBuf::from("/etc/passwd"),
+    });
+    app.update();
+    let acl_events: Vec<AclEvaluated> = app
+        .world()
+        .resource::<Messages<AclEvaluated>>()
+        .iter_current_update_messages()
+        .cloned()
+        .collect();
+    assert!(acl_events.iter().any(|event| {
+        event.correlation_id == 101
+            && event.decision
+                == AclDecision::Allowed {
+                    matched_grant: grant_id.clone(),
+                }
+    }));
+    assert!(acl_events.iter().any(|event| {
+        event.correlation_id == 102
+            && event.decision
+                == AclDecision::Denied {
+                    reason: DenialReason::NoMatchingGrant,
+                }
+    }));
+    app.world_mut()
+        .write_message(RevokeCapabilityRequest { id: grant_id });
+    app.update();
+    app.world_mut().write_message(CheckIpcAccess {
+        correlation_id: 103,
+        subject,
+        event_id: "workspace.open".to_string(),
+    });
+    app.update();
+    assert!(
+        app.world()
+            .resource::<Messages<AclEvaluated>>()
+            .iter_current_update_messages()
+            .any(|event| {
+                event.correlation_id == 103
+                    && event.decision
+                        == AclDecision::Denied {
+                            reason: DenialReason::NoMatchingGrant,
+                        }
+            })
+    );
+
+    {
+        let mut crash = app.world_mut().resource_mut::<CrashConfig>();
+        assert_eq!(crash.app_version, env!("CARGO_PKG_VERSION"));
+        assert!(!crash.app_name.is_empty());
+        crash.report_dir = crash_dir.clone();
+        crash.consent = CrashConsent::LocalOnly;
+    }
+    app.world_mut().write_message(RecordBreadcrumbRequest {
+        category: "desktop".to_string(),
+        message: "opened workspace".to_string(),
+    });
+    app.update();
+    assert_eq!(app.world().resource::<BreadcrumbRing>().entries.len(), 1);
+    app.world_mut().write_message(WriteCrashReportRequest {
+        report: CrashReport {
+            report_id: String::new(),
+            app_name: String::new(),
+            app_version: String::new(),
+            os: String::new(),
+            arch: String::new(),
+            message: "simulated dogfood fault".to_string(),
+            location: Some("sdk_host_dogfood.rs:1:1".to_string()),
+            backtrace: None,
+            breadcrumbs: Vec::new(),
+            timestamp_unix_secs: 0,
+        },
+    });
+    pump_until(
+        &mut app,
+        Duration::from_secs(5),
+        "CrashReportPersisted",
+        |app| {
+            app.world()
+                .resource::<Messages<CrashReportPersisted>>()
+                .iter_current_update_messages()
+                .any(|event| event.path.is_file())
+        },
+    );
+    app.world_mut().write_message(ScanCrashReportsRequest);
+    pump_until(
+        &mut app,
+        Duration::from_secs(5),
+        "CrashReportsDiscovered",
+        |app| {
+            app.world()
+                .resource::<Messages<CrashReportsDiscovered>>()
+                .iter_current_update_messages()
+                .any(|event| event.count == 1)
+        },
+    );
+    assert_eq!(
+        app.world().resource::<PendingCrashReports>().reports.len(),
+        1
+    );
+    app.world_mut().write_message(PurgeCrashReportsRequest);
+    pump_until(
+        &mut app,
+        Duration::from_secs(5),
+        "PendingCrashReports purged",
+        |app| {
+            app.world()
+                .resource::<PendingCrashReports>()
+                .reports
+                .is_empty()
+        },
+    );
+
+    {
+        let mut autostart = app.world_mut().resource_mut::<AutostartConfig>();
+        assert_eq!(autostart.app_id, DESKTOP_APP_ID);
+        assert!(!autostart.display_name.is_empty());
+        autostart.executable = PathBuf::from("/Applications/Vmux.app/Contents/MacOS/vmux_desktop");
+    }
+    app.world_mut().write_message(EnableAutostartRequest);
+    app.update();
+    assert_eq!(
+        app.world().resource::<AutostartStatus>().state,
+        AutostartState::Enabled
+    );
+    assert!(
+        app.world()
+            .resource::<Messages<AutostartChanged>>()
+            .iter_current_update_messages()
+            .any(|event| event.state == AutostartState::Enabled && event.error.is_none())
+    );
+    app.world_mut().write_message(QueryAutostartRequest);
+    app.update();
+    assert_eq!(
+        app.world().resource::<AutostartStatus>().state,
+        AutostartState::Enabled
+    );
+    app.world_mut().write_message(DisableAutostartRequest);
+    app.update();
+    assert_eq!(
+        app.world().resource::<AutostartStatus>().state,
+        AutostartState::Disabled
+    );
+
+    {
+        let mut update = app.world_mut().resource_mut::<UpdateConfig>();
+        assert_eq!(update.current_version, env!("CARGO_PKG_VERSION"));
+        update.current_version = "0.0.35".to_string();
+        update.channel = UpdateChannel::Stable;
+        update.target = UpdateTarget {
+            os: "macos".to_string(),
+            arch: "aarch64".to_string(),
+        };
+        update.public_key = TEST_MINISIGN_PUBLIC_KEY.to_string();
+        update.endpoint_url = "https://updates.vmux.ai/manifest.json".to_string();
+    }
+    app.world_mut().write_message(CheckUpdateRequest);
+    app.update();
+    assert_eq!(
+        app.world().resource::<UpdateState>().phase,
+        UpdatePhase::Checking
+    );
+    let mut artifacts = BTreeMap::new();
+    artifacts.insert(
+        "macos-aarch64".to_string(),
+        UpdateArtifact {
+            url: "https://cdn.vmux.ai/vmux-0.1.0-macos-aarch64.dmg".to_string(),
+            sha256: TEST_SHA256_HEX.to_string(),
+            signature: TEST_MINISIGN_SIGNATURE.to_string(),
+            size_bytes: 4,
+        },
+    );
+    app.world_mut().write_message(UpdateManifestReceived {
+        manifest: UpdateManifest {
+            version: "0.1.0".to_string(),
+            channel: UpdateChannel::Stable,
+            notes: "Wave B update verification".to_string(),
+            published_at: "2026-12-23T00:00:00Z".to_string(),
+            artifacts,
+        },
+    });
+    app.update();
+    assert_eq!(
+        app.world().resource::<UpdateState>().phase,
+        UpdatePhase::Available
+    );
+    assert!(
+        app.world()
+            .resource::<Messages<UpdateAvailable>>()
+            .iter_current_update_messages()
+            .any(|event| event.update.version == "0.1.0")
+    );
+    app.world_mut().write_message(VerifyStagedArtifactRequest {
+        payload: b"test".to_vec(),
+        expected_sha256: TEST_SHA256_HEX.to_string(),
+        signature: TEST_MINISIGN_SIGNATURE.to_string(),
+    });
+    app.update();
+    assert_eq!(
+        app.world().resource::<UpdateState>().phase,
+        UpdatePhase::Verified
+    );
+    assert!(
+        app.world()
+            .resource::<Messages<UpdateArtifactVerified>>()
+            .iter_current_update_messages()
+            .any(|event| event.version == "0.1.0" && event.sha256 == TEST_SHA256_HEX)
+    );
+
+    let notification_id = NotificationId(42);
+    app.world_mut().write_message(ShowNotificationRequest {
+        id: notification_id,
+        title: "Agent finished".to_string(),
+        body: "Wave B validation complete".to_string(),
+        subtitle: Some("Vmux".to_string()),
+        urgency: NotificationUrgency::Normal,
+        silent: true,
+    });
+    pump_until(
+        &mut app,
+        Duration::from_secs(5),
+        "NotificationDelivered",
+        |app| {
+            app.world()
+                .resource::<Messages<NotificationDelivered>>()
+                .iter_current_update_messages()
+                .any(|event| event.id == notification_id)
+        },
+    );
+    assert_eq!(
+        app.world()
+            .resource::<NotificationDryRunLog>()
+            .dispatched
+            .len(),
+        1
+    );
+    assert_eq!(
+        app.world_mut()
+            .query::<&ActiveNotification>()
+            .iter(app.world())
+            .count(),
+        1
+    );
+    app.world_mut().write_message(DismissNotificationRequest {
+        id: notification_id,
+    });
+    app.update();
+    assert!(
+        app.world()
+            .resource::<Messages<NotificationDismissed>>()
+            .iter_current_update_messages()
+            .any(|event| event.id == notification_id)
+    );
+    assert_eq!(
+        app.world_mut()
+            .query::<&ActiveNotification>()
+            .iter(app.world())
+            .count(),
+        0
+    );
+
+    let tray_id = TrayId("desktop.main".to_string());
+    let menu_item_id = TrayMenuItemId("open-workspace".to_string());
+    app.world_mut().write_message(CreateTrayRequest {
+        id: tray_id.clone(),
+        tooltip: "Vmux".to_string(),
+        title: Some("Vmux".to_string()),
+        icon_name: Some("vmux-status".to_string()),
+        menu: vec![TrayMenuItemKind::Action {
+            id: menu_item_id.clone(),
+            label: "Open Workspace".to_string(),
+            enabled: true,
+        }],
+    });
+    app.update();
+    assert_eq!(
+        app.world_mut()
+            .query::<&TrayIcon>()
+            .iter(app.world())
+            .count(),
+        1
+    );
+    app.world_mut().write_message(UpdateTrayRequest {
+        id: tray_id.clone(),
+        tooltip: Some("Vmux Ready".to_string()),
+        title: None,
+        visible: Some(true),
+        menu: None,
+    });
+    app.world_mut().write_message(InjectTrayIconClick {
+        id: tray_id.clone(),
+    });
+    app.world_mut().write_message(InjectTrayMenuClick {
+        tray_id: tray_id.clone(),
+        item_id: menu_item_id.clone(),
+    });
+    app.update();
+    assert!(
+        app.world()
+            .resource::<Messages<TrayIconClicked>>()
+            .iter_current_update_messages()
+            .any(|event| event.id == tray_id)
+    );
+    assert!(
+        app.world()
+            .resource::<Messages<TrayMenuItemClicked>>()
+            .iter_current_update_messages()
+            .any(|event| event.tray_id == tray_id && event.item_id == menu_item_id)
+    );
+    app.world_mut().write_message(RemoveTrayRequest {
+        id: tray_id.clone(),
+    });
+    app.update();
+    assert_eq!(
+        app.world_mut()
+            .query::<&TrayIcon>()
+            .iter(app.world())
+            .count(),
+        0
+    );
+    let recorded_tray = &app.world().resource::<TrayRecordedActions>().actions;
+    assert!(
+        recorded_tray.iter().any(
+            |action| matches!(action, TrayRecordedAction::Create { id, .. } if id == &tray_id)
+        )
+    );
+    assert!(
+        recorded_tray.iter().any(
+            |action| matches!(action, TrayRecordedAction::Update { id, .. } if id == &tray_id)
+        )
+    );
+    assert!(
+        recorded_tray
+            .iter()
+            .any(|action| matches!(action, TrayRecordedAction::Remove { id } if id == &tray_id))
+    );
 }
