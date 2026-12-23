@@ -10481,6 +10481,7 @@ dependencies = [
  "bevy_ecs",
  "serde",
  "tempfile",
+ "thiserror 2.0.18",
  "vmux_path",
 ]
 
@@ -10832,6 +10833,7 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "serde",
+ "thiserror 2.0.18",
 ]
 
 [[package]]
@@ -11532,6 +11534,7 @@ dependencies = [
  "libc",
  "percent-encoding",
  "tempfile",
+ "thiserror 2.0.18",
  "url",
 ]
 
@@ -11864,6 +11867,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "serde",
  "tempfile",
+ "thiserror 2.0.18",
  "url",
  "vmux_ecs",
  "vmux_job",

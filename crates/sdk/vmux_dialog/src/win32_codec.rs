@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::model::{
-    AlertDialogOutcome, AlertDialogRequest, AlertKind, FileFilter, OpenFileDialogRequest,
-    SaveFileDialogRequest,
+    AlertDialogOutcome, AlertDialogRequest, AlertKind, DialogError, FileFilter,
+    OpenFileDialogRequest, SaveFileDialogRequest,
 };
 
 pub(crate) const OFN_OVERWRITEPROMPT: u32 = 0x0000_0002;
@@ -223,7 +223,10 @@ impl From<(&Win32AlertPlan, i32)> for Win32AlertResult {
             return Self(AlertDialogOutcome {
                 button_index: None,
                 cancelled: false,
-                error: Some("MessageBoxW returned 0".to_string()),
+                error: Some(DialogError::PlatformFailed {
+                    operation: "MessageBoxW".to_string(),
+                    message: "returned 0".to_string(),
+                }),
             });
         }
         if let Some(&(_, index)) = plan.button_map.iter().find(|&&(id, _)| id == code) {
@@ -243,7 +246,10 @@ impl From<(&Win32AlertPlan, i32)> for Win32AlertResult {
         Self(AlertDialogOutcome {
             button_index: None,
             cancelled: false,
-            error: Some(format!("MessageBoxW returned unexpected code {code}")),
+            error: Some(DialogError::PlatformFailed {
+                operation: "MessageBoxW".to_string(),
+                message: format!("returned unexpected code {code}"),
+            }),
         })
     }
 }

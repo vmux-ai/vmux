@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use crate::{AutostartConfig, AutostartState};
+use crate::{AutostartConfig, AutostartError, AutostartState};
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -24,15 +24,15 @@ pub(crate) trait AutostartPlatform {
     fn enable(
         config: &AutostartConfig,
         root_override: Option<&Path>,
-    ) -> Result<AutostartState, String>;
+    ) -> Result<AutostartState, AutostartError>;
 
     fn disable(
         config: &AutostartConfig,
         root_override: Option<&Path>,
-    ) -> Result<AutostartState, String>;
+    ) -> Result<AutostartState, AutostartError>;
 
     fn query(
         config: &AutostartConfig,
         root_override: Option<&Path>,
-    ) -> Result<AutostartState, String>;
+    ) -> Result<AutostartState, AutostartError>;
 }

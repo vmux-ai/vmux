@@ -5,10 +5,10 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationState};
 use vmux_shell::{
-    AllowedUrlSchemes, DeepLinkIngress, DeepLinkReceived, DeepLinkRejected, DeepLinkSchemes,
-    OpenExternalUrlRequest, RevealPathRequest, ShellBackend, ShellDryRunEntry, ShellDryRunLog,
-    ShellOperationCompleted, ShellOperationId, ShellOperationKind, ShellOutcome, ShellPlugin,
-    TrashPathRequest,
+    AllowedUrlSchemes, DeepLinkError, DeepLinkIngress, DeepLinkReceived, DeepLinkRejected,
+    DeepLinkSchemes, OpenExternalUrlRequest, RevealPathRequest, ShellBackend, ShellDryRunEntry,
+    ShellDryRunLog, ShellError, ShellOperationCompleted, ShellOperationId, ShellOperationKind,
+    ShellOutcome, ShellPlugin, TrashPathRequest,
 };
 
 fn dry_run_app() -> App {
@@ -125,7 +125,12 @@ fn open_external_url_respects_custom_allowed_schemes() {
         .find(|event| event.id == ShellOperationId(10))
         .expect("http completion")
         .outcome;
-    assert!(matches!(http_outcome, ShellOutcome::Rejected(_)));
+    assert_eq!(
+        *http_outcome,
+        ShellOutcome::Rejected(ShellError::DisallowedUrlScheme {
+            scheme: "http".to_string(),
+        })
+    );
 
     let ssh_outcome = &completions
         .iter()
@@ -167,13 +172,22 @@ fn reveal_path_spawns_operation_entity_and_completes() {
         .expect("reveal ok");
     assert_eq!(ok_event.outcome, ShellOutcome::Ok);
 
-    for rejected_id in [22, 23] {
-        let rejected = completions
+    assert_eq!(
+        completions
             .iter()
-            .find(|event| event.id == ShellOperationId(rejected_id))
-            .expect("reveal rejected");
-        assert!(matches!(rejected.outcome, ShellOutcome::Rejected(_)));
-    }
+            .find(|event| event.id == ShellOperationId(22))
+            .expect("reveal empty rejected")
+            .outcome,
+        ShellOutcome::Rejected(ShellError::EmptyPath)
+    );
+    assert_eq!(
+        completions
+            .iter()
+            .find(|event| event.id == ShellOperationId(23))
+            .expect("reveal nul rejected")
+            .outcome,
+        ShellOutcome::Rejected(ShellError::PathContainsNul)
+    );
 
     let mut ops = app
         .world_mut()
@@ -226,17 +240,17 @@ fn trash_path_completes_success_and_propagates_job_failure() {
             .outcome,
         ShellOutcome::Ok
     );
-    assert!(matches!(
+    assert_eq!(
         first_batch
             .iter()
             .find(|event| event.id == ShellOperationId(32))
             .expect("trash empty rejected")
             .outcome,
-        ShellOutcome::Rejected(_)
-    ));
+        ShellOutcome::Rejected(ShellError::EmptyPath)
+    );
 
     app.world_mut().resource_mut::<ShellDryRunLog>().fail_next =
-        Some("permission denied".to_string());
+        Some(ShellError::Backend("permission denied".to_string()));
     app.world_mut()
         .resource_mut::<Messages<TrashPathRequest>>()
         .write(TrashPathRequest {
@@ -249,7 +263,7 @@ fn trash_path_completes_success_and_propagates_job_failure() {
         failed_batch,
         vec![ShellOperationCompleted {
             id: ShellOperationId(33),
-            outcome: ShellOutcome::Failed("permission denied".to_string()),
+            outcome: ShellOutcome::Failed(ShellError::Backend("permission denied".to_string())),
         }]
     );
 
@@ -312,7 +326,27 @@ fn deep_link_dispatch_filters_registered_schemes_and_rejects_malformed_uris() {
         .drain()
         .collect();
     assert_eq!(rejected.len(), 3);
-    assert_eq!(rejected[0].uri, "evil://steal");
-    assert_eq!(rejected[1].uri, "vmux://bad\nnewline");
-    assert_eq!(rejected[2].uri, "");
+    assert_eq!(
+        rejected[0],
+        DeepLinkRejected {
+            uri: "evil://steal".to_string(),
+            reason: DeepLinkError::UnregisteredScheme {
+                scheme: "evil".to_string(),
+            },
+        }
+    );
+    assert_eq!(
+        rejected[1],
+        DeepLinkRejected {
+            uri: "vmux://bad\nnewline".to_string(),
+            reason: DeepLinkError::ContainsControlChars,
+        }
+    );
+    assert_eq!(
+        rejected[2],
+        DeepLinkRejected {
+            uri: String::new(),
+            reason: DeepLinkError::EmptyUri,
+        }
+    );
 }

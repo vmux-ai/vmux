@@ -3,8 +3,8 @@ use bevy_ecs::prelude::*;
 
 pub use model::{
     AlertDialogCompleted, AlertDialogOutcome, AlertDialogRequest, AlertKind, CancelDialogRequest,
-    DialogBackend, DialogId, DialogKind, DialogOperation, DialogPhase, DialogTestBackend,
-    FileDialogCompleted, FileDialogOutcome, FileFilter, OpenFileDialogRequest,
+    DialogBackend, DialogError, DialogId, DialogKind, DialogOperation, DialogPhase,
+    DialogTestBackend, FileDialogCompleted, FileDialogOutcome, FileFilter, OpenFileDialogRequest,
     SaveFileDialogRequest,
 };
 

@@ -2,7 +2,8 @@ use serde::{Deserialize, Serialize};
 
 use super::portal::LinuxCommandSpec;
 use crate::model::{
-    AlertDialogOutcome, AlertDialogRequest, AlertKind, OpenFileDialogRequest, SaveFileDialogRequest,
+    AlertDialogOutcome, AlertDialogRequest, AlertKind, DialogError, OpenFileDialogRequest,
+    SaveFileDialogRequest,
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -353,7 +354,10 @@ impl From<LinuxAlertExit> for AlertDialogOutcome {
             (_, code, _) => Self {
                 button_index: None,
                 cancelled: false,
-                error: Some(format!("Linux alert tool exited with status {code:?}")),
+                error: Some(DialogError::PlatformFailed {
+                    operation: "Linux alert tool".to_string(),
+                    message: format!("exited with status {code:?}"),
+                }),
             },
         }
     }

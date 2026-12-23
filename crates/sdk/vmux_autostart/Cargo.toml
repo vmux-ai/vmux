@@ -14,6 +14,7 @@ categories = ["os", "gui"]
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 serde = { workspace = true }
+thiserror = { workspace = true }
 vmux_path = { version = "=0.0.35", path = "../vmux_path" }
 
 [dev-dependencies]

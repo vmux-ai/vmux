@@ -6,10 +6,10 @@ use bevy_ecs::message::{MessageCursor, MessageReader, Messages};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::ResMut;
 use vmux_autostart::{
-    AutostartBackend, AutostartBackendKind, AutostartChanged, AutostartConfig, AutostartPlugin,
-    AutostartState, AutostartStatus, DesktopEntry, DesktopFileName, DisableAutostartRequest,
-    EnableAutostartRequest, LaunchAgentFileName, LaunchAgentPlist, QueryAutostartRequest,
-    SecondInstanceArgsReceived, WindowsRunEntry,
+    AutostartBackend, AutostartBackendKind, AutostartChanged, AutostartConfig, AutostartError,
+    AutostartPlugin, AutostartState, AutostartStatus, CodecError, DesktopEntry, DesktopFileName,
+    DisableAutostartRequest, EnableAutostartRequest, LaunchAgentFileName, LaunchAgentPlist,
+    QueryAutostartRequest, SecondInstanceArgsReceived, WindowsRunEntry,
 };
 
 #[derive(Resource, Default)]
@@ -88,21 +88,21 @@ fn memory_backend_handles_query_enable_disable_and_error_flows() {
 
     app.world_mut()
         .resource_mut::<AutostartBackend>()
-        .forced_error = Some("approval denied".to_string());
+        .forced_error = Some(AutostartError::Backend("approval denied".to_string()));
     app.world_mut().write_message(DisableAutostartRequest);
     app.update();
     assert_eq!(
         app.world().resource::<AutostartStatus>(),
         &AutostartStatus {
             state: AutostartState::Enabled,
-            last_error: Some("approval denied".to_string()),
+            last_error: Some(AutostartError::Backend("approval denied".to_string())),
         }
     );
     assert_eq!(
         drain_changed(&app, &mut cursor),
         vec![AutostartChanged {
             state: AutostartState::Enabled,
-            error: Some("approval denied".to_string()),
+            error: Some(AutostartError::Backend("approval denied".to_string())),
         }]
     );
 
@@ -263,13 +263,19 @@ fn launch_agent_plist_generates_escaped_xml_and_validates_config() {
         app_id: "../escape".to_string(),
         ..config.clone()
     };
-    assert!(LaunchAgentPlist::try_from(&bad_id).is_err());
+    assert_eq!(
+        LaunchAgentPlist::try_from(&bad_id),
+        Err(CodecError::AppIdPathTraversal)
+    );
 
     let empty_exe = AutostartConfig {
         executable: PathBuf::new(),
         ..config
     };
-    assert!(LaunchAgentPlist::try_from(&empty_exe).is_err());
+    assert_eq!(
+        LaunchAgentPlist::try_from(&empty_exe),
+        Err(CodecError::EmptyExecutable)
+    );
 }
 
 #[test]

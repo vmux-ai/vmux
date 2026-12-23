@@ -69,9 +69,9 @@ pub use vmux_crash::{
 #[cfg(feature = "dialog")]
 pub use vmux_dialog::{
     AlertDialogCompleted, AlertDialogOutcome, AlertDialogRequest, AlertKind, CancelDialogRequest,
-    DialogBackend, DialogId, DialogKind, DialogOperation, DialogPhase, DialogPlugin, DialogSet,
-    DialogTestBackend, FileDialogCompleted, FileDialogOutcome, FileFilter, OpenFileDialogRequest,
-    SaveFileDialogRequest,
+    DialogBackend, DialogError, DialogId, DialogKind, DialogOperation, DialogPhase, DialogPlugin,
+    DialogSet, DialogTestBackend, FileDialogCompleted, FileDialogOutcome, FileFilter,
+    OpenFileDialogRequest, SaveFileDialogRequest,
 };
 #[cfg(feature = "display")]
 pub use vmux_display::{
@@ -180,10 +180,10 @@ pub use vmux_query::{
 pub use vmux_runner::{HeadlessRunnerPlugin, TokioRuntime};
 #[cfg(feature = "shell")]
 pub use vmux_shell::{
-    AllowedUrlSchemes, DeepLinkIngress, DeepLinkReceived, DeepLinkRejected, DeepLinkSchemes,
-    OpenExternalUrlRequest, RevealPathRequest, ShellBackend, ShellDryRunEntry, ShellDryRunLog,
-    ShellOperationCompleted, ShellOperationId, ShellOperationKind, ShellOutcome, ShellPlugin,
-    ShellSet, TrashPathRequest,
+    AllowedUrlSchemes, DeepLinkError, DeepLinkIngress, DeepLinkReceived, DeepLinkRejected,
+    DeepLinkSchemes, OpenExternalUrlRequest, RevealPathRequest, ShellBackend, ShellDryRunEntry,
+    ShellDryRunLog, ShellError, ShellOperationCompleted, ShellOperationId, ShellOperationKind,
+    ShellOutcome, ShellPlugin, ShellSet, TrashPathRequest,
 };
 #[cfg(feature = "store")]
 pub use vmux_store::{

@@ -89,12 +89,48 @@ pub struct CancelDialogRequest {
     pub id: DialogId,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum DialogError {
+    #[error("file filter name must not be empty")]
+    EmptyFilterName,
+    #[error("file filter `{filter}` must specify at least one extension")]
+    EmptyFilterExtensions { filter: String },
+    #[error("invalid file filter extension `{extension}`")]
+    InvalidFilterExtension { extension: String },
+    #[error("dialog directory path must not be empty")]
+    EmptyDirectory,
+    #[error("file filters cannot be combined with directory picking")]
+    FiltersNotAllowedForDirectories,
+    #[error("save dialog default_name must be a valid file name")]
+    InvalidDefaultName,
+    #[error("alert dialog requires a non-empty title or message")]
+    EmptyAlertContent,
+    #[error("alert dialog button label must not be empty")]
+    EmptyAlertButtonLabel,
+    #[error("duplicate active dialog id {}", id.0)]
+    DuplicateActiveId { id: DialogId },
+    #[error("native macOS dialogs must run on the main thread")]
+    MainThreadRequired,
+    #[error("no graphical session available: {details}")]
+    NoGraphicalSession { details: String },
+    #[error("no native dialog backend available: {details}")]
+    NoBackendAvailable { details: String },
+    #[error("native {kind:?} dialogs are not supported on this platform")]
+    UnsupportedPlatform { kind: DialogKind },
+    #[error("{operation} failed: {message}")]
+    PlatformFailed { operation: String, message: String },
+    #[error("portal protocol error: {message}")]
+    PortalProtocol { message: String },
+    #[error("{0}")]
+    Backend(String),
+}
+
 #[derive(Message, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileDialogCompleted {
     pub id: DialogId,
     pub paths: Vec<PathBuf>,
     pub cancelled: bool,
-    pub error: Option<String>,
+    pub error: Option<DialogError>,
 }
 
 #[derive(Message, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,21 +138,21 @@ pub struct AlertDialogCompleted {
     pub id: DialogId,
     pub button_index: Option<usize>,
     pub cancelled: bool,
-    pub error: Option<String>,
+    pub error: Option<DialogError>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileDialogOutcome {
     pub paths: Vec<PathBuf>,
     pub cancelled: bool,
-    pub error: Option<String>,
+    pub error: Option<DialogError>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AlertDialogOutcome {
     pub button_index: Option<usize>,
     pub cancelled: bool,
-    pub error: Option<String>,
+    pub error: Option<DialogError>,
 }
 
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -138,17 +174,17 @@ pub struct DialogTestBackend {
 }
 
 impl TryFrom<&FileFilter> for FileFilter {
-    type Error = String;
+    type Error = DialogError;
 
     fn try_from(filter: &FileFilter) -> Result<Self, Self::Error> {
         let name = filter.name.trim();
         if name.is_empty() {
-            return Err("file filter name must not be empty".to_string());
+            return Err(DialogError::EmptyFilterName);
         }
         if filter.extensions.is_empty() {
-            return Err(format!(
-                "file filter `{name}` must specify at least one extension"
-            ));
+            return Err(DialogError::EmptyFilterExtensions {
+                filter: name.to_string(),
+            });
         }
         let mut extensions = Vec::with_capacity(filter.extensions.len());
         for raw in &filter.extensions {
@@ -158,7 +194,9 @@ impl TryFrom<&FileFilter> for FileFilter {
                 || trimmed.contains('\\')
                 || trimmed.contains('*')
             {
-                return Err(format!("invalid file filter extension `{raw}`"));
+                return Err(DialogError::InvalidFilterExtension {
+                    extension: raw.clone(),
+                });
             }
             extensions.push(trimmed.to_string());
         }
@@ -170,16 +208,16 @@ impl TryFrom<&FileFilter> for FileFilter {
 }
 
 impl TryFrom<&OpenFileDialogRequest> for OpenFileDialogRequest {
-    type Error = String;
+    type Error = DialogError;
 
     fn try_from(request: &OpenFileDialogRequest) -> Result<Self, Self::Error> {
         if let Some(directory) = &request.directory
             && directory.as_os_str().is_empty()
         {
-            return Err("dialog directory path must not be empty".to_string());
+            return Err(DialogError::EmptyDirectory);
         }
         if request.pick_directories && !request.filters.is_empty() {
-            return Err("file filters cannot be combined with directory picking".to_string());
+            return Err(DialogError::FiltersNotAllowedForDirectories);
         }
         let mut filters = Vec::with_capacity(request.filters.len());
         for filter in &request.filters {
@@ -203,19 +241,19 @@ impl TryFrom<&OpenFileDialogRequest> for OpenFileDialogRequest {
 }
 
 impl TryFrom<&SaveFileDialogRequest> for SaveFileDialogRequest {
-    type Error = String;
+    type Error = DialogError;
 
     fn try_from(request: &SaveFileDialogRequest) -> Result<Self, Self::Error> {
         if let Some(directory) = &request.directory
             && directory.as_os_str().is_empty()
         {
-            return Err("dialog directory path must not be empty".to_string());
+            return Err(DialogError::EmptyDirectory);
         }
         let default_name = match &request.default_name {
             Some(name) => {
                 let trimmed = name.trim();
                 if trimmed.is_empty() || trimmed.contains('/') || trimmed.contains('\\') {
-                    return Err("save dialog default_name must be a valid file name".to_string());
+                    return Err(DialogError::InvalidDefaultName);
                 }
                 Some(trimmed.to_string())
             }
@@ -242,19 +280,19 @@ impl TryFrom<&SaveFileDialogRequest> for SaveFileDialogRequest {
 }
 
 impl TryFrom<&AlertDialogRequest> for AlertDialogRequest {
-    type Error = String;
+    type Error = DialogError;
 
     fn try_from(request: &AlertDialogRequest) -> Result<Self, Self::Error> {
         let title = request.title.trim();
         let message = request.message.trim();
         if title.is_empty() && message.is_empty() {
-            return Err("alert dialog requires a non-empty title or message".to_string());
+            return Err(DialogError::EmptyAlertContent);
         }
         let mut buttons = Vec::with_capacity(request.buttons.len());
         for button in &request.buttons {
             let trimmed = button.trim();
             if trimmed.is_empty() {
-                return Err("alert dialog button label must not be empty".to_string());
+                return Err(DialogError::EmptyAlertButtonLabel);
             }
             buttons.push(trimmed.to_string());
         }

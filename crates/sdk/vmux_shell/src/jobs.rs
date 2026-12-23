@@ -2,17 +2,18 @@ use std::path::PathBuf;
 
 use vmux_job::Job;
 
+use crate::ShellError;
 use crate::platform::{Host, ShellPlatform};
 
 #[derive(Clone, Debug)]
 pub(crate) struct OpenExternalJob {
     pub(crate) url: String,
     pub(crate) dry_run: bool,
-    pub(crate) forced_error: Option<String>,
+    pub(crate) forced_error: Option<ShellError>,
 }
 
 impl Job for OpenExternalJob {
-    type Output = Result<(), String>;
+    type Output = Result<(), ShellError>;
 
     fn run(self) -> Self::Output {
         if self.dry_run {
@@ -29,11 +30,11 @@ impl Job for OpenExternalJob {
 pub(crate) struct RevealPathJob {
     pub(crate) path: PathBuf,
     pub(crate) dry_run: bool,
-    pub(crate) forced_error: Option<String>,
+    pub(crate) forced_error: Option<ShellError>,
 }
 
 impl Job for RevealPathJob {
-    type Output = Result<(), String>;
+    type Output = Result<(), ShellError>;
 
     fn run(self) -> Self::Output {
         if self.dry_run {
@@ -50,11 +51,11 @@ impl Job for RevealPathJob {
 pub(crate) struct TrashPathJob {
     pub(crate) path: PathBuf,
     pub(crate) dry_run: bool,
-    pub(crate) forced_error: Option<String>,
+    pub(crate) forced_error: Option<ShellError>,
 }
 
 impl Job for TrashPathJob {
-    type Output = Result<(), String>;
+    type Output = Result<(), ShellError>;
 
     fn run(self) -> Self::Output {
         if self.dry_run {

@@ -1,21 +1,29 @@
-use std::error::Error;
 use std::fmt::{self, Display, Formatter, Write};
+
+use serde::{Deserialize, Serialize};
 
 use crate::AutostartConfig;
 
 const WINDOWS_RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 const MAX_APP_ID_LEN: usize = 128;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CodecError(pub String);
-
-impl Display for CodecError {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.0)
-    }
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum CodecError {
+    #[error("autostart app_id must not be empty")]
+    EmptyAppId,
+    #[error("autostart app_id exceeds maximum length of {max} bytes")]
+    AppIdTooLong { max: usize },
+    #[error("autostart app_id must not contain path traversal segments")]
+    AppIdPathTraversal,
+    #[error("autostart app_id may only contain ASCII letters, digits, '.', '-', and '_'")]
+    InvalidAppIdCharacters,
+    #[error("autostart executable path must not be empty")]
+    EmptyExecutable,
+    #[error("autostart executable path must be valid UTF-8")]
+    NonUtf8Executable,
+    #[error("autostart executable path must not contain NUL bytes")]
+    ExecutableContainsNul,
 }
-
-impl Error for CodecError {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LaunchAgentFileName(pub String);
@@ -210,26 +218,21 @@ impl<'a> TryFrom<&'a str> for ValidatedAppId<'a> {
 
     fn try_from(raw: &'a str) -> Result<Self, Self::Error> {
         if raw.is_empty() {
-            return Err(CodecError("autostart app_id must not be empty".to_string()));
+            return Err(CodecError::EmptyAppId);
         }
         if raw.len() > MAX_APP_ID_LEN {
-            return Err(CodecError(format!(
-                "autostart app_id exceeds maximum length of {MAX_APP_ID_LEN} bytes"
-            )));
+            return Err(CodecError::AppIdTooLong {
+                max: MAX_APP_ID_LEN,
+            });
         }
         if raw == "." || raw == ".." || raw.contains("..") {
-            return Err(CodecError(
-                "autostart app_id must not contain path traversal segments".to_string(),
-            ));
+            return Err(CodecError::AppIdPathTraversal);
         }
         if !raw
             .chars()
             .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | '_'))
         {
-            return Err(CodecError(
-                "autostart app_id may only contain ASCII letters, digits, '.', '-', and '_'"
-                    .to_string(),
-            ));
+            return Err(CodecError::InvalidAppIdCharacters);
         }
         Ok(Self(raw))
     }
@@ -243,19 +246,13 @@ impl<'a> TryFrom<&'a AutostartConfig> for ValidatedExecutable<'a> {
 
     fn try_from(config: &'a AutostartConfig) -> Result<Self, Self::Error> {
         if config.executable.as_os_str().is_empty() {
-            return Err(CodecError(
-                "autostart executable path must not be empty".to_string(),
-            ));
+            return Err(CodecError::EmptyExecutable);
         }
         let Some(text) = config.executable.to_str() else {
-            return Err(CodecError(
-                "autostart executable path must be valid UTF-8".to_string(),
-            ));
+            return Err(CodecError::NonUtf8Executable);
         };
         if text.contains('\0') {
-            return Err(CodecError(
-                "autostart executable path must not contain NUL bytes".to_string(),
-            ));
+            return Err(CodecError::ExecutableContainsNul);
         }
         Ok(Self(text))
     }

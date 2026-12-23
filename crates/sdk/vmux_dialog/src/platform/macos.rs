@@ -8,8 +8,8 @@ use objc2_foundation::{MainThreadMarker, NSArray, NSString, NSURL};
 
 use super::DialogPlatform;
 use crate::model::{
-    AlertDialogOutcome, AlertDialogRequest, AlertKind, FileDialogOutcome, OpenFileDialogRequest,
-    SaveFileDialogRequest,
+    AlertDialogOutcome, AlertDialogRequest, AlertKind, DialogError, FileDialogOutcome,
+    OpenFileDialogRequest, SaveFileDialogRequest,
 };
 
 pub(crate) struct Platform;
@@ -20,7 +20,7 @@ impl DialogPlatform for Platform {
             return FileDialogOutcome {
                 paths: Vec::new(),
                 cancelled: false,
-                error: Some("native macOS dialogs must run on the main thread".to_string()),
+                error: Some(DialogError::MainThreadRequired),
             };
         };
         let panel = NSOpenPanel::openPanel(mtm);
@@ -70,7 +70,10 @@ impl DialogPlatform for Platform {
             FileDialogOutcome {
                 paths: Vec::new(),
                 cancelled: false,
-                error: Some(format!("macOS open panel aborted with code {response}")),
+                error: Some(DialogError::PlatformFailed {
+                    operation: "macOS open panel".to_string(),
+                    message: format!("aborted with code {response}"),
+                }),
             }
         }
     }
@@ -80,7 +83,7 @@ impl DialogPlatform for Platform {
             return FileDialogOutcome {
                 paths: Vec::new(),
                 cancelled: false,
-                error: Some("native macOS dialogs must run on the main thread".to_string()),
+                error: Some(DialogError::MainThreadRequired),
             };
         };
         let panel = NSSavePanel::savePanel(mtm);
@@ -128,7 +131,10 @@ impl DialogPlatform for Platform {
             FileDialogOutcome {
                 paths: Vec::new(),
                 cancelled: false,
-                error: Some(format!("macOS save panel aborted with code {response}")),
+                error: Some(DialogError::PlatformFailed {
+                    operation: "macOS save panel".to_string(),
+                    message: format!("aborted with code {response}"),
+                }),
             }
         }
     }
@@ -138,7 +144,7 @@ impl DialogPlatform for Platform {
             return AlertDialogOutcome {
                 button_index: None,
                 cancelled: false,
-                error: Some("native macOS dialogs must run on the main thread".to_string()),
+                error: Some(DialogError::MainThreadRequired),
             };
         };
         let alert = NSAlert::new(mtm);
@@ -171,7 +177,10 @@ impl DialogPlatform for Platform {
             AlertDialogOutcome {
                 button_index: None,
                 cancelled: false,
-                error: Some(format!("macOS alert aborted with code {response}")),
+                error: Some(DialogError::PlatformFailed {
+                    operation: "macOS alert".to_string(),
+                    message: format!("aborted with code {response}"),
+                }),
             }
         }
     }

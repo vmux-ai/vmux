@@ -1,7 +1,7 @@
 use super::DialogPlatform;
 use crate::model::{
-    AlertDialogOutcome, AlertDialogRequest, FileDialogOutcome, OpenFileDialogRequest,
-    SaveFileDialogRequest,
+    AlertDialogOutcome, AlertDialogRequest, DialogError, DialogKind, FileDialogOutcome,
+    OpenFileDialogRequest, SaveFileDialogRequest,
 };
 
 pub(crate) struct Platform;
@@ -11,7 +11,9 @@ impl DialogPlatform for Platform {
         FileDialogOutcome {
             paths: Vec::new(),
             cancelled: false,
-            error: Some("native file dialogs are not supported on this platform".to_string()),
+            error: Some(DialogError::UnsupportedPlatform {
+                kind: DialogKind::OpenFile,
+            }),
         }
     }
 
@@ -19,7 +21,9 @@ impl DialogPlatform for Platform {
         FileDialogOutcome {
             paths: Vec::new(),
             cancelled: false,
-            error: Some("native save dialogs are not supported on this platform".to_string()),
+            error: Some(DialogError::UnsupportedPlatform {
+                kind: DialogKind::SaveFile,
+            }),
         }
     }
 
@@ -27,7 +31,9 @@ impl DialogPlatform for Platform {
         AlertDialogOutcome {
             button_index: None,
             cancelled: false,
-            error: Some("native alert dialogs are not supported on this platform".to_string()),
+            error: Some(DialogError::UnsupportedPlatform {
+                kind: DialogKind::Alert,
+            }),
         }
     }
 }
