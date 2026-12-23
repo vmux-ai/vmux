@@ -14,6 +14,7 @@ categories = ["gui", "os"]
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 serde = { workspace = true }
+thiserror = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3", default-features = false, features = [

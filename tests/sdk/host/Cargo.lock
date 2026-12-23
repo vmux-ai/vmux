@@ -1715,6 +1715,7 @@ dependencies = [
  "libc",
  "percent-encoding",
  "tempfile",
+ "thiserror",
  "url",
 ]
 

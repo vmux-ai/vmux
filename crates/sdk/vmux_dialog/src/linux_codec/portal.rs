@@ -2,7 +2,9 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{FileDialogOutcome, FileFilter, OpenFileDialogRequest, SaveFileDialogRequest};
+use crate::model::{
+    DialogError, FileDialogOutcome, FileFilter, OpenFileDialogRequest, SaveFileDialogRequest,
+};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct LinuxCommandSpec {
@@ -162,17 +164,23 @@ impl From<(&SaveFileDialogRequest, &str)> for LinuxPortalSaveCommand {
 pub(crate) struct LinuxPortalHandlePath(pub(crate) String);
 
 impl TryFrom<&str> for LinuxPortalHandlePath {
-    type Error = String;
+    type Error = DialogError;
 
     fn try_from(stdout: &str) -> Result<Self, Self::Error> {
         let Some((_, rest)) = stdout.split_once("objectpath '") else {
-            return Err(format!("missing portal objectpath in `{}`", stdout.trim()));
+            return Err(DialogError::PortalProtocol {
+                message: format!("missing portal objectpath in `{}`", stdout.trim()),
+            });
         };
         let Some((path, _)) = rest.split_once('\'') else {
-            return Err("unterminated portal objectpath".to_string());
+            return Err(DialogError::PortalProtocol {
+                message: "unterminated portal objectpath".to_string(),
+            });
         };
         if !path.starts_with('/') {
-            return Err(format!("invalid portal objectpath `{path}`"));
+            return Err(DialogError::PortalProtocol {
+                message: format!("invalid portal objectpath `{path}`"),
+            });
         }
         Ok(Self(path.to_string()))
     }
@@ -225,22 +233,26 @@ impl From<&str> for LinuxUriList {
 pub(crate) struct LinuxPortalResponse(pub(crate) FileDialogOutcome);
 
 impl TryFrom<&str> for LinuxPortalResponse {
-    type Error = String;
+    type Error = DialogError;
 
     fn try_from(line: &str) -> Result<Self, Self::Error> {
         let Some((_, payload)) = line.split_once("org.freedesktop.portal.Request.Response") else {
-            return Err("not a portal Response signal".to_string());
+            return Err(DialogError::PortalProtocol {
+                message: "not a portal Response signal".to_string(),
+            });
         };
         let Some((_, after_prefix)) = payload.split_once("(uint32 ") else {
-            return Err("missing portal response code".to_string());
+            return Err(DialogError::PortalProtocol {
+                message: "missing portal response code".to_string(),
+            });
         };
         let digits: String = after_prefix
             .chars()
             .take_while(char::is_ascii_digit)
             .collect();
-        let code: u32 = digits
-            .parse()
-            .map_err(|_| "invalid portal response code".to_string())?;
+        let code: u32 = digits.parse().map_err(|_| DialogError::PortalProtocol {
+            message: "invalid portal response code".to_string(),
+        })?;
         if code != 0 {
             return Ok(Self(FileDialogOutcome {
                 paths: Vec::new(),

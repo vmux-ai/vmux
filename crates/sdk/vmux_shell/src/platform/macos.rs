@@ -4,43 +4,59 @@ use std::process::Command;
 use objc2_foundation::{NSFileManager, NSString, NSURL};
 
 use super::ShellPlatform;
+use crate::ShellError;
 
 pub(crate) struct Platform;
 
 impl ShellPlatform for Platform {
-    fn open_external(url: &str) -> Result<(), String> {
+    fn open_external(url: &str) -> Result<(), ShellError> {
         let status = Command::new("/usr/bin/open")
             .arg(url)
             .status()
-            .map_err(|error| format!("failed to launch /usr/bin/open: {error}"))?;
+            .map_err(|error| ShellError::CommandLaunch {
+                program: "/usr/bin/open".to_string(),
+                message: error.to_string(),
+            })?;
         if status.success() {
             Ok(())
         } else {
-            Err(format!("/usr/bin/open exited with status {status}"))
+            Err(ShellError::CommandFailed {
+                program: "/usr/bin/open".to_string(),
+                status: status.to_string(),
+            })
         }
     }
 
-    fn reveal_path(path: &Path) -> Result<(), String> {
+    fn reveal_path(path: &Path) -> Result<(), ShellError> {
         let status = Command::new("/usr/bin/open")
             .arg("-R")
             .arg(path)
             .status()
-            .map_err(|error| format!("failed to launch /usr/bin/open -R: {error}"))?;
+            .map_err(|error| ShellError::CommandLaunch {
+                program: "/usr/bin/open -R".to_string(),
+                message: error.to_string(),
+            })?;
         if status.success() {
             Ok(())
         } else {
-            Err(format!("/usr/bin/open -R exited with status {status}"))
+            Err(ShellError::CommandFailed {
+                program: "/usr/bin/open -R".to_string(),
+                status: status.to_string(),
+            })
         }
     }
 
-    fn trash_path(path: &Path) -> Result<(), String> {
+    fn trash_path(path: &Path) -> Result<(), ShellError> {
         let Some(raw) = path.to_str() else {
-            return Err("path is not valid UTF-8".to_string());
+            return Err(ShellError::NonUtf8Path);
         };
         let ns_path = NSString::from_str(raw);
         let url = NSURL::fileURLWithPath(&ns_path);
         NSFileManager::defaultManager()
             .trashItemAtURL_resultingItemURL_error(&url, None)
-            .map_err(|error| error.localizedDescription().to_string())
+            .map_err(|error| ShellError::Platform {
+                operation: "trash_path".to_string(),
+                message: error.localizedDescription().to_string(),
+            })
     }
 }

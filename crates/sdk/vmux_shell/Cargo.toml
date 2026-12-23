@@ -14,6 +14,7 @@ categories = ["os", "asynchronous"]
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 serde = { workspace = true }
+thiserror = { workspace = true }
 url = { workspace = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
 vmux_job = { version = "=0.0.35", path = "../vmux_job" }

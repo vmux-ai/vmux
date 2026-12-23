@@ -1,5 +1,7 @@
 use std::path::Path;
 
+use crate::ShellError;
+
 #[cfg(target_os = "linux")]
 pub(crate) use linux::Platform as Host;
 #[cfg(target_os = "macos")]
@@ -19,9 +21,9 @@ mod other;
 mod windows;
 
 pub(crate) trait ShellPlatform {
-    fn open_external(url: &str) -> Result<(), String>;
+    fn open_external(url: &str) -> Result<(), ShellError>;
 
-    fn reveal_path(path: &Path) -> Result<(), String>;
+    fn reveal_path(path: &Path) -> Result<(), ShellError>;
 
-    fn trash_path(path: &Path) -> Result<(), String>;
+    fn trash_path(path: &Path) -> Result<(), ShellError>;
 }

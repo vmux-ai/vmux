@@ -1,3 +1,4 @@
+use std::io::ErrorKind;
 use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
@@ -70,10 +71,42 @@ pub enum AutostartState {
     RequiresApproval,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum AutostartError {
+    #[error(transparent)]
+    Codec(#[from] CodecError),
+    #[error("autostart directory backend requires a root path")]
+    MissingDirectoryRoot,
+    #[error("required environment variable {name} is not set")]
+    MissingEnvironment { name: String },
+    #[error("autostart is unsupported on this platform")]
+    UnsupportedPlatform,
+    #[error("permission denied during autostart {operation}: {message}")]
+    PermissionDenied { operation: String, message: String },
+    #[error("autostart {operation} I/O failed: {message}")]
+    Io { operation: String, message: String },
+    #[error("autostart registry command failed: {message}")]
+    RegistryFailed { message: String },
+    #[error("{0}")]
+    Backend(String),
+}
+
+impl From<(&'static str, std::io::Error)> for AutostartError {
+    fn from((operation, error): (&'static str, std::io::Error)) -> Self {
+        let operation = operation.to_string();
+        let message = error.to_string();
+        if error.kind() == ErrorKind::PermissionDenied {
+            Self::PermissionDenied { operation, message }
+        } else {
+            Self::Io { operation, message }
+        }
+    }
+}
+
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AutostartStatus {
     pub state: AutostartState,
-    pub last_error: Option<String>,
+    pub last_error: Option<AutostartError>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -89,7 +122,7 @@ pub struct AutostartBackend {
     pub kind: AutostartBackendKind,
     pub root: Option<PathBuf>,
     pub memory_state: AutostartState,
-    pub forced_error: Option<String>,
+    pub forced_error: Option<AutostartError>,
 }
 
 impl Default for AutostartBackend {
@@ -115,7 +148,7 @@ pub struct QueryAutostartRequest;
 #[derive(Message, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AutostartChanged {
     pub state: AutostartState,
-    pub error: Option<String>,
+    pub error: Option<AutostartError>,
 }
 
 #[derive(Message, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -138,13 +171,13 @@ fn enable(
         AutostartBackendKind::Native => Host::enable(&config, None),
         AutostartBackendKind::Directory => match backend.root.as_deref() {
             Some(root) => Host::enable(&config, Some(root)),
-            None => Err("autostart directory backend requires a root path".to_string()),
+            None => Err(AutostartError::MissingDirectoryRoot),
         },
         AutostartBackendKind::Memory => {
             if let Some(error) = backend.forced_error.clone() {
                 Err(error)
             } else if let Err(error) = LaunchAgentPlist::try_from(&*config) {
-                Err(error.to_string())
+                Err(AutostartError::from(error))
             } else {
                 backend.memory_state = AutostartState::Enabled;
                 Ok(AutostartState::Enabled)
@@ -181,13 +214,13 @@ fn disable(
         AutostartBackendKind::Native => Host::disable(&config, None),
         AutostartBackendKind::Directory => match backend.root.as_deref() {
             Some(root) => Host::disable(&config, Some(root)),
-            None => Err("autostart directory backend requires a root path".to_string()),
+            None => Err(AutostartError::MissingDirectoryRoot),
         },
         AutostartBackendKind::Memory => {
             if let Some(error) = backend.forced_error.clone() {
                 Err(error)
             } else if let Err(error) = LaunchAgentFileName::try_from(&*config) {
-                Err(error.to_string())
+                Err(AutostartError::from(error))
             } else {
                 backend.memory_state = AutostartState::Disabled;
                 Ok(AutostartState::Disabled)
@@ -224,13 +257,13 @@ fn query(
         AutostartBackendKind::Native => Host::query(&config, None),
         AutostartBackendKind::Directory => match backend.root.as_deref() {
             Some(root) => Host::query(&config, Some(root)),
-            None => Err("autostart directory backend requires a root path".to_string()),
+            None => Err(AutostartError::MissingDirectoryRoot),
         },
         AutostartBackendKind::Memory => {
             if let Some(error) = backend.forced_error.clone() {
                 Err(error)
             } else if let Err(error) = LaunchAgentFileName::try_from(&*config) {
-                Err(error.to_string())
+                Err(AutostartError::from(error))
             } else {
                 Ok(backend.memory_state)
             }

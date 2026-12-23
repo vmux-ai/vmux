@@ -10,7 +10,7 @@ use crate::linux_codec::{
     LinuxZenityAlertCommand, LinuxZenityOpenCommand, LinuxZenitySaveCommand,
 };
 use crate::model::{
-    AlertDialogOutcome, AlertDialogRequest, FileDialogOutcome, OpenFileDialogRequest,
+    AlertDialogOutcome, AlertDialogRequest, DialogError, FileDialogOutcome, OpenFileDialogRequest,
     SaveFileDialogRequest,
 };
 
@@ -110,10 +110,9 @@ impl DialogPlatform for Platform {
             return FileDialogOutcome {
                 paths: Vec::new(),
                 cancelled: false,
-                error: Some(
-                    "no graphical Linux session (WAYLAND_DISPLAY and DISPLAY are unset)"
-                        .to_string(),
-                ),
+                error: Some(DialogError::NoGraphicalSession {
+                    details: "WAYLAND_DISPLAY and DISPLAY are unset".to_string(),
+                }),
             };
         }
 
@@ -134,10 +133,9 @@ impl DialogPlatform for Platform {
         FileDialogOutcome {
             paths: Vec::new(),
             cancelled: false,
-            error: Some(
-                "no Linux dialog backend succeeded (tried XDG Desktop Portal, zenity, kdialog)"
-                    .to_string(),
-            ),
+            error: Some(DialogError::NoBackendAvailable {
+                details: "tried XDG Desktop Portal, zenity, kdialog".to_string(),
+            }),
         }
     }
 
@@ -146,10 +144,9 @@ impl DialogPlatform for Platform {
             return FileDialogOutcome {
                 paths: Vec::new(),
                 cancelled: false,
-                error: Some(
-                    "no graphical Linux session (WAYLAND_DISPLAY and DISPLAY are unset)"
-                        .to_string(),
-                ),
+                error: Some(DialogError::NoGraphicalSession {
+                    details: "WAYLAND_DISPLAY and DISPLAY are unset".to_string(),
+                }),
             };
         }
 
@@ -170,10 +167,9 @@ impl DialogPlatform for Platform {
         FileDialogOutcome {
             paths: Vec::new(),
             cancelled: false,
-            error: Some(
-                "no Linux save dialog backend succeeded (tried XDG Desktop Portal, zenity, kdialog)"
-                    .to_string(),
-            ),
+            error: Some(DialogError::NoBackendAvailable {
+                details: "tried XDG Desktop Portal, zenity, kdialog".to_string(),
+            }),
         }
     }
 
@@ -182,10 +178,9 @@ impl DialogPlatform for Platform {
             return AlertDialogOutcome {
                 button_index: None,
                 cancelled: false,
-                error: Some(
-                    "no graphical Linux session (WAYLAND_DISPLAY and DISPLAY are unset)"
-                        .to_string(),
-                ),
+                error: Some(DialogError::NoGraphicalSession {
+                    details: "WAYLAND_DISPLAY and DISPLAY are unset".to_string(),
+                }),
             };
         }
 
@@ -213,7 +208,9 @@ impl DialogPlatform for Platform {
         AlertDialogOutcome {
             button_index: None,
             cancelled: false,
-            error: Some("no Linux alert dialog tool found (install zenity or kdialog)".to_string()),
+            error: Some(DialogError::NoBackendAvailable {
+                details: "install zenity or kdialog".to_string(),
+            }),
         }
     }
 }

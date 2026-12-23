@@ -68,11 +68,55 @@ pub enum ShellSet {
 )]
 pub struct ShellOperationId(pub u64);
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum ShellError {
+    #[error("URL is empty")]
+    EmptyUrl,
+    #[error("URL contains control characters")]
+    UrlContainsControlChars,
+    #[error("invalid URL: {message}")]
+    InvalidUrl { message: String },
+    #[error("disallowed URL scheme `{scheme}`")]
+    DisallowedUrlScheme { scheme: String },
+    #[error("URL is missing a host")]
+    MissingUrlHost,
+    #[error("path is empty")]
+    EmptyPath,
+    #[error("path contains NUL byte")]
+    PathContainsNul,
+    #[error("path is not valid UTF-8")]
+    NonUtf8Path,
+    #[error("{operation} is not supported on this platform")]
+    UnsupportedPlatform { operation: String },
+    #[error("failed to launch {program}: {message}")]
+    CommandLaunch { program: String, message: String },
+    #[error("{program} exited with status {status}")]
+    CommandFailed { program: String, status: String },
+    #[error("shell {operation} failed: {message}")]
+    Platform { operation: String, message: String },
+    #[error("shell job execution failed: {message}")]
+    JobExecution { message: String },
+    #[error("{0}")]
+    Backend(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
+pub enum DeepLinkError {
+    #[error("deep link URI is empty")]
+    EmptyUri,
+    #[error("deep link URI contains control characters")]
+    ContainsControlChars,
+    #[error("invalid deep link URI: {message}")]
+    InvalidUri { message: String },
+    #[error("unregistered deep link scheme `{scheme}`")]
+    UnregisteredScheme { scheme: String },
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ShellOutcome {
     Ok,
-    Rejected(String),
-    Failed(String),
+    Rejected(ShellError),
+    Failed(ShellError),
 }
 
 #[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,7 +143,7 @@ pub struct ShellDryRunEntry {
 #[derive(Resource, Default, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShellDryRunLog {
     pub entries: Vec<ShellDryRunEntry>,
-    pub fail_next: Option<String>,
+    pub fail_next: Option<ShellError>,
 }
 
 #[derive(Resource, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -169,7 +213,7 @@ pub struct DeepLinkReceived {
 #[derive(Message, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeepLinkRejected {
     pub uri: String,
-    pub reason: String,
+    pub reason: DeepLinkError,
 }
 
 fn dispatch_open_external(
@@ -185,14 +229,14 @@ fn dispatch_open_external(
         if raw.trim().is_empty() {
             completed.write(ShellOperationCompleted {
                 id: request.id,
-                outcome: ShellOutcome::Rejected("URL is empty".to_string()),
+                outcome: ShellOutcome::Rejected(ShellError::EmptyUrl),
             });
             continue;
         }
         if raw.chars().any(char::is_control) {
             completed.write(ShellOperationCompleted {
                 id: request.id,
-                outcome: ShellOutcome::Rejected("URL contains control characters".to_string()),
+                outcome: ShellOutcome::Rejected(ShellError::UrlContainsControlChars),
             });
             continue;
         }
@@ -201,7 +245,9 @@ fn dispatch_open_external(
             Err(error) => {
                 completed.write(ShellOperationCompleted {
                     id: request.id,
-                    outcome: ShellOutcome::Rejected(format!("invalid URL: {error}")),
+                    outcome: ShellOutcome::Rejected(ShellError::InvalidUrl {
+                        message: error.to_string(),
+                    }),
                 });
                 continue;
             }
@@ -214,14 +260,16 @@ fn dispatch_open_external(
         if !scheme_allowed {
             completed.write(ShellOperationCompleted {
                 id: request.id,
-                outcome: ShellOutcome::Rejected(format!("disallowed URL scheme `{scheme}`")),
+                outcome: ShellOutcome::Rejected(ShellError::DisallowedUrlScheme {
+                    scheme: scheme.to_string(),
+                }),
             });
             continue;
         }
         if matches!(scheme, "http" | "https") && !parsed.has_host() {
             completed.write(ShellOperationCompleted {
                 id: request.id,
-                outcome: ShellOutcome::Rejected("URL is missing a host".to_string()),
+                outcome: ShellOutcome::Rejected(ShellError::MissingUrlHost),
             });
             continue;
         }
@@ -262,14 +310,14 @@ fn dispatch_reveal_path(
         if request.path.as_os_str().is_empty() {
             completed.write(ShellOperationCompleted {
                 id: request.id,
-                outcome: ShellOutcome::Rejected("path is empty".to_string()),
+                outcome: ShellOutcome::Rejected(ShellError::EmptyPath),
             });
             continue;
         }
         if request.path.to_string_lossy().contains('\0') {
             completed.write(ShellOperationCompleted {
                 id: request.id,
-                outcome: ShellOutcome::Rejected("path contains NUL byte".to_string()),
+                outcome: ShellOutcome::Rejected(ShellError::PathContainsNul),
             });
             continue;
         }
@@ -309,14 +357,14 @@ fn dispatch_trash_path(
         if request.path.as_os_str().is_empty() {
             completed.write(ShellOperationCompleted {
                 id: request.id,
-                outcome: ShellOutcome::Rejected("path is empty".to_string()),
+                outcome: ShellOutcome::Rejected(ShellError::EmptyPath),
             });
             continue;
         }
         if request.path.to_string_lossy().contains('\0') {
             completed.write(ShellOperationCompleted {
                 id: request.id,
-                outcome: ShellOutcome::Rejected("path contains NUL byte".to_string()),
+                outcome: ShellOutcome::Rejected(ShellError::PathContainsNul),
             });
             continue;
         }
@@ -356,14 +404,14 @@ fn dispatch_deep_links(
         if raw.trim().is_empty() {
             rejected.write(DeepLinkRejected {
                 uri: message.uri.clone(),
-                reason: "deep link URI is empty".to_string(),
+                reason: DeepLinkError::EmptyUri,
             });
             continue;
         }
         if raw.chars().any(char::is_control) {
             rejected.write(DeepLinkRejected {
                 uri: message.uri.clone(),
-                reason: "deep link URI contains control characters".to_string(),
+                reason: DeepLinkError::ContainsControlChars,
             });
             continue;
         }
@@ -373,7 +421,9 @@ fn dispatch_deep_links(
             Err(error) => {
                 rejected.write(DeepLinkRejected {
                     uri: message.uri.clone(),
-                    reason: format!("invalid deep link URI: {error}"),
+                    reason: DeepLinkError::InvalidUri {
+                        message: error.to_string(),
+                    },
                 });
                 continue;
             }
@@ -386,7 +436,9 @@ fn dispatch_deep_links(
         if !allowed {
             rejected.write(DeepLinkRejected {
                 uri: message.uri.clone(),
-                reason: format!("unregistered deep link scheme `{scheme}`"),
+                reason: DeepLinkError::UnregisteredScheme {
+                    scheme: scheme.to_string(),
+                },
             });
             continue;
         }
@@ -396,7 +448,7 @@ fn dispatch_deep_links(
     }
 }
 
-fn complete<J: Job<Output = Result<(), String>>>(
+fn complete<J: Job<Output = Result<(), ShellError>>>(
     mut ready: MessageReader<JobReady<J>>,
     jobs: Query<(&ShellOperationId, &JobResult<J>), With<Operation>>,
     mut completed: MessageWriter<ShellOperationCompleted>,
@@ -409,7 +461,12 @@ fn complete<J: Job<Output = Result<(), String>>>(
         let (state, outcome) = match &result.0 {
             Ok(Ok(())) => (OperationState::Succeeded, ShellOutcome::Ok),
             Ok(Err(error)) => (OperationState::Failed, ShellOutcome::Failed(error.clone())),
-            Err(error) => (OperationState::Failed, ShellOutcome::Failed(error.clone())),
+            Err(error) => (
+                OperationState::Failed,
+                ShellOutcome::Failed(ShellError::JobExecution {
+                    message: error.clone(),
+                }),
+            ),
         };
         completed.write(ShellOperationCompleted { id: *id, outcome });
         commands

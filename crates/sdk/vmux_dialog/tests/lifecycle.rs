@@ -4,7 +4,7 @@ use bevy_app::App;
 use bevy_ecs::message::Messages;
 use vmux_dialog::{
     AlertDialogCompleted, AlertDialogOutcome, AlertDialogRequest, AlertKind, CancelDialogRequest,
-    DialogBackend, DialogId, DialogKind, DialogOperation, DialogPhase, DialogPlugin,
+    DialogBackend, DialogError, DialogId, DialogKind, DialogOperation, DialogPhase, DialogPlugin,
     DialogTestBackend, FileDialogCompleted, FileDialogOutcome, FileFilter, OpenFileDialogRequest,
     SaveFileDialogRequest,
 };
@@ -243,18 +243,40 @@ fn validation_rejects_invalid_filters_options_and_alert_payloads() {
 
     let file_errors = drain_file_completions(&mut app);
     assert_eq!(file_errors.len(), 6);
+    assert_eq!(file_errors[0].error, Some(DialogError::EmptyFilterName));
+    assert_eq!(
+        file_errors[1].error,
+        Some(DialogError::EmptyFilterExtensions {
+            filter: "Empty".to_string(),
+        })
+    );
+    assert_eq!(
+        file_errors[2].error,
+        Some(DialogError::InvalidFilterExtension {
+            extension: "*.rs".to_string(),
+        })
+    );
+    assert_eq!(
+        file_errors[3].error,
+        Some(DialogError::FiltersNotAllowedForDirectories)
+    );
+    assert_eq!(file_errors[4].error, Some(DialogError::EmptyDirectory));
+    assert_eq!(file_errors[5].error, Some(DialogError::InvalidDefaultName));
     for entry in &file_errors {
         assert!(!entry.cancelled);
         assert!(entry.paths.is_empty());
-        assert!(entry.error.is_some());
     }
 
     let alert_errors = drain_alert_completions(&mut app);
     assert_eq!(alert_errors.len(), 2);
+    assert_eq!(alert_errors[0].error, Some(DialogError::EmptyAlertContent));
+    assert_eq!(
+        alert_errors[1].error,
+        Some(DialogError::EmptyAlertButtonLabel)
+    );
     for entry in &alert_errors {
         assert!(!entry.cancelled);
         assert!(entry.button_index.is_none());
-        assert!(entry.error.is_some());
     }
 
     let backend = app.world().resource::<DialogTestBackend>();
@@ -407,12 +429,18 @@ fn duplicate_active_dialog_id_is_rejected_across_kinds() {
     let file_done = drain_file_completions(&mut app);
     assert_eq!(file_done.len(), 1);
     assert_eq!(file_done[0].id, DialogId(40));
-    assert!(file_done[0].error.is_some());
+    assert_eq!(
+        file_done[0].error,
+        Some(DialogError::DuplicateActiveId { id: DialogId(40) })
+    );
 
     let alert_done = drain_alert_completions(&mut app);
     assert_eq!(alert_done.len(), 1);
     assert_eq!(alert_done[0].id, DialogId(40));
-    assert!(alert_done[0].error.is_some());
+    assert_eq!(
+        alert_done[0].error,
+        Some(DialogError::DuplicateActiveId { id: DialogId(40) })
+    );
 
     assert_eq!(active_operations(&mut app).len(), 1);
 }
@@ -443,7 +471,7 @@ fn empty_test_queue_defaults_to_cancelled_and_propagates_backend_errors() {
         .push_back(FileDialogOutcome {
             paths: Vec::new(),
             cancelled: false,
-            error: Some("disk full".to_string()),
+            error: Some(DialogError::Backend("disk full".to_string())),
         });
     app.world_mut().write_message(SaveFileDialogRequest {
         id: DialogId(51),
@@ -457,7 +485,7 @@ fn empty_test_queue_defaults_to_cancelled_and_propagates_backend_errors() {
             id: DialogId(51),
             paths: Vec::new(),
             cancelled: false,
-            error: Some("disk full".to_string()),
+            error: Some(DialogError::Backend("disk full".to_string())),
         }]
     );
     assert!(active_operations(&mut app).is_empty());
@@ -493,8 +521,13 @@ fn native_backend_on_worker_thread_reports_error_without_opening_windows() {
     .expect("worker thread completed");
 
     assert_eq!(result.0.len(), 2);
-    assert!(result.0.iter().all(|entry| entry.error.is_some()));
+    assert!(
+        result
+            .0
+            .iter()
+            .all(|entry| entry.error == Some(DialogError::MainThreadRequired))
+    );
     assert_eq!(result.1.len(), 1);
-    assert!(result.1[0].error.is_some());
+    assert_eq!(result.1[0].error, Some(DialogError::MainThreadRequired));
     assert!(result.2.is_empty());
 }

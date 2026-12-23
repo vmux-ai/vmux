@@ -169,24 +169,15 @@ impl AsRef<Path> for ScopedPath {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ScopedPathError {
+    #[error("path contains parent traversal")]
     ParentTraversal,
+    #[error("path is outside root")]
     OutsideRoot,
+    #[error("too many symbolic link levels")]
     TooManySymlinks,
 }
-
-impl std::fmt::Display for ScopedPathError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::ParentTraversal => formatter.write_str("path contains parent traversal"),
-            Self::OutsideRoot => formatter.write_str("path is outside root"),
-            Self::TooManySymlinks => formatter.write_str("too many symbolic link levels"),
-        }
-    }
-}
-
-impl std::error::Error for ScopedPathError {}
 
 impl AsRef<Path> for PathIdentity {
     fn as_ref(&self) -> &Path {

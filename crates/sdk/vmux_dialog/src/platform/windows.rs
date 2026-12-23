@@ -4,7 +4,7 @@ use std::ptr::{from_mut, null, null_mut};
 
 use super::DialogPlatform;
 use crate::model::{
-    AlertDialogOutcome, AlertDialogRequest, FileDialogOutcome, OpenFileDialogRequest,
+    AlertDialogOutcome, AlertDialogRequest, DialogError, FileDialogOutcome, OpenFileDialogRequest,
     SaveFileDialogRequest,
 };
 use crate::win32_codec::{
@@ -172,7 +172,10 @@ impl From<&OpenFileDialogRequest> for Win32DirectoryDialog {
                 FileDialogOutcome {
                     paths: Vec::new(),
                     cancelled: false,
-                    error: Some("SHGetPathFromIDListW failed to resolve directory".to_string()),
+                    error: Some(DialogError::PlatformFailed {
+                        operation: "SHGetPathFromIDListW".to_string(),
+                        message: "failed to resolve directory".to_string(),
+                    }),
                 }
             } else {
                 FileDialogOutcome {
@@ -200,7 +203,9 @@ impl DialogPlatform for Platform {
             return FileDialogOutcome {
                 paths: Vec::new(),
                 cancelled: false,
-                error: Some("Windows desktop session is not interactive".to_string()),
+                error: Some(DialogError::NoGraphicalSession {
+                    details: "Windows desktop session is not interactive".to_string(),
+                }),
             };
         }
         if request.pick_directories {
@@ -259,7 +264,10 @@ impl DialogPlatform for Platform {
             FileDialogOutcome {
                 paths: Vec::new(),
                 cancelled: false,
-                error: Some(format!("GetOpenFileNameW failed with code 0x{err:04X}")),
+                error: Some(DialogError::PlatformFailed {
+                    operation: "GetOpenFileNameW".to_string(),
+                    message: format!("failed with code 0x{err:04X}"),
+                }),
             }
         }
     }
@@ -269,7 +277,9 @@ impl DialogPlatform for Platform {
             return FileDialogOutcome {
                 paths: Vec::new(),
                 cancelled: false,
-                error: Some("Windows desktop session is not interactive".to_string()),
+                error: Some(DialogError::NoGraphicalSession {
+                    details: "Windows desktop session is not interactive".to_string(),
+                }),
             };
         }
 
@@ -330,7 +340,10 @@ impl DialogPlatform for Platform {
             FileDialogOutcome {
                 paths: Vec::new(),
                 cancelled: false,
-                error: Some(format!("GetSaveFileNameW failed with code 0x{err:04X}")),
+                error: Some(DialogError::PlatformFailed {
+                    operation: "GetSaveFileNameW".to_string(),
+                    message: format!("failed with code 0x{err:04X}"),
+                }),
             }
         }
     }
@@ -340,7 +353,9 @@ impl DialogPlatform for Platform {
             return AlertDialogOutcome {
                 button_index: None,
                 cancelled: false,
-                error: Some("Windows desktop session is not interactive".to_string()),
+                error: Some(DialogError::NoGraphicalSession {
+                    details: "Windows desktop session is not interactive".to_string(),
+                }),
             };
         }
 

@@ -2,23 +2,30 @@ use std::path::Path;
 use std::process::Command;
 
 use super::ShellPlatform;
+use crate::ShellError;
 
 pub(crate) struct Platform;
 
 impl ShellPlatform for Platform {
-    fn open_external(url: &str) -> Result<(), String> {
+    fn open_external(url: &str) -> Result<(), ShellError> {
         let status = Command::new("xdg-open")
             .arg(url)
             .status()
-            .map_err(|error| format!("failed to launch xdg-open: {error}"))?;
+            .map_err(|error| ShellError::CommandLaunch {
+                program: "xdg-open".to_string(),
+                message: error.to_string(),
+            })?;
         if status.success() {
             Ok(())
         } else {
-            Err(format!("xdg-open exited with status {status}"))
+            Err(ShellError::CommandFailed {
+                program: "xdg-open".to_string(),
+                status: status.to_string(),
+            })
         }
     }
 
-    fn reveal_path(path: &Path) -> Result<(), String> {
+    fn reveal_path(path: &Path) -> Result<(), ShellError> {
         let absolute = if path.is_absolute() {
             path.to_path_buf()
         } else {
@@ -52,25 +59,37 @@ impl ShellPlatform for Platform {
         let status = Command::new("xdg-open")
             .arg(target)
             .status()
-            .map_err(|error| format!("failed to launch xdg-open: {error}"))?;
+            .map_err(|error| ShellError::CommandLaunch {
+                program: "xdg-open".to_string(),
+                message: error.to_string(),
+            })?;
         if status.success() {
             Ok(())
         } else {
-            Err(format!("xdg-open exited with status {status}"))
+            Err(ShellError::CommandFailed {
+                program: "xdg-open".to_string(),
+                status: status.to_string(),
+            })
         }
     }
 
-    fn trash_path(path: &Path) -> Result<(), String> {
+    fn trash_path(path: &Path) -> Result<(), ShellError> {
         let status = Command::new("gio")
             .arg("trash")
             .arg("--")
             .arg(path)
             .status()
-            .map_err(|error| format!("failed to launch gio trash: {error}"))?;
+            .map_err(|error| ShellError::CommandLaunch {
+                program: "gio trash".to_string(),
+                message: error.to_string(),
+            })?;
         if status.success() {
             Ok(())
         } else {
-            Err(format!("gio trash exited with status {status}"))
+            Err(ShellError::CommandFailed {
+                program: "gio trash".to_string(),
+                status: status.to_string(),
+            })
         }
     }
 }

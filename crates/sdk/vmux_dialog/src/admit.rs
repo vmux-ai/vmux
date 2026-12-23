@@ -5,8 +5,8 @@ use bevy_ecs::prelude::*;
 
 use crate::DialogSet;
 use crate::model::{
-    AlertDialogCompleted, AlertDialogRequest, CancelDialogRequest, DialogId, DialogKind,
-    DialogOperation, DialogPhase, FileDialogCompleted, OpenFileDialogRequest,
+    AlertDialogCompleted, AlertDialogRequest, CancelDialogRequest, DialogError, DialogId,
+    DialogKind, DialogOperation, DialogPhase, FileDialogCompleted, OpenFileDialogRequest,
     SaveFileDialogRequest,
 };
 
@@ -42,7 +42,7 @@ fn open_files(
                 id: request.id,
                 paths: Vec::new(),
                 cancelled: false,
-                error: Some("duplicate active dialog id".to_string()),
+                error: Some(DialogError::DuplicateActiveId { id: request.id }),
             });
             continue;
         }
@@ -88,7 +88,7 @@ fn save_files(
                 id: request.id,
                 paths: Vec::new(),
                 cancelled: false,
-                error: Some("duplicate active dialog id".to_string()),
+                error: Some(DialogError::DuplicateActiveId { id: request.id }),
             });
             continue;
         }
@@ -134,7 +134,7 @@ fn alerts(
                 id: request.id,
                 button_index: None,
                 cancelled: false,
-                error: Some("duplicate active dialog id".to_string()),
+                error: Some(DialogError::DuplicateActiveId { id: request.id }),
             });
             continue;
         }
