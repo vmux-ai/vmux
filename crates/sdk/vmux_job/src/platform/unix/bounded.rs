@@ -123,7 +123,7 @@ impl BoundedRunner {
             let drained = self.stdout.closed && self.stderr.as_ref().is_none_or(|pipe| pipe.closed);
             if let Some(exit_status) = status {
                 if self.options.kill_group_on_exit && drain_deadline.is_none() {
-                    if let Some(child) = &self.group.child {
+                    if let Some(child) = &self.group.child.child {
                         ProcessGroup::kill_pid(child.id());
                     }
                     drain_deadline = Some(Deadline::after(self.options.drain_timeout));
@@ -149,15 +149,15 @@ impl BoundedRunner {
     }
 
     fn try_wait_group(&mut self) -> io::Result<Option<ExitStatus>> {
-        if self.group.reaped {
+        if self.group.child.reaped {
             return Ok(None);
         }
-        let Some(child) = self.group.child.as_mut() else {
+        let Some(child) = self.group.child.child.as_mut() else {
             return Ok(None);
         };
         let status = child.try_wait()?;
         if status.is_some() {
-            self.group.reaped = true;
+            self.group.child.reaped = true;
         }
         Ok(status)
     }

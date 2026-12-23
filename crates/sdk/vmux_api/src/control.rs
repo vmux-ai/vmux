@@ -1,13 +1,14 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use uuid::Uuid;
-use zeroize::Zeroize;
+
+use crate::secret::ZeroizedString;
 
 #[derive(Clone, PartialEq, Eq, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
-pub struct ControlToken(String);
+pub struct ControlToken(ZeroizedString);
 
 impl ControlToken {
     pub fn new(value: String) -> Result<Self, String> {
-        let token = Self(value);
+        let token = Self(ZeroizedString(value));
         if !token.valid() {
             return Err("invalid Control token".into());
         }
@@ -15,10 +16,10 @@ impl ControlToken {
     }
 
     pub fn valid(&self) -> bool {
-        if self.0.is_empty() || self.0.len() > 4096 {
+        if self.0.0.is_empty() || self.0.0.len() > 4096 {
             return false;
         }
-        for byte in self.0.bytes() {
+        for byte in self.0.0.bytes() {
             if !byte.is_ascii_graphic() {
                 return false;
             }
@@ -27,7 +28,7 @@ impl ControlToken {
     }
 
     pub fn as_str(&self) -> &str {
-        &self.0
+        &self.0.0
     }
 }
 
@@ -37,15 +38,9 @@ impl std::fmt::Debug for ControlToken {
     }
 }
 
-impl Drop for ControlToken {
-    fn drop(&mut self) {
-        self.0.zeroize();
-    }
-}
-
 impl Serialize for ControlToken {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&self.0)
+        serializer.serialize_str(&self.0.0)
     }
 }
 
@@ -174,6 +169,8 @@ pub struct ControlCredentialSet;
 
 #[cfg(test)]
 mod tests {
+    use zeroize::Zeroize;
+
     use super::*;
 
     #[test]

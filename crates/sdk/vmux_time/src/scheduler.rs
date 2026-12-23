@@ -135,9 +135,12 @@ impl DeadlineSchedulerHandle {
         if has_work {
             wake.notify_one();
         }
+        #[cfg(not(target_family = "wasm"))]
         if allow_worker && has_work && !state.stopped {
-            WakeHandle::ensure_worker(&self.0.shared, &mut state);
+            WakeWorker::ensure(&self.0.shared, &mut state);
         }
+        #[cfg(target_family = "wasm")]
+        let _ = allow_worker;
     }
 
     pub(crate) fn schedule(&self, key: Key, at: Instant, allow_worker: bool) {
@@ -155,9 +158,12 @@ impl DeadlineSchedulerHandle {
         if earliest.is_none_or(|earliest| at < earliest) {
             wake.notify_one();
         }
+        #[cfg(not(target_family = "wasm"))]
         if allow_worker && state.waker.is_some() {
-            WakeHandle::ensure_worker(&self.0.shared, &mut state);
+            WakeWorker::ensure(&self.0.shared, &mut state);
         }
+        #[cfg(target_family = "wasm")]
+        let _ = allow_worker;
     }
 
     pub(crate) fn cancel(&self, key: Key) {
@@ -190,9 +196,12 @@ struct ScheduleState {
     stopped: bool,
 }
 
-impl WakeHandle {
-    #[cfg(not(target_family = "wasm"))]
-    fn ensure_worker(shared: &Arc<(Mutex<ScheduleState>, Condvar)>, state: &mut ScheduleState) {
+#[cfg(not(target_family = "wasm"))]
+struct WakeWorker(Arc<(Mutex<ScheduleState>, Condvar)>);
+
+#[cfg(not(target_family = "wasm"))]
+impl WakeWorker {
+    fn ensure(shared: &Arc<(Mutex<ScheduleState>, Condvar)>, state: &mut ScheduleState) {
         if state.worker.is_some() {
             return;
         }
@@ -206,15 +215,6 @@ impl WakeHandle {
         state.worker = Some(task);
     }
 
-    #[cfg(target_family = "wasm")]
-    fn ensure_worker(_shared: &Arc<(Mutex<ScheduleState>, Condvar)>, _state: &mut ScheduleState) {}
-}
-
-#[cfg(not(target_family = "wasm"))]
-struct WakeWorker(Arc<(Mutex<ScheduleState>, Condvar)>);
-
-#[cfg(not(target_family = "wasm"))]
-impl WakeWorker {
     fn run(&self) {
         let (mutex, wake) = &*self.0;
         let mut state = mutex

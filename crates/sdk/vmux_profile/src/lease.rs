@@ -3,8 +3,16 @@ use std::path::Path;
 
 use crate::storage::lease::LeaseStorage;
 
+struct LockedFile(File);
+
+impl Drop for LockedFile {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 pub struct DataLease {
-    locks: Vec<File>,
+    locks: Vec<LockedFile>,
 }
 
 impl DataLease {
@@ -59,21 +67,14 @@ impl DataLease {
     }
 
     fn exclusive(&mut self, path: &Path) -> std::io::Result<()> {
-        self.locks.push(LeaseStorage::exclusive(path)?);
+        self.locks.push(LockedFile(LeaseStorage::exclusive(path)?));
         Ok(())
     }
 
     fn join(&mut self, data: &Path, owner: &str) -> std::io::Result<()> {
-        self.locks.push(LeaseStorage::join(data, owner)?);
+        self.locks
+            .push(LockedFile(LeaseStorage::join(data, owner)?));
         Ok(())
-    }
-}
-
-impl Drop for DataLease {
-    fn drop(&mut self) {
-        for file in &self.locks {
-            let _ = file.unlock();
-        }
     }
 }
 

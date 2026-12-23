@@ -184,7 +184,7 @@ fn owned_process_group_drop_terminates_and_reaps_descendants() {
         child_pid_file.to_str().unwrap(),
     ]);
     let group = OwnedProcessGroup::new(&mut command, Duration::from_millis(20)).unwrap();
-    let leader = group.child.as_ref().unwrap().id() as i32;
+    let leader = group.child.child.as_ref().unwrap().id() as i32;
     let deadline = Instant::now() + Duration::from_secs(2);
     while !child_pid_file.exists() {
         assert!(Instant::now() < deadline, "grandchild pid not written");
@@ -212,7 +212,7 @@ fn terminate_then_kill_handles_duration_max_grace_without_overflow() {
     let mut command = Command::new("/bin/sleep");
     command.arg("10");
     let mut group = OwnedProcessGroup::spawn(&mut command).unwrap();
-    let child = group.child.as_mut().unwrap();
+    let child = group.child.child.as_mut().unwrap();
     let status = ProcessGroup::terminate_then_kill(child, Duration::MAX).unwrap();
     assert!(!status.success());
 }

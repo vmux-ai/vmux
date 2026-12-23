@@ -106,10 +106,6 @@ impl<T: Send + Sync + 'static> Clone for ChannelSender<T> {
     }
 }
 
-impl<T: Send + Sync + 'static> Drop for ChannelSender<T> {
-    fn drop(&mut self) {}
-}
-
 impl<T: Send + Sync + 'static> ChannelSender<T> {
     pub fn unbounded() -> (Self, AsyncChannel<T>) {
         let (sender, receiver) = Channel::open(None, None);

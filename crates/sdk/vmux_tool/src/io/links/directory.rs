@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, Weak};
 use crate::platform::{Host, ToolPlatform};
 
 pub(super) struct NativeDirectory {
-    file: File,
+    pub(super) file: File,
 }
 
 pub(super) struct OwnedDirectory {
@@ -72,59 +72,6 @@ impl Drop for OwnedDirectory {
                 directory: self.directory.clone(),
             });
         }
-    }
-}
-
-impl OwnedDirectory {
-    pub(super) fn cleanup(
-        &self,
-        displaced: &mut Vec<DisplacedEntry>,
-        unverified: &mut Vec<UnverifiedDirectory>,
-        private: &Arc<Mutex<Vec<PrivateCleanup>>>,
-    ) -> io::Result<()> {
-        let current = match self.parent.entry(&self.name) {
-            Ok(current) => current,
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(error),
-        };
-        if !NativeDirectory::same(&current, &self.directory.file)? {
-            return Ok(());
-        }
-        let slot = NativeDirectory::private(self.parent.clone(), unverified, private)?;
-        let holder = OsString::from("entry");
-        self.parent
-            .move_exclusive(&self.name, &slot.directory, &holder)?;
-        let entry = DisplacedEntry {
-            parent: self.parent.clone(),
-            name: self.name.clone(),
-            slot,
-            holder,
-        };
-        let moved = match entry.slot.directory.entry(&entry.holder) {
-            Ok(moved) => moved,
-            Err(error) => {
-                displaced.push(entry);
-                return Err(error);
-            }
-        };
-        let same = NativeDirectory::same(&moved, &self.directory.file);
-        if matches!(same, Ok(true)) {
-            match entry.slot.directory.remove(&entry.holder, true) {
-                Ok(()) => return Ok(()),
-                Err(error) if error.kind() == ErrorKind::DirectoryNotEmpty => {}
-                Err(error) => {
-                    if entry.restore().is_err() {
-                        displaced.push(entry);
-                    }
-                    return Err(error);
-                }
-            }
-        }
-        if let Err(error) = entry.restore() {
-            displaced.push(entry);
-            return Err(error);
-        }
-        same.map(|_| ())
     }
 }
 

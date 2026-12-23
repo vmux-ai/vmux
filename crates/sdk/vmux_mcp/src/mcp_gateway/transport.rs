@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use crossbeam_channel::{Receiver, bounded};
 use serde_json::{Value, json};
-use tokio::task::JoinHandle;
 use url::Url;
+use vmux_ecs::TokioTask;
 use vmux_ecs::time::Clock;
 use vmux_http::StatusCode;
 use vmux_http::client::AsyncHttpClient;
@@ -110,7 +110,7 @@ impl Job for SpawnStdioMcp {
             }
         });
         Ok(StdioConnection {
-            child,
+            _child: child,
             stdin,
             stdout: receiver,
         })
@@ -118,15 +118,9 @@ impl Job for SpawnStdioMcp {
 }
 
 pub(super) struct StdioConnection {
-    child: OwnedProcessGroup,
+    _child: OwnedProcessGroup,
     stdin: ChildStdin,
     stdout: Receiver<Value>,
-}
-
-impl Drop for StdioConnection {
-    fn drop(&mut self) {
-        OwnedProcessGroupIo::kill_and_reap(&mut self.child);
-    }
 }
 
 impl StdioConnection {
@@ -314,7 +308,7 @@ impl SseConnector {
             bearer_env: self.bearer_env,
             auth: self.auth,
             receiver,
-            task,
+            _task: TokioTask::from(task),
         })
     }
 }
@@ -328,13 +322,7 @@ pub(super) struct SseConnection {
     bearer_env: Option<String>,
     auth: McpAuthSpec,
     receiver: Receiver<Value>,
-    task: JoinHandle<()>,
-}
-
-impl Drop for SseConnection {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
+    _task: TokioTask,
 }
 
 impl SseConnection {

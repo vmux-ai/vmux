@@ -12,6 +12,7 @@ use super::{
     ProcessStartedAt, ProcessStepSet, ProcessUpdates,
 };
 use crate::emulator::{ProcessEmulator, TerminalText};
+use crate::platform::{Platform, ProcessPlatform};
 use crate::pty::ProcessPty;
 use crate::runtime::{self, RuntimeInbox};
 use crate::selection::{CopyModeScrollOp, ProcessCopyMode, ProcessSelection, SelectionBounds};
@@ -141,7 +142,11 @@ fn change_directory(
                         } else if !target.is_absolute() || !target.is_dir() {
                             Err("terminal directory is unavailable".into())
                         } else {
-                            let drained = !pty.has_queued_output() && pty.reader_drained();
+                            let drained = pty.pty_rx.is_empty()
+                                && Platform::is_pty_reader_drained(
+                                    pty.master.as_deref(),
+                                    &pty.reader_state,
+                                );
                             ShellDirectory(&process.shell.0)
                                 .command(target)
                                 .and_then(|cmd| {
@@ -297,7 +302,7 @@ fn resize(
                 let (cols, rows) = (request.cols.clamp(1, 1000), request.rows.clamp(1, 500));
                 size.cols = cols;
                 size.rows = rows;
-                pty.0.get().resize(cols, rows);
+                Platform::resize_pty(pty.0.get(), cols, rows);
                 emulator.0.get().resize(cols, rows);
                 if let Ok(mut viewport) = viewport_sync.viewports.get_mut(entity) {
                     viewport.line_hashes.clear();
@@ -361,7 +366,7 @@ fn kill(
         {
             None => Err(format!("process not found: {}", request.process_id)),
             Some((_, mut pty, mut exit)) => {
-                let code = pty.0.get().kill().unwrap_or(-1);
+                let code = Platform::kill_pty(pty.0.get()).unwrap_or(-1);
                 exit.code.get_or_insert(code);
                 Ok(())
             }

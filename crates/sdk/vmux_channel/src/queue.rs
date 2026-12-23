@@ -79,7 +79,10 @@ impl<T> Channel<T> {
             }),
             wake: Mutex::new(WakeState { waker, custom }),
         });
-        (RawSender(Arc::clone(&channel)), RawReceiver(channel))
+        (
+            RawSender(SenderGuard(Arc::clone(&channel))),
+            RawReceiver(ReceiverGuard(channel)),
+        )
     }
 
     fn wake(&self) {
@@ -151,9 +154,9 @@ impl<T> Channel<T> {
     }
 }
 
-pub(crate) struct RawSender<T>(Arc<Channel<T>>);
+struct SenderGuard<T>(Arc<Channel<T>>);
 
-impl<T> Clone for RawSender<T> {
+impl<T> Clone for SenderGuard<T> {
     fn clone(&self) -> Self {
         if let Ok(mut queue) = self.0.state.lock() {
             queue.senders = queue.senders.saturating_add(1);
@@ -162,7 +165,7 @@ impl<T> Clone for RawSender<T> {
     }
 }
 
-impl<T> Drop for RawSender<T> {
+impl<T> Drop for SenderGuard<T> {
     fn drop(&mut self) {
         let disconnected = {
             let Ok(mut queue) = self.0.state.lock() else {
@@ -177,10 +180,18 @@ impl<T> Drop for RawSender<T> {
     }
 }
 
+pub(crate) struct RawSender<T>(SenderGuard<T>);
+
+impl<T> Clone for RawSender<T> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
 impl<T> RawSender<T> {
     pub(crate) fn send(&self, value: T) -> Result<(), ChannelSendError<T>> {
         let result = {
-            let Ok(mut queue) = self.0.state.lock() else {
+            let Ok(mut queue) = self.0.0.state.lock() else {
                 return Err(ChannelSendError {
                     kind: ChannelSendErrorKind::Closed,
                     value,
@@ -205,64 +216,28 @@ impl<T> RawSender<T> {
             }
         };
         if result.is_ok() {
-            self.0.wake();
+            self.0.0.wake();
         }
         result
     }
 
     pub(crate) fn is_closed(&self) -> bool {
-        let Ok(queue) = self.0.state.lock() else {
+        let Ok(queue) = self.0.0.state.lock() else {
             return true;
         };
         queue.closed
     }
 
     pub(crate) fn bind_custom_waker(&self, waker: Waker) {
-        self.0.bind_custom_waker(waker);
+        self.0.0.bind_custom_waker(waker);
     }
 }
 
-pub(crate) struct RawReceiver<T>(Arc<Channel<T>>);
+struct ReceiverGuard<T>(Arc<Channel<T>>);
 
-impl<T> Drop for RawReceiver<T> {
+impl<T> Drop for ReceiverGuard<T> {
     fn drop(&mut self) {
         self.0.clear_waker();
-        self.close_and_clear();
-    }
-}
-
-impl<T> RawReceiver<T> {
-    pub(crate) fn downgrade(&self) -> Weak<Channel<T>> {
-        Arc::downgrade(&self.0)
-    }
-
-    pub(crate) fn same_channel(&self, other: &Arc<Channel<T>>) -> bool {
-        Arc::ptr_eq(&self.0, other)
-    }
-
-    pub(crate) fn try_recv(&self) -> Option<T> {
-        let Ok(mut queue) = self.0.state.lock() else {
-            return None;
-        };
-        queue.items.pop_front()
-    }
-
-    pub(crate) fn drain_all(&self) -> (Vec<T>, bool) {
-        let Ok(mut queue) = self.0.state.lock() else {
-            return (Vec::new(), true);
-        };
-        let items = queue.items.drain(..).collect();
-        let disconnected = queue.senders == 0;
-        (items, disconnected)
-    }
-
-    pub(crate) fn close(&self) {
-        if let Ok(mut queue) = self.0.state.lock() {
-            queue.closed = true;
-        }
-    }
-
-    pub(crate) fn close_and_clear(&self) {
         let cleared = {
             let Ok(mut queue) = self.0.state.lock() else {
                 return;
@@ -272,15 +247,60 @@ impl<T> RawReceiver<T> {
         };
         drop(cleared);
     }
+}
+
+pub(crate) struct RawReceiver<T>(ReceiverGuard<T>);
+
+impl<T> RawReceiver<T> {
+    pub(crate) fn downgrade(&self) -> Weak<Channel<T>> {
+        Arc::downgrade(&self.0.0)
+    }
+
+    pub(crate) fn same_channel(&self, other: &Arc<Channel<T>>) -> bool {
+        Arc::ptr_eq(&self.0.0, other)
+    }
+
+    pub(crate) fn try_recv(&self) -> Option<T> {
+        let Ok(mut queue) = self.0.0.state.lock() else {
+            return None;
+        };
+        queue.items.pop_front()
+    }
+
+    pub(crate) fn drain_all(&self) -> (Vec<T>, bool) {
+        let Ok(mut queue) = self.0.0.state.lock() else {
+            return (Vec::new(), true);
+        };
+        let items = queue.items.drain(..).collect();
+        let disconnected = queue.senders == 0;
+        (items, disconnected)
+    }
+
+    pub(crate) fn close(&self) {
+        if let Ok(mut queue) = self.0.0.state.lock() {
+            queue.closed = true;
+        }
+    }
+
+    pub(crate) fn close_and_clear(&self) {
+        let cleared = {
+            let Ok(mut queue) = self.0.0.state.lock() else {
+                return;
+            };
+            queue.closed = true;
+            std::mem::take(&mut queue.items)
+        };
+        drop(cleared);
+    }
 
     pub(crate) fn is_disconnected(&self) -> bool {
-        let Ok(queue) = self.0.state.lock() else {
+        let Ok(queue) = self.0.0.state.lock() else {
             return true;
         };
         queue.senders == 0 && queue.items.is_empty()
     }
 
     pub(crate) fn bind_auto_waker(&self, waker: &Waker) {
-        self.0.bind_auto_waker(waker);
+        self.0.0.bind_auto_waker(waker);
     }
 }

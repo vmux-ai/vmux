@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use tokio::sync::mpsc;
 use vmux_api::protocol::{ClientMessage, ProcessId, ServiceMessage};
+use vmux_ecs::TokioTask;
 use vmux_transport::service::{RemoteFuture, ServiceProtocolConnection, ServiceProtocolDriver};
 
 use super::dispatch::{DirectoryListing, InputDispatch};
@@ -37,9 +38,9 @@ impl ServiceProtocolDriver for ProcessService {
 struct ProcessConnection {
     processes: ProcessRuntime,
     outbound: mpsc::UnboundedSender<ServiceMessage>,
-    attached: HashMap<ProcessId, tokio::task::JoinHandle<()>>,
-    output_subs: HashMap<ProcessId, tokio::task::JoinHandle<()>>,
-    directory_tasks: Vec<tokio::task::JoinHandle<()>>,
+    attached: HashMap<ProcessId, TokioTask>,
+    output_subs: HashMap<ProcessId, TokioTask>,
+    directory_tasks: Vec<TokioTask>,
     created: Vec<ProcessId>,
 }
 
@@ -80,28 +81,18 @@ impl ProcessConnection {
             outbound: self.outbound.clone(),
         };
         self.directory_tasks
-            .push(listing.spawn(process_id, cwd, path));
+            .push(TokioTask::from(listing.spawn(process_id, cwd, path)));
     }
 
     fn detach(&mut self, process_id: ProcessId) {
-        if let Some(task) = self.attached.remove(&process_id) {
-            task.abort();
-        }
-        if let Some(task) = self.output_subs.remove(&process_id) {
-            task.abort();
-        }
+        self.attached.remove(&process_id);
+        self.output_subs.remove(&process_id);
     }
 
     fn abort_tasks(&mut self) {
-        for (_, task) in self.attached.drain() {
-            task.abort();
-        }
-        for (_, task) in self.output_subs.drain() {
-            task.abort();
-        }
-        for task in self.directory_tasks.drain(..) {
-            task.abort();
-        }
+        self.attached.clear();
+        self.output_subs.clear();
+        self.directory_tasks.clear();
     }
 }
 
@@ -143,7 +134,7 @@ impl ServiceProtocolConnection for ProcessConnection {
                     };
                     if let Some(task) = bridge.attach(process_id).await {
                         self.detach(process_id);
-                        self.attached.insert(process_id, task);
+                        self.attached.insert(process_id, TokioTask::from(task));
                     }
                 }
                 ClientMessage::DetachProcess { process_id } => {
@@ -159,16 +150,14 @@ impl ServiceProtocolConnection for ProcessConnection {
                     process_id,
                     enabled,
                 } => {
-                    if let Some(task) = self.output_subs.remove(&process_id) {
-                        task.abort();
-                    }
+                    self.output_subs.remove(&process_id);
                     if enabled {
                         let bridge = StreamBridge {
                             processes: self.processes.clone(),
                             outbound: self.outbound.clone(),
                         };
                         if let Some(task) = bridge.subscribe_output(process_id).await {
-                            self.output_subs.insert(process_id, task);
+                            self.output_subs.insert(process_id, TokioTask::from(task));
                         }
                     }
                 }
@@ -202,11 +191,5 @@ impl ServiceProtocolConnection for ProcessConnection {
                 let _ = self.processes.remove(process_id).await;
             }
         })
-    }
-}
-
-impl Drop for ProcessConnection {
-    fn drop(&mut self) {
-        self.abort_tasks();
     }
 }

@@ -239,15 +239,16 @@ impl DirectoryFixture {
                 .unwrap()
                 .0
                 .is_prompt_ready();
-            let drained = self
-                .fixture
-                .app
-                .world_mut()
-                .get_mut::<ProcessPty>(entity)
-                .unwrap()
-                .0
-                .get()
-                .reader_drained();
+            let drained = {
+                let mut process_pty = self
+                    .fixture
+                    .app
+                    .world_mut()
+                    .get_mut::<ProcessPty>(entity)
+                    .unwrap();
+                let pty = process_pty.0.get();
+                Platform::is_pty_reader_drained(pty.master.as_deref(), &pty.reader_state)
+            };
             if Path::new(&cwd) == target && ready && drained {
                 return;
             }

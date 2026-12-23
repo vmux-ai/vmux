@@ -63,9 +63,9 @@ fn execute(
                 .remove::<(StatusSource, StatusCancelled)>();
             continue;
         };
-        let Some(store) =
-            store.filter(|store| !cancelled && **store == source.0 && lease._lease.matches(store))
-        else {
+        let Some(store) = store.filter(|store| {
+            !cancelled && **store == source.0 && store.execution.owns_lease(&lease._lease)
+        }) else {
             commands
                 .entity(entity)
                 .insert(CliResult(Err("tool status source changed".into())))
