@@ -72,6 +72,7 @@ pub enum OperationPolicy {
 }
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
 pub struct OperationAdmitted;
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,6 +119,7 @@ impl OperationRetry {
 }
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
 pub struct OperationRetryWaiting;
 
 #[derive(EntityEvent, Clone, Debug)]
@@ -243,6 +245,7 @@ impl OperationError {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub struct OperationRetained;
 
 pub(super) struct TimeoutDeadline;

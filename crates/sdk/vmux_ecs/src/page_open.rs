@@ -19,6 +19,7 @@ impl PageOpenId {
 pub struct PageNavigation(PageOpenId);
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
 pub struct PageTransition;
 
 impl PageNavigation {
@@ -71,9 +72,11 @@ pub struct PageOpenTask {
 }
 
 #[derive(Component, Clone, Debug)]
+#[component(storage = "SparseSet")]
 pub struct PageOpenHandled;
 
 #[derive(Component, Clone, Debug)]
+#[component(storage = "SparseSet")]
 pub struct PageOpenDeferred;
 
 #[derive(Component, Clone, Debug)]

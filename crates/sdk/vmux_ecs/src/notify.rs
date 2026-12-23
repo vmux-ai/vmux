@@ -21,6 +21,7 @@ pub struct OsNotify {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub struct AgentDoneUnseen;
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -46,9 +46,11 @@ impl Plugin for ClosePlugin {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub struct PendingPaneClose;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub struct ForcePaneClose;
 
 #[derive(Message)]

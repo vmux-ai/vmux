@@ -389,3 +389,18 @@ fn native_move_paths_reconcile_even_when_link_rewriting_reports_failure() {
     );
     assert!(fixture.app.world().get::<ExplorerTreeDirty>(view).is_some());
 }
+
+#[test]
+fn entry_transient_markers_use_sparse_set_storage() {
+    let mut world = World::new();
+    for id in [
+        world.register_component::<PromptDirty>(),
+        world.register_component::<VaultRenameActive>(),
+        world.register_component::<CapturePending>(),
+    ] {
+        assert_eq!(
+            world.components().get_info(id).unwrap().storage_type(),
+            bevy_ecs::component::StorageType::SparseSet
+        );
+    }
+}

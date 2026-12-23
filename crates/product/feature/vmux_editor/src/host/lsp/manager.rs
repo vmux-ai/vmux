@@ -287,6 +287,7 @@ impl LspManager<'_, '_> {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub struct LspOpened;
 
 #[derive(Component)]
@@ -469,6 +470,7 @@ pub struct LspCodeActionRequest {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub struct LintRan;
 
 #[derive(Component)]

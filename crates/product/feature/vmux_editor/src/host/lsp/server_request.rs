@@ -17,6 +17,7 @@ use crate::lsp::wire::{ErrorCode, RequestId};
 struct ServerRequestTimeout;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct ServerRequestExpired;
 
 pub struct ServerRequestPlugin;
@@ -367,5 +368,15 @@ mod tests {
             .world_mut()
             .query_filtered::<Entity, With<ServerRequestPending>>();
         assert_eq!(q.iter(h.app.world()).count(), 1, "only the ApplyEdit");
+    }
+
+    #[test]
+    fn server_request_expired_uses_sparse_set_storage() {
+        let mut world = World::new();
+        let id = world.register_component::<ServerRequestExpired>();
+        assert_eq!(
+            world.components().get_info(id).unwrap().storage_type(),
+            bevy_ecs::component::StorageType::SparseSet
+        );
     }
 }

@@ -185,6 +185,7 @@ pub struct OverlayBounds {
 }
 
 #[derive(Component, Reflect, Clone, Copy, Debug, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
 #[reflect(Component)]
 pub struct OverlayPreviousFocus(pub Entity);
 

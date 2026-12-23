@@ -80,15 +80,19 @@ struct RevealCurrent {
 pub(super) struct ExplorerDirsChanged(pub(super) HashSet<PathBuf>);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct OutlineDirty;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct ExplorerPanelSent;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct OpenEditorsDirty;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct ExplorerTreeDirty;
 
 #[derive(Component, Clone, Copy)]
@@ -134,12 +138,14 @@ pub(crate) struct ExplorerDirectory {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(crate) struct ExplorerDirectoryExpanded;
 
 #[derive(Component)]
 pub(super) struct ExplorerDirectoryEntries(pub(super) Vec<FileDirEntry>);
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
 pub(super) struct ExplorerDirectoryLoading {
     pub(super) generation: u64,
 }

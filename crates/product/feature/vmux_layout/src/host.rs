@@ -58,6 +58,7 @@ mod zoom;
 pub type LayoutUiStateUpdates = vmux_ecs::UiState<crate::state::LayoutUiState>;
 
 #[derive(Component, Reflect, Default)]
+#[component(storage = "SparseSet")]
 #[reflect(Component)]
 #[type_path = "vmux_desktop::layout"]
 pub struct Open;
@@ -66,6 +67,7 @@ pub struct Open;
 pub struct Header;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub struct CloseRequiresConfirmation;
 
 #[derive(Message, Clone, Debug)]
@@ -126,4 +128,24 @@ pub struct BrowserGoForwardRequest {
 #[derive(Message, Clone)]
 pub struct OpenInNewStackRequest {
     pub url: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::component::StorageType;
+
+    #[test]
+    fn private_host_transition_components_use_sparse_set_storage() {
+        let mut world = World::new();
+        for id in [
+            world.register_component::<toggle::LayoutTransition>(),
+            world.register_component::<zoom::PaneZoomTransition>(),
+        ] {
+            assert_eq!(
+                world.components().get_info(id).unwrap().storage_type(),
+                StorageType::SparseSet
+            );
+        }
+    }
 }

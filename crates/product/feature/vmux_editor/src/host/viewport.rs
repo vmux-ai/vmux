@@ -220,6 +220,7 @@ impl From<(&FileViewport, &mut EditItem<'_, '_>)> for ViewportPatch {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(crate) struct FoldsDirty;
 
 #[derive(EntityEvent)]

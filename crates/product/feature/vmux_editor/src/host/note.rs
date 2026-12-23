@@ -47,12 +47,15 @@ impl Plugin for NotePlugin {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(crate) struct NoteSent;
 
 #[derive(Component, Clone, Copy)]
+#[component(storage = "SparseSet")]
 pub(crate) struct NoteRevealLine(pub(crate) u32);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(crate) struct NoteEditing;
 
 #[derive(Component, Clone, Default)]

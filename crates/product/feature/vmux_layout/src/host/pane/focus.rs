@@ -46,6 +46,7 @@ impl Plugin for FocusPlugin {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub struct PaneHoverCooldown(Instant);
 
 impl PaneHoverCooldown {
@@ -55,6 +56,7 @@ impl PaneHoverCooldown {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub struct PendingCursorWarp;
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]

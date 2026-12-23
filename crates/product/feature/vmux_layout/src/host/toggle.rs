@@ -56,12 +56,15 @@ struct ToggleLayoutRequest;
 struct ToggleUrlBarRequest;
 
 #[derive(Component, Default, Debug)]
+#[component(storage = "SparseSet")]
 pub struct UrlBarHidden;
 
 #[derive(Component, Default, Debug)]
+#[component(storage = "SparseSet")]
 pub struct LayoutHidden;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct LayoutTransition {
     hide: bool,
     elapsed: f32,

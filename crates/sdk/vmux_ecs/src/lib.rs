@@ -233,3 +233,83 @@ mod workflow;
 pub mod workspace;
 #[cfg(feature = "store")]
 mod workspace_store;
+
+#[cfg(test)]
+mod tests {
+    use bevy_ecs::component::StorageType;
+    use bevy_ecs::prelude::*;
+
+    fn assert_sparse_set<T: Component>(world: &mut World) {
+        let id = world.register_component::<T>();
+        assert_eq!(
+            world.components().get_info(id).unwrap().storage_type(),
+            StorageType::SparseSet,
+            "expected {} to use StorageType::SparseSet",
+            std::any::type_name::<T>(),
+        );
+    }
+
+    #[test]
+    fn transient_marker_components_use_sparse_set_storage() {
+        let mut world = World::new();
+
+        assert_sparse_set::<crate::Active>(&mut world);
+        assert_sparse_set::<crate::KeyboardOwner>(&mut world);
+        assert_sparse_set::<crate::PagePresented>(&mut world);
+        assert_sparse_set::<crate::Collapsed>(&mut world);
+        assert_sparse_set::<crate::Dirty>(&mut world);
+        assert_sparse_set::<crate::Selected>(&mut world);
+        assert_sparse_set::<crate::Stale>(&mut world);
+        assert_sparse_set::<crate::Loading>(&mut world);
+        assert_sparse_set::<crate::Ready>(&mut world);
+        assert_sparse_set::<crate::Busy>(&mut world);
+        assert_sparse_set::<crate::Retired>(&mut world);
+        assert_sparse_set::<crate::OperationAdmitted>(&mut world);
+        assert_sparse_set::<crate::OperationRetryWaiting>(&mut world);
+        assert_sparse_set::<crate::OperationRetained>(&mut world);
+        assert_sparse_set::<crate::Disabled>(&mut world);
+        assert_sparse_set::<crate::ShutdownBarrier>(&mut world);
+        assert_sparse_set::<crate::ShutdownPending>(&mut world);
+
+        #[cfg(all(host, feature = "headless-host"))]
+        {
+            assert_sparse_set::<crate::PageTransition>(&mut world);
+            assert_sparse_set::<crate::PageOpenHandled>(&mut world);
+            assert_sparse_set::<crate::PageOpenDeferred>(&mut world);
+            assert_sparse_set::<crate::bookmark::BookmarkTextInputActive>(&mut world);
+            assert_sparse_set::<crate::bookmark::BookmarkContextMenuActive>(&mut world);
+            assert_sparse_set::<crate::browser::SensitivePaneMask>(&mut world);
+            assert_sparse_set::<crate::service::ServiceConnected>(&mut world);
+        }
+
+        #[cfg(all(host, feature = "host"))]
+        {
+            assert_sparse_set::<crate::OverlayShownInline>(&mut world);
+            assert_sparse_set::<crate::page::PrewarmedPage>(&mut world);
+        }
+
+        #[cfg(feature = "ui")]
+        {
+            assert_sparse_set::<crate::UiIpcBlocked>(&mut world);
+            assert_sparse_set::<crate::UiIpcReady>(&mut world);
+        }
+
+        #[cfg(feature = "records")]
+        {
+            assert_sparse_set::<crate::record::Deleted>(&mut world);
+            assert_sparse_set::<crate::record::Dirty>(&mut world);
+        }
+
+        #[cfg(feature = "contracts")]
+        assert_sparse_set::<crate::AgentDoneUnseen>(&mut world);
+
+        #[cfg(all(host, feature = "watch"))]
+        {
+            assert_sparse_set::<crate::watch::Watching>(&mut world);
+            assert_sparse_set::<crate::watch::WatchReset>(&mut world);
+        }
+
+        #[cfg(feature = "store")]
+        assert_sparse_set::<crate::store::PageRestore>(&mut world);
+    }
+}

@@ -49,12 +49,14 @@ impl FileWatch {
 }
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
 pub struct Watching;
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct WatchError(pub String);
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
 pub struct WatchReset;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

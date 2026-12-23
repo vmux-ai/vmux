@@ -1,6 +1,7 @@
 use bevy_ecs::prelude::{Component, Entity, Event, Message};
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
 pub struct SensitivePaneMask;
 
 pub struct SensitiveUrl<'a>(pub &'a str);

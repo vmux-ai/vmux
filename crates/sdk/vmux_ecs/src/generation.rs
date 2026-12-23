@@ -238,6 +238,7 @@ impl<Tag: Send + Sync + 'static> fmt::Debug for AtGeneration<Tag> {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub struct Stale<Tag: Send + Sync + 'static = ()>(PhantomData<fn() -> Tag>);
 
 impl<Tag: Send + Sync + 'static> Stale<Tag> {

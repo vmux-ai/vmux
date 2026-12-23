@@ -121,3 +121,46 @@ pub(crate) mod status;
 pub(crate) mod viewport;
 pub(crate) mod workspace_edit;
 pub(crate) mod wrap;
+
+#[cfg(test)]
+mod tests {
+    use bevy_ecs::component::StorageType;
+    use bevy_ecs::prelude::*;
+
+    fn assert_sparse_set<T: Component>(world: &mut World) {
+        let id = world.register_component::<T>();
+        assert_eq!(
+            world.components().get_info(id).unwrap().storage_type(),
+            StorageType::SparseSet,
+            "expected {} to use StorageType::SparseSet",
+            std::any::type_name::<T>(),
+        );
+    }
+
+    #[test]
+    fn transient_marker_components_use_sparse_set_storage() {
+        let mut world = World::new();
+
+        assert_sparse_set::<super::language::LspEditDirty>(&mut world);
+        assert_sparse_set::<super::viewport::FoldsDirty>(&mut world);
+        assert_sparse_set::<super::explorer::OutlineDirty>(&mut world);
+        assert_sparse_set::<super::explorer::ExplorerPanelSent>(&mut world);
+        assert_sparse_set::<super::explorer::OpenEditorsDirty>(&mut world);
+        assert_sparse_set::<super::explorer::ExplorerTreeDirty>(&mut world);
+        assert_sparse_set::<super::explorer::ExplorerDirectoryExpanded>(&mut world);
+        assert_sparse_set::<super::explorer::ExplorerDirectoryLoading>(&mut world);
+        assert_sparse_set::<super::note::NoteSent>(&mut world);
+        assert_sparse_set::<super::note::NoteRevealLine>(&mut world);
+        assert_sparse_set::<super::note::NoteEditing>(&mut world);
+        assert_sparse_set::<super::status::FileInitialMetaSent>(&mut world);
+        assert_sparse_set::<super::status::FileThemeSent>(&mut world);
+        assert_sparse_set::<super::status::FileViewModeSent>(&mut world);
+        assert_sparse_set::<super::status::FileKeymapSent>(&mut world);
+        assert_sparse_set::<super::config_form::ConfigFormSent>(&mut world);
+        assert_sparse_set::<super::file_lifecycle::MissingFileView>(&mut world);
+        assert_sparse_set::<super::navigation::PendingGoto>(&mut world);
+        assert_sparse_set::<super::parked_edits::Parked>(&mut world);
+        assert_sparse_set::<super::lsp::manager::LspOpened>(&mut world);
+        assert_sparse_set::<super::lsp::manager::LintRan>(&mut world);
+    }
+}

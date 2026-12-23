@@ -337,6 +337,7 @@ fn request_completion(
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct LspEditFlushDue;
 
 fn on_flush_deadline(trigger: On<DeadlineReached<LspEditDirty>>, mut commands: Commands) {
@@ -398,5 +399,21 @@ fn flush_lsp_changes(
             LspEditFlushDue,
             Deadline<LspEditDirty>,
         )>();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy_ecs::component::StorageType;
+
+    #[test]
+    fn lsp_edit_flush_due_uses_sparse_set_storage() {
+        let mut world = World::new();
+        let id = world.register_component::<LspEditFlushDue>();
+        assert_eq!(
+            world.components().get_info(id).unwrap().storage_type(),
+            StorageType::SparseSet
+        );
     }
 }

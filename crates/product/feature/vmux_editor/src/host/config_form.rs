@@ -27,6 +27,7 @@ impl Plugin for ConfigFormPlugin {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(crate) struct ConfigFormSent;
 
 #[derive(Component, Default)]

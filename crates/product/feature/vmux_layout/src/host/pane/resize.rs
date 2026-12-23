@@ -37,6 +37,7 @@ impl Plugin for ResizePlugin {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub struct PaneDrag {
     previous: Entity,
     next: Entity,

@@ -56,9 +56,11 @@ fn spawn_shared_file_view_mode(mut commands: Commands) {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(crate) struct FileInitialMetaSent;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(crate) struct FileThemeSent;
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,9 +82,11 @@ impl Default for FileViewModeRevision {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(crate) struct FileViewModeSent;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(crate) struct FileKeymapSent;
 
 type ReadyUnsentMeta = (Without<FileInitialMetaSent>, With<PageReady>);

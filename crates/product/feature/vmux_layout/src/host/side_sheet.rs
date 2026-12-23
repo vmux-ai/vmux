@@ -65,6 +65,7 @@ impl SideSheetSections<'_, '_> {
 }
 
 #[derive(Component, Reflect, Default, Clone, Copy, Debug, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
 #[reflect(Component)]
 #[type_path = "vmux_desktop::layout::side_sheet"]
 #[require(moonshine_save::prelude::Save)]

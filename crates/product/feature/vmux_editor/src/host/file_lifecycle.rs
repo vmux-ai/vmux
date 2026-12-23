@@ -116,6 +116,7 @@ pub struct FileDir {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 struct FileReloadRequested;
 
 #[derive(Component, Clone)]
@@ -125,6 +126,7 @@ pub(super) struct ForcedEncoding {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct MissingFileView;
 
 fn reset_sent(trigger: On<UiPageReady>, file_views: Query<&FileView>, mut commands: Commands) {
@@ -364,5 +366,15 @@ mod tests {
         let dir = app.world().get::<FileDir>(entity).unwrap();
         assert!(dir.entries.iter().any(|entry| entry.name == "second.txt"));
         assert!(!dir.entries.iter().any(|entry| entry.name == "first.txt"));
+    }
+
+    #[test]
+    fn file_reload_requested_uses_sparse_set_storage() {
+        let mut world = World::new();
+        let id = world.register_component::<FileReloadRequested>();
+        assert_eq!(
+            world.components().get_info(id).unwrap().storage_type(),
+            bevy_ecs::component::StorageType::SparseSet
+        );
     }
 }

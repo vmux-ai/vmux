@@ -153,12 +153,15 @@ impl LayerOps {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub struct Retiring;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(super) struct Retired;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub(crate) struct TransitionRollback;
 
 #[derive(SystemParam)]
@@ -256,5 +259,26 @@ impl Projection<'_, '_> {
             current = transition.outgoing;
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::component::StorageType;
+
+    #[test]
+    fn transition_markers_use_sparse_set_storage() {
+        let mut world = World::new();
+        for id in [
+            world.register_component::<Retiring>(),
+            world.register_component::<Retired>(),
+            world.register_component::<TransitionRollback>(),
+        ] {
+            assert_eq!(
+                world.components().get_info(id).unwrap().storage_type(),
+                StorageType::SparseSet
+            );
+        }
     }
 }

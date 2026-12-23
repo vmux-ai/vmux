@@ -92,6 +92,7 @@ fn route_message<M: ServiceMessageVariant>(
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub struct ServiceConnected;
 
 #[derive(Component)]

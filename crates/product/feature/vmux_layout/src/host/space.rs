@@ -104,6 +104,7 @@ impl SpaceId {
 }
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
 pub struct CurrentSpace;
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq)]

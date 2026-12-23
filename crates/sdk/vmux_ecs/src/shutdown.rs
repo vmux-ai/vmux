@@ -111,9 +111,11 @@ impl ShutdownRequest {
 }
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
 pub struct ShutdownBarrier;
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
 pub struct ShutdownPending;
 
 fn accept_requests(

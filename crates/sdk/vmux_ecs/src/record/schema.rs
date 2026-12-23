@@ -8,6 +8,7 @@ use uuid::Uuid;
 use super::Id;
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub struct Deleted;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -139,6 +140,7 @@ pub struct Scope(pub Uuid);
 pub struct Persisted(pub u64);
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 pub struct Dirty;
 
 #[derive(Component)]

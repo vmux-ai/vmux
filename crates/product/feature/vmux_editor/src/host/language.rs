@@ -37,6 +37,7 @@ impl Plugin for LanguagePlugin {
 }
 
 #[derive(Component)]
+#[component(storage = "SparseSet")]
 #[require(LspChangeElapsed)]
 pub(super) struct LspEditDirty;
 

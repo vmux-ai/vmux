@@ -14,6 +14,7 @@ pub struct FixedWindowOverlay;
 pub struct PopupDismissRequest;
 
 #[derive(Component, Clone, Copy, Debug)]
+#[component(storage = "SparseSet")]
 pub struct OverlayShownInline;
 
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
