@@ -4,8 +4,7 @@ use vmux_api::protocol::{AgentAttachment, ClientMessage, SharedMessage};
 use vmux_ecs::service::ServiceRequest;
 use vmux_session::{AgentConversationTitle, QueuedPrompts, RunState, SessionId};
 
-use super::super::composer::{ComposerChanged, ComposerEditing, ComposerState};
-use super::super::media::attachments::ChatAttachmentSelecting;
+use super::super::composer::ComposerEditor;
 use super::super::session::{ChatAttachmentProjection, SessionView, SessionViews};
 use crate::event::{
     ChatApproval, ChatCancel, ChatCancelQueuedPrompt, ChatChoiceSelected, ChatClearQueue,
@@ -91,10 +90,10 @@ fn recover(
 fn restore(
     targets: SessionViews,
     drafts: Query<&RecoveredDraft>,
-    mut views: Query<(Entity, &mut ComposerState), With<SessionView>>,
-    mut commands: Commands,
+    views: Query<Entity, With<SessionView>>,
+    mut editor: ComposerEditor,
 ) {
-    for (view, mut composer) in &mut views {
+    for view in &views {
         let Some(session) = targets.session(view) else {
             continue;
         };
@@ -102,17 +101,17 @@ fn restore(
             continue;
         };
         if draft.0.is_empty() {
-            commands.entity(session).remove::<RecoveredDraft>();
+            editor.commands.entity(session).remove::<RecoveredDraft>();
             continue;
         }
-        if !composer.draft().is_empty() {
+        if editor
+            .composers
+            .get(view)
+            .is_ok_and(|composer| !composer.draft.is_empty())
+        {
             continue;
         }
-        let effect = composer.apply_effect(draft.0.clone(), true);
-        commands.trigger(
-            vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(view, &effect),
-        );
-        commands.trigger(ComposerChanged::new(view));
+        editor.apply(view, draft.0.clone(), true, true);
     }
 }
 
@@ -120,10 +119,7 @@ fn submit(
     trigger: On<vmux_ecs::UiEvent<ChatSubmit>>,
     targets: SessionViews,
     manifests: Query<&vmux_feature::manifest::FeatureManifest>,
-    mut views: Query<
-        (&ChildOf, &mut ChatAttachmentProjection, &mut ComposerState),
-        With<SessionView>,
-    >,
+    mut views: Query<(&ChildOf, &mut ChatAttachmentProjection), With<SessionView>>,
     mut sessions: Query<(
         &mut RunState,
         Option<&vmux_session::RunError>,
@@ -131,13 +127,13 @@ fn submit(
         Has<vmux_session::SetupPending>,
     )>,
     mut queues: QueuedPrompts,
-    mut commands: Commands,
+    mut editor: ComposerEditor,
 ) {
     let webview = trigger.event().page;
     let raw_text = trigger.event().payload.text.clone();
     let text = crate::host::workflow::WorkflowPrompt::expand_slash(manifests.iter(), &raw_text)
         .unwrap_or(raw_text);
-    let Ok((_, mut selected, mut composer)) = views.get_mut(webview) else {
+    let Ok((_, mut selected)) = views.get_mut(webview) else {
         return;
     };
     let mut attachments = Vec::new();
@@ -172,25 +168,29 @@ fn submit(
     if title.is_none()
         && let Some(title) = AgentConversationTitle::from_prompt(&text)
     {
-        commands
+        editor
+            .commands
             .entity(session)
             .insert((title, vmux_session::TitlePending));
     }
     queues.enqueue(session, text, attachments, false);
-    commands.entity(session).remove::<RecoveredDraft>();
+    editor.commands.entity(session).remove::<RecoveredDraft>();
     if matches!(*state, RunState::Errored) {
         *state = RunState::Idle;
-        commands.entity(session).remove::<vmux_session::RunError>();
+        editor
+            .commands
+            .entity(session)
+            .remove::<vmux_session::RunError>();
     }
-    let effect = composer.apply_effect(String::new(), true);
-    commands
-        .trigger(vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(webview, &effect));
-    commands.trigger(ComposerChanged::new(webview));
-    if selected.clear_selected() {
-        commands.trigger(
+    editor.apply(webview, String::new(), true, true);
+    if !selected.selected.is_empty() {
+        selected.selected.clear();
+        editor.commands.trigger(
             vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(
                 webview,
-                &selected.selected_state(),
+                &crate::event::ChatAttachments {
+                    attachments: Vec::new(),
+                },
             ),
         );
     }
@@ -279,7 +279,7 @@ fn cancel(
 fn escape(
     trigger: On<vmux_ecs::UiEvent<ChatEscape>>,
     targets: SessionViews,
-    mut composers: Query<&mut ComposerState, With<SessionView>>,
+    views: Query<(), With<SessionView>>,
     mut sessions: Query<(
         &mut RunState,
         &SessionId,
@@ -287,7 +287,7 @@ fn escape(
         Option<&crate::Authentication>,
     )>,
     mut queues: QueuedPrompts,
-    mut commands: Commands,
+    mut editor: ComposerEditor,
     mut control: SessionControl,
 ) {
     let webview = trigger.event().page;
@@ -301,7 +301,7 @@ fn escape(
     if preparation.is_some_and(|p| p.phase != crate::PreparationPhase::Inactive)
         || authentication.is_some_and(|authentication| authentication.active)
     {
-        commands.trigger(vmux_ecs::UiEvent {
+        editor.commands.trigger(vmux_ecs::UiEvent {
             page: webview,
             payload: crate::onboarding::ChatCancelSetup,
         });
@@ -318,23 +318,27 @@ fn escape(
     };
     if flush && matches!(*state, RunState::Errored) {
         *state = RunState::Idle;
-        commands
+        editor
+            .commands
             .entity(session_entity)
             .remove::<vmux_session::RunError>();
     }
     if running {
         control.cancel(session);
     }
-    let Ok(mut composer) = composers.get_mut(webview) else {
+    if !views.contains(webview) {
         return;
-    };
-    if !running && queues.empty(session_entity) && !composer.draft().is_empty() {
-        commands.entity(session_entity).remove::<RecoveredDraft>();
-        let effect = composer.apply_effect(String::new(), true);
-        commands.trigger(
-            vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(webview, &effect),
-        );
-        commands.trigger(ComposerChanged::new(webview));
+    }
+    let has_draft = editor
+        .composers
+        .get(webview)
+        .is_ok_and(|composer| !composer.draft.is_empty());
+    if !running && queues.empty(session_entity) && has_draft {
+        editor
+            .commands
+            .entity(session_entity)
+            .remove::<RecoveredDraft>();
+        editor.apply(webview, String::new(), true, true);
     }
 }
 

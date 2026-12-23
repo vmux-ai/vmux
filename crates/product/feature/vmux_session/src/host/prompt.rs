@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::prompt_media::{ChatAttachments, ChatMediaEntry};
 
 use super::conversation::Submitted;
-use super::state::{ChatRuntime, ChatUiStateProjection, ChatUiStateWriting, RepublishChatUiState};
+use super::state::{ChatRuntime, ChatUiStateProjection, RepublishChatUiState};
 use crate::event::{ChatMediaState, ChatPromptFocusEffect};
 
 #[cfg(host)]
@@ -13,9 +13,7 @@ pub use input::RecoverPrompt;
 #[cfg(host)]
 pub(super) use input::RecoveredDraft;
 pub use state::{Attach, Attachments, Browsed, Media, RemoveAttachment};
-pub(crate) use state::{
-    AttachmentPreviewHydration, AttachmentPreviews, ChatPromptFocusRevision, PromptFocusRevisioning,
-};
+pub(crate) use state::{AttachmentPreviews, ChatPromptFocusRevision};
 
 #[cfg(host)]
 mod input;
@@ -90,7 +88,7 @@ fn emit_media(
     if media.0.request_id == 0 || (!refresh && !media.is_changed()) {
         return;
     }
-    projection.write(&media.0);
+    projection.patches.push(media.0.clone().into());
 }
 
 fn emit_attachments(
@@ -104,10 +102,12 @@ fn emit_attachments(
         let payload = ChatAttachments {
             attachments: attachments.0.clone(),
         };
-        projection.write(&payload);
+        projection.patches.push(payload.into());
     }
     if focus.0 > 0 && focus.is_changed() {
-        projection.write(&ChatPromptFocusEffect { revision: focus.0 });
+        projection
+            .patches
+            .push(ChatPromptFocusEffect { revision: focus.0 }.into());
     }
 }
 
@@ -120,7 +120,7 @@ fn spend_attachments(
         return;
     }
     attachments.0.clear();
-    focus.next_effect();
+    focus.0 = focus.0.wrapping_add(1).max(1);
 }
 
 fn fold_attachments(
@@ -145,7 +145,7 @@ fn fold_attachments(
         .merge_into(&mut attachments.0);
     }
     if changed {
-        focus.next_effect();
+        focus.0 = focus.0.wrapping_add(1).max(1);
     }
 }
 
@@ -161,6 +161,6 @@ fn remove_attachments(
         changed |= attachments.0.len() != previous;
     }
     if changed {
-        focus.next_effect();
+        focus.0 = focus.0.wrapping_add(1).max(1);
     }
 }

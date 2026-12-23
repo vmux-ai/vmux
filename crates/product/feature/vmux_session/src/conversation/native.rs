@@ -6,13 +6,13 @@ use bevy_ecs::prelude::*;
 use vmux_api::session::Message;
 use vmux_ecs::{Order, UnixMillis};
 
-use super::NativeAlias;
-use super::history_index::{NativeBatch, NativeBatchAnchoring};
+use super::history_index::NativeBatch;
 use super::index::{EventIndex, SessionHistory};
 use super::materializer::EventMaterializer;
 use super::types::{
     FileHistory, FileSources, NativeFinished, NativeItem, NativeReceived, Reconciliation,
 };
+use super::{NativeAlias, NativeFileAlias};
 use crate::history::{Applied, Boundary, Committed, Page, Read, Window};
 
 pub(super) struct NativePlugin;
@@ -21,6 +21,7 @@ impl Plugin for NativePlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(begin)
             .add_observer(admit)
+            .add_observer(anchor)
             .add_observer(apply)
             .add_observer(finish);
     }
@@ -113,12 +114,12 @@ fn begin(
 
 fn admit(
     mut request: On<NativeAdmit>,
-    mut reconciliations: Query<&mut Reconciliation>,
+    reconciliations: Query<&Reconciliation>,
     mut committed: MessageWriter<Committed>,
     mut commands: Commands,
 ) {
     let operation = request.operation;
-    let Ok(mut reconciliation) = reconciliations.get_mut(operation) else {
+    let Ok(reconciliation) = reconciliations.get(operation) else {
         return;
     };
     let mut entries = Vec::with_capacity(request.entries.len());
@@ -159,12 +160,10 @@ fn admit(
         .into_iter()
         .map(|(identity, message)| (identity, message.clone()))
         .collect();
-    let session = request.session;
-    let read = request.read.clone();
     let before = request.before;
     let page = request.page;
     let file = request.event_mut().file.take();
-    let mut batch = NativeBatch {
+    let batch = NativeBatch {
         file,
         before,
         page,
@@ -174,7 +173,6 @@ fn admit(
         right_anchor: None,
         incoming: Vec::new(),
     };
-    batch.anchor(&mut reconciliation.index, session, &read);
     commands.entity(operation).insert(batch);
     for (identity, message) in items {
         commands.trigger(NativeItem {
@@ -184,6 +182,61 @@ fn admit(
         });
     }
     commands.trigger(NativeFinished { operation });
+}
+
+fn anchor(
+    trigger: On<Add<NativeBatch>>,
+    mut batches: Query<(&ChildOf, &Read, &mut Reconciliation, &mut NativeBatch)>,
+) {
+    let Ok((parent, read, mut reconciliation, mut batch)) = batches.get_mut(trigger.entity) else {
+        return;
+    };
+    let (Some(page), Some((_, state))) = (batch.page, &batch.file) else {
+        return;
+    };
+    let state_generation = state.generation;
+    let session = parent.parent();
+    let index = &mut reconciliation.index;
+    let mut first = None;
+    for ((owner, source, alias, _), bindings) in &index.native_aliases {
+        if *owner != session || source != &read.source {
+            continue;
+        }
+        let Some(NativeFileAlias {
+            generation,
+            offset,
+            subrecord,
+        }) = alias.file
+        else {
+            continue;
+        };
+        let position = (offset, subrecord);
+        if generation != state_generation
+            || position < (page.before.byte, page.before.message)
+            || first.is_some_and(|first| first < position)
+        {
+            continue;
+        }
+        for (entity, _, slot) in bindings {
+            if let Some(position_in_units) = index.unit_positions.get(&(*entity, *slot))
+                && (first != Some(position)
+                    || batch
+                        .page_limit
+                        .is_none_or(|limit| *position_in_units < limit))
+            {
+                first = Some(position);
+                batch.page_limit = Some(*position_in_units);
+                batch.right_anchor = Some(*entity);
+            }
+        }
+    }
+    batch.page_limit = Some(
+        batch
+            .page_limit
+            .unwrap_or_else(|| index.units.get(&session).map_or(0, Vec::len)),
+    );
+    index.native_positions.insert(session, 0);
+    index.latest_users.remove(&session);
 }
 
 fn apply(

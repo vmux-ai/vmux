@@ -1,4 +1,4 @@
-use super::composer::{ComposerChanged, ComposerEditing, ComposerState};
+use super::composer::{ComposerEditor, ComposerState};
 #[cfg(test)]
 use super::model::ModelPickerProjection;
 use super::session::SessionView;
@@ -6,12 +6,12 @@ use super::session::SessionView;
 use super::session::{ChatComposerContext, PendingAgentChoice};
 #[cfg(test)]
 use crate::event::{
-    ChatBranchesRequest, ChatChoiceSelected, ChatComposerMenuKind, ChatListKind,
-    ChatSelectWorkspace,
+    ChatBranchesRequest, ChatChoiceSelected, ChatComposerMenuKind, ChatSelectWorkspace,
 };
 use crate::event::{
     ChatCancel, ChatComposerMenuRequest, ChatComposerMenuState, ChatDismissSelectorRequest,
-    ChatEscape, ChatListChooseRequest, ChatListSelectionChanged, ChatSubmit,
+    ChatEscape, ChatListChooseRequest, ChatListKind, ChatListSelectionChanged,
+    ChatListSelectionState, ChatSubmit,
 };
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
@@ -25,8 +25,8 @@ use dispatch::DispatchPlugin;
 use navigation::NavigationPlugin;
 pub(super) use types::{ActiveComposerMenu, ChatListSelection, ChatSelectorProjection};
 use types::{
-    ChatCancelBinding, ChatDismissSelectorBinding, ChatInterruptBinding, ChatListSelecting,
-    ChatLists, ChatSubmitBinding, DismissSelector,
+    ChatCancelBinding, ChatDismissSelectorBinding, ChatInterruptBinding, ChatLists,
+    ChatSubmitBinding, DismissSelector,
 };
 
 mod active;
@@ -60,35 +60,6 @@ impl Plugin for ChatKeyPlugin {
     }
 }
 
-impl ChatLists<'_, '_> {
-    pub(super) fn finish_composer_menu(
-        &self,
-        caller: Entity,
-        selection: &mut ChatListSelection,
-        composer: &mut ComposerState,
-        commands: &mut Commands,
-    ) {
-        selection.close_composer_menu();
-        commands
-            .entity(caller)
-            .insert(ActiveComposerMenu::default());
-        commands.trigger(
-            vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(
-                caller,
-                &ChatComposerMenuState {
-                    menu: None,
-                    index: 0,
-                },
-            ),
-        );
-        let draft = composer.draft().to_string();
-        let effect = composer.apply_effect(draft, true);
-        commands.trigger(
-            vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(caller, &effect),
-        );
-    }
-}
-
 fn project_selector(
     lists: ChatLists,
     composers: Query<&ComposerState>,
@@ -100,15 +71,33 @@ fn project_selector(
         let Ok(composer) = composers.get(webview) else {
             continue;
         };
-        if let Some(list) = lists.active(webview, composer.draft())
+        if let Some(list) = lists.active(webview, &composer.draft)
             && let Ok(mut selection) = selections.get_mut(webview)
-            && let Some(state) = selection.project(&list)
         {
-            commands.trigger(
-                vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(webview, &state),
-            );
+            let same_list = selection.kind == Some(list.kind)
+                && selection.composer_menu == list.composer_menu
+                && selection.identity == list.identity;
+            let previous_index = selection.index;
+            if !same_list {
+                selection.kind = Some(list.kind);
+                selection.composer_menu = list.composer_menu;
+                selection.identity.clone_from(&list.identity);
+                selection.index = list.initial;
+            }
+            selection.index = selection.index.min(list.len.saturating_sub(1));
+            if !same_list || previous_index != selection.index {
+                commands.trigger(
+                    vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(
+                        webview,
+                        &ChatListSelectionState {
+                            kind: list.kind,
+                            index: selection.index as u32,
+                        },
+                    ),
+                );
+            }
         }
-        let state = lists.selector(webview, composer.draft());
+        let state = lists.selector(webview, &composer.draft);
         if projection.0 == state {
             continue;
         }
@@ -152,7 +141,7 @@ fn submit(
     commands.trigger(vmux_ecs::UiEvent {
         page: caller,
         payload: ChatSubmit {
-            text: composer.draft().trim().to_string(),
+            text: composer.draft.trim().to_string(),
         },
     });
 }
@@ -182,21 +171,27 @@ fn dismiss_input(
 fn dismiss(
     trigger: On<DismissSelector>,
     menus: Query<&ActiveComposerMenu>,
-    mut composers: Query<&mut ComposerState, With<SessionView>>,
+    views: Query<(), With<SessionView>>,
     mut selections: Query<&mut ChatListSelection>,
-    mut commands: Commands,
+    mut editor: ComposerEditor,
 ) {
     let caller = trigger.event_target();
     if let Ok(menu) = menus.get(caller)
         && menu.menu.is_some()
     {
-        commands
+        editor
+            .commands
             .entity(caller)
             .insert(ActiveComposerMenu::default());
-        if let Ok(mut selection) = selections.get_mut(caller) {
-            selection.close_composer_menu();
+        if let Ok(mut selection) = selections.get_mut(caller)
+            && selection.kind == Some(ChatListKind::Composer)
+        {
+            selection.kind = None;
+            selection.composer_menu = None;
+            selection.identity.clear();
+            selection.index = 0;
         }
-        commands.trigger(
+        editor.commands.trigger(
             vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(
                 caller,
                 &ChatComposerMenuState {
@@ -205,22 +200,16 @@ fn dismiss(
                 },
             ),
         );
-        if let Ok(mut composer) = composers.get_mut(caller) {
-            let draft = composer.draft().to_string();
-            let effect = composer.apply_effect(draft, true);
-            commands.trigger(
-                vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(caller, &effect),
-            );
+        if views.contains(caller)
+            && let Ok(composer) = editor.composers.get(caller)
+        {
+            let draft = composer.draft.clone();
+            editor.apply(caller, draft, true, false);
         }
         return;
     }
-    if let Ok(mut composer) = composers.get_mut(caller)
-        && let Some(effect) = composer.dismiss_selector()
-    {
-        commands.trigger(
-            vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(caller, &effect),
-        );
-        commands.trigger(ComposerChanged::new(caller));
+    if views.contains(caller) {
+        editor.dismiss_selector(caller);
     }
 }
 

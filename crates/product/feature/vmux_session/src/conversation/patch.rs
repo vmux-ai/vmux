@@ -1,7 +1,7 @@
 use bevy_ecs::prelude::Entity;
 use vmux_api::session::Message;
 
-use super::MessageContentUnits;
+use super::EventContent;
 use super::index::EventIndex;
 use super::materializer::EventMaterializer;
 
@@ -13,7 +13,7 @@ impl EventMaterializer<'_, '_> {
         message: &Message,
     ) {
         for (entity, source, target) in bindings {
-            if self.protected.get(*entity).is_ok() {
+            if self.content.protected.get(*entity).is_ok() {
                 continue;
             }
             let covered = match message {
@@ -24,7 +24,7 @@ impl EventMaterializer<'_, '_> {
                 continue;
             }
             self.visibility(*entity, false);
-            let Ok(current) = self.existing.get(*entity) else {
+            let Ok(current) = self.content.existing.get(*entity) else {
                 continue;
             };
             if source.is_some() && target.is_none() {
@@ -41,7 +41,7 @@ impl EventMaterializer<'_, '_> {
                     continue;
                 };
                 let slot = current_blocks.len();
-                if let Ok(mut current) = self.existing.get_mut(*entity)
+                if let Ok(mut current) = self.content.existing.get_mut(*entity)
                     && let Message::Assistant { blocks } = &mut current.0
                 {
                     blocks.push(block.clone());
@@ -53,18 +53,18 @@ impl EventMaterializer<'_, '_> {
                     units.sort_by_key(|(entity, slot)| (index.event_order[entity], *slot));
                     index
                         .unit_positions
-                        .retain(|(entity, _), _| index.event_owners.get(entity) != Some(&session));
-                    for (position, unit) in units.iter().enumerate() {
-                        index.unit_positions.insert(*unit, position);
+                        .retain(|(e, _), _| index.event_owners.get(e) != Some(&session));
+                    for (pos, unit) in units.iter().enumerate() {
+                        index.unit_positions.insert(*unit, pos);
                     }
                 }
                 continue;
             }
-            if current.same_unit(*target, message, *source) {
+            if EventContent::same_unit(&current.0, *target, message, *source) {
                 continue;
             }
-            if let Ok(mut current) = self.existing.get_mut(*entity) {
-                current.replace_unit(*target, message, *source);
+            if let Ok(mut current) = self.content.existing.get_mut(*entity) {
+                EventContent::replace_unit(&mut current.0, *target, message, *source);
             }
         }
     }

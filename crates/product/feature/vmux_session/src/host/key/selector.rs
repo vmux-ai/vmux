@@ -1,7 +1,7 @@
 use bevy_ecs::prelude::Entity;
 
 use super::types::{ActiveChatList, ChatLists};
-use crate::event::ChatListKind;
+use crate::event::{ChatListKind, ModelOptionEntry, SlashCommandEntry};
 use crate::selector::SelectorMode;
 
 impl ChatLists<'_, '_> {
@@ -36,13 +36,7 @@ impl ChatLists<'_, '_> {
                 })
             }
             SelectorMode::Models(query) => {
-                let entries = self
-                    .models
-                    .get(webview)
-                    .map(|projection| {
-                        super::super::model::ModelPickerFiltering::filtered(projection, query)
-                    })
-                    .unwrap_or_default();
+                let entries = self.model_entries(webview, query);
                 Some(ActiveChatList {
                     kind: ChatListKind::Model,
                     composer_menu: None,
@@ -55,13 +49,7 @@ impl ChatLists<'_, '_> {
                 })
             }
             SelectorMode::Commands(query) => {
-                let entries = self
-                    .commands
-                    .get(webview)
-                    .map(|projection| {
-                        super::super::model::SlashCommandFiltering::filtered(projection, query)
-                    })
-                    .unwrap_or_default();
+                let entries = self.command_entries(webview, query);
                 if entries.is_empty() {
                     return None;
                 }
@@ -78,5 +66,40 @@ impl ChatLists<'_, '_> {
             }
             SelectorMode::None => None,
         }
+    }
+
+    pub(super) fn model_entries(&self, webview: Entity, query: &str) -> Vec<ModelOptionEntry> {
+        let Ok(projection) = self.models.get(webview) else {
+            return Vec::new();
+        };
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            return projection.0.models.clone();
+        }
+        projection
+            .0
+            .models
+            .iter()
+            .filter(|m| {
+                m.id.to_lowercase().contains(&q)
+                    || m.name.to_lowercase().contains(&q)
+                    || m.description.to_lowercase().contains(&q)
+            })
+            .cloned()
+            .collect()
+    }
+
+    pub(super) fn command_entries(&self, webview: Entity, query: &str) -> Vec<SlashCommandEntry> {
+        let Ok(projection) = self.commands.get(webview) else {
+            return Vec::new();
+        };
+        let q = query.to_lowercase();
+        projection
+            .0
+            .commands
+            .iter()
+            .filter(|c| c.command.name().starts_with(&q))
+            .cloned()
+            .collect()
     }
 }

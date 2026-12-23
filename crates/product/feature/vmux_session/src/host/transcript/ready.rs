@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::team::{Profile, User};
-use vmux_ecs::{EntityTarget, PageMetadata};
+use vmux_ecs::{EntityTarget, PageMetadata, UiStateWrite};
 use vmux_session::{
     AgentConversationTitle, AgentId, AgentTurnMeta, PromptQueue, QueuedPromptReads, RunState,
     Session, SessionId, Transcripts,
@@ -10,14 +10,106 @@ use vmux_session::{
 
 use super::push::PushWorld;
 use super::{Binding, ChatProjection, ReadySet};
-use crate::event::{ChatViewport, ChatViewportState};
-use crate::host::media::hydration::ChatAttachmentHydrating;
-use crate::host::session::ChatTranscriptTailMerging;
+use crate::event::{ChatAttachments, ChatViewport, ChatViewportState};
+use crate::host::media::hydration::AttachmentHydrator;
 use crate::host::{
-    ChatAttachmentHydrationRequest, ChatAttachmentProjection, ChatSnapshotProjection, ChatSynced,
-    ChatTranscriptProjection, HandoffMessages, ImportedConversation, PendingAgentChoice,
-    SessionView,
+    ChatAttachmentHydrationRequest, ChatSnapshotProjection, ChatSynced, ChatTranscriptProjection,
+    HandoffMessages, ImportedConversation, PendingAgentChoice, SessionView, TranscriptTail,
 };
+use crate::state::{ChatUiState, ChatUiStatePatch};
+
+#[derive(SystemParam)]
+pub(crate) struct TranscriptTailMerger<'w, 's> {
+    pub(crate) transcripts: Query<'w, 's, &'static mut ChatTranscriptProjection>,
+    pub(crate) snapshots: Query<'w, 's, &'static mut ChatSnapshotProjection>,
+}
+
+impl TranscriptTailMerger<'_, '_> {
+    pub(crate) fn replace(transcript: &mut ChatTranscriptProjection, tail: TranscriptTail) -> bool {
+        transcript.tail.clone_from(&tail.items);
+        transcript.tail_start = tail.start;
+        transcript.state.generation = transcript.state.generation.wrapping_add(1).max(1);
+        transcript.state.request_id = 0;
+        transcript.state.prepend_revision = 0;
+        transcript.state.items = tail.items;
+        transcript.state.loaded_start = tail.start;
+        transcript.state.total = tail.total;
+        transcript.state.loading = false;
+        let (subagents, tasks) =
+            crate::host::projection::ChatTurnProjection::activity_counts(&transcript.state.items);
+        transcript.state.active_subagents = subagents;
+        transcript.state.active_tasks = tasks;
+        true
+    }
+
+    pub(crate) fn merge(transcript: &mut ChatTranscriptProjection, tail: TranscriptTail) -> bool {
+        if transcript.state.generation != 0
+            && transcript.tail_start == tail.start
+            && transcript.tail == tail.items
+            && transcript.state.total == tail.total
+        {
+            return false;
+        }
+        let initialized = transcript.state.generation != 0;
+        if initialized && tail.total > transcript.state.total {
+            let mut positions = std::collections::HashMap::new();
+            for (position, item) in transcript.state.items.iter().enumerate() {
+                for id in item.identity_keys() {
+                    positions.entry(id).or_insert(position as u32);
+                }
+            }
+            let mut shift = None;
+            for (position, item) in tail.items.iter().enumerate() {
+                for id in item.identity_keys() {
+                    if let Some(previous) = positions.get(&id) {
+                        let old = transcript.state.loaded_start.saturating_add(*previous);
+                        let new = tail.start.saturating_add(position as u32);
+                        if new > old && new - old <= tail.total - transcript.state.total {
+                            shift = Some(new - old);
+                        }
+                        break;
+                    }
+                }
+                if shift.is_some() {
+                    break;
+                }
+            }
+            if let Some(shift) = shift {
+                transcript.state.loaded_start = transcript.state.loaded_start.saturating_add(shift);
+                transcript.state.request_id = transcript.state.request_id.wrapping_add(1);
+                transcript.state.loading = false;
+            }
+        }
+        let compatible = initialized
+            && tail.total >= transcript.state.total
+            && transcript.state.loaded_start <= tail.start
+            && tail.start.saturating_sub(transcript.state.loaded_start) as usize
+                <= transcript.state.items.len();
+        transcript.tail.clone_from(&tail.items);
+        transcript.tail_start = tail.start;
+        if compatible {
+            let keep = tail.start.saturating_sub(transcript.state.loaded_start) as usize;
+            transcript.state.items.truncate(keep);
+            transcript.state.items.extend(tail.items);
+        } else {
+            transcript.state.generation = transcript.state.generation.wrapping_add(1).max(1);
+            transcript.state.request_id = 0;
+            transcript.state.prepend_revision = 0;
+            transcript.state.items = tail.items;
+            transcript.state.loaded_start = tail.start;
+            transcript.state.loading = false;
+        }
+        transcript.state.total = tail.total;
+        if transcript.state.loaded_start == 0 {
+            transcript.state.loading = false;
+        }
+        let (subagents, tasks) =
+            crate::host::projection::ChatTurnProjection::activity_counts(&transcript.state.items);
+        transcript.state.active_subagents = subagents;
+        transcript.state.active_tasks = tasks;
+        true
+    }
+}
 
 pub(super) struct ReadyPlugin;
 
@@ -42,39 +134,36 @@ impl PushWorld<'_, '_> {
             return false;
         };
         let mut transcript_changed = if initialized {
-            transcript.merge_tail(projection.transcript)
+            TranscriptTailMerger::merge(&mut transcript, projection.transcript)
         } else {
-            transcript.replace_tail(projection.transcript)
+            TranscriptTailMerger::replace(&mut transcript, projection.transcript)
         };
-        transcript_changed |= attachments.hydrate_transcript(&mut transcript.state);
-        attachments.hydrate_snapshot(&mut projection.snapshot);
+        transcript_changed |=
+            AttachmentHydrator::hydrate_transcript(attachments, &mut transcript.state);
+        AttachmentHydrator::hydrate_snapshot(attachments, &mut projection.snapshot);
         snapshot.0 = projection.snapshot;
         if !initialized && let Ok(session_id) = self.session_ids.get(session) {
-            commands.trigger(
-                vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(
-                    webview,
-                    &crate::state::ChatUiStatePatch {
-                        viewport: Some(ChatViewportState {
-                            session: session_id.0.clone(),
-                            position: self.viewports.get(session).ok().copied(),
-                        }),
-                        ..Default::default()
-                    },
-                ),
-            );
+            let patch = ChatUiStatePatch {
+                viewport: Some(ChatViewportState {
+                    session: session_id.0.clone(),
+                    position: self.viewports.get(session).ok().copied(),
+                }),
+                ..Default::default()
+            };
+            commands.trigger(UiStateWrite::<ChatUiState>::from_event(webview, &patch));
         }
-        commands.trigger(
-            vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(webview, &snapshot.0),
-        );
+        commands.trigger(UiStateWrite::<ChatUiState>::from_event(
+            webview,
+            &snapshot.0,
+        ));
         if transcript_changed {
-            commands.trigger(
-                vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(
-                    webview,
-                    &transcript.state,
-                ),
-            );
+            commands.trigger(UiStateWrite::<ChatUiState>::from_event(
+                webview,
+                &transcript.state,
+            ));
         }
-        let paths = attachments.hydration_paths(&transcript.state, &snapshot.0);
+        let paths =
+            AttachmentHydrator::hydration_paths(attachments, &transcript.state, &snapshot.0);
         if !paths.is_empty() {
             commands.trigger(ChatAttachmentHydrationRequest { webview, paths });
         }
@@ -179,20 +268,22 @@ type SessionProjection = (
 );
 
 fn sync_views(
-    mut pending: Query<
-        (
-            Entity,
-            &mut ChatTranscriptProjection,
-            &mut ChatSnapshotProjection,
-            &ChatAttachmentProjection,
-        ),
-        ReadyViewFilter,
-    >,
+    pending: Query<Entity, ReadyViewFilter>,
+    mut merger: TranscriptTailMerger,
+    mut hydrator: AttachmentHydrator,
     world: ReadyWorld,
     bindings: Query<(Entity, &ChildOf, &EntityTarget<Session>), With<Binding>>,
-    mut commands: Commands,
 ) {
-    for (webview, mut transcript, mut snapshot, attachments) in &mut pending {
+    for webview in &pending {
+        let Ok(mut transcript) = merger.transcripts.get_mut(webview) else {
+            continue;
+        };
+        let Ok(mut snapshot) = merger.snapshots.get_mut(webview) else {
+            continue;
+        };
+        let Ok(attachments) = hydrator.attachments.get(webview) else {
+            continue;
+        };
         let Some(session_entity) = world.targets.session(webview) else {
             continue;
         };
@@ -204,57 +295,65 @@ fn sync_views(
                 && vmux_ecs::EntityTargetOps(*target).entity() == session_entity
         });
         if already_bound {
-            transcript.merge_tail(projection.transcript);
+            TranscriptTailMerger::merge(&mut transcript, projection.transcript);
         } else {
-            transcript.replace_tail(projection.transcript);
+            TranscriptTailMerger::replace(&mut transcript, projection.transcript);
         }
-        attachments.hydrate_transcript(&mut transcript.state);
-        attachments.hydrate_snapshot(&mut projection.snapshot);
+        AttachmentHydrator::hydrate_transcript(attachments, &mut transcript.state);
+        AttachmentHydrator::hydrate_snapshot(attachments, &mut projection.snapshot);
         snapshot.0 = projection.snapshot;
         let session = world
             .session_ids
             .get(session_entity)
             .map(|id| id.0.clone())
             .unwrap_or_default();
-        commands.trigger(
-            vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(
+        hydrator
+            .commands
+            .trigger(UiStateWrite::<ChatUiState>::from_event(
                 webview,
-                &crate::state::ChatUiStatePatch {
+                &ChatUiStatePatch {
                     viewport: Some(ChatViewportState {
                         session,
                         position: viewport,
                     }),
                     ..Default::default()
                 },
-            ),
-        );
-        commands.trigger(
-            vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(webview, &snapshot.0),
-        );
-        commands.trigger(
-            vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(
+            ));
+        hydrator
+            .commands
+            .trigger(UiStateWrite::<ChatUiState>::from_event(
+                webview,
+                &snapshot.0,
+            ));
+        hydrator
+            .commands
+            .trigger(UiStateWrite::<ChatUiState>::from_event(
                 webview,
                 &transcript.state,
-            ),
-        );
-        commands.trigger(
-            vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(
+            ));
+        hydrator
+            .commands
+            .trigger(UiStateWrite::<ChatUiState>::from_event(
                 webview,
-                &attachments.state(),
-            ),
-        );
-        let paths = attachments.hydration_paths(&transcript.state, &snapshot.0);
+                &ChatAttachments {
+                    attachments: attachments.selected.clone(),
+                },
+            ));
+        let paths =
+            AttachmentHydrator::hydration_paths(attachments, &transcript.state, &snapshot.0);
         if !paths.is_empty() {
-            commands.trigger(ChatAttachmentHydrationRequest { webview, paths });
+            hydrator
+                .commands
+                .trigger(ChatAttachmentHydrationRequest { webview, paths });
         }
-        commands.entity(webview).insert(ChatSynced);
+        hydrator.commands.entity(webview).insert(ChatSynced);
         if !already_bound {
             for (binding, parent, _) in &bindings {
                 if parent.parent() == webview {
-                    commands.entity(binding).despawn();
+                    hydrator.commands.entity(binding).despawn();
                 }
             }
-            commands.spawn((
+            hydrator.commands.spawn((
                 EntityTarget::<Session>::new(session_entity),
                 ChildOf(webview),
                 Binding,

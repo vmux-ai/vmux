@@ -36,9 +36,9 @@ pub(crate) use agent::{
 pub use agent::{PendingAgentChoice, USER_CHOICE_REQUESTED};
 pub use projections::{
     ChatAttachmentProjection, ChatBranchesProjection, ChatComposerContext, ChatHistoryQuery,
-    ChatHistoryResult, ChatMediaProjection, ChatResumeProjection, ChatResumeQuerying,
-    ChatSnapshotProjection, ChatSynced, ChatTranscriptHistory, ChatTranscriptProjection,
-    SessionView, SessionViews, TranscriptPage, TranscriptTail,
+    ChatHistoryResult, ChatMediaProjection, ChatResumeProjection, ChatSnapshotProjection,
+    ChatSynced, ChatTranscriptProjection, SessionView, SessionViews, TranscriptPage,
+    TranscriptTail,
 };
 #[cfg(host)]
 use start::StartPlugin;
@@ -74,93 +74,6 @@ impl Plugin for ChatHostPlugin {
             PostUpdate,
             project_active_task.in_set(vmux_ecs::address::AddressProjectionSet),
         );
-    }
-}
-
-pub trait ChatTranscriptTailMerging {
-    fn replace_tail(&mut self, tail: TranscriptTail) -> bool;
-
-    fn merge_tail(&mut self, tail: TranscriptTail) -> bool;
-}
-
-impl ChatTranscriptTailMerging for ChatTranscriptProjection {
-    fn replace_tail(&mut self, tail: TranscriptTail) -> bool {
-        self.tail.clone_from(&tail.items);
-        self.tail_start = tail.start;
-        self.state.generation = self.state.generation.wrapping_add(1).max(1);
-        self.state.request_id = 0;
-        self.state.prepend_revision = 0;
-        self.state.items = tail.items;
-        self.state.loaded_start = tail.start;
-        self.state.total = tail.total;
-        self.state.loading = false;
-        self.refresh_activity();
-        true
-    }
-
-    fn merge_tail(&mut self, tail: TranscriptTail) -> bool {
-        if self.state.generation != 0
-            && self.tail_start == tail.start
-            && self.tail == tail.items
-            && self.state.total == tail.total
-        {
-            return false;
-        }
-        let initialized = self.state.generation != 0;
-        if initialized && tail.total > self.state.total {
-            let mut positions = std::collections::HashMap::new();
-            for (position, item) in self.state.items.iter().enumerate() {
-                for id in item.identity_keys() {
-                    positions.entry(id).or_insert(position as u32);
-                }
-            }
-            let mut shift = None;
-            for (position, item) in tail.items.iter().enumerate() {
-                for id in item.identity_keys() {
-                    if let Some(previous) = positions.get(&id) {
-                        let old = self.state.loaded_start.saturating_add(*previous);
-                        let new = tail.start.saturating_add(position as u32);
-                        if new > old && new - old <= tail.total - self.state.total {
-                            shift = Some(new - old);
-                        }
-                        break;
-                    }
-                }
-                if shift.is_some() {
-                    break;
-                }
-            }
-            if let Some(shift) = shift {
-                self.state.loaded_start = self.state.loaded_start.saturating_add(shift);
-                self.state.request_id = self.state.request_id.wrapping_add(1);
-                self.state.loading = false;
-            }
-        }
-        let compatible = initialized
-            && tail.total >= self.state.total
-            && self.state.loaded_start <= tail.start
-            && tail.start.saturating_sub(self.state.loaded_start) as usize
-                <= self.state.items.len();
-        self.tail.clone_from(&tail.items);
-        self.tail_start = tail.start;
-        if compatible {
-            let keep = tail.start.saturating_sub(self.state.loaded_start) as usize;
-            self.state.items.truncate(keep);
-            self.state.items.extend(tail.items);
-        } else {
-            self.state.generation = self.state.generation.wrapping_add(1).max(1);
-            self.state.request_id = 0;
-            self.state.prepend_revision = 0;
-            self.state.items = tail.items;
-            self.state.loaded_start = tail.start;
-            self.state.loading = false;
-        }
-        self.state.total = tail.total;
-        if self.state.loaded_start == 0 {
-            self.state.loading = false;
-        }
-        self.refresh_activity();
-        true
     }
 }
 

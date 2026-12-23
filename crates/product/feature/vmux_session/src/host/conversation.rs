@@ -9,8 +9,8 @@ use vmux_api::session::{
     RemoteEvent, RemoteSession, RemoteStatus, SessionId,
 };
 
-use super::prompt::{AttachmentPreviewHydration, AttachmentPreviews};
-use super::state::{ChatRuntime, ChatUiStateProjection, ChatUiStateWriting, RepublishChatUiState};
+use super::prompt::AttachmentPreviews;
+use super::state::{ChatRuntime, ChatUiStateProjection, RepublishChatUiState};
 use crate::event::{ChatSnapshot, ChatTranscriptState, PendingApproval};
 
 #[cfg(test)]
@@ -33,7 +33,9 @@ impl Plugin for ChatConversationPlugin {
                 (
                     receive_agents.before(ConversationProjection),
                     fold.before(ConversationProjection),
-                    project_snapshot.in_set(ConversationProjection),
+                    (project_transcript, project_snapshot)
+                        .chain()
+                        .in_set(ConversationProjection),
                     emit_snapshot.after(ConversationProjection),
                 ),
             );
@@ -229,7 +231,7 @@ type ChatProjectionOutput<'w, 's> = Query<
     With<ChatRuntime>,
 >;
 
-type ChangedChatProjection<'w, 's> = Query<
+type ChangedTranscriptProjection<'w, 's> = Query<
     'w,
     's,
     (
@@ -237,9 +239,7 @@ type ChangedChatProjection<'w, 's> = Query<
         &'static Conversation,
         &'static Log,
         &'static LiveTurn,
-        &'static Agents,
         &'static AttachmentPreviews,
-        &'static mut Snapshot,
         &'static mut ConversationTranscript,
         Option<&'static TranscriptSession>,
     ),
@@ -249,8 +249,26 @@ type ChangedChatProjection<'w, 's> = Query<
             Changed<Conversation>,
             Changed<Log>,
             Changed<LiveTurn>,
-            Changed<Agents>,
             Changed<AttachmentPreviews>,
+        )>,
+    ),
+>;
+
+type ChangedSnapshotProjection<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static Conversation,
+        &'static Agents,
+        &'static ConversationTranscript,
+        &'static mut Snapshot,
+    ),
+    (
+        With<ChatRuntime>,
+        Or<(
+            Changed<Conversation>,
+            Changed<Agents>,
+            Changed<ConversationTranscript>,
         )>,
     ),
 >;
@@ -266,31 +284,21 @@ fn emit_snapshot(
     if !refresh && !snapshot.is_changed() && !transcript.is_changed() {
         return;
     }
-    projection.write(&snapshot.0);
-    projection.write(&transcript.state);
+    projection.patches.push(snapshot.0.clone().into());
+    projection.patches.push(transcript.state.clone().into());
 }
 
-fn project_snapshot(
-    mut runtimes: ChangedChatProjection,
+fn project_transcript(
+    mut runtimes: ChangedTranscriptProjection,
     sessions: SessionLookup,
     mut commands: Commands,
 ) {
-    let Ok((
-        runtime,
-        conversation,
-        log,
-        live,
-        agents,
-        previews,
-        mut snapshot,
-        mut transcript,
-        transcript_session,
-    )) = runtimes.single_mut()
+    let Ok((runtime, conversation, log, live, previews, mut transcript, transcript_session)) =
+        runtimes.single_mut()
     else {
         return;
     };
     let Some(session) = conversation.session.as_ref() else {
-        snapshot.0 = ChatSnapshot::default();
         transcript.state = ChatTranscriptState::default();
         if transcript_session.is_some() {
             commands.entity(runtime).remove::<TranscriptSession>();
@@ -298,26 +306,41 @@ fn project_snapshot(
         return;
     };
     let running = matches!(conversation.status, RemoteStatus::Streaming);
-    let mut items = log.chat_items(&live.0, running);
+    let mut messages = Vec::with_capacity(log.events.len() + 1);
+    let mut timestamps = Vec::with_capacity(log.events.len() + 1);
+    for event in &log.events {
+        messages.push(event.message.clone());
+        timestamps.push(event.created_at_ms);
+    }
+    if !live.0.is_empty() {
+        messages.push(ConversationMessage::Assistant {
+            blocks: vec![AssistantBlock::Text(live.0.clone())],
+        });
+        timestamps.push(0);
+    }
+    let mut items = ChatMessages::new(&[], &messages, &timestamps, &[], running)
+        .tail(usize::MAX)
+        .items;
     for item in &mut items {
         let ChatItem::User { attachments, .. } = item else {
             continue;
         };
-        previews.hydrate(attachments);
+        for attachment in attachments {
+            if !attachment.preview_data_url.is_empty() {
+                continue;
+            }
+            let Some(preview) = previews.0.get(&attachment.path) else {
+                continue;
+            };
+            if preview.preview_data_url.is_empty() {
+                continue;
+            }
+            attachment
+                .preview_data_url
+                .clone_from(&preview.preview_data_url);
+        }
     }
     let total = items.len() as u32;
-    let speaker = agents.0.iter().find(|agent| agent.name == session.name);
-    let approval = conversation.approval.as_ref().map(|pending| {
-        PendingApproval::new(pending.call_id.clone(), pending.name.clone(), &pending.args)
-    });
-    let error = match &conversation.status {
-        RemoteStatus::Errored(message) => message.clone(),
-        _ => String::new(),
-    };
-    let (agent_id, agent_icon) = match speaker {
-        Some(agent) => (agent.id.clone(), agent.icon.clone()),
-        None => (session.name.clone(), String::new()),
-    };
     let current_transcript = transcript_session.map(|link| link.0);
     let target_session = sessions.resolve(current_transcript, &session.id);
     let generation = if target_session.is_some() && current_transcript == target_session {
@@ -346,6 +369,28 @@ fn project_snapshot(
         active_tasks,
         ..ChatTranscriptState::default()
     };
+}
+
+fn project_snapshot(mut runtimes: ChangedSnapshotProjection) {
+    let Ok((conversation, agents, transcript, mut snapshot)) = runtimes.single_mut() else {
+        return;
+    };
+    let Some(session) = conversation.session.as_ref() else {
+        snapshot.0 = ChatSnapshot::default();
+        return;
+    };
+    let speaker = agents.0.iter().find(|agent| agent.name == session.name);
+    let approval = conversation.approval.as_ref().map(|pending| {
+        PendingApproval::new(pending.call_id.clone(), pending.name.clone(), &pending.args)
+    });
+    let error = match &conversation.status {
+        RemoteStatus::Errored(message) => message.clone(),
+        _ => String::new(),
+    };
+    let (agent_id, agent_icon) = match speaker {
+        Some(agent) => (agent.id.clone(), agent.icon.clone()),
+        None => (session.name.clone(), String::new()),
+    };
     let mut next = ChatSnapshot {
         status: RemoteStatusLabel(&conversation.status).as_str().to_string(),
         error,
@@ -372,30 +417,6 @@ fn receive_agents(
         if *agents != *update {
             *agents = update.clone();
         }
-    }
-}
-
-pub trait ConversationLogItems {
-    fn chat_items(&self, live_turn: &str, running: bool) -> Vec<ChatItem>;
-}
-
-impl ConversationLogItems for Log {
-    fn chat_items(&self, live_turn: &str, running: bool) -> Vec<ChatItem> {
-        let mut messages = Vec::with_capacity(self.events.len() + 1);
-        let mut timestamps = Vec::with_capacity(self.events.len() + 1);
-        for event in &self.events {
-            messages.push(event.message.clone());
-            timestamps.push(event.created_at_ms);
-        }
-        if !live_turn.is_empty() {
-            messages.push(ConversationMessage::Assistant {
-                blocks: vec![AssistantBlock::Text(live_turn.to_string())],
-            });
-            timestamps.push(0);
-        }
-        ChatMessages::new(&[], &messages, &timestamps, &[], running)
-            .tail(usize::MAX)
-            .items
     }
 }
 

@@ -9,10 +9,10 @@ use super::presentation::ChatPresentation;
 use crate::event::ChatItem;
 use crate::event::{
     CHAT_INITIAL_ITEM_LIMIT, ChatHistoryMoreRequest, ChatSnapshot, ChatViewport,
-    ChatViewportChanged, ChatViewportRange, PendingApproval, QueuedPromptSnapshot,
+    ChatViewportChanged, PendingApproval, QueuedPromptSnapshot,
 };
 #[cfg(test)]
-use crate::host::{ChatHistoryResult, ChatTranscriptProjection};
+use crate::host::ChatTranscriptProjection;
 use crate::host::{
     ChatSynced, HandoffEvent, ImportedConversation, PendingAgentChoice, SessionView, TranscriptTail,
 };
@@ -33,6 +33,8 @@ use vmux_session::{
 use history::HistoryPlugin;
 use push::PushWorld;
 use ready::ReadyPlugin;
+#[cfg(test)]
+pub(crate) use ready::TranscriptTailMerger;
 
 mod collect;
 mod context;
@@ -328,69 +330,66 @@ impl ChatProjection {
         viewport: Option<&ChatViewport>,
         event_ids: &[vmux_api::session::EventId],
     ) -> Self {
-        let durations: &[u32] = turn_meta.map(|m| m.durations.as_slice()).unwrap_or(&[]);
-        let running = matches!(state, RunState::Streaming | RunState::AwaitingApproval);
+        let durations = turn_meta.map_or(&[][..], |m| m.durations.as_slice());
         let messages = ChatMessages::new(
             imported_messages,
             messages,
             message_times,
             durations,
-            running,
+            matches!(state, RunState::Streaming | RunState::AwaitingApproval),
         )
         .with_event_ids(event_ids);
-        let count = messages.item_count();
-        let limit = viewport.map_or(CHAT_INITIAL_ITEM_LIMIT as usize, |v| v.item_limit(count));
+        let min = CHAT_INITIAL_ITEM_LIMIT as usize;
+        let limit = match viewport {
+            Some(v) if !v.following => messages
+                .item_count()
+                .saturating_sub(v.loaded_start as usize)
+                .max(min),
+            _ => min,
+        };
         let page = messages.tail_with_prompt(limit);
-        let error = if matches!(state, RunState::Errored) {
-            run_error.map(|error| error.0.clone()).unwrap_or_default()
-        } else {
-            String::new()
-        };
-        let approval = if matches!(state, RunState::AwaitingApproval) {
-            run_approval.map(|pending| {
-                let args = vmux_api::json::JsonValue::from(pending.args.clone());
-                PendingApproval::new(pending.call_id.clone(), pending.name.clone(), &args)
-            })
-        } else {
-            None
-        };
-        let (agent_name, accent_color) = profile.map_or_else(Default::default, |p| {
-            (p.name.clone(), p.avatar.color.clone())
-        });
-        let default_user = Profile::user();
-        let user = user_profile.unwrap_or(&default_user);
-        let agent_icon = meta.map_or_else(String::new, |m| m.icon.favicon_url().to_string());
-        let transcript_empty = page.items.is_empty();
-        let handoff_message_count = imported.map_or(0, |_| {
-            u32::try_from(ChatMessages::new(imported_messages, &[], &[], &[], false).item_count())
-                .unwrap_or(u32::MAX)
-        });
+        let user = user_profile.cloned().unwrap_or_else(Profile::user);
         let mut snapshot = ChatSnapshot {
             status: state.as_ref().to_string(),
-            error,
-            approval,
+            error: match (state, run_error) {
+                (RunState::Errored, Some(e)) => e.0.clone(),
+                _ => String::new(),
+            },
+            approval: match (state, run_approval) {
+                (RunState::AwaitingApproval, Some(p)) => Some(PendingApproval::new(
+                    p.call_id.clone(),
+                    p.name.clone(),
+                    &vmux_api::json::JsonValue::from(p.args.clone()),
+                )),
+                _ => None,
+            },
             agent_id: agent_id.0.clone(),
-            agent_name,
+            agent_name: profile.map_or_else(String::new, |p| p.name.clone()),
             conversation_title: conversation_title
-                .map(|title| title.0.clone())
-                .filter(|title| !title.trim().is_empty())
+                .map(|t| t.0.clone())
+                .filter(|t| !t.trim().is_empty())
                 .unwrap_or_else(|| fallback_title.to_string()),
             transcript_loading,
-            agent_icon,
-            accent_color,
-            user_name: user.name.clone(),
-            user_initials: user.avatar.initials.clone(),
-            user_color: user.avatar.color.clone(),
+            agent_icon: meta.map_or_else(String::new, |m| m.icon.favicon_url().to_string()),
+            accent_color: profile.map_or_else(String::new, |p| p.avatar.color.clone()),
+            user_name: user.name,
+            user_initials: user.avatar.initials,
+            user_color: user.avatar.color,
             handoff_source: imported.map_or_else(String::new, |i| i.source_agent.clone()),
-            handoff_truncated: imported.is_some_and(|imported| imported.truncated),
-            handoff_message_count,
+            handoff_truncated: imported.is_some_and(|i| i.truncated),
+            handoff_message_count: imported.map_or(0, |_| {
+                u32::try_from(
+                    ChatMessages::new(imported_messages, &[], &[], &[], false).item_count(),
+                )
+                .unwrap_or(u32::MAX)
+            }),
             choice_question: choice.map_or_else(String::new, |c| c.question.clone()),
             choice_options: choice.map_or_else(Vec::new, |c| c.options.clone()),
             queued,
             paused: queue.paused,
             ..Default::default()
         };
-        ChatPresentation::apply(&mut snapshot, transcript_empty);
+        ChatPresentation::apply(&mut snapshot, page.items.is_empty());
         Self {
             snapshot,
             transcript: TranscriptTail {

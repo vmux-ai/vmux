@@ -374,11 +374,14 @@ fn canonical_prepend_preserves_the_visible_items_and_generation() {
     projection.state.items = items.clone();
     projection.tail_start = 464;
     projection.tail = items[464..].to_vec();
-    projection.merge_tail(TranscriptTail {
-        items: items[464..].to_vec(),
-        start: 976,
-        total: 1024,
-    });
+    crate::host::transcript::TranscriptTailMerger::merge(
+        &mut projection,
+        TranscriptTail {
+            items: items[464..].to_vec(),
+            start: 976,
+            total: 1024,
+        },
+    );
     assert_eq!(projection.state.generation, 7);
     assert_eq!(projection.state.items, items);
     assert_eq!(projection.state.loaded_start, 512);

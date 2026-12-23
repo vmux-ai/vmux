@@ -238,7 +238,7 @@ fn ready(
             Some(Route::Session(id)) => content.plans.snapshot(&id.0),
             _ => None,
         };
-        let state = SessionDetailUiState::project(page, &snapshot, &repositories, plan);
+        let state = crate::state::Navigation::detail(page, &snapshot, &repositories, plan);
         commands.trigger(vmux_ecs::UiEvent {
             page: target,
             payload: vmux_api::address::PageAddressPublish {

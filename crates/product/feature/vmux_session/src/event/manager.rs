@@ -110,19 +110,6 @@ pub struct SessionRepositories {
     pub sessions: Vec<SessionRepository>,
 }
 
-pub trait SessionRepositoryLookup {
-    fn find_session(&self, id: &str) -> Option<SessionRepository>;
-}
-
-impl SessionRepositoryLookup for SessionRepositories {
-    fn find_session(&self, id: &str) -> Option<SessionRepository> {
-        self.sessions
-            .iter()
-            .find(|repository| repository.id == id)
-            .cloned()
-    }
-}
-
 #[vmux_api::contract(Default, Eq)]
 pub struct SessionRepository {
     #[serde(default)]

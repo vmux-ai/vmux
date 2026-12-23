@@ -9,7 +9,7 @@ use super::super::session::{
     ChatBranchesProjection, ChatComposerContext, ChatMediaProjection, ChatResumeProjection,
     ChatSnapshotProjection, PendingAgentChoice, SessionViews,
 };
-use crate::event::{ChatComposerMenuKind, ChatListKind, ChatListSelectionState, ChatSelectorState};
+use crate::event::{ChatComposerMenuKind, ChatListKind, ChatSelectorState};
 
 #[derive(Component, Default)]
 pub(crate) struct ChatListSelection {
@@ -21,72 +21,6 @@ pub(crate) struct ChatListSelection {
 
 #[derive(Component, Default)]
 pub(crate) struct ChatSelectorProjection(pub ChatSelectorState);
-
-pub(super) trait ChatListSelecting {
-    fn current(&mut self, list: &ActiveChatList) -> &mut usize;
-
-    fn update(&mut self, list: &ActiveChatList, index: usize);
-
-    fn open_composer_menu(&mut self, kind: ChatComposerMenuKind, index: usize);
-
-    fn close_composer_menu(&mut self);
-
-    fn project(&mut self, list: &ActiveChatList) -> Option<ChatListSelectionState>;
-}
-
-impl ChatListSelecting for ChatListSelection {
-    fn current(&mut self, list: &ActiveChatList) -> &mut usize {
-        if self.kind != Some(list.kind)
-            || self.composer_menu != list.composer_menu
-            || self.identity != list.identity
-        {
-            self.kind = Some(list.kind);
-            self.composer_menu = list.composer_menu;
-            self.identity.clone_from(&list.identity);
-            self.index = list.initial;
-        }
-        self.index = self.index.min(list.len.saturating_sub(1));
-        &mut self.index
-    }
-
-    fn update(&mut self, list: &ActiveChatList, index: usize) {
-        self.kind = Some(list.kind);
-        self.composer_menu = list.composer_menu;
-        self.identity.clone_from(&list.identity);
-        self.index = index.min(list.len.saturating_sub(1));
-    }
-
-    fn open_composer_menu(&mut self, kind: ChatComposerMenuKind, index: usize) {
-        self.kind = Some(ChatListKind::Composer);
-        self.composer_menu = Some(kind);
-        self.identity.clear();
-        self.index = index;
-    }
-
-    fn close_composer_menu(&mut self) {
-        if self.kind == Some(ChatListKind::Composer) {
-            self.kind = None;
-            self.composer_menu = None;
-            self.identity.clear();
-            self.index = 0;
-        }
-    }
-
-    fn project(&mut self, list: &ActiveChatList) -> Option<ChatListSelectionState> {
-        let same_list = self.kind == Some(list.kind)
-            && self.composer_menu == list.composer_menu
-            && self.identity == list.identity;
-        let previous_index = self.index;
-        let index = *self.current(list);
-        if same_list && previous_index == index {
-            return None;
-        }
-        Some(ChatListSelectionState {
-            kind: list.kind,
-            index: index as u32,
-        })
-    }
-}
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct ActiveChatList {

@@ -28,7 +28,10 @@ impl EventMaterializer<'_, '_> {
             return None;
         };
         let boundary = *units.get(before)?;
-        if entity != right || left.checked_add(1) != Some(at) || self.protected.contains(entity) {
+        if entity != right
+            || left.checked_add(1) != Some(at)
+            || self.content.protected.contains(entity)
+        {
             return None;
         }
         let mut crossing = Vec::new();
@@ -44,7 +47,7 @@ impl EventMaterializer<'_, '_> {
             }
         }
         let mapping = {
-            let mut content = self.existing.get_mut(entity).ok()?;
+            let mut content = self.content.existing.get_mut(entity).ok()?;
             let Message::Assistant { blocks } = &mut content.0 else {
                 return None;
             };

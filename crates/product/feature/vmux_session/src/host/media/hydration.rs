@@ -104,28 +104,43 @@ impl AttachmentTasks<'_, '_> {
     }
 }
 
-pub trait ChatAttachmentHydrating {
-    fn state(&self) -> crate::event::ChatAttachments;
-
-    fn hydrate_transcript(&self, state: &mut ChatTranscriptState) -> bool;
-
-    fn hydrate_snapshot(&self, snapshot: &mut ChatSnapshot) -> bool;
-
-    fn hydration_paths(
-        &self,
-        transcript: &ChatTranscriptState,
-        snapshot: &ChatSnapshot,
-    ) -> Vec<String>;
+#[derive(bevy_ecs::system::SystemParam)]
+pub(crate) struct AttachmentHydrator<'w, 's> {
+    pub(crate) attachments: Query<'w, 's, &'static ChatAttachmentProjection>,
+    pub(crate) commands: Commands<'w, 's>,
 }
 
-impl ChatAttachmentHydrating for ChatAttachmentProjection {
-    fn state(&self) -> crate::event::ChatAttachments {
-        crate::event::ChatAttachments {
-            attachments: self.selected.clone(),
+impl AttachmentHydrator<'_, '_> {
+    fn hydrate_list(
+        previews: &std::collections::HashMap<String, ChatAttachment>,
+        text: &str,
+        attachments: &mut Vec<ChatAttachment>,
+    ) -> bool {
+        let previous = attachments.len();
+        vmux_api::prompt_media::PromptMediaPaths::append_videos(text, attachments);
+        let mut changed = previous != attachments.len();
+        for attachment in attachments {
+            let Some(preview) = previews.get(&attachment.path) else {
+                continue;
+            };
+            if attachment.preview_data_url.is_empty() && !preview.preview_data_url.is_empty() {
+                attachment
+                    .preview_data_url
+                    .clone_from(&preview.preview_data_url);
+                changed = true;
+            }
+            if attachment.media_url.is_empty() && !preview.media_url.is_empty() {
+                attachment.media_url.clone_from(&preview.media_url);
+                changed = true;
+            }
         }
+        changed
     }
 
-    fn hydrate_transcript(&self, state: &mut ChatTranscriptState) -> bool {
+    pub(crate) fn hydrate_transcript(
+        projection: &ChatAttachmentProjection,
+        state: &mut ChatTranscriptState,
+    ) -> bool {
         let mut changed = false;
         for item in &mut state.items {
             let ChatItem::User {
@@ -134,64 +149,31 @@ impl ChatAttachmentHydrating for ChatAttachmentProjection {
             else {
                 continue;
             };
-            let previous = attachments.len();
-            vmux_api::prompt_media::PromptMediaPaths::append_videos(text, attachments);
-            changed |= previous != attachments.len();
-            for attachment in attachments {
-                let Some(preview) = self.previews.get(&attachment.path) else {
-                    continue;
-                };
-                if attachment.preview_data_url.is_empty() && !preview.preview_data_url.is_empty() {
-                    attachment
-                        .preview_data_url
-                        .clone_from(&preview.preview_data_url);
-                    changed = true;
-                }
-                if attachment.media_url.is_empty() && !preview.media_url.is_empty() {
-                    attachment.media_url.clone_from(&preview.media_url);
-                    changed = true;
-                }
-            }
+            changed |= Self::hydrate_list(&projection.previews, text, attachments);
         }
         changed
     }
 
-    fn hydrate_snapshot(&self, snapshot: &mut ChatSnapshot) -> bool {
+    pub(crate) fn hydrate_snapshot(
+        projection: &ChatAttachmentProjection,
+        snapshot: &mut ChatSnapshot,
+    ) -> bool {
         let mut changed = false;
         for prompt in &mut snapshot.queued {
-            let previous = prompt.attachments.len();
-            vmux_api::prompt_media::PromptMediaPaths::append_videos(
-                &prompt.text,
-                &mut prompt.attachments,
-            );
-            changed |= previous != prompt.attachments.len();
-            for attachment in &mut prompt.attachments {
-                let Some(preview) = self.previews.get(&attachment.path) else {
-                    continue;
-                };
-                if attachment.preview_data_url.is_empty() && !preview.preview_data_url.is_empty() {
-                    attachment
-                        .preview_data_url
-                        .clone_from(&preview.preview_data_url);
-                    changed = true;
-                }
-                if attachment.media_url.is_empty() && !preview.media_url.is_empty() {
-                    attachment.media_url.clone_from(&preview.media_url);
-                    changed = true;
-                }
-            }
+            changed |=
+                Self::hydrate_list(&projection.previews, &prompt.text, &mut prompt.attachments);
         }
         changed
     }
 
-    fn hydration_paths(
-        &self,
+    pub(crate) fn hydration_paths(
+        projection: &ChatAttachmentProjection,
         transcript: &ChatTranscriptState,
         snapshot: &ChatSnapshot,
     ) -> Vec<String> {
         let mut paths = Vec::new();
         let mut seen = std::collections::HashSet::new();
-        let groups = std::iter::once(self.selected.as_slice())
+        let groups = std::iter::once(projection.selected.as_slice())
             .chain(transcript.items.iter().filter_map(|item| match item {
                 ChatItem::User { attachments, .. } => Some(attachments.as_slice()),
                 _ => None,
@@ -208,8 +190,8 @@ impl ChatAttachmentHydrating for ChatAttachmentProjection {
                     || attachment.mime_type.starts_with("video/"))
                     || !attachment.preview_data_url.is_empty()
                     || !attachment.media_url.is_empty()
-                    || self.resolved.contains(&attachment.path)
-                    || self.pending.contains(&attachment.path)
+                    || projection.resolved.contains(&attachment.path)
+                    || projection.pending.contains(&attachment.path)
                     || !seen.insert(attachment.path.clone())
                 {
                     continue;

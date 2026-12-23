@@ -63,18 +63,7 @@ pub(super) struct DispatchSet;
 pub(super) struct FinishSet;
 
 #[derive(Resource, Default)]
-pub(super) struct Sequence(u32);
-
-pub(super) trait OperationSequencing {
-    fn next_order(&mut self) -> Option<vmux_ecs::Order>;
-}
-
-impl OperationSequencing for Sequence {
-    fn next_order(&mut self) -> Option<vmux_ecs::Order> {
-        self.0 = self.0.checked_add(1)?;
-        Some(vmux_ecs::Order(self.0))
-    }
-}
+pub(super) struct Sequence(pub(super) u32);
 
 #[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct StageReads<'w, 's> {

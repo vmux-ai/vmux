@@ -1,6 +1,4 @@
 use super::*;
-use crate::host::TranscriptPage;
-use crate::host::session::{ChatTranscriptHistory, ChatTranscriptTailMerging};
 use bevy_ecs::system::RunSystemOnce;
 use bevy_time::TimePlugin;
 use vmux_ecs::page::PageReady;
@@ -809,80 +807,6 @@ fn snapshot_uses_the_active_user_profile_avatar() {
     assert_eq!(snapshot.user_name, "Personal");
     assert_eq!(snapshot.user_initials, "P");
     assert_eq!(snapshot.user_color, "#3b82f6");
-}
-
-#[test]
-fn transcript_history_is_validated_and_merged_by_host_state() {
-    let mut world = World::new();
-    let webview = world.spawn_empty().id();
-    let session = world.spawn_empty().id();
-    let mut transcript = ChatTranscriptProjection::default();
-    assert!(transcript.merge_tail(TranscriptTail {
-        items: vec![ChatItem::user("two"), ChatItem::user("three")],
-        start: 2,
-        total: 4,
-    }));
-    let query = transcript
-        .start_history_query(webview, session)
-        .expect("valid history request");
-    let generation = query.generation;
-    assert!(transcript.state.loading);
-    assert!(transcript.finish_history_query(&ChatHistoryResult {
-        webview,
-        generation,
-        request_id: query.request_id,
-        page: Some(TranscriptPage {
-            items: vec![ChatItem::user("zero"), ChatItem::user("one")],
-            start: 0,
-            end: query.before,
-            total: 4,
-        }),
-    }));
-    assert_eq!(transcript.state.loaded_start, 0);
-    assert_eq!(transcript.state.items.len(), 4);
-    assert_eq!(transcript.state.prepend_revision, 1);
-    assert!(!transcript.state.loading);
-}
-
-#[test]
-fn transcript_rejects_stale_generation_and_cursor_results() {
-    let mut world = World::new();
-    let (webview, session) = (world.spawn_empty().id(), world.spawn_empty().id());
-    let mut transcript = ChatTranscriptProjection::default();
-    transcript.merge_tail(TranscriptTail {
-        items: vec![ChatItem::user("two"), ChatItem::user("three")],
-        start: 2,
-        total: 4,
-    });
-    let stale = transcript.start_history_query(webview, session).unwrap();
-    transcript.merge_tail(TranscriptTail {
-        items: vec![ChatItem::user("replacement")],
-        start: 1,
-        total: 2,
-    });
-    let stale_res = ChatHistoryResult {
-        webview,
-        generation: stale.generation,
-        request_id: stale.request_id,
-        page: None,
-    };
-    assert!(!transcript.finish_history_query(&stale_res));
-    let query = transcript.start_history_query(webview, session).unwrap();
-    let wrong_res = ChatHistoryResult {
-        webview,
-        generation: query.generation,
-        request_id: query.request_id,
-        page: Some(TranscriptPage {
-            items: vec![ChatItem::user("wrong")],
-            start: 0,
-            end: query.before.saturating_sub(1),
-            total: 4,
-        }),
-    };
-    assert!(transcript.finish_history_query(&wrong_res));
-    assert_eq!(transcript.state.loaded_start, 1);
-    assert_eq!(transcript.state.items.len(), 1);
-    assert!(!transcript.state.loading);
 }
 
 #[test]

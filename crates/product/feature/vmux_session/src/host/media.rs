@@ -24,9 +24,7 @@ use crate::event::{
     ChatPickFiles, ChatRemoveAttachment,
 };
 #[cfg(test)]
-use crate::event::{
-    ChatAttachment, ChatAttachments, ChatItem, ChatMediaEntry, ChatSnapshot, ChatTranscriptState,
-};
+use crate::event::{ChatAttachment, ChatItem, ChatMediaEntry};
 use vmux_ecs::{Cwd, OperationBundle, OperationState, OperationTarget};
 use vmux_window::dialog::{FilePickRequest, FilePickResult, NativeDialogPlugin, NativeDialogSet};
 
@@ -98,36 +96,6 @@ impl ChatMediaQuery {
     }
 }
 
-trait MediaQueryProjection {
-    fn start_query(&mut self, query: Option<String>) -> Option<(u64, String)>;
-
-    fn finish_query(&mut self, entries: &ChatMediaEntries) -> bool;
-}
-
-impl MediaQueryProjection for ChatMediaProjection {
-    fn start_query(&mut self, query: Option<String>) -> Option<(u64, String)> {
-        self.0.request_id = self.0.request_id.wrapping_add(1).max(1);
-        let Some(query) = query else {
-            self.0.query.clear();
-            self.0.entries.clear();
-            self.0.loading = false;
-            return None;
-        };
-        self.0.query.clone_from(&query);
-        self.0.loading = self.0.entries.is_empty();
-        Some((self.0.request_id, query))
-    }
-
-    fn finish_query(&mut self, entries: &ChatMediaEntries) -> bool {
-        if self.0.request_id != entries.request_id || self.0.query != entries.query {
-            return false;
-        }
-        self.0.entries.clone_from(&entries.entries);
-        self.0.loading = false;
-        true
-    }
-}
-
 fn list_request(
     trigger: On<vmux_ecs::UiEvent<ChatMediaListRequest>>,
     wake: Option<Res<vmux_ecs::JobWake>>,
@@ -172,7 +140,20 @@ fn query(
         return;
     };
     let query = trigger.event().query.clone();
-    let request = projection.start_query(query);
+    projection.0.request_id = projection.0.request_id.wrapping_add(1).max(1);
+    let request = match query {
+        Some(query) => {
+            projection.0.query.clone_from(&query);
+            projection.0.loading = projection.0.entries.is_empty();
+            Some((projection.0.request_id, query))
+        }
+        None => {
+            projection.0.query.clear();
+            projection.0.entries.clear();
+            projection.0.loading = false;
+            None
+        }
+    };
     commands.trigger(
         vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
             webview,
@@ -265,10 +246,13 @@ fn drain_list_tasks(
             continue;
         };
         if let Ok(mut projection) = projections.get_mut(pending.webview) {
-            if !projection.finish_query(&entries) {
+            if projection.0.request_id != entries.request_id || projection.0.query != entries.query
+            {
                 commands.entity(entity).despawn();
                 continue;
             }
+            projection.0.entries.clone_from(&entries.entries);
+            projection.0.loading = false;
             commands.trigger(
                 vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
                     pending.webview,
@@ -315,7 +299,10 @@ fn drain_preview_tasks(
             continue;
         };
         if let Ok(mut projection) = projections.get_mut(pending.webview) {
-            if projection.finish_query(&entries) {
+            if projection.0.request_id == entries.request_id && projection.0.query == entries.query
+            {
+                projection.0.entries.clone_from(&entries.entries);
+                projection.0.loading = false;
                 commands.trigger(
                     vmux_ecs::UiStateWrite::<vmux_session::state::ChatUiState>::from_event(
                         pending.webview,
@@ -333,253 +320,4 @@ fn drain_preview_tasks(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use attachments::ChatAttachmentSelecting;
-    use base64::Engine;
-    use hydration::ChatAttachmentHydrating;
-
-    #[test]
-    fn video_paths_in_user_text_hydrate_without_modifying_the_prompt() {
-        let mut projection = ChatAttachmentProjection::default();
-        let original = r"inspect /tmp/Screen\ Recording.mov";
-        let mut transcript = ChatTranscriptState {
-            items: vec![ChatItem::User {
-                event_id: String::new(),
-                text: original.into(),
-                context: None,
-                attachments: Vec::new(),
-                created_at_ms: 0,
-            }],
-            ..Default::default()
-        };
-        let mut snapshot = ChatSnapshot::default();
-        assert!(projection.hydrate_transcript(&mut transcript));
-        let paths = projection.hydration_paths(&transcript, &snapshot);
-        assert_eq!(paths, vec!["/tmp/Screen Recording.mov"]);
-        projection.start_hydration(&paths);
-        projection.finish_hydration(
-            &paths,
-            &[ChatAttachment {
-                path: paths[0].clone(),
-                mime_type: "video/mp4".into(),
-                media_url: "http://127.0.0.1:12345/video".into(),
-                ..Default::default()
-            }],
-        );
-        assert!(projection.hydrate_transcript(&mut transcript));
-        let ChatItem::User {
-            text, attachments, ..
-        } = &transcript.items[0]
-        else {
-            panic!();
-        };
-        assert_eq!(text, original);
-        assert_eq!(attachments[0].media_url, "http://127.0.0.1:12345/video");
-        assert!(!projection.hydrate_transcript(&mut transcript));
-        projection.hydrate_snapshot(&mut snapshot);
-        assert!(
-            projection
-                .hydration_paths(&transcript, &snapshot)
-                .is_empty()
-        );
-    }
-
-    #[test]
-    fn media_projection_rejects_stale_results() {
-        let mut projection = ChatMediaProjection::default();
-        let stale = projection.start_query(Some("old".into())).unwrap().0;
-        projection.0.entries.push(ChatMediaEntry {
-            path: "/repo/old.rs".into(),
-            name: "old.rs".into(),
-            ..Default::default()
-        });
-        let current = projection.start_query(Some("new".into())).unwrap().0;
-        assert_eq!(projection.0.entries[0].name, "old.rs");
-        assert!(!projection.0.loading);
-        assert!(!projection.finish_query(&ChatMediaEntries {
-            request_id: stale,
-            query: "old".into(),
-            entries: Vec::new(),
-        }));
-        assert!(!projection.0.loading);
-        assert_eq!(projection.0.entries[0].name, "old.rs");
-        assert!(projection.finish_query(&ChatMediaEntries {
-            request_id: current,
-            query: "new".into(),
-            entries: Vec::new(),
-        }));
-        assert!(!projection.0.loading);
-    }
-
-    #[test]
-    fn project_file_query_lists_source_files_for_bare_and_typed_mentions() {
-        let root =
-            std::env::temp_dir().join(format!("vmux-composer-file-query-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(root.join("src")).unwrap();
-        std::fs::create_dir_all(root.join("docs")).unwrap();
-        std::fs::write(root.join("src/main.rs"), "fn main() {}").unwrap();
-        std::fs::write(root.join("docs/readme.md"), "docs").unwrap();
-
-        let all = ComposerFileQuery::new(1, root.clone(), String::new()).run();
-        assert!(all.entries.iter().any(|entry| entry.name == "main.rs"));
-        assert!(all.entries.iter().any(|entry| entry.name == "readme.md"));
-
-        let matched = ComposerFileQuery::new(2, root.clone(), "main".to_string()).run();
-        assert_eq!(matched.entries[0].name, "main.rs");
-        assert_eq!(matched.entries[0].parent, "src");
-        assert_eq!(matched.entries[0].display_path(), "src/main.rs");
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn closing_the_file_selector_clears_its_projection() {
-        let mut projection = ChatMediaProjection::default();
-        projection.start_query(Some(String::new()));
-        assert!(projection.0.loading);
-
-        assert_eq!(projection.start_query(None), None);
-        assert!(!projection.0.loading);
-        assert!(projection.0.query.is_empty());
-        assert!(projection.0.entries.is_empty());
-    }
-
-    #[test]
-    fn attachment_projection_deduplicates_requests_and_hydrates_every_surface() {
-        let image = ChatAttachment {
-            path: "/tmp/image.png".into(),
-            name: "image.png".into(),
-            mime_type: "image/png".into(),
-            size: 4,
-            preview_data_url: String::new(),
-            media_url: String::new(),
-        };
-        let mut projection = ChatAttachmentProjection::default();
-        assert!(projection.merge_selected(&ChatAttachments {
-            attachments: vec![image.clone(), image.clone()],
-        }));
-        let mut transcript = ChatTranscriptState {
-            items: vec![ChatItem::User {
-                event_id: String::new(),
-                text: "inspect".into(),
-                context: None,
-                attachments: vec![image.clone()],
-                created_at_ms: 0,
-            }],
-            ..Default::default()
-        };
-        let mut snapshot = ChatSnapshot {
-            queued: vec![vmux_session::event::QueuedPromptSnapshot {
-                id: 1,
-                text: String::new(),
-                attachments: vec![image.clone()],
-            }],
-            ..Default::default()
-        };
-
-        let paths = projection.hydration_paths(&transcript, &snapshot);
-        assert_eq!(paths, ["/tmp/image.png"]);
-        assert_eq!(projection.start_hydration(&paths).len(), 1);
-        assert!(
-            projection
-                .start_hydration(&["/tmp/image.png".into()])
-                .is_empty()
-        );
-
-        let preview = ChatAttachment {
-            preview_data_url: "data:image/png;base64,cG5n".into(),
-            ..image
-        };
-        assert!(projection.finish_hydration(&paths, std::slice::from_ref(&preview)));
-        assert!(projection.hydrate_transcript(&mut transcript));
-        assert!(projection.hydrate_snapshot(&mut snapshot));
-        assert_eq!(
-            projection.selected[0].preview_data_url,
-            preview.preview_data_url
-        );
-        let ChatItem::User { attachments, .. } = &transcript.items[0] else {
-            panic!("expected user item");
-        };
-        assert_eq!(attachments[0].preview_data_url, preview.preview_data_url);
-        assert_eq!(
-            snapshot.queued[0].attachments[0].preview_data_url,
-            preview.preview_data_url
-        );
-        assert!(
-            projection
-                .hydration_paths(&transcript, &snapshot)
-                .is_empty()
-        );
-    }
-
-    #[test]
-    fn attachment_projection_removes_selected_paths() {
-        let mut projection = ChatAttachmentProjection::default();
-        projection.merge_selected(&ChatAttachments {
-            attachments: vec![ChatAttachment {
-                path: "/tmp/image.png".into(),
-                ..Default::default()
-            }],
-        });
-
-        assert!(projection.remove_selected("/tmp/image.png"));
-        assert!(projection.selected.is_empty());
-        assert!(!projection.remove_selected("/tmp/image.png"));
-    }
-
-    #[test]
-    fn media_query_paths_decode_percent_escapes() {
-        let root = std::env::temp_dir().join(format!(
-            "vmux-composer-percent-query-{}",
-            uuid::Uuid::new_v4()
-        ));
-        std::fs::create_dir_all(root.join("Pictures")).unwrap();
-        std::fs::write(root.join("Pictures/My Image%.png"), "png").unwrap();
-
-        let matched =
-            ComposerFileQuery::new(1, root.clone(), "Pictures/My%20Image%25.png".to_string()).run();
-        assert_eq!(matched.entries.len(), 1);
-        assert_eq!(matched.entries[0].name, "My Image%.png");
-        assert_eq!(matched.entries[0].parent, "Pictures");
-        std::fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn media_thumbnail_is_small_png_data_url() {
-        let path =
-            std::env::temp_dir().join(format!("vmux-media-thumbnail-{}.png", uuid::Uuid::new_v4()));
-        let image = image::RgbaImage::from_pixel(2048, 1024, image::Rgba([20, 40, 60, 255]));
-        image.save(&path).unwrap();
-        let source_size = std::fs::metadata(&path).unwrap().len();
-
-        let data_url = AttachmentMedia(&path).thumbnail_data_url(source_size);
-
-        std::fs::remove_file(path).unwrap();
-        let encoded = data_url.strip_prefix("data:image/png;base64,").unwrap();
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(encoded)
-            .unwrap();
-        let thumbnail = image::load_from_memory(&bytes).unwrap();
-        assert_eq!(
-            thumbnail.width().max(thumbnail.height()),
-            ChatAttachmentTask::THUMBNAIL_MAX_EDGE,
-            "a preview is bounded by the edge the composer and the transcript draw it at"
-        );
-    }
-
-    #[test]
-    fn clipboard_tiff_is_converted_to_png() {
-        let image = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
-            4,
-            3,
-            image::Rgba([20, 40, 60, 255]),
-        ));
-        let mut tiff = std::io::Cursor::new(Vec::new());
-        image.write_to(&mut tiff, image::ImageFormat::Tiff).unwrap();
-
-        let png = Vec::try_from(ClipboardTiff(&tiff.into_inner())).unwrap();
-        let decoded = image::load_from_memory_with_format(&png, image::ImageFormat::Png).unwrap();
-
-        assert_eq!((decoded.width(), decoded.height()), (4, 3));
-    }
-}
+mod tests;

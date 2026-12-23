@@ -64,38 +64,6 @@ impl Default for Draft {
     }
 }
 
-pub(super) trait OnboardingDraftOps {
-    fn record_reply(&mut self, label_key: &str, value: &str);
-
-    fn title_text(&self, catalog: &Catalog) -> String;
-}
-
-impl OnboardingDraftOps for Draft {
-    fn record_reply(&mut self, label_key: &str, value: &str) {
-        if self.replies.len() == 64 {
-            self.replies.remove(0);
-        }
-        self.replies.push(SetupReply {
-            label_key: label_key.to_string(),
-            value: value.to_string(),
-        });
-        self.dirty = true;
-    }
-
-    fn title_text(&self, catalog: &Catalog) -> String {
-        match catalog.0.iter().find(|agent| agent.id == self.agent_id) {
-            Some(agent) if self.setup_started => vmux_ui::i18n::translate_with(
-                "onboarding-setup-agent",
-                &[(
-                    "agent",
-                    vmux_ui::i18n::TranslationValue::String(&agent.name),
-                )],
-            ),
-            _ => vmux_ui::i18n::translate("onboarding-setup"),
-        }
-    }
-}
-
 #[derive(Component)]
 pub(super) struct Entered;
 

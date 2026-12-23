@@ -8,7 +8,7 @@ use vmux_session::{AgentConversationTitle, QueuedPrompts, RunState, SessionId};
 #[cfg(host)]
 use crate::event::{ChatCancel, ChatCancelQueuedPrompt, ChatEscape, ChatStop, ChatSubmit};
 #[cfg(host)]
-use crate::host::composer::{ComposerEditing, ComposerState};
+use crate::host::composer::ComposerState;
 #[cfg(host)]
 use crate::host::session::{ChatAttachmentProjection, SessionView};
 
@@ -236,7 +236,7 @@ fn owned_conversation_rejects_submit_without_spending_the_draft_or_attachments()
         .world_mut()
         .get_mut::<ComposerState>(fixture.webview)
         .unwrap()
-        .update_draft("keep this draft");
+        .draft = "keep this draft".into();
     fixture
         .app
         .world_mut()
@@ -273,7 +273,7 @@ fn owned_conversation_rejects_submit_without_spending_the_draft_or_attachments()
             .world()
             .get::<ComposerState>(fixture.webview)
             .unwrap()
-            .draft(),
+            .draft,
         "keep this draft"
     );
     assert_eq!(
@@ -391,7 +391,7 @@ fn idle_escape_clears_the_host_owned_composer_draft() {
         .world_mut()
         .get_mut::<ComposerState>(fixture.webview)
         .unwrap()
-        .apply_effect("draft", false);
+        .draft = "draft".into();
     fixture.app.world_mut().trigger(vmux_ecs::UiEvent {
         page: fixture.webview,
         payload: ChatEscape,
@@ -403,7 +403,7 @@ fn idle_escape_clears_the_host_owned_composer_draft() {
             .world()
             .get::<ComposerState>(fixture.webview)
             .unwrap()
-            .draft(),
+            .draft,
         ""
     );
     assert!(
@@ -446,16 +446,13 @@ fn credential_recovery_survives_view_replacement_and_preserves_new_user_input() 
     });
     app.update();
     assert_eq!(
-        app.world().get::<ComposerState>(old_view).unwrap().draft(),
+        app.world().get::<ComposerState>(old_view).unwrap().draft,
         "Explain the failing build"
     );
     let replacement = app.world_mut().spawn((ChildOf(stack), SessionView)).id();
     app.update();
     assert_eq!(
-        app.world()
-            .get::<ComposerState>(replacement)
-            .unwrap()
-            .draft(),
+        app.world().get::<ComposerState>(replacement).unwrap().draft,
         "Explain the failing build"
     );
     app.world_mut().trigger(vmux_ecs::UiEvent {
@@ -467,10 +464,7 @@ fn credential_recovery_survives_view_replacement_and_preserves_new_user_input() 
     app.world_mut().flush();
     app.update();
     assert_eq!(
-        app.world()
-            .get::<ComposerState>(replacement)
-            .unwrap()
-            .draft(),
+        app.world().get::<ComposerState>(replacement).unwrap().draft,
         "Keep this newer request"
     );
     let another_view = app.world_mut().spawn((ChildOf(stack), SessionView)).id();
@@ -479,7 +473,7 @@ fn credential_recovery_survives_view_replacement_and_preserves_new_user_input() 
         app.world()
             .get::<ComposerState>(another_view)
             .unwrap()
-            .draft()
+            .draft
             .is_empty()
     );
 }
@@ -587,7 +581,7 @@ fn standard_stop_cancel_and_escape_route_to_setup_interruption_without_flushing_
             app.world_mut()
                 .get_mut::<ComposerState>(view)
                 .unwrap()
-                .apply_effect("Preserve this draft", false);
+                .draft = "Preserve this draft".into();
             match request {
                 0 => app.world_mut().trigger(vmux_ecs::UiEvent {
                     page: view,
@@ -617,7 +611,7 @@ fn standard_stop_cancel_and_escape_route_to_setup_interruption_without_flushing_
                 "Preserve this real work request"
             );
             assert_eq!(
-                app.world().get::<ComposerState>(view).unwrap().draft(),
+                app.world().get::<ComposerState>(view).unwrap().draft,
                 "Preserve this draft"
             );
         }

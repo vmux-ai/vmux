@@ -9,7 +9,6 @@ use bevy_ecs::system::SystemParam;
 use vmux_api::session::{AssistantBlock, Message};
 use vmux_ecs::{CreatedAt, EntityTarget, Order};
 
-use crate::conversation::EventOrdering;
 use crate::{
     ConversationEvent, EventIdentity, MessageContent, ProviderKind, ProviderSessionId,
     ProviderSessionKey, Session, SessionId, TranscriptReadySet,
@@ -246,7 +245,10 @@ impl Versions<'_, '_> {
                 let Ok((identity, _, _, order)) = self.events.get(child) else {
                     continue;
                 };
-                let key = (identity.order(order), position, child);
+                let ord = order.map_or((true, identity.sequence), |order| {
+                    (false, u64::from(order.0))
+                });
+                let key = (ord, position, child);
                 if selected.len() < 512 {
                     selected.push(Reverse(key));
                     continue;
@@ -257,18 +259,14 @@ impl Versions<'_, '_> {
                 }
             }
         }
-        let mut ordered = Vec::with_capacity(selected.len());
-        for Reverse(entry) in selected {
-            ordered.push(entry);
-        }
+        let mut ordered: Vec<_> = selected.into_iter().map(|Reverse(entry)| entry).collect();
         ordered.sort_by_key(|(sequence, position, _)| (*sequence, *position));
-        let mut messages = Vec::with_capacity(ordered.len());
-        for (_, _, entity) in ordered {
-            if let Ok((_, content, _, _)) = self.events.get(entity) {
-                messages.push(content.0.clone());
-            }
-        }
-        messages
+        ordered
+            .into_iter()
+            .filter_map(|(_, _, entity)| {
+                self.events.get(entity).ok().map(|(_, c, _, _)| c.0.clone())
+            })
+            .collect()
     }
 
     fn units(messages: &[Message]) -> Vec<Message> {

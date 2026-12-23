@@ -17,7 +17,7 @@ impl EventMaterializer<'_, '_> {
         for (entity, source, target) in bindings.iter() {
             if source.is_none_or(|slot| slot < length)
                 || self.imported.get(*entity).is_err()
-                || self.protected.get(*entity).is_ok()
+                || self.content.protected.get(*entity).is_ok()
             {
                 continue;
             }
@@ -44,7 +44,7 @@ impl EventMaterializer<'_, '_> {
             }
         }
         for (entity, removed) in removed {
-            let Ok(content) = self.existing.get(entity) else {
+            let Ok(content) = self.content.existing.get(entity) else {
                 continue;
             };
             let Message::Assistant { blocks } = &content.0 else {
@@ -64,7 +64,7 @@ impl EventMaterializer<'_, '_> {
                 self.visibility(entity, true);
                 continue;
             }
-            if let Ok(mut content) = self.existing.get_mut(entity) {
+            if let Ok(mut content) = self.content.existing.get_mut(entity) {
                 content.0 = Message::Assistant { blocks: next };
             }
             self.remap(index, entity, &mapping);

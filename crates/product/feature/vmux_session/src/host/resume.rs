@@ -395,16 +395,27 @@ fn query(
     let Ok(mut projection) = projections.get_mut(webview) else {
         return;
     };
-    let Some(request_id) = super::session::ChatResumeQuerying::start(
-        &mut *projection,
-        request.active,
-        request.query.clone(),
-    ) else {
+    if projection.0.active == request.active && projection.0.query == request.query {
         return;
-    };
+    }
+    projection.0.request_id = projection.0.request_id.wrapping_add(1).max(1);
+    projection.0.active = request.active;
+    projection.0.query.clone_from(&request.query);
+    projection.0.sessions.clear();
+    projection.0.rows.clear();
+    projection.0.total = 0;
+    projection.0.loading = request.active;
     if request.active {
-        let response = catalog.page(request_id, &request.query, 0);
-        super::session::ChatResumeQuerying::finish(&mut *projection, &response);
+        let response = catalog.page(projection.0.request_id, &request.query, 0);
+        if projection.0.request_id == response.request_id
+            && projection.0.query == response.query
+            && projection.0.active
+        {
+            projection.0.sessions.clone_from(&response.sessions);
+            projection.0.rows = super::command_bar::ResumeRows::project(&response.sessions);
+            projection.0.total = response.total;
+            projection.0.loading = false;
+        }
     }
     commands.trigger(UiStateWrite::<ChatUiState>::from_event(
         webview,

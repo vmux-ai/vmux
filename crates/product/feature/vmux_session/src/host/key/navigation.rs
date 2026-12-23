@@ -3,18 +3,16 @@ use bevy_ecs::prelude::*;
 use vmux_command::CommandDispatch;
 use vmux_ui::prompt_recall::PromptHistoryDirection;
 
-use super::super::composer::{ComposerChanged, ComposerEditing, ComposerState};
-use super::super::session::{
-    ChatSnapshotProjection, ChatTranscriptHistory, ChatTranscriptProjection, SessionView,
-};
+use super::super::composer::{ComposerEditor, ComposerState};
+use super::super::session::{ChatSnapshotProjection, ChatTranscriptProjection, SessionView};
 use super::types::{
     ActiveComposerMenu, ChatHistoryNewerBinding, ChatHistoryOlderBinding, ChatListNextBinding,
-    ChatListPreviousBinding, ChatListSelecting, ChatListSelection, ChatLists,
+    ChatListPreviousBinding, ChatListSelection, ChatLists,
 };
 use crate::event::{
     ChatBranchesRequest, ChatComposerMenuKind, ChatComposerMenuRequest, ChatComposerMenuState,
-    ChatGoToBranch, ChatListSelectionChanged, ChatListSelectionState, ChatSelectWorkspace,
-    SelectMode, SetAgentEffort,
+    ChatGoToBranch, ChatItem, ChatListKind, ChatListSelectionChanged, ChatListSelectionState,
+    ChatSelectWorkspace, SelectMode, SetAgentEffort,
 };
 
 pub(super) struct NavigationPlugin;
@@ -149,7 +147,7 @@ fn move_list(
     let Ok(composer) = composers.get(caller) else {
         return;
     };
-    let Some(list) = lists.active(caller, composer.draft()) else {
+    let Some(list) = lists.active(caller, &composer.draft) else {
         return;
     };
     let Ok(mut selection) = selections.get_mut(caller) else {
@@ -157,24 +155,33 @@ fn move_list(
     };
     let kind = list.kind;
     let len = list.len;
-    let selected = selection.current(&list);
+    if selection.kind != Some(list.kind)
+        || selection.composer_menu != list.composer_menu
+        || selection.identity != list.identity
+    {
+        selection.kind = Some(list.kind);
+        selection.composer_menu = list.composer_menu;
+        selection.identity.clone_from(&list.identity);
+        selection.index = list.initial;
+    }
+    selection.index = selection.index.min(len.saturating_sub(1));
     if len == 0 {
-        *selected = 0;
+        selection.index = 0;
     } else if next {
-        *selected = (*selected + 1) % len;
+        selection.index = (selection.index + 1) % len;
     } else {
-        *selected = (*selected + len - 1) % len;
+        selection.index = (selection.index + len - 1) % len;
     }
     commands.trigger(
         vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(
             caller,
             &ChatListSelectionState {
                 kind,
-                index: *selected as u32,
+                index: selection.index as u32,
             },
         ),
     );
-    if let Some(menu) = list.composer_menu(*selected) {
+    if let Some(menu) = list.composer_menu(selection.index) {
         commands.entity(caller).insert(menu);
         commands.trigger(
             vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(
@@ -199,13 +206,16 @@ fn select_list(
     let Ok(composer) = composers.get(webview) else {
         return;
     };
-    let Some(list) = lists.active(webview, composer.draft()) else {
+    let Some(list) = lists.active(webview, &composer.draft) else {
         return;
     };
     let Ok(mut selection) = selections.get_mut(webview) else {
         return;
     };
-    selection.update(&list, trigger.event().payload.index as usize);
+    selection.kind = Some(list.kind);
+    selection.composer_menu = list.composer_menu;
+    selection.identity.clone_from(&list.identity);
+    selection.index = (trigger.event().payload.index as usize).min(list.len.saturating_sub(1));
     commands.trigger(
         vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(
             webview,
@@ -233,8 +243,8 @@ fn composer_menu(
     trigger: On<vmux_ecs::UiEvent<ChatComposerMenuRequest>>,
     mut menus: Query<&mut ActiveComposerMenu>,
     mut selections: Query<&mut ChatListSelection>,
-    mut composers: Query<&mut ComposerState, With<SessionView>>,
-    mut commands: Commands,
+    views: Query<(), With<SessionView>>,
+    mut editor: ComposerEditor,
 ) {
     let webview = trigger.event().page;
     let Ok(mut menu) = menus.get_mut(webview) else {
@@ -248,20 +258,25 @@ fn composer_menu(
     menu.index = trigger.event().payload.index as usize;
     if let Ok(mut selection) = selections.get_mut(webview) {
         match menu.menu {
-            Some(kind) => selection.open_composer_menu(kind, menu.index),
-            None => selection.close_composer_menu(),
+            Some(kind) => {
+                selection.kind = Some(ChatListKind::Composer);
+                selection.composer_menu = Some(kind);
+                selection.identity.clear();
+                selection.index = menu.index;
+            }
+            None if selection.kind == Some(ChatListKind::Composer) => {
+                selection.kind = None;
+                selection.composer_menu = None;
+                selection.identity.clear();
+                selection.index = 0;
+            }
+            None => {}
         }
     }
-    if menu.menu.is_some()
-        && let Ok(mut composer) = composers.get_mut(webview)
-        && let Some(effect) = composer.dismiss_selector()
-    {
-        commands.trigger(
-            vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(webview, &effect),
-        );
-        commands.trigger(ComposerChanged::new(webview));
+    if menu.menu.is_some() && views.contains(webview) {
+        editor.dismiss_selector(webview);
     }
-    commands.trigger(
+    editor.commands.trigger(
         vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(
             webview,
             &ChatComposerMenuState {
@@ -271,7 +286,7 @@ fn composer_menu(
         ),
     );
     if menu.menu == Some(ChatComposerMenuKind::Branch) {
-        commands.trigger(vmux_ecs::UiEvent {
+        editor.commands.trigger(vmux_ecs::UiEvent {
             page: webview,
             payload: ChatBranchesRequest,
         });
@@ -282,15 +297,8 @@ fn move_history(
     trigger: On<CommandDispatch>,
     older: Query<(), With<ChatHistoryOlderBinding>>,
     newer: Query<(), With<ChatHistoryNewerBinding>>,
-    mut views: Query<
-        (
-            &mut ComposerState,
-            &ChatTranscriptProjection,
-            &ChatSnapshotProjection,
-        ),
-        With<SessionView>,
-    >,
-    mut commands: Commands,
+    views: Query<(&ChatTranscriptProjection, &ChatSnapshotProjection), With<SessionView>>,
+    mut editor: ComposerEditor,
 ) {
     let command = trigger.event().command;
     let direction = if older.contains(command) {
@@ -301,12 +309,22 @@ fn move_history(
         return;
     };
     let caller = trigger.event().invocation.caller;
-    let Ok((mut composer, transcript, snapshot)) = views.get_mut(caller) else {
+    let Ok((transcript, snapshot)) = views.get(caller) else {
         return;
     };
-    let history = transcript.prompt_history(snapshot);
-    let effect = composer.recall_history(&history, direction);
-    commands
-        .trigger(vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(caller, &effect));
-    commands.trigger(ComposerChanged::new(caller));
+    let mut history = Vec::new();
+    for item in &transcript.state.items {
+        let ChatItem::User { text, .. } = item else {
+            continue;
+        };
+        if !text.trim().is_empty() {
+            history.push(text.clone());
+        }
+    }
+    for prompt in &snapshot.0.queued {
+        if !prompt.text.trim().is_empty() {
+            history.push(prompt.text.clone());
+        }
+    }
+    editor.recall_history(caller, &history, direction);
 }

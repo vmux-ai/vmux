@@ -4,7 +4,7 @@ use vmux_api::session::{ConversationEvent as SerializedEvent, EventId, MemberId,
 use super::index::EventIndex;
 use super::materializer::EventMaterializer;
 use super::types::MaterializationSource;
-use super::{MessageDelivery, MessageSlots};
+use super::{EventContent, MessageDelivery};
 use crate::history::Read;
 
 impl EventMaterializer<'_, '_> {
@@ -53,7 +53,7 @@ impl EventMaterializer<'_, '_> {
         );
         let entity = index.events[&(session, id)];
         let mut bindings = Vec::new();
-        for slot in message.slots() {
+        for slot in EventContent::slots(message) {
             bindings.push((entity, slot, slot));
         }
         bindings

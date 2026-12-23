@@ -15,10 +15,9 @@ pub use manager::{
     ManagerCategorySelected, ManagerDateFilterAdded, ManagerFilterAdded, ManagerFilterRemoved,
     ManagerModeChanged, ManagerQueryChanged, ManagerSelectionChanged, ManagerSelectionCleared,
     ManagerWithinFilterAdded, ProviderSessionTarget, SessionDirectorySelection,
-    SessionRepositories, SessionRepository, SessionRepositoryLookup, SessionsArchive,
-    SessionsChooseDirectory, SessionsCleanup, SessionsCompare, SessionsCreate,
-    SessionsDescriptionUpdate, SessionsOpen, SessionsRename, SessionsRestoreDeleted,
-    SessionsStageChange,
+    SessionRepositories, SessionRepository, SessionsArchive, SessionsChooseDirectory,
+    SessionsCleanup, SessionsCompare, SessionsCreate, SessionsDescriptionUpdate, SessionsOpen,
+    SessionsRename, SessionsRestoreDeleted, SessionsStageChange,
 };
 pub use vmux_api::chat::{
     ChatBlock, ChatItem, ChatPlanStep, ChatSubagent, ChatTurn, WORKING_VERB_IDS,
@@ -49,21 +48,6 @@ pub struct ChatViewport {
     pub top: i32,
     pub loaded_start: u32,
     pub following: bool,
-}
-
-pub trait ChatViewportRange {
-    fn item_limit(&self, total: usize) -> usize;
-}
-
-impl ChatViewportRange for ChatViewport {
-    fn item_limit(&self, total: usize) -> usize {
-        if self.following {
-            return CHAT_INITIAL_ITEM_LIMIT as usize;
-        }
-        total
-            .saturating_sub(self.loaded_start as usize)
-            .max(CHAT_INITIAL_ITEM_LIMIT as usize)
-    }
 }
 
 #[vmux_api::ui_event]

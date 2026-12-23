@@ -5,12 +5,15 @@ use vmux_session::{AgentTurnMeta, Route, RunState, Session, SessionId, Transcrip
 
 use super::super::group::ChatMessages;
 use super::HistorySet;
-use crate::event::{ChatHistoryMoreRequest, ChatViewport, ChatViewportChanged};
-use crate::host::media::hydration::ChatAttachmentHydrating;
-use crate::host::session::ChatTranscriptHistory;
+use crate::event::{
+    CHAT_HISTORY_MAX_PAGE_SIZE, CHAT_HISTORY_PAGE_SIZE, ChatHistoryMoreRequest, ChatViewport,
+    ChatViewportChanged,
+};
+use crate::host::media::hydration::AttachmentHydrator;
+use crate::host::projection::ChatTurnProjection;
 use crate::host::{
-    ChatAttachmentHydrationRequest, ChatAttachmentProjection, ChatHistoryQuery, ChatHistoryResult,
-    ChatSnapshotProjection, ChatTranscriptProjection, HandoffMessages, SessionView, TranscriptPage,
+    ChatAttachmentHydrationRequest, ChatHistoryQuery, ChatHistoryResult, ChatSnapshotProjection,
+    ChatTranscriptProjection, HandoffMessages, SessionView, TranscriptPage,
 };
 
 pub(super) struct HistoryPlugin;
@@ -88,10 +91,19 @@ fn request_more(
         }
         return;
     }
-    let Some(query) = transcript.start_history_query(webview, session) else {
+    if transcript.state.loading {
         return;
-    };
-    commands.spawn(query);
+    }
+    transcript.state.request_id = transcript.state.request_id.wrapping_add(1).max(1);
+    transcript.state.loading = true;
+    commands.spawn(ChatHistoryQuery {
+        webview,
+        session,
+        generation: transcript.state.generation,
+        request_id: transcript.state.request_id,
+        before: transcript.state.loaded_start,
+        limit: CHAT_HISTORY_PAGE_SIZE.min(CHAT_HISTORY_MAX_PAGE_SIZE),
+    });
     commands.trigger(
         vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(webview, &transcript.state),
     );
@@ -185,38 +197,210 @@ fn resolve_queries(
 
 fn apply_results(
     results: Query<(Entity, &ChatHistoryResult)>,
-    mut views: Query<
-        (
-            &mut ChatTranscriptProjection,
-            &ChatSnapshotProjection,
-            &ChatAttachmentProjection,
-        ),
-        With<SessionView>,
-    >,
-    mut commands: Commands,
+    mut views: Query<(&mut ChatTranscriptProjection, &ChatSnapshotProjection), With<SessionView>>,
+    mut hydrator: AttachmentHydrator,
 ) {
     for (entity, result) in &results {
-        let Ok((mut transcript, snapshot, attachments)) = views.get_mut(result.webview) else {
-            commands.entity(entity).despawn();
+        let Ok((mut transcript, snapshot)) = views.get_mut(result.webview) else {
+            hydrator.commands.entity(entity).despawn();
             continue;
         };
-        let mut changed = transcript.finish_history_query(result);
-        changed |= attachments.hydrate_transcript(&mut transcript.state);
-        commands.entity(entity).despawn();
+        let Ok(attachments) = hydrator.attachments.get(result.webview) else {
+            hydrator.commands.entity(entity).despawn();
+            continue;
+        };
+        let mut changed = false;
+        if result.generation == transcript.state.generation
+            && result.request_id == transcript.state.request_id
+            && transcript.state.loading
+        {
+            transcript.state.loading = false;
+            changed = true;
+            if let Some(page) = result.page.as_ref()
+                && page.end == transcript.state.loaded_start
+                && page.start <= page.end
+                && page.end <= page.total
+            {
+                transcript
+                    .state
+                    .items
+                    .splice(0..0, page.items.iter().cloned());
+                transcript.state.loaded_start = page.start;
+                transcript.state.total = transcript.state.total.max(page.total);
+                transcript.state.prepend_revision =
+                    transcript.state.prepend_revision.wrapping_add(1).max(1);
+                let (subagents, tasks) =
+                    ChatTurnProjection::activity_counts(&transcript.state.items);
+                transcript.state.active_subagents = subagents;
+                transcript.state.active_tasks = tasks;
+            }
+        }
+        changed |= AttachmentHydrator::hydrate_transcript(attachments, &mut transcript.state);
+        hydrator.commands.entity(entity).despawn();
         if changed {
-            commands.trigger(
+            hydrator.commands.trigger(
                 vmux_ecs::UiStateWrite::<crate::state::ChatUiState>::from_event(
                     result.webview,
                     &transcript.state,
                 ),
             );
         }
-        let paths = attachments.hydration_paths(&transcript.state, &snapshot.0);
+        let paths =
+            AttachmentHydrator::hydration_paths(attachments, &transcript.state, &snapshot.0);
         if !paths.is_empty() {
-            commands.trigger(ChatAttachmentHydrationRequest {
+            hydrator.commands.trigger(ChatAttachmentHydrationRequest {
                 webview: result.webview,
                 paths,
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::TranscriptPlugin;
+    use super::super::ready::TranscriptTailMerger;
+    use super::*;
+    use crate::event::ChatItem;
+    use crate::host::TranscriptTail;
+    use bevy_time::TimePlugin;
+    use vmux_ecs::{EntityTarget, UiEvent};
+
+    fn history_test_app() -> (App, Entity) {
+        let mut app = App::new();
+        app.add_plugins((TimePlugin, TranscriptPlugin))
+            .add_message::<vmux_session::ConversationHistoryMoreRequest>();
+        let session = app.world_mut().spawn((Session, SessionId::from("s"))).id();
+        let stack = app
+            .world_mut()
+            .spawn(EntityTarget::<Session>::new(session))
+            .id();
+        let webview = app.world_mut().spawn((ChildOf(stack), SessionView)).id();
+        (app, webview)
+    }
+
+    fn take_history_query(app: &mut App, webview: Entity) -> (u64, u64, u32) {
+        app.world_mut().trigger(UiEvent {
+            page: webview,
+            payload: ChatHistoryMoreRequest,
+        });
+        app.world_mut().flush();
+        let (e, generation, req, before) = app
+            .world_mut()
+            .query::<(Entity, &ChatHistoryQuery)>()
+            .iter(app.world())
+            .next()
+            .map(|(e, q)| (e, q.generation, q.request_id, q.before))
+            .expect("valid history request");
+        app.world_mut().despawn(e);
+        (generation, req, before)
+    }
+
+    fn merge_tail(
+        app: &mut App,
+        webview: Entity,
+        items: Vec<ChatItem>,
+        start: u32,
+        total: u32,
+    ) -> bool {
+        let mut t = app
+            .world_mut()
+            .get_mut::<ChatTranscriptProjection>(webview)
+            .unwrap();
+        TranscriptTailMerger::merge(
+            &mut t,
+            TranscriptTail {
+                items,
+                start,
+                total,
+            },
+        )
+    }
+
+    #[test]
+    fn transcript_history_is_validated_and_merged_by_host_state() {
+        let (mut app, webview) = history_test_app();
+        assert!(merge_tail(
+            &mut app,
+            webview,
+            vec![ChatItem::user("two"), ChatItem::user("three")],
+            2,
+            4
+        ));
+        let (generation, request_id, before) = take_history_query(&mut app, webview);
+        assert!(
+            app.world()
+                .get::<ChatTranscriptProjection>(webview)
+                .unwrap()
+                .state
+                .loading
+        );
+        app.world_mut().spawn(ChatHistoryResult {
+            webview,
+            generation,
+            request_id,
+            page: Some(TranscriptPage {
+                items: vec![ChatItem::user("zero"), ChatItem::user("one")],
+                start: 0,
+                end: before,
+                total: 4,
+            }),
+        });
+        app.update();
+        let state = &app
+            .world()
+            .get::<ChatTranscriptProjection>(webview)
+            .unwrap()
+            .state;
+        assert_eq!(
+            (
+                state.loaded_start,
+                state.items.len(),
+                state.prepend_revision
+            ),
+            (0, 4, 1)
+        );
+        assert!(!state.loading);
+    }
+
+    #[test]
+    fn transcript_rejects_stale_generation_and_cursor_results() {
+        let (mut app, webview) = history_test_app();
+        merge_tail(
+            &mut app,
+            webview,
+            vec![ChatItem::user("two"), ChatItem::user("three")],
+            2,
+            4,
+        );
+        let (stale_gen, stale_req, _) = take_history_query(&mut app, webview);
+        merge_tail(&mut app, webview, vec![ChatItem::user("replacement")], 1, 2);
+        app.world_mut().spawn(ChatHistoryResult {
+            webview,
+            generation: stale_gen,
+            request_id: stale_req,
+            page: None,
+        });
+        app.update();
+        let (generation, request_id, before) = take_history_query(&mut app, webview);
+        app.world_mut().spawn(ChatHistoryResult {
+            webview,
+            generation,
+            request_id,
+            page: Some(TranscriptPage {
+                items: vec![ChatItem::user("wrong")],
+                start: 0,
+                end: before.saturating_sub(1),
+                total: 4,
+            }),
+        });
+        app.update();
+        let state = &app
+            .world()
+            .get::<ChatTranscriptProjection>(webview)
+            .unwrap()
+            .state;
+        assert_eq!((state.loaded_start, state.items.len()), (1, 1));
+        assert!(!state.loading);
     }
 }

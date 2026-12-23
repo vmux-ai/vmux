@@ -48,7 +48,7 @@ impl EventMaterializer<'_, '_> {
         };
         let slots = index.units.entry(session).or_default();
         slots.retain(|(current, _)| *current != entity);
-        let length = match self.existing.get(entity).map(|content| &content.0) {
+        let length = match self.content.existing.get(entity).map(|content| &content.0) {
             Ok(Message::Assistant { blocks }) => blocks.len(),
             _ => 0,
         };
