@@ -5,7 +5,7 @@ use std::{cell::RefCell, future::Future, rc::Rc};
 use vmux_api::BinEvent;
 use vmux_ecs::event::NoteBlock;
 use vmux_ui::hooks::EventListenerError;
-use vmux_ui::transport::{BytesListener, HostScope, PageHost, TextOffsetAnswer};
+use vmux_ui::transport::{BytesListener, HostBinding, PageHost, TextOffsetAnswer};
 
 impl NoteCursor {
     fn block(start_line: u32, end_line: u32) -> NoteBlock {
@@ -120,8 +120,8 @@ fn ClickableNote() -> Element {
 fn one_click_measures_the_rendered_block_before_activating_the_note() {
     dioxus::html::set_event_converter(Box::new(dioxus::html::SerializedHtmlEventConverter));
     let host = Rc::new(PointerHost::default());
-    let _host = HostScope::enter(host.clone());
     let mut dom = VirtualDom::new(ClickableNote);
+    dom.provide_root_context(HostBinding(host.clone()));
     let initial = dom.rebuild_to_vec();
     let target = initial
         .edits
@@ -155,9 +155,9 @@ fn one_click_measures_the_rendered_block_before_activating_the_note() {
 #[test]
 fn a_retained_note_pointer_handler_cannot_activate_a_replaced_document() {
     let host = Rc::new(PointerHost::default());
-    let _host = HostScope::enter(host.clone());
     let captured = Rc::new(RefCell::new(None::<NoteCursor>));
     let mut dom = VirtualDom::new(ClickableNote);
+    dom.provide_root_context(HostBinding(host.clone()));
     dom.provide_root_context(captured.clone());
     dom.rebuild_to_vec();
     dom.render_immediate_to_vec();
@@ -265,8 +265,8 @@ fn EditingList() -> Element {
 fn clicking_another_list_item_uses_its_rendered_text_before_the_edit_overlay_exists() {
     dioxus::html::set_event_converter(Box::new(dioxus::html::SerializedHtmlEventConverter));
     let host = Rc::new(PointerHost::default());
-    let _host = HostScope::enter(host.clone());
     let mut dom = VirtualDom::new(EditingList);
+    dom.provide_root_context(HostBinding(host.clone()));
     let initial = dom.rebuild_to_vec();
     let mut identifiers = HashMap::new();
     for edit in &initial.edits {

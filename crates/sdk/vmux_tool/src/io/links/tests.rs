@@ -405,12 +405,19 @@ fn replacement_between_identity_capture_and_native_take_is_restored_without_dele
         unlink.boundary.clone(),
     )
     .unwrap();
-    let parent = pair.parent(false, &unlink.receipt).unwrap();
+    let parent = pair
+        .parent(false, &unlink.receipt, &CancelToken::none())
+        .unwrap();
     let name = pair.name().unwrap();
     let original = parent.entry(&name).unwrap();
     std::fs::remove_file(&fixture.target).unwrap();
     std::fs::write(&fixture.target, b"foreign replacement").unwrap();
-    assert!(!unlink.remove(pair, parent, name, original).unwrap().0);
+    assert!(
+        !unlink
+            .remove(pair, parent, name, original, &CancelToken::none())
+            .unwrap()
+            .0
+    );
     assert_eq!(
         std::fs::read(&fixture.target).unwrap(),
         b"foreign replacement"
@@ -428,7 +435,7 @@ fn interrupted_parent_creation_cleans_owned_empty_directories_and_keeps_foreign_
             Some(fixture.directory.path().to_path_buf()),
         )
         .unwrap();
-        let parent = pair.parent(true, &receipt).unwrap();
+        let parent = pair.parent(true, &receipt, &CancelToken::none()).unwrap();
         if populated {
             std::fs::write(
                 fixture.target.parent().unwrap().join("foreign"),
@@ -459,7 +466,7 @@ fn blocked_foreign_restore_retains_both_entries_and_recovers_after_the_obstructi
         Some(fixture.directory.path().to_path_buf()),
     )
     .unwrap();
-    let parent = pair.parent(true, &receipt).unwrap();
+    let parent = pair.parent(true, &receipt, &CancelToken::none()).unwrap();
     std::fs::write(&fixture.target, b"first foreign").unwrap();
     let slot = PathReceiptOps(&receipt).private(parent.clone()).unwrap();
     let holder = std::ffi::OsString::from("entry");

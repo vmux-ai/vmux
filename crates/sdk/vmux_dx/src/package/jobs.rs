@@ -8,7 +8,7 @@ use bevy_ecs::prelude::Component;
 use sha2::{Digest, Sha256};
 use vmux_ecs::time::Clock;
 use vmux_job::Job;
-use vmux_job::blocking::{BlockingCancellation, Lane};
+use vmux_job::blocking::{CancelToken, Lane};
 
 use crate::environment::Environment;
 use crate::execution::Failure;
@@ -31,7 +31,7 @@ impl Job for Hash {
         Lane::Process
     }
 
-    fn run(self) -> Self::Output {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
         let mut options = OpenOptions::new();
         options.read(true);
         Host::apply_nofollow_nonblock(&mut options);
@@ -50,7 +50,7 @@ impl Job for Hash {
         let mut hash = Sha256::new();
         let mut bytes = [0; 65536];
         loop {
-            if BlockingCancellation::canceled() {
+            if cancel.is_canceled() {
                 return Err(Failure::message("Package hashing canceled"));
             }
             let count = file
@@ -86,8 +86,8 @@ impl Job for Copy {
         Lane::Process
     }
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Package copy canceled"));
         }
         let parent = self
@@ -120,7 +120,7 @@ impl Job for Copy {
         let mut bytes = [0; 65536];
         let mut size = 0u64;
         loop {
-            if BlockingCancellation::canceled() {
+            if cancel.is_canceled() {
                 return Err(Failure::message("Package copy canceled"));
             }
             let count = source
@@ -143,7 +143,7 @@ impl Job for Copy {
         destination
             .sync_all()
             .map_err(|error| Failure::message(error.to_string()))?;
-        if BlockingCancellation::canceled() {
+        if cancel.is_canceled() {
             return Err(Failure::message("Package copy canceled"));
         }
         fs::rename(staging, self.destination)
@@ -171,8 +171,8 @@ impl Job for Write {
         Lane::Process
     }
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Package write canceled"));
         }
         if self.path.parent().is_none() {
@@ -257,8 +257,8 @@ impl<J: StorageJob> Job for Scoped<J> {
         self.0.lane()
     }
 
-    fn run(self) -> Self::Output {
-        self.0.run()
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        self.0.run_with_cancel(cancel)
     }
 }
 

@@ -316,7 +316,7 @@ mod tests {
     use vmux_api::page_location::PageLocationRequest;
     use vmux_api::{BinEvent, UiStateFrame};
     use vmux_ui::hooks::EventListenerError;
-    use vmux_ui::transport::{BytesListener, HostScope, PageHost, TextOffsetAnswer};
+    use vmux_ui::transport::{BytesListener, HostBinding, PageHost, TextOffsetAnswer};
 
     #[derive(Default)]
     struct SettingsHost {
@@ -386,8 +386,8 @@ mod tests {
     fn scrolling_settings_updates_the_breadcrumb_and_location_without_replaying_scroll() {
         dioxus::html::set_event_converter(Box::new(dioxus::html::SerializedHtmlEventConverter));
         let host = Rc::new(SettingsHost::default());
-        let _host = HostScope::enter(host.clone());
         let mut dom = VirtualDom::new(Page);
+        dom.provide_root_context(HostBinding(host.clone()));
         let scroll = dom
             .rebuild_to_vec()
             .edits
@@ -449,8 +449,8 @@ mod tests {
     #[test]
     fn unmatched_settings_search_keeps_the_input_and_recovers_when_cleared() {
         let host = Rc::new(SettingsHost::default());
-        let _host = HostScope::enter(host.clone());
         let mut dom = VirtualDom::new(Page);
+        dom.provide_root_context(HostBinding(host.clone()));
         dom.rebuild_to_vec();
         SettingsHost::settle(&mut dom);
         let mut populated = SettingsUiState::default();

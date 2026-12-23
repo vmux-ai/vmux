@@ -21,8 +21,8 @@ impl vmux_job::Job for Execute {
         vmux_job::blocking::Lane::Process
     }
 
-    fn run(self) -> Self::Output {
-        if vmux_job::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &vmux_job::CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("process execution canceled".into());
         }
         let Some(program) = Host::resolve_executable(&self.program) else {
@@ -36,7 +36,7 @@ impl vmux_job::Job for Execute {
             BoundedProcessOptions::new(self.timeout.min(Duration::from_secs(1200)), 1024 * 1024)
                 .with_grace(Duration::ZERO)
                 .with_drain_timeout(Duration::from_millis(250));
-        BoundedProcess::run(command, options, vmux_job::BlockingCancellation::canceled)
+        BoundedProcess::run(command, options, cancel.checker())
             .map(Output::from)
             .map(|output| Some(ProcessOutput(output)))
             .map_err(|error| error.to_string())

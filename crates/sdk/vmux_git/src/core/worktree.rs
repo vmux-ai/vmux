@@ -294,9 +294,7 @@ impl CheckoutInfo {
         let Err(error) = self.record_base(branch, base) else {
             return Ok(());
         };
-        if let Err(rollback) = vmux_job::blocking::BlockingCancellation::without(|| {
-            self.rollback_worktree(path, branch, delete_branch)
-        }) {
+        if let Err(rollback) = self.rollback_worktree(path, branch, delete_branch) {
             return Err(GitError(format!(
                 "{}; failed to roll back worktree: {}",
                 error.0, rollback.0
@@ -381,9 +379,7 @@ impl CheckoutInfo {
         delete_branch: bool,
     ) -> Result<(), GitError> {
         let _lock = RepositoryWorktreeLock::acquire(&self.root)?;
-        vmux_job::blocking::BlockingCancellation::without(|| {
-            self.rollback_worktree(path, branch, delete_branch)
-        })
+        self.rollback_worktree(path, branch, delete_branch)
     }
 
     pub fn prune_worktrees(&self) -> Result<(), GitError> {

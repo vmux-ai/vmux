@@ -179,7 +179,7 @@ struct WriteProbe {
 impl Job for WriteProbe {
     type Output = Output;
 
-    fn run(self) -> Self::Output {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
         self.started.send(()).unwrap();
         self.release
             .lock()
@@ -187,7 +187,7 @@ impl Job for WriteProbe {
             .recv_timeout(Duration::from_secs(3))
             .unwrap();
         self.cancellation_seen
-            .store(BlockingCancellation::canceled(), Ordering::Release);
+            .store(cancel.is_canceled(), Ordering::Release);
         let mut file = File::create(self.path).unwrap();
         file.write_all(b"native write").unwrap();
         Output {

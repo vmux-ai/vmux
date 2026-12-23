@@ -82,6 +82,13 @@ impl Declaration {
             impl #crate_path::manifest::FeatureManifestSource for #name {
                 const SOURCE: &'static str = ::core::include_str!(#include_path);
                 #cli_commands
+
+                fn cache() -> &'static ::std::sync::OnceLock<#crate_path::manifest::FeatureManifest>
+                {
+                    static CACHE: ::std::sync::OnceLock<#crate_path::manifest::FeatureManifest> =
+                        ::std::sync::OnceLock::new();
+                    &CACHE
+                }
             }
 
             #module

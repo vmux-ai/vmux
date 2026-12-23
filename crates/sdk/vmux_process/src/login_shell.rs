@@ -7,6 +7,7 @@ use std::time::Duration;
 use portable_pty::CommandBuilder;
 #[cfg(test)]
 use portable_pty::{NativePtySystem, PtySize, PtySystem};
+use vmux_job::CancelToken;
 
 use crate::platform::{Platform, ProcessPlatform};
 
@@ -39,12 +40,12 @@ impl EnvironmentCache {
         }
     }
 
-    fn get(&self, shell: &str) -> &[(String, String)] {
+    fn get(&self, shell: &str, cancel: &CancelToken) -> &[(String, String)] {
         if let Some(values) = self.values.get() {
             return values;
         }
         let _capture = loop {
-            if vmux_job::BlockingCancellation::canceled() {
+            if cancel.is_canceled() {
                 return &[];
             }
             match self.capture.try_lock() {
@@ -57,19 +58,63 @@ impl EnvironmentCache {
             return values;
         }
         let Some(values) = (if self.allow_isolation {
-            LoginShellEnvironment::capture_snapshot(shell)
+            Self::capture_snapshot(shell, cancel)
         } else {
-            let args = LoginShellEnvironment::capture_args(shell);
-            Platform::capture_via_pty(shell, &args)
+            let args = Self::capture_args(shell, cancel);
+            Platform::capture_via_pty(shell, &args, cancel)
                 .map(|bytes| LoginShellEnvironment::extract(&bytes))
         }) else {
             return &[];
         };
-        if vmux_job::BlockingCancellation::canceled() {
+        if cancel.is_canceled() {
             return &[];
         }
         let _ = self.values.set(values);
         self.values.get().map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    fn capture_snapshot(shell: &str, cancel: &CancelToken) -> Option<Vec<(String, String)>> {
+        let paths = vmux_profile::ProfilePaths::current();
+        if paths.isolates_agent_home() {
+            return Some(IsolatedEnvironment(&paths.tool_home()).build(std::env::vars()));
+        }
+        let args = Self::capture_args(shell, cancel);
+        Platform::capture_via_pty(shell, &args, cancel)
+            .map(|bytes| LoginShellEnvironment::extract(&bytes))
+    }
+
+    fn capture_args(shell: &str, cancel: &CancelToken) -> Vec<String> {
+        let base = Path::new(shell)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or(shell);
+        match base {
+            "nu" | "nushell" => {
+                let command = format!("print '{ENV_BEGIN}'; /usr/bin/env; print '{ENV_END}'");
+                match Platform::nu_config_paths(shell, cancel) {
+                    Some((env_path, config_path)) => vec![
+                        "--env-config".to_string(),
+                        env_path,
+                        "--config".to_string(),
+                        config_path,
+                        "-c".to_string(),
+                        command,
+                    ],
+                    None => vec!["-l".to_string(), "-c".to_string(), command],
+                }
+            }
+            _ => {
+                let command = format!(
+                    "printf '%s\\n' '{ENV_BEGIN}'; /usr/bin/env; printf '%s\\n' '{ENV_END}'"
+                );
+                vec![
+                    "-l".to_string(),
+                    "-i".to_string(),
+                    "-c".to_string(),
+                    command,
+                ]
+            }
+        }
     }
 }
 
@@ -179,7 +224,11 @@ pub struct LoginShellEnvironment;
 
 impl LoginShellEnvironment {
     pub fn get(shell: &str) -> &'static [(String, String)] {
-        CACHE.get(shell)
+        CACHE.get(shell, &CancelToken::none())
+    }
+
+    pub fn get_cancellable(shell: &str, cancel: &CancelToken) -> &'static [(String, String)] {
+        CACHE.get(shell, cancel)
     }
 
     pub fn prewarm(shell: String) {
@@ -238,63 +287,20 @@ impl LoginShellEnvironment {
         IsolatedEnvironment(home).build(inherited)
     }
 
-    fn capture_snapshot(shell: &str) -> Option<Vec<(String, String)>> {
-        let paths = vmux_profile::ProfilePaths::current();
-        if paths.isolates_agent_home() {
-            return Some(IsolatedEnvironment(&paths.tool_home()).build(std::env::vars()));
-        }
-        let args = Self::capture_args(shell);
-        Platform::capture_via_pty(shell, &args).map(|bytes| Self::extract(&bytes))
-    }
-
     #[cfg(test)]
     fn capture(shell: &str) -> Vec<(String, String)> {
-        Self::capture_snapshot(shell).unwrap_or_default()
+        EnvironmentCache::capture_snapshot(shell, &CancelToken::none()).unwrap_or_default()
     }
 
     #[cfg(test)]
-    fn capture_via_pty(shell: &str) -> Option<Vec<(String, String)>> {
-        let args = Self::capture_args(shell);
-        Platform::capture_via_pty(shell, &args).map(|bytes| Self::extract(&bytes))
+    fn capture_via_pty(shell: &str, cancel: &CancelToken) -> Option<Vec<(String, String)>> {
+        let args = EnvironmentCache::capture_args(shell, cancel);
+        Platform::capture_via_pty(shell, &args, cancel).map(|bytes| Self::extract(&bytes))
     }
 
     #[cfg(test)]
     fn nu_config_paths(shell: &str) -> Option<(String, String)> {
-        Platform::nu_config_paths(shell)
-    }
-
-    fn capture_args(shell: &str) -> Vec<String> {
-        let base = Path::new(shell)
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or(shell);
-        match base {
-            "nu" | "nushell" => {
-                let command = format!("print '{ENV_BEGIN}'; /usr/bin/env; print '{ENV_END}'");
-                match Platform::nu_config_paths(shell) {
-                    Some((env_path, config_path)) => vec![
-                        "--env-config".to_string(),
-                        env_path,
-                        "--config".to_string(),
-                        config_path,
-                        "-c".to_string(),
-                        command,
-                    ],
-                    None => vec!["-l".to_string(), "-c".to_string(), command],
-                }
-            }
-            _ => {
-                let command = format!(
-                    "printf '%s\\n' '{ENV_BEGIN}'; /usr/bin/env; printf '%s\\n' '{ENV_END}'"
-                );
-                vec![
-                    "-l".to_string(),
-                    "-i".to_string(),
-                    "-c".to_string(),
-                    command,
-                ]
-            }
-        }
+        Platform::nu_config_paths(shell, &CancelToken::none())
     }
 
     fn extract(bytes: &[u8]) -> Vec<(String, String)> {

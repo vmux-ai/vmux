@@ -61,11 +61,11 @@ impl<J: IoJob> Job for Tracked<J> {
         self.job.lane()
     }
 
-    fn run(self) -> Self::Output {
-        let result = if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &vmux_job::CancelToken) -> Self::Output {
+        let result = if cancel.is_canceled() {
             Err("CI operation canceled".into())
         } else {
-            self.job.run()
+            self.job.run_with_cancel(cancel)
         };
         Report {
             result,

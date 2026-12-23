@@ -78,6 +78,11 @@ impl FeatureManifestSource for GatedFeature {
             ),
         ],
     )"#;
+
+    fn cache() -> &'static std::sync::OnceLock<FeatureManifest> {
+        static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
+        &CACHE
+    }
 }
 
 #[test]

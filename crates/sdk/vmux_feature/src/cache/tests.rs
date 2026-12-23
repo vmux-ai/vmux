@@ -20,6 +20,12 @@ impl FeatureManifestSource for FixtureFeature {
         (key:"remote.live",type:Boolean,class:Release,default:Boolean(true),offline:RetainOff),
         (key:"retained.default-off",type:Boolean,class:Operational,default:Boolean(false),offline:RetainOff),
     ])"#;
+
+    fn cache() -> &'static std::sync::OnceLock<crate::manifest::FeatureManifest> {
+        static CACHE: std::sync::OnceLock<crate::manifest::FeatureManifest> =
+            std::sync::OnceLock::new();
+        &CACHE
+    }
 }
 
 struct Fixture {

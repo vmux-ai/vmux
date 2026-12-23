@@ -9,7 +9,7 @@ use std::{
 };
 use vmux_api::BinEvent;
 use vmux_ui::hooks::EventListenerError;
-use vmux_ui::transport::{BytesListener, HostScope, PageHost};
+use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
 
 #[derive(Default)]
 struct PreviewHost(RefCell<Vec<BytesListener>>);
@@ -30,21 +30,15 @@ impl PageHost for PreviewHost {
 struct DiffPreview {
     host: Rc<PreviewHost>,
     dom: VirtualDom,
-    _scope: HostScope,
 }
 
 impl DiffPreview {
     fn new() -> Self {
         let host = Rc::new(PreviewHost::default());
-        let scope = HostScope::enter(host.clone());
         let mut dom = VirtualDom::new(CachedDiffPreview);
-        dom.provide_root_context(vmux_ui::transport::HostBinding(host.clone()));
+        dom.provide_root_context(HostBinding(host.clone()));
         dom.rebuild_to_vec();
-        let mut preview = Self {
-            host,
-            dom,
-            _scope: scope,
-        };
+        let mut preview = Self { host, dom };
         preview.render();
         preview
     }
@@ -207,8 +201,11 @@ fn diff_chunks_survive_other_updates_before_the_next_document_frame() {
 #[test]
 fn a_loaded_diff_is_present_in_the_first_recovered_document_frame() {
     let host = Rc::new(PreviewHost::default());
-    let _host = HostScope::enter(host.clone());
-    let mut page = vmux_page::PageDom::mount(CachedDiffPreview, vmux_page::Instance::default());
+    let mut page = vmux_page::PageDom::mount_with_host(
+        CachedDiffPreview,
+        vmux_page::Instance::default(),
+        HostBinding(host.clone()),
+    );
     page.rebuild();
     for _ in 0..4 {
         page.flushed();

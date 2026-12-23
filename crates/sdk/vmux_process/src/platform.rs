@@ -12,6 +12,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use vmux_api::protocol::ProcessId;
 use vmux_ecs::time::Clock;
+use vmux_job::CancelToken;
 
 #[cfg(not(unix))]
 pub(crate) use other::Platform;
@@ -106,9 +107,9 @@ pub(crate) trait ProcessPlatform {
 
     fn finalize_pty_command_env(cmd: &mut CommandBuilder, cwd: &str);
 
-    fn capture_via_pty(shell: &str, args: &[String]) -> Option<Vec<u8>>;
+    fn capture_via_pty(shell: &str, args: &[String], cancel: &CancelToken) -> Option<Vec<u8>>;
 
-    fn nu_config_paths(shell: &str) -> Option<(String, String)>;
+    fn nu_config_paths(shell: &str, cancel: &CancelToken) -> Option<(String, String)>;
 
     fn nu_default_config_base(home: &Path) -> PathBuf;
 

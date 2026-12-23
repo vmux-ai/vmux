@@ -109,9 +109,10 @@ impl ResolvedInstall {
     pub(super) fn download(
         self,
         progress: impl FnMut(u64, Option<u64>),
+        cancel: &vmux_job::CancelToken,
     ) -> Result<DownloadedInstall, String> {
         self.staging.0.0.create_dir_all()?;
-        download::Downloader::fetch(&self.download_url, &self.crx_path, progress)?;
+        download::Downloader(cancel).fetch(&self.download_url, &self.crx_path, progress)?;
         Ok(DownloadedInstall {
             id: self.id,
             profile: self.profile,

@@ -157,6 +157,12 @@ mod tests {
     impl vmux_feature::manifest::FeatureManifestSource for TestFeature {
         const SOURCE: &'static str =
             r#"(tools: [(name: "test_query", description: "test", input_schema: (type: Object))])"#;
+
+        fn cache() -> &'static std::sync::OnceLock<vmux_feature::manifest::FeatureManifest> {
+            static CACHE: std::sync::OnceLock<vmux_feature::manifest::FeatureManifest> =
+                std::sync::OnceLock::new();
+            &CACHE
+        }
     }
 
     #[derive(Resource, Default)]

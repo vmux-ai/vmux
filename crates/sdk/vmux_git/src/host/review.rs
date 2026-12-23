@@ -156,10 +156,12 @@ fn on_toggle(
     }
     if should_sync
         && let Some(repo_root) = CanonicalRepoRoot(git_states.get(page).ok()).resolve()
-        && let Some(task) = crate::GitRuntimeOps(&runtime)
-            .spawn(wake.as_deref().map(|w| w.0.clone()), move || {
-                GitHubPrSync(&repo_root).run(pr_override)
+        && let Some(task) = runtime
+            .interactive
+            .try_spawn_with_cancel(wake.as_deref().map(|w| w.0.clone()), move |cancel| {
+                GitHubPrSync(&repo_root).run(pr_override, cancel)
             })
+            .ok()
     {
         commands.spawn(GitReviewSyncTask { page, task });
     } else if should_sync && let Ok(mut state) = states.get_mut(page) {
@@ -206,10 +208,12 @@ fn on_sync(
             ..Default::default()
         });
     }
-    let Some(task) = crate::GitRuntimeOps(&runtime)
-        .spawn(wake.as_deref().map(|w| w.0.clone()), move || {
-            GitHubPrSync(&repo_root).run(pr_override)
+    let Some(task) = runtime
+        .interactive
+        .try_spawn_with_cancel(wake.as_deref().map(|w| w.0.clone()), move |cancel| {
+            GitHubPrSync(&repo_root).run(pr_override, cancel)
         })
+        .ok()
     else {
         if let Ok(mut state) = states.get_mut(page) {
             state.syncing = false;
@@ -342,9 +346,12 @@ fn on_submit(
     };
     let wake = wake.as_deref().map(|wake| wake.0.clone());
     let submit_root = repo_root.clone();
-    let Some(task) = crate::GitRuntimeOps(&runtime).spawn(wake, move || {
-        GitHubCli(submit_root).submit_review(pr_number, &json_body)
-    }) else {
+    let Ok(task) = runtime
+        .interactive
+        .try_spawn_with_cancel(wake, move |cancel| {
+            GitHubCli(submit_root, cancel).submit_review(pr_number, &json_body)
+        })
+    else {
         state.error = "Git runtime worker pool is unavailable".to_string();
         return;
     };
@@ -381,10 +388,10 @@ fn poll_submit_tasks(
                     state.comments.clear();
                     state.summary.clear();
                     if !state.syncing
-                        && let Some(sync_task) = crate::GitRuntimeOps(&runtime)
-                            .spawn(wake.as_deref().map(|w| w.0.clone()), move || {
-                                GitHubPrSync(&repo_root).run(Some(pr_number))
-                            })
+                        && let Ok(sync_task) = runtime.interactive.try_spawn_with_cancel(
+                            wake.as_deref().map(|w| w.0.clone()),
+                            move |cancel| GitHubPrSync(&repo_root).run(Some(pr_number), cancel),
+                        )
                     {
                         state.syncing = true;
                         commands.spawn(GitReviewSyncTask {

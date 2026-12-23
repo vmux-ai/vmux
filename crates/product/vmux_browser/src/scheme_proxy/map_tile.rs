@@ -4,7 +4,7 @@ use std::time::Duration;
 use async_channel::{Receiver, Sender};
 use bevy::prelude::*;
 use bevy_cef::core::prelude::{CefResponse, Responser};
-use vmux_ecs::profile::ProfilePaths;
+use vmux_ecs::profile::{ProfilePaths, SessionEnvironment};
 use vmux_ecs::{JobWake, JobWakeOps};
 use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest};
 use vmux_job::blocking::{BlockingPool, BlockingTask};
@@ -115,9 +115,7 @@ impl MapTileRequest {
     }
 
     fn is_offline_test() -> bool {
-        let is_test = std::env::var_os("VMUX_TEST").is_some_and(|v| v == "1");
-        let is_demo = std::env::var_os("VMUX_DEMO_ISOLATED").is_some_and(|v| v == "1");
-        is_test && !is_demo
+        SessionEnvironment::is_test() && ProfilePaths::current().isolates_agent_home()
     }
 
     fn load_or_fetch(self, client: Option<&HttpClient>) -> Vec<u8> {

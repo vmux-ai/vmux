@@ -120,6 +120,11 @@ struct Namespace;
 
 impl FeatureManifestSource for Namespace {
     const SOURCE: &'static str = "()";
+
+    fn cache() -> &'static std::sync::OnceLock<FeatureManifest> {
+        static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
+        &CACHE
+    }
 }
 
 #[derive(Component)]

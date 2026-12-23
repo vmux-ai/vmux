@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use vmux_job::Job;
 use vmux_job::blocking::Lane;
+use vmux_job::{CancelToken, Job};
 use vmux_path::{BoundedFile, FileLock};
 
 use crate::Result;
@@ -50,22 +50,21 @@ impl TargetLock {
     }
 
     pub fn acquire(root: &Path, target: &Path) -> Result<Self> {
-        Self::acquire_with(root, target, || Self::waiting(target))
+        Self::acquire_cancellable(root, target, &CancelToken::none())
     }
 
-    pub fn acquire_with(root: &Path, target: &Path, on_wait: impl FnMut()) -> Result<Self> {
-        Self::check()?;
+    pub fn acquire_cancellable(root: &Path, target: &Path, cancel: &CancelToken) -> Result<Self> {
+        Self::check(cancel)?;
         let path = Self::path(root, target)?;
-        Self::acquire_at(&path, on_wait)
+        Self::acquire_at(&path, || Self::waiting(target), cancel)
     }
 
-    fn acquire_at(path: &Path, mut on_wait: impl FnMut()) -> Result<Self> {
-        Self::check()?;
-        let mut waiting = false;
-        let mut last_pid: Option<u32> = None;
+    fn acquire_at(path: &Path, mut on_wait: impl FnMut(), cancel: &CancelToken) -> Result<Self> {
+        Self::check(cancel)?;
+        let (mut waiting, mut last_pid) = (false, None);
         let file = Arc::new(Host::open_lock_nofollow(path)?);
         loop {
-            Self::check()?;
+            Self::check(cancel)?;
             match FileLock::try_lock_exclusive(&file) {
                 Ok(()) => break,
                 Err(TryLockError::WouldBlock) => {}
@@ -80,16 +79,15 @@ impl TargetLock {
         }
         WriteLockHolder(file.clone()).run();
         ProgressFeed::global().set_lock_holder(None);
-        let lease = Self {
+        Self::check(cancel)?;
+        Ok(Self {
             _guard: TargetLockGuard(file),
-        };
-        Self::check()?;
-        Ok(lease)
+        })
     }
 
-    fn check() -> Result<()> {
+    fn check(cancel: &CancelToken) -> Result<()> {
         Host::check_signal()?;
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+        if cancel.is_canceled() {
             return Err("Target lock acquisition canceled".into());
         }
         Ok(())
@@ -295,7 +293,11 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let missing_dir_lock = directory.path().join("missing/target.lock");
         let mut waits = 0usize;
-        let result = TargetLock::acquire_at(&missing_dir_lock, || waits += 1);
+        let result = TargetLock::acquire_at(
+            &missing_dir_lock,
+            || waits += 1,
+            &vmux_job::CancelToken::none(),
+        );
         assert!(result.is_err());
         assert_eq!(waits, 0);
 
@@ -303,7 +305,11 @@ mod tests {
         fs::write(&readonly_lock, b"").unwrap();
         fs::set_permissions(&readonly_lock, Permissions::from_mode(0o400)).unwrap();
         let mut readonly_waits = 0usize;
-        let result = TargetLock::acquire_at(&readonly_lock, || readonly_waits += 1);
+        let result = TargetLock::acquire_at(
+            &readonly_lock,
+            || readonly_waits += 1,
+            &vmux_job::CancelToken::none(),
+        );
         let _ = fs::set_permissions(&readonly_lock, Permissions::from_mode(0o600));
         assert!(result.is_err());
         assert_eq!(readonly_waits, 0);
@@ -313,7 +319,12 @@ mod tests {
     fn target_lock_excludes_contenders_and_truncates_holder_pid_on_drop() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("exclusive.lock");
-        let held = TargetLock::acquire_at(&path, || panic!("unexpected wait")).unwrap();
+        let held = TargetLock::acquire_at(
+            &path,
+            || panic!("unexpected wait"),
+            &vmux_job::CancelToken::none(),
+        )
+        .unwrap();
         assert_eq!(LockHolderProbe(&path).pid(), Some(std::process::id()));
         assert!(TargetLock::try_acquire_at(&path).unwrap().is_none());
         drop(held);

@@ -6,7 +6,7 @@ use std::time::Duration;
 use async_channel::{Receiver, Sender};
 use bevy::prelude::*;
 use bevy_cef::core::prelude::{CefResponse, Responser};
-use vmux_ecs::profile::ProfilePaths;
+use vmux_ecs::profile::{ProfilePaths, SessionEnvironment};
 use vmux_ecs::{JobWake, JobWakeOps};
 use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
 use vmux_job::blocking::{BlockingPool, BlockingTask};
@@ -167,7 +167,8 @@ impl FaviconProxyRequest {
     }
 
     fn load_or_fetch(&self, client: Option<&HttpClient>) -> Option<(Vec<u8>, &'static str)> {
-        let cache = ProfilePaths::current()
+        let paths = ProfilePaths::current();
+        let cache = paths
             .shared_data()
             .join("cache")
             .join("favicons")
@@ -177,9 +178,7 @@ impl FaviconProxyRequest {
         {
             return Some((cached, mime));
         }
-        let is_test = std::env::var_os("VMUX_TEST").is_some_and(|v| v == "1");
-        let is_demo = std::env::var_os("VMUX_DEMO_ISOLATED").is_some_and(|v| v == "1");
-        if is_test && !is_demo {
+        if SessionEnvironment::is_test() && paths.isolates_agent_home() {
             return None;
         }
         let client = client?;

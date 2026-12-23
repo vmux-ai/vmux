@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::Component;
 use sha2::{Digest, Sha256};
-use vmux_job::Job;
+use vmux_job::{CancelToken, Job};
 
 use super::super::IoJob;
 use super::Location;
@@ -25,13 +25,19 @@ impl IoJob for SourceFacts {
 impl Job for SourceFacts {
     type Output = Result<CapturedSources, String>;
 
-    fn run(self) -> Self::Output {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
         let root = self
             .root
             .canonicalize()
             .map_err(|error| error.to_string())?;
-        let file_capture = SourceFileCapture { root: root.clone() };
-        let tree_capture = SourceTreeCapture { root: root.clone() };
+        let file_capture = SourceFileCapture {
+            root: root.clone(),
+            cancel: cancel.clone(),
+        };
+        let tree_capture = SourceTreeCapture {
+            root: root.clone(),
+            cancel: cancel.clone(),
+        };
         let git_capture = GitReferenceCapture { root: root.clone() };
         let mut facts = CapturedSources {
             files: Vec::new(),
@@ -88,11 +94,12 @@ impl Job for SourceFacts {
 
 struct SourceFileCapture {
     root: PathBuf,
+    cancel: CancelToken,
 }
 
 impl SourceFileCapture {
     fn check_canceled(&self) -> Result<(), String> {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+        if self.cancel.is_canceled() {
             return Err("CI source capture canceled".into());
         }
         Ok(())
@@ -160,6 +167,7 @@ impl SourceFileCapture {
 
 struct SourceTreeCapture {
     root: PathBuf,
+    cancel: CancelToken,
 }
 
 impl SourceTreeCapture {
@@ -172,7 +180,7 @@ impl SourceTreeCapture {
         let metadata = path.metadata().map_err(|error| error.to_string())?;
         let mut children = Vec::new();
         for entry in ReadDir(path).run().map_err(|error| error.to_string())? {
-            if vmux_job::blocking::BlockingCancellation::canceled() {
+            if self.cancel.is_canceled() {
                 return Err("CI source capture canceled".into());
             }
             if children.len() >= 100_000 {
@@ -207,7 +215,7 @@ impl SourceTreeCapture {
         let mut queue = vec![target];
         let mut entries = Vec::new();
         while let Some(path) = queue.pop() {
-            if vmux_job::blocking::BlockingCancellation::canceled() {
+            if self.cancel.is_canceled() {
                 return Err("CI source capture canceled".into());
             }
             if !path.exists() {
@@ -222,7 +230,7 @@ impl SourceTreeCapture {
             }
             .resolve()?;
             for entry in ReadDir(path).run().map_err(|error| error.to_string())? {
-                if vmux_job::blocking::BlockingCancellation::canceled() {
+                if self.cancel.is_canceled() {
                     return Err("CI source capture canceled".into());
                 }
                 if entries.len() >= 200_000 {

@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use bevy_ecs::prelude::*;
-use vmux_job::Job;
 use vmux_job::blocking::Lane;
+use vmux_job::{CancelToken, Job};
 
 use crate::Result;
 use crate::environment::Environment;
@@ -118,10 +118,11 @@ pub struct Read {
 impl Job for Read {
     type Output = std::result::Result<Output, String>;
 
-    fn run(self) -> Self::Output {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
         let mut command = Environment::current().command("git", &self.root);
         command.args(self.arguments);
         let output = Execution::new(command)
+            .with_cancel(cancel)
             .output_any(None)
             .map_err(|error| error.to_string())?;
         if output.stdout.len() > 1024 * 1024 || output.stderr.len() > 1024 * 1024 {

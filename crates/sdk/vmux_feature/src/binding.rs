@@ -280,6 +280,11 @@ mod tests {
             (name: "main", url: "vmux://example/", title: "Example", permissions: ["Allowed"]),
             (name: "detail", url: "vmux://example/detail", title: "Detail", permissions: ["Detail"]),
         ])"#;
+
+        fn cache() -> &'static std::sync::OnceLock<FeatureManifest> {
+            static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
+            &CACHE
+        }
     }
 
     impl FeatureManifestSource for Ambiguous {
@@ -287,6 +292,11 @@ mod tests {
             (name: "main", url: "vmux://one/", title: "One"),
             (name: "main", url: "vmux://two/", title: "Two"),
         ])"#;
+
+        fn cache() -> &'static std::sync::OnceLock<FeatureManifest> {
+            static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
+            &CACHE
+        }
     }
 
     #[test]

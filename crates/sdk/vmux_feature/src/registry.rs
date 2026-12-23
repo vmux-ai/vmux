@@ -165,23 +165,43 @@ mod tests {
         const SOURCE: &'static str = r#"(
             commands: [(id: "example.open", aliases: ["open"], label: "Open", group: "File")],
         )"#;
+
+        fn cache() -> &'static std::sync::OnceLock<FeatureManifest> {
+            static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
+            &CACHE
+        }
     }
 
     impl FeatureManifestSource for Conflict {
         const SOURCE: &'static str = r#"(
             commands: [(id: "open", label: "Open", group: "File")],
         )"#;
+
+        fn cache() -> &'static std::sync::OnceLock<FeatureManifest> {
+            static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
+            &CACHE
+        }
     }
 
     impl FeatureManifestSource for MissingBinding {
         const SOURCE: &'static str =
             r#"(commands: [(id: "present", label: "Present", group: "File")])"#;
+
+        fn cache() -> &'static std::sync::OnceLock<FeatureManifest> {
+            static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
+            &CACHE
+        }
     }
 
     impl FeatureManifestSource for UnpermittedPage {
         const SOURCE: &'static str = r#"(pages: [(
             url: "vmux://restricted/", title: "Restricted", permissions: ["Allowed"],
         )])"#;
+
+        fn cache() -> &'static std::sync::OnceLock<FeatureManifest> {
+            static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
+            &CACHE
+        }
     }
 
     impl crate::FeatureCommandBinding for OpenCommandBinding {
@@ -309,6 +329,11 @@ mod tests {
             pages: [(url: "vmux://bound/", title: "Bound", permissions: ["Allowed"])],
             commands: [(id: "bound.open", label: "Open", group: "File")],
         )"#;
+
+        fn cache() -> &'static std::sync::OnceLock<FeatureManifest> {
+            static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
+            &CACHE
+        }
     }
 
     #[test]

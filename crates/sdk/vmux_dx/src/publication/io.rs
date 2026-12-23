@@ -26,8 +26,8 @@ impl<J: StorageJob> Job for Scoped<J> {
         self.0.lane()
     }
 
-    fn run(self) -> Self::Output {
-        self.0.run()
+    fn run_with_cancel(self, cancel: &vmux_job::CancelToken) -> Self::Output {
+        self.0.run_with_cancel(cancel)
     }
 }
 

@@ -15,7 +15,7 @@ use vmux_api::open_target::OpenTarget;
 use vmux_api::{BinEvent, UiStateFrame};
 use vmux_ui::hooks::EventListenerError;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
-use vmux_ui::transport::{BytesListener, HostBinding, HostScope, PageHost};
+use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
 
 use crate::event::{
     ContainerChangeOperation, ContainerChangeRemoveRequest, ContainerChangeRestartRequest,
@@ -137,14 +137,12 @@ struct Preview {
     controls: HashMap<String, ElementId>,
     sidebar_blocked: bool,
     replacements: usize,
-    _scope: HostScope,
 }
 
 impl Preview {
     fn new() -> Self {
         dioxus::html::set_event_converter(Box::new(SerializedHtmlEventConverter));
         let host = Rc::new(Host::default());
-        let scope = HostScope::enter(host.clone());
         let mut dom = VirtualDom::new(Page);
         dom.provide_root_context(HostBinding(host.clone()));
         let edits = dom.rebuild_to_vec();
@@ -154,7 +152,6 @@ impl Preview {
             controls: HashMap::new(),
             sidebar_blocked: false,
             replacements: 0,
-            _scope: scope,
         };
         preview.apply(edits.edits);
         preview.render();

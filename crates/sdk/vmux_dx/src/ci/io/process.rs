@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use std::process::Output;
 
 use bevy_ecs::prelude::Component;
-use vmux_job::Job;
 use vmux_job::blocking::Lane;
+use vmux_job::{CancelToken, Job};
 
 use super::IoJob;
 use crate::environment::Environment;
@@ -30,10 +30,11 @@ impl Job for Capture {
         Lane::Process
     }
 
-    fn run(self) -> Self::Output {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
         let mut command = self.environment.command(self.program, &self.root);
         command.args(self.arguments);
         Execution::new(command)
+            .with_cancel(cancel)
             .output_any(self.input.as_deref())
             .map(Captured)
             .map_err(|error| error.to_string())
@@ -75,8 +76,10 @@ impl Job for ProbeCapture {
         Lane::Process
     }
 
-    fn run(self) -> Self::Output {
-        Ok(ProbedCapture(self.0.run().map(|captured| captured.0)))
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        Ok(ProbedCapture(
+            self.0.run_with_cancel(cancel).map(|captured| captured.0),
+        ))
     }
 }
 

@@ -72,9 +72,7 @@ crates/product/feature/vmux_vault/src/platform/linux.rs|1
 crates/product/feature/vmux_vault/src/platform/other.rs|2
 crates/product/feature/vmux_vault/src/platform/windows.rs|9
 crates/product/vmux_browser/src/command/bar.rs|1
-crates/product/vmux_browser/src/platform/favicon.rs|2
 crates/product/vmux_browser/src/platform/linux.rs|11
-crates/product/vmux_browser/src/platform/map_tile.rs|2
 crates/product/vmux_browser/src/platform/windows.rs|3
 crates/product/vmux_browser/src/tool.rs|2
 crates/product/vmux_tui/src/cli.rs|2

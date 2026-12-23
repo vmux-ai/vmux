@@ -7,7 +7,7 @@ use directory::{
     DisplacedEntry, NativeDirectory, OwnedDirectory, PrivateCleanup, UnverifiedDirectory,
 };
 use paths::{LinkMatch, LinkPaths, RelativeLink};
-use vmux_job::{BlockingCancellation, Job};
+use vmux_job::{CancelToken, Job};
 
 mod directory;
 mod paths;
@@ -201,8 +201,8 @@ pub struct LinkPath {
 impl Job for LinkPath {
     type Output = Result<PathChanged, String>;
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("link creation canceled".into());
         }
         let source = if self.boundary.is_some() && !self.source_may_be_missing {
@@ -214,7 +214,7 @@ impl Job for LinkPath {
         };
         let pair = LinkPaths::new(source, self.target, self.boundary)?;
         let parent = pair
-            .parent(true, &self.receipt)
+            .parent(true, &self.receipt, cancel)
             .map_err(|error| error.to_string())?;
         let name = pair.name()?;
         match parent.entry(&name) {
@@ -241,7 +241,7 @@ impl Job for LinkPath {
             Err(error) if error.kind() == ErrorKind::NotFound => {}
             Err(error) => return Err(error.to_string()),
         }
-        if BlockingCancellation::canceled() {
+        if cancel.is_canceled() {
             return Err("link creation canceled".into());
         }
         let location = parent.location().map_err(|error| error.to_string())?;
@@ -281,8 +281,8 @@ pub struct UnlinkPath {
 impl Job for UnlinkPath {
     type Output = Result<PathChanged, String>;
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("link removal canceled".into());
         }
         let pair = LinkPaths::new(
@@ -290,7 +290,7 @@ impl Job for UnlinkPath {
             self.target.clone(),
             self.boundary.clone(),
         )?;
-        let parent = match pair.parent(false, &self.receipt) {
+        let parent = match pair.parent(false, &self.receipt, cancel) {
             Ok(parent) => parent,
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(PathChanged(false)),
             Err(error) => return Err(error.to_string()),
@@ -315,7 +315,7 @@ impl Job for UnlinkPath {
         {
             return Ok(PathChanged(false));
         }
-        self.remove(pair, parent, name, original)
+        self.remove(pair, parent, name, original, cancel)
     }
 }
 
@@ -326,6 +326,7 @@ impl UnlinkPath {
         parent: Arc<NativeDirectory>,
         name: std::ffi::OsString,
         original: std::fs::File,
+        cancel: &CancelToken,
     ) -> Result<PathChanged, String> {
         let slot = PathReceiptOps(&self.receipt)
             .private(parent.clone())
@@ -358,7 +359,7 @@ impl UnlinkPath {
                     source: &pair.source,
                 })?)
         })();
-        if matches!(owned, Ok(true)) && !BlockingCancellation::canceled() {
+        if matches!(owned, Ok(true)) && !cancel.is_canceled() {
             match entry.slot.directory.remove(&entry.holder, false) {
                 Ok(()) => {
                     PathReceiptOps(&self.receipt).record();
@@ -383,7 +384,7 @@ impl UnlinkPath {
             ));
         }
         owned?;
-        if BlockingCancellation::canceled() {
+        if cancel.is_canceled() {
             return Err("link removal canceled".into());
         }
         Ok(PathChanged(false))

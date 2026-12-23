@@ -45,7 +45,15 @@ impl FileJob {
     }
 
     pub(crate) fn execute_until(&self, deadline: Instant) -> Result<Content, String> {
-        if vmux_job::BlockingCancellation::canceled() {
+        self.execute_until_cancellable(deadline, &vmux_job::CancelToken::none())
+    }
+
+    pub(crate) fn execute_until_cancellable(
+        &self,
+        deadline: Instant,
+        cancel: &vmux_job::CancelToken,
+    ) -> Result<Content, String> {
+        if cancel.is_canceled() {
             return Err("preference IO canceled before dispatch".to_string());
         }
         let parent = self.path.parent().ok_or("preference file has no parent")?;
@@ -53,8 +61,9 @@ impl FileJob {
         let _guard = Self::open_and_acquire_lock(
             &self.path,
             deadline.min(Clock::real().deadline(Self::LOCK_TIMEOUT)),
+            cancel,
         )?;
-        if vmux_job::BlockingCancellation::canceled() {
+        if cancel.is_canceled() {
             return Err("preference IO canceled before file access".to_string());
         }
         if let Some(update) = &self.update {
@@ -85,6 +94,7 @@ impl FileJob {
         let _guard = Self::open_and_acquire_lock(
             path,
             Clock::real().deadline(Self::INTERACTIVE_LOCK_TIMEOUT),
+            &vmux_job::CancelToken::none(),
         )?;
         let job = Self::read(&FilePath(path.to_path_buf()), Kind::Models);
         let (store, _) = job.load_or_migrate_unlocked(path, None)?;
@@ -102,6 +112,7 @@ impl FileJob {
         let _guard = Self::open_and_acquire_lock(
             path,
             Clock::real().deadline(Self::INTERACTIVE_LOCK_TIMEOUT),
+            &vmux_job::CancelToken::none(),
         )?;
         let job = Self::read(&FilePath(path.to_path_buf()), Kind::Models);
         let (mut store, complete) = job.load_or_migrate_unlocked(path, None)?;
@@ -125,13 +136,17 @@ impl FileJob {
 impl Job for FileJob {
     type Output = Result<Content, String>;
 
-    fn run(self) -> Self::Output {
-        self.execute_until(Clock::real().deadline(Self::LOCK_TIMEOUT))
+    fn run_with_cancel(self, cancel: &vmux_job::CancelToken) -> Self::Output {
+        self.execute_until_cancellable(Clock::real().deadline(Self::LOCK_TIMEOUT), cancel)
     }
 }
 
 trait PreferenceStorageIo {
-    fn open_and_acquire_lock(path: &Path, deadline: Instant) -> Result<std::fs::File, String>;
+    fn open_and_acquire_lock(
+        path: &Path,
+        deadline: Instant,
+        cancel: &vmux_job::CancelToken,
+    ) -> Result<std::fs::File, String>;
 
     fn load_or_migrate_unlocked(
         &self,
@@ -155,7 +170,11 @@ trait PreferenceStorageIo {
 }
 
 impl PreferenceStorageIo for FileJob {
-    fn open_and_acquire_lock(path: &Path, deadline: Instant) -> Result<std::fs::File, String> {
+    fn open_and_acquire_lock(
+        path: &Path,
+        deadline: Instant,
+        cancel: &vmux_job::CancelToken,
+    ) -> Result<std::fs::File, String> {
         let parent = path.parent().ok_or("preference file has no parent")?;
         let name = path
             .file_name()
@@ -165,7 +184,7 @@ impl PreferenceStorageIo for FileJob {
         let lock = FileLock::open_regular(&lock_path).map_err(|error| error.to_string())?;
         let clock = Clock::real();
         loop {
-            if vmux_job::BlockingCancellation::canceled() {
+            if cancel.is_canceled() {
                 return Err("preference IO canceled while waiting for the file lock".to_string());
             }
             if clock.now() >= deadline {

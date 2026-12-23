@@ -24,6 +24,11 @@ pub(crate) use macos::Host;
 #[cfg(target_os = "windows")]
 pub(crate) use windows::Host;
 
+#[cfg(target_os = "macos")]
+pub(crate) use macos::PlatformContext;
+#[cfg(not(target_os = "macos"))]
+pub(crate) type PlatformContext = ();
+
 #[cfg(target_os = "ios")]
 mod ios;
 #[cfg(target_os = "linux")]
@@ -80,6 +85,7 @@ pub(crate) trait PagePlatform {
 
     fn configure_webview_builder(
         builder: wry::WebViewBuilder<'static>,
+        _context: &PlatformContext,
     ) -> wry::WebViewBuilder<'static> {
         builder
     }

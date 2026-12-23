@@ -1,7 +1,7 @@
 use bevy_ecs::prelude::Component;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use vmux_job::{BlockingCancellation, Job};
+use vmux_job::{CancelToken, Job};
 
 #[derive(Clone)]
 pub struct CreateTemporary {
@@ -12,8 +12,8 @@ pub struct CreateTemporary {
 impl Job for CreateTemporary {
     type Output = Result<(), String>;
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("temporary directory creation canceled".into());
         }
         std::fs::create_dir_all(&self.root).map_err(|error| error.to_string())?;

@@ -1,4 +1,5 @@
-use fluent_bundle::{FluentBundle, FluentResource};
+use fluent_bundle::FluentResource;
+use fluent_bundle::concurrent::FluentBundle;
 use std::str::FromStr;
 use unic_langid::LanguageIdentifier;
 
@@ -89,7 +90,7 @@ impl FluentCatalog<'_> {
         override_source: Option<&str>,
     ) -> Result<FluentBundle<FluentResource>, String> {
         let identifier = LanguageIdentifier::from_str(self.0).expect("normalized locale");
-        let mut bundle = FluentBundle::new(vec![identifier]);
+        let mut bundle = FluentBundle::new_concurrent(vec![identifier]);
         let base_source = LocaleCandidates(self.0).embedded_source().or_else(|| {
             override_source
                 .is_none()
@@ -116,7 +117,7 @@ impl FluentCatalog<'_> {
         let identifier = LanguageIdentifier::from_str(self.0).expect("normalized locale");
         let resource = FluentResource::try_new(source.to_string())
             .map_err(|(_, errors)| format!("{errors:?}"))?;
-        let mut bundle = FluentBundle::new(vec![identifier]);
+        let mut bundle = FluentBundle::new_concurrent(vec![identifier]);
         bundle
             .add_resource(resource)
             .map_err(|e| format!("{e:?}"))?;

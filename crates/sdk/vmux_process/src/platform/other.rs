@@ -91,7 +91,11 @@ impl ProcessPlatform for Platform {
 
     fn finalize_pty_command_env(_cmd: &mut CommandBuilder, _cwd: &str) {}
 
-    fn capture_via_pty(shell: &str, args: &[String]) -> Option<Vec<u8>> {
+    fn capture_via_pty(
+        shell: &str,
+        args: &[String],
+        _cancel: &vmux_job::CancelToken,
+    ) -> Option<Vec<u8>> {
         let pair = NativePtySystem::default()
             .openpty(PtySize {
                 rows: 24,
@@ -158,7 +162,7 @@ impl ProcessPlatform for Platform {
         Some(bytes)
     }
 
-    fn nu_config_paths(shell: &str) -> Option<(String, String)> {
+    fn nu_config_paths(shell: &str, _cancel: &vmux_job::CancelToken) -> Option<(String, String)> {
         let output = Command::new(shell)
             .args(["-c", "[$nu.env-path $nu.config-path] | to text"])
             .stdin(Stdio::null())

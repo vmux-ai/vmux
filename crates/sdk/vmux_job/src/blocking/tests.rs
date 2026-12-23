@@ -3,23 +3,23 @@ use std::time::{Duration, Instant};
 use super::*;
 
 #[test]
-fn dropping_one_of_two_participants_keeps_the_uncanceled_task_in_the_group() {
-    let group = CancellationGroup::default();
-    let active = Arc::new(AtomicBool::new(false));
-    let previous = BlockingCancellation::replace_slot(Some(Arc::clone(&active)));
-    let scope = CancellationScope { previous };
-    let first = group.join();
-    let second = group.join();
-    drop(scope);
-    let canceled = Arc::new(AtomicBool::new(true));
-    let previous = BlockingCancellation::replace_slot(Some(Arc::clone(&canceled)));
-    let scope = CancellationScope { previous };
-    let peer = group.join();
-    drop(first);
-    assert!(!peer.run(BlockingCancellation::canceled));
-    drop(second);
-    assert!(peer.run(BlockingCancellation::canceled));
-    drop(scope);
+fn cancel_token_reflects_task_cancellation() {
+    let pool = BlockingPool::new("test-cancel-token", 1, 1);
+    let (started_tx, started_rx) = mpsc::sync_channel(1);
+    let (release_tx, release_rx) = mpsc::sync_channel(1);
+    let (seen_tx, seen_rx) = mpsc::sync_channel(1);
+    let mut task = pool
+        .try_spawn_with_cancel(None, move |cancel| {
+            assert!(!cancel.is_canceled());
+            started_tx.send(()).unwrap();
+            release_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+            seen_tx.send(cancel.is_canceled()).unwrap();
+        })
+        .unwrap();
+    started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    task.cancel();
+    release_tx.send(()).unwrap();
+    assert!(seen_rx.recv_timeout(Duration::from_secs(2)).unwrap());
 }
 
 struct PublicationWake {

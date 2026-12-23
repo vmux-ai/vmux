@@ -13,6 +13,12 @@ impl FeatureManifestSource for FixtureFeature {
         (key: "typed.float", type: Float, class: Config, default: Float(0.0)),
         (key: "typed.json", type: Json, class: Config, default: Json({})),
     ])"#;
+
+    fn cache() -> &'static std::sync::OnceLock<crate::manifest::FeatureManifest> {
+        static CACHE: std::sync::OnceLock<crate::manifest::FeatureManifest> =
+            std::sync::OnceLock::new();
+        &CACHE
+    }
 }
 
 struct Fixture {

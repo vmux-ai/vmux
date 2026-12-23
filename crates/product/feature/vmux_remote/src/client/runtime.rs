@@ -183,7 +183,7 @@ impl RuntimeHandle {
         }
         app.finish();
         app.cleanup();
-        let runtime = Self(Rc::new(RuntimeInner {
+        Self(Rc::new(RuntimeInner {
             state: RefCell::new(MobileRuntime {
                 app,
                 lifecycle: AppLifecycle::Idle,
@@ -193,25 +193,7 @@ impl RuntimeHandle {
             listeners: RefCell::new(ListenerRegistry::default()),
             deferred: RefCell::new(Vec::new()),
             next_mount: Cell::new(0),
-        }));
-        Self::with_ui_slot(|installed| *installed = Some(runtime.clone()));
-        runtime
-    }
-
-    pub fn ui() -> Self {
-        Self::with_ui_slot(|installed| {
-            installed
-                .as_ref()
-                .expect("mobile runtime must be installed before Dioxus starts")
-                .clone()
-        })
-    }
-
-    fn with_ui_slot<R>(f: impl FnOnce(&mut Option<RuntimeHandle>) -> R) -> R {
-        thread_local! {
-            static UI_RUNTIME: RefCell<Option<RuntimeHandle>> = const { RefCell::new(None) };
-        }
-        UI_RUNTIME.with_borrow_mut(f)
+        }))
     }
 
     pub fn allocate_mount(&self) -> MountId {
@@ -456,23 +438,29 @@ mod tests {
         assert_eq!(runtime.with_world(|world| world.resource::<Pings>().0), 3);
     }
 
+    struct TestHandleSlot(Rc<RefCell<Option<RuntimeHandle>>>);
+
     #[test]
     fn reentrant_running_during_will_suspend_does_not_freeze() {
+        let handle_slot: Rc<RefCell<Option<RuntimeHandle>>> = Rc::new(RefCell::new(None));
         let mut app = App::new();
         app.add_plugins(RuntimePlugin)
             .add_message::<crate::client::actions::MountRetired>()
             .init_resource::<Turns>()
-            .add_systems(Update, |world: &mut bevy_ecs::world::World| {
-                let count = {
-                    let mut turns = world.resource_mut::<Turns>();
+            .insert_non_send(TestHandleSlot(handle_slot.clone()))
+            .add_systems(
+                Update,
+                |mut turns: ResMut<Turns>, slot: bevy_ecs::system::NonSend<TestHandleSlot>| {
                     turns.0 += 1;
-                    turns.0
-                };
-                if count == 2 {
-                    RuntimeHandle::ui().report_lifecycle(AppLifecycle::Running);
-                }
-            });
+                    if turns.0 == 2
+                        && let Some(runtime) = slot.0.borrow().clone()
+                    {
+                        runtime.report_lifecycle(AppLifecycle::Running);
+                    }
+                },
+            );
         let runtime = RuntimeHandle::from_app(app);
+        *handle_slot.borrow_mut() = Some(runtime.clone());
         runtime.report_lifecycle(AppLifecycle::Running);
         runtime.update();
         assert_eq!(CountingFixture::turns(&runtime), 1);
@@ -483,25 +471,30 @@ mod tests {
 
         runtime.update();
         assert_eq!(CountingFixture::turns(&runtime), 3);
+        *handle_slot.borrow_mut() = None;
     }
 
     #[test]
     fn reentrant_will_suspend_during_running_grants_owed_turn_then_suspends() {
+        let handle_slot: Rc<RefCell<Option<RuntimeHandle>>> = Rc::new(RefCell::new(None));
         let mut app = App::new();
         app.add_plugins(RuntimePlugin)
             .add_message::<crate::client::actions::MountRetired>()
             .init_resource::<Turns>()
-            .add_systems(Update, |world: &mut bevy_ecs::world::World| {
-                let count = {
-                    let mut turns = world.resource_mut::<Turns>();
+            .insert_non_send(TestHandleSlot(handle_slot.clone()))
+            .add_systems(
+                Update,
+                |mut turns: ResMut<Turns>, slot: bevy_ecs::system::NonSend<TestHandleSlot>| {
                     turns.0 += 1;
-                    turns.0
-                };
-                if count == 1 {
-                    RuntimeHandle::ui().report_lifecycle(AppLifecycle::WillSuspend);
-                }
-            });
+                    if turns.0 == 1
+                        && let Some(runtime) = slot.0.borrow().clone()
+                    {
+                        runtime.report_lifecycle(AppLifecycle::WillSuspend);
+                    }
+                },
+            );
         let runtime = RuntimeHandle::from_app(app);
+        *handle_slot.borrow_mut() = Some(runtime.clone());
         runtime.report_lifecycle(AppLifecycle::Running);
         runtime.update();
         assert_eq!(CountingFixture::turns(&runtime), 1);
@@ -511,5 +504,6 @@ mod tests {
 
         runtime.update();
         assert_eq!(CountingFixture::turns(&runtime), 2);
+        *handle_slot.borrow_mut() = None;
     }
 }

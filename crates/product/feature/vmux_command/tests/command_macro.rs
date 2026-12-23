@@ -18,6 +18,12 @@ impl FeatureManifestSource for Feature {
             (id: "sample_move_down", label: "Down", group: "Test"),
         ]
     )"#;
+
+    fn cache() -> &'static std::sync::OnceLock<vmux_feature::manifest::FeatureManifest> {
+        static CACHE: std::sync::OnceLock<vmux_feature::manifest::FeatureManifest> =
+            std::sync::OnceLock::new();
+        &CACHE
+    }
 }
 
 #[vmux_command::command("sample_unit")]

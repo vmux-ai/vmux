@@ -24,8 +24,8 @@ pub use vmux_macro::page;
 pub use webview::{
     Appearance, AssetReply, Assets, Embedding, LifecycleSink, Outbox, PageInteractiveState,
     PageNavigationCommitted, PageRouteState, PageSurfaceAppearance, PlatformWebView, SiblingOrder,
-    Wake, WebViewLoadEvent, WryWebView, WryWebViewBuilder, WryWebViewPlugin, WryWebViewSet,
-    WryWebViewState, WryWebViews,
+    Wake, WebViewLoadEvent, WebViewPlatformContext, WryWebView, WryWebViewBuilder,
+    WryWebViewPlugin, WryWebViewSet, WryWebViewState, WryWebViews,
 };
 
 mod event_request;

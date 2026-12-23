@@ -296,11 +296,7 @@ impl WorkflowFiles {
         }
         match Execution::new(command).run() {
             Ok(()) => Ok(()),
-            Err(error)
-                if continue_on_error
-                    && Host::signal_pending().is_none()
-                    && !vmux_job::blocking::BlockingCancellation::canceled() =>
-            {
+            Err(error) if continue_on_error && Host::signal_pending().is_none() => {
                 ProgressFeed::global()
                     .push_recent_log(&format!("! step failed (continue-on-error): {error}"));
                 Ok(())

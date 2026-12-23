@@ -21,23 +21,13 @@ use crate::webview::{Appearance, SiblingOrder};
 #[link(name = "objc2_exception_helper_0_1", kind = "static")]
 unsafe extern "C" {}
 
-pub(crate) struct Host;
-
-impl Host {
+#[derive(Default)]
+pub(crate) struct PlatformContext {
     #[allow(deprecated)]
-    fn shared_webview_configuration() -> Option<Retained<WKWebViewConfiguration>> {
-        let marker = MainThreadMarker::new()?;
-        let config = unsafe { WKWebViewConfiguration::new(marker) };
-        thread_local! {
-            static POOL: OnceCell<Retained<WKProcessPool>> = const { OnceCell::new() };
-        }
-        POOL.with(|pool| {
-            let shared = pool.get_or_init(|| unsafe { WKProcessPool::new(marker) });
-            unsafe { config.setProcessPool(shared) };
-        });
-        Some(config)
-    }
+    pool: OnceCell<Retained<WKProcessPool>>,
 }
+
+pub(crate) struct Host;
 
 impl PagePlatform for Host {
     #[cfg(any(feature = "hot-reload", native_host))]
@@ -45,13 +35,20 @@ impl PagePlatform for Host {
         super::unix::UnixPlatform::apply_regular_read_flags(options);
     }
 
+    #[allow(deprecated)]
     fn configure_webview_builder(
         builder: wry::WebViewBuilder<'static>,
+        context: &PlatformContext,
     ) -> wry::WebViewBuilder<'static> {
-        match Self::shared_webview_configuration() {
-            Some(webview_config) => builder.with_webview_configuration(webview_config),
-            None => builder,
-        }
+        let Some(marker) = MainThreadMarker::new() else {
+            return builder;
+        };
+        let config = unsafe { WKWebViewConfiguration::new(marker) };
+        let shared = context
+            .pool
+            .get_or_init(|| unsafe { WKProcessPool::new(marker) });
+        unsafe { config.setProcessPool(shared) };
+        builder.with_webview_configuration(config)
     }
 
     fn finalize_webview(raw: &wry::WebView) {

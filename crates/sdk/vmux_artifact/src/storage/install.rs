@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use vmux_job::{BlockingCancellation, Job};
+use vmux_job::{CancelToken, Job};
 
 use crate::package_path::{PackageName, PackagePath};
 use crate::platform::{ArtifactPlatform, Host};
@@ -18,8 +18,8 @@ pub struct Prepare {
 impl Job for Prepare {
     type Output = Result<(), String>;
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("package preparation canceled".into());
         }
         std::fs::create_dir_all(self.staging.path.join("package"))
@@ -48,9 +48,9 @@ impl Job for Download {
         vmux_job::blocking::Lane::Process
     }
 
-    fn run(self) -> Self::Output {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
         let mut updated: Option<std::time::Instant> = None;
-        self.artifact.download_to(
+        self.artifact.download_to_with_cancel(
             &self.staging.path.join(self.relative),
             download::PACKAGE_MAX_BYTES,
             |bytes, total| {
@@ -64,6 +64,7 @@ impl Job for Download {
                     updated = Some(std::time::Instant::now());
                 }
             },
+            cancel.checker(),
         )
     }
 }
@@ -83,8 +84,8 @@ impl Job for Extract {
         vmux_job::blocking::Lane::Process
     }
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("package archive extraction canceled".into());
         }
         self.kind.extract(
@@ -104,8 +105,8 @@ pub struct MakeExecutable {
 impl Job for MakeExecutable {
     type Output = Result<(), String>;
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("package executable preparation canceled".into());
         }
         let package_root = self.staging.path.join("package");
@@ -143,8 +144,8 @@ pub struct WriteReceipt {
 impl Job for WriteReceipt {
     type Output = Result<(), String>;
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("package receipt write canceled".into());
         }
         let _staging = self.staging;
@@ -164,8 +165,8 @@ pub struct Link {
 impl Job for Link {
     type Output = Result<(), String>;
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("package bin linking canceled".into());
         }
         self.store
@@ -187,8 +188,8 @@ impl Job for Remove {
         vmux_job::blocking::Lane::Long
     }
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("package removal canceled".into());
         }
         self.store
@@ -221,8 +222,8 @@ impl Unlink {
 impl Job for Unlink {
     type Output = Result<(), String>;
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("package bin unlink canceled".into());
         }
         let metadata = match self.path.symlink_metadata() {

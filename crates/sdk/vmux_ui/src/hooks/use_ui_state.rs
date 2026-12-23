@@ -171,7 +171,7 @@ mod tests {
 
     use super::*;
     use crate::hooks::EventListenerError;
-    use crate::transport::{BytesListener, HostBinding, HostScope, PageHost};
+    use crate::transport::{BytesListener, HostBinding, PageHost};
     use vmux_api::BinEvent;
 
     #[vmux_api::ui_state(Default, Eq)]
@@ -204,24 +204,17 @@ mod tests {
         host: Rc<PreviewHost>,
         dom: VirtualDom,
         visible: Visibility,
-        _scope: HostScope,
     }
 
     impl Preview {
         fn new() -> Self {
             let host = Rc::new(PreviewHost::default());
-            let scope = HostScope::enter(host.clone());
             let visible = Visibility::default();
             let mut dom = VirtualDom::new(Root);
             dom.provide_root_context(HostBinding(host.clone()));
             dom.provide_root_context(visible.clone());
             dom.rebuild_to_vec();
-            let mut preview = Self {
-                host,
-                dom,
-                visible,
-                _scope: scope,
-            };
+            let mut preview = Self { host, dom, visible };
             preview.render();
             preview
         }

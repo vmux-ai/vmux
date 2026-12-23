@@ -25,8 +25,8 @@ impl Job for InspectCockpit {
         Lane::Process
     }
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &vmux_job::CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::interrupted(15));
         }
         let canonical = self

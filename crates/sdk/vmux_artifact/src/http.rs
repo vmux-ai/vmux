@@ -4,7 +4,7 @@ use std::sync::Arc;
 use bevy_app::{App, Plugin};
 use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
 use vmux_http::{HeaderName, HeaderValue};
-use vmux_job::{BlockingCancellation, Job, JobPlugin};
+use vmux_job::{CancelToken, Job, JobPlugin};
 use zeroize::Zeroizing;
 
 #[cfg(test)]
@@ -123,8 +123,8 @@ impl Job for Get {
         vmux_job::blocking::Lane::Long
     }
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("HTTP request canceled".into());
         }
         let client = HttpClient::new(self.client_config()?)?;
@@ -139,7 +139,7 @@ impl Job for Get {
         let mut bytes = Vec::new();
         let mut buffer = [0; 65536];
         loop {
-            if BlockingCancellation::canceled() {
+            if cancel.is_canceled() {
                 return Err("HTTP request canceled".into());
             }
             let read = response
@@ -189,8 +189,8 @@ impl Job for LoopbackGet {
         vmux_job::blocking::Lane::Short
     }
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("HTTP request canceled".into());
         }
         let url = self.validate_url()?;
@@ -213,7 +213,7 @@ impl Job for LoopbackGet {
         let mut bytes = Vec::new();
         let mut buffer = [0; 16384];
         loop {
-            if BlockingCancellation::canceled() {
+            if cancel.is_canceled() {
                 return Err("HTTP request canceled".into());
             }
             let read = response

@@ -5,7 +5,7 @@ crates/sdk/vmux_api/src/target.rs|1
 crates/sdk/vmux_artifact/src/http.rs|1
 crates/sdk/vmux_artifact/src/package_path.rs|3
 crates/sdk/vmux_artifact/src/storage/archive.rs|1
-crates/sdk/vmux_artifact/src/storage/download.rs|4
+crates/sdk/vmux_artifact/src/storage/download.rs|3
 crates/sdk/vmux_capture/src/demo.rs|1
 crates/sdk/vmux_capture/src/studio.rs|5
 crates/sdk/vmux_dx/src/product.rs|2

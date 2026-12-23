@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::Transaction;
 use rusqlite::{Connection, TransactionBehavior, params};
 use vmux_ecs::record::Receipt;
-use vmux_job::{BlockingCancellation, Job};
+use vmux_job::{CancelToken, Job};
 
 use super::db::AccountDb;
 use crate::{Commit, WriteFailure, WriteRequest};
@@ -58,8 +58,8 @@ pub(super) struct WriteJob {
 impl Job for WriteJob {
     type Output = Result<Commit, WriteFailure>;
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(WriteFailure::Storage("account IO canceled".into()));
         }
         std::fs::create_dir_all(&self.data)
@@ -96,14 +96,14 @@ impl Job for WriteJob {
             receipt,
         } = EncodedRecords::try_from(&self.request)?;
         let mut directory = match &self.request.directory {
-            Some(id) => Self::create_directory(&self.data, id, self.request.exclusive)?,
+            Some(id) => Self::create_directory(&self.data, id, self.request.exclusive, cancel)?,
             None => NewDirectory { created: None },
         };
         transaction
             .execute("delete from records", [])
             .map_err(|error| WriteFailure::Storage(error.to_string()))?;
         for (id, value) in encoded {
-            if BlockingCancellation::canceled() {
+            if cancel.is_canceled() {
                 return Err(WriteFailure::Storage("account IO canceled".into()));
             }
             transaction
@@ -132,7 +132,7 @@ impl Job for WriteJob {
                 [generation],
             )
             .map_err(|error| WriteFailure::Storage(error.to_string()))?;
-        if BlockingCancellation::canceled() {
+        if cancel.is_canceled() {
             return Err(WriteFailure::Storage("account IO canceled".into()));
         }
         #[cfg(feature = "profile-sync")]
@@ -201,6 +201,7 @@ impl WriteJob {
         data: &Path,
         id: &str,
         exclusive: bool,
+        cancel: &CancelToken,
     ) -> Result<NewDirectory, WriteFailure> {
         if id.is_empty()
             || !id.chars().all(|character| {
@@ -211,7 +212,7 @@ impl WriteJob {
                 "invalid profile directory identity".into(),
             ));
         }
-        if BlockingCancellation::canceled() {
+        if cancel.is_canceled() {
             return Err(WriteFailure::Storage("account IO canceled".into()));
         }
         let root = data.join("profiles");

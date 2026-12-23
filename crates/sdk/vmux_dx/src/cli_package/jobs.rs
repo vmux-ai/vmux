@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bevy_ecs::prelude::Component;
-use vmux_job::Job;
 use vmux_job::blocking::Lane;
+use vmux_job::{CancelToken, Job};
 
 use crate::execution::Failure;
 use crate::platform::{DxPlatform, Host};
@@ -30,8 +30,8 @@ impl Job for CreateTemporary {
         Lane::Process
     }
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Packaging canceled"));
         }
         Temporary::create(&self.parent, &self.prefix)
@@ -61,8 +61,8 @@ impl Job for WriteArchive {
         Lane::Process
     }
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Packaging canceled"));
         }
         let mut options = OpenOptions::new();
@@ -117,8 +117,8 @@ impl Job for ReadArchive {
         Lane::Process
     }
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Packaging canceled"));
         }
         let mut options = OpenOptions::new();
@@ -163,8 +163,8 @@ impl<J: StorageJob> Job for Scoped<J> {
         self.0.lane()
     }
 
-    fn run(self) -> Self::Output {
-        self.0.run()
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        self.0.run_with_cancel(cancel)
     }
 }
 

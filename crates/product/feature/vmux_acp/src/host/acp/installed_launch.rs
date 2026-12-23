@@ -61,11 +61,11 @@ impl Job for LoginEnvironment {
         vmux_job::blocking::Lane::Process
     }
 
-    fn run(self) -> Self::Output {
-        if vmux_job::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &vmux_job::CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("ACP catalog environment canceled".into());
         }
-        Ok(vmux_process::LoginShellEnvironment::get(&self.shell).to_vec())
+        Ok(vmux_process::LoginShellEnvironment::get_cancellable(&self.shell, cancel).to_vec())
     }
 }
 

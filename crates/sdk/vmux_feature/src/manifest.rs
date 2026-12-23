@@ -1,9 +1,8 @@
 use std::any::TypeId;
-use std::collections::HashMap;
 #[cfg(feature = "ecs")]
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 
 #[cfg(feature = "ecs")]
 use bevy_app::{App, Plugin};
@@ -302,27 +301,13 @@ pub trait FeatureManifestSource: Send + Sync + 'static {
     #[cfg(feature = "ecs")]
     const CLI_COMMANDS: &'static [crate::cli::CliCommandRegistration] = &[];
 
+    fn cache() -> &'static OnceLock<FeatureManifest>;
+
     fn manifest() -> &'static FeatureManifest
     where
         Self: Sized,
     {
-        static PARSED: OnceLock<Mutex<HashMap<TypeId, &'static OnceLock<FeatureManifest>>>> =
-            OnceLock::new();
-        let cell = {
-            let mut parsed = PARSED
-                .get_or_init(|| Mutex::new(HashMap::new()))
-                .lock()
-                .expect("feature manifest cache");
-            let id = TypeId::of::<Self>();
-            if let Some(cell) = parsed.get(&id) {
-                *cell
-            } else {
-                let cell: &'static OnceLock<FeatureManifest> = Box::leak(Box::new(OnceLock::new()));
-                parsed.insert(id, cell);
-                cell
-            }
-        };
-        cell.get_or_init(|| FeatureManifest::parse(Self::SOURCE))
+        Self::cache().get_or_init(|| FeatureManifest::parse(Self::SOURCE))
     }
 
     #[cfg(feature = "ecs")]
@@ -476,14 +461,29 @@ mod tests {
 
     impl FeatureManifestSource for Feature {
         const SOURCE: &'static str = SOURCE;
+
+        fn cache() -> &'static OnceLock<FeatureManifest> {
+            static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
+            &CACHE
+        }
     }
 
     impl FeatureManifestSource for OtherFeature {
         const SOURCE: &'static str = SOURCE;
+
+        fn cache() -> &'static OnceLock<FeatureManifest> {
+            static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
+            &CACHE
+        }
     }
 
     impl FeatureManifestSource for InvalidFeature {
         const SOURCE: &'static str = "invalid manifest";
+
+        fn cache() -> &'static OnceLock<FeatureManifest> {
+            static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
+            &CACHE
+        }
     }
 
     #[test]

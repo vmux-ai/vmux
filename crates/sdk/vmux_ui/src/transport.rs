@@ -1,4 +1,3 @@
-use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::transport::event_listener::EventListenerError;
@@ -116,40 +115,19 @@ pub type TextOffsetAnswer = std::pin::Pin<Box<dyn std::future::Future<Output = O
 
 pub type DismissAnswer = std::pin::Pin<Box<dyn std::future::Future<Output = bool>>>;
 
-pub struct HostScope {
-    _guard: HostScopeGuard,
-}
-
-struct HostScopeGuard(Option<Rc<dyn PageHost>>);
-
-impl Drop for HostScopeGuard {
-    fn drop(&mut self) {
-        HostBinding::with_slot(|slot| *slot = self.0.take());
-    }
-}
-
 #[derive(Clone)]
 pub struct HostBinding(pub Rc<dyn PageHost>);
 
 impl HostBinding {
-    fn with_slot<R>(f: impl FnOnce(&mut Option<Rc<dyn PageHost>>) -> R) -> R {
-        thread_local! {
-            static HOST: RefCell<Option<Rc<dyn PageHost>>> = const { RefCell::new(None) };
-        }
-        HOST.with(|slot| f(&mut slot.borrow_mut()))
-    }
-
     pub fn navigation_revision(&self) -> u64 {
         self.0.navigation_revision()
     }
 
     pub fn current() -> Option<Self> {
-        if dioxus::core::Runtime::try_current().is_some()
-            && let Some(binding) = dioxus::prelude::try_consume_context::<Self>()
-        {
-            return Some(binding);
+        if dioxus::core::Runtime::try_current().is_some() {
+            return dioxus::prelude::try_consume_context::<Self>();
         }
-        HostScope::binding()
+        None
     }
 
     pub(crate) fn watch_window_dismiss() -> DismissAnswer {
@@ -183,18 +161,6 @@ impl HostBinding {
 impl PartialEq for HostBinding {
     fn eq(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.0, &other.0)
-    }
-}
-
-impl HostScope {
-    pub fn binding() -> Option<HostBinding> {
-        HostBinding::with_slot(|slot| slot.clone().map(HostBinding))
-    }
-
-    pub fn enter(host: Rc<dyn PageHost>) -> Self {
-        Self {
-            _guard: HostScopeGuard(HostBinding::with_slot(|slot| slot.replace(host))),
-        }
     }
 }
 
@@ -354,7 +320,18 @@ pub mod event_listener;
 mod native;
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+
+    use dioxus::core::{ScopeId, VirtualDom};
+    use dioxus::prelude::VNode;
+
     use super::*;
+
+    fn with_host<R>(host: Rc<dyn PageHost>, run: impl FnOnce() -> R) -> R {
+        let dom = VirtualDom::new(VNode::empty);
+        dom.provide_root_context(HostBinding(host));
+        dom.runtime().in_scope(ScopeId::ROOT, run)
+    }
 
     #[derive(Debug, PartialEq, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
     struct Ping {
@@ -407,36 +384,37 @@ mod tests {
 
     #[test]
     fn a_payload_reaches_the_listener_registered_for_its_id() {
-        let _scope = HostScope::enter(Rc::new(LoopbackHost::default()));
+        with_host(Rc::new(LoopbackHost::default()), || {
+            let seen = Rc::new(RefCell::new(Vec::<Ping>::new()));
+            let sink = seen.clone();
+            Host::listen(
+                "ping",
+                Box::new(move |bytes| {
+                    if let Ok(HostPayload(ping)) = HostPayload::<Ping>::try_from(bytes) {
+                        sink.borrow_mut().push(ping);
+                    }
+                    true
+                }),
+            )
+            .unwrap();
 
-        let seen = Rc::new(RefCell::new(Vec::<Ping>::new()));
-        let sink = seen.clone();
-        Host::listen(
-            "ping",
-            Box::new(move |bytes| {
-                if let Ok(HostPayload(ping)) = HostPayload::<Ping>::try_from(bytes) {
-                    sink.borrow_mut().push(ping);
-                }
-                true
-            }),
-        )
-        .unwrap();
+            let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&Ping { value: 7 }).unwrap();
+            Host::emit("ping", &bytes).unwrap();
+            Host::emit("other", &bytes).unwrap();
 
-        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&Ping { value: 7 }).unwrap();
-        Host::emit("ping", &bytes).unwrap();
-        Host::emit("other", &bytes).unwrap();
-
-        assert_eq!(*seen.borrow(), vec![Ping { value: 7 }]);
+            assert_eq!(*seen.borrow(), vec![Ping { value: 7 }]);
+        });
     }
 
     #[test]
     fn an_inactive_listener_is_removed_after_delivery() {
         let host = Rc::new(LoopbackHost::default());
-        let _scope = HostScope::enter(host.clone());
-        Host::listen("once", Box::new(|_| false)).unwrap();
+        with_host(host.clone(), || {
+            Host::listen("once", Box::new(|_| false)).unwrap();
 
-        Host::emit("once", &[]).unwrap();
-        Host::emit("once", &[]).unwrap();
+            Host::emit("once", &[]).unwrap();
+            Host::emit("once", &[]).unwrap();
+        });
 
         assert!(host.listeners.borrow().is_empty());
     }
@@ -444,14 +422,15 @@ mod tests {
     #[test]
     fn mobile_state_emit_reaches_the_shared_state_listener() {
         let host = Rc::new(LoopbackHost::default());
-        let _scope = HostScope::enter(host.clone());
         let seen = Rc::new(RefCell::new(Vec::new()));
         let sink = seen.clone();
-        Host::listen_state::<SnapshotState, _>(move |frame| {
-            sink.borrow_mut().push(frame);
-            true
-        })
-        .unwrap();
+        with_host(host.clone(), || {
+            Host::listen_state::<SnapshotState, _>(move |frame| {
+                sink.borrow_mut().push(frame);
+                true
+            })
+            .unwrap();
+        });
         let emit = vmux_api::page::UiStateEmit::from_state(&SnapshotState { value: 7 }).unwrap();
 
         host.send(&emit.id, &emit.bytes).unwrap();
@@ -465,14 +444,15 @@ mod tests {
     #[test]
     fn typed_state_emit_delivers_directly_without_bytes() {
         let host = Rc::new(LoopbackHost::default());
-        let _scope = HostScope::enter(host.clone());
         let seen = Rc::new(RefCell::new(Vec::new()));
         let sink = seen.clone();
-        Host::listen_state::<SnapshotState, _>(move |frame| {
-            sink.borrow_mut().push(frame);
-            true
-        })
-        .unwrap();
+        with_host(host.clone(), || {
+            Host::listen_state::<SnapshotState, _>(move |frame| {
+                sink.borrow_mut().push(frame);
+                true
+            })
+            .unwrap();
+        });
         let frame = vmux_api::UiStateFrame::<
             SnapshotState,
             <SnapshotState as vmux_api::UiState>::Update,
@@ -504,21 +484,20 @@ mod tests {
         let first = Rc::new(CountingHost::default());
         let second = Rc::new(CountingHost::default());
 
-        let outer = HostScope::enter(first.clone());
-        Host::emit("a", &[]).unwrap();
-        {
-            let _inner = HostScope::enter(second.clone());
-            Host::emit("b", &[]).unwrap();
-            Host::emit("c", &[]).unwrap();
-        }
-        Host::emit("d", &[]).unwrap();
-        drop(outer);
+        with_host(first.clone(), || {
+            Host::emit("a", &[]).unwrap();
+            with_host(second.clone(), || {
+                Host::emit("b", &[]).unwrap();
+                Host::emit("c", &[]).unwrap();
+            });
+            Host::emit("d", &[]).unwrap();
+        });
 
         assert_eq!(*first.sent.borrow(), 2, "the outer page sent 'a' and 'd'");
         assert_eq!(*second.sent.borrow(), 2, "the inner page sent 'b' and 'c'");
         assert!(
             matches!(Host::emit("e", &[]), Err(EventListenerError::NoHost)),
-            "leaving the last scope leaves no host installed, rather than the first one"
+            "outside any runtime context leaves no host installed"
         );
     }
 }

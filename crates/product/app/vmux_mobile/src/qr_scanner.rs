@@ -3,9 +3,10 @@ use std::sync::Arc;
 use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::message::{MessageReader, MessageWriter};
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::NonSendMut;
+use bevy_ecs::system::{NonSendMut, Res};
 #[cfg(target_os = "ios")]
 use dioxus::mobile::tao::platform::ios::WindowExtIOS;
+use vmux_ecs::channel::{AsyncChannelPlugin, ChannelSet, MessageSender};
 use vmux_remote::client::{
     AdmitSet, CancelScan, InvalidateSet, RuntimeHandle, ScanCanceled, ScanCompleted, ScanOpened,
     ScanTicket,
@@ -25,12 +26,15 @@ impl BevyPlugin for MobileQrPlugin {
     fn build(&self, app: &mut App) {
         app.init_non_send::<QrScannerHost>()
             .add_message::<QrRootInstalled>()
-            .add_message::<QrPermissionResolved>()
-            .add_message::<QrSessionClosed>()
+            .add_plugins((
+                AsyncChannelPlugin::message::<QrPermissionResolved>(),
+                AsyncChannelPlugin::message::<QrSessionClosed>(),
+            ))
             .add_systems(
                 PreUpdate,
                 (install_root, resolve_permission, complete_session)
                     .chain()
+                    .after(ChannelSet::Drain)
                     .before(AdmitSet),
             )
             .add_systems(PreUpdate, open_scan.after(AdmitSet).before(InvalidateSet))
@@ -95,20 +99,12 @@ impl MobileQrHost {
     #[cfg(not(target_os = "ios"))]
     pub(crate) fn install(self, _: &dioxus::mobile::DesktopContext) {}
 
-    fn permission_callback() -> QrPermissionCallback {
-        Arc::new(|resolved| {
-            let runtime = RuntimeHandle::ui();
-            runtime.send(resolved);
-            runtime.update();
-        })
+    fn permission_callback(sender: &MessageSender<QrPermissionResolved>) -> QrPermissionCallback {
+        Arc::new(sender.callback(|resolved| resolved))
     }
 
-    fn closed_callback() -> QrClosedCallback {
-        Arc::new(|closed| {
-            let runtime = RuntimeHandle::ui();
-            runtime.send(closed);
-            runtime.update();
-        })
+    fn closed_callback(sender: &MessageSender<QrSessionClosed>) -> QrClosedCallback {
+        Arc::new(sender.callback(|closed| closed))
     }
 }
 
@@ -126,11 +122,12 @@ fn install_root(
 fn resolve_permission(
     mut host: NonSendMut<QrScannerHost>,
     mut resolved: MessageReader<QrPermissionResolved>,
+    closed_sender: Res<MessageSender<QrSessionClosed>>,
     mut completed: MessageWriter<ScanCompleted>,
 ) {
     for event in resolved.read() {
         let ticket = ScanTicket::unpack(event.ticket_id);
-        let on_closed = MobileQrHost::closed_callback();
+        let on_closed = MobileQrHost::closed_callback(&closed_sender);
         if let Err(message) = host.resolve_permission(event.clone(), on_closed) {
             completed.write(ScanCompleted {
                 ticket,
@@ -168,13 +165,15 @@ fn complete_session(
 fn open_scan(
     mut host: NonSendMut<QrScannerHost>,
     mut opened: MessageReader<ScanOpened>,
+    permission_sender: Res<MessageSender<QrPermissionResolved>>,
+    closed_sender: Res<MessageSender<QrSessionClosed>>,
     mut completed: MessageWriter<ScanCompleted>,
 ) {
     let permitted = vmux_app::host::Product::camera();
     for event in opened.read() {
         let copy = MobileQrCopy::localized().0;
-        let on_permission = MobileQrHost::permission_callback();
-        let on_closed = MobileQrHost::closed_callback();
+        let on_permission = MobileQrHost::permission_callback(&permission_sender);
+        let on_closed = MobileQrHost::closed_callback(&closed_sender);
         if let Err(message) = host.start_scan(
             event.ticket.pack(),
             permitted,

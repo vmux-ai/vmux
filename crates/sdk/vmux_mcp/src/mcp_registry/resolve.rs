@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationRetained};
-use vmux_job::{BlockingCancellation, Job, JobPlugin, JobRequest, JobResult};
+use vmux_job::{CancelToken, Job, JobPlugin, JobRequest, JobResult};
 use vmux_tool::io::ReadFile;
 use vmux_tool::{McpResolveRequest, McpResolveResult};
 
@@ -40,8 +40,8 @@ struct ResolveWorkspaceRoot {
 impl Job for ResolveWorkspaceRoot {
     type Output = Result<(Option<McpWorkspaceRoot>, Option<String>), String>;
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err("workspace root lookup canceled".into());
         }
         let diagnostic =

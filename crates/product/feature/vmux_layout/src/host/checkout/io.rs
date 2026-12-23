@@ -47,21 +47,20 @@ impl Job for References {
         Lane::Process
     }
 
-    fn run(self) -> Self::Output {
+    fn run_with_cancel(self, cancel: &vmux_job::CancelToken) -> Self::Output {
         let mut command = std::process::Command::new("lsof");
         command.current_dir(&self.directory).args(&self.arguments);
         let options = BoundedProcessOptions::new(Duration::from_secs(5), 2 * 1024 * 1024)
             .with_grace(Duration::ZERO);
-        let output =
-            BoundedProcess::run(command, options, vmux_job::BlockingCancellation::canceled)
-                .map(BoundedOutput::into_std_output)
-                .map_err(|error| match error {
-                    ProcessError::OutputLimitExceeded(_) => {
-                        "native reference output exceeded its limit".to_string()
-                    }
-                    ProcessError::TimedOut => "native reference inspection timed out".to_string(),
-                    other => other.to_string(),
-                });
+        let output = BoundedProcess::run(command, options, cancel.checker())
+            .map(BoundedOutput::into_std_output)
+            .map_err(|error| match error {
+                ProcessError::OutputLimitExceeded(_) => {
+                    "native reference output exceeded its limit".to_string()
+                }
+                ProcessError::TimedOut => "native reference inspection timed out".to_string(),
+                other => other.to_string(),
+            });
         drop(self.guard);
         output
     }

@@ -16,11 +16,20 @@ use crate::tui::progress_feed::ProgressFeed;
 
 pub struct Execution {
     command: Command,
+    cancel: vmux_job::CancelToken,
 }
 
 impl Execution {
     pub fn new(command: Command) -> Self {
-        Self { command }
+        Self {
+            command,
+            cancel: vmux_job::CancelToken::none(),
+        }
+    }
+
+    pub fn with_cancel(mut self, cancel: &vmux_job::CancelToken) -> Self {
+        self.cancel = cancel.clone();
+        self
     }
 
     #[cfg(any(feature = "development", test))]
@@ -30,7 +39,7 @@ impl Execution {
         if !ProgressFeed::global().is_quiet() {
             let mut child = self.command.spawn()?;
             let mut group = Host::track_signal_group(child.id());
-            let status = group.wait(&mut child, false);
+            let status = group.wait(&mut child, false, &self.cancel);
             Host::check_signal()?;
             let status = status?;
             if !status.success() {
@@ -51,7 +60,7 @@ impl Execution {
         let out_handle = thread::spawn(move || Self::stream_progress(stdout, out_tail));
         let err_tail = Arc::clone(&tail);
         let err_handle = thread::spawn(move || Self::stream_progress(stderr, err_tail));
-        let status = group.wait(&mut child, true);
+        let status = group.wait(&mut child, true, &self.cancel);
         let _ = out_handle.join();
         let _ = err_handle.join();
         Host::check_signal()?;
@@ -151,7 +160,7 @@ impl Execution {
         } else {
             None
         };
-        let status = group.wait(&mut child, true);
+        let status = group.wait(&mut child, true, &self.cancel);
         let stdout = out.join().map_err(|_| "Command output reader panicked")??;
         let stderr = err.join().map_err(|_| "Command error reader panicked")??;
         let input = match input {

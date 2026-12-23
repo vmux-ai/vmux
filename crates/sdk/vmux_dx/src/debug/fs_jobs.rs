@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use bevy_ecs::prelude::Component;
 use sha2::{Digest, Sha256};
-use vmux_job::Job;
 use vmux_job::blocking::Lane;
+use vmux_job::{CancelToken, Job};
 
 use super::jobs::{
     DirectoryEntries, Done, FileBytes, FileDigest, IoJob, PathMetadata, PendingValue,
@@ -28,8 +28,8 @@ impl IoJob for ReadFile {
 impl Job for ReadFile {
     type Output = Result<FileBytes, Failure>;
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
         let file = Host::open_read_nofollow_nonblock(&self.0).map_err(|error| {
@@ -73,8 +73,8 @@ impl IoJob for HashFile {
 impl Job for HashFile {
     type Output = Result<FileDigest, Failure>;
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
         let mut file = Host::open_read_nofollow_nonblock(&self.0).map_err(|error| {
@@ -94,7 +94,7 @@ impl Job for HashFile {
         let mut hash = Sha256::new();
         let mut bytes = [0; 65536];
         loop {
-            if vmux_job::blocking::BlockingCancellation::canceled() {
+            if cancel.is_canceled() {
                 return Err(Failure::message("Debug IO canceled"));
             }
             let count = file
@@ -125,8 +125,8 @@ impl IoJob for InspectPath {
 impl Job for InspectPath {
     type Output = Result<PathMetadata, Failure>;
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
         match fs::symlink_metadata(self.0) {
@@ -153,8 +153,8 @@ impl IoJob for ReadDirectory {
 impl Job for ReadDirectory {
     type Output = Result<DirectoryEntries, Failure>;
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
         let mut entries = Vec::new();
@@ -189,8 +189,8 @@ impl IoJob for CreateDirectory {
 impl Job for CreateDirectory {
     type Output = Result<Done, Failure>;
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
         fs::create_dir_all(self.0).map_err(|error| Failure::message(error.to_string()))?;
@@ -219,8 +219,8 @@ impl IoJob for CloneExecutable {
 impl Job for CloneExecutable {
     type Output = Result<Done, Failure>;
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Executable snapshot canceled"));
         }
         let mut options = fs::OpenOptions::new();
@@ -256,11 +256,11 @@ impl Job for CloneExecutable {
         BoundedCopy {
             limit: 64 * 1024 * 1024,
         }
-        .copy(&mut source, &mut destination)?;
+        .copy(&mut source, &mut destination, cancel)?;
         destination
             .set_permissions(metadata.permissions())
             .map_err(|error| Failure::message(error.to_string()))?;
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+        if cancel.is_canceled() {
             return Err(Failure::message("Executable snapshot canceled"));
         }
         fs::hard_link(staging, self.1).map_err(|error| Failure::message(error.to_string()))?;
@@ -279,8 +279,8 @@ impl IoJob for CopyFile {
 impl Job for CopyFile {
     type Output = Result<Done, Failure>;
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
         if self.0 != self.1
@@ -301,7 +301,7 @@ impl Job for CopyFile {
             let temporary = Temporary::create(parent, ".vmux-copy").map_err(Failure::from_error)?;
             let staging = temporary.path().join("file");
             fs::copy(self.0, &staging).map_err(|error| Failure::message(error.to_string()))?;
-            if vmux_job::blocking::BlockingCancellation::canceled() {
+            if cancel.is_canceled() {
                 return Err(Failure::message("Debug IO canceled"));
             }
             fs::rename(staging, self.1).map_err(|error| Failure::message(error.to_string()))?;
@@ -331,8 +331,8 @@ impl IoJob for RemoveDirectory {
 impl Job for RemoveDirectory {
     type Output = Result<Done, Failure>;
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
         fs::remove_dir_all(self.0).map_err(|error| Failure::message(error.to_string()))?;
@@ -351,8 +351,8 @@ impl IoJob for RemoveFile {
 impl Job for RemoveFile {
     type Output = Result<Done, Failure>;
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
         fs::remove_file(self.0).map_err(|error| Failure::message(error.to_string()))?;
@@ -376,8 +376,8 @@ impl IoJob for LinkPath {
 impl Job for LinkPath {
     type Output = Result<Done, Failure>;
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
         Host::create_symlink(&self.0, &self.1)
@@ -402,8 +402,8 @@ impl IoJob for WriteFile {
 impl Job for WriteFile {
     type Output = Result<PendingValue, Failure>;
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
         let mut file = fs::OpenOptions::new()
@@ -434,8 +434,8 @@ impl IoJob for RenamePath {
 impl Job for RenamePath {
     type Output = Result<Done, Failure>;
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
         fs::rename(self.0, self.1).map_err(|error| Failure::message(error.to_string()))?;
@@ -459,8 +459,8 @@ impl IoJob for CreateTemporary {
 impl Job for CreateTemporary {
     type Output = Result<TemporaryValue, Failure>;
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
         let directory = Temporary::create(&std::env::temp_dir(), "vmux-local-codesign")
@@ -482,11 +482,12 @@ impl BoundedCopy {
         self,
         source: &mut impl Read,
         destination: &mut impl Write,
+        cancel: &CancelToken,
     ) -> Result<(), Failure> {
         let mut bytes = [0; 65536];
         let mut size = 0u64;
         loop {
-            if vmux_job::blocking::BlockingCancellation::canceled() {
+            if cancel.is_canceled() {
                 return Err(Failure::message("Executable snapshot canceled"));
             }
             let count = source

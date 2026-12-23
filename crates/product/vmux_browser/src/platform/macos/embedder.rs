@@ -18,9 +18,9 @@ use vmux_page::{
 use vmux_ui::hooks::EventListenerError;
 
 use super::simulator_frame::{SimulatorFramePool, SimulatorFrameProxy, SimulatorFrameRequest};
-use crate::platform::SchemeProxy;
-use crate::platform::favicon::{FaviconProxyRequest, FaviconProxySender};
-use crate::platform::map_tile::{MapTileProxySender, MapTileRequest};
+use crate::scheme_proxy::SchemeProxy;
+use crate::scheme_proxy::favicon::{FaviconProxyRequest, FaviconProxySender};
+use crate::scheme_proxy::map_tile::{MapTileProxySender, MapTileRequest};
 use vmux_webview::mailbox::{
     PageConsoleSender, PageConsoleUpdate, PageLifecycleEnvelope, PageLifecycleSender,
     PageMetadataSender, PageMetadataUpdate,

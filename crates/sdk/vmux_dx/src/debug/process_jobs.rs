@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use bevy_ecs::prelude::Component;
-use vmux_job::Job;
 use vmux_job::blocking::Lane;
+use vmux_job::{CancelToken, Job};
 
 use super::jobs::{
     CleanupData, Done, Flight, Guard, IoJob, IoValue, ProbeOutput, ProcessValue, Retained,
@@ -33,16 +33,17 @@ impl IoJob for ProbeProcess {
 impl Job for ProbeProcess {
     type Output = Result<ProbeOutput, Failure>;
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
         let mut command = self.environment.command(self.program, &self.cwd);
         command.args(self.arguments);
         let output = Execution::new(command)
+            .with_cancel(cancel)
             .output_any(None)
             .map_err(Failure::from_error);
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+        if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
         Host::check_signal().map_err(Failure::from_error)?;
@@ -70,13 +71,14 @@ impl IoJob for HashInput {
 impl Job for HashInput {
     type Output = Result<ToolOutput, Failure>;
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
         let mut command = self.environment.command("git", &self.cwd);
         command.args(["hash-object", "--stdin"]);
         let output = Execution::new(command)
+            .with_cancel(cancel)
             .output_any(Some(&self.bytes))
             .map_err(Failure::from_error)?;
         Ok(ToolOutput(output))
@@ -108,8 +110,9 @@ impl IoJob for AcquireTarget {
 impl Job for AcquireTarget {
     type Output = Result<AcquiredLock, Failure>;
 
-    fn run(self) -> Self::Output {
-        let lease = TargetLock::acquire(&self.root, &self.target).map_err(Failure::from_error)?;
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        let lease = TargetLock::acquire_cancellable(&self.root, &self.target, cancel)
+            .map_err(Failure::from_error)?;
         Ok(AcquiredLock(Arc::new(lease)))
     }
 
@@ -151,13 +154,14 @@ impl IoJob for CaptureOutput {
 impl Job for CaptureOutput {
     type Output = Result<ToolOutput, Failure>;
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
         let mut command = self.environment.command(self.program, &self.cwd);
         command.args(self.arguments);
         let output = Execution::new(command)
+            .with_cancel(cancel)
             .output_any(None)
             .map_err(Failure::from_error)?;
         Ok(ToolOutput(output))
@@ -201,13 +205,16 @@ impl IoJob for RunProcess {
 impl Job for RunProcess {
     type Output = Result<Done, Failure>;
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
         let mut command = self.environment.command(self.program, &self.cwd);
         command.args(self.arguments);
-        Execution::new(command).run().map_err(Failure::from_error)?;
+        Execution::new(command)
+            .with_cancel(cancel)
+            .run()
+            .map_err(Failure::from_error)?;
         Ok(Done)
     }
 
@@ -262,8 +269,8 @@ impl IoJob for SpawnProcess {
 impl Job for SpawnProcess {
     type Output = Result<ProcessValue, Failure>;
 
-    fn run(self) -> Self::Output {
-        if vmux_job::blocking::BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
         let mut command = self.environment.command(self.program, &self.cwd);

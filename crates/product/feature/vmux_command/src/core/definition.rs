@@ -342,11 +342,23 @@ mod tests {
     impl manifest::FeatureManifestSource for Owner {
         const SOURCE: &'static str =
             r#"(commands: [(id: "ownership.owner", label: "Owner", group: "Test")])"#;
+
+        fn cache() -> &'static std::sync::OnceLock<manifest::FeatureManifest> {
+            static CACHE: std::sync::OnceLock<manifest::FeatureManifest> =
+                std::sync::OnceLock::new();
+            &CACHE
+        }
     }
 
     impl manifest::FeatureManifestSource for Foreign {
         const SOURCE: &'static str =
             r#"(commands: [(id: "ownership.foreign", label: "Foreign", group: "Test")])"#;
+
+        fn cache() -> &'static std::sync::OnceLock<manifest::FeatureManifest> {
+            static CACHE: std::sync::OnceLock<manifest::FeatureManifest> =
+                std::sync::OnceLock::new();
+            &CACHE
+        }
     }
 
     #[derive(Component)]

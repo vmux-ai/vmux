@@ -17,6 +17,12 @@ impl FeatureManifestSource for Feature {
             (key: "remote.live", type: Boolean, class: Release, default: Boolean(true),
             owner: "Remote", expiry: Some("2027-06-01T00:00:00Z"), lifecycle: Temporary, offline: RetainOff)]
     )"#;
+
+    fn cache() -> &'static std::sync::OnceLock<crate::manifest::FeatureManifest> {
+        static CACHE: std::sync::OnceLock<crate::manifest::FeatureManifest> =
+            std::sync::OnceLock::new();
+        &CACHE
+    }
 }
 
 struct Fixture {

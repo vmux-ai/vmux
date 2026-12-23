@@ -116,9 +116,13 @@ pub(crate) struct CallbackMirror {
 }
 
 #[derive(Default)]
+pub struct WebViewPlatformContext(pub(crate) crate::platform::PlatformContext);
+
+#[derive(Default)]
 pub struct WryWebViews {
     pub active: HashMap<Entity, WryWebView>,
     pub replacements: HashMap<Entity, WryWebView>,
+    pub context: WebViewPlatformContext,
 }
 
 pub struct WryWebView {

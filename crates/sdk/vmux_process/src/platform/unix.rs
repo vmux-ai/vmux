@@ -281,8 +281,12 @@ impl ProcessPlatform for Platform {
         }
     }
 
-    fn capture_via_pty(shell: &str, args: &[String]) -> Option<Vec<u8>> {
-        if vmux_job::BlockingCancellation::canceled() {
+    fn capture_via_pty(
+        shell: &str,
+        args: &[String],
+        cancel: &vmux_job::CancelToken,
+    ) -> Option<Vec<u8>> {
+        if cancel.is_canceled() {
             return None;
         }
         let pair = NativePtySystem::default()
@@ -317,7 +321,7 @@ impl ProcessPlatform for Platform {
         let mut buffer = [0; 8192];
         let mut accepted = true;
         loop {
-            if vmux_job::BlockingCancellation::canceled() || Instant::now() >= deadline {
+            if cancel.is_canceled() || Instant::now() >= deadline {
                 accepted = false;
                 break;
             }
@@ -342,7 +346,7 @@ impl ProcessPlatform for Platform {
             }
         }
         while accepted && child.try_wait().ok().flatten().is_none() {
-            if vmux_job::BlockingCancellation::canceled() || Instant::now() >= deadline {
+            if cancel.is_canceled() || Instant::now() >= deadline {
                 accepted = false;
                 break;
             }
@@ -364,15 +368,14 @@ impl ProcessPlatform for Platform {
         Some(bytes)
     }
 
-    fn nu_config_paths(shell: &str) -> Option<(String, String)> {
+    fn nu_config_paths(shell: &str, cancel: &vmux_job::CancelToken) -> Option<(String, String)> {
         let mut command = Command::new(shell);
         command.args(["-c", "[$nu.env-path $nu.config-path] | to text"]);
         let options = BoundedProcessOptions::new(CAPTURE_TIMEOUT, 16 * 1024)
             .with_grace(Duration::ZERO)
             .with_capture_stderr(false)
             .with_kill_group_on_exit(false);
-        let output =
-            BoundedProcess::run(command, options, vmux_job::BlockingCancellation::canceled).ok()?;
+        let output = BoundedProcess::run(command, options, cancel.checker()).ok()?;
         if !output.status.success() {
             return None;
         }

@@ -57,12 +57,8 @@ impl DiffFileContent {
         let opened = file
             .reopen()
             .map_err(|error| GitError(format!("failed to read diff spool: {error}")))?;
-        let (mut reader, mut ranges, mut buf, mut index) =
-            (BufReader::new(opened), Vec::new(), Vec::new(), 0usize);
+        let (mut reader, mut ranges, mut buf) = (BufReader::new(opened), Vec::new(), Vec::new());
         loop {
-            if index.is_multiple_of(256) && vmux_job::blocking::BlockingCancellation::canceled() {
-                return Err(GitError("git command canceled".to_string()));
-            }
             buf.clear();
             let read = reader
                 .read_until(b'\n', &mut buf)
@@ -74,7 +70,6 @@ impl DiffFileContent {
             if let Some(range) = parse::HunkRange::parse(line.trim_end_matches(['\r', '\n'])) {
                 ranges.push(range);
             }
-            index += 1;
         }
         Ok(ranges)
     }
@@ -125,10 +120,7 @@ impl DiffSource {
     }
 
     fn highlight_diff_slice(root: &Path, lines: &mut [DiffLine], path: &mut PathBuf) {
-        for (index, line) in lines.iter_mut().enumerate() {
-            if index % 256 == 0 && vmux_job::blocking::BlockingCancellation::canceled() {
-                break;
-            }
+        for line in lines.iter_mut() {
             let text = line
                 .spans
                 .first()
@@ -242,9 +234,6 @@ impl ReviewDiffDocument {
         let mut offset = 0u64;
         let mut state = (0u32, 0u32, 0u32, false);
         loop {
-            if vmux_job::blocking::BlockingCancellation::canceled() {
-                return Err(GitError("git command canceled".to_string()));
-            }
             buffer.clear();
             let read = reader
                 .read_until(b'\n', &mut buffer)

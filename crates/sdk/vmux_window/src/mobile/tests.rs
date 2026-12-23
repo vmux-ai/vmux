@@ -9,7 +9,7 @@ use vmux_api::BinEvent;
 use vmux_ecs::{UiEvent, UiIpcReady, UiPlugin, UiStateWriter};
 use vmux_page::{HostedPage, Page};
 use vmux_ui::hooks::{send as send_ui_event, use_ui_state};
-use vmux_ui::transport::HostScope;
+use vmux_ui::transport::HostBinding;
 
 use super::{MobileConfig, MobilePlugin, MobileRuntime};
 
@@ -103,9 +103,9 @@ fn mobile_host_shares_desktop_page_and_round_trips_ui_state_and_events() {
     ));
 
     let runtime = Rc::new(MobileRuntime::from_app(app));
-    let _scope = HostScope::enter(runtime.clone());
 
     let mut dom = VirtualDom::new(SharedCounterView);
+    dom.provide_root_context(HostBinding(runtime.clone()));
     dom.rebuild_in_place();
     flush_dom(&mut dom);
     assert!(
@@ -113,14 +113,22 @@ fn mobile_host_shares_desktop_page_and_round_trips_ui_state_and_events() {
         "initial shared desktop component renders non-default ECS snapshot via PageReady replay"
     );
 
-    send_ui_event(&SharedCounterDelta { delta: 3 }).unwrap();
+    dom.runtime()
+        .in_scope(ScopeId::ROOT, || {
+            send_ui_event(&SharedCounterDelta { delta: 3 })
+        })
+        .unwrap();
     flush_dom(&mut dom);
     assert!(
         dioxus_ssr::render(&dom).contains("count:10"),
         "shared UI event mutates canonical ECS and updates mounted component"
     );
 
-    send_ui_event(&SharedCounterDelta { delta: -4 }).unwrap();
+    dom.runtime()
+        .in_scope(ScopeId::ROOT, || {
+            send_ui_event(&SharedCounterDelta { delta: -4 })
+        })
+        .unwrap();
     flush_dom(&mut dom);
     assert!(dioxus_ssr::render(&dom).contains("count:6"));
 }

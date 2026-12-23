@@ -30,6 +30,7 @@ dioxus = { version = "=0.7.9", default-features = false, features = [
 tracing = "0.1"
 vmux_app = { version = "=0.0.35", path = "../../vmux_app", features = ["mobile", "host"] }
 vmux_bridge = { version = "=0.0.35", path = "../../../sdk/vmux_bridge" }
+vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs" }
 vmux_inspect = { version = "=0.0.35", path = "../../../sdk/vmux_inspect" }
 vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile", features = ["logging"] }
 vmux_remote = { version = "=0.0.35", path = "../../feature/vmux_remote", default-features = false, features = ["client"] }

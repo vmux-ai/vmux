@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use bevy_ecs::prelude::*;
 use vmux_job::Job;
-use vmux_job::blocking::{BlockingCancellation, Lane};
+use vmux_job::blocking::{CancelToken, Lane};
 
 use crate::debug::jobs::{Done, FileBytes, IoJob};
 use crate::execution::Failure;
@@ -24,7 +24,7 @@ impl IoJob for Prepare {
 impl Job for Prepare {
     type Output = Result<Done, Failure>;
 
-    fn run(self) -> Self::Output {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
         let target = self.root.join(".vmux/lints");
         let directories = [
             self.root.join(".vmux"),
@@ -55,7 +55,7 @@ impl Job for Prepare {
             }
         }
         for directory in &directories {
-            if BlockingCancellation::canceled() {
+            if cancel.is_canceled() {
                 return Err(Failure::message("Compiler tool preparation canceled"));
             }
             match fs::create_dir(directory) {
@@ -101,8 +101,8 @@ impl IoJob for Read {
 impl Job for Read {
     type Output = Result<FileBytes, Failure>;
 
-    fn run(self) -> Self::Output {
-        if BlockingCancellation::canceled() {
+    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+        if cancel.is_canceled() {
             return Err(Failure::message("Compiler metadata read canceled"));
         }
         let mut options = fs::OpenOptions::new();

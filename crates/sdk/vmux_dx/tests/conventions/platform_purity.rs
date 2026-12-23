@@ -73,6 +73,7 @@ fn platform_purity_baseline_is_sorted_valid_and_does_not_grow() {
         panic!("failed to read {}: {error}", baseline_path.display());
     });
     let current = parse_baseline(&current_text).expect("valid platform_purity.baseline");
+    assert!(current.is_empty());
 
     if let Some(base_text) = load_base_file(&root, BASELINE_REL_PATH) {
         let base = parse_baseline(&base_text).expect("valid base platform_purity.baseline");
