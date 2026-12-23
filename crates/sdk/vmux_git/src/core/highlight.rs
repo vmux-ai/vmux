@@ -20,34 +20,6 @@ const PLAIN_LIGHT_FG: [u8; 3] = [0x1f, 0x23, 0x28];
 #[cfg(not(feature = "syntaxes"))]
 const PLAIN_DARK_FG: [u8; 3] = [0xe6, 0xed, 0xf3];
 
-#[cfg(not(feature = "syntaxes"))]
-fn plain_line(text: &str) -> Vec<StyledSpan> {
-    let text = text.trim_end_matches(['\n', '\r']);
-    if text.is_empty() {
-        return Vec::new();
-    }
-    vec![StyledSpan {
-        text: text.to_string(),
-        light_fg: PLAIN_LIGHT_FG,
-        dark_fg: PLAIN_DARK_FG,
-        bold: false,
-        italic: false,
-    }]
-}
-
-fn highlight_single_line(text: &str, path: &Path) -> Vec<StyledSpan> {
-    #[cfg(feature = "syntaxes")]
-    {
-        let mut state = FileHighlightState::new(FileHighlightState::syntax(path));
-        state.highlight_line(text)
-    }
-    #[cfg(not(feature = "syntaxes"))]
-    {
-        let _ = path;
-        plain_line(text)
-    }
-}
-
 pub(crate) struct Highlighter;
 
 impl Highlighter {
@@ -73,14 +45,23 @@ impl Highlighter {
                 if index % 256 == 0 && vmux_job::blocking::BlockingCancellation::canceled() {
                     break;
                 }
-                lines.push(plain_line(line));
+                lines.push(FileHighlight::plain_line(line));
             }
             lines
         }
     }
 
     pub(crate) fn line(text: &str, path: &Path) -> Vec<StyledSpan> {
-        highlight_single_line(text, path)
+        #[cfg(feature = "syntaxes")]
+        {
+            let mut state = FileHighlightState::new(FileHighlightState::syntax(path));
+            state.highlight_line(text)
+        }
+        #[cfg(not(feature = "syntaxes"))]
+        {
+            let _ = path;
+            FileHighlight::plain_line(text)
+        }
     }
 }
 
@@ -159,6 +140,21 @@ impl FileHighlightState {
 }
 
 impl FileHighlight {
+    #[cfg(not(feature = "syntaxes"))]
+    fn plain_line(text: &str) -> Vec<StyledSpan> {
+        let text = text.trim_end_matches(['\n', '\r']);
+        if text.is_empty() {
+            return Vec::new();
+        }
+        vec![StyledSpan {
+            text: text.to_string(),
+            light_fg: PLAIN_LIGHT_FG,
+            dark_fg: PLAIN_DARK_FG,
+            bold: false,
+            italic: false,
+        }]
+    }
+
     pub(crate) fn new(content: String, path: &Path) -> Self {
         #[cfg(not(feature = "syntaxes"))]
         let _ = path;
@@ -214,7 +210,7 @@ impl FileHighlight {
             #[cfg(feature = "syntaxes")]
             let spans = state.highlight_line(line);
             #[cfg(not(feature = "syntaxes"))]
-            let spans = plain_line(line);
+            let spans = Self::plain_line(line);
             self.lines.push(spans);
             #[cfg(test)]
             {
