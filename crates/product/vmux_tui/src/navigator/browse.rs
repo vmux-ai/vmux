@@ -2,98 +2,10 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use vmux_job::Job;
-
 use crate::platform::{Host, TuiPlatform};
 use crate::render::SanitizedTerminalText;
 
 use super::{DirRow, FileNavigator};
-
-#[derive(Clone)]
-pub(super) struct CheckDir(pub(super) PathBuf);
-
-impl Job for CheckDir {
-    type Output = bool;
-
-    fn run(self) -> Self::Output {
-        fs::metadata(self.0).is_ok_and(|meta| meta.is_dir())
-    }
-}
-
-#[derive(Clone)]
-struct ListDir {
-    path: PathBuf,
-    show_hidden: bool,
-}
-
-impl Job for ListDir {
-    type Output = Vec<DirRow>;
-
-    fn run(self) -> Self::Output {
-        let Ok(read_dir) = fs::read_dir(&self.path) else {
-            return Vec::new();
-        };
-        let mut entries = Vec::new();
-        for entry in read_dir.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if !self.show_hidden && name.starts_with('.') {
-                continue;
-            }
-            let entry_path = entry.path();
-            let is_dir = fs::metadata(&entry_path).is_ok_and(|meta| meta.is_dir());
-            entries.push((name, entry_path, is_dir));
-            if entries.len() >= 512 {
-                break;
-            }
-        }
-        entries.sort_by(|a, b| {
-            b.2.cmp(&a.2)
-                .then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase()))
-        });
-        entries
-    }
-}
-
-#[derive(Clone)]
-struct ReadPreview {
-    path: PathBuf,
-    max_lines: usize,
-}
-
-impl Job for ReadPreview {
-    type Output = Vec<String>;
-
-    fn run(self) -> Self::Output {
-        let mut options = fs::OpenOptions::new();
-        options.read(true);
-        if !Host::prepare_preview_open(&self.path, &mut options) {
-            return vec!["(special file)".to_owned()];
-        }
-        let Ok(mut file) = options.open(&self.path) else {
-            return vec!["(unreadable)".to_owned()];
-        };
-        let Ok(meta) = file.metadata() else {
-            return vec!["(unreadable)".to_owned()];
-        };
-        if !meta.file_type().is_file() {
-            return vec!["(special file)".to_owned()];
-        }
-        let mut buf = vec![0u8; 8192];
-        let count = io::Read::read(&mut file, &mut buf).unwrap_or(0);
-        buf.truncate(count);
-        if buf.is_empty() {
-            return vec!["(empty file)".to_owned()];
-        }
-        if buf.contains(&0) {
-            return vec![format!("(binary file · {} bytes)", meta.len())];
-        }
-        String::from_utf8_lossy(&buf)
-            .lines()
-            .take(self.max_lines)
-            .map(|line| SanitizedTerminalText(line).clean())
-            .collect()
-    }
-}
 
 #[derive(Clone, Copy)]
 pub(super) struct NavigatorListing<'a> {
@@ -142,6 +54,79 @@ impl<'a> NavigatorListing<'a> {
     }
 }
 
+pub(super) struct DirCheck(pub(super) bool);
+
+impl From<&Path> for DirCheck {
+    fn from(path: &Path) -> Self {
+        Self(fs::metadata(path).is_ok_and(|meta| meta.is_dir()))
+    }
+}
+
+struct DirListing(Vec<DirRow>);
+
+impl From<(&Path, bool)> for DirListing {
+    fn from((path, show_hidden): (&Path, bool)) -> Self {
+        let Ok(read_dir) = fs::read_dir(path) else {
+            return Self(Vec::new());
+        };
+        let mut entries = Vec::new();
+        for entry in read_dir.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !show_hidden && name.starts_with('.') {
+                continue;
+            }
+            let entry_path = entry.path();
+            let is_dir = fs::metadata(&entry_path).is_ok_and(|meta| meta.is_dir());
+            entries.push((name, entry_path, is_dir));
+            if entries.len() >= 512 {
+                break;
+            }
+        }
+        entries.sort_by(|a, b| {
+            b.2.cmp(&a.2)
+                .then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase()))
+        });
+        Self(entries)
+    }
+}
+
+struct PreviewLines(Vec<String>);
+
+impl From<(&Path, usize)> for PreviewLines {
+    fn from((path, max_lines): (&Path, usize)) -> Self {
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        if !Host::prepare_preview_open(path, &mut options) {
+            return Self(vec!["(special file)".to_owned()]);
+        }
+        let Ok(mut file) = options.open(path) else {
+            return Self(vec!["(unreadable)".to_owned()]);
+        };
+        let Ok(meta) = file.metadata() else {
+            return Self(vec!["(unreadable)".to_owned()]);
+        };
+        if !meta.file_type().is_file() {
+            return Self(vec!["(special file)".to_owned()]);
+        }
+        let mut buf = vec![0u8; 8192];
+        let count = io::Read::read(&mut file, &mut buf).unwrap_or(0);
+        buf.truncate(count);
+        if buf.is_empty() {
+            return Self(vec!["(empty file)".to_owned()]);
+        }
+        if buf.contains(&0) {
+            return Self(vec![format!("(binary file · {} bytes)", meta.len())]);
+        }
+        Self(
+            String::from_utf8_lossy(&buf)
+                .lines()
+                .take(max_lines)
+                .map(|line| SanitizedTerminalText(line).clean())
+                .collect(),
+        )
+    }
+}
+
 pub(super) struct NavigatorPreview {
     pub(super) lines: Vec<String>,
     pub(super) is_dir: bool,
@@ -156,11 +141,7 @@ impl NavigatorPreview {
             };
         };
         if *is_dir {
-            let children = ListDir {
-                path: path.clone(),
-                show_hidden,
-            }
-            .run();
+            let children = DirListing::from((path.as_path(), show_hidden)).0;
             let lines = if children.is_empty() {
                 vec!["(empty directory)".to_owned()]
             } else {
@@ -183,11 +164,7 @@ impl NavigatorPreview {
             }
         } else {
             Self {
-                lines: ReadPreview {
-                    path: path.clone(),
-                    max_lines: 48,
-                }
-                .run(),
+                lines: PreviewLines::from((path.as_path(), 48)).0,
                 is_dir: false,
             }
         }
@@ -208,20 +185,10 @@ impl NavigatorSnapshot {
         filter: &str,
         select_name: Option<&str>,
     ) -> Self {
-        let entries = ListDir {
-            path: dir.to_path_buf(),
-            show_hidden,
-        }
-        .run();
+        let entries = DirListing::from((dir, show_hidden)).0;
         let parent_entries = dir
             .parent()
-            .map(|p| {
-                ListDir {
-                    path: p.to_path_buf(),
-                    show_hidden,
-                }
-                .run()
-            })
+            .map(|p| DirListing::from((p, show_hidden)).0)
             .unwrap_or_default();
         let visible = NavigatorListing {
             filter,

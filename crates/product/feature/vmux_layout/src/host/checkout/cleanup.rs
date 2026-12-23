@@ -1,11 +1,10 @@
 use std::sync::Arc;
 
 use bevy::prelude::*;
-use vmux_job::JobResult;
 
 use super::{
-    CleanupFinished, CleanupHold, Effects, Job, KeepCheckout, LeaseCheckout, Phase, Progress,
-    RepositoryGuard, RepositoryIdentity, RetainedReason, io, lease,
+    BlockingResult, CleanupFinished, CleanupHold, Effects, Job, KeepCheckout, LeaseCheckout, Phase,
+    Progress, RepositoryGuard, RepositoryIdentity, RetainedReason, io, lease,
 };
 
 mod finalize;
@@ -76,7 +75,7 @@ fn lock(
         Has<CleanupHold>,
     )>,
     leases: lease::Leases,
-    completed: Query<&JobResult<io::Acquire>>,
+    completed: BlockingResult<io::AcquireOutcome>,
     durable: Query<(), With<lease::Durable>>,
     mut effects: Effects,
 ) {
@@ -120,26 +119,32 @@ fn lock(
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request(operation, io::Acquire(repository.0.common_dir.clone()));
+            let task = effects.request_io(operation, io::Acquire(repository.0.common_dir.clone()));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok(Some(guard))) => {
+        match (outcome, failed) {
+            (Some(io::AcquireOutcome(Ok(Some(guard)))), _) => {
                 effects
                     .commands
                     .entity(operation)
                     .insert(RepositoryGuard(Arc::clone(guard)));
                 effects.finish(operation, job.0, Phase::CleanupRegistration);
             }
-            Ok(Ok(None)) => {
+            (Some(io::AcquireOutcome(Ok(None))), _) => {
                 effects.finish(operation, job.0, Phase::CleanupLockPause);
                 effects.pause_retry(operation);
             }
-            Ok(Err(error)) | Err(error) => effects.retain(operation, Some(job.0), error.clone()),
+            (Some(io::AcquireOutcome(Err(error))), _) => {
+                effects.retain(operation, Some(job.0), error.clone())
+            }
+            (None, Some(failed)) => {
+                effects.retain(operation, Some(job.0), failed.error.to_string())
+            }
+            (None, None) => {}
         }
     }
 }

@@ -8,10 +8,11 @@ use vmux_git::worktree::WorktreeCommand;
 use vmux_job::JobResult;
 
 use super::{
-    BranchCreated, BranchSelected, Canonicalize, CleanupHold, Destination, DestinationSet, Effects,
-    Existing, Failure, Job, LeaseCheckout, LocalBranch, PathAttempt, Phase, Progress, Prunable,
-    PrunedRegistration, Registration, RepositoryGuard, RepositoryIdentity, RequestedBranch,
-    RestoreMissing, Restored, StorageDirectory, StorageRoot, io, lease,
+    BlockingResult, BranchCreated, BranchSelected, Canonicalize, CanonicalizeOutcome, CleanupHold,
+    Destination, DestinationSet, Effects, Existing, Failure, Job, LeaseCheckout, LocalBranch,
+    PathAttempt, Phase, Progress, Prunable, PrunedRegistration, Registration, RepositoryGuard,
+    RepositoryIdentity, RequestedBranch, RestoreMissing, Restored, StorageDirectory, StorageRoot,
+    io, lease,
 };
 
 pub(super) struct DestinationPlugin;
@@ -349,7 +350,7 @@ fn destination(
 
 fn storage(
     operations: Query<(Entity, &StorageDirectory, &Progress, Option<&Job>)>,
-    completed: Query<&JobResult<io::CreateDirectory>>,
+    completed: BlockingResult<io::CreateDirectoryOutcome>,
     mut effects: Effects,
 ) {
     for (operation, storage, progress, job) in &operations {
@@ -360,16 +361,22 @@ fn storage(
             if effects.stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request(operation, io::CreateDirectory(storage.0.clone()));
+            let task = effects.request_io(operation, io::CreateDirectory(storage.0.clone()));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok(())) => effects.finish(operation, job.0, Phase::CanonicalStorage),
-            Ok(Err(error)) | Err(error) => effects.fail(operation, job.0, error.clone()),
+        match (outcome, failed) {
+            (Some(io::CreateDirectoryOutcome(Ok(()))), _) => {
+                effects.finish(operation, job.0, Phase::CanonicalStorage)
+            }
+            (Some(io::CreateDirectoryOutcome(Err(error))), _) => {
+                effects.fail(operation, job.0, error.clone())
+            }
+            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, None) => {}
         }
     }
 }
@@ -382,7 +389,7 @@ fn canonical_storage(
         Option<&Job>,
         Has<RestoreMissing>,
     )>,
-    completed: Query<&JobResult<Canonicalize>>,
+    completed: BlockingResult<CanonicalizeOutcome>,
     mut effects: Effects,
 ) {
     for (operation, storage, progress, job, restoring) in &operations {
@@ -393,15 +400,15 @@ fn canonical_storage(
             if effects.stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request(operation, Canonicalize(storage.0.clone()));
+            let task = effects.request_io(operation, Canonicalize(storage.0.clone()));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok(path)) => {
+        match (outcome, failed) {
+            (Some(CanonicalizeOutcome(Ok(path))), _) => {
                 effects
                     .commands
                     .entity(operation)
@@ -413,7 +420,11 @@ fn canonical_storage(
                 };
                 effects.finish(operation, job.0, next);
             }
-            Ok(Err(error)) | Err(error) => effects.fail(operation, job.0, error.clone()),
+            (Some(CanonicalizeOutcome(Err(error))), _) => {
+                effects.fail(operation, job.0, error.clone())
+            }
+            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, None) => {}
         }
     }
 }

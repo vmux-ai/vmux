@@ -4,12 +4,12 @@ use std::time::Duration;
 use uuid::Uuid;
 use vmux_api::control::{CredentialOffer, CredentialWithdraw};
 use vmux_ecs::{JobWake, Operation};
-use vmux_job::{JobOwner, JobOwnership, JobRequest, JobResult};
+use vmux_job::BlockingTaskFailed;
 
-use super::jobs::{Offer, Withdraw};
+use super::jobs::{Offer, OfferOutcome, Withdraw, WithdrawOutcome};
 use super::{
     Binding, Captured, Channel, Connected, Current, Delivery, LeaseApplySet, LeaseSubmitSet, Nonce,
-    Pending, ReadyChannels, RetryAt,
+    OwnerChannel, Pending, ReadyChannels, RetryAt,
 };
 
 pub(super) struct LeasePlugin;
@@ -21,27 +21,35 @@ impl bevy_app::Plugin for LeasePlugin {
     }
 }
 
-type ReplyResults<'w, 's, J> = Query<
+type ReplyResults<'w, 's, O> = Query<
     'w,
     's,
     (
         Entity,
         &'static ChildOf,
-        &'static JobOwner<J>,
+        &'static OwnerChannel,
         &'static Captured,
-        &'static mut JobResult<J>,
+        Option<&'static mut O>,
+        Option<&'static BlockingTaskFailed<O>>,
     ),
+    Or<(With<O>, With<BlockingTaskFailed<O>>)>,
 >;
 
 fn offered(
-    mut results: ReplyResults<Offer>,
+    mut results: ReplyResults<OfferOutcome>,
     mut channels: Query<(&Binding, &mut Delivery, &Pending, &Nonce), With<Channel>>,
     current: Current,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    for (entity, parent, accepted, captured, mut result) in &mut results {
-        let value = std::mem::replace(&mut result.0, Err("Control offer result consumed".into()));
+    for (entity, parent, owner, captured, outcome, failed) in &mut results {
+        let value = match (outcome, failed) {
+            (Some(mut outcome), _) => {
+                std::mem::replace(&mut outcome.0, Err("Control offer result consumed".into()))
+            }
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
+        };
         commands.entity(entity).despawn();
         let Ok((binding, mut delivery, pending, nonce)) = channels.get_mut(parent.parent()) else {
             continue;
@@ -50,14 +58,14 @@ fn offered(
             || nonce.0 != captured.nonce
             || delivery.generation != captured.generation
             || delivery.operation != Some(captured.operation)
-            || !accepted.accepts(Some(parent))
+            || owner.0 != parent.parent()
             || !current.valid(binding)
         {
             continue;
         }
         commands.entity(parent.parent()).remove::<Pending>();
         match value {
-            Ok(Ok(reply)) if current.accepts_reply(captured, &reply) => {
+            Ok(reply) if current.accepts_reply(captured, &reply) => {
                 delivery.applied = true;
                 delivery.revision = captured.revision;
                 delivery.operation = None;
@@ -76,17 +84,21 @@ fn offered(
 }
 
 fn withdrawn(
-    mut results: ReplyResults<Withdraw>,
+    mut results: ReplyResults<WithdrawOutcome>,
     mut channels: Query<(&Binding, &mut Delivery, &Pending, &Nonce), With<Channel>>,
     current: Current,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    for (entity, parent, accepted, captured, mut result) in &mut results {
-        let value = std::mem::replace(
-            &mut result.0,
-            Err("Control withdraw result consumed".into()),
-        );
+    for (entity, parent, owner, captured, outcome, failed) in &mut results {
+        let value = match (outcome, failed) {
+            (Some(mut outcome), _) => std::mem::replace(
+                &mut outcome.0,
+                Err("Control withdraw result consumed".into()),
+            ),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
+        };
         commands.entity(entity).despawn();
         let Ok((binding, mut delivery, pending, nonce)) = channels.get_mut(parent.parent()) else {
             continue;
@@ -95,14 +107,14 @@ fn withdrawn(
             || nonce.0 != captured.nonce
             || delivery.generation != captured.generation
             || delivery.operation != Some(captured.operation)
-            || !accepted.accepts(Some(parent))
+            || owner.0 != parent.parent()
             || !current.valid(binding)
         {
             continue;
         }
         commands.entity(parent.parent()).remove::<Pending>();
         match value {
-            Ok(Ok(reply)) if current.accepts_reply(captured, &reply) => {
+            Ok(reply) if current.accepts_reply(captured, &reply) => {
                 delivery.applied = false;
                 delivery.generation = delivery.generation.saturating_add(1);
                 delivery.revision = captured.revision;
@@ -181,9 +193,9 @@ fn offer(mut channels: ReadyChannels, current: Current, mut commands: Commands) 
             .spawn((
                 Operation::bundle("control.credential.offer").expect("Control offer kind"),
                 ChildOf(entity),
+                OwnerChannel(entity),
                 captured,
-                input.clone(),
-                JobRequest(input),
+                input,
             ))
             .id();
         commands.entity(entity).insert(Pending(operation));
@@ -235,9 +247,9 @@ fn withdraw(mut channels: ReadyChannels, current: Current, mut commands: Command
             .spawn((
                 Operation::bundle("control.credential.withdraw").expect("Control withdraw kind"),
                 ChildOf(entity),
+                OwnerChannel(entity),
                 captured,
-                input.clone(),
-                JobRequest(input),
+                input,
             ))
             .id();
         commands.entity(entity).insert(Pending(operation));

@@ -67,7 +67,7 @@ fn references(
             continue;
         };
         if job.is_none() {
-            let task = effects.request(
+            let task = effects.request_io(
                 operation,
                 io::References {
                     directory: repository.0.root.clone(),
@@ -90,7 +90,7 @@ fn references(
 fn reference_results(
     operations: Query<(Entity, &LeaseCheckout, &Progress, &Job)>,
     directories: Query<&lease::DirectoryGuard>,
-    completed: Query<&JobResult<io::References>>,
+    completed: io::BlockingResult<io::ReferencesOutcome>,
     mut effects: Effects,
 ) {
     for (operation, checkout, progress, job) in &operations {
@@ -105,15 +105,20 @@ fn reference_results(
             );
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        let output = match &result.0 {
-            Ok(Ok(output)) => output,
-            Ok(Err(error)) | Err(error) => {
+        let output = match (outcome, failed) {
+            (Some(io::ReferencesOutcome(Ok(output))), _) => output,
+            (Some(io::ReferencesOutcome(Err(error))), _) => {
                 effects.retain(operation, Some(job.0), error.clone());
                 continue;
             }
+            (None, Some(failed)) => {
+                effects.retain(operation, Some(job.0), failed.error.to_string());
+                continue;
+            }
+            (None, None) => continue,
         };
         if !output.stderr.is_empty()
             || output

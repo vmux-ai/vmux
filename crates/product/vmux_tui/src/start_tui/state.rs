@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use bevy::prelude::*;
 use vmux_acp::{AcpAgentConfig, AgentSettings};
 use vmux_feature::settings::SettingsSection;
-use vmux_job::Job;
 
 use super::contract::{
     ConfigOption, PendingApproval, RecentSessionEntry, RunStatusKind, StartInitRequest, StartPhase,
@@ -56,7 +55,7 @@ pub(crate) struct StartSession {
 
 impl StartSession {
     pub(crate) fn from_init(request: &StartInitRequest) -> Self {
-        let agents = LoadConfiguredAgents.run();
+        let agents = ConfiguredAgentList::default().0;
         let selected_agent_id = request
             .agent
             .as_deref()
@@ -71,7 +70,7 @@ impl StartSession {
         } else {
             request.workspace.clone()
         };
-        let git_branch = ReadGitBranch(PathBuf::from(&workspace)).run();
+        let git_branch = Option::<String>::from(GitBranchLookup(PathBuf::from(&workspace)));
         let mut session = Self {
             workspace,
             git_branch,
@@ -119,13 +118,10 @@ impl StartSession {
     }
 }
 
-#[derive(Clone)]
-struct LoadConfiguredAgents;
+struct ConfiguredAgentList(Vec<ConfiguredAgent>);
 
-impl Job for LoadConfiguredAgents {
-    type Output = Vec<ConfiguredAgent>;
-
-    fn run(self) -> Self::Output {
+impl Default for ConfiguredAgentList {
+    fn default() -> Self {
         const MAX_SETTINGS_BYTES: u64 = 4 * 1024 * 1024;
         let settings_path = vmux_ecs::profile::ProfilePaths::current().settings();
         let settings = vmux_path::BoundedFile::read_following_symlinks_to_string(
@@ -140,33 +136,32 @@ impl Job for LoadConfiguredAgents {
         } else {
             settings.acp
         };
-        configs
-            .into_iter()
-            .map(|config| {
-                let trimmed = config.command.trim();
-                let installed =
-                    !trimmed.is_empty() && vmux_path::Executable::find(trimmed).is_some();
-                ConfiguredAgent {
-                    id: config.id,
-                    name: config.name,
-                    command: config.command,
-                    args: config.args,
-                    env: config.env,
-                    installed,
-                }
-            })
-            .collect()
+        Self(
+            configs
+                .into_iter()
+                .map(|config| {
+                    let trimmed = config.command.trim();
+                    let installed =
+                        !trimmed.is_empty() && vmux_path::Executable::find(trimmed).is_some();
+                    ConfiguredAgent {
+                        id: config.id,
+                        name: config.name,
+                        command: config.command,
+                        args: config.args,
+                        env: config.env,
+                        installed,
+                    }
+                })
+                .collect(),
+        )
     }
 }
 
-#[derive(Clone)]
-struct ReadGitBranch(PathBuf);
+struct GitBranchLookup(PathBuf);
 
-impl Job for ReadGitBranch {
-    type Output = Option<String>;
-
-    fn run(self) -> Self::Output {
-        let mut current = Some(self.0.as_path());
+impl From<GitBranchLookup> for Option<String> {
+    fn from(lookup: GitBranchLookup) -> Self {
+        let mut current = Some(lookup.0.as_path());
         let mut head_path = None;
         while let Some(dir) = current {
             let git_entry = dir.join(".git");
@@ -210,9 +205,7 @@ impl Job for ReadGitBranch {
 mod tests {
     use std::fs;
 
-    use vmux_job::Job;
-
-    use super::ReadGitBranch;
+    use super::GitBranchLookup;
 
     #[test]
     fn git_branch_rejects_oversized_head() {
@@ -224,7 +217,10 @@ mod tests {
             format!("ref: refs/heads/{}", "a".repeat(5000)),
         )
         .unwrap();
-        assert_eq!(ReadGitBranch(temp.path().to_path_buf()).run(), None);
+        assert_eq!(
+            Option::<String>::from(GitBranchLookup(temp.path().to_path_buf())),
+            None
+        );
     }
 
     #[cfg(unix)]
@@ -236,6 +232,9 @@ mod tests {
         let head = git_dir.join("HEAD");
         let c_head = std::ffi::CString::new(head.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_head.as_ptr(), 0o600) }, 0);
-        assert_eq!(ReadGitBranch(temp.path().to_path_buf()).run(), None);
+        assert_eq!(
+            Option::<String>::from(GitBranchLookup(temp.path().to_path_buf())),
+            None
+        );
     }
 }

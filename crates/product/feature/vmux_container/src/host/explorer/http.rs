@@ -1,11 +1,13 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_tasks::Task;
 use vmux_ecs::page::HostedPage;
 use vmux_ecs::{
-    JobWake, TaskPoll, UiEvent, UiIpcEventPlugin, UiState, UiStatePlugin, UiStateWrite,
+    Operation, OperationBundle, OperationState, UiEvent, UiIpcEventPlugin, UiState, UiStatePlugin,
+    UiStateWrite,
 };
-use vmux_job::Job;
+use vmux_job::{
+    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
+};
 
 use crate::explorer::{
     HttpExplorerDraftRequest, HttpExplorerSendRequest, HttpExplorerTabRequest, HttpExplorerUiState,
@@ -13,7 +15,7 @@ use crate::explorer::{
 };
 
 use super::ExplorerSet;
-use super::job::{HttpExplorerJob, RawHttpOutput};
+use super::job::{HttpExplorerOutcome, PendingHttpExplorer};
 
 pub(super) struct HttpExplorerPlugin;
 
@@ -24,6 +26,7 @@ impl Plugin for HttpExplorerPlugin {
                 HostedPage::subtree(crate::HttpExplorer::url(), "HTTP Explorer"),
             ),
         )
+        .add_plugins(BlockingTaskPlugin::<HttpExplorerOutcome>::default())
         .add_plugins(UiStatePlugin::<HttpExplorerUiState>::default())
         .add_plugins(UiIpcEventPlugin::<(
             HttpExplorerDraftRequest,
@@ -33,6 +36,7 @@ impl Plugin for HttpExplorerPlugin {
         .add_observer(on_draft)
         .add_observer(on_tab)
         .add_observer(on_send)
+        .add_systems(Update, submit_tasks.in_set(JobSet::Submit))
         .add_systems(Update, poll_tasks.in_set(ExplorerSet::Poll))
         .add_systems(Update, project_ui.in_set(ExplorerSet::Project));
     }
@@ -62,8 +66,36 @@ pub(in crate::host) struct HttpExplorerState {
 pub(in crate::host) struct HttpExplorerTask {
     pub(in crate::host) page: Entity,
     pub(in crate::host) request_id: u64,
-    pub(in crate::host) task: Task<Result<RawHttpOutput, String>>,
 }
+
+type PendingHttpTasks<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static PendingHttpExplorer,
+        &'static OperationState,
+    ),
+    (
+        With<Operation>,
+        Without<BlockingTaskRunning<HttpExplorerOutcome>>,
+    ),
+>;
+
+type CompletedHttpTasks<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static HttpExplorerTask,
+        Option<&'static mut HttpExplorerOutcome>,
+        Option<&'static BlockingTaskFailed<HttpExplorerOutcome>>,
+    ),
+    Or<(
+        With<HttpExplorerOutcome>,
+        With<BlockingTaskFailed<HttpExplorerOutcome>>,
+    )>,
+>;
 
 fn on_draft(
     trigger: On<UiEvent<HttpExplorerDraftRequest>>,
@@ -117,7 +149,6 @@ fn on_send(
     trigger: On<UiEvent<HttpExplorerSendRequest>>,
     mut states: Query<&mut HttpExplorerState>,
     existing_tasks: Query<(Entity, &HttpExplorerTask)>,
-    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let page = trigger.event_target();
@@ -168,39 +199,47 @@ fn on_send(
     } else {
         commands.entity(page).insert(next);
     }
-    let waker = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-    let task = bevy_tasks::IoTaskPool::get().spawn(async move {
-        let result = HttpExplorerJob {
+    commands.spawn((
+        OperationBundle::named("explorer.http"),
+        HttpExplorerTask { page, request_id },
+        PendingHttpExplorer {
             method: payload.method,
             url: payload.url,
             headers_text: payload.headers_text,
             body: payload.body,
+        },
+    ));
+}
+
+fn submit_tasks(pending: PendingHttpTasks, mut submit: BlockingSubmit, mut commands: Commands) {
+    for (entity, request, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
         }
-        .run();
-        if let Some(waker) = waker {
-            waker.wake();
+        let request = request.clone();
+        if submit.spawn(entity, Lane::Process, move || {
+            HttpExplorerOutcome::from(request)
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<PendingHttpExplorer>()
+                .try_insert(OperationState::Running);
         }
-        result
-    });
-    commands.spawn(HttpExplorerTask {
-        page,
-        request_id,
-        task,
-    });
+    }
 }
 
 fn poll_tasks(
-    mut tasks: Query<(Entity, &mut HttpExplorerTask)>,
+    mut tasks: CompletedHttpTasks,
     mut states: Query<&mut HttpExplorerState>,
-    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let poll = TaskPoll(wake.as_deref());
-    for (entity, mut pending) in &mut tasks {
-        let Some(result) = poll.poll(&mut pending.task) else {
-            continue;
-        };
+    for (entity, pending, outcome, failed) in &mut tasks {
         commands.entity(entity).despawn();
+        let result = match (outcome, failed) {
+            (Some(mut outcome), _) => std::mem::replace(&mut outcome.0, Err(String::new())),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
+        };
         if let Ok(mut state) = states.get_mut(pending.page) {
             if state.request_id != pending.request_id {
                 continue;

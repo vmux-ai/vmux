@@ -8,7 +8,6 @@ use bevy::prelude::*;
 use std::path::PathBuf;
 use vmux_ecs::{Cwd, Operation, OperationState};
 use vmux_git::state::CheckedOutBranch;
-use vmux_job::JobResult;
 
 pub(super) struct RecoveryPlugin;
 
@@ -111,33 +110,39 @@ fn accept(
 
 fn repositories(
     operations: Query<(Entity, &Cwd, Option<&NativeJob>), (With<Recovery>, With<Pending>)>,
-    completed: Query<&JobResult<io::DirectoryPaths>>,
+    completed: io::BlockingResult<io::DirectoryPathsOutcome>,
     mut effects: Effects,
 ) {
     for (operation, root, job) in &operations {
         let Some(job) = job else {
-            let task = effects.request(operation, io::DirectoryPaths(root.0.clone()));
+            let task = effects.request_io(operation, io::DirectoryPaths(root.0.clone()));
             effects.commands.entity(operation).insert(NativeJob(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        if let Ok(Ok(Some(paths))) = &result.0 {
-            for path in paths {
-                effects.commands.spawn((
-                    Name::new("Checkout journal repository directory"),
-                    RepositoryDirectory,
-                    Cwd(path.join(".leases")),
-                    Pending,
-                    ChildOf(operation),
-                ));
+        let result = match (outcome, failed) {
+            (Some(io::DirectoryPathsOutcome(result)), _) => result.as_ref().map_err(Clone::clone),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
+        };
+        match result {
+            Ok(Some(paths)) => {
+                for path in paths {
+                    effects.commands.spawn((
+                        Name::new("Checkout journal repository directory"),
+                        RepositoryDirectory,
+                        Cwd(path.join(".leases")),
+                        Pending,
+                        ChildOf(operation),
+                    ));
+                }
             }
-        } else if let Ok(Err(error)) | Err(error) = &result.0 {
-            effects
-                .commands
-                .entity(operation)
-                .insert(Unreadable(error.clone()));
+            Ok(None) => {}
+            Err(error) => {
+                effects.commands.entity(operation).insert(Unreadable(error));
+            }
         }
         effects.commands.entity(job.0).try_despawn();
         effects
@@ -152,39 +157,48 @@ fn journals(
         (Entity, &Cwd, &ChildOf, Option<&NativeJob>),
         (With<RepositoryDirectory>, With<Pending>),
     >,
-    completed: Query<&JobResult<io::DirectoryPaths>>,
+    completed: io::BlockingResult<io::DirectoryPathsOutcome>,
     mut effects: Effects,
 ) {
     for (directory, cwd, root, job) in &directories {
         let Some(job) = job else {
-            let task = effects.request(root.parent(), io::DirectoryPaths(cwd.0.clone()));
+            let task = effects.request_io(root.parent(), io::DirectoryPaths(cwd.0.clone()));
             effects.commands.entity(directory).insert(NativeJob(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        if let Ok(Ok(Some(paths))) = &result.0 {
-            for path in paths {
-                if path.extension().is_none_or(|extension| extension != "json") {
-                    continue;
+        let result = match (outcome, failed) {
+            (Some(io::DirectoryPathsOutcome(result)), _) => result.as_ref().map_err(Clone::clone),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
+        };
+        match result {
+            Ok(Some(paths)) => {
+                for path in paths {
+                    if path.extension().is_none_or(|extension| extension != "json") {
+                        continue;
+                    }
+                    effects.commands.spawn((
+                        Name::new("Persisted checkout journal"),
+                        JournalFile,
+                        Cwd(path.clone()),
+                        Pending,
+                        ChildOf(root.parent()),
+                    ));
                 }
-                effects.commands.spawn((
-                    Name::new("Persisted checkout journal"),
-                    JournalFile,
-                    Cwd(path.clone()),
-                    Pending,
-                    ChildOf(root.parent()),
-                ));
             }
-        } else if let Ok(Err(error)) | Err(error) = &result.0 {
-            effects
-                .commands
-                .entity(directory)
-                .insert(Unreadable(error.clone()))
-                .remove::<(NativeJob, Pending)>();
-            effects.commands.entity(job.0).try_despawn();
-            continue;
+            Ok(None) => {}
+            Err(error) => {
+                effects
+                    .commands
+                    .entity(directory)
+                    .insert(Unreadable(error))
+                    .remove::<(NativeJob, Pending)>();
+                effects.commands.entity(job.0).try_despawn();
+                continue;
+            }
         }
         effects.commands.entity(job.0).try_despawn();
         effects.commands.entity(directory).try_despawn();
@@ -193,12 +207,12 @@ fn journals(
 
 fn read(
     files: Query<(Entity, &Cwd, &ChildOf, Option<&NativeJob>), (With<JournalFile>, With<Pending>)>,
-    completed: Query<&JobResult<io::ReadFile>>,
+    completed: io::BlockingResult<io::ReadFileOutcome>,
     mut effects: Effects,
 ) {
     for (file, cwd, root, job) in &files {
         let Some(job) = job else {
-            let task = effects.request(
+            let task = effects.request_io(
                 root.parent(),
                 io::ReadFile {
                     path: cwd.0.clone(),
@@ -208,15 +222,19 @@ fn read(
             effects.commands.entity(file).insert(NativeJob(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        let record = match &result.0 {
-            Ok(Ok(bytes)) if bytes.len() <= 1_048_576 => {
+        let record = match (outcome, failed) {
+            (Some(io::ReadFileOutcome(Ok(bytes))), _) if bytes.len() <= 1_048_576 => {
                 serde_json::from_slice::<Record>(bytes).map_err(|error| error.to_string())
             }
-            Ok(Ok(_)) => Err("checkout journal exceeds the read limit".to_string()),
-            Ok(Err(error)) | Err(error) => Err(error.clone()),
+            (Some(io::ReadFileOutcome(Ok(_))), _) => {
+                Err("checkout journal exceeds the read limit".to_string())
+            }
+            (Some(io::ReadFileOutcome(Err(error))), _) => Err(error.clone()),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
         };
         match record {
             Ok(record)
@@ -308,7 +326,7 @@ fn locate(
         ),
         (With<JournalFile>, Without<Located>),
     >,
-    completed: Query<&JobResult<io::Inspect>>,
+    completed: io::BlockingResult<io::InspectOutcome>,
     mut effects: Effects,
 ) {
     for (file, mut record, mut locations, root, job) in &mut records {
@@ -316,14 +334,14 @@ fn locate(
             let Some(path) = locations.candidates.get(locations.next) else {
                 continue;
             };
-            let task = effects.request(root.parent(), io::Inspect(path.clone()));
+            let task = effects.request_io(root.parent(), io::Inspect(path.clone()));
             effects
                 .commands
                 .entity(file)
                 .insert((Pending, NativeJob(task)));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
         effects.commands.entity(job.0).try_despawn();
@@ -338,8 +356,10 @@ fn locate(
                 .remove::<(Record, Pending)>();
             continue;
         };
-        match &result.0 {
-            Ok(Ok(Some(metadata))) if lease::IdentityOps(identity).matches(metadata) => {
+        match (outcome, failed) {
+            (Some(io::InspectOutcome(Ok(Some(metadata)))), _)
+                if lease::IdentityOps(identity).matches(metadata) =>
+            {
                 if locations.found.is_some() {
                     locations.error =
                         Some("checkout move identity exists at multiple locations".into());
@@ -347,8 +367,10 @@ fn locate(
                     locations.found = locations.candidates.get(locations.next).cloned();
                 }
             }
-            Ok(Ok(_)) => {}
-            Ok(Err(error)) | Err(error) => locations.error = Some(error.clone()),
+            (Some(io::InspectOutcome(Ok(_))), _) => {}
+            (Some(io::InspectOutcome(Err(error))), _) => locations.error = Some(error.clone()),
+            (None, Some(failed)) => locations.error = Some(failed.error.to_string()),
+            (None, None) => {}
         }
         locations.next += 1;
         if locations.candidates.get(locations.next).is_some() {

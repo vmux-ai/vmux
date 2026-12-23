@@ -131,6 +131,17 @@ impl ResolutionEffects<'_, '_> {
             .id()
     }
 
+    pub(super) fn request_io<C: Component>(&mut self, operation: Entity, request: C) -> Entity {
+        self.commands
+            .spawn((
+                Name::new("Workspace resolution IO"),
+                Operation::bundle("workspace.resolve.io").expect("fixed resolution IO kind"),
+                request,
+                ChildOf(operation),
+            ))
+            .id()
+    }
+
     pub(super) fn finish(&mut self, operation: Entity, job: Entity, phase: ResolvePhase) {
         self.commands.entity(job).try_despawn();
         self.commands

@@ -51,12 +51,10 @@ pub(super) struct CheckoutIdentity {
 }
 
 #[derive(SystemParam)]
-struct CheckoutObservations<'w, 's> {
+pub(super) struct CheckoutObservations<'w, 's> {
     values: Query<'w, 's, &'static mut CheckoutObservation>,
     commands: Commands<'w, 's>,
 }
-
-pub(super) struct ObservedDirectory(PathBuf);
 
 impl CheckoutIdentity {
     fn new(startup_dir: String, info: &CheckoutInfo) -> Option<Self> {
@@ -74,6 +72,22 @@ impl CheckoutIdentity {
 }
 
 impl CheckoutObservations<'_, '_> {
+    pub(super) fn observed_directory(path: &Path) -> Option<PathBuf> {
+        if !path.is_absolute() || !path.exists() {
+            return None;
+        }
+        let start = if path.is_dir() { path } else { path.parent()? };
+        start.canonicalize().ok()
+    }
+
+    fn is_within(dir: &Path, root: &Path) -> bool {
+        dir.starts_with(root)
+            && !dir
+                .ancestors()
+                .take_while(|ancestor| *ancestor != root)
+                .any(|ancestor| ancestor.join(".git").exists())
+    }
+
     fn current(&self, tab: Entity, startup_dir: &str) -> Option<CheckoutInfo> {
         let observation = self.values.get(tab).ok()?.0.as_ref()?;
         if !observation.is_current(startup_dir) {
@@ -90,29 +104,6 @@ impl CheckoutObservations<'_, '_> {
                 self.commands.entity(tab).insert(CheckoutObservation(next));
             }
         }
-    }
-}
-
-impl ObservedDirectory {
-    pub(super) fn from_path(path: &Path) -> Option<Self> {
-        if !path.is_absolute() || !path.exists() {
-            return None;
-        }
-        let start = if path.is_dir() { path } else { path.parent()? };
-        Some(Self(start.canonicalize().ok()?))
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-
-    fn is_within(&self, root: &Path) -> bool {
-        self.0.starts_with(root)
-            && !self
-                .0
-                .ancestors()
-                .take_while(|ancestor| *ancestor != root)
-                .any(|ancestor| ancestor.join(".git").exists())
     }
 }
 
@@ -143,7 +134,7 @@ fn rebind_directories(
     mut commands: Commands,
 ) {
     for observed in reader.read() {
-        let Some(observed_dir) = ObservedDirectory::from_path(&observed.path) else {
+        let Some(observed_dir) = CheckoutObservations::observed_directory(&observed.path) else {
             continue;
         };
         let Ok(mut tab) = tabs.get_mut(observed.tab) else {
@@ -155,10 +146,10 @@ fn rebind_directories(
         let Ok(current_dir) = Path::new(&current).canonicalize() else {
             continue;
         };
-        if observed_dir.is_within(&current_dir) {
+        if CheckoutObservations::is_within(&observed_dir, &current_dir) {
             continue;
         }
-        let Ok(observed_info) = CheckoutInfo::try_from(observed_dir.path()) else {
+        let Ok(observed_info) = CheckoutInfo::try_from(observed_dir.as_path()) else {
             continue;
         };
         let current_info = match checkouts.current(observed.tab, &current) {
@@ -176,10 +167,9 @@ fn rebind_directories(
         {
             continue;
         }
-        if current_info
-            .as_ref()
-            .is_some_and(|current_info| observed_dir.is_within(&current_info.root))
-        {
+        if current_info.as_ref().is_some_and(|current_info| {
+            CheckoutObservations::is_within(&observed_dir, &current_info.root)
+        }) {
             continue;
         }
         let should_rebind = match current_info.as_ref() {

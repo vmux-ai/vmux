@@ -5,8 +5,9 @@ use vmux_git::worktree::WorktreeCommand;
 use vmux_job::JobResult;
 
 use super::{
-    ActivationMetadata, ActivationSet, AddedCheckout, BaseRef, Canonicalize, CheckoutPrepared,
-    Destination, Effects, Identify, Inspect, Job, LeaseCheckout, Phase, PreparedCheckout, Progress,
+    ActivationMetadata, ActivationSet, AddedCheckout, BaseRef, BlockingResult, Canonicalize,
+    CanonicalizeOutcome, CheckoutPrepared, Destination, Effects, Identify, IdentifyOutcome,
+    Inspect, InspectOutcome, Job, LeaseCheckout, Phase, PreparedCheckout, Progress,
     RelativeDirectory, RepositoryGuard, RepositoryIdentity, RequestedBranch, Restored,
     SourceDirectory, lease,
 };
@@ -38,7 +39,7 @@ fn inspect(
         Option<&Job>,
         Has<Restored>,
     )>,
-    completed: Query<&JobResult<Identify>>,
+    completed: BlockingResult<IdentifyOutcome>,
     mut effects: Effects,
 ) {
     for (operation, repository, destination, _source, branch, base, progress, job, restored) in
@@ -51,15 +52,15 @@ fn inspect(
             if effects.stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request(operation, Identify(destination.0.clone()));
+            let task = effects.request_io(operation, Identify(destination.0.clone()));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok(checkout))
+        match (outcome, failed) {
+            (Some(IdentifyOutcome(Ok(checkout))), _)
                 if checkout.common_dir == repository.0.common_dir
                     && (checkout.root == destination.0
                         || restored && destination.0.starts_with(&checkout.root)) =>
@@ -81,19 +82,21 @@ fn inspect(
                 };
                 effects.finish(operation, job.0, next);
             }
-            Ok(Ok(_)) => effects.fail(
+            (Some(IdentifyOutcome(Ok(_))), _) => effects.fail(
                 operation,
                 job.0,
                 "managed worktree belongs to another repository".into(),
             ),
-            Ok(Err(error)) | Err(error) => effects.fail(operation, job.0, error.clone()),
+            (Some(IdentifyOutcome(Err(error))), _) => effects.fail(operation, job.0, error.clone()),
+            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, None) => {}
         }
     }
 }
 
 fn verify_link(
     operations: Query<(Entity, &Destination, &Progress, Option<&Job>)>,
-    completed: Query<&JobResult<Inspect>>,
+    completed: BlockingResult<InspectOutcome>,
     mut effects: Effects,
 ) {
     for (operation, destination, progress, job) in &operations {
@@ -104,23 +107,25 @@ fn verify_link(
             if effects.stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request(operation, Inspect(destination.0.join(".git")));
+            let task = effects.request_io(operation, Inspect(destination.0.join(".git")));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok(Some(metadata))) if metadata.is_file() => {
+        match (outcome, failed) {
+            (Some(InspectOutcome(Ok(Some(metadata)))), _) if metadata.is_file() => {
                 effects.finish(operation, job.0, Phase::VerifyCheckoutBranch)
             }
-            Ok(Ok(_)) => effects.fail(
+            (Some(InspectOutcome(Ok(_))), _) => effects.fail(
                 operation,
                 job.0,
                 "managed worktree directory is not a linked worktree".into(),
             ),
-            Ok(Err(error)) | Err(error) => effects.fail(operation, job.0, error.clone()),
+            (Some(InspectOutcome(Err(error))), _) => effects.fail(operation, job.0, error.clone()),
+            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, None) => {}
         }
     }
 }
@@ -190,7 +195,7 @@ fn execution(
         Option<&Job>,
         Option<&LeaseCheckout>,
     )>,
-    completed: Query<&JobResult<Canonicalize>>,
+    completed: BlockingResult<CanonicalizeOutcome>,
     mut prepared: MessageWriter<CheckoutPrepared>,
     leases: lease::Leases,
     mut effects: Effects,
@@ -203,11 +208,12 @@ fn execution(
             if effects.stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request(operation, Canonicalize(checkout.0.root.join(&relative.0)));
+            let task =
+                effects.request_io(operation, Canonicalize(checkout.0.root.join(&relative.0)));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
         if effects.stopped.contains(operation)
@@ -216,8 +222,8 @@ fn execution(
             effects.finish(operation, job.0, Phase::Complete);
             continue;
         }
-        match &result.0 {
-            Ok(Ok(path)) if path.starts_with(&checkout.0.root) => {
+        match (outcome, failed) {
+            (Some(CanonicalizeOutcome(Ok(path))), _) if path.starts_with(&checkout.0.root) => {
                 let ready = match TabWorktreeReady::new(
                     path,
                     &source.0.to_string_lossy(),
@@ -250,12 +256,16 @@ fn execution(
                 effects.finish(operation, job.0, Phase::Prepared);
                 prepared.write(CheckoutPrepared { operation });
             }
-            Ok(Ok(_)) => effects.fail(
+            (Some(CanonicalizeOutcome(Ok(_))), _) => effects.fail(
                 operation,
                 job.0,
                 "project directory escapes worktree".into(),
             ),
-            Ok(Err(error)) | Err(error) => effects.fail(operation, job.0, error.clone()),
+            (Some(CanonicalizeOutcome(Err(error))), _) => {
+                effects.fail(operation, job.0, error.clone())
+            }
+            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, None) => {}
         }
     }
 }

@@ -5,7 +5,9 @@ use vmux_ecs::Cwd;
 use vmux_git::worktree::WorktreeCommand;
 use vmux_job::JobResult;
 
-use crate::host::checkout::{Canonicalize, Identify};
+use crate::host::checkout::{
+    BlockingResult, Canonicalize, CanonicalizeOutcome, Identify, IdentifyOutcome,
+};
 
 use super::ActivationStep;
 use super::state::{
@@ -41,7 +43,7 @@ fn source_info(
         &ResolutionProgress,
         Option<&ResolutionWork>,
     )>,
-    completed: Query<&JobResult<Identify>>,
+    completed: BlockingResult<IdentifyOutcome>,
     mut effects: ResolutionEffects,
 ) {
     for (operation, directory, checkout, progress, job) in &operations {
@@ -49,18 +51,20 @@ fn source_info(
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request(operation, Identify(directory.0.clone()));
+            let task = effects.request_io(operation, Identify(directory.0.clone()));
             effects
                 .commands
                 .entity(operation)
                 .insert(ResolutionWork(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok(source)) if source.common_dir == checkout.0.common_dir => {
+        match (outcome, failed) {
+            (Some(IdentifyOutcome(Ok(source))), _)
+                if source.common_dir == checkout.0.common_dir =>
+            {
                 let Ok(relative) = directory.0.strip_prefix(&source.root) else {
                     effects.fail(
                         operation,
@@ -75,12 +79,16 @@ fn source_info(
                     .insert(RelativeProject(relative.to_path_buf()));
                 effects.finish(operation, job.0, ResolvePhase::Head);
             }
-            Ok(Ok(_)) => effects.fail(
+            (Some(IdentifyOutcome(Ok(_))), _) => effects.fail(
                 operation,
                 Some(job.0),
                 "worktree belongs to a different repository".into(),
             ),
-            Ok(Err(error)) | Err(error) => effects.fail(operation, Some(job.0), error.clone()),
+            (Some(IdentifyOutcome(Err(error))), _) => {
+                effects.fail(operation, Some(job.0), error.clone())
+            }
+            (None, Some(failed)) => effects.fail(operation, Some(job.0), failed.error.to_string()),
+            (None, None) => {}
         }
     }
 }
@@ -283,7 +291,7 @@ fn configured_project_root(
         &ResolutionProgress,
         Option<&ResolutionWork>,
     )>,
-    completed: Query<&JobResult<Canonicalize>>,
+    completed: BlockingResult<CanonicalizeOutcome>,
     mut effects: ResolutionEffects,
 ) {
     for (operation, root, checkout, progress, job) in &operations {
@@ -291,18 +299,18 @@ fn configured_project_root(
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request(operation, Canonicalize(root.0.clone()));
+            let task = effects.request_io(operation, Canonicalize(root.0.clone()));
             effects
                 .commands
                 .entity(operation)
                 .insert(ResolutionWork(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, _failed)) = completed.get(job.0) else {
             continue;
         };
-        let root = match &result.0 {
-            Ok(Ok(root)) => root.clone(),
+        let root = match outcome {
+            Some(CanonicalizeOutcome(Ok(root))) => root.clone(),
             _ => checkout.0.root.clone(),
         };
         effects.commands.entity(operation).insert(MainProject(root));
@@ -318,7 +326,7 @@ fn canonical_project_root(
         &ResolutionProgress,
         Option<&ResolutionWork>,
     )>,
-    completed: Query<&JobResult<Canonicalize>>,
+    completed: BlockingResult<CanonicalizeOutcome>,
     mut effects: ResolutionEffects,
 ) {
     for (operation, root, relative, progress, job) in &operations {
@@ -326,25 +334,29 @@ fn canonical_project_root(
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request(operation, Canonicalize(root.0.join(&relative.0)));
+            let task = effects.request_io(operation, Canonicalize(root.0.join(&relative.0)));
             effects
                 .commands
                 .entity(operation)
                 .insert(ResolutionWork(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok(path)) => {
+        match (outcome, failed) {
+            (Some(CanonicalizeOutcome(Ok(path))), _) => {
                 effects
                     .commands
                     .entity(operation)
                     .insert((RepositoryRoot(root.0.clone()), MainProject(path.clone())));
                 effects.finish(operation, job.0, ResolvePhase::ExecutionDirectory);
             }
-            Ok(Err(error)) | Err(error) => effects.fail(operation, Some(job.0), error.clone()),
+            (Some(CanonicalizeOutcome(Err(error))), _) => {
+                effects.fail(operation, Some(job.0), error.clone())
+            }
+            (None, Some(failed)) => effects.fail(operation, Some(job.0), failed.error.to_string()),
+            (None, None) => {}
         }
     }
 }

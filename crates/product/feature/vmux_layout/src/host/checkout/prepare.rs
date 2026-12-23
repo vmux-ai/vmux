@@ -7,9 +7,10 @@ use vmux_git::worktree::WorktreeCommand;
 use vmux_job::JobResult;
 
 use super::{
-    AbortRequested, BaseRef, BranchSelected, BranchValidated, Canonicalize, Effects, Identify, Job,
-    Phase, PrepareSet, Progress, RelativeDirectory, RepositoryGuard, RepositoryIdentity,
-    RequestedBranch, Restored, SourceBranch, SourceDirectory, SourceRepository, io, lease,
+    AbortRequested, BaseRef, BlockingResult, BranchSelected, BranchValidated, Canonicalize,
+    CanonicalizeOutcome, Effects, Identify, IdentifyOutcome, Job, Phase, PrepareSet, Progress,
+    RelativeDirectory, RepositoryGuard, RepositoryIdentity, RequestedBranch, Restored,
+    SourceBranch, SourceDirectory, SourceRepository, io, lease,
 };
 
 pub(super) struct PreparePlugin;
@@ -36,7 +37,7 @@ impl Plugin for PreparePlugin {
 
 fn input(
     operations: Query<(Entity, &Cwd, &Progress, Option<&Job>), With<Operation>>,
-    completed: Query<&JobResult<Canonicalize>>,
+    completed: BlockingResult<CanonicalizeOutcome>,
     targets: Query<&OperationTarget>,
     mut effects: Effects,
 ) {
@@ -54,29 +55,33 @@ fn input(
             if effects.stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request(operation, Canonicalize(directory.0.clone()));
+            let task = effects.request_io(operation, Canonicalize(directory.0.clone()));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok(path)) => {
+        match (outcome, failed) {
+            (Some(CanonicalizeOutcome(Ok(path))), _) => {
                 effects
                     .commands
                     .entity(operation)
                     .insert((Cwd(path.clone()), SourceDirectory(path.clone())));
                 effects.finish(operation, job.0, Phase::Identity);
             }
-            Ok(Err(error)) | Err(error) => effects.fail(operation, job.0, error.clone()),
+            (Some(CanonicalizeOutcome(Err(error))), _) => {
+                effects.fail(operation, job.0, error.clone())
+            }
+            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, None) => {}
         }
     }
 }
 
 fn identity(
     operations: Query<(Entity, &Cwd, &Progress, Option<&Job>), With<Operation>>,
-    completed: Query<&JobResult<Identify>>,
+    completed: BlockingResult<IdentifyOutcome>,
     mut effects: Effects,
 ) {
     for (operation, directory, progress, job) in &operations {
@@ -87,29 +92,33 @@ fn identity(
             if effects.stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request(operation, Identify(directory.0.clone()));
+            let task = effects.request_io(operation, Identify(directory.0.clone()));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok(checkout)) => match directory.0.strip_prefix(&checkout.root) {
-                Ok(relative) => {
-                    effects.commands.entity(operation).insert((
-                        RepositoryIdentity(checkout.clone()),
-                        RelativeDirectory(relative.to_path_buf()),
-                    ));
-                    effects.finish(operation, job.0, Phase::Repository);
+        match (outcome, failed) {
+            (Some(IdentifyOutcome(Ok(checkout))), _) => {
+                match directory.0.strip_prefix(&checkout.root) {
+                    Ok(relative) => {
+                        effects.commands.entity(operation).insert((
+                            RepositoryIdentity(checkout.clone()),
+                            RelativeDirectory(relative.to_path_buf()),
+                        ));
+                        effects.finish(operation, job.0, Phase::Repository);
+                    }
+                    Err(_) => effects.fail(
+                        operation,
+                        job.0,
+                        "project directory escapes checkout".into(),
+                    ),
                 }
-                Err(_) => effects.fail(
-                    operation,
-                    job.0,
-                    "project directory escapes checkout".into(),
-                ),
-            },
-            Ok(Err(error)) | Err(error) => effects.fail(operation, job.0, error.clone()),
+            }
+            (Some(IdentifyOutcome(Err(error))), _) => effects.fail(operation, job.0, error.clone()),
+            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, None) => {}
         }
     }
 }
@@ -156,7 +165,7 @@ fn repository(
 
 fn lock(
     operations: Query<(Entity, &RepositoryIdentity, &Progress, Option<&Job>), With<Operation>>,
-    completed: Query<&JobResult<io::Acquire>>,
+    completed: BlockingResult<io::AcquireOutcome>,
     mut effects: Effects,
 ) {
     for (operation, repository, progress, job) in &operations {
@@ -167,26 +176,30 @@ fn lock(
             if effects.stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request(operation, io::Acquire(repository.0.common_dir.clone()));
+            let task = effects.request_io(operation, io::Acquire(repository.0.common_dir.clone()));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok(Some(guard))) => {
+        match (outcome, failed) {
+            (Some(io::AcquireOutcome(Ok(Some(guard)))), _) => {
                 effects
                     .commands
                     .entity(operation)
                     .insert(RepositoryGuard(Arc::clone(guard)));
                 effects.finish(operation, job.0, Phase::Head);
             }
-            Ok(Ok(None)) => {
+            (Some(io::AcquireOutcome(Ok(None))), _) => {
                 effects.finish(operation, job.0, Phase::LockPause);
                 effects.pause_retry(operation);
             }
-            Ok(Err(error)) | Err(error) => effects.fail(operation, job.0, error.clone()),
+            (Some(io::AcquireOutcome(Err(error))), _) => {
+                effects.fail(operation, job.0, error.clone())
+            }
+            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, None) => {}
         }
     }
 }

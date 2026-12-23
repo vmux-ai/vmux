@@ -1,37 +1,31 @@
-use std::collections::BTreeMap;
-use std::fs::OpenOptions;
-use std::io::Read;
 #[cfg(all(unix, test))]
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_api::inspect::{
-    ConnectionStatus, EntityDetail, InspectRemoteRequest, InspectRemoteResponse,
-    PluginGraphSnapshot, PostMortemSnapshot, ResourceDetail, RuntimeKind, RuntimeTargetRow,
-    TracePage, TraceQuery, WorldInspectQuery, WorldPage,
-};
+use vmux_api::inspect::{PostMortemSnapshot, RuntimeTargetRow, TraceQuery, WorldInspectQuery};
 use vmux_ecs::{Operation, OperationTarget, UiEvent, UiIpcSet};
-use vmux_inspect::{InspectWatchers, MAX_POST_MORTEM_BYTES, PostMortemArchive};
-use vmux_job::{Job, JobPlugin, JobReady, JobRequest, JobResult, JobSet};
+use vmux_inspect::InspectWatchers;
+#[cfg(test)]
+use vmux_inspect::PostMortemArchive;
+use vmux_job::{BlockingTaskFailed, JobSet};
 use vmux_profile::ServicePaths;
 
 use super::offline_snapshot::OfflineSnapshotProjector;
 use super::session::InspectorSession;
+use super::socket_jobs::{
+    LoadSnapshotFileOutcome, PendingLoadSnapshotFile, PendingSocketDiscovery, PendingSocketQuery,
+    SocketDiscoveryOutcome, SocketJobsPlugin, SocketQueryOutcome,
+};
 use crate::InspectorLoadSnapshotFileRequest;
-use crate::platform::{Host, InspectPlatform};
 
 pub(super) struct SocketInspectPlugin;
 
 impl Plugin for SocketInspectPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<SocketDiscoveryConfig>()
-            .add_plugins(JobPlugin::<(
-                SocketDiscoveryJob,
-                SocketQueryJob,
-                LoadSnapshotFileJob,
-            )>::default())
+            .add_plugins(SocketJobsPlugin)
             .add_observer(on_load_snapshot_file)
             .add_systems(
                 Update,
@@ -70,148 +64,55 @@ pub(super) struct SocketDiscoveryConfig {
 }
 
 #[derive(Component)]
-struct PendingSocketQuery {
+struct PendingSocketGeneration {
     generation: u64,
 }
 
-#[derive(Clone)]
-struct SocketDiscoveryJob {
-    dir: PathBuf,
-}
+type CompletedSocketDiscovery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Option<&'static SocketDiscoveryOutcome>,
+        Option<&'static BlockingTaskFailed<SocketDiscoveryOutcome>>,
+    ),
+    Or<(
+        With<SocketDiscoveryOutcome>,
+        With<BlockingTaskFailed<SocketDiscoveryOutcome>>,
+    )>,
+>;
 
-impl Job for SocketDiscoveryJob {
-    type Output = BTreeMap<String, (RuntimeTargetRow, PathBuf)>;
+type CompletedLoadSnapshot<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static OperationTarget,
+        &'static PendingSocketGeneration,
+        Option<&'static LoadSnapshotFileOutcome>,
+        Option<&'static BlockingTaskFailed<LoadSnapshotFileOutcome>>,
+    ),
+    Or<(
+        With<LoadSnapshotFileOutcome>,
+        With<BlockingTaskFailed<LoadSnapshotFileOutcome>>,
+    )>,
+>;
 
-    fn run(self) -> Self::Output {
-        let discovered = Host::discover_live_sockets(&self.dir);
-        let mut updated = BTreeMap::new();
-        for (stem, path) in discovered {
-            let row = match Host::query_socket(&path, &InspectRemoteRequest::Runtimes) {
-                Ok(InspectRemoteResponse::Runtimes(mut rows)) if !rows.is_empty() => rows.remove(0),
-                _ => {
-                    let (kind, label, profile) = if stem.starts_with("mcp-") {
-                        (RuntimeKind::Mcp, "MCP", "mcp")
-                    } else if stem.starts_with("mobile-") {
-                        (RuntimeKind::Mobile, "Mobile", "mobile")
-                    } else {
-                        (RuntimeKind::Cli, "CLI", "cli")
-                    };
-                    let pid = stem
-                        .rsplit_once('-')
-                        .and_then(|(_, raw)| raw.parse::<u32>().ok())
-                        .unwrap_or(0);
-                    RuntimeTargetRow {
-                        id: stem,
-                        kind,
-                        label: label.to_string(),
-                        target_profile: profile.to_string(),
-                        sdk_revision: env!("CARGO_PKG_VERSION").to_string(),
-                        pid,
-                        status: ConnectionStatus::Connected,
-                        read_only: true,
-                    }
-                }
-            };
-            updated.insert(row.id.clone(), (row, path));
-        }
-        updated
-    }
-}
-
-#[derive(Clone)]
-struct SocketQueryJob {
-    path: PathBuf,
-    world_query: WorldInspectQuery,
-    trace_query: TraceQuery,
-    selected_entity: Option<u64>,
-    selected_resource: Option<String>,
-}
-
-struct SocketQueryOutput {
-    graph: Option<PluginGraphSnapshot>,
-    world: Result<WorldPage, String>,
-    trace: Option<TracePage>,
-    entity_detail: Option<Option<EntityDetail>>,
-    resource_detail: Option<Option<ResourceDetail>>,
-}
-
-impl Job for SocketQueryJob {
-    type Output = SocketQueryOutput;
-
-    fn run(self) -> Self::Output {
-        let graph = match Host::query_socket(&self.path, &InspectRemoteRequest::Graph) {
-            Ok(InspectRemoteResponse::Graph(graph)) => Some(graph),
-            _ => None,
-        };
-        let world =
-            match Host::query_socket(&self.path, &InspectRemoteRequest::World(self.world_query)) {
-                Ok(InspectRemoteResponse::World(world)) => Ok(world),
-                Ok(_) => Err("unexpected world inspect response".to_string()),
-                Err(error) => Err(error),
-            };
-        let trace =
-            match Host::query_socket(&self.path, &InspectRemoteRequest::Trace(self.trace_query)) {
-                Ok(InspectRemoteResponse::Trace(trace)) => Some(trace),
-                _ => None,
-            };
-        let entity_detail = self.selected_entity.map(|entity| {
-            match Host::query_socket(&self.path, &InspectRemoteRequest::Entity(entity)) {
-                Ok(InspectRemoteResponse::Entity(detail)) => detail,
-                _ => None,
-            }
-        });
-        let resource_detail = self.selected_resource.map(|name| {
-            match Host::query_socket(&self.path, &InspectRemoteRequest::Resource(name)) {
-                Ok(InspectRemoteResponse::Resource(detail)) => detail,
-                _ => None,
-            }
-        });
-        SocketQueryOutput {
-            graph,
-            world,
-            trace,
-            entity_detail,
-            resource_detail,
-        }
-    }
-}
-
-#[derive(Clone)]
-struct LoadSnapshotFileJob {
-    path: PathBuf,
-}
-
-impl Job for LoadSnapshotFileJob {
-    type Output = Result<PostMortemSnapshot, String>;
-
-    fn run(self) -> Self::Output {
-        let metadata = std::fs::symlink_metadata(&self.path).map_err(|error| error.to_string())?;
-        if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
-            return Err("post-mortem snapshot must be a regular file".to_string());
-        }
-        if metadata.len() > MAX_POST_MORTEM_BYTES as u64 {
-            return Err("post-mortem snapshot exceeds size limit".to_string());
-        }
-        let mut options = OpenOptions::new();
-        options.read(true);
-        Host::apply_regular_read_flags(&mut options);
-        let file = options
-            .open(&self.path)
-            .map_err(|error| error.to_string())?;
-        let opened = file.metadata().map_err(|error| error.to_string())?;
-        if !opened.file_type().is_file() {
-            return Err("post-mortem snapshot must be a regular file".to_string());
-        }
-        if opened.len() > MAX_POST_MORTEM_BYTES as u64 {
-            return Err("post-mortem snapshot exceeds size limit".to_string());
-        }
-        let mut bytes = Vec::new();
-        file.take((MAX_POST_MORTEM_BYTES + 1) as u64)
-            .read_to_end(&mut bytes)
-            .map_err(|error| error.to_string())?;
-        Ok(PostMortemArchive::try_from(bytes.as_slice())?.0)
-    }
-}
+type CompletedSocketQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static OperationTarget,
+        &'static PendingSocketGeneration,
+        Option<&'static SocketQueryOutcome>,
+        Option<&'static BlockingTaskFailed<SocketQueryOutcome>>,
+    ),
+    Or<(
+        With<SocketQueryOutcome>,
+        With<BlockingTaskFailed<SocketQueryOutcome>>,
+    )>,
+>;
 
 fn discover_local_sockets(
     watchers: Res<InspectWatchers>,
@@ -231,25 +132,22 @@ fn discover_local_sockets(
         .clone()
         .unwrap_or_else(ServicePaths::inspect_sockets_dir);
     if let Ok(bundle) = Operation::bundle("inspector.socket.discover") {
-        commands.spawn((bundle, JobRequest(SocketDiscoveryJob { dir })));
+        commands.spawn((bundle, PendingSocketDiscovery { dir }));
     }
 }
 
 fn apply_socket_discovery(
-    mut ready: MessageReader<JobReady<SocketDiscoveryJob>>,
-    jobs: Query<&JobResult<SocketDiscoveryJob>>,
+    jobs: CompletedSocketDiscovery,
     mut existing: Query<(Entity, &mut RuntimeTarget, &mut OnlineSocket)>,
     mut sessions: Query<&mut InspectorSession>,
     mut commands: Commands,
 ) {
-    for event in ready.read() {
-        let Ok(result) = jobs.get(event.entity) else {
-            continue;
-        };
-        if let Ok(updated) = &result.0 {
+    for (entity, outcome, _failed) in &jobs {
+        if let Some(outcome) = outcome {
+            let updated = &outcome.0;
             let mut changed = false;
             let mut seen = std::collections::BTreeSet::new();
-            for (entity, mut target, mut socket) in &mut existing {
+            for (target_entity, mut target, mut socket) in &mut existing {
                 match updated.get(&target.0.id) {
                     Some((row, path)) => {
                         seen.insert(target.0.id.clone());
@@ -263,7 +161,7 @@ fn apply_socket_discovery(
                         }
                     }
                     None => {
-                        commands.entity(entity).try_despawn();
+                        commands.entity(target_entity).try_despawn();
                         changed = true;
                     }
                 }
@@ -280,7 +178,7 @@ fn apply_socket_discovery(
                 }
             }
         }
-        commands.entity(event.entity).try_despawn();
+        commands.entity(entity).try_despawn();
     }
 }
 
@@ -298,34 +196,26 @@ fn on_load_snapshot_file(
         commands.spawn((
             bundle,
             OperationTarget::new(page),
-            PendingSocketQuery {
+            PendingSocketGeneration {
                 generation: session.runtime_generation,
             },
-            JobRequest(LoadSnapshotFileJob { path }),
+            PendingLoadSnapshotFile { path },
         ));
     }
 }
 
 fn apply_load_snapshot_file(
-    mut ready: MessageReader<JobReady<LoadSnapshotFileJob>>,
-    jobs: Query<(
-        &OperationTarget,
-        &PendingSocketQuery,
-        &JobResult<LoadSnapshotFileJob>,
-    )>,
+    jobs: CompletedLoadSnapshot,
     mut config: ResMut<SocketDiscoveryConfig>,
     mut sessions: Query<&mut InspectorSession>,
     mut commands: Commands,
 ) {
-    for event in ready.read() {
-        let Ok((target, pending, result)) = jobs.get(event.entity) else {
-            continue;
-        };
+    for (entity, target, pending, outcome, failed) in &jobs {
         if let Ok(mut session) = sessions.get_mut(target.entity())
             && session.runtime_generation == pending.generation
         {
-            match &result.0 {
-                Ok(Ok(loaded)) => {
+            match (outcome, failed) {
+                (Some(LoadSnapshotFileOutcome(Ok(loaded))), _) => {
                     let mut loaded = loaded.clone();
                     config.next_offline_id = config.next_offline_id.saturating_add(1);
                     let runtime_id =
@@ -352,13 +242,18 @@ fn apply_load_snapshot_file(
                     ));
                     session.dirty = true;
                 }
-                Ok(Err(error)) | Err(error) => {
+                (Some(LoadSnapshotFileOutcome(Err(error))), _) => {
                     session.status_error = Some(error.clone());
                     session.dirty = true;
                 }
+                (None, Some(failed)) => {
+                    session.status_error = Some(failed.error.to_string());
+                    session.dirty = true;
+                }
+                (None, None) => {}
             }
         }
-        commands.entity(event.entity).try_despawn();
+        commands.entity(entity).try_despawn();
     }
 }
 
@@ -389,7 +284,7 @@ fn sync_external_sessions(
             continue;
         };
         session.remote_refresh_needed = false;
-        let job = SocketQueryJob {
+        let query = PendingSocketQuery {
             path: socket.0.clone(),
             world_query: WorldInspectQuery {
                 search: session.search.clone(),
@@ -415,34 +310,27 @@ fn sync_external_sessions(
             commands.spawn((
                 bundle,
                 OperationTarget::new(page),
-                PendingSocketQuery {
+                PendingSocketGeneration {
                     generation: session.runtime_generation,
                 },
-                JobRequest(job),
+                query,
             ));
         }
     }
 }
 
 fn apply_socket_query(
-    mut ready: MessageReader<JobReady<SocketQueryJob>>,
-    jobs: Query<(
-        &OperationTarget,
-        &PendingSocketQuery,
-        &JobResult<SocketQueryJob>,
-    )>,
+    jobs: CompletedSocketQuery,
     mut sessions: Query<&mut InspectorSession>,
     mut commands: Commands,
 ) {
-    for event in ready.read() {
-        let Ok((target, pending, result)) = jobs.get(event.entity) else {
-            continue;
-        };
+    for (entity, target, pending, outcome, failed) in &jobs {
         if let Ok(mut session) = sessions.get_mut(target.entity())
             && session.runtime_generation == pending.generation
         {
-            match &result.0 {
-                Ok(output) => {
+            match (outcome, failed) {
+                (Some(outcome), _) => {
+                    let output = &outcome.0;
                     if let Some(graph) = &output.graph {
                         session.graph = graph.clone();
                     }
@@ -465,13 +353,14 @@ fn apply_socket_query(
                         session.resource_detail = detail.clone();
                     }
                 }
-                Err(error) => {
-                    session.status_error = Some(error.clone());
+                (None, Some(failed)) => {
+                    session.status_error = Some(failed.error.to_string());
                 }
+                (None, None) => {}
             }
             session.dirty = true;
         }
-        commands.entity(event.entity).try_despawn();
+        commands.entity(entity).try_despawn();
     }
 }
 
@@ -495,7 +384,10 @@ pub(super) fn save_post_mortem_for_test(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_api::inspect::SnapshotData;
+    use crate::platform::{Host, InspectPlatform};
+    use vmux_api::inspect::{
+        ConnectionStatus, PluginGraphSnapshot, RuntimeKind, SnapshotData, TracePage,
+    };
 
     #[cfg(unix)]
     #[test]
@@ -541,7 +433,9 @@ mod tests {
             trace: TracePage::default(),
         });
         save_post_mortem_for_test(&path, &archive).unwrap();
-        let loaded = LoadSnapshotFileJob { path }.run().unwrap();
+        let loaded = LoadSnapshotFileOutcome::from(PendingLoadSnapshotFile { path })
+            .0
+            .unwrap();
         assert_eq!(loaded.runtime.status, ConnectionStatus::OfflineSnapshot);
         assert!(loaded.runtime.read_only);
         assert_eq!(loaded.snapshot.trace_sequence, 5);
@@ -554,14 +448,18 @@ mod tests {
         let fifo = dir.path().join("pipe.snapshot.json");
         let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
-        let fifo_err = LoadSnapshotFileJob { path: fifo }.run().unwrap_err();
+        let fifo_err = LoadSnapshotFileOutcome::from(PendingLoadSnapshotFile { path: fifo })
+            .0
+            .unwrap_err();
         assert!(fifo_err.contains("regular file"));
 
         let real = dir.path().join("real.snapshot.json");
         std::fs::write(&real, b"{}").unwrap();
         let link = dir.path().join("link.snapshot.json");
         std::os::unix::fs::symlink(&real, &link).unwrap();
-        let link_err = LoadSnapshotFileJob { path: link }.run().unwrap_err();
+        let link_err = LoadSnapshotFileOutcome::from(PendingLoadSnapshotFile { path: link })
+            .0
+            .unwrap_err();
         assert!(link_err.contains("regular file"));
     }
 }

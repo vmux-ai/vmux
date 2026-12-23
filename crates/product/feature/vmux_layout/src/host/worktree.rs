@@ -73,13 +73,18 @@ pub struct TabWorktreeActivation {
     pub ready: TabWorktreeReady,
 }
 
-#[derive(Component, Clone, Debug)]
+#[derive(Component, Clone, Debug, Reflect)]
+#[reflect(from_reflect = false)]
 pub struct TabWorktreeReady {
     startup_dir: String,
     pub(super) project_dir: String,
+    #[reflect(ignore)]
     metadata: TabWorktree,
+    #[reflect(ignore)]
     checkout: CheckoutInfo,
+    #[reflect(ignore)]
     checkout_fingerprint: CheckoutFingerprint,
+    #[reflect(ignore)]
     execution_fingerprint: PathFingerprint,
 }
 

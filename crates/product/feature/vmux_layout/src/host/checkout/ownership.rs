@@ -7,11 +7,11 @@ use vmux_git::worktree::WorktreeCommand;
 use vmux_job::JobResult;
 
 use super::{
-    AbortRequested, BaseRef, BranchCreated, BranchSelected, CleanupFinished, CleanupHold,
-    CreationRevision, Destination, Effects, Existing, Failure, Generated, IdentityObserved,
-    Inspect, Job, JournalPath, JournalWritten, LeaseCheckout, MutationAttempted, MutationMade,
-    OwnershipSet, Phase, Progress, RepositoryGuard, RepositoryIdentity, RequestedBranch,
-    RestoreMissing, Restored, SourceRepository, lease,
+    AbortRequested, BaseRef, BlockingResult, BranchCreated, BranchSelected, CleanupFinished,
+    CleanupHold, CreationRevision, Destination, Effects, Existing, Failure, Generated,
+    IdentityObserved, Inspect, InspectOutcome, Job, JournalPath, JournalWritten, LeaseCheckout,
+    MutationAttempted, MutationMade, OwnershipSet, Phase, Progress, RepositoryGuard,
+    RepositoryIdentity, RequestedBranch, RestoreMissing, Restored, SourceRepository, lease,
 };
 
 pub(super) struct OwnershipPlugin;
@@ -216,7 +216,7 @@ fn adopt(
         Option<&Job>,
     )>,
     identities: Query<&lease::Identity>,
-    completed: Query<&JobResult<Inspect>>,
+    completed: BlockingResult<InspectOutcome>,
     leases: lease::Leases,
     mut effects: Effects,
 ) {
@@ -244,23 +244,31 @@ fn adopt(
             if effects.stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request(operation, Inspect(destination.0.clone()));
+            let task = effects.request_io(operation, Inspect(destination.0.clone()));
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok(Some(metadata))) if lease::IdentityOps(*identity).matches(metadata) => {
+        match (outcome, failed) {
+            (Some(InspectOutcome(Ok(Some(metadata)))), _)
+                if lease::IdentityOps(*identity).matches(metadata) =>
+            {
                 effects.finish(operation, job.0, Phase::Evidence)
             }
-            Ok(Ok(_)) => effects.retain(
+            (Some(InspectOutcome(Ok(_))), _) => effects.retain(
                 operation,
                 Some(job.0),
                 "checkout identity changed before adoption".into(),
             ),
-            Ok(Err(error)) | Err(error) => effects.retain(operation, Some(job.0), error.clone()),
+            (Some(InspectOutcome(Err(error))), _) => {
+                effects.retain(operation, Some(job.0), error.clone())
+            }
+            (None, Some(failed)) => {
+                effects.retain(operation, Some(job.0), failed.error.to_string())
+            }
+            (None, None) => {}
         }
     }
 }

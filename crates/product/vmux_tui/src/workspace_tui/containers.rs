@@ -1,17 +1,19 @@
 #![allow(non_snake_case)]
 
-use std::process::Command;
-use std::time::Duration;
-
 use bevy::prelude::{
-    App, AppExit, Commands, Component, Entity, MessageWriter, On, Plugin, Query, Update,
+    App, AppExit, Commands, Component, Entity, IntoScheduleConfigs, MessageWriter, On, Or, Plugin,
+    Query, Update, With,
 };
 use dioxus::prelude::*;
-use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter};
-use vmux_job::Job;
+use vmux_ecs::{OperationBundle, UiEvent, UiPlugin, UiStateWriter};
+use vmux_job::{BlockingTaskFailed, JobSet};
 use vmux_tui_dom::prelude::*;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 
+use super::containers_jobs::{
+    ContainersJobsPlugin, DockerListOutcome, DockerLogsOutcome, PendingDockerList,
+    PendingDockerLogs,
+};
 use super::contract::{
     CONTAINERS_PAGE_URL, ContainersTuiInitRequest, ContainersTuiKeyRequest, ContainersTuiUiState,
     EncodedKey, TuiContainerRow,
@@ -31,10 +33,17 @@ pub struct ContainersTuiPlugin;
 
 impl Plugin for ContainersTuiPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiPlugin::<ContainersTuiUiState, ContainersRequests>::default())
-            .add_observer(on_init)
-            .add_observer(on_key)
-            .add_systems(Update, project_state);
+        app.add_plugins((
+            UiPlugin::<ContainersTuiUiState, ContainersRequests>::default(),
+            ContainersJobsPlugin,
+        ))
+        .add_observer(on_init)
+        .add_observer(on_key)
+        .add_systems(
+            Update,
+            (apply_docker_list, apply_docker_logs).in_set(JobSet::Apply),
+        )
+        .add_systems(Update, project_state.after(JobSet::Apply));
         app.world_mut()
             .spawn((TuiPageRegistration::subtree(CONTAINERS_PAGE_URL, Page),));
     }
@@ -43,8 +52,46 @@ impl Plugin for ContainersTuiPlugin {
 #[derive(Component, Clone, Default)]
 struct ContainersPageState {
     data: ContainersTuiUiState,
+    list_request_id: u64,
+    logs_request_id: u64,
     dirty_ui: bool,
 }
+
+#[derive(Component, Clone, Copy)]
+struct DockerTaskTarget {
+    page: Entity,
+    request_id: u64,
+}
+
+type CompletedDockerListTasks<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static DockerTaskTarget,
+        Option<&'static DockerListOutcome>,
+        Option<&'static BlockingTaskFailed<DockerListOutcome>>,
+    ),
+    Or<(
+        With<DockerListOutcome>,
+        With<BlockingTaskFailed<DockerListOutcome>>,
+    )>,
+>;
+
+type CompletedDockerLogTasks<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static DockerTaskTarget,
+        Option<&'static DockerLogsOutcome>,
+        Option<&'static BlockingTaskFailed<DockerLogsOutcome>>,
+    ),
+    Or<(
+        With<DockerLogsOutcome>,
+        With<BlockingTaskFailed<DockerLogsOutcome>>,
+    )>,
+>;
 
 fn on_init(
     trigger: On<UiEvent<ContainersTuiInitRequest>>,
@@ -52,10 +99,13 @@ fn on_init(
     mut commands: Commands,
 ) {
     let page = trigger.event().page;
-    let mut data = ContainersTuiUiState::default();
-    ContainerPoller(&mut data).refresh();
+    let request_id = pages
+        .get(page)
+        .map_or(1, |existing| existing.list_request_id.wrapping_add(1));
     let next = ContainersPageState {
-        data,
+        data: ContainersTuiUiState::default(),
+        list_request_id: request_id,
+        logs_request_id: 0,
         dirty_ui: true,
     };
     if let Ok(mut existing) = pages.get_mut(page) {
@@ -63,14 +113,21 @@ fn on_init(
     } else {
         commands.entity(page).insert(next);
     }
+    commands.spawn((
+        OperationBundle::named("tui.containers.list"),
+        DockerTaskTarget { page, request_id },
+        PendingDockerList,
+    ));
 }
 
 fn on_key(
     trigger: On<UiEvent<ContainersTuiKeyRequest>>,
     mut pages: Query<&mut ContainersPageState>,
     mut exit: MessageWriter<AppExit>,
+    mut commands: Commands,
 ) {
-    let Ok(mut state) = pages.get_mut(trigger.event().page) else {
+    let page = trigger.event().page;
+    let Ok(mut state) = pages.get_mut(page) else {
         return;
     };
     let req = &trigger.event().payload;
@@ -87,16 +144,148 @@ fn on_key(
     match req.key.as_str() {
         "j" | "Down" if state.data.selected + 1 < state.data.containers.len() => {
             state.data.selected += 1;
-            ContainerPoller(&mut state.data).load_logs();
+            if let Some(container_id) = state
+                .data
+                .containers
+                .get(state.data.selected)
+                .map(|row| row.id.clone())
+            {
+                state.logs_request_id = state.logs_request_id.wrapping_add(1);
+                commands.spawn((
+                    OperationBundle::named("tui.containers.logs"),
+                    DockerTaskTarget {
+                        page,
+                        request_id: state.logs_request_id,
+                    },
+                    PendingDockerLogs { container_id },
+                ));
+            } else {
+                state.data.logs.clear();
+            }
         }
         "k" | "Up" => {
             state.data.selected = state.data.selected.saturating_sub(1);
-            ContainerPoller(&mut state.data).load_logs();
+            if let Some(container_id) = state
+                .data
+                .containers
+                .get(state.data.selected)
+                .map(|row| row.id.clone())
+            {
+                state.logs_request_id = state.logs_request_id.wrapping_add(1);
+                commands.spawn((
+                    OperationBundle::named("tui.containers.logs"),
+                    DockerTaskTarget {
+                        page,
+                        request_id: state.logs_request_id,
+                    },
+                    PendingDockerLogs { container_id },
+                ));
+            } else {
+                state.data.logs.clear();
+            }
         }
-        "r" => ContainerPoller(&mut state.data).refresh(),
+        "r" => {
+            state.list_request_id = state.list_request_id.wrapping_add(1);
+            commands.spawn((
+                OperationBundle::named("tui.containers.list"),
+                DockerTaskTarget {
+                    page,
+                    request_id: state.list_request_id,
+                },
+                PendingDockerList,
+            ));
+        }
         _ => {}
     }
     state.dirty_ui = true;
+}
+
+fn apply_docker_list(
+    tasks: CompletedDockerListTasks,
+    mut pages: Query<&mut ContainersPageState>,
+    mut commands: Commands,
+) {
+    for (entity, target, outcome, failed) in &tasks {
+        commands.entity(entity).try_despawn();
+        let Ok(mut state) = pages.get_mut(target.page) else {
+            continue;
+        };
+        if state.list_request_id != target.request_id {
+            continue;
+        }
+        match (outcome, failed) {
+            (Some(DockerListOutcome(Ok(rows))), _) => {
+                state.data.containers = rows
+                    .iter()
+                    .map(|(id, name, image, status)| TuiContainerRow {
+                        id: id.clone(),
+                        name: name.clone(),
+                        image: image.clone(),
+                        status: status.clone(),
+                    })
+                    .collect();
+                state.data.selected = state
+                    .data
+                    .selected
+                    .min(state.data.containers.len().saturating_sub(1));
+                state.data.status_message = format!("{} containers", state.data.containers.len());
+                if let Some(container_id) = state
+                    .data
+                    .containers
+                    .get(state.data.selected)
+                    .map(|row| row.id.clone())
+                {
+                    state.logs_request_id = state.logs_request_id.wrapping_add(1);
+                    commands.spawn((
+                        OperationBundle::named("tui.containers.logs"),
+                        DockerTaskTarget {
+                            page: target.page,
+                            request_id: state.logs_request_id,
+                        },
+                        PendingDockerLogs { container_id },
+                    ));
+                } else {
+                    state.data.logs.clear();
+                }
+                state.dirty_ui = true;
+            }
+            (Some(DockerListOutcome(Err(error))), _) => {
+                state.data.containers.clear();
+                state.data.logs.clear();
+                state.data.status_message = error.clone();
+                state.dirty_ui = true;
+            }
+            (None, Some(failed)) => {
+                state.data.containers.clear();
+                state.data.logs.clear();
+                state.data.status_message = failed.error.to_string();
+                state.dirty_ui = true;
+            }
+            (None, None) => {}
+        }
+    }
+}
+
+fn apply_docker_logs(
+    tasks: CompletedDockerLogTasks,
+    mut pages: Query<&mut ContainersPageState>,
+    mut commands: Commands,
+) {
+    for (entity, target, outcome, failed) in &tasks {
+        commands.entity(entity).try_despawn();
+        let Ok(mut state) = pages.get_mut(target.page) else {
+            continue;
+        };
+        if state.logs_request_id != target.request_id {
+            continue;
+        }
+        state.data.logs = match (outcome, failed) {
+            (Some(DockerLogsOutcome(text)), _) => text.lines().map(str::to_owned).collect(),
+            (None, Some(failed)) => vec![format!("failed to read logs: {}", failed.error)],
+            (None, None) => continue,
+        };
+        state.dirty_ui = true;
+    }
 }
 
 fn project_state(
@@ -109,123 +298,6 @@ fn project_state(
         }
         state.dirty_ui = false;
         writer.push(entity, state.data.clone());
-    }
-}
-
-struct ContainerPoller<'a>(&'a mut ContainersTuiUiState);
-
-impl ContainerPoller<'_> {
-    fn refresh(&mut self) {
-        match ListDockerContainers.run() {
-            Ok(rows) => {
-                self.0.containers = rows
-                    .into_iter()
-                    .map(|(id, name, image, status)| TuiContainerRow {
-                        id,
-                        name,
-                        image,
-                        status,
-                    })
-                    .collect();
-                self.0.selected = self
-                    .0
-                    .selected
-                    .min(self.0.containers.len().saturating_sub(1));
-                self.0.status_message = format!("{} containers", self.0.containers.len());
-                self.load_logs();
-            }
-            Err(error) => {
-                self.0.containers.clear();
-                self.0.logs.clear();
-                self.0.status_message = error;
-            }
-        }
-    }
-
-    fn load_logs(&mut self) {
-        let Some(row) = self.0.containers.get(self.0.selected) else {
-            self.0.logs.clear();
-            return;
-        };
-        self.0.logs = DockerContainerLogs(row.id.clone())
-            .run()
-            .lines()
-            .map(str::to_owned)
-            .collect();
-    }
-}
-
-#[derive(Clone)]
-struct ListDockerContainers;
-
-impl Job for ListDockerContainers {
-    type Output = Result<Vec<(String, String, String, String)>, String>;
-
-    fn run(self) -> Self::Output {
-        let mut command = Command::new("docker");
-        command.args([
-            "ps",
-            "-a",
-            "--format",
-            "{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}",
-        ]);
-        let output = vmux_job::process::BoundedProcess::run_output(
-            command,
-            Duration::from_secs(5),
-            512 * 1024,
-        )
-        .map_err(|error| format!("docker unavailable: {error}"))?;
-        if !output.status.success() {
-            let err = String::from_utf8_lossy(&output.stderr).trim().to_string();
-            return Err(if err.is_empty() {
-                "docker daemon not running".to_string()
-            } else {
-                err
-            });
-        }
-        let mut rows = Vec::new();
-        for line in String::from_utf8_lossy(&output.stdout).lines() {
-            let parts: Vec<&str> = line.split('\t').collect();
-            if parts.len() >= 4 {
-                rows.push((
-                    parts[0].to_string(),
-                    parts[1].to_string(),
-                    parts[2].to_string(),
-                    parts[3].to_string(),
-                ));
-            }
-        }
-        Ok(rows)
-    }
-}
-
-#[derive(Clone)]
-struct DockerContainerLogs(String);
-
-impl Job for DockerContainerLogs {
-    type Output = String;
-
-    fn run(self) -> Self::Output {
-        let mut command = Command::new("docker");
-        command.args(["logs", "--tail", "80", &self.0]);
-        match vmux_job::process::BoundedProcess::run_output(
-            command,
-            Duration::from_secs(5),
-            512 * 1024,
-        ) {
-            Ok(out) => {
-                let mut combined = String::from_utf8_lossy(&out.stdout).into_owned();
-                let stderr = String::from_utf8_lossy(&out.stderr);
-                if !stderr.trim().is_empty() {
-                    if !combined.is_empty() {
-                        combined.push('\n');
-                    }
-                    combined.push_str(&stderr);
-                }
-                combined
-            }
-            Err(error) => format!("failed to read logs: {error}"),
-        }
     }
 }
 

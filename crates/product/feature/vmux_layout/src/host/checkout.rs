@@ -17,7 +17,10 @@ pub use intake::{
     CreateCheckout, HoldCheckout, ReleaseCheckout, RestoreCheckout, RetainCheckout,
     SelectBranchCheckout,
 };
-pub(crate) use io::{Canonicalize, Identify, Inspect};
+pub(crate) use io::{
+    BlockingResult, Canonicalize, CanonicalizeOutcome, Identify, IdentifyOutcome, Inspect,
+    InspectOutcome,
+};
 pub use recovery::{CheckoutRecoveryComplete, RecoverCheckouts};
 
 mod activation;
@@ -363,6 +366,18 @@ impl Effects<'_, '_> {
                 vmux_ecs::Active,
                 Operation::bundle("managed-checkout-io").expect("fixed checkout IO kind"),
                 JobRequest(request),
+                ChildOf(owner),
+            ))
+            .id()
+    }
+
+    fn request_io<C: Component>(&mut self, owner: Entity, request: C) -> Entity {
+        self.commands
+            .spawn((
+                Name::new("Managed checkout IO"),
+                vmux_ecs::Active,
+                Operation::bundle("managed-checkout-io").expect("fixed checkout IO kind"),
+                request,
                 ChildOf(owner),
             ))
             .id()

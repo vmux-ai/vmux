@@ -27,6 +27,7 @@ mod service_bridge;
 mod session;
 mod snapshot;
 mod socket_bridge;
+mod socket_jobs;
 #[cfg(test)]
 mod tests;
 mod tool;
