@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::task::Waker;
@@ -48,21 +49,57 @@ impl Default for ToolsManifest {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ToolsManifestError {
+    Parse(String),
+    Encode(String),
+    UnsupportedVersion(u32),
+    Migration(crate::storage::LegacyMigrationError),
+    Io(String),
+}
+
+impl fmt::Display for ToolsManifestError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Parse(detail) | Self::Encode(detail) | Self::Io(detail) => {
+                formatter.write_str(detail)
+            }
+            Self::UnsupportedVersion(version) => {
+                write!(formatter, "unsupported tools manifest version: {version}")
+            }
+            Self::Migration(error) => error.fmt(formatter),
+        }
+    }
+}
+
+impl std::error::Error for ToolsManifestError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Migration(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<crate::storage::LegacyMigrationError> for ToolsManifestError {
+    fn from(error: crate::storage::LegacyMigrationError) -> Self {
+        Self::Migration(error)
+    }
+}
+
 impl ToolsManifest {
     const VERSION: u32 = 1;
 
-    pub fn parse(source: &str) -> Result<Self, String> {
-        let manifest: Self = ron::from_str(source).map_err(|error| error.to_string())?;
+    pub fn parse(source: &str) -> Result<Self, ToolsManifestError> {
+        let manifest: Self =
+            ron::from_str(source).map_err(|error| ToolsManifestError::Parse(error.to_string()))?;
         if manifest.version != Self::VERSION {
-            return Err(format!(
-                "unsupported tools manifest version: {}",
-                manifest.version
-            ));
+            return Err(ToolsManifestError::UnsupportedVersion(manifest.version));
         }
         Ok(manifest.normalized())
     }
 
-    pub fn read(path: &Path) -> Result<Self, String> {
+    pub fn read(path: &Path) -> Result<Self, ToolsManifestError> {
         if path.file_name().and_then(|name| name.to_str()) == Some("tools.ron")
             && let Some(config_dir) = path.parent()
         {
@@ -71,8 +108,8 @@ impl ToolsManifest {
         if !path.is_file() {
             return Ok(Self::default());
         }
-        let source =
-            crate::storage::LocalFs::read_to_string(path).map_err(|error| error.to_string())?;
+        let source = crate::storage::LocalFs::read_to_string(path)
+            .map_err(|error| ToolsManifestError::Io(error.to_string()))?;
         Self::parse(&source)
     }
 
@@ -189,7 +226,7 @@ impl ToolStorePaths {
         &self.home
     }
 
-    pub fn expand_user_path(&self, path: &Path) -> Result<PathBuf, String> {
+    pub fn expand_user_path(&self, path: &Path) -> Result<PathBuf, ToolsManifestError> {
         if let Ok(relative) = path.strip_prefix("~") {
             return Ok(self.home.join(relative));
         }
@@ -198,14 +235,14 @@ impl ToolStorePaths {
         } else {
             std::env::current_dir()
                 .map(|cwd| cwd.join(path))
-                .map_err(|error| error.to_string())
+                .map_err(|error| ToolsManifestError::Io(error.to_string()))
         }
     }
 
-    pub fn write_manifest(&self, manifest: &ToolsManifest) -> Result<(), String> {
-        let source = String::try_from(manifest)?;
+    pub fn write_manifest(&self, manifest: &ToolsManifest) -> Result<(), ToolsManifestError> {
+        let source = String::try_from(manifest).map_err(ToolsManifestError::Encode)?;
         vmux_path::AtomicFile::write(self.manifest_path(), source.as_bytes())
-            .map_err(|error| error.to_string())
+            .map_err(|error| ToolsManifestError::Io(error.to_string()))
     }
 }
 

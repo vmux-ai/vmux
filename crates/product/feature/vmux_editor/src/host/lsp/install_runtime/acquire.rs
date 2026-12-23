@@ -303,7 +303,7 @@ fn executable(requests: ExecutableRequests<'_, '_>, mut commands: Commands) {
                             links.insert(name.clone(), file);
                         }
                         Err(error) => {
-                            failure = Some(error);
+                            failure = Some(error.to_string());
                             break;
                         }
                     }
@@ -327,7 +327,7 @@ fn executable(requests: ExecutableRequests<'_, '_>, mut commands: Commands) {
                         links.insert(name, file);
                     }
                     Err(error) => {
-                        failure = Some(error);
+                        failure = Some(error.to_string());
                         break;
                     }
                 }

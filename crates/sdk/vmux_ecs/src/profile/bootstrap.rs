@@ -137,7 +137,7 @@ fn publish_active(
                 active.insert(ProjectsRoot(directory));
             }
             Err(error) => {
-                active.insert(ProjectsRootFailure(error));
+                active.insert(ProjectsRootFailure(error.to_string()));
             }
         }
         commands.entity(entity).despawn();

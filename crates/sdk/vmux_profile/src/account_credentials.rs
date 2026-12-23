@@ -1,8 +1,63 @@
+use std::fmt;
 use std::path::PathBuf;
 use zeroize::Zeroizing;
 
 use crate::platform::{Platform, ProfilePlatform};
-use crate::safe_storage::{SafeStorage, SafeStorageContext, SafeStorageName};
+use crate::safe_storage::{SafeStorage, SafeStorageContext, SafeStorageError, SafeStorageName};
+
+#[derive(Debug)]
+pub enum AccountCredentialsError {
+    SafeStorage(SafeStorageError),
+    InvalidDeviceKeyLength,
+    InvalidPath,
+    SymlinkDirectory,
+    InvalidEnvelopeFile,
+    InvalidLockFile,
+    UnsupportedPlatform,
+    Io(String),
+}
+
+impl fmt::Display for AccountCredentialsError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::SafeStorage(error) => error.fmt(formatter),
+            Self::InvalidDeviceKeyLength => formatter.write_str("invalid account device key"),
+            Self::InvalidPath => formatter.write_str("invalid credential path"),
+            Self::SymlinkDirectory => {
+                formatter.write_str("credential directory must not be a symlink")
+            }
+            Self::InvalidEnvelopeFile => {
+                formatter.write_str("invalid encrypted account credential file")
+            }
+            Self::InvalidLockFile => formatter.write_str("invalid credential lock file"),
+            Self::UnsupportedPlatform => {
+                formatter.write_str("account credentials are not supported on this platform")
+            }
+            Self::Io(detail) => formatter.write_str(detail),
+        }
+    }
+}
+
+impl std::error::Error for AccountCredentialsError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::SafeStorage(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<SafeStorageError> for AccountCredentialsError {
+    fn from(error: SafeStorageError) -> Self {
+        Self::SafeStorage(error)
+    }
+}
+
+impl From<std::io::Error> for AccountCredentialsError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error.to_string())
+    }
+}
 
 pub struct AccountCredentials {
     context: SafeStorageContext,
@@ -17,10 +72,8 @@ impl AccountCredentials {
         }
     }
 
-    pub fn load_existing(&self) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
-        self.context
-            .require_desktop_process()
-            .map_err(|error| error.to_string())?;
+    pub fn load_existing(&self) -> Result<Option<Zeroizing<Vec<u8>>>, AccountCredentialsError> {
+        self.context.require_desktop_process()?;
         let name = SafeStorageName::of(&self.scope);
         let file = self
             .context
@@ -30,23 +83,23 @@ impl AccountCredentials {
         else {
             return Ok(None);
         };
-        let opened = SafeStorage::open_account_silent(&self.context, &self.scope, &envelope)
-            .map_err(|error| error.to_string())?;
+        let opened = SafeStorage::open_account_silent(&self.context, &self.scope, &envelope)?;
         let Some(bytes) = opened else {
             return Ok(None);
         };
         if bytes.len() != 48 {
-            return Err("invalid account device key".into());
+            return Err(AccountCredentialsError::InvalidDeviceKeyLength);
         }
         Ok(Some(bytes))
     }
 
-    pub fn load_or_create(&self, proposed: &[u8]) -> Result<(Zeroizing<Vec<u8>>, bool), String> {
-        self.context
-            .require_desktop_process()
-            .map_err(|error| error.to_string())?;
+    pub fn load_or_create(
+        &self,
+        proposed: &[u8],
+    ) -> Result<(Zeroizing<Vec<u8>>, bool), AccountCredentialsError> {
+        self.context.require_desktop_process()?;
         if proposed.len() != 48 {
-            return Err("invalid account device key".into());
+            return Err(AccountCredentialsError::InvalidDeviceKeyLength);
         }
         let name = SafeStorageName::of(&self.scope);
         let file = self
@@ -59,16 +112,14 @@ impl AccountCredentials {
         if let Some(envelope) =
             Platform::read_existing_account_envelope(self.context.directory(), file.path())?
         {
-            let bytes = SafeStorage::open_account(&self.context, &self.scope, &envelope)
-                .map_err(|error| error.to_string())?;
+            let bytes = SafeStorage::open_account(&self.context, &self.scope, &envelope)?;
             if bytes.len() != 48 {
-                return Err("invalid account device key".into());
+                return Err(AccountCredentialsError::InvalidDeviceKeyLength);
             }
             return Ok((bytes, true));
         }
-        let encrypted = SafeStorage::seal_account(&self.context, &self.scope, proposed)
-            .map_err(|error| error.to_string())?;
-        file.write(&encrypted).map_err(|error| error.to_string())?;
+        let encrypted = SafeStorage::seal_account(&self.context, &self.scope, proposed)?;
+        file.write(&encrypted)?;
         Ok((Zeroizing::new(proposed.to_vec()), false))
     }
 }

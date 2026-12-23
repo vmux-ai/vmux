@@ -202,7 +202,7 @@ fn decode(
         let result = match (bytes, failure) {
             (_, Some(failure)) => Err(failure.to_string()),
             (Some(bytes), _) => match &bytes.0 {
-                Some(bytes) => ToolsManifest::parse(bytes),
+                Some(bytes) => ToolsManifest::parse(bytes).map_err(|error| error.to_string()),
                 None => Ok(ToolsManifest::default()),
             },
             _ => continue,

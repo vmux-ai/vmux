@@ -1,3 +1,4 @@
+use std::fmt;
 use std::path::PathBuf;
 
 use crate::state::ToolImportRequest;
@@ -180,9 +181,10 @@ fn read(
         let path = match store.paths.expand_user_path(&input.path) {
             Ok(path) => path,
             Err(error) => {
-                commands
-                    .entity(entity)
-                    .insert((ToolOperationFinished, ToolOperationFailed(error)));
+                commands.entity(entity).insert((
+                    ToolOperationFinished,
+                    ToolOperationFailed(error.to_string()),
+                ));
                 continue;
             }
         };
@@ -220,9 +222,10 @@ fn commit(
         let document = match NpmManifest::parse(source) {
             Ok(document) => document,
             Err(error) => {
-                commands
-                    .entity(entity)
-                    .insert((ToolOperationFinished, ToolOperationFailed(error)));
+                commands.entity(entity).insert((
+                    ToolOperationFinished,
+                    ToolOperationFailed(error.to_string()),
+                ));
                 continue;
             }
         };
@@ -306,6 +309,21 @@ fn drain(
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NpmManifestError {
+    InvalidJson(String),
+}
+
+impl fmt::Display for NpmManifestError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidJson(detail) => formatter.write_str(detail),
+        }
+    }
+}
+
+impl std::error::Error for NpmManifestError {}
+
 pub struct NpmManifest {
     pub packages: Vec<String>,
 }
@@ -326,9 +344,9 @@ impl NpmManifest {
         imported
     }
 
-    pub fn parse(source: &str) -> Result<Self, String> {
-        let document: serde_json::Value =
-            serde_json::from_str(source).map_err(|error| error.to_string())?;
+    pub fn parse(source: &str) -> Result<Self, NpmManifestError> {
+        let document: serde_json::Value = serde_json::from_str(source)
+            .map_err(|error| NpmManifestError::InvalidJson(error.to_string()))?;
         let mut packages = Vec::new();
         for field in ["dependencies", "devDependencies", "optionalDependencies"] {
             if let Some(entries) = document.get(field).and_then(serde_json::Value::as_object) {

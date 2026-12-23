@@ -9,9 +9,9 @@ use bevy_ecs::system::SystemParam;
 pub trait FileStoreCodec: Send + Sync + 'static {
     type Snapshot: Clone + Send + Sync + 'static;
 
-    fn read(path: &Path) -> Result<Self::Snapshot, String>;
+    fn read(path: &Path) -> Result<Self::Snapshot, FileStoreError>;
 
-    fn write(path: &Path, snapshot: &Self::Snapshot) -> Result<(), String>;
+    fn write(path: &Path, snapshot: &Self::Snapshot) -> Result<(), FileStoreError>;
 }
 
 #[vmux_macro::system_set]
@@ -72,6 +72,12 @@ impl fmt::Display for FileStoreError {
 }
 
 impl std::error::Error for FileStoreError {}
+
+impl From<std::io::Error> for FileStoreError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error.to_string())
+    }
+}
 
 #[derive(Message)]
 pub struct FileLoadRequest<S: FileStoreCodec> {

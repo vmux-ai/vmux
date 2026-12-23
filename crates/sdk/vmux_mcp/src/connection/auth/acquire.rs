@@ -104,6 +104,7 @@ fn credential_lock(requests: CredentialLockRequests<'_, '_>, mut commands: Comma
                     .transaction()
                     .await
                     .map(|lease| CredentialLease { _lease: lease })
+                    .map_err(|error| error.to_string())
             }));
         }
     }
@@ -178,7 +179,10 @@ fn original_credential(requests: OriginalCredentialRequests<'_, '_>, mut command
             let id = source.id.clone();
             let storage = credentials.0.storage.clone();
             commands.entity(entity).insert(IoTask::spawn(async move {
-                storage.load(&id).map(OriginalCredential)
+                storage
+                    .load(&id)
+                    .map(OriginalCredential)
+                    .map_err(|error| error.to_string())
             }));
         }
     }

@@ -8,7 +8,8 @@ use zeroize::Zeroizing;
 use super::unix::UnixPlatform;
 use super::{McpCredentialPlatform, ProfilePlatform};
 use crate::ProfilePaths;
-use crate::mcp_credentials::McpOauthCredentials;
+use crate::account_credentials::AccountCredentialsError;
+use crate::mcp_credentials::{McpCredentialStorageError, McpOauthCredentials};
 use crate::safe_storage::{SafeStorageContext, SafeStorageError, SafeStorageName};
 use crate::storage::fs::ProfileFs;
 
@@ -97,7 +98,7 @@ impl ProfilePlatform for Platform {
     fn read_existing_account_envelope(
         context_dir: &Path,
         file_path: &Path,
-    ) -> Result<Option<Vec<u8>>, String> {
+    ) -> Result<Option<Vec<u8>>, AccountCredentialsError> {
         #[cfg(unix)]
         {
             UnixPlatform::read_existing_account_envelope(context_dir, file_path)
@@ -105,11 +106,14 @@ impl ProfilePlatform for Platform {
         #[cfg(not(unix))]
         {
             let _ = (context_dir, file_path);
-            Err("account credentials are not supported on this platform".into())
+            Err(AccountCredentialsError::UnsupportedPlatform)
         }
     }
 
-    fn acquire_account_lock(context_dir: &Path, lock_path: &Path) -> Result<File, String> {
+    fn acquire_account_lock(
+        context_dir: &Path,
+        lock_path: &Path,
+    ) -> Result<File, AccountCredentialsError> {
         #[cfg(unix)]
         {
             UnixPlatform::acquire_account_lock(context_dir, lock_path)
@@ -117,7 +121,7 @@ impl ProfilePlatform for Platform {
         #[cfg(not(unix))]
         {
             let _ = (context_dir, lock_path);
-            Err("account credentials are not supported on this platform".into())
+            Err(AccountCredentialsError::UnsupportedPlatform)
         }
     }
 
@@ -149,13 +153,12 @@ impl McpCredentialPlatform for Platform {
         _backend: &Self::Backend,
         paths: &ProfilePaths,
         account: &str,
-    ) -> Result<Option<McpOauthCredentials>, String> {
+    ) -> Result<Option<McpOauthCredentials>, McpCredentialStorageError> {
         let path = paths
             .profile()
             .join("mcp-credentials")
             .join(format!("{}.json", SafeStorageName::of(account)));
-        let Some(bytes) = ProfileFs::read_optional(&path).map_err(|error| error.to_string())?
-        else {
+        let Some(bytes) = ProfileFs::read_optional(&path)? else {
             return Ok(None);
         };
         McpOauthCredentials::try_from(bytes.as_slice()).map(Some)
@@ -166,7 +169,7 @@ impl McpCredentialPlatform for Platform {
         paths: &ProfilePaths,
         account: &str,
         bytes: &[u8],
-    ) -> Result<(), String> {
+    ) -> Result<(), McpCredentialStorageError> {
         let path = paths
             .profile()
             .join("mcp-credentials")
@@ -178,11 +181,11 @@ impl McpCredentialPlatform for Platform {
         _backend: &Self::Backend,
         paths: &ProfilePaths,
         account: &str,
-    ) -> Result<(), String> {
+    ) -> Result<(), McpCredentialStorageError> {
         let path = paths
             .profile()
             .join("mcp-credentials")
             .join(format!("{}.json", SafeStorageName::of(account)));
-        ProfileFs::remove_optional(&path).map_err(|error| error.to_string())
+        ProfileFs::remove_optional(&path).map_err(McpCredentialStorageError::from)
     }
 }

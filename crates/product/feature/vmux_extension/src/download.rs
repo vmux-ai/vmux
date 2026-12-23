@@ -16,5 +16,6 @@ impl Downloader<'_> {
             progress,
             self.0.checker(),
         )
+        .map_err(|error| error.to_string())
     }
 }

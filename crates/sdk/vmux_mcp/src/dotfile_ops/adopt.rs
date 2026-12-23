@@ -218,7 +218,7 @@ fn selected(
         let identity = match FileIdentity::from_metadata(metadata) {
             Ok(identity) => identity,
             Err(error) => {
-                commands.entity(entity).insert(Failure(error));
+                commands.entity(entity).insert(Failure(error.to_string()));
                 continue;
             }
         };

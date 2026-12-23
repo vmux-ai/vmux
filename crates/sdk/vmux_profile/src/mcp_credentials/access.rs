@@ -1,6 +1,24 @@
 use async_lock::{Semaphore, SemaphoreGuardArc};
+use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, TryLockError};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum McpCredentialAccessError<E = std::convert::Infallible> {
+    LockPoisoned(String),
+    Operation(E),
+}
+
+impl<E: fmt::Display> fmt::Display for McpCredentialAccessError<E> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::LockPoisoned(detail) => formatter.write_str(detail),
+            Self::Operation(error) => error.fmt(formatter),
+        }
+    }
+}
+
+impl<E: fmt::Debug + fmt::Display> std::error::Error for McpCredentialAccessError<E> {}
 
 #[derive(Clone, Debug)]
 pub struct McpCredentialAccess {
@@ -33,24 +51,40 @@ impl Drop for McpCredentialTransaction {
 }
 
 impl McpCredentialAccess {
-    pub fn read<T>(&self, operation: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    pub fn read<T, E>(
+        &self,
+        operation: impl FnOnce() -> Result<T, E>,
+    ) -> Result<T, McpCredentialAccessError<E>> {
         let _serial = self.serial.acquire_arc_blocking();
-        let _access = self.transaction.lock().map_err(|error| error.to_string())?;
-        operation()
+        let _access = self
+            .transaction
+            .lock()
+            .map_err(|error| McpCredentialAccessError::LockPoisoned(error.to_string()))?;
+        operation().map_err(McpCredentialAccessError::Operation)
     }
 
-    pub fn write<T>(&self, operation: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    pub fn write<T, E>(
+        &self,
+        operation: impl FnOnce() -> Result<T, E>,
+    ) -> Result<T, McpCredentialAccessError<E>> {
         let _serial = self.serial.acquire_arc_blocking();
-        let _access = self.transaction.lock().map_err(|error| error.to_string())?;
+        let _access = self
+            .transaction
+            .lock()
+            .map_err(|error| McpCredentialAccessError::LockPoisoned(error.to_string()))?;
         self.revision.fetch_add(1, Ordering::AcqRel);
-        let result = operation();
+        let result = operation().map_err(McpCredentialAccessError::Operation);
         self.revision.fetch_add(1, Ordering::AcqRel);
         result
     }
 
-    pub async fn transaction(&self) -> Result<McpCredentialTransaction, String> {
+    pub async fn transaction(&self) -> Result<McpCredentialTransaction, McpCredentialAccessError> {
         let guard = self.serial.acquire_arc().await;
-        drop(self.transaction.lock().map_err(|error| error.to_string())?);
+        drop(
+            self.transaction
+                .lock()
+                .map_err(|error| McpCredentialAccessError::LockPoisoned(error.to_string()))?,
+        );
         self.revision.fetch_add(1, Ordering::AcqRel);
         Ok(McpCredentialTransaction {
             access: self.clone(),
@@ -58,14 +92,23 @@ impl McpCredentialAccess {
         })
     }
 
-    pub fn refresh<T>(&self, operation: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
-        let _access = self.refresh.lock().map_err(|error| error.to_string())?;
-        operation()
+    pub fn refresh<T, E>(
+        &self,
+        operation: impl FnOnce() -> Result<T, E>,
+    ) -> Result<T, McpCredentialAccessError<E>> {
+        let _access = self
+            .refresh
+            .lock()
+            .map_err(|error| McpCredentialAccessError::LockPoisoned(error.to_string()))?;
+        operation().map_err(McpCredentialAccessError::Operation)
     }
 
-    pub fn stable_revision(&self) -> Result<u64, String> {
+    pub fn stable_revision(&self) -> Result<u64, McpCredentialAccessError> {
         let _serial = self.serial.acquire_arc_blocking();
-        let _access = self.transaction.lock().map_err(|error| error.to_string())?;
+        let _access = self
+            .transaction
+            .lock()
+            .map_err(|error| McpCredentialAccessError::LockPoisoned(error.to_string()))?;
         Ok(self.revision())
     }
 
@@ -77,14 +120,16 @@ impl McpCredentialAccess {
         &self,
         revision: u64,
         operation: impl FnOnce() -> T,
-    ) -> Result<Option<T>, String> {
+    ) -> Result<Option<T>, McpCredentialAccessError> {
         let Some(_serial) = self.serial.try_acquire_arc() else {
             return Ok(None);
         };
         let _access = match self.transaction.try_lock() {
             Ok(access) => access,
             Err(TryLockError::WouldBlock) => return Ok(None),
-            Err(TryLockError::Poisoned(error)) => return Err(error.to_string()),
+            Err(TryLockError::Poisoned(error)) => {
+                return Err(McpCredentialAccessError::LockPoisoned(error.to_string()));
+            }
         };
         if self.revision() != revision || !revision.is_multiple_of(2) {
             return Ok(None);
@@ -108,12 +153,13 @@ mod tests {
             Some("current")
         );
 
-        access.write(|| Ok(())).unwrap();
+        access.write(|| Ok::<_, String>(())).unwrap();
 
         assert_eq!(access.with_revision(revision, || "stale").unwrap(), None);
 
         let revision = access.stable_revision().unwrap();
-        let result: Result<(), String> = access.write(|| Err("possibly changed".to_string()));
+        let result: Result<(), McpCredentialAccessError<String>> =
+            access.write(|| Err("possibly changed".to_string()));
         assert!(result.is_err());
         assert_eq!(access.with_revision(revision, || "current").unwrap(), None);
     }
@@ -130,7 +176,7 @@ mod tests {
                 .write(|| {
                     started_tx.send(()).unwrap();
                     finish_rx.recv().unwrap();
-                    Ok(())
+                    Ok::<_, String>(())
                 })
                 .unwrap();
         });
@@ -167,7 +213,7 @@ mod tests {
         let reader_access = access.clone();
         let reader = thread::spawn(move || {
             started.send(()).unwrap();
-            let value = reader_access.read(|| Ok("released"));
+            let value = reader_access.read(|| Ok::<_, String>("released"));
             finished.send(value).unwrap();
         });
         entered.recv().unwrap();

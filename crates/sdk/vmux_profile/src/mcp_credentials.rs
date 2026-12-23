@@ -1,7 +1,7 @@
-pub use access::{McpCredentialAccess, McpCredentialTransaction};
+pub use access::{McpCredentialAccess, McpCredentialAccessError, McpCredentialTransaction};
 use serde::{Deserialize, Serialize};
 use std::fmt::{Debug, Formatter};
-pub use storage::McpCredentialStorage;
+pub use storage::{McpCredentialStorage, McpCredentialStorageError};
 
 mod access;
 mod storage;

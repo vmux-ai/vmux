@@ -148,24 +148,24 @@ impl McpOauthFlow {
     }
 
     pub fn status(&self, server_id: &str, resource_url: &str) -> McpOauthStatus {
-        match self.storage.load(server_id) {
-            Ok(Some(credentials)) => {
-                let credentials = ZeroizedCredentials(credentials);
-                if !self.client.authorizes(&credentials.0, resource_url) {
-                    McpOauthStatus::ResourceMismatch
-                } else if credentials.0.expires_soon() {
-                    McpOauthStatus::Expired
-                } else {
-                    McpOauthStatus::Connected
-                }
-            }
-            Ok(None) => McpOauthStatus::Missing,
-            Err(_) => McpOauthStatus::Unreadable,
+        let credentials = match self.storage.load(server_id) {
+            Ok(Some(raw)) => ZeroizedCredentials(raw),
+            Ok(None) => return McpOauthStatus::Missing,
+            Err(_) => return McpOauthStatus::Unreadable,
+        };
+        if !self.client.authorizes(&credentials.0, resource_url) {
+            McpOauthStatus::ResourceMismatch
+        } else if credentials.0.expires_soon() {
+            McpOauthStatus::Expired
+        } else {
+            McpOauthStatus::Connected
         }
     }
 
     pub fn logout(&self, server_id: &str) -> Result<(), String> {
-        self.access.write(|| self.storage.remove(server_id))
+        self.access
+            .write(|| self.storage.remove(server_id))
+            .map_err(|e| e.to_string())
     }
 
     pub fn authorize_resolved(
@@ -174,13 +174,13 @@ impl McpOauthFlow {
         server_id: &str,
         open_url: impl FnOnce(&str) -> Result<(), String>,
     ) -> Result<(), String> {
-        let authorizer = McpOauthAuthorizer {
-            client: self.client.clone(),
-        };
+        let client = self.client.clone();
+        let authorizer = McpOauthAuthorizer { client };
         let (url, scopes) = authorizer.resolve_target(servers, server_id)?;
         let credentials = authorizer.authorize(url, scopes, open_url)?;
         self.access
             .write(|| self.storage.store(server_id, &credentials.0))
+            .map_err(|e| e.to_string())
     }
 
     pub fn access_token(
@@ -189,41 +189,43 @@ impl McpOauthFlow {
         resource_url: &str,
         force_refresh: bool,
     ) -> Result<String, String> {
-        let current = self
-            .access
-            .read(|| self.load_for(server_id, resource_url))?;
-        let Some(current) = current else {
-            return Err(format!(
-                "MCP server \"{server_id}\" is not authenticated; run `vmux tools mcp auth {server_id}`"
-            ));
+        let read = || {
+            self.access
+                .read(|| self.load_for(server_id, resource_url))
+                .map_err(|e| e.to_string())
         };
-        if !force_refresh && !current.0.expires_soon() && !current.0.access_token.is_empty() {
-            return Ok(current.0.access_token.clone());
+        let current = read()?.ok_or_else(|| {
+            format!("MCP server \"{server_id}\" is not authenticated; run `vmux tools mcp auth {server_id}`")
+        })?;
+        let usable = |c: &ZeroizedCredentials| {
+            (!force_refresh && !c.0.expires_soon() && !c.0.access_token.is_empty())
+                .then(|| c.0.access_token.clone())
+        };
+        if let Some(token) = usable(&current) {
+            return Ok(token);
         }
-        self.access.refresh(|| {
-            let latest = self
-                .access
-                .read(|| self.load_for(server_id, resource_url))?
-                .ok_or_else(|| format!("MCP server \"{server_id}\" credentials removed"))?;
-            if !force_refresh && !latest.0.expires_soon() && !latest.0.access_token.is_empty() {
-                return Ok(latest.0.access_token.clone());
+        let removed = || format!("MCP server \"{server_id}\" credentials removed");
+        let refresh = || {
+            let latest = read()?.ok_or_else(removed)?;
+            if let Some(token) = usable(&latest) {
+                return Ok(token);
             }
             let mut refreshed = ZeroizedCredentials(latest.0.clone());
-            OauthTokenClient {
-                client: self.client.clone(),
-            }
-            .refresh(&mut refreshed.0)?;
-            self.access.write(|| {
+            let client = self.client.clone();
+            OauthTokenClient { client }.refresh(&mut refreshed.0)?;
+            let commit = || -> Result<String, String> {
                 let stored = self
                     .load_for(server_id, resource_url)?
-                    .ok_or_else(|| format!("MCP server \"{server_id}\" credentials removed"))?;
+                    .ok_or_else(removed)?;
                 if stored.0 != latest.0 && !stored.0.access_token.is_empty() {
                     return Ok(stored.0.access_token.clone());
                 }
                 self.storage.store(server_id, &refreshed.0)?;
                 Ok(refreshed.0.access_token.clone())
-            })
-        })
+            };
+            self.access.write(commit).map_err(|e| e.to_string())
+        };
+        self.access.refresh(refresh).map_err(|e| e.to_string())
     }
 
     fn load_for(
@@ -231,10 +233,9 @@ impl McpOauthFlow {
         server_id: &str,
         resource_url: &str,
     ) -> Result<Option<ZeroizedCredentials>, String> {
-        let Some(credentials) = self.storage.load(server_id)? else {
+        let Some(credentials) = self.storage.load(server_id)?.map(ZeroizedCredentials) else {
             return Ok(None);
         };
-        let credentials = ZeroizedCredentials(credentials);
         if !self.client.authorizes(&credentials.0, resource_url) {
             return Err(format!(
                 "stored OAuth credentials for \"{server_id}\" do not match {resource_url}"

@@ -1,3 +1,5 @@
+use std::fmt;
+
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::name::Name;
 use bevy_ecs::prelude::*;
@@ -405,16 +407,35 @@ impl From<&Tool> for ToolDefinition {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ToolRegistryError {
+    InvalidCommandInputSchema(String),
+    DuplicateToolName(String),
+}
+
+impl fmt::Display for ToolRegistryError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidCommandInputSchema(detail) => {
+                write!(formatter, "invalid command input schema: {detail}")
+            }
+            Self::DuplicateToolName(name) => write!(formatter, "duplicate tool name: {name}"),
+        }
+    }
+}
+
+impl std::error::Error for ToolRegistryError {}
+
 impl ToolDefinition {
     pub fn merge_commands(
         mut definitions: Vec<Self>,
         commands: Vec<AgentCommandTool>,
-    ) -> Result<Vec<Self>, String> {
+    ) -> Result<Vec<Self>, ToolRegistryError> {
         for command in commands {
             let input_schema = Value::try_from(&command.input_schema)
-                .map_err(|error| format!("invalid command input schema: {error}"))?;
+                .map_err(|error| ToolRegistryError::InvalidCommandInputSchema(error.to_string()))?;
             let input_schema = JsonSchema::try_from(input_schema)
-                .map_err(|error| format!("invalid command input schema: {error}"))?;
+                .map_err(|error| ToolRegistryError::InvalidCommandInputSchema(error.to_string()))?;
             let group = Tool::default_group(&command.name);
             definitions.push(Self {
                 name: command.name,
@@ -427,7 +448,7 @@ impl ToolDefinition {
         definitions.sort_by(|left, right| left.name.cmp(&right.name));
         for pair in definitions.windows(2) {
             if pair[0].name == pair[1].name {
-                return Err(format!("duplicate tool name: {}", pair[0].name));
+                return Err(ToolRegistryError::DuplicateToolName(pair[0].name.clone()));
             }
         }
         Ok(definitions)

@@ -12,7 +12,8 @@ use vmux_path::WindowsHomeEnv;
 use zeroize::{Zeroize, Zeroizing};
 
 use super::{McpCredentialPlatform, ProfilePlatform};
-use crate::mcp_credentials::McpOauthCredentials;
+use crate::account_credentials::AccountCredentialsError;
+use crate::mcp_credentials::{McpCredentialStorageError, McpOauthCredentials};
 use crate::safe_storage::{SafeStorage, SafeStorageContext, SafeStorageError, SafeStorageName};
 use crate::windows_layout::WindowsProfileLayout;
 use crate::{Product, ProfilePaths};
@@ -281,16 +282,18 @@ impl ProfilePlatform for Platform {
     fn read_existing_account_envelope(
         context_dir: &Path,
         file_path: &Path,
-    ) -> Result<Option<Vec<u8>>, String> {
-        let parent = file_path.parent().ok_or("invalid credential path")?;
+    ) -> Result<Option<Vec<u8>>, AccountCredentialsError> {
+        let parent = file_path
+            .parent()
+            .ok_or(AccountCredentialsError::InvalidPath)?;
         for directory in [context_dir, parent] {
             match directory.symlink_metadata() {
                 Ok(metadata)
                     if metadata.is_dir()
                         && (metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0) => {}
-                Ok(_) => return Err("credential directory must not be a symlink".into()),
+                Ok(_) => return Err(AccountCredentialsError::SymlinkDirectory),
                 Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-                Err(error) => return Err(error.to_string()),
+                Err(error) => return Err(AccountCredentialsError::Io(error.to_string())),
             }
         }
         let held = match OpenOptions::new()
@@ -300,36 +303,44 @@ impl ProfilePlatform for Platform {
         {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error.to_string()),
+            Err(error) => return Err(AccountCredentialsError::Io(error.to_string())),
         };
-        let metadata = held.metadata().map_err(|error| error.to_string())?;
+        let metadata = held
+            .metadata()
+            .map_err(|error| AccountCredentialsError::Io(error.to_string()))?;
         if !metadata.is_file()
             || (metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0)
             || metadata.len() > 4096
         {
-            return Err("invalid encrypted account credential file".into());
+            return Err(AccountCredentialsError::InvalidEnvelopeFile);
         }
         let mut envelope = Vec::new();
         held.take(4097)
             .read_to_end(&mut envelope)
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| AccountCredentialsError::Io(error.to_string()))?;
         if envelope.len() > 4096 {
-            return Err("invalid encrypted account credential file".into());
+            return Err(AccountCredentialsError::InvalidEnvelopeFile);
         }
         Ok(Some(envelope))
     }
 
-    fn acquire_account_lock(context_dir: &Path, lock_path: &Path) -> Result<File, String> {
-        let parent = lock_path.parent().ok_or("invalid credential path")?;
+    fn acquire_account_lock(
+        context_dir: &Path,
+        lock_path: &Path,
+    ) -> Result<File, AccountCredentialsError> {
+        let parent = lock_path
+            .parent()
+            .ok_or(AccountCredentialsError::InvalidPath)?;
         for path in [context_dir, parent] {
             if let Ok(metadata) = path.symlink_metadata()
                 && (!metadata.is_dir()
                     || (metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0))
             {
-                return Err("credential directory must not be a symlink".into());
+                return Err(AccountCredentialsError::SymlinkDirectory);
             }
         }
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        std::fs::create_dir_all(parent)
+            .map_err(|error| AccountCredentialsError::Io(error.to_string()))?;
         let held = OpenOptions::new()
             .read(true)
             .write(true)
@@ -337,10 +348,12 @@ impl ProfilePlatform for Platform {
             .truncate(false)
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
             .open(lock_path)
-            .map_err(|error| error.to_string())?;
-        let metadata = held.metadata().map_err(|error| error.to_string())?;
+            .map_err(|error| AccountCredentialsError::Io(error.to_string()))?;
+        let metadata = held
+            .metadata()
+            .map_err(|error| AccountCredentialsError::Io(error.to_string()))?;
         if !metadata.is_file() || (metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0) {
-            return Err("invalid credential lock file".into());
+            return Err(AccountCredentialsError::InvalidLockFile);
         }
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
@@ -354,7 +367,7 @@ impl ProfilePlatform for Platform {
                 Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
                     std::thread::sleep(Duration::from_millis(10));
                 }
-                Err(error) => return Err(error.to_string()),
+                Err(error) => return Err(AccountCredentialsError::Io(error.to_string())),
             }
         }
         Ok(held)
@@ -396,15 +409,14 @@ impl McpCredentialPlatform for Platform {
         backend: &Self::Backend,
         _paths: &ProfilePaths,
         account: &str,
-    ) -> Result<Option<McpOauthCredentials>, String> {
+    ) -> Result<Option<McpOauthCredentials>, McpCredentialStorageError> {
         let file = backend.protected_file(
             PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::of(account))),
         );
-        let Some(envelope) = file.read().map_err(|error| error.to_string())? else {
+        let Some(envelope) = file.read()? else {
             return Ok(None);
         };
-        let plaintext = SafeStorage::open_mcp(backend, account, &envelope)
-            .map_err(|error| error.to_string())?;
+        let plaintext = SafeStorage::open_mcp(backend, account, &envelope)?;
         McpOauthCredentials::try_from(plaintext.as_slice()).map(Some)
     }
 
@@ -413,26 +425,26 @@ impl McpCredentialPlatform for Platform {
         _paths: &ProfilePaths,
         account: &str,
         bytes: &[u8],
-    ) -> Result<(), String> {
+    ) -> Result<(), McpCredentialStorageError> {
         McpOauthCredentials::try_from(bytes)?;
         let file = backend.protected_file(
             PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::of(account))),
         );
-        let envelope =
-            SafeStorage::seal_mcp(backend, account, bytes).map_err(|error| error.to_string())?;
-        file.write(&envelope).map_err(|error| error.to_string())
+        let envelope = SafeStorage::seal_mcp(backend, account, bytes)?;
+        file.write(&envelope)
+            .map_err(McpCredentialStorageError::from)
     }
 
     fn remove_account(
         backend: &Self::Backend,
         _paths: &ProfilePaths,
         account: &str,
-    ) -> Result<(), String> {
+    ) -> Result<(), McpCredentialStorageError> {
         backend
             .protected_file(
                 PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::of(account))),
             )
             .remove()
-            .map_err(|error| error.to_string())
+            .map_err(McpCredentialStorageError::from)
     }
 }

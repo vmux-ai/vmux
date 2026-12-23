@@ -324,7 +324,8 @@ impl McpConfigLoader {
     pub(crate) fn resolve_servers(
         &self,
     ) -> Result<(Vec<McpResolvedServer>, Option<PathBuf>), String> {
-        vmux_tool::storage::LegacyToolsMigration::migrate_config_dir(&self.config_dir)?;
+        vmux_tool::storage::LegacyToolsMigration::migrate_config_dir(&self.config_dir)
+            .map_err(|error| error.to_string())?;
         let workspace = self
             .cwd
             .as_deref()

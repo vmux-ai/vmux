@@ -1,6 +1,7 @@
+use std::fmt;
 use std::path::{Path, PathBuf};
 
-pub use credentials::CredentialStore;
+pub use credentials::{CredentialStore, CredentialStoreError};
 pub use lease::DataLease;
 pub use linux_layout::LinuxProfileLayout;
 pub use product::Product;
@@ -14,7 +15,7 @@ pub use storage::{
     ProfileStorage, STORAGE_CATALOG, StorageEntry, StorageFormat, StorageScope,
     VAULT_IGNORED_ROOTS, VAULT_IGNORED_SUFFIXES, VaultSyncPolicy,
 };
-pub use windows_layout::{RelocationSpec, WindowsProfileLayout};
+pub use windows_layout::{RelocationError, RelocationSpec, WindowsProfileLayout};
 
 pub mod account_credentials;
 mod credentials;
@@ -109,8 +110,8 @@ impl Profile {
     }
 }
 
-impl std::fmt::Display for Profile {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for Profile {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.id)
     }
 }
@@ -138,15 +139,42 @@ pub struct ProfilePaths {
     test: bool,
 }
 
+#[derive(Debug)]
+pub enum ProjectsDirectoryError {
+    Create(std::io::Error),
+    Resolve(std::io::Error),
+}
+
+impl fmt::Display for ProjectsDirectoryError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Create(error) => {
+                write!(formatter, "failed to create projects directory: {error}")
+            }
+            Self::Resolve(error) => {
+                write!(formatter, "failed to resolve projects directory: {error}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ProjectsDirectoryError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Create(error) | Self::Resolve(error) => Some(error),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProjectsDirectory(PathBuf);
 
 impl ProjectsDirectory {
-    pub fn ensure() -> Result<Self, String> {
+    pub fn ensure() -> Result<Self, ProjectsDirectoryError> {
         Self::ensure_at(ProfilePaths::current().projects())
     }
 
-    pub fn ensure_at(path: PathBuf) -> Result<Self, String> {
+    pub fn ensure_at(path: PathBuf) -> Result<Self, ProjectsDirectoryError> {
         storage::fs::ProfileFs::ensure_projects_dir(path).map(Self)
     }
 

@@ -3,8 +3,8 @@ use fluent_bundle::concurrent::FluentBundle;
 use std::str::FromStr;
 use unic_langid::LanguageIdentifier;
 
-use crate::DEFAULT_LOCALE;
 use crate::catalog::EMBEDDED_CATALOGS;
+use crate::{CatalogError, DEFAULT_LOCALE};
 
 pub(crate) struct LocaleCandidates<'a>(pub(crate) &'a str);
 
@@ -88,7 +88,7 @@ impl FluentCatalog<'_> {
     pub(crate) fn build_bundle(
         &self,
         override_source: Option<&str>,
-    ) -> Result<FluentBundle<FluentResource>, String> {
+    ) -> Result<FluentBundle<FluentResource>, CatalogError> {
         let identifier = LanguageIdentifier::from_str(self.0).expect("normalized locale");
         let mut bundle = FluentBundle::new_concurrent(vec![identifier]);
         let base_source = LocaleCandidates(self.0).embedded_source().or_else(|| {
@@ -104,7 +104,7 @@ impl FluentCatalog<'_> {
         }
         if let Some(override_source) = override_source {
             let override_resource = FluentResource::try_new(override_source.to_string())
-                .map_err(|(_, errors)| format!("{errors:?}"))?;
+                .map_err(|(_, errors)| CatalogError::InvalidFluentSource(format!("{errors:?}")))?;
             bundle.add_resource_overriding(override_resource);
         }
         Ok(bundle)
@@ -113,14 +113,14 @@ impl FluentCatalog<'_> {
     pub(crate) fn bundle_from_source(
         &self,
         source: &str,
-    ) -> Result<FluentBundle<FluentResource>, String> {
+    ) -> Result<FluentBundle<FluentResource>, CatalogError> {
         let identifier = LanguageIdentifier::from_str(self.0).expect("normalized locale");
         let resource = FluentResource::try_new(source.to_string())
-            .map_err(|(_, errors)| format!("{errors:?}"))?;
+            .map_err(|(_, errors)| CatalogError::InvalidFluentSource(format!("{errors:?}")))?;
         let mut bundle = FluentBundle::new_concurrent(vec![identifier]);
         bundle
             .add_resource(resource)
-            .map_err(|e| format!("{e:?}"))?;
+            .map_err(|e| CatalogError::ResourceConflict(format!("{e:?}")))?;
         Ok(bundle)
     }
 }

@@ -6,7 +6,8 @@ use vmux_path::AtomicFile;
 use zeroize::Zeroizing;
 
 use crate::ProfilePaths;
-use crate::mcp_credentials::McpOauthCredentials;
+use crate::account_credentials::AccountCredentialsError;
+use crate::mcp_credentials::{McpCredentialStorageError, McpOauthCredentials};
 use crate::safe_storage::{SafeStorageContext, SafeStorageError};
 
 #[cfg(target_os = "linux")]
@@ -51,9 +52,12 @@ pub(crate) trait ProfilePlatform {
     fn read_existing_account_envelope(
         context_dir: &Path,
         file_path: &Path,
-    ) -> Result<Option<Vec<u8>>, String>;
+    ) -> Result<Option<Vec<u8>>, AccountCredentialsError>;
 
-    fn acquire_account_lock(context_dir: &Path, lock_path: &Path) -> Result<File, String>;
+    fn acquire_account_lock(
+        context_dir: &Path,
+        lock_path: &Path,
+    ) -> Result<File, AccountCredentialsError>;
 
     fn read_safe_storage_root(
         context: &SafeStorageContext,
@@ -98,13 +102,13 @@ pub(crate) trait ProfilePlatform {
         not(any(target_os = "macos", target_os = "linux", target_os = "windows")),
         test
     ))]
-    fn write_restricted(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    fn write_restricted(path: &Path, bytes: &[u8]) -> Result<(), McpCredentialStorageError> {
         let Some(parent) = path.parent() else {
-            return Err("MCP credential path has no parent".to_string());
+            return Err(McpCredentialStorageError::MissingParentPath);
         };
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        Self::restrict_directory(parent).map_err(|error| error.to_string())?;
-        AtomicFile::write_private(path, bytes).map_err(|error| error.to_string())
+        std::fs::create_dir_all(parent)?;
+        Self::restrict_directory(parent)?;
+        AtomicFile::write_private(path, bytes).map_err(McpCredentialStorageError::from)
     }
 
     fn write_protected(root: &Path, path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -127,20 +131,20 @@ pub(crate) trait McpCredentialPlatform {
         backend: &Self::Backend,
         paths: &ProfilePaths,
         account: &str,
-    ) -> Result<Option<McpOauthCredentials>, String>;
+    ) -> Result<Option<McpOauthCredentials>, McpCredentialStorageError>;
 
     fn store_account(
         backend: &Self::Backend,
         paths: &ProfilePaths,
         account: &str,
         bytes: &[u8],
-    ) -> Result<(), String>;
+    ) -> Result<(), McpCredentialStorageError>;
 
     fn remove_account(
         backend: &Self::Backend,
         paths: &ProfilePaths,
         account: &str,
-    ) -> Result<(), String>;
+    ) -> Result<(), McpCredentialStorageError>;
 }
 
 #[cfg(test)]

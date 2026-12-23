@@ -168,7 +168,10 @@ impl ReleaseAsset {
             .browser_download_url
             .as_deref()
             .ok_or("GitHub release asset URL missing")?;
-        Ok(RemoteArtifact::new(url, Sha256Digest::parse(digest)?))
+        Ok(RemoteArtifact::new(
+            url,
+            Sha256Digest::parse(digest).map_err(|error| error.to_string())?,
+        ))
     }
 }
 

@@ -178,7 +178,7 @@ fn uninstall(
                 commands.entity(entity).insert((
                     ToolStoreOperation,
                     ToolOperationFinished,
-                    ToolOperationFailed(error),
+                    ToolOperationFailed(error.to_string()),
                 ));
                 continue;
             }

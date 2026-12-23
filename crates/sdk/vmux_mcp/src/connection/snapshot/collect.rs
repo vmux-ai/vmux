@@ -139,7 +139,8 @@ fn lease(
                 let result = access
                     .transaction()
                     .await
-                    .map(|lease| CredentialLease { _lease: lease });
+                    .map(|lease| CredentialLease { _lease: lease })
+                    .map_err(|error| error.to_string());
                 if let Some(waker) = waker {
                     waker.wake();
                 }
@@ -250,7 +251,8 @@ fn poll_credentials(
                 let result = request
                     .storage
                     .load(&request.id)
-                    .map(|value| value.map(super::SecretHandle));
+                    .map(|value| value.map(super::SecretHandle))
+                    .map_err(|error| error.to_string());
                 if let Some(waker) = task_waker {
                     waker.wake();
                 }

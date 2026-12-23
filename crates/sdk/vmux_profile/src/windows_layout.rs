@@ -1,3 +1,4 @@
+use std::fmt;
 use std::path::{Path, PathBuf};
 
 use vmux_path::{WindowsHomeEnv, WindowsPathValidator};
@@ -81,6 +82,44 @@ impl WindowsProfileLayout {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RelocationError {
+    EmptyPath,
+    InvalidSourcePath,
+    InvalidTargetPath,
+    SamePath,
+    TargetInsideSource,
+    ReservedSegment(String),
+}
+
+impl fmt::Display for RelocationError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EmptyPath => {
+                formatter.write_str("relocation source and target must not be empty")
+            }
+            Self::InvalidSourcePath => {
+                formatter.write_str("relocation source must have a parent and file name")
+            }
+            Self::InvalidTargetPath => {
+                formatter.write_str("relocation target must have a parent and file name")
+            }
+            Self::SamePath => formatter.write_str("relocation source and target must differ"),
+            Self::TargetInsideSource => {
+                formatter.write_str("relocation target cannot reside inside source")
+            }
+            Self::ReservedSegment(raw) => {
+                write!(
+                    formatter,
+                    "relocation path contains reserved segment: {raw}"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for RelocationError {}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RelocationSpec {
     pub source: PathBuf,
     pub target: PathBuf,
@@ -91,27 +130,27 @@ impl RelocationSpec {
         Self { source, target }
     }
 
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), RelocationError> {
         if self.source.as_os_str().is_empty() || self.target.as_os_str().is_empty() {
-            return Err("relocation source and target must not be empty".to_string());
+            return Err(RelocationError::EmptyPath);
         }
         if self.source.parent().is_none() || self.source.file_name().is_none() {
-            return Err("relocation source must have a parent and file name".to_string());
+            return Err(RelocationError::InvalidSourcePath);
         }
         if self.target.parent().is_none() || self.target.file_name().is_none() {
-            return Err("relocation target must have a parent and file name".to_string());
+            return Err(RelocationError::InvalidTargetPath);
         }
         if self.source == self.target {
-            return Err("relocation source and target must differ".to_string());
+            return Err(RelocationError::SamePath);
         }
         if self.target.starts_with(&self.source) {
-            return Err("relocation target cannot reside inside source".to_string());
+            return Err(RelocationError::TargetInsideSource);
         }
         for path in [&self.source, &self.target] {
             if let Some(raw) = path.to_str()
                 && WindowsPathValidator::new(raw).has_reserved_component()
             {
-                return Err(format!("relocation path contains reserved segment: {raw}"));
+                return Err(RelocationError::ReservedSegment(raw.to_string()));
             }
         }
         Ok(())

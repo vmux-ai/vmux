@@ -45,7 +45,9 @@ impl Job for ResolveWorkspaceRoot {
             return Err("workspace root lookup canceled".into());
         }
         let diagnostic =
-            vmux_tool::storage::LegacyToolsMigration::migrate_config_dir(&self.config_dir).err();
+            vmux_tool::storage::LegacyToolsMigration::migrate_config_dir(&self.config_dir)
+                .err()
+                .map(|error| error.to_string());
         Ok((
             self.cwd.as_deref().and_then(McpWorkspaceRoot::resolve),
             diagnostic,

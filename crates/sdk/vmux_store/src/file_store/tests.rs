@@ -16,16 +16,16 @@ struct TextCodec;
 impl FileStoreCodec for TextCodec {
     type Snapshot = String;
 
-    fn read(path: &Path) -> Result<Self::Snapshot, String> {
+    fn read(path: &Path) -> Result<Self::Snapshot, FileStoreError> {
         match std::fs::read_to_string(path) {
             Ok(body) => Ok(body),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-            Err(error) => Err(error.to_string()),
+            Err(error) => Err(FileStoreError::from(error)),
         }
     }
 
-    fn write(path: &Path, snapshot: &Self::Snapshot) -> Result<(), String> {
-        AtomicFile::write(path, snapshot.as_bytes()).map_err(|error| error.to_string())
+    fn write(path: &Path, snapshot: &Self::Snapshot) -> Result<(), FileStoreError> {
+        AtomicFile::write(path, snapshot.as_bytes()).map_err(FileStoreError::from)
     }
 }
 
@@ -164,11 +164,11 @@ struct SecondaryCodec;
 impl FileStoreCodec for SecondaryCodec {
     type Snapshot = String;
 
-    fn read(path: &Path) -> Result<Self::Snapshot, String> {
+    fn read(path: &Path) -> Result<Self::Snapshot, FileStoreError> {
         TextCodec::read(path)
     }
 
-    fn write(path: &Path, snapshot: &Self::Snapshot) -> Result<(), String> {
+    fn write(path: &Path, snapshot: &Self::Snapshot) -> Result<(), FileStoreError> {
         TextCodec::write(path, snapshot)
     }
 }

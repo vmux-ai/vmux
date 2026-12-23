@@ -1,3 +1,4 @@
+use std::fmt;
 use std::io::Read;
 use std::sync::Arc;
 
@@ -21,6 +22,31 @@ impl Plugin for ArtifactHttpPlugin {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ArtifactHttpError {
+    InvalidUrl(String),
+    HttpsOriginRequired,
+    OriginChanged,
+    InvalidAuthorizationHeader,
+}
+
+impl fmt::Display for ArtifactHttpError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidUrl(detail) => formatter.write_str(detail),
+            Self::HttpsOriginRequired => {
+                formatter.write_str("HTTP authorization requires an HTTPS origin")
+            }
+            Self::OriginChanged => formatter.write_str("HTTP authorization origin changed"),
+            Self::InvalidAuthorizationHeader => {
+                formatter.write_str("HTTP authorization header is invalid")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ArtifactHttpError {}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HttpBytes(pub Option<Vec<u8>>);
 
@@ -31,7 +57,10 @@ pub struct Authorization {
 }
 
 impl Authorization {
-    pub fn from_environment(variable: &str, origin: &str) -> Result<Option<Self>, String> {
+    pub fn from_environment(
+        variable: &str,
+        origin: &str,
+    ) -> Result<Option<Self>, ArtifactHttpError> {
         let token = match std::env::var(variable) {
             Ok(token) => Zeroizing::new(token),
             _ => return Ok(None),
@@ -41,14 +70,15 @@ impl Authorization {
         }
         Self::new(
             token,
-            url::Url::parse(origin).map_err(|error| error.to_string())?,
+            url::Url::parse(origin)
+                .map_err(|error| ArtifactHttpError::InvalidUrl(error.to_string()))?,
         )
         .map(Some)
     }
 
-    fn new(token: Zeroizing<String>, origin: url::Url) -> Result<Self, String> {
+    fn new(token: Zeroizing<String>, origin: url::Url) -> Result<Self, ArtifactHttpError> {
         if origin.scheme() != "https" || origin.host_str().is_none() {
-            return Err("HTTP authorization requires an HTTPS origin".into());
+            return Err(ArtifactHttpError::HttpsOriginRequired);
         }
         Ok(Self {
             token: Arc::new(token),
@@ -60,13 +90,13 @@ impl Authorization {
         &self,
         request: HttpClientRequest,
         url: &url::Url,
-    ) -> Result<HttpClientRequest, String> {
+    ) -> Result<HttpClientRequest, ArtifactHttpError> {
         if url.origin() != self.origin {
-            return Err("HTTP authorization origin changed".into());
+            return Err(ArtifactHttpError::OriginChanged);
         }
         let encoded = Zeroizing::new(format!("Bearer {}", self.token.as_str()));
         let mut value = HeaderValue::from_str(&encoded)
-            .map_err(|_| "HTTP authorization header is invalid".to_string())?;
+            .map_err(|_| ArtifactHttpError::InvalidAuthorizationHeader)?;
         value.set_sensitive(true);
         Ok(request.header(HeaderName::from_static("authorization"), value))
     }
@@ -110,7 +140,9 @@ impl Get {
         let url = url::Url::parse(&self.url).map_err(|error| error.to_string())?;
         let request = HttpClientRequest::get(url.clone());
         match &self.authorization {
-            Some(authorization) => authorization.apply(request, &url),
+            Some(authorization) => authorization
+                .apply(request, &url)
+                .map_err(|error| error.to_string()),
             None => Ok(request),
         }
     }

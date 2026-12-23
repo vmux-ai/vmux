@@ -102,7 +102,10 @@ fn delete(requests: RemoveCredentialRequests<'_, '_>, mut commands: Commands) {
             let id = source.id.clone();
             let storage = credentials.0.storage.clone();
             commands.entity(entity).insert(IoTask::spawn(async move {
-                storage.remove(&id).map(|_| CredentialRemoved)
+                storage
+                    .remove(&id)
+                    .map(|_| CredentialRemoved)
+                    .map_err(|error| error.to_string())
             }));
         }
     }
@@ -197,7 +200,9 @@ fn rollback(
                     Some(old) => storage.store(&id, &old),
                     None => storage.remove(&id),
                 };
-                result.map(|_| CredentialRestored)
+                result
+                    .map(|_| CredentialRestored)
+                    .map_err(|error| error.to_string())
             }));
         }
     }

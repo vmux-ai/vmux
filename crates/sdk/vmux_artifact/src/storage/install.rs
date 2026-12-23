@@ -50,22 +50,25 @@ impl Job for Download {
 
     fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
         let mut updated: Option<std::time::Instant> = None;
-        self.artifact.download_to_with_cancel(
-            &self.staging.path.join(self.relative),
-            download::PACKAGE_MAX_BYTES,
-            |bytes, total| {
-                if updated.is_none_or(|at| at.elapsed() >= std::time::Duration::from_millis(150))
-                    || total == Some(bytes)
-                {
-                    let _ = self.progress.try_send(Transferred { bytes, total });
-                    if let Some(wake) = &self.wake {
-                        wake.wake_by_ref();
+        self.artifact
+            .download_to_with_cancel(
+                &self.staging.path.join(self.relative),
+                download::PACKAGE_MAX_BYTES,
+                |bytes, total| {
+                    if updated
+                        .is_none_or(|at| at.elapsed() >= std::time::Duration::from_millis(150))
+                        || total == Some(bytes)
+                    {
+                        let _ = self.progress.try_send(Transferred { bytes, total });
+                        if let Some(wake) = &self.wake {
+                            wake.wake_by_ref();
+                        }
+                        updated = Some(std::time::Instant::now());
                     }
-                    updated = Some(std::time::Instant::now());
-                }
-            },
-            cancel.checker(),
-        )
+                },
+                cancel.checker(),
+            )
+            .map_err(|error| error.to_string())
     }
 }
 
@@ -88,11 +91,13 @@ impl Job for Extract {
         if cancel.is_canceled() {
             return Err("package archive extraction canceled".into());
         }
-        self.kind.extract(
-            &self.staging.path.join(self.relative),
-            &self.staging.path.join("package"),
-            &self.single_name,
-        )
+        self.kind
+            .extract(
+                &self.staging.path.join(self.relative),
+                &self.staging.path.join("package"),
+                &self.single_name,
+            )
+            .map_err(|error| error.to_string())
     }
 }
 

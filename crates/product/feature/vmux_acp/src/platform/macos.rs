@@ -68,7 +68,7 @@ impl AcpPlatform for Host {
             application_data.to_path_buf(),
             "acp",
         );
-        match store.read(variable)? {
+        match store.read(variable).map_err(|error| error.to_string())? {
             Some(value) => Ok(std::str::from_utf8(&value).ok().map(str::to_owned)),
             None => Ok(None),
         }
@@ -76,6 +76,8 @@ impl AcpPlatform for Host {
 
     #[cfg(feature = "app")]
     fn write_credential(variable: &str, value: &[u8]) -> Result<(), String> {
-        vmux_ecs::profile::CredentialStore::current("acp").write(variable, value)
+        vmux_ecs::profile::CredentialStore::current("acp")
+            .write(variable, value)
+            .map_err(|error| error.to_string())
     }
 }

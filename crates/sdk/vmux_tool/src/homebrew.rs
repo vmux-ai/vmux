@@ -185,9 +185,10 @@ fn read(
         let path = match store.paths.expand_user_path(&input.path) {
             Ok(path) => path,
             Err(error) => {
-                commands
-                    .entity(entity)
-                    .insert((ToolOperationFinished, ToolOperationFailed(error)));
+                commands.entity(entity).insert((
+                    ToolOperationFinished,
+                    ToolOperationFailed(error.to_string()),
+                ));
                 continue;
             }
         };

@@ -7,12 +7,13 @@ use zeroize::Zeroizing;
 
 use super::unix::{DirectoryAnchor, UnixPlatform};
 use super::{McpCredentialPlatform, ProfilePlatform};
+use crate::account_credentials::AccountCredentialsError;
 use crate::linux_layout::LinuxProfileLayout;
 use crate::linux_secrets::{
     LinuxKeyringCommand, LinuxKeyringEnvironment, LinuxKeyringError, LinuxKeyringOutput,
     LinuxKeyringTarget, LinuxSecretText,
 };
-use crate::mcp_credentials::McpOauthCredentials;
+use crate::mcp_credentials::{McpCredentialStorageError, McpOauthCredentials};
 use crate::safe_storage::{SafeStorage, SafeStorageContext, SafeStorageError, SafeStorageName};
 use crate::{Product, ProfilePaths};
 
@@ -206,11 +207,14 @@ impl ProfilePlatform for Platform {
     fn read_existing_account_envelope(
         context_dir: &Path,
         file_path: &Path,
-    ) -> Result<Option<Vec<u8>>, String> {
+    ) -> Result<Option<Vec<u8>>, AccountCredentialsError> {
         UnixPlatform::read_existing_account_envelope(context_dir, file_path)
     }
 
-    fn acquire_account_lock(context_dir: &Path, lock_path: &Path) -> Result<File, String> {
+    fn acquire_account_lock(
+        context_dir: &Path,
+        lock_path: &Path,
+    ) -> Result<File, AccountCredentialsError> {
         UnixPlatform::acquire_account_lock(context_dir, lock_path)
     }
 
@@ -260,15 +264,14 @@ impl McpCredentialPlatform for Platform {
         backend: &Self::Backend,
         _paths: &ProfilePaths,
         account: &str,
-    ) -> Result<Option<McpOauthCredentials>, String> {
+    ) -> Result<Option<McpOauthCredentials>, McpCredentialStorageError> {
         let file = backend.protected_file(
             PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::of(account))),
         );
-        let Some(envelope) = file.read().map_err(|error| error.to_string())? else {
+        let Some(envelope) = file.read()? else {
             return Ok(None);
         };
-        let plaintext = SafeStorage::open_mcp(backend, account, &envelope)
-            .map_err(|error| error.to_string())?;
+        let plaintext = SafeStorage::open_mcp(backend, account, &envelope)?;
         McpOauthCredentials::try_from(plaintext.as_slice()).map(Some)
     }
 
@@ -277,26 +280,26 @@ impl McpCredentialPlatform for Platform {
         _paths: &ProfilePaths,
         account: &str,
         bytes: &[u8],
-    ) -> Result<(), String> {
+    ) -> Result<(), McpCredentialStorageError> {
         McpOauthCredentials::try_from(bytes)?;
         let file = backend.protected_file(
             PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::of(account))),
         );
-        let envelope =
-            SafeStorage::seal_mcp(backend, account, bytes).map_err(|error| error.to_string())?;
-        file.write(&envelope).map_err(|error| error.to_string())
+        let envelope = SafeStorage::seal_mcp(backend, account, bytes)?;
+        file.write(&envelope)
+            .map_err(McpCredentialStorageError::from)
     }
 
     fn remove_account(
         backend: &Self::Backend,
         _paths: &ProfilePaths,
         account: &str,
-    ) -> Result<(), String> {
+    ) -> Result<(), McpCredentialStorageError> {
         backend
             .protected_file(
                 PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::of(account))),
             )
             .remove()
-            .map_err(|error| error.to_string())
+            .map_err(McpCredentialStorageError::from)
     }
 }
