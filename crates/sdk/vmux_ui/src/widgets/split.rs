@@ -1,11 +1,10 @@
-use bevy_app::{App, Update};
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
-#[vmux_ecs::plugin(configure)]
 pub struct SplitPlugin;
 
-impl SplitPlugin {
-    fn configure(&self, app: &mut App) {
+impl Plugin for SplitPlugin {
+    fn build(&self, app: &mut App) {
         app.add_message::<SplitResizeRequest>()
             .add_message::<SplitResetRequest>()
             .configure_sets(Update, SplitSet::Apply)

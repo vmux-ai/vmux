@@ -1,9 +1,11 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use super::recovery::{RECOVERY_FILE, RecoveryEnvelope};
 use super::snapshot::{
-    FORMAT_VERSION, INDEX_FILE, MANIFEST_FILE, MANIFEST_VERSION, OBJECTS_DIR, RemoteManifest,
+    EncryptedSnapshotReader, EncryptedSnapshotWriter, FORMAT_VERSION, INDEX_FILE, LocalEntry,
+    MANIFEST_FILE, MANIFEST_VERSION, OBJECTS_DIR, RemoteManifest,
 };
 
 pub(crate) struct VaultRepositoryPath {
@@ -28,10 +30,6 @@ impl VaultRepositoryPath {
 
     pub(super) fn git(&self) -> GitRepository {
         GitRepository::at(&self.root)
-    }
-
-    pub(super) fn path(&self) -> &Path {
-        &self.root
     }
 
     pub(crate) fn state_path(&self) -> PathBuf {
@@ -63,7 +61,7 @@ impl VaultRepositoryPath {
 
     pub(crate) fn manifest(&self) -> Result<RemoteManifest, String> {
         let bytes =
-            crate::storage::VaultFileIo::read_regular_bounded(&self.root.join(MANIFEST_FILE))?;
+            crate::storage::VaultFile(&self.root.join(MANIFEST_FILE)).read_regular_bounded()?;
         RemoteManifest::try_from(bytes.as_slice())
     }
 
@@ -78,7 +76,41 @@ impl VaultRepositoryPath {
     }
 
     pub(super) fn validate_encrypted_worktree(&self) -> Result<(), String> {
-        for entry in std::fs::read_dir(&self.root).map_err(|error| error.to_string())? {
+        EncryptedWorktree(&self.root).validate()
+    }
+
+    pub(crate) fn write_encrypted_snapshot(
+        &self,
+        vault_id: &str,
+        key: &[u8],
+        files: &BTreeMap<String, LocalEntry>,
+        previous: Option<&BTreeMap<String, LocalEntry>>,
+    ) -> Result<(), String> {
+        EncryptedSnapshotWriter {
+            root: &self.root,
+            vault_id,
+            key,
+        }
+        .write(files, previous)
+    }
+
+    pub(crate) fn load_encrypted_snapshot(
+        &self,
+        key: &[u8],
+    ) -> Result<(RemoteManifest, BTreeMap<String, LocalEntry>), String> {
+        EncryptedSnapshotReader {
+            root: &self.root,
+            key,
+        }
+        .load()
+    }
+}
+
+struct EncryptedWorktree<'a>(&'a Path);
+
+impl EncryptedWorktree<'_> {
+    fn validate(&self) -> Result<(), String> {
+        for entry in std::fs::read_dir(self.0).map_err(|error| error.to_string())? {
             let entry = entry.map_err(|error| error.to_string())?;
             let name = entry.file_name();
             if (name == MANIFEST_FILE || name == INDEX_FILE)
@@ -102,7 +134,7 @@ impl VaultRepositoryPath {
             }
         }
         for entry in
-            std::fs::read_dir(self.root.join(OBJECTS_DIR)).map_err(|error| error.to_string())?
+            std::fs::read_dir(self.0.join(OBJECTS_DIR)).map_err(|error| error.to_string())?
         {
             let entry = entry.map_err(|error| error.to_string())?;
             let name = entry.file_name().to_string_lossy().into_owned();
@@ -116,7 +148,7 @@ impl VaultRepositoryPath {
                 return Err(format!("invalid encrypted Vault object: {name}"));
             }
         }
-        let keys = self.root.join("keys");
+        let keys = self.0.join("keys");
         if !keys.exists() {
             return Ok(());
         }
@@ -140,7 +172,7 @@ impl VaultRepositoryPath {
             {
                 return Err("invalid Vault Recovery Key recipients".to_string());
             }
-            let _ = RecoveryEnvelope::read(&self.root)?;
+            let _ = RecoveryEnvelope::read(self.0)?;
         }
         Ok(())
     }

@@ -20,24 +20,47 @@ mod storage;
 mod url_presentation;
 mod windows_path;
 
-pub struct DisplayPath;
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DisplayPath(String);
 
 impl DisplayPath {
     pub fn project(path: impl AsRef<Path>) -> String {
-        Self::project_with_home(path.as_ref(), Host::home_dir().as_deref())
+        Self::project_with_home(path.as_ref(), Host::home_dir().as_deref()).0
     }
 
-    fn project_with_home(path: &Path, home: Option<&Path>) -> String {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    fn project_with_home(path: &Path, home: Option<&Path>) -> Self {
         if let Some(home) = home {
             if let Ok(relative) = path.strip_prefix(home.join(".vmux/projects")) {
                 let relative = relative.strip_prefix("github.com").unwrap_or(relative);
-                return relative.to_string_lossy().into_owned();
+                return Self(relative.to_string_lossy().into_owned());
             }
             if let Ok(relative) = path.strip_prefix(home) {
-                return Path::new("~").join(relative).to_string_lossy().into_owned();
+                return Self(Path::new("~").join(relative).to_string_lossy().into_owned());
             }
         }
-        path.to_string_lossy().into_owned()
+        Self(path.to_string_lossy().into_owned())
+    }
+}
+
+impl std::fmt::Display for DisplayPath {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl From<DisplayPath> for String {
+    fn from(path: DisplayPath) -> Self {
+        path.0
+    }
+}
+
+impl AsRef<str> for DisplayPath {
+    fn as_ref(&self) -> &str {
+        self.as_str()
     }
 }
 
@@ -58,7 +81,7 @@ impl PathIdentity {
             return Self(canonical);
         }
         if let Some(resolved) =
-            storage::symlink::SymlinkResolver.resolve_through_existing_ancestor(&anchored)
+            storage::symlink::SymlinkResolver(&anchored).resolve_through_existing_ancestor()
         {
             return Self(resolved);
         }
@@ -110,8 +133,8 @@ impl PathIdentity {
     }
 
     fn through_existing_ancestor(path: &Path) -> Result<Self, ScopedPathError> {
-        storage::symlink::SymlinkResolver
-            .resolve_through_existing_ancestor(path)
+        storage::symlink::SymlinkResolver(path)
+            .resolve_through_existing_ancestor()
             .map(Self)
             .ok_or(ScopedPathError::TooManySymlinks)
     }
@@ -238,18 +261,21 @@ mod tests {
             DisplayPath::project_with_home(
                 Path::new("/Users/me/.vmux/projects/github.com/vmux-ai/vmux-cloud/.worktrees/one"),
                 Some(home),
-            ),
+            )
+            .as_str(),
             "vmux-ai/vmux-cloud/.worktrees/one"
         );
         assert_eq!(
             DisplayPath::project_with_home(
                 Path::new("/Users/me/.vmux/projects/gitlab.com/team/project"),
                 Some(home),
-            ),
+            )
+            .as_str(),
             "gitlab.com/team/project"
         );
         assert_eq!(
-            DisplayPath::project_with_home(Path::new("/Users/me/Projects/local"), Some(home)),
+            DisplayPath::project_with_home(Path::new("/Users/me/Projects/local"), Some(home))
+                .as_str(),
             "~/Projects/local"
         );
     }

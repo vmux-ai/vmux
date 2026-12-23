@@ -21,7 +21,7 @@ impl FloatingCollision {
     }
 
     pub fn adjust(&self) {
-        crate::transport::Host::run_script(self.script());
+        crate::transport::HostBinding::run_script(self.script());
     }
 }
 

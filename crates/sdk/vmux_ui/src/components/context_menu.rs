@@ -226,9 +226,9 @@ pub fn ContextMenuContent(props: ContextMenuContentProps) -> Element {
             "data-vmux-popup-activation": "{(state.activation)()}",
             tabindex: "-1",
             onmounted: move |_| {
-                crate::transport::Host::run_script(Surface::runtime());
+                crate::transport::HostBinding::run_script(Surface::runtime());
                 crate::transport::HostBinding::show_element_popover(&mount_id);
-                crate::transport::Host::focus_element(&mount_id);
+                crate::transport::HostBinding::focus_element(&mount_id);
             },
             onpointerdown: move |event| {
                 event.prevent_default();

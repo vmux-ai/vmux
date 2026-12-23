@@ -1,15 +1,14 @@
 use std::collections::{HashMap, HashSet};
 
-use bevy_app::{App, Update};
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
 use vmux_ecs::{Disabled, Order};
 
-#[vmux_ecs::plugin(configure)]
 pub struct RadioGroupPlugin;
 
-impl RadioGroupPlugin {
-    fn configure(&self, app: &mut App) {
+impl Plugin for RadioGroupPlugin {
+    fn build(&self, app: &mut App) {
         app.add_message::<RadioSelectRequest>()
             .add_message::<RadioStepRequest>()
             .add_message::<RadioClearRequest>()

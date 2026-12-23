@@ -168,7 +168,7 @@ pub fn ToggleGroup(
                                     if !multiple {
                                         on_change.call(vec![chosen]);
                                     }
-                                    crate::transport::Host::focus_element(&target_id);
+                                    crate::transport::HostBinding::focus_element(&target_id);
                                 }
                             },
                             if let Some(icon) = item.icon {

@@ -1,15 +1,14 @@
 use std::collections::{HashMap, HashSet};
 
-use bevy_app::{App, Update};
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
 use vmux_ecs::Disabled;
 
-#[vmux_ecs::plugin(configure)]
 pub struct AccordionPlugin;
 
-impl AccordionPlugin {
-    fn configure(&self, app: &mut App) {
+impl Plugin for AccordionPlugin {
+    fn build(&self, app: &mut App) {
         app.add_message::<AccordionToggleRequest>()
             .add_message::<AccordionSetExpandedRequest>()
             .add_message::<AccordionCollapseAllRequest>()

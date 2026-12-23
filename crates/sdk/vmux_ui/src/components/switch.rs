@@ -1,5 +1,5 @@
 use crate::cn::cn;
-use crate::primitives::{Attributes, ControlledState};
+use crate::primitives::{Attributes, use_controlled_state};
 use dioxus::prelude::*;
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -68,7 +68,7 @@ pub struct SwitchThumbProps {
 
 #[component]
 pub fn Switch(props: SwitchProps) -> Element {
-    let (checked, set_checked) = ControlledState::use_state(
+    let (checked, set_checked) = use_controlled_state(
         props.checked,
         props.default_checked,
         props.on_checked_change,

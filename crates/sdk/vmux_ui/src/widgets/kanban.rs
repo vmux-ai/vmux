@@ -1,11 +1,10 @@
-use bevy_app::{App, Update};
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
-#[vmux_ecs::plugin(configure)]
 pub struct KanbanPlugin;
 
-impl KanbanPlugin {
-    fn configure(&self, app: &mut App) {
+impl Plugin for KanbanPlugin {
+    fn build(&self, app: &mut App) {
         app.add_message::<KanbanMoveCardRequest>()
             .configure_sets(Update, KanbanSet::Apply)
             .add_systems(Update, move_card.in_set(KanbanSet::Apply));

@@ -55,15 +55,20 @@ pub fn AddressTrail(
                 "__VMUX_ADDRESS_DURATION__",
                 &crate::motion::Motion::LAYOUT_MS.to_string(),
             );
-        crate::transport::Host::run_script(script);
+        crate::transport::HostBinding::run_script(script);
     });
     let motion_id = root_id.clone();
     use_drop(move || {
-        crate::transport::Host::run_script(format!(
+        crate::transport::HostBinding::run_script(format!(
             "globalThis.__vmuxAddressMotion?.get({motion_id:?})?.();"
         ));
     });
-    let visible = PathVisibility::start(&state.paths, available(), &widths.read());
+    let visible = PathVisibility {
+        paths: &state.paths,
+        available: available(),
+        widths: &widths.read(),
+    }
+    .start();
     let requests = AddressSender::new(&state);
     let current_is_parent = matches!(&state.current.intent, Some(AddressIntent::Navigate { url }) if url.trim_end_matches('/') != state.document_url().trim_end_matches('/'));
     rsx! {
@@ -352,28 +357,32 @@ impl AddressSender {
     }
 }
 
-struct PathVisibility;
+struct PathVisibility<'a> {
+    paths: &'a [AddressCrumb],
+    available: f64,
+    widths: &'a HashMap<String, f64>,
+}
 
-impl PathVisibility {
+impl PathVisibility<'_> {
     const MAX_PATHS: usize = 4;
 
-    fn start(paths: &[AddressCrumb], available: f64, widths: &HashMap<String, f64>) -> usize {
-        let mut hidden = paths.len().saturating_sub(Self::MAX_PATHS);
-        if available <= 0.0 {
+    fn start(&self) -> usize {
+        let mut hidden = self.paths.len().saturating_sub(Self::MAX_PATHS);
+        if self.available <= 0.0 {
             return hidden;
         }
         let mut total = if hidden > 0 { 28.0 } else { 0.0 };
-        for crumb in &paths[hidden..] {
-            let Some(width) = widths.get(&crumb.entry.path) else {
+        for crumb in &self.paths[hidden..] {
+            let Some(width) = self.widths.get(&crumb.entry.path) else {
                 return hidden;
             };
             total += width;
         }
-        while hidden + 1 < paths.len() && total > available {
+        while hidden + 1 < self.paths.len() && total > self.available {
             if hidden == 0 {
                 total += 28.0;
             }
-            total -= widths[&paths[hidden].entry.path];
+            total -= self.widths[&self.paths[hidden].entry.path];
             hidden += 1;
         }
         hidden

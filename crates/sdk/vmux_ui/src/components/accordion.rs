@@ -91,7 +91,7 @@ pub fn Accordion(
                                             event.prevent_default();
                                             let target =
                                                 format!("{nav_prefix}-trigger-{}", nav_ids[target_idx]);
-                                            crate::transport::Host::focus_element(&target);
+                                            crate::transport::HostBinding::focus_element(&target);
                                         }
                                     },
                                     div { class: "min-w-0 flex-1",

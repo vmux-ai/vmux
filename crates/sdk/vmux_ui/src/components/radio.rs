@@ -134,7 +134,7 @@ pub fn RadioGroup(
                                     let target = nav_values[target_idx].clone();
                                     let target_id = format!("vmux-radio-{scope_id}-{target}");
                                     on_change.call(target);
-                                    crate::transport::Host::focus_element(&target_id);
+                                    crate::transport::HostBinding::focus_element(&target_id);
                                 }
                             },
                             span { "aria-hidden": "true", class: indicator_box,

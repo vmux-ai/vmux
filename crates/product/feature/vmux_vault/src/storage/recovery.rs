@@ -9,7 +9,7 @@ use zeroize::Zeroizing;
 use super::VaultStorage;
 use super::keys::KeyStore;
 use super::repository::VaultRepositoryPath;
-use super::snapshot::{Hex, KEY_LEN, LocalEntry, RemoteManifest, VaultCrypto};
+use super::snapshot::{Hex, HexBytes, KEY_LEN, LocalEntry, RemoteManifest, VaultCrypto};
 
 pub(crate) const RECOVERY_DIR: &str = "keys/recovery";
 pub(crate) const RECOVERY_FILE: &str = "default.ron";
@@ -58,7 +58,7 @@ impl GeneratedRecoveryKey {
     }
 
     pub(super) fn format(key: &[u8]) -> String {
-        let encoded = Hex::encode(key);
+        let encoded = String::from(Hex::from(key));
         let groups = encoded
             .as_bytes()
             .chunks(4)
@@ -78,7 +78,9 @@ impl GeneratedRecoveryKey {
         if encoded.len() != KEY_LEN * 2 {
             return Err("Invalid Vault Recovery Key".to_string());
         }
-        let key = Hex::decode(encoded).map_err(|_| "Invalid Vault Recovery Key".to_string())?;
+        let key = HexBytes::try_from(encoded)
+            .map(Vec::from)
+            .map_err(|_| "Invalid Vault Recovery Key".to_string())?;
         VaultCrypto::new(&key).map_err(|_| "Invalid Vault Recovery Key".to_string())?;
         Ok(Zeroizing::new(key))
     }
@@ -231,7 +233,7 @@ impl RecoveryEnvelope {
 
     pub(crate) fn read(repository: &Path) -> Result<Option<Self>, String> {
         let path = repository.join(RECOVERY_DIR).join(RECOVERY_FILE);
-        let Some(source) = crate::storage::VaultFileIo::read_regular_utf8_optional(&path)? else {
+        let Some(source) = crate::storage::VaultFile(&path).read_regular_utf8_optional()? else {
             return Ok(None);
         };
         let envelope = ron::from_str::<Self>(&source)

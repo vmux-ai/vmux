@@ -1,7 +1,7 @@
 pub use connect::RepositoryVisibility;
+pub(crate) use files::VaultFile;
 #[cfg(feature = "host")]
-pub(crate) use files::FileAttributes;
-pub(crate) use files::VaultFileIo;
+pub(crate) use files::VaultRoot;
 pub use keys::{VaultCredentialTarget, VaultKeyBlob};
 pub use recovery::{GeneratedRecoveryKey, VaultRecovery};
 #[cfg(feature = "host")]
@@ -65,5 +65,17 @@ impl VaultStorage {
         path.strip_prefix(&self.root).ok().is_some_and(|relative| {
             !relative.as_os_str().is_empty() && !sync::ManagedPath(relative).ignored()
         })
+    }
+
+    pub fn connect_github_with_progress<F, C>(
+        &self,
+        progress: F,
+        canceled: C,
+    ) -> Result<String, String>
+    where
+        F: FnMut(String),
+        C: Fn() -> bool,
+    {
+        connect::GitHubConnect::github().run_with_progress(progress, canceled)
     }
 }

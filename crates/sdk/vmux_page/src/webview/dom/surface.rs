@@ -316,7 +316,7 @@ impl PageHost for SurfaceHost {
     }
 
     fn animate_height(&self, element_id: &str, duration_ms: u32) {
-        let duration_ms = vmux_ui::motion::Motion::bounded(duration_ms);
+        let duration_ms = duration_ms.min(vmux_ui::motion::Motion::MAX_MS);
         self.request(DomRequest::AnimateHeight {
             element: element_id.to_string(),
             duration_ms,
@@ -324,7 +324,7 @@ impl PageHost for SurfaceHost {
     }
 
     fn animate_layout(&self, element_id: &str, duration_ms: u32) {
-        let duration_ms = vmux_ui::motion::Motion::bounded(duration_ms);
+        let duration_ms = duration_ms.min(vmux_ui::motion::Motion::MAX_MS);
         self.request(DomRequest::AnimateLayout {
             element: element_id.to_string(),
             duration_ms,

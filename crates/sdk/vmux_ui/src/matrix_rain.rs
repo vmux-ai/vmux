@@ -8,7 +8,7 @@ pub fn MatrixRain(
     words: Vec<String>,
     #[props(default = RainColumn::DEFAULT_COLUMNS)] columns: usize,
 ) -> Element {
-    let accent = Accent::css(&accent_rgb);
+    let accent = Accent::from(accent_rgb.as_str());
     let head = format!(
         "light-dark(color-mix(in oklab, {accent} 72%, black), color-mix(in oklab, {accent} 68%, white))"
     );
@@ -144,21 +144,27 @@ impl RainColumn {
     }
 }
 
-struct Accent;
+struct Accent(String);
 
-impl Accent {
-    fn css(accent: &str) -> String {
+impl From<&str> for Accent {
+    fn from(accent: &str) -> Self {
         if accent == "var(--primary)" {
-            return "var(--primary)".to_string();
-        };
+            return Self("var(--primary)".to_string());
+        }
         let channels = accent
             .split_whitespace()
             .map(str::parse::<u8>)
             .collect::<Result<Vec<_>, _>>();
         match channels.as_deref() {
-            Ok([red, green, blue]) => format!("rgb({red} {green} {blue})"),
-            _ => "var(--primary)".to_string(),
+            Ok([red, green, blue]) => Self(format!("rgb({red} {green} {blue})")),
+            _ => Self("var(--primary)".to_string()),
         }
+    }
+}
+
+impl std::fmt::Display for Accent {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
     }
 }
 
@@ -191,9 +197,9 @@ mod tests {
 
     #[test]
     fn accent_accepts_rgb_channels_and_the_primary_theme_token() {
-        assert_eq!(Accent::css("251 146 60"), "rgb(251 146 60)");
-        assert_eq!(Accent::css("var(--primary)"), "var(--primary)");
-        assert_eq!(Accent::css("var(--primary);color:red"), "var(--primary)");
-        assert_eq!(Accent::css("oops"), "var(--primary)");
+        assert_eq!(Accent::from("251 146 60").0, "rgb(251 146 60)");
+        assert_eq!(Accent::from("var(--primary)").0, "var(--primary)");
+        assert_eq!(Accent::from("var(--primary);color:red").0, "var(--primary)");
+        assert_eq!(Accent::from("oops").0, "var(--primary)");
     }
 }

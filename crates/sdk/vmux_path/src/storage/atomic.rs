@@ -13,7 +13,8 @@ pub struct AtomicPublication {
     pub result: io::Result<()>,
 }
 
-pub struct AtomicFile;
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AtomicFile(PathBuf);
 
 impl AtomicFile {
     pub fn write(path: impl AsRef<Path>, bytes: &[u8]) -> io::Result<()> {
@@ -21,18 +22,18 @@ impl AtomicFile {
     }
 
     pub fn write_observed(path: impl AsRef<Path>, bytes: &[u8]) -> AtomicPublication {
-        let path = path.as_ref();
+        let target = Self(path.as_ref().to_path_buf());
         let mut publication = AtomicPublication {
             published: false,
             result: Ok(()),
         };
-        publication.result = Self::publish(path, bytes, None, &mut publication.published);
+        publication.result = target.publish(bytes, None, &mut publication.published);
         publication
     }
 
     pub fn write_with_mode(path: impl AsRef<Path>, bytes: &[u8], mode: u32) -> io::Result<()> {
         let mut published = false;
-        Self::publish(path.as_ref(), bytes, Some(mode), &mut published)
+        Self(path.as_ref().to_path_buf()).publish(bytes, Some(mode), &mut published)
     }
 
     pub fn write_private(path: impl AsRef<Path>, bytes: &[u8]) -> io::Result<()> {
@@ -102,12 +103,8 @@ impl AtomicFile {
         Ok(backup)
     }
 
-    fn publish(
-        path: &Path,
-        bytes: &[u8],
-        mode: Option<u32>,
-        published: &mut bool,
-    ) -> io::Result<()> {
+    fn publish(&self, bytes: &[u8], mode: Option<u32>, published: &mut bool) -> io::Result<()> {
+        let path = &self.0;
         let parent = path
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())

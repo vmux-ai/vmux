@@ -1,13 +1,12 @@
 use std::collections::HashMap;
 
-use bevy_app::{App, Update};
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
-#[vmux_ecs::plugin(configure)]
 pub struct TreePlugin;
 
-impl TreePlugin {
-    fn configure(&self, app: &mut App) {
+impl Plugin for TreePlugin {
+    fn build(&self, app: &mut App) {
         app.add_message::<TreeToggleExpandRequest>()
             .add_message::<TreeSetExpandedRequest>()
             .add_message::<TreeCollapseAllRequest>()

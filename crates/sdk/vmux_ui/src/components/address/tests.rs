@@ -397,9 +397,30 @@ fn narrow_addresses_hide_whole_directories_and_keep_the_filename() {
     for (crumb, width) in paths.iter().zip([35.0, 60.0, 50.0, 160.0]) {
         widths.insert(crumb.entry.path.clone(), width);
     }
-    assert_eq!(PathVisibility::start(&paths, 320.0, &widths), 0);
-    assert_eq!(PathVisibility::start(&paths, 240.0, &widths), 2);
-    let start = PathVisibility::start(&paths, 120.0, &widths);
+    assert_eq!(
+        PathVisibility {
+            paths: &paths,
+            available: 320.0,
+            widths: &widths,
+        }
+        .start(),
+        0
+    );
+    assert_eq!(
+        PathVisibility {
+            paths: &paths,
+            available: 240.0,
+            widths: &widths,
+        }
+        .start(),
+        2
+    );
+    let start = PathVisibility {
+        paths: &paths,
+        available: 120.0,
+        widths: &widths,
+    }
+    .start();
     assert_eq!(
         paths[start..]
             .iter()

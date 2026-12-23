@@ -55,14 +55,5 @@ impl WelcomeLayout {
     pub const COMPOSER_HEIGHT: u32 = Self::NOTICE_HEIGHT + 52;
     pub const HEIGHT: u32 = Self::GUIDE_HEIGHT + Self::GAP + Self::COMPOSER_HEIGHT;
     pub const DOCK_OFFSET: u32 = Self::HEIGHT / 2 + 12;
-
-    pub fn style() -> String {
-        format!(
-            "--vmux-welcome-height:{}px;--vmux-welcome-guide-height:{}px;--vmux-welcome-composer-height:{}px;--vmux-welcome-gap:{}px;",
-            Self::HEIGHT,
-            Self::GUIDE_HEIGHT,
-            Self::COMPOSER_HEIGHT,
-            Self::GAP,
-        )
-    }
+    pub const STYLE: &'static str = "--vmux-welcome-height:228px;--vmux-welcome-guide-height:160px;--vmux-welcome-composer-height:52px;--vmux-welcome-gap:16px;";
 }

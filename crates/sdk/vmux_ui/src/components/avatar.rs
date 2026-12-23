@@ -108,8 +108,13 @@ pub fn AgentThumbnail(
             }
         };
     }
-    let src = AgentThumbnailSource::resolve(src, &seed);
-    let background = AgentThumbnailBackground::resolve(&background, &seed, src.as_deref());
+    let src = AgentThumbnailSource { src, seed: &seed }.resolve();
+    let background = AgentThumbnailBackground {
+        fallback: &background,
+        seed: &seed,
+        has_src: src.is_some(),
+    }
+    .resolve();
     let theme_class = if src.as_deref().is_some_and(FaviconSource::is_theme_icon) {
         if inverted {
             "[&_img]:invert dark:[&_img]:invert-0"
@@ -125,20 +130,23 @@ pub fn AgentThumbnail(
     }
 }
 
-struct AgentThumbnailSource;
+struct AgentThumbnailSource<'a> {
+    src: Option<String>,
+    seed: &'a str,
+}
 
-impl AgentThumbnailSource {
-    fn resolve(src: Option<String>, seed: &str) -> Option<String> {
-        if let Some(source) = src {
+impl AgentThumbnailSource<'_> {
+    fn resolve(self) -> Option<String> {
+        if let Some(source) = self.src {
             if source.trim().is_empty() {
-                return FaviconSource::agent(seed);
+                return FaviconSource::agent(self.seed);
             }
             if source == "vmux://acp/assets/favicons/acp.svg" {
-                return FaviconSource::agent(seed).or(Some(source));
+                return FaviconSource::agent(self.seed).or(Some(source));
             }
             return FaviconSource::registry(&source).or(Some(source));
         }
-        FaviconSource::agent(seed)
+        FaviconSource::agent(self.seed)
     }
 }
 
@@ -168,17 +176,21 @@ pub fn IdentityOrb(seed: String, #[props(default)] alt: String, class: String) -
     }
 }
 
-struct AgentThumbnailBackground;
+struct AgentThumbnailBackground<'a> {
+    fallback: &'a str,
+    seed: &'a str,
+    has_src: bool,
+}
 
-impl AgentThumbnailBackground {
-    fn resolve(background: &str, seed: &str, src: Option<&str>) -> String {
-        if src.is_some() {
+impl AgentThumbnailBackground<'_> {
+    fn resolve(self) -> String {
+        if self.has_src {
             return "transparent".to_string();
         }
-        if !background.trim().is_empty() {
-            return background.to_string();
+        if !self.fallback.trim().is_empty() {
+            return self.fallback.to_string();
         }
-        vmux_api::avatar::AvatarSpec::agent_color(seed)
+        vmux_api::avatar::AvatarSpec::agent_color(self.seed)
     }
 }
 
@@ -317,21 +329,27 @@ mod tests {
     #[test]
     fn known_agent_brand_overrides_a_generic_profile_icon() {
         assert_eq!(
-            AgentThumbnailSource::resolve(
-                Some("vmux://acp/assets/favicons/acp.svg".into()),
-                "codex"
-            ),
+            AgentThumbnailSource {
+                src: Some("vmux://acp/assets/favicons/acp.svg".into()),
+                seed: "codex",
+            }
+            .resolve(),
             Some(AgentIcon::Codex.data_uri(AgentIconVariant::Color))
         );
         assert_eq!(
-            AgentThumbnailSource::resolve(Some("custom.svg".into()), "custom-agent"),
+            AgentThumbnailSource {
+                src: Some("custom.svg".into()),
+                seed: "custom-agent",
+            }
+            .resolve(),
             Some("custom.svg".into())
         );
         assert_eq!(
-            AgentThumbnailSource::resolve(
-                Some("https://provider.example/claude.svg".into()),
-                "claude-acp"
-            ),
+            AgentThumbnailSource {
+                src: Some("https://provider.example/claude.svg".into()),
+                seed: "claude-acp",
+            }
+            .resolve(),
             Some("https://provider.example/claude.svg".into())
         );
     }
@@ -373,15 +391,21 @@ mod tests {
     #[test]
     fn agent_thumbnail_does_not_add_a_surface_behind_logos() {
         assert_eq!(
-            AgentThumbnailBackground::resolve(
-                "",
-                "hey",
-                Some("https://cdn.agentclientprotocol.com/registry/v1/latest/mistral-vibe.svg")
-            ),
+            AgentThumbnailBackground {
+                fallback: "",
+                seed: "hey",
+                has_src: true,
+            }
+            .resolve(),
             "transparent"
         );
         assert_eq!(
-            AgentThumbnailBackground::resolve("#123456", "hey", Some("mistral-vibe.svg")),
+            AgentThumbnailBackground {
+                fallback: "#123456",
+                seed: "hey",
+                has_src: true,
+            }
+            .resolve(),
             "transparent"
         );
     }

@@ -365,7 +365,7 @@ fn submit_baseline(
         let repository = storage.0.repository().to_path_buf();
         let key = Zeroizing::new(loan.key.to_vec());
         let task = tasks.spawn(wake, move || {
-            let files = VaultLocalState::baseline(&repository).unwrap_or_else(|_| {
+            let files = VaultLocalState(&repository).baseline().unwrap_or_else(|_| {
                 VaultRepositoryPath::at(&repository)
                     .load_encrypted_snapshot(&key)
                     .map(|(_, files)| files)

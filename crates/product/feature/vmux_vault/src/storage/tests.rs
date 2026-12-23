@@ -219,14 +219,14 @@ fn vault_status_requires_an_accessible_encryption_key() {
     let root = tempfile::tempdir().unwrap();
     let repository = FixedKeyStore::prepare_repository(root.path());
     let keys = FixedKeyStore::new(47);
-    let files = VaultSync::collect(root.path()).unwrap();
+    let files = VaultSync(root.path()).collect().unwrap();
     VaultRepositoryPath::at(&repository)
         .write_encrypted_snapshot("vault-47", &keys.key, &files, None)
         .unwrap();
     GitRepository::at(&repository)
         .commit("Initialize vmux Vault")
         .unwrap();
-    VaultLocalState::write(root.path(), &repository).unwrap();
+    VaultLocalState(&repository).write(root.path()).unwrap();
 
     assert!(keys.status(root.path(), &repository).unlocked);
     assert!(
@@ -249,8 +249,8 @@ fn invalid_saved_github_account_uses_reauthentication_flow() {
             }
         }"#;
 
-    assert!(GitHubAuthorization::saved_account(source).unwrap());
-    assert!(!GitHubAuthorization::saved_account(r#"{"hosts":{}}"#).unwrap());
+    assert!(SavedGitHubAccount::try_from(source).unwrap().0);
+    assert!(!SavedGitHubAccount::try_from(r#"{"hosts":{}}"#).unwrap().0);
 }
 
 #[test]
@@ -270,28 +270,25 @@ fn github_owner_picker_only_includes_organizations_that_can_create_repositories(
         }"#;
 
     assert_eq!(
-        GitHubAuthorization::owners_from_graphql(source).unwrap(),
-        (
-            "octocat".to_string(),
-            vec!["octocat".to_string(), "writable-org".to_string()]
-        )
+        GraphQlOwners::try_from(source).unwrap(),
+        GraphQlOwners {
+            owner: "octocat".to_string(),
+            owners: vec!["octocat".to_string(), "writable-org".to_string()],
+        }
     );
 }
 
 #[test]
 fn github_device_code_is_extracted_from_cli_progress() {
     assert_eq!(
-        GitHubAuthorization::device_code("! First, copy your one-time code: ABCD-1234"),
-        Some("ABCD-1234".to_string())
+        GitHubDeviceCode::extract("! First, copy your one-time code: ABCD-1234"),
+        Some(GitHubDeviceCode("ABCD-1234".to_string()))
     );
     assert_eq!(
-        GitHubAuthorization::device_code("One-time code (WXYZ-9876) copied to clipboard"),
-        Some("WXYZ-9876".to_string())
+        GitHubDeviceCode::extract("One-time code (WXYZ-9876) copied to clipboard"),
+        Some(GitHubDeviceCode("WXYZ-9876".to_string()))
     );
-    assert_eq!(
-        GitHubAuthorization::device_code("authentication pending"),
-        None
-    );
+    assert_eq!(GitHubDeviceCode::extract("authentication pending"), None);
 }
 
 #[test]
@@ -303,7 +300,9 @@ fn github_auth_streams_the_device_code() {
     ]);
     let mut codes = Vec::new();
 
-    GitHubAuthorization::run(&mut command, &mut |code| codes.push(code), &|| false).unwrap();
+    GitHubAuthProcess::new(command)
+        .run(&mut |code| codes.push(code), &|| false)
+        .unwrap();
 
     assert_eq!(codes, vec!["ABCD-1234"]);
 }
@@ -322,7 +321,7 @@ fn github_auth_can_be_canceled() {
         cancel.store(true, std::sync::atomic::Ordering::Relaxed);
     });
 
-    let result = GitHubAuthorization::run(&mut command, &mut |_| {}, &|| {
+    let result = GitHubAuthProcess::new(command).run(&mut |_| {}, &|| {
         canceled.load(std::sync::atomic::Ordering::Relaxed)
     });
     canceler.join().unwrap();
@@ -353,7 +352,7 @@ fn github_auth_does_not_deadlock_when_io_task_pool_is_saturated() {
         "i=0; while [ $i -lt 2000 ]; do printf 'padding-line-0123456789abcdef0123456789abcdef0123456789abcdef\\n'; i=$((i + 1)); done; printf 'One-time code (ABCD-1234) copied to clipboard\\n' >&2",
     ]);
     let mut codes = Vec::new();
-    let result = GitHubAuthorization::run(&mut command, &mut |code| codes.push(code), &|| false);
+    let result = GitHubAuthProcess::new(command).run(&mut |code| codes.push(code), &|| false);
 
     drop(release_tx);
     for blocker in blockers {
@@ -415,7 +414,7 @@ fn recovery_key_creation_survives_remote_upload_failure() {
     let root = tempfile::tempdir().unwrap();
     let repository = FixedKeyStore::prepare_repository(root.path());
     let keys = FixedKeyStore::new(44);
-    let files = VaultSync::collect(root.path()).unwrap();
+    let files = VaultSync(root.path()).collect().unwrap();
     VaultRepositoryPath::at(&repository)
         .write_encrypted_snapshot("vault-44", &keys.key, &files, None)
         .unwrap();

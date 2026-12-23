@@ -403,11 +403,15 @@ pub fn ComposerNotice(
     }
 }
 
-pub struct PromptFocus;
+pub struct PromptFocus(std::borrow::Cow<'static, str>);
 
 impl PromptFocus {
     pub fn end(input_id: impl Into<std::borrow::Cow<'static, str>>) {
-        crate::focus::FocusClaim::new(input_id)
+        Self(input_id.into()).request();
+    }
+
+    fn request(self) {
+        crate::focus::FocusClaim::new(self.0)
             .caret_at_end()
             .request();
     }

@@ -1,88 +1,69 @@
-use std::fs::Metadata;
+use std::fs::File;
 use std::path::Path;
 
 use crate::platform::{Platform, VaultPlatform};
 #[cfg(feature = "host")]
 use crate::storage::{EntryKind, LocalEntry, LocalPath, SnapshotPath};
 
-pub(crate) struct FileAttributes;
+pub(crate) struct VaultFile<'a>(pub(crate) &'a Path);
 
-impl FileAttributes {
-    pub(crate) fn mode(metadata: &Metadata) -> u32 {
-        Platform::file_mode(metadata)
-    }
-
-    pub(crate) fn symlink_target(path: &Path) -> Result<Vec<u8>, String> {
-        Platform::symlink_target(path)
-    }
-
-    pub(crate) fn create_symlink(path: &Path, target: &[u8]) -> Result<(), String> {
-        Platform::create_symlink(path, target)
-    }
-}
-
-pub(crate) struct VaultFileIo;
-
-impl VaultFileIo {
+impl VaultFile<'_> {
     const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 
-    pub(crate) fn read_regular_bounded(path: &Path) -> Result<Vec<u8>, String> {
+    pub(crate) fn read_regular_bounded(&self) -> Result<Vec<u8>, String> {
         let mut options = std::fs::OpenOptions::new();
         options.read(true);
         Platform::apply_regular_read_flags(&mut options);
-        let file = options.open(path).map_err(|error| error.to_string())?;
-        let meta = file.metadata().map_err(|error| error.to_string())?;
-        if !meta.file_type().is_file() || meta.len() > Self::MAX_FILE_BYTES {
-            return Err(format!(
-                "Vault file is not a regular file within size limit: {}",
-                path.display()
-            ));
-        }
-        let mut bytes = Vec::with_capacity(meta.len() as usize);
-        std::io::Read::read_to_end(
-            &mut std::io::Read::take(file, Self::MAX_FILE_BYTES + 1),
-            &mut bytes,
-        )
-        .map_err(|error| error.to_string())?;
-        if bytes.len() as u64 > Self::MAX_FILE_BYTES {
-            return Err(format!("Vault file exceeds size limit: {}", path.display()));
-        }
-        Ok(bytes)
+        let file = options.open(self.0).map_err(|error| error.to_string())?;
+        self.read_opened(file)
     }
 
-    pub(crate) fn read_regular_utf8_optional(path: &Path) -> Result<Option<String>, String> {
+    pub(crate) fn read_regular_utf8_optional(&self) -> Result<Option<String>, String> {
         let mut options = std::fs::OpenOptions::new();
         options.read(true);
         Platform::apply_regular_read_flags(&mut options);
-        let file = match options.open(path) {
+        let file = match options.open(self.0) {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error.to_string()),
         };
-        let meta = file.metadata().map_err(|error| error.to_string())?;
-        if !meta.file_type().is_file() || meta.len() > Self::MAX_FILE_BYTES {
-            return Err(format!(
-                "Vault file is not a regular file within size limit: {}",
-                path.display()
-            ));
-        }
-        let mut bytes = Vec::with_capacity(meta.len() as usize);
-        std::io::Read::read_to_end(
-            &mut std::io::Read::take(file, Self::MAX_FILE_BYTES + 1),
-            &mut bytes,
-        )
-        .map_err(|error| error.to_string())?;
-        if bytes.len() as u64 > Self::MAX_FILE_BYTES {
-            return Err(format!("Vault file exceeds size limit: {}", path.display()));
-        }
+        let bytes = self.read_opened(file)?;
         String::from_utf8(bytes)
             .map(Some)
             .map_err(|error| error.to_string())
     }
 
-    #[cfg(feature = "host")]
-    fn ensure_no_symlink_ancestors(root: &Path, relative: &str) -> Result<(), String> {
-        let mut cursor = root.to_path_buf();
+    fn read_opened(&self, file: File) -> Result<Vec<u8>, String> {
+        let meta = file.metadata().map_err(|error| error.to_string())?;
+        if !meta.file_type().is_file() || meta.len() > Self::MAX_FILE_BYTES {
+            return Err(format!(
+                "Vault file is not a regular file within size limit: {}",
+                self.0.display()
+            ));
+        }
+        let mut bytes = Vec::with_capacity(meta.len() as usize);
+        std::io::Read::read_to_end(
+            &mut std::io::Read::take(file, Self::MAX_FILE_BYTES + 1),
+            &mut bytes,
+        )
+        .map_err(|error| error.to_string())?;
+        if bytes.len() as u64 > Self::MAX_FILE_BYTES {
+            return Err(format!(
+                "Vault file exceeds size limit: {}",
+                self.0.display()
+            ));
+        }
+        Ok(bytes)
+    }
+}
+
+#[cfg(feature = "host")]
+pub(crate) struct VaultRoot<'a>(pub(crate) &'a Path);
+
+#[cfg(feature = "host")]
+impl VaultRoot<'_> {
+    fn ensure_no_symlink_ancestors(&self, relative: &str) -> Result<(), String> {
+        let mut cursor = self.0.to_path_buf();
         let components: Vec<_> = Path::new(relative).components().collect();
         for component in components.iter().take(components.len().saturating_sub(1)) {
             cursor.push(component.as_os_str());
@@ -95,15 +76,14 @@ impl VaultFileIo {
         Ok(())
     }
 
-    #[cfg(feature = "host")]
     pub(crate) fn apply_mutation(
-        root: &Path,
+        &self,
         relative: &str,
         entry: Option<&LocalEntry>,
     ) -> Result<(), String> {
         SnapshotPath(relative).validate()?;
-        Self::ensure_no_symlink_ancestors(root, relative)?;
-        let path = root.join(relative);
+        self.ensure_no_symlink_ancestors(relative)?;
+        let path = self.0.join(relative);
         match entry {
             Some(entry) => {
                 if entry.kind == EntryKind::Symlink {
@@ -128,8 +108,8 @@ impl VaultFileIo {
                     }
                     EntryKind::Symlink => {
                         LocalPath(&path).remove()?;
-                        FileAttributes::create_symlink(&path, &entry.data)?;
-                        if let Err(error) = vmux_path::ScopedPath::resolve(root, relative) {
+                        Platform::create_symlink(&path, &entry.data)?;
+                        if let Err(error) = vmux_path::ScopedPath::resolve(self.0, relative) {
                             let _ = LocalPath(&path).remove();
                             return Err(format!(
                                 "Vault symlink target escapes Vault root: {error}"
@@ -142,7 +122,7 @@ impl VaultFileIo {
                 LocalPath(&path).remove()?;
                 let mut parent = path.parent();
                 while let Some(directory) = parent {
-                    if directory == root || !directory.starts_with(root) {
+                    if directory == self.0 || !directory.starts_with(self.0) {
                         break;
                     }
                     if std::fs::remove_dir(directory).is_err() {
@@ -187,7 +167,9 @@ mod tests {
             data: b"..".to_vec(),
             digest: String::new(),
         };
-        VaultFileIo::apply_mutation(root.path(), "sub/up", Some(&up_entry)).unwrap();
+        VaultRoot(root.path())
+            .apply_mutation("sub/up", Some(&up_entry))
+            .unwrap();
 
         let escape_entry = LocalEntry {
             kind: EntryKind::Symlink,
@@ -199,7 +181,9 @@ mod tests {
             digest: String::new(),
         };
         assert!(
-            VaultFileIo::apply_mutation(root.path(), "sub/escape", Some(&escape_entry)).is_err()
+            VaultRoot(root.path())
+                .apply_mutation("sub/escape", Some(&escape_entry))
+                .is_err()
         );
         assert!(std::fs::symlink_metadata(root.path().join("sub/escape")).is_err());
     }

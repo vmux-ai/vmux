@@ -127,7 +127,7 @@ fn submit_local_state(
     for (entity, storage, wake) in &ops {
         let root = storage.0.root().to_path_buf();
         let repository = storage.0.repository().to_path_buf();
-        let task = tasks.spawn(wake, move || VaultLocalState::write(&root, &repository));
+        let task = tasks.spawn(wake, move || VaultLocalState(&repository).write(&root));
         commands.entity(entity).insert(LocalStateWriteTask(task));
     }
 }

@@ -124,7 +124,7 @@ fn DrawerPanel(
             onmounted: move |_| {
                 FocusTrap::new(mount_id.clone()).activate();
                 #[cfg(target_arch = "wasm32")]
-                crate::transport::Host::focus_element(&mount_id);
+                crate::transport::HostBinding::focus_element(&mount_id);
             },
             onclick: move |event: MouseEvent| event.stop_propagation(),
             class: cn([

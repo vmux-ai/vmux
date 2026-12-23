@@ -228,7 +228,7 @@ fn submit_collect(
 ) {
     for (entity, storage, wake) in &ops {
         let root = storage.0.root().to_path_buf();
-        let task = tasks.spawn(wake, move || VaultSync::collect(&root));
+        let task = tasks.spawn(wake, move || VaultSync(&root).collect());
         commands.entity(entity).insert(CollectFilesTask(task));
     }
 }

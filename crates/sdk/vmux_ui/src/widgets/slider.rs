@@ -1,13 +1,12 @@
-use bevy_app::{App, Update};
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
 use vmux_ecs::Disabled;
 
-#[vmux_ecs::plugin(configure)]
 pub struct SliderPlugin;
 
-impl SliderPlugin {
-    fn configure(&self, app: &mut App) {
+impl Plugin for SliderPlugin {
+    fn build(&self, app: &mut App) {
         app.add_message::<SliderSetValueRequest>()
             .add_message::<SliderSetRangeEndRequest>()
             .add_message::<SliderStepRequest>()

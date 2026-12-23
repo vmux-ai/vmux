@@ -1,7 +1,16 @@
-pub struct LanguageIconPath;
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LanguageIconPath(String);
 
 impl LanguageIconPath {
     pub fn from_hint(hint: &str) -> Option<String> {
+        Self::resolve_hint(hint).map(|path| path.0)
+    }
+
+    pub fn from_text(text: &str) -> Option<String> {
+        text.split_whitespace().find_map(Self::from_hint)
+    }
+
+    fn resolve_hint(hint: &str) -> Option<Self> {
         let hint = hint
             .trim()
             .trim_matches(['"', '\'', '`', ',', ':', ';', '(', ')', '[', ']', '{', '}']);
@@ -76,11 +85,7 @@ impl LanguageIconPath {
             "sql" | "sqlite" | "sqlite3" | "db" => "sqlite",
             _ => return None,
         };
-        Some(format!("language.{extension}"))
-    }
-
-    pub fn from_text(text: &str) -> Option<String> {
-        text.split_whitespace().find_map(Self::from_hint)
+        Some(Self(format!("language.{extension}")))
     }
 }
 
