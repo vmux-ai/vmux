@@ -64,7 +64,7 @@ struct TargetResolver {
 
 impl TargetResolver {
     async fn resolve(&self, raw_target: &str) -> Result<ProcessId, String> {
-        let spec = TargetSpec::parse(raw_target)?;
+        let spec = TargetSpec::parse(raw_target).map_err(|error| error.to_string())?;
         if let Some(pid) = spec.bare_process_id() {
             return Ok(pid);
         }

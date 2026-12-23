@@ -1,3 +1,5 @@
+use std::fmt;
+
 use bevy_app::{App, Plugin, Startup};
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
@@ -87,6 +89,23 @@ impl Contract {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HostingPackageError {
+    TooLarge,
+    InvalidRon(String),
+}
+
+impl fmt::Display for HostingPackageError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TooLarge => formatter.write_str("web application package exceeds 1 MiB"),
+            Self::InvalidRon(detail) => formatter.write_str(detail),
+        }
+    }
+}
+
+impl std::error::Error for HostingPackageError {}
+
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Package {
@@ -97,14 +116,14 @@ pub struct Package {
 }
 
 impl Package {
-    pub fn try_parse(source: &str) -> Result<Self, String> {
+    pub fn try_parse(source: &str) -> Result<Self, HostingPackageError> {
         if source.len() > 1024 * 1024 {
-            return Err("web application package exceeds 1 MiB".into());
+            return Err(HostingPackageError::TooLarge);
         }
         ron::Options::default()
             .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
             .from_str(source)
-            .map_err(|error| error.to_string())
+            .map_err(|error| HostingPackageError::InvalidRon(error.to_string()))
     }
 }
 

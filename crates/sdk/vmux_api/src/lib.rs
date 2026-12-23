@@ -3,7 +3,7 @@ pub use bin_event::{
 };
 pub use fs::FileDirEntry;
 pub use icon::{BuiltinIcon, PageIcon};
-pub use json_schema::{JsonSchema, JsonSchemaType};
+pub use json_schema::{JsonSchema, JsonSchemaError, JsonSchemaType};
 #[cfg(feature = "bevy")]
 pub use page::UiEventPermissions;
 pub use page_metadata::{PageIdentity, PageMetadata};

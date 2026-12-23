@@ -327,6 +327,7 @@ fn serve_snapshot_requests(
             .filter(|value| !value.is_empty())
         {
             match TargetSpec::parse(raw_target)
+                .map_err(|error| error.to_string())
                 .and_then(|spec| targets.resolve(&spec, request.anchor))
             {
                 Ok(resolved) => (resolved.space, Some(ResolvedTarget::from(&resolved))),

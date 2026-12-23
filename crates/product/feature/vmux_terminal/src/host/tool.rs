@@ -159,12 +159,15 @@ fn run(
                 return Err("run accepts either terminal or target, not both".to_string());
             }
             if let Some(raw_target) = target.as_deref() {
-                TargetSpec::parse(raw_target)?;
+                TargetSpec::parse(raw_target).map_err(|error| error.to_string())?;
             }
             let anchor = if terminal.is_some() || target.is_some() {
                 anchor.map(|anchor| anchor.0)
             } else {
-                Some(ProcessAnchor::required(anchor, name.as_str())?)
+                Some(
+                    ProcessAnchor::required(anchor, name.as_str())
+                        .map_err(|error| error.to_string())?,
+                )
             };
             let placement_override =
                 args.mode.is_some() || args.direction.is_some() || args.beside.is_some();
@@ -263,21 +266,23 @@ fn read(mut commands: Commands, requests: Query<(Entity, &ReadTerminal), AddedTo
                 Err(_) => Err("read.terminal must be a valid terminal id".to_string()),
             }
         } else if let Some(raw_target) = target {
-            TargetSpec::parse(raw_target).and_then(|spec| {
-                let (process_id, target) = match spec.bare_process_id() {
-                    Some(pid) => (Some(pid), None),
-                    None => (None, Some(raw_target.to_string())),
-                };
-                AgentRequest::try_from(AgentPayload(&AgentReadProcessOutput {
-                    process_id,
-                    target,
-                    start_line: args.start_line,
-                    end_line: args.end_line,
-                    escape_sequences: args.escape_sequences,
-                    join_lines: args.join_lines,
-                    alternate_screen: args.alternate_screen,
-                }))
-            })
+            TargetSpec::parse(raw_target)
+                .map_err(|error| error.to_string())
+                .and_then(|spec| {
+                    let (process_id, target) = match spec.bare_process_id() {
+                        Some(pid) => (Some(pid), None),
+                        None => (None, Some(raw_target.to_string())),
+                    };
+                    AgentRequest::try_from(AgentPayload(&AgentReadProcessOutput {
+                        process_id,
+                        target,
+                        start_line: args.start_line,
+                        end_line: args.end_line,
+                        escape_sequences: args.escape_sequences,
+                        join_lines: args.join_lines,
+                        alternate_screen: args.alternate_screen,
+                    }))
+                })
         } else {
             Err("read_terminal requires terminal or target".to_string())
         };
@@ -309,7 +314,9 @@ fn dispatch(
             continue;
         }
         if let Some(Err(error)) = target.as_deref().map(TargetSpec::parse) {
-            commands.entity(entity).insert(ToolCommand(Err(error)));
+            commands
+                .entity(entity)
+                .insert(ToolCommand(Err(error.to_string())));
             continue;
         }
         let bytes = if let Some(raw) = &args.raw_bytes {

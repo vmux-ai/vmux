@@ -117,7 +117,7 @@ impl SettingsPatch {
         registry: &SettingsRegistry,
         document: &mut SettingsDocument,
     ) -> Result<(), String> {
-        let parsed = SettingsPath::try_from(self.path.as_str())?;
+        let parsed = SettingsPath::try_from(self.path.as_str()).map_err(|e| e.to_string())?;
         if self.from_agent
             && registry
                 .entries
@@ -130,7 +130,9 @@ impl SettingsPatch {
             ));
         }
         let mut root = Value::Object(document.values.clone());
-        parsed.set(&mut root, self.value)?;
+        parsed
+            .set(&mut root, self.value)
+            .map_err(|e| e.to_string())?;
         let Value::Object(mut candidate) = root else {
             return Err("settings root must be an object".to_string());
         };
@@ -139,7 +141,8 @@ impl SettingsPatch {
                 if !entry.owns_key(top_key) {
                     continue;
                 }
-                (entry.validate_and_normalize)(&mut candidate, &self.path)?;
+                (entry.validate_and_normalize)(&mut candidate, &self.path)
+                    .map_err(|e| e.to_string())?;
                 if self.from_agent && (entry.restricted_update)(&document.values, &candidate) {
                     return Err(format!(
                         "update_settings: {} can only be changed in Settings",
@@ -179,7 +182,9 @@ impl SettingsSparseCodec<'_> {
     ) -> Result<String, String> {
         let mut parts = Vec::new();
         for entry in &registry.entries {
-            for (key, encoded) in (entry.sparse_ron_entries)(values, defaults)? {
+            for (key, encoded) in
+                (entry.sparse_ron_entries)(values, defaults).map_err(|error| error.to_string())?
+            {
                 parts.push(format!("    {key}: {encoded},"));
             }
         }
@@ -249,7 +254,7 @@ impl SettingsLoadOutcome {
             .any(|entry| (entry.needs_migration)(&raw.0));
         let mut values = defaults.clone();
         for entry in &registry.entries {
-            (entry.apply_ron_to_map)(&mut values, &raw.0)?;
+            (entry.apply_ron_to_map)(&mut values, &raw.0).map_err(|error| error.to_string())?;
         }
         let mut extra_ron = BTreeMap::new();
         for (key, val) in raw.0 {

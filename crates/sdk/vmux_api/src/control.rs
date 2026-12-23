@@ -1,16 +1,33 @@
+use std::fmt;
+
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use uuid::Uuid;
 
 use crate::secret::ZeroizedString;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ControlTokenError {
+    Invalid,
+}
+
+impl fmt::Display for ControlTokenError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Invalid => formatter.write_str("invalid Control token"),
+        }
+    }
+}
+
+impl std::error::Error for ControlTokenError {}
+
 #[derive(Clone, PartialEq, Eq, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct ControlToken(ZeroizedString);
 
 impl ControlToken {
-    pub fn new(value: String) -> Result<Self, String> {
+    pub fn new(value: String) -> Result<Self, ControlTokenError> {
         let token = Self(ZeroizedString(value));
         if !token.valid() {
-            return Err("invalid Control token".into());
+            return Err(ControlTokenError::Invalid);
         }
         Ok(token)
     }
@@ -32,8 +49,8 @@ impl ControlToken {
     }
 }
 
-impl std::fmt::Debug for ControlToken {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for ControlToken {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("[redacted]")
     }
 }

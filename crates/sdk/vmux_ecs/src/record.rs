@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 pub use crate::{Revision, Uuid as Id};
+pub use error::RecordError;
 pub use graph::Graph;
 pub use schema::{
     CaptureRequest, Captured, Confirmed, Deleted, Dirty, Format, Persisted, Receipt,
@@ -19,6 +20,7 @@ pub use schema::{
     StoredComponent, StoredRelationship,
 };
 
+mod error;
 mod graph;
 mod schema;
 #[cfg(test)]
@@ -63,15 +65,22 @@ impl Record {
         &mut self,
         registry: &TypeRegistry,
         value: &T,
-    ) -> Result<(), String> {
+    ) -> Result<(), RecordError> {
         let registration = registry
             .get(TypeId::of::<T>())
-            .ok_or("component type is not registered")?;
+            .ok_or(RecordError::ComponentNotRegistered)?;
         let metadata = registration
             .data::<ReflectStored>()
-            .ok_or("component is not stored")?;
-        ReflectStored::registration(registry, metadata.key)?;
-        let encoded = StoredComponent::try_from((metadata, registration, value as &dyn Reflect))?;
+            .ok_or(RecordError::ComponentNotStored)?;
+        ReflectStored::registration(registry, metadata.key).map_err(|detail| {
+            if detail.starts_with("ambiguous component key ") {
+                RecordError::AmbiguousComponentKey(metadata.key.to_string())
+            } else {
+                RecordError::UnknownComponent(metadata.key.to_string())
+            }
+        })?;
+        let encoded = StoredComponent::try_from((metadata, registration, value as &dyn Reflect))
+            .map_err(RecordError::EncodeFailed)?;
         for component in &mut self.components {
             if component.key == metadata.key {
                 *component = encoded;

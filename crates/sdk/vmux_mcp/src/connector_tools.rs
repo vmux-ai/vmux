@@ -70,12 +70,14 @@ fn tools(
     mut commands: Commands,
 ) {
     for (entity, anchor, input) in &requests {
-        let request = ProcessAnchor::required(anchor, "connector_tools").and_then(|anchor| {
-            AgentRequest::try_from(AgentPayload(&AgentConnectorTools {
-                anchor,
-                connector: input.connector.clone(),
-            }))
-        });
+        let request = ProcessAnchor::required(anchor, "connector_tools")
+            .map_err(|error| error.to_string())
+            .and_then(|anchor| {
+                AgentRequest::try_from(AgentPayload(&AgentConnectorTools {
+                    anchor,
+                    connector: input.connector.clone(),
+                }))
+            });
         commands.entity(entity).insert(ToolQuery(request));
     }
 }
@@ -88,17 +90,21 @@ fn call(
     mut commands: Commands,
 ) {
     for (entity, anchor, input) in &requests {
-        let request = ProcessAnchor::required(anchor, "connector_call").and_then(|anchor| {
-            if !input.arguments.is_object() || input.name.trim().is_empty() {
-                return Err("connector_call requires a tool name and object arguments".to_string());
-            }
-            AgentRequest::try_from(AgentPayload(&AgentConnectorCall {
-                anchor,
-                connector: input.connector.clone(),
-                name: input.name.clone(),
-                arguments: JsonValue::from(input.arguments.clone()),
-            }))
-        });
+        let request = ProcessAnchor::required(anchor, "connector_call")
+            .map_err(|error| error.to_string())
+            .and_then(|anchor| {
+                if !input.arguments.is_object() || input.name.trim().is_empty() {
+                    return Err(
+                        "connector_call requires a tool name and object arguments".to_string()
+                    );
+                }
+                AgentRequest::try_from(AgentPayload(&AgentConnectorCall {
+                    anchor,
+                    connector: input.connector.clone(),
+                    name: input.name.clone(),
+                    arguments: JsonValue::from(input.arguments.clone()),
+                }))
+            });
         commands.entity(entity).insert(ToolQuery(request));
     }
 }

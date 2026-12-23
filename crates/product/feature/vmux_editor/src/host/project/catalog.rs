@@ -99,7 +99,7 @@ fn queue(
                 commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
                     entity,
                     &ProjectUiState {
-                        view: ProjectView::Error(error),
+                        view: ProjectView::Error(error.to_string()),
                         collection_view,
                     },
                 ));

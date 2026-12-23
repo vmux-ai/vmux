@@ -33,7 +33,7 @@ fn route_list(
         let mut args = Map::new();
         if let Some(raw_target) = command.target.as_deref() {
             if let Err(error) = TargetSpec::parse(raw_target) {
-                responder.fail(entity, json, error);
+                responder.fail(entity, json, error.to_string());
                 continue;
             }
             args.insert("target".into(), raw_target.into());
@@ -60,7 +60,7 @@ fn route_rename(
         };
         if let Some(raw_target) = command.target.as_deref() {
             if let Err(error) = TargetSpec::parse(raw_target) {
-                responder.fail(entity, json, error);
+                responder.fail(entity, json, error.to_string());
                 continue;
             }
             let new_name = command
@@ -120,7 +120,7 @@ fn route_delete(
         }
         if let Some(raw_target) = command.target.as_deref() {
             if let Err(error) = TargetSpec::parse(raw_target) {
-                responder.fail(entity, json, error);
+                responder.fail(entity, json, error.to_string());
                 continue;
             }
             responder.spawn_tool(

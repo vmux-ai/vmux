@@ -1,5 +1,7 @@
 use serde::Deserialize;
 
+use super::ManifestError;
+
 #[derive(Clone, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Page {
@@ -42,7 +44,7 @@ pub struct Page {
 }
 
 impl Page {
-    pub fn asset_host(&self) -> Result<&str, String> {
+    pub fn asset_host(&self) -> Result<&str, ManifestError> {
         if !self.asset_host.is_empty() {
             return Ok(&self.asset_host);
         }
@@ -52,7 +54,9 @@ impl Page {
             &self.manifest_url
         };
         let Some((scheme, rest)) = url.split_once("://") else {
-            return Err(format!("page {} requires an asset host", self.url));
+            return Err(ManifestError::MissingAssetHost {
+                page_url: self.url.clone(),
+            });
         };
         let host = if scheme == "vmux" {
             rest.split('/').next().unwrap_or_default()
@@ -60,30 +64,40 @@ impl Page {
             scheme
         };
         if host.is_empty() {
-            return Err(format!("page {} requires an asset host", self.url));
+            return Err(ManifestError::MissingAssetHost {
+                page_url: self.url.clone(),
+            });
         }
         Ok(host)
     }
 
-    pub fn builtin_icon(&self) -> Result<Option<vmux_api::BuiltinIcon>, String> {
+    pub fn builtin_icon(&self) -> Result<Option<vmux_api::BuiltinIcon>, ManifestError> {
         if self.icon.is_empty() {
             return Ok(None);
         }
-        let icon = serde_json::from_value(serde_json::Value::String(self.icon.clone()))
-            .map_err(|error| format!("invalid page icon for {}: {error}", self.url))?;
+        let icon = serde_json::from_value(serde_json::Value::String(self.icon.clone())).map_err(
+            |error| ManifestError::InvalidPageIcon {
+                page_url: self.url.clone(),
+                detail: error.to_string(),
+            },
+        )?;
         Ok(Some(icon))
     }
 
-    pub(super) fn validate(&self) -> Result<(), String> {
+    pub(super) fn validate(&self) -> Result<(), ManifestError> {
         if self.url.is_empty() {
-            return Err("page requires a route".into());
+            return Err(ManifestError::ValidationFailed(
+                "page requires a route".into(),
+            ));
         }
         for url in [&self.url, &self.manifest_url] {
             if url.is_empty() {
                 continue;
             }
             let Some((scheme, rest)) = url.split_once("://") else {
-                return Err(format!("invalid page route {url}"));
+                return Err(ManifestError::ValidationFailed(format!(
+                    "invalid page route {url}"
+                )));
             };
             if scheme.is_empty()
                 || !scheme.starts_with(|character: char| character.is_ascii_alphabetic())
@@ -95,7 +109,9 @@ impl Page {
                     .any(|character| character.is_whitespace() || character.is_control())
                 || scheme == "vmux" && rest.split('/').next().unwrap_or_default().is_empty()
             {
-                return Err(format!("invalid page route {url}"));
+                return Err(ManifestError::ValidationFailed(format!(
+                    "invalid page route {url}"
+                )));
             }
         }
         let asset_host = self.asset_host()?;
@@ -103,7 +119,10 @@ impl Page {
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
         {
-            return Err(format!("invalid asset host {asset_host} for {}", self.url));
+            return Err(ManifestError::ValidationFailed(format!(
+                "invalid asset host {asset_host} for {}",
+                self.url
+            )));
         }
         self.builtin_icon()?;
         if let Some(placement) = &self.placement {
@@ -112,7 +131,10 @@ impl Page {
         if let Some(flag) = &self.flag
             && !crate::flag::Declaration::is_valid_key(flag)
         {
-            return Err(format!("invalid page flag key {flag} for {}", self.url));
+            return Err(ManifestError::ValidationFailed(format!(
+                "invalid page flag key {flag} for {}",
+                self.url
+            )));
         }
         Ok(())
     }
@@ -133,9 +155,11 @@ pub struct PagePlacement {
 }
 
 impl PagePlacement {
-    fn validate(&self) -> Result<(), String> {
+    fn validate(&self) -> Result<(), ManifestError> {
         if self.group.trim().is_empty() {
-            return Err("page placement requires a group".into());
+            return Err(ManifestError::ValidationFailed(
+                "page placement requires a group".into(),
+            ));
         }
         if let Some(split) = &self.split {
             split.validate()?;
@@ -162,13 +186,17 @@ pub struct PageSplitPreference {
 }
 
 impl PageSplitPreference {
-    fn validate(&self) -> Result<(), String> {
+    fn validate(&self) -> Result<(), ManifestError> {
         if self.anchor_group.trim().is_empty() || self.allowed_groups.is_empty() {
-            return Err("page split requires an anchor and allowed groups".into());
+            return Err(ManifestError::ValidationFailed(
+                "page split requires an anchor and allowed groups".into(),
+            ));
         }
         for (index, group) in self.allowed_groups.iter().enumerate() {
             if group.trim().is_empty() || self.allowed_groups[..index].contains(group) {
-                return Err("page split groups must be nonempty and unique".into());
+                return Err(ManifestError::ValidationFailed(
+                    "page split groups must be nonempty and unique".into(),
+                ));
             }
         }
         Ok(())

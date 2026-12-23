@@ -159,7 +159,7 @@ fn route_run(
         if let Some(raw_target) = command.target.as_deref()
             && let Err(error) = TargetSpec::parse(raw_target)
         {
-            responder.fail(entity, json, error);
+            responder.fail(entity, json, error.to_string());
             continue;
         }
         let mut args = Map::new();
@@ -222,7 +222,7 @@ fn route_read(
         }
         let (key, value) = if let Some(raw_target) = command.target.as_deref() {
             if let Err(error) = TargetSpec::parse(raw_target) {
-                responder.fail(entity, json_out, error);
+                responder.fail(entity, json_out, error.to_string());
                 continue;
             }
             ("target", raw_target.to_string())
@@ -283,7 +283,7 @@ fn route_send(
             let spec = match TargetSpec::parse(raw_target) {
                 Ok(spec) => spec,
                 Err(error) => {
-                    responder.fail(entity, json_out, error);
+                    responder.fail(entity, json_out, error.to_string());
                     continue;
                 }
             };

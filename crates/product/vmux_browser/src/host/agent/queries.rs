@@ -368,6 +368,7 @@ fn answer_working_directory(
             .filter(|value| !value.is_empty())
         {
             vmux_api::target::TargetSpec::parse(raw_target)
+                .map_err(|error| error.to_string())
                 .and_then(|spec| targets.resolve(&spec, request.payload.anchor))
                 .and_then(|resolved| {
                     resolved
@@ -388,6 +389,7 @@ fn answer_working_directory(
                 projects
                     .path()
                     .map(|path| path.to_string_lossy().into_owned())
+                    .map_err(|error| error.to_string())
             }
         });
         service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(

@@ -184,6 +184,7 @@ fn send_to(
         }
         let resolved_pid = if let Some(raw_target) = explicit_target {
             match TargetSpec::parse(raw_target)
+                .map_err(|error| error.to_string())
                 .and_then(|spec| targets.resolve(&spec, None))
                 .and_then(|resolved| {
                     resolved

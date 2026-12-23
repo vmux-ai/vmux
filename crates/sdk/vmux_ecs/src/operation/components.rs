@@ -1,3 +1,4 @@
+use std::fmt;
 use std::time::Duration;
 
 use bevy_ecs::prelude::*;
@@ -14,19 +15,31 @@ pub enum OperationSet {
     Finish,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OperationValidationError {
+    EmptyKind,
+    EmptyError,
+}
+
+impl fmt::Display for OperationValidationError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EmptyKind => formatter.write_str("operation kind must not be empty"),
+            Self::EmptyError => formatter.write_str("operation error must not be empty"),
+        }
+    }
+}
+
+impl std::error::Error for OperationValidationError {}
+
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
 #[reflect(Component, Default)]
 #[type_path = "vmux_ecs"]
 pub struct Operation;
 
 impl Operation {
-    pub fn bundle(kind: impl Into<String>) -> Result<OperationBundle, String> {
-        Ok(OperationBundle {
-            operation: Self,
-            id: Uuid(uuid::Uuid::new_v4().to_string()),
-            kind: OperationKind::new(kind)?,
-            state: OperationState::Pending,
-        })
+    pub fn bundle(kind: impl Into<String>) -> Result<OperationBundle, OperationValidationError> {
+        OperationBundle::try_new(kind)
     }
 }
 
@@ -39,6 +52,15 @@ pub struct OperationBundle {
 }
 
 impl OperationBundle {
+    fn try_new(kind: impl Into<String>) -> Result<Self, OperationValidationError> {
+        Ok(Self {
+            operation: Operation,
+            id: Uuid(uuid::Uuid::new_v4().to_string()),
+            kind: OperationKind::new(kind)?,
+            state: OperationState::Pending,
+        })
+    }
+
     pub fn named(kind: &'static str) -> Self {
         assert!(!kind.trim().is_empty(), "operation kind must not be empty");
         Self {
@@ -175,10 +197,10 @@ impl OperationCompleted {
 pub struct OperationKind(String);
 
 impl OperationKind {
-    pub fn new(value: impl Into<String>) -> Result<Self, String> {
+    pub fn new(value: impl Into<String>) -> Result<Self, OperationValidationError> {
         let value = value.into();
         if value.trim().is_empty() {
-            return Err("operation kind must not be empty".to_string());
+            return Err(OperationValidationError::EmptyKind);
         }
         Ok(Self(value))
     }
@@ -243,10 +265,10 @@ impl OperationTargetRevisionOps {
 pub struct OperationError(pub String);
 
 impl OperationError {
-    pub fn new(value: impl Into<String>) -> Result<Self, String> {
+    pub fn new(value: impl Into<String>) -> Result<Self, OperationValidationError> {
         let value = value.into();
         if value.trim().is_empty() {
-            return Err("operation error must not be empty".to_string());
+            return Err(OperationValidationError::EmptyError);
         }
         Ok(Self(value))
     }

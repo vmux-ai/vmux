@@ -241,7 +241,9 @@ fn route_open(
         let url = match vmux_api::browser::Url::parse(&command.url) {
             Ok(url) => url,
             Err(error) => {
-                commands.entity(entity).insert(CliResult(Err(error)));
+                commands
+                    .entity(entity)
+                    .insert(CliResult(Err(error.to_string())));
                 continue;
             }
         };

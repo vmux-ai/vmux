@@ -72,10 +72,13 @@ fn open_file(
             .map(str::to_string);
         let parsed = (|| -> Result<(Option<ProcessId>, Option<String>, PathBuf), String> {
             let resolved_anchor = if let Some(raw_target) = target.as_deref() {
-                TargetSpec::parse(raw_target)?;
+                TargetSpec::parse(raw_target).map_err(|error| error.to_string())?;
                 anchor.map(|anchor| anchor.0)
             } else {
-                Some(ProcessAnchor::required(anchor, name.as_str())?)
+                Some(
+                    ProcessAnchor::required(anchor, name.as_str())
+                        .map_err(|error| error.to_string())?,
+                )
             };
             let path = OpenFileTarget(&args.path).parse_path()?;
             Ok((resolved_anchor, target, path))

@@ -11,7 +11,7 @@ pub use components::{
     Operation, OperationAdmitted, OperationBundle, OperationCompleted, OperationError,
     OperationKind, OperationPolicy, OperationRetained, OperationRetry, OperationRetryRequested,
     OperationRetryWaiting, OperationSet, OperationState, OperationTarget, OperationTargetRevision,
-    OperationTargetRevisionOps, OperationTimeout, TargetedOperations,
+    OperationTargetRevisionOps, OperationTimeout, OperationValidationError, TargetedOperations,
 };
 use components::{RetryDeadline, TimeoutDeadline};
 use recovery::OperationRecoveryPlugin;

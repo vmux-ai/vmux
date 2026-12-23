@@ -24,14 +24,17 @@ pub use crate::metadata::{Dependency, Lifecycle, Metadata};
 #[cfg(feature = "ecs")]
 pub use crate::registry::{Registry, RegistryPlugin};
 pub use declarations::{
-    AgentWorkflow, Command, CommandBarEntry, CommandMcp, CommandToolbar, DemoCategory,
-    DemoChapterManifest, DemoManifest, McpServer, PaneContext, PaneToolAction,
-    SearchEngineManifest, Shortcut, ShortcutKind, Tool, ToolAvailability, ToolDisclosure,
-    ToolProviderManifest, WorkflowExecution, WorkflowSurface,
+    AgentWorkflow, Command, CommandBarEntry, CommandMcp, CommandToolbar, McpServer, PaneContext,
+    PaneToolAction, SearchEngineManifest, Shortcut, ShortcutKind, Tool, ToolAvailability,
+    ToolDisclosure, ToolProviderManifest, WorkflowExecution, WorkflowSurface,
 };
+pub use demos::{DemoCategory, DemoChapterManifest, DemoManifest};
+pub use error::ManifestError;
 pub use pages::{Page, PagePlacement, PageReuse, PageSplitAxis, PageSplitPreference};
 
 mod declarations;
+mod demos;
+mod error;
 mod pages;
 
 #[derive(Clone, Deserialize)]
@@ -90,11 +93,11 @@ impl FeatureManifest {
             .unwrap_or_else(|error| panic!("invalid embedded feature manifest: {error}"))
     }
 
-    pub fn try_parse(source: &str) -> Result<Self, String> {
+    pub fn try_parse(source: &str) -> Result<Self, ManifestError> {
         let manifest: Self = ron::Options::default()
             .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
             .from_str(source)
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| ManifestError::InvalidRon(error.to_string()))?;
         ValidFeatureManifest::try_from(&manifest)?;
         Ok(manifest)
     }
@@ -137,7 +140,7 @@ impl TryFrom<&Path> for ManifestLocation {
 pub struct ManifestSection(Option<Box<RawValue>>);
 
 impl ManifestSection {
-    pub fn parse<T: DeserializeOwned>(&self) -> Result<Option<T>, String> {
+    pub fn parse<T: DeserializeOwned>(&self) -> Result<Option<T>, ManifestError> {
         self.0
             .as_deref()
             .map(|value| {
@@ -146,7 +149,7 @@ impl ManifestSection {
                     .from_str(value.get_ron())
             })
             .transpose()
-            .map_err(|error| error.to_string())
+            .map_err(|error| ManifestError::InvalidRon(error.to_string()))
     }
 }
 
@@ -183,24 +186,22 @@ impl<'a> FromIterator<&'a FeatureManifest> for AddressOptions {
 struct ValidFeatureManifest;
 
 impl TryFrom<&FeatureManifest> for ValidFeatureManifest {
-    type Error = String;
+    type Error = ManifestError;
 
     fn try_from(manifest: &FeatureManifest) -> Result<Self, Self::Error> {
+        let fail = ManifestError::ValidationFailed;
         if let Some(metadata) = &manifest.metadata {
-            metadata.validate()?;
+            metadata.validate().map_err(fail)?;
         }
         if let Some(flag) = &manifest.flag
             && !crate::flag::Declaration::is_valid_key(flag)
         {
-            return Err(format!("invalid feature flag key {flag}"));
+            return Err(fail(format!("invalid feature flag key {flag}")));
         }
         for (index, flag) in manifest.flags.iter().enumerate() {
-            flag.validate()?;
-            if manifest.flags[..index]
-                .iter()
-                .any(|previous| previous.key == flag.key)
-            {
-                return Err(format!("duplicate flag declaration {}", flag.key));
+            flag.validate().map_err(|error| fail(error.to_string()))?;
+            if manifest.flags[..index].iter().any(|p| p.key == flag.key) {
+                return Err(fail(format!("duplicate flag declaration {}", flag.key)));
             }
         }
         for start in &manifest.flags {
@@ -212,7 +213,10 @@ impl TryFrom<&FeatureManifest> for ValidFeatureManifest {
                 };
                 for dep in &decl.requires {
                     if dep == &start.key {
-                        return Err(format!("cyclic flag prerequisite involving {}", start.key));
+                        return Err(fail(format!(
+                            "cyclic flag prerequisite involving {}",
+                            start.key
+                        )));
                     }
                     if visited.insert(dep.as_str()) {
                         stack.push(dep.as_str());
@@ -222,36 +226,33 @@ impl TryFrom<&FeatureManifest> for ValidFeatureManifest {
         }
         for (index, provider) in manifest.auth_providers.iter().enumerate() {
             if provider.id.trim().is_empty() || provider.label.trim().is_empty() {
-                return Err("auth provider requires an id and label".into());
+                return Err(fail("auth provider requires an id and label".into()));
             }
             if manifest.auth_providers[..index]
                 .iter()
-                .any(|previous| previous.id == provider.id)
+                .any(|p| p.id == provider.id)
             {
-                return Err(format!("duplicate auth provider {}", provider.id));
+                return Err(fail(format!("duplicate auth provider {}", provider.id)));
             }
         }
         for (index, page) in manifest.pages.iter().enumerate() {
             page.validate()?;
-            if manifest.pages[..index]
-                .iter()
-                .any(|first| first.url == page.url)
-            {
-                return Err(format!("duplicate page route {}", page.url));
+            if manifest.pages[..index].iter().any(|p| p.url == page.url) {
+                return Err(fail(format!("duplicate page route {}", page.url)));
             }
         }
         for command in &manifest.commands {
             if let Some(flag) = &command.flag
                 && !crate::flag::Declaration::is_valid_key(flag)
             {
-                return Err(format!("invalid command flag key {flag}"));
+                return Err(fail(format!("invalid command flag key {flag}")));
             }
             if let Some(mcp) = &command.mcp
                 && let Some(input_schema) = &mcp.input_schema
             {
                 input_schema
                     .validate()
-                    .map_err(|error| format!("invalid command input schema: {error}"))?;
+                    .map_err(|error| fail(format!("invalid command input schema: {error}")))?;
             }
         }
         for tool in &manifest.tools {
@@ -261,22 +262,22 @@ impl TryFrom<&FeatureManifest> for ValidFeatureManifest {
             workflow.validate()?;
             if manifest.workflows[..index]
                 .iter()
-                .any(|previous| previous.id == workflow.id || previous.slash == workflow.slash)
+                .any(|p| p.id == workflow.id || p.slash == workflow.slash)
             {
-                return Err(format!("duplicate workflow declaration {}", workflow.id));
+                return Err(fail(format!(
+                    "duplicate workflow declaration {}",
+                    workflow.id
+                )));
             }
         }
         for (index, demo) in manifest.demos.iter().enumerate() {
             demo.validate()?;
-            if manifest.demos[..index]
-                .iter()
-                .any(|previous| previous.slug == demo.slug)
-            {
-                return Err(format!("duplicate demo declaration {}", demo.slug));
+            if manifest.demos[..index].iter().any(|p| p.slug == demo.slug) {
+                return Err(fail(format!("duplicate demo declaration {}", demo.slug)));
             }
         }
         if let Some(cli) = &manifest.cli {
-            cli.validate()?;
+            cli.validate().map_err(fail)?;
         }
         Ok(Self)
     }

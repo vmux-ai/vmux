@@ -1,6 +1,24 @@
+use std::fmt;
 use std::str::FromStr;
 
 use crate::ProcessId;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TargetSpecError {
+    Empty,
+    InvalidSyntax(String),
+}
+
+impl fmt::Display for TargetSpecError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Empty => formatter.write_str("target cannot be empty"),
+            Self::InvalidSyntax(raw) => write!(formatter, "invalid target syntax: {raw}"),
+        }
+    }
+}
+
+impl std::error::Error for TargetSpecError {}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TargetSpec {
@@ -10,7 +28,7 @@ pub struct TargetSpec {
 }
 
 impl TargetSpec {
-    pub fn parse(raw: &str) -> Result<Self, String> {
+    pub fn parse(raw: &str) -> Result<Self, TargetSpecError> {
         Self::try_from(raw)
     }
 
@@ -36,7 +54,11 @@ impl TargetSpec {
             .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()))
     }
 
-    fn validate_component(value: &str, allowed_prefixes: &[&str], raw: &str) -> Result<(), String> {
+    fn validate_component(
+        value: &str,
+        allowed_prefixes: &[&str],
+        raw: &str,
+    ) -> Result<(), TargetSpecError> {
         if !value.contains(':')
             || allowed_prefixes
                 .iter()
@@ -44,12 +66,12 @@ impl TargetSpec {
         {
             return Ok(());
         }
-        Err(format!("invalid target syntax: {raw}"))
+        Err(TargetSpecError::InvalidSyntax(raw.to_string()))
     }
 }
 
 impl FromStr for TargetSpec {
-    type Err = String;
+    type Err = TargetSpecError;
 
     fn from_str(raw: &str) -> Result<Self, Self::Err> {
         Self::try_from(raw)
@@ -57,18 +79,18 @@ impl FromStr for TargetSpec {
 }
 
 impl TryFrom<&str> for TargetSpec {
-    type Error = String;
+    type Error = TargetSpecError;
 
     fn try_from(raw: &str) -> Result<Self, Self::Error> {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
-            return Err("target cannot be empty".to_string());
+            return Err(TargetSpecError::Empty);
         }
         if trimmed
             .chars()
             .any(|ch| ch.is_control() || ch.is_whitespace())
         {
-            return Err(format!("invalid target syntax: {raw}"));
+            return Err(TargetSpecError::InvalidSyntax(raw.to_string()));
         }
         if trimmed.parse::<ProcessId>().is_ok()
             || Self::is_prefixed_id(trimmed, "pane:")
@@ -91,7 +113,7 @@ impl TryFrom<&str> for TargetSpec {
             let session = (!left.is_empty()).then(|| left.to_string());
             if right.is_empty() {
                 if session.is_none() {
-                    return Err(format!("invalid target syntax: {raw}"));
+                    return Err(TargetSpecError::InvalidSyntax(raw.to_string()));
                 }
                 return Ok(Self {
                     session,
@@ -101,7 +123,7 @@ impl TryFrom<&str> for TargetSpec {
             }
             let (window, pane) = if let Some((win, pn)) = right.split_once('.') {
                 if win.is_empty() || pn.is_empty() || pn.contains('.') {
-                    return Err(format!("invalid target syntax: {raw}"));
+                    return Err(TargetSpecError::InvalidSyntax(raw.to_string()));
                 }
                 Self::validate_component(win, &["tab:"], raw)?;
                 Self::validate_component(pn, &["pane:", "stack:"], raw)?;
@@ -118,7 +140,7 @@ impl TryFrom<&str> for TargetSpec {
         }
         if let Some((left, pane)) = trimmed.split_once('.') {
             if pane.is_empty() || pane.contains('.') {
-                return Err(format!("invalid target syntax: {raw}"));
+                return Err(TargetSpecError::InvalidSyntax(raw.to_string()));
             }
             Self::validate_component(pane, &["pane:", "stack:"], raw)?;
             return Ok(Self {

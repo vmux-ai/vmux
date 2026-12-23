@@ -1,5 +1,6 @@
 use std::any::TypeId;
 use std::collections::BTreeMap;
+use std::fmt;
 use std::marker::PhantomData;
 
 use bevy_app::{App, Plugin};
@@ -11,11 +12,50 @@ use serde_json::{Map, Value};
 
 use crate::manifest::FeatureManifest;
 
-pub use path::{SettingsPath, SettingsPathStep};
+pub use path::{SettingsPath, SettingsPathError, SettingsPathStep};
 pub use ron_fields::{RawRonFields, RawRonKeys};
 
 mod path;
 mod ron_fields;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SettingsError {
+    InvalidRon { section: String, detail: String },
+    JsonCodecFailed(String),
+    MergeFailed { section: String, detail: String },
+    RonSerializeFailed(String),
+    InvalidValue { section: String, detail: String },
+    RootNotObject,
+    ValidationFailed(String),
+}
+
+impl fmt::Display for SettingsError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidRon { section, detail } => {
+                write!(formatter, "invalid RON for {section}: {detail}")
+            }
+            Self::JsonCodecFailed(detail) => {
+                write!(formatter, "settings to JSON failed: {detail}")
+            }
+            Self::MergeFailed { section, detail } => {
+                write!(formatter, "settings merge failed for {section}: {detail}")
+            }
+            Self::RonSerializeFailed(detail) => {
+                write!(formatter, "RON serialize failed: {detail}")
+            }
+            Self::InvalidValue { section, detail } => {
+                write!(formatter, "invalid {section}: {detail}")
+            }
+            Self::RootNotObject => {
+                formatter.write_str("root settings section must serialize to object")
+            }
+            Self::ValidationFailed(detail) => formatter.write_str(detail),
+        }
+    }
+}
+
+impl std::error::Error for SettingsError {}
 
 pub trait SettingsSection:
     Resource<Mutability = Mutable>
@@ -33,7 +73,7 @@ pub trait SettingsSection:
 
     fn normalize(&mut self) {}
 
-    fn validate_update(&mut self, _path: &str) -> Result<(), String> {
+    fn validate_update(&mut self, _path: &str) -> Result<(), SettingsError> {
         Ok(())
     }
 
@@ -51,7 +91,7 @@ pub trait SettingsSection:
         false
     }
 
-    fn apply_ron(&mut self, raw_fields: &BTreeMap<String, String>) -> Result<(), String> {
+    fn apply_ron(&mut self, raw_fields: &BTreeMap<String, String>) -> Result<(), SettingsError> {
         let options = ron::Options::default()
             .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
         match Self::KEY {
@@ -59,14 +99,23 @@ pub trait SettingsSection:
                 let Some(raw) = raw_fields.get(key) else {
                     return Ok(());
                 };
-                let incoming: Self = options
-                    .from_str(raw)
-                    .map_err(|error| format!("invalid RON for section '{key}': {error}"))?;
-                let present = RawRonKeys::try_from(raw.as_str())?;
+                let incoming: Self =
+                    options
+                        .from_str(raw)
+                        .map_err(|error| SettingsError::InvalidRon {
+                            section: format!("section '{key}'"),
+                            detail: error.to_string(),
+                        })?;
+                let present = RawRonKeys::try_from(raw.as_str()).map_err(|detail| {
+                    SettingsError::InvalidRon {
+                        section: format!("section '{key}'"),
+                        detail,
+                    }
+                })?;
                 let mut current_json = serde_json::to_value(&*self)
-                    .map_err(|error| format!("settings to JSON failed: {error}"))?;
+                    .map_err(|error| SettingsError::JsonCodecFailed(error.to_string()))?;
                 let incoming_json = serde_json::to_value(&incoming)
-                    .map_err(|error| format!("settings to JSON failed: {error}"))?;
+                    .map_err(|error| SettingsError::JsonCodecFailed(error.to_string()))?;
                 if let (Some(cur_map), Some(inc_map)) =
                     (current_json.as_object_mut(), incoming_json.as_object())
                 {
@@ -75,8 +124,12 @@ pub trait SettingsSection:
                             cur_map.insert(field.clone(), value.clone());
                         }
                     }
-                    *self = serde_json::from_value(current_json)
-                        .map_err(|error| format!("settings merge failed for '{key}': {error}"))?;
+                    *self = serde_json::from_value(current_json).map_err(|error| {
+                        SettingsError::MergeFailed {
+                            section: format!("'{key}'"),
+                            detail: error.to_string(),
+                        }
+                    })?;
                 } else {
                     *self = incoming;
                 }
@@ -97,13 +150,17 @@ pub trait SettingsSection:
                     return Ok(());
                 }
                 let snippet = format!("({})", parts.join(", "));
-                let incoming: Self = options
-                    .from_str(&snippet)
-                    .map_err(|error| format!("invalid RON for root section: {error}"))?;
+                let incoming: Self =
+                    options
+                        .from_str(&snippet)
+                        .map_err(|error| SettingsError::InvalidRon {
+                            section: "root section".to_string(),
+                            detail: error.to_string(),
+                        })?;
                 let mut current_json = serde_json::to_value(&*self)
-                    .map_err(|error| format!("settings to JSON failed: {error}"))?;
+                    .map_err(|error| SettingsError::JsonCodecFailed(error.to_string()))?;
                 let incoming_json = serde_json::to_value(&incoming)
-                    .map_err(|error| format!("settings to JSON failed: {error}"))?;
+                    .map_err(|error| SettingsError::JsonCodecFailed(error.to_string()))?;
                 if let (Some(cur_map), Some(inc_map)) =
                     (current_json.as_object_mut(), incoming_json.as_object())
                 {
@@ -112,8 +169,12 @@ pub trait SettingsSection:
                             cur_map.insert(key.to_string(), value.clone());
                         }
                     }
-                    *self = serde_json::from_value(current_json)
-                        .map_err(|error| format!("settings merge failed for root: {error}"))?;
+                    *self = serde_json::from_value(current_json).map_err(|error| {
+                        SettingsError::MergeFailed {
+                            section: "root".to_string(),
+                            detail: error.to_string(),
+                        }
+                    })?;
                 }
                 self.normalize();
                 Ok(())
@@ -121,18 +182,19 @@ pub trait SettingsSection:
         }
     }
 
-    fn sparse_ron_entries(&self, default: &Self) -> Result<Vec<(String, String)>, String> {
+    fn sparse_ron_entries(&self, default: &Self) -> Result<Vec<(String, String)>, SettingsError> {
         let cur = serde_json::to_value(self)
-            .map_err(|error| format!("settings to JSON failed: {error}"))?;
+            .map_err(|error| SettingsError::JsonCodecFailed(error.to_string()))?;
         let def = serde_json::to_value(default)
-            .map_err(|error| format!("settings to JSON failed: {error}"))?;
+            .map_err(|error| SettingsError::JsonCodecFailed(error.to_string()))?;
         match Self::KEY {
             Some(key) => {
                 if cur == def {
                     return Ok(Vec::new());
                 }
-                let encoded = ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default())
-                    .map_err(|error| format!("RON serialize failed: {error}"))?;
+                let encoded =
+                    ron::ser::to_string_pretty(self, ron::ser::PrettyConfig::default())
+                        .map_err(|error| SettingsError::RonSerializeFailed(error.to_string()))?;
                 Ok(vec![(key.to_string(), encoded)])
             }
             None => {
@@ -142,8 +204,13 @@ pub trait SettingsSection:
                 let def_obj = def.as_object();
                 let mut out = Vec::new();
                 let full_ron = ron::ser::to_string(self)
-                    .map_err(|error| format!("RON serialize failed: {error}"))?;
-                let raw_map = RawRonFields::try_from(full_ron.as_str())?;
+                    .map_err(|error| SettingsError::RonSerializeFailed(error.to_string()))?;
+                let raw_map = RawRonFields::try_from(full_ron.as_str()).map_err(|detail| {
+                    SettingsError::InvalidRon {
+                        section: "root section".to_string(),
+                        detail,
+                    }
+                })?;
                 for key in Self::ROOT_KEYS {
                     let cur_field = cur_obj.get(*key);
                     let def_field = def_obj.and_then(|map| map.get(*key));
@@ -158,11 +225,15 @@ pub trait SettingsSection:
         }
     }
 
-    fn read_from_map(map: &Map<String, Value>) -> Result<Self, String> {
+    fn read_from_map(map: &Map<String, Value>) -> Result<Self, SettingsError> {
         match Self::KEY {
             Some(key) => match map.get(key) {
-                Some(value) => serde_json::from_value(value.clone())
-                    .map_err(|error| format!("invalid value for '{key}': {error}")),
+                Some(value) => serde_json::from_value(value.clone()).map_err(|error| {
+                    SettingsError::InvalidValue {
+                        section: format!("value for '{key}'"),
+                        detail: error.to_string(),
+                    }
+                }),
                 None => Ok(Self::default()),
             },
             None => {
@@ -172,15 +243,19 @@ pub trait SettingsSection:
                         subset.insert((*key).to_string(), value.clone());
                     }
                 }
-                serde_json::from_value(Value::Object(subset))
-                    .map_err(|error| format!("invalid root settings value: {error}"))
+                serde_json::from_value(Value::Object(subset)).map_err(|error| {
+                    SettingsError::InvalidValue {
+                        section: "root settings value".to_string(),
+                        detail: error.to_string(),
+                    }
+                })
             }
         }
     }
 
-    fn write_to_map(&self, map: &mut Map<String, Value>) -> Result<(), String> {
+    fn write_to_map(&self, map: &mut Map<String, Value>) -> Result<(), SettingsError> {
         let encoded = serde_json::to_value(self)
-            .map_err(|error| format!("settings to JSON failed: {error}"))?;
+            .map_err(|error| SettingsError::JsonCodecFailed(error.to_string()))?;
         match Self::KEY {
             Some(key) => {
                 map.insert(key.to_string(), encoded);
@@ -188,7 +263,7 @@ pub trait SettingsSection:
             }
             None => {
                 let Some(obj) = encoded.as_object() else {
-                    return Err("root settings section must serialize to object".to_string());
+                    return Err(SettingsError::RootNotObject);
                 };
                 for key in Self::ROOT_KEYS {
                     if let Some(value) = obj.get(*key) {
@@ -209,22 +284,24 @@ pub trait SettingsSection:
     }
 }
 
-type SeedFromManifestsFn = fn(&mut Map<String, Value>, &[&FeatureManifest]) -> Result<(), String>;
-type ApplyRonToMapFn = fn(&mut Map<String, Value>, &BTreeMap<String, String>) -> Result<(), String>;
+type SeedFromManifestsFn =
+    fn(&mut Map<String, Value>, &[&FeatureManifest]) -> Result<(), SettingsError>;
+type ApplyRonToMapFn =
+    fn(&mut Map<String, Value>, &BTreeMap<String, String>) -> Result<(), SettingsError>;
 type SparseRonEntriesFn =
-    fn(&Map<String, Value>, &Map<String, Value>) -> Result<Vec<(String, String)>, String>;
+    fn(&Map<String, Value>, &Map<String, Value>) -> Result<Vec<(String, String)>, SettingsError>;
 
 #[derive(Clone, Copy)]
 pub struct SettingsSectionDescriptor {
     pub type_id: TypeId,
     pub key: Option<&'static str>,
     pub root_keys: &'static [&'static str],
-    pub write_default: fn(&mut Map<String, Value>) -> Result<(), String>,
+    pub write_default: fn(&mut Map<String, Value>) -> Result<(), SettingsError>,
     pub seed_from_manifests: SeedFromManifestsFn,
     pub apply_ron_to_map: ApplyRonToMapFn,
-    pub sync_from_map: fn(&mut World, &Map<String, Value>) -> Result<(), String>,
-    pub snapshot_into_map: fn(&World, &mut Map<String, Value>) -> Result<bool, String>,
-    pub validate_and_normalize: fn(&mut Map<String, Value>, &str) -> Result<(), String>,
+    pub sync_from_map: fn(&mut World, &Map<String, Value>) -> Result<(), SettingsError>,
+    pub snapshot_into_map: fn(&World, &mut Map<String, Value>) -> Result<bool, SettingsError>,
+    pub validate_and_normalize: fn(&mut Map<String, Value>, &str) -> Result<(), SettingsError>,
     pub sparse_ron_entries: SparseRonEntriesFn,
     pub needs_migration: fn(&BTreeMap<String, String>) -> bool,
     pub is_restricted_path: fn(&str) -> bool,

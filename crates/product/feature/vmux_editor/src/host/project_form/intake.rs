@@ -70,7 +70,12 @@ fn save(
     let root = match projects.path() {
         Ok(root) => root.to_path_buf(),
         Err(error) => {
-            feedback.finish(event.page, &event.payload.request_id, Err(error), None);
+            feedback.finish(
+                event.page,
+                &event.payload.request_id,
+                Err(error.to_string()),
+                None,
+            );
             return;
         }
     };

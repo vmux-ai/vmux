@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use super::targeting::Match;
 use super::{
-    Configuration, Context, Declaration, OfflinePolicy, ValidConfiguration, ValidContext, Value,
-    ValueType,
+    Configuration, Context, Declaration, FlagError, OfflinePolicy, ValidConfiguration,
+    ValidContext, Value, ValueType,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -149,7 +149,7 @@ impl
         u64,
     )> for Decision<Value>
 {
-    type Error = String;
+    type Error = FlagError;
 
     fn try_from(
         (declaration, context, configuration, snapshot, development_override, retention, now): (

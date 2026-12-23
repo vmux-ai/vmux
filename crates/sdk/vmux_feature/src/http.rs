@@ -1,3 +1,4 @@
+use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -41,6 +42,40 @@ impl bevy_app::Plugin for HttpPlugin {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CredentialError {
+    Invalid,
+}
+
+impl fmt::Display for CredentialError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Invalid => formatter.write_str("invalid Control credential"),
+        }
+    }
+}
+
+impl std::error::Error for CredentialError {}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EndpointError {
+    InvalidUrl(String),
+    UnsupportedEndpoint,
+}
+
+impl fmt::Display for EndpointError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidUrl(detail) => formatter.write_str(detail),
+            Self::UnsupportedEndpoint => formatter.write_str(
+                "feature endpoint must be HTTPS /v1/flags/snapshot without credentials, query or fragment",
+            ),
+        }
+    }
+}
+
+impl std::error::Error for EndpointError {}
+
 #[derive(Component, Clone, PartialEq, Eq)]
 #[component(immutable)]
 #[require(PollState)]
@@ -61,9 +96,8 @@ impl Credential {
         workspace: Uuid,
         environment: String,
         expires_at: u64,
-    ) -> Result<Self, String> {
-        let token =
-            ControlToken::new(token).map_err(|_| "invalid Control credential".to_string())?;
+    ) -> Result<Self, CredentialError> {
+        let token = ControlToken::new(token).map_err(|_| CredentialError::Invalid)?;
         Self::from_lease(ControlLease {
             token,
             account_id: account,
@@ -74,9 +108,9 @@ impl Credential {
         })
     }
 
-    pub fn from_lease(lease: ControlLease) -> Result<Self, String> {
+    pub fn from_lease(lease: ControlLease) -> Result<Self, CredentialError> {
         if !lease.valid() {
-            return Err("invalid Control credential".into());
+            return Err(CredentialError::Invalid);
         }
         Ok(Self {
             lease: Arc::new(lease),
@@ -98,8 +132,8 @@ pub struct CredentialSource(pub Entity);
 pub struct RequireAuthorization;
 
 impl Endpoint {
-    pub fn new(url: &str) -> Result<Self, String> {
-        let url = Url::parse(url).map_err(|error| error.to_string())?;
+    pub fn new(url: &str) -> Result<Self, EndpointError> {
+        let url = Url::parse(url).map_err(|error| EndpointError::InvalidUrl(error.to_string()))?;
         let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
         if (url.scheme() != "https" && !(url.scheme() == "http" && local))
             || !url.username().is_empty()
@@ -108,7 +142,7 @@ impl Endpoint {
             || url.fragment().is_some()
             || url.path() != "/v1/flags/snapshot"
         {
-            return Err("feature endpoint must be HTTPS /v1/flags/snapshot without credentials, query or fragment".into());
+            return Err(EndpointError::UnsupportedEndpoint);
         }
         Ok(Self(url))
     }

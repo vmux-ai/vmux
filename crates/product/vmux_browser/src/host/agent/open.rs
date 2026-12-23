@@ -196,7 +196,11 @@ fn open(
 ) {
     for request in requests.read() {
         if let Err(error) = Url::parse(&request.payload.url) {
-            responses.write(request.reply.response(AgentCommandResult::Error(error)));
+            responses.write(
+                request
+                    .reply
+                    .response(AgentCommandResult::Error(error.to_string())),
+            );
             continue;
         }
         if let CommandOrigin::Agent {

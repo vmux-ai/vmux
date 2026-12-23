@@ -104,7 +104,7 @@ fn open_page(
                 return Err("open_page.url is empty".to_string());
             }
             if let Some(raw_target) = target.as_deref() {
-                TargetSpec::parse(raw_target)?;
+                TargetSpec::parse(raw_target).map_err(|error| error.to_string())?;
                 return AgentRequest::try_from(AgentPayload(&AgentOpenBeside {
                     anchor: anchor.map(|anchor| anchor.0),
                     target,
@@ -113,7 +113,8 @@ fn open_page(
                     focus: args.focus,
                 }));
             }
-            let anchor = ProcessAnchor::required(anchor, name.as_str())?;
+            let anchor = ProcessAnchor::required(anchor, name.as_str())
+                .map_err(|error| error.to_string())?;
             AgentRequest::try_from(AgentPayload(&AgentOpenBeside {
                 anchor: Some(anchor),
                 target: None,
@@ -156,7 +157,8 @@ fn route_queries(
             let result = serde_json::from_slice::<AgentResolveTarget>(&request.query.body)
                 .map_err(|error| error.to_string())
                 .and_then(|query| {
-                    let spec = TargetSpec::parse(&query.target)?;
+                    let spec =
+                        TargetSpec::parse(&query.target).map_err(|error| error.to_string())?;
                     let resolved = targets.resolve(&spec, None)?;
                     serde_json::to_string(&ResolvedTarget::from(&resolved))
                         .map_err(|error| error.to_string())
@@ -249,7 +251,7 @@ fn read(
             .filter(|value| !value.is_empty())
             .map(str::to_string);
         let query = match target.as_deref().map(TargetSpec::parse) {
-            Some(Err(error)) => Err(error),
+            Some(Err(error)) => Err(error.to_string()),
             _ => AgentRequest::try_from(AgentPayload(&AgentReadLayout {
                 anchor: anchor.map(|anchor| anchor.0),
                 space_id: None,
@@ -289,12 +291,14 @@ fn select_tab(
         let command = if args.index.is_some() && target.is_some() {
             Err("select_tab accepts either index or target, not both".to_string())
         } else if let Some(raw_target) = target.as_deref() {
-            TargetSpec::parse(raw_target).and_then(|_| {
-                AgentRequest::try_from(AgentPayload(&AgentSelectTab {
-                    index: None,
-                    target: Some(raw_target.to_string()),
-                }))
-            })
+            TargetSpec::parse(raw_target)
+                .map_err(|error| error.to_string())
+                .and_then(|_| {
+                    AgentRequest::try_from(AgentPayload(&AgentSelectTab {
+                        index: None,
+                        target: Some(raw_target.to_string()),
+                    }))
+                })
         } else if let Some(index) = args.index {
             if (1..=8).contains(&index) {
                 AgentRequest::try_from(AgentPayload(&AgentSelectTab {
@@ -324,7 +328,7 @@ fn route_read(
         let mut args = Map::new();
         if let Some(raw_target) = command.target.as_deref() {
             if let Err(error) = TargetSpec::parse(raw_target) {
-                responder.fail(entity, json, error);
+                responder.fail(entity, json, error.to_string());
                 continue;
             }
             args.insert("target".into(), raw_target.into());
@@ -362,7 +366,7 @@ fn route_select_tab(
         }
         if let Some(raw_target) = command.target.as_deref() {
             if let Err(error) = TargetSpec::parse(raw_target) {
-                responder.fail(entity, json, error);
+                responder.fail(entity, json, error.to_string());
                 continue;
             }
             responder.spawn_tool(
@@ -418,7 +422,7 @@ fn route_open_page(
             };
             if let Some(raw_target) = command.tmux_target.as_deref() {
                 if let Err(error) = TargetSpec::parse(raw_target) {
-                    responder.fail(entity, json, error);
+                    responder.fail(entity, json, error.to_string());
                     continue;
                 }
                 args.insert("target".into(), raw_target.into());

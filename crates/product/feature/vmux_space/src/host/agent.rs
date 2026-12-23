@@ -92,7 +92,7 @@ impl SpaceTargetLookup<'_, '_> {
         let target = target.map(str::trim).filter(|value| !value.is_empty());
         let space_id = space_id.map(str::trim).filter(|value| !value.is_empty());
         if let Some(raw_target) = target {
-            let spec = TargetSpec::parse(raw_target)?;
+            let spec = TargetSpec::parse(raw_target).map_err(|error| error.to_string())?;
             let key = spec
                 .session
                 .as_deref()

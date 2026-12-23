@@ -75,18 +75,27 @@ impl SettingsSection for SpaceConfig {
         }
     }
 
-    fn apply_ron(&mut self, raw_fields: &BTreeMap<String, String>) -> Result<(), String> {
+    fn apply_ron(
+        &mut self,
+        raw_fields: &BTreeMap<String, String>,
+    ) -> Result<(), vmux_feature::settings::SettingsError> {
         let options = ron::Options::default()
             .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
         if let Some(raw_spaces) = raw_fields.get("spaces") {
-            self.spaces = options
-                .from_str(raw_spaces)
-                .map_err(|error| format!("invalid RON for 'spaces': {error}"))?;
+            self.spaces = options.from_str(raw_spaces).map_err(|error| {
+                vmux_feature::settings::SettingsError::InvalidRon {
+                    section: "'spaces'".to_string(),
+                    detail: error.to_string(),
+                }
+            })?;
         }
         if let Some(raw_projects) = raw_fields.get("projects") {
-            self.projects = options
-                .from_str(raw_projects)
-                .map_err(|error| format!("invalid RON for 'projects': {error}"))?;
+            self.projects = options.from_str(raw_projects).map_err(|error| {
+                vmux_feature::settings::SettingsError::InvalidRon {
+                    section: "'projects'".to_string(),
+                    detail: error.to_string(),
+                }
+            })?;
         }
         self.normalize();
         Ok(())

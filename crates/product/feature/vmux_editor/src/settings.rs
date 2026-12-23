@@ -39,11 +39,16 @@ impl Default for EditorSettings {
 impl SettingsSection for EditorSettings {
     const KEY: Option<&'static str> = Some("editor");
 
-    fn sparse_ron_entries(&self, default: &Self) -> Result<Vec<(String, String)>, String> {
-        let cur_json = serde_json::to_value(self)
-            .map_err(|error| format!("settings to JSON failed: {error}"))?;
-        let def_json = serde_json::to_value(default)
-            .map_err(|error| format!("settings to JSON failed: {error}"))?;
+    fn sparse_ron_entries(
+        &self,
+        default: &Self,
+    ) -> Result<Vec<(String, String)>, vmux_feature::settings::SettingsError> {
+        let cur_json = serde_json::to_value(self).map_err(|error| {
+            vmux_feature::settings::SettingsError::JsonCodecFailed(error.to_string())
+        })?;
+        let def_json = serde_json::to_value(default).map_err(|error| {
+            vmux_feature::settings::SettingsError::JsonCodecFailed(error.to_string())
+        })?;
         if cur_json == def_json {
             return Ok(Vec::new());
         }
@@ -62,7 +67,9 @@ impl SettingsSection for EditorSettings {
         ];
         for (key, encoded) in pairs {
             if cur_json.get(key) != def_json.get(key) {
-                let encoded = encoded.map_err(|error| format!("RON serialize failed: {error}"))?;
+                let encoded = encoded.map_err(|error| {
+                    vmux_feature::settings::SettingsError::RonSerializeFailed(error.to_string())
+                })?;
                 fields.push(format!("{key}: {encoded}"));
             }
         }

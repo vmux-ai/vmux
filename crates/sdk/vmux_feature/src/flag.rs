@@ -15,6 +15,67 @@ mod context;
 mod decision;
 mod targeting;
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FlagError {
+    NonFiniteFloat,
+    InvalidKey,
+    InvalidPrerequisiteKey { flag: String, prerequisite: String },
+    SelfPrerequisite { flag: String },
+    DuplicatePrerequisite { flag: String, prerequisite: String },
+    DefaultTypeMismatch { flag: String },
+    MissingLifecycleMetadata { flag: String },
+    InvalidExpiry { flag: String },
+    NonUtcExpiry { flag: String },
+    RetainOffRequiresBoolean { flag: String },
+    InvalidRollout,
+}
+
+impl fmt::Display for FlagError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NonFiniteFloat => formatter.write_str("flag float must be finite"),
+            Self::InvalidKey => formatter.write_str("invalid flag key"),
+            Self::InvalidPrerequisiteKey { flag, prerequisite } => {
+                write!(
+                    formatter,
+                    "flag {flag} has invalid prerequisite key {prerequisite}"
+                )
+            }
+            Self::SelfPrerequisite { flag } => {
+                write!(formatter, "flag {flag} cannot require itself")
+            }
+            Self::DuplicatePrerequisite { flag, prerequisite } => {
+                write!(
+                    formatter,
+                    "flag {flag} lists duplicate prerequisite {prerequisite}"
+                )
+            }
+            Self::DefaultTypeMismatch { flag } => {
+                write!(
+                    formatter,
+                    "flag {flag} default does not match its declared type"
+                )
+            }
+            Self::MissingLifecycleMetadata { flag } => {
+                write!(
+                    formatter,
+                    "temporary flag {flag} requires owner and UTC expiry"
+                )
+            }
+            Self::InvalidExpiry { flag } => {
+                write!(formatter, "invalid UTC expiry for flag {flag}")
+            }
+            Self::NonUtcExpiry { flag } => write!(formatter, "flag {flag} expiry must use UTC"),
+            Self::RetainOffRequiresBoolean { flag } => {
+                write!(formatter, "flag {flag} RetainOff requires a boolean")
+            }
+            Self::InvalidRollout => formatter.write_str("invalid percentage rollout"),
+        }
+    }
+}
+
+impl std::error::Error for FlagError {}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Value {
     Boolean(bool),
@@ -42,11 +103,11 @@ impl Value {
         }
     }
 
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), FlagError> {
         if let Self::Float(value) = self
             && !value.is_finite()
         {
-            return Err("flag float must be finite".into());
+            return Err(FlagError::NonFiniteFloat);
         }
         Ok(())
     }
@@ -86,7 +147,7 @@ impl TryFrom<(ValueType, &str)> for Value {
             (ValueType::Json, value) => Self::Json(value),
             _ => return Err("flag value does not match its declared type".into()),
         };
-        result.validate()?;
+        result.validate().map_err(|error| error.to_string())?;
         Ok(result)
     }
 }
@@ -156,54 +217,61 @@ impl Declaration {
             })
     }
 
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), FlagError> {
         if !Self::is_valid_key(&self.key) {
-            return Err("invalid flag key".into());
+            return Err(FlagError::InvalidKey);
         }
         for (index, prerequisite) in self.requires.iter().enumerate() {
             if !Self::is_valid_key(prerequisite) {
-                return Err(format!(
-                    "flag {} has invalid prerequisite key {}",
-                    self.key, prerequisite
-                ));
+                return Err(FlagError::InvalidPrerequisiteKey {
+                    flag: self.key.clone(),
+                    prerequisite: prerequisite.clone(),
+                });
             }
             if prerequisite == &self.key {
-                return Err(format!("flag {} cannot require itself", self.key));
+                return Err(FlagError::SelfPrerequisite {
+                    flag: self.key.clone(),
+                });
             }
             if self.requires[..index]
                 .iter()
                 .any(|prev| prev == prerequisite)
             {
-                return Err(format!(
-                    "flag {} lists duplicate prerequisite {}",
-                    self.key, prerequisite
-                ));
+                return Err(FlagError::DuplicatePrerequisite {
+                    flag: self.key.clone(),
+                    prerequisite: prerequisite.clone(),
+                });
             }
         }
         self.default.validate()?;
         if self.default.value_type() != self.value_type {
-            return Err(format!(
-                "flag {} default does not match its declared type",
-                self.key
-            ));
+            return Err(FlagError::DefaultTypeMismatch {
+                flag: self.key.clone(),
+            });
         }
         if matches!(self.lifecycle, Lifecycle::Temporary | Lifecycle::Retired)
             && (self.owner.trim().is_empty() || self.expiry.is_none())
         {
-            return Err(format!(
-                "temporary flag {} requires owner and UTC expiry",
-                self.key
-            ));
+            return Err(FlagError::MissingLifecycleMetadata {
+                flag: self.key.clone(),
+            });
         }
         if let Some(expiry) = &self.expiry {
-            let date = chrono::DateTime::parse_from_rfc3339(expiry)
-                .map_err(|_| format!("invalid UTC expiry for flag {}", self.key))?;
+            let date = chrono::DateTime::parse_from_rfc3339(expiry).map_err(|_| {
+                FlagError::InvalidExpiry {
+                    flag: self.key.clone(),
+                }
+            })?;
             if date.offset().local_minus_utc() != 0 {
-                return Err(format!("flag {} expiry must use UTC", self.key));
+                return Err(FlagError::NonUtcExpiry {
+                    flag: self.key.clone(),
+                });
             }
         }
         if self.offline == OfflinePolicy::RetainOff && self.value_type != ValueType::Boolean {
-            return Err(format!("flag {} RetainOff requires a boolean", self.key));
+            return Err(FlagError::RetainOffRequiresBoolean {
+                flag: self.key.clone(),
+            });
         }
         Ok(())
     }
@@ -216,7 +284,7 @@ impl Declaration {
         development_override: Option<&Value>,
         retention: Retention,
         now: u64,
-    ) -> Result<Decision<Value>, String> {
+    ) -> Result<Decision<Value>, FlagError> {
         Decision::try_from((
             self,
             context,

@@ -91,7 +91,7 @@ fn propose(
                             }
                         }
                         if let Err(error) = record.set(&registry, &SyncEnabled(false)) {
-                            failure = Some(error);
+                            failure = Some(error.to_string());
                             break;
                         }
                     }
@@ -99,11 +99,17 @@ fn propose(
                 }
                 record.revision = revision;
                 let result = if let Some(binding) = binding {
-                    record.set(&registry, binding)
+                    record
+                        .set(&registry, binding)
+                        .map_err(|error| error.to_string())
                 } else if let Some(sync) = sync {
-                    record.set(&registry, sync)
+                    record
+                        .set(&registry, sync)
+                        .map_err(|error| error.to_string())
                 } else if let Some(name) = name {
-                    record.set(&registry, name)
+                    record
+                        .set(&registry, name)
+                        .map_err(|error| error.to_string())
                 } else {
                     Err("missing profile rename payload".into())
                 };

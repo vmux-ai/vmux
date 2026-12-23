@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use vmux_api::JsonSchema;
 
+use super::ManifestError;
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub enum ShortcutKind {
     Direct(String),
@@ -192,20 +194,26 @@ pub struct Tool {
 }
 
 impl Tool {
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), ManifestError> {
         if let Some(group) = &self.group
             && group.trim().is_empty()
         {
-            return Err(format!("tool {} has empty group", self.name));
+            return Err(ManifestError::InvalidTool(format!(
+                "tool {} has empty group",
+                self.name
+            )));
         }
         if let Some(flag) = &self.flag
             && !crate::flag::Declaration::is_valid_key(flag)
         {
-            return Err(format!("invalid tool flag key {flag} for {}", self.name));
+            return Err(ManifestError::InvalidTool(format!(
+                "invalid tool flag key {flag} for {}",
+                self.name
+            )));
         }
-        self.input_schema
-            .validate()
-            .map_err(|error| format!("invalid tool input schema: {error}"))
+        self.input_schema.validate().map_err(|error| {
+            ManifestError::InvalidTool(format!("invalid tool input schema: {error}"))
+        })
     }
 
     pub fn resolved_group(&self) -> String {
@@ -392,23 +400,37 @@ pub struct AgentWorkflow {
 }
 
 impl AgentWorkflow {
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), ManifestError> {
         if self.id.trim().is_empty() {
-            return Err("workflow requires an id".into());
+            return Err(ManifestError::InvalidWorkflow(
+                "workflow requires an id".into(),
+            ));
         }
         let slash = self.slash.trim();
         if slash.is_empty() || slash.chars().any(char::is_whitespace) || slash.starts_with('/') {
-            return Err(format!("workflow {} has invalid slash name", self.id));
+            return Err(ManifestError::InvalidWorkflow(format!(
+                "workflow {} has invalid slash name",
+                self.id
+            )));
         }
         if self.title.trim().is_empty() {
-            return Err(format!("workflow {} requires a title", self.id));
+            return Err(ManifestError::InvalidWorkflow(format!(
+                "workflow {} requires a title",
+                self.id
+            )));
         }
         if self.prompt.trim().is_empty() {
-            return Err(format!("workflow {} requires a prompt", self.id));
+            return Err(ManifestError::InvalidWorkflow(format!(
+                "workflow {} requires a prompt",
+                self.id
+            )));
         }
         for tool in self.default_tools.iter().chain(self.optional_tools.iter()) {
             if tool.trim().is_empty() {
-                return Err(format!("workflow {} has empty tool name", self.id));
+                return Err(ManifestError::InvalidWorkflow(format!(
+                    "workflow {} has empty tool name",
+                    self.id
+                )));
             }
         }
         Ok(())
@@ -425,84 +447,5 @@ impl AgentWorkflow {
 
     pub fn matches_url(&self, url: &str) -> bool {
         PaneContext::matches_any(&self.contexts, &self.url_patterns, url, true)
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
-pub enum DemoCategory {
-    Everyday,
-    Developers,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct DemoChapterManifest {
-    pub title: String,
-    pub detail: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct DemoManifest {
-    pub slug: String,
-    pub category: DemoCategory,
-    #[serde(default)]
-    pub tags: Vec<String>,
-    pub title: String,
-    pub lead: String,
-    pub prompt: String,
-    #[serde(default)]
-    pub try_url: Option<String>,
-    pub chapters: Vec<DemoChapterManifest>,
-}
-
-impl DemoManifest {
-    pub fn validate(&self) -> Result<(), String> {
-        let slug = self.slug.trim();
-        if slug.is_empty()
-            || !slug
-                .chars()
-                .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-')
-        {
-            return Err(format!("demo '{}' has invalid slug", self.slug));
-        }
-        if self.title.trim().is_empty() || self.lead.trim().is_empty() {
-            return Err(format!("demo '{}' requires title and lead", self.slug));
-        }
-        if self.prompt.trim().is_empty() {
-            return Err(format!("demo '{}' requires a prompt", self.slug));
-        }
-        if self.prompt.to_ascii_lowercase().contains("vmux.ai") {
-            return Err(format!(
-                "demo '{}' prompt must not use self-referential vmux.ai content",
-                self.slug
-            ));
-        }
-        if let Some(url) = self.try_url.as_deref() {
-            let trimmed = url.trim();
-            if trimmed.is_empty()
-                || !trimmed.contains("://")
-                || trimmed
-                    .chars()
-                    .any(|ch| ch.is_whitespace() || ch.is_control())
-            {
-                return Err(format!(
-                    "demo '{}' has invalid try_url '{}'",
-                    self.slug, url
-                ));
-            }
-        }
-        if self.chapters.is_empty() {
-            return Err(format!(
-                "demo '{}' requires at least one chapter",
-                self.slug
-            ));
-        }
-        for chapter in &self.chapters {
-            if chapter.title.trim().is_empty() {
-                return Err(format!("demo '{}' has empty chapter title", self.slug));
-            }
-        }
-        Ok(())
     }
 }
