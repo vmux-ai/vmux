@@ -169,7 +169,7 @@ pub(crate) fn expand(args: TokenStream, input: DeriveInput) -> syn::Result<Token
 
         #[allow(unexpected_cfgs)]
         const _: () = {
-            #[cfg(any(ui, all(any(feature = "ui", feature = "desktop", feature = "tui"), any(target_os = "ios", target_os = "macos", target_os = "windows"))))]
+            #[cfg(any(ui, feature = "ui", feature = "desktop", feature = "tui"))]
             impl #operation_ident {
                 #visibility fn send(self, #(#shared_parameters),*) {
                     let _ = match self { #(#send_arms),* };
@@ -212,6 +212,7 @@ fn public_field(field: &Field) -> TokenStream {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use quote::ToTokens;
     use syn::{Item, parse_quote, parse2};
 
     #[test]
@@ -234,5 +235,8 @@ mod tests {
             .collect::<Vec<_>>();
 
         assert_eq!(names, ["GitAmendRequest", "GitCheckoutCommitRequest"]);
+        let rendered = file.items.last().unwrap().to_token_stream().to_string();
+        assert!(rendered.contains("feature = \"tui\""));
+        assert!(!rendered.contains("target_os"));
     }
 }
