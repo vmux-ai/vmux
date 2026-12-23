@@ -38,7 +38,7 @@ pub use component::{
     VisitedUrl, WindowFullscreen, WindowFullscreenSet,
 };
 #[cfg(feature = "contracts")]
-pub use component::{PendingPromptAttachments, ProcessAnchor};
+pub use component::{PendingPromptAttachments, ProcessAnchor, ProcessAnchorError};
 pub use dirty::{Dirty, DirtyPlugin, DirtySet};
 pub use external_identity::{
     ExternalIdentity, ExternalIdentityIndex, ExternalIdentityIndexPlugin, ExternalIdentityIndexSet,
@@ -67,7 +67,8 @@ pub use operation::{
     Operation, OperationAdmitted, OperationBundle, OperationCompleted, OperationError,
     OperationKind, OperationPlugin, OperationPolicy, OperationRetained, OperationRetry,
     OperationRetryRequested, OperationRetryWaiting, OperationSet, OperationState, OperationTarget,
-    OperationTargetRevision, OperationTargetRevisionOps, OperationTimeout, TargetedOperations,
+    OperationTargetRevision, OperationTargetRevisionOps, OperationTimeout,
+    OperationValidationError, TargetedOperations,
 };
 pub use order::{Order, OrderPlugin, OrderPosition, OrderSet, ReorderRequest, Reordered};
 #[cfg(all(host, feature = "host"))]
@@ -89,7 +90,7 @@ pub use process_id::ProcessId;
 pub use process_id::ProcessPresentationRequest;
 pub use profile_identity::{ProfileId, ProfileLabel};
 pub use rename::{Icon, RenamePlugin, RenameRequest, Renamed};
-pub use resource_path::{ContentDigest, FilePath};
+pub use resource_path::{ContentDigest, ContentDigestError, FilePath};
 pub use revision::{BaseRevision, Revision};
 pub use schedule::ScheduleExecutorPlugin;
 pub use selection::{SelectRequest, Selected, SelectionPlugin, SelectionSet};

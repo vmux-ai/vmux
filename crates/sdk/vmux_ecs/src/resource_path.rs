@@ -99,6 +99,27 @@ impl From<FilePath> for PathBuf {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContentDigestError {
+    MissingDelimiter,
+    InvalidAlgorithm,
+    InvalidHexPayload,
+}
+
+impl fmt::Display for ContentDigestError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MissingDelimiter => {
+                formatter.write_str("content digest must use <algorithm>:<hex> format")
+            }
+            Self::InvalidAlgorithm => formatter.write_str("content digest algorithm is invalid"),
+            Self::InvalidHexPayload => formatter.write_str("content digest hex payload is invalid"),
+        }
+    }
+}
+
+impl std::error::Error for ContentDigestError {}
+
 #[vmux_ecs::component(reflect = "vmux_ecs", default, ord, hash)]
 pub struct ContentDigest(String);
 
@@ -112,20 +133,20 @@ impl ContentDigest {
         Self::try_from(&mut file as &mut dyn Read)
     }
 
-    pub fn parse(raw: &str) -> Result<Self, String> {
+    pub fn parse(raw: &str) -> Result<Self, ContentDigestError> {
         let trimmed = raw.trim();
         let Some((algorithm, hex)) = trimmed.split_once(':') else {
-            return Err("content digest must use <algorithm>:<hex> format".into());
+            return Err(ContentDigestError::MissingDelimiter);
         };
         if algorithm.is_empty()
             || !algorithm
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
         {
-            return Err("content digest algorithm is invalid".into());
+            return Err(ContentDigestError::InvalidAlgorithm);
         }
         if hex.is_empty() || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return Err("content digest hex payload is invalid".into());
+            return Err(ContentDigestError::InvalidHexPayload);
         }
         Ok(Self(format!(
             "{}:{}",

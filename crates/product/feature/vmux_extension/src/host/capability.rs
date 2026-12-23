@@ -42,7 +42,11 @@ pub struct CapabilityMatrix {
 
 impl CapabilityMatrix {
     pub(super) fn from_manifest(manifest: &FeatureManifest) -> Result<Option<Self>, String> {
-        let Some(policy) = manifest.policy.parse::<BrowserFeaturePolicy>()? else {
+        let Some(policy) = manifest
+            .policy
+            .parse::<BrowserFeaturePolicy>()
+            .map_err(|error| error.to_string())?
+        else {
             return Ok(None);
         };
         let matrix = policy.extension;

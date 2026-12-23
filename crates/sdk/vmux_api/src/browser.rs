@@ -1,3 +1,26 @@
+use std::fmt;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BrowserUrlError {
+    WhitespaceOrControl,
+    InvalidUrl(String),
+    UnsupportedScheme,
+}
+
+impl fmt::Display for BrowserUrlError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::WhitespaceOrControl => {
+                formatter.write_str("browser URL contains whitespace or control characters")
+            }
+            Self::InvalidUrl(detail) => write!(formatter, "invalid browser URL: {detail}"),
+            Self::UnsupportedScheme => formatter.write_str("browser URL must use HTTP or HTTPS"),
+        }
+    }
+}
+
+impl std::error::Error for BrowserUrlError {}
+
 #[vmux_api::agent]
 pub struct AgentOpenBrowser {
     pub url: String,
@@ -34,14 +57,14 @@ pub struct BrowserModalCloseRequest {
 pub struct Url(String);
 
 impl Url {
-    pub fn parse(value: &str) -> Result<Self, String> {
+    pub fn parse(value: &str) -> Result<Self, BrowserUrlError> {
         if value.trim() != value || value.chars().any(char::is_control) {
-            return Err("browser URL contains whitespace or control characters".into());
+            return Err(BrowserUrlError::WhitespaceOrControl);
         }
-        let url =
-            url::Url::parse(value).map_err(|error| format!("invalid browser URL: {error}"))?;
+        let url = url::Url::parse(value)
+            .map_err(|error| BrowserUrlError::InvalidUrl(error.to_string()))?;
         if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
-            return Err("browser URL must use HTTP or HTTPS".into());
+            return Err(BrowserUrlError::UnsupportedScheme);
         }
         Ok(Self(value.to_string()))
     }

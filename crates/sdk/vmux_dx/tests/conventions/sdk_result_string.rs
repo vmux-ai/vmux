@@ -40,6 +40,10 @@ fn sdk_result_string_baseline_is_sorted_valid_and_does_not_grow() {
         panic!("failed to read {}: {error}", baseline_path.display());
     });
     let current = parse_baseline(&current_text).expect("valid sdk_result_string.baseline");
+    assert!(
+        current.is_empty(),
+        "{BASELINE_REL_PATH} is permanently locked at 0 entries (VMX-1005)"
+    );
 
     if let Some(base_text) = load_base_file(&root, BASELINE_REL_PATH) {
         let base = parse_baseline(&base_text).expect("valid base sdk_result_string.baseline");

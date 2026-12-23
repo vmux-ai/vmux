@@ -54,7 +54,11 @@ impl Declaration {
 
     pub(crate) fn expand(&self) -> syn::Result<TokenStream> {
         let mut emitted = self.item.clone();
-        let body = CommandFieldsBuilder(&mut emitted).build_body()?;
+        let body = CommandFieldsBuilder {
+            input: &mut emitted,
+            crate_path: &self.crate_path,
+        }
+        .build_body()?;
         let ident = &emitted.ident;
         let command = &self.command;
         let crate_path = &self.crate_path;
@@ -63,7 +67,7 @@ impl Declaration {
             #emitted
 
             impl ::core::convert::TryFrom<&::vmux_ecs::cli::CliInvocation> for #ident {
-                type Error = ::std::string::String;
+                type Error = #crate_path::cli::CliCommandParseError;
 
                 fn try_from(
                     invocation: &::vmux_ecs::cli::CliInvocation,
@@ -82,7 +86,7 @@ impl Declaration {
 
                 fn parse_invocation(
                     invocation: &::vmux_ecs::cli::CliInvocation,
-                ) -> ::core::result::Result<Self, ::std::string::String> {
+                ) -> ::core::result::Result<Self, #crate_path::cli::CliCommandParseError> {
                     <Self as ::core::convert::TryFrom<&::vmux_ecs::cli::CliInvocation>>::try_from(
                         invocation,
                     )
@@ -109,11 +113,14 @@ impl CommandFields<'_> {
     }
 }
 
-struct CommandFieldsBuilder<'a>(&'a mut DeriveInput);
+struct CommandFieldsBuilder<'a> {
+    input: &'a mut DeriveInput,
+    crate_path: &'a Path,
+}
 
 impl CommandFieldsBuilder<'_> {
     fn build_body(self) -> syn::Result<TokenStream> {
-        let Data::Struct(data) = &mut self.0.data else {
+        let Data::Struct(data) = &mut self.input.data else {
             unreachable!()
         };
         match &mut data.fields {
@@ -130,7 +137,7 @@ impl CommandFieldsBuilder<'_> {
                         None => LitStr::new(&ident.to_string(), ident.span()),
                     };
                     field.attrs.retain(|attr| !attr.path().is_ident("cli"));
-                    let expr = FieldArg::parse_expr(&field.ty, &arg_name);
+                    let expr = FieldArg::parse_expr(&field.ty, &arg_name, self.crate_path);
                     inits.push(quote! { #ident: #expr });
                 }
                 Ok(quote! {
@@ -213,16 +220,14 @@ impl FieldArg {
         Ok(found)
     }
 
-    fn parse_expr(ty: &Type, arg_name: &LitStr) -> TokenStream {
+    fn parse_expr(ty: &Type, arg_name: &LitStr, crate_path: &Path) -> TokenStream {
         if Self::is_path_ident(ty, "bool") {
             return quote! { ::vmux_ecs::cli::CliFlag::from((invocation, #arg_name)).0 };
         }
         let arg = quote! { ::vmux_ecs::cli::CliArgValue::from((invocation, #arg_name)).0 };
+        let err = quote! { #crate_path::cli::CliCommandParseError };
         if Self::is_path_ident(ty, "String") {
-            return quote! {
-                #arg.map(::std::string::ToString::to_string)
-                    .ok_or_else(|| ::std::format!("missing required argument: {}", #arg_name))?
-            };
+            return quote! { #arg.map(::std::string::ToString::to_string).ok_or(#err::MissingArgument(#arg_name))? };
         }
         if let Some(inner) = Self::single_type_arg(ty, "Option") {
             if Self::is_path_ident(inner, "String") {
@@ -231,8 +236,7 @@ impl FieldArg {
             return quote! {
                 match #arg {
                     ::core::option::Option::Some(raw) => ::core::option::Option::Some(
-                        raw.parse::<#inner>()
-                            .map_err(|_| ::std::format!("invalid {} value: {raw}", #arg_name))?,
+                        raw.parse::<#inner>().map_err(|_| #err::InvalidValue { argument: #arg_name, value: raw.to_string() })?,
                     ),
                     ::core::option::Option::None => ::core::option::Option::None,
                 }
@@ -243,20 +247,13 @@ impl FieldArg {
         {
             return quote! {
                 ::vmux_ecs::cli::CliArgValues::from((invocation, #arg_name))
-                    .0
-                    .into_iter()
-                    .map(::std::string::ToString::to_string)
-                    .collect()
+                    .0.into_iter().map(::std::string::ToString::to_string).collect()
             };
         }
-        quote! {
-            {
-                let raw = #arg
-                    .ok_or_else(|| ::std::format!("missing required argument: {}", #arg_name))?;
-                raw.parse::<#ty>()
-                    .map_err(|_| ::std::format!("invalid {} value: {raw}", #arg_name))?
-            }
-        }
+        quote! {{
+            let raw = #arg.ok_or(#err::MissingArgument(#arg_name))?;
+            raw.parse::<#ty>().map_err(|_| #err::InvalidValue { argument: #arg_name, value: raw.to_string() })?
+        }}
     }
 
     fn is_path_ident(ty: &Type, name: &str) -> bool {

@@ -71,15 +71,9 @@ pub(super) struct RetryRequested;
 
 impl PageOpener<'_, '_> {
     pub(super) fn waiting_for_installed(&self, task: &PageOpenTask) -> bool {
-        if !self.settings.acp.is_empty() || !self.catalog.pending() {
-            return false;
-        }
-        let Some(Route::Session(id)) = Route::parse(&task.url) else {
-            return false;
-        };
-        self.sessions
-            .iter()
-            .any(|(_, candidate, _, _, agent, ..)| candidate == &id && agent.is_none())
+        self.settings.acp.is_empty()
+            && self.catalog.pending()
+            && matches!(Route::parse(&task.url), Some(Route::Session(id)) if self.sessions.iter().any(|(_, candidate, _, _, agent, ..)| candidate == &id && agent.is_none()))
     }
 
     pub(super) fn default_cwd(
@@ -101,16 +95,18 @@ impl PageOpener<'_, '_> {
             return Ok(PathBuf::from(&launch.cwd));
         }
         let tab = self.tab(task.stack);
-        let tab_dir = tab
-            .as_ref()
-            .and_then(|(_, startup_dir)| startup_dir.as_deref());
-        if let Some(path) = vmux_space::WorkspaceCwd::from_tab(tab_dir)? {
+        if let Some(path) =
+            vmux_space::WorkspaceCwd::from_tab(tab.as_ref().and_then(|(_, d)| d.as_deref()))?
+        {
             return Ok(path);
         }
         if let Some(startup) = workspace.startup_dir(task.stack) {
             return Ok(startup);
         }
-        projects.path().map(Path::to_path_buf)
+        projects
+            .path()
+            .map(Path::to_path_buf)
+            .map_err(|e| e.to_string())
     }
 
     pub(super) fn tab(&self, entity: Entity) -> Option<(Entity, Option<String>)> {

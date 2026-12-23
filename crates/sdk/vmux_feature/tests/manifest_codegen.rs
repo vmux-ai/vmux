@@ -75,6 +75,7 @@ fn generated_cli_components_parse_typed_arguments_and_register_per_app() {
     assert!(
         cli_commands::SampleBookmarkPin::try_from(&bad_uint)
             .unwrap_err()
+            .to_string()
             .contains("invalid ref value: -1")
     );
 
@@ -90,6 +91,7 @@ fn generated_cli_components_parse_typed_arguments_and_register_per_app() {
     assert!(
         cli_commands::SampleAsk::try_from(&missing_question)
             .unwrap_err()
+            .to_string()
             .contains("missing required argument: question")
     );
 

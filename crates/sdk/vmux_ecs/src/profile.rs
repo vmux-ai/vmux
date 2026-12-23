@@ -1,3 +1,4 @@
+use std::fmt;
 use std::path::Path;
 
 use bevy_app::{App, Plugin};
@@ -77,6 +78,23 @@ impl CurrentProfile<'_, '_> {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProjectsRootError {
+    Unavailable(String),
+    Uninitialized,
+}
+
+impl fmt::Display for ProjectsRootError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unavailable(detail) => formatter.write_str(detail),
+            Self::Uninitialized => formatter.write_str("projects directory is not initialized"),
+        }
+    }
+}
+
+impl std::error::Error for ProjectsRootError {}
+
 #[derive(Component, Clone, Debug)]
 pub struct ProjectsRoot(pub ProjectsDirectory);
 
@@ -90,14 +108,14 @@ pub struct Projects<'w, 's> {
 }
 
 impl Projects<'_, '_> {
-    pub fn path(&self) -> Result<&Path, String> {
+    pub fn path(&self) -> Result<&Path, ProjectsRootError> {
         if let Ok(root) = self.roots.single() {
             return Ok(root.0.path());
         }
         if let Ok(failure) = self.failures.single() {
-            return Err(failure.0.clone());
+            return Err(ProjectsRootError::Unavailable(failure.0.clone()));
         }
-        Err("projects directory is not initialized".to_string())
+        Err(ProjectsRootError::Uninitialized)
     }
 
     pub fn contains(&self, path: &Path) -> bool {

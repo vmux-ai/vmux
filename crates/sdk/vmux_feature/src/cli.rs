@@ -1,6 +1,50 @@
+use std::fmt;
+
 use ron::value::RawValue;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CliManifestError {
+    InvalidProviders(String),
+}
+
+impl fmt::Display for CliManifestError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidProviders(detail) => formatter.write_str(detail),
+        }
+    }
+}
+
+impl std::error::Error for CliManifestError {}
+
+#[cfg(feature = "ecs")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CliCommandParseError {
+    MissingArgument(&'static str),
+    InvalidValue {
+        argument: &'static str,
+        value: String,
+    },
+    Custom(String),
+}
+
+#[cfg(feature = "ecs")]
+impl fmt::Display for CliCommandParseError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MissingArgument(name) => write!(formatter, "missing required argument: {name}"),
+            Self::InvalidValue { argument, value } => {
+                write!(formatter, "invalid {argument} value: {value}")
+            }
+            Self::Custom(detail) => formatter.write_str(detail),
+        }
+    }
+}
+
+#[cfg(feature = "ecs")]
+impl std::error::Error for CliCommandParseError {}
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct CliManifest {
@@ -13,7 +57,7 @@ pub struct CliManifest {
 }
 
 impl CliManifest {
-    pub fn providers<T: DeserializeOwned>(&self) -> Result<Option<T>, String> {
+    pub fn providers<T: DeserializeOwned>(&self) -> Result<Option<T>, CliManifestError> {
         self.providers
             .as_deref()
             .map(|value| {
@@ -22,7 +66,7 @@ impl CliManifest {
                     .from_str(value.get_ron())
             })
             .transpose()
-            .map_err(|error| error.to_string())
+            .map_err(|error| CliManifestError::InvalidProviders(error.to_string()))
     }
 
     pub(crate) fn validate(&self) -> Result<(), String> {
@@ -168,13 +212,15 @@ pub trait CliCommandInput: bevy_ecs::prelude::Component + Sized {
         insert: Self::insert_parsed,
     };
 
-    fn parse_invocation(invocation: &vmux_ecs::cli::CliInvocation) -> Result<Self, String>;
+    fn parse_invocation(
+        invocation: &vmux_ecs::cli::CliInvocation,
+    ) -> Result<Self, CliCommandParseError>;
 
     fn insert_parsed(
         entity: bevy_ecs::prelude::Entity,
         invocation: &vmux_ecs::cli::CliInvocation,
         commands: &mut bevy_ecs::prelude::Commands,
-    ) -> Result<(), String> {
+    ) -> Result<(), CliCommandParseError> {
         let parsed = Self::parse_invocation(invocation)?;
         commands.entity(entity).insert(parsed);
         Ok(())
@@ -189,7 +235,7 @@ pub struct CliCommandRegistration {
         bevy_ecs::prelude::Entity,
         &vmux_ecs::cli::CliInvocation,
         &mut bevy_ecs::prelude::Commands,
-    ) -> Result<(), String>,
+    ) -> Result<(), CliCommandParseError>,
 }
 
 #[cfg(feature = "ecs")]
@@ -232,7 +278,9 @@ impl CliCommandAppExt for bevy_app::App {
                 )>,
                       mut commands: bevy_ecs::prelude::Commands| {
                     if let Err(error) = insert(entity, &invocation, &mut commands) {
-                        commands.entity(entity).insert(CliCommandDecodeError(error));
+                        commands
+                            .entity(entity)
+                            .insert(CliCommandDecodeError(error.to_string()));
                     }
                 },
             );

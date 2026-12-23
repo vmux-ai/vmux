@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_ecs::LayoutStartupSet;
 use vmux_feature::manifest::FeatureManifest;
-use vmux_feature::settings::{SettingsSection, SettingsSectionPlugin};
+use vmux_feature::settings::{RawRonFields, SettingsError, SettingsSection, SettingsSectionPlugin};
 use vmux_setting::{DefaultShell, MonospaceFont};
 
 use crate::platform::{Host, TerminalPlatform};
@@ -180,7 +180,7 @@ impl SettingsSection for TerminalSettings {
         self.history_limit = self.history_limit.min(MAX_HISTORY_LIMIT);
     }
 
-    fn validate_update(&mut self, path: &str) -> Result<(), String> {
+    fn validate_update(&mut self, path: &str) -> Result<(), SettingsError> {
         self.normalize();
         let default_name = self.default_theme.clone();
         if let Some(theme) = self.themes.iter_mut().find(|t| t.name == default_name) {
@@ -196,9 +196,11 @@ impl SettingsSection for TerminalSettings {
         Ok(())
     }
 
-    fn sparse_ron_entries(&self, default: &Self) -> Result<Vec<(String, String)>, String> {
-        let cur_json = serde_json::to_value(self).map_err(|e| format!("to JSON failed: {e}"))?;
-        let def_json = serde_json::to_value(default).map_err(|e| format!("to JSON failed: {e}"))?;
+    fn sparse_ron_entries(&self, default: &Self) -> Result<Vec<(String, String)>, SettingsError> {
+        let json_err = |e: serde_json::Error| SettingsError::JsonCodecFailed(e.to_string());
+        let ron_err = |e: ron::Error| SettingsError::RonSerializeFailed(e.to_string());
+        let cur_json = serde_json::to_value(self).map_err(json_err)?;
+        let def_json = serde_json::to_value(default).map_err(json_err)?;
         if cur_json == def_json {
             return Ok(Vec::new());
         }
@@ -235,7 +237,7 @@ impl SettingsSection for TerminalSettings {
         ];
         for (key, encoded) in pairs {
             if cur_json.get(key) != def_json.get(key) {
-                let encoded = encoded.map_err(|e| format!("RON serialize failed: {e}"))?;
+                let encoded = encoded.map_err(ron_err)?;
                 fields.push(format!("{key}: {encoded}"));
             }
         }
@@ -250,13 +252,17 @@ impl SettingsSection for TerminalSettings {
                     .unwrap_or_default();
                 let mut tf = vec![format!(
                     "name: {}",
-                    ron::ser::to_string(&theme.name)
-                        .map_err(|e| format!("RON serialize failed: {e}"))?
+                    ron::ser::to_string(&theme.name).map_err(ron_err)?
                 )];
-                let t_cur = serde_json::to_value(theme).map_err(|e| e.to_string())?;
-                let t_def = serde_json::to_value(&base).map_err(|e| e.to_string())?;
-                let full = ron::ser::to_string(theme).map_err(|e| e.to_string())?;
-                let raw = vmux_feature::settings::RawRonFields::try_from(full.as_str())?;
+                let t_cur = serde_json::to_value(theme).map_err(json_err)?;
+                let t_def = serde_json::to_value(&base).map_err(json_err)?;
+                let full = ron::ser::to_string(theme).map_err(ron_err)?;
+                let raw = RawRonFields::try_from(full.as_str()).map_err(|detail| {
+                    SettingsError::InvalidRon {
+                        section: "section 'terminal'".to_string(),
+                        detail,
+                    }
+                })?;
                 for key in [
                     "color_scheme",
                     "font_family",

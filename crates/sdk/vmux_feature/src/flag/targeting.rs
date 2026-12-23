@@ -6,7 +6,7 @@ use bevy_ecs::prelude::Component;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{Attribute, Context, Subject, Value, ValueType};
+use super::{Attribute, Context, FlagError, Subject, Value, ValueType};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ecs", derive(Component))]
@@ -73,7 +73,10 @@ impl TryFrom<&Configuration> for ValidConfiguration {
     type Error = String;
 
     fn try_from(configuration: &Configuration) -> Result<Self, Self::Error> {
-        configuration.value.validate()?;
+        configuration
+            .value
+            .validate()
+            .map_err(|error| error.to_string())?;
         for identifier in [&configuration.variant, &configuration.experiment_generation] {
             if let Some(value) = identifier
                 && (value.is_empty() || value.len() > 128 || value.chars().any(char::is_control))
@@ -105,7 +108,7 @@ pub struct Rule {
 
 impl Rule {
     fn validate(&self, expected: ValueType) -> Result<(), String> {
-        self.value.validate()?;
+        self.value.validate().map_err(|error| error.to_string())?;
         if self.value.value_type() != expected || self.conditions.len() > 32 {
             return Err("incompatible targeting rule".into());
         }
@@ -118,7 +121,7 @@ impl Rule {
             condition.validate()?;
         }
         if let Some(rollout) = &self.rollout {
-            rollout.validate()?;
+            rollout.validate().map_err(|error| error.to_string())?;
         }
         Ok(())
     }
@@ -260,13 +263,13 @@ pub struct Rollout {
 }
 
 impl Rollout {
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), FlagError> {
         if self.salt.is_empty()
             || self.salt.len() > 128
             || self.salt.chars().any(char::is_control)
             || self.percent > 10000
         {
-            return Err("invalid percentage rollout".into());
+            return Err(FlagError::InvalidRollout);
         }
         Ok(())
     }

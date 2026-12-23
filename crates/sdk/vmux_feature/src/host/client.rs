@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fmt;
 use std::time::Duration;
 
 use bevy_ecs::prelude::*;
@@ -10,6 +11,29 @@ use vmux_job::Job;
 
 use crate::administration::{self, Snapshot};
 use crate::flag::LegacyBoolean;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AdminEndpointError {
+    InvalidUrl(String),
+    InvalidEndpoint,
+    UnsupportedSchema(u32),
+    NotLoopback,
+}
+
+impl fmt::Display for AdminEndpointError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidUrl(detail) => formatter.write_str(detail),
+            Self::InvalidEndpoint => formatter.write_str("Invalid feature administration endpoint"),
+            Self::UnsupportedSchema(_) => formatter.write_str("unsupported administration schema"),
+            Self::NotLoopback => {
+                formatter.write_str("feature administration endpoint must be loopback")
+            }
+        }
+    }
+}
+
+impl std::error::Error for AdminEndpointError {}
 
 #[derive(Component, Clone)]
 #[component(immutable)]
@@ -23,8 +47,13 @@ pub struct Endpoint {
 }
 
 impl Endpoint {
-    pub fn new(url: &str, environment: &str, credential: Option<String>) -> Result<Self, String> {
-        let url = Url::parse(url).map_err(|error| error.to_string())?;
+    pub fn new(
+        url: &str,
+        environment: &str,
+        credential: Option<String>,
+    ) -> Result<Self, AdminEndpointError> {
+        let url =
+            Url::parse(url).map_err(|error| AdminEndpointError::InvalidUrl(error.to_string()))?;
         let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
         if (url.scheme() != "https" && !(local && url.scheme() == "http"))
             || !url.username().is_empty()
@@ -43,7 +72,7 @@ impl Endpoint {
                     || !token.bytes().all(|byte| byte.is_ascii_graphic())
             })
         {
-            return Err("Invalid feature administration endpoint".into());
+            return Err(AdminEndpointError::InvalidEndpoint);
         }
         Ok(Self {
             schema: if local { 1 } else { 2 },
@@ -55,22 +84,22 @@ impl Endpoint {
         })
     }
 
-    pub fn schema(mut self, schema: u32) -> Result<Self, String> {
+    pub fn schema(mut self, schema: u32) -> Result<Self, AdminEndpointError> {
         if !matches!(schema, 1 | 2) {
-            return Err("unsupported administration schema".into());
+            return Err(AdminEndpointError::UnsupportedSchema(schema));
         }
         self.schema = schema;
         Ok(self)
     }
 
-    pub fn loopback(self) -> Result<Self, String> {
+    pub fn loopback(self) -> Result<Self, AdminEndpointError> {
         if matches!(
             self.url.host_str(),
             Some("localhost" | "127.0.0.1" | "[::1]")
         ) {
             Ok(self)
         } else {
-            Err("feature administration endpoint must be loopback".into())
+            Err(AdminEndpointError::NotLoopback)
         }
     }
 

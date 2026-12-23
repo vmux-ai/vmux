@@ -91,6 +91,7 @@ fn open_beside(
                 .filter(|value| !value.is_empty())
             {
                 TargetSpec::parse(raw_target)
+                    .map_err(|error| error.to_string())
                     .and_then(|spec| targets.resolve(&spec, request.payload.anchor))
                     .and_then(|resolved| {
                         resolved
@@ -221,6 +222,7 @@ fn select_tab(
             .filter(|value| !value.is_empty())
         {
             TargetSpec::parse(raw_target)
+                .map_err(|error| error.to_string())
                 .and_then(|spec| targets.resolve_in_active_space(&spec, None))
                 .and_then(|resolved| {
                     resolved

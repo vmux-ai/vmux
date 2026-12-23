@@ -1,11 +1,13 @@
 use std::collections::BTreeMap;
 
 pub use crate::json_schema_type::JsonSchemaType;
+pub use error::JsonSchemaError;
 use parse::JsonSchemaParser;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use validate::{JsonSchemaDefinitionCheck, JsonSchemaValueCheck};
 
+mod error;
 mod parse;
 mod validate;
 
@@ -95,11 +97,11 @@ impl JsonSchema {
         }
     }
 
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), JsonSchemaError> {
         JsonSchemaDefinitionCheck { root: self }.check(self, &mut Vec::new(), 0)
     }
 
-    pub fn validate_value(&self, value: &Value) -> Result<(), String> {
+    pub fn validate_value(&self, value: &Value) -> Result<(), JsonSchemaError> {
         JsonSchemaValueCheck { root: self }.check(self, value, &mut Vec::new(), 0)
     }
 
@@ -142,7 +144,7 @@ impl JsonSchema {
 }
 
 impl TryFrom<Value> for JsonSchema {
-    type Error = String;
+    type Error = JsonSchemaError;
 
     fn try_from(value: Value) -> Result<Self, Self::Error> {
         JsonSchemaParser::parse(value)

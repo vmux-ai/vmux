@@ -267,7 +267,7 @@ impl Admission<'_, '_> {
             Err(error) => {
                 self.commands.trigger(Finished::<R> {
                     entity: target.reply,
-                    result: Err(error),
+                    result: Err(error.to_string()),
                     mutates: mutation.is_some(),
                     requester: target.requester,
                 });

@@ -31,16 +31,20 @@ impl Default for ShortcutSettings {
 impl SettingsSection for ShortcutSettings {
     const KEY: Option<&'static str> = Some("shortcuts");
 
-    fn validate_update(&mut self, _path: &str) -> Result<(), String> {
-        let leader = ResolvedKeyCombo::try_from(&self.leader)?.0;
+    fn validate_update(
+        &mut self,
+        _path: &str,
+    ) -> Result<(), vmux_feature::settings::SettingsError> {
+        let leader = ResolvedKeyCombo::try_from(&self.leader)
+            .map_err(vmux_feature::settings::SettingsError::ValidationFailed)?
+            .0;
         for entry in &self.bindings {
             if matches!(entry.binding, ShortcutDef::Unbind) {
                 continue;
             }
             if ResolvedShortcut::try_from((&entry.binding, Some(&leader))).is_err() {
-                return Err(format!(
-                    "unsupported shortcut binding for '{}'",
-                    entry.command
+                return Err(vmux_feature::settings::SettingsError::ValidationFailed(
+                    format!("unsupported shortcut binding for '{}'", entry.command),
                 ));
             }
         }

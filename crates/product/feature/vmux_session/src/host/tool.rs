@@ -122,26 +122,28 @@ fn request_user_choice(
     >,
 ) {
     for (entity, name, anchor, args) in &requests {
-        let command = ProcessAnchor::required(anchor, name.as_str()).and_then(|anchor| {
-            let question = ChoiceText(&args.question)
-                .non_empty()
-                .ok_or("request_user_choice.question is empty")?;
-            let mut options = Vec::with_capacity(args.options.len());
-            for option in &args.options {
-                let Some(value) = ChoiceText(option).non_empty() else {
-                    return Err("request_user_choice options must be non-empty strings".into());
-                };
-                options.push(value);
-            }
-            if !(2..=9).contains(&options.len()) {
-                return Err("request_user_choice requires 2 to 9 options".to_string());
-            }
-            AgentRequest::try_from(AgentPayload(&AgentRequestUserChoice {
-                anchor,
-                question,
-                options,
-            }))
-        });
+        let command = ProcessAnchor::required(anchor, name.as_str())
+            .map_err(|error| error.to_string())
+            .and_then(|anchor| {
+                let question = ChoiceText(&args.question)
+                    .non_empty()
+                    .ok_or("request_user_choice.question is empty")?;
+                let mut options = Vec::with_capacity(args.options.len());
+                for option in &args.options {
+                    let Some(value) = ChoiceText(option).non_empty() else {
+                        return Err("request_user_choice options must be non-empty strings".into());
+                    };
+                    options.push(value);
+                }
+                if !(2..=9).contains(&options.len()) {
+                    return Err("request_user_choice requires 2 to 9 options".to_string());
+                }
+                AgentRequest::try_from(AgentPayload(&AgentRequestUserChoice {
+                    anchor,
+                    question,
+                    options,
+                }))
+            });
         commands.entity(entity).insert(ToolCommand(command));
     }
 }
@@ -154,12 +156,14 @@ fn set_title(
     >,
 ) {
     for (entity, name, anchor, args) in &requests {
-        let command = ProcessAnchor::required(anchor, name.as_str()).and_then(|anchor| {
-            let title = vmux_session::AgentConversationTitle::from_prompt(&args.title)
-                .map(|title| title.0)
-                .ok_or("set_session_title.title is empty")?;
-            AgentRequest::try_from(AgentPayload(&AgentSetSessionTitle { anchor, title }))
-        });
+        let command = ProcessAnchor::required(anchor, name.as_str())
+            .map_err(|error| error.to_string())
+            .and_then(|anchor| {
+                let title = vmux_session::AgentConversationTitle::from_prompt(&args.title)
+                    .map(|title| title.0)
+                    .ok_or("set_session_title.title is empty")?;
+                AgentRequest::try_from(AgentPayload(&AgentSetSessionTitle { anchor, title }))
+            });
         commands.entity(entity).insert(ToolCommand(command));
     }
 }

@@ -259,7 +259,7 @@ impl CommandCodegen<'_> {
             let mut inits = Vec::with_capacity(args.len());
             for arg in args {
                 let field_ident = IdentName(&arg.id).field_ident();
-                let (field_ty, parse_expr) = CliArgMapper(arg).map(&private);
+                let (field_ty, parse_expr) = CliArgMapper(arg).map(&private, crate_path);
                 fields.push(quote! { pub #field_ident: #field_ty });
                 inits.push(quote! { #field_ident: #parse_expr });
             }
@@ -280,7 +280,7 @@ impl CommandCodegen<'_> {
                 type Mutability = #private::Mutable;
             }
             impl ::core::convert::TryFrom<&#private::CliInvocation> for #ident {
-                type Error = ::std::string::String;
+                type Error = #crate_path::cli::CliCommandParseError;
                 fn try_from(invocation: &#private::CliInvocation) -> ::core::result::Result<Self, Self::Error> {
                     #parse_body
                 }
@@ -292,7 +292,7 @@ impl CommandCodegen<'_> {
                         command: #command_lit,
                         insert: <Self as #crate_path::cli::CliCommandInput>::insert_parsed,
                     };
-                fn parse_invocation(invocation: &#private::CliInvocation) -> ::core::result::Result<Self, ::std::string::String> {
+                fn parse_invocation(invocation: &#private::CliInvocation) -> ::core::result::Result<Self, #crate_path::cli::CliCommandParseError> {
                     <Self as ::core::convert::TryFrom<&#private::CliInvocation>>::try_from(invocation)
                 }
             }
@@ -303,7 +303,7 @@ impl CommandCodegen<'_> {
 struct CliArgMapper<'a>(&'a CliArgumentEntry);
 
 impl CliArgMapper<'_> {
-    fn map(&self, private: &TokenStream) -> (TokenStream, TokenStream) {
+    fn map(&self, private: &TokenStream, crate_path: &SynPath) -> (TokenStream, TokenStream) {
         let arg = self.0;
         let id = LitStr::new(&arg.id, Span::call_site());
         if arg.flag || arg.arg_type == CliArgKind::Flag {
@@ -328,8 +328,12 @@ impl CliArgMapper<'_> {
                         .0
                         .into_iter()
                         .map(|raw| {
-                            raw.parse::<#scalar>()
-                                .map_err(|_| ::std::format!("invalid {} value: {raw}", #id))
+                            raw.parse::<#scalar>().map_err(|_| {
+                                #crate_path::cli::CliCommandParseError::InvalidValue {
+                                    argument: #id,
+                                    value: raw.to_string(),
+                                }
+                            })
                         })
                         .collect::<::core::result::Result<::std::vec::Vec<_>, _>>()?
                 }
@@ -342,16 +346,20 @@ impl CliArgMapper<'_> {
                     #private::CliArgValue::from((invocation, #id))
                         .0
                         .map(::std::string::ToString::to_string)
-                        .ok_or_else(|| ::std::format!("missing required argument: {}", #id))?
+                        .ok_or(#crate_path::cli::CliCommandParseError::MissingArgument(#id))?
                 }
             } else {
                 quote! {
                     {
                         let raw = #private::CliArgValue::from((invocation, #id))
                             .0
-                            .ok_or_else(|| ::std::format!("missing required argument: {}", #id))?;
-                        raw.parse::<#scalar>()
-                            .map_err(|_| ::std::format!("invalid {} value: {raw}", #id))?
+                            .ok_or(#crate_path::cli::CliCommandParseError::MissingArgument(#id))?;
+                        raw.parse::<#scalar>().map_err(|_| {
+                            #crate_path::cli::CliCommandParseError::InvalidValue {
+                                argument: #id,
+                                value: raw.to_string(),
+                            }
+                        })?
                     }
                 }
             };
@@ -367,8 +375,12 @@ impl CliArgMapper<'_> {
             quote! {
                 match #private::CliArgValue::from((invocation, #id)).0 {
                     ::core::option::Option::Some(raw) => ::core::option::Option::Some(
-                        raw.parse::<#scalar>()
-                            .map_err(|_| ::std::format!("invalid {} value: {raw}", #id))?,
+                        raw.parse::<#scalar>().map_err(|_| {
+                            #crate_path::cli::CliCommandParseError::InvalidValue {
+                                argument: #id,
+                                value: raw.to_string(),
+                            }
+                        })?,
                     ),
                     ::core::option::Option::None => ::core::option::Option::None,
                 }

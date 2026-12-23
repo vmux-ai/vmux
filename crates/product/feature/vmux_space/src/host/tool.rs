@@ -110,6 +110,7 @@ fn answer_queries(
             .filter(|value| !value.is_empty())
         {
             TargetSpec::parse(raw_target)
+                .map_err(|error| error.to_string())
                 .and_then(|spec| {
                     let key = spec
                         .session
@@ -204,7 +205,7 @@ fn list_spaces(
             .filter(|value| !value.is_empty())
             .map(str::to_string);
         let query = match target.as_deref().map(TargetSpec::parse) {
-            Some(Err(error)) => Err(error),
+            Some(Err(error)) => Err(error.to_string()),
             _ => AgentRequest::try_from(AgentPayload(&AgentListSpaces { target })),
         };
         commands.entity(request).insert(ToolQuery(query));
@@ -248,7 +249,7 @@ fn rename(
         } else if space_id.is_none() && target.is_none() {
             Err("rename_space requires space_id or target".to_string())
         } else if let Some(Err(error)) = target.as_deref().map(TargetSpec::parse) {
-            Err(error)
+            Err(error.to_string())
         } else {
             AgentRequest::try_from(AgentPayload(&AgentSpaceRename {
                 space_id,
@@ -280,7 +281,7 @@ fn delete(
         let command = if space_id.is_none() && target.is_none() {
             Err("delete_space requires space_id or target".to_string())
         } else if let Some(Err(error)) = target.as_deref().map(TargetSpec::parse) {
-            Err(error)
+            Err(error.to_string())
         } else {
             AgentRequest::try_from(AgentPayload(&AgentSpaceDelete { space_id, target }))
         };
@@ -296,18 +297,25 @@ fn select_project(
     >,
 ) {
     for (entity, name, anchor, args) in &requests {
-        let command = ProcessAnchor::required(anchor, name.as_str()).and_then(|anchor| match args
-            .path
-            .as_deref()
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_string)
-        {
-            Some(path) => {
-                AgentRequest::try_from(AgentPayload(&AgentChooseWorkspaceAtPath { anchor, path }))
-            }
-            None => AgentRequest::try_from(AgentPayload(&AgentChooseWorkspace { anchor })),
-        });
+        let command = ProcessAnchor::required(anchor, name.as_str())
+            .map_err(|error| error.to_string())
+            .and_then(|anchor| {
+                match args
+                    .path
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty())
+                    .map(str::to_string)
+                {
+                    Some(path) => {
+                        AgentRequest::try_from(AgentPayload(&AgentChooseWorkspaceAtPath {
+                            anchor,
+                            path,
+                        }))
+                    }
+                    None => AgentRequest::try_from(AgentPayload(&AgentChooseWorkspace { anchor })),
+                }
+            });
         commands.entity(entity).insert(ToolCommand(command));
     }
 }
@@ -320,39 +328,41 @@ fn create_worktree(
     >,
 ) {
     for (entity, name, anchor, args) in &requests {
-        let command = ProcessAnchor::required(anchor, name.as_str()).and_then(|anchor| {
-            let branch = args
-                .branch
-                .as_deref()
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-                .map(str::to_string);
-            let path = args
-                .path
-                .as_deref()
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-                .map(str::to_string);
-            if let Some(branch) = branch {
-                AgentRequest::try_from(AgentPayload(&AgentCreateWorktreeOnBranch {
-                    anchor,
-                    branch,
-                    project: path,
-                }))
-            } else {
-                AgentRequest::try_from(AgentPayload(&AgentPrepareWorktree {
-                    anchor,
-                    path,
-                    task: args
-                        .task
-                        .as_deref()
-                        .map(str::trim)
-                        .filter(|v| !v.is_empty())
-                        .map(str::to_string),
-                    create: args.create,
-                }))
-            }
-        });
+        let command = ProcessAnchor::required(anchor, name.as_str())
+            .map_err(|error| error.to_string())
+            .and_then(|anchor| {
+                let branch = args
+                    .branch
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty())
+                    .map(str::to_string);
+                let path = args
+                    .path
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty())
+                    .map(str::to_string);
+                if let Some(branch) = branch {
+                    AgentRequest::try_from(AgentPayload(&AgentCreateWorktreeOnBranch {
+                        anchor,
+                        branch,
+                        project: path,
+                    }))
+                } else {
+                    AgentRequest::try_from(AgentPayload(&AgentPrepareWorktree {
+                        anchor,
+                        path,
+                        task: args
+                            .task
+                            .as_deref()
+                            .map(str::trim)
+                            .filter(|v| !v.is_empty())
+                            .map(str::to_string),
+                        create: args.create,
+                    }))
+                }
+            });
         commands.entity(entity).insert(ToolCommand(command));
     }
 }

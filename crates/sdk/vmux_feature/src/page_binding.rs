@@ -4,6 +4,8 @@ use std::sync::{Mutex, OnceLock};
 #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
 use vmux_ecs::page::{PageManifest, PagePlacement, PageReuse, PageSplitAxis, PageSplitPreference};
 
+#[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
+use crate::binding::BindingError;
 use crate::manifest::{FeatureManifestSource, Page};
 
 type BindingKey = (TypeId, &'static str);
@@ -17,7 +19,7 @@ pub(crate) struct ResolvedPage {
     #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
     keywords: &'static [&'static str],
     #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
-    host: OnceLock<Result<PageManifest, String>>,
+    host: OnceLock<Result<PageManifest, BindingError>>,
 }
 
 impl ResolvedPage {
@@ -43,7 +45,7 @@ impl ResolvedPage {
     }
 
     #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
-    pub(crate) fn manifest(&'static self) -> Result<&'static PageManifest, String> {
+    pub(crate) fn manifest(&'static self) -> Result<&'static PageManifest, BindingError> {
         match self.host.get_or_init(|| PageManifest::try_from(self)) {
             Ok(manifest) => Ok(manifest),
             Err(error) => Err(error.clone()),
@@ -79,9 +81,9 @@ impl From<&'static Page> for ResolvedPage {
 
 #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
 impl TryFrom<&ResolvedPage> for PageManifest {
-    type Error = String;
+    type Error = BindingError;
 
-    fn try_from(resolved: &ResolvedPage) -> Result<Self, String> {
+    fn try_from(resolved: &ResolvedPage) -> Result<Self, BindingError> {
         let page = resolved.declaration;
         let url = if page.manifest_url.is_empty() {
             page.url.as_str()
@@ -93,8 +95,12 @@ impl TryFrom<&ResolvedPage> for PageManifest {
         } else {
             page.manifest_title.as_str()
         };
-        let asset_host = page.asset_host()?;
-        let icon = page.builtin_icon()?;
+        let asset_host = page
+            .asset_host()
+            .map_err(|error| BindingError::InvalidPageManifest(error.to_string()))?;
+        let icon = page
+            .builtin_icon()
+            .map_err(|error| BindingError::InvalidPageManifest(error.to_string()))?;
         let placement = match &page.placement {
             None => PagePlacement::DEFAULT,
             Some(placement) => {

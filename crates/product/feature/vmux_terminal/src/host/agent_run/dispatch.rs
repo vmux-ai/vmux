@@ -153,7 +153,8 @@ impl ExplicitTargetResolver<'_, '_> {
         let Some(raw) = target else {
             return Ok(None);
         };
-        let resolved = self.targets.resolve(&TargetSpec::parse(raw)?, run.anchor)?;
+        let spec = TargetSpec::parse(raw).map_err(|error| error.to_string())?;
+        let resolved = self.targets.resolve(&spec, run.anchor)?;
         resolved
             .process_id
             .map(Some)

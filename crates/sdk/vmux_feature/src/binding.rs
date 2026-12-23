@@ -1,9 +1,70 @@
+use std::fmt;
 use std::marker::PhantomData;
 #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
 use vmux_ecs::page::PageManifest;
 
 use crate::manifest::{FeatureId, FeatureManifest, FeatureManifestSource, Page};
 use crate::page_binding::ResolvedPage;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BindingError {
+    NoPages {
+        feature: &'static str,
+    },
+    DuplicatePage {
+        feature: &'static str,
+        selector: &'static str,
+    },
+    MissingPage {
+        feature: &'static str,
+        selector: &'static str,
+    },
+    UnpermittedUiState {
+        page_url: String,
+        state: String,
+    },
+    StalePageBindings,
+    InvalidCommandCount {
+        selector: &'static str,
+    },
+    StaleCommandBindings,
+    InvalidPageManifest(String),
+}
+
+impl fmt::Display for BindingError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoPages { feature } => write!(formatter, "feature {feature} has no pages"),
+            Self::DuplicatePage { feature, selector } => {
+                write!(
+                    formatter,
+                    "feature {feature} contains duplicate page {selector}"
+                )
+            }
+            Self::MissingPage { feature, selector } => {
+                write!(formatter, "feature {feature} has no page named {selector}")
+            }
+            Self::UnpermittedUiState { page_url, state } => write!(
+                formatter,
+                "page {page_url} does not permit subscribed UI state {state}"
+            ),
+            Self::StalePageBindings => {
+                formatter.write_str("accepted page declarations differ from cached Rust bindings")
+            }
+            Self::InvalidCommandCount { selector } => {
+                write!(
+                    formatter,
+                    "feature must declare command {selector} exactly once"
+                )
+            }
+            Self::StaleCommandBindings => formatter
+                .write_str("accepted command declarations differ from cached Rust bindings"),
+            Self::InvalidPageManifest(detail) => formatter.write_str(detail),
+        }
+    }
+}
+
+impl std::error::Error for BindingError {}
 
 pub struct FeaturePageBinding<M> {
     selector: Option<&'static str>,
@@ -18,13 +79,12 @@ impl<M: FeatureManifestSource> FeaturePageBinding<M> {
         }
     }
 
-    pub fn declaration(&self) -> Result<&'static Page, String> {
+    pub fn declaration(&self) -> Result<&'static Page, BindingError> {
         let manifest = M::manifest();
         let Some(selector) = self.selector else {
-            return manifest
-                .pages
-                .first()
-                .ok_or_else(|| format!("feature {} has no pages", std::any::type_name::<M>()));
+            return manifest.pages.first().ok_or(BindingError::NoPages {
+                feature: std::any::type_name::<M>(),
+            });
         };
         let mut selected = None;
         for page in &manifest.pages {
@@ -32,22 +92,20 @@ impl<M: FeatureManifestSource> FeaturePageBinding<M> {
                 continue;
             }
             if selected.is_some() {
-                return Err(format!(
-                    "feature {} contains duplicate page {selector}",
-                    std::any::type_name::<M>()
-                ));
+                return Err(BindingError::DuplicatePage {
+                    feature: std::any::type_name::<M>(),
+                    selector,
+                });
             }
             selected = Some(page);
         }
-        selected.ok_or_else(|| {
-            format!(
-                "feature {} has no page named {selector}",
-                std::any::type_name::<M>()
-            )
+        selected.ok_or(BindingError::MissingPage {
+            feature: std::any::type_name::<M>(),
+            selector,
         })
     }
 
-    pub fn validate(&self, states: &[&str]) -> Result<(), String> {
+    pub fn validate(&self, states: &[&str]) -> Result<(), BindingError> {
         let page = self.declaration()?;
         for state in states {
             if !page
@@ -55,16 +113,16 @@ impl<M: FeatureManifestSource> FeaturePageBinding<M> {
                 .iter()
                 .any(|permission| permission == state)
             {
-                return Err(format!(
-                    "page {} does not permit subscribed UI state {state}",
-                    page.url
-                ));
+                return Err(BindingError::UnpermittedUiState {
+                    page_url: page.url.clone(),
+                    state: (*state).to_string(),
+                });
             }
         }
         Ok(())
     }
 
-    pub fn permissions(&self) -> Result<&'static [&'static str], String> {
+    pub fn permissions(&self) -> Result<&'static [&'static str], BindingError> {
         Ok(ResolvedPage::for_declaration::<M>(self.declaration()?).permissions)
     }
 
@@ -73,7 +131,7 @@ impl<M: FeatureManifestSource> FeaturePageBinding<M> {
         &self,
         mut page: vmux_page::Page,
         states: &[&str],
-    ) -> Result<vmux_page::Page, String> {
+    ) -> Result<vmux_page::Page, BindingError> {
         self.validate(states)?;
         let resolved = ResolvedPage::for_declaration::<M>(self.declaration()?);
         let declaration = resolved.declaration;
@@ -88,7 +146,7 @@ impl<M: FeatureManifestSource> FeaturePageBinding<M> {
     }
 
     #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
-    pub fn manifest(&self) -> Result<&'static PageManifest, String> {
+    pub fn manifest(&self) -> Result<&'static PageManifest, BindingError> {
         ResolvedPage::for_declaration::<M>(self.declaration()?).manifest()
     }
 }
@@ -98,7 +156,7 @@ pub struct PageBindingRegistration {
     owner: fn() -> FeatureId,
     declaration: fn() -> &'static FeatureManifest,
     type_name: fn() -> &'static str,
-    validate: fn(&FeatureManifest, &Self) -> Result<(), String>,
+    validate: fn(&FeatureManifest, &Self) -> Result<(), BindingError>,
     selector: Option<&'static str>,
     states: &'static [&'static str],
 }
@@ -121,9 +179,9 @@ impl PageBindingRegistration {
     fn validate<M: FeatureManifestSource>(
         manifest: &FeatureManifest,
         registration: &Self,
-    ) -> Result<(), String> {
+    ) -> Result<(), BindingError> {
         if manifest.pages != M::manifest().pages {
-            return Err("accepted page declarations differ from cached Rust bindings".into());
+            return Err(BindingError::StalePageBindings);
         }
         FeaturePageBinding::<M>::new(registration.selector).validate(registration.states)
     }
@@ -132,7 +190,7 @@ impl PageBindingRegistration {
         &self,
         owner: FeatureId,
         manifest: &FeatureManifest,
-    ) -> Result<(), String> {
+    ) -> Result<(), BindingError> {
         if (self.owner)() != owner {
             return Ok(());
         }
@@ -164,7 +222,7 @@ impl CommandBindingRegistration {
         (self.declaration)()
     }
 
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), BindingError> {
         let Some(selector) = self.selector else {
             return Ok(());
         };
@@ -175,9 +233,7 @@ impl CommandBindingRegistration {
             }
         }
         if matches != 1 {
-            return Err(format!(
-                "feature must declare command {selector} exactly once"
-            ));
+            return Err(BindingError::InvalidCommandCount { selector });
         }
         Ok(())
     }
@@ -186,12 +242,12 @@ impl CommandBindingRegistration {
         &self,
         owner: FeatureId,
         manifest: &FeatureManifest,
-    ) -> Result<(), String> {
+    ) -> Result<(), BindingError> {
         if (self.owner)() != owner {
             return Ok(());
         }
         if manifest.commands != self.declaration().commands {
-            return Err("accepted command declarations differ from cached Rust bindings".into());
+            return Err(BindingError::StaleCommandBindings);
         }
         self.validate()
     }

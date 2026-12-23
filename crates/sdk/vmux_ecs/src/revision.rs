@@ -1,3 +1,6 @@
+#[cfg(feature = "store")]
+use std::fmt;
+
 use bevy_ecs::prelude::*;
 use bevy_reflect::Reflect;
 #[cfg(feature = "store")]
@@ -30,6 +33,26 @@ impl Revision {
 pub struct BaseRevision(pub u64);
 
 #[cfg(feature = "store")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RevisionRecordError {
+    NonAdvancingRevision,
+}
+
+#[cfg(feature = "store")]
+impl fmt::Display for RevisionRecordError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NonAdvancingRevision => {
+                formatter.write_str("committed revision must advance its base")
+            }
+        }
+    }
+}
+
+#[cfg(feature = "store")]
+impl std::error::Error for RevisionRecordError {}
+
+#[cfg(feature = "store")]
 #[derive(Component, Reflect)]
 #[reflect(Component)]
 #[type_path = "vmux_session"]
@@ -43,19 +66,8 @@ impl Record {
         base: Revision,
         committed: Revision,
         at: CreatedAt,
-    ) -> Result<RecordBundle, String> {
-        if committed <= base {
-            return Err("committed revision must advance its base".to_string());
-        }
-        Ok(RecordBundle {
-            record: Self,
-            save: Save,
-            owner: ChildOf(owner),
-            id,
-            at,
-            base: BaseRevision(base.0),
-            committed,
-        })
+    ) -> Result<RecordBundle, RevisionRecordError> {
+        RecordBundle::try_new(owner, id, base, committed, at)
     }
 }
 
@@ -69,6 +81,30 @@ pub struct RecordBundle {
     at: CreatedAt,
     base: BaseRevision,
     committed: Revision,
+}
+
+#[cfg(feature = "store")]
+impl RecordBundle {
+    fn try_new(
+        owner: Entity,
+        id: Uuid,
+        base: Revision,
+        committed: Revision,
+        at: CreatedAt,
+    ) -> Result<Self, RevisionRecordError> {
+        if committed <= base {
+            return Err(RevisionRecordError::NonAdvancingRevision);
+        }
+        Ok(Self {
+            record: Record,
+            save: Save,
+            owner: ChildOf(owner),
+            id,
+            at,
+            base: BaseRevision(base.0),
+            committed,
+        })
+    }
 }
 
 #[cfg(all(test, feature = "store"))]

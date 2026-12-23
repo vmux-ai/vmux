@@ -1,6 +1,9 @@
+#[cfg(feature = "contracts")]
+use std::fmt;
+use std::path::PathBuf;
+
 use bevy_ecs::prelude::*;
 use bevy_reflect::{Reflect, std_traits::ReflectDefault};
-use std::path::PathBuf;
 
 #[derive(Component, Clone, Debug)]
 pub struct PendingPrompt(pub String);
@@ -112,15 +115,43 @@ impl<T: Send + Sync + 'static> Clone for EntityTarget<T> {
 impl<T: Send + Sync + 'static> Copy for EntityTarget<T> {}
 
 #[cfg(feature = "contracts")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProcessAnchorError {
+    Missing { command: String },
+}
+
+#[cfg(feature = "contracts")]
+impl fmt::Display for ProcessAnchorError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Missing { command } => {
+                write!(
+                    formatter,
+                    "{command} requires an agent anchor (not available to this client)"
+                )
+            }
+        }
+    }
+}
+
+#[cfg(feature = "contracts")]
+impl std::error::Error for ProcessAnchorError {}
+
+#[cfg(feature = "contracts")]
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProcessAnchor(pub crate::ProcessId);
 
 #[cfg(feature = "contracts")]
 impl ProcessAnchor {
-    pub fn required(value: Option<&Self>, name: &str) -> Result<crate::ProcessId, String> {
-        value.map(|anchor| anchor.0).ok_or_else(|| {
-            format!("{name} requires an agent anchor (not available to this client)")
-        })
+    pub fn required(
+        value: Option<&Self>,
+        name: &str,
+    ) -> Result<crate::ProcessId, ProcessAnchorError> {
+        value
+            .map(|anchor| anchor.0)
+            .ok_or_else(|| ProcessAnchorError::Missing {
+                command: name.to_string(),
+            })
     }
 }
 

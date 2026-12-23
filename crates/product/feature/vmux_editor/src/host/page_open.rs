@@ -116,52 +116,44 @@ impl FileOpenContext<'_, '_> {
             .get(task.stack)
             .ok()
             .map(|state| PathBuf::from(&state.active));
-        let file_landing = if CodeLanding::is_root(&task.url) {
-            self.code_directory(task.stack)
-                .map(|directory| CodeLanding::select(&directory))
-        } else {
-            None
-        };
+        let file_landing = CodeLanding::is_root(&task.url)
+            .then(|| self.code_directory(task.stack))
+            .flatten()
+            .map(|directory| CodeLanding::select(&directory));
         let project = if ProjectRoute::is_page(&task.url) {
             match self.projects.path() {
-                Ok(root) => {
-                    if matches!(self.registrations.ready(root), Ok(false)) {
-                        return None;
-                    }
-                    self.registrations.resolve(&task.url, root)
-                }
-                Err(error) => Some(Err(error)),
+                Ok(root) if matches!(self.registrations.ready(root), Ok(false)) => return None,
+                Ok(root) => self.registrations.resolve(&task.url, root),
+                Err(error) => Some(Err(error.to_string())),
             }
         } else {
             None
         };
         let target = if let Some(project) = project {
-            Some(match project {
+            match project {
                 Ok(path) => FilePageTarget {
                     path: Some(path),
                     error: String::new(),
                 },
                 Err(error) => FilePageTarget { path: None, error },
-            })
+            }
         } else {
             FilePageTarget::resolve(
                 &task.url,
-                self.projects.path(),
+                self.projects.path().map_err(|e| e.to_string()),
                 knowledge_root,
                 knowledge_landing.as_deref(),
                 file_landing.as_deref(),
-            )
+            )?
         };
-        let target = target?;
         let Some(path) = target.path else {
             return Some(Err(target.error));
         };
-        let path = if CodeLanding::requested(&task.url) {
+        Some(Ok(if CodeLanding::requested(&task.url) {
             path
         } else {
             restored_path.unwrap_or(path)
-        };
-        Some(Ok(path))
+        }))
     }
 
     fn presentation(

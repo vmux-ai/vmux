@@ -379,7 +379,7 @@ fn evaluate(
                 commands
                     .entity(entity)
                     .remove::<EvaluatedDecision>()
-                    .insert(EvaluatedFailure(error));
+                    .insert(EvaluatedFailure(error.to_string()));
             }
         }
     }
