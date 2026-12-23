@@ -81,10 +81,11 @@ impl Job for VideoServerStart {
                     break;
                 }
                 let files = Arc::clone(&worker_files);
-                worker_runtime.handle.spawn_blocking(move || {
+                worker_runtime.spawn_blocking(move || {
                     let _ = Self::serve(stream, port, &files);
                 });
             }
+            drop(worker_runtime);
         });
         let task = vmux_ecs::TokioTask::new(join).0;
         Ok((
