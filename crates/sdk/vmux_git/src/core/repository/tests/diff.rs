@@ -267,6 +267,7 @@ fn commit_diff_lines_separate_files_in_the_selected_commit() {
     assert!(lines.iter().any(|line| line.kind == DiffKind::Add));
 }
 
+#[cfg(feature = "syntaxes")]
 #[test]
 fn commit_diff_lines_use_each_files_syntax() {
     let repo = test_repo::init();
@@ -310,13 +311,25 @@ fn diff_window_uses_the_file_selected_before_its_first_visible_line() {
         .unwrap();
 
     let (_, lines) = source.window(&repository, first_code as u32, 1).unwrap();
-    let colors = lines[0]
-        .spans
-        .iter()
-        .map(|span| span.dark_fg)
-        .collect::<HashSet<_>>();
+    #[cfg(feature = "syntaxes")]
+    {
+        let colors = lines[0]
+            .spans
+            .iter()
+            .map(|span| span.dark_fg)
+            .collect::<HashSet<_>>();
 
-    assert!(colors.len() > 1);
+        assert!(colors.len() > 1);
+    }
+    #[cfg(not(feature = "syntaxes"))]
+    {
+        let text: String = lines[0]
+            .spans
+            .iter()
+            .map(|span| span.text.as_str())
+            .collect();
+        assert_eq!(text, "pub fn answer() -> u32 { 42 }");
+    }
 }
 
 #[test]

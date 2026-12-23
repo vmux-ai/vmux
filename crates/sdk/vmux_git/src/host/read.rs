@@ -1,26 +1,43 @@
+#[cfg(feature = "ui")]
 use std::collections::HashSet;
+#[cfg(feature = "ui")]
 use std::sync::Arc;
+#[cfg(feature = "ui")]
 use std::time::Instant;
 
+#[cfg(feature = "ui")]
 use bevy_app::{App, Plugin, Update};
+#[cfg(feature = "ui")]
 use bevy_ecs::prelude::*;
+#[cfg(feature = "ui")]
 use vmux_path::PathIdentity;
 
+#[cfg(feature = "ui")]
 use super::job::RepositoryJob;
+#[cfg(feature = "ui")]
 use super::job_runner::{GitJob, GitJobRunning, RepositoryOutput, RetirementSet};
+#[cfg(feature = "ui")]
 use super::repository::{GitRepository, RepositoryExt, RepositorySummaryLoader};
+#[cfg(feature = "ui")]
 use super::runtime::{GitRuntime, GitTask};
+#[cfg(feature = "ui")]
 use crate::event::{GitOperationError, GitRepositorySnapshot};
+#[cfg(feature = "ui")]
 pub(super) use cache::Repositories;
+#[cfg(feature = "ui")]
 use cache::{REPOSITORY_READ_CAPACITY, RepositoryAlias, RepositoryRead};
 pub use identity::SourceIdentity;
+#[cfg(feature = "ui")]
 pub(super) use identity::{PageRepositorySource, RepositoryRequestIdentity, SourceMatch};
 
+#[cfg(feature = "ui")]
 mod cache;
 mod identity;
 
+#[cfg(feature = "ui")]
 pub(super) struct ReadPlugin;
 
+#[cfg(feature = "ui")]
 impl Plugin for ReadPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(request).add_systems(
@@ -42,18 +59,22 @@ impl Plugin for ReadPlugin {
     }
 }
 
+#[cfg(feature = "ui")]
 #[vmux_ecs::system_set]
 pub(super) struct ReadSet;
 
+#[cfg(feature = "ui")]
 #[derive(EntityEvent)]
 pub(super) struct RepositoryReadRequest {
     #[event_target]
     pub(super) entity: Entity,
 }
 
+#[cfg(feature = "ui")]
 #[derive(Component)]
 struct DiscoveryTask(GitTask<Result<RepositoryDiscovery, GitOperationError>>);
 
+#[cfg(feature = "ui")]
 #[derive(Component)]
 struct RepositoryDiscovery {
     repository: GitRepository,
@@ -61,12 +82,15 @@ struct RepositoryDiscovery {
     source: SourceIdentity,
 }
 
+#[cfg(feature = "ui")]
 #[derive(Component)]
 struct ReadTask(GitTask<RepositoryOutput>);
 
+#[cfg(feature = "ui")]
 #[derive(Component)]
 struct RepositorySubscriber(Entity);
 
+#[cfg(feature = "ui")]
 fn request(
     trigger: On<RepositoryReadRequest>,
     jobs: Query<(&RepositoryJob, &RepositoryRequestIdentity)>,
@@ -106,6 +130,7 @@ fn request(
         .insert((GitJobRunning, DiscoveryTask(task)));
 }
 
+#[cfg(feature = "ui")]
 fn poll_discovery(
     mut tasks: Query<(
         Entity,
@@ -155,6 +180,7 @@ fn poll_discovery(
     }
 }
 
+#[cfg(feature = "ui")]
 type DiscoveredJobs<'w, 's> = Query<
     'w,
     's,
@@ -167,6 +193,7 @@ type DiscoveredJobs<'w, 's> = Query<
     (With<GitJob>, Without<RepositorySubscriber>),
 >;
 
+#[cfg(feature = "ui")]
 fn join(
     jobs: DiscoveredJobs,
     reads: Query<(Entity, &RepositoryRead, Has<ReadTask>)>,
@@ -247,6 +274,7 @@ fn join(
     }
 }
 
+#[cfg(feature = "ui")]
 fn poll_reads(
     mut reads: Query<(Entity, &RepositoryRead, &mut ReadTask)>,
     subscribers: Query<&RepositorySubscriber, With<GitJob>>,
@@ -281,6 +309,7 @@ fn poll_reads(
     }
 }
 
+#[cfg(feature = "ui")]
 fn distribute(
     jobs: Query<
         (
@@ -340,6 +369,7 @@ fn distribute(
     }
 }
 
+#[cfg(feature = "ui")]
 fn finish_retired(
     jobs: Query<(Entity, &RepositorySubscriber), Without<GitJob>>,
     reads: Query<(), With<ReadTask>>,
@@ -352,6 +382,7 @@ fn finish_retired(
     }
 }
 
+#[cfg(feature = "ui")]
 fn refresh_aliases(
     reads: Query<(Entity, &RepositoryRead), With<RepositoryOutput>>,
     mut aliases: Query<&mut RepositoryAlias>,
@@ -372,9 +403,11 @@ fn refresh_aliases(
     }
 }
 
+#[cfg(feature = "ui")]
 type CompletedReads<'w, 's> =
     Query<'w, 's, (Entity, &'static RepositoryRead), (With<RepositoryOutput>, Without<ReadTask>)>;
 
+#[cfg(feature = "ui")]
 fn evict(
     reads: CompletedReads,
     live_reads: Query<(), With<RepositoryRead>>,
@@ -420,5 +453,5 @@ fn evict(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "ui"))]
 mod tests;

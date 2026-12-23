@@ -1,54 +1,79 @@
+#[cfg(feature = "ui")]
 use crate::core::command::GitCommand;
 pub(crate) use crate::core::{repository, worktree};
+#[cfg(feature = "ui")]
 use crate::event::{
     GitBranchDraftRequest, GitBranchPromptCloseRequest, GitBranchPromptOpenRequest,
     GitBranchSubmitRequest, GitCommitDraftRequest, GitCommitSubmitRequest, GitConfigEditRequest,
     GitUpdateCheckRequest,
 };
+#[cfg(feature = "ui")]
 use crate::host::catalog::CatalogPlugin;
+#[cfg(feature = "ui")]
 use crate::host::changes::ChangesPlugin;
+#[cfg(feature = "ui")]
 use crate::host::controller::ControllerPlugin;
 #[cfg(feature = "desktop")]
 pub use crate::host::desktop::GitPlugin;
+#[cfg(feature = "ui")]
 use crate::host::diff::DiffPlugin;
+#[cfg(feature = "ui")]
 use crate::host::directory::DirectoryPlugin;
+#[cfg(feature = "ui")]
 use crate::host::job_runner::JobPlugin;
 use crate::host::repository_provision::RepositoryProvisionPlugin;
+#[cfg(feature = "ui")]
 use crate::host::status::StatusPlugin;
 use crate::host::watch::WatchPlugin;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+#[cfg(feature = "ui")]
 pub use diff::GitDiffSource;
 pub use read::SourceIdentity as RepositorySource;
+#[cfg(feature = "ui")]
 pub use repository::GitError;
 pub use repository_provision::{
     RepositoryProvisionCompleted, RepositoryProvisionOperation, RepositoryProvisionRequest,
 };
 pub use runtime::{GitRuntime, GitRuntimeOps, GitTask};
+#[cfg(feature = "ui")]
 pub use status::{FileGit, FileGitOps};
-use vmux_ecs::{CheckUpdatesRequest, JobWake, PageOpenRequest, PageOpenTarget, UiEvent, UiPlugin};
+use vmux_ecs::{CheckUpdatesRequest, PageOpenRequest};
+#[cfg(feature = "ui")]
+use vmux_ecs::{JobWake, PageOpenTarget, UiEvent, UiPlugin};
 use vmux_feature::manifest::FeaturePlugin;
 pub use watch::{RepoInfoCache, RepoInfoCacheMut, RepoInfoLookup};
 
+#[cfg(feature = "ui")]
 mod catalog;
+#[cfg(feature = "ui")]
 mod changes;
+#[cfg(feature = "ui")]
 mod controller;
 #[cfg(feature = "desktop")]
 mod desktop;
+#[cfg(feature = "ui")]
 mod diff;
+#[cfg(feature = "ui")]
 mod directory;
+#[cfg(feature = "ui")]
 mod job;
+#[cfg(feature = "ui")]
 mod job_runner;
 mod read;
 #[cfg(feature = "desktop")]
 mod repository_picker;
 mod repository_provision;
+#[cfg(feature = "ui")]
 mod review;
 mod runtime;
+#[cfg(feature = "ui")]
 mod state;
+#[cfg(feature = "ui")]
 mod status;
 pub(crate) mod watch;
 
+#[cfg(feature = "ui")]
 mod repository_summary;
 
 pub struct GitHostPlugin;
@@ -60,19 +85,6 @@ impl Plugin for GitHostPlugin {
             .add_observer(normalize)
             .add_message::<CheckUpdatesRequest>()
             .add_message::<PageOpenRequest>()
-            .add_plugins(UiPlugin::events::<(
-                GitConfigEditRequest,
-                GitUpdateCheckRequest,
-                GitBranchPromptOpenRequest,
-                GitBranchPromptCloseRequest,
-                GitBranchDraftRequest,
-                GitBranchSubmitRequest,
-                GitCommitDraftRequest,
-                GitCommitSubmitRequest,
-            )>())
-            .add_observer(config_edit_request)
-            .add_observer(update_check_request)
-            .add_systems(Update, poll_config_edits)
             .configure_sets(
                 Update,
                 (
@@ -84,20 +96,33 @@ impl Plugin for GitHostPlugin {
                 )
                     .chain(),
             )
-            .add_plugins((
-                WatchPlugin,
-                StatusPlugin,
-                state::StatePlugin,
-                ControllerPlugin,
-                JobPlugin,
-                ChangesPlugin,
-                CatalogPlugin,
-                DiffPlugin,
-                DirectoryPlugin,
-                RepositoryProvisionPlugin,
-                review::ReviewPlugin,
-                repository_summary::SummaryPlugin,
-            ));
+            .add_plugins((WatchPlugin, RepositoryProvisionPlugin));
+        #[cfg(feature = "ui")]
+        app.add_plugins(UiPlugin::events::<(
+            GitConfigEditRequest,
+            GitUpdateCheckRequest,
+            GitBranchPromptOpenRequest,
+            GitBranchPromptCloseRequest,
+            GitBranchDraftRequest,
+            GitBranchSubmitRequest,
+            GitCommitDraftRequest,
+            GitCommitSubmitRequest,
+        )>())
+        .add_observer(config_edit_request)
+        .add_observer(update_check_request)
+        .add_systems(Update, poll_config_edits)
+        .add_plugins((
+            StatusPlugin,
+            state::StatePlugin,
+            ControllerPlugin,
+            JobPlugin,
+            ChangesPlugin,
+            CatalogPlugin,
+            DiffPlugin,
+            DirectoryPlugin,
+            review::ReviewPlugin,
+            repository_summary::SummaryPlugin,
+        ));
     }
 }
 
@@ -130,6 +155,7 @@ enum GitUpdateSet {
     Jobs,
 }
 
+#[cfg(feature = "ui")]
 fn config_edit_request(
     trigger: On<UiEvent<GitConfigEditRequest>>,
     child_of: Query<&ChildOf>,
@@ -169,12 +195,14 @@ fn config_edit_request(
     commands.spawn(GitConfigOpenTask { target, task });
 }
 
+#[cfg(feature = "ui")]
 #[derive(Component)]
 struct GitConfigOpenTask {
     target: PageOpenTarget,
     task: GitTask<Result<std::path::PathBuf, GitError>>,
 }
 
+#[cfg(feature = "ui")]
 fn poll_config_edits(
     mut tasks: Query<(Entity, &mut GitConfigOpenTask)>,
     mut page_open: MessageWriter<PageOpenRequest>,
@@ -199,6 +227,7 @@ fn poll_config_edits(
     }
 }
 
+#[cfg(feature = "ui")]
 fn update_check_request(
     _trigger: On<UiEvent<GitUpdateCheckRequest>>,
     mut requests: MessageWriter<CheckUpdatesRequest>,
@@ -208,26 +237,38 @@ fn update_check_request(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(feature = "ui")]
     use std::sync::Arc;
+    #[cfg(feature = "ui")]
     use std::sync::atomic::{AtomicUsize, Ordering};
+    #[cfg(feature = "ui")]
     use std::task::{Wake, Waker};
+    #[cfg(feature = "ui")]
     use std::time::{Duration, Instant};
 
+    #[cfg(feature = "ui")]
     use vmux_api::{BinEvent, PageReady, UiState as _, UiStateFrame};
+    #[cfg(feature = "ui")]
     use vmux_ecs::{PagePresented, UiEmitEvent, UiReceiveRaw, UiSurface};
 
+    #[cfg(feature = "ui")]
     use super::repository::test_repo;
     use super::*;
+    #[cfg(feature = "ui")]
     use crate::event::{GitRepositoryRequest, GitStageRequest};
+    #[cfg(feature = "ui")]
     use crate::state::GitUiState;
 
+    #[cfg(feature = "ui")]
     #[derive(Resource, Default)]
     struct RecordedGitState {
         current: Option<GitUiState>,
     }
 
+    #[cfg(feature = "ui")]
     struct CounterWake(Arc<AtomicUsize>);
 
+    #[cfg(feature = "ui")]
     impl Wake for CounterWake {
         fn wake(self: Arc<Self>) {
             self.0.fetch_add(1, Ordering::SeqCst);
@@ -238,6 +279,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "ui")]
     fn record_emit(trigger: On<UiEmitEvent>, mut recorded: ResMut<RecordedGitState>) {
         let event = trigger.event();
         if event.id != GitUiState::id() {
@@ -280,6 +322,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "ui")]
     #[test]
     fn headless_git_host_loads_and_stages_via_ui_ipc_and_job_wake() {
         let repo = test_repo::init();

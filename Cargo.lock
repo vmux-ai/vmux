@@ -11117,7 +11117,6 @@ dependencies = [
  "bevy_ecs",
  "bevy_tasks",
  "dioxus",
- "dioxus-ssr",
  "libc",
  "percent-encoding",
  "rkyv",

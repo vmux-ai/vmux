@@ -1,42 +1,97 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(feature = "syntaxes")]
+use std::path::PathBuf;
 
+#[cfg(feature = "syntaxes")]
 use syntect::highlighting::{
     FontStyle, HighlightIterator, HighlightState, Highlighter as SyntectHighlighter, Style,
 };
+#[cfg(feature = "syntaxes")]
 use syntect::parsing::{ParseState, ScopeStack, SyntaxReference};
-#[cfg(test)]
+#[cfg(all(test, feature = "syntaxes"))]
 use syntect::util::LinesWithEndings;
+#[cfg(feature = "syntaxes")]
 use vmux_ui::syntax::Palette;
 
 use crate::event::StyledSpan;
 
+#[cfg(not(feature = "syntaxes"))]
+const PLAIN_LIGHT_FG: [u8; 3] = [0x1f, 0x23, 0x28];
+#[cfg(not(feature = "syntaxes"))]
+const PLAIN_DARK_FG: [u8; 3] = [0xe6, 0xed, 0xf3];
+
 pub(crate) struct Highlighter;
 
 impl Highlighter {
+    #[cfg(test)]
+    pub(crate) fn file(content: &str, path: &Path) -> Vec<Vec<StyledSpan>> {
+        #[cfg(feature = "syntaxes")]
+        {
+            let mut state = FileHighlightState::new(FileHighlightState::syntax(path));
+            let mut lines = Vec::new();
+            for (index, line) in LinesWithEndings::from(content).enumerate() {
+                if index % 256 == 0 && vmux_job::blocking::BlockingCancellation::canceled() {
+                    break;
+                }
+                lines.push(state.highlight_line(line));
+            }
+            lines
+        }
+        #[cfg(not(feature = "syntaxes"))]
+        {
+            let _ = path;
+            let mut lines = Vec::new();
+            for (index, line) in content.split_inclusive('\n').enumerate() {
+                if index % 256 == 0 && vmux_job::blocking::BlockingCancellation::canceled() {
+                    break;
+                }
+                lines.push(FileHighlight::plain_line(line));
+            }
+            lines
+        }
+    }
+
+    pub(crate) fn line(text: &str, path: &Path) -> Vec<StyledSpan> {
+        #[cfg(feature = "syntaxes")]
+        {
+            let mut state = FileHighlightState::new(FileHighlightState::syntax(path));
+            state.highlight_line(text)
+        }
+        #[cfg(not(feature = "syntaxes"))]
+        {
+            let _ = path;
+            FileHighlight::plain_line(text)
+        }
+    }
+}
+
+pub(crate) struct FileHighlight {
+    content: String,
+    #[cfg(feature = "syntaxes")]
+    path: PathBuf,
+    offset: usize,
+    lines: Vec<Vec<StyledSpan>>,
+    #[cfg(feature = "syntaxes")]
+    state: Option<FileHighlightState>,
+    #[cfg(test)]
+    highlighted_lines: usize,
+}
+
+#[cfg(feature = "syntaxes")]
+struct FileHighlightState {
+    parse: ParseState,
+    light: HighlightState,
+    dark: HighlightState,
+}
+
+#[cfg(feature = "syntaxes")]
+impl FileHighlightState {
     fn syntax(path: &Path) -> &'static SyntaxReference {
         let syntaxes = Palette::syntax_set();
         path.extension()
             .and_then(|extension| extension.to_str())
             .and_then(|extension| syntaxes.find_syntax_by_extension(extension))
             .unwrap_or_else(|| syntaxes.find_syntax_plain_text())
-    }
-
-    #[cfg(test)]
-    pub(crate) fn file(content: &str, path: &Path) -> Vec<Vec<StyledSpan>> {
-        let mut state = FileHighlightState::new(Self::syntax(path));
-        let mut lines = Vec::new();
-        for (index, line) in LinesWithEndings::from(content).enumerate() {
-            if index % 256 == 0 && vmux_job::blocking::BlockingCancellation::canceled() {
-                break;
-            }
-            lines.push(state.highlight_line(line));
-        }
-        lines
-    }
-
-    pub(crate) fn line(text: &str, path: &Path) -> Vec<StyledSpan> {
-        let mut state = FileHighlightState::new(Self::syntax(path));
-        state.highlight_line(text)
     }
 
     fn span(light: Style, dark: Style, text: &str) -> StyledSpan {
@@ -50,25 +105,7 @@ impl Highlighter {
                 || dark.font_style.contains(FontStyle::ITALIC),
         }
     }
-}
 
-pub(crate) struct FileHighlight {
-    content: String,
-    path: PathBuf,
-    offset: usize,
-    lines: Vec<Vec<StyledSpan>>,
-    state: Option<FileHighlightState>,
-    #[cfg(test)]
-    highlighted_lines: usize,
-}
-
-struct FileHighlightState {
-    parse: ParseState,
-    light: HighlightState,
-    dark: HighlightState,
-}
-
-impl FileHighlightState {
     fn new(syntax: &SyntaxReference) -> Self {
         let light = SyntectHighlighter::new(Palette::cached_theme(false));
         let dark = SyntectHighlighter::new(Palette::cached_theme(true));
@@ -93,7 +130,7 @@ impl FileHighlightState {
             } else {
                 dark_text
             };
-            let span = Highlighter::span(light, dark, text);
+            let span = Self::span(light, dark, text);
             if !span.text.is_empty() {
                 spans.push(span);
             }
@@ -103,12 +140,31 @@ impl FileHighlightState {
 }
 
 impl FileHighlight {
+    #[cfg(not(feature = "syntaxes"))]
+    fn plain_line(text: &str) -> Vec<StyledSpan> {
+        let text = text.trim_end_matches(['\n', '\r']);
+        if text.is_empty() {
+            return Vec::new();
+        }
+        vec![StyledSpan {
+            text: text.to_string(),
+            light_fg: PLAIN_LIGHT_FG,
+            dark_fg: PLAIN_DARK_FG,
+            bold: false,
+            italic: false,
+        }]
+    }
+
     pub(crate) fn new(content: String, path: &Path) -> Self {
+        #[cfg(not(feature = "syntaxes"))]
+        let _ = path;
         Self {
             content,
+            #[cfg(feature = "syntaxes")]
             path: path.to_path_buf(),
             offset: 0,
             lines: Vec::new(),
+            #[cfg(feature = "syntaxes")]
             state: None,
             #[cfg(test)]
             highlighted_lines: 0,
@@ -127,9 +183,13 @@ impl FileHighlight {
         if number == 0 {
             return Ok(None);
         }
+        #[cfg(feature = "syntaxes")]
         if self.state.is_none() {
-            self.state = Some(FileHighlightState::new(Highlighter::syntax(&self.path)));
+            self.state = Some(FileHighlightState::new(FileHighlightState::syntax(
+                &self.path,
+            )));
         }
+        #[cfg(feature = "syntaxes")]
         let state = self
             .state
             .as_mut()
@@ -147,7 +207,11 @@ impl FileHighlight {
                 .find('\n')
                 .map_or(remainder.len(), |index| index + 1);
             let line = remainder.get(..length).unwrap_or(remainder);
-            self.lines.push(state.highlight_line(line));
+            #[cfg(feature = "syntaxes")]
+            let spans = state.highlight_line(line);
+            #[cfg(not(feature = "syntaxes"))]
+            let spans = Self::plain_line(line);
+            self.lines.push(spans);
             #[cfg(test)]
             {
                 self.highlighted_lines += 1;
@@ -162,6 +226,7 @@ impl FileHighlight {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "syntaxes")]
     #[test]
     fn highlights_with_github_colours() {
         let lines = Highlighter::file("fn main() {}\n", Path::new("a.rs"));
@@ -174,6 +239,20 @@ mod tests {
                 .iter()
                 .any(|span| span.light_fg == [207, 34, 46] && span.dark_fg == [255, 123, 114])
         );
+    }
+
+    #[cfg(not(feature = "syntaxes"))]
+    #[test]
+    fn headless_fallback_emits_plain_uncolored_span() {
+        let lines = Highlighter::file("fn main() {}\n\n", Path::new("a.rs"));
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0].len(), 1);
+        assert_eq!(lines[0][0].text, "fn main() {}");
+        assert_eq!(lines[0][0].light_fg, PLAIN_LIGHT_FG);
+        assert_eq!(lines[0][0].dark_fg, PLAIN_DARK_FG);
+        assert!(!lines[0][0].bold);
+        assert!(!lines[0][0].italic);
+        assert!(lines[1].is_empty());
     }
 
     #[test]

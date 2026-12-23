@@ -77,7 +77,9 @@ fn initialize(world: &mut World) {
         rx: events.receiver,
         watch_references: HashMap::new(),
         dirty_watches: false,
+        #[cfg(any(feature = "ui", test))]
         subscriptions: HashMap::new(),
+        #[cfg(any(feature = "ui", test))]
         subscription_owners: HashMap::new(),
         repo_info_subscriptions: HashMap::new(),
         repo_info_owners: HashMap::new(),
@@ -122,12 +124,14 @@ impl WatchDirty<'_> {
     }
 }
 
+#[cfg(any(feature = "ui", test))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum GitSubscriptionKind {
     Page,
     File,
 }
 
+#[cfg(any(feature = "ui", test))]
 struct GitSubscription {
     kind: GitSubscriptionKind,
     path: PathBuf,
@@ -142,7 +146,9 @@ pub(super) struct GitWatch {
     rx: mpsc::Receiver<GitWatchBatch>,
     watch_references: HashMap<GitWatchTarget, usize>,
     dirty_watches: bool,
+    #[cfg(any(feature = "ui", test))]
     subscriptions: HashMap<Entity, GitSubscription>,
+    #[cfg(any(feature = "ui", test))]
     subscription_owners: HashMap<GitWatchTarget, HashSet<Entity>>,
     repo_info_subscriptions: HashMap<PathBuf, Vec<GitWatchTarget>>,
     repo_info_owners: HashMap<GitWatchTarget, HashSet<PathBuf>>,
@@ -152,11 +158,13 @@ pub(super) struct GitWatch {
 
 #[derive(Default)]
 struct GitWatchOwners {
+    #[cfg(any(feature = "ui", test))]
     entities: HashSet<Entity>,
     repo_info: HashSet<PathBuf>,
 }
 
 impl GitWatch {
+    #[cfg(feature = "ui")]
     fn has_page_subscription(&self, entity: Entity, path: &Path) -> bool {
         let path = PathIdentity::lexical(path);
         self.subscriptions.get(&entity).is_some_and(|subscription| {
@@ -180,6 +188,7 @@ impl GitWatch {
             .collect()
     }
 
+    #[cfg(any(feature = "ui", test))]
     fn subscribe(
         &mut self,
         entity: Entity,
@@ -223,6 +232,7 @@ impl GitWatch {
         Ok(repo_root)
     }
 
+    #[cfg(any(feature = "ui", test))]
     pub(super) fn subscribe_file(
         &mut self,
         entity: Entity,
@@ -232,6 +242,7 @@ impl GitWatch {
         self.subscribe(entity, path, GitSubscriptionKind::File, prepared)
     }
 
+    #[cfg(any(feature = "ui", test))]
     pub(super) fn subscribe_page(
         &mut self,
         entity: Entity,
@@ -241,6 +252,7 @@ impl GitWatch {
         self.subscribe(entity, path, GitSubscriptionKind::Page, prepared)
     }
 
+    #[cfg(feature = "ui")]
     pub(super) fn take_page_subscription(
         &mut self,
         entity: Entity,
@@ -276,6 +288,7 @@ impl GitWatch {
         self.subscribe_file(entity, path, prepared)
     }
 
+    #[cfg(any(feature = "ui", test))]
     pub(super) fn release_subscription(&mut self, entity: Entity) {
         let Some(subscription) = self.subscriptions.remove(&entity) else {
             return;
@@ -288,20 +301,22 @@ impl GitWatch {
         }
     }
 
-    fn retry_due(&self, now: Instant) -> bool {
-        self.subscriptions
-            .values()
-            .any(|subscription| !subscription.complete && now >= subscription.retry_at)
-    }
-
     fn next_retry_at(&self) -> Option<Instant> {
-        self.subscriptions
-            .values()
-            .filter(|subscription| !subscription.complete)
-            .map(|subscription| subscription.retry_at)
-            .min()
+        #[cfg(any(feature = "ui", test))]
+        {
+            self.subscriptions
+                .values()
+                .filter(|subscription| !subscription.complete)
+                .map(|subscription| subscription.retry_at)
+                .min()
+        }
+        #[cfg(not(any(feature = "ui", test)))]
+        {
+            None
+        }
     }
 
+    #[cfg(any(feature = "ui", test))]
     fn retry_subscription(&mut self, entity: Entity, now: Instant) {
         let Some(subscription) = self.subscriptions.get(&entity) else {
             return;
@@ -363,6 +378,7 @@ impl GitWatch {
         }
     }
 
+    #[cfg(any(feature = "ui", test))]
     fn add_subscription_owner(&mut self, entity: Entity, targets: &[GitWatchTarget]) {
         for target in targets {
             self.subscription_owners
@@ -372,6 +388,7 @@ impl GitWatch {
         }
     }
 
+    #[cfg(any(feature = "ui", test))]
     fn remove_subscription_owner(&mut self, entity: Entity, targets: &[GitWatchTarget]) {
         for target in targets {
             if let Some(owners) = self.subscription_owners.get_mut(target) {
@@ -405,6 +422,7 @@ impl GitWatch {
 
     fn matching_owners(&self, changed: &HashSet<PathBuf>) -> GitWatchOwners {
         let mut owners = GitWatchOwners::default();
+        #[cfg(any(feature = "ui", test))]
         for (target, entities) in &self.subscription_owners {
             if changed.iter().any(|path| target.matches(path)) {
                 owners.entities.extend(entities);
@@ -472,7 +490,9 @@ impl GitWatch {
             rx,
             watch_references: HashMap::new(),
             dirty_watches: false,
+            #[cfg(any(feature = "ui", test))]
             subscriptions: HashMap::new(),
+            #[cfg(any(feature = "ui", test))]
             subscription_owners: HashMap::new(),
             repo_info_subscriptions: HashMap::new(),
             repo_info_owners: HashMap::new(),
@@ -481,7 +501,7 @@ impl GitWatch {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "ui"))]
     pub(super) fn has_subscription(&self, entity: Entity) -> bool {
         self.subscriptions.contains_key(&entity)
     }

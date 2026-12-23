@@ -1,4 +1,4 @@
-#![cfg_attr(not(feature = "host"), allow(dead_code))]
+#![cfg_attr(not(feature = "ui"), allow(dead_code))]
 
 use sha2::Digest;
 
@@ -9,11 +9,13 @@ pub use core::{
 };
 #[cfg(feature = "desktop")]
 pub use host::GitPlugin;
+#[cfg(feature = "ui")]
+pub use host::{FileGit, FileGitOps, GitDiffSource};
 #[cfg(feature = "host")]
 pub use host::{
-    FileGit, FileGitOps, GitDiffSource, GitHostPlugin, GitRuntime, GitRuntimeOps, GitTask,
-    RepoInfoCache, RepoInfoCacheMut, RepoInfoLookup, RepositoryProvisionCompleted,
-    RepositoryProvisionOperation, RepositoryProvisionRequest, RepositorySource,
+    GitHostPlugin, GitRuntime, GitRuntimeOps, GitTask, RepoInfoCache, RepoInfoCacheMut,
+    RepoInfoLookup, RepositoryProvisionCompleted, RepositoryProvisionOperation,
+    RepositoryProvisionRequest, RepositorySource,
 };
 #[cfg(feature = "tui")]
 pub use tui::GitTuiPlugin;

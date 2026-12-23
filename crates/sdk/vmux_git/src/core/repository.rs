@@ -9,20 +9,25 @@ use crate::core::worktree::CheckoutInfo;
 use crate::event::{FileGitBranch, FileStatus, GitBranchFileEntry, GitFileStatus, GitPathChange};
 use crate::platform::{GitPlatform, Host};
 
+#[cfg(any(feature = "ui", test))]
 pub(crate) use branch_files::BranchFilesOps;
+#[cfg(feature = "ui")]
 pub(crate) use branch_paths::BranchPathsOps;
 pub(crate) use catalog::GitCatalogPage;
-#[cfg(feature = "host")]
+#[cfg(feature = "ui")]
 pub(crate) use catalog::{BranchFilesCatalog, GitCatalogSnapshot, RepositorySummary};
 pub use operations::RepositoryOperations;
-#[cfg(feature = "host")]
+#[cfg(feature = "ui")]
 pub(crate) use review_diff::DiffSource;
+#[cfg(feature = "ui")]
 pub(crate) use review_index::ContentDiffOps;
 pub use review_window::RepositoryDiffExt;
+#[cfg(any(feature = "ui", test))]
 pub(crate) use review_window::ReviewWindowOps;
 pub use snapshot::RepositorySnapshotExt;
+#[cfg(feature = "ui")]
 pub(crate) use snapshot::RepositorySummaryLoader;
-#[cfg(feature = "host")]
+#[cfg(feature = "ui")]
 pub(crate) use snapshot::RequestPath;
 
 mod branch_diff;

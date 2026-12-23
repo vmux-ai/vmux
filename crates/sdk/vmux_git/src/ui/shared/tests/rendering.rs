@@ -490,7 +490,7 @@ fn growing_an_earlier_file_keeps_the_current_file_in_the_rendered_window() {
     dom.runtime()
         .handle_event("scroll", Event::new(data.into_any(), false), scroll_node);
     dom.render_immediate_to_vec();
-    assert!(dioxus_ssr::render(&dom).contains("source-row-1000"));
+    assert!(dom_contains_text(&dom, "source-row-1000"));
 
     let mut grown = DiffScrollFixture::folding_viewport().unwrap();
     let extra = grown.lines[1..501].to_vec();
@@ -501,7 +501,48 @@ fn growing_an_earlier_file_keeps_the_current_file_in_the_rendered_window() {
         .in_scope(ScopeId::ROOT, || viewport.set(Some(grown)));
     dom.render_immediate_to_vec();
 
-    assert!(dioxus_ssr::render(&dom).contains("source-row-1000"));
+    assert!(dom_contains_text(&dom, "source-row-1000"));
+}
+
+fn dom_contains_text(dom: &VirtualDom, target: &str) -> bool {
+    let Some(scope) = dom.get_scope(ScopeId::ROOT) else {
+        return false;
+    };
+    vnode_contains_text(dom, scope.root_node(), target)
+}
+
+fn vnode_contains_text(dom: &VirtualDom, node: &dioxus::core::VNode, target: &str) -> bool {
+    for root in node.template.roots {
+        if template_node_contains_text(root, target) {
+            return true;
+        }
+    }
+    for (index, dynamic) in node.dynamic_nodes.iter().enumerate() {
+        let matched = match dynamic {
+            dioxus::core::DynamicNode::Text(text) => text.value.contains(target),
+            dioxus::core::DynamicNode::Component(component) => component
+                .mounted_scope(index, node, dom)
+                .is_some_and(|scope| vnode_contains_text(dom, scope.root_node(), target)),
+            dioxus::core::DynamicNode::Fragment(children) => children
+                .iter()
+                .any(|child| vnode_contains_text(dom, child, target)),
+            dioxus::core::DynamicNode::Placeholder(_) => false,
+        };
+        if matched {
+            return true;
+        }
+    }
+    false
+}
+
+fn template_node_contains_text(node: &dioxus::core::TemplateNode, target: &str) -> bool {
+    match node {
+        dioxus::core::TemplateNode::Text { text } => text.contains(target),
+        dioxus::core::TemplateNode::Element { children, .. } => children
+            .iter()
+            .any(|child| template_node_contains_text(child, target)),
+        _ => false,
+    }
 }
 
 #[test]
