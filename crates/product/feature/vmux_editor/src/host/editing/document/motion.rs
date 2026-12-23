@@ -1,9 +1,30 @@
+use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 
-use super::Intent;
-use crate::edit::core::EditCoreItem;
+use super::{
+    CLOSE_FIND, EditApply, NONE, PER_CARET, PRESERVES_VERTICAL, PREVIEW_ALLOWED, RENDER_CURSOR,
+};
 use crate::edit::ex::ExRange;
 use crate::edit::{EditMode, Motion};
+
+pub(super) struct MotionPlugin;
+
+impl Plugin for MotionPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_observer(on_move)
+            .add_observer(on_select)
+            .add_observer(on_mode)
+            .add_observer(on_undo)
+            .add_observer(on_redo)
+            .add_observer(on_undo_time)
+            .add_observer(on_search)
+            .add_observer(on_search_word)
+            .add_observer(on_clear_search_highlight)
+            .add_observer(on_substitute)
+            .add_observer(on_delete_lines)
+            .add_observer(on_yank_lines);
+    }
+}
 
 #[derive(EntityEvent, Clone)]
 pub(in crate::host::editing) struct MoveRequest {
@@ -11,26 +32,6 @@ pub(in crate::host::editing) struct MoveRequest {
     pub(in crate::host::editing) entity: Entity,
     pub(in crate::host::editing) document: Option<uuid::Uuid>,
     pub(in crate::host::editing) motion: Motion,
-}
-
-impl Intent for MoveRequest {
-    fn preserves_vertical(&self) -> bool {
-        matches!(
-            self.motion,
-            Motion::Up | Motion::Down | Motion::PageUp | Motion::PageDown
-        )
-    }
-    const PER_CARET: bool = true;
-    const PREVIEW_ALLOWED: bool = true;
-    fn document(&self) -> Option<uuid::Uuid> {
-        self.document
-    }
-    fn applied(
-        &self,
-        core: &mut EditCoreItem<'_, '_>,
-    ) -> (bool, Option<crate::edit::RegisterValue>) {
-        core.move_caret(self.motion)
-    }
 }
 
 #[derive(EntityEvent, Clone)]
@@ -41,46 +42,12 @@ pub(in crate::host::editing) struct SelectRequest {
     pub(in crate::host::editing) motion: Motion,
 }
 
-impl Intent for SelectRequest {
-    fn preserves_vertical(&self) -> bool {
-        matches!(
-            self.motion,
-            Motion::Up | Motion::Down | Motion::PageUp | Motion::PageDown
-        )
-    }
-    const PER_CARET: bool = true;
-    const PREVIEW_ALLOWED: bool = true;
-    fn document(&self) -> Option<uuid::Uuid> {
-        self.document
-    }
-    fn applied(
-        &self,
-        core: &mut EditCoreItem<'_, '_>,
-    ) -> (bool, Option<crate::edit::RegisterValue>) {
-        core.select_caret(self.motion)
-    }
-}
-
 #[derive(EntityEvent, Clone)]
 pub(in crate::host::editing) struct ModeRequest {
     #[event_target]
     pub(in crate::host::editing) entity: Entity,
     pub(in crate::host::editing) document: Option<uuid::Uuid>,
     pub(in crate::host::editing) mode: EditMode,
-}
-
-impl Intent for ModeRequest {
-    const PER_CARET: bool = false;
-    const PREVIEW_ALLOWED: bool = true;
-    fn document(&self) -> Option<uuid::Uuid> {
-        self.document
-    }
-    fn applied(
-        &self,
-        core: &mut EditCoreItem<'_, '_>,
-    ) -> (bool, Option<crate::edit::RegisterValue>) {
-        core.set_mode(self.mode)
-    }
 }
 
 #[derive(EntityEvent, Clone)]
@@ -90,39 +57,11 @@ pub(in crate::host::editing) struct UndoRequest {
     pub(in crate::host::editing) document: Option<uuid::Uuid>,
 }
 
-impl Intent for UndoRequest {
-    const PER_CARET: bool = false;
-    const PREVIEW_ALLOWED: bool = false;
-    fn document(&self) -> Option<uuid::Uuid> {
-        self.document
-    }
-    fn applied(
-        &self,
-        core: &mut EditCoreItem<'_, '_>,
-    ) -> (bool, Option<crate::edit::RegisterValue>) {
-        core.undo()
-    }
-}
-
 #[derive(EntityEvent, Clone)]
 pub(in crate::host::editing) struct RedoRequest {
     #[event_target]
     pub(in crate::host::editing) entity: Entity,
     pub(in crate::host::editing) document: Option<uuid::Uuid>,
-}
-
-impl Intent for RedoRequest {
-    const PER_CARET: bool = false;
-    const PREVIEW_ALLOWED: bool = false;
-    fn document(&self) -> Option<uuid::Uuid> {
-        self.document
-    }
-    fn applied(
-        &self,
-        core: &mut EditCoreItem<'_, '_>,
-    ) -> (bool, Option<crate::edit::RegisterValue>) {
-        core.redo()
-    }
 }
 
 #[derive(EntityEvent, Clone)]
@@ -134,20 +73,6 @@ pub(in crate::host::editing) struct UndoTimeRequest {
     pub(in crate::host::editing) count: usize,
 }
 
-impl Intent for UndoTimeRequest {
-    const PER_CARET: bool = false;
-    const PREVIEW_ALLOWED: bool = false;
-    fn document(&self) -> Option<uuid::Uuid> {
-        self.document
-    }
-    fn applied(
-        &self,
-        core: &mut EditCoreItem<'_, '_>,
-    ) -> (bool, Option<crate::edit::RegisterValue>) {
-        core.undo_time(self.forward, self.count)
-    }
-}
-
 #[derive(EntityEvent, Clone)]
 pub(in crate::host::editing) struct SearchRequest {
     #[event_target]
@@ -155,21 +80,6 @@ pub(in crate::host::editing) struct SearchRequest {
     pub(in crate::host::editing) document: Option<uuid::Uuid>,
     pub(in crate::host::editing) pattern: String,
     pub(in crate::host::editing) forward: bool,
-}
-
-impl Intent for SearchRequest {
-    const RENDER_CURSOR: bool = true;
-    const PER_CARET: bool = false;
-    const PREVIEW_ALLOWED: bool = true;
-    fn document(&self) -> Option<uuid::Uuid> {
-        self.document
-    }
-    fn applied(
-        &self,
-        core: &mut EditCoreItem<'_, '_>,
-    ) -> (bool, Option<crate::edit::RegisterValue>) {
-        core.set_search(self.pattern.clone(), self.forward)
-    }
 }
 
 #[derive(EntityEvent, Clone)]
@@ -180,42 +90,11 @@ pub(in crate::host::editing) struct SearchWordRequest {
     pub(in crate::host::editing) forward: bool,
 }
 
-impl Intent for SearchWordRequest {
-    const RENDER_CURSOR: bool = true;
-    const PER_CARET: bool = false;
-    const PREVIEW_ALLOWED: bool = true;
-    fn document(&self) -> Option<uuid::Uuid> {
-        self.document
-    }
-    fn applied(
-        &self,
-        core: &mut EditCoreItem<'_, '_>,
-    ) -> (bool, Option<crate::edit::RegisterValue>) {
-        core.search_word(self.forward)
-    }
-}
-
 #[derive(EntityEvent, Clone)]
 pub(in crate::host::editing) struct ClearSearchHighlightRequest {
     #[event_target]
     pub(in crate::host::editing) entity: Entity,
     pub(in crate::host::editing) document: Option<uuid::Uuid>,
-}
-
-impl Intent for ClearSearchHighlightRequest {
-    const CLOSE_FIND: bool = true;
-    const RENDER_CURSOR: bool = true;
-    const PER_CARET: bool = false;
-    const PREVIEW_ALLOWED: bool = true;
-    fn document(&self) -> Option<uuid::Uuid> {
-        self.document
-    }
-    fn applied(
-        &self,
-        core: &mut EditCoreItem<'_, '_>,
-    ) -> (bool, Option<crate::edit::RegisterValue>) {
-        core.clear_search()
-    }
 }
 
 #[derive(EntityEvent, Clone)]
@@ -229,45 +108,12 @@ pub(in crate::host::editing) struct SubstituteRequest {
     pub(in crate::host::editing) all: bool,
 }
 
-impl Intent for SubstituteRequest {
-    const PER_CARET: bool = false;
-    const PREVIEW_ALLOWED: bool = false;
-    fn document(&self) -> Option<uuid::Uuid> {
-        self.document
-    }
-    fn applied(
-        &self,
-        core: &mut EditCoreItem<'_, '_>,
-    ) -> (bool, Option<crate::edit::RegisterValue>) {
-        core.substitution(
-            self.range,
-            self.pattern.clone(),
-            self.replacement.clone(),
-            self.all,
-        )
-    }
-}
-
 #[derive(EntityEvent, Clone)]
 pub(in crate::host::editing) struct DeleteLinesRequest {
     #[event_target]
     pub(in crate::host::editing) entity: Entity,
     pub(in crate::host::editing) document: Option<uuid::Uuid>,
     pub(in crate::host::editing) range: ExRange,
-}
-
-impl Intent for DeleteLinesRequest {
-    const PER_CARET: bool = false;
-    const PREVIEW_ALLOWED: bool = false;
-    fn document(&self) -> Option<uuid::Uuid> {
-        self.document
-    }
-    fn applied(
-        &self,
-        core: &mut EditCoreItem<'_, '_>,
-    ) -> (bool, Option<crate::edit::RegisterValue>) {
-        core.delete_lines(self.range)
-    }
 }
 
 #[derive(EntityEvent, Clone)]
@@ -278,16 +124,135 @@ pub(in crate::host::editing) struct YankLinesRequest {
     pub(in crate::host::editing) range: ExRange,
 }
 
-impl Intent for YankLinesRequest {
-    const PER_CARET: bool = false;
-    const PREVIEW_ALLOWED: bool = true;
-    fn document(&self) -> Option<uuid::Uuid> {
-        self.document
-    }
-    fn applied(
-        &self,
-        core: &mut EditCoreItem<'_, '_>,
-    ) -> (bool, Option<crate::edit::RegisterValue>) {
-        core.yank_lines(self.range)
-    }
+fn on_move(trigger: On<MoveRequest>, mut apply: EditApply) {
+    let event = trigger.event();
+    let vertical = if matches!(
+        event.motion,
+        Motion::Up | Motion::Down | Motion::PageUp | Motion::PageDown
+    ) {
+        PRESERVES_VERTICAL
+    } else {
+        NONE
+    };
+    apply.apply(
+        trigger.event_target(),
+        event.document,
+        PER_CARET | PREVIEW_ALLOWED | vertical,
+        None,
+        |core| core.move_caret(event.motion),
+    );
+}
+
+fn on_select(trigger: On<SelectRequest>, mut apply: EditApply) {
+    let event = trigger.event();
+    let vertical = if matches!(
+        event.motion,
+        Motion::Up | Motion::Down | Motion::PageUp | Motion::PageDown
+    ) {
+        PRESERVES_VERTICAL
+    } else {
+        NONE
+    };
+    apply.apply(
+        trigger.event_target(),
+        event.document,
+        PER_CARET | PREVIEW_ALLOWED | vertical,
+        None,
+        |core| core.select_caret(event.motion),
+    );
+}
+
+fn on_mode(trigger: On<ModeRequest>, mut apply: EditApply) {
+    let event = trigger.event();
+    apply.apply(
+        trigger.event_target(),
+        event.document,
+        PREVIEW_ALLOWED,
+        None,
+        |core| core.set_mode(event.mode),
+    );
+}
+
+fn on_undo(trigger: On<UndoRequest>, mut apply: EditApply) {
+    let event = trigger.event();
+    apply.apply(trigger.event_target(), event.document, NONE, None, |core| {
+        core.undo()
+    });
+}
+
+fn on_redo(trigger: On<RedoRequest>, mut apply: EditApply) {
+    let event = trigger.event();
+    apply.apply(trigger.event_target(), event.document, NONE, None, |core| {
+        core.redo()
+    });
+}
+
+fn on_undo_time(trigger: On<UndoTimeRequest>, mut apply: EditApply) {
+    let event = trigger.event();
+    apply.apply(trigger.event_target(), event.document, NONE, None, |core| {
+        core.undo_time(event.forward, event.count)
+    });
+}
+
+fn on_search(trigger: On<SearchRequest>, mut apply: EditApply) {
+    let event = trigger.event();
+    apply.apply(
+        trigger.event_target(),
+        event.document,
+        PREVIEW_ALLOWED | RENDER_CURSOR,
+        None,
+        |core| core.set_search(event.pattern.clone(), event.forward),
+    );
+}
+
+fn on_search_word(trigger: On<SearchWordRequest>, mut apply: EditApply) {
+    let event = trigger.event();
+    apply.apply(
+        trigger.event_target(),
+        event.document,
+        PREVIEW_ALLOWED | RENDER_CURSOR,
+        None,
+        |core| core.search_word(event.forward),
+    );
+}
+
+fn on_clear_search_highlight(trigger: On<ClearSearchHighlightRequest>, mut apply: EditApply) {
+    let event = trigger.event();
+    apply.apply(
+        trigger.event_target(),
+        event.document,
+        PREVIEW_ALLOWED | RENDER_CURSOR | CLOSE_FIND,
+        None,
+        |core| core.clear_search(),
+    );
+}
+
+fn on_substitute(trigger: On<SubstituteRequest>, mut apply: EditApply) {
+    let event = trigger.event();
+    apply.apply(trigger.event_target(), event.document, NONE, None, |core| {
+        core.substitution(
+            event.range,
+            event.pattern.clone(),
+            event.replacement.clone(),
+            event.all,
+        )
+    });
+}
+
+fn on_delete_lines(trigger: On<DeleteLinesRequest>, mut apply: EditApply) {
+    let event = trigger.event();
+    apply.apply(trigger.event_target(), event.document, NONE, None, |core| {
+        core.delete_lines(event.range)
+    });
+}
+
+fn on_yank_lines(trigger: On<YankLinesRequest>, mut apply: EditApply) {
+    let event = trigger.event();
+    apply.apply(
+        trigger.event_target(),
+        event.document,
+        PREVIEW_ALLOWED,
+        None,
+        |core| core.yank_lines(event.range),
+    );
 }

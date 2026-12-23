@@ -17,7 +17,6 @@ crates/product/feature/vmux_acp/src/platform.rs::AcpPlatform
 crates/product/feature/vmux_acp/src/service/task.rs::JoinedOutput
 crates/product/feature/vmux_command/src/core/definition.rs::CommandBinding
 crates/product/feature/vmux_container/src/platform.rs::ContainerPlatform
-crates/product/feature/vmux_editor/src/host/editing/document.rs::Intent
 crates/product/feature/vmux_editor/src/host/editing/input/syntax.rs::SyntaxInput
 crates/product/feature/vmux_editor/src/host/keymap.rs::Keymap
 crates/product/feature/vmux_editor/src/platform.rs::EditorPlatform
