@@ -1,7 +1,54 @@
+use std::fmt;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 
 use crate::platform::{ArtifactPlatform, Host};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ArchiveError {
+    Io(String),
+    InvalidInputFile,
+    InvalidZipHeader,
+    UnsafePath(String),
+    MissingLinkTarget(String),
+    UnsupportedEntryType,
+    TooManyEntries { max_entries: usize },
+    SizeLimitExceeded { max_bytes: u64 },
+    Zip(String),
+    Platform(String),
+}
+
+impl fmt::Display for ArchiveError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(detail) | Self::Zip(detail) | Self::Platform(detail) => {
+                formatter.write_str(detail)
+            }
+            Self::InvalidInputFile => formatter.write_str("archive input must be a regular file"),
+            Self::InvalidZipHeader => formatter.write_str("invalid ZIP central directory entry"),
+            Self::UnsafePath(path) => write!(formatter, "unsafe archive path: {path}"),
+            Self::MissingLinkTarget(path) => write!(formatter, "tar link has no target: {path}"),
+            Self::UnsupportedEntryType => formatter.write_str("unsupported tar entry type"),
+            Self::TooManyEntries { max_entries } => {
+                write!(
+                    formatter,
+                    "archive contains more than {max_entries} entries"
+                )
+            }
+            Self::SizeLimitExceeded { max_bytes } => {
+                write!(formatter, "archive expands beyond {max_bytes} bytes")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ArchiveError {}
+
+impl From<std::io::Error> for ArchiveError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error.to_string())
+    }
+}
 
 struct ZipEntryMode(Option<u32>);
 
@@ -10,19 +57,15 @@ impl ZipEntryMode {
         headers: &mut std::fs::File,
         offset: u64,
         standard: Option<u32>,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, ArchiveError> {
         if standard.is_some() {
             return Ok(Self(standard));
         }
-        headers
-            .seek(SeekFrom::Start(offset))
-            .map_err(|error| error.to_string())?;
+        headers.seek(SeekFrom::Start(offset))?;
         let mut header = [0u8; 46];
-        headers
-            .read_exact(&mut header)
-            .map_err(|error| error.to_string())?;
+        headers.read_exact(&mut header)?;
         if &header[..4] != b"PK\x01\x02" {
-            return Err("invalid ZIP central directory entry".to_string());
+            return Err(ArchiveError::InvalidZipHeader);
         }
         if header[5] != 19 {
             return Ok(Self(None));
@@ -48,18 +91,18 @@ pub enum ArchiveKind {
 struct ArchivePath(PathBuf);
 
 impl ArchivePath {
-    fn parse(path: &Path) -> Result<Self, String> {
+    fn parse(path: &Path) -> Result<Self, ArchiveError> {
         Self::parse_optional(path)?
-            .ok_or_else(|| format!("unsafe archive path: {}", path.display()))
+            .ok_or_else(|| ArchiveError::UnsafePath(path.display().to_string()))
     }
 
-    fn parse_optional(path: &Path) -> Result<Option<Self>, String> {
+    fn parse_optional(path: &Path) -> Result<Option<Self>, ArchiveError> {
         let mut relative = PathBuf::new();
         for component in path.components() {
             match component {
                 Component::Normal(component) => relative.push(component),
                 Component::CurDir => {}
-                _ => return Err(format!("unsafe archive path: {}", path.display())),
+                _ => return Err(ArchiveError::UnsafePath(path.display().to_string())),
             }
         }
         if relative.as_os_str().is_empty() {
@@ -85,7 +128,7 @@ struct TarLink {
 }
 
 impl TarLink {
-    fn new(kind: TarLinkKind, output: PathBuf, target: &Path) -> Result<Self, String> {
+    fn new(kind: TarLinkKind, output: PathBuf, target: &Path) -> Result<Self, ArchiveError> {
         Ok(Self {
             kind,
             output,
@@ -93,25 +136,70 @@ impl TarLink {
         })
     }
 
-    fn create(self, destination: &Path) -> Result<(), String> {
+    fn create(self, destination: &Path) -> Result<(), ArchiveError> {
         if let Some(parent) = self.output.parent() {
-            std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+            std::fs::create_dir_all(parent)?;
         }
         match self.kind {
-            TarLinkKind::Symbolic => Host::create_archive_symlink(&self.target.0, &self.output),
-            TarLinkKind::Hard => std::fs::hard_link(self.target.join(destination), self.output)
-                .map_err(|error| error.to_string()),
+            TarLinkKind::Symbolic => Host::create_archive_symlink(&self.target.0, &self.output)
+                .map_err(ArchiveError::Platform),
+            TarLinkKind::Hard => {
+                std::fs::hard_link(self.target.join(destination), self.output)?;
+                Ok(())
+            }
         }
     }
 }
 
-struct ExpandedSize;
+#[derive(Clone, Copy)]
+struct ExpandedSize {
+    written: u64,
+    limit: u64,
+}
 
 impl ExpandedSize {
     const MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
-    fn copy(reader: impl Read, writer: impl Write) -> Result<(), String> {
-        Self::copy_bounded(reader, writer, Self::MAX_BYTES, Self::MAX_BYTES).map(|_| ())
+    fn new(limit: u64) -> Self {
+        Self { written: 0, limit }
+    }
+
+    fn copy_entry(
+        self,
+        reader: impl Read,
+        output: &Path,
+        declared: u64,
+    ) -> Result<Self, ArchiveError> {
+        let max_bytes = self.limit;
+        if self
+            .written
+            .checked_add(declared)
+            .is_none_or(|total| total > max_bytes)
+        {
+            return Err(ArchiveError::SizeLimitExceeded { max_bytes });
+        }
+        let remaining = max_bytes - self.written;
+        if let Some(parent) = output.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut output_file = std::fs::File::create(output)?;
+        let written = match Self::copy_bounded(reader, &mut output_file, remaining, max_bytes) {
+            Ok(written) => written,
+            Err(error) => {
+                drop(output_file);
+                let _ = std::fs::remove_file(output);
+                return Err(error);
+            }
+        };
+        let written = self
+            .written
+            .checked_add(written)
+            .filter(|total| *total <= max_bytes)
+            .ok_or(ArchiveError::SizeLimitExceeded { max_bytes })?;
+        Ok(Self {
+            written,
+            limit: max_bytes,
+        })
     }
 
     fn copy_bounded(
@@ -119,14 +207,13 @@ impl ExpandedSize {
         mut writer: impl Write,
         remaining: u64,
         max_bytes: u64,
-    ) -> Result<u64, String> {
+    ) -> Result<u64, ArchiveError> {
         let mut limited = reader.by_ref().take(remaining.saturating_add(1));
-        let written =
-            std::io::copy(&mut limited, &mut writer).map_err(|error| error.to_string())?;
+        let written = std::io::copy(&mut limited, &mut writer)?;
         if written > remaining {
-            return Err(format!("archive expands beyond {max_bytes} bytes"));
+            return Err(ArchiveError::SizeLimitExceeded { max_bytes });
         }
-        writer.flush().map_err(|error| error.to_string())?;
+        writer.flush()?;
         Ok(written)
     }
 }
@@ -147,83 +234,75 @@ impl ArchiveKind {
         }
     }
 
-    fn open_regular_file(path: &Path) -> Result<std::fs::File, String> {
-        let pre_meta = std::fs::symlink_metadata(path).map_err(|error| error.to_string())?;
+    fn open_regular_file(path: &Path) -> Result<std::fs::File, ArchiveError> {
+        let pre_meta = std::fs::symlink_metadata(path)?;
         if !Host::is_regular_non_reparse(&pre_meta) {
-            return Err("archive input must be a regular file".to_string());
+            return Err(ArchiveError::InvalidInputFile);
         }
         let mut options = std::fs::OpenOptions::new();
         options.read(true);
         Host::apply_regular_read_flags(&mut options);
-        let file = options.open(path).map_err(|error| error.to_string())?;
-        let opened_meta = file.metadata().map_err(|error| error.to_string())?;
+        let file = options.open(path)?;
+        let opened_meta = file.metadata()?;
         if !Host::is_regular_non_reparse(&opened_meta) {
-            return Err("archive input must be a regular file".to_string());
+            return Err(ArchiveError::InvalidInputFile);
         }
         Ok(file)
     }
 
-    pub fn extract(self, file: &Path, destination: &Path, single_name: &str) -> Result<(), String> {
-        std::fs::create_dir_all(destination).map_err(|error| error.to_string())?;
+    pub fn extract(
+        self,
+        file: &Path,
+        destination: &Path,
+        single_name: &str,
+    ) -> Result<(), ArchiveError> {
+        std::fs::create_dir_all(destination)?;
         match self {
-            Self::Gz => {
-                let relative = ArchivePath::parse(Path::new(single_name))?;
-                let file = Self::open_regular_file(file)?;
-                let decoder = flate2::read::GzDecoder::new(file);
-                let output = relative.join(destination);
-                if let Some(parent) = output.parent() {
-                    std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+            Self::Gz | Self::Raw => {
+                let output = ArchivePath::parse(Path::new(single_name))?.join(destination);
+                let input = Self::open_regular_file(file)?;
+                let expanded = ExpandedSize::new(ExpandedSize::MAX_BYTES);
+                if self == Self::Gz {
+                    expanded.copy_entry(flate2::read::GzDecoder::new(input), &output, 0)?;
+                } else {
+                    expanded.copy_entry(input, &output, 0)?;
                 }
-                let output = std::fs::File::create(output).map_err(|error| error.to_string())?;
-                ExpandedSize::copy(decoder, output)
+                Ok(())
             }
             Self::TarGz => Self::extract_tar_gz(file, destination),
             Self::Zip => Self::extract_zip(file, destination),
-            Self::Raw => {
-                let relative = ArchivePath::parse(Path::new(single_name))?;
-                let input = Self::open_regular_file(file)?;
-                let output_path = relative.join(destination);
-                if let Some(parent) = output_path.parent() {
-                    std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-                }
-                let output =
-                    std::fs::File::create(output_path).map_err(|error| error.to_string())?;
-                ExpandedSize::copy(input, output)
-            }
         }
     }
 
-    fn extract_tar_gz(file: &Path, destination: &Path) -> Result<(), String> {
+    fn extract_tar_gz(file: &Path, destination: &Path) -> Result<(), ArchiveError> {
         let file = Self::open_regular_file(file)?;
         let decoder = flate2::read::GzDecoder::new(file);
         let mut archive = tar::Archive::new(decoder);
-        let entries = archive.entries().map_err(|error| error.to_string())?;
+        let entries = archive.entries()?;
         let mut entry_count = 0usize;
-        let mut expanded = 0u64;
+        let mut expanded = ExpandedSize::new(ExpandedSize::MAX_BYTES);
         let mut links = Vec::new();
         for entry in entries {
             entry_count += 1;
             if entry_count > Self::MAX_ENTRIES {
-                return Err(format!(
-                    "archive contains more than {} entries",
-                    Self::MAX_ENTRIES
-                ));
+                return Err(ArchiveError::TooManyEntries {
+                    max_entries: Self::MAX_ENTRIES,
+                });
             }
-            let mut entry = entry.map_err(|error| error.to_string())?;
-            let path = entry.path().map_err(|error| error.to_string())?;
+            let mut entry = entry?;
+            let path = entry.path()?;
             let kind = entry.header().entry_type();
             let Some(relative) = ArchivePath::parse_optional(&path)? else {
                 if kind.is_dir() {
                     continue;
                 }
-                return Err(format!("unsafe archive path: {}", path.display()));
+                return Err(ArchiveError::UnsafePath(path.display().to_string()));
             };
             let output = relative.join(destination);
             if kind.is_symlink() || kind.is_hard_link() {
                 let target = entry
-                    .link_name()
-                    .map_err(|error| error.to_string())?
-                    .ok_or_else(|| format!("tar link has no target: {}", path.display()))?;
+                    .link_name()?
+                    .ok_or_else(|| ArchiveError::MissingLinkTarget(path.display().to_string()))?;
                 let link_kind = if kind.is_symlink() {
                     TarLinkKind::Symbolic
                 } else {
@@ -233,50 +312,17 @@ impl ArchiveKind {
                 continue;
             }
             if kind.is_dir() {
-                std::fs::create_dir_all(&output).map_err(|error| error.to_string())?;
+                std::fs::create_dir_all(&output)?;
                 continue;
             }
             if !kind.is_file() {
-                return Err("unsupported tar entry type".to_string());
+                return Err(ArchiveError::UnsupportedEntryType);
             }
             let size = entry.size();
-            if expanded
-                .checked_add(size)
-                .is_none_or(|total| total > ExpandedSize::MAX_BYTES)
-            {
-                return Err(format!(
-                    "archive expands beyond {} bytes",
-                    ExpandedSize::MAX_BYTES
-                ));
-            }
-            let remaining = ExpandedSize::MAX_BYTES - expanded;
-            if let Some(parent) = output.parent() {
-                std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-            }
             let mode = entry.header().mode().ok();
-            let mut output_file =
-                std::fs::File::create(&output).map_err(|error| error.to_string())?;
-            let written = match ExpandedSize::copy_bounded(
-                &mut entry,
-                &mut output_file,
-                remaining,
-                ExpandedSize::MAX_BYTES,
-            ) {
-                Ok(written) => written,
-                Err(error) => {
-                    drop(output_file);
-                    let _ = std::fs::remove_file(&output);
-                    return Err(error);
-                }
-            };
-            expanded = expanded
-                .checked_add(written)
-                .filter(|total| *total <= ExpandedSize::MAX_BYTES)
-                .ok_or_else(|| {
-                    format!("archive expands beyond {} bytes", ExpandedSize::MAX_BYTES)
-                })?;
+            expanded = expanded.copy_entry(&mut entry, &output, size)?;
             if let Some(mode) = mode {
-                Host::set_archive_mode(&output, mode)?;
+                Host::set_archive_mode(&output, mode).map_err(ArchiveError::Platform)?;
             }
         }
         for link in links {
@@ -285,32 +331,38 @@ impl ArchiveKind {
         Ok(())
     }
 
-    fn extract_zip(file: &Path, destination: &Path) -> Result<(), String> {
+    fn extract_zip(file: &Path, destination: &Path) -> Result<(), ArchiveError> {
         Self::extract_zip_bounded(file, destination, ExpandedSize::MAX_BYTES)
     }
 
-    fn extract_zip_bounded(file: &Path, destination: &Path, max_bytes: u64) -> Result<(), String> {
+    fn extract_zip_bounded(
+        file: &Path,
+        destination: &Path,
+        max_bytes: u64,
+    ) -> Result<(), ArchiveError> {
         let mut headers = Self::open_regular_file(file)?;
         let file = Self::open_regular_file(file)?;
-        Host::verify_same_file(&headers, &file)?;
-        let mut archive = zip::ZipArchive::new(file).map_err(|error| error.to_string())?;
+        Host::verify_same_file(&headers, &file).map_err(ArchiveError::Platform)?;
+        let mut archive =
+            zip::ZipArchive::new(file).map_err(|error| ArchiveError::Zip(error.to_string()))?;
         if archive.len() > Self::MAX_ENTRIES {
-            return Err(format!(
-                "archive contains more than {} entries",
-                Self::MAX_ENTRIES
-            ));
+            return Err(ArchiveError::TooManyEntries {
+                max_entries: Self::MAX_ENTRIES,
+            });
         }
-        let mut expanded = 0u64;
+        let mut expanded = ExpandedSize::new(max_bytes);
         for index in 0..archive.len() {
-            let mut entry = archive.by_index(index).map_err(|error| error.to_string())?;
+            let mut entry = archive
+                .by_index(index)
+                .map_err(|error| ArchiveError::Zip(error.to_string()))?;
             let enclosed = entry
                 .enclosed_name()
-                .ok_or_else(|| format!("unsafe archive path: {}", entry.name()))?;
+                .ok_or_else(|| ArchiveError::UnsafePath(entry.name().to_string()))?;
             let Some(relative) = ArchivePath::parse_optional(&enclosed)? else {
                 if entry.is_dir() {
                     continue;
                 }
-                return Err(format!("unsafe archive path: {}", entry.name()));
+                return Err(ArchiveError::UnsafePath(entry.name().to_string()));
             };
             let output = relative.join(destination);
             let mode = ZipEntryMode::read(
@@ -322,40 +374,13 @@ impl ArchiveKind {
                 continue;
             }
             if entry.is_dir() {
-                std::fs::create_dir_all(&output).map_err(|error| error.to_string())?;
+                std::fs::create_dir_all(&output)?;
                 continue;
             }
-            if expanded
-                .checked_add(entry.size())
-                .is_none_or(|total| total > max_bytes)
-            {
-                return Err(format!("archive expands beyond {max_bytes} bytes"));
-            }
-            let remaining = max_bytes - expanded;
-            if let Some(parent) = output.parent() {
-                std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-            }
-            let mut output_file =
-                std::fs::File::create(&output).map_err(|error| error.to_string())?;
-            let written = match ExpandedSize::copy_bounded(
-                &mut entry,
-                &mut output_file,
-                remaining,
-                max_bytes,
-            ) {
-                Ok(written) => written,
-                Err(error) => {
-                    drop(output_file);
-                    let _ = std::fs::remove_file(&output);
-                    return Err(error);
-                }
-            };
-            expanded = expanded
-                .checked_add(written)
-                .filter(|total| *total <= max_bytes)
-                .ok_or_else(|| format!("archive expands beyond {max_bytes} bytes"))?;
+            let size = entry.size();
+            expanded = expanded.copy_entry(&mut entry, &output, size)?;
             if let Some(mode) = mode.0 {
-                Host::set_archive_mode(&output, mode)?;
+                Host::set_archive_mode(&output, mode).map_err(ArchiveError::Platform)?;
             }
         }
         Ok(())
@@ -640,7 +665,10 @@ mod tests {
 
         let dest = tmp.path().join("out");
         let err = ArchiveKind::extract_zip_bounded(&zip_path, &dest, 16).unwrap_err();
-        assert!(err.contains("16 bytes"), "unexpected error: {err}");
+        assert!(
+            err.to_string().contains("16 bytes"),
+            "unexpected error: {err}"
+        );
         assert!(!dest.join("bomb.txt").exists());
     }
 

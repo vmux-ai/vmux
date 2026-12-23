@@ -33,6 +33,27 @@ pub fn translate_humanized(id: &str) -> String {
     FluentCatalog(id).humanize()
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CatalogError {
+    InvalidFluentSource(String),
+    ResourceConflict(String),
+}
+
+impl fmt::Display for CatalogError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidFluentSource(detail) => {
+                write!(f, "invalid Fluent catalog source: {detail}")
+            }
+            Self::ResourceConflict(detail) => {
+                write!(f, "Fluent catalog resource conflict: {detail}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for CatalogError {}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Locale(String);
 
@@ -94,7 +115,7 @@ impl Locale {
         OverrideDir(dir).load(self);
     }
 
-    pub fn register_catalog(&self, source: &str) -> Result<(), String> {
+    pub fn register_catalog(&self, source: &str) -> Result<(), CatalogError> {
         let bundle = FluentCatalog(&self.0).build_bundle(Some(source))?;
         let state = CatalogState::global();
         let ext_gen = state.insert_external(&self.0, source);

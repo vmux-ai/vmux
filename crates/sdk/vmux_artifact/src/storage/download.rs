@@ -1,14 +1,100 @@
+use std::fmt;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
-use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
+use vmux_http::client::{
+    HttpClient, HttpClientConfig, HttpClientError, HttpClientRequest, RedirectPolicy,
+};
 
-use crate::package_path::Sha256Digest;
+use crate::package_path::{PackagePathError, Sha256Digest};
 
 pub const PACKAGE_MAX_BYTES: u64 = 512 * 1024 * 1024;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DownloadError {
+    Canceled,
+    InvalidUrl(String),
+    UntrustedUrl,
+    Http(String),
+    HttpStatus(u16),
+    SizeOverflow,
+    SizeLimitExceeded { max_bytes: u64 },
+    InvalidUtf8(String),
+    ChecksumNotFound(String),
+    InvalidChecksum(PackagePathError),
+    ChecksumMismatch { expected: String, actual: String },
+    Io(String),
+}
+
+impl fmt::Display for DownloadError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Canceled => formatter.write_str("download canceled"),
+            Self::InvalidUrl(detail)
+            | Self::Http(detail)
+            | Self::InvalidUtf8(detail)
+            | Self::Io(detail) => formatter.write_str(detail),
+            Self::UntrustedUrl => formatter.write_str("download URL must use HTTPS"),
+            Self::HttpStatus(status) => write!(formatter, "http {status}"),
+            Self::SizeOverflow => formatter.write_str("download size overflow"),
+            Self::SizeLimitExceeded { max_bytes } => {
+                write!(formatter, "download exceeds {max_bytes} bytes")
+            }
+            Self::ChecksumNotFound(filename) => {
+                write!(formatter, "checksum not found for {filename}")
+            }
+            Self::InvalidChecksum(error) => error.fmt(formatter),
+            Self::ChecksumMismatch { expected, actual } => {
+                write!(
+                    formatter,
+                    "SHA-256 mismatch: expected {expected}, got {actual}"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for DownloadError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::InvalidChecksum(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<PackagePathError> for DownloadError {
+    fn from(error: PackagePathError) -> Self {
+        Self::InvalidChecksum(error)
+    }
+}
+
+impl From<std::io::Error> for DownloadError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error.to_string())
+    }
+}
+
+impl From<HttpClientError> for DownloadError {
+    fn from(error: HttpClientError) -> Self {
+        Self::Http(error.to_string())
+    }
+}
+
+impl From<std::str::Utf8Error> for DownloadError {
+    fn from(error: std::str::Utf8Error) -> Self {
+        Self::InvalidUtf8(error.to_string())
+    }
+}
+
+impl From<url::ParseError> for DownloadError {
+    fn from(error: url::ParseError) -> Self {
+        Self::InvalidUrl(error.to_string())
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RemoteArtifact {
@@ -17,28 +103,23 @@ pub struct RemoteArtifact {
 }
 
 impl Sha256Digest {
-    pub fn from_manifest(url: &str, filename: &str, max_bytes: u64) -> Result<Self, String> {
-        let url = RemoteArtifact::checked_url(url)?;
-        let response = RemoteArtifact::client()?
-            .send(HttpClientRequest::get(url))
-            .map_err(|e| e.to_string())?;
+    pub fn from_manifest(url: &str, filename: &str, max_bytes: u64) -> Result<Self, DownloadError> {
+        let req = HttpClientRequest::get(RemoteArtifact::checked_url(url)?);
+        let response = RemoteArtifact::client()?.send(req)?;
         if !response.status().is_success() {
-            return Err(format!("http {}", response.status()));
+            return Err(DownloadError::HttpStatus(response.status().as_u16()));
         }
         let limit = usize::try_from(max_bytes).unwrap_or(usize::MAX);
-        let bytes = response
-            .read_bounded(limit, "checksum manifest")
-            .map_err(|e| e.to_string())?;
-        let text = std::str::from_utf8(&bytes).map_err(|e| e.to_string())?;
-        for line in text.lines() {
+        let bytes = response.read_bounded(limit, "checksum manifest")?;
+        for line in std::str::from_utf8(&bytes)?.lines() {
             let mut fields = line.split_whitespace();
             if let (Some(digest), Some(name)) = (fields.next(), fields.next())
                 && name.trim_start_matches('*') == filename
             {
-                return Self::parse(digest);
+                return Ok(Self::parse(digest)?);
             }
         }
-        Err(format!("checksum not found for {filename}"))
+        Err(DownloadError::ChecksumNotFound(filename.to_string()))
     }
 }
 
@@ -56,7 +137,7 @@ impl RemoteArtifact {
         max_bytes: u64,
         progress: impl FnMut(u64, Option<u64>),
         is_canceled: impl Fn() -> bool,
-    ) -> Result<(), String> {
+    ) -> Result<(), DownloadError> {
         Self::transfer_to(
             &self.url,
             destination,
@@ -73,7 +154,7 @@ impl RemoteArtifact {
         max_bytes: u64,
         progress: impl FnMut(u64, Option<u64>),
         is_canceled: impl Fn() -> bool,
-    ) -> Result<(), String> {
+    ) -> Result<(), DownloadError> {
         Self::transfer_to(url, destination, max_bytes, None, progress, is_canceled)
     }
 
@@ -84,46 +165,43 @@ impl RemoteArtifact {
         expected_sha256: Option<&Sha256Digest>,
         mut progress: impl FnMut(u64, Option<u64>),
         is_canceled: impl Fn() -> bool,
-    ) -> Result<(), String> {
+    ) -> Result<(), DownloadError> {
         if is_canceled() {
-            return Err("download canceled".into());
+            return Err(DownloadError::Canceled);
         }
         let url = Self::checked_url(url)?;
-        let mut response = Self::client()?
-            .send(HttpClientRequest::get(url))
-            .map_err(|e| e.to_string())?;
+        let mut response = Self::client()?.send(HttpClientRequest::get(url))?;
         if !response.status().is_success() {
-            return Err(format!("http {}", response.status()));
+            return Err(DownloadError::HttpStatus(response.status().as_u16()));
         }
         let total = response.content_length();
         if total.is_some_and(|total| total > max_bytes) {
-            return Err(format!("download exceeds {max_bytes} bytes"));
+            return Err(DownloadError::SizeLimitExceeded { max_bytes });
         }
         let parent = destination
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
             .unwrap_or_else(|| Path::new("."));
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(parent)?;
+        let mut file = tempfile::NamedTempFile::new_in(parent)?;
         let mut buffer = [0u8; 8192];
         let mut downloaded = 0u64;
         let mut hasher = expected_sha256.map(|_| Sha256::new());
         loop {
             if is_canceled() {
-                return Err("download canceled".into());
+                return Err(DownloadError::Canceled);
             }
-            let count = response.read(&mut buffer).map_err(|e| e.to_string())?;
+            let count = response.read(&mut buffer)?;
             if count == 0 {
                 break;
             }
             downloaded = downloaded
                 .checked_add(count as u64)
-                .ok_or_else(|| "download size overflow".to_string())?;
+                .ok_or(DownloadError::SizeOverflow)?;
             if downloaded > max_bytes {
-                return Err(format!("download exceeds {max_bytes} bytes"));
+                return Err(DownloadError::SizeLimitExceeded { max_bytes });
             }
-            file.write_all(&buffer[..count])
-                .map_err(|e| e.to_string())?;
+            file.write_all(&buffer[..count])?;
             if let Some(hasher) = &mut hasher {
                 hasher.update(&buffer[..count]);
             }
@@ -136,23 +214,23 @@ impl RemoteArtifact {
                 .map(|b| format!("{b:02x}"))
                 .collect();
             if actual != expected.as_str() {
-                return Err(format!(
-                    "SHA-256 mismatch: expected {}, got {actual}",
-                    expected.as_str()
-                ));
+                return Err(DownloadError::ChecksumMismatch {
+                    expected: expected.as_str().to_string(),
+                    actual,
+                });
             }
         }
-        file.flush().map_err(|e| e.to_string())?;
-        file.as_file().sync_all().map_err(|e| e.to_string())?;
+        file.flush()?;
+        file.as_file().sync_all()?;
         if is_canceled() {
-            return Err("download canceled".into());
+            return Err(DownloadError::Canceled);
         }
         file.persist(destination)
-            .map_err(|error| error.error.to_string())?;
+            .map_err(|error| DownloadError::Io(error.error.to_string()))?;
         Ok(())
     }
 
-    fn client() -> Result<HttpClient, String> {
+    fn client() -> Result<HttpClient, DownloadError> {
         let cfg = HttpClientConfig {
             connect_timeout: Duration::from_secs(15),
             timeout: Duration::from_secs(600),
@@ -171,14 +249,14 @@ impl RemoteArtifact {
             })),
             ..Default::default()
         };
-        HttpClient::new(cfg).map_err(|e| e.to_string())
+        Ok(HttpClient::new(cfg)?)
     }
 
-    fn checked_url(url: &str) -> Result<url::Url, String> {
-        let url = url::Url::parse(url).map_err(|error| error.to_string())?;
+    fn checked_url(url: &str) -> Result<url::Url, DownloadError> {
+        let url = url::Url::parse(url)?;
         Self::trusted_url(&url)
             .then_some(url)
-            .ok_or_else(|| "download URL must use HTTPS".to_string())
+            .ok_or(DownloadError::UntrustedUrl)
     }
 
     fn trusted_url(url: &url::Url) -> bool {

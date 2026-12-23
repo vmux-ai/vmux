@@ -1,3 +1,5 @@
+use std::fmt;
+
 use super::McpOauthCredentials;
 use crate::platform::{McpCredentialBackend, McpCredentialPlatform, Platform};
 #[cfg(all(
@@ -5,7 +7,47 @@ use crate::platform::{McpCredentialBackend, McpCredentialPlatform, Platform};
     test
 ))]
 use crate::safe_storage::SafeStorageContext;
+use crate::safe_storage::SafeStorageError;
 use crate::{Profile, ProfilePaths};
+
+#[derive(Debug)]
+pub enum McpCredentialStorageError {
+    Encoding(String),
+    SafeStorage(SafeStorageError),
+    MissingParentPath,
+    Io(String),
+}
+
+impl fmt::Display for McpCredentialStorageError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Encoding(detail) | Self::Io(detail) => formatter.write_str(detail),
+            Self::SafeStorage(error) => error.fmt(formatter),
+            Self::MissingParentPath => formatter.write_str("MCP credential path has no parent"),
+        }
+    }
+}
+
+impl std::error::Error for McpCredentialStorageError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::SafeStorage(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl From<SafeStorageError> for McpCredentialStorageError {
+    fn from(error: SafeStorageError) -> Self {
+        Self::SafeStorage(error)
+    }
+}
+
+impl From<std::io::Error> for McpCredentialStorageError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error.to_string())
+    }
+}
 
 #[derive(Clone)]
 pub struct McpCredentialStorage {
@@ -39,16 +81,24 @@ impl McpCredentialStorage {
         }
     }
 
-    pub fn load(&self, server: &str) -> Result<Option<McpOauthCredentials>, String> {
+    pub fn load(
+        &self,
+        server: &str,
+    ) -> Result<Option<McpOauthCredentials>, McpCredentialStorageError> {
         Platform::load_account(&self.backend, &self.paths, &self.account(server))
     }
 
-    pub fn store(&self, server: &str, credentials: &McpOauthCredentials) -> Result<(), String> {
-        let bytes = serde_json::to_vec(credentials).map_err(|error| error.to_string())?;
+    pub fn store(
+        &self,
+        server: &str,
+        credentials: &McpOauthCredentials,
+    ) -> Result<(), McpCredentialStorageError> {
+        let bytes = serde_json::to_vec(credentials)
+            .map_err(|error| McpCredentialStorageError::Encoding(error.to_string()))?;
         Platform::store_account(&self.backend, &self.paths, &self.account(server), &bytes)
     }
 
-    pub fn remove(&self, server: &str) -> Result<(), String> {
+    pub fn remove(&self, server: &str) -> Result<(), McpCredentialStorageError> {
         Platform::remove_account(&self.backend, &self.paths, &self.account(server))
     }
 
@@ -58,15 +108,16 @@ impl McpCredentialStorage {
 }
 
 impl TryFrom<&[u8]> for McpOauthCredentials {
-    type Error = String;
+    type Error = McpCredentialStorageError;
 
     fn try_from(bytes: &[u8]) -> Result<Self, Self::Error> {
-        serde_json::from_slice(bytes).map_err(|error| error.to_string())
+        serde_json::from_slice(bytes)
+            .map_err(|error| McpCredentialStorageError::Encoding(error.to_string()))
     }
 }
 
-impl std::fmt::Debug for McpCredentialStorage {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Debug for McpCredentialStorage {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("McpCredentialStorage")
             .field("profile", &self.profile)

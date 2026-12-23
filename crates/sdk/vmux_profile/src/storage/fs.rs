@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use vmux_path::BoundedFile;
 
+use crate::ProjectsDirectoryError;
 use crate::platform::{Platform, ProfilePlatform};
 
 pub(crate) struct ProfileFs;
@@ -9,11 +10,9 @@ pub(crate) struct ProfileFs;
 impl ProfileFs {
     const MAX_PROTECTED_READ_BYTES: u64 = 1024 * 1024;
 
-    pub(crate) fn ensure_projects_dir(path: PathBuf) -> Result<PathBuf, String> {
-        std::fs::create_dir_all(&path)
-            .map_err(|error| format!("failed to create projects directory: {error}"))?;
-        path.canonicalize()
-            .map_err(|error| format!("failed to resolve projects directory: {error}"))
+    pub(crate) fn ensure_projects_dir(path: PathBuf) -> Result<PathBuf, ProjectsDirectoryError> {
+        std::fs::create_dir_all(&path).map_err(ProjectsDirectoryError::Create)?;
+        path.canonicalize().map_err(ProjectsDirectoryError::Resolve)
     }
 
     pub(crate) fn ensure_dir_all(path: &Path) {

@@ -84,30 +84,47 @@ struct ConnectorAuth {
 
 impl ConnectorAuth {
     fn resolve_endpoint_and_token(&self) -> Result<(String, String), String> {
-        let (url, current) = self.credentials.access.read(|| self.load_current())?;
+        let (url, current) = self
+            .credentials
+            .access
+            .read(|| self.load_current())
+            .map_err(|error| error.to_string())?;
         let token = if !current.expires_soon() && !current.access_token.is_empty() {
             current.access_token
         } else {
-            self.credentials.access.refresh(|| {
-                let (_, mut latest) = self.credentials.access.read(|| self.load_current())?;
-                if !latest.expires_soon() && !latest.access_token.is_empty() {
-                    return Ok(latest.access_token);
-                }
-                let prior = latest.clone();
-                ConnectorOauthRefresh {
-                    id: self.id.clone(),
-                    client: self.client.clone(),
-                }
-                .refresh(&mut latest)?;
-                self.credentials.access.write(|| {
-                    let (_, stored) = self.load_current()?;
-                    if stored != prior && !stored.access_token.is_empty() {
-                        return Ok(stored.access_token);
+            self.credentials
+                .access
+                .refresh(|| {
+                    let (_, mut latest) = self
+                        .credentials
+                        .access
+                        .read(|| self.load_current())
+                        .map_err(|error| error.to_string())?;
+                    if !latest.expires_soon() && !latest.access_token.is_empty() {
+                        return Ok(latest.access_token);
                     }
-                    self.credentials.storage.store(&self.id, &latest)?;
-                    Ok(latest.access_token)
+                    let prior = latest.clone();
+                    ConnectorOauthRefresh {
+                        id: self.id.clone(),
+                        client: self.client.clone(),
+                    }
+                    .refresh(&mut latest)?;
+                    self.credentials
+                        .access
+                        .write(|| -> Result<String, String> {
+                            let (_, stored) = self.load_current()?;
+                            if stored != prior && !stored.access_token.is_empty() {
+                                return Ok(stored.access_token);
+                            }
+                            self.credentials
+                                .storage
+                                .store(&self.id, &latest)
+                                .map_err(|error| error.to_string())?;
+                            Ok(latest.access_token)
+                        })
+                        .map_err(|error| error.to_string())
                 })
-            })?
+                .map_err(|error| error.to_string())?
         };
         Ok((url, token))
     }
@@ -142,7 +159,8 @@ impl ConnectorAuth {
         let oauth = self
             .credentials
             .storage
-            .load(&self.id)?
+            .load(&self.id)
+            .map_err(|error| error.to_string())?
             .ok_or_else(|| format!("Sign in to {} in Connectors", self.id))?;
         if !oauth.authorizes(&url) {
             return Err("Connector credentials do not authorize this endpoint".to_string());

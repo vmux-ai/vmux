@@ -200,12 +200,9 @@ impl BinaryTarget {
         package_dir: &Path,
         archive: &str,
     ) -> Result<PathBuf, String> {
-        let relative = self
-            .cmd
-            .trim_start_matches("./")
-            .trim_start_matches(".\\")
-            .replace('\\', "/");
-        let relative = PackagePath::parse(&relative)?;
+        let stripped = self.cmd.trim_start_matches("./").trim_start_matches(".\\");
+        let relative =
+            PackagePath::parse(&stripped.replace('\\', "/")).map_err(|error| error.to_string())?;
         match ArchiveKind::for_file(archive) {
             ArchiveKind::TarGz | ArchiveKind::Zip => Ok(package_dir.join(relative.as_path())),
             ArchiveKind::Gz | ArchiveKind::Raw => Ok(package_dir.join(self.command_basename())),

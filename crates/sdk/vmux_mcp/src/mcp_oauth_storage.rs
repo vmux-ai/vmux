@@ -1,7 +1,9 @@
 use std::path::PathBuf;
 
-use vmux_profile::mcp_credentials::{McpCredentialStorage, McpOauthCredentials};
-use vmux_profile::safe_storage::SafeStorageName;
+use vmux_profile::mcp_credentials::{
+    McpCredentialStorage, McpCredentialStorageError, McpOauthCredentials,
+};
+use vmux_profile::safe_storage::{SafeStorageError, SafeStorageName};
 use vmux_profile::{Profile, ProfilePaths};
 
 use crate::platform::{McpPlatform, Platform};
@@ -22,8 +24,11 @@ impl McpOauthStorage {
         }
     }
 
-    fn is_desktop_only_error(error: &str) -> bool {
-        error.contains("only available to the desktop process")
+    fn is_desktop_only_error(error: &McpCredentialStorageError) -> bool {
+        matches!(
+            error,
+            McpCredentialStorageError::SafeStorage(SafeStorageError::DesktopProcessRequired)
+        )
     }
 
     fn fallback_path(&self, server_id: &str) -> PathBuf {
@@ -49,7 +54,7 @@ impl McpOauthStorage {
             Ok(Some(value)) => Ok(Some(value)),
             Ok(None) => self.read_fallback(server_id),
             Err(error) if Self::is_desktop_only_error(&error) => self.read_fallback(server_id),
-            Err(error) => Err(error),
+            Err(error) => Err(error.to_string()),
         }
     }
 
@@ -66,9 +71,9 @@ impl McpOauthStorage {
             Err(error) if Self::is_desktop_only_error(&error) => {
                 let path = self.fallback_path(server_id);
                 let bytes = serde_json::to_vec(credentials).map_err(|err| err.to_string())?;
-                vmux_tool::io::LocalFs::write_private(&path, &bytes)
+                vmux_tool::io::LocalFs::write_private(&path, &bytes).map_err(|err| err.to_string())
             }
-            Err(error) => Err(error),
+            Err(error) => Err(error.to_string()),
         }
     }
 
@@ -76,7 +81,7 @@ impl McpOauthStorage {
         let primary = match self.storage.remove(server_id) {
             Ok(()) => Ok(()),
             Err(error) if Self::is_desktop_only_error(&error) => Ok(()),
-            Err(error) => Err(error),
+            Err(error) => Err(error.to_string()),
         };
         let fallback = match vmux_tool::io::LocalFs::remove_file(&self.fallback_path(server_id)) {
             Ok(()) => Ok(()),

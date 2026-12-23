@@ -83,7 +83,9 @@ fn staged_observed(
                 commands.entity(entity).insert(identity);
             }
             Err(error) => {
-                commands.entity(owner.parent()).insert(Failure(error));
+                commands
+                    .entity(owner.parent())
+                    .insert(Failure(error.to_string()));
             }
         }
     }

@@ -1,3 +1,4 @@
+use std::fmt;
 use std::time::{Duration, Instant};
 
 use bevy_app::{App, Plugin};
@@ -125,10 +126,41 @@ fn capture_emit(
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TestHarnessError {
+    CompositionPanicked(String),
+    NonStringCompositionPanic,
+    TickLimitExceeded { max_ticks: usize },
+    TimeoutExceeded { timeout: Duration, ticks: usize },
+}
+
+impl fmt::Display for TestHarnessError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::CompositionPanicked(message) => formatter.write_str(message),
+            Self::NonStringCompositionPanic => {
+                formatter.write_str("non-string composition failure")
+            }
+            Self::TickLimitExceeded { max_ticks } => {
+                write!(
+                    formatter,
+                    "condition not satisfied within {max_ticks} ticks"
+                )
+            }
+            Self::TimeoutExceeded { timeout, ticks } => write!(
+                formatter,
+                "condition not satisfied within {timeout:?} ({ticks} ticks)"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for TestHarnessError {}
+
 pub trait TestAppExt {
     fn init_test_harness(&mut self, initial_unix_millis: i64) -> Clock;
 
-    fn try_finish_composition(&mut self) -> Result<(), String>;
+    fn try_finish_composition(&mut self) -> Result<(), TestHarnessError>;
 
     fn tick(&mut self);
 
@@ -140,13 +172,13 @@ pub trait TestAppExt {
         &mut self,
         max_ticks: usize,
         predicate: impl FnMut(&World) -> bool,
-    ) -> Result<usize, String>;
+    ) -> Result<usize, TestHarnessError>;
 
     fn drive_until(
         &mut self,
         timeout: Duration,
         predicate: impl FnMut(&World) -> bool,
-    ) -> Result<usize, String>;
+    ) -> Result<usize, TestHarnessError>;
 
     fn spawn_test_page(
         &mut self,
@@ -207,7 +239,7 @@ impl TestAppExt for App {
         clock
     }
 
-    fn try_finish_composition(&mut self) -> Result<(), String> {
+    fn try_finish_composition(&mut self) -> Result<(), TestHarnessError> {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.finish()));
         match result {
             Ok(()) => {
@@ -216,12 +248,14 @@ impl TestAppExt for App {
             }
             Err(error) => {
                 if let Some(message) = error.downcast_ref::<String>() {
-                    return Err(message.clone());
+                    return Err(TestHarnessError::CompositionPanicked(message.clone()));
                 }
                 if let Some(message) = error.downcast_ref::<&str>() {
-                    return Err((*message).to_string());
+                    return Err(TestHarnessError::CompositionPanicked(
+                        (*message).to_string(),
+                    ));
                 }
-                Err(String::from("non-string composition failure"))
+                Err(TestHarnessError::NonStringCompositionPanic)
             }
         }
     }
@@ -247,21 +281,21 @@ impl TestAppExt for App {
         &mut self,
         max_ticks: usize,
         mut predicate: impl FnMut(&World) -> bool,
-    ) -> Result<usize, String> {
+    ) -> Result<usize, TestHarnessError> {
         for tick in 1..=max_ticks {
             self.update();
             if predicate(self.world()) {
                 return Ok(tick);
             }
         }
-        Err(format!("condition not satisfied within {max_ticks} ticks"))
+        Err(TestHarnessError::TickLimitExceeded { max_ticks })
     }
 
     fn drive_until(
         &mut self,
         timeout: Duration,
         mut predicate: impl FnMut(&World) -> bool,
-    ) -> Result<usize, String> {
+    ) -> Result<usize, TestHarnessError> {
         let deadline = Instant::now() + timeout;
         let mut ticks = 0usize;
         loop {
@@ -271,9 +305,7 @@ impl TestAppExt for App {
                 return Ok(ticks);
             }
             if Instant::now() >= deadline {
-                return Err(format!(
-                    "condition not satisfied within {timeout:?} ({ticks} ticks)"
-                ));
+                return Err(TestHarnessError::TimeoutExceeded { timeout, ticks });
             }
             std::thread::sleep(Duration::from_millis(1));
         }
@@ -516,6 +548,6 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(FailingPlugin);
         let error = app.try_finish_composition().unwrap_err();
-        assert!(error.contains("incompatible composition"));
+        assert!(error.to_string().contains("incompatible composition"));
     }
 }

@@ -360,10 +360,9 @@ fn unsupported_manifest_versions_are_rejected() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("tools.ron");
     std::fs::write(&path, "(version: 2)\n").unwrap();
-    assert!(
-        ToolsManifest::read(&path)
-            .unwrap_err()
-            .contains("unsupported tools manifest version: 2")
+    assert_eq!(
+        ToolsManifest::read(&path).unwrap_err(),
+        ToolsManifestError::UnsupportedVersion(2)
     );
 }
 

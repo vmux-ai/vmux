@@ -1,3 +1,4 @@
+use std::fmt;
 use std::fs::{Metadata, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::path::PathBuf;
@@ -48,6 +49,22 @@ pub struct PathFacts {
     pub metadata: Option<Metadata>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FileIdentityError {
+    Platform(String),
+    Io(String),
+}
+
+impl fmt::Display for FileIdentityError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Platform(detail) | Self::Io(detail) => formatter.write_str(detail),
+        }
+    }
+}
+
+impl std::error::Error for FileIdentityError {}
+
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct FileIdentity {
     device: u64,
@@ -56,12 +73,15 @@ pub struct FileIdentity {
 }
 
 impl FileIdentity {
-    pub fn from_metadata(metadata: &Metadata) -> Result<Self, String> {
-        let (device, inode) = Host::file_device_and_inode(metadata)?;
+    pub fn from_metadata(metadata: &Metadata) -> Result<Self, FileIdentityError> {
+        let (device, inode) =
+            Host::file_device_and_inode(metadata).map_err(FileIdentityError::Platform)?;
         let revision = if metadata.is_file() {
             Some((
                 metadata.len(),
-                metadata.modified().map_err(|error| error.to_string())?,
+                metadata
+                    .modified()
+                    .map_err(|error| FileIdentityError::Io(error.to_string()))?,
             ))
         } else {
             None

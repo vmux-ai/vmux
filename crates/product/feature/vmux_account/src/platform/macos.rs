@@ -39,7 +39,9 @@ impl AccountPlatform for Platform {
         data: PathBuf,
         scope: String,
     ) -> Result<Option<Zeroizing<Vec<u8>>>, String> {
-        vmux_profile::account_credentials::AccountCredentials::at(data, scope).load_existing()
+        vmux_profile::account_credentials::AccountCredentials::at(data, scope)
+            .load_existing()
+            .map_err(|error| error.to_string())
     }
 
     #[cfg(feature = "cloud")]
@@ -50,6 +52,7 @@ impl AccountPlatform for Platform {
     ) -> Result<(Zeroizing<Vec<u8>>, bool), String> {
         vmux_profile::account_credentials::AccountCredentials::at(data, scope)
             .load_or_create(proposed)
+            .map_err(|error| error.to_string())
     }
 }
 

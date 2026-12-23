@@ -50,7 +50,7 @@ fn observe(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert((OperationState::Failed, Prepared(Err(error))));
+                    .insert((OperationState::Failed, Prepared(Err(error.to_string()))));
                 continue;
             }
         };

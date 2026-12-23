@@ -31,11 +31,10 @@ impl LocalFs {
         std::fs::remove_file(path)
     }
 
-    pub fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
-        if path.parent().is_none() {
-            return Err("MCP credential path has no parent".into());
-        }
-        vmux_path::AtomicFile::write_private(path, bytes).map_err(|err| err.to_string())
+    pub fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+        path.parent()
+            .ok_or_else(|| io::Error::other("MCP credential path has no parent"))?;
+        vmux_path::AtomicFile::write_private(path, bytes)
     }
 }
 

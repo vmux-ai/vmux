@@ -316,7 +316,11 @@ impl<S: FileStoreCodec> Command for DispatchQueuedLoad<S> {
                     ticket,
                     marker: PhantomData,
                 },
-                IoTask::spawn(async move { S::read(&canonical).map(LoadedSnapshot::<S>) }),
+                IoTask::spawn(async move {
+                    S::read(&canonical)
+                        .map(LoadedSnapshot::<S>)
+                        .map_err(|error| error.to_string())
+                }),
             ));
         } else {
             world
@@ -384,7 +388,9 @@ impl<S: FileStoreCodec> Command for DispatchQueuedSave<S> {
                     marker: PhantomData,
                 },
                 IoTask::spawn(async move {
-                    S::write(&canonical, &snapshot).map(|()| SavedSnapshot::<S>(PhantomData))
+                    S::write(&canonical, &snapshot)
+                        .map(|()| SavedSnapshot::<S>(PhantomData))
+                        .map_err(|error| error.to_string())
                 }),
             ));
         } else {

@@ -8,7 +8,7 @@ use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
 use vmux_api::{UiEvent as UiEventContract, UiState as UiStateContract, UiStateFrame};
 
-use crate::{RecordedUiState, TestAppExt, UiStateRecorderPlugin};
+use crate::{RecordedUiState, TestAppExt, TestHarnessError, UiStateRecorderPlugin};
 
 pub struct TestApp {
     pub app: App,
@@ -51,7 +51,7 @@ impl TestApp {
         &mut self,
         max_ticks: usize,
         predicate: impl FnMut(&World) -> bool,
-    ) -> Result<usize, String> {
+    ) -> Result<usize, TestHarnessError> {
         self.app.tick_until(max_ticks, predicate)
     }
 

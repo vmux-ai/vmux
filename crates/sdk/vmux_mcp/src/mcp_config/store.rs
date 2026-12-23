@@ -22,7 +22,8 @@ impl McpConfigStore {
     }
 
     pub(crate) fn read(&self) -> Result<McpConfigFile, String> {
-        vmux_tool::storage::LegacyToolsMigration::migrate_config_dir(&self.config_dir)?;
+        vmux_tool::storage::LegacyToolsMigration::migrate_config_dir(&self.config_dir)
+            .map_err(|error| error.to_string())?;
         let path = self.config_dir.join("mcp.ron");
         match vmux_tool::io::LocalFs::read_to_string(&path) {
             Ok(source) => McpConfigFile::parse(&source),

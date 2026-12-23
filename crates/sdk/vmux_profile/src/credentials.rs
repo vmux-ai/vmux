@@ -1,5 +1,37 @@
-use crate::safe_storage::{SafeStorage, SafeStorageContext, SafeStorageName};
+use std::fmt;
+
+use crate::safe_storage::{SafeStorage, SafeStorageContext, SafeStorageError, SafeStorageName};
 use crate::{Profile, ProfilePaths};
+
+#[derive(Debug)]
+pub enum CredentialStoreError {
+    AccountEncoding(String),
+    SafeStorage(SafeStorageError),
+}
+
+impl fmt::Display for CredentialStoreError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::AccountEncoding(detail) => formatter.write_str(detail),
+            Self::SafeStorage(error) => error.fmt(formatter),
+        }
+    }
+}
+
+impl std::error::Error for CredentialStoreError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::SafeStorage(error) => Some(error),
+            Self::AccountEncoding(_) => None,
+        }
+    }
+}
+
+impl From<SafeStorageError> for CredentialStoreError {
+    fn from(error: SafeStorageError) -> Self {
+        Self::SafeStorage(error)
+    }
+}
 
 pub struct CredentialStore {
     profile: Profile,
@@ -24,32 +56,30 @@ impl CredentialStore {
         }
     }
 
-    pub fn read(&self, name: &str) -> Result<Option<zeroize::Zeroizing<Vec<u8>>>, String> {
+    pub fn read(
+        &self,
+        name: &str,
+    ) -> Result<Option<zeroize::Zeroizing<Vec<u8>>>, CredentialStoreError> {
         let account = self.account(name)?;
-        let Some(envelope) = self
-            .file(&account)
-            .read()
-            .map_err(|error| error.to_string())?
-        else {
+        let Some(envelope) = self.file(&account).read()? else {
             return Ok(None);
         };
         SafeStorage::open_mcp(&self.context, &account, &envelope)
             .map(Some)
-            .map_err(|error| error.to_string())
+            .map_err(CredentialStoreError::from)
     }
 
-    pub fn write(&self, name: &str, value: &[u8]) -> Result<(), String> {
+    pub fn write(&self, name: &str, value: &[u8]) -> Result<(), CredentialStoreError> {
         let account = self.account(name)?;
-        let envelope = SafeStorage::seal_mcp(&self.context, &account, value)
-            .map_err(|error| error.to_string())?;
+        let envelope = SafeStorage::seal_mcp(&self.context, &account, value)?;
         self.file(&account)
             .write(&envelope)
-            .map_err(|error| error.to_string())
+            .map_err(CredentialStoreError::from)
     }
 
-    fn account(&self, name: &str) -> Result<String, String> {
+    fn account(&self, name: &str) -> Result<String, CredentialStoreError> {
         serde_json::to_string(&(self.profile.id(), &self.namespace, name))
-            .map_err(|error| error.to_string())
+            .map_err(|error| CredentialStoreError::AccountEncoding(error.to_string()))
     }
 
     fn file(&self, account: &str) -> crate::safe_storage::ProtectedFile {

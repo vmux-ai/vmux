@@ -5,8 +5,8 @@ use vmux_job::{JobPlugin, JobSet};
 pub use crate::process::Execute;
 pub use crate::storage::LocalFs;
 pub use files::{
-    BytesCopied, CopyFile, CreateDirectory, DirectoryCreated, FileIdentity, MovePath, ObservePath,
-    PathFacts,
+    BytesCopied, CopyFile, CreateDirectory, DirectoryCreated, FileIdentity, FileIdentityError,
+    MovePath, ObservePath, PathFacts,
 };
 pub use fs::{
     DirectoryEntries, DirectoryEntry, ExecutableFacts, FileBytes, FindExecutable, InspectLink,

@@ -9,6 +9,8 @@ use std::os::unix::io::AsRawFd;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use crate::account_credentials::AccountCredentialsError;
+
 pub(super) struct UnixPlatform;
 
 impl UnixPlatform {
@@ -47,14 +49,16 @@ impl UnixPlatform {
     pub(super) fn read_existing_account_envelope(
         context_dir: &Path,
         file_path: &Path,
-    ) -> Result<Option<Vec<u8>>, String> {
-        let parent = file_path.parent().ok_or("invalid credential path")?;
+    ) -> Result<Option<Vec<u8>>, AccountCredentialsError> {
+        let parent = file_path
+            .parent()
+            .ok_or(AccountCredentialsError::InvalidPath)?;
         for directory in [context_dir, parent] {
             match directory.symlink_metadata() {
                 Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {}
-                Ok(_) => return Err("credential directory must not be a symlink".into()),
+                Ok(_) => return Err(AccountCredentialsError::SymlinkDirectory),
                 Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-                Err(error) => return Err(error.to_string()),
+                Err(error) => return Err(error.into()),
             }
         }
         let held = match OpenOptions::new()
@@ -64,18 +68,16 @@ impl UnixPlatform {
         {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error.to_string()),
+            Err(error) => return Err(error.into()),
         };
-        let metadata = held.metadata().map_err(|error| error.to_string())?;
+        let metadata = held.metadata()?;
         if !metadata.is_file() || metadata.len() > 4096 {
-            return Err("invalid encrypted account credential file".into());
+            return Err(AccountCredentialsError::InvalidEnvelopeFile);
         }
         let mut envelope = Vec::new();
-        held.take(4097)
-            .read_to_end(&mut envelope)
-            .map_err(|error| error.to_string())?;
+        held.take(4097).read_to_end(&mut envelope)?;
         if envelope.len() > 4096 {
-            return Err("invalid encrypted account credential file".into());
+            return Err(AccountCredentialsError::InvalidEnvelopeFile);
         }
         Ok(Some(envelope))
     }
@@ -83,18 +85,19 @@ impl UnixPlatform {
     pub(super) fn acquire_account_lock(
         context_dir: &Path,
         lock_path: &Path,
-    ) -> Result<File, String> {
-        let parent = lock_path.parent().ok_or("invalid credential path")?;
+    ) -> Result<File, AccountCredentialsError> {
+        let parent = lock_path
+            .parent()
+            .ok_or(AccountCredentialsError::InvalidPath)?;
         for path in [context_dir, parent] {
             if let Ok(metadata) = path.symlink_metadata()
                 && (!metadata.is_dir() || metadata.file_type().is_symlink())
             {
-                return Err("credential directory must not be a symlink".into());
+                return Err(AccountCredentialsError::SymlinkDirectory);
             }
         }
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        std::fs::set_permissions(parent, Permissions::from_mode(0o700))
-            .map_err(|error| error.to_string())?;
+        std::fs::create_dir_all(parent)?;
+        std::fs::set_permissions(parent, Permissions::from_mode(0o700))?;
         let held = OpenOptions::new()
             .read(true)
             .write(true)
@@ -102,14 +105,9 @@ impl UnixPlatform {
             .truncate(false)
             .mode(0o600)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(lock_path)
-            .map_err(|error| error.to_string())?;
-        if !held
-            .metadata()
-            .map_err(|error| error.to_string())?
-            .is_file()
-        {
-            return Err("invalid credential lock file".into());
+            .open(lock_path)?;
+        if !held.metadata()?.is_file() {
+            return Err(AccountCredentialsError::InvalidLockFile);
         }
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
@@ -123,7 +121,7 @@ impl UnixPlatform {
                 Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
                     std::thread::sleep(Duration::from_millis(10));
                 }
-                Err(error) => return Err(error.to_string()),
+                Err(error) => return Err(AccountCredentialsError::Io(error.to_string())),
             }
         }
         Ok(held)

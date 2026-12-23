@@ -66,8 +66,11 @@ fn begin(
                     if for_write {
                         LegacyToolsMigration::migrate_config_dir_for_write(&config_dir)
                             .map(|()| Migrated)
+                            .map_err(|error| error.to_string())
                     } else {
-                        LegacyToolsMigration::migrate_config_dir(&config_dir).map(|()| Migrated)
+                        LegacyToolsMigration::migrate_config_dir(&config_dir)
+                            .map(|()| Migrated)
+                            .map_err(|error| error.to_string())
                     }
                 }),
             ));

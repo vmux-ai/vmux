@@ -63,7 +63,7 @@ impl PackageEntry<'_> {
             .ok_or_else(|| format!("{name}: source id is missing"))?
             .to_string();
         Ok(Package {
-            name: PackageName::parse(name)?,
+            name: PackageName::parse(name).map_err(|error| error.to_string())?,
             description: value
                 .get("description")
                 .and_then(Value::as_str)
@@ -84,7 +84,10 @@ impl PackageEntry<'_> {
             Some(Value::Object(values)) => {
                 for (name, value) in values {
                     if let Some(path) = value.as_str() {
-                        bin.insert(PackageName::parse(name)?, path.to_string());
+                        bin.insert(
+                            PackageName::parse(name).map_err(|error| error.to_string())?,
+                            path.to_string(),
+                        );
                     }
                 }
             }
@@ -92,7 +95,10 @@ impl PackageEntry<'_> {
                 let (name, path) = value
                     .split_once(':')
                     .unwrap_or((value.as_str(), value.as_str()));
-                bin.insert(PackageName::parse(name)?, path.to_string());
+                bin.insert(
+                    PackageName::parse(name).map_err(|error| error.to_string())?,
+                    path.to_string(),
+                );
             }
             _ => {}
         }
@@ -124,7 +130,9 @@ impl PackageAssets<'_> {
             let Some(value) = value.get(key).and_then(Value::as_str) else {
                 continue;
             };
-            return Sha256Digest::parse(value).map(Some);
+            return Sha256Digest::parse(value)
+                .map(Some)
+                .map_err(|error| error.to_string());
         }
         Ok(None)
     }
@@ -135,12 +143,13 @@ impl PackageAssets<'_> {
         let Some(file) = value.get("file").and_then(Value::as_str) else {
             return Ok(Vec::new());
         };
-        let file = PackagePath::parse(file)?;
+        let file = PackagePath::parse(file).map_err(|error| error.to_string())?;
         let bin = value
             .get("bin")
             .and_then(Value::as_str)
             .map(PackagePath::parse)
-            .transpose()?;
+            .transpose()
+            .map_err(|error| error.to_string())?;
         let sha256 = Self::digest(value)?;
         let mut assets = Vec::new();
         for target in targets {

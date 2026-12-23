@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::fmt;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -110,6 +111,53 @@ struct LegacyToolsManifest {
     dotfiles: DotfilesManifest,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LegacyMigrationError {
+    Io(String),
+    TargetAlreadyExists { source: PathBuf, target: PathBuf },
+    ReadFailed { path: PathBuf, detail: String },
+    UnsupportedVersion { version: u32, path: PathBuf },
+    ParseFailed { path: PathBuf, detail: String },
+    Encode(String),
+}
+
+impl fmt::Display for LegacyMigrationError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(detail) | Self::Encode(detail) => formatter.write_str(detail),
+            Self::TargetAlreadyExists { source, target } => write!(
+                formatter,
+                "cannot migrate {} because {} already exists",
+                source.display(),
+                target.display()
+            ),
+            Self::ReadFailed { path, detail } => write!(
+                formatter,
+                "failed to read legacy tool manifest {}; leaving file untouched: {detail}",
+                path.display()
+            ),
+            Self::UnsupportedVersion { version, path } => write!(
+                formatter,
+                "unsupported legacy tool manifest version {version} in {}; leaving file untouched",
+                path.display()
+            ),
+            Self::ParseFailed { path, detail } => write!(
+                formatter,
+                "failed to parse legacy tool manifest {}; leaving file untouched: {detail}",
+                path.display()
+            ),
+        }
+    }
+}
+
+impl std::error::Error for LegacyMigrationError {}
+
+impl From<std::io::Error> for LegacyMigrationError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error.to_string())
+    }
+}
+
 pub struct LegacyToolsMigration;
 
 impl LegacyToolsMigration {
@@ -121,15 +169,20 @@ impl LegacyToolsMigration {
         1
     }
 
-    pub fn migrate_config_dir(config_dir: &Path) -> Result<(), String> {
+    pub fn migrate_config_dir(config_dir: &Path) -> Result<(), LegacyMigrationError> {
         Self::migrate_config_dir_with_mode(config_dir, false)
     }
 
-    pub(crate) fn migrate_config_dir_for_write(config_dir: &Path) -> Result<(), String> {
+    pub(crate) fn migrate_config_dir_for_write(
+        config_dir: &Path,
+    ) -> Result<(), LegacyMigrationError> {
         Self::migrate_config_dir_with_mode(config_dir, true)
     }
 
-    fn migrate_config_dir_with_mode(config_dir: &Path, strict: bool) -> Result<(), String> {
+    fn migrate_config_dir_with_mode(
+        config_dir: &Path,
+        strict: bool,
+    ) -> Result<(), LegacyMigrationError> {
         let registry_dir = config_dir.join("registry");
         let tools_dir = config_dir.join("tools");
         let tools_ron = config_dir.join("tools.ron");
@@ -141,18 +194,16 @@ impl LegacyToolsMigration {
         if !has_registry_dir && (tools_ron.exists() || !has_legacy_file) {
             return Ok(());
         }
-        let lock = vmux_path::FileLock::open_regular(config_dir.join(".tools.ron.lock"))
-            .map_err(|error| error.to_string())?;
-        vmux_path::FileLock::lock_exclusive(&lock).map_err(|error| error.to_string())?;
+        let lock = vmux_path::FileLock::open_regular(config_dir.join(".tools.ron.lock"))?;
+        vmux_path::FileLock::lock_exclusive(&lock)?;
         if registry_dir.symlink_metadata().is_ok() {
             if tools_dir.symlink_metadata().is_ok() {
-                return Err(format!(
-                    "cannot migrate {} because {} already exists",
-                    registry_dir.display(),
-                    tools_dir.display()
-                ));
+                return Err(LegacyMigrationError::TargetAlreadyExists {
+                    source: registry_dir,
+                    target: tools_dir,
+                });
             }
-            LocalFs::rename(&registry_dir, &tools_dir).map_err(|error| error.to_string())?;
+            LocalFs::rename(&registry_dir, &tools_dir)?;
         }
         if tools_ron.exists() {
             return Ok(());
@@ -172,47 +223,36 @@ impl LegacyToolsMigration {
         tools_ron: &Path,
         legacy_source: &Path,
         strict: bool,
-    ) -> Result<(), String> {
-        let raw = match vmux_path::BoundedFile::read_regular_to_string(
-            legacy_source,
-            Self::MAX_LEGACY_BYTES,
-        ) {
-            Ok(raw) => raw,
-            Err(error) => {
-                let message = format!(
-                    "failed to read legacy tool manifest {}; leaving file untouched: {error}",
-                    legacy_source.display()
-                );
-                if strict {
-                    return Err(message);
-                }
-                bevy::log::warn!("{message}");
-                return Ok(());
-            }
-        };
-        let legacy = match toml::from_str::<LegacyToolsManifest>(&raw) {
-            Ok(manifest) if manifest.version == 1 => manifest,
-            Ok(manifest) => {
-                let message = format!(
-                    "unsupported legacy tool manifest version {} in {}; leaving file untouched",
-                    manifest.version,
-                    legacy_source.display()
-                );
-                if strict {
-                    return Err(message);
-                }
-                bevy::log::warn!("{message}");
-                return Ok(());
-            }
-            Err(error) => {
-                let message = format!(
-                    "failed to parse legacy tool manifest {}; leaving file untouched: {error}",
-                    legacy_source.display()
-                );
-                if strict {
-                    return Err(message);
-                }
-                bevy::log::warn!("{message}");
+    ) -> Result<(), LegacyMigrationError> {
+        let parsed =
+            vmux_path::BoundedFile::read_regular_to_string(legacy_source, Self::MAX_LEGACY_BYTES)
+                .map_err(|error| LegacyMigrationError::ReadFailed {
+                    path: legacy_source.to_path_buf(),
+                    detail: error.to_string(),
+                })
+                .and_then(|raw| {
+                    toml::from_str::<LegacyToolsManifest>(&raw).map_err(|error| {
+                        LegacyMigrationError::ParseFailed {
+                            path: legacy_source.to_path_buf(),
+                            detail: error.to_string(),
+                        }
+                    })
+                })
+                .and_then(|manifest| {
+                    if manifest.version == 1 {
+                        Ok(manifest)
+                    } else {
+                        Err(LegacyMigrationError::UnsupportedVersion {
+                            version: manifest.version,
+                            path: legacy_source.to_path_buf(),
+                        })
+                    }
+                });
+        let legacy = match parsed {
+            Ok(legacy) => legacy,
+            Err(failure) if strict => return Err(failure),
+            Err(failure) => {
+                bevy::log::warn!("{failure}");
                 return Ok(());
             }
         };
@@ -224,9 +264,8 @@ impl LegacyToolsMigration {
             packages: legacy.packages,
             dotfiles: legacy.dotfiles,
         };
-        let encoded = String::try_from(&manifest)?;
-        vmux_path::AtomicFile::write(tools_ron, encoded.as_bytes())
-            .map_err(|error| error.to_string())?;
+        let encoded = String::try_from(&manifest).map_err(LegacyMigrationError::Encode)?;
+        vmux_path::AtomicFile::write(tools_ron, encoded.as_bytes())?;
         let mut backup = legacy_source.as_os_str().to_os_string();
         backup.push(".migrated");
         if let Err(error) = LocalFs::rename(legacy_source, Path::new(&backup)) {

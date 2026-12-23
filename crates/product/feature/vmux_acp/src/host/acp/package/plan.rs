@@ -85,15 +85,16 @@ fn binary(
             ));
             continue;
         };
-        let name = PackageName::parse(&request.agent.id);
+        let name = PackageName::parse(&request.agent.id).map_err(|error| error.to_string());
         let filename = target.archive_filename().to_string();
         let validated = name.and_then(|name| {
-            PackageName::parse(&filename)?;
+            PackageName::parse(&filename).map_err(|error| error.to_string())?;
             let command = target.command_path(&request.store.package_dir(&name), &filename)?;
             let relative = command
                 .strip_prefix(request.store.package_dir(&name))
                 .map_err(|error| error.to_string())?;
-            let expected = PackagePath::parse(&relative.to_string_lossy())?;
+            let expected = PackagePath::parse(&relative.to_string_lossy())
+                .map_err(|error| error.to_string())?;
             Ok((name, command, expected))
         });
         let (name, command, expected) = match validated {
@@ -181,7 +182,7 @@ fn node(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert((OperationState::Failed, Prepared(Err(error))));
+                    .insert((OperationState::Failed, Prepared(Err(error.to_string()))));
                 continue;
             }
         };
@@ -302,7 +303,7 @@ fn uv(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert((OperationState::Failed, Prepared(Err(error))));
+                    .insert((OperationState::Failed, Prepared(Err(error.to_string()))));
                 continue;
             }
         };
@@ -363,7 +364,7 @@ fn scopes(
             Err(error) => {
                 commands
                     .entity(entity)
-                    .insert((OperationState::Failed, Prepared(Err(error))));
+                    .insert((OperationState::Failed, Prepared(Err(error.to_string()))));
                 continue;
             }
         };

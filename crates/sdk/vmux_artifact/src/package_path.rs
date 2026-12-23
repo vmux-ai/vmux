@@ -1,4 +1,24 @@
+use std::fmt;
 use std::path::{Component, Path, PathBuf};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PackagePathError {
+    InvalidPackageName(String),
+    InvalidPackagePath(String),
+    InvalidSha256Digest,
+}
+
+impl fmt::Display for PackagePathError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidPackageName(value) => write!(formatter, "invalid package name: {value}"),
+            Self::InvalidPackagePath(value) => write!(formatter, "invalid package path: {value}"),
+            Self::InvalidSha256Digest => formatter.write_str("invalid SHA-256 digest"),
+        }
+    }
+}
+
+impl std::error::Error for PackagePathError {}
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PackageName(String);
@@ -51,9 +71,9 @@ impl PackageName {
         )
     }
 
-    pub fn parse(value: &str) -> Result<Self, String> {
+    pub fn parse(value: &str) -> Result<Self, PackagePathError> {
         if !Self::accepts_component(value) {
-            return Err(format!("invalid package name: {value}"));
+            return Err(PackagePathError::InvalidPackageName(value.to_string()));
         }
         Ok(Self(value.to_string()))
     }
@@ -63,8 +83,8 @@ impl PackageName {
     }
 }
 
-impl std::fmt::Display for PackageName {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for PackageName {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0)
     }
 }
@@ -92,26 +112,26 @@ impl<'de> serde::Deserialize<'de> for PackageName {
 pub struct PackagePath(PathBuf);
 
 impl PackagePath {
-    pub fn parse(value: &str) -> Result<Self, String> {
+    pub fn parse(value: &str) -> Result<Self, PackagePathError> {
         let path = Path::new(value);
         if value.is_empty() || value.contains('\\') || path.is_absolute() {
-            return Err(format!("invalid package path: {value}"));
+            return Err(PackagePathError::InvalidPackagePath(value.to_string()));
         }
         let mut count = 0usize;
         for component in path.components() {
             let Component::Normal(component) = component else {
-                return Err(format!("invalid package path: {value}"));
+                return Err(PackagePathError::InvalidPackagePath(value.to_string()));
             };
             let Some(component) = component.to_str() else {
-                return Err(format!("invalid package path: {value}"));
+                return Err(PackagePathError::InvalidPackagePath(value.to_string()));
             };
             if !PackageName::accepts_component(component) {
-                return Err(format!("invalid package path: {value}"));
+                return Err(PackagePathError::InvalidPackagePath(value.to_string()));
             }
             count += 1;
         }
         if count == 0 {
-            return Err(format!("invalid package path: {value}"));
+            return Err(PackagePathError::InvalidPackagePath(value.to_string()));
         }
         Ok(Self(path.to_path_buf()))
     }
@@ -125,8 +145,8 @@ impl PackagePath {
     }
 }
 
-impl std::fmt::Display for PackagePath {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for PackagePath {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.display().fmt(formatter)
     }
 }
@@ -170,10 +190,10 @@ impl<'de> serde::Deserialize<'de> for Sha256Digest {
 }
 
 impl Sha256Digest {
-    pub fn parse(value: &str) -> Result<Self, String> {
+    pub fn parse(value: &str) -> Result<Self, PackagePathError> {
         let value = value.strip_prefix("sha256:").unwrap_or(value);
         if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return Err("invalid SHA-256 digest".to_string());
+            return Err(PackagePathError::InvalidSha256Digest);
         }
         Ok(Self(value.to_ascii_lowercase()))
     }

@@ -64,7 +64,10 @@ fn credential_write(requests: CredentialWriteRequests<'_, '_>, mut commands: Com
             let storage = credentials.0.storage.clone();
             let proposed = proposed.0.clone();
             commands.entity(entity).insert(IoTask::spawn(async move {
-                storage.store(&id, &proposed).map(|_| CredentialWritten)
+                storage
+                    .store(&id, &proposed)
+                    .map(|_| CredentialWritten)
+                    .map_err(|error| error.to_string())
             }));
         }
     }
@@ -207,7 +210,9 @@ fn rollback(
                     Some(old) => storage.store(&id, &old),
                     None => storage.remove(&id),
                 };
-                result.map(|_| CredentialRestored)
+                result
+                    .map(|_| CredentialRestored)
+                    .map_err(|error| error.to_string())
             }));
         }
     }

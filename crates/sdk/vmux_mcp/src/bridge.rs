@@ -50,7 +50,8 @@ impl AgentBridge {
             && !result.is_error
             && let Ok(commands) = serde_json::from_str(&result.content)
         {
-            definitions = ToolDefinition::merge_commands(definitions, commands)?;
+            definitions = ToolDefinition::merge_commands(definitions, commands)
+                .map_err(|error| error.to_string())?;
         }
         Ok(definitions)
     }
