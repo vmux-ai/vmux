@@ -33,6 +33,7 @@ fn browser_brand_terms_stay_in_browser_compatibility_code() {
         "crates/sdk/vmux_mcp/src/tools/param.rs",
         "crates/product/vmux_browser/src/lib.rs",
         "crates/product/vmux_browser/src/page_life.rs",
+        "crates/product/vmux_browser/src/platform/linux.rs",
     ];
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .ancestors()

@@ -67,7 +67,7 @@ impl From<LinuxEnvProbe> for LinuxCefEnvironment {
                 .0
                 .and_then(|raw| LinuxSysctlBool::from(raw.as_str()).0)
                 .or(Some(true));
-        let has_setuid_chrome_sandbox = std::env::current_exe()
+        let has_setuid_sandbox = std::env::current_exe()
             .ok()
             .and_then(|exe| exe.parent().map(|dir| dir.join("chrome-sandbox")))
             .and_then(|path| fs::metadata(path).ok())
@@ -94,7 +94,7 @@ impl From<LinuxEnvProbe> for LinuxCefEnvironment {
             force_software_osr,
             sandbox: LinuxSandboxProbe {
                 unprivileged_userns_clone,
-                has_setuid_chrome_sandbox,
+                has_setuid_sandbox,
                 inside_container,
                 disable_sandbox_override,
             },

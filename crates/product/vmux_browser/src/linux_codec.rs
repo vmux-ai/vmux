@@ -51,7 +51,7 @@ impl From<&str> for LinuxSysctlBool {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct LinuxSandboxProbe {
     pub(crate) unprivileged_userns_clone: Option<bool>,
-    pub(crate) has_setuid_chrome_sandbox: bool,
+    pub(crate) has_setuid_sandbox: bool,
     pub(crate) inside_container: bool,
     pub(crate) disable_sandbox_override: bool,
 }
@@ -71,7 +71,7 @@ impl From<LinuxSandboxProbe> for LinuxSandboxMode {
         if probe.unprivileged_userns_clone == Some(true) && !probe.inside_container {
             return Self::UserNamespace;
         }
-        if probe.has_setuid_chrome_sandbox {
+        if probe.has_setuid_sandbox {
             return Self::SetuidHelper;
         }
         Self::Disabled
@@ -397,7 +397,7 @@ mod tests {
             force_software_osr: false,
             sandbox: LinuxSandboxProbe {
                 unprivileged_userns_clone: LinuxSysctlBool::from("1\n").0,
-                has_setuid_chrome_sandbox: false,
+                has_setuid_sandbox: false,
                 inside_container: false,
                 disable_sandbox_override: false,
             },
@@ -448,7 +448,7 @@ mod tests {
             force_software_osr: false,
             sandbox: LinuxSandboxProbe {
                 unprivileged_userns_clone: LinuxSysctlBool::from("0").0,
-                has_setuid_chrome_sandbox: true,
+                has_setuid_sandbox: true,
                 inside_container: false,
                 disable_sandbox_override: false,
             },
@@ -490,7 +490,7 @@ mod tests {
             force_software_osr: false,
             sandbox: LinuxSandboxProbe {
                 unprivileged_userns_clone: Some(true),
-                has_setuid_chrome_sandbox: false,
+                has_setuid_sandbox: false,
                 inside_container: true,
                 disable_sandbox_override: false,
             },
