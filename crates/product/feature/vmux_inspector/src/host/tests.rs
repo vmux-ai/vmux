@@ -39,6 +39,9 @@ fn build_inspector_app() -> App {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_feature::RegistryPlugin,
         vmux_ecs::PrimitivesPlugin,
         vmux_ecs::OperationPlugin,
         JobsPlugin,

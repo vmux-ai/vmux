@@ -143,7 +143,10 @@ mod tests {
                 Context::installation("host-a"),
             ));
             if let Some(path) = path {
-                app.add_plugins(vmux_feature::cache::CachePlugin);
+                app.add_plugins((
+                    vmux_feature::cache::JobsPlugin,
+                    vmux_feature::cache::CachePlugin,
+                ));
                 let store = app
                     .world_mut()
                     .spawn((

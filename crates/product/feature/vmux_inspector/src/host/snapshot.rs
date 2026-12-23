@@ -42,7 +42,8 @@ impl Plugin for SnapshotPlugin {
                     collect_pins,
                     collect_prepared_diffs,
                 )
-                    .after(InspectProbeUpdateSet),
+                    .after(InspectProbeUpdateSet)
+                    .after(JobSet::Apply),
             )
             .add_systems(Update, collect_diff_jobs.in_set(JobSet::Apply));
     }
