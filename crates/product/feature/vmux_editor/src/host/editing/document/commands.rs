@@ -1,8 +1,31 @@
-use crate::edit::EditMode;
+use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 
-use super::Intent;
-use crate::edit::core::EditCoreItem;
+use super::{EditApply, NONE, PER_CARET, PREVIEW_ALLOWED};
+use crate::edit::EditMode;
+
+pub(super) struct CommandsPlugin;
+
+impl Plugin for CommandsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_observer(on_reshape)
+            .add_observer(on_mark)
+            .add_observer(on_goto_mark)
+            .add_observer(on_jump)
+            .add_observer(on_change)
+            .add_observer(on_begin_block_insert)
+            .add_observer(on_finish_block_insert)
+            .add_observer(on_increment)
+            .add_observer(on_swap_selection)
+            .add_observer(on_select_object)
+            .add_observer(on_select_occurrences)
+            .add_observer(on_collapse_carets)
+            .add_observer(on_add_caret)
+            .add_observer(on_paste_text)
+            .add_observer(on_committed_text)
+            .add_observer(on_completion_insert);
+    }
+}
 
 #[derive(EntityEvent, Clone)]
 pub(crate) struct ReshapeRequest {
@@ -12,40 +35,12 @@ pub(crate) struct ReshapeRequest {
     pub(crate) shape: crate::shape::BufferShape,
 }
 
-impl Intent for ReshapeRequest {
-    const PER_CARET: bool = false;
-    const PREVIEW_ALLOWED: bool = false;
-    fn document(&self) -> Option<uuid::Uuid> {
-        self.document
-    }
-    fn applied(
-        &self,
-        core: &mut EditCoreItem<'_, '_>,
-    ) -> (bool, Option<crate::edit::RegisterValue>) {
-        core.reshape_document(self.shape)
-    }
-}
-
 #[derive(EntityEvent, Clone)]
 pub(in crate::host::editing) struct MarkRequest {
     #[event_target]
     pub(in crate::host::editing) entity: Entity,
     pub(in crate::host::editing) document: Option<uuid::Uuid>,
     pub(in crate::host::editing) name: char,
-}
-
-impl Intent for MarkRequest {
-    const PER_CARET: bool = false;
-    const PREVIEW_ALLOWED: bool = true;
-    fn document(&self) -> Option<uuid::Uuid> {
-        self.document
-    }
-    fn applied(
-        &self,
-        core: &mut EditCoreItem<'_, '_>,
-    ) -> (bool, Option<crate::edit::RegisterValue>) {
-        core.set_mark(self.name)
-    }
 }
 
 #[derive(EntityEvent, Clone)]
@@ -57,20 +52,6 @@ pub(in crate::host::editing) struct GotoMarkRequest {
     pub(in crate::host::editing) linewise: bool,
 }
 
-impl Intent for GotoMarkRequest {
-    const PER_CARET: bool = false;
-    const PREVIEW_ALLOWED: bool = true;
-    fn document(&self) -> Option<uuid::Uuid> {
-        self.document
-    }
-    fn applied(
-        &self,
-        core: &mut EditCoreItem<'_, '_>,
-    ) -> (bool, Option<crate::edit::RegisterValue>) {
-        core.goto_mark(self.name, self.linewise)
-    }
-}
-
 #[derive(EntityEvent, Clone)]
 pub(in crate::host::editing) struct JumpRequest {
     #[event_target]
@@ -78,20 +59,6 @@ pub(in crate::host::editing) struct JumpRequest {
     pub(in crate::host::editing) document: Option<uuid::Uuid>,
     pub(in crate::host::editing) back: bool,
     pub(in crate::host::editing) count: usize,
-}
-
-impl Intent for JumpRequest {
-    const PER_CARET: bool = false;
-    const PREVIEW_ALLOWED: bool = true;
-    fn document(&self) -> Option<uuid::Uuid> {
-        self.document
-    }
-    fn applied(
-        &self,
-        core: &mut EditCoreItem<'_, '_>,
-    ) -> (bool, Option<crate::edit::RegisterValue>) {
-        core.jump_list(self.back, self.count)
-    }
 }
 
 #[derive(EntityEvent, Clone)]
@@ -103,40 +70,12 @@ pub(in crate::host::editing) struct ChangeRequest {
     pub(in crate::host::editing) count: usize,
 }
 
-impl Intent for ChangeRequest {
-    const PER_CARET: bool = false;
-    const PREVIEW_ALLOWED: bool = true;
-    fn document(&self) -> Option<uuid::Uuid> {
-        self.document
-    }
-    fn applied(
-        &self,
-        core: &mut EditCoreItem<'_, '_>,
-    ) -> (bool, Option<crate::edit::RegisterValue>) {
-        core.change_list(self.back, self.count)
-    }
-}
-
 #[derive(EntityEvent, Clone)]
 pub(in crate::host::editing) struct BeginBlockInsertRequest {
     #[event_target]
     pub(in crate::host::editing) entity: Entity,
     pub(in crate::host::editing) document: Option<uuid::Uuid>,
     pub(in crate::host::editing) after: bool,
-}
-
-impl Intent for BeginBlockInsertRequest {
-    const PER_CARET: bool = false;
-    const PREVIEW_ALLOWED: bool = false;
-    fn document(&self) -> Option<uuid::Uuid> {
-        self.document
-    }
-    fn applied(
-        &self,
-        core: &mut EditCoreItem<'_, '_>,
-    ) -> (bool, Option<crate::edit::RegisterValue>) {
-        core.begin_block(self.after)
-    }
 }
 
 #[derive(EntityEvent, Clone)]
@@ -147,20 +86,6 @@ pub(in crate::host::editing) struct FinishBlockInsertRequest {
     pub(in crate::host::editing) text: String,
 }
 
-impl Intent for FinishBlockInsertRequest {
-    const PER_CARET: bool = false;
-    const PREVIEW_ALLOWED: bool = false;
-    fn document(&self) -> Option<uuid::Uuid> {
-        self.document
-    }
-    fn applied(
-        &self,
-        core: &mut EditCoreItem<'_, '_>,
-    ) -> (bool, Option<crate::edit::RegisterValue>) {
-        core.finish_block(self.text.clone())
-    }
-}
-
 #[derive(EntityEvent, Clone)]
 pub(in crate::host::editing) struct IncrementRequest {
     #[event_target]
@@ -169,39 +94,11 @@ pub(in crate::host::editing) struct IncrementRequest {
     pub(in crate::host::editing) delta: i64,
 }
 
-impl Intent for IncrementRequest {
-    const PER_CARET: bool = false;
-    const PREVIEW_ALLOWED: bool = false;
-    fn document(&self) -> Option<uuid::Uuid> {
-        self.document
-    }
-    fn applied(
-        &self,
-        core: &mut EditCoreItem<'_, '_>,
-    ) -> (bool, Option<crate::edit::RegisterValue>) {
-        core.increment(self.delta)
-    }
-}
-
 #[derive(EntityEvent, Clone)]
 pub(in crate::host::editing) struct SwapSelectionRequest {
     #[event_target]
     pub(in crate::host::editing) entity: Entity,
     pub(in crate::host::editing) document: Option<uuid::Uuid>,
-}
-
-impl Intent for SwapSelectionRequest {
-    const PER_CARET: bool = true;
-    const PREVIEW_ALLOWED: bool = true;
-    fn document(&self) -> Option<uuid::Uuid> {
-        self.document
-    }
-    fn applied(
-        &self,
-        core: &mut EditCoreItem<'_, '_>,
-    ) -> (bool, Option<crate::edit::RegisterValue>) {
-        core.swap_selection()
-    }
 }
 
 #[derive(EntityEvent, Clone)]
@@ -212,20 +109,6 @@ pub(in crate::host::editing) struct SelectObjectRequest {
     pub(in crate::host::editing) object: crate::edit::TextObject,
 }
 
-impl Intent for SelectObjectRequest {
-    const PER_CARET: bool = true;
-    const PREVIEW_ALLOWED: bool = true;
-    fn document(&self) -> Option<uuid::Uuid> {
-        self.document
-    }
-    fn applied(
-        &self,
-        core: &mut EditCoreItem<'_, '_>,
-    ) -> (bool, Option<crate::edit::RegisterValue>) {
-        core.select_object(self.object)
-    }
-}
-
 #[derive(EntityEvent, Clone)]
 pub(crate) struct SelectOccurrencesRequest {
     #[event_target]
@@ -233,39 +116,11 @@ pub(crate) struct SelectOccurrencesRequest {
     pub(crate) document: Option<uuid::Uuid>,
 }
 
-impl Intent for SelectOccurrencesRequest {
-    const PER_CARET: bool = false;
-    const PREVIEW_ALLOWED: bool = true;
-    fn document(&self) -> Option<uuid::Uuid> {
-        self.document
-    }
-    fn applied(
-        &self,
-        core: &mut EditCoreItem<'_, '_>,
-    ) -> (bool, Option<crate::edit::RegisterValue>) {
-        core.select_occurrences()
-    }
-}
-
 #[derive(EntityEvent, Clone)]
 pub(in crate::host::editing) struct CollapseCaretsRequest {
     #[event_target]
     pub(in crate::host::editing) entity: Entity,
     pub(in crate::host::editing) document: Option<uuid::Uuid>,
-}
-
-impl Intent for CollapseCaretsRequest {
-    const PER_CARET: bool = false;
-    const PREVIEW_ALLOWED: bool = true;
-    fn document(&self) -> Option<uuid::Uuid> {
-        self.document
-    }
-    fn applied(
-        &self,
-        core: &mut EditCoreItem<'_, '_>,
-    ) -> (bool, Option<crate::edit::RegisterValue>) {
-        core.collapse()
-    }
 }
 
 #[derive(EntityEvent, Clone)]
@@ -276,20 +131,6 @@ pub(in crate::host::editing) struct AddCaretRequest {
     pub(in crate::host::editing) direction: crate::edit::command::VerticalDirection,
 }
 
-impl Intent for AddCaretRequest {
-    const PER_CARET: bool = false;
-    const PREVIEW_ALLOWED: bool = true;
-    fn document(&self) -> Option<uuid::Uuid> {
-        self.document
-    }
-    fn applied(
-        &self,
-        core: &mut EditCoreItem<'_, '_>,
-    ) -> (bool, Option<crate::edit::RegisterValue>) {
-        core.add_caret(self.direction)
-    }
-}
-
 #[derive(EntityEvent)]
 pub(in crate::host::editing) struct PasteTextRequest {
     #[event_target]
@@ -298,47 +139,12 @@ pub(in crate::host::editing) struct PasteTextRequest {
     pub(in crate::host::editing) text: String,
 }
 
-impl Intent for PasteTextRequest {
-    const PER_CARET: bool = true;
-    const PREVIEW_ALLOWED: bool = false;
-    fn document(&self) -> Option<uuid::Uuid> {
-        self.document
-    }
-    fn applied(
-        &self,
-        core: &mut EditCoreItem<'_, '_>,
-    ) -> (bool, Option<crate::edit::RegisterValue>) {
-        (core.paste(&self.text), None)
-    }
-}
-
 #[derive(EntityEvent)]
 pub(in crate::host::editing) struct CommittedTextRequest {
     #[event_target]
     pub(in crate::host::editing) entity: Entity,
     pub(in crate::host::editing) document: Option<uuid::Uuid>,
     pub(in crate::host::editing) text: String,
-}
-
-impl Intent for CommittedTextRequest {
-    const PER_CARET: bool = true;
-    const PREVIEW_ALLOWED: bool = false;
-    fn document(&self) -> Option<uuid::Uuid> {
-        self.document
-    }
-    fn accepted_text(&self) -> Option<&str> {
-        Some(&self.text)
-    }
-    fn applied(
-        &self,
-        core: &mut EditCoreItem<'_, '_>,
-    ) -> (bool, Option<crate::edit::RegisterValue>) {
-        if core.mode.value == EditMode::Replace {
-            core.overtype(self.text.clone())
-        } else {
-            core.insert(self.text.clone())
-        }
-    }
 }
 
 #[derive(EntityEvent)]
@@ -351,23 +157,171 @@ pub(crate) struct CompletionInsertRequest {
     pub(crate) replace_from_col: u32,
 }
 
-impl Intent for CompletionInsertRequest {
-    const PER_CARET: bool = false;
-    const PREVIEW_ALLOWED: bool = false;
-    fn document(&self) -> Option<uuid::Uuid> {
-        self.document
-    }
-    fn applied(
-        &self,
-        core: &mut EditCoreItem<'_, '_>,
-    ) -> (bool, Option<crate::edit::RegisterValue>) {
+fn on_reshape(trigger: On<ReshapeRequest>, mut apply: EditApply) {
+    let event = trigger.event();
+    apply.apply(trigger.event_target(), event.document, NONE, None, |core| {
+        core.reshape_document(event.shape)
+    });
+}
+
+fn on_mark(trigger: On<MarkRequest>, mut apply: EditApply) {
+    let event = trigger.event();
+    apply.apply(
+        trigger.event_target(),
+        event.document,
+        PREVIEW_ALLOWED,
+        None,
+        |core| core.set_mark(event.name),
+    );
+}
+
+fn on_goto_mark(trigger: On<GotoMarkRequest>, mut apply: EditApply) {
+    let event = trigger.event();
+    apply.apply(
+        trigger.event_target(),
+        event.document,
+        PREVIEW_ALLOWED,
+        None,
+        |core| core.goto_mark(event.name, event.linewise),
+    );
+}
+
+fn on_jump(trigger: On<JumpRequest>, mut apply: EditApply) {
+    let event = trigger.event();
+    apply.apply(
+        trigger.event_target(),
+        event.document,
+        PREVIEW_ALLOWED,
+        None,
+        |core| core.jump_list(event.back, event.count),
+    );
+}
+
+fn on_change(trigger: On<ChangeRequest>, mut apply: EditApply) {
+    let event = trigger.event();
+    apply.apply(
+        trigger.event_target(),
+        event.document,
+        PREVIEW_ALLOWED,
+        None,
+        |core| core.change_list(event.back, event.count),
+    );
+}
+
+fn on_begin_block_insert(trigger: On<BeginBlockInsertRequest>, mut apply: EditApply) {
+    let event = trigger.event();
+    apply.apply(trigger.event_target(), event.document, NONE, None, |core| {
+        core.begin_block(event.after)
+    });
+}
+
+fn on_finish_block_insert(trigger: On<FinishBlockInsertRequest>, mut apply: EditApply) {
+    let event = trigger.event();
+    apply.apply(trigger.event_target(), event.document, NONE, None, |core| {
+        core.finish_block(event.text.clone())
+    });
+}
+
+fn on_increment(trigger: On<IncrementRequest>, mut apply: EditApply) {
+    let event = trigger.event();
+    apply.apply(trigger.event_target(), event.document, NONE, None, |core| {
+        core.increment(event.delta)
+    });
+}
+
+fn on_swap_selection(trigger: On<SwapSelectionRequest>, mut apply: EditApply) {
+    let event = trigger.event();
+    apply.apply(
+        trigger.event_target(),
+        event.document,
+        PER_CARET | PREVIEW_ALLOWED,
+        None,
+        |core| core.swap_selection(),
+    );
+}
+
+fn on_select_object(trigger: On<SelectObjectRequest>, mut apply: EditApply) {
+    let event = trigger.event();
+    apply.apply(
+        trigger.event_target(),
+        event.document,
+        PER_CARET | PREVIEW_ALLOWED,
+        None,
+        |core| core.select_object(event.object),
+    );
+}
+
+fn on_select_occurrences(trigger: On<SelectOccurrencesRequest>, mut apply: EditApply) {
+    let event = trigger.event();
+    apply.apply(
+        trigger.event_target(),
+        event.document,
+        PREVIEW_ALLOWED,
+        None,
+        |core| core.select_occurrences(),
+    );
+}
+
+fn on_collapse_carets(trigger: On<CollapseCaretsRequest>, mut apply: EditApply) {
+    let event = trigger.event();
+    apply.apply(
+        trigger.event_target(),
+        event.document,
+        PREVIEW_ALLOWED,
+        None,
+        |core| core.collapse(),
+    );
+}
+
+fn on_add_caret(trigger: On<AddCaretRequest>, mut apply: EditApply) {
+    let event = trigger.event();
+    apply.apply(
+        trigger.event_target(),
+        event.document,
+        PREVIEW_ALLOWED,
+        None,
+        |core| core.add_caret(event.direction),
+    );
+}
+
+fn on_paste_text(trigger: On<PasteTextRequest>, mut apply: EditApply) {
+    let event = trigger.event();
+    apply.apply(
+        trigger.event_target(),
+        event.document,
+        PER_CARET,
+        None,
+        |core| (core.paste(&event.text), None),
+    );
+}
+
+fn on_committed_text(trigger: On<CommittedTextRequest>, mut apply: EditApply) {
+    let event = trigger.event();
+    apply.apply(
+        trigger.event_target(),
+        event.document,
+        PER_CARET,
+        Some(&event.text),
+        |core| {
+            if core.mode.value == EditMode::Replace {
+                core.overtype(event.text.clone())
+            } else {
+                core.insert(event.text.clone())
+            }
+        },
+    );
+}
+
+fn on_completion_insert(trigger: On<CompletionInsertRequest>, mut apply: EditApply) {
+    let event = trigger.event();
+    apply.apply(trigger.event_target(), event.document, NONE, None, |core| {
         let start = crate::host::edit::buffer::TextBufferOps(&core.buffer)
-            .coords_to_char(self.line as usize, self.replace_from_col as usize);
+            .coords_to_char(event.line as usize, event.replace_from_col as usize);
         let head = core.primary().head;
         core.carets.selections = vec![crate::edit::Selection {
             anchor: start.min(head),
             head: start.max(head),
         }];
-        core.insert(self.text.clone())
-    }
+        core.insert(event.text.clone())
+    });
 }
