@@ -98,7 +98,6 @@ crates/product/feature/vmux_workflow/src/host/session.rs::WorkflowSessions
 crates/product/vmux_browser/src/command/dispatch.rs::HistoryGestures
 crates/product/vmux_browser/src/history_swipe.rs::NativeDocuments
 crates/product/vmux_browser/src/layout_placement.rs::NativeWindows
-crates/product/vmux_browser/src/page_discovery.rs::PageClaims
 crates/product/vmux_browser/src/page_life.rs::LoadingIdentity
 crates/product/vmux_browser/src/platform/macos/presentation.rs::ReadinessSync
 crates/product/vmux_browser/src/present/layout.rs::ChildTransformSync
@@ -171,7 +170,6 @@ crates/sdk/vmux_query/src/mutation.rs::MutationClient
 crates/sdk/vmux_quic/src/peer.rs::QuicPeerIo
 crates/sdk/vmux_store/src/file_store/types.rs::StoreTicketIssuer
 crates/sdk/vmux_store/src/schema.rs::SchemaFilter
-crates/sdk/vmux_store/src/validate.rs::StoreValidators
 crates/sdk/vmux_tool/src/package.rs::ToolPackageDrain
 crates/sdk/vmux_ui/src/nav.rs::NavigationHosts
 crates/sdk/vmux_ui/src/widgets/dialog_stack.rs::DialogStack

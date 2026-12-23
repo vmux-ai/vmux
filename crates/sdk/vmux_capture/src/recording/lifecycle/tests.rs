@@ -10,6 +10,7 @@ use vmux_ecs::OperationState;
 use super::*;
 use crate::recording::ports::{
     CaptureControl, CaptureHandle, Completion, Encoded, OpenCapture, OpenRequest, Opened,
+    TestOpenBackend,
 };
 
 #[derive(Default)]
@@ -48,7 +49,7 @@ impl CaptureControl for HandleFixture {
         self.resumes.fetch_add(1, Ordering::SeqCst);
     }
 
-    fn finish(self: Arc<Self>) {
+    fn finish(&self) {
         if !self.finished.swap(true, Ordering::SeqCst) {
             self.finishes.fetch_add(1, Ordering::SeqCst);
         }
@@ -73,8 +74,7 @@ impl Fixture {
         let window = app.world_mut().spawn(Window::default()).id();
         app.update();
         let backend = Arc::new(NativeFixture::default());
-        let mut ports = app.world_mut().query::<&mut CapturePorts>();
-        ports.single_mut(app.world_mut()).unwrap().backend = backend.clone();
+        app.insert_resource(TestOpenBackend(backend.clone()));
         Self {
             app,
             directory,
@@ -117,9 +117,10 @@ impl Fixture {
             .take()
             .expect("an accepted native open");
         let handle = Arc::new(HandleFixture::default());
+        let control: Arc<dyn CaptureControl> = handle.clone();
         completion.opened(Opened {
             attempt: request.attempt,
-            handle: Some(CaptureHandle::new(handle.clone())),
+            handle: Some(CaptureHandle::from(control)),
             result: Ok(Instant::now()),
         });
         self.native = Some((request, completion, handle));

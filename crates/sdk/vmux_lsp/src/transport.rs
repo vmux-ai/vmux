@@ -1,9 +1,14 @@
+use std::any::Any;
+use std::collections::HashMap;
 use std::ops::Deref;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use bevy_ecs::prelude::*;
 use lsp_types::ServerCapabilities;
 use serde_json::Value;
+
+pub type PendingReplies = Arc<Mutex<HashMap<i64, crossbeam_channel::Sender<Value>>>>;
 
 pub struct WireReply {
     pub(crate) id: i64,
@@ -16,32 +21,107 @@ impl WireReply {
     }
 }
 
-pub trait TransportIo: Send + Sync + 'static {
-    fn request(&self, method: &str, params: Value) -> WireReply;
-    fn notify(&self, method: &str, params: Value);
-    fn cancel(&self, id: i64);
-    fn capabilities(&self) -> &ServerCapabilities;
-    fn exited(&self) -> bool;
+#[derive(Clone)]
+pub struct TransportHandle {
+    outgoing: crossbeam_channel::Sender<Value>,
+    pending: PendingReplies,
+    next_id: Arc<AtomicI64>,
+    capabilities: Arc<ServerCapabilities>,
+    exited: Arc<AtomicBool>,
+    _guard: Option<Arc<dyn Any + Send + Sync>>,
+}
 
-    fn provides(&self, method: &str) -> bool {
+impl TransportHandle {
+    pub fn new(
+        outgoing: crossbeam_channel::Sender<Value>,
+        pending: PendingReplies,
+        next_id: Arc<AtomicI64>,
+        capabilities: ServerCapabilities,
+        exited: Arc<AtomicBool>,
+        guard: Option<Arc<dyn Any + Send + Sync>>,
+    ) -> Self {
+        Self {
+            outgoing,
+            pending,
+            next_id,
+            capabilities: Arc::new(capabilities),
+            exited,
+            _guard: guard,
+        }
+    }
+
+    pub fn request(&self, method: &str, params: Value) -> WireReply {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let (sender, receiver) = crossbeam_channel::unbounded();
+        self.pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(id, sender);
+        if self
+            .outgoing
+            .send(serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "method": method,
+                "params": params,
+            }))
+            .is_err()
+        {
+            self.pending
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .remove(&id);
+        }
+        WireReply::new(id, receiver)
+    }
+
+    pub fn notify(&self, method: &str, params: Value) {
+        let _ = self.outgoing.send(serde_json::json!({
+            "jsonrpc": "2.0",
+            "method": method,
+            "params": params,
+        }));
+    }
+
+    pub fn cancel(&self, id: i64) {
+        let removed = self
+            .pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&id)
+            .is_some();
+        if removed {
+            self.notify("$/cancelRequest", serde_json::json!({ "id": id }));
+        }
+    }
+
+    pub fn capabilities(&self) -> &ServerCapabilities {
+        &self.capabilities
+    }
+
+    pub fn exited(&self) -> bool {
+        self.exited.load(Ordering::Acquire)
+    }
+
+    pub fn provides(&self, method: &str) -> bool {
         Capabilities::new(self.capabilities()).provides(method)
     }
 
-    fn did_open(&self, uri: &str, language: &str, version: i32, text: &str) {
+    pub fn did_open(&self, uri: &str, language: &str, version: i32, text: &str) {
         self.notify(
             "textDocument/didOpen",
             serde_json::json!({ "textDocument": { "uri": uri, "languageId": language, "version": version, "text": text } }),
         );
     }
 
-    fn did_change(&self, uri: &str, version: i32, text: &str) {
+    pub fn did_change(&self, uri: &str, version: i32, text: &str) {
         self.notify(
             "textDocument/didChange",
             serde_json::json!({ "textDocument": { "uri": uri, "version": version }, "contentChanges": [{ "text": text }] }),
         );
     }
 
-    fn did_close(&self, uri: &str) {
+    pub fn did_close(&self, uri: &str) {
         self.notify(
             "textDocument/didClose",
             serde_json::json!({ "textDocument": { "uri": uri } }),
@@ -52,28 +132,24 @@ pub trait TransportIo: Send + Sync + 'static {
 #[derive(Component, Clone)]
 pub struct Transport {
     pub identity: uuid::Uuid,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    io: Arc<dyn TransportIo>,
+    handle: TransportHandle,
 }
 
 impl Transport {
-    pub fn new(transport: impl TransportIo) -> Self {
-        Self::with_identity(transport, uuid::Uuid::new_v4())
+    pub fn new(handle: TransportHandle) -> Self {
+        Self::with_identity(handle, uuid::Uuid::new_v4())
     }
 
-    pub fn with_identity(transport: impl TransportIo, identity: uuid::Uuid) -> Self {
-        Self {
-            identity,
-            io: Arc::new(transport),
-        }
+    pub fn with_identity(handle: TransportHandle, identity: uuid::Uuid) -> Self {
+        Self { identity, handle }
     }
 }
 
 impl Deref for Transport {
-    type Target = dyn TransportIo;
+    type Target = TransportHandle;
 
     fn deref(&self) -> &Self::Target {
-        &*self.io
+        &self.handle
     }
 }
 

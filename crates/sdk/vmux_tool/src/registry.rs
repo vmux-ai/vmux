@@ -22,7 +22,6 @@ impl Plugin for ToolRegistryPlugin {
                 ToolStartupRegistryFlushSet,
                 ToolStartupManifestSet,
                 ToolStartupManifestFlushSet,
-                ToolStartupBindingSet,
             )
                 .chain(),
         )
@@ -36,7 +35,6 @@ impl Plugin for ToolRegistryPlugin {
             Startup,
             bevy_ecs::schedule::ApplyDeferred.in_set(ToolStartupManifestFlushSet),
         )
-        .add_systems(Startup, bind.in_set(ToolStartupBindingSet))
         .configure_sets(
             Update,
             (
@@ -66,10 +64,9 @@ impl Plugin for ToolRegistryPlugin {
     }
 }
 
-#[derive(Component, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct ToolInputRegistration {
     name: &'static str,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     parse: fn(Entity, &Name, &JsonArguments, &mut Commands),
 }
 
@@ -144,23 +141,25 @@ fn register(
     }
 }
 
-fn bind(tools: Query<(Entity, &Name), With<RegisteredTool>>, mut commands: Commands) {
-    for input in inventory::iter::<ToolInputRegistration> {
-        let Some((tool_entity, _)) = tools.iter().find(|(_, name)| name.as_str() == input.name)
-        else {
-            continue;
-        };
-        commands.entity(tool_entity).insert(*input);
-    }
-}
-
 fn parse(
     calls: Query<(Entity, &Name, &JsonArguments, &ToolTarget), Added<ToolCall>>,
-    tools: Query<&ToolInputRegistration>,
+    tools: Query<&Name, With<RegisteredTool>>,
     mut commands: Commands,
 ) {
     for (request, name, arguments, target) in &calls {
-        let Ok(binding) = tools.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
+        let Ok(tool_name) = tools.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
+            commands
+                .entity(request)
+                .insert(ToolDispatchError::new(format!(
+                    "tool {} has no registered input parser",
+                    name.as_str()
+                )));
+            continue;
+        };
+        let Some(binding) = inventory::iter::<ToolInputRegistration>
+            .into_iter()
+            .find(|input| input.name == tool_name.as_str())
+        else {
             commands
                 .entity(request)
                 .insert(ToolDispatchError::new(format!(
@@ -190,9 +189,6 @@ struct ToolStartupManifestSet;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, SystemSet)]
 struct ToolStartupManifestFlushSet;
-
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, SystemSet)]
-struct ToolStartupBindingSet;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, SystemSet)]
 pub struct ToolRequestSet;

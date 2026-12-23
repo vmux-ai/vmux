@@ -149,14 +149,7 @@ struct Pending {
     generation: u64,
     conditional: bool,
     credential: Option<(Entity, u64)>,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    contexts: Vec<EvaluationContext>,
-}
-
-#[derive(Clone)]
-pub(crate) struct EvaluationContext {
-    pub(crate) scope: Entity,
-    pub(crate) context: crate::flag::Context,
+    contexts: Vec<(Entity, crate::flag::Context)>,
 }
 
 #[derive(Component)]
@@ -165,8 +158,7 @@ pub(crate) struct Authentication {
     pub(crate) source_revision: u64,
     pub(crate) generation: u64,
     pub(crate) revision: u64,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    pub(crate) contexts: Vec<EvaluationContext>,
+    pub(crate) contexts: Vec<(Entity, crate::flag::Context)>,
 }
 
 #[derive(Component)]
@@ -181,8 +173,7 @@ struct Candidate {
     etag: Option<String>,
     entropy: u64,
     credential: Option<(Entity, u64)>,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    contexts: Vec<EvaluationContext>,
+    contexts: Vec<(Entity, crate::flag::Context)>,
 }
 
 #[derive(Component)]

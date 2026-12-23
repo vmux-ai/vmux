@@ -9,7 +9,7 @@ pub use cli_bridge::{
     CompletedCliTool,
 };
 pub use execution::{
-    AsyncToolExecution, ToolCommandOutput, ToolExecutionContext, ToolExecutionFuture,
+    AsyncToolExecution, ToolCommandOutput, ToolExecutionContext, ToolExecutionFuture, ToolExecutor,
 };
 #[cfg(feature = "host")]
 pub use homebrew::*;

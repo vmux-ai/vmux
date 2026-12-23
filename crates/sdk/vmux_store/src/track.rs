@@ -5,12 +5,14 @@ use std::marker::PhantomData;
 use bevy_app::{App, PostUpdate};
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryFilter;
+use bevy_ecs::reflect::AppTypeRegistry;
 use bevy_ecs::resource::IsResource;
 use bevy_reflect::{GetTypeRegistration, Reflect, TypePath};
 use moonshine_save::prelude::Save;
 
 use crate::autosave::{AutoSaveSet, Dirty};
 use crate::schema::StoreDomain;
+use crate::validate::{ReflectStoreValidator, StoreValidator};
 
 pub trait StoreAppExt {
     fn register_domain<D, T>(&mut self) -> &mut Self
@@ -23,6 +25,14 @@ pub trait StoreAppExt {
         D: Send + Sync + 'static,
         F: QueryFilter + 'static,
         T: Component;
+
+    fn register_store_validator<T>(
+        &mut self,
+        name: &'static str,
+        rejects: fn(&str) -> bool,
+    ) -> &mut Self
+    where
+        T: Reflect + TypePath + GetTypeRegistration + 'static;
 }
 
 #[vmux_macro::system_set]
@@ -100,6 +110,36 @@ impl StoreAppExt for App {
             detect_change::<D, F, T>.in_set(TrackSet::Detect),
         )
         .add_observer(detect_removal::<D, F, T>)
+    }
+
+    fn register_store_validator<T>(
+        &mut self,
+        name: &'static str,
+        rejects: fn(&str) -> bool,
+    ) -> &mut Self
+    where
+        T: Reflect + TypePath + GetTypeRegistration + 'static,
+    {
+        self.register_type::<T>();
+        let rule = TypeId::of::<T>();
+        if let Some(registration) = self
+            .world()
+            .resource::<AppTypeRegistry>()
+            .write()
+            .get_mut(rule)
+        {
+            registration.insert(ReflectStoreValidator::new(rejects));
+        }
+        let already_registered = self
+            .world_mut()
+            .query::<&StoreValidator>()
+            .iter(self.world())
+            .any(|validator| validator.rule == rule);
+        if !already_registered {
+            self.world_mut()
+                .spawn((Name::new(name), StoreValidator { name, rule }));
+        }
+        self
     }
 }
 

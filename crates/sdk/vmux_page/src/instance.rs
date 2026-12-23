@@ -17,6 +17,16 @@ where
 }
 
 impl Instance {
+    pub fn with_context<T: Clone + 'static>(self, value: T) -> Self {
+        let previous = self.0;
+        Self(Some(Box::new(move |scope: PageScope<'_>| {
+            if let Some(provide) = previous {
+                provide(PageScope(scope.0, scope.1));
+            }
+            scope.provide(value);
+        })))
+    }
+
     pub(crate) fn provide_to(self, dom: &VirtualDom) -> Contexts {
         let contexts = Contexts::default();
         if let Some(provide) = self.0 {

@@ -11,7 +11,9 @@ use bevy_window::{
     WindowPosition, WindowResolution,
 };
 use vmux_ecs::{FilePath, ShutdownPlugin, ShutdownRequest};
-use vmux_page::{HostedPage, Page, PageAppearance, PageHostPlugin, PageRoot, PageStylesheet};
+use vmux_page::{
+    AttachHostedPage, HostedPage, Page, PageAppearance, PageHostPlugin, PageRoot, PageStylesheet,
+};
 
 #[cfg(feature = "diagnostics")]
 pub use diagnostics::{DiagnosticsConfig, DiagnosticsPlugin};
@@ -360,6 +362,11 @@ fn attach_startup_page(
     if let Some(directory) = &config.asset_directory {
         page_entity.insert(directory.clone());
     }
+    let page_id = page_entity.id();
+    commands.queue(AttachHostedPage {
+        entity: page_id,
+        page,
+    });
 }
 
 #[derive(Resource, Default)]
@@ -393,6 +400,11 @@ fn open(
             if let Some(directory) = &config.asset_directory {
                 page_entity.insert(directory.clone());
             }
+            let page_id = page_entity.id();
+            commands.queue(AttachHostedPage {
+                entity: page_id,
+                page,
+            });
         }
     }
 }

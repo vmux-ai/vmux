@@ -87,7 +87,7 @@ fn sync_appearance(
             && handle.mirror.appearance.get() != appearance.0
         {
             handle.mirror.appearance.set(appearance.0);
-            PlatformWebView(&handle.raw).set_appearance(appearance.0, route.page.transparent);
+            PlatformWebView(&handle.raw).set_appearance(appearance.0, route.transparent);
         }
         if let Some(replacement) = views.replacements.get(&entity)
             && replacement.mirror.appearance.get() != appearance.0

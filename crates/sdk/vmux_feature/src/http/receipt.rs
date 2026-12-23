@@ -47,11 +47,11 @@ struct ReceiptContext<'w, 's> {
 
 impl ReceiptContext<'_, '_> {
     fn has_current_contexts(&self, pending: &Pending) -> bool {
-        for captured in &pending.contexts {
+        for (scope, captured) in &pending.contexts {
             if !self
                 .contexts
-                .get(captured.scope)
-                .is_ok_and(|context| *context == captured.context)
+                .get(*scope)
+                .is_ok_and(|context| context == captured)
             {
                 return false;
             }

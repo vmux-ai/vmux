@@ -7,8 +7,6 @@ use std::path::Path;
 #[cfg(feature = "screenshots")]
 use std::path::PathBuf;
 #[cfg(feature = "recording")]
-use std::sync::Arc;
-#[cfg(feature = "recording")]
 use std::sync::atomic::{AtomicU64, Ordering};
 
 #[cfg(feature = "screenshots")]
@@ -17,7 +15,7 @@ use bevy_ecs::prelude::Entity;
 use crossbeam_channel::Sender;
 
 #[cfg(feature = "recording")]
-use crate::recording::ports::OpenCapture;
+use crate::recording::ports::{Completion, OpenRequest};
 #[cfg(feature = "screenshots")]
 use crate::screenshots::CaptureScreenshotResponse;
 #[cfg(feature = "screenshots")]
@@ -25,8 +23,12 @@ use crate::{CaptureSize, CropRect, WakeFn};
 
 #[cfg(not(target_os = "macos"))]
 pub(crate) use fallback::Host;
+#[cfg(all(feature = "recording", not(target_os = "macos")))]
+pub(crate) use fallback::RecordingHandle;
 #[cfg(target_os = "macos")]
 pub(crate) use macos::Host;
+#[cfg(all(feature = "recording", target_os = "macos"))]
+pub(crate) use macos::RecordingHandle;
 
 #[cfg(not(target_os = "macos"))]
 mod fallback;
@@ -95,7 +97,7 @@ pub(crate) trait CapturePlatform {
     }
 
     #[cfg(feature = "recording")]
-    fn recording_backend() -> Arc<dyn OpenCapture>;
+    fn open_recording(request: OpenRequest, completion: Completion) -> Result<(), String>;
 
     #[cfg(feature = "recording")]
     fn replace_file(source: &Path, target: &Path) -> io::Result<()> {

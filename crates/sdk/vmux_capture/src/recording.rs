@@ -101,29 +101,6 @@ impl GifSampling {
     }
 }
 
-#[allow(dead_code)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
-pub(crate) struct BgraFrame(Vec<u8>);
-
-#[allow(dead_code)]
-impl BgraFrame {
-    pub(crate) fn new(bytes: Vec<u8>) -> Self {
-        Self(bytes)
-    }
-
-    pub(crate) fn rgba(&self) -> Vec<u8> {
-        let mut output = vec![0u8; self.0.len()];
-        for (index, pixel) in self.0.chunks_exact(4).enumerate() {
-            let offset = index * 4;
-            output[offset] = pixel[2];
-            output[offset + 1] = pixel[1];
-            output[offset + 2] = pixel[0];
-            output[offset + 3] = pixel[3];
-        }
-        output
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,11 +110,5 @@ mod tests {
         assert!(GifSampling::new(0, None, 12).should_sample());
         assert!(!GifSampling::new(40, Some(0), 12).should_sample());
         assert!(GifSampling::new(90, Some(0), 12).should_sample());
-    }
-
-    #[test]
-    fn bgra_to_rgba_swaps_channels() {
-        let bgra = vec![1u8, 2, 3, 4];
-        assert_eq!(BgraFrame::new(bgra).rgba(), vec![3, 2, 1, 4]);
     }
 }

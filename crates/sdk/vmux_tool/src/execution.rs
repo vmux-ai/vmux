@@ -1,9 +1,9 @@
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Mutex;
 use std::time::Duration;
 
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use serde_json::{Value, json};
 use vmux_api::protocol::AgentCommandResult;
 
@@ -25,12 +25,39 @@ impl ToolExecutionContext {
 }
 
 #[derive(Component)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
-pub struct AsyncToolExecution(pub Mutex<Option<ToolExecutionFuture>>);
+pub struct AsyncToolExecution {
+    pub task: vmux_ecs::TokioTask,
+    pub receiver: vmux_ecs::channel::ChannelReceiver<Result<Value, String>>,
+}
 
-impl AsyncToolExecution {
-    pub fn new(future: impl Future<Output = Result<Value, String>> + Send + 'static) -> Self {
-        Self(Mutex::new(Some(Box::pin(future))))
+#[derive(SystemParam)]
+pub struct ToolExecutor<'w> {
+    runtime: Option<Res<'w, vmux_ecs::TokioRuntime>>,
+    wake: Option<Res<'w, vmux_ecs::cli::CliWake>>,
+}
+
+impl ToolExecutor<'_> {
+    pub fn spawn(
+        &self,
+        future: impl Future<Output = Result<Value, String>> + Send + 'static,
+    ) -> AsyncToolExecution {
+        let runtime = self
+            .runtime
+            .as_deref()
+            .expect("TokioRuntime resource is required for AsyncToolExecution");
+        let (sender, receiver) = vmux_ecs::channel::ChannelSender::unbounded();
+        let wake = self.wake.as_deref().cloned();
+        let task = vmux_ecs::TokioTask::spawn(runtime.as_ref(), async move {
+            let result = future.await;
+            let _ = sender.send(result);
+            if let Some(wake) = wake {
+                wake.0.unpark();
+            }
+        });
+        AsyncToolExecution {
+            task,
+            receiver: receiver.0,
+        }
     }
 }
 

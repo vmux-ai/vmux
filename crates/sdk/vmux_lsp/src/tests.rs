@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicI64};
 use std::sync::{Arc, Mutex};
 
 use lsp_types::ServerCapabilities;
@@ -7,17 +9,86 @@ use super::*;
 mod diagnostics;
 mod requests;
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub(super) struct Probe {
-    pub(super) pending: Arc<Mutex<Vec<crossbeam_channel::Sender<Value>>>>,
-    pub(super) canceled: Arc<Mutex<Vec<i64>>>,
-    pub(super) calls: Arc<Mutex<Vec<(String, Value)>>>,
+    outgoing_tx: crossbeam_channel::Sender<Value>,
+    outgoing_rx: crossbeam_channel::Receiver<Value>,
+    pub(super) pending: PendingReplies,
+    canceled: Arc<Mutex<Vec<i64>>>,
+    calls: Arc<Mutex<Vec<(String, Value)>>>,
     pub(super) capabilities: ServerCapabilities,
+    exited: Arc<AtomicBool>,
+    next_id: Arc<AtomicI64>,
+}
+
+impl Default for Probe {
+    fn default() -> Self {
+        Self::with_capabilities(ServerCapabilities::default())
+    }
 }
 
 impl Probe {
+    pub(super) fn with_capabilities(capabilities: ServerCapabilities) -> Self {
+        let (outgoing_tx, outgoing_rx) = crossbeam_channel::unbounded();
+        Self {
+            outgoing_tx,
+            outgoing_rx,
+            pending: Arc::new(Mutex::new(HashMap::new())),
+            canceled: Arc::new(Mutex::new(Vec::new())),
+            calls: Arc::new(Mutex::new(Vec::new())),
+            capabilities,
+            exited: Arc::new(AtomicBool::new(false)),
+            next_id: Arc::new(AtomicI64::new(1)),
+        }
+    }
+
+    pub(super) fn handle(&self) -> TransportHandle {
+        TransportHandle::new(
+            self.outgoing_tx.clone(),
+            self.pending.clone(),
+            self.next_id.clone(),
+            self.capabilities.clone(),
+            self.exited.clone(),
+            None,
+        )
+    }
+
+    pub(super) fn transport(&self) -> Transport {
+        Transport::new(self.handle())
+    }
+
+    fn drain(&self) {
+        while let Ok(frame) = self.outgoing_rx.try_recv() {
+            let method = frame
+                .get("method")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let params = frame.get("params").cloned().unwrap_or(Value::Null);
+            if method == "$/cancelRequest" {
+                if let Some(id) = params.get("id").and_then(Value::as_i64) {
+                    self.canceled.lock().unwrap().push(id);
+                }
+            } else {
+                self.calls.lock().unwrap().push((method, params));
+            }
+        }
+    }
+
+    pub(super) fn calls(&self) -> Vec<(String, Value)> {
+        self.drain();
+        self.calls.lock().unwrap().clone()
+    }
+
+    pub(super) fn canceled(&self) -> Vec<i64> {
+        self.drain();
+        self.canceled.lock().unwrap().clone()
+    }
+
     pub(super) fn reply(&self, value: Value) {
-        self.pending.lock().unwrap()[0].send(value).unwrap();
+        let pending = self.pending.lock().unwrap();
+        let min_id = *pending.keys().min().expect("pending LSP request");
+        pending[&min_id].send(value).unwrap();
     }
 }
 
@@ -33,32 +104,6 @@ impl DiagnosticsSender {
             server: None,
             transport: None,
         });
-    }
-}
-
-impl TransportIo for Probe {
-    fn request(&self, method: &str, params: Value) -> WireReply {
-        self.calls.lock().unwrap().push((method.into(), params));
-        let (sender, receiver) = crossbeam_channel::unbounded();
-        let mut pending = self.pending.lock().unwrap();
-        pending.push(sender);
-        WireReply::new(pending.len() as i64, receiver)
-    }
-
-    fn notify(&self, method: &str, params: Value) {
-        self.calls.lock().unwrap().push((method.into(), params));
-    }
-
-    fn cancel(&self, id: i64) {
-        self.canceled.lock().unwrap().push(id);
-    }
-
-    fn capabilities(&self) -> &ServerCapabilities {
-        &self.capabilities
-    }
-
-    fn exited(&self) -> bool {
-        false
     }
 }
 
@@ -129,19 +174,16 @@ impl Harness {
                 .world_mut()
                 .spawn((Root, vmux_ecs::Cwd(directory.into())))
                 .id();
-            let probe = Probe {
-                capabilities: ServerCapabilities {
-                    definition_provider: Some(lsp_types::OneOf::Left(true)),
-                    ..Default::default()
-                },
+            let probe = Probe::with_capabilities(ServerCapabilities {
+                definition_provider: Some(lsp_types::OneOf::Left(true)),
                 ..Default::default()
-            };
+            });
             let server = app
                 .world_mut()
                 .spawn((
                     Server,
                     ServerKey::new(directory, "server"),
-                    Transport::new(probe.clone()),
+                    probe.transport(),
                     ChildOf(root),
                 ))
                 .id();

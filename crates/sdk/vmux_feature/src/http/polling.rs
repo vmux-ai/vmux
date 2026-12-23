@@ -9,8 +9,8 @@ use vmux_job::{JobRequest, JobSet};
 use zeroize::Zeroizing;
 
 use super::{
-    Authentication, Candidate, CredentialSource, Credentials, Deadline, Endpoint,
-    EvaluationContext, Fetch, Pending, PollState, RequireAuthorization,
+    Authentication, Candidate, CredentialSource, Credentials, Deadline, Endpoint, Fetch, Pending,
+    PollState, RequireAuthorization,
 };
 use crate::runtime::{Lease, Now};
 use crate::{Generation, Provider, Set};
@@ -116,12 +116,14 @@ fn authorization(
             && (authentication.generation != generation.0
                 || authentication.revision != revision.0
                 || current != Some((authentication.source, authentication.source_revision))
-                || authentication.contexts.iter().any(|captured| {
-                    !contexts.get(captured.scope).is_ok_and(|context| {
+                || authentication.contexts.iter().any(|(scope, _)| {
+                    !contexts.get(*scope).is_ok_and(|context| {
                         authentication
                             .contexts
                             .iter()
-                            .any(|item| item.scope == captured.scope && item.context == *context)
+                            .any(|(item_scope, item_context)| {
+                                item_scope == scope && item_context == context
+                            })
                     })
                 }))
         {
@@ -197,15 +199,14 @@ fn poll(
                 if owner.parent() != provider
                     || captured
                         .iter()
-                        .any(|item: &EvaluationContext| item.scope == definition.scope)
+                        .any(|(scope, _): &(Entity, crate::flag::Context)| {
+                            *scope == definition.scope
+                        })
                 {
                     continue;
                 }
                 if let Ok(context) = contexts.get(definition.scope) {
-                    captured.push(EvaluationContext {
-                        scope: definition.scope,
-                        context: context.clone(),
-                    });
+                    captured.push((definition.scope, context.clone()));
                 }
             }
             let operation = Fetch {

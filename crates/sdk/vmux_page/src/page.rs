@@ -8,7 +8,6 @@ pub struct Page {
     pub title: &'static str,
     pub reports_title: bool,
     pub favicon: bool,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     pub component: crate::PageComponent,
     pub dom_group: Option<&'static str>,
     pub root_id: &'static str,
@@ -34,7 +33,7 @@ impl Page {
                 && self.dom_group == next.dom_group)
     }
 
-    pub fn document_url(&self) -> &'static str {
+    pub const fn document_url(&self) -> &'static str {
         match self.document_url {
             Some(url) => url,
             None => self.url,

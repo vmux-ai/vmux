@@ -3,7 +3,7 @@ use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy_cef::prelude::HostWindow;
-use vmux_ecs::store::{PageRestore, WorkspaceRestoreValidator, WorkspaceStoreValidator};
+use vmux_ecs::store::{PageRestore, StoreAppExt, WorkspaceRestoreValidator};
 use vmux_ecs::{CreatedAt, Order, PageMetadata, PageNavigation, PageOpenId, PageOpenTask};
 use vmux_flex::prelude::*;
 
@@ -34,16 +34,20 @@ pub(crate) struct LayoutStorePlugin;
 
 impl Plugin for LayoutStorePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PreStartup, register)
-            .add_message::<LayoutRestoreRequest>()
-            .add_message::<LayoutRestoreCommitted>()
-            .init_resource::<RestoreState>()
-            .add_systems(
-                Update,
-                (request_restore, restore_views)
-                    .chain()
-                    .in_set(LayoutStoreSet::Restore),
-            );
+        app.register_store_validator::<EmptyPageUrlCheck>(
+            "empty page metadata",
+            EmptyPageUrlCheck::rejects,
+        )
+        .add_systems(PreStartup, register)
+        .add_message::<LayoutRestoreRequest>()
+        .add_message::<LayoutRestoreCommitted>()
+        .init_resource::<RestoreState>()
+        .add_systems(
+            Update,
+            (request_restore, restore_views)
+                .chain()
+                .in_set(LayoutStoreSet::Restore),
+        );
     }
 }
 
@@ -55,16 +59,9 @@ fn register(mut commands: Commands) {
         "Pane ID",
     ));
     commands.spawn(WorkspaceRestoreValidator::ownership::<Space>());
-    commands.spawn((
-        Name::new("Layout workspace-store validator"),
-        WorkspaceStoreValidator {
-            name: "empty page metadata",
-            rejects: EmptyPageUrlCheck::rejects,
-        },
-    ));
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Reflect, Clone, Copy, Default)]
 struct EmptyPageUrlCheck {
     has_url: bool,
     has_nonempty_url: bool,

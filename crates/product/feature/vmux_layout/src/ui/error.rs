@@ -73,7 +73,7 @@ mod tests {
             .query::<&vmux_page::PageRegistration>()
             .iter(app.world())
             .copied()
-            .find(|registration| registration.page.url == ErrorPage::url())
+            .find(|registration| registration.url == ErrorPage::url())
             .unwrap();
         assert!(
             vmux_page::PageRegistrationOps(registration)

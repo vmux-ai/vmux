@@ -219,23 +219,24 @@ fn replacing_a_live_transport_reopens_its_unsaved_document_before_requests() {
             .core
             .content_version(),
     );
-    let (recording, captured) = std::sync::mpsc::channel();
-    fixture
-        .app
-        .world_mut()
-        .entity_mut(server)
-        .insert(Transport::new(ProbeTransport {
-            replies: std::sync::Arc::new(std::sync::Mutex::new(None)),
-            capabilities: lsp_types::ServerCapabilities {
-                folding_range_provider: Some(lsp_types::FoldingRangeProviderCapability::Simple(
-                    true,
-                )),
-                ..Default::default()
-            },
-            recording: Some(recording),
-        }));
+    let (transport, captured) = ProbeTransport::transport(
+        Default::default(),
+        lsp_types::ServerCapabilities {
+            folding_range_provider: Some(lsp_types::FoldingRangeProviderCapability::Simple(true)),
+            ..Default::default()
+        },
+    );
+    fixture.app.world_mut().entity_mut(server).insert(transport);
     fixture.app.update();
-    let calls: Vec<_> = captured.try_iter().collect();
+    let calls: Vec<(String, serde_json::Value)> = captured
+        .try_iter()
+        .map(|frame| {
+            (
+                frame["method"].as_str().unwrap_or_default().to_string(),
+                frame["params"].clone(),
+            )
+        })
+        .collect();
     assert_eq!(calls.len(), 2);
     assert_eq!(calls[0].0, "textDocument/didOpen");
     assert_eq!(calls[0].1["textDocument"]["text"], text);

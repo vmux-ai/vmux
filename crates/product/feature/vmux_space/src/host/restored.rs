@@ -133,7 +133,7 @@ impl StoredPage<'_> {
 mod tests {
     use super::*;
     use bevy_ecs::relationship::RelationshipTarget;
-    use vmux_ecs::store::WorkspaceRestoreValidator;
+    use vmux_ecs::store::{RestoreValidatorOps, WorkspaceRestoreValidator};
     use vmux_session::{Session, SessionId};
 
     #[test]
@@ -220,9 +220,10 @@ mod tests {
             HashSet::from([retained, saved_child]),
         );
         assert!(
-            (WorkspaceRestoreValidator::ownership::<vmux_layout::space::Space>().validate)(
-                &recovered
-            )
+            RestoreValidatorOps(WorkspaceRestoreValidator::ownership::<
+                vmux_layout::space::Space,
+            >())
+            .validate(&recovered, &vmux_ecs::store::TypeRegistry::default())
             .is_err()
         );
     }
@@ -267,9 +268,10 @@ mod tests {
         let recovered = Snapshot(snapshot).recover().unwrap();
         assert_eq!(recovered.entities.len(), 2);
         assert!(
-            (WorkspaceRestoreValidator::ownership::<vmux_layout::space::Space>().validate)(
-                &recovered
-            )
+            RestoreValidatorOps(WorkspaceRestoreValidator::ownership::<
+                vmux_layout::space::Space,
+            >())
+            .validate(&recovered, &vmux_ecs::store::TypeRegistry::default())
             .is_ok()
         );
         let saved = recovered
@@ -322,9 +324,10 @@ mod tests {
         let recovered = Snapshot(snapshot).recover().unwrap();
         assert_eq!(recovered.entities.len(), 3);
         assert!(
-            (WorkspaceRestoreValidator::ownership::<vmux_layout::space::Space>().validate)(
-                &recovered
-            )
+            RestoreValidatorOps(WorkspaceRestoreValidator::ownership::<
+                vmux_layout::space::Space,
+            >())
+            .validate(&recovered, &vmux_ecs::store::TypeRegistry::default())
             .is_err()
         );
     }

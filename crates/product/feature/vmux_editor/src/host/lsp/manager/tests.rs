@@ -25,11 +25,9 @@ pub(crate) struct DocumentFixture {
 
 impl DocumentFixture {
     pub(crate) fn replace_transport(&self, world: &mut World) -> uuid::Uuid {
-        let transport = Transport::new(ProbeTransport {
-            replies: std::sync::Arc::new(std::sync::Mutex::new(None)),
-            capabilities: lsp_types::ServerCapabilities::default(),
-            recording: None,
-        });
+        let transport =
+            ProbeTransport::transport(Default::default(), lsp_types::ServerCapabilities::default())
+                .0;
         let identity = transport.identity;
         world.entity_mut(self.server).insert(transport);
         identity
@@ -62,11 +60,7 @@ impl DocumentFixture {
             .spawn((WorkspaceRoot, vmux_ecs::Cwd(directory.clone())))
             .id();
         let key = ServerKey::new(directory, "fixture-server");
-        let transport = Transport::new(ProbeTransport {
-            replies: Default::default(),
-            capabilities: Default::default(),
-            recording: None,
-        });
+        let transport = ProbeTransport::transport(Default::default(), Default::default()).0;
         let server = world
             .spawn((Server, key.clone(), transport, ChildOf(root)))
             .id();
@@ -105,39 +99,26 @@ struct RequestFixture {
     document: Entity,
     view: Entity,
     key: ServerKey,
-    replies: std::sync::Arc<std::sync::Mutex<Option<crossbeam_channel::Sender<serde_json::Value>>>>,
+    replies: vmux_lsp::PendingReplies,
 }
 
-struct ProbeTransport {
-    replies: std::sync::Arc<std::sync::Mutex<Option<crossbeam_channel::Sender<serde_json::Value>>>>,
-    capabilities: lsp_types::ServerCapabilities,
-    recording: Option<std::sync::mpsc::Sender<(String, serde_json::Value)>>,
-}
+struct ProbeTransport;
 
-impl vmux_lsp::TransportIo for ProbeTransport {
-    fn request(&self, method: &str, params: serde_json::Value) -> vmux_lsp::WireReply {
-        if let Some(recording) = &self.recording {
-            let _ = recording.send((method.into(), params));
-        }
-        let (sender, receiver) = crossbeam_channel::bounded(1);
-        *self.replies.lock().unwrap() = Some(sender);
-        vmux_lsp::WireReply::new(1, receiver)
-    }
-
-    fn notify(&self, method: &str, params: serde_json::Value) {
-        if let Some(recording) = &self.recording {
-            let _ = recording.send((method.into(), params));
-        }
-    }
-
-    fn cancel(&self, _id: i64) {}
-
-    fn capabilities(&self) -> &lsp_types::ServerCapabilities {
-        &self.capabilities
-    }
-
-    fn exited(&self) -> bool {
-        false
+impl ProbeTransport {
+    fn transport(
+        replies: vmux_lsp::PendingReplies,
+        capabilities: lsp_types::ServerCapabilities,
+    ) -> (Transport, crossbeam_channel::Receiver<serde_json::Value>) {
+        let (outgoing_tx, outgoing_rx) = crossbeam_channel::unbounded();
+        let handle = vmux_lsp::TransportHandle::new(
+            outgoing_tx,
+            replies,
+            std::sync::Arc::new(std::sync::atomic::AtomicI64::new(1)),
+            capabilities,
+            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            Some(std::sync::Arc::new(outgoing_rx.clone())),
+        );
+        (Transport::new(handle), outgoing_rx)
     }
 }
 
@@ -328,13 +309,13 @@ impl DiagnosticFixture {
                 .world_mut()
                 .spawn((Server, key.clone(), ChildOf(owner)))
                 .id();
-            app.world_mut()
-                .entity_mut(server)
-                .insert(Transport::new(ProbeTransport {
-                    replies: std::sync::Arc::new(std::sync::Mutex::new(None)),
-                    capabilities: lsp_types::ServerCapabilities::default(),
-                    recording: None,
-                }));
+            app.world_mut().entity_mut(server).insert(
+                ProbeTransport::transport(
+                    Default::default(),
+                    lsp_types::ServerCapabilities::default(),
+                )
+                .0,
+            );
             let document = app
                 .world_mut()
                 .spawn((
@@ -428,21 +409,21 @@ impl RequestFixture {
             .spawn((WorkspaceRoot, vmux_ecs::Cwd("/workspace".into())))
             .id();
         let key = ServerKey::new("/workspace", "test-server");
-        let replies = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let replies: vmux_lsp::PendingReplies = Default::default();
         let server = app
             .world_mut()
             .spawn((
                 Server,
                 key.clone(),
                 ChildOf(root),
-                Transport::new(ProbeTransport {
-                    replies: replies.clone(),
-                    recording: None,
-                    capabilities: lsp_types::ServerCapabilities {
+                ProbeTransport::transport(
+                    replies.clone(),
+                    lsp_types::ServerCapabilities {
                         definition_provider: Some(lsp_types::OneOf::Left(true)),
                         ..Default::default()
                     },
-                }),
+                )
+                .0,
             ))
             .id();
         let document = app
@@ -504,7 +485,11 @@ impl RequestFixture {
                     .unwrap(),
             )
         };
-        let sender = self.replies.lock().unwrap().take().unwrap();
+        let sender = {
+            let mut pending = self.replies.lock().unwrap();
+            let id = *pending.keys().max().unwrap();
+            pending.remove(&id).unwrap()
+        };
         let mut lookup =
             bevy_ecs::system::SystemState::<vmux_lsp::Lookup>::new(self.app.world_mut());
         let core = lookup

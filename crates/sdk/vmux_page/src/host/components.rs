@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
-use bevy_ecs::prelude::{ChildOf, Component, Entity, EntityEvent, Query, Resource, With};
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::prelude::{ChildOf, Component, Entity, EntityEvent, Query, Resource, With, World};
+use bevy_ecs::system::{Command, SystemParam};
 use bevy_window::{PrimaryWindow, Window};
 use vmux_ecs::{UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision};
 use vmux_flex::{ComputedNode, LogicalComputedNode};
@@ -26,9 +26,11 @@ pub enum PageHostMode {
 pub(super) struct BackendMode(pub(super) bool);
 
 #[derive(Resource, Default)]
-pub(super) struct RegisteredPermissions(pub(super) HashSet<usize>);
+pub(super) struct RegisteredPermissions(
+    pub(super) HashSet<(&'static str, &'static str, bool, &'static [&'static str])>,
+);
 
-#[derive(Component, Clone, Copy)]
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 #[require(
     UiIpcGeneration,
     UiIpcNavigationRevision,
@@ -38,12 +40,43 @@ pub(super) struct RegisteredPermissions(pub(super) HashSet<usize>);
     PageBounds
 )]
 pub struct HostedPage {
-    pub page: &'static Page,
+    pub url: &'static str,
+    pub document_url: &'static str,
+    pub title: &'static str,
+    pub owns_subtree: bool,
+    pub permissions: &'static [&'static str],
 }
 
 impl HostedPage {
     pub const fn new(page: &'static Page) -> Self {
-        Self { page }
+        Self {
+            url: page.url,
+            document_url: page.document_url(),
+            title: page.title,
+            owns_subtree: page.owns_subtree,
+            permissions: page.permissions,
+        }
+    }
+}
+
+pub struct AttachHostedPage {
+    pub entity: Entity,
+    pub page: &'static Page,
+}
+
+impl Command for AttachHostedPage {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if let Ok(mut entity) = world.get_entity_mut(self.entity) {
+            entity.insert(HostedPage::new(self.page));
+            if !world.contains_non_send::<crate::PageCatalog>() {
+                world.init_non_send::<crate::PageCatalog>();
+            }
+            world
+                .non_send_mut::<crate::PageCatalog>()
+                .register_hosted(self.entity, self.page);
+        }
     }
 }
 

@@ -8,8 +8,8 @@ use serde_json::{Value, json};
 use vmux_api::protocol::ProcessId;
 use vmux_ecs::{HostShell, JsonArguments, ProcessAnchor};
 use vmux_tool::{
-    AcpSessionContext, AcpTerminalContext, AsyncToolExecution, ToolCatalogRequest,
-    ToolCommandFallback, ToolInvocation,
+    AcpSessionContext, AcpTerminalContext, ToolCatalogRequest, ToolCommandFallback, ToolExecutor,
+    ToolInvocation,
 };
 
 use crate::disclosure::ToolDisclosureMode;
@@ -30,6 +30,7 @@ pub(crate) struct McpConfig {
 pub(crate) struct RequestRouter<'w, 's> {
     pub(crate) commands: Commands<'w, 's>,
     pub(crate) configs: Query<'w, 's, &'static McpConfig>,
+    pub(crate) executor: ToolExecutor<'w>,
 }
 
 impl RequestRouter<'_, '_> {
@@ -57,7 +58,7 @@ impl RequestRouter<'_, '_> {
             };
             self.commands
                 .entity(entity)
-                .insert(AsyncToolExecution::new(async move {
+                .insert(self.executor.spawn(async move {
                     tokio::task::spawn_blocking(move || gateway.call_tool(name, arguments))
                         .await
                         .map_err(|error| error.to_string())?
@@ -194,21 +195,10 @@ pub(crate) struct McpRequestSequence(pub(crate) u64);
 pub(crate) struct McpRouted;
 
 #[derive(Component)]
-pub(crate) struct McpTask(pub(crate) tokio::sync::oneshot::Receiver<Result<Value, String>>);
-
-#[derive(Component)]
 pub(crate) struct McpResult(pub(crate) Result<Value, String>);
 
 #[derive(Component)]
 pub(crate) struct McpProtocolError {
     pub(crate) code: i64,
     pub(crate) message: String,
-}
-
-pub(crate) struct WakeGuard(pub(crate) vmux_ecs::cli::CliWake);
-
-impl Drop for WakeGuard {
-    fn drop(&mut self) {
-        self.0.0.unpark();
-    }
 }

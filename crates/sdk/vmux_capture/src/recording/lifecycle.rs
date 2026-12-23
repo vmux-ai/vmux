@@ -293,7 +293,7 @@ fn spawn(mut commands: Commands, job_wake: Option<Res<JobWake>>, time_wake: Opti
     commands.spawn((
         Name::new("Recording capture"),
         CurrentAttempt::default(),
-        CapturePorts::new(wake),
+        CapturePorts::from(wake),
     ));
 }
 

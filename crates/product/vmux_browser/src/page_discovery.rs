@@ -38,7 +38,6 @@ pub(crate) struct PageClaim {
 
 impl PageClaim {
     fn priority(entity: EntityRef<'_>, registration: PageRegistration) -> Option<(u8, usize)> {
-        let page = registration.page;
         match registration.placement {
             PagePlacement::Layout => {
                 if !entity.contains::<LayoutCef>() {
@@ -59,15 +58,15 @@ impl PageClaim {
             .get::<PageMetadata>()
             .map(|metadata| metadata.url.as_str())
         else {
-            return Some((3, page.url.len()));
+            return Some((3, registration.url.len()));
         };
-        if url == page.url {
-            return Some((2, page.url.len()));
+        if url == registration.url {
+            return Some((2, registration.url.len()));
         }
-        if page.answers_for(url) {
-            return Some((1, page.url.len()));
+        if PageRegistrationOps(registration).matches_url(url) {
+            return Some((1, registration.url.len()));
         }
-        Some((3, page.url.len()))
+        Some((3, registration.url.len()))
     }
 }
 
@@ -111,6 +110,7 @@ pub(crate) struct OpenScratch {
 #[derive(bevy::ecs::system::SystemParam)]
 pub(crate) struct PageClaims<'w, 's> {
     entities: Query<'w, 's, EntityRef<'static>, Without<bevy::ecs::resource::IsResource>>,
+    ticks: bevy::ecs::system::SystemChangeTick,
 }
 
 impl<'w, 's> std::ops::Deref for PageClaims<'w, 's> {
@@ -140,7 +140,11 @@ impl PageClaims<'_, '_> {
             && !handoff_changed
             && let Some(claim) = discovery.claims.get(&entity)
             && claim.archetype == archetype
-            && !PageRegistrationOps(claim.registration).instance_changed(candidate)
+            && !PageRegistrationOps(claim.registration).instance_changed(
+                candidate,
+                self.ticks.last_run(),
+                self.ticks.this_run(),
+            )
         {
             return None;
         }

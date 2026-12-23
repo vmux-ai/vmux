@@ -1,7 +1,5 @@
 #[cfg(feature = "screenshots")]
 use std::path::PathBuf;
-#[cfg(feature = "recording")]
-use std::sync::Arc;
 
 #[cfg(feature = "screenshots")]
 use bevy_ecs::prelude::Entity;
@@ -10,13 +8,32 @@ use crossbeam_channel::Sender;
 
 use crate::platform::CapturePlatform;
 #[cfg(feature = "recording")]
-use crate::recording::ports::{Completion, OpenCapture, OpenRequest};
+use crate::recording::ports::{CaptureControl, Completion, OpenRequest};
 #[cfg(feature = "screenshots")]
 use crate::screenshots::CaptureScreenshotResponse;
 #[cfg(feature = "screenshots")]
 use crate::{CropRect, WakeFn};
 
 pub(crate) struct Host;
+
+#[cfg(feature = "recording")]
+#[derive(Clone)]
+pub(crate) enum RecordingHandle {}
+
+#[cfg(feature = "recording")]
+impl CaptureControl for RecordingHandle {
+    fn pause(&self) {
+        match *self {}
+    }
+
+    fn resume(&self) {
+        match *self {}
+    }
+
+    fn finish(&self) {
+        match *self {}
+    }
+}
 
 impl CapturePlatform for Host {
     #[cfg(feature = "screenshots")]
@@ -39,17 +56,7 @@ impl CapturePlatform for Host {
     }
 
     #[cfg(feature = "recording")]
-    fn recording_backend() -> Arc<dyn OpenCapture> {
-        Arc::new(UnsupportedRecording)
-    }
-}
-
-#[cfg(feature = "recording")]
-struct UnsupportedRecording;
-
-#[cfg(feature = "recording")]
-impl OpenCapture for UnsupportedRecording {
-    fn open(&self, _request: OpenRequest, _completion: Completion) -> Result<(), String> {
+    fn open_recording(_request: OpenRequest, _completion: Completion) -> Result<(), String> {
         Err("recording is only supported on macOS".into())
     }
 }

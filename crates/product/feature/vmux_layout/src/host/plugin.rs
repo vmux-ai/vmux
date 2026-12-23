@@ -133,8 +133,8 @@ fn sync_overlays(
     if !overlays_changed && !any_added_layout {
         return;
     }
-    let mut next: Vec<vmux_page::RegisteredLayoutOverlay> = registered.iter().copied().collect();
-    next.sort_by_key(|entry| entry.id);
+    let mut next: Vec<&'static str> = registered.iter().map(|entry| entry.id).collect();
+    next.sort();
     let next = vmux_page::LayoutOverlaySlots(next);
     for (_, mut slots) in &mut layouts {
         if *slots != next {
@@ -171,20 +171,13 @@ pub struct ErrorPage;
 mod tests {
     use super::*;
 
-    fn dummy_overlay() -> dioxus::prelude::Element {
-        dioxus::prelude::VNode::empty()
-    }
-
     #[test]
     fn sync_layout_overlays_tracks_registered_overlays_on_layout_cef() {
         let mut app = App::new();
         app.add_systems(PreUpdate, sync_overlays);
         let registered = app
             .world_mut()
-            .spawn(vmux_page::RegisteredLayoutOverlay {
-                id: "annotation",
-                render: dummy_overlay,
-            })
+            .spawn(vmux_page::RegisteredLayoutOverlay { id: "annotation" })
             .id();
         let layout = app.world_mut().spawn(crate::cef::LayoutCef).id();
 
@@ -194,7 +187,7 @@ mod tests {
             .get::<vmux_page::LayoutOverlaySlots>(layout)
             .unwrap();
         assert_eq!(slots.0.len(), 1);
-        assert_eq!(slots.0[0].id, "annotation");
+        assert_eq!(slots.0[0], "annotation");
 
         app.world_mut().despawn(registered);
         app.update();

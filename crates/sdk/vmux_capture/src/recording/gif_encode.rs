@@ -4,7 +4,6 @@ use std::io::Write;
 use crossbeam_channel::Receiver;
 
 use crate::CaptureSize;
-use crate::recording::BgraFrame;
 
 #[allow(dead_code)]
 pub(crate) struct GifFrame {
@@ -25,7 +24,14 @@ impl TryFrom<GifScaleInput> for GifFrame {
     type Error = ();
 
     fn try_from(input: GifScaleInput) -> Result<Self, Self::Error> {
-        let rgba = BgraFrame::new(input.bgra).rgba();
+        let mut rgba = vec![0u8; input.bgra.len()];
+        for (index, pixel) in input.bgra.chunks_exact(4).enumerate() {
+            let offset = index * 4;
+            rgba[offset] = pixel[2];
+            rgba[offset + 1] = pixel[1];
+            rgba[offset + 2] = pixel[0];
+            rgba[offset + 3] = pixel[3];
+        }
         let image = image::RgbaImage::from_raw(input.width, input.height, rgba).ok_or(())?;
         let size = CaptureSize::new(image.width(), image.height()).downscaled(input.max_edge);
         let scaled = if (size.width, size.height) == image.dimensions() {
@@ -117,5 +123,22 @@ impl GifEncoder {
                 .map_err(|error| error.to_string())?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gif_scale_input_swaps_bgra_to_rgba() {
+        let frame = GifFrame::try_from(GifScaleInput {
+            width: 1,
+            height: 1,
+            bgra: vec![1, 2, 3, 4],
+            max_edge: 800,
+        })
+        .unwrap();
+        assert_eq!(frame.rgba, vec![3, 2, 1, 4]);
     }
 }

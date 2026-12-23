@@ -166,7 +166,7 @@ impl WryWebViewBuilder {
             mirror,
         };
         let state = WryWebViewState {
-            route: PageRouteState { page: self.page },
+            route: PageRouteState::from(self.page),
             appearance: PageSurfaceAppearance(self.appearance),
             interactive: PageInteractiveState::new(self.interactive, initial_epoch),
             navigation_committed: PageNavigationCommitted(false),

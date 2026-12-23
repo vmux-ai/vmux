@@ -5,7 +5,7 @@ use super::*;
 use crate::cache::{CachePlugin, Location, Store};
 use crate::flag::{Context, Source};
 use crate::manifest::{FeatureManifestOwner, FeatureManifestSource};
-use crate::{Generation, Provider, Receive, Tick};
+use crate::{EvaluationFailure, Generation, Provider, Receive, Tick};
 
 struct Feature;
 

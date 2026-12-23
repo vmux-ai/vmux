@@ -12,8 +12,7 @@ use crate::platform::{EditorPlatform, Host};
 use std::collections::HashMap;
 use std::io::BufReader;
 use std::process::{Child, Stdio};
-use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -104,8 +103,9 @@ impl From<ClientCapabilitiesSpec> for lsp_types::ClientCapabilities {
 }
 
 struct ServerProcessGuard {
-    child: Mutex<Option<Child>>,
+    child: Arc<Mutex<Option<Child>>>,
     pending: PendingMap,
+    _monitor_stop: crossbeam_channel::Sender<()>,
 }
 
 impl Drop for ServerProcessGuard {
@@ -116,7 +116,7 @@ impl Drop for ServerProcessGuard {
             .clear();
         if let Some(mut child) = self
             .child
-            .get_mut()
+            .lock()
             .unwrap_or_else(|error| error.into_inner())
             .take()
         {
@@ -133,13 +133,15 @@ impl Drop for ServerProcessGuard {
 pub struct ServerClient {
     identity: uuid::Uuid,
     process: ServerProcessGuard,
-    outgoing: mpsc::Sender<serde_json::Value>,
+    outgoing: crossbeam_channel::Sender<serde_json::Value>,
     pending: PendingMap,
-    next_id: AtomicI64,
+    next_id: Arc<AtomicI64>,
     capabilities: Capabilities,
+    exited: Arc<AtomicBool>,
     _reader: JoinHandle<()>,
     _writer: JoinHandle<()>,
     _stderr: JoinHandle<()>,
+    _monitor: JoinHandle<()>,
 }
 
 impl ServerClient {
@@ -180,18 +182,6 @@ impl Capabilities {
 struct ServerCommand<'a>(&'a ServerSpec);
 
 impl ServerCommand<'_> {
-    fn spawn(&self, root: &std::path::Path) -> std::io::Result<Child> {
-        let path = PackageStore::at(ProfilePaths::current().lsp()).server_path_env();
-        let mut command = Host::prepare_lsp_command(&self.0.command, &self.0.args, &path);
-        vmux_process::LoginShellEnvironment::apply_isolation(&mut command);
-        command
-            .current_dir(root)
-            .env("PATH", path)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-    }
     fn launch(
         &self,
         root: &std::path::Path,
@@ -200,18 +190,26 @@ impl ServerCommand<'_> {
         wake: Option<std::task::Waker>,
     ) -> std::io::Result<ServerClient> {
         bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new);
-        let mut child = self.spawn(root)?;
-
-        let (Some(stdin), Some(stdout), Some(stderr)) =
+        let path = PackageStore::at(ProfilePaths::current().lsp()).server_path_env();
+        let mut command = Host::prepare_lsp_command(&self.0.command, &self.0.args, &path);
+        vmux_process::LoginShellEnvironment::apply_isolation(&mut command);
+        let mut child = command
+            .current_dir(root)
+            .env("PATH", path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let (Some(mut stdin), Some(stdout), Some(stderr)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())
         else {
             return Err(std::io::Error::other(
                 "language server stdio is unavailable",
             ));
         };
-
         let pending: PendingMap = Arc::new(Mutex::new(HashMap::new()));
-        let (outgoing, out_rx) = mpsc::channel::<serde_json::Value>();
+        let (outgoing, out_rx) = crossbeam_channel::unbounded::<serde_json::Value>();
+        let exited = Arc::new(AtomicBool::new(false));
         let identity = uuid::Uuid::new_v4();
         let diagnostics = diagnostics.with_transport(identity);
         let inputs = ServerInputSender {
@@ -219,36 +217,67 @@ impl ServerCommand<'_> {
             ..inputs
         };
         let writer = std::thread::spawn(move || {
-            let mut w = stdin;
             while let Ok(msg) = out_rx.recv() {
-                if LspFrame::new(msg).write(&mut w).is_err() {
+                if LspFrame::new(msg).write(&mut stdin).is_err() {
                     break;
                 }
             }
         });
-
         let dispatcher = Reader::new(pending.clone(), diagnostics, outgoing.clone(), inputs, root)
-            .with_wake(wake);
-        let reader = std::thread::spawn(move || dispatcher.run(stdout));
-
+            .with_wake(wake.clone());
+        let (reader_exited, reader_wake) = (exited.clone(), wake.clone());
+        let reader = std::thread::spawn(move || {
+            dispatcher.run(stdout);
+            reader_exited.store(true, Ordering::Release);
+            if let Some(wake) = reader_wake {
+                wake.wake();
+            }
+        });
         let cmd_name = self.0.command.clone();
         let stderr_thread = std::thread::spawn(move || StderrDrain(stderr).run(cmd_name));
-
+        let child = Arc::new(Mutex::new(Some(child)));
+        let (monitor_stop, stop_rx) = crossbeam_channel::bounded::<()>(0);
+        let (mon_child, mon_exited, mon_pending) = (child.clone(), exited.clone(), pending.clone());
+        let monitor = std::thread::spawn(move || {
+            while stop_rx.recv_timeout(Duration::from_millis(250))
+                == Err(crossbeam_channel::RecvTimeoutError::Timeout)
+                && !mon_exited.load(Ordering::Acquire)
+            {
+                let done = mon_child
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .as_mut()
+                    .is_none_or(|c| c.try_wait().ok().flatten().is_some());
+                if done {
+                    mon_exited.store(true, Ordering::Release);
+                    mon_pending
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clear();
+                    if let Some(wake) = &wake {
+                        wake.wake_by_ref();
+                    }
+                    break;
+                }
+            }
+        });
         let mut client = ServerClient {
             identity,
             process: ServerProcessGuard {
-                child: Mutex::new(Some(child)),
+                child,
                 pending: pending.clone(),
+                _monitor_stop: monitor_stop,
             },
             outgoing,
             pending,
-            next_id: AtomicI64::new(1),
+            next_id: Arc::new(AtomicI64::new(1)),
             capabilities: Capabilities::default(),
+            exited,
             _reader: reader,
             _writer: writer,
             _stderr: stderr_thread,
+            _monitor: monitor,
         };
-
         client.capabilities = RpcChannel(&client).initialize(root)?;
         Ok(client)
     }
@@ -419,19 +448,6 @@ impl ServerClient {
         );
     }
 
-    pub(crate) fn exited(&self) -> bool {
-        match self
-            .process
-            .child
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .as_mut()
-        {
-            Some(child) => child.try_wait().ok().flatten().is_some(),
-            None => true,
-        }
-    }
-
     pub fn shutdown(&mut self) {
         let rpc = RpcChannel(self);
         let _ = rpc.request("shutdown", serde_json::Value::Null, Duration::from_secs(2));
@@ -439,43 +455,34 @@ impl ServerClient {
         if let Some(child) = self
             .process
             .child
-            .get_mut()
+            .lock()
             .unwrap_or_else(|error| error.into_inner())
             .as_mut()
         {
             let _ = child.kill();
             let _ = child.wait();
         }
+        self.exited.store(true, Ordering::Release);
     }
 }
 
 impl From<ServerClient> for vmux_lsp::Transport {
     fn from(client: ServerClient) -> Self {
         let identity = client.identity;
-        Self::with_identity(client, identity)
-    }
-}
-
-impl vmux_lsp::TransportIo for ServerClient {
-    fn request(&self, method: &str, params: serde_json::Value) -> vmux_lsp::WireReply {
-        let (id, receiver) = self.send_request(method, params);
-        vmux_lsp::WireReply::new(id, receiver)
-    }
-
-    fn notify(&self, method: &str, params: serde_json::Value) {
-        RpcChannel(self).notify(method, params);
-    }
-
-    fn cancel(&self, id: i64) {
-        self.cancel_request(id);
-    }
-
-    fn capabilities(&self) -> &lsp_types::ServerCapabilities {
-        &self.capabilities.server
-    }
-
-    fn exited(&self) -> bool {
-        self.exited()
+        let outgoing = client.outgoing.clone();
+        let pending = client.pending.clone();
+        let next_id = client.next_id.clone();
+        let capabilities = client.capabilities.server.clone();
+        let exited = client.exited.clone();
+        let handle = vmux_lsp::TransportHandle::new(
+            outgoing,
+            pending,
+            next_id,
+            capabilities,
+            exited,
+            Some(Arc::new(client)),
+        );
+        Self::with_identity(handle, identity)
     }
 }
 

@@ -8,8 +8,8 @@ use vmux_api::terminal_keys::SendKeysInput;
 use vmux_ecs::HostShell;
 use vmux_ecs::cli::{CliInvocation, CliToolSet};
 use vmux_tool::{
-    AsyncToolExecution, CliRenderedOutput, CliResponder, CliToolCompleted, CliToolRequest,
-    CompletedCliTool, ToolExecutionContext,
+    CliRenderedOutput, CliResponder, CliToolCompleted, CliToolRequest, CompletedCliTool,
+    ToolExecutionContext, ToolExecutor,
 };
 
 use super::daemon_send::DaemonTerminalSend;
@@ -265,6 +265,7 @@ fn route_read(
 
 fn route_send(
     invocations: Query<(Entity, &CliInvocation, &CliSend), Added<CliSend>>,
+    executor: ToolExecutor,
     mut responder: CliResponder,
 ) {
     for (entity, invocation, command) in &invocations {
@@ -327,7 +328,7 @@ fn route_send(
                     profile,
                     out_path: None,
                 },
-                AsyncToolExecution::new(execution.execute()),
+                executor.spawn(execution.execute()),
             ));
             continue;
         }

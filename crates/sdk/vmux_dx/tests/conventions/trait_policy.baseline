@@ -60,7 +60,6 @@ crates/sdk/vmux_capture/src/platform/macos/av_writer.rs::AvWriterShim
 crates/sdk/vmux_capture/src/platform/macos/recording.rs::RecordingLifecycle
 crates/sdk/vmux_capture/src/platform/macos/recording_encode.rs::SampleSink
 crates/sdk/vmux_capture/src/recording/ports.rs::CaptureControl
-crates/sdk/vmux_capture/src/recording/ports.rs::OpenCapture
 crates/sdk/vmux_demo/src/platform.rs::DemoPlatform
 crates/sdk/vmux_dialog/src/platform.rs::DialogPlatform
 crates/sdk/vmux_display/src/platform.rs::DisplayPlatform
@@ -107,7 +106,6 @@ crates/sdk/vmux_job/src/handle.rs::Reaper
 crates/sdk/vmux_job/src/lib.rs::Job
 crates/sdk/vmux_job/src/lib.rs::JobOwnership
 crates/sdk/vmux_job/src/plugin.rs::JobList
-crates/sdk/vmux_lsp/src/transport.rs::TransportIo
 crates/sdk/vmux_mcp/src/platform.rs::McpPlatform
 crates/sdk/vmux_menu/src/action.rs::MenuAction
 crates/sdk/vmux_notify/src/platform.rs::NotifyPlatform
