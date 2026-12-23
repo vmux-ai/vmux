@@ -10,8 +10,7 @@ use objc2_app_kit::NSView;
 #[cfg(target_os = "macos")]
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-use inbox::PointerInboxQuery;
-pub use inbox::{PointerInbox, PointerInboxPort};
+pub use inbox::{PointerInbox, PointerMailbox};
 pub use state::{
     PointerCapture, PointerClaim, PointerInput, PointerState, PointerTransition, PointerUpdated,
     WindowGesture,
@@ -82,7 +81,7 @@ fn receive(
         capture.suppressed.clear();
         capture.routed.clear();
     }
-    let mut mailbox = inbox.0.lock().unwrap_or_else(|error| error.into_inner());
+    let mut mailbox = inbox.0.0.lock().unwrap_or_else(|error| error.into_inner());
     if std::mem::take(&mut mailbox.reset) {
         for (window, _) in &windows {
             writer.write(PointerInput::cancel(window));
@@ -102,7 +101,7 @@ fn translate(
 ) {
     let mut samples = Vec::<PointerInput>::new();
     for event in cursors.read() {
-        if inbox.uses_native(event.window) {
+        if inbox.0.uses_native(event.window) {
             continue;
         }
         let Ok((_, window, pointer)) = windows.get(event.window) else {
@@ -116,7 +115,7 @@ fn translate(
         ));
     }
     for event in buttons.read() {
-        if inbox.uses_native(event.window) {
+        if inbox.0.uses_native(event.window) {
             continue;
         }
         let Ok((_, window, pointer)) = windows.get(event.window) else {
@@ -149,7 +148,7 @@ fn translate(
         samples.push(input);
     }
     for (entity, window, pointer) in &windows {
-        if inbox.uses_native(entity) || samples.iter().any(|sample| sample.window == entity) {
+        if inbox.0.uses_native(entity) || samples.iter().any(|sample| sample.window == entity) {
             continue;
         }
         if let Some(position) = window.physical_cursor_position()
@@ -245,6 +244,7 @@ fn publish(inbox: Res<PointerInbox>, windows: Query<(Entity, &Window, &PointerSt
     #[cfg(not(target_os = "macos"))]
     let _ = windows;
     inbox
+        .0
         .0
         .lock()
         .unwrap_or_else(|error| error.into_inner())

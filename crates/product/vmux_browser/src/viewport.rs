@@ -52,18 +52,6 @@ struct Resize {
     window: Option<Entity>,
 }
 
-trait ResizeMatch {
-    fn matches(&self, previous: Resize) -> bool;
-}
-
-impl ResizeMatch for Resize {
-    fn matches(&self, previous: Resize) -> bool {
-        self.size == previous.size
-            && (self.scale - previous.scale).abs() < 0.01
-            && self.window == previous.window
-    }
-}
-
 #[derive(SystemParam)]
 struct Windows<'w, 's> {
     hierarchy: vmux_layout::window::WindowHierarchy<'w, 's>,
@@ -72,6 +60,12 @@ struct Windows<'w, 's> {
 }
 
 impl Windows<'_, '_> {
+    fn matches(current: Resize, previous: Resize) -> bool {
+        current.size == previous.size
+            && (current.scale - previous.scale).abs() < 0.01
+            && current.window == previous.window
+    }
+
     fn target(&self, owner: Entity, size: Vec2) -> Resize {
         let window = self.hierarchy.get(owner).or(self.focused.entity());
         let scale = window
@@ -175,14 +169,14 @@ fn request(
         let target = windows.target(owner, size.0);
         if receipt
             .applied
-            .is_some_and(|previous| target.matches(previous))
+            .is_some_and(|previous| Windows::matches(target, previous))
         {
             continue;
         }
         if let Some(attempt) = receipt.pending {
             if attempts
                 .get(attempt)
-                .is_ok_and(|previous| target.matches(*previous))
+                .is_ok_and(|previous| Windows::matches(target, *previous))
             {
                 continue;
             }
@@ -256,7 +250,10 @@ fn confirm(
             continue;
         }
         receipt.pending = None;
-        if event.submitted && available.0 && windows.target(owner, size.0).matches(*target) {
+        if event.submitted
+            && available.0
+            && Windows::matches(windows.target(owner, size.0), *target)
+        {
             receipt.applied = Some(*target);
         }
     }

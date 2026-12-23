@@ -1,4 +1,4 @@
-use super::frame::{HiddenWebviewSizing, WindowedFrameRectLayout};
+use super::frame::HiddenWebviewSizing;
 use super::layout::LayoutPresentationPlugin;
 use super::*;
 use crate::host::CommandBarRoute;
@@ -119,11 +119,11 @@ fn windowed_visibility_uses_layout_state() {
 #[test]
 fn windowed_page_stays_above_layout_until_layout_captures_pointer() {
     assert_eq!(
-        WindowedFrameRect::z_position(false, PresentationLayer::Current),
+        HiddenWebviewSizing::z_position(false, PresentationLayer::Current),
         500.0
     );
     assert_eq!(
-        WindowedFrameRect::z_position(true, PresentationLayer::Current),
+        HiddenWebviewSizing::z_position(true, PresentationLayer::Current),
         0.0
     );
 }
@@ -131,8 +131,8 @@ fn windowed_page_stays_above_layout_until_layout_captures_pointer() {
 #[test]
 fn retained_tab_stays_above_its_incoming_replacement() {
     assert!(
-        WindowedFrameRect::z_position(false, PresentationLayer::Retained)
-            > WindowedFrameRect::z_position(false, PresentationLayer::Incoming)
+        HiddenWebviewSizing::z_position(false, PresentationLayer::Retained)
+            > HiddenWebviewSizing::z_position(false, PresentationLayer::Incoming)
     );
 }
 

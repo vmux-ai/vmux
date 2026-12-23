@@ -286,7 +286,7 @@ fn resuming_a_paused_viewport_adopts_style_and_hierarchy_changes() {
     fixture.0.update();
     assert_eq!(fixture.rect(child).size.x, 70.0);
     assert_eq!(fixture.rect(added).size.x, 20.0);
-    assert_eq!(fixture.rect(added).min().x, 70.0);
+    assert_eq!(NodeRect::from(fixture.rect(added)).min().x, 70.0);
 }
 
 #[test]

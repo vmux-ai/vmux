@@ -3,13 +3,12 @@ use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
 use bevy_math::Vec2;
 use vmux_webview::{
-    CookieConsentUrl, HostedPageLifecycle, HostedPageLifecycleState, InteractionScript,
-    KeyChordScript, NATIVE_DOM_SNAPSHOT_JS, PageAutomationSet, PageConsoleBuffer,
-    PageConsoleRecorded, PageDispatchedEvals, PageDispatchedSnapshots, PageDocRevision,
-    PageEvalCompleted, PageEvalDispatch, PageNetworkBuffer, PageNetworkRecorded,
-    PageSnapshotCompleted, PageSnapshotDispatch, PublishedWindowDragRegions, RawDomNode,
-    RawSnapshot, ScrollScript, Snapshot, WebviewPlugin, WindowDragRegion, WindowedFrameRect,
-    WindowedPageFrames, WindowedPageFramesQuery, WindowedPageFramesStore,
+    CookieConsentUrl, HostedPageLifecycle, InteractionScript, KeyChordScript,
+    NATIVE_DOM_SNAPSHOT_JS, PageAutomationSet, PageConsoleBuffer, PageConsoleRecorded,
+    PageDispatchedEvals, PageDispatchedSnapshots, PageDocRevision, PageEvalCompleted,
+    PageEvalDispatch, PageNetworkBuffer, PageNetworkRecorded, PageSnapshotCompleted,
+    PageSnapshotDispatch, PublishedWindowDragRegions, RawDomNode, RawSnapshot, ScrollScript,
+    Snapshot, WebviewPlugin, WindowDragRegion, WindowedFrameRect, WindowedPageFrames,
 };
 
 #[test]
@@ -129,15 +128,15 @@ fn standalone_webview_plugin_initializes_frames_drag_regions_and_pure_helpers() 
     app.add_plugins(WebviewPlugin);
 
     let frames = app.world().resource::<WindowedPageFrames>().clone();
-    frames.set_frames(vec![WindowedFrameRect {
+    frames.0.set_frames(vec![WindowedFrameRect {
         left: 10.0,
         top: 20.0,
         width: 300.0,
         height: 200.0,
     }]);
-    assert!(frames.windowed_page_contains_point(100.0, 100.0));
+    assert!(frames.0.windowed_page_contains_point(100.0, 100.0));
     assert_eq!(
-        frames.bounds(),
+        frames.0.bounds(),
         Some(WindowedFrameRect {
             left: 10.0,
             top: 20.0,
@@ -205,7 +204,10 @@ fn standalone_webview_plugin_initializes_frames_drag_regions_and_pure_helpers() 
         frame_revision_painted: 3,
         ..Default::default()
     };
-    assert!(lifecycle.painted_after(2));
+    assert!(
+        lifecycle.navigation_revision > 2
+            && lifecycle.frame_revision_painted >= lifecycle.navigation_revision
+    );
 }
 
 fn claim_requests(

@@ -67,26 +67,18 @@ impl WindowedFrameRect {
     }
 }
 
-#[derive(Resource, Clone, Default)]
-pub struct WindowedPageFrames(Arc<Mutex<Vec<WindowedFrameRect>>>);
+#[derive(Clone, Default)]
+pub struct WindowedFrameMailbox(Arc<Mutex<Vec<WindowedFrameRect>>>);
 
-pub trait WindowedPageFramesQuery {
-    fn windowed_page_changed(&self, previous: Vec2, current: Vec2) -> bool;
-
-    fn windowed_page_edge_contains(&self, point: Vec2, margin: f32) -> bool;
-
-    fn windowed_page_contains_point(&self, x_px: f32, y_px: f32) -> bool;
-}
-
-impl WindowedPageFramesQuery for WindowedPageFrames {
-    fn windowed_page_changed(&self, previous: Vec2, current: Vec2) -> bool {
+impl WindowedFrameMailbox {
+    pub fn windowed_page_changed(&self, previous: Vec2, current: Vec2) -> bool {
         let frames = self.0.lock().unwrap_or_else(|error| error.into_inner());
         let previous = frames.iter().position(|frame| frame.contains(previous));
         let current = frames.iter().position(|frame| frame.contains(current));
         previous != current
     }
 
-    fn windowed_page_edge_contains(&self, point: Vec2, margin: f32) -> bool {
+    pub fn windowed_page_edge_contains(&self, point: Vec2, margin: f32) -> bool {
         let frames = self.0.lock().unwrap_or_else(|error| error.into_inner());
         for frame in frames.iter() {
             if !frame.contains(point) {
@@ -103,7 +95,7 @@ impl WindowedPageFramesQuery for WindowedPageFrames {
         false
     }
 
-    fn windowed_page_contains_point(&self, x_px: f32, y_px: f32) -> bool {
+    pub fn windowed_page_contains_point(&self, x_px: f32, y_px: f32) -> bool {
         let point = Vec2::new(x_px, y_px);
         self.0
             .lock()
@@ -112,16 +104,8 @@ impl WindowedPageFramesQuery for WindowedPageFrames {
             .copied()
             .any(|frame| frame.contains(point))
     }
-}
 
-pub trait WindowedPageFramesStore {
-    fn set_frames(&self, frames: Vec<WindowedFrameRect>);
-
-    fn bounds(&self) -> Option<WindowedFrameRect>;
-}
-
-impl WindowedPageFramesStore for WindowedPageFrames {
-    fn set_frames(&self, mut frames: Vec<WindowedFrameRect>) {
+    pub fn set_frames(&self, mut frames: Vec<WindowedFrameRect>) {
         let mut stored = self
             .0
             .lock()
@@ -129,7 +113,7 @@ impl WindowedPageFramesStore for WindowedPageFrames {
         std::mem::swap(&mut *stored, &mut frames);
     }
 
-    fn bounds(&self) -> Option<WindowedFrameRect> {
+    pub fn bounds(&self) -> Option<WindowedFrameRect> {
         let frames = self
             .0
             .lock()
@@ -154,6 +138,9 @@ impl WindowedPageFramesStore for WindowedPageFrames {
     }
 }
 
+#[derive(Resource, Clone, Default)]
+pub struct WindowedPageFrames(pub WindowedFrameMailbox);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -161,7 +148,7 @@ mod tests {
     #[test]
     fn crossing_native_surfaces_wakes_but_motion_within_one_surface_does_not() {
         let frames = WindowedPageFrames::default();
-        frames.set_frames(vec![
+        frames.0.set_frames(vec![
             WindowedFrameRect {
                 left: 0.0,
                 top: 0.0,
@@ -175,10 +162,30 @@ mod tests {
                 height: 100.0,
             },
         ]);
-        assert!(!frames.windowed_page_changed(Vec2::new(10.0, 10.0), Vec2::new(90.0, 90.0)));
-        assert!(frames.windowed_page_changed(Vec2::new(90.0, 50.0), Vec2::new(120.0, 50.0)));
-        assert!(frames.windowed_page_changed(Vec2::new(120.0, 50.0), Vec2::new(104.0, 50.0)));
-        assert!(frames.windowed_page_edge_contains(Vec2::new(96.0, 50.0), 8.0));
-        assert!(!frames.windowed_page_edge_contains(Vec2::new(50.0, 50.0), 8.0));
+        assert!(
+            !frames
+                .0
+                .windowed_page_changed(Vec2::new(10.0, 10.0), Vec2::new(90.0, 90.0))
+        );
+        assert!(
+            frames
+                .0
+                .windowed_page_changed(Vec2::new(90.0, 50.0), Vec2::new(120.0, 50.0))
+        );
+        assert!(
+            frames
+                .0
+                .windowed_page_changed(Vec2::new(120.0, 50.0), Vec2::new(104.0, 50.0))
+        );
+        assert!(
+            frames
+                .0
+                .windowed_page_edge_contains(Vec2::new(96.0, 50.0), 8.0)
+        );
+        assert!(
+            !frames
+                .0
+                .windowed_page_edge_contains(Vec2::new(50.0, 50.0), 8.0)
+        );
     }
 }

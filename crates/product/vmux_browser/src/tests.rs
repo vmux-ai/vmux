@@ -25,22 +25,88 @@ fn record_page_opens(
     }
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn a_handoff_waits_for_the_frame_from_its_new_navigation() {
-    let mut lifecycle = HostedPageLifecycle {
-        navigation_revision: 2,
-        frame_revision_applied: 1,
-        frames_applied: 2,
-        hydration_frame_count: Some(2),
-        ..Default::default()
-    };
+    let mut app = App::new();
+    app.init_resource::<crate::page_lifecycle::OpenPageDropdown>()
+        .add_plugins((
+            crate::native_history::NativeHistoryPlugin,
+            crate::page_lifecycle::PageLifecyclePlugin,
+        ));
+    let mailbox = vmux_webview::mailbox::PageLifecycleMailbox::default();
+    app.world_mut()
+        .spawn(vmux_webview::mailbox::PageLifecycleReceiver(mailbox));
 
-    assert!(!lifecycle.painted_after(1));
-    lifecycle.frame_revision_applied = 2;
-    assert!(!lifecycle.painted_after(1));
-    lifecycle.frame_revision_painted = 2;
-    assert!(lifecycle.painted_after(1));
-    assert!(!lifecycle.painted_after(2));
+    let navigation = vmux_ecs::PageOpenId::new();
+    let stack = app
+        .world_mut()
+        .spawn(vmux_ecs::PageNavigation::new(navigation))
+        .id();
+    let mut handoff = vmux_layout::hosted_page::SurfaceHandoff::new(
+        Vec::new(),
+        navigation,
+        1,
+        std::time::Duration::ZERO,
+    );
+    handoff.navigation_started = true;
+    let page = app
+        .world_mut()
+        .spawn((
+            HostedPageLifecycle {
+                navigation_revision: 2,
+                frame_revision_applied: 1,
+                frames_applied: 2,
+                hydration_frame_count: Some(2),
+                ..Default::default()
+            },
+            handoff,
+            ChildOf(stack),
+        ))
+        .id();
+
+    app.update();
+    assert!(
+        app.world()
+            .get::<vmux_layout::hosted_page::SurfacePaintReady>(page)
+            .is_none()
+    );
+
+    app.world_mut()
+        .get_mut::<HostedPageLifecycle>(page)
+        .unwrap()
+        .frame_revision_applied = 2;
+    app.update();
+    assert!(
+        app.world()
+            .get::<vmux_layout::hosted_page::SurfacePaintReady>(page)
+            .is_none()
+    );
+
+    app.world_mut()
+        .get_mut::<HostedPageLifecycle>(page)
+        .unwrap()
+        .frame_revision_painted = 2;
+    app.update();
+    assert!(
+        app.world()
+            .get::<vmux_layout::hosted_page::SurfacePaintReady>(page)
+            .is_some()
+    );
+
+    app.world_mut()
+        .entity_mut(page)
+        .remove::<vmux_layout::hosted_page::SurfacePaintReady>();
+    app.world_mut()
+        .get_mut::<vmux_layout::hosted_page::SurfaceHandoff>(page)
+        .unwrap()
+        .baseline_navigation_revision = 2;
+    app.update();
+    assert!(
+        app.world()
+            .get::<vmux_layout::hosted_page::SurfacePaintReady>(page)
+            .is_none()
+    );
 }
 
 #[test]

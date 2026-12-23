@@ -44,15 +44,26 @@ struct HistoryRegion {
     invalidated_at: Option<Instant>,
 }
 
-trait HistoryFrameExt: Sized {
-    fn scaled(frame: &PaneFrame, scale: f32) -> Option<Self>;
-
-    fn contains_position(self, position: Vec2) -> bool;
+#[derive(Component, Default)]
+struct HistoryGesture {
+    input_at: Option<Instant>,
+    gesture: Option<Gesture>,
 }
 
-impl HistoryFrameExt for WindowedFrameRect {
-    fn scaled(frame: &PaneFrame, scale: f32) -> Option<Self> {
-        let frame = Self {
+struct Gesture {
+    surface: Entity,
+    frame: WindowedFrameRect,
+    delta: Vec2,
+    started_at: Instant,
+    last_input: Instant,
+    eligible_at: Option<Instant>,
+    claimed: bool,
+    ended: bool,
+}
+
+impl Gesture {
+    fn scaled_frame(frame: &PaneFrame, scale: f32) -> Option<WindowedFrameRect> {
+        let frame = WindowedFrameRect {
             left: frame.left * scale,
             top: frame.top * scale,
             width: frame.width * scale,
@@ -72,35 +83,19 @@ impl HistoryFrameExt for WindowedFrameRect {
         Some(frame)
     }
 
-    fn contains_position(self, position: Vec2) -> bool {
+    fn frame_contains(frame: WindowedFrameRect, position: Vec2) -> bool {
         position.is_finite()
-            && position.x >= self.left
-            && position.x < self.right()
-            && position.y >= self.top
-            && position.y < self.bottom()
+            && position.x >= frame.left
+            && position.x < frame.right()
+            && position.y >= frame.top
+            && position.y < frame.bottom()
     }
-}
 
-#[derive(Component, Default)]
-struct HistoryGesture {
-    input_at: Option<Instant>,
-    gesture: Option<Gesture>,
-}
-
-struct Gesture {
-    surface: Entity,
-    frame: WindowedFrameRect,
-    delta: Vec2,
-    started_at: Instant,
-    last_input: Instant,
-    eligible_at: Option<Instant>,
-    claimed: bool,
-    ended: bool,
-}
-
-impl Gesture {
     fn record(&mut self, input: &NativeWheelInput) -> bool {
-        if self.ended || !self.frame.contains_position(input.position) || !input.delta.is_finite() {
+        if self.ended
+            || !Self::frame_contains(self.frame, input.position)
+            || !input.delta.is_finite()
+        {
             return false;
         }
         self.last_input = input.at;
@@ -213,8 +208,7 @@ impl HistoryClaims<'_, '_> {
             return false;
         };
         if gesture.frame != region.frame
-            || WindowedFrameRect::scaled(frame, window.resolution.scale_factor())
-                != Some(region.frame)
+            || Gesture::scaled_frame(frame, window.resolution.scale_factor()) != Some(region.frame)
             || region
                 .invalidated_at
                 .is_some_and(|invalidated| gesture.started_at <= invalidated)
@@ -297,7 +291,9 @@ fn receive(
                 let mut target = None;
                 let mut ambiguous = false;
                 for (surface, region) in &regions {
-                    if region.window != window || !region.frame.contains_position(input.position) {
+                    if region.window != window
+                        || !Gesture::frame_contains(region.frame, input.position)
+                    {
                         continue;
                     }
                     if target.is_some() {
@@ -330,7 +326,7 @@ fn receive(
             WheelPhase::Changed => {}
             WheelPhase::End => {
                 if let Some(gesture) = state.gesture.as_mut() {
-                    if !gesture.frame.contains_position(input.position) {
+                    if !Gesture::frame_contains(gesture.frame, input.position) {
                         state.gesture = None;
                         continue;
                     }
@@ -378,7 +374,7 @@ fn publish(
         let Ok(owner) = windows.get(window) else {
             continue;
         };
-        let Some(frame) = WindowedFrameRect::scaled(frame, owner.resolution.scale_factor()) else {
+        let Some(frame) = Gesture::scaled_frame(frame, owner.resolution.scale_factor()) else {
             continue;
         };
         accepted.push(surface);

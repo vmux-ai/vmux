@@ -42,25 +42,6 @@ impl Installation {
     }
 }
 
-trait SwipeInstallation {
-    fn script(&self) -> String;
-    fn accepts(&self, event: &HistorySwipeRaw, current_url: &str) -> bool;
-}
-
-impl SwipeInstallation for Installation {
-    fn script(&self) -> String {
-        let recognizer = HistorySwipe::script("emit(direction, token);");
-        format!(
-            "(() => {{ const emit = window.cef?.historySwipe; if (typeof emit !== 'function') return; const token = '{}'; {recognizer} }})();",
-            self.token,
-        )
-    }
-
-    fn accepts(&self, event: &HistorySwipeRaw, current_url: &str) -> bool {
-        !self.token.is_empty() && self.token == event.token && event.page_url == current_url
-    }
-}
-
 fn initialize(
     owners: Query<Entity, (With<vmux_layout::Browser>, Without<Installation>)>,
     mut commands: Commands,
@@ -73,14 +54,24 @@ fn initialize(
 #[derive(SystemParam)]
 struct NativeDocuments<'w> {
     browsers: NonSend<'w, Browsers>,
+    #[cfg(test)]
+    test_urls: Option<Res<'w, tests::TestDocumentUrls>>,
 }
 
 impl NativeDocuments<'_> {
     fn available(&self, owner: Entity) -> bool {
+        #[cfg(test)]
+        if let Some(urls) = &self.test_urls {
+            return urls.0.contains_key(&owner);
+        }
         self.browsers.has_browser(owner)
     }
 
     fn url(&self, owner: Entity) -> Option<String> {
+        #[cfg(test)]
+        if let Some(urls) = &self.test_urls {
+            return urls.0.get(&owner).cloned();
+        }
         self.browsers.page_url(&owner)
     }
 
@@ -139,7 +130,12 @@ fn install(
             continue;
         }
         let installation = Installation::new();
-        if native.inject(event.webview, &installation.script()) {
+        let recognizer = HistorySwipe::script("emit(direction, token);");
+        let script = format!(
+            "(() => {{ const emit = window.cef?.historySwipe; if (typeof emit !== 'function') return; const token = '{}'; {recognizer} }})();",
+            installation.token,
+        );
+        if native.inject(event.webview, &script) {
             *current = installation;
         }
     }
@@ -169,7 +165,10 @@ fn dispatch(
         let Some(url) = native.url(event.webview) else {
             continue;
         };
-        if !installation.accepts(event, &url) {
+        if installation.token.is_empty()
+            || installation.token != event.token
+            || event.page_url != url
+        {
             continue;
         }
         let operation = match event.direction {
@@ -192,6 +191,17 @@ fn retire(removed: On<Remove<vmux_layout::Browser>>, mut commands: Commands) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::present::PaneFrame;
+    use bevy::ecs::message::{MessageCursor, Messages};
+    use bevy::prelude::{ChildOf, Resource, Vec2, Window};
+    use bevy_cef::prelude::HostWindow;
+    use std::collections::HashMap;
+    use std::time::{Duration, Instant};
+    use vmux_ecs::PageMetadata;
+    use vmux_input::{NativeWheelInput, WheelPhase};
+
+    #[derive(Resource, Default)]
+    pub(super) struct TestDocumentUrls(pub(super) HashMap<Entity, String>);
 
     struct InstallationFixture {
         app: App,
@@ -221,7 +231,116 @@ mod tests {
             self.app
                 .world()
                 .get::<Installation>(self.owner)
-                .is_some_and(|installation| installation.accepts(event, &event.page_url))
+                .is_some_and(|installation| {
+                    !installation.token.is_empty() && installation.token == event.token
+                })
+        }
+    }
+
+    struct DispatchFixture {
+        app: App,
+        window: Entity,
+        owner: Entity,
+        requests: MessageCursor<NavigationRequest>,
+        next_at: Instant,
+    }
+
+    impl DispatchFixture {
+        fn new(initial_url: &str) -> Self {
+            let mut app = App::new();
+            let (_, receiver) = async_channel::bounded(32);
+            app.add_plugins((
+                bevy::prelude::MinimalPlugins,
+                vmux_input::WheelPlugin,
+                crate::native_history::NativeHistoryPlugin,
+                HistorySwipePlugin,
+            ))
+            .insert_non_send(Browsers::default())
+            .insert_resource(HistorySwipeEventReceiver(receiver))
+            .init_resource::<TestDocumentUrls>()
+            .add_message::<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>()
+            .add_message::<WebviewLoadCompleted>()
+            .add_message::<NavigationRequest>();
+            let window = app.world_mut().spawn(Window::default()).id();
+            let stack = app.world_mut().spawn(HostWindow(window)).id();
+            let owner = app
+                .world_mut()
+                .spawn((
+                    vmux_layout::Browser,
+                    PaneFrame {
+                        left: 10.0,
+                        top: 20.0,
+                        width: 200.0,
+                        height: 100.0,
+                    },
+                    ChildOf(stack),
+                ))
+                .id();
+            app.world_mut()
+                .entity_mut(stack)
+                .insert(vmux_layout::page_slot::Current::new(
+                    Some(owner),
+                    PageMetadata::default(),
+                ));
+            app.world_mut()
+                .resource_mut::<TestDocumentUrls>()
+                .0
+                .insert(owner, initial_url.to_string());
+            app.update();
+            Self {
+                app,
+                window,
+                owner,
+                requests: Default::default(),
+                next_at: Instant::now(),
+            }
+        }
+
+        fn set_document_url(&mut self, url: &str) {
+            self.app
+                .world_mut()
+                .resource_mut::<TestDocumentUrls>()
+                .0
+                .insert(self.owner, url.to_string());
+        }
+
+        fn set_installation(&mut self, installation: Installation) {
+            self.app
+                .world_mut()
+                .entity_mut(self.owner)
+                .insert(installation);
+        }
+
+        fn dispatch_back(&mut self, page_url: &str, token: &str) -> Vec<NavigationRequest> {
+            let at = self.next_at;
+            self.next_at += Duration::from_millis(20);
+            for (phase, delta, offset_ms) in [
+                (WheelPhase::Begin, Vec2::ZERO, 0),
+                (WheelPhase::Changed, Vec2::new(-200.0, 0.0), 16),
+            ] {
+                self.app.world_mut().write_message(NativeWheelInput {
+                    window: Some(self.window),
+                    position: Vec2::new(50.0, 50.0),
+                    delta,
+                    phase,
+                    at: at + Duration::from_millis(offset_ms),
+                    has_native_event: true,
+                    precise: true,
+                    modifiers: Default::default(),
+                });
+            }
+            self.app.world_mut().write_message(HistorySwipeRaw {
+                at: at + Duration::from_millis(17),
+                webview: self.owner,
+                page_url: page_url.to_string(),
+                token: token.to_string(),
+                direction: HistorySwipeDirection::Back,
+            });
+            self.app.update();
+            self.requests
+                .read(self.app.world().resource::<Messages<NavigationRequest>>())
+                .copied()
+                .collect()
         }
     }
 
@@ -230,7 +349,7 @@ mod tests {
         let mut fixture = InstallationFixture::new();
         let installation = Installation::new();
         let event = HistorySwipeRaw {
-            at: std::time::Instant::now(),
+            at: Instant::now(),
             webview: fixture.owner,
             page_url: "https://example.com/".to_string(),
             token: installation.token.clone(),
@@ -262,7 +381,7 @@ mod tests {
         let mut fixture = InstallationFixture::new();
         let installation = Installation::new();
         let event = HistorySwipeRaw {
-            at: std::time::Instant::now(),
+            at: Instant::now(),
             webview: fixture.owner,
             page_url: "https://example.com/".to_string(),
             token: installation.token.clone(),
@@ -280,21 +399,54 @@ mod tests {
 
     #[test]
     fn a_previous_document_cannot_reuse_a_history_notification() {
+        let mut fixture = DispatchFixture::new("https://example.com/");
         let installation = Installation::new();
-        let mut event = HistorySwipeRaw {
-            at: std::time::Instant::now(),
-            webview: Entity::PLACEHOLDER,
-            page_url: "https://example.com/".to_string(),
-            token: installation.token.clone(),
-            direction: HistorySwipeDirection::Back,
-        };
-        assert!(installation.accepts(&event, "https://example.com/"));
-        assert!(!installation.accepts(&event, "https://example.com/next"));
+        let token = installation.token.clone();
+        fixture.set_installation(installation);
+        let expected = vec![NavigationRequest::surface(
+            fixture.owner,
+            NavigationOperation::Back,
+        )];
+
+        assert_eq!(
+            fixture.dispatch_back("https://example.com/", &token),
+            expected
+        );
+
+        fixture.set_document_url("https://example.com/next");
+        assert!(
+            fixture
+                .dispatch_back("https://example.com/", &token)
+                .is_empty()
+        );
+
+        fixture.set_document_url("https://example.com/");
         let next = Installation::new();
-        assert!(!next.accepts(&event, "https://example.com/"));
-        event.page_url = "https://other.example.com/".to_string();
-        assert!(!installation.accepts(&event, "https://example.com/"));
-        event.page_url = "https://example.com/next#section".to_string();
-        assert!(installation.accepts(&event, "https://example.com/next#section"));
+        let next_token = next.token.clone();
+        fixture.set_installation(next);
+        assert!(
+            fixture
+                .dispatch_back("https://example.com/", &token)
+                .is_empty()
+        );
+
+        assert!(
+            fixture
+                .dispatch_back("https://other.example.com/", &next_token)
+                .is_empty()
+        );
+
+        fixture.set_document_url("https://example.com/next#section");
+        assert_eq!(
+            fixture.dispatch_back("https://example.com/next#section", &next_token),
+            expected
+        );
+
+        fixture.set_installation(Installation::default());
+        assert!(
+            fixture
+                .dispatch_back("https://example.com/next#section", "")
+                .is_empty()
+        );
     }
 }

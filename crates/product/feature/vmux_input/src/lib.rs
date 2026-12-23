@@ -16,7 +16,7 @@ pub use native_key::{
 pub use platform_codec::{InputDisplayBackend, InputKeyboardLayout};
 #[cfg(feature = "host")]
 pub use pointer::{
-    PointerCapture, PointerClaim, PointerInbox, PointerInboxPort, PointerInput, PointerPlugin,
+    PointerCapture, PointerClaim, PointerInbox, PointerInput, PointerMailbox, PointerPlugin,
     PointerSet, PointerState, PointerTransition, PointerUpdated, WindowGesture,
 };
 #[cfg(feature = "host")]

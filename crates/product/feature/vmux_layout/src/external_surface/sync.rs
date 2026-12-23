@@ -138,7 +138,7 @@ fn computed_bounds(
             continue;
         }
         let logical = vmux_flex::LogicalComputedNode::from(node).0;
-        let min = vmux_flex::NodeGeometry::min(&logical);
+        let min = vmux_flex::NodeRect::from(logical).min();
         if !min.is_finite() || !logical.size.is_finite() {
             continue;
         }

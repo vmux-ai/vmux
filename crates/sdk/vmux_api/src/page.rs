@@ -7,48 +7,42 @@ pub struct UiEventPermissions {
     pub permissions: &'static [&'static str],
 }
 
-pub trait UiPermissionMatch {
-    fn answers_for(&self, page_url: &str) -> bool;
-    fn allows(&self, page_url: &str, permission: &str) -> bool;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UiPermissionQuery<'a> {
+    pub page_url: &'a str,
+    pub permission: &'a str,
 }
 
-impl UiPermissionMatch for UiEventPermissions {
-    fn answers_for(&self, page_url: &str) -> bool {
-        crate::RoutePattern::new(self.url, self.owns_subtree)
-            .specificity(page_url)
-            .is_some()
+impl<'a> UiPermissionQuery<'a> {
+    pub const fn new(page_url: &'a str, permission: &'a str) -> Self {
+        Self {
+            page_url,
+            permission,
+        }
     }
 
-    fn allows(&self, page_url: &str, permission: &str) -> bool {
-        self.answers_for(page_url) && self.permissions.contains(&permission)
+    pub fn allowed_by_page(&self, page: &UiEventPermissions) -> bool {
+        crate::RoutePattern::new(page.url, page.owns_subtree).matches(self.page_url)
+            && page.permissions.contains(&self.permission)
     }
-}
 
-pub trait UiPagePermissions {
-    fn allows_page(self, page_url: &str, permission: &str) -> bool;
-}
-
-impl<'a, I> UiPagePermissions for I
-where
-    I: IntoIterator<Item = &'a UiEventPermissions>,
-{
-    fn allows_page(self, page_url: &str, permission: &str) -> bool {
+    pub fn allowed_by<'p>(&self, pages: impl IntoIterator<Item = &'p UiEventPermissions>) -> bool {
         let mut specificity = None;
         let mut allowed = false;
-        for page in self {
+        for page in pages {
             let Some(candidate) =
-                crate::RoutePattern::new(page.url, page.owns_subtree).specificity(page_url)
+                crate::RoutePattern::new(page.url, page.owns_subtree).specificity(self.page_url)
             else {
                 continue;
             };
             match specificity {
                 Some(current) if candidate < current => {}
                 Some(current) if candidate == current => {
-                    allowed |= page.permissions.contains(&permission);
+                    allowed |= page.permissions.contains(&self.permission);
                 }
                 _ => {
                     specificity = Some(candidate);
-                    allowed = page.permissions.contains(&permission);
+                    allowed = page.permissions.contains(&self.permission);
                 }
             }
         }
@@ -112,9 +106,18 @@ mod tests {
             permissions: &["ToolsRefreshRequest"],
         };
 
-        assert!(permissions.allows("vmux://tools/npm", "ToolsRefreshRequest"));
-        assert!(!permissions.allows("vmux://tools/npm", "ToolInstallRequest"));
-        assert!(!permissions.allows("vmux://layout/", "ToolsRefreshRequest"));
+        assert!(
+            UiPermissionQuery::new("vmux://tools/npm", "ToolsRefreshRequest")
+                .allowed_by_page(&permissions)
+        );
+        assert!(
+            !UiPermissionQuery::new("vmux://tools/npm", "ToolInstallRequest")
+                .allowed_by_page(&permissions)
+        );
+        assert!(
+            !UiPermissionQuery::new("vmux://layout/", "ToolsRefreshRequest")
+                .allowed_by_page(&permissions)
+        );
     }
 
     #[test]
@@ -132,8 +135,8 @@ mod tests {
             },
         ];
 
-        assert!((&pages).allows_page("vmux://tools/lsp", "LspRequest"));
-        assert!(!(&pages).allows_page("vmux://tools/lsp", "BroadRequest"));
-        assert!((&pages).allows_page("vmux://tools/npm", "BroadRequest"));
+        assert!(UiPermissionQuery::new("vmux://tools/lsp", "LspRequest").allowed_by(&pages));
+        assert!(!UiPermissionQuery::new("vmux://tools/lsp", "BroadRequest").allowed_by(&pages));
+        assert!(UiPermissionQuery::new("vmux://tools/npm", "BroadRequest").allowed_by(&pages));
     }
 }

@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 
 use crate::PopupWebview;
-use crate::host_focus::{HostFocusIntent, HostFocusQuery};
+use crate::host_focus::{HostFocusIntent, HostFocusTarget};
 use crate::linux_codec::{LinuxFocusDecision, LinuxFocusSnapshot, LinuxFocusTransition};
 use crate::popup::PopupPresented;
 
@@ -39,7 +39,7 @@ fn apply_winit(
         let decision = LinuxFocusDecision::from(LinuxFocusSnapshot {
             window_focused: Some(window) == focused_window.entity(),
             popup_active,
-            winit_intent: intent.is_winit_host(),
+            winit_intent: intent.kind == HostFocusTarget::WinitHost,
         });
         let transition = LinuxFocusTransition::from((handoff.pending, decision));
         handoff.pending = transition.next_pending;

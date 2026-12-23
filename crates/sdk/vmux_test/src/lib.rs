@@ -106,11 +106,9 @@ fn capture_emit(
     {
         return;
     }
-    if !vmux_api::page::UiPagePermissions::allows_page(
-        permissions.iter(),
-        &metadata.url,
-        event.permission,
-    ) {
+    if !vmux_api::page::UiPermissionQuery::new(&metadata.url, event.permission)
+        .allowed_by(permissions.iter())
+    {
         return;
     }
     seq.0 = seq.0.saturating_add(1);

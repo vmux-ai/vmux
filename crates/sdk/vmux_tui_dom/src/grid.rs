@@ -16,7 +16,7 @@ pub struct CellRect {
 
 impl CellRect {
     pub fn from_computed(node: &ComputedNode) -> Self {
-        let min = vmux_flex::NodeGeometry::min(node);
+        let min = vmux_flex::NodeRect::from(node).min();
         Self {
             x: min.x.max(0.0).round() as u16,
             y: min.y.max(0.0).round() as u16,

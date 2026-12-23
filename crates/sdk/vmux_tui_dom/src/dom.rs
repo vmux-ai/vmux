@@ -6,15 +6,10 @@ use dioxus_core::{Element, ElementId, VirtualDom};
 use vmux_ui::hooks::UiStateSnapshots;
 use vmux_ui::transport::HostBinding;
 
-pub use input::TuiDomQuery;
 pub use page_host::{TuiEffect, TuiPageHost};
 pub use tree::{TuiDomNode, TuiDomTree, TuiDomTreeMut};
 
-use crate::elements::ScrollWheelEvent;
-use crate::input::{TuiKeyEvent, TuiMouseEvent};
-use input::DomInputDispatch;
-
-pub mod input;
+pub(crate) mod input;
 mod mutations;
 pub mod page_host;
 pub mod tree;
@@ -72,6 +67,35 @@ impl TuiDom {
     pub fn drain_effects(&self) -> Vec<TuiEffect> {
         self.host.drain_effects()
     }
+
+    pub(super) fn active_text_input(&self, modal: Option<ElementId>) -> Option<ElementId> {
+        let in_scope = |id: ElementId| modal.is_none_or(|m| self.tree.is_descendant(id, m));
+        if let Some(id) = self.focused
+            && in_scope(id)
+            && self.tree.node(id).is_some_and(|node| {
+                matches!(node.spec.kind, crate::elements::NodeKind::TextInput { .. })
+            })
+        {
+            return Some(id);
+        }
+        let mut stack = vec![ElementId(0)];
+        while let Some(id) = stack.pop() {
+            let Some(node) = self.tree.node(id) else {
+                continue;
+            };
+            if matches!(
+                node.spec.kind,
+                crate::elements::NodeKind::TextInput { focused: true, .. }
+            ) && in_scope(id)
+            {
+                return Some(id);
+            }
+            for &child in node.children.iter().rev() {
+                stack.push(child);
+            }
+        }
+        None
+    }
 }
 
 impl<'a> TuiDomMut<'a> {
@@ -105,22 +129,6 @@ impl<'a> TuiDomMut<'a> {
         self.0.dom.render_immediate(&mut self.0.tree);
         TuiDomMut(self.0).arm_waker(waker);
         true
-    }
-
-    pub fn dispatch_key(self, key: TuiKeyEvent) -> bool {
-        self.0.dispatch_key_input(key)
-    }
-
-    pub fn dispatch_paste(self, pasted: &str) -> bool {
-        self.0.dispatch_paste_input(pasted)
-    }
-
-    pub fn dispatch_mouse(self, target: ElementId, mouse: TuiMouseEvent) -> bool {
-        self.0.dispatch_mouse_input(target, mouse)
-    }
-
-    pub fn dispatch_wheel(self, target: ElementId, wheel: ScrollWheelEvent) -> bool {
-        self.0.dispatch_wheel_input(target, wheel)
     }
 
     fn has_work(self, waker: &Waker) -> bool {

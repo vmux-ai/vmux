@@ -1,4 +1,4 @@
-use super::frame::{HiddenWebviewSizing, WindowedFrameRect, WindowedFrameRectLayout};
+use super::frame::{HiddenWebviewSizing, WindowedFrameRect};
 use super::{KeyboardTargetSet, LayoutChildrenSet, LayoutKeyboardHost, NativeSyncSet};
 use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
@@ -108,7 +108,7 @@ impl WindowFrameQueries<'_, '_> {
         let host_window = host_window?;
         self.header_rect.iter().find_map(|(header, rect)| {
             (self.hierarchy.get(header) == Some(host_window))
-                .then(|| WindowedFrameRect::from_node(rect))
+                .then(|| HiddenWebviewSizing::windowed_frame(rect))
                 .flatten()
         })
     }
@@ -259,7 +259,9 @@ fn sync_children_to_ui(
             roots
                 .iter()
                 .find(|(_, host, _)| host.0 == host_window)
-                .map(|(entity, _, node)| (entity, *node, node.padding_box()))
+                .map(|(entity, _, node)| {
+                    (entity, *node, vmux_flex::NodeRect::from(node).padding_box())
+                })
         });
         let Some((glass_entity, glass_rect, glass_size_px)) =
             glass.filter(|(_, _, size)| size.x > 0.0 && size.y > 0.0)

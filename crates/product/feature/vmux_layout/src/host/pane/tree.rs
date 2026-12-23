@@ -333,8 +333,8 @@ mod tests {
         let right_rect = *app.world().get::<ComputedNode>(right).unwrap();
         let expected_area = 1440.0 - 280.0 - crate::event::SIDE_SHEET_GAP_PX;
         let expected_half = (expected_area - crate::event::PANE_GAP_PX) * 0.5;
-        let left_right = left_rect.max().x;
-        let right_left = right_rect.min().x;
+        let left_right = NodeRect::from(left_rect).max().x;
+        let right_left = NodeRect::from(right_rect).min().x;
         assert!(
             ((right_left - left_right) - crate::event::PANE_GAP_PX).abs() <= 1.0,
             "left_right={left_right} right_left={right_left} expected_gap={}",

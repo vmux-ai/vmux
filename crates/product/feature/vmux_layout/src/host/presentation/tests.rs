@@ -229,7 +229,7 @@ fn hidden_panes_clear_motion_and_restore_their_rectangle_immediately() {
         window: None,
     });
     app.update();
-    assert!(app.world().get::<StackRect>(stack).unwrap().0.is_empty());
+    assert!(NodeRect::from(app.world().get::<StackRect>(stack).unwrap().0).is_empty());
     assert!(app.world().get::<RectMotion>(stack).is_none());
     app.world_mut().entity_mut(pane).insert(node);
     app.update();
@@ -292,7 +292,7 @@ fn stack_rectangles_move_and_resize_from_the_presented_position() {
         window: None,
     };
     let (first_node, first_complete) = MotionContext::sample(&motion, started);
-    assert_eq!(first_node.min(), Vec2::ZERO);
+    assert_eq!(NodeRect::from(first_node).min(), Vec2::ZERO);
     assert!(!first_complete);
     let (middle_node, middle_complete) =
         MotionContext::sample(&motion, started + Duration::from_millis(60));

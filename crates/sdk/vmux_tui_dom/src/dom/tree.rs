@@ -184,6 +184,38 @@ impl TuiDomTree {
             .map(|n| n.id)
     }
 
+    pub fn topmost_modal(&self) -> Option<ElementId> {
+        let mut best: Option<(i32, ElementId)> = None;
+        let mut stack = vec![(ElementId(0), 0i32)];
+        while let Some((id, base_z)) = stack.pop() {
+            let Some(node) = self.node(id) else {
+                continue;
+            };
+            if node.placeholder || node.spec.style.display == vmux_flex::Display::None {
+                continue;
+            }
+            let z = base_z.saturating_add(node.spec.style.z_index);
+            if matches!(node.spec.kind, NodeKind::Modal { .. })
+                && best.is_none_or(|(best_z, _)| z >= best_z)
+            {
+                best = Some((z, id));
+            }
+            let mut ordered: Vec<(i32, ElementId)> = node
+                .children
+                .iter()
+                .filter_map(|&child_id| {
+                    let child = self.node(child_id)?;
+                    Some((child.spec.style.z_index, child_id))
+                })
+                .collect();
+            ordered.sort_by_key(|&(child_z, _)| child_z);
+            for (_, child_id) in ordered.into_iter().rev() {
+                stack.push((child_id, z));
+            }
+        }
+        best.map(|(_, id)| id)
+    }
+
     pub(super) fn resolve_path(&self, root: ElementId, path: &[u8]) -> Option<ElementId> {
         let mut current = root;
         for &index in path {
@@ -205,5 +237,48 @@ impl<'a> TuiDomTreeMut<'a> {
 
     pub fn mark_dirty(self) {
         self.0.dirty = true;
+    }
+
+    pub(super) fn detach(self, id: ElementId) {
+        let parent = self.0.nodes.get(&id).and_then(|node| node.parent);
+        if let Some(parent_id) = parent
+            && let Some(parent_node) = self.0.nodes.get_mut(&parent_id)
+        {
+            parent_node.children.retain(|child| *child != id);
+        }
+        if let Some(node) = self.0.nodes.get_mut(&id) {
+            node.parent = None;
+        }
+    }
+
+    pub(super) fn remove_subtree(self, id: ElementId) {
+        TuiDomTreeMut(&mut *self.0).detach(id);
+        let mut stack = vec![id];
+        while let Some(current) = stack.pop() {
+            if let Some(node) = self.0.nodes.remove(&current) {
+                stack.extend(node.children);
+            }
+        }
+    }
+
+    pub(super) fn replace_node(self, target: ElementId, replacement: Vec<ElementId>) {
+        let Some(parent_id) = self.0.nodes.get(&target).and_then(|node| node.parent) else {
+            return;
+        };
+        for &child in &replacement {
+            TuiDomTreeMut(&mut *self.0).detach(child);
+            if let Some(node) = self.0.nodes.get_mut(&child) {
+                node.parent = Some(parent_id);
+            }
+        }
+        if let Some(parent) = self.0.nodes.get_mut(&parent_id)
+            && let Some(pos) = parent.children.iter().position(|child| *child == target)
+        {
+            parent.children.splice(pos..=pos, replacement);
+        }
+        if let Some(node) = self.0.nodes.get_mut(&target) {
+            node.parent = None;
+        }
+        TuiDomTreeMut(self.0).remove_subtree(target);
     }
 }

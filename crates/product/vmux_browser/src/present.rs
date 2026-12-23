@@ -6,8 +6,8 @@ use command_bar::CommandBarPresentationPlugin;
 pub(crate) use command_bar::CommandBarWindowedFrame;
 pub(crate) use frame::{AllCorners, FocusRing, PaneFrame, WindowedFrameRect};
 use frame::{
-    HiddenWebviewSizing, RaisedWindowedFrame, WindowedFrameRectLayout, WindowedFrameTracked,
-    WindowedFrameVisible, WindowedInteractivity,
+    HiddenWebviewSizing, RaisedWindowedFrame, WindowedFrameTracked, WindowedFrameVisible,
+    WindowedInteractivity,
 };
 use layout::LayoutPresentationPlugin;
 pub(crate) use layout::WindowFrameQueries;
@@ -20,7 +20,7 @@ use vmux_layout::settings::LayoutSettings;
 use vmux_layout::{
     Browser, LayoutCef, PendingWebviewReveal, presentation::Layer as PresentationLayer,
 };
-use vmux_webview::{WindowedPageFrames, WindowedPageFramesStore};
+use vmux_webview::WindowedPageFrames;
 
 mod command_bar;
 mod frame;
@@ -254,7 +254,7 @@ impl VisibleWindowedFrameApplier<'_, '_> {
         self.tracker
             .sync_interactivity(entity, interactivity, generation, !blocked);
         let b = &self.tracker.browsers;
-        let z = WindowedFrameRect::z_position(capture_or_transition, presentation);
+        let z = HiddenWebviewSizing::z_position(capture_or_transition, presentation);
         b.set_windowed_z_position(&entity, z);
         let all_corners = WindowedFrameRect::all_corners(layout_hidden, visible_pane_count);
         let radius = self.settings.radius * scale;
@@ -398,9 +398,9 @@ fn sync_windowed_frames(
         let host_window = queries.hierarchy.get(entity);
         let header_frame = queries.header_frame(host_window);
         let visible_pane_count = queries.visible_pane_count(tab);
-        let scale = vmux_flex::NodeGeometry::scale(computed);
+        let scale = vmux_flex::NodeRect::from(computed).scale();
         let Some((frame, logical)) =
-            WindowedFrameRect::from_node(computed).and_then(|pane_frame| {
+            HiddenWebviewSizing::windowed_frame(computed).and_then(|pane_frame| {
                 let frame =
                     WindowedFrameRect::for_page(pane_frame, header_frame, visible_pane_count);
                 PaneFrame::from_windowed(frame, scale).map(|logical| (frame, logical))
@@ -438,7 +438,7 @@ fn sync_windowed_frames(
             .record_visibility(entity, shown, was_visible, was_raised, was_tracked);
     }
     if let Some(frames) = applier.frames.as_deref() {
-        frames.set_frames(visible_frames);
+        frames.0.set_frames(visible_frames);
     }
 }
 

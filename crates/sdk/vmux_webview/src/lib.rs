@@ -12,15 +12,12 @@ pub use dom_snapshot::{
     RawViewport, SnapNode, Snapshot, Viewport,
 };
 pub use drag::{PublishedWindowDragRegions, WindowDragRegion};
-pub use frame::{
-    WindowedFrameRect, WindowedPageFrames, WindowedPageFramesQuery, WindowedPageFramesStore,
-};
+pub use frame::{WindowedFrameMailbox, WindowedFrameRect, WindowedPageFrames};
 pub use mailbox::{
-    HostedPageLifecycle, HostedPageLifecycleState, PageConsoleMailbox, PageConsoleReceiver,
-    PageConsoleSender, PageConsoleUpdate, PageLifecycleBatch, PageLifecycleBatchEnvelope,
-    PageLifecycleEnvelope, PageLifecycleKey, PageLifecycleMailbox, PageLifecycleReceiver,
-    PageLifecycleSender, PageMetadataMailbox, PageMetadataReceiver, PageMetadataSender,
-    PageMetadataUpdate,
+    HostedPageLifecycle, PageConsoleMailbox, PageConsoleReceiver, PageConsoleSender,
+    PageConsoleUpdate, PageLifecycleBatch, PageLifecycleBatchEnvelope, PageLifecycleEnvelope,
+    PageLifecycleKey, PageLifecycleMailbox, PageLifecycleReceiver, PageLifecycleSender,
+    PageMetadataMailbox, PageMetadataReceiver, PageMetadataSender, PageMetadataUpdate,
 };
 pub use scripts::{InteractionScript, KeyChordScript, ScrollScript};
 

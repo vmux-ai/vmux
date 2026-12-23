@@ -9,7 +9,7 @@ use vmux_layout::presentation::Layer as PresentationLayer;
 use vmux_layout::settings::LayoutSettings;
 use vmux_page::{PagePlacement, PlatformWebView, SiblingOrder, WryWebViews};
 
-use super::renderer::{PageRenderer, PageSurfaceLifecycle};
+use super::renderer::PageRenderer;
 use super::surface_state::{
     AppliedSurfacePresentation, CachedNativeFrame, SURFACE_SETTLE_RETRY_INTERVAL, SurfaceHistory,
     SurfacePresentation, SurfaceSettleAttempt, SurfaceSettleDeadline,

@@ -219,7 +219,7 @@ fn pointer_mailbox_overflow_cancels_ownership_and_keeps_the_final_release() {
     fixture.app.update();
     let inbox = fixture.app.world().resource::<PointerInbox>().clone();
     for _ in 0..super::inbox::POINTER_INBOX_CAPACITY {
-        inbox.send(PointerInput::buttons(
+        inbox.0.send(PointerInput::buttons(
             fixture.first,
             NativeMouseButtons {
                 left: true,
@@ -227,7 +227,7 @@ fn pointer_mailbox_overflow_cancels_ownership_and_keeps_the_final_release() {
             },
         ));
     }
-    inbox.send(PointerInput::buttons(
+    inbox.0.send(PointerInput::buttons(
         fixture.first,
         NativeMouseButtons::default(),
     ));

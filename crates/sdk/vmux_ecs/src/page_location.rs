@@ -39,11 +39,9 @@ fn ready(
     let Ok(metadata) = pages.get(event.page) else {
         return;
     };
-    if !vmux_api::page::UiPagePermissions::allows_page(
-        permissions.iter(),
-        &metadata.url,
-        PageLocationUiState::PERMISSION,
-    ) {
+    if !vmux_api::page::UiPermissionQuery::new(&metadata.url, PageLocationUiState::PERMISSION)
+        .allowed_by(permissions.iter())
+    {
         return;
     }
     commands.trigger(crate::UiStateWrite::<PageLocationUiState>::from_event(
@@ -65,11 +63,9 @@ type Locations<'w, 's> = Query<
 
 fn sync(pages: Locations, permissions: Query<&UiEventPermissions>, mut commands: Commands) {
     for (entity, metadata, state) in &pages {
-        if !vmux_api::page::UiPagePermissions::allows_page(
-            permissions.iter(),
-            &metadata.url,
-            PageLocationUiState::PERMISSION,
-        ) {
+        if !vmux_api::page::UiPermissionQuery::new(&metadata.url, PageLocationUiState::PERMISSION)
+            .allowed_by(permissions.iter())
+        {
             continue;
         }
         let location = PageLocationUiState::from_url(&metadata.url);

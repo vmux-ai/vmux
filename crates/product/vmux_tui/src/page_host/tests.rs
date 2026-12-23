@@ -123,35 +123,32 @@ fn git_route_derives_title_and_least_privilege_permissions_from_feature_manifest
         let mut query = world.query::<&UiEventPermissions>();
         query.iter(world).copied().collect()
     };
-    assert!(vmux_api::page::UiPagePermissions::allows_page(
-        &permissions,
-        url,
-        vmux_git::state::GitUiState::PERMISSION
-    ));
-    assert!(vmux_api::page::UiPagePermissions::allows_page(
-        &permissions,
-        url,
-        vmux_git::event::GitStageRequest::PERMISSION
-    ));
-    assert!(vmux_api::page::UiPagePermissions::allows_page(
-        &permissions,
-        url,
-        vmux_git::event::RepositorySummaryRequest::PERMISSION
-    ));
     assert!(
-        !vmux_api::page::UiPagePermissions::allows_page(
-            &permissions,
+        vmux_api::page::UiPermissionQuery::new(url, vmux_git::state::GitUiState::PERMISSION)
+            .allowed_by(&permissions)
+    );
+    assert!(
+        vmux_api::page::UiPermissionQuery::new(url, vmux_git::event::GitStageRequest::PERMISSION)
+            .allowed_by(&permissions)
+    );
+    assert!(
+        vmux_api::page::UiPermissionQuery::new(
             url,
-            vmux_git::event::FileGitBranchesRequest::PERMISSION
-        ),
+            vmux_git::event::RepositorySummaryRequest::PERMISSION,
+        )
+        .allowed_by(&permissions)
+    );
+    assert!(
+        !vmux_api::page::UiPermissionQuery::new(
+            url,
+            vmux_git::event::FileGitBranchesRequest::PERMISSION,
+        )
+        .allowed_by(&permissions),
         "git:// must not receive editor-only permissions excluded from git vmux.ron"
     );
     assert!(
-        !vmux_api::page::UiPagePermissions::allows_page(
-            &permissions,
-            url,
-            StartInitRequest::PERMISSION
-        ),
+        !vmux_api::page::UiPermissionQuery::new(url, StartInitRequest::PERMISSION)
+            .allowed_by(&permissions),
         "git:// must not receive Start page permissions"
     );
 }
@@ -174,25 +171,27 @@ fn workspace_route_scopes_permissions_to_its_own_plugin() {
         let mut query = world.query::<&UiEventPermissions>();
         query.iter(world).copied().collect()
     };
-    assert!(vmux_api::page::UiPagePermissions::allows_page(
-        &permissions,
-        EDITOR_PAGE_URL,
-        crate::workspace_tui::contract::EditorTuiKeyRequest::PERMISSION
-    ));
     assert!(
-        !vmux_api::page::UiPagePermissions::allows_page(
-            &permissions,
+        vmux_api::page::UiPermissionQuery::new(
             EDITOR_PAGE_URL,
-            crate::workspace_tui::contract::ContainersTuiKeyRequest::PERMISSION
-        ),
+            crate::workspace_tui::contract::EditorTuiKeyRequest::PERMISSION,
+        )
+        .allowed_by(&permissions)
+    );
+    assert!(
+        !vmux_api::page::UiPermissionQuery::new(
+            EDITOR_PAGE_URL,
+            crate::workspace_tui::contract::ContainersTuiKeyRequest::PERMISSION,
+        )
+        .allowed_by(&permissions),
         "editor page must not receive sibling workspace page permissions"
     );
     assert!(
-        !vmux_api::page::UiPagePermissions::allows_page(
-            &permissions,
+        !vmux_api::page::UiPermissionQuery::new(
             EDITOR_PAGE_URL,
-            vmux_git::event::GitStageRequest::PERMISSION
-        ),
+            vmux_git::event::GitStageRequest::PERMISSION,
+        )
+        .allowed_by(&permissions),
         "editor page must not receive git permissions"
     );
 }

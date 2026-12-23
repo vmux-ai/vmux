@@ -118,11 +118,8 @@ fn prepare<S>(
         if generation.0 == 0
             || navigation_revision.0 == 0
             || ipc_epoch.0 == 0
-            || !vmux_api::page::UiPagePermissions::allows_page(
-                permissions.iter(),
-                &metadata.url,
-                S::PERMISSION,
-            )
+            || !vmux_api::page::UiPermissionQuery::new(&metadata.url, S::PERMISSION)
+                .allowed_by(permissions.iter())
         {
             continue;
         }

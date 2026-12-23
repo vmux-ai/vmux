@@ -295,7 +295,7 @@ fn project(
             for (page, frame, visibility) in &pages {
                 if hierarchy.get(page) == Some(window)
                     && !matches!(visibility, Some(Visibility::Hidden))
-                    && vmux_flex::NodeGeometry::contains(frame, position)
+                    && vmux_flex::NodeRect::from(frame).contains(position)
                 {
                     state.windowed = true;
                     break;
@@ -316,6 +316,8 @@ fn log_command_bar_keyboard(mut events: MessageReader<KeyboardInput>, overlay: O
     }
 }
 
+pub(crate) const RECENT_INTERACTION_WINDOW: std::time::Duration = std::time::Duration::from_secs(2);
+
 #[derive(Component)]
 pub(crate) struct RecentBrowserInteraction {
     at: std::time::Instant,
@@ -324,18 +326,41 @@ pub(crate) struct RecentBrowserInteraction {
 impl RecentBrowserInteraction {
     pub(crate) fn now() -> Self {
         Self {
-            at: std::time::Instant::now(),
+            at: vmux_ecs::time::Clock::real().now(),
         }
+    }
+
+    pub(crate) fn at(at: std::time::Instant) -> Self {
+        Self { at }
     }
 }
 
-pub(crate) trait RecentInteraction {
-    fn is_active(&self) -> bool;
+#[derive(bevy::ecs::system::SystemParam)]
+pub(crate) struct RecentInteractions<'w, 's> {
+    clock: Option<Res<'w, vmux_ecs::time::Clock>>,
+    interactions: Query<'w, 's, &'static RecentBrowserInteraction>,
 }
 
-impl RecentInteraction for RecentBrowserInteraction {
-    fn is_active(&self) -> bool {
-        self.at.elapsed() < std::time::Duration::from_secs(2)
+impl RecentInteractions<'_, '_> {
+    fn now(&self) -> std::time::Instant {
+        self.clock
+            .as_deref()
+            .map_or_else(|| vmux_ecs::time::Clock::real().now(), |clock| clock.now())
+    }
+
+    pub(crate) fn is_active(&self, entity: Entity) -> bool {
+        let Ok(interaction) = self.interactions.get(entity) else {
+            return false;
+        };
+        self.now().saturating_duration_since(interaction.at) < RECENT_INTERACTION_WINDOW
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn any_active(&self) -> bool {
+        let now = self.now();
+        self.interactions.iter().any(|interaction| {
+            now.saturating_duration_since(interaction.at) < RECENT_INTERACTION_WINDOW
+        })
     }
 }
 
@@ -344,6 +369,7 @@ fn track_pointer_interaction(
     mut mouse_wheels: MessageReader<MouseWheel>,
     focus: vmux_layout::stack::FocusedStack,
     browsers: Query<&ChildOf, With<Browser>>,
+    clock: Option<Res<vmux_ecs::time::Clock>>,
     mut commands: Commands,
 ) {
     let mut mouse_pressed = false;
@@ -356,9 +382,11 @@ fn track_pointer_interaction(
     }
     let Some(stack) = focus.stack else { return };
     if browsers.iter().any(|child_of| child_of.get() == stack) {
-        commands
-            .entity(stack)
-            .insert(RecentBrowserInteraction::now());
+        let interaction = match clock.as_deref() {
+            Some(clock) => RecentBrowserInteraction::at(clock.now()),
+            None => RecentBrowserInteraction::now(),
+        };
+        commands.entity(stack).insert(interaction);
     }
 }
 
@@ -366,6 +394,7 @@ fn track_keyboard_interaction(
     mut keyboard: MessageReader<KeyboardInput>,
     focus: vmux_layout::stack::FocusedStack,
     browsers: Query<&ChildOf, With<Browser>>,
+    clock: Option<Res<vmux_ecs::time::Clock>>,
     mut commands: Commands,
 ) {
     let mut key_pressed = false;
@@ -377,9 +406,11 @@ fn track_keyboard_interaction(
     }
     let Some(stack) = focus.stack else { return };
     if browsers.iter().any(|child_of| child_of.get() == stack) {
-        commands
-            .entity(stack)
-            .insert(RecentBrowserInteraction::now());
+        let interaction = match clock.as_deref() {
+            Some(clock) => RecentBrowserInteraction::at(clock.now()),
+            None => RecentBrowserInteraction::now(),
+        };
+        commands.entity(stack).insert(interaction);
     }
 }
 
