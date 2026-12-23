@@ -33,7 +33,7 @@ impl Plugin for InstallPlugin {
         .add_systems(
             Update,
             (
-                start.run_if(on_message::<ExtensionInstallRequest>),
+                start,
                 download
                     .run_if(any_with_component::<Resolved>)
                     .run_if(any_with_component::<InstallOwner>),

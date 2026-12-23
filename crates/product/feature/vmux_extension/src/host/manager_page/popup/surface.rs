@@ -14,8 +14,7 @@ impl Plugin for SurfacePlugin {
                 Update,
                 close_resized
                     .in_set(DomainSet::Reconcile)
-                    .run_if(on_message::<WindowResized>)
-                    .run_if(any_with_component::<ExtensionPopup>),
+                    .run_if(on_message::<WindowResized>),
             )
             .add_systems(PostUpdate, inject_sizing.in_set(PresentSet::Present));
     }
