@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use vmux_profile::GIT_HASH;
 use vmux_profile::Product;
@@ -44,11 +44,63 @@ impl LaunchAgent {
             .join("Library/LaunchAgents")
             .join(format!("{}.plist", self.label())))
     }
+
+    pub fn plist_xml(&self, binary_path: &Path, log_path: &Path) -> String {
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>{label}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>{binary}</string>
+  </array>
+  <key>RunAtLoad</key>
+  <false/>
+  <key>KeepAlive</key>
+  <dict>
+    <key>Crashed</key>
+    <true/>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>ProcessType</key>
+  <string>Interactive</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>VMUX_BUILD_PROFILE</key>
+    <string>{profile}</string>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>{log}</string>
+  <key>StandardErrorPath</key>
+  <string>{log}</string>
+</dict>
+</plist>
+"#,
+            label = Self::plist_string(&self.label()),
+            binary = Self::plist_string(&binary_path.to_string_lossy()),
+            log = Self::plist_string(&log_path.to_string_lossy()),
+            profile = Self::plist_string(self.profile()),
+        )
+    }
+
+    fn plist_string(value: &str) -> String {
+        value
+            .replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+            .replace('\'', "&apos;")
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     #[test]
     fn launchd_label_includes_profile() {
@@ -71,5 +123,48 @@ mod tests {
         let path = path.to_string_lossy();
         assert!(path.contains("Library/LaunchAgents"));
         assert!(path.ends_with("ai.vmux.service.dev.plist"));
+    }
+
+    #[test]
+    fn launchd_parses_paths_with_xml_metacharacters_without_changing_arguments() {
+        let directory = tempfile::tempdir().unwrap();
+        let plist = directory.path().join("service.plist");
+        let binary =
+            PathBuf::from("/Applications/Atlas & \"Lab\" <dev>.app/Contents/MacOS/Atlas Service");
+        let log = PathBuf::from("/tmp/Atlas & \"Lab\" <dev>.log");
+        std::fs::write(
+            &plist,
+            LaunchAgent::for_profile("dev").plist_xml(&binary, &log),
+        )
+        .unwrap();
+        let output = Command::new("python3")
+            .arg("-c")
+            .arg("import plistlib,sys; p=plistlib.load(open(sys.argv[1],'rb')); assert p['ProgramArguments']==[sys.argv[2]]; assert p['StandardOutPath']==sys.argv[3]; assert p['StandardErrorPath']==sys.argv[3]; assert p['EnvironmentVariables']=={'VMUX_BUILD_PROFILE':'dev'}; assert p['KeepAlive']=={'Crashed':True,'SuccessfulExit':False}; assert p['RunAtLoad'] is False")
+            .arg(plist)
+            .arg(binary)
+            .arg(log)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[test]
+    fn generated_plist_contains_label_binary_log_profile() {
+        let xml = LaunchAgent::for_profile("dev").plist_xml(
+            &PathBuf::from("/usr/local/bin/vmux_service"),
+            &PathBuf::from("/tmp/vmux-dev.log"),
+        );
+        assert!(xml.contains("<string>ai.vmux.service.dev</string>"));
+        assert!(xml.contains("<string>/usr/local/bin/vmux_service</string>"));
+        assert!(xml.contains("<string>/tmp/vmux-dev.log</string>"));
+        assert!(xml.contains("<key>VMUX_BUILD_PROFILE</key>"));
+        assert!(xml.contains("<string>dev</string>"));
+        assert!(xml.contains("<key>RunAtLoad</key>\n  <false/>"));
+        assert!(xml.contains("<key>KeepAlive</key>"));
+        assert!(xml.contains("<key>Crashed</key>\n    <true/>"));
     }
 }

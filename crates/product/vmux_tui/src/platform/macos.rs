@@ -21,6 +21,20 @@ use crate::Rgb;
 pub(crate) struct Host;
 
 impl TuiPlatform for Host {
+    #[cfg(feature = "runtime")]
+    fn detect_system_appearance() -> vmux_setting::ResolvedScheme {
+        if vmux_path::BoundedFile::read_following_symlinks(
+            Self::home_dir().join("Library/Preferences/.GlobalPreferences.plist"),
+            1024 * 1024,
+        )
+        .is_ok_and(|bytes| !Self::plist_has_dark_style(&bytes))
+        {
+            vmux_setting::ResolvedScheme::Light
+        } else {
+            vmux_setting::ResolvedScheme::Dark
+        }
+    }
+
     #[cfg(feature = "window")]
     fn present_window(
         entity: Entity,

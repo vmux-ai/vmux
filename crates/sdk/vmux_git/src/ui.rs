@@ -1,37 +1,37 @@
-#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
+#[cfg(feature = "desktop")]
 pub use root::Page;
-#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
+#[cfg(feature = "desktop")]
 pub use shared::{DiffView, GitFooter};
 
-#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
+#[cfg(feature = "desktop")]
 mod branches;
-#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
+#[cfg(feature = "desktop")]
 mod changes;
-#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
+#[cfg(feature = "desktop")]
 mod dashboard;
-#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
+#[cfg(feature = "desktop")]
 mod diff;
-#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
+#[cfg(feature = "desktop")]
 mod empty;
-#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
+#[cfg(feature = "desktop")]
 mod history;
-#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
+#[cfg(feature = "desktop")]
 mod model;
-#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
+#[cfg(feature = "desktop")]
 mod operation;
-#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
+#[cfg(feature = "desktop")]
 mod review;
-#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
+#[cfg(feature = "desktop")]
 mod root;
-#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
+#[cfg(feature = "desktop")]
 mod shared;
-#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
+#[cfg(feature = "desktop")]
 mod shortcuts;
 pub(crate) mod state;
-#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
+#[cfg(feature = "desktop")]
 mod status;
 
-#[cfg(all(any(target_os = "ios", target_os = "macos"), feature = "desktop"))]
+#[cfg(feature = "desktop")]
 #[vmux_page::page(
     component = Page,
     document_url = "git://git/",

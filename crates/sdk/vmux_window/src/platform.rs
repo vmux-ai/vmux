@@ -45,6 +45,19 @@ use crate::dialog::{MessageDialogRequest, MessageDialogResult};
 #[cfg(feature = "shutdown-signal")]
 use crate::shutdown_signal::ShutdownRequested;
 
+#[cfg(all(target_os = "macos", feature = "macos-glass"))]
+pub mod macos_glass {
+    pub use crate::platform::macos::{
+        MacosGlassPlugin, MacosGlassSet, MacosSplashPlugin, MacosSplashSet, NativeSplashPanel,
+        NativeWindowGlass, SplashPanel, SplashPanelActive, SplashPanelHandle,
+        ToggleNativeFullscreen, WindowBackdrop, WindowGlassHandles, WindowGlassInstalled,
+        WindowGlassManaged, WindowSurface,
+    };
+}
+
+#[cfg(all(not(target_os = "macos"), feature = "macos-glass"))]
+pub mod macos_glass {}
+
 #[cfg(all(
     not(any(target_os = "macos", target_os = "linux", target_os = "windows")),
     any(

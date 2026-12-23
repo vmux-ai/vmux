@@ -14,15 +14,9 @@ pub(crate) struct GitPageState {
     pub(crate) controller: Memo<GitPageControllerState>,
     pub(crate) projects: Memo<GitProjects>,
     pub(crate) diff: GitDiffState,
-    #[cfg_attr(
-        not(all(any(target_os = "ios", target_os = "macos"), feature = "desktop")),
-        allow(dead_code)
-    )]
+    #[cfg_attr(not(feature = "desktop"), allow(dead_code))]
     pub(crate) location: Signal<vmux_api::page_location::PageLocationUiState>,
-    #[cfg_attr(
-        not(all(any(target_os = "ios", target_os = "macos"), feature = "desktop")),
-        allow(dead_code)
-    )]
+    #[cfg_attr(not(feature = "desktop"), allow(dead_code))]
     pub(crate) active_branch_file: Signal<String>,
     repository_request_sequence: Signal<u64>,
 }

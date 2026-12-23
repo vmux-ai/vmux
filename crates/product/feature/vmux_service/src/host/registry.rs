@@ -52,10 +52,30 @@ impl Backend {
 }
 
 #[derive(Debug)]
+pub enum SmError {
+    NotEnabled,
+    NotRegistered,
+    RequiresApproval,
+    Other(String),
+}
+
+impl std::fmt::Display for SmError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotEnabled => write!(f, "SMAppService not enabled"),
+            Self::NotRegistered => write!(f, "SMAppService not registered"),
+            Self::RequiresApproval => write!(f, "SMAppService requires user approval"),
+            Self::Other(s) => write!(f, "SMAppService: {s}"),
+        }
+    }
+}
+
+impl std::error::Error for SmError {}
+
+#[derive(Debug)]
 pub enum RegistrationError {
     Io(std::io::Error),
-    #[cfg(target_os = "macos")]
-    SmAppService(crate::sm_app_service::SmError),
+    SmAppService(SmError),
 }
 
 impl From<std::io::Error> for RegistrationError {
@@ -64,9 +84,8 @@ impl From<std::io::Error> for RegistrationError {
     }
 }
 
-#[cfg(target_os = "macos")]
-impl From<crate::sm_app_service::SmError> for RegistrationError {
-    fn from(error: crate::sm_app_service::SmError) -> Self {
+impl From<SmError> for RegistrationError {
+    fn from(error: SmError) -> Self {
         Self::SmAppService(error)
     }
 }

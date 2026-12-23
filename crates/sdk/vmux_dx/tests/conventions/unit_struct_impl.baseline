@@ -65,7 +65,6 @@ crates/product/feature/vmux_layout/src/ui/header.rs|LoadingFeedback|1
 crates/product/feature/vmux_layout/src/ui/remote.rs|PairingCode|1
 crates/product/feature/vmux_layout/src/ui/stack.rs|StackTitle|1
 crates/product/feature/vmux_service/src/host/cli.rs|ServiceStop|1
-crates/product/feature/vmux_service/src/host/sm_app_service.rs|MainAppService|3
 crates/product/feature/vmux_service/src/storage/authorization.rs|AuthorizationFile|6
 crates/product/feature/vmux_service/src/storage/authorization.rs|Token|2
 crates/product/feature/vmux_service/src/storage/credential.rs|AccountRelayCredentialIo|3

@@ -1,4 +1,4 @@
-#[cfg(target_os = "macos")]
+#[cfg(not(target_os = "ios"))]
 pub use crate::host::client::Endpoint;
 use bevy_app::{App, Plugin};
 
@@ -7,10 +7,11 @@ pub struct FeaturePagePlugin;
 
 impl Plugin for FeaturePagePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(crate::manifest::FeaturePlugin::<Feature>::default());
-        #[cfg(any(target_os = "ios", target_os = "macos"))]
-        app.add_plugins(crate::ui::FeaturesPage::plugin());
-        #[cfg(target_os = "macos")]
+        app.add_plugins((
+            crate::manifest::FeaturePlugin::<Feature>::default(),
+            crate::ui::FeaturesPage::plugin(),
+        ));
+        #[cfg(not(target_os = "ios"))]
         app.add_plugins(
             vmux_ecs::page::PageManifestPlugin::new(Self::manifest()).hosted(
                 vmux_ecs::page::HostedPage::subtree(

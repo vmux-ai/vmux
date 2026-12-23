@@ -17,7 +17,7 @@ pub mod url;
 #[vmux_page::page]
 pub struct SimulatorPlugin;
 
-#[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
+#[cfg(feature = "ui")]
 pub mod ui;
 
 #[cfg(feature = "host")]

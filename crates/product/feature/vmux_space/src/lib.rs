@@ -30,7 +30,7 @@ pub use vmux_api::space as event;
 pub struct Feature;
 
 pub mod model;
-#[cfg(all(feature = "ui", any(target_os = "ios", target_os = "macos")))]
+#[cfg(feature = "ui")]
 pub mod ui;
 
 #[cfg(feature = "host")]
