@@ -88,6 +88,15 @@ Every piece of state and behavior has one clear owner (Pure Data-Oriented ECS):
 | **Platform / FFI Shims** | Minimal foreign C/ObjC/C++ ABI callbacks (`platform/` or `ffi/`) pushing into `ChannelSender<T>` + `Waker` (legacy `src/driver/` files are frozen migration debt—do not add new ones) | Mutable domain state, parallel business models, or unmanaged `std::thread::spawn`/`mpsc`/runtime loops |
 | **UI (`UiState` / `UiEvent`)** | Pure rendering and typed user intent | Direct domain mutation |
 
+### Trait policy
+
+Production `trait` declarations follow a strict two-category Pure ECS policy:
+
+1. **Open-world type metadata & wire/storage codecs**: established compile-time framework contracts (`BinEvent`/`HostEvent`/`UiEvent`/`AgentRequestContract`, `UiState*`, `Schema`, `FileStoreCodec`, `SettingsSection`, `ExtensionMethod`, `ToolInput`).
+2. **Standard Rust/Bevy traits**: implemented on ECS types (`Plugin`, `From`/`TryFrom`, `Default`, `Display`, `Drop`, etc.) without declaring new vmux-owned behavior traits.
+
+Cross-crate and OS decoupling uses canonical ECS components, messages, and platform-gated plugins—matching Bevy's `bevy_window` <-> `bevy_winit` boundary—rather than backend, port, callback, platform, or `*Ext` traits.
+
 ### Storage boundaries
 
 All Vmux-owned persistent files are registered in `vmux_profile::storage` (`STORAGE_CATALOG` / `ProfileStorage`) and follow a three-tier format split:
@@ -105,7 +114,7 @@ All Vmux-owned persistent files are registered in `vmux_profile::storage` (`STOR
 | Gate | Enforces |
 | --- | --- |
 | `vmux_lints` (`vmux_ecs_ownership`, `vmux_ecs_driver_io`, `vmux_ecs_pure_data`) | Every declaration has a real ECS owner; ECS data types carry no inherent behavior methods; no unmanaged threads/channels or stateful wrappers. |
-| `conventions` (`driver_purity`, `non_driver_impl`, `pure_data_debt`, `dx_isolation`, `file_size`, `storage_layout`) | Zero new `src/driver/` files (monotonic ratchet toward zero), monotonic pure-data debt ratchet, small focused impls, canonical module layout, DX isolation, canonical RON storage layout & Vault ignore sync. |
+| `conventions` (`driver_purity`, `non_driver_impl`, `trait_policy`, `pure_data_debt`, `dx_isolation`, `file_size`, `storage_layout`) | Zero new `src/driver/` files (monotonic ratchet toward zero), monotonic pure-data and trait-policy debt ratchets, small focused impls, canonical module layout, DX isolation, canonical RON storage layout & Vault ignore sync. |
 | `policy` tests | Production function body size (<= 100 token lines), operation/attempt cancellation hygiene, no `ecs-policy.ron` escapes. |
 
 ## Next

@@ -23,6 +23,8 @@ mod borrowed_wrapper;
 mod conversion;
 #[path = "non_driver_impl/cross_file.rs"]
 mod cross_file;
+#[path = "non_driver_impl/trait_policy.rs"]
+mod trait_policy;
 #[path = "non_driver_impl/trait_unit_bag.rs"]
 mod trait_unit_bag;
 #[path = "non_driver_impl/unit_struct_bag.rs"]
