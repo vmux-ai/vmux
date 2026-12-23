@@ -1,16 +1,28 @@
-use muda::Menu;
+use bevy_app::{App, Plugin, PostUpdate, Startup};
+use bevy_ecs::prelude::*;
 
-use super::MenuPlatform;
-use crate::NativeMenuWindow;
+use crate::native::{NativeMenu, NativeMenuSet};
 
-pub(crate) struct Host;
+pub(crate) struct FallbackMenuPlatformPlugin;
 
-impl MenuPlatform for Host {
-    fn available() -> bool {
-        true
+impl Plugin for FallbackMenuPlatformPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Startup, probe_availability.in_set(NativeMenuSet::Probe))
+            .add_systems(
+                PostUpdate,
+                (
+                    probe_availability.in_set(NativeMenuSet::Probe),
+                    present.in_set(NativeMenuSet::Present),
+                ),
+            );
     }
+}
 
-    fn init_menu_bar(_menu: &Menu, _window: Option<NativeMenuWindow>) {}
+fn probe_availability(mut native: NonSendMut<NativeMenu>) {
+    native.available = true;
+}
 
-    fn show_context_menu(_menu: &Menu, _view: usize) {}
+fn present(mut native: NonSendMut<NativeMenu>) {
+    native.pending_bar_init = None;
+    native.pending_context_show = None;
 }

@@ -5,10 +5,9 @@ use std::time::{Duration, Instant};
 
 use bevy_app::{App, AppExit, PluginsState, SubApp};
 use bevy_ecs::message::{MessageCursor, Messages};
-use bevy_ecs::prelude::{Entity, With};
+use bevy_ecs::prelude::{Component, Entity, Resource, With};
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
-use tokio::task::JoinHandle;
 use vmux_ecs::channel::ChannelWake;
 use vmux_ecs::time::TimeWake;
 use vmux_ecs::{
@@ -20,7 +19,7 @@ pub use vmux_task::{TokioRuntime, TokioRuntimePlugin};
 
 #[cfg(feature = "menu")]
 pub use menu_wake::MenuWakePlugin;
-use platform::{Host, RunnerPlatform};
+use platform::RunnerPlatformPlugin;
 pub use plugin::HeadlessRunnerPlugin;
 #[cfg(feature = "winit")]
 pub use winit::{WinitWake, WinitWakePlugin};
@@ -85,13 +84,14 @@ impl Wake for ChannelWaker {
     }
 }
 
-struct AbortOnDrop(JoinHandle<()>);
-
-impl Drop for AbortOnDrop {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
+#[derive(Resource)]
+pub(crate) struct SignalShutdownTarget {
+    pub(crate) runtime: Handle,
+    pub(crate) shutdown_tx: mpsc::Sender<()>,
 }
+
+#[derive(Component)]
+pub(crate) struct SignalListener;
 
 pub type AppRunner = Box<dyn FnOnce(App) -> AppExit>;
 
@@ -172,7 +172,6 @@ impl HeadlessTokioRunner {
         Self::finalize_plugins(&mut app);
         let mut sub_app = std::mem::take(app.main_mut());
         async move {
-            let _signals = self.install_os_signals();
             loop {
                 sub_app.update();
                 if let Some(exit) = Self::sub_app_should_exit(&sub_app) {
@@ -189,7 +188,6 @@ impl HeadlessTokioRunner {
 
     pub fn run(&mut self, app: &mut App) -> AppExit {
         self.prepare_app(app);
-        let _signals = self.install_os_signals();
         Self::finalize_plugins(app);
         loop {
             app.update();
@@ -204,7 +202,6 @@ impl HeadlessTokioRunner {
 
     pub async fn run_async(&mut self, app: &mut App) -> AppExit {
         self.prepare_app(app);
-        let _signals = self.install_os_signals();
         Self::finalize_plugins_async(app).await;
         loop {
             app.update();
@@ -257,13 +254,22 @@ impl HeadlessTokioRunner {
     }
 
     fn prepare_app(&self, app: &mut App) {
-        if !app.world().contains_resource::<ShutdownState>()
-            && matches!(
-                app.plugins_state(),
-                PluginsState::Adding | PluginsState::Ready
-            )
-        {
+        let can_add = matches!(
+            app.plugins_state(),
+            PluginsState::Adding | PluginsState::Ready
+        );
+        if can_add && !app.world().contains_resource::<ShutdownState>() {
             app.add_plugins(ShutdownPlugin);
+        }
+        if self.os_signals {
+            let target = SignalShutdownTarget {
+                runtime: self.runtime.clone(),
+                shutdown_tx: self.internal_shutdown_tx.clone(),
+            };
+            app.insert_resource(target);
+            if can_add && !app.is_plugin_added::<RunnerPlatformPlugin>() {
+                app.add_plugins(RunnerPlatformPlugin);
+            }
         }
         if let Some(timeout) = self.shutdown_timeout {
             app.insert_resource(ShutdownTimeout::new(timeout));
@@ -281,18 +287,6 @@ impl HeadlessTokioRunner {
         if !app.world().contains_resource::<TimeWake>() {
             app.insert_resource(TimeWake(waker));
         }
-    }
-
-    fn install_os_signals(&self) -> Option<AbortOnDrop> {
-        if !self.os_signals {
-            return None;
-        }
-        let shutdown_tx = self.internal_shutdown_tx.clone();
-        let task = self.runtime.spawn(async move {
-            Host::wait_os_signal().await;
-            let _ = shutdown_tx.send(()).await;
-        });
-        Some(AbortOnDrop(task))
     }
 
     fn finalize_plugins(app: &mut App) {

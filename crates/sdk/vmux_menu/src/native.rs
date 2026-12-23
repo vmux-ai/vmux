@@ -3,9 +3,9 @@ use std::collections::HashMap;
 use bevy_app::{App, Plugin, PostUpdate, Startup};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use muda::{Menu, MenuItem, PredefinedMenuItem, Submenu as MudaSubmenu};
+use muda::{AboutMetadata, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu as MudaSubmenu};
 
-use crate::platform::{Host, MenuPlatform};
+use crate::platform::MenuPlatformPlugin;
 use crate::{
     About, ContextMenu, Entry, EventSender, MenuBar, MenuPlugin, NativeMenuWindow, Predefined,
     Separator, Submenu, Transient,
@@ -16,8 +16,24 @@ pub struct NativeMenuPlugin;
 impl Plugin for NativeMenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_non_send::<NativeMenu>()
-            .add_systems(Startup, install_handler)
-            .add_systems(PostUpdate, (sync_bar, present_context).chain());
+            .add_plugins(MenuPlatformPlugin)
+            .configure_sets(Startup, (NativeMenuSet::Probe, NativeMenuSet::Sync).chain())
+            .configure_sets(
+                PostUpdate,
+                (
+                    NativeMenuSet::Probe,
+                    NativeMenuSet::Sync,
+                    NativeMenuSet::Present,
+                )
+                    .chain(),
+            )
+            .add_systems(Startup, install_handler.in_set(NativeMenuSet::Sync))
+            .add_systems(
+                PostUpdate,
+                (sync_bar, present_context)
+                    .chain()
+                    .in_set(NativeMenuSet::Sync),
+            );
     }
 
     fn finish(&self, app: &mut App) {
@@ -28,16 +44,26 @@ impl Plugin for NativeMenuPlugin {
     }
 }
 
+#[vmux_macro::system_set]
+pub(crate) enum NativeMenuSet {
+    Probe,
+    Sync,
+    Present,
+}
+
 #[derive(Default)]
-struct NativeMenu {
+pub(crate) struct NativeMenu {
     root_entity: Option<Entity>,
     context_root: Option<Entity>,
-    menu_bar: Option<Menu>,
+    pub(crate) menu_bar: Option<Menu>,
     submenus: HashMap<Entity, MudaSubmenu>,
     items: HashMap<Entity, MenuItem>,
-    context_menu: Option<Menu>,
+    pub(crate) context_menu: Option<Menu>,
     handler_installed: bool,
     sync_generation: u64,
+    pub(crate) available: bool,
+    pub(crate) pending_bar_init: Option<Option<NativeMenuWindow>>,
+    pub(crate) pending_context_show: Option<usize>,
 }
 
 #[derive(SystemParam)]
@@ -48,11 +74,64 @@ struct NativeMenuState<'w> {
 
 impl NativeMenuState<'_> {
     fn ensure_handler(&mut self) {
-        if self.native.handler_installed || !Host::available() {
+        if self.native.handler_installed || !self.native.available {
             return;
         }
-        Host::install_event_handler(&self.sender);
+        let sender = self.sender.clone();
+        MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+            sender.send(event.id.0);
+        }));
         self.native.handler_installed = true;
+    }
+
+    fn entry_id(entity: Entity, entry: &mut Entry, prefix: &str) -> String {
+        if let Some(id) = entry.id.as_deref() {
+            return id.to_string();
+        }
+        let generated = format!("{prefix}_{}", entity.to_bits());
+        entry.id = Some(generated.clone());
+        generated
+    }
+
+    fn build_item(entity: Entity, entry: &mut Entry, prefix: &str) -> MenuItem {
+        let id = Self::entry_id(entity, entry, prefix);
+        let accel = entry.accelerator.as_deref().and_then(|v| v.parse().ok());
+        MenuItem::with_id(id, &entry.label, entry.enabled, accel)
+    }
+
+    fn build_predefined(kind: Predefined, about: Option<&About>) -> PredefinedMenuItem {
+        match kind {
+            Predefined::About => PredefinedMenuItem::about(
+                None,
+                about.map(|metadata| AboutMetadata {
+                    name: metadata.name.clone(),
+                    version: metadata.version.clone(),
+                    short_version: metadata.short_version.clone(),
+                    copyright: metadata.copyright.clone(),
+                    license: metadata.license.clone(),
+                    website: metadata.website.clone(),
+                    comments: metadata.comments.clone(),
+                    credits: metadata.credits.clone(),
+                    ..Default::default()
+                }),
+            ),
+            Predefined::Undo => PredefinedMenuItem::undo(None),
+            Predefined::Redo => PredefinedMenuItem::redo(None),
+            Predefined::Cut => PredefinedMenuItem::cut(None),
+            Predefined::Copy => PredefinedMenuItem::copy(None),
+            Predefined::Paste => PredefinedMenuItem::paste(None),
+            Predefined::SelectAll => PredefinedMenuItem::select_all(None),
+            Predefined::Minimize => PredefinedMenuItem::minimize(None),
+            Predefined::Maximize => PredefinedMenuItem::maximize(None),
+            Predefined::Fullscreen => PredefinedMenuItem::fullscreen(None),
+            Predefined::Hide => PredefinedMenuItem::hide(None),
+            Predefined::HideOthers => PredefinedMenuItem::hide_others(None),
+            Predefined::ShowAll => PredefinedMenuItem::show_all(None),
+            Predefined::CloseWindow => PredefinedMenuItem::close_window(None),
+            Predefined::Quit => PredefinedMenuItem::quit(None),
+            Predefined::Services => PredefinedMenuItem::services(None),
+            Predefined::BringAllToFront => PredefinedMenuItem::bring_all_to_front(None),
+        }
     }
 }
 
@@ -104,11 +183,11 @@ impl BarMenuTree<'_, '_> {
                 let _ = parent.append(&submenu);
                 native.submenus.insert(child, submenu);
             } else if let Ok((_, mut entry)) = self.entries.get_mut(child) {
-                let item = Host::build_item(child, &mut entry, "vmux_menu_item");
+                let item = NativeMenuState::build_item(child, &mut entry, "vmux_menu_item");
                 let _ = parent.append(&item);
                 native.items.insert(child, item);
             } else if let Ok((kind, about)) = self.predefined.get(child) {
-                let _ = parent.append(&Host::build_predefined(*kind, about));
+                let _ = parent.append(&NativeMenuState::build_predefined(*kind, about));
             } else if self.separators.contains(child) {
                 let _ = parent.append(&PredefinedMenuItem::separator());
             }
@@ -136,18 +215,18 @@ impl BarMenuTree<'_, '_> {
                 let _ = menu.append(&submenu);
                 native.submenus.insert(child, submenu);
             } else if let Ok((_, mut entry)) = self.entries.get_mut(child) {
-                let item = Host::build_item(child, &mut entry, "vmux_menu_item");
+                let item = NativeMenuState::build_item(child, &mut entry, "vmux_menu_item");
                 let _ = menu.append(&item);
                 native.items.insert(child, item);
             } else if let Ok((kind, about)) = self.predefined.get(child) {
-                let _ = menu.append(&Host::build_predefined(*kind, about));
+                let _ = menu.append(&NativeMenuState::build_predefined(*kind, about));
             } else if self.separators.contains(child) {
                 let _ = menu.append(&PredefinedMenuItem::separator());
             }
         }
-        Host::init_menu_bar(&menu, window);
         native.root_entity = Some(bar_entity);
         native.menu_bar = Some(menu);
+        native.pending_bar_init = Some(window);
     }
 
     fn mark_headless(&mut self, children: &[Entity]) {
@@ -162,7 +241,7 @@ impl BarMenuTree<'_, '_> {
                 continue;
             }
             if let Ok((_, mut entry)) = self.entries.get_mut(child) {
-                let _ = Host::entry_id(child, &mut entry, "vmux_menu_item");
+                let _ = NativeMenuState::entry_id(child, &mut entry, "vmux_menu_item");
             }
         }
     }
@@ -200,7 +279,7 @@ impl ContextMenuTree<'_, '_> {
                 }
                 let _ = parent.append(&submenu);
             } else if let Ok((_, mut entry)) = self.entries.get_mut(child) {
-                let id = Host::entry_id(child, &mut entry, "os_context_menu");
+                let id = NativeMenuState::entry_id(child, &mut entry, "os_context_menu");
                 let item = MenuItem::with_id(id, &entry.label, entry.enabled, None);
                 let _ = parent.append(&item);
                 commands.entity(child).insert(Transient);
@@ -220,7 +299,7 @@ impl ContextMenuTree<'_, '_> {
                 }
                 let _ = menu.append(&submenu);
             } else if let Ok((_, mut entry)) = self.entries.get_mut(child) {
-                let id = Host::entry_id(child, &mut entry, "os_context_menu");
+                let id = NativeMenuState::entry_id(child, &mut entry, "os_context_menu");
                 let item = MenuItem::with_id(id, &entry.label, entry.enabled, None);
                 let _ = menu.append(&item);
                 commands.entity(child).insert(Transient);
@@ -243,7 +322,7 @@ impl ContextMenuTree<'_, '_> {
                 continue;
             }
             if let Ok((_, mut entry)) = self.entries.get_mut(child) {
-                let _ = Host::entry_id(child, &mut entry, "os_context_menu");
+                let _ = NativeMenuState::entry_id(child, &mut entry, "os_context_menu");
                 commands.entity(child).insert(Transient);
             }
         }
@@ -293,7 +372,7 @@ fn sync_bar(
     let children_removed = removed_children.read().fold(false, |hit, e| {
         hit || e == bar_entity || tree.submenus.contains(e)
     });
-    let available = Host::available();
+    let available = native.available;
     if native.root_entity != Some(bar_entity)
         || (available && native.menu_bar.is_none())
         || bar.is_added()
@@ -353,15 +432,13 @@ fn present_context(
             commands.entity(previous).try_despawn();
         }
         let root_children = children.iter().collect::<Vec<_>>();
-        if !Host::available() {
+        if !native.available {
             tree.mark_headless(&root_children, &mut commands);
             continue;
         }
         let menu = tree.build(&root_children, &mut commands);
         native.context_menu = Some(menu);
-        if let Some(menu) = native.context_menu.as_ref() {
-            Host::show_context_menu(menu, context.view);
-        }
+        native.pending_context_show = Some(context.view);
     }
 }
 
