@@ -16,10 +16,10 @@ pub(crate) use fallback::{
 pub(crate) use fullscreen::WindowFullscreenPlatformPlugin;
 #[cfg(target_os = "linux")]
 pub use linux::{DesktopPlatformPlugin, Host};
+#[cfg(all(target_os = "macos", test))]
+pub(crate) use macos::EditMenuHandles;
 #[cfg(target_os = "macos")]
 pub use macos::{DesktopPlatformPlugin, Host};
-#[cfg(all(target_os = "macos", test))]
-pub(crate) use macos::{EditMenuControl, EditMenuHandles};
 #[cfg(target_os = "macos")]
 pub(crate) use macos::{
     MacosDeepLinkPlugin as DeepLinkPlatformPlugin, MacosMenuPlugin as MenuPlatformPlugin,

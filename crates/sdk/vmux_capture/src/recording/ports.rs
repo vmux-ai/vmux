@@ -119,12 +119,6 @@ pub(crate) trait OpenCapture: Send + Sync {
 #[derive(Resource)]
 pub(crate) struct TestOpenBackend(pub(crate) Arc<dyn OpenCapture>);
 
-pub(crate) trait CaptureControl: Send + Sync {
-    fn pause(&self);
-    fn resume(&self);
-    fn finish(&self);
-}
-
 #[cfg(not(test))]
 #[derive(Component, Clone)]
 pub(crate) struct CaptureHandle(pub(crate) crate::platform::RecordingHandle);
@@ -137,19 +131,61 @@ impl From<crate::platform::RecordingHandle> for CaptureHandle {
 }
 
 #[cfg(test)]
-#[derive(Component, Clone)]
-pub(crate) struct CaptureHandle(pub(crate) Arc<dyn CaptureControl>);
+#[derive(Clone)]
+pub(crate) struct TestCaptureHandle {
+    pause: Arc<dyn Fn() + Send + Sync>,
+    resume: Arc<dyn Fn() + Send + Sync>,
+    finish: Arc<dyn Fn() + Send + Sync>,
+}
 
 #[cfg(test)]
-impl From<crate::platform::RecordingHandle> for CaptureHandle {
-    fn from(handle: crate::platform::RecordingHandle) -> Self {
-        Self(Arc::new(handle))
+impl TestCaptureHandle {
+    pub(crate) fn new(
+        pause: impl Fn() + Send + Sync + 'static,
+        resume: impl Fn() + Send + Sync + 'static,
+        finish: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            pause: Arc::new(pause),
+            resume: Arc::new(resume),
+            finish: Arc::new(finish),
+        }
+    }
+
+    pub(crate) fn pause(&self) {
+        (self.pause)();
+    }
+
+    pub(crate) fn resume(&self) {
+        (self.resume)();
+    }
+
+    pub(crate) fn finish(&self) {
+        (self.finish)();
     }
 }
 
 #[cfg(test)]
-impl From<Arc<dyn CaptureControl>> for CaptureHandle {
-    fn from(handle: Arc<dyn CaptureControl>) -> Self {
+#[derive(Component, Clone)]
+pub(crate) struct CaptureHandle(pub(crate) TestCaptureHandle);
+
+#[cfg(test)]
+impl From<crate::platform::RecordingHandle> for CaptureHandle {
+    fn from(handle: crate::platform::RecordingHandle) -> Self {
+        let pause_handle = handle.clone();
+        let resume_handle = handle.clone();
+        let finish_handle = handle;
+        Self(TestCaptureHandle::new(
+            move || pause_handle.pause(),
+            move || resume_handle.resume(),
+            move || finish_handle.finish(),
+        ))
+    }
+}
+
+#[cfg(test)]
+impl From<TestCaptureHandle> for CaptureHandle {
+    fn from(handle: TestCaptureHandle) -> Self {
         Self(handle)
     }
 }

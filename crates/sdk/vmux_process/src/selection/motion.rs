@@ -1,5 +1,10 @@
+use alacritty_terminal::{
+    grid::Dimensions,
+    index::{Column, Line},
+};
+
 use super::SelectionBounds;
-use crate::emulator::{TerminalEmulator, TerminalGrid};
+use crate::emulator::TerminalEmulator;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CopyModeCharClass {
@@ -195,15 +200,24 @@ impl<'a> ParagraphMotion<'a> {
         }
     }
 
+    fn row_is_blank(&self, row: u16) -> bool {
+        let grid = self.emulator.term.grid();
+        if (row as usize) >= grid.screen_lines() {
+            return true;
+        }
+        let line = &grid[Line(row as i32 - grid.display_offset() as i32)];
+        (0..grid.columns()).all(|col| line[Column(col)].c.is_whitespace())
+    }
+
     pub(super) fn prev(&self, col: u16, row: u16) -> (u16, u16) {
         if row == 0 {
             return (col.min(self.cols.saturating_sub(1)), 0);
         }
         let mut target = row.saturating_sub(1);
-        while target > 0 && self.emulator.row_is_blank(target) {
+        while target > 0 && self.row_is_blank(target) {
             target -= 1;
         }
-        while target > 0 && !self.emulator.row_is_blank(target.saturating_sub(1)) {
+        while target > 0 && !self.row_is_blank(target.saturating_sub(1)) {
             target -= 1;
         }
         (self.emulator.first_non_blank_col(target), target)
@@ -215,13 +229,13 @@ impl<'a> ParagraphMotion<'a> {
             return (col.min(self.cols.saturating_sub(1)), max_row);
         }
         let mut target = row + 1;
-        while target < max_row && self.emulator.row_is_blank(target) {
+        while target < max_row && self.row_is_blank(target) {
             target += 1;
         }
-        while target < max_row && !self.emulator.row_is_blank(target) {
+        while target < max_row && !self.row_is_blank(target) {
             target += 1;
         }
-        while target < max_row && self.emulator.row_is_blank(target) {
+        while target < max_row && self.row_is_blank(target) {
             target += 1;
         }
         (self.emulator.first_non_blank_col(target), target)

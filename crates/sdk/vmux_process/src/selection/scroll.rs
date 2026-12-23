@@ -1,7 +1,11 @@
-use alacritty_terminal::term::TermMode;
+use alacritty_terminal::{
+    grid::Dimensions,
+    index::{Column, Line},
+    term::TermMode,
+};
 
 use super::CopyModeState;
-use crate::emulator::{TerminalEmulator, TerminalGrid};
+use crate::emulator::TerminalEmulator;
 use crate::pty::PtyInputWriter;
 use crate::viewport::ProcessViewport;
 
@@ -163,6 +167,18 @@ impl CopyModeJumpOp {
         let row = old_anchor.1.saturating_add(actual).clamp(0, max_row) as u16;
         state.cursor = (old_anchor.0, row);
         state.anchor = (old_cursor.0, old_cursor.1.saturating_add(actual));
+    }
+
+    pub(super) fn last_non_blank_col(self, emulator: &TerminalEmulator, row: u16) -> u16 {
+        let grid = emulator.term.grid();
+        if (row as usize) >= grid.screen_lines() {
+            return 0;
+        }
+        let line = &grid[Line(row as i32 - grid.display_offset() as i32)];
+        (0..grid.columns())
+            .rev()
+            .find(|&col| !line[Column(col)].c.is_whitespace())
+            .map_or(0, |col| col as u16)
     }
 }
 

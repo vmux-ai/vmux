@@ -21,8 +21,27 @@ pub(crate) struct MacosDeepLinkPlugin;
 
 impl Plugin for MacosDeepLinkPlugin {
     fn build(&self, app: &mut App) {
-        if let Some(handler) = MacOsUrlHandler::install(None) {
-            app.world_mut().insert_non_send(handler);
+        if let Some(mtm) = MainThreadMarker::new() {
+            let buffer = UrlBuffer::create(None);
+            let allocated = mtm
+                .alloc::<VmuxUrlEventHandler>()
+                .set_ivars(UrlHandlerIvars {
+                    buffer: buffer.clone(),
+                });
+            let handler: Retained<VmuxUrlEventHandler> =
+                unsafe { msg_send![super(allocated), init] };
+            let manager = NSAppleEventManager::sharedAppleEventManager();
+            let (): () = unsafe {
+                msg_send![
+                    &manager,
+                    setEventHandler: &*handler,
+                    andSelector: sel!(handleGetURLEvent:withReplyEvent:),
+                    forEventClass: K_INTERNET_EVENT_CLASS,
+                    andEventID: K_AE_GET_URL,
+                ]
+            };
+            app.world_mut()
+                .insert_non_send(MacOsUrlHandler { handler, buffer });
         }
         app.add_systems(Startup, attach_proxy)
             .add_systems(Update, drain.before(DeepLinkProcessSet));
@@ -36,14 +55,16 @@ fn attach_proxy(
     let (Some(proxy), Some(handler)) = (proxy, handler) else {
         return;
     };
-    handler.attach_proxy((**proxy).clone());
+    handler.buffer.attach((**proxy).clone(), |proxy| {
+        let _ = proxy.send_event(WinitUserEvent::WakeUp);
+    });
 }
 
 fn drain(handler: Option<NonSend<MacOsUrlHandler>>, mut opened: MessageWriter<ExternalUrlOpened>) {
     let Some(handler) = handler else {
         return;
     };
-    for url in handler.drain() {
+    for url in handler.buffer.drain() {
         opened.write(ExternalUrlOpened(url));
     }
 }
@@ -62,17 +83,7 @@ impl<W> Clone for UrlBuffer<W> {
     }
 }
 
-trait UrlBufferOps<W> {
-    fn create(proxy: Option<W>) -> Self;
-
-    fn push(&self, url: String, wake: impl FnOnce(&W));
-
-    fn attach(&self, proxy: W, wake: impl FnOnce(&W));
-
-    fn drain(&self) -> Vec<String>;
-}
-
-impl<W: Clone> UrlBufferOps<W> for UrlBuffer<W> {
+impl<W: Clone> UrlBuffer<W> {
     fn create(proxy: Option<W>) -> Self {
         Self {
             queue: Arc::new(Mutex::new(VecDeque::new())),
@@ -155,48 +166,6 @@ define_class!(
 struct MacOsUrlHandler {
     handler: Retained<VmuxUrlEventHandler>,
     buffer: UrlBuffer<EventLoopProxy<WinitUserEvent>>,
-}
-
-trait MacOsUrlHandlerOps: Sized {
-    fn install(proxy: Option<EventLoopProxy<WinitUserEvent>>) -> Option<Self>;
-
-    fn attach_proxy(&self, proxy: EventLoopProxy<WinitUserEvent>);
-
-    fn drain(&self) -> Vec<String>;
-}
-
-impl MacOsUrlHandlerOps for MacOsUrlHandler {
-    fn install(proxy: Option<EventLoopProxy<WinitUserEvent>>) -> Option<Self> {
-        let mtm = MainThreadMarker::new()?;
-        let buffer = UrlBuffer::create(proxy);
-        let allocated = mtm
-            .alloc::<VmuxUrlEventHandler>()
-            .set_ivars(UrlHandlerIvars {
-                buffer: buffer.clone(),
-            });
-        let handler: Retained<VmuxUrlEventHandler> = unsafe { msg_send![super(allocated), init] };
-        let manager = NSAppleEventManager::sharedAppleEventManager();
-        let (): () = unsafe {
-            msg_send![
-                &manager,
-                setEventHandler: &*handler,
-                andSelector: sel!(handleGetURLEvent:withReplyEvent:),
-                forEventClass: K_INTERNET_EVENT_CLASS,
-                andEventID: K_AE_GET_URL,
-            ]
-        };
-        Some(Self { handler, buffer })
-    }
-
-    fn attach_proxy(&self, proxy: EventLoopProxy<WinitUserEvent>) {
-        self.buffer.attach(proxy, |proxy| {
-            let _ = proxy.send_event(WinitUserEvent::WakeUp);
-        });
-    }
-
-    fn drain(&self) -> Vec<String> {
-        self.buffer.drain()
-    }
 }
 
 impl Drop for MacOsUrlHandler {

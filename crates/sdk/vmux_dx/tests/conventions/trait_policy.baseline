@@ -1,15 +1,6 @@
 crates/product/app/vmux_cli/src/platform.rs::CliPlatform
 crates/product/app/vmux_desktop/src/platform.rs::DesktopEntry
 crates/product/app/vmux_desktop/src/platform.rs::DesktopPlatform
-crates/product/app/vmux_desktop/src/platform/macos/input.rs::InputMonitorDetail
-crates/product/app/vmux_desktop/src/platform/macos/input.rs::InputMonitorOps
-crates/product/app/vmux_desktop/src/platform/macos/input.rs::NativeEventInput
-crates/product/app/vmux_desktop/src/platform/macos/input.rs::WheelInboxCancel
-crates/product/app/vmux_desktop/src/platform/macos/menu.rs::EditMenuControl
-crates/product/app/vmux_desktop/src/platform/macos/url.rs::MacOsUrlHandlerOps
-crates/product/app/vmux_desktop/src/platform/macos/url.rs::UrlBufferOps
-crates/product/app/vmux_desktop/src/platform/macos/window_input.rs::QueuedWindowInputOps
-crates/product/app/vmux_desktop/src/platform/macos/window_input.rs::WindowInputInboxOps
 crates/product/feature/vmux_account/src/platform.rs::AccountPlatform
 crates/product/feature/vmux_acp/src/host/external/conversation/process.rs::Decoder
 crates/product/feature/vmux_acp/src/host/external/text.rs::Reader
@@ -55,11 +46,6 @@ crates/sdk/vmux_api/src/ui_state.rs::UiStateSet
 crates/sdk/vmux_artifact/src/platform.rs::ArtifactPlatform
 crates/sdk/vmux_autostart/src/platform.rs::AutostartPlatform
 crates/sdk/vmux_capture/src/platform.rs::CapturePlatform
-crates/sdk/vmux_capture/src/platform/macos/av_writer.rs::AvWriterFinalizer
-crates/sdk/vmux_capture/src/platform/macos/av_writer.rs::AvWriterShim
-crates/sdk/vmux_capture/src/platform/macos/recording.rs::RecordingLifecycle
-crates/sdk/vmux_capture/src/platform/macos/recording_encode.rs::SampleSink
-crates/sdk/vmux_capture/src/recording/ports.rs::CaptureControl
 crates/sdk/vmux_demo/src/platform.rs::DemoPlatform
 crates/sdk/vmux_dialog/src/platform.rs::DialogPlatform
 crates/sdk/vmux_display/src/platform.rs::DisplayPlatform
@@ -117,8 +103,6 @@ crates/sdk/vmux_page/src/webview/embed.rs::Outbox
 crates/sdk/vmux_page/src/webview/embed.rs::Wake
 crates/sdk/vmux_path/src/platform.rs::PathPlatform
 crates/sdk/vmux_power/src/platform.rs::PowerPlatform
-crates/sdk/vmux_process/src/emulator/grid.rs::TerminalGrid
-crates/sdk/vmux_process/src/emulator/text.rs::TerminalText
 crates/sdk/vmux_process/src/platform.rs::ProcessPlatform
 crates/sdk/vmux_profile/src/platform.rs::McpCredentialPlatform
 crates/sdk/vmux_profile/src/platform.rs::ProfilePlatform

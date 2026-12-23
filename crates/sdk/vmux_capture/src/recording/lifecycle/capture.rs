@@ -15,8 +15,6 @@ use super::{
     TemporaryOutputs, TerminalResult, TimedOut,
 };
 use crate::platform::{CapturePlatform, Host};
-#[cfg(not(test))]
-use crate::recording::ports::CaptureControl;
 use crate::recording::ports::{CaptureHandle, CapturePorts, OpenRequest};
 use crate::recording::{
     CaptureRecordingStartRequest, CaptureRecordingStartResponse, CaptureRecordingStopRequest,

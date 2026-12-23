@@ -1,7 +1,12 @@
+use alacritty_terminal::{
+    grid::Dimensions,
+    index::{Column, Line},
+    term::cell::Flags as CellFlags,
+};
 use regex::Regex;
 use vmux_api::protocol::CopyModeKey;
 
-use crate::emulator::{TerminalEmulator, TerminalGrid};
+use crate::emulator::TerminalEmulator;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct CopyModeSearch {
@@ -63,7 +68,7 @@ impl CopyModeSearch {
                 })
             }
             CopyModeKey::GotoLine(line_number) => {
-                let target = GridSearch(emulator).goto_line_target(*line_number);
+                let target = Self::goto_line_target(emulator, *line_number);
                 Some(CopyModeSearchOutcome {
                     target: Some(target),
                     updated: None,
@@ -71,6 +76,23 @@ impl CopyModeSearch {
             }
             _ => None,
         }
+    }
+
+    fn goto_line_target(emulator: &TerminalEmulator, line_number: u32) -> (u16, i32) {
+        let (top, bottom) = emulator.grid_bounds();
+        let span = (bottom - top).max(0) as u32;
+        let offset = line_number.saturating_sub(1).min(span) as i32;
+        let target_line = (top + offset).clamp(top, bottom);
+        let grid = emulator.term.grid();
+        let col = if target_line < grid.topmost_line().0 || target_line > grid.bottommost_line().0 {
+            0
+        } else {
+            let line = &grid[Line(target_line)];
+            (0..grid.columns())
+                .find(|&col| !line[Column(col)].c.is_whitespace())
+                .map_or(0, |col| col as u16)
+        };
+        (col, target_line)
     }
 }
 
@@ -85,7 +107,22 @@ impl GridSearch<'_> {
     }
 
     fn matches_in_line(&self, regex: &Regex, line_idx: i32) -> Vec<u16> {
-        let (text, cols) = self.0.line_text_with_cols(line_idx);
+        let grid = self.0.term.grid();
+        let num_cols = grid.columns();
+        if line_idx < grid.topmost_line().0 || line_idx > grid.bottommost_line().0 {
+            return Vec::new();
+        }
+        let row = &grid[Line(line_idx)];
+        let mut text = String::with_capacity(num_cols);
+        let mut cols = Vec::with_capacity(num_cols);
+        for col in 0..num_cols {
+            let cell = &row[Column(col)];
+            if cell.flags.contains(CellFlags::WIDE_CHAR_SPACER) {
+                continue;
+            }
+            text.push(cell.c);
+            cols.push(col as u16);
+        }
         if text.is_empty() {
             return Vec::new();
         }
@@ -100,15 +137,6 @@ impl GridSearch<'_> {
             }
         }
         found
-    }
-
-    fn goto_line_target(&self, line_number: u32) -> (u16, i32) {
-        let (top, bottom) = self.0.grid_bounds();
-        let span = (bottom - top).max(0) as u32;
-        let offset = line_number.saturating_sub(1).min(span) as i32;
-        let target_line = (top + offset).clamp(top, bottom);
-        let col = self.0.first_non_blank_col_at_line(target_line);
-        (col, target_line)
     }
 
     fn find(&self, query: &str, cur_col: u16, cur_row: u16, forward: bool) -> Option<(u16, i32)> {

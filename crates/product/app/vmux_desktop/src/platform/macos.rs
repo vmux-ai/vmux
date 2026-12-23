@@ -26,14 +26,14 @@ use crate::platform::{DesktopEntry, DesktopPlatform};
 use crate::window::DesktopWindow;
 
 pub use desktop::DesktopPlatformPlugin;
-use input::{InputMonitor, InputMonitorOps, WheelInboxCancel};
-pub(crate) use menu::MacosMenuPlugin;
+use input::{InputMonitor, InputWake, PointerMonitor, WakeThrottle, WheelHistoryScroll};
 #[cfg(test)]
-pub(crate) use menu::{EditMenuControl, EditMenuHandles};
+pub(crate) use menu::EditMenuHandles;
+pub(crate) use menu::MacosMenuPlugin;
 pub(crate) use surface::MacosSurfacePlugin;
 pub(crate) use url::MacosDeepLinkPlugin;
 use window::{MacWindow, MediaPermissionPrompt};
-use window_input::{WindowInputInbox, WindowInputInboxOps, WindowInputPlugin};
+use window_input::{WindowInputInbox, WindowInputPlugin};
 
 mod desktop;
 #[cfg(feature = "native-glass")]
@@ -209,11 +209,11 @@ fn install_activation_monitor(
     let proxy = (**proxy).clone();
     let pointers = pointers.clone();
     let windows = windows.clone();
-    let wheel = wheel.clone();
+    let wheel = WheelHistoryScroll(wheel.clone());
     let block = block2::RcBlock::new(move |_notification: NonNull<NSNotification>| {
         pointers.0.cancel();
         windows.deactivate();
-        wheel.cancel_history_scroll(None);
+        wheel.cancel(None);
         let _ = proxy.send_event(WinitUserEvent::WakeUp);
     });
     let token = unsafe {
@@ -393,18 +393,20 @@ fn install_input_wake_monitor(
     };
     let proxy = (**proxy).clone();
     let runtime = runtime.map(|rt| rt.clone()).unwrap_or_default();
-    let wake = InputMonitor::wake_throttle(&runtime, move || {
+    let wake = WakeThrottle::spawn(&runtime, move || {
         let _ = proxy.send_event(WinitUserEvent::WakeUp);
     });
     let local = InputMonitor {
-        pointer: pointer_inbox.clone(),
-        wheel: wheel_inbox.clone(),
+        pointer: PointerMonitor(pointer_inbox.clone()),
+        wheel: WheelHistoryScroll(wheel_inbox.clone()),
         windows: window_inputs.clone(),
-        windowed_frames: windowed_frames
-            .map(|frames| frames.clone())
-            .unwrap_or_default(),
         cef_wake_policy: cef_wake_policy.clone(),
-        wake: wake.clone(),
+        wake: InputWake {
+            windowed_frames: windowed_frames
+                .map(|frames| frames.clone())
+                .unwrap_or_default(),
+            throttle: wake.clone(),
+        },
     };
     let local_block =
         block2::RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent { local.local(event) });
@@ -418,8 +420,8 @@ fn install_input_wake_monitor(
         }
         global_pointer
             .0
-            .release_outside(InputMonitor::mouse_buttons());
-        global_wake(InputMonitor::MOUSE_MOVE_WAKE_INTERVAL);
+            .release_outside(PointerMonitor::mouse_buttons());
+        global_wake.request(InputWake::MOUSE_MOVE_WAKE_INTERVAL);
     });
     let mouse_mask = NSEventMask::MouseMoved
         | NSEventMask::LeftMouseDown

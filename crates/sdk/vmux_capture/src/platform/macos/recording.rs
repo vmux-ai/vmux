@@ -19,13 +19,11 @@ use objc2_screen_capture_kit::{
 use vmux_ecs::time::Clock;
 
 use super::Host;
-use super::av_writer::{AvWriterFinalizer, SendCell};
-use super::recording_encode::{EncodeConfig, EncodeState, SampleSink};
+use super::av_writer::SendCell;
+use super::recording_encode::{EncodeConfig, EncodeState};
 use crate::recording::gif_encode::{GifEncoder, GifFrame};
 use crate::recording::lifecycle::Source;
-use crate::recording::ports::{
-    CaptureControl, CaptureHandle, Completion, Encoded, OpenRequest, Opened,
-};
+use crate::recording::ports::{CaptureHandle, Completion, Encoded, OpenRequest, Opened};
 
 const PIXEL_FORMAT_BGRA: u32 = 0x4247_5241;
 const PERMISSION_MSG: &str = "Screen Recording permission required - grant it in System Settings > Privacy & Security > Screen Recording, then call record_start again.";
@@ -68,18 +66,16 @@ impl RecordingHandle {
         unsafe { SCShareableContent::getShareableContentWithCompletionHandler(&handler) };
         Ok(())
     }
-}
 
-impl CaptureControl for RecordingHandle {
-    fn pause(&self) {
+    pub(crate) fn pause(&self) {
         self.0.encode.lock().unwrap().paused = true;
     }
 
-    fn resume(&self) {
+    pub(crate) fn resume(&self) {
         self.0.encode.lock().unwrap().paused = false;
     }
 
-    fn finish(&self) {
+    pub(crate) fn finish(&self) {
         let state = self.0.clone();
         {
             let mut finalizing = state.finalizing.lock().unwrap();
@@ -134,17 +130,15 @@ define_class!(
             if vmux_ecs::EntityTargetOps(*owner).entity() != state.attempt {
                 return;
             }
-            state.handle_sample(sample);
+            state.encode.lock().unwrap().append_sample(sample);
         }
     }
 );
 
-impl RecordingState {
-    fn handle_sample(&self, sample: &CMSampleBuffer) {
-        self.encode.lock().unwrap().append_sample(sample);
-    }
+impl TryFrom<(&OpenRequest, Completion)> for RecordingState {
+    type Error = String;
 
-    fn prepare(request: &OpenRequest, completion: Completion) -> Result<Arc<Self>, String> {
+    fn try_from((request, completion): (&OpenRequest, Completion)) -> Result<Self, Self::Error> {
         let (gif_tx, gif_rx) = match &request.temp_gif {
             Some(_) => {
                 let (tx, rx) = crossbeam_channel::bounded::<GifFrame>(8);
@@ -180,7 +174,7 @@ impl RecordingState {
             }
             _ => None,
         };
-        Ok(Arc::new(Self {
+        Ok(Self {
             stream: Mutex::new(None),
             encode: Mutex::new(encode),
             gif_join: Mutex::new(gif_join),
@@ -189,19 +183,11 @@ impl RecordingState {
             attempt: request.attempt,
             completion,
             finalizing: Mutex::new(false),
-        }))
+        })
     }
 }
 
-trait RecordingLifecycle {
-    fn attach(self: Arc<Self>, filter: &SCContentFilter, configuration: &SCStreamConfiguration);
-
-    fn finish_writer(self: Arc<Self>, stream_error: Option<String>);
-
-    fn deliver(&self, finish_result: Result<(), String>);
-}
-
-impl RecordingLifecycle for RecordingState {
+impl RecordingState {
     fn attach(self: Arc<Self>, filter: &SCContentFilter, configuration: &SCStreamConfiguration) {
         let delegate = StreamOutput::alloc().set_ivars((
             vmux_ecs::EntityTarget::new(self.attempt),
@@ -313,8 +299,8 @@ impl StreamSetup {
             SCContentFilter::initWithDesktopIndependentWindow(SCContentFilter::alloc(), &window)
         };
         let config = self.configuration();
-        let state = match RecordingState::prepare(&self.request, self.completion.clone()) {
-            Ok(state) => state,
+        let state = match RecordingState::try_from((&self.request, self.completion.clone())) {
+            Ok(state) => Arc::new(state),
             Err(error) => {
                 self.completion.opened(Opened {
                     attempt: self.request.attempt,

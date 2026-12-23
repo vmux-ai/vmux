@@ -1,6 +1,6 @@
 use vmux_api::protocol::CopyModeKey;
 
-use crate::emulator::{TerminalEmulator, TerminalGrid};
+use crate::emulator::TerminalEmulator;
 
 #[derive(Clone, Copy)]
 pub(super) struct CopyModeFind {

@@ -7,8 +7,6 @@ use super::{
     Attempt, CaptureStage, CaptureTimeout, CurrentAttempt, Failure, Phase, StartResponded,
     StopIntent, TimedOut,
 };
-#[cfg(not(test))]
-use crate::recording::ports::CaptureControl;
 use crate::recording::ports::CaptureHandle;
 use crate::recording::{
     CaptureRecordingCancelRequest, CaptureRecordingFinishRequest, CaptureRecordingPauseRequest,

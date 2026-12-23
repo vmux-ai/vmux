@@ -99,22 +99,12 @@ impl TryFrom<&AvWriterConfig> for AvWriter {
     }
 }
 
-pub(super) trait AvWriterShim {
-    fn start_session(&self, pts: CMTime);
-
-    fn append_pixel_buffer(&self, pixel_buffer: &CVPixelBuffer, pts: CMTime) -> bool;
-
-    fn mark_finished_if_writing(&self);
-
-    fn finish_handle(&self) -> AvWriterFinish;
-}
-
-impl AvWriterShim for AvWriter {
-    fn start_session(&self, pts: CMTime) {
+impl AvWriter {
+    pub(super) fn start_session(&self, pts: CMTime) {
         unsafe { self.writer.0.startSessionAtSourceTime(pts) };
     }
 
-    fn append_pixel_buffer(&self, pixel_buffer: &CVPixelBuffer, pts: CMTime) -> bool {
+    pub(super) fn append_pixel_buffer(&self, pixel_buffer: &CVPixelBuffer, pts: CMTime) -> bool {
         if !unsafe { self.input.0.isReadyForMoreMediaData() } {
             return false;
         }
@@ -125,13 +115,13 @@ impl AvWriterShim for AvWriter {
         }
     }
 
-    fn mark_finished_if_writing(&self) {
+    pub(super) fn mark_finished_if_writing(&self) {
         if unsafe { self.writer.0.status() } == AVAssetWriterStatus::Writing {
             unsafe { self.input.0.markAsFinished() };
         }
     }
 
-    fn finish_handle(&self) -> AvWriterFinish {
+    pub(super) fn finish_handle(&self) -> AvWriterFinish {
         AvWriterFinish(SendCell(self.writer.0.clone()))
     }
 }
@@ -145,37 +135,11 @@ impl Clone for AvWriterFinish {
 }
 
 impl AvWriterFinish {
-    fn status_result(&self, prior_error: Option<&str>) -> Result<(), String> {
-        if let Some(error) = prior_error {
-            return Err(error.to_string());
-        }
-        if unsafe { self.0.0.status() } == AVAssetWriterStatus::Completed {
-            return Ok(());
-        }
-        let error = unsafe { self.0.0.error() };
-        Err(match error {
-            Some(error) => format!("recording writer failed: {}", error.localizedDescription()),
-            None => "recording writer did not complete".into(),
-        })
-    }
-}
-
-pub(super) trait AvWriterFinalizer {
-    fn cancel(&self);
-
-    fn finish_writing(
-        &self,
-        prior_error: Option<String>,
-        on_done: impl Fn(Result<(), String>) + 'static,
-    );
-}
-
-impl AvWriterFinalizer for AvWriterFinish {
-    fn cancel(&self) {
+    pub(super) fn cancel(&self) {
         unsafe { self.0.0.cancelWriting() };
     }
 
-    fn finish_writing(
+    pub(super) fn finish_writing(
         &self,
         prior_error: Option<String>,
         on_done: impl Fn(Result<(), String>) + 'static,
@@ -189,5 +153,19 @@ impl AvWriterFinalizer for AvWriterFinish {
             on_done(observed.status_result(prior_error.as_deref()));
         });
         unsafe { self.0.0.finishWritingWithCompletionHandler(&completion) };
+    }
+
+    fn status_result(&self, prior_error: Option<&str>) -> Result<(), String> {
+        if let Some(error) = prior_error {
+            return Err(error.to_string());
+        }
+        if unsafe { self.0.0.status() } == AVAssetWriterStatus::Completed {
+            return Ok(());
+        }
+        let error = unsafe { self.0.0.error() };
+        Err(match error {
+            Some(error) => format!("recording writer failed: {}", error.localizedDescription()),
+            None => "recording writer did not complete".into(),
+        })
     }
 }

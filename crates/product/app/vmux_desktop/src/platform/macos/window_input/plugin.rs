@@ -1,9 +1,9 @@
 use super::super::window_interaction::{
     TitlebarClicks, WindowFrame, WindowResizeDrag, WindowTitlebarGesture, WindowZoom,
 };
+use super::WindowInputInbox;
 use super::effects::WindowInputEffectsPlugin;
 use super::gestures::WindowInputGesturesPlugin;
-use super::{WindowInputInbox, WindowInputInboxOps};
 use bevy::prelude::*;
 use vmux_input::{PointerCapture, PointerSet, WindowGesture};
 
@@ -141,12 +141,37 @@ fn receive(
     mut dismiss: MessageWriter<vmux_ecs::overlay::PopupDismissRequest>,
 ) {
     let windows = windows.iter().collect::<Vec<_>>();
-    let (messages, deactivated) = inbox.drain(&windows);
+    let mut mailbox = inbox.mailbox_mut();
+    let deactivated = std::mem::take(&mut mailbox.deactivated);
     if deactivated {
         dismiss.write_default();
     }
-    for input in messages {
-        inputs.write(input);
+    if std::mem::take(&mut mailbox.reset) {
+        for &window in &windows {
+            inputs.write(WindowInput {
+                window,
+                token: 0,
+                kind: WindowInputKind::Cancel,
+                frame: default(),
+                screen: default(),
+                cursor: Vec2::ZERO,
+                position: Vec2::ZERO,
+                minimum: Vec2::ONE,
+                timestamp: 0.0,
+                interval: 0.0,
+                fullscreen: false,
+                preference: None,
+            });
+        }
+    }
+    let queued = mailbox.pending.drain(..).collect::<Vec<_>>();
+    for queued in queued {
+        if !windows.contains(&queued.window) {
+            continue;
+        }
+        if let Some(input) = queued.read_input(&mut mailbox.handles) {
+            inputs.write(input);
+        }
     }
 }
 

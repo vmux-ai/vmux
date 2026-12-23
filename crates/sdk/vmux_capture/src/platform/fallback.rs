@@ -8,7 +8,7 @@ use crossbeam_channel::Sender;
 
 use crate::platform::CapturePlatform;
 #[cfg(feature = "recording")]
-use crate::recording::ports::{CaptureControl, Completion, OpenRequest};
+use crate::recording::ports::{Completion, OpenRequest};
 #[cfg(feature = "screenshots")]
 use crate::screenshots::CaptureScreenshotResponse;
 #[cfg(feature = "screenshots")]
@@ -21,16 +21,16 @@ pub(crate) struct Host;
 pub(crate) enum RecordingHandle {}
 
 #[cfg(feature = "recording")]
-impl CaptureControl for RecordingHandle {
-    fn pause(&self) {
+impl RecordingHandle {
+    pub(crate) fn pause(&self) {
         match *self {}
     }
 
-    fn resume(&self) {
+    pub(crate) fn resume(&self) {
         match *self {}
     }
 
-    fn finish(&self) {
+    pub(crate) fn finish(&self) {
         match *self {}
     }
 }

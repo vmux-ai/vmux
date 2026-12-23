@@ -5,7 +5,7 @@ use std::task::Waker;
 use super::entries::LocalizedSubmenu;
 use super::*;
 #[cfg(target_os = "macos")]
-use crate::platform::{EditMenuControl, EditMenuHandles};
+use crate::platform::EditMenuHandles;
 use bevy::ecs::message::Messages;
 use bevy::window::Window;
 #[cfg(target_os = "macos")]

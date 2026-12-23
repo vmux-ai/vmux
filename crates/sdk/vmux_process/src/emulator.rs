@@ -1,6 +1,7 @@
 use alacritty_terminal::{
     event::{Event as TermEvent, EventListener as TermEventListener},
     grid::{Dimensions, Scroll},
+    index::{Column, Line},
     term::{Config as TermConfig, Term, TermMode},
     vte::ansi::Processor,
 };
@@ -9,10 +10,8 @@ use bevy_platform::cell::SyncCell;
 use tokio::sync::broadcast;
 use vmux_ecs::event::TermLine;
 
-pub(crate) use grid::TerminalGrid;
-pub(crate) use text::TerminalText;
-
-use render::TermRowRef;
+pub(crate) use render::TermRowRef;
+pub(crate) use selection_text::{CellSelection, SignedSelection};
 
 use crate::cell_format::Osc52Payload;
 use crate::pty::PtyInputWriter;
@@ -20,9 +19,8 @@ use crate::run_marker::{RunMarker, RunMarkerScanner};
 use crate::shell_events::{ShellEvent, ShellEvents};
 use crate::viewport::ProcessUpdate;
 
-mod grid;
 mod render;
-mod text;
+mod selection_text;
 
 #[derive(Component)]
 pub(crate) struct ProcessEmulator(pub(crate) SyncCell<TerminalEmulator>);
@@ -76,7 +74,7 @@ impl Dimensions for PtyDimensions {
 }
 
 pub(crate) struct TerminalEmulator {
-    pub(super) term: Term<ServiceEventProxy>,
+    pub(crate) term: Term<ServiceEventProxy>,
     processor: Processor,
     shell_events: ShellEvents,
     run_marker: RunMarkerScanner,
@@ -164,12 +162,8 @@ impl TerminalEmulator {
     }
 
     pub(crate) fn dimensions(&self) -> (usize, usize, u32) {
-        let grid = self.term.grid();
-        (
-            grid.columns(),
-            grid.screen_lines(),
-            grid.total_lines() as u32,
-        )
+        let g = self.term.grid();
+        (g.columns(), g.screen_lines(), g.total_lines() as u32)
     }
 
     pub(crate) fn grid_bounds(&self) -> (i32, i32) {
@@ -180,6 +174,26 @@ impl TerminalEmulator {
     pub(crate) fn cursor_point(&self) -> (u16, u16) {
         let point = self.term.grid().cursor.point;
         (point.column.0 as u16, point.line.0 as u16)
+    }
+
+    pub(crate) fn cell_char(&self, col: u16, row: u16) -> Option<char> {
+        let grid = self.term.grid();
+        if (row as usize) >= grid.screen_lines() || (col as usize) >= grid.columns() {
+            return None;
+        }
+        let offset = grid.display_offset() as i32;
+        Some(grid[Line(row as i32 - offset)][Column(col as usize)].c)
+    }
+
+    pub(crate) fn first_non_blank_col(&self, row: u16) -> u16 {
+        let grid = self.term.grid();
+        if (row as usize) >= grid.screen_lines() {
+            return 0;
+        }
+        let line = &grid[Line(row as i32 - grid.display_offset() as i32)];
+        (0..grid.columns())
+            .find(|&col| !line[Column(col)].c.is_whitespace())
+            .map_or(0, |col| col as u16)
     }
 
     pub(crate) fn row_hash(&self, row_idx: usize, offset: i32) -> u64 {

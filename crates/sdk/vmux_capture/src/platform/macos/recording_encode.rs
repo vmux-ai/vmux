@@ -5,7 +5,7 @@ use crossbeam_channel::Sender;
 use objc2_core_media::{CMSampleBuffer, CMTime};
 use vmux_ecs::time::Clock;
 
-use super::av_writer::{AvWriter, AvWriterConfig, AvWriterFinish, AvWriterShim};
+use super::av_writer::{AvWriter, AvWriterConfig, AvWriterFinish};
 use super::pixel_buffer::BgraPixelBuffer;
 use crate::recording::GifSampling;
 use crate::recording::gif_encode::{GifFrame, GifScaleInput};
@@ -63,14 +63,8 @@ impl TryFrom<EncodeConfig> for EncodeState {
     }
 }
 
-pub(super) trait SampleSink {
-    fn append_sample(&mut self, sample: &CMSampleBuffer);
-
-    fn begin_finish(&mut self) -> (u64, AvWriterFinish);
-}
-
-impl SampleSink for EncodeState {
-    fn append_sample(&mut self, sample: &CMSampleBuffer) {
+impl EncodeState {
+    pub(super) fn append_sample(&mut self, sample: &CMSampleBuffer) {
         if self.finished {
             return;
         }
@@ -117,7 +111,7 @@ impl SampleSink for EncodeState {
         }
     }
 
-    fn begin_finish(&mut self) -> (u64, AvWriterFinish) {
+    pub(super) fn begin_finish(&mut self) -> (u64, AvWriterFinish) {
         self.finished = true;
         self.gif_tx = None;
         if self.appended > 0 {
@@ -134,7 +128,6 @@ mod tests {
 
     use objc2_core_video::CVPixelBuffer;
 
-    use super::super::av_writer::AvWriterFinalizer;
     use super::*;
 
     const PIXEL_FORMAT_BGRA: u32 = 0x4247_5241;

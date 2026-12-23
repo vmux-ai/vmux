@@ -1,5 +1,5 @@
 use super::*;
-use crate::emulator::{TerminalGrid, TerminalText};
+use crate::viewport::ProcessSnapshot;
 
 #[test]
 fn mouse_wheel_in_mouse_mode_forwards_sgr() {
@@ -585,14 +585,12 @@ fn zero_dimension_create_and_resize_clamp_to_minimum_one() {
         let (cols, rows, _) = emu.dimensions();
         assert_eq!((cols, rows), (usize::from(exp_cols), usize::from(exp_rows)));
         let _ = emu.cursor_point();
-        let _ = emu.cursor_char(None);
-        let snap = emu.snapshot();
+        let snap = ProcessSnapshot::from(&emu);
         assert_eq!((snap.cols, snap.rows), (exp_cols, exp_rows));
         emu.resize(0, 0);
         assert_eq!(emu.dimensions().0, 1);
         assert_eq!(emu.dimensions().1, 1);
-        let _ = emu.cursor_char(None);
-        let snap = emu.snapshot();
+        let snap = ProcessSnapshot::from(&emu);
         assert_eq!((snap.cols, snap.rows), (1, 1));
     }
 }

@@ -9,10 +9,10 @@ use vmux_ecs::event::{TermColor, TermLine};
 
 use crate::cell_format::{TermCellFlags, TermLineBuilder, TermLineCell};
 
-pub(super) struct TermRowRef<'a, T> {
-    pub(super) term: &'a Term<T>,
-    pub(super) row_idx: usize,
-    pub(super) offset: i32,
+pub(crate) struct TermRowRef<'a, T> {
+    pub(crate) term: &'a Term<T>,
+    pub(crate) row_idx: usize,
+    pub(crate) offset: i32,
 }
 
 impl<T: TermEventListener> TermRowRef<'_, T> {
@@ -45,7 +45,7 @@ impl<T: TermEventListener> TermRowRef<'_, T> {
         hash
     }
 
-    pub(super) fn line(&self, preserve_indexed: bool) -> TermLine {
+    pub(crate) fn line(&self, preserve_indexed: bool) -> TermLine {
         let grid = self.term.grid();
         let num_cols = grid.columns();
         let row = &grid[Line(self.row_idx as i32 - self.offset)];
