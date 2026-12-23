@@ -246,6 +246,12 @@ dir = "crates/sdk/vmux_display"
 tier = "sdk"
 in_sdk_closure = true
 
+[[publish.crates]]
+name = "vmux_typegen"
+dir = "crates/sdk/vmux_typegen"
+tier = "sdk"
+in_sdk_closure = true
+
 
 
 [[publish.crates]]
@@ -306,6 +312,18 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
+name = "vmux_bridge"
+dir = "crates/sdk/vmux_bridge"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_tray"
+dir = "crates/sdk/vmux_tray"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
 name = "vmux_flag"
 dir = "crates/sdk/vmux_flag"
 tier = "sdk"
@@ -350,6 +368,12 @@ in_sdk_closure = true
 [[publish.crates]]
 name = "vmux_crash"
 dir = "crates/sdk/vmux_crash"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_notify"
+dir = "crates/sdk/vmux_notify"
 tier = "sdk"
 in_sdk_closure = true
 
