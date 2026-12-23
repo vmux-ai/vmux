@@ -39,6 +39,8 @@ impl Fixture {
     fn new(path: &Path) -> Self {
         let mut app = App::new();
         app.add_plugins((
+            crate::RegistryPlugin,
+            vmux_job::JobsPlugin,
             crate::FeaturePlugin,
             CachePlugin,
             crate::manifest::FeaturePlugin::<Feature>::default(),

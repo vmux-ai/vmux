@@ -5,6 +5,7 @@ pub use project_config::{
     BeforeBundleHook, DxConfiguredProject, DxProjectConfig, PackagingContext, PackagingHookOutcome,
     VerifyBundleHook,
 };
+pub use vmux_job::JobsPlugin;
 
 #[cfg(feature = "development")]
 use std::ffi::OsString;

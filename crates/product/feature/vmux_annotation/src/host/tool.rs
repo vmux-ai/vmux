@@ -259,7 +259,12 @@ mod tests {
     fn mcp_add_list_and_resolve_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new();
-        app.add_plugins((bevy_app::TaskPoolPlugin::default(), crate::AnnotationPlugin));
+        app.add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            vmux_ecs::UiIpcPlugin,
+            vmux_feature::RegistryPlugin,
+            crate::AnnotationPlugin,
+        ));
         app.world_mut()
             .query::<&mut AnnotationState>()
             .single_mut(app.world_mut())

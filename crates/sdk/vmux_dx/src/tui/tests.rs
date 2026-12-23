@@ -15,7 +15,7 @@ fn duplicate_storage_check_and_preflight_deduplicate_per_operation() {
     app.insert_resource(JobWake(
         std::sync::Arc::new(vmux_ecs::cli::CliWake::current()).into(),
     ))
-    .add_plugins(TuiPlugin)
+    .add_plugins((vmux_job::JobsPlugin, TuiPlugin))
     .insert_resource(TerminalMode {
         interactive: false,
         color: false,
@@ -74,7 +74,7 @@ fn non_interactive_tui_command_fails_fast_without_spawning_a_cockpit() {
     app.insert_resource(JobWake(
         std::sync::Arc::new(vmux_ecs::cli::CliWake::current()).into(),
     ))
-    .add_plugins(TuiPlugin)
+    .add_plugins((vmux_job::JobsPlugin, TuiPlugin))
     .insert_resource(TerminalMode {
         interactive: false,
         color: false,
@@ -105,7 +105,7 @@ fn lock_wait_stays_silent_when_fast_and_tracks_contention_after_threshold() {
     app.insert_resource(JobWake(
         std::sync::Arc::new(vmux_ecs::cli::CliWake::current()).into(),
     ))
-    .add_plugins(TuiPlugin)
+    .add_plugins((vmux_job::JobsPlugin, TuiPlugin))
     .insert_resource(TerminalMode {
         interactive: true,
         color: false,

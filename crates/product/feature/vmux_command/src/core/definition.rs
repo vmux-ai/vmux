@@ -393,6 +393,7 @@ mod tests {
     fn registered_commands_bind_only_inside_their_source_lifetime() {
         let mut app = CommandTestApp::empty();
         app.add_plugins((
+            manifest::RegistryPlugin,
             manifest::FeaturePlugin::<Owner>::default(),
             manifest::FeaturePlugin::<Foreign>::default(),
         ))

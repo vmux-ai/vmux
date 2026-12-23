@@ -55,6 +55,8 @@ impl Fixture {
         let server = Server::new(replies);
         let mut app = App::new();
         app.add_plugins((
+            crate::RegistryPlugin,
+            vmux_job::JobsPlugin,
             crate::FeaturePlugin,
             crate::clock::ClockPlugin,
             HttpPlugin,

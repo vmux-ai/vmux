@@ -93,6 +93,7 @@ fn http_bridge_enforces_token_host_origin_and_round_trips_events() {
         TokioRuntimePlugin::default(),
         HttpServerPlugin,
         vmux_ecs::time::TimePlugin,
+        vmux_ecs::UiIpcPlugin,
         UiPlugin::<BridgeTestState, BridgeBumpEvent>::default(),
         WebPlugin::default(),
     ))
@@ -264,6 +265,7 @@ fn http_bridge_long_poll_wakes_on_emit_and_times_out_on_deadline() {
         TokioRuntimePlugin::default(),
         HttpServerPlugin,
         vmux_ecs::time::TimePlugin,
+        vmux_ecs::UiIpcPlugin,
         UiPlugin::<BridgeTestState, BridgeBumpEvent>::default(),
         WebPlugin::default(),
     ))
@@ -335,6 +337,7 @@ fn http_bridge_enforces_strict_host_remote_cors_waiter_cap_and_shutdown_drain() 
         TokioRuntimePlugin::default(),
         HttpServerPlugin,
         vmux_ecs::time::TimePlugin,
+        vmux_ecs::UiIpcPlugin,
         UiPlugin::<BridgeTestState, BridgeBumpEvent>::default(),
         WebPlugin::default(),
     ))
@@ -430,6 +433,7 @@ fn declarative_bind_spawns_page_and_auto_grants_ui_plugin_permissions() {
             TokioRuntimePlugin::default(),
             HttpServerPlugin,
             vmux_ecs::time::TimePlugin,
+            vmux_ecs::UiIpcPlugin,
             UiPlugin::<BridgeTestState, BridgeBumpEvent>::default(),
             WebPlugin::bind("127.0.0.1:0".parse().unwrap()).title("Counter"),
         ))

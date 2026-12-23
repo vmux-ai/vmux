@@ -208,14 +208,19 @@ mod input_lifecycle_tests {
                 ..Default::default()
             };
             let mut app = App::new();
-            app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-                .insert_resource(settings)
-                .add_plugins((
-                    FileLifecyclePlugin,
-                    crate::host::navigation::NavigationPlugin,
-                    EditorPlugin,
-                    crate::encoding::EncodingPlugin,
-                ));
+            app.add_plugins((
+                bevy_app::TaskPoolPlugin::default(),
+                bevy_time::TimePlugin,
+                vmux_ecs::UiIpcPlugin,
+                vmux_job::JobsPlugin,
+            ))
+            .insert_resource(settings)
+            .add_plugins((
+                FileLifecyclePlugin,
+                crate::host::navigation::NavigationPlugin,
+                EditorPlugin,
+                crate::encoding::EncodingPlugin,
+            ));
             app.world_mut().insert_non_send(Browsers::default());
             app.world_mut().insert_resource(ClipboardHandle(false));
             app.world_mut()

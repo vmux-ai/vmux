@@ -295,7 +295,13 @@ mod tests {
             keymap.register(["command_bar_next", "stack_close"]);
 
             let mut app = App::new();
-            app.add_plugins((bevy_app::TaskPoolPlugin::default(), CommandPlugin));
+            app.add_plugins((
+                bevy_app::TaskPoolPlugin::default(),
+                vmux_ecs::UiIpcPlugin,
+                vmux_ecs::agent::AgentRequestDispatchPlugin,
+                vmux_feature::RegistryPlugin,
+                CommandPlugin,
+            ));
             app.update();
             let mut query = app.world_mut().query::<&mut Keymap>();
             *query.single_mut(app.world_mut()).expect("command keymap") = keymap;

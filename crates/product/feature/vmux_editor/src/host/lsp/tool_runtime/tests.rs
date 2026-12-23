@@ -121,6 +121,7 @@ binary.write_text("#!/bin/sh\nprintf language-ready")
             .init_resource::<Delivery>()
             .add_plugins((
                 bevy_app::TaskPoolPlugin::default(),
+                vmux_job::JobsPlugin,
                 vmux_tool::ToolRuntimePlugin,
                 package::InstallPlugin,
                 LspToolPlugin,

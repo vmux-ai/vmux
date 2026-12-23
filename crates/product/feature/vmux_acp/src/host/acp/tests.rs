@@ -24,6 +24,7 @@ impl InstallFixture {
     fn new() -> Self {
         let mut app = App::new();
         app.add_plugins((
+            vmux_job::JobsPlugin,
             vmux_tool::io::ObservationIoPlugin,
             vmux_artifact::activation::PackageActivationPlugin,
             install::InstallPlugin,
@@ -272,6 +273,7 @@ fn deliver_injects_resolved_profile_and_project_mcp_servers_into_spawn_request()
     app.init_resource::<vmux_tool::McpRegistryInstalled>()
         .add_plugins((
             bevy_app::TaskPoolPlugin::default(),
+            vmux_job::JobsPlugin,
             vmux_tool::io::ObservationIoPlugin,
             vmux_artifact::activation::PackageActivationPlugin,
             install::InstallPlugin,

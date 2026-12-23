@@ -18,7 +18,7 @@ fn page_watch_subscription_exists_only_while_the_page_is_active() {
     let repo = test_repo::init();
     let file = test_repo::write(repo.path(), "a.txt", "one\n");
     let mut app = App::new();
-    app.add_plugins(JobPlugin)
+    app.add_plugins((vmux_job::JobsPlugin, JobPlugin))
         .add_systems(Update, sync_page_subscriptions);
     app.insert_non_send(GitWatch::test());
     let page = app

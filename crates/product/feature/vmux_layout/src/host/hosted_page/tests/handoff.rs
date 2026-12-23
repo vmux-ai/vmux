@@ -24,8 +24,13 @@ use super::super::{
 #[test]
 fn a_stale_handoff_cannot_replace_the_latest_navigation() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PagePlugin, HostedPagePlugin))
-        .add_message::<PageOpenRequest>();
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::UiIpcPlugin,
+        PagePlugin,
+        HostedPagePlugin,
+    ))
+    .add_message::<PageOpenRequest>();
     let stale = PageOpenId::new();
     let latest = PageOpenId::new();
     let stack = app
@@ -51,8 +56,13 @@ fn a_stale_handoff_cannot_replace_the_latest_navigation() {
 #[test]
 fn a_superseded_ready_handoff_cannot_commit_over_the_latest_navigation() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PagePlugin, HostedPagePlugin))
-        .add_message::<PageOpenRequest>();
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::UiIpcPlugin,
+        PagePlugin,
+        HostedPagePlugin,
+    ))
+    .add_message::<PageOpenRequest>();
     let stale = PageOpenId::new();
     let latest = PageOpenId::new();
     let stack = app
@@ -120,8 +130,13 @@ fn a_superseded_ready_handoff_cannot_commit_over_the_latest_navigation() {
 #[test]
 fn a_failed_first_surface_falls_back_to_the_error_page() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PagePlugin, HostedPagePlugin))
-        .add_message::<PageOpenRequest>();
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::UiIpcPlugin,
+        PagePlugin,
+        HostedPagePlugin,
+    ))
+    .add_message::<PageOpenRequest>();
     let navigation = PageOpenId::new();
     let stack = app
         .world_mut()
@@ -211,8 +226,13 @@ fn stack_surface_keeps_current_and_incoming_distinct() {
 #[test]
 fn first_surface_does_not_wait_for_a_replacement_handoff() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PagePlugin, HostedPagePlugin))
-        .add_message::<PageOpenRequest>();
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::UiIpcPlugin,
+        PagePlugin,
+        HostedPagePlugin,
+    ))
+    .add_message::<PageOpenRequest>();
     let navigation = PageOpenId::new();
     let stack = app
         .world_mut()
@@ -238,8 +258,13 @@ fn first_surface_does_not_wait_for_a_replacement_handoff() {
 #[test]
 fn stack_metadata_updates_before_surface_presentation() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PagePlugin, HostedPagePlugin))
-        .add_message::<PageOpenRequest>();
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::UiIpcPlugin,
+        PagePlugin,
+        HostedPagePlugin,
+    ))
+    .add_message::<PageOpenRequest>();
     app.world_mut()
         .spawn(HostedPage::subtree("vmux://projects/", "Projects"));
     let previous = PageMetadata {
@@ -318,7 +343,12 @@ fn stack_metadata_updates_before_surface_presentation() {
 #[test]
 fn cancelling_an_incoming_surface_restores_the_committed_page_without_an_error_page() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PagePlugin, HostedPagePlugin));
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::UiIpcPlugin,
+        PagePlugin,
+        HostedPagePlugin,
+    ));
     let navigation = PageOpenId::new();
     let previous = PageMetadata {
         url: "vmux://sessions/old".into(),
@@ -376,8 +406,13 @@ fn cancelling_an_incoming_surface_restores_the_committed_page_without_an_error_p
 #[test]
 fn a_failed_retained_handoff_repaints_the_previous_page_before_release() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PagePlugin, HostedPagePlugin))
-        .add_message::<PageOpenRequest>();
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::UiIpcPlugin,
+        PagePlugin,
+        HostedPagePlugin,
+    ))
+    .add_message::<PageOpenRequest>();
     let navigation = PageOpenId::new();
     let previous = PageMetadata {
         url: "vmux://sessions/old".into(),
@@ -513,8 +548,13 @@ fn a_retargeted_handoff_waits_for_the_latest_navigation() {
 #[test]
 fn a_stale_retained_surface_stays_owned_until_the_latest_navigation_paints() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PagePlugin, HostedPagePlugin))
-        .add_message::<PageOpenRequest>();
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::UiIpcPlugin,
+        PagePlugin,
+        HostedPagePlugin,
+    ))
+    .add_message::<PageOpenRequest>();
     let stale = PageOpenId::new();
     let latest = PageOpenId::new();
     let stack = app
@@ -560,8 +600,13 @@ fn a_stale_retained_surface_stays_owned_until_the_latest_navigation_paints() {
 #[test]
 fn stale_handoff_cleanup_does_not_unblock_the_current_retained_surface() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PagePlugin, HostedPagePlugin))
-        .add_message::<PageOpenRequest>();
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::UiIpcPlugin,
+        PagePlugin,
+        HostedPagePlugin,
+    ))
+    .add_message::<PageOpenRequest>();
     let stale = PageOpenId::new();
     let latest = PageOpenId::new();
     let stack = app
@@ -595,8 +640,13 @@ fn stale_handoff_cleanup_does_not_unblock_the_current_retained_surface() {
 #[test]
 fn a_failed_latest_navigation_rolls_the_original_retained_surface_back() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PagePlugin, HostedPagePlugin))
-        .add_message::<PageOpenRequest>();
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::UiIpcPlugin,
+        PagePlugin,
+        HostedPagePlugin,
+    ))
+    .add_message::<PageOpenRequest>();
     let stale = PageOpenId::new();
     let latest = PageOpenId::new();
     let original = PageMetadata {
@@ -668,8 +718,13 @@ fn a_failed_latest_navigation_rolls_the_original_retained_surface_back() {
 #[test]
 fn a_failed_rollback_falls_back_to_the_error_page() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PagePlugin, HostedPagePlugin))
-        .add_message::<PageOpenRequest>();
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::UiIpcPlugin,
+        PagePlugin,
+        HostedPagePlugin,
+    ))
+    .add_message::<PageOpenRequest>();
     let navigation = PageOpenId::new();
     let stack = app
         .world_mut()
@@ -702,8 +757,13 @@ fn a_failed_rollback_falls_back_to_the_error_page() {
 #[test]
 fn a_failed_error_page_does_not_spawn_another_error_page() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PagePlugin, HostedPagePlugin))
-        .add_message::<PageOpenRequest>();
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::UiIpcPlugin,
+        PagePlugin,
+        HostedPagePlugin,
+    ))
+    .add_message::<PageOpenRequest>();
     let navigation = PageOpenId::new();
     let stack = app
         .world_mut()
@@ -746,8 +806,13 @@ fn a_failed_error_page_does_not_spawn_another_error_page() {
 #[test]
 fn removing_slot_state_releases_a_stale_handoff() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PagePlugin, HostedPagePlugin))
-        .add_message::<PageOpenRequest>();
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::UiIpcPlugin,
+        PagePlugin,
+        HostedPagePlugin,
+    ))
+    .add_message::<PageOpenRequest>();
     let navigation = PageOpenId::new();
     let stack = app
         .world_mut()
@@ -776,8 +841,13 @@ fn removing_slot_state_releases_a_stale_handoff() {
 #[test]
 fn failed_third_navigation_discards_the_superseded_second_surface() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PagePlugin, HostedPagePlugin))
-        .add_message::<PageOpenRequest>();
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::UiIpcPlugin,
+        PagePlugin,
+        HostedPagePlugin,
+    ))
+    .add_message::<PageOpenRequest>();
     let second_navigation = PageOpenId::new();
     let third_navigation = PageOpenId::new();
     let first_metadata = PageMetadata {
@@ -844,8 +914,13 @@ fn failed_third_navigation_discards_the_superseded_second_surface() {
 #[test]
 fn consecutive_failed_navigation_keeps_a_surface_until_error_paints() {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, PagePlugin, HostedPagePlugin))
-        .add_message::<PageOpenRequest>();
+    app.add_plugins((
+        MinimalPlugins,
+        vmux_ecs::UiIpcPlugin,
+        PagePlugin,
+        HostedPagePlugin,
+    ))
+    .add_message::<PageOpenRequest>();
     let first_navigation = PageOpenId::new();
     let second_navigation = PageOpenId::new();
     let stack = app

@@ -145,14 +145,17 @@ mod tests {
         let (_signal_tx, signal_rx) = mpsc::channel(1);
         let frozen = Arc::new(AtomicBool::new(false));
         let mut app = App::new();
-        app.add_plugins(vmux_feature::manifest::FeaturePlugin::<Feature>::default())
-            .insert_resource(Frozen(frozen.clone()))
-            .add_systems(Update, Frozen::check)
-            .set_runner(AppRunner::from(WakeDrivenRunner::new(
-                rt.handle().clone(),
-                wake_rx,
-                signal_rx,
-            )));
+        app.add_plugins((
+            vmux_feature::RegistryPlugin,
+            vmux_feature::manifest::FeaturePlugin::<Feature>::default(),
+        ))
+        .insert_resource(Frozen(frozen.clone()))
+        .add_systems(Update, Frozen::check)
+        .set_runner(AppRunner::from(WakeDrivenRunner::new(
+            rt.handle().clone(),
+            wake_rx,
+            signal_rx,
+        )));
         assert_eq!(app.run(), AppExit::Success);
         assert!(frozen.load(Ordering::SeqCst));
     }

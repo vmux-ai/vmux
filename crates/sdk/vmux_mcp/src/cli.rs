@@ -287,8 +287,11 @@ mod tests {
             .unwrap();
         let _guard = runtime.enter();
         let mut app = App::new();
-        app.insert_resource(CliWake::current())
-            .add_plugins((vmux_tool::ToolRegistryPlugin, McpCliPlugin));
+        app.insert_resource(CliWake::current()).add_plugins((
+            vmux_feature::RegistryPlugin,
+            vmux_tool::ToolRegistryPlugin,
+            McpCliPlugin,
+        ));
         app.finish();
         app.cleanup();
 

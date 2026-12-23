@@ -495,7 +495,14 @@ fn cold_start_requests_layout_materialization_for_the_bootstrap_space() {
     let _home = HomeEnvGuard::use_temp_home("bootstrap-layout");
     let mut app = App::new();
     app.add_plugins((
-        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        (
+            bevy_app::TaskPoolPlugin::default(),
+            bevy_time::TimePlugin,
+            vmux_ecs::time::TimePlugin,
+            vmux_ecs::UiIpcPlugin,
+            vmux_ecs::agent::AgentRequestDispatchPlugin,
+            vmux_feature::RegistryPlugin,
+        ),
         AssetPlugin::default(),
         PrimitivesPlugin,
         crate::SpacePlugin,

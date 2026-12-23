@@ -11,9 +11,6 @@ pub struct TimestampPlugin;
 
 impl Plugin for TimestampPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.add_plugins(DeadlinePlugin::<Expiry>::default())
             .init_resource::<ActivationClock>()
             .register_type::<CreatedAt>()
@@ -30,6 +27,13 @@ impl Plugin for TimestampPlugin {
             .add_observer(cancel_expiry)
             .add_systems(First, sweep_expired.after(DeadlineSet::Fire))
             .add_systems(Last, arm_expiry.before(DeadlineSet::Sync));
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<TimePlugin>(),
+            "TimestampPlugin requires vmux_time::TimePlugin"
+        );
     }
 }
 

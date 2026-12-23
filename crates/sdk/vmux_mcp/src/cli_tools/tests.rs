@@ -20,7 +20,12 @@ fn cli_adoption_uses_the_selected_home_and_commits_after_linking() {
     let source = store.paths.home().join(".adopt-qa");
     std::fs::write(&source, b"original").unwrap();
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), ToolCliPlugin));
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        vmux_feature::RegistryPlugin,
+        vmux_job::JobsPlugin,
+        ToolCliPlugin,
+    ));
     let request = app
         .world_mut()
         .spawn((
@@ -71,7 +76,12 @@ fn cli_available_import_uses_the_selected_store_and_preserves_other_packages() {
     std::fs::create_dir_all(&package).unwrap();
     std::fs::write(package.join(".zshrc"), b"shell").unwrap();
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), ToolCliPlugin));
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        vmux_feature::RegistryPlugin,
+        vmux_job::JobsPlugin,
+        ToolCliPlugin,
+    ));
     let request = app
         .world_mut()
         .spawn((
@@ -109,7 +119,12 @@ fn cli_physical_import_uses_the_selected_store_and_refuses_duplicate_packages() 
     std::fs::create_dir_all(input.join("shell")).unwrap();
     std::fs::write(input.join("shell/.zshrc"), b"shell").unwrap();
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), ToolCliPlugin));
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        vmux_feature::RegistryPlugin,
+        vmux_job::JobsPlugin,
+        ToolCliPlugin,
+    ));
     for duplicate in [false, true] {
         let request = app
             .world_mut()
@@ -161,7 +176,12 @@ fn cli_apply_and_unlink_share_dotfile_operations_for_the_selected_store() {
     std::fs::write(&source, b"shell").unwrap();
     let target = store.paths.home().join(".zshrc");
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), ToolCliPlugin));
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        vmux_feature::RegistryPlugin,
+        vmux_job::JobsPlugin,
+        ToolCliPlugin,
+    ));
     for command in ["tool.apply", "tool.unlink"] {
         let request = app
             .world_mut()
@@ -217,7 +237,12 @@ fn cli_status_uses_canonical_dotfile_plans_for_the_selected_store() {
     std::fs::write(package.join(".zshrc"), b"shell").unwrap();
     let before = std::fs::read(store.paths.manifest_path()).unwrap();
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), ToolCliPlugin));
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        vmux_feature::RegistryPlugin,
+        vmux_job::JobsPlugin,
+        ToolCliPlugin,
+    ));
     let request = app
         .world_mut()
         .spawn((
@@ -262,7 +287,12 @@ fn cli_status_cancellation_and_store_replacement_drain_owned_plans() {
         std::fs::create_dir_all(&package).unwrap();
         std::fs::write(package.join(".zshrc"), b"shell").unwrap();
         let mut app = App::new();
-        app.add_plugins((bevy_app::TaskPoolPlugin::default(), ToolCliPlugin));
+        app.add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            vmux_feature::RegistryPlugin,
+            vmux_job::JobsPlugin,
+            ToolCliPlugin,
+        ));
         let request = app
             .world_mut()
             .spawn((
@@ -316,7 +346,12 @@ fn cli_imports_use_the_selected_store_and_preserve_existing_packages_and_brewfil
     original = std::mem::take(&mut original).with_package("npm", "preserved", true);
     store.paths.write_manifest(&original).unwrap();
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), ToolCliPlugin));
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        vmux_feature::RegistryPlugin,
+        vmux_job::JobsPlugin,
+        ToolCliPlugin,
+    ));
     for (command, path, contents) in [
         (
             "tool.import.homebrew",
@@ -375,7 +410,12 @@ fn status_holds_one_store_read_until_all_link_counts_are_reported() {
     manifest = std::mem::take(&mut manifest).with_dotfile_package("shell", true);
     store.paths.write_manifest(&manifest).unwrap();
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), ToolCliPlugin));
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        vmux_feature::RegistryPlugin,
+        vmux_job::JobsPlugin,
+        ToolCliPlugin,
+    ));
     let status = app
         .world_mut()
         .spawn((
@@ -473,7 +513,12 @@ fn cancelled_cli_dotfile_requests_return_errors_before_and_after_admission() {
             let before = std::fs::read(store.paths.manifest_path()).unwrap();
             let blocker = store.execution.lease().unwrap();
             let mut app = App::new();
-            app.add_plugins((bevy_app::TaskPoolPlugin::default(), ToolCliPlugin));
+            app.add_plugins((
+                bevy_app::TaskPoolPlugin::default(),
+                vmux_feature::RegistryPlugin,
+                vmux_job::JobsPlugin,
+                ToolCliPlugin,
+            ));
             let mut arguments = BTreeMap::from([("package".into(), vec![OsString::from("shell")])]);
             if kind == "adopt" {
                 arguments.insert("path".into(), vec![original.clone().into_os_string()]);
@@ -542,7 +587,12 @@ fn status_read_failures_and_pre_cancel_release_the_store() {
         std::fs::create_dir_all(store.paths.root()).unwrap();
         std::fs::write(store.paths.manifest_path(), b"not a valid TOML document").unwrap();
         let mut app = App::new();
-        app.add_plugins((bevy_app::TaskPoolPlugin::default(), ToolCliPlugin));
+        app.add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            vmux_feature::RegistryPlugin,
+            vmux_job::JobsPlugin,
+            ToolCliPlugin,
+        ));
         let request = app
             .world_mut()
             .spawn((
@@ -589,7 +639,12 @@ fn status_reports_package_directories_among_more_than_4096_ordinary_entries() {
         .write_manifest(&ToolsManifest::default())
         .unwrap();
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), ToolCliPlugin));
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        vmux_feature::RegistryPlugin,
+        vmux_job::JobsPlugin,
+        ToolCliPlugin,
+    ));
     let request = app
         .world_mut()
         .spawn((
@@ -638,7 +693,12 @@ fn missing_cli_import_path_refuses_without_creating_storage() {
     let directory = tempfile::tempdir().unwrap();
     let store = ToolStore::new(directory.path(), directory.path());
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), ToolCliPlugin));
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        vmux_feature::RegistryPlugin,
+        vmux_job::JobsPlugin,
+        ToolCliPlugin,
+    ));
     for command in ["tool.import.homebrew", "tool.import.npm"] {
         let entity = app
             .world_mut()
@@ -667,7 +727,12 @@ fn cli_mcp_commands_add_disable_and_remove_servers_in_ron() {
     let repo = directory.path().join("repo");
     std::fs::create_dir_all(repo.join(".git")).unwrap();
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), ToolCliPlugin));
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        vmux_feature::RegistryPlugin,
+        vmux_job::JobsPlugin,
+        ToolCliPlugin,
+    ));
 
     let add = app
         .world_mut()

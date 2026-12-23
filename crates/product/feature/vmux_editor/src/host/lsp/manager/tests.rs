@@ -183,6 +183,8 @@ impl RestartFixture {
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
+            vmux_job::JobsPlugin,
+            vmux_feature::RegistryPlugin,
             vmux_feature::manifest::FeaturePlugin::<crate::Feature>::default(),
             crate::lsp::server_request::ServerRequestPlugin,
             vmux_lsp::LspPlugin,

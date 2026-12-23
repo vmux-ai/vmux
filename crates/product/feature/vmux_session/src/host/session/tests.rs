@@ -5,8 +5,10 @@ use crate::state::ChatUiState;
 #[cfg(host)]
 use bevy_ecs::system::RunSystemOnce;
 use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId};
-use vmux_ecs::PendingPromptAttachments;
-use vmux_ecs::agent::{AgentRequestInput, CommandOrigin};
+use vmux_ecs::agent::{AgentRequestDispatchPlugin, AgentRequestInput, CommandOrigin};
+use vmux_ecs::time::TimePlugin as EcsTimePlugin;
+use vmux_ecs::{OperationPlugin, PendingPromptAttachments, UiIpcPlugin};
+use vmux_feature::RegistryPlugin;
 
 struct StartFixture(App);
 
@@ -15,8 +17,9 @@ impl StartFixture {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            (vmux_command::CommandRuntimePlugin, crate::QueuePlugin),
-            (vmux_ecs::OperationPlugin, ChatHostPlugin),
+            (EcsTimePlugin, UiIpcPlugin, AgentRequestDispatchPlugin),
+            (RegistryPlugin, vmux_command::CommandRuntimePlugin),
+            (crate::QueuePlugin, OperationPlugin, ChatHostPlugin),
         ))
         .add_message::<CreateRequest>()
         .add_message::<PageOpenRequest>();
@@ -398,11 +401,9 @@ fn created_session_publishes_the_initial_prompt_before_agent_attachment() {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        crate::history::HistoryPlugin,
-        crate::QueuePlugin,
-        vmux_ecs::OperationPlugin,
-        StartPlugin,
-        crate::host::transcript::TranscriptPlugin,
+        (EcsTimePlugin, UiIpcPlugin, OperationPlugin),
+        (crate::history::HistoryPlugin, crate::QueuePlugin),
+        (StartPlugin, crate::host::transcript::TranscriptPlugin),
         vmux_ecs::UiStatePlugin::<ChatUiState>::default(),
     ))
     .init_resource::<Published>()
@@ -610,10 +611,18 @@ fn agent_activity_keeps_the_session_identicon_visible() {
     );
 }
 
+fn projection_app(mutate: bool) -> App {
+    let mut app = App::new();
+    app.add_plugins((AgentRequestDispatchPlugin, AgentProjectionPlugin));
+    if mutate {
+        app.add_plugins(crate::mutation::MutationPlugin);
+    }
+    app
+}
+
 #[test]
 fn host_title_finalization_updates_pending_session_on_idle() {
-    let mut app = App::new();
-    app.add_plugins((AgentProjectionPlugin, crate::mutation::MutationPlugin));
+    let mut app = projection_app(true);
     let session_id = SessionId("session".into());
     let session = app
         .world_mut()
@@ -692,8 +701,7 @@ fn host_title_finalization_updates_pending_session_on_idle() {
 
 #[test]
 fn host_title_finalization_fills_description_without_overwriting_native_title() {
-    let mut app = App::new();
-    app.add_plugins((AgentProjectionPlugin, crate::mutation::MutationPlugin));
+    let mut app = projection_app(true);
     let session_id = SessionId("native-titled".into());
     let session = app
         .world_mut()
@@ -756,8 +764,7 @@ fn host_title_finalization_fills_description_without_overwriting_native_title() 
 
 #[test]
 fn agent_choice_request_and_selection_emit_a_continuation() {
-    let mut app = App::new();
-    app.add_plugins(AgentProjectionPlugin);
+    let mut app = projection_app(false);
     let anchor = ProcessId::new();
     let session = app.world_mut().spawn((Session, AgentSessionRoot)).id();
     let stack = app
@@ -871,8 +878,7 @@ fn setup_opens_a_session_without_creating_user_content() {
 
 #[test]
 fn host_title_finalization_strips_handoff_context_envelope() {
-    let mut app = App::new();
-    app.add_plugins((AgentProjectionPlugin, crate::mutation::MutationPlugin));
+    let mut app = projection_app(true);
     let session_id = SessionId("handoff-session".into());
     let session = app
         .world_mut()
@@ -934,8 +940,7 @@ fn host_title_finalization_strips_handoff_context_envelope() {
 
 #[test]
 fn agent_session_approve_resolves_pending_approval_and_resumes_streaming() {
-    let mut app = App::new();
-    app.add_plugins(AgentProjectionPlugin);
+    let mut app = projection_app(false);
     let session = app
         .world_mut()
         .spawn((

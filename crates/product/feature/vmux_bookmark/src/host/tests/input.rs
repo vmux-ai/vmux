@@ -18,7 +18,7 @@ use super::{metadata, test_app};
 
 fn input_app() -> App {
     let mut app = App::new();
-    app.add_plugins((MinimalPlugins, InputPlugin))
+    app.add_plugins((MinimalPlugins, vmux_ecs::UiIpcPlugin, InputPlugin))
         .add_message::<AddRequest>()
         .add_message::<RemoveRequest>()
         .add_message::<CreateFolderRequest>()
@@ -97,6 +97,7 @@ fn command_id_dispatches_the_typed_bookmark_folder_request() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_feature::RegistryPlugin,
         FeaturePlugin::<crate::Feature>::default(),
         vmux_command::CommandRuntimePlugin,
     ))

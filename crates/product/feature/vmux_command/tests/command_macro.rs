@@ -156,11 +156,15 @@ fn generated_command_decodes_unit_arguments_and_mappings_and_rejects_mismatches(
 #[test]
 fn runtime_binds_and_dispatches_generated_unit_required_arg_and_mapped_commands() {
     let mut app = App::new();
-    app.add_plugins((FeaturePlugin::<Feature>::default(), CommandRuntimePlugin))
-        .add_message::<UnitCommand>()
-        .add_message::<ArgsCommand>()
-        .add_message::<StepCommand>()
-        .add_message::<MoveCommand>();
+    app.add_plugins((
+        vmux_feature::RegistryPlugin,
+        FeaturePlugin::<Feature>::default(),
+        CommandRuntimePlugin,
+    ))
+    .add_message::<UnitCommand>()
+    .add_message::<ArgsCommand>()
+    .add_message::<StepCommand>()
+    .add_message::<MoveCommand>();
     app.finish();
     app.update();
 

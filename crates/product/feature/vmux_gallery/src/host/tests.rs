@@ -5,7 +5,7 @@ use vmux_ecs::{PageMetadata, UiEvent};
 #[test]
 fn registered_ron_definitions_decode_and_accept_every_named_preset() {
     let mut app = App::new();
-    app.add_plugins(PreviewPlugin);
+    app.add_plugins((vmux_ecs::UiIpcPlugin, PreviewPlugin));
     for story in Story::ALL {
         let page = app
             .world_mut()
@@ -47,7 +47,7 @@ fn registered_ron_definitions_decode_and_accept_every_named_preset() {
 #[test]
 fn colocated_ron_presets_apply_typed_conditions_and_reset_prior_args() {
     let mut app = App::new();
-    app.add_plugins(PreviewPlugin);
+    app.add_plugins((vmux_ecs::UiIpcPlugin, PreviewPlugin));
     let page = app.world_mut().spawn(Preview::default()).id();
     app.world_mut().trigger(UiEvent {
         page,
@@ -91,7 +91,7 @@ fn colocated_ron_presets_apply_typed_conditions_and_reset_prior_args() {
 #[test]
 fn controls_change_multiple_conditions_while_the_preview_is_disabled() {
     let mut app = App::new();
-    app.add_plugins(PreviewPlugin);
+    app.add_plugins((vmux_ecs::UiIpcPlugin, PreviewPlugin));
     let page = app.world_mut().spawn(Preview::default()).id();
     app.world_mut().trigger(UiEvent {
         page,
@@ -159,7 +159,11 @@ fn controls_change_multiple_conditions_while_the_preview_is_disabled() {
 #[test]
 fn every_gallery_link_is_claimed_by_the_registered_host() {
     let mut app = App::new();
-    app.add_plugins(GalleryPlugin);
+    app.add_plugins((
+        vmux_ecs::UiIpcPlugin,
+        vmux_feature::RegistryPlugin,
+        GalleryPlugin,
+    ));
     let mut registered = app.world_mut().query::<&vmux_ecs::page::HostedPage>();
     for story in Story::ALL {
         let url = story.url();
@@ -178,7 +182,7 @@ fn every_gallery_link_is_claimed_by_the_registered_host() {
 #[test]
 fn component_routes_drive_selection_and_discard_stale_preview_callbacks() {
     let mut app = App::new();
-    app.add_plugins(PreviewPlugin);
+    app.add_plugins((vmux_ecs::UiIpcPlugin, PreviewPlugin));
     let page = app
         .world_mut()
         .spawn(PageMetadata {
@@ -233,7 +237,7 @@ fn component_routes_drive_selection_and_discard_stale_preview_callbacks() {
 #[test]
 fn composer_submit_attachment_and_stop_remain_isolated_preview_operations() {
     let mut app = App::new();
-    app.add_plugins(PreviewPlugin);
+    app.add_plugins((vmux_ecs::UiIpcPlugin, PreviewPlugin));
     let first = app.world_mut().spawn(Preview::default()).id();
     let second = app.world_mut().spawn(Preview::default()).id();
     app.world_mut().trigger(UiEvent {
@@ -278,7 +282,7 @@ fn composer_submit_attachment_and_stop_remain_isolated_preview_operations() {
 #[test]
 fn disabled_controls_refuse_preview_input_and_reset_restores_controls() {
     let mut app = App::new();
-    app.add_plugins(PreviewPlugin);
+    app.add_plugins((vmux_ecs::UiIpcPlugin, PreviewPlugin));
     let page = app.world_mut().spawn(Preview::default()).id();
     app.world_mut().trigger(UiEvent {
         page,
@@ -320,7 +324,7 @@ fn disabled_controls_refuse_preview_input_and_reset_restores_controls() {
 #[test]
 fn progress_refuses_non_finite_values_and_clamps_finite_input() {
     let mut app = App::new();
-    app.add_plugins(PreviewPlugin);
+    app.add_plugins((vmux_ecs::UiIpcPlugin, PreviewPlugin));
     let page = app.world_mut().spawn(Preview::default()).id();
     for (value, expected) in [
         (150.0, 100.0),

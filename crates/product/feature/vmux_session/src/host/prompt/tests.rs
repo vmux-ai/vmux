@@ -33,7 +33,11 @@ struct Started(App);
 impl Started {
     fn empty() -> Self {
         let mut app = App::new();
-        app.add_plugins((crate::host::state::ChatUiStatePlugin, ChatPromptPlugin));
+        app.add_plugins((
+            vmux_ecs::UiIpcPlugin,
+            crate::host::state::ChatUiStatePlugin,
+            ChatPromptPlugin,
+        ));
         app.update();
         Self(app)
     }
@@ -140,7 +144,11 @@ struct InputFixture {
 impl InputFixture {
     fn new(state: RunState) -> Self {
         let mut app = App::new();
-        app.add_plugins((crate::QueuePlugin, ChatPromptInputPlugin));
+        app.add_plugins((
+            vmux_ecs::UiIpcPlugin,
+            crate::QueuePlugin,
+            ChatPromptInputPlugin,
+        ));
         let session = app
             .world_mut()
             .spawn((TestSession::bundle(), crate::PromptQueue::default(), state))
@@ -420,6 +428,7 @@ fn idle_escape_clears_the_host_owned_composer_draft() {
 fn credential_recovery_survives_view_replacement_and_preserves_new_user_input() {
     let mut app = App::new();
     app.add_plugins((
+        vmux_ecs::UiIpcPlugin,
         crate::QueuePlugin,
         ChatPromptInputPlugin,
         super::super::composer::ChatComposerPlugin,
@@ -527,9 +536,13 @@ fn standard_stop_cancel_and_escape_route_to_setup_interruption_without_flushing_
     for status in [0, 1, 2] {
         for request in [0, 1, 2] {
             let mut app = App::new();
-            app.add_plugins((crate::QueuePlugin, ChatPromptInputPlugin))
-                .init_resource::<Interrupted>()
-                .add_observer(record_interruption);
+            app.add_plugins((
+                vmux_ecs::UiIpcPlugin,
+                crate::QueuePlugin,
+                ChatPromptInputPlugin,
+            ))
+            .init_resource::<Interrupted>()
+            .add_observer(record_interruption);
             let state = RunState::Idle;
             let preparation = match status {
                 0 => crate::Preparation {

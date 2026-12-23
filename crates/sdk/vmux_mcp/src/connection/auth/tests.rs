@@ -56,7 +56,9 @@ fn ui_oauth_discovery_falls_back_to_root_well_known_endpoints() {
     let http = Http(client);
     let mut app = App::new();
     app.add_plugins((
+        vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
         vmux_tool::io::ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::super::McpConnectionPlugin,
@@ -135,7 +137,9 @@ fn pending_io_wakes_the_reactive_host_before_the_next_input() {
     let (notify, notified) = std::sync::mpsc::channel();
     let mut app = App::new();
     app.add_plugins((
+        vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
         vmux_tool::io::ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::super::McpConnectionPlugin,
@@ -171,7 +175,9 @@ fn pending_io_wakes_the_reactive_host_before_the_next_input() {
 fn profile_removal_refuses_pending_connect_and_disconnect_and_releases_claims() {
     let mut app = App::new();
     app.add_plugins((
+        vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
         vmux_tool::io::ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::super::McpConnectionPlugin,
@@ -252,7 +258,9 @@ fn profile_removal_refuses_pending_connect_and_disconnect_and_releases_claims() 
 fn retained_credentials_do_not_replace_the_profile_during_commit() {
     let mut app = App::new();
     app.add_plugins((
+        vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
         vmux_tool::io::ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::super::McpConnectionPlugin,
@@ -337,7 +345,9 @@ fn callback_denial_after_an_empty_poll_retires_authentication_without_exchange()
         .to_string();
     let mut app = App::new();
     app.add_plugins((
+        vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
         vmux_tool::io::ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::super::McpConnectionPlugin,
@@ -416,7 +426,9 @@ fn accepted_io_retains_credential_lease_after_page_removal_until_completion() {
     let transaction = future::block_on(access.transaction()).unwrap();
     let mut app = App::new();
     app.add_plugins((
+        vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
         vmux_tool::io::ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::super::McpConnectionPlugin,
@@ -506,7 +518,9 @@ fn accepted_io_retains_credential_lease_after_page_removal_until_completion() {
 fn missing_native_issuer_refuses_authentication_before_http_registration() {
     let mut app = App::new();
     app.add_plugins((
+        vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
         vmux_tool::io::ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::super::McpConnectionPlugin,
@@ -588,7 +602,9 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
     let store_lease = future::block_on(store.execution.lease_async());
     let mut app = App::new();
     app.add_plugins((
+        vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
         vmux_tool::io::ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::super::McpConnectionPlugin,
@@ -684,7 +700,9 @@ fn cancellation_during_acquire_completes_without_writing_credentials() {
     IoTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(2).build());
     let mut app = App::new();
     app.add_plugins((
+        vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
         vmux_tool::io::ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::super::McpConnectionPlugin,

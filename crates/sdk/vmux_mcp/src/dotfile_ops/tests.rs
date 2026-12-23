@@ -31,6 +31,8 @@ impl Fixture {
         let mut app = App::new();
         app.add_plugins((
             bevy::app::TaskPoolPlugin::default(),
+            vmux_feature::RegistryPlugin,
+            vmux_job::JobsPlugin,
             crate::cli_tools::ToolCliPlugin,
         ));
         let source = app.world_mut().spawn(store.clone()).id();

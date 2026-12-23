@@ -525,6 +525,7 @@ mod tests {
             std::fs::write(&cache, &bytes).unwrap();
             let mut app = App::new();
             app.add_plugins((
+                vmux_job::JobsPlugin,
                 vmux_tool::io::ObservationIoPlugin,
                 CatalogRuntimePlugin,
                 OfflineFixturePlugin,

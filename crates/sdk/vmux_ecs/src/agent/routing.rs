@@ -70,16 +70,14 @@ impl AgentRequestAppExt for App {
     }
 }
 
-struct AgentRequestRoutePlugin<T>(std::marker::PhantomData<fn() -> T>);
+#[crate::phantom_default]
+pub struct AgentRequestRoutePlugin<T>(std::marker::PhantomData<fn() -> T>);
 
 impl<T> Plugin for AgentRequestRoutePlugin<T>
 where
     T: vmux_api::AgentRequestContract + serde::de::DeserializeOwned + Send + Sync,
 {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<AgentRequestDispatchPlugin>() {
-            app.add_plugins(AgentRequestDispatchPlugin);
-        }
         app.add_message::<AgentRequestInput>()
             .add_message::<AgentRequestMessage<T>>()
             .add_message::<AgentCommandResponse>()
@@ -98,6 +96,13 @@ where
                     .chain(),
             )
             .add_systems(Update, route_requests::<T>.in_set(AgentRequestRouteSet));
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<AgentRequestDispatchPlugin>(),
+            "AgentRequestRoutePlugin requires vmux_ecs::agent::AgentRequestDispatchPlugin"
+        );
     }
 }
 

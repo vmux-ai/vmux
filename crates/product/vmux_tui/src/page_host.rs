@@ -128,7 +128,12 @@ impl PageLaunch {
             ..TerminalOptions::default()
         };
         let mut app = App::new();
-        app.add_plugins(TuiPlugin::interactive(options));
+        app.add_plugins((
+            vmux_ecs::time::TimePlugin,
+            vmux_feature::RegistryPlugin,
+            vmux_job::JobsPlugin,
+            TuiPlugin::interactive(options),
+        ));
         if let Err(error) = self.configure(&mut app) {
             return CliResult(Err(error));
         }

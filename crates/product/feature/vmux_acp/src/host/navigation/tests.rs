@@ -139,6 +139,7 @@ fn stale_inline_transition_restores_the_previous_view() {
     let mut app = App::new();
     app.add_plugins((
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+        vmux_ecs::UiIpcPlugin,
         vmux_ecs::UiStatePlugin::<ChatUiState>::default(),
         vmux_ecs::UiStatePlugin::<SessionDetailUiState>::default(),
     ))
@@ -499,6 +500,7 @@ impl SetupRouting {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            vmux_ecs::UiIpcPlugin,
             vmux_session::DomainPlugin,
             vmux_ecs::UiStatePlugin::<ChatUiState>::default(),
             vmux_ecs::UiStatePlugin::<SessionDetailUiState>::default(),
@@ -734,6 +736,7 @@ fn stale_inline_transition_on_existing_session_view_preserves_page_ready() {
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
         bevy_time::TimePlugin,
+        vmux_ecs::UiIpcPlugin,
         vmux_ecs::UiStatePlugin::<ChatUiState>::default(),
         vmux_ecs::UiStatePlugin::<SessionDetailUiState>::default(),
     ));

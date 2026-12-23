@@ -112,7 +112,13 @@ fn git_tui_loads_switches_panels_stages_commits_confirms_discard_and_resizes() {
     let page_url = GitUrl::from_path(repo.path()).expect("git url");
 
     let mut app = App::new();
-    app.add_plugins((TuiPlugin::headless(100, 24), GitTuiPlugin));
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_feature::RegistryPlugin,
+        vmux_job::JobsPlugin,
+        TuiPlugin::headless(100, 24),
+        GitTuiPlugin,
+    ));
     let mut surface = UiSurface::new(GIT_PAGE_URL, "Git", PERMISSIONS).owning_subtree();
     surface.metadata.url = page_url.clone();
     let page = app

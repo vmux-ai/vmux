@@ -20,7 +20,11 @@ impl Fixture {
         branch: Option<&OsStr>,
     ) -> std::result::Result<Checkout, String> {
         let mut app = bevy_app::App::new();
-        app.add_plugins(crate::repository_selection::RepositorySelectionPlugin);
+        app.add_plugins((
+            vmux_ecs::time::TimePlugin,
+            vmux_job::JobsPlugin,
+            crate::repository_selection::RepositorySelectionPlugin,
+        ));
         let entity = app
             .world_mut()
             .spawn(crate::repository_selection::Input {
@@ -181,7 +185,11 @@ impl Fixture {
 fn removing_the_request_cancels_its_git_process_without_blocking_the_schedule() {
     let fixture = Fixture::new();
     let mut app = bevy_app::App::new();
-    app.add_plugins(crate::repository_selection::RepositorySelectionPlugin);
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_job::JobsPlugin,
+        crate::repository_selection::RepositorySelectionPlugin,
+    ));
     let request = app
         .world_mut()
         .spawn(crate::repository_selection::Input {

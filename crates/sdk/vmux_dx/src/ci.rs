@@ -84,12 +84,26 @@ impl CiPlugin {
         Arguments::invocation(arguments)
     }
     pub fn run(invocation: CliInvocation) -> crate::Result<u8> {
+        CiRun(invocation).execute()
+    }
+}
+
+struct CiRun(CliInvocation);
+
+impl CiRun {
+    fn execute(self) -> crate::Result<u8> {
         let mut app = App::new();
         let wake = Arc::new(CliWake::current());
         app.insert_resource(Signals::install()?)
             .insert_resource(JobWake(Waker::from(wake)))
-            .add_plugins(Self);
-        let entity = app.world_mut().spawn(invocation).id();
+            .add_plugins((
+                vmux_ecs::time::TimePlugin,
+                vmux_ecs::OperationPlugin,
+                vmux_job::JobsPlugin,
+                vmux_feature::RegistryPlugin,
+                CiPlugin,
+            ));
+        let entity = app.world_mut().spawn(self.0).id();
         loop {
             app.update();
             if let Some(result) = app.world_mut().entity_mut(entity).take::<CliResult>() {

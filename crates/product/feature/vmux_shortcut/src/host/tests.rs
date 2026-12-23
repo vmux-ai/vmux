@@ -73,6 +73,8 @@ impl LayoutCommandFixture {
             bevy_app::TaskPoolPlugin::default(),
             bevy_time::TimePlugin,
             vmux_ecs::time::TimePlugin,
+            vmux_ecs::UiIpcPlugin,
+            vmux_feature::RegistryPlugin,
         ))
         .add_message::<vmux_command::CommandInvocation>()
         .init_resource::<PublishedStates>()
@@ -523,6 +525,9 @@ fn page_open_spawns_shortcuts_view() {
         bevy_app::TaskPoolPlugin::default(),
         bevy_time::TimePlugin,
         vmux_ecs::time::TimePlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::page::PagePlugin,
+        vmux_feature::RegistryPlugin,
     ))
     .add_plugins(HostedPagePlugin)
     .add_plugins(ShortcutPlugin);
@@ -554,6 +559,9 @@ fn old_cheatsheet_urls_open_the_shortcuts_page() {
         bevy_app::TaskPoolPlugin::default(),
         bevy_time::TimePlugin,
         vmux_ecs::time::TimePlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::page::PagePlugin,
+        vmux_feature::RegistryPlugin,
     ))
     .add_plugins(HostedPagePlugin)
     .add_plugins(ShortcutPlugin);
@@ -589,6 +597,8 @@ fn focused_live_shortcuts_view_automatically_owns_capture() {
         bevy_app::TaskPoolPlugin::default(),
         bevy_time::TimePlugin,
         vmux_ecs::time::TimePlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_feature::RegistryPlugin,
     ))
     .add_plugins(ShortcutPlugin);
     let window = app
@@ -682,6 +692,8 @@ fn tab_capture_release_persists_until_focus_leaves_and_returns() {
         bevy_app::TaskPoolPlugin::default(),
         bevy_time::TimePlugin,
         vmux_ecs::time::TimePlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_feature::RegistryPlugin,
     ))
     .add_plugins(ShortcutPlugin);
     let window = app

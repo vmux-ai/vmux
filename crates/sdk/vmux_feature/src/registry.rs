@@ -7,7 +7,7 @@ use bevy_ecs::schedule::ScheduleLabel;
 use crate::cli::CliCommandManifest;
 use crate::manifest::{FeatureId, FeatureManifest};
 
-pub(crate) struct RegistryPlugin;
+pub struct RegistryPlugin;
 
 impl Plugin for RegistryPlugin {
     fn build(&self, app: &mut App) {
@@ -213,7 +213,7 @@ mod tests {
     #[should_panic(expected = "does not permit subscribed UI state Denied")]
     fn registry_finish_refuses_page_subscriptions_before_the_host_runs() {
         let mut app = App::new();
-        app.add_plugins(FeaturePlugin::<UnpermittedPage>::default())
+        app.add_plugins((RegistryPlugin, FeaturePlugin::<UnpermittedPage>::default()))
             .register_page_binding(crate::PageBindingRegistration::of::<UnpermittedPage>(
                 None,
                 &["Denied"],
@@ -225,7 +225,7 @@ mod tests {
     #[should_panic(expected = "feature must declare command absent exactly once")]
     fn registry_finish_refuses_an_owned_command_selector_missing_from_its_declaration() {
         let mut app = App::new();
-        app.add_plugins(FeaturePlugin::<MissingBinding>::default())
+        app.add_plugins((RegistryPlugin, FeaturePlugin::<MissingBinding>::default()))
             .register_command_binding(crate::CommandBindingRegistration::of::<MissingBinding>(
                 Some("absent"),
             ));
@@ -235,13 +235,14 @@ mod tests {
     #[test]
     fn bindings_are_app_scoped_and_deduplicated() {
         let mut isolated = App::new();
-        isolated.add_plugins(FeaturePlugin::<UnpermittedPage>::default());
+        isolated.add_plugins((RegistryPlugin, FeaturePlugin::<UnpermittedPage>::default()));
         isolated.finish();
         assert!(UnpermittedPage::registered(isolated.world().resource::<Registry>()).is_some());
 
         let mut app = App::new();
         let page = crate::PageBindingRegistration::of::<UnpermittedPage>(None, &["Allowed"]);
         app.add_plugins((
+            RegistryPlugin,
             FeaturePlugin::<Feature>::default(),
             FeaturePlugin::<UnpermittedPage>::default(),
         ))
@@ -269,6 +270,7 @@ mod tests {
     fn repeated_registration_freezes_one_manifest_and_projection() {
         let mut app = App::new();
         app.add_plugins((
+            RegistryPlugin,
             FeaturePlugin::<Feature>::default(),
             FeaturePlugin::<Feature>::default(),
         ))
@@ -290,6 +292,7 @@ mod tests {
     fn aliases_cannot_claim_another_feature_command() {
         let mut app = App::new();
         app.add_plugins((
+            RegistryPlugin,
             FeaturePlugin::<Feature>::default(),
             FeaturePlugin::<Conflict>::default(),
         ));
@@ -348,8 +351,11 @@ mod tests {
             ExternalBindings::SOURCE.replace("bound.open", "bound.other"),
         ] {
             let mut app = App::new();
-            app.add_plugins(FeaturePlugin::<ExternalBindings>::from_manifest(
-                FeatureManifest::try_parse(&source).unwrap(),
+            app.add_plugins((
+                RegistryPlugin,
+                FeaturePlugin::<ExternalBindings>::from_manifest(
+                    FeatureManifest::try_parse(&source).unwrap(),
+                ),
             ))
             .register_page_binding(page_binding)
             .register_command_binding(command_binding);
@@ -364,6 +370,7 @@ mod tests {
         );
         let mut app = App::new();
         app.add_plugins((
+            RegistryPlugin,
             crate::manifest::CompositionPlugin::default(),
             FeaturePlugin::<ExternalBindings>::from_manifest(
                 FeatureManifest::try_parse(&source).unwrap(),

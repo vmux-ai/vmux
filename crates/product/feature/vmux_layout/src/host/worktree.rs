@@ -14,6 +14,7 @@ pub use super::checkout::{
 };
 pub(crate) use observation::CheckoutObservation;
 pub use observation::{TabDirectoryObservationKind, TabDirectoryObserved};
+pub use vmux_job::JobsPlugin;
 
 mod observation;
 mod reconcile;

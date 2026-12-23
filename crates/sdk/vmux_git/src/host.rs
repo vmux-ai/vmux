@@ -333,13 +333,20 @@ mod tests {
 
         let wakes = Arc::new(AtomicUsize::new(0));
         let mut app = App::new();
-        app.add_plugins((GitHostPlugin, vmux_ecs::ScheduleExecutorPlugin::default()))
-            .insert_resource(JobWake(Waker::from(Arc::new(CounterWake(Arc::clone(
-                &wakes,
-            ))))))
-            .insert_non_send(watch::GitWatch::test())
-            .init_resource::<RecordedGitState>()
-            .add_observer(record_emit);
+        app.add_plugins((
+            vmux_ecs::time::TimePlugin,
+            vmux_ecs::UiIpcPlugin,
+            vmux_feature::RegistryPlugin,
+            vmux_job::JobsPlugin,
+            GitHostPlugin,
+            vmux_ecs::ScheduleExecutorPlugin::default(),
+        ))
+        .insert_resource(JobWake(Waker::from(Arc::new(CounterWake(Arc::clone(
+            &wakes,
+        ))))))
+        .insert_non_send(watch::GitWatch::test())
+        .init_resource::<RecordedGitState>()
+        .add_observer(record_emit);
         app.finish();
         app.cleanup();
         app.update();

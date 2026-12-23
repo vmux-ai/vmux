@@ -134,6 +134,7 @@ impl Fixture {
         let directory = tempfile::tempdir().unwrap();
         let mut app = App::new();
         app.add_plugins((
+            vmux_job::JobsPlugin,
             vmux_tool::io::ObservationIoPlugin,
             vmux_artifact::activation::PackageActivationPlugin,
             PackagePreparationPlugin,

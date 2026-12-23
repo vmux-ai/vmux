@@ -38,7 +38,9 @@ impl Fixture {
         let access = credentials.access.clone();
         let mut app = App::new();
         app.add_plugins((
+            vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
+            vmux_job::JobsPlugin,
             vmux_tool::io::ObservationIoPlugin,
             crate::McpRegistryPlugin,
             super::super::McpConnectionPlugin,

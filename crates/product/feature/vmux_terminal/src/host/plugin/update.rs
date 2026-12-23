@@ -528,6 +528,10 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
+            vmux_ecs::time::TimePlugin,
+            vmux_ecs::UiIpcPlugin,
+            vmux_ecs::agent::AgentRequestDispatchPlugin,
+            vmux_feature::RegistryPlugin,
             vmux_command::CommandPlugin,
             vmux_layout::stack::StackPlugin,
         ))

@@ -7,6 +7,8 @@ impl Plugin for VmuxRuntimePlugin {
         app.add_plugins((
             vmux_flex::WindowViewportPlugin,
             vmux_ecs::profile::ProfilePlugin,
+            vmux_ecs::UiIpcPlugin,
+            vmux_ecs::agent::AgentRequestDispatchPlugin,
             vmux_ecs::page::PagePlugin,
             vmux_runner::WinitWakePlugin,
         ));

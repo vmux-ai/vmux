@@ -195,7 +195,7 @@ mod tests {
     fn sql_query_url_auto_executes_on_memory_database() {
         let _ = bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new);
         let mut app = App::new();
-        app.add_plugins(ExplorerPlugin);
+        app.add_plugins((vmux_ecs::UiIpcPlugin, ExplorerPlugin));
         let non_hosted = app
             .world_mut()
             .spawn(PageMetadata {
@@ -247,7 +247,7 @@ mod tests {
         drop(conn);
 
         let mut app = App::new();
-        app.add_plugins(ExplorerPlugin);
+        app.add_plugins((vmux_ecs::UiIpcPlugin, ExplorerPlugin));
         let encoded_db = db.display().to_string();
         let read_page = app
             .world_mut()

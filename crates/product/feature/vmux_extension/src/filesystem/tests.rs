@@ -100,8 +100,14 @@ impl Host {
     fn new(directory: &Path) -> Self {
         let (sender, wake) = mpsc::channel();
         let mut app = App::new();
-        app.add_plugins((vmux_ecs::OperationPlugin, CorePlugin, FilesystemPlugin))
-            .insert_resource(JobWake(Arc::new(HostWake(sender)).into()));
+        app.add_plugins((
+            vmux_ecs::time::TimePlugin,
+            vmux_ecs::OperationPlugin,
+            vmux_job::JobsPlugin,
+            CorePlugin,
+            FilesystemPlugin,
+        ))
+        .insert_resource(JobWake(Arc::new(HostWake(sender)).into()));
         let root = app.world_mut().spawn(Root(directory.to_path_buf())).id();
         Self { app, root, wake }
     }

@@ -3,4 +3,5 @@ pub use vmux_job::process::{BoundedOutput, BoundedProcess, BoundedProcessOptions
 #[cfg(feature = "jobs")]
 pub use vmux_job::{
     Job, JobOwner, JobOwnership, JobPlugin, JobReady, JobRequest, JobResult, JobSet, JobWake,
+    JobsPlugin,
 };

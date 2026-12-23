@@ -11,13 +11,13 @@ mod tests;
 pub enum VmuxPlugin {
     #[plugin(feature = "ecs", desktop, daemon, cli, mcp)]
     Ecs(VmuxEcsPlugin),
-    #[plugin(feature = "jobs", desktop, requires(ecs))]
+    #[plugin(feature = "jobs", desktop, daemon, cli, mcp, requires(ecs))]
     Jobs(vmux_job::JobsPlugin),
     #[plugin(feature = "account", desktop, requires(ecs))]
     Account(vmux_account::AccountPlugin),
-    #[plugin(feature = "account-local", desktop, requires(account))]
+    #[plugin(feature = "account-local", desktop, requires(account, jobs))]
     AccountLocal(vmux_account::local::LocalPlugin),
-    #[plugin(feature = "release-flags", desktop, daemon, requires(ecs))]
+    #[plugin(feature = "release-flags", desktop, daemon, requires(ecs, jobs))]
     ReleaseFlags(vmux_account::flags::ReleaseFlagsPlugin),
     #[plugin(
         feature = "account-cloud",
@@ -27,13 +27,13 @@ pub enum VmuxPlugin {
     AccountCloud(vmux_account::cloud::AccountCloudPlugin),
     #[plugin(feature = "profile-account", desktop, requires(account_local, runtime))]
     ProfileAccount(vmux_account::ProfileBindingPlugin),
-    #[plugin(feature = "cli", cli, mcp, requires(ecs))]
+    #[plugin(feature = "cli", cli, mcp, requires(ecs, jobs))]
     CliTools(crate::VmuxToolPlugin),
-    #[plugin(feature = "daemon", daemon, requires(ecs, release_flags))]
+    #[plugin(feature = "daemon", daemon, requires(ecs, jobs, release_flags))]
     ServiceDaemon(crate::SessionHostRuntimePlugin),
     #[plugin(feature = "project", desktop, requires(ecs))]
     Project(vmux_project::ProjectPlugin),
-    #[plugin(feature = "extension-core", desktop, requires(ecs))]
+    #[plugin(feature = "extension-core", desktop, requires(ecs, jobs))]
     ExtensionCore(vmux_extension::ExtensionPlugin),
     #[plugin(feature = "lsp", requires(ecs))]
     Lsp(vmux_lsp::LspPlugin),
@@ -43,7 +43,7 @@ pub enum VmuxPlugin {
     Menu(vmux_menu::MenuPlugin),
     #[plugin(feature = "menu-native", desktop, requires(menu))]
     MenuNative(vmux_menu::NativeMenuPlugin),
-    #[plugin(feature = "runtime", desktop, requires(ecs, flex))]
+    #[plugin(feature = "runtime", desktop, requires(ecs, flex, jobs))]
     Runtime(VmuxRuntimePlugin),
     #[plugin(
         feature = "feature-flags",
@@ -141,9 +141,11 @@ impl Plugin for VmuxEcsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             vmux_ecs::ScheduleExecutorPlugin::default(),
+            vmux_ecs::time::TimePlugin,
             vmux_ecs::PrimitivesPlugin,
             vmux_ecs::OperationPlugin,
             vmux_ecs::ShutdownPlugin,
+            vmux_feature::RegistryPlugin,
         ));
     }
 }

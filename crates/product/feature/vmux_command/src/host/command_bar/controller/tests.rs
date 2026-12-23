@@ -691,8 +691,11 @@ fn a_surface_opening_under_the_launcher_closes_the_panel_too() {
 #[test]
 fn page_dismiss_request_closes_the_panel() {
     let mut app = EmittedToPage::panel_app();
-    app.add_plugins(vmux_ecs::UiIpcEventPlugin::<(DismissRequest,)>::default())
-        .add_observer(dismiss);
+    app.add_plugins((
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::UiIpcEventPlugin::<(DismissRequest,)>::default(),
+    ))
+    .add_observer(dismiss);
     app.world_mut().spawn((
         CommandBar,
         Node {
@@ -732,6 +735,10 @@ fn deactivation_closes_the_panel_and_modal_without_restoring_keyboard_focus() {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_feature::RegistryPlugin,
         CommandPlugin,
         ControllerPlugin,
     ))
@@ -786,10 +793,17 @@ fn deactivation_closes_the_panel_and_modal_without_restoring_keyboard_focus() {
 #[test]
 fn dismiss_action_closes_command_bar_modal_in_one_pass() {
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), CommandPlugin))
-        .add_plugins(ControllerPlugin)
-        .add_message::<RestoreKeyboardToStack>()
-        .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>();
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_feature::RegistryPlugin,
+        CommandPlugin,
+    ))
+    .add_plugins(ControllerPlugin)
+    .add_message::<RestoreKeyboardToStack>()
+    .init_resource::<bevy_cef::prelude::BinIpcEventRawBuffer>();
     app.world_mut()
         .spawn(CommandBarWorkspaceSnapshot::default());
 
@@ -884,8 +898,15 @@ fn dismiss_action_closes_command_bar_modal_in_one_pass() {
 #[test]
 fn command_bar_open_runs_after_tab_commands() {
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), CommandPlugin))
-        .add_plugins(ControllerPlugin);
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_feature::RegistryPlugin,
+        CommandPlugin,
+    ))
+    .add_plugins(ControllerPlugin);
 
     let mut schedules = app.world_mut().remove_resource::<Schedules>().unwrap();
     let mut update = schedules.remove(Update).unwrap();

@@ -21,14 +21,7 @@ struct ArchiveEditorFixture {
 }
 
 impl ArchiveEditorFixture {
-    fn new() -> Self {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("archive.txt");
-        std::fs::write(&path, "original\n").unwrap();
-        let settings = vmux_editor::EditorSettings {
-            keymap: vmux_api::editor::KeymapKind::Vim,
-            ..Default::default()
-        };
+    fn build_app(settings: vmux_editor::EditorSettings) -> App {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .add_plugins(ArchiveTestHarnessPlugin)
@@ -46,7 +39,13 @@ impl ArchiveEditorFixture {
                 vmux_layout::LayoutRuntimePlugin::manifest(),
             ))
             .add_plugins(vmux_layout::tool::LayoutToolPlugin)
-            .add_plugins((vmux_ecs::time::TimePlugin, vmux_ecs::OperationPlugin))
+            .add_plugins((
+                vmux_app::VmuxEcsPlugin,
+                vmux_ecs::UiIpcPlugin,
+                vmux_ecs::agent::AgentRequestDispatchPlugin,
+                vmux_ecs::page::PagePlugin,
+                vmux_job::JobsPlugin,
+            ))
             .add_plugins(vmux_app::project::ProjectPlugin)
             .add_plugins(vmux_app::lsp::LspPlugin)
             .add_plugins((
@@ -59,6 +58,18 @@ impl ArchiveEditorFixture {
                 vmux_layout::hosted_page::HostedPagePlugin,
                 vmux_editor::EditorPlugin,
             ));
+        app
+    }
+
+    fn new() -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("archive.txt");
+        std::fs::write(&path, "original\n").unwrap();
+        let settings = vmux_editor::EditorSettings {
+            keymap: vmux_api::editor::KeymapKind::Vim,
+            ..Default::default()
+        };
+        let mut app = Self::build_app(settings);
         app.world_mut().spawn(vmux_api::UiEventPermissions {
             url: "file://",
             owns_subtree: true,

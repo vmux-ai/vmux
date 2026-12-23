@@ -412,7 +412,11 @@ mod tests {
     #[test]
     fn create_branch_works_from_branch_prompt_and_remote_checkout() {
         let mut app = App::new();
-        app.add_plugins((ControllerPlugin, OperationChangesPlugin));
+        app.add_plugins((
+            vmux_ecs::UiIpcPlugin,
+            ControllerPlugin,
+            OperationChangesPlugin,
+        ));
 
         let page = app
             .world_mut()

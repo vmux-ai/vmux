@@ -374,7 +374,12 @@ mod tests {
     fn browser_snapshot_hit_test_upgrades_visual_region_to_innermost_element() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new();
-        app.add_plugins((bevy_app::TaskPoolPlugin::default(), crate::AnnotationPlugin));
+        app.add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            vmux_ecs::UiIpcPlugin,
+            vmux_feature::RegistryPlugin,
+            crate::AnnotationPlugin,
+        ));
         app.world_mut()
             .query::<&mut AnnotationState>()
             .single_mut(app.world_mut())
@@ -448,7 +453,12 @@ mod tests {
     fn hover_snapshot_cache_snaps_pointer_move_to_innermost_element() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new();
-        app.add_plugins((bevy_app::TaskPoolPlugin::default(), crate::AnnotationPlugin));
+        app.add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            vmux_ecs::UiIpcPlugin,
+            vmux_feature::RegistryPlugin,
+            crate::AnnotationPlugin,
+        ));
         app.world_mut()
             .query::<&mut AnnotationState>()
             .single_mut(app.world_mut())
@@ -546,7 +556,12 @@ mod tests {
     fn hover_snapshot_matches_trailing_slash_and_highlights_pointer_on_arrival() {
         let dir = tempfile::tempdir().unwrap();
         let mut app = App::new();
-        app.add_plugins((bevy_app::TaskPoolPlugin::default(), crate::AnnotationPlugin));
+        app.add_plugins((
+            bevy_app::TaskPoolPlugin::default(),
+            vmux_ecs::UiIpcPlugin,
+            vmux_feature::RegistryPlugin,
+            crate::AnnotationPlugin,
+        ));
         app.world_mut()
             .query::<&mut AnnotationState>()
             .single_mut(app.world_mut())

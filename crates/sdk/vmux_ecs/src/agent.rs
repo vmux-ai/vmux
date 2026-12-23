@@ -9,7 +9,7 @@ use vmux_api::protocol::{AgentCommandResult, AgentRequest, AgentRequestId};
 
 pub use routing::{
     AgentRequestAppExt, AgentRequestApplySet, AgentRequestBlocked, AgentRequestMessage,
-    AgentRequestPrerequisiteSet, AgentRequestRouteSet,
+    AgentRequestPrerequisiteSet, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
 pub use types::{
     AgentCommandResponse, AgentContinuationRequest, AgentDisabledSkillRoot,

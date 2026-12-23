@@ -23,7 +23,7 @@ struct CachedPages(App);
 impl CachedPages {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins(StatePlugin);
+        app.add_plugins((vmux_ecs::UiIpcPlugin, StatePlugin));
         Self(app)
     }
 

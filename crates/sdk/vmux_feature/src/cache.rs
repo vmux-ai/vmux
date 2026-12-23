@@ -7,6 +7,7 @@ use bevy_ecs::system::SystemParam;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use vmux_ecs::Revision;
+pub use vmux_job::JobsPlugin;
 use vmux_job::{JobPlugin, JobSet};
 
 use crate::cache_document::{Envelope, OffRecord, SavedSnapshot};

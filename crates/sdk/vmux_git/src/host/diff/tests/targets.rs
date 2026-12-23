@@ -30,7 +30,11 @@ fn a_new_diff_request_replaces_the_queued_request() {
         scope: DiffScope::branch("feature".into()),
     };
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::UiStatePlugin::<GitUiState>::default(), DiffPlugin));
+    app.add_plugins((
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::UiStatePlugin::<GitUiState>::default(),
+        DiffPlugin,
+    ));
     let page = app
         .world_mut()
         .spawn((
@@ -101,8 +105,12 @@ fn branch_change_clears_and_cancels_the_previous_diff_before_files_are_ready() {
     repository.repo_root = repo.path().to_string_lossy().into_owned();
     repository.path.clone_from(&repository.repo_root);
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::UiStatePlugin::<GitUiState>::default(), DiffPlugin))
-        .init_resource::<GitRuntime>();
+    app.add_plugins((
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::UiStatePlugin::<GitUiState>::default(),
+        DiffPlugin,
+    ))
+    .init_resource::<GitRuntime>();
     let page = app
         .world_mut()
         .spawn((
@@ -199,8 +207,12 @@ fn repository_refresh_keeps_the_same_target_visible_until_replacement_starts() {
         scope: DiffScope::file(),
     };
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::UiStatePlugin::<GitUiState>::default(), DiffPlugin))
-        .init_resource::<GitRuntime>();
+    app.add_plugins((
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::UiStatePlugin::<GitUiState>::default(),
+        DiffPlugin,
+    ))
+    .init_resource::<GitRuntime>();
     let page = app
         .world_mut()
         .spawn((
@@ -268,7 +280,11 @@ fn branch_files_reload_when_the_repository_revision_changes() {
         change: crate::event::GitPathChange::Modified,
     };
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::UiStatePlugin::<GitUiState>::default(), DiffPlugin));
+    app.add_plugins((
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::UiStatePlugin::<GitUiState>::default(),
+        DiffPlugin,
+    ));
     let page = app
         .world_mut()
         .spawn((
@@ -342,7 +358,11 @@ fn a_new_target_supersedes_the_previous_diff_generation() {
     for restored in [false, true] {
         for discarded in [false, true] {
             let mut app = App::new();
-            app.add_plugins((vmux_ecs::UiStatePlugin::<GitUiState>::default(), DiffPlugin));
+            app.add_plugins((
+                vmux_ecs::UiIpcPlugin,
+                vmux_ecs::UiStatePlugin::<GitUiState>::default(),
+                DiffPlugin,
+            ));
             let mut entity = app
                 .world_mut()
                 .spawn((
@@ -397,7 +417,11 @@ fn a_new_target_supersedes_the_previous_diff_generation() {
 #[test]
 fn restored_viewport_generation_is_not_reused_by_a_fresh_query() {
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::UiStatePlugin::<GitUiState>::default(), DiffPlugin));
+    app.add_plugins((
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::UiStatePlugin::<GitUiState>::default(),
+        DiffPlugin,
+    ));
     let entity = app
         .world_mut()
         .spawn((
@@ -441,7 +465,11 @@ fn restored_viewport_generation_is_not_reused_by_a_fresh_query() {
 #[test]
 fn stale_next_request_cannot_prefetch_a_replaced_diff() {
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::UiStatePlugin::<GitUiState>::default(), DiffPlugin));
+    app.add_plugins((
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::UiStatePlugin::<GitUiState>::default(),
+        DiffPlugin,
+    ));
     let page = app
         .world_mut()
         .spawn((

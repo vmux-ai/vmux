@@ -472,7 +472,13 @@ mod tests {
         fs::set_permissions(&worker, fs::Permissions::from_mode(0o755)).unwrap();
         let environment = crate::environment::Environment::current();
         let mut app = App::new();
-        app.add_plugins((vmux_ecs::OperationPlugin, crate::DxPlugin));
+        app.add_plugins((
+            vmux_ecs::time::TimePlugin,
+            vmux_ecs::OperationPlugin,
+            vmux_job::JobsPlugin,
+            vmux_feature::RegistryPlugin,
+            crate::DxPlugin,
+        ));
         let context = app
             .world_mut()
             .spawn((
@@ -566,7 +572,13 @@ mod tests {
         let archive = target.join("release/vmux-cli-v9.0.0-aarch64-apple-darwin.tar.gz");
         fs::write(&archive, "previous release").unwrap();
         let mut app = App::new();
-        app.add_plugins((vmux_ecs::OperationPlugin, crate::DxPlugin));
+        app.add_plugins((
+            vmux_ecs::time::TimePlugin,
+            vmux_ecs::OperationPlugin,
+            vmux_job::JobsPlugin,
+            vmux_feature::RegistryPlugin,
+            crate::DxPlugin,
+        ));
         let operation = app
             .world_mut()
             .spawn((

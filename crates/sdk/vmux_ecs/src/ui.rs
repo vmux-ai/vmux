@@ -225,7 +225,7 @@ mod tests {
     #[test]
     fn ui_ipc_event_plugin_enforces_authority_blocking_and_permissions() {
         let mut app = App::new();
-        app.add_plugins(UiIpcEventPlugin::<IncrementEvent>::default())
+        app.add_plugins((UiIpcPlugin, UiIpcEventPlugin::<IncrementEvent>::default()))
             .init_resource::<Received>()
             .init_resource::<ReadyCount>()
             .add_observer(on_increment)
@@ -280,6 +280,7 @@ mod tests {
     fn interleaved_event_types_keep_arrival_order() {
         let mut app = App::new();
         app.add_plugins((
+            UiIpcPlugin,
             UiIpcEventPlugin::<IncrementEvent>::default(),
             UiIpcEventPlugin::<LabelEvent>::default(),
         ))
@@ -321,7 +322,7 @@ mod tests {
     #[test]
     fn earlier_observer_invalidation_drops_later_events_in_same_batch() {
         let mut app = App::new();
-        app.add_plugins(UiIpcEventPlugin::<IncrementEvent>::default())
+        app.add_plugins((UiIpcPlugin, UiIpcEventPlugin::<IncrementEvent>::default()))
             .init_resource::<Received>()
             .init_resource::<ReadyCount>()
             .add_observer(on_increment_block_page)
@@ -359,10 +360,13 @@ mod tests {
     #[test]
     fn tuple_ui_ipc_event_plugin_dispatches_all_listed_events() {
         let mut app = App::new();
-        app.add_plugins(UiIpcEventPlugin::<(IncrementEvent, LabelEvent)>::default())
-            .init_resource::<OrderedLog>()
-            .add_observer(on_increment_log)
-            .add_observer(on_label_log);
+        app.add_plugins((
+            UiIpcPlugin,
+            UiIpcEventPlugin::<(IncrementEvent, LabelEvent)>::default(),
+        ))
+        .init_resource::<OrderedLog>()
+        .add_observer(on_increment_log)
+        .add_observer(on_label_log);
         let page = spawn_page(&mut app, 1, 1, 1);
         app.world_mut().spawn(UiEventPermissions {
             url: "app://tuple",

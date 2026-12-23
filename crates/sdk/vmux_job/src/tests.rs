@@ -98,7 +98,7 @@ impl Fixture {
             BlockingPool::new("unused", 0, 0),
             BlockingPool::new("unused", 0, 0),
         ))
-        .add_plugins(JobPlugin::<WriteProbe>::default());
+        .add_plugins((JobsPlugin, JobPlugin::<WriteProbe>::default()));
         let owner = app.world_mut().spawn_empty().id();
         let (started_tx, started) = mpsc::sync_channel(1);
         let (release, release_rx) = mpsc::sync_channel(1);
@@ -233,7 +233,7 @@ impl Job for OrderedGateJob {
 #[test]
 fn serialize_per_target_policy_admits_one_job_at_a_time_in_fifo_order() {
     let mut app = App::new();
-    app.add_plugins(JobPlugin::<OrderedGateJob>::default());
+    app.add_plugins((JobsPlugin, JobPlugin::<OrderedGateJob>::default()));
     let target = app.world_mut().spawn_empty().id();
     let (started_tx, started_rx) = mpsc::channel();
     let (first_release_tx, first_release_rx) = mpsc::channel();
@@ -510,6 +510,7 @@ impl Job for DoubleJob {
 fn tuple_job_plugin_registers_multiple_job_types() {
     let mut app = App::new();
     app.add_plugins((
+        JobsPlugin,
         JobPlugin::<(AddOneJob, DoubleJob)>::default(),
         JobPlugin::<AddOneJob>::default(),
     ));
@@ -543,7 +544,7 @@ fn inserting_job_request_wakes_job_wake_and_tracks_active_captures() {
     let (release_tx, release_rx) = mpsc::sync_channel(1);
 
     let mut app = App::new();
-    app.add_plugins(JobPlugin::<OrderedGateJob>::default())
+    app.add_plugins((JobsPlugin, JobPlugin::<OrderedGateJob>::default()))
         .insert_resource(JobWake(Waker::from(Arc::new(ChannelWake {
             output: wake_tx,
             source: JobWake(Waker::noop().clone()),

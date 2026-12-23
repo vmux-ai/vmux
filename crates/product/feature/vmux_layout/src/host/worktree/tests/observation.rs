@@ -44,7 +44,12 @@ fn observation_rebinds_managed_tab_to_same_repo_checkout() {
         .to_string_lossy()
         .into_owned();
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::OperationPlugin, WorktreePlugin));
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
+        WorktreePlugin,
+    ));
     let tab = app
         .world_mut()
         .spawn((
@@ -86,8 +91,13 @@ fn observation_rebinds_before_same_frame_consumers() {
         .to_string_lossy()
         .into_owned();
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::OperationPlugin, WorktreePlugin))
-        .init_resource::<CapturedStartupDir>();
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
+        WorktreePlugin,
+    ))
+    .init_resource::<CapturedStartupDir>();
     let tab = app
         .world_mut()
         .spawn(Tab {
@@ -136,7 +146,12 @@ fn observation_rebinds_repeatedly_within_same_repo() {
         .to_string_lossy()
         .into_owned();
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::OperationPlugin, WorktreePlugin));
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
+        WorktreePlugin,
+    ));
     let tab = app
         .world_mut()
         .spawn(Tab {
@@ -168,7 +183,12 @@ fn observation_keeps_same_checkout_directory() {
         .to_string_lossy()
         .into_owned();
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::OperationPlugin, WorktreePlugin));
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
+        WorktreePlugin,
+    ));
     let tab = app
         .world_mut()
         .spawn(Tab {
@@ -199,7 +219,12 @@ fn observation_rebinds_from_main_checkout_to_nested_linked_worktree() {
         .to_string_lossy()
         .into_owned();
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::OperationPlugin, WorktreePlugin));
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
+        WorktreePlugin,
+    ));
     let tab = app
         .world_mut()
         .spawn(Tab {
@@ -230,7 +255,12 @@ fn observation_ignores_unrelated_repo_nested_inside_checkout() {
     git(&nested, &["commit", "-qm", "init"]);
     let original = repo.path().to_string_lossy().into_owned();
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::OperationPlugin, WorktreePlugin));
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
+        WorktreePlugin,
+    ));
     let tab = app
         .world_mut()
         .spawn(Tab {
@@ -269,7 +299,12 @@ fn checkout_observation_revalidates_the_canonical_startup_directory() {
         .to_string_lossy()
         .into_owned();
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::OperationPlugin, WorktreePlugin));
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
+        WorktreePlugin,
+    ));
     let tab = app
         .world_mut()
         .spawn(Tab {
@@ -311,7 +346,12 @@ fn checkout_observation_revalidates_changed_git_common_directory() {
         .to_string_lossy()
         .into_owned();
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::OperationPlugin, WorktreePlugin));
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
+        WorktreePlugin,
+    ));
     let tab = app
         .world_mut()
         .spawn(Tab {
@@ -357,7 +397,12 @@ fn removing_a_tab_retires_its_checkout_observation_before_reuse() {
             .to_string_lossy()
             .into_owned();
         let mut app = App::new();
-        app.add_plugins((vmux_ecs::OperationPlugin, WorktreePlugin));
+        app.add_plugins((
+            vmux_ecs::time::TimePlugin,
+            vmux_ecs::OperationPlugin,
+            vmux_job::JobsPlugin,
+            WorktreePlugin,
+        ));
         let tab = app
             .world_mut()
             .spawn(Tab {
@@ -421,7 +466,12 @@ fn repeated_directory_observations_keep_each_tabs_latest_checkout() {
         .to_string_lossy()
         .into_owned();
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::OperationPlugin, WorktreePlugin));
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
+        WorktreePlugin,
+    ));
     let tab = app
         .world_mut()
         .spawn(Tab {
@@ -493,7 +543,12 @@ fn observation_ignores_non_utf8_checkout_root() {
     git(&observed, &["commit", "-qm", "init"]);
     let original = current.path().to_string_lossy().into_owned();
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::OperationPlugin, WorktreePlugin));
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
+        WorktreePlugin,
+    ));
     let tab = app
         .world_mut()
         .spawn(Tab {
@@ -520,7 +575,12 @@ fn observation_ignores_unrelated_and_invalid_paths() {
     let missing = repo.path().join("missing.txt");
     let original = repo.path().to_string_lossy().into_owned();
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::OperationPlugin, WorktreePlugin));
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
+        WorktreePlugin,
+    ));
     let tab = app
         .world_mut()
         .spawn(Tab {
@@ -550,7 +610,12 @@ fn observation_rebinds_to_different_repo_on_edit() {
         .to_string_lossy()
         .into_owned();
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::OperationPlugin, WorktreePlugin));
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
+        WorktreePlugin,
+    ));
     let tab = app
         .world_mut()
         .spawn(Tab {
@@ -578,7 +643,12 @@ fn observation_rebinds_from_non_git_directory_on_edit() {
         .to_string_lossy()
         .into_owned();
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::OperationPlugin, WorktreePlugin));
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
+        WorktreePlugin,
+    ));
     let tab = app
         .world_mut()
         .spawn(Tab {
@@ -606,7 +676,12 @@ fn observation_keeps_non_git_directory_on_read() {
         .to_string_lossy()
         .into_owned();
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::OperationPlugin, WorktreePlugin));
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
+        WorktreePlugin,
+    ));
     let tab = app
         .world_mut()
         .spawn(Tab {
@@ -635,7 +710,12 @@ fn observation_keeps_missing_current_directory_on_edit() {
     drop(current);
     let observed = init_repo();
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::OperationPlugin, WorktreePlugin));
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
+        WorktreePlugin,
+    ));
     let tab = app
         .world_mut()
         .spawn(Tab {

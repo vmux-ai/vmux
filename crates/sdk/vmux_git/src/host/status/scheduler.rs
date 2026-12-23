@@ -467,7 +467,7 @@ mod tests {
     fn changed_diff_source_schedules_debounce_wake_in_same_frame() {
         let (tx, rx) = mpsc::channel();
         let mut app = App::new();
-        app.add_plugins(super::super::StatusPlugin)
+        app.add_plugins((vmux_ecs::UiIpcPlugin, super::super::StatusPlugin))
             .insert_resource(vmux_ecs::JobWake(Arc::new(TestWake(tx)).into()));
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("sample.rs");

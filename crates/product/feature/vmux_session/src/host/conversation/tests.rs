@@ -10,6 +10,7 @@ impl Started {
     fn open() -> Self {
         let mut app = App::new();
         app.add_plugins((
+            vmux_ecs::UiIpcPlugin,
             crate::host::state::ChatUiStatePlugin,
             ChatConversationPlugin,
         ));

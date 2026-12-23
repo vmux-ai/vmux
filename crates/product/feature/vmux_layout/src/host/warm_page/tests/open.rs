@@ -186,6 +186,7 @@ fn claimed_spare_is_not_opened_again_by_the_hosted_page_handler() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_ecs::UiIpcPlugin,
         PagePlugin,
         PrewarmPagesPlugin,
         HostedPagePlugin,

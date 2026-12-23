@@ -6,6 +6,7 @@ use sdk_core::{Document, DocumentId, DocumentsPlugin, RenameRequest};
 use vmux_app::ecs::{Operation, OperationState, Revision};
 use vmux_app::manifest::{
     CompositionPlugin, FeatureManifest, FeatureManifestSource, FeaturePlugin, Profile, Registry,
+    RegistryPlugin,
 };
 
 struct Notes;
@@ -281,6 +282,7 @@ fn external_manifest_decoding_refuses_malformed_contracts_and_keeps_legacy_sourc
     }
     let mut app = App::new();
     app.add_plugins((
+        RegistryPlugin,
         CompositionPlugin::default(),
         FeaturePlugin::<Storage>::default(),
     ));
@@ -297,6 +299,7 @@ fn external_manifest_decoding_refuses_malformed_contracts_and_keeps_legacy_sourc
 fn external_manifest_registration_cannot_replace_an_existing_feature() {
     let mut app = App::new();
     app.add_plugins((
+        RegistryPlugin,
         CompositionPlugin::default(),
         FeaturePlugin::<Storage>::default(),
     ));

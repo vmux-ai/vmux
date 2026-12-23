@@ -166,6 +166,7 @@ fn layout_surface_delivers_state_through_its_authoritative_channel() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_ecs::UiIpcPlugin,
         vmux_ecs::UiStatePlugin::<crate::state::LayoutUiState>::default(),
     ))
     .init_resource::<DeliveredLayoutStates>()

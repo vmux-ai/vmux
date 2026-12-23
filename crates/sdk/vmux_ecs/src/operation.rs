@@ -25,9 +25,6 @@ pub struct OperationPlugin;
 
 impl Plugin for OperationPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<TimePlugin>() {
-            app.add_plugins(TimePlugin);
-        }
         app.add_plugins(OperationRecoveryPlugin)
             .register_type::<Operation>()
             .register_type::<OperationKind>()
@@ -52,6 +49,13 @@ impl Plugin for OperationPlugin {
                     .chain()
                     .in_set(OperationSet::Finish),
             );
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<TimePlugin>(),
+            "OperationPlugin requires vmux_time::TimePlugin"
+        );
     }
 }
 

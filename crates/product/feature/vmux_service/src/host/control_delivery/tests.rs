@@ -61,7 +61,11 @@ impl Fixture {
         daemon.update();
         let mut sender = App::new();
         sender.insert_resource(ControlDeliveryTarget::for_binary(socket.clone(), &binary).unwrap());
-        sender.add_plugins((vmux_feature::FeaturePlugin, ControlDeliveryPlugin));
+        sender.add_plugins((
+            vmux_job::JobsPlugin,
+            vmux_feature::FeaturePlugin,
+            ControlDeliveryPlugin,
+        ));
         let provider = sender
             .world_mut()
             .spawn((

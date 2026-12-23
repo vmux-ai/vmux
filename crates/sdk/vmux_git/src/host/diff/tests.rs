@@ -63,7 +63,11 @@ impl BranchReads {
             "feature".to_string(),
         );
         let mut app = App::new();
-        app.add_plugins((vmux_ecs::UiStatePlugin::<GitUiState>::default(), DiffPlugin));
+        app.add_plugins((
+            vmux_ecs::UiIpcPlugin,
+            vmux_ecs::UiStatePlugin::<GitUiState>::default(),
+            DiffPlugin,
+        ));
         let page = app
             .world_mut()
             .spawn((

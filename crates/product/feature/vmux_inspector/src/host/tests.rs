@@ -39,6 +39,9 @@ fn build_inspector_app() -> App {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_feature::RegistryPlugin,
         vmux_ecs::PrimitivesPlugin,
         vmux_ecs::OperationPlugin,
         JobsPlugin,
@@ -640,6 +643,10 @@ fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_dist
     app.init_resource::<SeenCaptureIds>()
         .add_plugins((
             bevy_app::TaskPoolPlugin::default(),
+            vmux_ecs::time::TimePlugin,
+            vmux_ecs::OperationPlugin,
+            JobsPlugin,
+            vmux_feature::RegistryPlugin,
             InspectProbePlugin,
             super::service_bridge::ServiceInspectPlugin,
             super::socket_bridge::SocketInspectPlugin,

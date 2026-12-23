@@ -65,7 +65,7 @@ impl CommitSelectionFixture {
         let path = "/tmp/commit-selection";
         let request = GitRepositoryRequest::at(path);
         let mut app = App::new();
-        app.add_plugins(ControllerPlugin);
+        app.add_plugins((vmux_ecs::UiIpcPlugin, ControllerPlugin));
         let page = app
             .world_mut()
             .spawn((
@@ -265,7 +265,7 @@ fn repository_operations_are_disabled_during_revalidation() {
 #[test]
 fn browsing_branch_collections_preserves_the_selected_reference() {
     let mut app = App::new();
-    app.add_plugins(SelectionPlugin);
+    app.add_plugins((vmux_ecs::UiIpcPlugin, SelectionPlugin));
     let page = app
         .world_mut()
         .spawn(GitPageControllerState {
@@ -300,7 +300,7 @@ fn browsing_branch_collections_preserves_the_selected_reference() {
 #[test]
 fn selecting_a_local_branch_only_changes_the_viewed_reference() {
     let mut app = App::new();
-    app.add_plugins(SelectionPlugin);
+    app.add_plugins((vmux_ecs::UiIpcPlugin, SelectionPlugin));
     let page = app
         .world_mut()
         .spawn((
@@ -409,7 +409,7 @@ fn repository_summary_preserves_url_commit_until_catalog_loads() {
 #[test]
 fn remote_checkout_eligibility_reuses_tracking_branch_or_creates_missing_branch() {
     let mut app = App::new();
-    app.add_plugins(ControllerPlugin);
+    app.add_plugins((vmux_ecs::UiIpcPlugin, ControllerPlugin));
     let repository = GitRepositorySnapshot {
         path: "/tmp/repo".to_string(),
         repo_root: "/tmp/repo".to_string(),

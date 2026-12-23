@@ -32,9 +32,6 @@ pub struct HostedPagePlugin;
 
 impl Plugin for HostedPagePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<PagePlugin>() {
-            app.add_plugins(PagePlugin);
-        }
         app.add_plugins((PageSlotPlugin, HandoffPlugin))
             .add_message::<PageOpenRequest>()
             .add_observer(cancel)
@@ -49,6 +46,13 @@ impl Plugin for HostedPagePlugin {
             )
             .add_systems(Update, open_traversed_history.in_set(HostHistorySet::Apply))
             .add_systems(Update, record_history.in_set(HostHistorySet::Record));
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<PagePlugin>(),
+            "HostedPagePlugin requires vmux_ecs::page::PagePlugin"
+        );
     }
 }
 

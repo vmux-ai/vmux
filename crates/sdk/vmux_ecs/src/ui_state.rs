@@ -50,14 +50,18 @@ impl<S> UiStatePlugin<S> {
 
 impl<S: UiStateSet> Plugin for UiStatePlugin<S> {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<UiIpcPlugin>() {
-            app.add_plugins(UiIpcPlugin);
-        }
         let mut registrar = StateAppRegistrar {
             app,
             post_update: self.post_update,
         };
         S::register_all(&mut registrar);
+    }
+
+    fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<UiIpcPlugin>(),
+            "UiStatePlugin requires vmux_ecs::UiIpcPlugin"
+        );
     }
 
     fn is_unique(&self) -> bool {

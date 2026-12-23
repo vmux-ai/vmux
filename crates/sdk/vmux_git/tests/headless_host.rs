@@ -44,9 +44,15 @@ fn headless_git_host_provisions_watches_and_diffs_without_ui() {
     let repo_dir = temp.path().join("sample-repo");
 
     let mut app = App::new();
-    app.add_plugins(GitHostPlugin)
-        .init_resource::<ProvisionOutcomes>()
-        .add_systems(bevy_app::Update, collect_outcomes);
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_feature::RegistryPlugin,
+        vmux_job::JobsPlugin,
+        GitHostPlugin,
+    ))
+    .init_resource::<ProvisionOutcomes>()
+    .add_systems(bevy_app::Update, collect_outcomes);
     app.finish();
     app.cleanup();
     app.update();

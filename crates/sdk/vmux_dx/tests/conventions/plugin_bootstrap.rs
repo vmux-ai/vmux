@@ -2,7 +2,6 @@ use quote::ToTokens;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 use syn::parse::Parser;
 use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
@@ -19,13 +18,8 @@ const PLUGIN_BOOTSTRAP_BASELINE_REL_PATH: &str =
 #[test]
 fn plugins_do_not_add_self_bootstrapping_is_plugin_added_guards() {
     let root = Workspace::current().0;
-    let baseline_path = root.join(PLUGIN_BOOTSTRAP_BASELINE_REL_PATH);
-    let baseline_text = fs::read_to_string(&baseline_path)
-        .expect("crates/sdk/vmux_dx/tests/conventions/plugin_bootstrap.baseline must exist");
-    let baseline = parse_baseline(&baseline_text).expect("valid plugin_bootstrap.baseline");
-
     let current = collect_workspace_bootstrap_sites(&root);
-    let violations = evaluate_bootstrap_sites(&current, &baseline);
+    let violations = evaluate_bootstrap_sites(&current, &BTreeSet::new());
 
     assert!(
         violations.is_empty(),
@@ -35,22 +29,13 @@ fn plugins_do_not_add_self_bootstrapping_is_plugin_added_guards() {
 }
 
 #[test]
-fn plugin_bootstrap_baseline_is_sorted_valid_and_never_grows() {
+fn plugin_bootstrap_baseline_is_permanently_retired() {
     let root = Workspace::current().0;
     let baseline_path = root.join(PLUGIN_BOOTSTRAP_BASELINE_REL_PATH);
-    let current_text = fs::read_to_string(&baseline_path)
-        .expect("crates/sdk/vmux_dx/tests/conventions/plugin_bootstrap.baseline must exist");
-    let current = parse_baseline(&current_text).expect("valid plugin_bootstrap.baseline");
-
-    if let Some(base_text) = load_base_file(&root, PLUGIN_BOOTSTRAP_BASELINE_REL_PATH) {
-        let base = parse_baseline(&base_text).expect("valid base plugin_bootstrap.baseline");
-        let added = evaluate_baseline_growth(&current, &base);
-        assert!(
-            added.is_empty(),
-            "plugin_bootstrap.baseline is frozen and may only shrink; remove newly added entries:\n{}",
-            added.join("\n")
-        );
-    }
+    assert!(
+        !baseline_path.exists(),
+        "plugin_bootstrap debt is permanently retired; do not restore {PLUGIN_BOOTSTRAP_BASELINE_REL_PATH}"
+    );
 }
 
 #[test]
@@ -524,32 +509,6 @@ fn parse_baseline(content: &str) -> Result<BTreeSet<String>, String> {
         entries.insert(line.to_string());
     }
     Ok(entries)
-}
-
-fn load_base_file(root: &Path, rel: &str) -> Option<String> {
-    let base_ref = resolve_base_ref(root);
-    let output = Command::new("git")
-        .args(["show", &format!("{base_ref}:{rel}")])
-        .current_dir(root)
-        .output()
-        .ok()?;
-    if output.status.success() {
-        return String::from_utf8(output.stdout).ok();
-    }
-    None
-}
-
-fn resolve_base_ref(root: &Path) -> String {
-    Command::new("git")
-        .args(["merge-base", "origin/main", "HEAD"])
-        .current_dir(root)
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .and_then(|out| String::from_utf8(out.stdout).ok())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| String::from("origin/main"))
 }
 
 fn normalize_tokens(tokens: &impl ToTokens) -> String {

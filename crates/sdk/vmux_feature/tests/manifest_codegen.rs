@@ -103,7 +103,10 @@ fn generated_cli_components_parse_typed_arguments_and_register_per_app() {
 
     let mut feature_app = App::new();
     feature_app
-        .add_plugins(FeaturePlugin::<CodegenFeature>::default())
+        .add_plugins((
+            vmux_feature::RegistryPlugin,
+            FeaturePlugin::<CodegenFeature>::default(),
+        ))
         .register_cli_command::<cli_commands::SampleBookmarkList>();
     let feature_registered: Vec<&'static str> = feature_app
         .world_mut()

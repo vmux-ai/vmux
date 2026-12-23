@@ -297,7 +297,12 @@ impl Fixture {
 
     fn with_schema(server: &Server, schema: u32) -> Self {
         let mut app = App::new();
-        app.add_plugins((crate::FeaturePlugin, FeatureHostPlugin));
+        app.add_plugins((
+            vmux_ecs::UiIpcPlugin,
+            vmux_job::JobsPlugin,
+            crate::FeaturePlugin,
+            FeatureHostPlugin,
+        ));
         let endpoint = Endpoint::new(
             &server.url,
             "development",
@@ -410,9 +415,10 @@ fn changed_credentials_and_namespace_reject_a_late_administration_response() {
 fn inspector_includes_published_and_declared_flags_without_staging_defaults() {
     let server = Server::new();
     let mut fixture = Fixture::new(&server);
-    fixture
-        .app
-        .add_plugins(crate::manifest::FeaturePlugin::<DeclaredFeature>::default());
+    fixture.app.add_plugins((
+        crate::RegistryPlugin,
+        crate::manifest::FeaturePlugin::<DeclaredFeature>::default(),
+    ));
     let source = fixture
         .app
         .world_mut()
@@ -760,7 +766,12 @@ fn an_audit_completion_cannot_cross_a_replaced_credential_source() {
 #[test]
 fn the_assignments_navigation_intent_selects_its_page_surface() {
     let mut app = App::new();
-    app.add_plugins((crate::FeaturePlugin, FeatureHostPlugin));
+    app.add_plugins((
+        vmux_ecs::UiIpcPlugin,
+        vmux_job::JobsPlugin,
+        crate::FeaturePlugin,
+        FeatureHostPlugin,
+    ));
     let page = app.world_mut().spawn(Selection::default()).id();
     app.world_mut().trigger(UiEvent {
         page,

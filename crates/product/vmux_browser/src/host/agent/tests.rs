@@ -26,7 +26,10 @@ impl ModalFixture {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
+            vmux_ecs::time::TimePlugin,
             vmux_ecs::PrimitivesPlugin,
+            vmux_ecs::UiIpcPlugin,
+            vmux_ecs::agent::AgentRequestDispatchPlugin,
             vmux_ecs::UiStatePlugin::<vmux_layout::state::LayoutUiState>::with_post_update_flush(),
             BrowserOpenPlugin,
         ))
@@ -437,16 +440,22 @@ fn account_pages_preserve_the_source_and_choose_layout_from_logical_width() {
         (600.0, 1.0, false),
     ] {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, vmux_ecs::PrimitivesPlugin))
-            .add_plugins(vmux_ecs::UiStatePlugin::<
-                vmux_layout::state::LayoutUiState,
-            >::with_post_update_flush())
-            .add_plugins(BrowserOpenPlugin)
-            .insert_non_send(bevy_cef::prelude::Browsers::default())
-            .add_message::<AgentRequestMessage<AgentOpenBrowser>>()
-            .add_message::<AgentCommandResponse>()
-            .add_message::<OpenBesideRequest>()
-            .add_message::<PageOpenRequest>();
+        app.add_plugins((
+            MinimalPlugins,
+            vmux_ecs::time::TimePlugin,
+            vmux_ecs::PrimitivesPlugin,
+            vmux_ecs::UiIpcPlugin,
+            vmux_ecs::agent::AgentRequestDispatchPlugin,
+        ))
+        .add_plugins(
+            vmux_ecs::UiStatePlugin::<vmux_layout::state::LayoutUiState>::with_post_update_flush(),
+        )
+        .add_plugins(BrowserOpenPlugin)
+        .insert_non_send(bevy_cef::prelude::Browsers::default())
+        .add_message::<AgentRequestMessage<AgentOpenBrowser>>()
+        .add_message::<AgentCommandResponse>()
+        .add_message::<OpenBesideRequest>()
+        .add_message::<PageOpenRequest>();
         let pane = app
             .world_mut()
             .spawn(ComputedNode {

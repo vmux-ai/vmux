@@ -593,7 +593,9 @@ fn edit_file_touch_rebinds_tab_in_same_frame() {
         (
             bevy_app::TaskPoolPlugin::default(),
             bevy_time::TimePlugin,
+            vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
+            vmux_job::JobsPlugin,
         ),
         vmux_layout::worktree::WorktreePlugin,
         LayoutContractPlugin,

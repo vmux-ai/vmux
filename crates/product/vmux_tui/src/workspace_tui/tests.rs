@@ -43,7 +43,12 @@ fn editor_tui_edits_buffer_in_insert_mode_and_saves_to_disk() {
     std::fs::write(&file_path, "fn main() {}\n").unwrap();
 
     let mut app = App::new();
-    app.add_plugins(TuiPlugin::headless(100, 28));
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_feature::RegistryPlugin,
+        vmux_job::JobsPlugin,
+        TuiPlugin::headless(100, 28),
+    ));
     let page = PageLaunch::for_test(EDITOR_PAGE_URL, None, false)
         .configure(&mut app)
         .expect("editor page");
@@ -85,7 +90,12 @@ fn editor_tui_normalizes_absolute_file_path_syncs_selection_and_hides_sidebar() 
     std::fs::write(&router_path, "pub fn route() {}\n").unwrap();
 
     let mut app = App::new();
-    app.add_plugins(TuiPlugin::headless(100, 28));
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_feature::RegistryPlugin,
+        vmux_job::JobsPlugin,
+        TuiPlugin::headless(100, 28),
+    ));
     let page = PageLaunch::for_test(EDITOR_PAGE_URL, None, false)
         .configure(&mut app)
         .expect("editor page");
@@ -148,7 +158,12 @@ fn knowledge_tasks_workflows_and_containers_pages_mount_and_render() {
     .unwrap();
 
     let mut k_app = App::new();
-    k_app.add_plugins(TuiPlugin::headless(100, 28));
+    k_app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_feature::RegistryPlugin,
+        vmux_job::JobsPlugin,
+        TuiPlugin::headless(100, 28),
+    ));
     let k_page = PageLaunch::for_test(KNOWLEDGE_PAGE_URL, None, false)
         .configure(&mut k_app)
         .expect("knowledge");
@@ -168,7 +183,12 @@ fn knowledge_tasks_workflows_and_containers_pages_mount_and_render() {
     assert!(k_text.contains("Ship TUI pages."), "{k_text}");
 
     let mut t_app = App::new();
-    t_app.add_plugins(TuiPlugin::headless(100, 28));
+    t_app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_feature::RegistryPlugin,
+        vmux_job::JobsPlugin,
+        TuiPlugin::headless(100, 28),
+    ));
     let t_page = PageLaunch::for_test(TASKS_PAGE_URL, None, false)
         .configure(&mut t_app)
         .expect("tasks");
@@ -192,7 +212,12 @@ fn knowledge_tasks_workflows_and_containers_pages_mount_and_render() {
     );
 
     let mut w_app = App::new();
-    w_app.add_plugins(TuiPlugin::headless(100, 28));
+    w_app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_feature::RegistryPlugin,
+        vmux_job::JobsPlugin,
+        TuiPlugin::headless(100, 28),
+    ));
     let w_page = PageLaunch::for_test(WORKFLOWS_PAGE_URL, None, false)
         .configure(&mut w_app)
         .expect("workflows");
@@ -210,7 +235,12 @@ fn knowledge_tasks_workflows_and_containers_pages_mount_and_render() {
     assert!(rendered_text(&mut w_app).contains("CI"));
 
     let mut c_app = App::new();
-    c_app.add_plugins(TuiPlugin::headless(100, 28));
+    c_app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_feature::RegistryPlugin,
+        vmux_job::JobsPlugin,
+        TuiPlugin::headless(100, 28),
+    ));
     PageLaunch::for_test(CONTAINERS_PAGE_URL, None, false)
         .configure(&mut c_app)
         .expect("containers");

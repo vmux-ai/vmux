@@ -447,8 +447,12 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().to_path_buf();
         let mut app = App::new();
-        app.add_plugins((KnowledgeGraphPlugin, KnowledgeAgentPlugin))
-            .add_message::<vmux_layout::OpenBesideRequest>();
+        app.add_plugins((
+            vmux_ecs::agent::AgentRequestDispatchPlugin,
+            KnowledgeGraphPlugin,
+            KnowledgeAgentPlugin,
+        ))
+        .add_message::<vmux_layout::OpenBesideRequest>();
         let owner = app
             .world_mut()
             .spawn((KnowledgeIndex::default(), LiveKnowledge))

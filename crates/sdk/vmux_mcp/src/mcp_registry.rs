@@ -112,6 +112,7 @@ mod tests {
             let mut app = App::new();
             app.add_plugins((
                 bevy_app::TaskPoolPlugin::default(),
+                vmux_job::JobsPlugin,
                 vmux_tool::io::ObservationIoPlugin,
                 McpRegistryPlugin,
             ));
@@ -260,6 +261,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
+            vmux_job::JobsPlugin,
             McpRegistryPlugin,
             vmux_tool::ToolRuntimePlugin,
         ));

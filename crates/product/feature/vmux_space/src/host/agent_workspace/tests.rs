@@ -59,7 +59,9 @@ impl WorkspaceFixture {
             (
                 bevy_app::TaskPoolPlugin::default(),
                 bevy_time::TimePlugin,
+                vmux_ecs::time::TimePlugin,
                 vmux_ecs::OperationPlugin,
+                vmux_layout::worktree::JobsPlugin,
             ),
             vmux_ecs::agent::AgentRequestDispatchPlugin,
             vmux_layout::worktree::CheckoutPlugin,

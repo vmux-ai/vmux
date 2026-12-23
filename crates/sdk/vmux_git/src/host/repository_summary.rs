@@ -273,7 +273,7 @@ mod tests {
     impl SummaryPages {
         fn new() -> Self {
             let mut app = App::new();
-            app.add_plugins((TimePlugin, SummaryPlugin))
+            app.add_plugins((TimePlugin, vmux_ecs::UiIpcPlugin, SummaryPlugin))
                 .add_observer(Self::deliver);
             app.world_mut().spawn(vmux_api::UiEventPermissions {
                 url: "vmux://projects/",

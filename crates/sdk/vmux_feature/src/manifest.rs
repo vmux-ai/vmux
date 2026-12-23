@@ -22,9 +22,7 @@ pub use crate::composition::{CompositionPlugin, Profile};
 pub use crate::hosting;
 pub use crate::metadata::{Dependency, Lifecycle, Metadata};
 #[cfg(feature = "ecs")]
-pub use crate::registry::Registry;
-#[cfg(feature = "ecs")]
-use crate::registry::RegistryPlugin;
+pub use crate::registry::{Registry, RegistryPlugin};
 pub use declarations::{
     AgentWorkflow, Command, CommandBarEntry, CommandMcp, CommandToolbar, DemoCategory,
     DemoChapterManifest, DemoManifest, McpServer, PaneContext, PaneToolAction,
@@ -369,9 +367,6 @@ impl<M: FeatureManifestSource> Plugin for FeaturePlugin<M> {
             !app.world().contains_resource::<Registry>(),
             "feature registry is frozen"
         );
-        if !app.is_plugin_added::<RegistryPlugin>() {
-            app.add_plugins(RegistryPlugin);
-        }
         let mut sources = app
             .world_mut()
             .query_filtered::<Entity, With<FeatureManifestOwner<M>>>();
@@ -399,6 +394,10 @@ impl<M: FeatureManifestSource> Plugin for FeaturePlugin<M> {
     }
 
     fn finish(&self, app: &mut App) {
+        assert!(
+            app.is_plugin_added::<RegistryPlugin>(),
+            "FeaturePlugin requires vmux_feature::RegistryPlugin"
+        );
         let mut manifests = app
             .world_mut()
             .query_filtered::<&FeatureManifest, With<FeatureManifestOwner<M>>>();
@@ -561,7 +560,7 @@ mod tests {
     #[test]
     fn one_feature_entity_owns_all_parsed_sections() {
         let mut app = App::new();
-        app.add_plugins(FeaturePlugin::<Feature>::default());
+        app.add_plugins((RegistryPlugin, FeaturePlugin::<Feature>::default()));
         app.update();
 
         let manifests = app
@@ -599,6 +598,7 @@ mod tests {
     fn identical_sources_for_distinct_features_create_distinct_entities() {
         let mut app = App::new();
         app.add_plugins((
+            RegistryPlugin,
             FeaturePlugin::<Feature>::default(),
             FeaturePlugin::<OtherFeature>::default(),
         ));
@@ -617,6 +617,7 @@ mod tests {
     fn repeated_feature_registration_reuses_the_source_entity() {
         let mut app = App::new();
         app.add_plugins((
+            RegistryPlugin,
             FeaturePlugin::<Feature>::default(),
             FeaturePlugin::<Feature>::default(),
         ));

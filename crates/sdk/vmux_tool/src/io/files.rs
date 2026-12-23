@@ -242,6 +242,7 @@ mod tests {
             let mut app = App::new();
             app.add_plugins((
                 bevy::app::TaskPoolPlugin::default(),
+                vmux_job::JobsPlugin,
                 crate::io::ObservationIoPlugin,
             ));
             Self {

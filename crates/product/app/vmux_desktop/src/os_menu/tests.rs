@@ -41,6 +41,9 @@ fn root_menu_titles_use_requested_locale() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_app::VmuxEcsPlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
         MenuPlugin,
         NativeMenuPlugin,
         CommandPlugin,
@@ -95,6 +98,9 @@ fn os_menu_applies_custom_ftl_overrides_from_resolved_locale() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_app::VmuxEcsPlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
         MenuPlugin,
         NativeMenuPlugin,
         CommandPlugin,
@@ -121,6 +127,9 @@ fn command_menu_selection_emits_command_invocation() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_app::VmuxEcsPlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
         MenuPlugin,
         NativeMenuPlugin,
         CommandPlugin,
@@ -168,6 +177,9 @@ fn startup_menu_bar_routes_command_events_and_wakes_job_wake() {
     let wakes = Arc::new(WakeCount(AtomicUsize::new(0)));
     app.add_plugins((
         MinimalPlugins,
+        vmux_app::VmuxEcsPlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
         MenuPlugin,
         NativeMenuPlugin,
         CommandPlugin,
@@ -208,6 +220,9 @@ fn close_menu_selection_emits_hide_windows_request() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_app::VmuxEcsPlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
         MenuPlugin,
         NativeMenuPlugin,
         CommandPlugin,
@@ -233,6 +248,9 @@ fn quit_menu_selection_emits_quit_request() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_app::VmuxEcsPlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
         MenuPlugin,
         NativeMenuPlugin,
         CommandPlugin,
@@ -257,6 +275,9 @@ fn unsuppressed_window_close_hides_window() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_app::VmuxEcsPlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
         MenuPlugin,
         NativeMenuPlugin,
         CommandPlugin,
@@ -282,6 +303,9 @@ fn window_close_request_after_stack_close_command_is_suppressed() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_app::VmuxEcsPlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
         MenuPlugin,
         NativeMenuPlugin,
         CommandPlugin,
@@ -309,6 +333,9 @@ fn window_close_request_after_tab_close_is_suppressed() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_app::VmuxEcsPlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
         MenuPlugin,
         NativeMenuPlugin,
         CommandPlugin,
@@ -334,6 +361,9 @@ fn window_close_request_after_hosted_page_open_is_suppressed() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_app::VmuxEcsPlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
         MenuPlugin,
         NativeMenuPlugin,
         CommandPlugin,
@@ -361,6 +391,9 @@ fn delayed_window_close_request_after_hosted_page_open_is_suppressed() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_app::VmuxEcsPlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
         MenuPlugin,
         NativeMenuPlugin,
         CommandPlugin,
@@ -391,6 +424,9 @@ fn close_menu_item_disabled_when_all_windows_hidden() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_app::VmuxEcsPlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
         MenuPlugin,
         NativeMenuPlugin,
         CommandPlugin,
@@ -434,6 +470,9 @@ fn closing_last_desktop_window_emits_hide_all_windows_and_ignores_tui_windows() 
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_app::VmuxEcsPlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
         MenuPlugin,
         NativeMenuPlugin,
         CommandPlugin,
@@ -473,6 +512,9 @@ fn closing_one_of_two_desktop_windows_requests_close_without_hiding_all() {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_app::VmuxEcsPlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
         MenuPlugin,
         NativeMenuPlugin,
         CommandPlugin,
@@ -519,6 +561,9 @@ fn quit_menu_selection_reaches_app_exit_in_the_same_frame_with_settings_flush() 
         .add_message::<vmux_input::PointerUpdated>()
         .add_plugins((
             MinimalPlugins,
+            vmux_app::VmuxEcsPlugin,
+            vmux_ecs::UiIpcPlugin,
+            vmux_ecs::agent::AgentRequestDispatchPlugin,
             vmux_ecs::TokioRuntimePlugin::default(),
             vmux_setting::SettingsRuntimePlugin,
             MenuPlugin,

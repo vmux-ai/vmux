@@ -16,6 +16,9 @@ impl ShortcutFixture {
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
             vmux_ecs::time::TimePlugin,
+            vmux_ecs::UiIpcPlugin,
+            vmux_ecs::agent::AgentRequestDispatchPlugin,
+            vmux_feature::RegistryPlugin,
             CommandPlugin,
             PaneCommandPlugin,
             TabCommandPlugin,

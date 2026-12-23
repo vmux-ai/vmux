@@ -20,6 +20,9 @@ fn build_app() -> App {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_feature::RegistryPlugin,
         vmux_ecs::PrimitivesPlugin,
         vmux_command::CommandPlugin,
         crate::command::CommandPlugin,

@@ -15,7 +15,9 @@ use vmux_ecs::{EntityTarget, OperationTarget, UiEvent, UiPageReady};
 fn connector_links_open_in_app_and_queue_external_opening_only_on_request() {
     let mut app = App::new();
     app.add_plugins((
+        vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
         vmux_tool::io::ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::McpConnectionPlugin,
@@ -76,7 +78,9 @@ fn connector_links_open_in_app_and_queue_external_opening_only_on_request() {
 fn connector_links_reject_unpublished_urls_and_non_https_schemes() {
     let mut app = App::new();
     app.add_plugins((
+        vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
         vmux_tool::io::ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::McpConnectionPlugin,
@@ -109,7 +113,9 @@ fn connector_links_reject_unpublished_urls_and_non_https_schemes() {
 fn sign_in_progress_opens_from_its_setup_page_and_keeps_the_verification_code() {
     let mut app = App::new();
     app.add_plugins((
+        vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
         vmux_tool::io::ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::McpConnectionPlugin,
@@ -169,7 +175,9 @@ fn leaving_a_setup_page_cancels_polling_without_removing_its_account() {
     ] {
         let mut app = App::new();
         app.add_plugins((
+            vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
+            vmux_job::JobsPlugin,
             vmux_tool::io::ObservationIoPlugin,
             crate::McpRegistryPlugin,
             super::McpConnectionPlugin,
@@ -225,7 +233,9 @@ fn closing_setup_reports_cancellation_even_before_sign_in_starts() {
         let received = recorded.clone();
         let mut app = App::new();
         app.add_plugins((
+            vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
+            vmux_job::JobsPlugin,
             vmux_tool::io::ObservationIoPlugin,
             crate::McpRegistryPlugin,
             super::McpConnectionPlugin,
@@ -336,7 +346,9 @@ fn cancelling_device_sign_in_interrupts_the_polling_wait() {
 fn snapshot_requests_are_retained_before_the_browser_is_ready() {
     let mut app = App::new();
     app.add_plugins((
+        vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
         vmux_tool::io::ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::McpConnectionPlugin,
@@ -357,7 +369,9 @@ fn snapshot_requests_are_retained_before_the_browser_is_ready() {
 fn only_connector_pages_load_account_connections_on_page_ready() {
     let mut app = App::new();
     app.add_plugins((
+        vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
         vmux_tool::io::ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::McpConnectionPlugin,
@@ -443,7 +457,9 @@ fn admission_uses_shared_server_facts_and_refuses_foreign_or_unreadable_slots() 
     ] {
         let mut app = App::new();
         app.add_plugins((
+            vmux_ecs::time::TimePlugin,
             vmux_ecs::OperationPlugin,
+            vmux_job::JobsPlugin,
             vmux_tool::io::ObservationIoPlugin,
             crate::McpRegistryPlugin,
             super::McpConnectionPlugin,
@@ -534,7 +550,9 @@ fn admission_uses_shared_server_facts_and_refuses_foreign_or_unreadable_slots() 
 fn one_server_binding_refuses_a_second_page_admission() {
     let mut app = App::new();
     app.add_plugins((
+        vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
         vmux_tool::io::ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::McpConnectionPlugin,
@@ -629,7 +647,9 @@ fn cancelling_detaches_old_operation_and_reports_cancellation_once() {
     let received = recorded.clone();
     let mut app = App::new();
     app.add_plugins((
+        vmux_ecs::time::TimePlugin,
         vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
         vmux_tool::io::ObservationIoPlugin,
         crate::McpRegistryPlugin,
         super::McpConnectionPlugin,

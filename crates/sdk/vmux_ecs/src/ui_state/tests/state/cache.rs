@@ -25,7 +25,7 @@ fn fragment_changes_keep_the_retained_page_snapshot() {
 #[test]
 fn cold_file_navigation_keeps_the_old_document_until_content_and_preserves_the_editor_theme() {
     let mut app = App::new();
-    app.add_plugins(UiStatePlugin::<FileUiState>::default())
+    app.add_plugins((UiIpcPlugin, UiStatePlugin::<FileUiState>::default()))
         .init_resource::<Emitted>()
         .add_observer(record_file);
     let entity = app
@@ -124,11 +124,14 @@ fn present_snapshot(emitted: Res<SnapshotEmitted>, mut presented: ResMut<Present
 #[test]
 fn early_state_flush_delivers_before_presentation_in_the_same_frame() {
     let mut app = App::new();
-    app.add_plugins(UiStatePlugin::<SnapshotState>::with_post_update_flush())
-        .init_resource::<SnapshotEmitted>()
-        .init_resource::<PresentedValue>()
-        .add_observer(record_snapshot)
-        .add_systems(PostUpdate, present_snapshot.after(UiStateFlushSet));
+    app.add_plugins((
+        UiIpcPlugin,
+        UiStatePlugin::<SnapshotState>::with_post_update_flush(),
+    ))
+    .init_resource::<SnapshotEmitted>()
+    .init_resource::<PresentedValue>()
+    .add_observer(record_snapshot)
+    .add_systems(PostUpdate, present_snapshot.after(UiStateFlushSet));
     let entity = app
         .world_mut()
         .spawn(UiState::<SnapshotState>::default())
@@ -147,7 +150,7 @@ fn early_state_flush_delivers_before_presentation_in_the_same_frame() {
 #[test]
 fn same_frame_updates_emit_one_snapshot() {
     let mut app = App::new();
-    app.add_plugins(UiStatePlugin::<FileUiState>::default())
+    app.add_plugins((UiIpcPlugin, UiStatePlugin::<FileUiState>::default()))
         .init_resource::<Emitted>()
         .add_observer(record_file);
     let entity = app
@@ -177,7 +180,7 @@ fn same_frame_updates_emit_one_snapshot() {
 #[test]
 fn snapshot_updates_retry_and_replay_the_latest_value() {
     let mut app = App::new();
-    app.add_plugins(UiStatePlugin::<SnapshotState>::default())
+    app.add_plugins((UiIpcPlugin, UiStatePlugin::<SnapshotState>::default()))
         .init_resource::<SnapshotEmitted>()
         .add_observer(record_snapshot);
     let entity = app
@@ -210,7 +213,7 @@ fn snapshot_updates_retry_and_replay_the_latest_value() {
 #[test]
 fn activation_does_not_replay_an_already_synced_snapshot() {
     let mut app = App::new();
-    app.add_plugins(UiStatePlugin::<SnapshotState>::default())
+    app.add_plugins((UiIpcPlugin, UiStatePlugin::<SnapshotState>::default()))
         .init_resource::<SnapshotEmitted>()
         .add_observer(record_snapshot);
     let entity = app.world_mut().spawn_empty().id();
@@ -233,7 +236,7 @@ fn activation_does_not_replay_an_already_synced_snapshot() {
 #[test]
 fn a_reopened_route_receives_its_cached_snapshot() {
     let mut app = App::new();
-    app.add_plugins(UiStatePlugin::<SnapshotState>::default())
+    app.add_plugins((UiIpcPlugin, UiStatePlugin::<SnapshotState>::default()))
         .init_resource::<SnapshotEmitted>()
         .add_observer(record_snapshot);
     let first = app
@@ -271,7 +274,7 @@ fn a_reopened_route_receives_its_cached_snapshot() {
 #[test]
 fn closing_before_emit_caches_pending_updates() {
     let mut app = App::new();
-    app.add_plugins(UiStatePlugin::<SnapshotState>::default())
+    app.add_plugins((UiIpcPlugin, UiStatePlugin::<SnapshotState>::default()))
         .init_resource::<SnapshotEmitted>()
         .add_observer(record_snapshot);
     let first = app
@@ -309,7 +312,7 @@ fn closing_before_emit_caches_pending_updates() {
 #[test]
 fn transition_keeps_synced_state_across_activation() {
     let mut app = App::new();
-    app.add_plugins(UiStatePlugin::<SnapshotState>::default())
+    app.add_plugins((UiIpcPlugin, UiStatePlugin::<SnapshotState>::default()))
         .init_resource::<SnapshotEmitted>()
         .add_observer(record_snapshot);
     let entity = app.world_mut().spawn(crate::PageTransition).id();
@@ -338,7 +341,7 @@ fn transition_keeps_synced_state_across_activation() {
 #[test]
 fn blocked_page_retries_its_latest_snapshot_after_restore() {
     let mut app = App::new();
-    app.add_plugins(UiStatePlugin::<SnapshotState>::default())
+    app.add_plugins((UiIpcPlugin, UiStatePlugin::<SnapshotState>::default()))
         .init_resource::<SnapshotEmitted>()
         .add_observer(record_snapshot);
     let entity = app.world_mut().spawn(UiIpcBlocked).id();

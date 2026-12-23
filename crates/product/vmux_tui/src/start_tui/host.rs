@@ -496,11 +496,14 @@ mod tests {
     #[test]
     fn project_updates_when_service_connection_changes() {
         let mut app = App::new();
-        app.add_plugins(vmux_ecs::UiPlugin::<StartTuiUiState, ()>::default())
-            .add_observer(|trigger: On<vmux_ecs::ui::UiEmitEvent>| {
-                trigger.event().receipt.mark_delivered();
-            })
-            .add_systems(Update, project);
+        app.add_plugins((
+            vmux_ecs::UiIpcPlugin,
+            vmux_ecs::UiPlugin::<StartTuiUiState, ()>::default(),
+        ))
+        .add_observer(|trigger: On<vmux_ecs::ui::UiEmitEvent>| {
+            trigger.event().receipt.mark_delivered();
+        })
+        .add_systems(Update, project);
         app.world_mut().spawn(vmux_api::UiEventPermissions {
             url: super::super::START_PAGE_URL,
             owns_subtree: true,
@@ -560,9 +563,12 @@ mod tests {
     #[test]
     fn service_disconnect_clears_inflight_state_and_stops_animation() {
         let mut app = App::new();
-        app.add_plugins(vmux_ecs::UiPlugin::<StartTuiUiState, ()>::default())
-            .init_resource::<TuiAnimationActive>()
-            .add_systems(Update, project);
+        app.add_plugins((
+            vmux_ecs::UiIpcPlugin,
+            vmux_ecs::UiPlugin::<StartTuiUiState, ()>::default(),
+        ))
+        .init_resource::<TuiAnimationActive>()
+        .add_systems(Update, project);
         let mut session = StartSession::from_init(&StartInitRequest {
             workspace: "/tmp".to_string(),
             agent: None,

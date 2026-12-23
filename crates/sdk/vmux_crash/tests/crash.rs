@@ -42,7 +42,7 @@ fn test_app(dir: &Path, max_retained_reports: usize, consent: CrashConsent) -> A
             consent,
         })
         .init_resource::<RecordedEvents>()
-        .add_plugins(CrashPlugin)
+        .add_plugins((vmux_job::JobsPlugin, CrashPlugin))
         .add_systems(Update, record_events);
     app
 }

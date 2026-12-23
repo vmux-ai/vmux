@@ -533,7 +533,8 @@ mod tests {
     #[test]
     fn review_ui_events_manage_inline_draft_queue_and_project_state() {
         let mut app = App::new();
-        app.init_resource::<GitRuntime>().add_plugins(ReviewPlugin);
+        app.init_resource::<GitRuntime>()
+            .add_plugins((vmux_ecs::UiIpcPlugin, ReviewPlugin));
         let page = app.world_mut().spawn_empty().id();
         app.world_mut().trigger(UiEvent {
             page,
@@ -567,7 +568,8 @@ mod tests {
     #[test]
     fn duplicate_submit_is_ignored_while_submitting() {
         let mut app = App::new();
-        app.init_resource::<GitRuntime>().add_plugins(ReviewPlugin);
+        app.init_resource::<GitRuntime>()
+            .add_plugins((vmux_ecs::UiIpcPlugin, ReviewPlugin));
         let page = app
             .world_mut()
             .spawn(GitReviewState {

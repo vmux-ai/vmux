@@ -26,8 +26,13 @@ fn duplicate_canonical_root_rejection_signals_file_wake_for_next_reactive_frame(
 
     let wakes = Arc::new(CountWake(AtomicUsize::new(0)));
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::OperationPlugin, ProjectPlugin, FilesystemPlugin))
-        .insert_resource(FileWake(Waker::from(Arc::clone(&wakes))));
+    app.add_plugins((
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::OperationPlugin,
+        ProjectPlugin,
+        FilesystemPlugin,
+    ))
+    .insert_resource(FileWake(Waker::from(Arc::clone(&wakes))));
 
     app.world_mut().spawn(Root(real));
     app.update();

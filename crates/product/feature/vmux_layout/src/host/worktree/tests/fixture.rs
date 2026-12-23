@@ -52,7 +52,13 @@ pub(super) struct CheckoutFixture {
 impl CheckoutFixture {
     pub(super) fn new(directory: &Path, managed: &Path) -> Self {
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, vmux_ecs::OperationPlugin, CheckoutPlugin));
+        app.add_plugins((
+            MinimalPlugins,
+            vmux_ecs::time::TimePlugin,
+            vmux_ecs::OperationPlugin,
+            vmux_job::JobsPlugin,
+            CheckoutPlugin,
+        ));
         let target = app.world_mut().spawn(Tab::default()).id();
         Self {
             app,
