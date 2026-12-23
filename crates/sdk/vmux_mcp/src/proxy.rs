@@ -332,37 +332,41 @@ impl McpConfigLoader {
             .and_then(crate::McpWorkspaceRoot::resolve);
         let mut input = crate::McpLayerInput::default();
         if let Ok(text) = vmux_tool::io::LocalFs::read_to_string(&self.config_dir.join("mcp.ron")) {
-            input.global = crate::McpConfigFile::parse(&text)?;
+            input.global = crate::McpConfigFile::parse(&text).map_err(|error| error.to_string())?;
         }
         if self.profile_dir != self.config_dir
             && let Ok(text) =
                 vmux_tool::io::LocalFs::read_to_string(&self.profile_dir.join("mcp.ron"))
         {
-            input.profile = crate::McpConfigFile::parse(&text)?;
+            input.profile =
+                crate::McpConfigFile::parse(&text).map_err(|error| error.to_string())?;
         }
         if let Ok(text) =
             vmux_tool::io::LocalFs::read_to_string(&self.profile_dir.join("mcp-trust.ron"))
         {
-            input.trust = crate::McpTrustStore::parse(&text)?;
+            input.trust = crate::McpTrustStore::parse(&text).map_err(|error| error.to_string())?;
         }
         let checkout_root = if let Some(workspace) = &workspace {
             input.repo_root = Some(workspace.primary_root.to_string_lossy().into_owned());
             if let Ok(text) = vmux_tool::io::LocalFs::read_to_string(
                 &workspace.checkout_root.join(".vmux/mcp.ron"),
             ) {
-                input.project = crate::McpConfigFile::parse(&text)?;
+                input.project =
+                    crate::McpConfigFile::parse(&text).map_err(|error| error.to_string())?;
             }
             if let Ok(text) = vmux_tool::io::LocalFs::read_to_string(
                 &workspace.primary_root.join(".vmux/mcp.local.ron"),
             ) {
-                input.primary_local = crate::McpConfigFile::parse(&text)?;
+                input.primary_local =
+                    crate::McpConfigFile::parse(&text).map_err(|error| error.to_string())?;
             }
             if workspace.checkout_root != workspace.primary_root
                 && let Ok(text) = vmux_tool::io::LocalFs::read_to_string(
                     &workspace.checkout_root.join(".vmux/mcp.local.ron"),
                 )
             {
-                input.worktree_local = crate::McpConfigFile::parse(&text)?;
+                input.worktree_local =
+                    crate::McpConfigFile::parse(&text).map_err(|error| error.to_string())?;
             }
             Some(workspace.checkout_root.clone())
         } else {

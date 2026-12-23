@@ -200,7 +200,8 @@ impl HttpConnection {
                 profile.clone(),
                 paths.clone(),
                 workspace_root,
-            )?,
+            )
+            .map_err(|error| error.to_string())?,
             url: url.clone(),
             headers: headers.clone(),
             header_env: header_env.clone(),
@@ -351,7 +352,8 @@ impl SseConnection {
                 profile.clone(),
                 paths.clone(),
                 workspace_root,
-            )?,
+            )
+            .map_err(|error| error.to_string())?,
             url: url.clone(),
             headers: headers.clone(),
             header_env: header_env.clone(),

@@ -1,3 +1,5 @@
+use std::fmt;
+
 use base64::Engine;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::name::Name;
@@ -24,6 +26,21 @@ pub use vmux_tool::{
     ToolExecutionFuture as McpFuture,
 };
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum McpCommandError {
+    Failed(String),
+}
+
+impl fmt::Display for McpCommandError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Failed(message) => formatter.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for McpCommandError {}
+
 pub struct McpResponse;
 
 impl McpResponse {
@@ -39,25 +56,23 @@ impl McpResponse {
         })
     }
 
-    pub fn command_result(result: AgentCommandResult) -> Result<Value, String> {
-        Value::try_from(ToolCommandOutput(result))
+    pub fn command_result(result: AgentCommandResult) -> Result<Value, McpCommandError> {
+        Value::try_from(ToolCommandOutput(result)).map_err(McpCommandError::Failed)
     }
 
     pub fn query_response(response: ServiceMessage) -> Value {
-        match response {
-            ServiceMessage::AgentQueryResult(result) => {
-                if result.is_error {
-                    return Self::error(&result.content);
-                }
-                let mut content = vec![json!({"type": "text", "text": result.content})];
-                if let Some(image) = result.image {
-                    let data = base64::engine::general_purpose::STANDARD.encode(&image.png);
-                    content.push(json!({ "type": "image", "data": data, "mimeType": "image/png" }));
-                }
-                json!({"content": content})
-            }
-            _ => Self::error("unexpected agent query response"),
+        let ServiceMessage::AgentQueryResult(result) = response else {
+            return Self::error("unexpected agent query response");
+        };
+        if result.is_error {
+            return Self::error(&result.content);
         }
+        let mut content = vec![json!({"type": "text", "text": result.content})];
+        if let Some(image) = result.image {
+            let data = base64::engine::general_purpose::STANDARD.encode(&image.png);
+            content.push(json!({ "type": "image", "data": data, "mimeType": "image/png" }));
+        }
+        json!({"content": content})
     }
 
     fn error(message: &str) -> Value {

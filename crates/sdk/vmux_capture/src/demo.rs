@@ -1,3 +1,5 @@
+use std::fmt;
+
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -41,8 +43,8 @@ pub struct WebVtt<'a> {
     pub total_duration_sec: Option<f64>,
 }
 
-impl std::fmt::Display for WebVtt<'_> {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for WebVtt<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("WEBVTT\n")?;
         for (idx, chapter) in self.track.chapters.iter().enumerate() {
             let start = chapter.start_sec.max(0.0);
@@ -100,31 +102,62 @@ pub struct DemoStepOutcome {
     pub errors: Vec<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DemoAssertionError {
+    UnexpectedErrors(Vec<String>),
+    MissingTool(String),
+    RouteMismatch { expected: String, actual: String },
+    MissingVisibleText(String),
+}
+
+impl fmt::Display for DemoAssertionError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnexpectedErrors(errors) => {
+                write!(
+                    formatter,
+                    "expected zero errors, observed: {}",
+                    errors.join("; ")
+                )
+            }
+            Self::MissingTool(tool) => write!(formatter, "expected tool '{tool}' to be invoked"),
+            Self::RouteMismatch { expected, actual } => {
+                write!(
+                    formatter,
+                    "expected active route '{expected}', found '{actual}'"
+                )
+            }
+            Self::MissingVisibleText(text) => {
+                write!(formatter, "expected visible text to contain '{text}'")
+            }
+        }
+    }
+}
+
+impl std::error::Error for DemoAssertionError {}
+
 impl DemoAssertion {
-    pub fn verify(&self, outcome: &DemoStepOutcome) -> Result<(), String> {
+    pub fn verify(&self, outcome: &DemoStepOutcome) -> Result<(), DemoAssertionError> {
         if self.forbid_errors && !outcome.errors.is_empty() {
-            return Err(format!(
-                "expected zero errors, observed: {}",
-                outcome.errors.join("; ")
-            ));
+            return Err(DemoAssertionError::UnexpectedErrors(outcome.errors.clone()));
         }
         if let Some(tool) = self.require_tool.as_deref()
             && !outcome.invoked_tools.iter().any(|item| item == tool)
         {
-            return Err(format!("expected tool '{tool}' to be invoked"));
+            return Err(DemoAssertionError::MissingTool(tool.to_string()));
         }
         if let Some(route) = self.require_route.as_deref()
             && outcome.active_route != route
         {
-            return Err(format!(
-                "expected active route '{route}', found '{}'",
-                outcome.active_route
-            ));
+            return Err(DemoAssertionError::RouteMismatch {
+                expected: route.to_string(),
+                actual: outcome.active_route.clone(),
+            });
         }
         if let Some(text) = self.require_text.as_deref()
             && !outcome.visible_text.contains(text)
         {
-            return Err(format!("expected visible text to contain '{text}'"));
+            return Err(DemoAssertionError::MissingVisibleText(text.to_string()));
         }
         Ok(())
     }

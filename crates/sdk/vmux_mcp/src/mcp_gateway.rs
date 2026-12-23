@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -20,6 +21,37 @@ mod transport;
 const CACHE_TTL: Duration = Duration::from_secs(60);
 const MAX_CONNECTIONS: usize = 64;
 const MAX_LIST_PAGES: usize = 20;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum McpGatewayError {
+    InvalidToolName(String),
+    Config(String),
+    ServerUnavailable(String),
+    Rpc(String),
+    Stopped,
+    Closed,
+}
+
+impl fmt::Display for McpGatewayError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidToolName(name) => {
+                write!(formatter, "invalid external MCP tool name: {name}")
+            }
+            Self::Config(detail) | Self::Rpc(detail) => formatter.write_str(detail),
+            Self::ServerUnavailable(server_id) => {
+                write!(
+                    formatter,
+                    "external MCP server not enabled or trusted: {server_id}"
+                )
+            }
+            Self::Stopped => formatter.write_str("external MCP gateway stopped"),
+            Self::Closed => formatter.write_str("external MCP gateway closed before responding"),
+        }
+    }
+}
+
+impl std::error::Error for McpGatewayError {}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExternalToolDefinition {
@@ -249,6 +281,39 @@ struct GatewayDispatcher {
 }
 
 impl GatewayDispatcher {
+    fn new(
+        profile: Profile,
+        paths: ProfilePaths,
+        config_dir: PathBuf,
+        profile_dir: PathBuf,
+        cwd: Option<PathBuf>,
+        allowed_servers: Option<Vec<String>>,
+    ) -> Self {
+        let allowed_servers = allowed_servers.map(|names| {
+            names
+                .into_iter()
+                .map(|name| name.trim().to_string())
+                .filter(|name| !name.is_empty() && name != "vmux")
+                .collect()
+        });
+        Self {
+            fetcher: GatewayToolFetcher {
+                config_dir,
+                profile_dir,
+                cwd,
+                allowed_servers,
+            },
+            pool: GatewayConnections {
+                profile,
+                paths,
+                connections: BTreeMap::new(),
+                tool_cache: BTreeMap::new(),
+                next_id: 1,
+                runtime: None,
+            },
+        }
+    }
+
     fn list_filtered(
         &mut self,
         predicate: impl Fn(&McpResolvedServer) -> bool,
@@ -294,16 +359,26 @@ impl GatewayDispatcher {
         self.list_filtered(|server| wanted.contains(&server.id))
     }
 
-    fn call_tool(&mut self, qualified_name: &str, arguments: Value) -> Result<Value, String> {
+    fn call_tool(
+        &mut self,
+        qualified_name: &str,
+        arguments: Value,
+    ) -> Result<Value, McpGatewayError> {
         let (server_id, raw_name) = McpGateway::split_qualified_name(qualified_name)
-            .ok_or_else(|| format!("invalid external MCP tool name: {qualified_name}"))?;
-        let (servers, workspace_root) = self.fetcher.eligible_servers()?;
+            .ok_or_else(|| McpGatewayError::InvalidToolName(qualified_name.to_string()))?;
+        let (servers, workspace_root) = self
+            .fetcher
+            .eligible_servers()
+            .map_err(McpGatewayError::Config)?;
         let server = servers
             .into_iter()
             .find(|candidate| candidate.id == server_id)
-            .ok_or_else(|| format!("external MCP server not enabled or trusted: {server_id}"))?;
+            .ok_or_else(|| McpGatewayError::ServerUnavailable(server_id.to_string()))?;
         let params = json!({ "name": raw_name, "arguments": arguments });
-        let result = self.pool.rpc(&server, workspace_root, "tools/call", params);
+        let result = self
+            .pool
+            .rpc(&server, workspace_root, "tools/call", params)
+            .map_err(McpGatewayError::Rpc);
         if result.is_err() {
             self.pool.connections.remove(server_id);
         }
@@ -367,30 +442,15 @@ impl McpGateway {
         cwd: Option<PathBuf>,
         allowed_servers: Option<Vec<String>>,
     ) -> Self {
-        let allowed_servers = allowed_servers.map(|names| {
-            names
-                .into_iter()
-                .map(|name| name.trim().to_string())
-                .filter(|name| !name.is_empty() && name != "vmux")
-                .collect()
-        });
         Self {
-            dispatcher: GatewayDispatcher {
-                fetcher: GatewayToolFetcher {
-                    config_dir,
-                    profile_dir,
-                    cwd,
-                    allowed_servers,
-                },
-                pool: GatewayConnections {
-                    profile,
-                    paths,
-                    connections: BTreeMap::new(),
-                    tool_cache: BTreeMap::new(),
-                    next_id: 1,
-                    runtime: None,
-                },
-            },
+            dispatcher: GatewayDispatcher::new(
+                profile,
+                paths,
+                config_dir,
+                profile_dir,
+                cwd,
+                allowed_servers,
+            ),
         }
     }
 
@@ -423,7 +483,11 @@ impl McpGateway {
         self.dispatcher.describe_servers(requested_servers)
     }
 
-    pub fn call_tool(&mut self, qualified_name: &str, arguments: Value) -> Result<Value, String> {
+    pub fn call_tool(
+        &mut self,
+        qualified_name: &str,
+        arguments: Value,
+    ) -> Result<Value, McpGatewayError> {
         self.dispatcher.call_tool(qualified_name, arguments)
     }
 }

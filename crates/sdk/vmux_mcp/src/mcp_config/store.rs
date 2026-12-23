@@ -26,7 +26,7 @@ impl McpConfigStore {
             .map_err(|error| error.to_string())?;
         let path = self.config_dir.join("mcp.ron");
         match vmux_tool::io::LocalFs::read_to_string(&path) {
-            Ok(source) => McpConfigFile::parse(&source),
+            Ok(source) => McpConfigFile::parse(&source).map_err(|error| error.to_string()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 Ok(McpConfigFile::default())
             }

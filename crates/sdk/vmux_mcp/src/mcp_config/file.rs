@@ -4,7 +4,7 @@ use std::fmt::Write;
 use ring::digest::{SHA256, digest};
 use serde::{Deserialize, Serialize};
 
-use super::{McpAuthSpec, McpDisclosure, McpServerOverride, McpServerSpec};
+use super::{McpAuthSpec, McpConfigError, McpDisclosure, McpServerOverride, McpServerSpec};
 use crate::{McpManifest, McpServerManifest, McpTransport};
 
 impl TryFrom<&McpServerManifest> for McpServerSpec {
@@ -78,13 +78,11 @@ impl McpConfigFile {
         Self::VERSION
     }
 
-    pub fn parse(source: &str) -> Result<Self, String> {
-        let mut config: Self = ron::from_str(source).map_err(|error| error.to_string())?;
+    pub fn parse(source: &str) -> Result<Self, McpConfigError> {
+        let mut config: Self =
+            ron::from_str(source).map_err(|error| McpConfigError::Parse(error.to_string()))?;
         if config.version != Self::VERSION {
-            return Err(format!(
-                "unsupported MCP config version: {}",
-                config.version
-            ));
+            return Err(McpConfigError::UnsupportedConfigVersion(config.version));
         }
         config.normalize();
         Ok(config)
@@ -106,19 +104,19 @@ impl McpConfigFile {
         }
     }
 
-    pub fn validate_server_id(id: &str) -> Result<String, String> {
+    pub fn validate_server_id(id: &str) -> Result<String, McpConfigError> {
         let trimmed = id.trim();
         if trimmed.is_empty() {
-            return Err("MCP server ID is required".to_string());
+            return Err(McpConfigError::EmptyServerId);
         }
         if trimmed == "vmux" {
-            return Err("MCP server ID \"vmux\" is reserved".to_string());
+            return Err(McpConfigError::ReservedServerId);
         }
         if trimmed.contains('\0') {
-            return Err("MCP server ID contains an invalid character".to_string());
+            return Err(McpConfigError::InvalidServerIdChar);
         }
         if trimmed.contains("__") {
-            return Err("MCP server ID cannot contain \"__\"".to_string());
+            return Err(McpConfigError::ServerIdContainsSeparator);
         }
         Ok(trimmed.to_string())
     }
@@ -175,10 +173,11 @@ pub struct McpTrustStore {
 }
 
 impl McpTrustStore {
-    pub fn parse(source: &str) -> Result<Self, String> {
-        let store: Self = ron::from_str(source).map_err(|error| error.to_string())?;
+    pub fn parse(source: &str) -> Result<Self, McpConfigError> {
+        let store: Self =
+            ron::from_str(source).map_err(|error| McpConfigError::Parse(error.to_string()))?;
         if store.version != McpConfigFile::VERSION {
-            return Err(format!("unsupported MCP trust version: {}", store.version));
+            return Err(McpConfigError::UnsupportedTrustVersion(store.version));
         }
         Ok(store)
     }
@@ -197,8 +196,9 @@ impl McpTrustStore {
             .insert(server_id, entry_digest);
     }
 
-    pub fn digest_entry(entry: &McpServerOverride) -> Result<String, String> {
-        let canonical = ron::to_string(entry).map_err(|error| error.to_string())?;
+    pub fn digest_entry(entry: &McpServerOverride) -> Result<String, McpConfigError> {
+        let canonical =
+            ron::to_string(entry).map_err(|error| McpConfigError::Serialize(error.to_string()))?;
         Ok(Self::sha256_hex(canonical.as_bytes()))
     }
 

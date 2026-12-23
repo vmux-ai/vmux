@@ -1,3 +1,4 @@
+use std::fmt;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -142,6 +143,44 @@ impl CheckoutInfo {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LinkedWorkspaceError {
+    InvalidWorktreeDirectory(String),
+    InvalidProjectDirectory(String),
+    Git(String),
+    DifferentRepository,
+    NotLinkedWorktree,
+    BranchMismatch { actual: String, expected: String },
+}
+
+impl fmt::Display for LinkedWorkspaceError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidWorktreeDirectory(detail) => {
+                write!(formatter, "invalid worktree directory: {detail}")
+            }
+            Self::InvalidProjectDirectory(detail) => {
+                write!(formatter, "invalid project directory: {detail}")
+            }
+            Self::Git(detail) => formatter.write_str(detail),
+            Self::DifferentRepository => {
+                formatter.write_str("worktree belongs to a different repository")
+            }
+            Self::NotLinkedWorktree => {
+                formatter.write_str("worktree directory is not a linked worktree")
+            }
+            Self::BranchMismatch { actual, expected } => {
+                write!(
+                    formatter,
+                    "worktree is on branch {actual}, expected {expected}"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for LinkedWorkspaceError {}
+
 pub struct ValidatedLinkedWorkspace {
     pub cwd: PathBuf,
     pub workspace_cwd: PathBuf,
@@ -149,26 +188,35 @@ pub struct ValidatedLinkedWorkspace {
 }
 
 impl ValidatedLinkedWorkspace {
-    pub fn new(cwd: &Path, workspace_cwd: &Path, branch: &str) -> Result<Self, String> {
+    pub fn new(
+        cwd: &Path,
+        workspace_cwd: &Path,
+        branch: &str,
+    ) -> Result<Self, LinkedWorkspaceError> {
         let cwd = cwd
             .canonicalize()
-            .map_err(|error| format!("invalid worktree directory: {error}"))?;
+            .map_err(|error| LinkedWorkspaceError::InvalidWorktreeDirectory(error.to_string()))?;
         let workspace_cwd = workspace_cwd
             .canonicalize()
-            .map_err(|error| format!("invalid project directory: {error}"))?;
-        let checkout = CheckoutInfo::try_from(cwd.as_path()).map_err(|error| error.0)?;
-        let workspace = CheckoutInfo::try_from(workspace_cwd.as_path()).map_err(|error| error.0)?;
+            .map_err(|error| LinkedWorkspaceError::InvalidProjectDirectory(error.to_string()))?;
+        let checkout = CheckoutInfo::try_from(cwd.as_path())
+            .map_err(|error| LinkedWorkspaceError::Git(error.0))?;
+        let workspace = CheckoutInfo::try_from(workspace_cwd.as_path())
+            .map_err(|error| LinkedWorkspaceError::Git(error.0))?;
         if checkout.common_dir != workspace.common_dir {
-            return Err("worktree belongs to a different repository".to_string());
+            return Err(LinkedWorkspaceError::DifferentRepository);
         }
         if !CheckoutInfo::is_linked(&cwd) {
-            return Err("worktree directory is not a linked worktree".to_string());
+            return Err(LinkedWorkspaceError::NotLinkedWorktree);
         }
-        let actual_branch = checkout.head_ref().map_err(|error| error.0)?;
+        let actual_branch = checkout
+            .head_ref()
+            .map_err(|error| LinkedWorkspaceError::Git(error.0))?;
         if actual_branch != branch {
-            return Err(format!(
-                "worktree is on branch {actual_branch}, expected {branch}"
-            ));
+            return Err(LinkedWorkspaceError::BranchMismatch {
+                actual: actual_branch,
+                expected: branch.to_string(),
+            });
         }
         Ok(Self {
             cwd,

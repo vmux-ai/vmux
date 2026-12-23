@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use vmux_api::protocol::ManagedMcpDisclosure;
@@ -12,6 +13,50 @@ mod file;
 mod resolve;
 mod store;
 mod workspace;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum McpConfigError {
+    MissingCommand,
+    InvalidUrl(String),
+    UnsupportedUrlScheme,
+    Parse(String),
+    Serialize(String),
+    UnsupportedConfigVersion(u32),
+    UnsupportedTrustVersion(u32),
+    EmptyServerId,
+    ReservedServerId,
+    InvalidServerIdChar,
+    ServerIdContainsSeparator,
+}
+
+impl fmt::Display for McpConfigError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MissingCommand => formatter.write_str("stdio MCP server requires a command"),
+            Self::InvalidUrl(detail) => write!(formatter, "invalid MCP server URL: {detail}"),
+            Self::UnsupportedUrlScheme => {
+                formatter.write_str("remote MCP server URL must use http or https")
+            }
+            Self::Parse(detail) | Self::Serialize(detail) => formatter.write_str(detail),
+            Self::UnsupportedConfigVersion(version) => {
+                write!(formatter, "unsupported MCP config version: {version}")
+            }
+            Self::UnsupportedTrustVersion(version) => {
+                write!(formatter, "unsupported MCP trust version: {version}")
+            }
+            Self::EmptyServerId => formatter.write_str("MCP server ID is required"),
+            Self::ReservedServerId => formatter.write_str("MCP server ID \"vmux\" is reserved"),
+            Self::InvalidServerIdChar => {
+                formatter.write_str("MCP server ID contains an invalid character")
+            }
+            Self::ServerIdContainsSeparator => {
+                formatter.write_str("MCP server ID cannot contain \"__\"")
+            }
+        }
+    }
+}
+
+impl std::error::Error for McpConfigError {}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum McpDisclosure {
@@ -95,19 +140,19 @@ impl McpServerSpec {
         true
     }
 
-    pub fn validate(&self) -> Result<(), String> {
+    pub fn validate(&self) -> Result<(), McpConfigError> {
         match self {
             Self::Stdio { command, .. } => {
                 if command.trim().is_empty() {
-                    return Err("stdio MCP server requires a command".to_string());
+                    return Err(McpConfigError::MissingCommand);
                 }
                 Ok(())
             }
             Self::Http { url, .. } | Self::Sse { url, .. } => {
                 let parsed = url::Url::parse(url.trim())
-                    .map_err(|error| format!("invalid MCP server URL: {error}"))?;
+                    .map_err(|error| McpConfigError::InvalidUrl(error.to_string()))?;
                 if !matches!(parsed.scheme(), "http" | "https") {
-                    return Err("remote MCP server URL must use http or https".to_string());
+                    return Err(McpConfigError::UnsupportedUrlScheme);
                 }
                 Ok(())
             }
@@ -440,7 +485,7 @@ mod tests {
         let hash = ring::digest::digest(&ring::digest::SHA256, legacy_canonical.as_bytes());
         let mut legacy_digest = String::with_capacity(hash.as_ref().len() * 2);
         for byte in hash.as_ref() {
-            let _ = std::fmt::Write::write_fmt(&mut legacy_digest, format_args!("{byte:02x}"));
+            let _ = fmt::Write::write_fmt(&mut legacy_digest, format_args!("{byte:02x}"));
         }
         assert_ne!(legacy_digest, McpTrustStore::digest_entry(&entry).unwrap());
 

@@ -62,6 +62,7 @@ impl RequestRouter<'_, '_> {
                     tokio::task::spawn_blocking(move || gateway.call_tool(name, arguments))
                         .await
                         .map_err(|error| error.to_string())?
+                        .map_err(|error| error.to_string())
                 }));
             return Ok(());
         }
@@ -123,17 +124,15 @@ impl RequestRouter<'_, '_> {
                 | ToolDisclosureMode::DESCRIBE_TOOLS
                 | ToolDisclosureMode::CALL_TOOL
         ) {
+            let call = ToolDisclosureMode::CALL_TOOL;
             return Err(format!(
-                "meta-tool {name} must be invoked directly, not via {}",
-                ToolDisclosureMode::CALL_TOOL
+                "meta-tool {name} must be invoked directly, not via {call}"
             ));
         }
         let target_arguments = match object.get("arguments") {
             None | Some(Value::Null) => json!({}),
             Some(Value::Object(map)) => Value::Object(map.clone()),
-            Some(_) => {
-                return Err("vmux_call_tool field `arguments` must be a JSON object".to_string());
-            }
+            Some(_) => return Err("vmux_call_tool field `arguments` must be a JSON object".into()),
         };
         Ok((name.to_string(), target_arguments))
     }

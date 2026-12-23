@@ -7,7 +7,8 @@ use crate::platform::{GitPlatform, Host};
 pub(crate) use branches::SubmoduleCheckout;
 pub use branches::{BaseRef, BranchChange, BranchHolder};
 pub use checkout_query::{
-    ValidatedLinkedWorkspace, WorktreeCommand, WorktreeInfo, WorktreeRegistration,
+    LinkedWorkspaceError, ValidatedLinkedWorkspace, WorktreeCommand, WorktreeInfo,
+    WorktreeRegistration,
 };
 use info::MainWorktreeRoot;
 pub use info::{RepoInfo, RepoLabel};
