@@ -218,6 +218,7 @@ mod wave_b_tests {
             .insert_resource(BridgeBackend::Scripted)
             .add_plugins((
                 MinimalPlugins,
+                JobsPlugin,
                 PowerPlugin,
                 AclPlugin,
                 CrashPlugin,
