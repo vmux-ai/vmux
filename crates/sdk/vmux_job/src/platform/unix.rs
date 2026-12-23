@@ -77,9 +77,7 @@ impl BoundedOutput {
 }
 
 pub struct OwnedProcessGroup {
-    child: Option<Child>,
-    reaped: bool,
-    grace: Duration,
+    child: process_group::ChildHandle,
 }
 
 impl OwnedProcessGroup {
@@ -91,9 +89,12 @@ impl OwnedProcessGroup {
         command.process_group(0);
         let child = command.spawn()?;
         Ok(Self {
-            child: Some(child),
-            reaped: false,
-            grace,
+            child: process_group::ChildHandle {
+                child: Some(child),
+                reaped: false,
+                group_cleaned: false,
+                grace,
+            },
         })
     }
 }
@@ -101,17 +102,12 @@ impl OwnedProcessGroup {
 impl From<Child> for OwnedProcessGroup {
     fn from(child: Child) -> Self {
         Self {
-            child: Some(child),
-            reaped: false,
-            grace: Duration::from_millis(50),
-        }
-    }
-}
-
-impl Drop for OwnedProcessGroup {
-    fn drop(&mut self) {
-        if !self.reaped {
-            OwnedProcessGroupIo::kill_and_reap(self);
+            child: process_group::ChildHandle {
+                child: Some(child),
+                reaped: false,
+                group_cleaned: false,
+                grace: Duration::from_millis(50),
+            },
         }
     }
 }
@@ -120,15 +116,11 @@ pub struct OwnedProcessGroupIo;
 
 impl OwnedProcessGroupIo {
     pub fn child_mut(group: &mut OwnedProcessGroup) -> &mut Child {
-        group.child.as_mut().expect("owned child already taken")
+        group.child.child.as_mut().expect("owned child taken")
     }
 
     pub fn kill_and_reap(group: &mut OwnedProcessGroup) {
-        if let Some(child) = group.child.as_mut()
-            && ProcessGroup::terminate_then_kill(child, group.grace).is_ok()
-        {
-            group.reaped = true;
-        }
+        ProcessGroup::reap_handle(&mut group.child);
     }
 }
 

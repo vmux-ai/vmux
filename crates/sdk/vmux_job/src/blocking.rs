@@ -196,8 +196,7 @@ impl BlockingPool {
         });
         self.capacity_wake.send(sender, work, retry_wake)?;
         Ok(BlockingTask {
-            state,
-            canceled,
+            guard: BlockingTaskGuard { state, canceled },
             finished,
         })
     }
@@ -358,9 +357,11 @@ impl CancellationGroup {
             members.push(member.clone());
         }
         CancellationParticipant {
-            group: self.clone(),
-            member: Some(member),
-            _keep_alive,
+            guard: ParticipantGuard {
+                group: self.clone(),
+                member: Some(member),
+                _keep_alive,
+            },
         }
     }
 
@@ -377,23 +378,13 @@ impl CancellationGroup {
     }
 }
 
-pub struct CancellationParticipant {
+struct ParticipantGuard {
     group: CancellationGroup,
     member: Option<Weak<AtomicBool>>,
     _keep_alive: Option<Arc<AtomicBool>>,
 }
 
-impl CancellationParticipant {
-    pub fn run<T>(&self, run: impl FnOnce() -> T) -> T {
-        let previous = CancellationGroup::with_slot(|current| current.replace(self.group.clone()));
-        let scope = CancellationGroupScope { previous };
-        let output = run();
-        drop(scope);
-        output
-    }
-}
-
-impl Drop for CancellationParticipant {
+impl Drop for ParticipantGuard {
     fn drop(&mut self) {
         let Some(member) = &self.member else {
             return;
@@ -405,6 +396,21 @@ impl Drop for CancellationParticipant {
         {
             members.swap_remove(index);
         }
+    }
+}
+
+pub struct CancellationParticipant {
+    guard: ParticipantGuard,
+}
+
+impl CancellationParticipant {
+    pub fn run<T>(&self, run: impl FnOnce() -> T) -> T {
+        let previous =
+            CancellationGroup::with_slot(|current| current.replace(self.guard.group.clone()));
+        let scope = CancellationGroupScope { previous };
+        let output = run();
+        drop(scope);
+        output
     }
 }
 
@@ -432,9 +438,22 @@ impl Drop for CancellationScope {
     }
 }
 
-pub struct BlockingTask<T> {
+struct BlockingTaskGuard<T> {
     state: Arc<Mutex<Option<std::thread::Result<T>>>>,
     canceled: Arc<AtomicBool>,
+}
+
+impl<T> Drop for BlockingTaskGuard<T> {
+    fn drop(&mut self) {
+        self.canceled.store(true, Ordering::Release);
+        if let Ok(mut state) = self.state.lock() {
+            state.take();
+        }
+    }
+}
+
+pub struct BlockingTask<T> {
+    guard: BlockingTaskGuard<T>,
     finished: Arc<AtomicBool>,
 }
 
@@ -444,20 +463,14 @@ impl<T> BlockingTask<T> {
     }
 
     pub fn poll(&mut self) -> Option<std::thread::Result<T>> {
-        self.state.lock().ok()?.take()
+        self.guard.state.lock().ok()?.take()
     }
 
     pub fn cancel(&mut self) {
-        self.canceled.store(true, Ordering::Release);
-        if let Ok(mut state) = self.state.lock() {
+        self.guard.canceled.store(true, Ordering::Release);
+        if let Ok(mut state) = self.guard.state.lock() {
             state.take();
         }
-    }
-}
-
-impl<T> Drop for BlockingTask<T> {
-    fn drop(&mut self) {
-        self.cancel();
     }
 }
 

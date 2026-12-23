@@ -5,6 +5,19 @@ use std::time::Duration;
 
 use super::Deadline;
 
+pub(super) struct ChildHandle {
+    pub(super) child: Option<Child>,
+    pub(super) reaped: bool,
+    pub(super) group_cleaned: bool,
+    pub(super) grace: Duration,
+}
+
+impl Drop for ChildHandle {
+    fn drop(&mut self) {
+        ProcessGroup::reap_handle(self);
+    }
+}
+
 pub struct ProcessGroup(libc::pid_t);
 
 impl ProcessGroup {
@@ -32,6 +45,24 @@ impl ProcessGroup {
 
     pub fn kill(&self) -> io::Result<()> {
         self.signal(libc::SIGKILL)
+    }
+
+    pub(super) fn reap_handle(handle: &mut ChildHandle) {
+        if handle.reaped && handle.group_cleaned {
+            return;
+        }
+        let Some(child) = handle.child.as_mut() else {
+            return;
+        };
+        if handle.reaped {
+            Self::kill_pid(child.id());
+            handle.group_cleaned = true;
+            return;
+        }
+        if Self::terminate_then_kill(child, handle.grace).is_ok() {
+            handle.reaped = true;
+            handle.group_cleaned = true;
+        }
     }
 
     pub fn terminate_then_kill(child: &mut Child, grace: Duration) -> io::Result<ExitStatus> {

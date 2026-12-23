@@ -273,7 +273,7 @@ fn start_stream(requests: StreamRequests, wake: Option<Res<JobWake>>, mut comman
         let wake = vmux_ecs::JobWakeOps::optional_waker(wake.as_deref());
         let task = NativeTask::spawn(
             async move {
-                StreamServer::start(&axe, device, pixels)
+                StreamServer::new(&axe, device, pixels)
                     .map_err(|error| format!("could not serve the simulator stream: {error}"))
             },
             wake,

@@ -10,10 +10,26 @@ use bevy_ecs::prelude::{Component, Resource};
 use tokio::runtime::{Builder, Handle, Runtime};
 use tokio::task::{JoinError, JoinHandle};
 
+#[derive(Clone, Debug)]
+struct OwnedTokioRuntime(Option<Arc<Runtime>>);
+
+impl Drop for OwnedTokioRuntime {
+    fn drop(&mut self) {
+        let Some(runtime) = self.0.take() else {
+            return;
+        };
+        if Handle::try_current().is_ok()
+            && let Ok(runtime) = Arc::try_unwrap(runtime)
+        {
+            runtime.shutdown_background();
+        }
+    }
+}
+
 #[derive(Resource, Clone, Debug)]
 pub struct TokioRuntime {
     pub handle: Handle,
-    owned: Option<Arc<Runtime>>,
+    _owned: OwnedTokioRuntime,
 }
 
 impl TokioRuntime {
@@ -28,14 +44,14 @@ impl TokioRuntime {
         let handle = runtime.handle().clone();
         Self {
             handle,
-            owned: Some(Arc::new(runtime)),
+            _owned: OwnedTokioRuntime(Some(Arc::new(runtime))),
         }
     }
 
     pub fn from_handle(handle: Handle) -> Self {
         Self {
             handle,
-            owned: None,
+            _owned: OwnedTokioRuntime(None),
         }
     }
 }
@@ -57,19 +73,6 @@ impl AsRef<Handle> for TokioRuntime {
 impl Default for TokioRuntime {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-impl Drop for TokioRuntime {
-    fn drop(&mut self) {
-        let Some(runtime) = self.owned.take() else {
-            return;
-        };
-        if Handle::try_current().is_ok()
-            && let Ok(runtime) = Arc::try_unwrap(runtime)
-        {
-            runtime.shutdown_background();
-        }
     }
 }
 
@@ -119,39 +122,49 @@ impl fmt::Display for TokioTaskOutcome {
     }
 }
 
-pub struct TokioTaskHandle(Option<JoinHandle<()>>);
+struct AbortHandle(Option<JoinHandle<()>>);
+
+impl Drop for AbortHandle {
+    fn drop(&mut self) {
+        if let Some(handle) = self.0.take() {
+            handle.abort();
+        }
+    }
+}
+
+pub struct TokioTaskHandle(AbortHandle);
 
 impl TokioTaskHandle {
     pub fn is_finished(&self) -> bool {
-        self.0.as_ref().is_none_or(JoinHandle::is_finished)
+        self.0.0.as_ref().is_none_or(JoinHandle::is_finished)
     }
 
     pub fn abort(&self) {
-        if let Some(handle) = &self.0 {
+        if let Some(handle) = &self.0.0 {
             handle.abort();
         }
     }
 
     pub fn take_outcome(&mut self) -> Option<TokioTaskOutcome> {
-        if !self.0.as_ref()?.is_finished() {
+        if !self.0.0.as_ref()?.is_finished() {
             return None;
         }
         self.poll_outcome(Waker::noop())
     }
 
     pub fn poll_outcome(&mut self, waker: &Waker) -> Option<TokioTaskOutcome> {
-        let handle = self.0.as_mut()?;
+        let handle = self.0.0.as_mut()?;
         let mut context = Context::from_waker(waker);
         let Poll::Ready(result) = Pin::new(handle).poll(&mut context) else {
             return None;
         };
-        self.0.take();
+        self.0.0.take();
         Some(Self::classify(result))
     }
 
     pub async fn join(&mut self) -> Option<TokioTaskOutcome> {
-        let result = self.0.as_mut()?.await;
-        self.0.take();
+        let result = self.0.0.as_mut()?.await;
+        self.0.0.take();
         Some(Self::classify(result))
     }
 
@@ -164,20 +177,12 @@ impl TokioTaskHandle {
     }
 }
 
-impl Drop for TokioTaskHandle {
-    fn drop(&mut self) {
-        if let Some(handle) = self.0.take() {
-            handle.abort();
-        }
-    }
-}
-
 #[derive(Component)]
 pub struct TokioTask(pub TokioTaskHandle);
 
 impl TokioTask {
     pub fn new(handle: JoinHandle<()>) -> Self {
-        Self(TokioTaskHandle(Some(handle)))
+        Self(TokioTaskHandle(AbortHandle(Some(handle))))
     }
 
     pub fn spawn<F>(runtime: &Handle, future: F) -> Self

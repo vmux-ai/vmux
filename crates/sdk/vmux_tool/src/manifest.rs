@@ -233,6 +233,10 @@ impl ToolStoreExecution {
         }
     }
 
+    pub fn owns_lease(&self, lease: &Lease) -> bool {
+        Arc::ptr_eq(&self.0, &lease.execution)
+    }
+
     #[cfg(any(not(target_os = "ios"), test))]
     pub fn bind_waker(&self, waker: Waker) {
         let mut current = self.0.waker.lock().unwrap();
@@ -268,12 +272,6 @@ impl Eq for ToolStore {}
 pub struct Lease {
     execution: Arc<Execution>,
     guard: Option<Arc<SemaphoreGuardArc>>,
-}
-
-impl Lease {
-    pub fn matches(&self, store: &ToolStore) -> bool {
-        Arc::ptr_eq(&self.execution, &store.execution.0)
-    }
 }
 
 impl Drop for Lease {

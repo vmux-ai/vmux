@@ -10,6 +10,7 @@ use super::{
     ProcessRawOutput, ProcessRunCompletion, ProcessShell, ProcessSize, ProcessUpdates,
 };
 use crate::emulator::{ProcessEmulator, TerminalEmulator};
+use crate::platform::{Platform, ProcessPlatform};
 use crate::pty::{NativePty, ProcessPty};
 use crate::selection::{ProcessCopyMode, ProcessSelection};
 use crate::shell_events::ShellEvent;
@@ -71,11 +72,15 @@ impl PtyDrain<'_, '_> {
             (false, false, Self::MAX_PTY_CHUNKS_PER_POLL, false);
         loop {
             if remaining == 0 {
-                if exit.code.is_none() {
-                    exit.code = pty.try_wait();
+                if exit.code.is_none()
+                    && !pty.exited
+                    && let Ok(Some(status)) = pty.child.try_wait()
+                {
+                    pty.exited = true;
+                    exit.code = Some(status.exit_code() as i32);
                 }
                 if exit.code.is_some() && !drained_after_exit {
-                    remaining = pty.queued_chunks();
+                    remaining = pty.pty_rx.len();
                     drained_after_exit = true;
                     if remaining == 0 {
                         break;
@@ -84,7 +89,7 @@ impl PtyDrain<'_, '_> {
                     break;
                 }
             }
-            let data = match pty.try_recv_chunk() {
+            let data = match pty.pty_rx.try_recv() {
                 Ok(data) => data,
                 Err(tokio::sync::mpsc::error::TryRecvError::Empty) => break,
                 Err(tokio::sync::mpsc::error::TryRecvError::Disconnected) => {
@@ -164,9 +169,11 @@ impl ProcessPoll<'_, '_> {
             process.exit.drain_quiet_since = None;
         }
         if process.exit.code.is_none()
-            && let Some(code) = pty.try_wait()
+            && !pty.exited
+            && let Ok(Some(status)) = pty.child.try_wait()
         {
-            process.exit.code = Some(code);
+            pty.exited = true;
+            process.exit.code = Some(status.exit_code() as i32);
         }
         let output_delay = self.viewport.maybe_sync_output(
             entity,
@@ -186,7 +193,7 @@ impl ProcessPoll<'_, '_> {
         let exited = pty_closed && process.exit.code.is_some();
         let next_wake = if exited {
             None
-        } else if pty.has_queued_output() {
+        } else if !pty.pty_rx.is_empty() {
             Some(Duration::ZERO)
         } else {
             let pty_reap_delay =
@@ -209,8 +216,9 @@ impl ProcessPoll<'_, '_> {
             return None;
         }
         let code = exit.code?;
-        let reader_drained = pty_closed || pty.reader_drained();
-        if reader_drained && !pty.has_queued_output() {
+        let reader_drained =
+            pty_closed || Platform::is_pty_reader_drained(pty.master.as_deref(), &pty.reader_state);
+        if reader_drained && pty.pty_rx.is_empty() {
             let now = Instant::now();
             let quiet_since = *exit.drain_quiet_since.get_or_insert(now);
             let elapsed = now.saturating_duration_since(quiet_since);

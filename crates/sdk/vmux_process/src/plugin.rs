@@ -12,7 +12,7 @@ use interact::InteractPlugin;
 
 use crate::emulator::{ProcessEmulator, TerminalEmulator};
 use crate::platform::{Platform, ProcessPlatform};
-use crate::pty::{NativePty, ProcessPty, PtyInputWriter};
+use crate::pty::{ProcessPty, PtyInputWriter, SpawnedPty};
 use crate::run_marker::RunMarker;
 use crate::runtime::{self, ProcessCreated, ProcessWake, RuntimeInbox};
 use crate::selection::{ProcessCopyMode, ProcessSelection};
@@ -145,7 +145,7 @@ fn create(
         let result = if exists {
             Err(format!("process already exists: {}", launch.id))
         } else {
-            NativePty::spawn(
+            SpawnedPty::spawn(
                 &runtime.handle,
                 launch.id,
                 &launch.command,
@@ -222,7 +222,7 @@ fn remove(
             .iter_mut()
             .find(|(_, id, _, _)| **id == request.process_id)
         {
-            if let Some(code) = pty.0.get().kill() {
+            if let Some(code) = Platform::kill_pty(pty.0.get()) {
                 exit.code.get_or_insert(code);
             }
             commands.entity(entity).despawn();
@@ -238,7 +238,7 @@ fn shutdown(
 ) {
     while let Ok(request) = requests.0.try_recv() {
         for (entity, mut pty) in &mut processes {
-            pty.0.get().kill();
+            Platform::kill_pty(pty.0.get());
             commands.entity(entity).despawn();
         }
         let _ = request.reply.send(());
@@ -247,7 +247,7 @@ fn shutdown(
 
 fn finish_shutdown(mut processes: Query<(Entity, &mut ProcessPty)>, mut commands: Commands) {
     for (entity, mut pty) in &mut processes {
-        pty.0.get().kill();
+        Platform::kill_pty(pty.0.get());
         commands.entity(entity).despawn();
     }
 }
@@ -300,11 +300,16 @@ fn poll(
         }
         let pty = process.pty.0.get();
         if process.keep_after_exit.is_some() {
-            pty.drain_reader();
+            Platform::drain_pty_reader(
+                &mut pty.reader_state,
+                &mut pty.pty_rx,
+                &mut pty.master,
+                pty.reader_thread.take(),
+            );
             commands.entity(entity).remove::<Running>().insert(Exited);
             continue;
         }
-        pty.kill();
+        Platform::kill_pty(pty);
         commands.entity(entity).despawn();
     }
 }

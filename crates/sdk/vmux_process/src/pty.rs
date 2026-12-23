@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use bevy_ecs::prelude::*;
 use bevy_platform::cell::SyncCell;
-use portable_pty::{CommandBuilder, MasterPty, PtySize};
+use portable_pty::MasterPty;
 use tokio::runtime::Handle as TokioHandle;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -107,58 +107,7 @@ pub(crate) struct SpawnedPty {
     pub(crate) pty: NativePty,
 }
 
-struct SpawnedChildGuard(Option<Box<dyn portable_pty::Child + Send + Sync>>);
-
-impl SpawnedChildGuard {
-    fn spawn(
-        slave: &dyn portable_pty::SlavePty,
-        cmd: CommandBuilder,
-    ) -> Result<(Self, u32), String> {
-        let child = slave
-            .spawn_command(cmd)
-            .map_err(|error| format!("failed to spawn shell: {error}"))?;
-        let guard = Self(Some(child));
-        let pid = guard
-            .0
-            .as_ref()
-            .and_then(|child| child.process_id())
-            .ok_or_else(|| "spawned PTY child has no PID".to_string())?;
-        Ok((guard, pid))
-    }
-
-    fn terminate(child: &mut dyn portable_pty::Child) -> Option<i32> {
-        if let Some(pid) = child.process_id() {
-            Platform::kill_process_group(pid);
-        }
-        let _ = child.kill();
-        loop {
-            match child.wait() {
-                Ok(status) => return Some(status.exit_code() as i32),
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(_) => return None,
-            }
-        }
-    }
-}
-
-impl Drop for SpawnedChildGuard {
-    fn drop(&mut self) {
-        if let Some(mut child) = self.0.take() {
-            let _ = Self::terminate(&mut *child);
-        }
-    }
-}
-
-pub(crate) struct NativePty {
-    master: Option<Box<dyn MasterPty + Send>>,
-    child: Box<dyn portable_pty::Child + Send + Sync>,
-    pty_rx: mpsc::UnboundedReceiver<Vec<u8>>,
-    reader_state: PlatformPtyReaderState,
-    reader_thread: Option<JoinHandle<()>>,
-    exited: bool,
-}
-
-impl NativePty {
+impl SpawnedPty {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn spawn(
         runtime: &TokioHandle,
@@ -171,12 +120,21 @@ impl NativePty {
         rows: u16,
         wake_tx: mpsc::UnboundedSender<()>,
         reader_send_delay: Duration,
-    ) -> Result<SpawnedPty, String> {
+    ) -> Result<Self, String> {
         ShellIntegration(&ServicePaths::shell_integration_dir())
             .inject(command, &mut args, &mut env);
         let pair = Platform::open_pty_pair(cols, rows)?;
         let cmd = Platform::build_pty_command(command, &args, cwd, &env)?;
-        let (mut guard, pid) = SpawnedChildGuard::spawn(pair.slave.as_ref(), cmd)?;
+        let child = pair
+            .slave
+            .spawn_command(cmd)
+            .map_err(|error| format!("failed to spawn shell: {error}"))?;
+        let mut guard = SpawnedChildGuard(Some(child));
+        let pid = guard
+            .0
+            .as_ref()
+            .and_then(|child| child.process_id())
+            .ok_or_else(|| "spawned PTY child has no PID".to_string())?;
         let reader = pair
             .master
             .try_clone_reader()
@@ -199,10 +157,10 @@ impl NativePty {
             reader_send_delay,
         )?;
 
-        Ok(SpawnedPty {
+        Ok(Self {
             pid,
             writer,
-            pty: Self {
+            pty: NativePty {
                 master: Some(pair.master),
                 child: guard.0.take().unwrap(),
                 pty_rx,
@@ -212,72 +170,29 @@ impl NativePty {
             },
         })
     }
+}
 
-    pub(crate) fn resize(&mut self, cols: u16, rows: u16) {
-        if let Some(master) = &self.master {
-            let _ = master.resize(PtySize {
-                rows,
-                cols,
-                pixel_width: 0,
-                pixel_height: 0,
-            });
+struct SpawnedChildGuard(Option<Box<dyn portable_pty::Child + Send + Sync>>);
+
+impl Drop for SpawnedChildGuard {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.0.take() {
+            let _ = Platform::terminate_pty_child(&mut *child);
         }
     }
+}
 
-    pub(crate) fn try_recv_chunk(&mut self) -> Result<Vec<u8>, mpsc::error::TryRecvError> {
-        self.pty_rx.try_recv()
-    }
-
-    pub(crate) fn queued_chunks(&self) -> usize {
-        self.pty_rx.len()
-    }
-
-    pub(crate) fn has_queued_output(&self) -> bool {
-        !self.pty_rx.is_empty()
-    }
-
-    pub(crate) fn reader_drained(&self) -> bool {
-        Platform::is_pty_reader_drained(self.master.as_deref(), &self.reader_state)
-    }
-
-    pub(crate) fn try_wait(&mut self) -> Option<i32> {
-        if self.exited {
-            return None;
-        }
-        if let Ok(Some(status)) = self.child.try_wait() {
-            self.exited = true;
-            return Some(status.exit_code() as i32);
-        }
-        None
-    }
-
-    pub(crate) fn kill(&mut self) -> Option<i32> {
-        let mut exit_code = None;
-        if !self.exited {
-            exit_code = SpawnedChildGuard::terminate(&mut *self.child);
-            self.exited = true;
-        }
-        self.drain_reader();
-        exit_code
-    }
-
-    pub(crate) fn drain_reader(&mut self) {
-        Platform::drain_pty_reader(
-            &mut self.reader_state,
-            &mut self.pty_rx,
-            &mut self.master,
-            self.reader_thread.take(),
-        );
-    }
-
-    #[cfg(test)]
-    pub(crate) fn replace_pty_rx(&mut self, pty_rx: mpsc::UnboundedReceiver<Vec<u8>>) {
-        self.pty_rx = pty_rx;
-    }
+pub(crate) struct NativePty {
+    pub(crate) master: Option<Box<dyn MasterPty + Send>>,
+    pub(crate) child: Box<dyn portable_pty::Child + Send + Sync>,
+    pub(crate) pty_rx: mpsc::UnboundedReceiver<Vec<u8>>,
+    pub(crate) reader_state: PlatformPtyReaderState,
+    pub(crate) reader_thread: Option<JoinHandle<()>>,
+    pub(crate) exited: bool,
 }
 
 impl Drop for NativePty {
     fn drop(&mut self) {
-        self.kill();
+        Platform::kill_pty(self);
     }
 }

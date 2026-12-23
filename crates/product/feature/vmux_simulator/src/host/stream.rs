@@ -22,11 +22,7 @@ pub struct StreamServer {
 }
 
 impl StreamServer {
-    pub fn start(
-        axe: &Axe,
-        device: SimulatorDevice,
-        pixels: Option<(u32, u32)>,
-    ) -> io::Result<Self> {
+    pub fn new(axe: &Axe, device: SimulatorDevice, pixels: Option<(u32, u32)>) -> io::Result<Self> {
         let axe = axe.path.clone();
         let layout = BgraFrameLayout::try_from(pixels.ok_or_else(|| {
             io::Error::new(
@@ -688,6 +684,6 @@ mod tests {
             name: "Test".into(),
             version: None,
         };
-        assert!(StreamServer::start(&axe, device, Some((120, 240))).is_err());
+        assert!(StreamServer::new(&axe, device, Some((120, 240))).is_err());
     }
 }

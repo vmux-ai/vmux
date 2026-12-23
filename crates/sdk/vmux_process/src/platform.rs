@@ -32,6 +32,49 @@ pub(crate) trait ProcessPlatform {
 
     fn kill_process_group(pid: u32);
 
+    fn terminate_pty_child(child: &mut dyn portable_pty::Child) -> Option<i32> {
+        if let Some(pid) = child.process_id() {
+            Self::kill_process_group(pid);
+        }
+        let _ = child.kill();
+        loop {
+            match child.wait() {
+                Ok(status) => return Some(status.exit_code() as i32),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(_) => return None,
+            }
+        }
+    }
+
+    fn kill_pty(pty: &mut crate::pty::NativePty) -> Option<i32>
+    where
+        Self: ProcessPlatform<PtyReaderState = PlatformPtyReaderState>,
+    {
+        let mut exit_code = None;
+        if !pty.exited {
+            exit_code = Self::terminate_pty_child(&mut *pty.child);
+            pty.exited = true;
+        }
+        Self::drain_pty_reader(
+            &mut pty.reader_state,
+            &mut pty.pty_rx,
+            &mut pty.master,
+            pty.reader_thread.take(),
+        );
+        exit_code
+    }
+
+    fn resize_pty(pty: &crate::pty::NativePty, cols: u16, rows: u16) {
+        if let Some(master) = &pty.master {
+            let _ = master.resize(PtySize {
+                rows,
+                cols,
+                pixel_width: 0,
+                pixel_height: 0,
+            });
+        }
+    }
+
     fn spawn_pty_reader(
         runtime: &TokioHandle,
         id: ProcessId,

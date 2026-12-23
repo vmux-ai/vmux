@@ -66,6 +66,10 @@ fn trait_unit_bag_baseline_is_sorted_valid_and_does_not_grow() {
         panic!("failed to read {}: {error}", baseline_path.display());
     });
     let current = parse_baseline(&current_text).expect("valid trait_unit_bag.baseline");
+    assert!(
+        current.is_empty(),
+        "{BASELINE_REL_PATH} is drained and locked at 0; do not re-add entries"
+    );
 
     if let Some(base_text) = load_base_file(&root, BASELINE_REL_PATH) {
         let base = parse_baseline(&base_text).expect("valid base trait_unit_bag.baseline");

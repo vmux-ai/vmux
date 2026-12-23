@@ -485,7 +485,7 @@ fn process_exit_is_reported_before_background_descendant_closes_pty() {
         .unwrap()
         .0
         .get()
-        .replace_pty_rx(pty_rx);
+        .pty_rx = pty_rx;
     let runtime = fixture.runtime.clone();
     fixture
         .run(async move { runtime.input(id, b"\n".to_vec()).await })

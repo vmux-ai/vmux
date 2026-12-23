@@ -184,7 +184,7 @@ fn owned_process_group_drop_terminates_and_reaps_descendants() {
         child_pid_file.to_str().unwrap(),
     ]);
     let group = OwnedProcessGroup::new(&mut command, Duration::from_millis(20)).unwrap();
-    let leader = group.child.as_ref().unwrap().id() as i32;
+    let leader = group.child.child.as_ref().unwrap().id() as i32;
     let deadline = Instant::now() + Duration::from_secs(2);
     while !child_pid_file.exists() {
         assert!(Instant::now() < deadline, "grandchild pid not written");
@@ -212,7 +212,37 @@ fn terminate_then_kill_handles_duration_max_grace_without_overflow() {
     let mut command = Command::new("/bin/sleep");
     command.arg("10");
     let mut group = OwnedProcessGroup::spawn(&mut command).unwrap();
-    let child = group.child.as_mut().unwrap();
+    let child = group.child.child.as_mut().unwrap();
     let status = ProcessGroup::terminate_then_kill(child, Duration::MAX).unwrap();
     assert!(!status.success());
+}
+
+#[test]
+fn timeout_kills_surviving_descendant_after_leader_reaped_without_kill_group_on_exit() {
+    let dir = tempfile::tempdir().unwrap();
+    let pid_file = dir.path().join("descendant.pid");
+    let mut command = Command::new("/bin/sh");
+    command.args([
+        "-c",
+        "sleep 60 & echo $! > \"$1\"; exit 0",
+        "timeout-descendant",
+        pid_file.to_str().unwrap(),
+    ]);
+    let options = BoundedProcessOptions::new(Duration::from_millis(200), 4096)
+        .with_grace(Duration::ZERO)
+        .with_kill_group_on_exit(false);
+
+    let result = BoundedProcess::run(command, options, || false);
+    assert!(matches!(result, Err(ProcessError::TimedOut)));
+
+    let descendant = std::fs::read_to_string(&pid_file)
+        .unwrap()
+        .trim()
+        .parse::<i32>()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while ProcessGroup::alive(descendant) {
+        assert!(Instant::now() < deadline, "descendant survived timeout");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }

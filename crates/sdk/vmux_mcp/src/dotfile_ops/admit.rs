@@ -89,7 +89,7 @@ fn accept<R: Component + Clone + PartialEq>(
         let read_only = std::any::TypeId::of::<R>() == std::any::TypeId::of::<PlanDotfilePackage>()
             || std::any::TypeId::of::<R>() == std::any::TypeId::of::<DiscoverDotfilePackages>();
         if let Some((shared, lease)) = shared
-            && (!read_only || shared.store != *store || !lease._lease.matches(store))
+            && (!read_only || shared.store != *store || !store.execution.owns_lease(&lease._lease))
         {
             commands.entity(entity).insert((
                 ToolOperationFailed(
@@ -210,7 +210,7 @@ fn begin(
             store.execution.bind_waker(wake.0.clone());
         }
         let lease = match captured_lease {
-            Some(lease) if lease._lease.matches(store) => lease.clone(),
+            Some(lease) if store.execution.owns_lease(&lease._lease) => lease.clone(),
             Some(_) => {
                 commands.entity(entity).insert(Failure(
                     "dotfile shared lease does not match the store".into(),

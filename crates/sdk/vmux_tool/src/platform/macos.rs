@@ -1,12 +1,12 @@
-use std::ffi::{OsStr, OsString};
+use std::ffi::{CString, OsStr, OsString};
 use std::fs::{File, Metadata, OpenOptions};
-use std::io;
-use std::os::fd::AsRawFd;
-use std::os::unix::ffi::OsStringExt;
+use std::io::{self, ErrorKind};
+use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 
 use super::ToolPlatform;
-use super::unix::{Host as UnixHost, UnixPlatformHelper};
+use super::unix::Host as UnixHost;
 
 pub(crate) struct Host;
 
@@ -24,8 +24,10 @@ impl ToolPlatform for Host {
     }
 
     fn move_exclusive(source: &Path, target: &Path) -> Result<(), String> {
-        let source = UnixHost::c_name(source.as_os_str()).map_err(|error| error.to_string())?;
-        let target = UnixHost::c_name(target.as_os_str()).map_err(|error| error.to_string())?;
+        let source =
+            CString::new(source.as_os_str().as_bytes()).map_err(|error| error.to_string())?;
+        let target =
+            CString::new(target.as_os_str().as_bytes()).map_err(|error| error.to_string())?;
         let result =
             unsafe { libc::renamex_np(source.as_ptr(), target.as_ptr(), libc::RENAME_EXCL) };
         if result != 0 {
@@ -43,11 +45,19 @@ impl ToolPlatform for Host {
     }
 
     fn open_entry(dir: &File, name: &OsStr) -> io::Result<File> {
-        UnixHost::open_entry_with_flags(
-            dir,
-            name,
-            libc::O_RDONLY | libc::O_SYMLINK | libc::O_NONBLOCK | libc::O_CLOEXEC,
-        )
+        let name = CString::new(name.as_bytes()).map_err(io::Error::other)?;
+        let flags = libc::O_RDONLY | libc::O_SYMLINK | libc::O_NONBLOCK | libc::O_CLOEXEC;
+        let fd = loop {
+            let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags) };
+            if fd >= 0 {
+                break fd;
+            }
+            let error = io::Error::last_os_error();
+            if error.kind() != ErrorKind::Interrupted {
+                return Err(error);
+            }
+        };
+        Ok(unsafe { File::from_raw_fd(fd) })
     }
 
     fn create_private_subdir(dir: &File, name: &OsStr) -> io::Result<()> {
@@ -60,8 +70,8 @@ impl ToolPlatform for Host {
         target: &File,
         destination: &OsStr,
     ) -> io::Result<()> {
-        let name = UnixHost::c_name(name)?;
-        let destination = UnixHost::c_name(destination)?;
+        let name = CString::new(name.as_bytes()).map_err(io::Error::other)?;
+        let destination = CString::new(destination.as_bytes()).map_err(io::Error::other)?;
         let result = unsafe {
             libc::renameatx_np(
                 dir.as_raw_fd(),

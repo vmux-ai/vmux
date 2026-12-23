@@ -44,6 +44,56 @@ impl Receipt {
         }
         Ok(())
     }
+    fn cleanup_directory(&mut self, directory: &OwnedDirectory) -> io::Result<()> {
+        let current = match directory.parent.entry(&directory.name) {
+            Ok(current) => current,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        if !NativeDirectory::same(&current, &directory.directory.file)? {
+            return Ok(());
+        }
+        let slot = NativeDirectory::private(
+            directory.parent.clone(),
+            &mut self.unverified,
+            &self.private,
+        )?;
+        let holder = std::ffi::OsString::from("entry");
+        directory
+            .parent
+            .move_exclusive(&directory.name, &slot.directory, &holder)?;
+        let entry = DisplacedEntry {
+            parent: directory.parent.clone(),
+            name: directory.name.clone(),
+            slot,
+            holder,
+        };
+        let moved = match entry.slot.directory.entry(&entry.holder) {
+            Ok(moved) => moved,
+            Err(error) => {
+                self.displaced.push(entry);
+                return Err(error);
+            }
+        };
+        let same = NativeDirectory::same(&moved, &directory.directory.file);
+        if matches!(same, Ok(true)) {
+            match entry.slot.directory.remove(&entry.holder, true) {
+                Ok(()) => return Ok(()),
+                Err(error) if error.kind() == ErrorKind::DirectoryNotEmpty => {}
+                Err(error) => {
+                    if entry.restore().is_err() {
+                        self.displaced.push(entry);
+                    }
+                    return Err(error);
+                }
+            }
+        }
+        if let Err(error) = entry.restore() {
+            self.displaced.push(entry);
+            return Err(error);
+        }
+        same.map(|_| ())
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -108,13 +158,7 @@ impl PathReceiptOps<'_> {
         }
         receipt.cleanup_private()?;
         while let Some(directory) = receipt.directories.pop() {
-            let Receipt {
-                displaced,
-                unverified,
-                private,
-                ..
-            } = &mut *receipt;
-            if let Err(error) = directory.cleanup(displaced, unverified, private) {
+            if let Err(error) = receipt.cleanup_directory(&directory) {
                 receipt.directories.push(directory);
                 return Err(error.to_string());
             }
