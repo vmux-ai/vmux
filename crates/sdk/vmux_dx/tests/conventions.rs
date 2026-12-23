@@ -32,6 +32,8 @@ mod drop_handle_purity;
 mod dx_isolation;
 #[path = "conventions/entity_relationships.rs"]
 mod entity_relationships;
+#[path = "conventions/env_var.rs"]
+mod env_var;
 #[path = "conventions/feature_ui_gating.rs"]
 mod feature_ui_gating;
 #[path = "conventions/file_size.rs"]
