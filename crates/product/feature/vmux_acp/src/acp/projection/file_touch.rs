@@ -97,30 +97,6 @@ impl ToolTouchChange<'_> {
     }
 }
 
-struct TouchEviction {
-    session: Entity,
-    limit: usize,
-}
-
-impl TouchEviction {
-    fn oldest(self, entries: impl Iterator<Item = (Entity, Entity, u32)>) -> Option<Entity> {
-        let mut count = 0usize;
-        let mut oldest: Option<(u32, Entity)> = None;
-        for (entity, parent, order) in entries {
-            if parent != self.session {
-                continue;
-            }
-            count += 1;
-            if oldest.is_none_or(|(best, _)| order < best) {
-                oldest = Some((order, entity));
-            }
-        }
-        (count >= self.limit)
-            .then(|| oldest.map(|(_, entity)| entity))
-            .flatten()
-    }
-}
-
 #[derive(SystemParam)]
 pub(super) struct FileTouchTracker<'w, 's> {
     active: Query<
@@ -160,20 +136,15 @@ impl FileTouchTracker<'_, '_> {
         full_update: bool,
         order: Order,
     ) -> Vec<(String, Option<u32>, FileTouchKind)> {
-        if self
-            .finalized
-            .iter()
-            .any(|(_, parent, _, id)| parent.parent() == session && id.0 == call_id)
-        {
+        let seen =
+            |parent: &ChildOf, id: &AcpToolCallId| parent.parent() == session && id.0 == call_id;
+        if self.finalized.iter().any(|t| seen(t.1, t.3)) {
             return Vec::new();
         }
-        let existing = self.active.iter().find_map(|(entity, parent, _, id, _)| {
-            (parent.parent() == session && id.0 == call_id).then_some(entity)
-        });
-        let should_track = existing.is_some()
-            || kind.is_some_and(|kind| ToolTouchKind(kind).file_touch_kind().is_some())
-            || locations.is_some_and(|locations| !locations.is_empty());
-        if !should_track {
+        let existing = self.active.iter().find(|t| seen(t.1, t.3)).map(|t| t.0);
+        let has_touch = kind.is_some_and(|k| ToolTouchKind(k).file_touch_kind().is_some());
+        if existing.is_none() && !has_touch && locations.is_none_or(<[ToolCallLocation]>::is_empty)
+        {
             return Vec::new();
         }
         let change = ToolTouchChange {
@@ -196,39 +167,22 @@ impl FileTouchTracker<'_, '_> {
             let result = change.apply(&mut state);
             if !result.1 {
                 let iter = self.active.iter().map(|t| (t.0, t.1.parent(), t.2.0));
-                if let Some(e) = (TouchEviction {
-                    session,
-                    limit: AcpFileTouch::ACTIVE_LIMIT,
-                })
-                .oldest(iter)
-                {
+                if let Some(e) = Self::oldest_entry(session, AcpFileTouch::ACTIVE_LIMIT, iter) {
                     self.commands.entity(e).despawn();
                 }
-                self.commands.spawn((
-                    state,
-                    AcpToolCallId(call_id.into()),
-                    order,
-                    ChildOf(session),
-                ));
+                let id = AcpToolCallId(call_id.into());
+                self.commands.spawn((state, id, order, ChildOf(session)));
             }
             result
         };
         if finalized {
             let iter = self.finalized.iter().map(|t| (t.0, t.1.parent(), t.2.0));
-            if let Some(e) = (TouchEviction {
-                session,
-                limit: AcpFileTouch::FINALIZED_LIMIT,
-            })
-            .oldest(iter)
-            {
+            if let Some(e) = Self::oldest_entry(session, AcpFileTouch::FINALIZED_LIMIT, iter) {
                 self.commands.entity(e).despawn();
             }
-            self.commands.spawn((
-                AcpFinalizedFileTouch,
-                AcpToolCallId(call_id.into()),
-                order,
-                ChildOf(session),
-            ));
+            let id = AcpToolCallId(call_id.into());
+            self.commands
+                .spawn((AcpFinalizedFileTouch, id, order, ChildOf(session)));
         }
         emitted
     }
@@ -247,5 +201,23 @@ impl FileTouchTracker<'_, '_> {
         for entity in active.chain(finalized) {
             self.commands.entity(entity).despawn();
         }
+    }
+
+    fn oldest_entry(
+        session: Entity,
+        limit: usize,
+        entries: impl Iterator<Item = (Entity, Entity, u32)>,
+    ) -> Option<Entity> {
+        let (mut count, mut oldest) = (0usize, None::<(u32, Entity)>);
+        for (entity, parent, order) in entries {
+            if parent != session {
+                continue;
+            }
+            count += 1;
+            if oldest.is_none_or(|(best, _)| order < best) {
+                oldest = Some((order, entity));
+            }
+        }
+        (count >= limit).then_some(oldest)?.map(|(_, e)| e)
     }
 }
