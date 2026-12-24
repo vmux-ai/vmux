@@ -9,16 +9,16 @@ use crate::{features, framework, landing, legal, products, ui_catalog, use_cases
 const PRODUCT_TITLE: &str = "Vmux — Browser + Agent + Tools";
 const PRODUCT_DESCRIPTION: &str = "Vmux is Browser + Agent + Tools in one open-source Rust workspace: a Chromium browser, any ACP agent, and real tools built around your work—starting with programming and expanding to everyday and creative tasks.";
 const PRODUCTS_TITLE: &str = "Vmux Products — Desktop, TUI, Mobile, CLI & Service";
-const PRODUCTS_DESCRIPTION: &str = "One portable Rust ECS host powering Vmux Desktop, Vmux TUI, Vmux Mobile (iOS Companion), and the headless Vmux CLI & Service.";
+const PRODUCTS_DESCRIPTION: &str = "One portable Rust ECS host powering Vmux Desktop, Vmux TUI, Vmux Mobile, and the headless Vmux CLI & Service.";
 const USE_CASES_TITLE: &str = "Vmux Use Cases — Real work, end to end";
 const USE_CASES_DESCRIPTION: &str = "See how Vmux combines live Chromium pages, any ACP agent, and native workspace tools for software engineering, travel planning, shopping research, and cooking.";
 const FEATURES_TITLE: &str = "Vmux Features — What Vmux provides";
 const FEATURES_DESCRIPTION: &str = "Window-Space-Tab-Pane-Stack layout, Chromium browser, local Knowledge notes, any ACP agent, native Code & Git, built-in Linux VM, iOS Simulator, and encrypted Remote Access.";
-const FRAMEWORK_TITLE: &str = "Vmux SDK — Cross-platform Rust, made easy";
-const FRAMEWORK_DESCRIPTION: &str = "Build Desktop, Web, TUI, Mobile, and Service apps on one Bevy ECS + Dioxus core with MIT / Apache-2.0 SDK crates.";
+const FRAMEWORK_TITLE: &str = "Vmux Framework — Cross-platform Rust, made easy";
+const FRAMEWORK_DESCRIPTION: &str = "Build Desktop, Web, TUI, Mobile, and Service apps on one progressive Bevy ECS + Dioxus architecture with vmux-ship and MIT / Apache-2.0 SDK crates.";
 const UI_TITLE: &str = "Vmux UI — Dioxus Component Library & Design System";
 const UI_DESCRIPTION: &str = "Explore vmux_ui setup, Tailwind CSS v4 semantic tokens, 6 live theme presets, interactive Dioxus components, and 56+ built-in icons.";
-const OG_IMAGE: &str = "https://vmux.ai/og.png";
+const OG_IMAGE: &str = "https://vmux.ai/og-v2.jpg";
 
 #[component]
 pub fn App() -> Element {
@@ -321,6 +321,7 @@ fn Metadata(
         document::Meta { property: "og:title", content: "{title}" }
         document::Meta { property: "og:description", content: "{description}" }
         document::Meta { property: "og:image", content: OG_IMAGE }
+        document::Meta { property: "og:image:type", content: "image/jpeg" }
         document::Meta { property: "og:image:width", content: "1200" }
         document::Meta { property: "og:image:height", content: "630" }
         document::Meta { property: "og:image:alt", content: "{title}" }
@@ -356,7 +357,7 @@ fn HomeView(locale: Locale) -> Element {
         Metadata {
             title,
             description,
-            keywords: "vmux, browser, agent, harness, chromium, ACP agents, editor, terminal, rust, open source".to_string(),
+            keywords: "vmux, browser, agent, tools, chromium, ACP agents, editor, terminal, rust, open source".to_string(),
             base_path: "/",
             locale,
         }
