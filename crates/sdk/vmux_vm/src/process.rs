@@ -150,7 +150,7 @@ impl ParentWatch {
         std::thread::Builder::new()
             .name("vmux-machine-parent".into())
             .spawn(move || {
-                while unsafe { libc::getppid() } as u32 == parent {
+                while std::os::unix::process::parent_id() == parent {
                     std::thread::sleep(Duration::from_millis(100));
                 }
                 let deadline = Instant::now() + Duration::from_secs(60);
@@ -173,8 +173,9 @@ impl Drop for Lease {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
     use std::os::unix::net::UnixStream;
+    use vmux_job::process::ProcessGroup;
+    use vmux_path::SecurePath;
 
     #[test]
     fn named_helpers_remain_executable_and_replace_obsolete_copies() {
@@ -182,7 +183,7 @@ mod tests {
         let settings = Settings::new(directory.path().join("Docker"), directory.path());
         let source = directory.path().join("helper");
         std::fs::write(&source, b"#!/bin/sh\nprintf '%s' \"$0\"\n").unwrap();
-        std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o755)).unwrap();
+        SecurePath::set_mode(&source, 0o755).unwrap();
         let helper = ProcessFs::new(&settings.directory)
             .named_helper(&source, " - Linux")
             .unwrap();
@@ -222,7 +223,6 @@ mod tests {
         let watcher = std::thread::spawn(move || NetworkProxy::watch(child, input));
         drop(parent);
         watcher.join().unwrap().unwrap();
-        assert_eq!(unsafe { libc::kill(pid as i32, 0) }, -1);
-        assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
+        assert!(!ProcessGroup::alive(pid as i32));
     }
 }

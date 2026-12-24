@@ -1,8 +1,4 @@
-use std::fs::OpenOptions;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
-#[cfg(test)]
-use std::os::unix::fs::PermissionsExt;
 #[cfg(test)]
 use std::os::unix::net::UnixListener;
 use std::os::unix::net::UnixStream;
@@ -10,6 +6,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use vmux_api::inspect::{InspectRemoteRequest, InspectRemoteResponse};
+#[cfg(test)]
+use vmux_path::SecurePath;
+use vmux_process::ProcessSignal;
 
 use crate::platform::InspectPlatform;
 
@@ -19,10 +18,6 @@ const MAX_SOCKET_LINE_BYTES: u64 = 4 * 1024 * 1024;
 pub(crate) struct Host;
 
 impl InspectPlatform for Host {
-    fn apply_regular_read_flags(options: &mut OpenOptions) {
-        options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
-    }
-
     fn discover_live_sockets(dir: &Path) -> Vec<(String, PathBuf)> {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return Vec::new();
@@ -38,14 +33,11 @@ impl InspectPlatform for Host {
             };
             let Some(pid) = stem
                 .rsplit_once('-')
-                .and_then(|(_, raw)| raw.parse::<i32>().ok())
+                .and_then(|(_, raw)| raw.parse::<u32>().ok())
             else {
                 continue;
             };
-            let dead = pid <= 1
-                || (unsafe { libc::kill(pid, 0) } != 0
-                    && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH));
-            if dead {
+            if !ProcessSignal::is_alive(pid) {
                 let _ = std::fs::remove_file(&path);
                 continue;
             }
@@ -80,13 +72,10 @@ impl InspectPlatform for Host {
 
 #[cfg(test)]
 pub(crate) fn bind_private_for_test(path: &Path) -> std::io::Result<UnixListener> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-        let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
-    }
+    SecurePath::ensure_private_parent(path)?;
     let _ = std::fs::remove_file(path);
     let listener = UnixListener::bind(path)?;
-    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    let _ = SecurePath::restrict_file(path);
     listener.set_nonblocking(true)?;
     Ok(listener)
 }

@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -25,9 +25,12 @@ const MAX_WORKFLOW_BYTES: u64 = 1024 * 1024;
 const MAX_LOG_LINE_BYTES: usize = 64 * 1024;
 
 pub(crate) trait WorkflowPlatform {
-    fn apply_regular_read_flags(options: &mut OpenOptions);
     fn configure_process_group(cmd: &mut Command);
-    fn kill_process_tree(child: &mut Child);
+
+    fn kill_process_tree(child: &mut Child) {
+        let _ = vmux_process::ProcessSignal::kill_group(child.id());
+        let _ = child.kill();
+    }
 
     fn list_yaml_files(root: &Path) -> Vec<(String, PathBuf)> {
         let mut by_id: BTreeMap<String, PathBuf> = BTreeMap::new();
@@ -58,38 +61,17 @@ pub(crate) trait WorkflowPlatform {
     }
 
     fn read_yaml(path: &Path) -> Result<String, String> {
-        let metadata = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
-        if metadata.file_type().is_symlink() || !metadata.is_file() {
-            return Err(format!(
-                "Workflow file must be a regular file: {}",
-                path.display()
-            ));
-        }
-        if metadata.len() > MAX_WORKFLOW_BYTES {
-            return Err(format!("Workflow file exceeds 1 MiB: {}", path.display()));
-        }
-        let mut options = OpenOptions::new();
-        options.read(true);
-        Self::apply_regular_read_flags(&mut options);
-        let file = options.open(path).map_err(|e| e.to_string())?;
-        let opened = file.metadata().map_err(|e| e.to_string())?;
-        if !opened.is_file() {
-            return Err(format!(
-                "Workflow file must be a regular file: {}",
-                path.display()
-            ));
-        }
-        if opened.len() > MAX_WORKFLOW_BYTES {
-            return Err(format!("Workflow file exceeds 1 MiB: {}", path.display()));
-        }
-        let mut bytes = Vec::with_capacity(opened.len() as usize);
-        file.take(MAX_WORKFLOW_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|e| e.to_string())?;
-        if bytes.len() as u64 > MAX_WORKFLOW_BYTES {
-            return Err(format!("Workflow file exceeds 1 MiB: {}", path.display()));
-        }
-        String::from_utf8(bytes).map_err(|e| e.to_string())
+        vmux_path::BoundedFile::read_regular_to_string(path, MAX_WORKFLOW_BYTES).map_err(|error| {
+            match error.kind() {
+                std::io::ErrorKind::InvalidInput => {
+                    format!("Workflow file must be a regular file: {}", path.display())
+                }
+                std::io::ErrorKind::InvalidData if error.to_string().contains("size limit") => {
+                    format!("Workflow file exceeds 1 MiB: {}", path.display())
+                }
+                _ => error.to_string(),
+            }
+        })
     }
 
     #[allow(clippy::too_many_arguments)]

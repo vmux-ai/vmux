@@ -4,6 +4,8 @@ use std::process::{Child, Command};
 use std::thread;
 use std::time::Duration;
 
+use vmux_process::ProcessSignal;
+
 use super::DemoPlatform;
 use crate::Result;
 use crate::demo::telemetry::{ProcessSample, SamplePhase};
@@ -64,7 +66,7 @@ impl DemoPlatform for Host {
         let Ok(output) = Command::new("ps").args(["-eo", "pid=,args="]).output() else {
             return Vec::new();
         };
-        let self_pid = std::process::id() as libc::pid_t;
+        let self_pid = std::process::id();
         let app_needle = demo_app.display().to_string();
         let data_needle = data_dir.display().to_string();
         let mut pids = Vec::new();
@@ -73,7 +75,7 @@ impl DemoPlatform for Host {
             let Some((pid_str, args)) = trimmed.split_once(char::is_whitespace) else {
                 continue;
             };
-            let Ok(pid) = pid_str.parse::<libc::pid_t>() else {
+            let Ok(pid) = pid_str.parse::<u32>() else {
                 continue;
             };
             if pid <= 1 || pid == self_pid {
@@ -106,27 +108,21 @@ impl DemoPlatform for Host {
                 }
             }
             if matches_target {
-                pids.push(pid as u32);
+                pids.push(pid);
             }
         }
         pids
     }
 
     fn stop_app(mut app: Child, demo_app: &Path, data_dir: &Path) {
-        let pid = app.id() as libc::pid_t;
-        unsafe {
-            libc::killpg(pid, libc::SIGTERM);
-        }
+        let pid = app.id();
+        let _ = ProcessSignal::terminate_group(pid);
         thread::sleep(Duration::from_millis(800));
-        unsafe {
-            libc::killpg(pid, libc::SIGKILL);
-        }
+        let _ = ProcessSignal::kill_group(pid);
         let _ = app.kill();
         let _ = app.wait();
         for matched_pid in Self::matching_pids(demo_app, data_dir) {
-            unsafe {
-                libc::kill(matched_pid as libc::pid_t, libc::SIGTERM);
-            }
+            let _ = ProcessSignal::terminate(matched_pid);
         }
     }
 }

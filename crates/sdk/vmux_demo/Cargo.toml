@@ -22,10 +22,8 @@ sha2 = "0.10"
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["cli"] }
 vmux_job = { version = "=0.0.35", path = "../vmux_job" }
 vmux_path = { version = "=0.0.35", path = "../vmux_path" }
+vmux_process = { version = "=0.0.35", path = "../vmux_process" }
 vmux_profile = { version = "=0.0.35", path = "../vmux_profile" }
-
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"

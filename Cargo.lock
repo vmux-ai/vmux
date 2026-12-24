@@ -10652,7 +10652,6 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "flate2",
- "libc",
  "ron",
  "serde",
  "serde_json",
@@ -10661,6 +10660,7 @@ dependencies = [
  "vmux_ecs",
  "vmux_job",
  "vmux_path",
+ "vmux_process",
  "vmux_profile",
 ]
 
@@ -11171,6 +11171,8 @@ dependencies = [
  "vmux_inspect",
  "vmux_job",
  "vmux_page",
+ "vmux_path",
+ "vmux_process",
  "vmux_profile",
  "vmux_tool",
  "vmux_ui",
@@ -12340,6 +12342,8 @@ dependencies = [
  "vmux_ecs",
  "vmux_feature",
  "vmux_page",
+ "vmux_path",
+ "vmux_process",
  "vmux_ui",
  "yaml-rust2",
 ]

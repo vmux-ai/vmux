@@ -1,5 +1,3 @@
-#[cfg(all(unix, test))]
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 use bevy_app::prelude::*;
@@ -370,19 +368,14 @@ pub(super) fn save_post_mortem_for_test(
     archive: &PostMortemArchive,
 ) -> Result<(), String> {
     let bytes = Vec::<u8>::try_from(archive)?;
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-    }
-    std::fs::write(path, bytes).map_err(|error| error.to_string())?;
-    #[cfg(unix)]
-    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
-    Ok(())
+    vmux_path::AtomicFile::write_private(path, &bytes).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
+
     use super::*;
     use crate::platform::{Host, InspectPlatform};
     use vmux_api::inspect::{
