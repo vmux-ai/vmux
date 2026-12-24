@@ -1693,7 +1693,16 @@ dependencies = [
  "serde_json",
  "sha2",
  "vmux_api",
+ "vmux_flag",
  "vmux_macro",
+]
+
+[[package]]
+name = "vmux_flag"
+version = "0.0.35"
+dependencies = [
+ "serde",
+ "sha2",
 ]
 
 [[package]]
