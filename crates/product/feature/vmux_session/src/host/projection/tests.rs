@@ -71,19 +71,27 @@ fn typed_tool_kind_takes_precedence_over_an_agent_specific_title() {
 fn claude_and_vibe_tool_names_share_command_read_and_search_classification() {
     for name in ["Bash", "run_command", "exec_command"] {
         assert_eq!(
-            ChatTurnProjection::tool_kind(name, r#"{"command":"rg foo src"}"#),
+            ToolDescriptor {
+                name,
+                args: r#"{"command":"rg foo src"}"#,
+            }
+            .kind(),
             ChatToolKind::Command
         );
     }
     for name in ["Read", "read_file", "Read src/main.rs"] {
         assert_eq!(
-            ChatTurnProjection::tool_kind(name, r#"{"file_path":"src/main.rs"}"#),
+            ToolDescriptor {
+                name,
+                args: r#"{"file_path":"src/main.rs"}"#,
+            }
+            .kind(),
             ChatToolKind::ReadFile
         );
     }
     for name in ["Glob", "Grep", "list_directory"] {
         assert_eq!(
-            ChatTurnProjection::tool_kind(name, "{}"),
+            ToolDescriptor { name, args: "{}" }.kind(),
             ChatToolKind::Search
         );
     }
@@ -188,7 +196,7 @@ fn live_tool_stays_expanded_and_diff_lines_are_precomputed() {
 #[test]
 fn malformed_arguments_remain_visible() {
     assert_eq!(
-        ChatTurnProjection::tool_arguments("not json"),
+        ChatToolArguments::from(arguments::RawToolArguments("not json")),
         ChatToolArguments::Raw("not json".into())
     );
 }
@@ -294,7 +302,7 @@ fn activity_counts_use_projected_turn_state() {
     ChatTurnProjection::apply(&mut turn);
 
     assert_eq!(
-        ChatTurnProjection::activity_counts(&[ChatItem::Turn(turn)]),
+        <(u32, u32)>::from(ChatActivityCounts(&[ChatItem::Turn(turn)])),
         (1, 1)
     );
 }

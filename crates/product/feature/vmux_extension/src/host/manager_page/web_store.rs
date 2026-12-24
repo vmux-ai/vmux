@@ -88,14 +88,14 @@ impl WebStoreInjection<'_, '_> {
         if !self.entities.contains(webview) {
             return;
         }
-        if !WebStoreUrl::matches(url) {
+        if !WebStoreUrl(url).matches() {
             frame_injectors.insert(webview, None);
             self.commands
                 .entity(webview)
                 .try_remove::<WebStoreInjector>();
             return;
         }
-        let extension_id = ChromeWebStore::extension_id(url);
+        let extension_id = ChromeWebStore::try_from(url).ok().map(|store| store.0);
         let existing = match frame_injectors.get(&webview) {
             Some(cached) => cached.as_ref(),
             None => self.injectors.get(webview).ok(),
@@ -145,24 +145,22 @@ fn browse_request(
     mut requests: MessageWriter<vmux_layout::stack::OpenRequest>,
 ) {
     requests.write(vmux_layout::stack::OpenRequest {
-        url: Some(WebStoreUrl::browse_url(
-            trigger.event().payload.query.trim(),
-        )),
+        url: Some(WebStoreUrl(trigger.event().payload.query.trim()).browse_url()),
         policy: vmux_layout::stack::OpenPolicy::ReplaceStartup,
     });
 }
 
-struct WebStoreUrl;
+struct WebStoreUrl<'a>(&'a str);
 
-impl WebStoreUrl {
-    const HOME: &str = "https://chromewebstore.google.com/category/extensions";
+impl WebStoreUrl<'_> {
+    const HOME: &'static str = "https://chromewebstore.google.com/category/extensions";
 
-    fn browse_url(query: &str) -> String {
-        if query.is_empty() {
+    fn browse_url(&self) -> String {
+        if self.0.is_empty() {
             return Self::HOME.to_string();
         }
-        let mut encoded = String::with_capacity(query.len());
-        for byte in query.bytes() {
+        let mut encoded = String::with_capacity(self.0.len());
+        for byte in self.0.bytes() {
             match byte {
                 b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
                     encoded.push(byte as char)
@@ -173,8 +171,9 @@ impl WebStoreUrl {
         format!("https://chromewebstore.google.com/search/{encoded}")
     }
 
-    fn matches(url: &str) -> bool {
-        url.strip_prefix("https://")
+    fn matches(&self) -> bool {
+        self.0
+            .strip_prefix("https://")
             .and_then(|rest| rest.split(['/', '?', '#']).next())
             .is_some_and(|authority| authority == "chromewebstore.google.com")
     }
@@ -222,7 +221,7 @@ fn add(
     let Ok(injector) = injectors.get(trigger.event().webview) else {
         return;
     };
-    let Some(id) = ChromeWebStore::extension_id(&request.id) else {
+    let Ok(ChromeWebStore(id)) = ChromeWebStore::try_from(request.id.as_str()) else {
         return;
     };
     if injector.nonce != request.nonce || injector.extension_id.as_deref() != Some(id.as_str()) {

@@ -38,7 +38,7 @@ impl ServiceIdentityCheck<'_> {
             }
         };
         let service_identity =
-            match crate::storage::service::ServiceFsIo::read_to_string(&self.paths.identity()) {
+            match crate::storage::service::ServiceFs(&self.paths.identity()).read_to_string() {
                 Ok(identity) => DaemonIdentity::recorded(&identity),
                 Err(_) => {
                     tracing::warn!("service identity missing, cleaning up");
@@ -149,7 +149,7 @@ impl ServiceHandle {
             return None;
         }
 
-        let runtime = crate::storage::service::ServiceFsIo::single_worker_runtime();
+        let runtime = vmux_ecs::TokioRuntime::new();
         let handle = &runtime.handle;
 
         let connection = match handle.block_on(async {
@@ -217,7 +217,7 @@ impl ServiceHandle {
         if !sock.exists() || !DaemonLockProbe(&paths).is_live() {
             return false;
         }
-        let pid_str = match crate::storage::service::ServiceFsIo::read_to_string(&paths.pid()) {
+        let pid_str = match crate::storage::service::ServiceFs(&paths.pid()).read_to_string() {
             Ok(s) => s,
             Err(_) => {
                 tracing::warn!("socket exists but no PID file, cleaning up");
@@ -272,14 +272,16 @@ struct DaemonLockProbe<'a>(&'a ServicePaths);
 
 impl DaemonLockProbe<'_> {
     fn is_live(&self) -> bool {
-        match crate::storage::service::ServiceFsIo::open_nonblocking_lock(&self.0.daemon_lock()) {
+        match crate::storage::service::ServiceFs(&self.0.daemon_lock()).open_nonblocking_lock() {
             Ok(None) => {
                 tracing::warn!("socket exists but daemon lock is absent — cleaning up");
                 ServiceRuntimeFiles::remove(self.0);
                 false
             }
             Ok(Some(lock)) => {
-                if crate::storage::service::ServiceFsIo::try_lock_and_unlock(&lock).unwrap_or(false)
+                if crate::storage::service::ServiceLockFile(&lock)
+                    .try_lock_and_unlock()
+                    .unwrap_or(false)
                 {
                     tracing::warn!("socket exists but daemon lock is unheld — cleaning up");
                     ServiceRuntimeFiles::remove(self.0);

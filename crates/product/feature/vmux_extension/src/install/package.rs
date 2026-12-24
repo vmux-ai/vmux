@@ -82,19 +82,19 @@ impl ResolvedInstall {
         store: store::ExtensionStore,
         operation: Entity,
     ) -> Result<Self, String> {
-        let id = ChromeWebStore::extension_id(source)
-            .ok_or("not a Chrome Web Store URL or extension id")?;
+        let store_id = ChromeWebStore::try_from(source)
+            .map_err(|()| "not a Chrome Web Store URL or extension id")?;
         let staging = store
             .path()
             .join("staging")
-            .join(&id)
+            .join(&store_id.0)
             .join(operation.to_bits().to_string());
         IoTaskPool::get_or_init(TaskPool::new);
         let staging = Arc::new(StagingDirectory(staging));
         let crx_path = staging.0.join("download.crx");
-        let download_url = ChromeWebStore::crx_url(&id, "120.0.0.0");
+        let download_url = store_id.crx_url("120.0.0.0");
         Ok(Self {
-            id,
+            id: store_id.0,
             profile,
             staging,
             crx_path,
@@ -134,7 +134,7 @@ impl PackageInstaller {
             .icon
             .as_ref()
             .and_then(|relative| self.icon_data_url(&unpack_dir, relative));
-        let source_hash = crate::filesystem::FileStore::source_hash(&unpack_dir)?;
+        let source_hash = crate::filesystem::SourceDigest(&unpack_dir).hash()?;
         let mut profile_enabled = BTreeMap::new();
         profile_enabled.insert(self.profile, false);
         let entry = store::ExtEntry {

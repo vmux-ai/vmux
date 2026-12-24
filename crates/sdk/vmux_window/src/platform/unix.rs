@@ -11,22 +11,23 @@ use crate::relaunch::UnixRelaunchSpec;
 #[cfg(feature = "shutdown-signal")]
 use crate::shutdown_signal::ShutdownRequested;
 
-pub(super) struct UnixPlatform;
+#[cfg(feature = "relaunch")]
+pub(super) struct UnixRelaunch<'a> {
+    pub(super) exe: &'a Path,
+    pub(super) profile: &'a str,
+    pub(super) data_dir: Option<&'a str>,
+}
 
-impl UnixPlatform {
-    #[cfg(feature = "relaunch")]
-    pub(super) fn spawn_relaunch(
-        exe: &Path,
-        profile: &str,
-        data_dir: Option<&str>,
-    ) -> Result<(), String> {
+#[cfg(feature = "relaunch")]
+impl UnixRelaunch<'_> {
+    pub(super) fn spawn(self) -> Result<(), String> {
         let dyld = std::env::var("DYLD_LIBRARY_PATH").ok();
         let args = Vec::<OsString>::from(UnixRelaunchSpec {
-            exe,
+            exe: self.exe,
             pid: std::process::id(),
             dyld_library_path: dyld.as_deref(),
-            profile: Some(profile),
-            data_dir,
+            profile: Some(self.profile),
+            data_dir: self.data_dir,
         });
         std::process::Command::new("sh")
             .args(&args)
@@ -34,12 +35,17 @@ impl UnixPlatform {
             .map_err(|error| error.to_string())?;
         Ok(())
     }
+}
 
-    #[cfg(feature = "shutdown-signal")]
-    pub(super) async fn run_shutdown_signal_loop(
-        sender: MessageSender<ShutdownRequested>,
-        wake: impl FnOnce() + Send,
-    ) {
+#[cfg(feature = "shutdown-signal")]
+pub(super) struct UnixShutdownSignal<F> {
+    pub(super) sender: MessageSender<ShutdownRequested>,
+    pub(super) wake: F,
+}
+
+#[cfg(feature = "shutdown-signal")]
+impl<F: FnOnce() + Send> UnixShutdownSignal<F> {
+    pub(super) async fn run(self) {
         let mut terminate =
             tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
                 .expect("install termination signal");
@@ -47,8 +53,8 @@ impl UnixPlatform {
             _ = tokio::signal::ctrl_c() => {}
             _ = terminate.recv() => {}
         }
-        let _ = sender.send(ShutdownRequested);
-        wake();
+        let _ = self.sender.send(ShutdownRequested);
+        (self.wake)();
         tokio::select! {
             _ = tokio::signal::ctrl_c() => {}
             _ = terminate.recv() => {}

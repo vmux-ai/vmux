@@ -8,17 +8,38 @@ use crate::protocol::{BRIDGE_CHANNEL, KEEPALIVE_CHANNEL};
 
 use super::template::Template;
 
-pub(crate) struct ExtensionShim;
+pub(crate) struct ExtensionShim<'a>(pub(crate) &'a Path);
 
-impl ExtensionShim {
-    const PATCH_TEMPLATE: &str = include_str!("shim.js");
-    const PATCH_FILE: &str = "vmux_patch.js";
-    const WORKER_LOADER_FILE: &str = "vmux_sw.js";
-    const PAGE_LOADER: &str =
+impl<'a> ExtensionShim<'a> {
+    const PATCH_TEMPLATE: &'static str = include_str!("shim.js");
+    const PATCH_FILE: &'static str = "vmux_patch.js";
+    const WORKER_LOADER_FILE: &'static str = "vmux_sw.js";
+    const PAGE_LOADER: &'static str =
         r#"<script src="/vmux_runtime.js"></script><script src="/vmux_patch.js"></script>"#;
 
     pub(crate) fn patch_source() -> Result<String, String> {
-        Template::new(Self::PATCH_TEMPLATE).render(&[
+        ShimPatch::DEFAULT.render()
+    }
+
+    pub(crate) fn install_worker_loader(
+        directory: &'a Path,
+        runtime_file: &str,
+    ) -> Result<String, String> {
+        WorkerLoader(Self(directory).0).install(runtime_file)
+    }
+
+    pub(crate) fn install_page_loader(directory: &'a Path, popup: &str) -> Result<(), String> {
+        PageLoader(Self(directory).0).install(popup)
+    }
+}
+
+pub(crate) struct ShimPatch(pub(crate) &'static str);
+
+impl ShimPatch {
+    pub(crate) const DEFAULT: Self = Self(ExtensionShim::PATCH_TEMPLATE);
+
+    pub(crate) fn render(&self) -> Result<String, String> {
+        Template::new(self.0).render(&[
             (
                 "__VMUX_BRIDGE_CHANNEL__",
                 serde_json::to_string(BRIDGE_CHANNEL).map_err(|error| error.to_string())?,
@@ -29,23 +50,12 @@ impl ExtensionShim {
             ),
         ])
     }
-
-    pub(crate) fn install_worker_loader(
-        directory: &Path,
-        runtime_file: &str,
-    ) -> Result<String, String> {
-        WorkerLoader(directory).install(runtime_file)
-    }
-
-    pub(crate) fn install_page_loader(directory: &Path, popup: &str) -> Result<(), String> {
-        PageLoader(directory).install(popup)
-    }
 }
 
-struct WorkerLoader<'a>(&'a Path);
+pub(crate) struct WorkerLoader<'a>(pub(crate) &'a Path);
 
 impl WorkerLoader<'_> {
-    fn install(&self, runtime_file: &str) -> Result<String, String> {
+    pub(crate) fn install(&self, runtime_file: &str) -> Result<String, String> {
         let manifest_path = self.0.join("manifest.json");
         let raw = BoundedFile::read_regular_to_string(&manifest_path, 4 * 1024 * 1024)
             .map_err(|e| e.to_string())?;
@@ -66,7 +76,7 @@ impl WorkerLoader<'_> {
             ExtensionShim::WORKER_LOADER_FILE,
             is_module,
         )?;
-        let patch = ExtensionShim::patch_source()?;
+        let patch = ShimPatch::DEFAULT.render()?;
         self.0
             .join(ExtensionShim::PATCH_FILE)
             .write_regular_atomic(patch)?;
@@ -83,10 +93,10 @@ impl WorkerLoader<'_> {
     }
 }
 
-struct PageLoader<'a>(&'a Path);
+pub(crate) struct PageLoader<'a>(pub(crate) &'a Path);
 
 impl PageLoader<'_> {
-    fn install(&self, popup: &str) -> Result<(), String> {
+    pub(crate) fn install(&self, popup: &str) -> Result<(), String> {
         if popup.is_empty()
             || Path::new(popup)
                 .components()
@@ -113,7 +123,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    impl ExtensionShim {
+    impl ExtensionShim<'_> {
         fn write_manifest(dir: &Path, background: Value) {
             let manifest = json!({
                 "manifest_version": 3,
@@ -140,8 +150,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         ExtensionShim::write_manifest(dir.path(), json!({ "service_worker": "background.js" }));
 
-        let loader_file =
-            ExtensionShim::install_worker_loader(dir.path(), "vmux_runtime.js").unwrap();
+        let loader_file = WorkerLoader(dir.path()).install("vmux_runtime.js").unwrap();
 
         assert_eq!(ExtensionShim::worker(dir.path()), loader_file);
         assert_eq!(loader_file, ExtensionShim::WORKER_LOADER_FILE);
@@ -185,7 +194,7 @@ mod tests {
 
     #[test]
     fn windows_namespace_is_fully_shimmed() {
-        let patch = ExtensionShim::patch_source().unwrap();
+        let patch = ShimPatch::DEFAULT.render().unwrap();
 
         for member in [
             "WINDOW_ID_NONE",
@@ -216,8 +225,7 @@ mod tests {
             json!({ "service_worker": "sw/main.js", "type": "module" }),
         );
 
-        let loader_file =
-            ExtensionShim::install_worker_loader(dir.path(), "vmux_runtime.js").unwrap();
+        let loader_file = WorkerLoader(dir.path()).install("vmux_runtime.js").unwrap();
 
         let loader = std::fs::read_to_string(dir.path().join(loader_file)).unwrap();
         let runtime = loader.find("import \"./vmux_runtime.js\"").unwrap();
@@ -232,7 +240,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         ExtensionShim::write_manifest(dir.path(), json!({ "scripts": ["bg.js"] }));
 
-        assert!(ExtensionShim::install_worker_loader(dir.path(), "vmux_runtime.js").is_err());
+        assert!(WorkerLoader(dir.path()).install("vmux_runtime.js").is_err());
         assert!(!dir.path().join(ExtensionShim::PATCH_FILE).exists());
     }
 
@@ -247,8 +255,8 @@ mod tests {
         )
         .unwrap();
 
-        ExtensionShim::install_page_loader(dir.path(), "popup/index.html").unwrap();
-        ExtensionShim::install_page_loader(dir.path(), "popup/index.html").unwrap();
+        PageLoader(dir.path()).install("popup/index.html").unwrap();
+        PageLoader(dir.path()).install("popup/index.html").unwrap();
 
         let html = std::fs::read_to_string(path).unwrap();
         assert!(html.find(ExtensionShim::PAGE_LOADER).unwrap() < html.find("main.js").unwrap());
@@ -260,7 +268,7 @@ mod tests {
     fn page_loader_rejects_path_escape() {
         let dir = tempfile::tempdir().unwrap();
 
-        assert!(ExtensionShim::install_page_loader(dir.path(), "../popup.html").is_err());
+        assert!(PageLoader(dir.path()).install("../popup.html").is_err());
     }
 
     #[test]
@@ -270,8 +278,7 @@ mod tests {
             dir.path(),
             json!({ "service_worker": "/background.js", "type": "module" }),
         );
-        let loader_file =
-            ExtensionShim::install_worker_loader(dir.path(), "vmux_runtime.js").unwrap();
+        let loader_file = WorkerLoader(dir.path()).install("vmux_runtime.js").unwrap();
         let loader = std::fs::read_to_string(dir.path().join(loader_file)).unwrap();
         assert!(loader.contains("import \"./background.js\";"));
         assert!(!loader.contains(".//background.js"));
@@ -281,8 +288,9 @@ mod tests {
             quoted_dir.path(),
             json!({ "service_worker": "/sw/my \"worker\".js", "type": "module" }),
         );
-        let loader_file =
-            ExtensionShim::install_worker_loader(quoted_dir.path(), "vmux_runtime.js").unwrap();
+        let loader_file = WorkerLoader(quoted_dir.path())
+            .install("vmux_runtime.js")
+            .unwrap();
         let loader = std::fs::read_to_string(quoted_dir.path().join(loader_file)).unwrap();
         assert!(loader.contains("import \"./sw/my \\\"worker\\\".js\";"));
 
@@ -291,8 +299,9 @@ mod tests {
             classic_dir.path(),
             json!({ "service_worker": "/sw/my \"worker\".js" }),
         );
-        let loader_file =
-            ExtensionShim::install_worker_loader(classic_dir.path(), "vmux_runtime.js").unwrap();
+        let loader_file = WorkerLoader(classic_dir.path())
+            .install("vmux_runtime.js")
+            .unwrap();
         let loader = std::fs::read_to_string(classic_dir.path().join(loader_file)).unwrap();
         assert!(loader.contains("importScripts(\"sw/my \\\"worker\\\".js\");"));
     }
@@ -303,7 +312,7 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             ExtensionShim::write_manifest(dir.path(), json!({ "service_worker": bad_path }));
             assert!(
-                ExtensionShim::install_worker_loader(dir.path(), "vmux_runtime.js").is_err(),
+                WorkerLoader(dir.path()).install("vmux_runtime.js").is_err(),
                 "expected rejection for {bad_path:?}"
             );
         }

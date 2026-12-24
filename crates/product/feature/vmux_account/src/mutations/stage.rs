@@ -345,7 +345,13 @@ fn prepare(
         if creation && let Some(label) = name.map(|name| name.as_str()) {
             let proposal = commands
                 .spawn((
-                    Profile::bundle(scope, target_id, &directory, label, account),
+                    crate::profile::ProfileBundle::from((
+                        scope,
+                        target_id,
+                        directory.as_str(),
+                        label,
+                        account,
+                    )),
                     SyncEnabled(input.sync.is_some_and(|sync| sync.0)),
                     Proposal,
                     ChildOf(operation),

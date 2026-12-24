@@ -11,7 +11,7 @@ use vmux_ecs::time::Clock;
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
 
-use super::media::MediaPathGenerator;
+use super::media::TempMediaPath;
 use super::media_tools::PngVisualDiff;
 use crate::platform::{Host, SimulatorPlatform};
 
@@ -275,7 +275,7 @@ fn submit_visual_diff(
                     vmux_path::BoundedFile::read_regular(&path, MAX_MEDIA_READ_BYTES)
                         .map_err(|error| format!("could not read {}: {error}", path.display()))?
                 } else if let Some((axe, udid)) = job.capture {
-                    let temp = MediaPathGenerator::temp_file("diff-current", "png");
+                    let temp = PathBuf::from(TempMediaPath("diff-current", "png"));
                     let output = Command::new(&axe)
                         .stdin(Stdio::null())
                         .args(["screenshot", "--udid", &udid, "--output"])
@@ -311,7 +311,7 @@ fn submit_visual_diff(
                 .compare()?;
                 let diff_path = job
                     .diff_output
-                    .unwrap_or_else(|| MediaPathGenerator::temp_file("diff", "png"));
+                    .unwrap_or_else(|| PathBuf::from(TempMediaPath("diff", "png")));
                 vmux_path::AtomicFile::write(&diff_path, &outcome.diff_png)
                     .map_err(|error| format!("could not write {}: {error}", diff_path.display()))?;
                 Ok(VisualDiffSaved {

@@ -10,7 +10,7 @@ use super::{
 };
 use crate::account::Set;
 use crate::mutations::{EnsureDirectory, Writing};
-use crate::profile::{Account, Failure, Profile};
+use crate::profile::Failure;
 
 pub(super) struct LoadingPlugin;
 
@@ -132,7 +132,10 @@ fn seed(
         };
         let scope = Uuid::new_v4();
         let account = commands
-            .spawn((Account::bundle(scope), StoreOwner(operation)))
+            .spawn((
+                crate::profile::AccountBundle::from(scope),
+                StoreOwner(operation),
+            ))
             .id();
         let mut entities = vec![account];
         let mut selected = false;
@@ -146,26 +149,27 @@ fn seed(
             selected |= directory.0 == selection.0;
             entities.push(
                 commands
-                    .spawn(Profile::bundle(
+                    .spawn(crate::profile::ProfileBundle::from((
                         scope,
                         Uuid::new_v4(),
-                        &directory.0,
-                        &label,
+                        directory.0.as_str(),
+                        label.as_str(),
                         account,
-                    ))
+                    )))
                     .id(),
             );
         }
         if !selected {
+            let label = crate::profile::ProfileName(&selection.0).label();
             entities.push(
                 commands
-                    .spawn(Profile::bundle(
+                    .spawn(crate::profile::ProfileBundle::from((
                         scope,
                         Uuid::new_v4(),
-                        &selection.0,
-                        &crate::profile::ProfileName(&selection.0).label(),
+                        selection.0.as_str(),
+                        label.as_str(),
                         account,
-                    ))
+                    )))
                     .id(),
             );
             commands

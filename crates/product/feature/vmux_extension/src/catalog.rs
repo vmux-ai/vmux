@@ -12,7 +12,7 @@ use vmux_layout::LayoutUiStateUpdates;
 
 use crate::host::{Binding, RuntimeIds};
 use crate::platform::{ExtensionPlatform, Host};
-use crate::{Catalog, ExtensionSet, Pin, Toggle, Uninstall};
+use crate::{Catalog, ExtensionSet, Pin, Toggle};
 
 pub(crate) struct ExtensionCatalogPlugin;
 
@@ -149,11 +149,11 @@ fn uninstall(
         return;
     };
     commands.spawn((
-        Uninstall::bundle(
+        crate::UninstallBundle::from((
             ticket.clone(),
             profile.id().to_string(),
             trigger.event().payload.clone(),
-        ),
+        )),
         PendingCatalogOperation,
     ));
 }

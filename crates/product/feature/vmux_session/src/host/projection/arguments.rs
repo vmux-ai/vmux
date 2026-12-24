@@ -1,9 +1,10 @@
 use vmux_api::chat::{ChatToolArgument, ChatToolArgumentValue, ChatToolArguments};
 
-use super::ChatTurnProjection;
+pub(super) struct RawToolArguments<'a>(pub(super) &'a str);
 
-impl ChatTurnProjection {
-    pub(super) fn tool_arguments(args: &str) -> ChatToolArguments {
+impl From<RawToolArguments<'_>> for ChatToolArguments {
+    fn from(raw: RawToolArguments<'_>) -> Self {
+        let args = raw.0;
         if args.is_empty() || args == "{}" {
             return ChatToolArguments::None;
         }
@@ -24,25 +25,46 @@ impl ChatTurnProjection {
             serde_json::Value::Object(map) if map.is_empty() => ChatToolArguments::None,
             serde_json::Value::Object(map) => ChatToolArguments::Fields(
                 map.into_iter()
-                    .map(|(name, value)| ChatTurnProjection::tool_argument(name, value))
+                    .map(|(name, value)| ChatToolArgument::from(JsonToolArgument { name, value }))
                     .collect(),
             ),
-            value => ChatToolArguments::Value(ChatTurnProjection::tool_argument_value("", value)),
+            value => ChatToolArguments::Value(ChatToolArgumentValue::from(JsonToolArgument {
+                name: String::new(),
+                value,
+            })),
         }
     }
+}
 
-    fn tool_argument(name: String, value: serde_json::Value) -> ChatToolArgument {
-        ChatToolArgument {
-            label: ChatTurnProjection::tool_argument_label(&name),
-            value: ChatTurnProjection::tool_argument_value(&name, value),
-            name,
+struct JsonToolArgument {
+    name: String,
+    value: serde_json::Value,
+}
+
+impl From<JsonToolArgument> for ChatToolArgument {
+    fn from(arg: JsonToolArgument) -> Self {
+        let mut label = arg.name.replace('_', " ");
+        if let Some(first) = label.get_mut(0..1) {
+            first.make_ascii_uppercase();
         }
+        let name = arg.name;
+        let value = ChatToolArgumentValue::from(JsonToolArgument {
+            name: name.clone(),
+            value: arg.value,
+        });
+        Self { label, value, name }
     }
+}
 
-    fn tool_argument_value(name: &str, value: serde_json::Value) -> ChatToolArgumentValue {
-        match value {
+impl From<JsonToolArgument> for ChatToolArgumentValue {
+    fn from(arg: JsonToolArgument) -> Self {
+        let name = arg.name.as_str();
+        match arg.value {
             serde_json::Value::String(value)
-                if ChatTurnProjection::tool_argument_is_path(name, &value) =>
+                if matches!(
+                    name,
+                    "path" | "file" | "file_path" | "cwd" | "dir" | "directory" | "workdir"
+                ) || value.starts_with('/') =>
             {
                 ChatToolArgumentValue::Path(value)
             }
@@ -62,32 +84,20 @@ impl ChatTurnProjection {
                     .into_iter()
                     .enumerate()
                     .map(|(index, value)| {
-                        ChatTurnProjection::tool_argument((index + 1).to_string(), value)
+                        ChatToolArgument::from(JsonToolArgument {
+                            name: (index + 1).to_string(),
+                            value,
+                        })
                     })
                     .collect(),
             ),
             serde_json::Value::Object(values) => ChatToolArgumentValue::Object(
                 values
                     .into_iter()
-                    .map(|(name, value)| ChatTurnProjection::tool_argument(name, value))
+                    .map(|(name, value)| ChatToolArgument::from(JsonToolArgument { name, value }))
                     .collect(),
             ),
             serde_json::Value::Null => ChatToolArgumentValue::Null,
         }
-    }
-
-    fn tool_argument_label(name: &str) -> String {
-        let mut label = name.replace('_', " ");
-        if let Some(first) = label.get_mut(0..1) {
-            first.make_ascii_uppercase();
-        }
-        label
-    }
-
-    fn tool_argument_is_path(name: &str, value: &str) -> bool {
-        matches!(
-            name,
-            "path" | "file" | "file_path" | "cwd" | "dir" | "directory" | "workdir"
-        ) || value.starts_with('/')
     }
 }

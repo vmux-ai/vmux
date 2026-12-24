@@ -72,7 +72,7 @@ impl AccountRelayCredential {
     }
 }
 
-pub struct AccountRelayCredentialIo;
+pub struct AccountRelayCredentialIo(std::path::PathBuf);
 
 impl AccountRelayCredentialIo {
     pub fn write_current(device_id: &DeviceId, assertion: &str) -> std::io::Result<()> {
@@ -90,13 +90,15 @@ impl AccountRelayCredentialIo {
                 "invalid account relay assertion",
             ));
         }
+        let target = Self(path.to_path_buf());
         let body = format!("{}\n{}\n", device_id.as_str(), assertion);
-        PrivateFile::new(path).write(body.as_bytes())
+        PrivateFile::new(target.0).write(body.as_bytes())
     }
 
     pub fn clear_current() {
         let paths = RemotePaths::current();
-        let _ = std::fs::remove_file(paths.relay_assertion());
+        let target = Self(paths.relay_assertion());
+        let _ = std::fs::remove_file(target.0);
         let _ = std::fs::remove_file(paths.relay_token());
         let _ = std::fs::remove_file(paths.relay_device());
     }

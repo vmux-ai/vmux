@@ -317,7 +317,7 @@ fn sync_active_view(
 
 impl SimulatorPlugin {
     pub fn exit_helper_if_requested() {
-        core_simulator::CoreSimulatorPlugin::exit_helper_if_requested();
+        core_simulator::CoreSimulatorKeyboardHelper::exit_if_requested();
     }
 }
 

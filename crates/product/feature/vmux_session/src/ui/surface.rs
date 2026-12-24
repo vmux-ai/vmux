@@ -30,18 +30,19 @@ pub(super) fn Page(
                 if let Some(handler) = on_keydown { handler.call(event); }
             },
             style { dangerous_inner_html: super::item::MD_CSS }
-            style { dangerous_inner_html: Entrance::css() }
+            style { dangerous_inner_html: String::from(Entrance(Entrance::STYLE)) }
             {children}
         }
         }
     }
 }
 
-struct Entrance;
+struct Entrance(&'static str);
 
-impl Entrance {
-    fn css() -> String {
-        Self::STYLE
+impl From<Entrance> for String {
+    fn from(entrance: Entrance) -> Self {
+        entrance
+            .0
             .replace("__VMUX_ENTRY_MS__", &Motion::MAX_MS.to_string())
             .replace(
                 "__VMUX_DOCK_OFFSET__",
@@ -52,7 +53,9 @@ impl Entrance {
                 &WelcomeLayout::NOTICE_HEIGHT.to_string(),
             )
     }
+}
 
+impl Entrance {
     const STYLE: &str = r#"
 .session-chat-page{--vmux-entry-ms:__VMUX_ENTRY_MS__ms;--vmux-dock-ms:280ms}
 [data-vmux-onboarding-entry] .onboarding-origin{animation:vmux-guide-dock var(--vmux-dock-ms) cubic-bezier(.22,.1,.2,1) backwards;animation-play-state:paused}

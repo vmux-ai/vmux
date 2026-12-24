@@ -31,15 +31,31 @@ enum PageReport<'a> {
     Emitted(&'a str),
 }
 
-struct PageReportEnvelope;
+struct PageReportEnvelope<'a> {
+    epoch: u64,
+    revision: u64,
+    payload: &'a str,
+}
 
-impl PageReportEnvelope {
+impl<'a> TryFrom<&'a str> for PageReportEnvelope<'a> {
+    type Error = ();
+
+    fn try_from(body: &'a str) -> Result<Self, Self::Error> {
+        let (epoch, body) = body.split_once(':').ok_or(())?;
+        let (revision, payload) = body.split_once(':').ok_or(())?;
+        Ok(Self {
+            epoch: epoch.parse().map_err(|_| ())?,
+            revision: revision.parse().map_err(|_| ())?,
+            payload,
+        })
+    }
+}
+
+impl PageReportEnvelope<'_> {
     fn payload(body: &str, current_revision: u64, current_epoch: u64) -> Option<&str> {
-        let (epoch, body) = body.split_once(':')?;
-        let (revision, payload) = body.split_once(':')?;
-        (epoch.parse::<u64>().ok() == Some(current_epoch)
-            && revision.parse::<u64>().ok() == Some(current_revision))
-        .then_some(payload)
+        let envelope = PageReportEnvelope::try_from(body).ok()?;
+        (envelope.epoch == current_epoch && envelope.revision == current_revision)
+            .then_some(envelope.payload)
     }
 }
 

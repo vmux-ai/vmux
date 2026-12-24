@@ -11,7 +11,9 @@ use std::path::Path;
 
 use super::SessionPlatform;
 #[cfg(all(unix, host, any(feature = "app", feature = "thumbnail")))]
-use super::unix::UnixHost;
+use super::unix::UnixRegularReadFlags;
+#[cfg(all(unix, host, feature = "app"))]
+use super::unix::{UnixDirectory, UnixReadAt};
 
 pub(crate) struct Host;
 
@@ -20,7 +22,8 @@ impl SessionPlatform for Host {
     fn prepare_regular_read(path: &Path, options: &mut OpenOptions) -> io::Result<()> {
         #[cfg(unix)]
         {
-            UnixHost::prepare_regular_read(path, options)
+            let _ = path;
+            UnixRegularReadFlags::NOFOLLOW_NONBLOCK.apply(options)
         }
         #[cfg(not(unix))]
         {
@@ -37,7 +40,7 @@ impl SessionPlatform for Host {
     fn restrict_directory(path: &Path) -> io::Result<()> {
         #[cfg(unix)]
         {
-            UnixHost::restrict_directory(path)
+            UnixDirectory(path).restrict()
         }
         #[cfg(not(unix))]
         {
@@ -50,7 +53,7 @@ impl SessionPlatform for Host {
     fn read_file_at(file: &File, buf: &mut [u8], offset: u64) -> io::Result<usize> {
         #[cfg(unix)]
         {
-            UnixHost::read_file_at(file, buf, offset)
+            UnixReadAt { file, offset }.read(buf)
         }
         #[cfg(not(unix))]
         {

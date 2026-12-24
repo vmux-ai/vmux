@@ -10,7 +10,7 @@ use crate::event::{
     ChatViewportChanged,
 };
 use crate::host::media::hydration::AttachmentHydrator;
-use crate::host::projection::ChatTurnProjection;
+use crate::host::projection::ChatActivityCounts;
 use crate::host::{
     ChatAttachmentHydrationRequest, ChatHistoryQuery, ChatHistoryResult, ChatSnapshotProjection,
     ChatTranscriptProjection, HandoffMessages, SessionView, TranscriptPage,
@@ -230,7 +230,7 @@ fn apply_results(
                 transcript.state.prepend_revision =
                     transcript.state.prepend_revision.wrapping_add(1).max(1);
                 let (subagents, tasks) =
-                    ChatTurnProjection::activity_counts(&transcript.state.items);
+                    <(u32, u32)>::from(ChatActivityCounts(&transcript.state.items));
                 transcript.state.active_subagents = subagents;
                 transcript.state.active_tasks = tasks;
             }

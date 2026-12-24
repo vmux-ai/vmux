@@ -10,7 +10,7 @@ use super::dom::Dom;
 use super::embed::Embedding;
 use super::report::PageMessage;
 use super::route::PageRoutes;
-use super::shim::Shim;
+use super::shim::{Shim, WRY_HOST_SHIM};
 use super::{
     Appearance, CallbackMirror, PageInteractiveState, PageNavigationCommitted, PageRouteState,
     PageSurfaceAppearance, PlatformWebView, WebViewLoadEvent, WebViewPlatformContext, WryWebView,
@@ -43,7 +43,7 @@ impl From<WryProtocolConfig<'_>> for wry::WebViewBuilder<'static> {
             .with_background_color(config.appearance.surface_rgba(config.page.transparent))
             .with_visible(false)
             .with_initialization_script(&frame_capability_script)
-            .with_initialization_script(Shim::source())
+            .with_initialization_script(String::from(Shim(WRY_HOST_SHIM)))
             .with_navigation_handler(move |url| {
                 PageRoutes::serves_document(&url, config.navigation_page.get())
             })

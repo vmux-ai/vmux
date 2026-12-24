@@ -552,9 +552,13 @@ fn explicit_scope_projection_excludes_unrelated_sessions() {
 fn directory_picker_starts_at_the_nearest_existing_directory() {
     let cwd = std::env::current_dir().unwrap().canonicalize().unwrap();
     let missing = cwd.join("missing/session/project");
+    let requested = missing.to_string_lossy();
 
     assert_eq!(
-        DirectoryPicker::initial_directory(&missing.to_string_lossy(), None),
+        PathBuf::from(DirectoryPicker {
+            requested: &requested,
+            projects: None,
+        }),
         cwd
     );
 }
@@ -562,11 +566,19 @@ fn directory_picker_starts_at_the_nearest_existing_directory() {
 #[test]
 fn project_fallback_collapses_managed_worktrees_and_ignores_provider_storage() {
     assert_eq!(
-        SessionProject::fallback(Path::new("/projects/vmux-cloud/.worktrees/vmx-226"), true),
+        SessionProject {
+            path: Path::new("/projects/vmux-cloud/.worktrees/vmx-226"),
+            managed: true,
+        }
+        .fallback(),
         "vmux-cloud"
     );
     assert_eq!(
-        SessionProject::fallback(Path::new("/Users/example/.vibe"), false),
+        SessionProject {
+            path: Path::new("/Users/example/.vibe"),
+            managed: false,
+        }
+        .fallback(),
         ""
     );
 }
@@ -574,17 +586,22 @@ fn project_fallback_collapses_managed_worktrees_and_ignores_provider_storage() {
 #[test]
 fn project_url_preserves_the_managed_project_identity() {
     assert_eq!(
-        SessionProject::url(
-            Some(Path::new("/projects")),
-            Path::new("/projects/github.com/vmux-ai/vmux cloud"),
-        ),
+        String::from(ProjectUrl {
+            root: Some(Path::new("/projects")),
+            path: Path::new("/projects/github.com/vmux-ai/vmux cloud"),
+        }),
         "vmux://projects/github.com/vmux-ai/vmux%20cloud"
     );
+    let root = SessionProject {
+        path: Path::new("/projects/vmux-cloud/.worktrees/vmx-226"),
+        managed: true,
+    }
+    .root();
     assert_eq!(
-        SessionProject::url(
-            Some(Path::new("/projects")),
-            &SessionProject::root(Path::new("/projects/vmux-cloud/.worktrees/vmx-226"), true,),
-        ),
+        String::from(ProjectUrl {
+            root: Some(Path::new("/projects")),
+            path: &root,
+        }),
         "vmux://projects/vmux-cloud"
     );
 }

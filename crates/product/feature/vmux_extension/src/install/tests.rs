@@ -210,7 +210,8 @@ fn unpack_refuses_download_from_a_replaced_install_context() {
     assert!(!staged.join("unpacked").exists());
     assert_eq!(std::fs::read(crx_path).unwrap(), fixture_bytes);
     assert!(
-        crate::filesystem::FileStore::read(directory.path())
+        crate::filesystem::FileStore(directory.path())
+            .read()
             .unwrap()
             .entries
             .is_empty()

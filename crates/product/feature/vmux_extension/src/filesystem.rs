@@ -30,7 +30,7 @@ impl Plugin for FilesystemPlugin {
     }
 }
 
-pub struct FileStore;
+pub struct FileStore<'a>(pub &'a Path);
 
 #[derive(Message, Clone)]
 pub struct MaterializeRequest {
@@ -66,29 +66,29 @@ pub struct MaterializeCompleted {
     pub result: Result<ExtEntry, String>,
 }
 
-impl FileStore {
+impl<'a> FileStore<'a> {
     const MAX_TEXT_BYTES: u64 = 16 * 1024 * 1024;
-    const MAX_SOURCE_FILE_BYTES: u64 = 50 * 1024 * 1024;
 
-    pub fn source_dir(directory: &Path, id: &str, version: &str) -> PathBuf {
-        directory
+    pub fn source_dir(directory: &'a Path, id: &str, version: &str) -> PathBuf {
+        Self(directory)
+            .0
             .join("packages")
             .join(id)
             .join(version)
             .join("source")
     }
 
-    pub fn runtime_dir(directory: &Path, profile: &str, id: &str) -> PathBuf {
-        directory.join("runtime").join(profile).join(id)
+    pub fn runtime_dir(directory: &'a Path, profile: &str, id: &str) -> PathBuf {
+        Self(directory).0.join("runtime").join(profile).join(id)
     }
 
-    pub fn read_loaded_ids(directory: &Path, profile: &str) -> Vec<String> {
-        let loaded_path = directory.join("loaded").join(format!("{profile}.txt"));
+    pub fn read_loaded_ids(&self, profile: &str) -> Vec<String> {
+        let loaded_path = self.0.join("loaded").join(format!("{profile}.txt"));
         BoundedFile::read_regular_to_string(loaded_path, Self::MAX_TEXT_BYTES)
             .or_else(|error| {
                 if error.kind() == std::io::ErrorKind::NotFound {
                     BoundedFile::read_regular_to_string(
-                        directory.join("loaded.txt"),
+                        self.0.join("loaded.txt"),
                         Self::MAX_TEXT_BYTES,
                     )
                 } else {
@@ -106,13 +106,17 @@ impl FileStore {
             .unwrap_or_default()
     }
 
-    pub fn write_loaded_ids(directory: &Path, profile: &str, ids: &[String]) -> Result<(), String> {
-        directory.create_dir_all()?;
-        let path = directory.join("loaded").join(format!("{profile}.txt"));
+    pub fn write_loaded_ids(&self, profile: &str, ids: &[String]) -> Result<(), String> {
+        self.0.create_dir_all()?;
+        let path = self.0.join("loaded").join(format!("{profile}.txt"));
         if let Some(parent) = path.parent() {
             parent.create_dir_all()?;
         }
         AtomicFile::write(path, ids.join("\n").as_bytes()).map_err(|error| error.to_string())
+    }
+
+    pub fn source_hash(source: &Path) -> Result<String, String> {
+        SourceDigest(source).hash()
     }
 
     pub fn migrate_legacy_package(
@@ -121,110 +125,97 @@ impl FileStore {
         version: &str,
         expected_source_hash: &str,
     ) -> Result<PathBuf, String> {
-        let source = Self::source_dir(directory, id, version);
-        if source.exists() {
-            Self::validate_manifest_object(&source)?;
-            let hash = Self::source_hash(&source)?;
-            if !expected_source_hash.is_empty() && hash != expected_source_hash {
-                return Err(format!("source hash mismatch for {id}"));
-            }
-            return Ok(source);
-        }
-        let legacy = directory.join(id);
-        if !legacy.is_dir() {
-            return Err(format!("legacy extension package not found: {id}"));
-        }
-        let parent = source.parent().ok_or("source directory has no parent")?;
-        parent.create_dir_all()?;
-        let temporary = parent.join("source.tmp");
-        if temporary.exists() {
-            temporary.remove_dir_all()?;
-        }
-        Self::copy_legacy_tree(&legacy, &temporary)?;
-        Self::restore_legacy_worker(&temporary)?;
-        Self::validate_manifest_object(&temporary)?;
-        Self::source_hash(&temporary)?;
-        temporary.rename_to(&source)?;
-        Ok(source)
+        LegacyPackageMigration(directory).migrate(id, version, expected_source_hash)
     }
 
-    fn copy_legacy_tree(source: &Path, destination: &Path) -> Result<(), String> {
-        destination.create_dir_all()?;
-        for entry in source.read_dir_entries()? {
-            let entry = entry.map_err(|error| error.to_string())?;
-            let file_type = entry.file_type().map_err(|error| error.to_string())?;
-            let target = destination.join(entry.file_name());
-            if file_type.is_dir() {
-                Self::copy_legacy_tree(&entry.path(), &target)?;
-            } else if file_type.is_file() {
-                entry.path().copy_to(target)?;
-            } else {
-                return Err(format!(
-                    "unsupported legacy package entry: {}",
-                    entry.path().display()
-                ));
+    pub fn read(&self) -> Result<Index, String> {
+        match BoundedFile::read_regular_to_string(self.0.join("index.json"), Self::MAX_TEXT_BYTES) {
+            Ok(source) => source.parse(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Index::default()),
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
+    pub fn write(&self, snapshot: &Index) -> Result<(), String> {
+        snapshot.validate()?;
+        let source = serde_json::to_string_pretty(snapshot).map_err(|error| error.to_string())?;
+        AtomicFile::write(self.0.join("index.json"), source.as_bytes())
+            .map_err(|error| error.to_string())
+    }
+}
+
+pub(super) struct ExtensionMaintenance<'a>(pub(super) &'a Path);
+
+impl ExtensionMaintenance<'_> {
+    pub(super) fn materialize(&self, request: &MaterializeRequest) -> Result<ExtEntry, String> {
+        let entry = request.entry.as_ref();
+        let mut snapshot = Index::default();
+        snapshot.entries.push(entry.clone());
+        snapshot.validate()?;
+        let source = PathIdentity::resolve(&request.source);
+        let staging = PathIdentity::resolve(self.0.join("staging"));
+        if !source.as_path().starts_with(staging.as_path()) || source == staging {
+            return Err("extension source is outside its staging directory".into());
+        }
+        let hash = SourceDigest(source.as_path()).hash()?;
+        if hash != entry.source_hash {
+            return Err("staged extension source hash mismatch".into());
+        }
+        let destination = self
+            .0
+            .join(format!("packages/{}/{}/source", entry.id, entry.version));
+        if destination.exists() {
+            if SourceDigest(&destination).hash()? != hash {
+                return Err("extension version already contains different source".into());
+            }
+            source.as_path().remove_dir_all()?;
+        } else {
+            destination.parent().unwrap().create_dir_all()?;
+            source.as_path().rename_to(&destination)?;
+        }
+        Ok(entry.clone())
+    }
+
+    pub(super) fn cleanup(&self, request: &CleanupRequest) -> Result<(), String> {
+        if request.id.len() != 32 || !request.id.bytes().all(|byte| (b'a'..=b'p').contains(&byte)) {
+            return Err("invalid extension cleanup identity".into());
+        }
+        let mut profile = Path::new(&request.profile).components();
+        if !matches!(profile.next(), Some(std::path::Component::Normal(_)))
+            || profile.next().is_some()
+        {
+            return Err("invalid extension cleanup profile".into());
+        }
+        let runtime = self
+            .0
+            .join("runtime")
+            .join(&request.profile)
+            .join(&request.id);
+        if runtime.exists() {
+            runtime.remove_dir_all()?;
+        }
+        if request.package {
+            for path in [
+                self.0.join(&request.id),
+                self.0.join("packages").join(&request.id),
+            ] {
+                if path.exists() {
+                    path.remove_dir_all()?;
+                }
             }
         }
         Ok(())
     }
+}
 
-    fn is_generated_shim_file(name: &str) -> bool {
-        name == "vmux_patch.js"
-            || name == "vmux_shim.js"
-            || name == "vmux_shim.json"
-            || name.starts_with("vmux_sw_") && name.ends_with(".js")
-    }
+pub struct SourceDigest<'a>(pub &'a Path);
 
-    fn restore_legacy_worker(dir: &Path) -> Result<(), String> {
-        let sidecar_path = dir.join("vmux_shim.json");
-        if sidecar_path.exists() {
-            let raw = BoundedFile::read_regular_to_string(&sidecar_path, Self::MAX_TEXT_BYTES)
-                .map_err(|error| error.to_string())?;
-            let sidecar: serde_json::Value =
-                serde_json::from_str(&raw).map_err(|error| error.to_string())?;
-            let original = sidecar
-                .get("original")
-                .and_then(serde_json::Value::as_str)
-                .ok_or("legacy shim sidecar has no original worker")?;
-            if Self::is_generated_shim_file(original) {
-                return Err("legacy shim sidecar points to a generated worker".into());
-            }
-            let manifest_path = dir.join("manifest.json");
-            let raw = BoundedFile::read_regular_to_string(&manifest_path, Self::MAX_TEXT_BYTES)
-                .map_err(|error| error.to_string())?;
-            let mut manifest: serde_json::Value =
-                serde_json::from_str(&raw).map_err(|error| error.to_string())?;
-            let background = manifest
-                .get_mut("background")
-                .and_then(serde_json::Value::as_object_mut)
-                .ok_or("legacy manifest has no background object")?;
-            background.insert(
-                "service_worker".into(),
-                serde_json::Value::String(original.into()),
-            );
-            let encoded =
-                serde_json::to_string_pretty(&manifest).map_err(|error| error.to_string())?;
-            AtomicFile::write(manifest_path, encoded.as_bytes())
-                .map_err(|error| error.to_string())?;
-        }
-        ShimCleaner(dir).remove_all()
-    }
+impl SourceDigest<'_> {
+    const MAX_SOURCE_FILE_BYTES: u64 = 50 * 1024 * 1024;
 
-    fn validate_manifest_object(dir: &Path) -> Result<(), String> {
-        let raw =
-            BoundedFile::read_regular_to_string(dir.join("manifest.json"), Self::MAX_TEXT_BYTES)
-                .map_err(|error| error.to_string())?;
-        let manifest: serde_json::Value =
-            serde_json::from_str(&raw).map_err(|error| error.to_string())?;
-        if !manifest.is_object() {
-            return Err("manifest is not an object".into());
-        }
-        Ok(())
-    }
-
-    pub fn source_hash(source: &Path) -> Result<String, String> {
+    pub fn hash(&self) -> Result<String, String> {
         let mut files = Vec::new();
-        Self::collect_files(source, source, &mut files)?;
+        self.collect_files(self.0, &mut files)?;
         files.sort_by(|a, b| a.0.cmp(&b.0));
         let mut hasher = Sha256::new();
         for (relative, absolute) in files {
@@ -240,7 +231,7 @@ impl FileStore {
     }
 
     fn collect_files(
-        root: &Path,
+        &self,
         current: &Path,
         files: &mut Vec<(String, PathBuf)>,
     ) -> Result<(), String> {
@@ -249,9 +240,11 @@ impl FileStore {
             let kind = entry.file_type().map_err(|error| error.to_string())?;
             let path = entry.path();
             if kind.is_dir() {
-                Self::collect_files(root, &path, files)?;
+                self.collect_files(&path, files)?;
             } else if kind.is_file() {
-                let relative = path.strip_prefix(root).map_err(|error| error.to_string())?;
+                let relative = path
+                    .strip_prefix(self.0)
+                    .map_err(|error| error.to_string())?;
                 files.push((relative.to_string_lossy().replace('\\', "/"), path));
             } else {
                 return Err("extension source contains an unsupported file type".into());
@@ -259,80 +252,123 @@ impl FileStore {
         }
         Ok(())
     }
+}
 
-    fn materialize(directory: &Path, request: &MaterializeRequest) -> Result<ExtEntry, String> {
-        let entry = request.entry.as_ref();
-        let mut snapshot = Index::default();
-        snapshot.entries.push(entry.clone());
-        snapshot.validate()?;
-        let source = PathIdentity::resolve(&request.source);
-        let staging = PathIdentity::resolve(directory.join("staging"));
-        if !source.as_path().starts_with(staging.as_path()) || source == staging {
-            return Err("extension source is outside its staging directory".into());
-        }
-        let hash = Self::source_hash(source.as_path())?;
-        if hash != entry.source_hash {
-            return Err("staged extension source hash mismatch".into());
-        }
-        let destination = directory.join(format!("packages/{}/{}/source", entry.id, entry.version));
-        if destination.exists() {
-            if Self::source_hash(&destination)? != hash {
-                return Err("extension version already contains different source".into());
+pub struct LegacyPackageMigration<'a>(pub &'a Path);
+
+impl LegacyPackageMigration<'_> {
+    pub fn migrate(
+        &self,
+        id: &str,
+        version: &str,
+        expected_source_hash: &str,
+    ) -> Result<PathBuf, String> {
+        let source = FileStore::source_dir(self.0, id, version);
+        if source.exists() {
+            Self::validate_manifest_object(&source)?;
+            let hash = SourceDigest(&source).hash()?;
+            if !expected_source_hash.is_empty() && hash != expected_source_hash {
+                return Err(format!("source hash mismatch for {id}"));
             }
-            source.as_path().remove_dir_all()?;
-        } else {
-            destination.parent().unwrap().create_dir_all()?;
-            source.as_path().rename_to(&destination)?;
+            return Ok(source);
         }
-        Ok(entry.clone())
+        let legacy = self.0.join(id);
+        if !legacy.is_dir() {
+            return Err(format!("legacy extension package not found: {id}"));
+        }
+        let parent = source.parent().ok_or("source directory has no parent")?;
+        parent.create_dir_all()?;
+        let temporary = parent.join("source.tmp");
+        if temporary.exists() {
+            temporary.remove_dir_all()?;
+        }
+        Self::copy_tree(&legacy, &temporary)?;
+        LegacyWorkerRestore(&temporary).restore()?;
+        Self::validate_manifest_object(&temporary)?;
+        SourceDigest(&temporary).hash()?;
+        temporary.rename_to(&source)?;
+        Ok(source)
     }
 
-    pub fn read(directory: &Path) -> Result<Index, String> {
-        match BoundedFile::read_regular_to_string(
-            directory.join("index.json"),
-            Self::MAX_TEXT_BYTES,
-        ) {
-            Ok(source) => source.parse(),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Index::default()),
-            Err(error) => Err(error.to_string()),
-        }
-    }
-
-    pub fn write(directory: &Path, snapshot: &Index) -> Result<(), String> {
-        snapshot.validate()?;
-        let source = serde_json::to_string_pretty(snapshot).map_err(|error| error.to_string())?;
-        AtomicFile::write(directory.join("index.json"), source.as_bytes())
-            .map_err(|error| error.to_string())
-    }
-
-    fn cleanup(directory: &Path, request: &CleanupRequest) -> Result<(), String> {
-        if request.id.len() != 32 || !request.id.bytes().all(|byte| (b'a'..=b'p').contains(&byte)) {
-            return Err("invalid extension cleanup identity".into());
-        }
-        let mut profile = Path::new(&request.profile).components();
-        if !matches!(profile.next(), Some(std::path::Component::Normal(_)))
-            || profile.next().is_some()
-        {
-            return Err("invalid extension cleanup profile".into());
-        }
-        let runtime = directory
-            .join("runtime")
-            .join(&request.profile)
-            .join(&request.id);
-        if runtime.exists() {
-            runtime.remove_dir_all()?;
-        }
-        if request.package {
-            for path in [
-                directory.join(&request.id),
-                directory.join("packages").join(&request.id),
-            ] {
-                if path.exists() {
-                    path.remove_dir_all()?;
-                }
+    fn copy_tree(source: &Path, destination: &Path) -> Result<(), String> {
+        destination.create_dir_all()?;
+        for entry in source.read_dir_entries()? {
+            let entry = entry.map_err(|error| error.to_string())?;
+            let file_type = entry.file_type().map_err(|error| error.to_string())?;
+            let target = destination.join(entry.file_name());
+            if file_type.is_dir() {
+                Self::copy_tree(&entry.path(), &target)?;
+            } else if file_type.is_file() {
+                entry.path().copy_to(target)?;
+            } else {
+                return Err(format!(
+                    "unsupported legacy package entry: {}",
+                    entry.path().display()
+                ));
             }
         }
         Ok(())
+    }
+
+    fn validate_manifest_object(dir: &Path) -> Result<(), String> {
+        let raw = BoundedFile::read_regular_to_string(
+            dir.join("manifest.json"),
+            FileStore::MAX_TEXT_BYTES,
+        )
+        .map_err(|error| error.to_string())?;
+        let manifest: serde_json::Value =
+            serde_json::from_str(&raw).map_err(|error| error.to_string())?;
+        if !manifest.is_object() {
+            return Err("manifest is not an object".into());
+        }
+        Ok(())
+    }
+}
+
+struct LegacyWorkerRestore<'a>(&'a Path);
+
+impl LegacyWorkerRestore<'_> {
+    fn is_generated_shim_file(name: &str) -> bool {
+        name == "vmux_patch.js"
+            || name == "vmux_shim.js"
+            || name == "vmux_shim.json"
+            || name.starts_with("vmux_sw_") && name.ends_with(".js")
+    }
+
+    fn restore(&self) -> Result<(), String> {
+        let sidecar_path = self.0.join("vmux_shim.json");
+        if sidecar_path.exists() {
+            let raw = BoundedFile::read_regular_to_string(&sidecar_path, FileStore::MAX_TEXT_BYTES)
+                .map_err(|error| error.to_string())?;
+            let sidecar: serde_json::Value =
+                serde_json::from_str(&raw).map_err(|error| error.to_string())?;
+            let original = sidecar
+                .get("original")
+                .and_then(serde_json::Value::as_str)
+                .ok_or("legacy shim sidecar has no original worker")?;
+            if Self::is_generated_shim_file(original) {
+                return Err("legacy shim sidecar points to a generated worker".into());
+            }
+            let manifest_path = self.0.join("manifest.json");
+            let raw =
+                BoundedFile::read_regular_to_string(&manifest_path, FileStore::MAX_TEXT_BYTES)
+                    .map_err(|error| error.to_string())?;
+            let mut manifest: serde_json::Value =
+                serde_json::from_str(&raw).map_err(|error| error.to_string())?;
+            let background = manifest
+                .get_mut("background")
+                .and_then(serde_json::Value::as_object_mut)
+                .ok_or("legacy manifest has no background object")?;
+            background.insert(
+                "service_worker".into(),
+                serde_json::Value::String(original.into()),
+            );
+            let encoded =
+                serde_json::to_string_pretty(&manifest).map_err(|error| error.to_string())?;
+            AtomicFile::write(manifest_path, encoded.as_bytes())
+                .map_err(|error| error.to_string())?;
+        }
+        ShimCleaner(self.0).remove_all()
     }
 }
 
@@ -346,7 +382,7 @@ impl ShimCleaner<'_> {
             if kind.is_dir() {
                 ShimCleaner(&entry.path()).remove_all()?;
             } else if kind.is_file()
-                && FileStore::is_generated_shim_file(&entry.file_name().to_string_lossy())
+                && LegacyWorkerRestore::is_generated_shim_file(&entry.file_name().to_string_lossy())
             {
                 entry.path().remove_file()?;
             }

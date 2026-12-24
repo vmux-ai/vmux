@@ -139,7 +139,7 @@ fn spawn(manifests: Query<&vmux_feature::manifest::FeatureManifest>, mut command
         SequenceCounter::<BridgeOrder>::starting_at(1),
         matrix,
     ));
-    if ExtensionEnvironment::conformance_enabled() {
+    if ExtensionEnvironment::current().conformance {
         entity.insert(ConformanceWakeScheduler::default());
     }
 }
@@ -155,15 +155,17 @@ fn arm_bridge_wake(
     }
 }
 
-pub(crate) struct ExtensionEnvironment;
+pub(crate) struct ExtensionEnvironment {
+    pub(crate) conformance: bool,
+}
 
 impl ExtensionEnvironment {
-    pub(crate) fn conformance_enabled() -> bool {
-        cfg!(feature = "conformance")
-            && std::env::var("VMUX_EXTENSION_CONFORMANCE").ok().as_deref() == Some("1")
-    }
+    pub(crate) const PLATFORM: &'static str = Host::PLATFORM_NAME;
 
-    pub(crate) const fn platform() -> &'static str {
-        Host::PLATFORM_NAME
+    pub(crate) fn current() -> Self {
+        Self {
+            conformance: cfg!(feature = "conformance")
+                && std::env::var("VMUX_EXTENSION_CONFORMANCE").ok().as_deref() == Some("1"),
+        }
     }
 }

@@ -1,22 +1,14 @@
 use unicode_segmentation::UnicodeSegmentation;
 use vmux_api::session::Message;
 
-pub struct ConversationTitle;
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConversationTitle(String);
 
 impl ConversationTitle {
     const MAX_GRAPHEMES: usize = 44;
 
     pub fn from_messages(messages: &[Message], fallback: &str) -> String {
-        for message in messages {
-            let Message::User { text, .. } = message else {
-                continue;
-            };
-            let title = Self::normalize(text);
-            if !title.is_empty() {
-                return title;
-            }
-        }
-        Self::normalize(fallback)
+        Self::from((messages, fallback)).0
     }
 
     fn normalize(value: &str) -> String {
@@ -80,6 +72,21 @@ impl ConversationTitle {
                     | '\u{FFF9}'..='\u{FFFB}'
                     | '\u{1BCA0}'..='\u{1BCA3}'
             )
+    }
+}
+
+impl From<(&[Message], &str)> for ConversationTitle {
+    fn from((messages, fallback): (&[Message], &str)) -> Self {
+        for message in messages {
+            let Message::User { text, .. } = message else {
+                continue;
+            };
+            let title = Self::normalize(text);
+            if !title.is_empty() {
+                return Self(title);
+            }
+        }
+        Self(Self::normalize(fallback))
     }
 }
 

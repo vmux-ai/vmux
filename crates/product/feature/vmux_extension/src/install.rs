@@ -9,7 +9,7 @@ use crate::filesystem::{MaterializeCompleted, MaterializeRequest};
 use crate::host::Binding;
 use crate::webstore::ChromeWebStore;
 use crate::{
-    Catalog, ExtensionSet, Install, InstallOwner, InstallRequest, catalog::ExtensionCatalog, store,
+    Catalog, ExtensionSet, InstallOwner, InstallRequest, catalog::ExtensionCatalog, store,
 };
 
 use jobs::{
@@ -351,13 +351,13 @@ fn materialize(
             .remove::<Materializing>();
         match &completion.result {
             Ok(entry) => {
-                commands
-                    .entity(completion.operation)
-                    .insert(Install::prepared(
+                commands.entity(completion.operation).insert(
+                    crate::core::PreparedInstallBundle::from((
                         install.ticket.clone(),
                         install.profile.clone(),
                         entry.clone(),
-                    ));
+                    )),
+                );
                 if let Some(wake) = &wake {
                     wake.0.wake_by_ref()
                 }
@@ -409,8 +409,9 @@ fn finish(
         if let Some(requester) = request.requester {
             completed.write(ExtensionInstallCompleted {
                 requester,
-                id: ChromeWebStore::extension_id(&request.source)
-                    .unwrap_or_else(|| request.source.clone()),
+                id: ChromeWebStore::try_from(request.source.as_str())
+                    .map(|store| store.0)
+                    .unwrap_or_else(|()| request.source.clone()),
                 success,
             });
         }

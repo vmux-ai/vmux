@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use vmux_profile::{GIT_HASH, Product};
 
-use crate::storage::service::ServiceFsIo;
+use crate::storage::service::ServiceFs;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum ServiceUnitError {
@@ -272,7 +272,7 @@ impl SystemdUnitFile {
     }
 
     pub(super) fn reconcile(&self, unit: &ServiceUnit) -> io::Result<bool> {
-        let current = match ServiceFsIo::read_to_string(&self.path) {
+        let current = match ServiceFs(&self.path).read_to_string() {
             Ok(content) => Some(content),
             Err(error) if error.kind() == io::ErrorKind::NotFound => None,
             Err(error) => return Err(error),
@@ -283,12 +283,12 @@ impl SystemdUnitFile {
         if let Some(parent) = self.path.parent() {
             fs::create_dir_all(parent)?;
         }
-        ServiceFsIo::write(&self.path, unit.as_str())?;
+        ServiceFs(&self.path).write(unit.as_str())?;
         Ok(true)
     }
 
     pub(super) fn remove(&self) -> io::Result<bool> {
-        match ServiceFsIo::remove_file(&self.path) {
+        match ServiceFs(&self.path).remove_file() {
             Ok(()) => Ok(true),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
             Err(error) => Err(error),

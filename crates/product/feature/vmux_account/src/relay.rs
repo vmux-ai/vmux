@@ -569,7 +569,7 @@ mod tests {
         let account = app
             .world_mut()
             .spawn((
-                Account::bundle(local),
+                crate::profile::AccountBundle::from(local),
                 Binding {
                     server: server.to_string(),
                     account_id: Some(remote.to_string()),
@@ -663,7 +663,7 @@ mod tests {
         let account = app
             .world_mut()
             .spawn((
-                Account::bundle(local),
+                crate::profile::AccountBundle::from(local),
                 Binding {
                     server: server.to_string(),
                     account_id: Some(remote.to_string()),

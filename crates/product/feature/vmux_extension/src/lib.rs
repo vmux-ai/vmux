@@ -21,11 +21,12 @@ pub use core::CorePlugin as ExtensionPlugin;
 
 pub use core::{
     Association, Catalog, CatalogStore, Changed, CleanupCompleted, CleanupRequest, CorePlugin,
-    Enabled, Evidence, ExtensionSchedule, ExtensionSet, Grant, Grants, HostPermissions, Icon, Id,
-    Install, InstallOwner, InstallRequest, Installed, LoadCompleted, LoadRequest, Loaded,
-    OptionalHostPermissions, OptionalPermissions, Package, Permissions, Pin, Pinned, Popup,
-    PreparedEvidence, ProfileId, PublicKey, Root, Save, Seed, SourceHash, State, Ticket, Toggle,
-    Uninstall, Version, WriteCompleted, WriteError, WriteTaskRequest,
+    Enabled, Evidence, ExtensionSchedule, ExtensionSet, Grant, GrantBundle, Grants,
+    HostPermissions, Icon, Id, Install, InstallBundle, InstallOwner, InstallRequest, Installed,
+    LoadCompleted, LoadRequest, Loaded, OptionalHostPermissions, OptionalPermissions, Package,
+    Permissions, Pin, Pinned, Popup, PreparedEvidence, PreparedInstallBundle, ProfileId, PublicKey,
+    Root, Save, SaveBundle, Seed, SourceHash, State, Ticket, Toggle, Uninstall, UninstallBundle,
+    Version, WriteCompleted, WriteError, WriteTaskRequest,
 };
 
 extern crate self as vmux_extension;

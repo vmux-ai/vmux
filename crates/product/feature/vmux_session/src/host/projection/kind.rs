@@ -1,11 +1,16 @@
 use vmux_api::chat::ChatToolKind;
 
-use super::ChatTurnProjection;
+use super::paths::ToolArgumentPaths;
 
-impl ChatTurnProjection {
-    pub(super) fn tool_kind(name: &str, args: &str) -> ChatToolKind {
-        let lower = name.to_ascii_lowercase();
-        if ChatTurnProjection::is_guardian(name) {
+pub(super) struct ToolDescriptor<'a> {
+    pub(super) name: &'a str,
+    pub(super) args: &'a str,
+}
+
+impl ToolDescriptor<'_> {
+    pub(super) fn kind(&self) -> ChatToolKind {
+        let lower = self.name.to_ascii_lowercase();
+        if self.is_guardian() {
             ChatToolKind::Guardian
         } else if lower.contains("read_file")
             || lower == "read"
@@ -15,7 +20,7 @@ impl ChatTurnProjection {
             || lower.contains("open_file")
             || lower.contains("open file")
         {
-            if ChatTurnProjection::arguments_read_skill(args) {
+            if ToolArgumentPaths(self.args).reads_skill() {
                 ChatToolKind::ReadSkill
             } else {
                 ChatToolKind::ReadFile
@@ -74,8 +79,8 @@ impl ChatTurnProjection {
         }
     }
 
-    pub(super) fn is_guardian(name: &str) -> bool {
-        let lower = name.to_ascii_lowercase();
+    pub(super) fn is_guardian(&self) -> bool {
+        let lower = self.name.to_ascii_lowercase();
         lower.contains("guardian")
             || lower.contains("approval")
             || lower == "review"

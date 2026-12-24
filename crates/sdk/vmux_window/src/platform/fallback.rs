@@ -12,8 +12,10 @@ use vmux_ecs::channel::MessageSender;
 #[cfg(feature = "notify")]
 use vmux_ecs::notify::OsNotify;
 
-#[cfg(all(unix, any(feature = "relaunch", feature = "shutdown-signal")))]
-use super::unix::UnixPlatform;
+#[cfg(all(unix, feature = "relaunch"))]
+use super::unix::UnixRelaunch;
+#[cfg(all(unix, feature = "shutdown-signal"))]
+use super::unix::UnixShutdownSignal;
 #[cfg(feature = "native")]
 use super::{BackdropOutcome, WindowBackdropConfig};
 use super::{SystemAppearance, WindowPlatform};
@@ -51,7 +53,12 @@ impl WindowPlatform for Platform {
     fn spawn_relaunch(exe: &Path, profile: &str, data_dir: Option<&str>) -> Result<(), String> {
         #[cfg(unix)]
         {
-            UnixPlatform::spawn_relaunch(exe, profile, data_dir)
+            UnixRelaunch {
+                exe,
+                profile,
+                data_dir,
+            }
+            .spawn()
         }
         #[cfg(not(unix))]
         {
@@ -67,7 +74,7 @@ impl WindowPlatform for Platform {
     ) -> impl Future<Output = ()> + Send {
         async move {
             #[cfg(unix)]
-            UnixPlatform::run_shutdown_signal_loop(sender, wake).await;
+            UnixShutdownSignal { sender, wake }.run().await;
             #[cfg(not(unix))]
             {
                 let _ = tokio::signal::ctrl_c().await;

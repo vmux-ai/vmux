@@ -18,7 +18,7 @@ use crate::bundle::{AppBundle, EMBEDDED_AGENT_PLIST};
 use crate::cleanup::LegacyRegistrations;
 use crate::pairing::PreparedPairing;
 use crate::registry::{Backend, RegistrationError, RegistrationStep};
-use crate::storage::service::ServiceFsIo;
+use crate::storage::service::ServiceFs;
 use crate::{
     DaemonBinary, LaunchAgent, RemoteAuthorizationStore, RemoteAuthorizationStoreIo,
     RemoteExposureIo, RemotePaths,
@@ -74,7 +74,7 @@ impl LaunchdAgent<'_> {
         let plist = self.0.plist_path()?;
         if plist.exists() {
             let _ = self.bootout();
-            ServiceFsIo::remove_file(&plist)?;
+            ServiceFs(&plist).remove_file()?;
         }
         Ok(())
     }
@@ -122,7 +122,7 @@ impl LaunchdAgent<'_> {
         log_path: &Path,
     ) -> io::Result<bool> {
         let desired = self.0.plist_xml(binary_path, log_path);
-        let current = match ServiceFsIo::read_to_string(plist) {
+        let current = match ServiceFs(plist).read_to_string() {
             Ok(s) => Some(s),
             Err(e) if e.kind() == io::ErrorKind::NotFound => None,
             Err(e) => return Err(e),
@@ -133,7 +133,7 @@ impl LaunchdAgent<'_> {
         if let Some(parent) = plist.parent() {
             fs::create_dir_all(parent)?;
         }
-        ServiceFsIo::write(plist, desired)?;
+        ServiceFs(plist).write(desired)?;
         Ok(true)
     }
 }

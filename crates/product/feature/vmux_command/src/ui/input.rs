@@ -43,52 +43,65 @@ impl PaletteInput {
     }
 }
 
-pub struct TypedDigit;
+pub struct TypedDigit(pub usize);
 
-impl TypedDigit {
-    pub fn from_event(event: &KeyboardEvent) -> Option<usize> {
+impl TryFrom<&KeyboardEvent> for TypedDigit {
+    type Error = ();
+
+    fn try_from(event: &KeyboardEvent) -> Result<Self, Self::Error> {
         let mods = event.modifiers();
         if mods.meta() || mods.ctrl() || mods.alt() {
-            return None;
+            return Err(());
         }
         let Key::Character(typed) = event.key() else {
-            return None;
+            return Err(());
         };
-        let character = typed.chars().next()?;
+        let character = typed.chars().next().ok_or(())?;
         if !character.is_ascii_digit() {
-            return None;
+            return Err(());
         }
-        let digit = character.to_digit(10)?;
-        Some(digit as usize)
+        let digit = character.to_digit(10).ok_or(())?;
+        Ok(Self(digit as usize))
     }
 }
 
-pub struct CommandBarField;
+pub struct CommandBarField {
+    input_id: &'static str,
+}
 
 impl CommandBarField {
     pub const INPUT_ID: &str = "command-bar-input";
+    pub const DEFAULT: Self = Self {
+        input_id: Self::INPUT_ID,
+    };
 
-    pub fn focus(opened: &CommandBarOpenEvent) {
+    pub fn focus(&self, opened: &CommandBarOpenEvent) {
         if opened.caret_at_end {
-            FocusClaim::new(Self::INPUT_ID).caret_at_end().request();
+            FocusClaim::new(self.input_id).caret_at_end().request();
             return;
         }
-        FocusClaim::new(Self::INPUT_ID).request();
-        DomCaret::in_field(Self::INPUT_ID).select_all_from_start_next_frame();
+        FocusClaim::new(self.input_id).request();
+        DomCaret::in_field(self.input_id).select_all_from_start_next_frame();
     }
 }
 
-pub struct Readline;
+pub struct Readline {
+    input_id: &'static str,
+}
 
 impl Readline {
+    pub const fn new(input_id: &'static str) -> Self {
+        Self { input_id }
+    }
+
     pub fn chord(
+        &self,
         event: &KeyboardEvent,
         keys: KeyClaim,
         query: &str,
         ghost: &str,
-        input_id: &'static str,
     ) -> Option<String> {
-        if Self::select_all(event, input_id) {
+        if self.select_all(event) {
             return Some(query.to_string());
         }
         let command = keys.command(event)?;
@@ -98,13 +111,17 @@ impl Readline {
 
         event.prevent_default();
         event.stop_propagation();
-        let edited =
-            Edited::apply_command(&command, query, DomSelection::caret_in(input_id), ghost)?;
-        DomCaret::in_field(input_id).place(edited.caret);
+        let edited = Edited::apply_command(
+            &command,
+            query,
+            DomSelection::caret_in(self.input_id),
+            ghost,
+        )?;
+        DomCaret::in_field(self.input_id).place(edited.caret);
         Some(edited.value)
     }
 
-    fn select_all(event: &KeyboardEvent, input_id: &'static str) -> bool {
+    fn select_all(&self, event: &KeyboardEvent) -> bool {
         let modifiers = event.modifiers();
         let plain_meta = modifiers.contains(Modifiers::META)
             && !modifiers.contains(Modifiers::CONTROL)
@@ -116,7 +133,7 @@ impl Readline {
 
         event.prevent_default();
         event.stop_propagation();
-        DomCaret::in_field(input_id).select_all();
+        DomCaret::in_field(self.input_id).select_all();
         true
     }
 }

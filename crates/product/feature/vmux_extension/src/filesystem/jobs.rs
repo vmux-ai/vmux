@@ -148,7 +148,7 @@ fn submit_reads(pending: PendingReadQuery, mut submit: BlockingSubmit, mut comma
         }
         let directory = job.directory.clone();
         if submit.spawn(entity, Lane::Short, move || {
-            ReadOutcome(FileStore::read(&directory))
+            ReadOutcome(FileStore(&directory).read())
         }) {
             commands
                 .entity(entity)
@@ -166,7 +166,7 @@ fn submit_writes(pending: PendingWriteQuery, mut submit: BlockingSubmit, mut com
         let directory = job.directory.clone();
         let snapshot = job.request.snapshot.clone();
         if submit.spawn(entity, Lane::Short, move || {
-            WriteOutcome(FileStore::write(&directory, &snapshot))
+            WriteOutcome(FileStore(&directory).write(&snapshot))
         }) {
             commands
                 .entity(entity)
@@ -188,7 +188,7 @@ fn submit_cleanups(
         let directory = job.directory.clone();
         let request = job.request.clone();
         if submit.spawn(entity, Lane::Short, move || {
-            CleanupOutcome(FileStore::cleanup(&directory, &request))
+            CleanupOutcome(super::ExtensionMaintenance(&directory).cleanup(&request))
         }) {
             commands
                 .entity(entity)
@@ -210,7 +210,7 @@ fn submit_materializations(
         let directory = job.directory.clone();
         let request = job.request.clone();
         if submit.spawn(entity, Lane::Short, move || {
-            MaterializeOutcome(FileStore::materialize(&directory, &request))
+            MaterializeOutcome(super::ExtensionMaintenance(&directory).materialize(&request))
         }) {
             commands
                 .entity(entity)

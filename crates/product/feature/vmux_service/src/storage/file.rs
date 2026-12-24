@@ -12,7 +12,7 @@ impl PrivateFile {
     }
 }
 
-pub(crate) struct RemoteFs;
+pub(crate) struct RemoteFs(std::path::PathBuf);
 
 impl RemoteFs {
     pub(crate) const MAX_READ_BYTES: u64 = 1024 * 1024;
@@ -22,10 +22,11 @@ impl RemoteFs {
         max_bytes: u64,
         follow_symlinks: bool,
     ) -> std::io::Result<Vec<u8>> {
+        let target = Self(path.to_path_buf());
         if follow_symlinks {
-            BoundedFile::read_following_symlinks(path, max_bytes)
+            BoundedFile::read_following_symlinks(&target.0, max_bytes)
         } else {
-            BoundedFile::read_regular(path, max_bytes)
+            BoundedFile::read_regular(&target.0, max_bytes)
         }
     }
 
@@ -34,10 +35,11 @@ impl RemoteFs {
         max_bytes: u64,
         follow_symlinks: bool,
     ) -> std::io::Result<String> {
+        let target = Self(path.to_path_buf());
         if follow_symlinks {
-            BoundedFile::read_following_symlinks_to_string(path, max_bytes)
+            BoundedFile::read_following_symlinks_to_string(&target.0, max_bytes)
         } else {
-            BoundedFile::read_regular_to_string(path, max_bytes)
+            BoundedFile::read_regular_to_string(&target.0, max_bytes)
         }
     }
 
@@ -50,32 +52,34 @@ impl RemoteFs {
     }
 
     pub(crate) fn write(path: &std::path::Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
-        AtomicFile::write(path, contents.as_ref())
+        let target = Self(path.to_path_buf());
+        AtomicFile::write(&target.0, contents.as_ref())
     }
 
     pub(crate) fn remove_file(path: &std::path::Path) -> std::io::Result<()> {
-        std::fs::remove_file(path)
+        let target = Self(path.to_path_buf());
+        std::fs::remove_file(&target.0)
     }
 }
 
-pub struct RemoteExposureIo;
+pub struct RemoteExposureIo(std::path::PathBuf);
 
 impl RemoteExposureIo {
     pub fn persisted() -> Option<bool> {
-        RemoteFs::read_to_string(&crate::RemotePaths::current().state())
+        let state = Self(crate::RemotePaths::current().state());
+        RemoteFs::read_to_string(&state.0)
             .ok()
             .map(|state| state.trim() == "enabled")
     }
 
     pub fn set_enabled(enabled: bool) -> std::io::Result<()> {
-        RemoteFs::write(
-            &crate::RemotePaths::current().state(),
-            if enabled { "enabled\n" } else { "disabled\n" },
-        )
+        let state = Self(crate::RemotePaths::current().state());
+        RemoteFs::write(&state.0, if enabled { "enabled\n" } else { "disabled\n" })
     }
 
     pub fn clear() -> std::io::Result<()> {
-        match RemoteFs::remove_file(&crate::RemotePaths::current().state()) {
+        let state = Self(crate::RemotePaths::current().state());
+        match RemoteFs::remove_file(&state.0) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
             _ => Ok(()),
         }
@@ -86,7 +90,7 @@ impl RemoteExposureIo {
 mod tests {
     use super::*;
     use crate::storage::authorization::AuthorizationFile;
-    use crate::storage::service::ServiceFsIo;
+    use crate::storage::service::ServiceFs;
 
     #[test]
     fn service_file_reads_and_auth_lock_reject_fifo_symlink_and_oversized_files() {
@@ -94,12 +98,12 @@ mod tests {
         let regular = dir.path().join("state.txt");
         std::fs::write(&regular, "enabled\n").unwrap();
         assert_eq!(RemoteFs::read_to_string(&regular).unwrap(), "enabled\n");
-        assert_eq!(ServiceFsIo::read_to_string(&regular).unwrap(), "enabled\n");
+        assert_eq!(ServiceFs(&regular).read_to_string().unwrap(), "enabled\n");
 
         let link = dir.path().join("link.txt");
         std::os::unix::fs::symlink(&regular, &link).unwrap();
         assert!(RemoteFs::read_to_string(&link).is_err());
-        assert!(ServiceFsIo::read_to_string(&link).is_err());
+        assert!(ServiceFs(&link).read_to_string().is_err());
         assert!(AuthorizationFile::read(&link).is_err());
         assert_eq!(RemoteFs::read_bundle_to_string(&link).unwrap(), "enabled\n");
 
@@ -107,7 +111,7 @@ mod tests {
         let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
         assert!(RemoteFs::read_to_string(&fifo).is_err());
-        assert!(ServiceFsIo::read_to_string(&fifo).is_err());
+        assert!(ServiceFs(&fifo).read_to_string().is_err());
         assert!(AuthorizationFile::read(&fifo).is_err());
 
         let oversized = dir.path().join("huge.txt");

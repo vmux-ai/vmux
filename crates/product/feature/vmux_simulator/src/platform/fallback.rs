@@ -4,7 +4,7 @@ use bevy_app::App;
 
 use super::SimulatorPlatform;
 #[cfg(unix)]
-use super::unix::UnixHost;
+use super::unix::{UnixChild, UnixExitStatus, UnixProcessGroup};
 
 pub(crate) struct Host;
 
@@ -21,7 +21,7 @@ impl SimulatorPlatform for Host {
 
     fn interrupt_child(child: &Child) {
         #[cfg(unix)]
-        UnixHost::interrupt_child(child);
+        UnixChild(child).interrupt();
         #[cfg(not(unix))]
         let _ = child;
     }
@@ -29,7 +29,7 @@ impl SimulatorPlatform for Host {
     fn was_interrupted(status: ExitStatus) -> bool {
         #[cfg(unix)]
         {
-            UnixHost::was_interrupted(status)
+            UnixExitStatus(status).was_interrupted()
         }
         #[cfg(not(unix))]
         {
@@ -40,14 +40,14 @@ impl SimulatorPlatform for Host {
 
     fn kill_process_group(child: &Child) {
         #[cfg(unix)]
-        UnixHost::kill_process_group(child);
+        UnixChild(child).kill_process_group();
         #[cfg(not(unix))]
         let _ = child;
     }
 
     fn configure_process_group(command: &mut Command) {
         #[cfg(unix)]
-        UnixHost::configure_process_group(command);
+        UnixProcessGroup::OWN.configure(command);
         #[cfg(not(unix))]
         let _ = command;
     }
