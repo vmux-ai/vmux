@@ -86,7 +86,7 @@ async function main() {
       "/ja/ui/desktop",
       "/features",
       "/use-cases",
-      "/framework",
+      "/sdk",
       "/ja/features",
       "/ar/ui",
       "/ar/features",

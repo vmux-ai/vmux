@@ -856,289 +856,289 @@
     <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/features" />
   </url>
   <url>
-    <loc>https://vmux.ai/framework</loc>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/framework" />
-    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/framework" />
-    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/framework" />
-    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/framework" />
-    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/framework" />
-    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/framework" />
-    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/framework" />
-    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/framework" />
-    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/framework" />
-    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/framework" />
-    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/framework" />
-    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/framework" />
+    <loc>https://vmux.ai/sdk</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/sdk" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/sdk" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/sdk" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/sdk" />
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/sdk" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/sdk" />
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/sdk" />
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/sdk" />
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/sdk" />
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/sdk" />
   </url>
   <url>
-    <loc>https://vmux.ai/ja/framework</loc>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/framework" />
-    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/framework" />
-    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/framework" />
-    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/framework" />
-    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/framework" />
-    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/framework" />
-    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/framework" />
-    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/framework" />
-    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/framework" />
-    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/framework" />
-    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/framework" />
-    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/framework" />
+    <loc>https://vmux.ai/ja/sdk</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/sdk" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/sdk" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/sdk" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/sdk" />
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/sdk" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/sdk" />
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/sdk" />
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/sdk" />
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/sdk" />
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/sdk" />
   </url>
   <url>
-    <loc>https://vmux.ai/de/framework</loc>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/framework" />
-    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/framework" />
-    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/framework" />
-    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/framework" />
-    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/framework" />
-    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/framework" />
-    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/framework" />
-    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/framework" />
-    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/framework" />
-    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/framework" />
-    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/framework" />
-    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/framework" />
+    <loc>https://vmux.ai/de/sdk</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/sdk" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/sdk" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/sdk" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/sdk" />
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/sdk" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/sdk" />
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/sdk" />
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/sdk" />
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/sdk" />
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/sdk" />
   </url>
   <url>
-    <loc>https://vmux.ai/es/framework</loc>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/framework" />
-    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/framework" />
-    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/framework" />
-    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/framework" />
-    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/framework" />
-    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/framework" />
-    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/framework" />
-    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/framework" />
-    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/framework" />
-    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/framework" />
-    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/framework" />
-    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/framework" />
+    <loc>https://vmux.ai/es/sdk</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/sdk" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/sdk" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/sdk" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/sdk" />
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/sdk" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/sdk" />
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/sdk" />
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/sdk" />
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/sdk" />
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/sdk" />
   </url>
   <url>
-    <loc>https://vmux.ai/fr/framework</loc>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/framework" />
-    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/framework" />
-    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/framework" />
-    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/framework" />
-    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/framework" />
-    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/framework" />
-    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/framework" />
-    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/framework" />
-    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/framework" />
-    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/framework" />
-    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/framework" />
-    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/framework" />
+    <loc>https://vmux.ai/fr/sdk</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/sdk" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/sdk" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/sdk" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/sdk" />
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/sdk" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/sdk" />
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/sdk" />
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/sdk" />
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/sdk" />
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/sdk" />
   </url>
   <url>
-    <loc>https://vmux.ai/it/framework</loc>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/framework" />
-    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/framework" />
-    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/framework" />
-    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/framework" />
-    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/framework" />
-    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/framework" />
-    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/framework" />
-    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/framework" />
-    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/framework" />
-    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/framework" />
-    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/framework" />
-    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/framework" />
+    <loc>https://vmux.ai/it/sdk</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/sdk" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/sdk" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/sdk" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/sdk" />
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/sdk" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/sdk" />
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/sdk" />
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/sdk" />
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/sdk" />
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/sdk" />
   </url>
   <url>
-    <loc>https://vmux.ai/ko/framework</loc>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/framework" />
-    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/framework" />
-    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/framework" />
-    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/framework" />
-    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/framework" />
-    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/framework" />
-    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/framework" />
-    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/framework" />
-    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/framework" />
-    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/framework" />
-    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/framework" />
-    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/framework" />
+    <loc>https://vmux.ai/ko/sdk</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/sdk" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/sdk" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/sdk" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/sdk" />
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/sdk" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/sdk" />
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/sdk" />
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/sdk" />
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/sdk" />
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/sdk" />
   </url>
   <url>
-    <loc>https://vmux.ai/nl/framework</loc>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/framework" />
-    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/framework" />
-    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/framework" />
-    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/framework" />
-    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/framework" />
-    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/framework" />
-    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/framework" />
-    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/framework" />
-    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/framework" />
-    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/framework" />
-    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/framework" />
-    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/framework" />
+    <loc>https://vmux.ai/nl/sdk</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/sdk" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/sdk" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/sdk" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/sdk" />
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/sdk" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/sdk" />
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/sdk" />
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/sdk" />
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/sdk" />
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/sdk" />
   </url>
   <url>
-    <loc>https://vmux.ai/pl/framework</loc>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/framework" />
-    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/framework" />
-    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/framework" />
-    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/framework" />
-    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/framework" />
-    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/framework" />
-    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/framework" />
-    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/framework" />
-    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/framework" />
-    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/framework" />
-    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/framework" />
-    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/framework" />
+    <loc>https://vmux.ai/pl/sdk</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/sdk" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/sdk" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/sdk" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/sdk" />
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/sdk" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/sdk" />
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/sdk" />
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/sdk" />
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/sdk" />
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/sdk" />
   </url>
   <url>
-    <loc>https://vmux.ai/pt-br/framework</loc>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/framework" />
-    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/framework" />
-    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/framework" />
-    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/framework" />
-    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/framework" />
-    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/framework" />
-    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/framework" />
-    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/framework" />
-    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/framework" />
-    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/framework" />
-    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/framework" />
-    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/framework" />
+    <loc>https://vmux.ai/pt-br/sdk</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/sdk" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/sdk" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/sdk" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/sdk" />
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/sdk" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/sdk" />
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/sdk" />
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/sdk" />
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/sdk" />
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/sdk" />
   </url>
   <url>
-    <loc>https://vmux.ai/ru/framework</loc>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/framework" />
-    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/framework" />
-    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/framework" />
-    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/framework" />
-    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/framework" />
-    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/framework" />
-    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/framework" />
-    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/framework" />
-    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/framework" />
-    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/framework" />
-    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/framework" />
-    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/framework" />
+    <loc>https://vmux.ai/ru/sdk</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/sdk" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/sdk" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/sdk" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/sdk" />
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/sdk" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/sdk" />
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/sdk" />
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/sdk" />
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/sdk" />
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/sdk" />
   </url>
   <url>
-    <loc>https://vmux.ai/uk/framework</loc>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/framework" />
-    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/framework" />
-    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/framework" />
-    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/framework" />
-    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/framework" />
-    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/framework" />
-    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/framework" />
-    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/framework" />
-    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/framework" />
-    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/framework" />
-    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/framework" />
-    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/framework" />
+    <loc>https://vmux.ai/uk/sdk</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/sdk" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/sdk" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/sdk" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/sdk" />
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/sdk" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/sdk" />
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/sdk" />
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/sdk" />
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/sdk" />
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/sdk" />
   </url>
   <url>
-    <loc>https://vmux.ai/ar/framework</loc>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/framework" />
-    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/framework" />
-    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/framework" />
-    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/framework" />
-    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/framework" />
-    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/framework" />
-    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/framework" />
-    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/framework" />
-    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/framework" />
-    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/framework" />
-    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/framework" />
-    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/framework" />
+    <loc>https://vmux.ai/ar/sdk</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/sdk" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/sdk" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/sdk" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/sdk" />
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/sdk" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/sdk" />
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/sdk" />
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/sdk" />
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/sdk" />
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/sdk" />
   </url>
   <url>
-    <loc>https://vmux.ai/zh-hans/framework</loc>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/framework" />
-    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/framework" />
-    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/framework" />
-    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/framework" />
-    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/framework" />
-    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/framework" />
-    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/framework" />
-    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/framework" />
-    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/framework" />
-    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/framework" />
-    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/framework" />
-    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/framework" />
+    <loc>https://vmux.ai/zh-hans/sdk</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/sdk" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/sdk" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/sdk" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/sdk" />
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/sdk" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/sdk" />
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/sdk" />
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/sdk" />
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/sdk" />
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/sdk" />
   </url>
   <url>
-    <loc>https://vmux.ai/zh-hant/framework</loc>
-    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/framework" />
-    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/framework" />
-    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/framework" />
-    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/framework" />
-    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/framework" />
-    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/framework" />
-    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/framework" />
-    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/framework" />
-    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/framework" />
-    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/framework" />
-    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/framework" />
-    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/framework" />
-    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/framework" />
-    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/framework" />
+    <loc>https://vmux.ai/zh-hant/sdk</loc>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="en-US" href="https://vmux.ai/sdk" />
+    <xhtml:link rel="alternate" hreflang="ja" href="https://vmux.ai/ja/sdk" />
+    <xhtml:link rel="alternate" hreflang="de" href="https://vmux.ai/de/sdk" />
+    <xhtml:link rel="alternate" hreflang="es" href="https://vmux.ai/es/sdk" />
+    <xhtml:link rel="alternate" hreflang="fr" href="https://vmux.ai/fr/sdk" />
+    <xhtml:link rel="alternate" hreflang="it" href="https://vmux.ai/it/sdk" />
+    <xhtml:link rel="alternate" hreflang="ko" href="https://vmux.ai/ko/sdk" />
+    <xhtml:link rel="alternate" hreflang="nl" href="https://vmux.ai/nl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pl" href="https://vmux.ai/pl/sdk" />
+    <xhtml:link rel="alternate" hreflang="pt-BR" href="https://vmux.ai/pt-br/sdk" />
+    <xhtml:link rel="alternate" hreflang="ru" href="https://vmux.ai/ru/sdk" />
+    <xhtml:link rel="alternate" hreflang="uk" href="https://vmux.ai/uk/sdk" />
+    <xhtml:link rel="alternate" hreflang="ar" href="https://vmux.ai/ar/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hans" href="https://vmux.ai/zh-hans/sdk" />
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://vmux.ai/zh-hant/sdk" />
   </url>
   <url>
     <loc>https://vmux.ai/privacy</loc>

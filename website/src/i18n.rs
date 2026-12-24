@@ -266,7 +266,6 @@ pub fn localize_href(href: &str) -> String {
     }
     if href == "/"
         || href.starts_with("/features")
-        || href.starts_with("/framework")
         || href.starts_with("/sdk")
         || href.starts_with("/ui")
         || href.starts_with("/use-cases")
@@ -498,15 +497,9 @@ mod tests {
         assert_eq!(Locale::from_url_prefix("ja"), Some(Locale::Ja));
         assert_eq!(Locale::from_url_prefix("pt-br"), Some(Locale::PtBr));
         assert_eq!(Locale::from_url_prefix("features"), None);
-        assert_eq!(Locale::EnUs.localized_path("/framework"), "/framework");
+        assert_eq!(Locale::EnUs.localized_path("/sdk"), "/sdk");
         assert_eq!(Locale::Ja.localized_path("/"), "/ja");
-        assert_eq!(
-            Locale::Ja.localized_path("/framework#host"),
-            "/ja/framework#host"
-        );
-        assert_eq!(
-            Locale::Ja.canonical_url("/framework"),
-            "https://vmux.ai/ja/framework"
-        );
+        assert_eq!(Locale::Ja.localized_path("/sdk#host"), "/ja/sdk#host");
+        assert_eq!(Locale::Ja.canonical_url("/sdk"), "https://vmux.ai/ja/sdk");
     }
 }

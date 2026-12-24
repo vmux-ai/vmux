@@ -24,7 +24,7 @@ mod sections;
 mod tracks;
 
 #[derive(PartialEq)]
-struct FrameworkDoc {
+struct SdkDoc {
     slug: String,
     parent: Option<String>,
     icon_slug: String,
@@ -35,64 +35,58 @@ struct FrameworkDoc {
     doc: MdxDocument,
 }
 
-const FRAMEWORK_MDX_SOURCES: &[(&str, &str)] = &[
-    (
-        "01-about.mdx",
-        include_str!("../content/framework/01-about.mdx"),
-    ),
+const SDK_MDX_SOURCES: &[(&str, &str)] = &[
+    ("01-about.mdx", include_str!("../content/sdk/01-about.mdx")),
     (
         "02-quickstart.mdx",
-        include_str!("../content/framework/02-quickstart.mdx"),
+        include_str!("../content/sdk/02-quickstart.mdx"),
     ),
     (
         "03-architecture.mdx",
-        include_str!("../content/framework/03-architecture.mdx"),
+        include_str!("../content/sdk/03-architecture.mdx"),
     ),
     (
         "04-ecs-architecture.mdx",
-        include_str!("../content/framework/04-ecs-architecture.mdx"),
+        include_str!("../content/sdk/04-ecs-architecture.mdx"),
     ),
     (
         "05-state-and-events.mdx",
-        include_str!("../content/framework/05-state-and-events.mdx"),
+        include_str!("../content/sdk/05-state-and-events.mdx"),
     ),
     (
         "05-plugins.mdx",
-        include_str!("../content/framework/05-plugins.mdx"),
+        include_str!("../content/sdk/05-plugins.mdx"),
     ),
-    (
-        "04-host.mdx",
-        include_str!("../content/framework/04-host.mdx"),
-    ),
+    ("04-host.mdx", include_str!("../content/sdk/04-host.mdx")),
     (
         "07b-design-system.mdx",
-        include_str!("../content/framework/07b-design-system.mdx"),
+        include_str!("../content/sdk/07b-design-system.mdx"),
     ),
     (
         "07-examples.mdx",
-        include_str!("../content/framework/07-examples.mdx"),
+        include_str!("../content/sdk/07-examples.mdx"),
     ),
     (
         "06-extend-vmux.mdx",
-        include_str!("../content/framework/06-extend-vmux.mdx"),
+        include_str!("../content/sdk/06-extend-vmux.mdx"),
     ),
     (
         "06b-ship-workflow.mdx",
-        include_str!("../content/framework/06b-ship-workflow.mdx"),
+        include_str!("../content/sdk/06b-ship-workflow.mdx"),
     ),
     (
         "08-testing.mdx",
-        include_str!("../content/framework/08-testing.mdx"),
+        include_str!("../content/sdk/08-testing.mdx"),
     ),
     (
         "09-licensing.mdx",
-        include_str!("../content/framework/09-licensing.mdx"),
+        include_str!("../content/sdk/09-licensing.mdx"),
     ),
 ];
 
-fn parse_framework_mdx(file: &str, raw: &str) -> Result<FrameworkDoc, String> {
+fn parse_sdk_mdx(file: &str, raw: &str) -> Result<SdkDoc, String> {
     let doc = MdxDocument::parse(raw).map_err(|e| format!("{file}: {e}"))?;
-    Ok(FrameworkDoc {
+    Ok(SdkDoc {
         slug: doc.required("slug").map_err(|e| format!("{file}: {e}"))?,
         parent: doc.field("parent").map(str::to_string),
         icon_slug: doc.required("icon").map_err(|e| format!("{file}: {e}"))?,
@@ -108,16 +102,16 @@ fn parse_framework_mdx(file: &str, raw: &str) -> Result<FrameworkDoc, String> {
     })
 }
 
-static FRAMEWORK_DOCS: LazyLock<Vec<FrameworkDoc>> = LazyLock::new(|| {
-    FRAMEWORK_MDX_SOURCES
+static SDK_DOCS: LazyLock<Vec<SdkDoc>> = LazyLock::new(|| {
+    SDK_MDX_SOURCES
         .iter()
-        .map(|(file, raw)| parse_framework_mdx(file, raw).expect("valid framework MDX"))
+        .map(|(file, raw)| parse_sdk_mdx(file, raw).expect("valid sdk MDX"))
         .collect()
 });
 
 #[component]
-pub fn Framework() -> Element {
-    let docs = &*FRAMEWORK_DOCS;
+pub fn Sdk() -> Element {
+    let docs = &*SDK_DOCS;
     let initial_slug = docs[0].slug.clone();
 
     let sidebar_groups = vec![SidebarGroup {
@@ -175,15 +169,15 @@ pub fn Framework() -> Element {
 
                 div { class: "mx-auto max-w-6xl px-6 lg:grid lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-12",
                     SpyDocSidebar {
-                        aria_label: "Framework sections".to_string(),
+                        aria_label: "SDK sections".to_string(),
                         groups: sidebar_groups,
-                        selector: "[data-framework]",
+                        selector: "[data-sdk]",
                         initial_slug,
                     }
 
                     div { class: "min-w-0 divide-y divide-border",
                         for section in docs.iter() {
-                            FrameworkMdxSection { section }
+                            SdkMdxSection { section }
                         }
                     }
                 }
@@ -194,7 +188,7 @@ pub fn Framework() -> Element {
 }
 
 #[component]
-fn FrameworkMdxSection(section: &'static FrameworkDoc) -> Element {
+fn SdkMdxSection(section: &'static SdkDoc) -> Element {
     let try_url = section
         .try_url
         .clone()
@@ -204,7 +198,7 @@ fn FrameworkMdxSection(section: &'static FrameworkDoc) -> Element {
     rsx! {
         section {
             id: "{section.slug}",
-            "data-framework": "{section.slug}",
+            "data-sdk": "{section.slug}",
             class: if is_subsection {
                 "scroll-mt-24 py-10 sm:py-12"
             } else {

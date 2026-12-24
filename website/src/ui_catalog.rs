@@ -1,10 +1,10 @@
 use dioxus::prelude::*;
 use vmux_ui::components::segmented_control::{SegmentedControl, SegmentedControlItem};
 
-use crate::framework::CodeBlock;
 use crate::hooks::use_section_spy;
 use crate::i18n::{localize_href, t};
 use crate::mdx::render::InlineText;
+use crate::sdk::CodeBlock;
 use crate::sidebar::{DocSidebar, SidebarGroup, SidebarItem, SidebarSubgroup};
 use crate::site::{SectionAnchorButton, SiteFooter, SiteNav, TryInVmuxButton};
 

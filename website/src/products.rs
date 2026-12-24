@@ -2,10 +2,10 @@ use dioxus::prelude::*;
 
 use crate::Route;
 use crate::demos;
-use crate::framework::ClientSwitcherBar;
 use crate::hooks::use_section_spy;
 use crate::i18n::{localize_href, t};
 use crate::lightbox::ExpandableImage;
+use crate::sdk::ClientSwitcherBar;
 use crate::sidebar::{DocSidebar, SidebarGroup, SidebarItem, SidebarSubgroup};
 use crate::site::{
     CopyButton, DownloadButton, INSTALL_CMD, SectionAnchorButton, SiteFooter, SiteNav,
@@ -516,7 +516,7 @@ fn ProductsClosingCta() -> Element {
                     }
                     Link {
                         class: "action-spring rounded-full border border-border-strong bg-surface/60 px-4 py-2.5 text-sm font-medium text-text no-underline hover:border-text-muted hover:bg-surface",
-                        to: Route::framework(locale),
+                        to: Route::sdk(locale),
                         "{t(\"nav-framework\")} →"
                     }
                 }
