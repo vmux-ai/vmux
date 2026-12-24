@@ -24,11 +24,6 @@ impl SessionPlatform for Host {
     }
 
     #[cfg(all(host, feature = "app"))]
-    fn restrict_directory(_path: &Path) -> io::Result<()> {
-        Ok(())
-    }
-
-    #[cfg(all(host, feature = "app"))]
     fn read_file_at(file: &File, buf: &mut [u8], offset: u64) -> io::Result<usize> {
         file.seek_read(buf, offset)
     }

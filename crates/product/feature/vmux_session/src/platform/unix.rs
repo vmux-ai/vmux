@@ -1,13 +1,11 @@
-use std::fs::OpenOptions;
 #[cfg(feature = "app")]
-use std::fs::{File, Permissions};
+use std::fs::File;
+use std::fs::OpenOptions;
 use std::io;
 #[cfg(not(feature = "app"))]
 use std::os::unix::fs::OpenOptionsExt;
 #[cfg(feature = "app")]
-use std::os::unix::fs::{FileExt, OpenOptionsExt, PermissionsExt};
-#[cfg(feature = "app")]
-use std::path::Path;
+use std::os::unix::fs::{FileExt, OpenOptionsExt};
 
 pub(super) struct UnixRegularReadFlags(i32);
 
@@ -17,16 +15,6 @@ impl UnixRegularReadFlags {
     pub(super) fn apply(self, options: &mut OpenOptions) -> io::Result<()> {
         options.custom_flags(self.0);
         Ok(())
-    }
-}
-
-#[cfg(feature = "app")]
-pub(super) struct UnixDirectory<'a>(pub(super) &'a Path);
-
-#[cfg(feature = "app")]
-impl UnixDirectory<'_> {
-    pub(super) fn restrict(&self) -> io::Result<()> {
-        std::fs::set_permissions(self.0, Permissions::from_mode(0o700))
     }
 }
 

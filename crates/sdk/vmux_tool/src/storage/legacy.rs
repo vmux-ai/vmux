@@ -3,6 +3,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use vmux_path::{AtomicFile, BoundedFile, FileCodecError};
 
 use super::local_fs::LocalFs;
 use crate::{DotfilesManifest, ToolsManifest};
@@ -158,6 +159,30 @@ impl From<std::io::Error> for LegacyMigrationError {
     }
 }
 
+impl From<FileCodecError<String>> for LegacyMigrationError {
+    fn from(error: FileCodecError<String>) -> Self {
+        match error {
+            FileCodecError::Io(error) => Self::from(error),
+            FileCodecError::Encode(error) | FileCodecError::Decode(error) => Self::Encode(error),
+        }
+    }
+}
+
+impl From<(&Path, FileCodecError<toml::de::Error>)> for LegacyMigrationError {
+    fn from((path, error): (&Path, FileCodecError<toml::de::Error>)) -> Self {
+        match error {
+            FileCodecError::Io(error) => Self::ReadFailed {
+                path: path.to_path_buf(),
+                detail: error.to_string(),
+            },
+            FileCodecError::Decode(error) | FileCodecError::Encode(error) => Self::ParseFailed {
+                path: path.to_path_buf(),
+                detail: error.to_string(),
+            },
+        }
+    }
+}
+
 pub struct LegacyToolsMigration;
 
 impl LegacyToolsMigration {
@@ -224,30 +249,20 @@ impl LegacyToolsMigration {
         legacy_source: &Path,
         strict: bool,
     ) -> Result<(), LegacyMigrationError> {
-        let parsed =
-            vmux_path::BoundedFile::read_regular_to_string(legacy_source, Self::MAX_LEGACY_BYTES)
-                .map_err(|error| LegacyMigrationError::ReadFailed {
+        let parsed = BoundedFile::read_decoded_str(legacy_source, Self::MAX_LEGACY_BYTES, |raw| {
+            toml::from_str::<LegacyToolsManifest>(raw)
+        })
+        .map_err(|error| LegacyMigrationError::from((legacy_source, error)))
+        .and_then(|manifest| {
+            if manifest.version == 1 {
+                Ok(manifest)
+            } else {
+                Err(LegacyMigrationError::UnsupportedVersion {
+                    version: manifest.version,
                     path: legacy_source.to_path_buf(),
-                    detail: error.to_string(),
                 })
-                .and_then(|raw| {
-                    toml::from_str::<LegacyToolsManifest>(&raw).map_err(|error| {
-                        LegacyMigrationError::ParseFailed {
-                            path: legacy_source.to_path_buf(),
-                            detail: error.to_string(),
-                        }
-                    })
-                })
-                .and_then(|manifest| {
-                    if manifest.version == 1 {
-                        Ok(manifest)
-                    } else {
-                        Err(LegacyMigrationError::UnsupportedVersion {
-                            version: manifest.version,
-                            path: legacy_source.to_path_buf(),
-                        })
-                    }
-                });
+            }
+        });
         let legacy = match parsed {
             Ok(legacy) => legacy,
             Err(failure) if strict => return Err(failure),
@@ -264,8 +279,7 @@ impl LegacyToolsMigration {
             packages: legacy.packages,
             dotfiles: legacy.dotfiles,
         };
-        let encoded = String::try_from(&manifest).map_err(LegacyMigrationError::Encode)?;
-        vmux_path::AtomicFile::write(tools_ron, encoded.as_bytes())?;
+        AtomicFile::write_encoded(tools_ron, &manifest, |manifest| String::try_from(manifest))?;
         let mut backup = legacy_source.as_os_str().to_os_string();
         backup.push(".migrated");
         if let Err(error) = LocalFs::rename(legacy_source, Path::new(&backup)) {
@@ -283,33 +297,32 @@ struct McpConfigMerge<'a>(&'a Path);
 impl McpConfigMerge<'_> {
     fn merge_legacy(&self, legacy_mcp: &LegacyMcpManifest) {
         let mcp_path = self.0.join("mcp.ron");
-        let mut config = match vmux_path::BoundedFile::read_optional_regular_to_string(
+        let mut config = match BoundedFile::read_optional_decoded_str(
             &mcp_path,
             LegacyToolsMigration::MAX_LEGACY_BYTES,
+            |raw| ron::from_str::<MigratedMcpConfigFile>(raw),
         ) {
-            Ok(Some(existing)) => match ron::from_str::<MigratedMcpConfigFile>(&existing) {
-                Ok(parsed) if parsed.version == 1 => parsed,
-                Ok(parsed) => {
-                    bevy::log::warn!(
-                        "existing {} has unsupported version {}; skipping legacy MCP migration",
-                        mcp_path.display(),
-                        parsed.version
-                    );
-                    return;
-                }
-                Err(error) => {
-                    bevy::log::warn!(
-                        "existing {} is unreadable ({error}); skipping legacy MCP migration",
-                        mcp_path.display()
-                    );
-                    return;
-                }
-            },
+            Ok(Some(parsed)) if parsed.version == 1 => parsed,
+            Ok(Some(parsed)) => {
+                bevy::log::warn!(
+                    "existing {} has unsupported version {}; skipping legacy MCP migration",
+                    mcp_path.display(),
+                    parsed.version
+                );
+                return;
+            }
             Ok(None) => MigratedMcpConfigFile {
                 version: 1,
                 servers: BTreeMap::new(),
             },
-            Err(error) => {
+            Err(FileCodecError::Decode(error) | FileCodecError::Encode(error)) => {
+                bevy::log::warn!(
+                    "existing {} is unreadable ({error}); skipping legacy MCP migration",
+                    mcp_path.display()
+                );
+                return;
+            }
+            Err(FileCodecError::Io(error)) => {
                 bevy::log::warn!(
                     "failed to read {} ({error}); skipping legacy MCP migration",
                     mcp_path.display()
@@ -345,15 +358,16 @@ impl McpConfigMerge<'_> {
         let pretty = ron::ser::PrettyConfig::new()
             .struct_names(false)
             .separate_tuple_members(true);
-        match ron::ser::to_string_pretty(&config, pretty) {
-            Ok(mut encoded) => {
-                encoded.push('\n');
-                if let Err(error) = vmux_path::AtomicFile::write(&mcp_path, encoded.as_bytes()) {
+        if let Err(error) = AtomicFile::write_encoded(&mcp_path, &config, |config| {
+            ron::ser::to_string_pretty(config, pretty).map(|encoded| format!("{encoded}\n"))
+        }) {
+            match error {
+                FileCodecError::Io(error) => {
                     bevy::log::warn!("failed to write migrated {}: {error}", mcp_path.display());
                 }
-            }
-            Err(error) => {
-                bevy::log::warn!("failed to encode migrated mcp.ron: {error}");
+                FileCodecError::Encode(error) | FileCodecError::Decode(error) => {
+                    bevy::log::warn!("failed to encode migrated mcp.ron: {error}");
+                }
             }
         }
     }

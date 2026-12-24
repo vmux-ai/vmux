@@ -1,8 +1,8 @@
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io;
 use std::mem;
 use std::os::fd::{AsRawFd, RawFd};
-use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
+use std::os::unix::fs::FileTypeExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
@@ -12,49 +12,25 @@ use std::time::Duration;
 use socket2::{Domain, SockAddr, Socket, Type};
 use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
+use vmux_path::FileLock;
 use vmux_profile::ServicePaths;
 
 pub(crate) struct AuthFileLock(File);
 
 impl AuthFileLock {
     pub(super) fn new(path: &Path) -> io::Result<Self> {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
         let parent = path.parent().unwrap_or_else(|| Path::new("."));
         let name = path.file_name().and_then(|v| v.to_str()).unwrap_or("auth");
         let lock_path = parent.join(format!(".{name}.lock"));
-        let lock_file = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(&lock_path)?;
-        if !lock_file.metadata()?.file_type().is_file() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "authorization lock path must be a regular file",
-            ));
-        }
-        loop {
-            if unsafe { libc::flock(lock_file.as_raw_fd(), libc::LOCK_EX) } == 0 {
-                break;
-            }
-            let error = io::Error::last_os_error();
-            if error.kind() != io::ErrorKind::Interrupted {
-                return Err(error);
-            }
-        }
+        let lock_file = FileLock::open_regular(&lock_path)?;
+        FileLock::lock_exclusive(&lock_file)?;
         Ok(Self(lock_file))
     }
 }
 
 impl Drop for AuthFileLock {
     fn drop(&mut self) {
-        unsafe {
-            libc::flock(self.0.as_raw_fd(), libc::LOCK_UN);
-        }
+        let _ = self.0.unlock();
     }
 }
 
@@ -218,44 +194,5 @@ impl UnixPath<'_> {
         }
         command.arg(self.0);
         Err(command.exec())
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct UnixProcess(pub(super) i32);
-
-impl UnixProcess {
-    pub(super) fn is_alive(self) -> bool {
-        if self.0 <= 1 {
-            return false;
-        }
-        unsafe { libc::kill(self.0, 0) == 0 }
-    }
-
-    fn send_signal(self, signal: i32) -> io::Result<()> {
-        if self.0 <= 1 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "refusing to signal non-process pid",
-            ));
-        }
-        let result = unsafe { libc::kill(self.0, signal) };
-        if result == 0 {
-            return Ok(());
-        }
-        let error = io::Error::last_os_error();
-        if error.raw_os_error() == Some(libc::ESRCH) {
-            Ok(())
-        } else {
-            Err(error)
-        }
-    }
-
-    pub(super) fn terminate(self) -> io::Result<()> {
-        self.send_signal(libc::SIGTERM)
-    }
-
-    pub(super) fn kill(self) -> io::Result<()> {
-        self.send_signal(libc::SIGKILL)
     }
 }

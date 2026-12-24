@@ -138,9 +138,12 @@ impl<'a> FileStore<'a> {
 
     pub fn write(&self, snapshot: &Index) -> Result<(), String> {
         snapshot.validate()?;
-        let source = serde_json::to_string_pretty(snapshot).map_err(|error| error.to_string())?;
-        AtomicFile::write(self.0.join("index.json"), source.as_bytes())
-            .map_err(|error| error.to_string())
+        AtomicFile::write_encoded(
+            self.0.join("index.json"),
+            snapshot,
+            serde_json::to_string_pretty,
+        )
+        .map_err(|error| error.to_string())
     }
 }
 
@@ -311,13 +314,12 @@ impl LegacyPackageMigration<'_> {
     }
 
     fn validate_manifest_object(dir: &Path) -> Result<(), String> {
-        let raw = BoundedFile::read_regular_to_string(
+        let manifest: serde_json::Value = BoundedFile::read_decoded_str(
             dir.join("manifest.json"),
             FileStore::MAX_TEXT_BYTES,
+            |raw| serde_json::from_str(raw),
         )
         .map_err(|error| error.to_string())?;
-        let manifest: serde_json::Value =
-            serde_json::from_str(&raw).map_err(|error| error.to_string())?;
         if !manifest.is_object() {
             return Err("manifest is not an object".into());
         }
@@ -338,10 +340,11 @@ impl LegacyWorkerRestore<'_> {
     fn restore(&self) -> Result<(), String> {
         let sidecar_path = self.0.join("vmux_shim.json");
         if sidecar_path.exists() {
-            let raw = BoundedFile::read_regular_to_string(&sidecar_path, FileStore::MAX_TEXT_BYTES)
-                .map_err(|error| error.to_string())?;
             let sidecar: serde_json::Value =
-                serde_json::from_str(&raw).map_err(|error| error.to_string())?;
+                BoundedFile::read_decoded_str(&sidecar_path, FileStore::MAX_TEXT_BYTES, |raw| {
+                    serde_json::from_str(raw)
+                })
+                .map_err(|error| error.to_string())?;
             let original = sidecar
                 .get("original")
                 .and_then(serde_json::Value::as_str)
@@ -350,11 +353,11 @@ impl LegacyWorkerRestore<'_> {
                 return Err("legacy shim sidecar points to a generated worker".into());
             }
             let manifest_path = self.0.join("manifest.json");
-            let raw =
-                BoundedFile::read_regular_to_string(&manifest_path, FileStore::MAX_TEXT_BYTES)
-                    .map_err(|error| error.to_string())?;
             let mut manifest: serde_json::Value =
-                serde_json::from_str(&raw).map_err(|error| error.to_string())?;
+                BoundedFile::read_decoded_str(&manifest_path, FileStore::MAX_TEXT_BYTES, |raw| {
+                    serde_json::from_str(raw)
+                })
+                .map_err(|error| error.to_string())?;
             let background = manifest
                 .get_mut("background")
                 .and_then(serde_json::Value::as_object_mut)
@@ -363,9 +366,7 @@ impl LegacyWorkerRestore<'_> {
                 "service_worker".into(),
                 serde_json::Value::String(original.into()),
             );
-            let encoded =
-                serde_json::to_string_pretty(&manifest).map_err(|error| error.to_string())?;
-            AtomicFile::write(manifest_path, encoded.as_bytes())
+            AtomicFile::write_encoded(manifest_path, &manifest, serde_json::to_string_pretty)
                 .map_err(|error| error.to_string())?;
         }
         ShimCleaner(self.0).remove_all()

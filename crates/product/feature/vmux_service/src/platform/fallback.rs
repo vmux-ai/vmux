@@ -98,36 +98,6 @@ impl ServicePlatform for Host {
         0
     }
 
-    fn process_is_alive(_pid: i32) -> bool {
-        false
-    }
-
-    fn terminate_process(pid: i32) -> io::Result<()> {
-        if pid <= 1 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "refusing to signal non-process pid",
-            ));
-        }
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "process signaling is not supported on this platform",
-        ))
-    }
-
-    fn kill_process(pid: i32) -> io::Result<()> {
-        if pid <= 1 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "refusing to signal non-process pid",
-            ));
-        }
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "process signaling is not supported on this platform",
-        ))
-    }
-
     fn stdin_is_tty() -> bool {
         false
     }

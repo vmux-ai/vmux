@@ -43,14 +43,6 @@ impl ConformancePlatform for Host {
         std::os::unix::fs::symlink(source, destination).map_err(|error| error.to_string())
     }
 
-    fn secure_directory(path: &Path) -> Result<(), String> {
-        unix::UnixPath(path).secure_directory()
-    }
-
-    fn secure_file(path: &Path) -> Result<(), String> {
-        unix::UnixPath(path).secure_file()
-    }
-
     fn supports_process_signals() -> bool {
         true
     }

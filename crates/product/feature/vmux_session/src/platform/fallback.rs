@@ -10,10 +10,10 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use super::SessionPlatform;
+#[cfg(all(unix, host, feature = "app"))]
+use super::unix::UnixReadAt;
 #[cfg(all(unix, host, any(feature = "app", feature = "thumbnail")))]
 use super::unix::UnixRegularReadFlags;
-#[cfg(all(unix, host, feature = "app"))]
-use super::unix::{UnixDirectory, UnixReadAt};
 
 pub(crate) struct Host;
 
@@ -32,19 +32,6 @@ impl SessionPlatform for Host {
             if pre_meta.file_type().is_symlink() || !pre_meta.file_type().is_file() {
                 return Err(io::Error::other("source is not a regular file"));
             }
-            Ok(())
-        }
-    }
-
-    #[cfg(all(host, feature = "app"))]
-    fn restrict_directory(path: &Path) -> io::Result<()> {
-        #[cfg(unix)]
-        {
-            UnixDirectory(path).restrict()
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = path;
             Ok(())
         }
     }

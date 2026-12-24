@@ -13,7 +13,7 @@ use vmux_transport::DeviceId;
 
 use super::ServicePlatform;
 use super::sm_app_service::AppService;
-use super::unix::{AuthFileLock, RawStdinGuard, UnixPath, UnixProcess, UnixRawStdin};
+use super::unix::{AuthFileLock, RawStdinGuard, UnixPath, UnixRawStdin};
 use crate::bundle::{AppBundle, EMBEDDED_AGENT_PLIST};
 use crate::cleanup::LegacyRegistrations;
 use crate::pairing::PreparedPairing;
@@ -184,18 +184,6 @@ impl ServicePlatform for Host {
 
     fn effective_uid() -> u32 {
         unsafe { libc::geteuid() }
-    }
-
-    fn process_is_alive(pid: i32) -> bool {
-        UnixProcess(pid).is_alive()
-    }
-
-    fn terminate_process(pid: i32) -> io::Result<()> {
-        UnixProcess(pid).terminate()
-    }
-
-    fn kill_process(pid: i32) -> io::Result<()> {
-        UnixProcess(pid).kill()
     }
 
     fn stdin_is_tty() -> bool {
@@ -403,7 +391,7 @@ impl ServicePlatform for Host {
 
     #[cfg(test)]
     fn test_process_alive(pid: u32, _identity: &Option<String>) -> bool {
-        UnixProcess(pid as i32).is_alive()
+        vmux_process::ProcessSignal::is_alive(pid)
     }
 
     #[cfg(test)]
