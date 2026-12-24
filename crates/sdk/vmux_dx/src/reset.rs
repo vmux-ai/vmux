@@ -156,33 +156,6 @@ pub(super) enum PurposeKind {
     Logs,
 }
 
-pub(super) type Requests<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Request, &'static mut Phase),
-    (Without<Failed>, Without<Complete>),
->;
-type Owners<'w, 's> = Query<'w, 's, (&'static Attempt, &'static ChildOf)>;
-type Incoming<'w, 's> =
-    Query<'w, 's, (Entity, &'static Request, &'static Phase), (Without<Cwd>, Without<Failed>)>;
-pub(super) type Replies<'w, 's, T> =
-    Query<'w, 's, (Entity, &'static Owner, &'static Purpose, &'static T)>;
-
-pub(super) type Pending<'w, 's> = Query<'w, 's, &'static Owner, (With<Io>, Without<Received>)>;
-pub(super) type PendingFiles<'w, 's> =
-    Query<'w, 's, (Entity, &'static Owner, &'static Cwd), (With<Candidate>, Without<Submitted>)>;
-type Closing<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Request,
-        Option<&'static ChildOf>,
-        Option<&'static Failed>,
-    ),
-    Or<(With<Failed>, With<Complete>)>,
->;
-
 #[derive(Bundle)]
 pub(super) struct IoBundle<J: Component> {
     io: Io,
@@ -208,43 +181,50 @@ impl<J: Component> From<(Entity, Purpose, J)> for IoBundle<J> {
 
 #[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct Receipts<'w, 's> {
-    pub(super) metadata: Replies<'w, 's, PathMetadata>,
-    pub(super) done: Replies<'w, 's, Done>,
-    pub(super) entries: Replies<'w, 's, DirectoryEntries>,
-    pub(super) pending: Pending<'w, 's>,
+    pub(super) metadata: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static Owner,
+            &'static Purpose,
+            &'static PathMetadata,
+        ),
+    >,
+    pub(super) done: Query<'w, 's, (Entity, &'static Owner, &'static Purpose, &'static Done)>,
+    pub(super) entries: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static Owner,
+            &'static Purpose,
+            &'static DirectoryEntries,
+        ),
+    >,
+    pub(super) pending: Query<'w, 's, &'static Owner, (With<Io>, Without<Received>)>,
 }
-
-pub(super) type LayoutPaths<'w, 's> = Query<'w, 's, &'static Cwd>;
-
-pub(super) type LayoutSessions<'w, 's> = Query<'w, 's, &'static Owner, With<Session>>;
-
-pub(super) type LayoutSuffixes<'w, 's> = Query<'w, 's, &'static Suffix>;
-
-pub(super) type LayoutDevelopment<'w, 's> = Query<'w, 's, (), With<Development>>;
-
-pub(super) type LayoutEnumerated<'w, 's> = Query<'w, 's, (), With<Enumerated>>;
 
 #[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct Layout<'w, 's> {
-    pub(super) paths: LayoutPaths<'w, 's>,
-    pub(super) files: PendingFiles<'w, 's>,
-    pub(super) sessions: LayoutSessions<'w, 's>,
-    pub(super) suffixes: LayoutSuffixes<'w, 's>,
-    pub(super) development: LayoutDevelopment<'w, 's>,
-    pub(super) enumerated: LayoutEnumerated<'w, 's>,
+    pub(super) paths: Query<'w, 's, &'static Cwd>,
+    pub(super) files: Query<
+        'w,
+        's,
+        (Entity, &'static Owner, &'static Cwd),
+        (With<Candidate>, Without<Submitted>),
+    >,
+    pub(super) sessions: Query<'w, 's, &'static Owner, With<Session>>,
+    pub(super) suffixes: Query<'w, 's, &'static Suffix>,
+    pub(super) development: Query<'w, 's, (), With<Development>>,
+    pub(super) enumerated: Query<'w, 's, (), With<Enumerated>>,
 }
-
-type LifetimesRows<'w, 's> = Query<'w, 's, (Entity, &'static Owner)>;
-
-type LifetimesFlights<'w, 's> = Query<'w, 's, (&'static Owner, &'static Flight)>;
-
-type LifetimesObservations<'w, 's> = Query<'w, 's, &'static Observation>;
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct Lifetimes<'w, 's> {
-    rows: LifetimesRows<'w, 's>,
-    flights: LifetimesFlights<'w, 's>,
-    observations: LifetimesObservations<'w, 's>,
+    rows: Query<'w, 's, (Entity, &'static Owner)>,
+    flights: Query<'w, 's, (&'static Owner, &'static Flight)>,
+    observations: Query<'w, 's, &'static Observation>,
 }
 
 fn accept(event: On<Requested>, existing: Query<(), With<Request>>, mut commands: Commands) {
@@ -260,7 +240,11 @@ fn accept(event: On<Requested>, existing: Query<(), With<Request>>, mut commands
     ));
 }
 
-fn initialize(incoming: Incoming, contexts: Query<&Settings>, mut commands: Commands) {
+fn initialize(
+    incoming: Query<(Entity, &Request, &Phase), (Without<Cwd>, Without<Failed>)>,
+    contexts: Query<&Settings>,
+    mut commands: Commands,
+) {
     for (entity, request, phase) in &incoming {
         if *phase != Phase::Select {
             continue;
@@ -300,7 +284,7 @@ fn initialize(incoming: Incoming, contexts: Query<&Settings>, mut commands: Comm
 
 fn cancel(
     requests: Query<(Entity, &Request, Option<&ChildOf>)>,
-    owners: Owners,
+    owners: Query<(&Attempt, &ChildOf)>,
     states: Query<&OperationState>,
     io: Query<(Entity, &Owner), With<Io>>,
     mut commands: Commands,
@@ -328,7 +312,7 @@ fn cancel(
 }
 
 fn wake(
-    mut requests: Requests,
+    mut requests: Query<(Entity, &Request, &mut Phase), (Without<Failed>, Without<Complete>)>,
     pending: Query<(&Owner, &OperationState), With<Io>>,
     observations: Query<&Observation>,
     facts: process_observation::Facts,
@@ -356,7 +340,10 @@ fn wake(
 }
 
 fn finish(
-    requests: Closing,
+    requests: Query<
+        (Entity, &Request, Option<&ChildOf>, Option<&Failed>),
+        Or<(With<Failed>, With<Complete>)>,
+    >,
     lifetimes: Lifetimes,
     facts: process_observation::Facts,
     paths: Query<&Cwd>,

@@ -3,7 +3,6 @@ use super::DecideStep;
 use super::Failed;
 use super::IoWriter;
 use super::queries::Facts;
-use super::queries::SignatureRequests;
 use super::requests::Signature;
 use super::requests::SignaturePhase;
 use super::state::BinarySlot;
@@ -71,11 +70,24 @@ pub(super) struct SignatureData<'w, 's> {
             Option<&'static Linking>,
         ),
     >,
-    pub(super) links: SignatureLinks<'w, 's>,
+    pub(super) links: Query<
+        'w,
+        's,
+        (
+            Entity,
+            Option<&'static Rpath>,
+            Option<&'static Binding>,
+            &'static Order,
+            &'static ChildOf,
+        ),
+    >,
 }
 
 fn read_signature_inputs(
-    mut requests: SignatureRequests,
+    mut requests: Query<
+        super::queries::RequestRow<Signature, SignaturePhase>,
+        super::queries::ActiveRequest,
+    >,
     facts: Facts,
     spec: SignatureData,
     wake: Res<JobWake>,
@@ -163,7 +175,10 @@ fn read_signature_inputs(
 }
 
 fn hash_inputs(
-    mut requests: SignatureRequests,
+    mut requests: Query<
+        super::queries::RequestRow<Signature, SignaturePhase>,
+        super::queries::ActiveRequest,
+    >,
     facts: Facts,
     spec: SignatureData,
     wake: Res<JobWake>,
@@ -256,7 +271,10 @@ fn hash_inputs(
 }
 
 fn inspect_cache(
-    mut requests: SignatureRequests,
+    mut requests: Query<
+        super::queries::RequestRow<Signature, SignaturePhase>,
+        super::queries::ActiveRequest,
+    >,
     facts: Facts,
     wake: Res<JobWake>,
     mut io: IoWriter,
@@ -334,7 +352,10 @@ fn inspect_cache(
 }
 
 fn write_stamp(
-    mut requests: SignatureRequests,
+    mut requests: Query<
+        super::queries::RequestRow<Signature, SignaturePhase>,
+        super::queries::ActiveRequest,
+    >,
     facts: Facts,
     spec: SignatureData,
     wake: Res<JobWake>,
@@ -397,7 +418,10 @@ fn write_stamp(
 }
 
 fn signature_cache(
-    mut requests: SignatureRequests,
+    mut requests: Query<
+        super::queries::RequestRow<Signature, SignaturePhase>,
+        super::queries::ActiveRequest,
+    >,
     facts: Facts,
     spec: SignatureData,
     wake: Res<JobWake>,
@@ -445,15 +469,3 @@ fn signature_cache(
         }
     }
 }
-
-type SignatureLinks<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static Rpath>,
-        Option<&'static Binding>,
-        &'static Order,
-        &'static ChildOf,
-    ),
->;

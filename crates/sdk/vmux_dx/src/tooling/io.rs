@@ -67,47 +67,22 @@ struct Outcome<J, V> {
     _job: PhantomData<fn() -> J>,
 }
 
-type ReceiveResults<'w, 's, J, V> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static Outcome<J, V>>,
-        Option<&'static BlockingTaskFailed<Outcome<J, V>>>,
-        &'static SubmittedParent,
-        &'static Owner,
-        &'static ChildOf,
-    ),
-    (
-        Or<(With<Outcome<J, V>>, With<BlockingTaskFailed<Outcome<J, V>>>)>,
-        Without<Received>,
-    ),
->;
-
-type ReceiveRequests<'w, 's> =
-    Query<'w, 's, &'static OperationState, (With<Bootstrap>, Without<Failed>)>;
-
-type SubmitPending<'w, 's, J, V> = Query<
-    'w,
-    's,
-    (Entity, &'static J, &'static Owner, &'static ChildOf),
-    (
-        With<Io>,
-        Without<Submitted>,
-        Without<BlockingTaskRunning<Outcome<J, V>>>,
-    ),
->;
-
-type SubmitRequests<'w, 's> = Query<
-    'w,
-    's,
-    (Option<&'static Lock>, &'static OperationState),
-    (With<Bootstrap>, Without<Failed>),
->;
-
 fn receive<J, V, D>(
-    results: ReceiveResults<J, V>,
-    requests: ReceiveRequests,
+    results: Query<
+        (
+            Entity,
+            Option<&Outcome<J, V>>,
+            Option<&BlockingTaskFailed<Outcome<J, V>>>,
+            &SubmittedParent,
+            &Owner,
+            &ChildOf,
+        ),
+        (
+            Or<(With<Outcome<J, V>>, With<BlockingTaskFailed<Outcome<J, V>>>)>,
+            Without<Received>,
+        ),
+    >,
+    requests: Query<&OperationState, (With<Bootstrap>, Without<Failed>)>,
     callers: Query<(&Caller, Option<&ChildOf>)>,
     mut commands: Commands,
 ) where
@@ -154,8 +129,15 @@ fn receive<J, V, D>(
 }
 
 fn submit<J, V>(
-    pending: SubmitPending<J, V>,
-    requests: SubmitRequests,
+    pending: Query<
+        (Entity, &J, &Owner, &ChildOf),
+        (
+            With<Io>,
+            Without<Submitted>,
+            Without<BlockingTaskRunning<Outcome<J, V>>>,
+        ),
+    >,
+    requests: Query<(Option<&Lock>, &OperationState), (With<Bootstrap>, Without<Failed>)>,
     callers: Query<(&Caller, Option<&ChildOf>)>,
     wake: Res<JobWake>,
     mut submit: BlockingSubmit,

@@ -190,13 +190,15 @@ pub struct WorktreeCleanJsonReport {
     pub worktrees: Vec<WorktreeCleanJsonEntry>,
 }
 
-type ParseRequests<'w, 's> =
-    Query<'w, 's, (Entity, &'static CliInvocation), (Without<WorktreeParsed>, Without<CliResult>)>;
-
-type ReadyRequests<'w, 's, R, M> =
-    Query<'w, 's, (Entity, &'static R), (With<M>, Without<CliResult>)>;
-
-fn parse(requests: ParseRequests<'_, '_>, mut commands: Commands) {
+fn parse(
+    requests: Query<
+        '_,
+        '_,
+        (Entity, &'static CliInvocation),
+        (Without<WorktreeParsed>, Without<CliResult>),
+    >,
+    mut commands: Commands,
+) {
     for (entity, invocation) in &requests {
         let kind = match invocation.command.as_str() {
             "dx.wt.new" | "dx.worktree.new" => "new",
@@ -272,25 +274,28 @@ fn parse(requests: ParseRequests<'_, '_>, mut commands: Commands) {
     }
 }
 
-type WorktreeItemQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static ChildOf,
-        &'static Order,
-        &'static WorktreePath,
-        &'static BranchName,
-        &'static HeadCommit,
-        &'static DirtyState,
-        &'static MergeStatus,
-        &'static WorktreeLockState,
-    ),
-    With<ManagedWorktree>,
->;
-
 fn report_create(
-    requests: ReadyRequests<'_, '_, WorktreeCreateRequest, WorktreeExecuted>,
-    worktrees: WorktreeItemQuery<'_, '_>,
+    requests: Query<
+        '_,
+        '_,
+        (Entity, &'static WorktreeCreateRequest),
+        (With<WorktreeExecuted>, Without<CliResult>),
+    >,
+    worktrees: Query<
+        '_,
+        '_,
+        (
+            &'static ChildOf,
+            &'static Order,
+            &'static WorktreePath,
+            &'static BranchName,
+            &'static HeadCommit,
+            &'static DirtyState,
+            &'static MergeStatus,
+            &'static WorktreeLockState,
+        ),
+        With<ManagedWorktree>,
+    >,
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
@@ -336,8 +341,27 @@ fn report_create(
 }
 
 fn report_list(
-    requests: ReadyRequests<'_, '_, WorktreeListRequest, WorktreeDiscovered>,
-    worktrees: WorktreeItemQuery<'_, '_>,
+    requests: Query<
+        '_,
+        '_,
+        (Entity, &'static WorktreeListRequest),
+        (With<WorktreeDiscovered>, Without<CliResult>),
+    >,
+    worktrees: Query<
+        '_,
+        '_,
+        (
+            &'static ChildOf,
+            &'static Order,
+            &'static WorktreePath,
+            &'static BranchName,
+            &'static HeadCommit,
+            &'static DirtyState,
+            &'static MergeStatus,
+            &'static WorktreeLockState,
+        ),
+        With<ManagedWorktree>,
+    >,
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
@@ -397,25 +421,28 @@ fn report_list(
     }
 }
 
-type CleanReportItems<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static ChildOf,
-        &'static Order,
-        &'static WorktreePath,
-        &'static BranchName,
-        &'static HeadCommit,
-        &'static DirtyState,
-        &'static MergeStatus,
-        &'static CleanDisposition,
-    ),
-    With<ManagedWorktree>,
->;
-
 fn report_clean(
-    requests: ReadyRequests<'_, '_, WorktreeCleanRequest, WorktreeExecuted>,
-    worktrees: CleanReportItems<'_, '_>,
+    requests: Query<
+        '_,
+        '_,
+        (Entity, &'static WorktreeCleanRequest),
+        (With<WorktreeExecuted>, Without<CliResult>),
+    >,
+    worktrees: Query<
+        '_,
+        '_,
+        (
+            &'static ChildOf,
+            &'static Order,
+            &'static WorktreePath,
+            &'static BranchName,
+            &'static HeadCommit,
+            &'static DirtyState,
+            &'static MergeStatus,
+            &'static CleanDisposition,
+        ),
+        With<ManagedWorktree>,
+    >,
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {

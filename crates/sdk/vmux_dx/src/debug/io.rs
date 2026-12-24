@@ -161,7 +161,20 @@ fn queue<J: Component>(added: On<Add<J>>, mut commands: Commands) {
 }
 
 fn collect<J, V, D>(
-    receipts: Receipts<J, V, D>,
+    receipts: Query<
+        (
+            Entity,
+            Option<&Outcome<J, V>>,
+            Option<&BlockingTaskFailed<Outcome<J, V>>>,
+            &SubmittedParent,
+            &ChildOf,
+            Has<Optional>,
+        ),
+        (
+            Or<(With<Outcome<J, V>>, With<BlockingTaskFailed<Outcome<J, V>>>)>,
+            Without<D>,
+        ),
+    >,
     roots: Query<(Entity, &Root, Option<&Failed>), With<Request>>,
     states: Query<&OperationState, Without<Io>>,
     scope: Scope,
@@ -212,7 +225,15 @@ fn collect<J, V, D>(
 }
 
 fn submit<J, V>(
-    pending: Accepted<J, V>,
+    pending: Query<
+        (Entity, &J, &ChildOf),
+        (
+            With<Io>,
+            With<Admitted>,
+            Without<Submitted>,
+            Without<BlockingTaskRunning<Outcome<J, V>>>,
+        ),
+    >,
     scope: Scope,
     loans: Loans,
     wake: Res<JobWake>,
@@ -288,37 +309,8 @@ fn submit<J, V>(
     }
 }
 
-type Receipts<'w, 's, J, V, D> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static Outcome<J, V>>,
-        Option<&'static BlockingTaskFailed<Outcome<J, V>>>,
-        &'static SubmittedParent,
-        &'static ChildOf,
-        Has<Optional>,
-    ),
-    (
-        Or<(With<Outcome<J, V>>, With<BlockingTaskFailed<Outcome<J, V>>>)>,
-        Without<D>,
-    ),
->;
-
 #[derive(SystemParam)]
 struct Loans<'w, 's> {
     leases: Query<'w, 's, &'static Lease>,
     temporary: Query<'w, 's, (&'static TemporaryValue, &'static ChildOf)>,
 }
-
-type Accepted<'w, 's, J, V> = Query<
-    'w,
-    's,
-    (Entity, &'static J, &'static ChildOf),
-    (
-        With<Io>,
-        With<Admitted>,
-        Without<Submitted>,
-        Without<BlockingTaskRunning<Outcome<J, V>>>,
-    ),
->;

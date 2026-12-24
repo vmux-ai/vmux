@@ -89,7 +89,7 @@ fn non_interactive_tui_command_fails_fast_without_spawning_a_cockpit() {
         })
         .id();
     app.update();
-    let result = app.world().get::<CliResult>(root).unwrap();
+    let result = app.world().get::<vmux_ecs::cli::CliResult>(root).unwrap();
     assert!(
         result
             .0

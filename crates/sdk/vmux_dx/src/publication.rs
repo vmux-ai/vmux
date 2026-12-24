@@ -146,26 +146,15 @@ pub(super) enum PurposeKind {
     Rollback,
 }
 
-type Incoming<'w, 's> = Query<'w, 's, (Entity, &'static Request), Without<OperationState>>;
-pub(super) type Moves<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static Cwd,
-        &'static Destination,
-        &'static Order,
-        &'static State,
-        Option<&'static Backup>,
-    ),
-    With<Move>,
->;
-pub(super) type Replies<'w, 's, T> =
-    Query<'w, 's, (Entity, &'static Owner, &'static Purpose, &'static T), With<Received>>;
-
-type Active<'w, 's> =
-    Query<'w, 's, (Entity, &'static Request, Option<&'static Failed>), Without<Drained>>;
+pub(super) type MoveRow = (
+    Entity,
+    &'static ChildOf,
+    &'static Cwd,
+    &'static Destination,
+    &'static Order,
+    &'static State,
+    Option<&'static Backup>,
+);
 
 #[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct Writer<'w, 's> {
@@ -187,26 +176,11 @@ impl Writer<'_, '_> {
     }
 }
 
-type InitializePlans<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static ChildOf,
-        &'static Cwd,
-        &'static Destination,
-        &'static Order,
-    ),
-    With<Move>,
->;
-
-type FinishRequests<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, Option<&'static Failed>),
-    (With<Request>, With<Drained>, Without<Reported>),
->;
-
-fn initialize(incoming: Incoming, plans: InitializePlans, mut commands: Commands) {
+fn initialize(
+    incoming: Query<(Entity, &Request), Without<OperationState>>,
+    plans: Query<(&ChildOf, &Cwd, &Destination, &Order), With<Move>>,
+    mut commands: Commands,
+) {
     for (entity, request) in &incoming {
         let mut orders = std::collections::HashSet::new();
         let mut destinations = std::collections::HashSet::new();
@@ -238,7 +212,7 @@ fn initialize(incoming: Incoming, plans: InitializePlans, mut commands: Commands
 }
 
 fn cancel(
-    requests: Active,
+    requests: Query<(Entity, &Request, Option<&Failed>), Without<Drained>>,
     owners: Query<(&Attempt, &ChildOf)>,
     states: Query<&OperationState>,
     mut commands: Commands,
@@ -260,8 +234,6 @@ fn cancel(
         commands.entity(entity).insert(Aborting);
     }
 }
-
-pub(crate) type Drains<'w, 's> = Query<'w, 's, &'static Request>;
 
 fn retire(
     requests: Query<(Entity, &Request, Option<&Failed>), With<Drained>>,
@@ -288,7 +260,7 @@ fn retire(
 }
 
 fn finish(
-    requests: FinishRequests,
+    requests: Query<(Entity, Option<&Failed>), (With<Request>, With<Drained>, Without<Reported>)>,
     moves: Query<(Entity, &ChildOf, &State), With<Move>>,
     mut commands: Commands,
 ) {

@@ -100,13 +100,12 @@ impl PipelineStepsRenderer<'_> {
 
 pub(super) struct LiveStatusBars {
     pub(super) theme: Theme,
+    pub(super) width: usize,
 }
 
 impl LiveStatusBars {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn bottom_bar(
         &self,
-        width: usize,
         command: &str,
         branch: Option<&str>,
         session_elapsed: Duration,
@@ -129,7 +128,7 @@ impl LiveStatusBars {
                 self.theme.muted("↑↓ scroll"),
                 self.theme.muted(&format!("f {follow_label}")),
             );
-            return self.theme.canvas_row(&text, width);
+            return self.theme.canvas_row(&text, self.width);
         }
         let p = self.theme.palette();
         let url = format!("vmux://{command}/{}", branch.unwrap_or("current"));
@@ -141,8 +140,13 @@ impl LiveStatusBars {
             ),
             None => format!(" {elapsed} "),
         };
-        self.theme
-            .status_bar_row(p.primary, &format!(" ● {command} "), &mid, &badge, width)
+        self.theme.status_bar_row(
+            p.primary,
+            &format!(" ● {command} "),
+            &mid,
+            &badge,
+            self.width,
+        )
     }
 
     pub(super) fn active_status_line(&self, progress: &LiveProgressSummary<'_>) -> String {

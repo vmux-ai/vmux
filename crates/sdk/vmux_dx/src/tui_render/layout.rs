@@ -1,12 +1,13 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use vmux_ecs::Order;
 use vmux_tui_dom::Theme;
 
-use super::input::{CockpitWorktrees, RenderableCockpits};
 use super::panes::{ActionsPane, InspectorPane, SideSheetPane, SpacesPane};
 use super::{
-    CleanPrompt, CockpitLayout, CockpitPanel, CockpitProfile, CockpitSelection, CockpitSet,
-    CockpitWorktree, PromptFrame, PromptSelection, RenderedFrame, TerminalMode,
+    CleanPrompt, Cockpit, CockpitFocus, CockpitFrame, CockpitLayout, CockpitPanel, CockpitProfile,
+    CockpitSelection, CockpitSet, CockpitStatus, CockpitStorage, CockpitViewport, CockpitWorktree,
+    PromptFrame, PromptSelection, RenderedFrame, TerminalMode,
 };
 
 pub(super) struct CockpitLayoutPlugin;
@@ -21,8 +22,22 @@ impl Plugin for CockpitLayoutPlugin {
 }
 
 fn render_cockpit(
-    mut cockpits: RenderableCockpits,
-    worktrees: CockpitWorktrees,
+    mut cockpits: Query<
+        (
+            Entity,
+            &CockpitFocus,
+            &CockpitSelection,
+            &CockpitProfile,
+            &CockpitLayout,
+            &CockpitFrame,
+            &CockpitStatus,
+            &CockpitStorage,
+            &CockpitViewport,
+            &mut RenderedFrame,
+        ),
+        With<Cockpit>,
+    >,
+    worktrees: Query<(&ChildOf, &Order, &Name, &CockpitWorktree)>,
     mode: Res<TerminalMode>,
 ) {
     for (
@@ -125,7 +140,6 @@ struct CockpitMainArea<'a> {
 }
 
 impl CockpitMainArea<'_> {
-    #[allow(clippy::too_many_arguments)]
     fn build(
         &self,
         sidebar_visible: bool,

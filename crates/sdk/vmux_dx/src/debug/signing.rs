@@ -3,7 +3,6 @@ use super::Failed;
 use super::IoWriter;
 use super::fingerprint::SignatureData;
 use super::queries::Facts;
-use super::queries::SignatureRequests;
 use super::requests::Signature;
 use super::requests::SignaturePhase;
 use super::state::Copied;
@@ -39,7 +38,10 @@ impl bevy_app::Plugin for SigningPlugin {
 }
 
 fn prepare_signature(
-    mut requests: SignatureRequests,
+    mut requests: Query<
+        super::queries::RequestRow<Signature, SignaturePhase>,
+        super::queries::ActiveRequest,
+    >,
     facts: Facts,
     spec: SignatureData,
     wake: Res<JobWake>,
@@ -83,7 +85,10 @@ fn prepare_signature(
 }
 
 fn copy_binary(
-    mut requests: SignatureRequests,
+    mut requests: Query<
+        super::queries::RequestRow<Signature, SignaturePhase>,
+        super::queries::ActiveRequest,
+    >,
     facts: Facts,
     spec: SignatureData,
     wake: Res<JobWake>,
@@ -175,7 +180,10 @@ fn copy_binary(
 }
 
 fn inspect_format(
-    mut requests: SignatureRequests,
+    mut requests: Query<
+        super::queries::RequestRow<Signature, SignaturePhase>,
+        super::queries::ActiveRequest,
+    >,
     facts: Facts,
     wake: Res<JobWake>,
     mut io: IoWriter,
@@ -223,7 +231,10 @@ fn inspect_format(
 }
 
 fn sign_bundle(
-    mut requests: SignatureRequests,
+    mut requests: Query<
+        super::queries::RequestRow<Signature, SignaturePhase>,
+        super::queries::ActiveRequest,
+    >,
     facts: Facts,
     wake: Res<JobWake>,
     mut io: IoWriter,
@@ -306,7 +317,10 @@ fn sign_bundle(
 }
 
 fn signature_format(
-    mut requests: SignatureRequests,
+    mut requests: Query<
+        super::queries::RequestRow<Signature, SignaturePhase>,
+        super::queries::ActiveRequest,
+    >,
     facts: Facts,
     wake: Res<JobWake>,
     mut io: IoWriter,

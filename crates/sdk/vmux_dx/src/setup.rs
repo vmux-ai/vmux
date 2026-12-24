@@ -6,7 +6,7 @@ use vmux_ecs::cli::{CliInvocation, CliResult};
 
 use crate::ExecutionSet;
 use crate::Settings;
-use crate::host_steps::{NativeReady, NativeRunner};
+use crate::host_steps::{NativeRunner, NativeStep, ReadyNativeStep};
 use crate::intake;
 use crate::native::Native;
 use crate::native::dependencies::Doctor;
@@ -59,26 +59,26 @@ impl From<(&str, &str)> for RequiredSetupTool {
     }
 }
 
-type SetupCandidates<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CliInvocation,
-        Option<&'static workspace::Dispatch>,
-        &'static mut Checkout,
-        &'static mut Settings,
-        Option<&'static mut HudSession>,
-    ),
-    (
-        With<intake::Preparing>,
-        With<intake::ToolsPrepared>,
-        Without<SetupOnboarding>,
-        Without<CliResult>,
-    ),
->;
-
-fn onboard(mut requests: SetupCandidates, mode: Option<Res<TerminalMode>>, mut commands: Commands) {
+fn onboard(
+    mut requests: Query<
+        (
+            Entity,
+            &CliInvocation,
+            Option<&workspace::Dispatch>,
+            &mut Checkout,
+            &mut Settings,
+            Option<&mut HudSession>,
+        ),
+        (
+            With<intake::Preparing>,
+            With<intake::ToolsPrepared>,
+            Without<SetupOnboarding>,
+            Without<CliResult>,
+        ),
+    >,
+    mode: Option<Res<TerminalMode>>,
+    mut commands: Commands,
+) {
     let terminal_mode = mode.as_deref().copied();
     for (entity, invocation, dispatch, mut checkout, mut settings, hud_session) in &mut requests {
         if dispatch.is_some() || !(invocation.command == "dx.setup") {
@@ -160,15 +160,13 @@ fn onboard(mut requests: SetupCandidates, mode: Option<Res<TerminalMode>>, mut c
     }
 }
 
-fn run_hooks(steps: NativeReady<SetupHooksStep>, mut runner: NativeRunner) {
-    for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
+fn run_hooks(
+    steps: Query<NativeStep, (With<SetupHooksStep>, ReadyNativeStep)>,
+    mut runner: NativeRunner,
+) {
+    for target in &steps {
         if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
+            &target,
             "Install Git pre-push hook",
             |checkout, env, _, _, _| GitHooks(Native::new(checkout, env)).install(),
         ) {
@@ -177,16 +175,14 @@ fn run_hooks(steps: NativeReady<SetupHooksStep>, mut runner: NativeRunner) {
     }
 }
 
-fn run_health(steps: NativeReady<SetupHealthStep>, mut runner: NativeRunner) {
-    for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
+fn run_health(
+    steps: Query<(&SetupHealthStep, NativeStep), ReadyNativeStep>,
+    mut runner: NativeRunner,
+) {
+    for (step, target) in &steps {
         let step = step.clone();
         if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
+            &target,
             "Verify development environment",
             move |checkout, env, _, _, _| {
                 let native = Native::new(checkout, env);

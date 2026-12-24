@@ -4,10 +4,11 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Cwd, OperationBundle, Ready};
 
-use super::{Failed, Opened, Owner, Phase, Pid, Read, Requests, Results, Step, User};
+use super::{Failed, Opened, Owner, Phase, Pid, Read, Received, Request, Step, User};
 use crate::Settings;
 use crate::execution::Failure;
 use crate::repository::Checkout;
+use crate::storage_runtime::jobs::ToolOutput;
 
 pub(super) struct ObservePlugin;
 
@@ -21,8 +22,11 @@ impl bevy_app::Plugin for ObservePlugin {
 }
 
 fn parse(
-    mut requests: Requests,
-    results: Results,
+    mut requests: Query<
+        (Entity, &Request, &ChildOf, &mut Phase),
+        (Without<Failed>, Without<Ready>),
+    >,
+    results: Query<(Entity, &Owner, &ToolOutput), With<Received>>,
     contexts: Query<(&Checkout, &Settings)>,
     mut commands: Commands,
 ) {
@@ -107,8 +111,11 @@ fn parse(
 }
 
 fn parse_opened(
-    mut requests: Requests,
-    results: Results,
+    mut requests: Query<
+        (Entity, &Request, &ChildOf, &mut Phase),
+        (Without<Failed>, Without<Ready>),
+    >,
+    results: Query<(Entity, &Owner, &ToolOutput), With<Received>>,
     existing: Query<(Entity, &Owner, &Pid)>,
     contexts: Query<(&Checkout, &Settings)>,
     mut commands: Commands,
@@ -212,7 +219,10 @@ fn parse_opened(
 }
 
 fn inspect(
-    mut requests: Requests,
+    mut requests: Query<
+        (Entity, &Request, &ChildOf, &mut Phase),
+        (Without<Failed>, Without<Ready>),
+    >,
     contexts: Query<(&Checkout, &Settings)>,
     users: Query<&User>,
     pending: Query<&Owner, With<Read>>,

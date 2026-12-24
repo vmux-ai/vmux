@@ -4,7 +4,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::JobWake;
 
-use super::{Configuration, Phase, Requests, Step};
+use super::{Configuration, Phase, RequestFilter, RequestRow, Step};
 use crate::debug::jobs::RunProcess;
 use crate::debug::{Complete, Facts, IoWriter};
 
@@ -22,7 +22,7 @@ impl bevy_app::Plugin for ExecutionPlugin {
 }
 
 fn toolchain(
-    mut requests: Requests,
+    mut requests: Query<RequestRow, RequestFilter>,
     configs: Query<&Configuration>,
     mut io: IoWriter,
     wake: Res<JobWake>,
@@ -69,7 +69,7 @@ fn toolchain(
 }
 
 fn install(
-    mut requests: Requests,
+    mut requests: Query<RequestRow, RequestFilter>,
     facts: Facts,
     configs: Query<&Configuration>,
     mut io: IoWriter,
@@ -119,7 +119,7 @@ fn install(
 }
 
 fn fixtures(
-    mut requests: Requests,
+    mut requests: Query<RequestRow, RequestFilter>,
     facts: Facts,
     configs: Query<&Configuration>,
     mut io: IoWriter,
@@ -171,7 +171,7 @@ fn fixtures(
 }
 
 fn check(
-    mut requests: Requests,
+    mut requests: Query<RequestRow, RequestFilter>,
     facts: Facts,
     configs: Query<&Configuration>,
     mut io: IoWriter,
@@ -228,7 +228,7 @@ fn check(
     }
 }
 
-fn finish(mut requests: Requests, facts: Facts, mut io: IoWriter) {
+fn finish(mut requests: Query<RequestRow, RequestFilter>, facts: Facts, mut io: IoWriter) {
     for (entity, _, _, _, phase, _) in &mut requests {
         if *phase == Phase::Done && !facts.pending(entity) {
             io.commands.entity(entity).insert(Complete);

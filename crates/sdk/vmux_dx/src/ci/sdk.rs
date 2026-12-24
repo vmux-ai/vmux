@@ -60,7 +60,15 @@ struct Configured;
 #[derive(Component)]
 struct Finishing;
 
-fn start(requests: StartRequests<'_, '_>, mut io: Io) {
+fn start(
+    requests: Query<
+        '_,
+        '_,
+        (Entity, &'static CliInvocation),
+        (With<Root>, Without<Sdk>, Without<Completed>),
+    >,
+    mut io: Io,
+) {
     for (entity, invocation) in &requests {
         if !(invocation.command == "dx.ci.sdk-test") {
             continue;
@@ -87,7 +95,20 @@ fn start(requests: StartRequests<'_, '_>, mut io: Io) {
     }
 }
 
-fn configure_core(mut requests: ConfigureRequests<'_, '_>, mut io: Io) {
+fn configure_core(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Context,
+            &'static Settings,
+            &'static mut Sdk,
+        ),
+        (With<Root>, Without<Configured>, Without<Completed>),
+    >,
+    mut io: Io,
+) {
     for (entity, context, settings, mut sdk) in &mut requests {
         if matches!(sdk.suite.as_str(), "test-sdk-framework" | "test-sdk-host") {
             continue;
@@ -147,7 +168,20 @@ fn configure_core(mut requests: ConfigureRequests<'_, '_>, mut io: Io) {
     }
 }
 
-fn configure_consumer(mut requests: ConfigureRequests<'_, '_>, mut io: Io) {
+fn configure_consumer(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Context,
+            &'static Settings,
+            &'static mut Sdk,
+        ),
+        (With<Root>, Without<Configured>, Without<Completed>),
+    >,
+    mut io: Io,
+) {
     for (entity, context, settings, mut sdk) in &mut requests {
         for (suite, name, host) in [
             ("test-sdk-framework", "core", false),
@@ -243,8 +277,23 @@ fn configure_consumer(mut requests: ConfigureRequests<'_, '_>, mut io: Io) {
 }
 
 fn advance(
-    mut requests: AdvanceRequests<'_, '_>,
-    captures: super::Reads<Captured, ExecutionSlot>,
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Context,
+            &'static mut Sdk,
+            &'static mut Sequence,
+        ),
+        (
+            With<Root>,
+            With<Configured>,
+            Without<Finishing>,
+            Without<Completed>,
+        ),
+    >,
+    captures: Query<super::ReadRow<Captured>, super::ReadFilter<ExecutionSlot>>,
     mut io: Io,
 ) {
     for (entity, context, mut sdk, mut sequence) in &mut requests {
@@ -298,45 +347,17 @@ fn advance(
     }
 }
 
-fn finish(requests: FinishRequests<'_, '_>, prints: super::Reads<Written, PrintSlot>, mut io: Io) {
+fn finish(
+    requests: Query<'_, '_, Entity, (With<Root>, With<Sdk>, With<Finishing>, Without<Completed>)>,
+    prints: Query<super::ReadRow<Written>, super::ReadFilter<PrintSlot>>,
+    mut io: Io,
+) {
     for entity in &requests {
         if LatestRead::from((&prints, entity)).0.is_some() {
             io.commands.entity(entity).insert(Completed(Ok(0)));
         }
     }
 }
-
-type StartRequests<'w, 's> =
-    Query<'w, 's, (Entity, &'static CliInvocation), (With<Root>, Without<Sdk>, Without<Completed>)>;
-type AdvanceRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Context,
-        &'static mut Sdk,
-        &'static mut Sequence,
-    ),
-    (
-        With<Root>,
-        With<Configured>,
-        Without<Finishing>,
-        Without<Completed>,
-    ),
->;
-type ConfigureRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Context,
-        &'static Settings,
-        &'static mut Sdk,
-    ),
-    (With<Root>, Without<Configured>, Without<Completed>),
->;
-type FinishRequests<'w, 's> =
-    Query<'w, 's, Entity, (With<Root>, With<Sdk>, With<Finishing>, Without<Completed>)>;
 
 #[cfg(test)]
 mod tests {

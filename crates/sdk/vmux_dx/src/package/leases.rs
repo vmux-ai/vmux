@@ -13,7 +13,6 @@ use super::Scope;
 use super::SigningDirectory;
 use super::Witness;
 use super::queries::GuardLifetimes;
-use super::queries::RetiredGuards;
 use super::state::Purpose;
 use super::state::PurposeKind;
 use super::state::Received;
@@ -61,7 +60,26 @@ struct CleanupOutcome {
     _guard: Arc<Guard>,
 }
 
-fn collect_guards(results: GuardReplies, mut commands: Commands) {
+fn collect_guards(
+    results: Query<
+        (
+            Entity,
+            &GuardIo,
+            &ChildOf,
+            &GuardParent,
+            Option<&CleanupOutcome>,
+            Option<&BlockingTaskFailed<CleanupOutcome>>,
+        ),
+        (
+            Or<(
+                With<CleanupOutcome>,
+                With<BlockingTaskFailed<CleanupOutcome>>,
+            )>,
+            Without<Received>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, guard, parent, submitted_parent, outcome, failed) in &results {
         if parent.parent() != guard.0 || submitted_parent.0 != parent.parent() {
             continue;
@@ -188,23 +206,14 @@ fn cleanup_guards(
     }
 }
 
-type PendingGuards<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static GuardIo,
-        &'static ChildOf,
-        &'static CleanupCapture,
-    ),
-    (
-        Without<Submitted>,
-        Without<BlockingTaskRunning<CleanupOutcome>>,
-    ),
->;
-
 fn submit_guards(
-    queued: PendingGuards,
+    queued: Query<
+        (Entity, &GuardIo, &ChildOf, &CleanupCapture),
+        (
+            Without<Submitted>,
+            Without<BlockingTaskRunning<CleanupOutcome>>,
+        ),
+    >,
     guards: Query<&KeychainScope>,
     temporary: Query<&SigningDirectory>,
     wake: Res<JobWake>,
@@ -256,7 +265,13 @@ fn submit_guards(
 }
 
 fn retire_guards(
-    guards: RetiredGuards,
+    guards: Query<(
+        Entity,
+        &KeychainScope,
+        &CleanupPhase,
+        Option<&RecoveryFailure>,
+        Option<&SigningDirectory>,
+    )>,
     scopes: Query<(), With<Scope>>,
     completed: Query<(), With<crate::Completed>>,
     states: Query<&OperationState>,
@@ -346,23 +361,3 @@ fn forget_witnesses(
         commands.entity(entity).despawn();
     }
 }
-
-type GuardReplies<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static GuardIo,
-        &'static ChildOf,
-        &'static GuardParent,
-        Option<&'static CleanupOutcome>,
-        Option<&'static BlockingTaskFailed<CleanupOutcome>>,
-    ),
-    (
-        Or<(
-            With<CleanupOutcome>,
-            With<BlockingTaskFailed<CleanupOutcome>>,
-        )>,
-        Without<Received>,
-    ),
->;

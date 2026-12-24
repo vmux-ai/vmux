@@ -230,30 +230,15 @@ impl From<&CheckJsonReport> for RenderedReport {
     }
 }
 
-type ParseRequests<'w, 's> =
-    Query<'w, 's, (Entity, &'static CliInvocation), (Without<CheckFormat>, Without<CliResult>)>;
-
-type ReportRequests<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static CheckFormat, &'static CheckScope),
-    (With<CheckExecuted>, Without<CliResult>),
->;
-
-type ReportGates<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static ChildOf,
-        &'static Order,
-        &'static GateKind,
-        &'static GateStatus,
-        &'static GateDiagnostics,
-    ),
-    With<CheckGate>,
->;
-
-fn parse(requests: ParseRequests<'_, '_>, mut commands: Commands) {
+fn parse(
+    requests: Query<
+        '_,
+        '_,
+        (Entity, &'static CliInvocation),
+        (Without<CheckFormat>, Without<CliResult>),
+    >,
+    mut commands: Commands,
+) {
     for (entity, invocation) in &requests {
         if !matches!(
             invocation.command.as_str(),
@@ -347,7 +332,27 @@ fn parse(requests: ParseRequests<'_, '_>, mut commands: Commands) {
     }
 }
 
-fn report(requests: ReportRequests<'_, '_>, gates: ReportGates<'_, '_>, mut commands: Commands) {
+fn report(
+    requests: Query<
+        '_,
+        '_,
+        (Entity, &'static CheckFormat, &'static CheckScope),
+        (With<CheckExecuted>, Without<CliResult>),
+    >,
+    gates: Query<
+        '_,
+        '_,
+        (
+            &'static ChildOf,
+            &'static Order,
+            &'static GateKind,
+            &'static GateStatus,
+            &'static GateDiagnostics,
+        ),
+        With<CheckGate>,
+    >,
+    mut commands: Commands,
+) {
     for (entity, format, scope) in &requests {
         let mut owned: Vec<_> = gates
             .iter()

@@ -14,12 +14,9 @@ use super::PurposeKind;
 use super::RequestKind;
 use super::Root;
 use super::Usage;
-use super::queries::Facts;
 use super::queries::Metering;
 use super::queries::Profiles;
-use super::queries::ProtectCandidates;
 use super::queries::Receipts;
-use super::queries::Requests;
 use super::queries::Retention;
 use crate::execution::Failure;
 use crate::storage_runtime::jobs::Capture;
@@ -47,7 +44,7 @@ impl bevy_app::Plugin for MeasurePlugin {
 }
 
 fn processes(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     observations: Query<&Observation>,
     facts: crate::process_observation::Facts,
     wake: Res<JobWake>,
@@ -81,8 +78,8 @@ fn processes(
 }
 
 fn collect_usage(
-    mut requests: Requests,
-    facts: Facts,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    facts: Query<super::queries::FactRow>,
     receipts: Receipts,
     metering: Metering,
     captures: Query<&Capture>,
@@ -166,8 +163,8 @@ fn collect_usage(
 }
 
 fn usage(
-    mut requests: Requests,
-    facts: Facts,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    facts: Query<super::queries::FactRow>,
     receipts: Receipts,
     metering: Metering,
     mut io: IoWriter,
@@ -268,8 +265,16 @@ fn usage(
 }
 
 fn protect(
-    mut requests: Requests,
-    candidates: ProtectCandidates,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    candidates: Query<
+        (Entity, &Root, &vmux_ecs::Cwd),
+        Or<(
+            With<super::Profile>,
+            With<super::Artifact>,
+            With<super::Cache>,
+            With<super::Increment>,
+        )>,
+    >,
     observations: Query<&Observation>,
     facts: crate::process_observation::Facts,
     mut commands: Commands,
@@ -291,9 +296,9 @@ fn protect(
 }
 
 fn locks(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     retention: Retention,
-    facts: Facts,
+    facts: Query<super::queries::FactRow>,
     profiles: Profiles,
     receipts: Receipts,
     mut io: IoWriter,

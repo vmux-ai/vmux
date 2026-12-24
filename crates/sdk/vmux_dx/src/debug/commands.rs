@@ -2,11 +2,7 @@ use super::Complete;
 use super::DecideStep;
 use super::Failed;
 use super::IoWriter;
-use super::queries::CompileRequests;
 use super::queries::Facts;
-use super::queries::InvokeRequests;
-use super::queries::SnapshotRequests;
-use super::queries::StopRequests;
 use super::requests::Compile;
 use super::requests::CompilePhase;
 use super::requests::Invoke;
@@ -46,7 +42,15 @@ impl bevy_app::Plugin for CommandsPlugin {
     }
 }
 
-fn stop(mut requests: StopRequests, facts: Facts, wake: Res<JobWake>, mut io: IoWriter) {
+fn stop(
+    mut requests: Query<
+        super::queries::RequestRow<super::requests::Stop, StopPhase>,
+        super::queries::ActiveRequest,
+    >,
+    facts: Facts,
+    wake: Res<JobWake>,
+    mut io: IoWriter,
+) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
         if facts.pending(entity) {
             continue;
@@ -120,7 +124,15 @@ fn stop(mut requests: StopRequests, facts: Facts, wake: Res<JobWake>, mut io: Io
     }
 }
 
-fn compile(mut requests: CompileRequests, facts: Facts, wake: Res<JobWake>, mut io: IoWriter) {
+fn compile(
+    mut requests: Query<
+        super::queries::RequestRow<Compile, CompilePhase>,
+        super::queries::ActiveRequest,
+    >,
+    facts: Facts,
+    wake: Res<JobWake>,
+    mut io: IoWriter,
+) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         let Compile {
             package,
@@ -169,7 +181,12 @@ fn compile(mut requests: CompileRequests, facts: Facts, wake: Res<JobWake>, mut 
     }
 }
 
-fn snapshot(mut requests: SnapshotRequests, facts: Facts, wake: Res<JobWake>, mut io: IoWriter) {
+fn snapshot(
+    mut requests: Query<super::queries::SnapshotRequestRow, super::queries::ActiveRequest>,
+    facts: Facts,
+    wake: Res<JobWake>,
+    mut io: IoWriter,
+) {
     for (entity, request, checkout, mut phase, mut sequence) in &mut requests {
         let Snapshot { binary } = request;
         if facts.pending(entity) {
@@ -259,7 +276,15 @@ fn snapshot(mut requests: SnapshotRequests, facts: Facts, wake: Res<JobWake>, mu
     }
 }
 
-fn invoke(mut requests: InvokeRequests, facts: Facts, wake: Res<JobWake>, mut io: IoWriter) {
+fn invoke(
+    mut requests: Query<
+        super::queries::RequestRow<Invoke, InvokePhase>,
+        super::queries::ActiveRequest,
+    >,
+    facts: Facts,
+    wake: Res<JobWake>,
+    mut io: IoWriter,
+) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         let Invoke { arguments } = request;
         if facts.pending(entity) {

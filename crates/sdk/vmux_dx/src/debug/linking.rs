@@ -4,7 +4,6 @@ use super::Failed;
 use super::IoWriter;
 use super::fingerprint::SignatureData;
 use super::queries::Facts;
-use super::queries::SignatureRequests;
 use super::requests::Signature;
 use super::requests::SignaturePhase;
 use super::state::Binding;
@@ -41,7 +40,10 @@ impl bevy_app::Plugin for LinkingPlugin {
 }
 
 fn signature_done(
-    mut requests: SignatureRequests,
+    mut requests: Query<
+        super::queries::RequestRow<Signature, SignaturePhase>,
+        super::queries::ActiveRequest,
+    >,
     facts: Facts,
     wake: Res<JobWake>,
     mut io: IoWriter,
@@ -74,7 +76,10 @@ fn signature_done(
 }
 
 fn signature_rpaths(
-    mut requests: SignatureRequests,
+    mut requests: Query<
+        super::queries::RequestRow<Signature, SignaturePhase>,
+        super::queries::ActiveRequest,
+    >,
     facts: Facts,
     spec: SignatureData,
     wake: Res<JobWake>,
@@ -140,7 +145,10 @@ fn signature_rpaths(
 }
 
 fn signature_libraries(
-    mut requests: SignatureRequests,
+    mut requests: Query<
+        super::queries::RequestRow<Signature, SignaturePhase>,
+        super::queries::ActiveRequest,
+    >,
     facts: Facts,
     spec: SignatureData,
     wake: Res<JobWake>,
@@ -222,7 +230,10 @@ fn signature_libraries(
 }
 
 fn signature_bindings(
-    mut requests: SignatureRequests,
+    mut requests: Query<
+        super::queries::RequestRow<Signature, SignaturePhase>,
+        super::queries::ActiveRequest,
+    >,
     facts: Facts,
     spec: SignatureData,
     wake: Res<JobWake>,

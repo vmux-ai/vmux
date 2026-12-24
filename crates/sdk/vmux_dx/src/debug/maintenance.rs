@@ -5,11 +5,7 @@ use super::IoWriter;
 use super::Owner;
 use super::Root;
 use super::Sequence;
-use super::queries::CapacityRequests;
-use super::queries::ClearRequests;
 use super::queries::Facts;
-use super::queries::SignRequests;
-use super::queries::Signatures;
 use super::requests::Capacity;
 use super::requests::CapacityPhase;
 use super::requests::ClearPhase;
@@ -51,7 +47,10 @@ impl bevy_app::Plugin for MaintenancePlugin {
 }
 
 fn capacity(
-    mut requests: CapacityRequests,
+    mut requests: Query<
+        super::queries::RequestRow<Capacity, CapacityPhase>,
+        super::queries::ActiveRequest,
+    >,
     facts: Facts,
     targets: Query<&Target>,
     mut io: IoWriter,
@@ -151,7 +150,14 @@ fn capacity(
     }
 }
 
-fn clear_start(mut requests: ClearRequests, facts: Facts, mut io: IoWriter) {
+fn clear_start(
+    mut requests: Query<
+        super::queries::RequestRow<super::requests::Clear, ClearPhase>,
+        super::queries::ActiveRequest,
+    >,
+    facts: Facts,
+    mut io: IoWriter,
+) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
         if *phase != ClearPhase::Start || facts.pending(entity) {
             continue;
@@ -222,7 +228,14 @@ fn clear_start(mut requests: ClearRequests, facts: Facts, mut io: IoWriter) {
     }
 }
 
-fn clear_finish(mut requests: ClearRequests, facts: Facts, mut io: IoWriter) {
+fn clear_finish(
+    mut requests: Query<
+        super::queries::RequestRow<super::requests::Clear, ClearPhase>,
+        super::queries::ActiveRequest,
+    >,
+    facts: Facts,
+    mut io: IoWriter,
+) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
         if *phase == ClearPhase::Start || facts.pending(entity) {
             continue;
@@ -307,9 +320,12 @@ fn clear_finish(mut requests: ClearRequests, facts: Facts, mut io: IoWriter) {
 }
 
 fn sign(
-    mut requests: SignRequests,
+    mut requests: Query<
+        super::queries::RequestRow<super::requests::Sign, SignPhase>,
+        super::queries::ActiveRequest,
+    >,
     roots: Query<&Root>,
-    children: Signatures,
+    children: Query<(&ChildOf, Option<&Complete>, Option<&Failed>), With<Sources>>,
     mut commands: Commands,
 ) {
     for (entity, _, checkout, settings, mut phase, _) in &mut requests {

@@ -55,23 +55,14 @@ struct Submitted;
 #[derive(Component)]
 struct SubmittedParent(Entity);
 
-type PendingReads<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Read,
-        &'static ChildOf,
-        &'static OperationState,
-    ),
-    (
-        Without<Submitted>,
-        Without<BlockingTaskRunning<ReadOutcome>>,
-    ),
->;
-
 fn submit(
-    pending: PendingReads,
+    pending: Query<
+        (Entity, &Read, &ChildOf, &OperationState),
+        (
+            Without<Submitted>,
+            Without<BlockingTaskRunning<ReadOutcome>>,
+        ),
+    >,
     wake: Res<JobWake>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
@@ -98,22 +89,18 @@ fn submit(
     }
 }
 
-type Scheduling<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Scan,
-        &'static Cwd,
-        &'static ChildOf,
-        Option<&'static Listed>,
-        Option<&'static Common>,
-    ),
-    (Without<RootSetting>, Without<Completed>),
->;
-
 fn schedule(
-    scans: Scheduling,
+    scans: Query<
+        (
+            Entity,
+            &Scan,
+            &Cwd,
+            &ChildOf,
+            Option<&Listed>,
+            Option<&Common>,
+        ),
+        (Without<RootSetting>, Without<Completed>),
+    >,
     requests: Query<Entity, (With<Input>, Without<CliResult>)>,
     reads: Query<&OperationState, With<Read>>,
     running: Query<Entity, With<crate::Running>>,
@@ -160,25 +147,21 @@ fn schedule(
     }
 }
 
-type Receipts<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Has<RootRead>,
-        Option<&'static ReadOutcome>,
-        Option<&'static BlockingTaskFailed<ReadOutcome>>,
-        &'static SubmittedParent,
-        &'static ChildOf,
-    ),
-    (
-        Or<(With<ReadOutcome>, With<BlockingTaskFailed<ReadOutcome>>)>,
-        Without<Completed>,
-    ),
->;
-
 fn collect(
-    receipts: Receipts,
+    receipts: Query<
+        (
+            Entity,
+            Has<RootRead>,
+            Option<&ReadOutcome>,
+            Option<&BlockingTaskFailed<ReadOutcome>>,
+            &SubmittedParent,
+            &ChildOf,
+        ),
+        (
+            Or<(With<ReadOutcome>, With<BlockingTaskFailed<ReadOutcome>>)>,
+            Without<Completed>,
+        ),
+    >,
     scans: Query<(&Scan, &ChildOf)>,
     requests: Query<Entity, (With<Input>, Without<CliResult>)>,
     mut commands: Commands,
@@ -267,26 +250,11 @@ fn collect(
     }
 }
 
-type WorktreeReceipts<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Received, &'static ChildOf),
-    (With<WorktreesRead>, Without<Completed>),
->;
-type CommonReceipts<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Received, &'static ChildOf),
-    (With<CommonRead>, Without<Completed>),
->;
-type RootReceipts<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Received, &'static ChildOf, Has<Missing>),
-    (With<RootRead>, Without<Completed>),
->;
-
-fn collect_worktrees(receipts: WorktreeReceipts, scans: Query<&Scan>, mut commands: Commands) {
+fn collect_worktrees(
+    receipts: Query<(Entity, &Received, &ChildOf), (With<WorktreesRead>, Without<Completed>)>,
+    scans: Query<&Scan>,
+    mut commands: Commands,
+) {
     for (entity, received, parent) in &receipts {
         let Ok(scan) = scans.get(parent.parent()) else {
             continue;
@@ -321,7 +289,10 @@ fn collect_worktrees(receipts: WorktreeReceipts, scans: Query<&Scan>, mut comman
     }
 }
 
-fn collect_common(receipts: CommonReceipts, mut commands: Commands) {
+fn collect_common(
+    receipts: Query<(Entity, &Received, &ChildOf), (With<CommonRead>, Without<Completed>)>,
+    mut commands: Commands,
+) {
     for (entity, received, parent) in &receipts {
         commands
             .entity(parent.parent())
@@ -333,7 +304,13 @@ fn collect_common(receipts: CommonReceipts, mut commands: Commands) {
     }
 }
 
-fn collect_root(receipts: RootReceipts, mut commands: Commands) {
+fn collect_root(
+    receipts: Query<
+        (Entity, &Received, &ChildOf, Has<Missing>),
+        (With<RootRead>, Without<Completed>),
+    >,
+    mut commands: Commands,
+) {
     for (entity, received, parent, missing) in &receipts {
         let root = if missing {
             None
@@ -395,15 +372,8 @@ fn normalize(
     }
 }
 
-type Discovering<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Scan, &'static ChildOf),
-    (With<Normalized>, Without<Completed>),
->;
-
 fn discover(
-    scans: Discovering,
+    scans: Query<(Entity, &Scan, &ChildOf), (With<Normalized>, Without<Completed>)>,
     known: Query<(&Cwd, &Scan)>,
     worktrees: Query<(&Cwd, &Origin), With<Worktree>>,
     requests: Query<Entity, (With<Input>, Without<CliResult>)>,

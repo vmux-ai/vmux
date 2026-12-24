@@ -15,7 +15,6 @@ use super::jobs::{
     Inspect, Open, OpenedFile, PathMetadata, Payload, ReadDirectoryBatch, ReadFile, Remove,
     ToolOutput,
 };
-use super::queries::{IssuePending, ReceiveRequests, ReceiveResults};
 use super::{Failed, Loan, Received, Stage, Submitted};
 use crate::debug::jobs::{Flight, Guard};
 use crate::execution::Failure;
@@ -73,8 +72,21 @@ pub(super) struct Outcome<J, V> {
 }
 
 fn receive<J, V, D>(
-    results: ReceiveResults<J, V>,
-    requests: ReceiveRequests,
+    results: Query<
+        (
+            Entity,
+            Option<&Outcome<J, V>>,
+            Option<&BlockingTaskFailed<Outcome<J, V>>>,
+            &SubmittedParent,
+            &ChildOf,
+            &super::Root,
+        ),
+        (
+            Or<(With<Outcome<J, V>>, With<BlockingTaskFailed<Outcome<J, V>>>)>,
+            Without<Received>,
+        ),
+    >,
+    requests: Query<(&super::Captured, &ChildOf, Option<&Failed>)>,
     attempts: Query<&crate::Attempt>,
     states: Query<&OperationState>,
     mut commands: Commands,
@@ -130,7 +142,15 @@ fn receive<J, V, D>(
 }
 
 fn issue<J, V>(
-    pending: IssuePending<J, V>,
+    pending: Query<
+        (Entity, &J, &super::Root, &ChildOf, &OperationState),
+        (
+            With<crate::storage_runtime::jobs::Io>,
+            With<vmux_ecs::OperationAdmitted>,
+            Without<Submitted>,
+            Without<vmux_job::BlockingTaskRunning<Outcome<J, V>>>,
+        ),
+    >,
     loans: Query<&Loan>,
     wake: Res<JobWake>,
     mut submit: BlockingSubmit,

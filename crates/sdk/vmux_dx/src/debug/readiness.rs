@@ -13,7 +13,7 @@ use crate::product::ProductMetadata;
 use crate::project_config::DxProjectConfig;
 use crate::repository::Checkout;
 
-use super::queries::{RunRequests, Scope};
+use super::queries::Scope;
 use super::requests::{Run, RunPhase};
 use super::state::{CommitSlot, Expected, File, ForInput, ForLibrary, PathSlot, StampSlot, Target};
 use super::{DecideStage, Facts, Failed, IoWriter};
@@ -195,7 +195,7 @@ struct ExpectedDirectory(PathBuf);
 struct StaleArtifact;
 
 fn inspect(
-    mut requests: RunRequests,
+    mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
     facts: Facts,
     scope: Scope,
     wake: Res<JobWake>,
@@ -265,7 +265,7 @@ fn inspect(
 }
 
 fn read(
-    mut requests: RunRequests,
+    mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
     facts: Facts,
     scope: Scope,
     wake: Res<JobWake>,
@@ -372,7 +372,7 @@ struct ReadinessChecks<'w, 's> {
 }
 
 fn verify(
-    mut requests: RunRequests,
+    mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
     facts: Facts,
     scope: Scope,
     checks: ReadinessChecks,

@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use serde_json::Value;
 use vmux_ecs::Order;
 
-use super::super::{Completed, Context, Io, LatestRead, Reads, Root, Sequence};
+use super::super::{Completed, Context, Io, LatestRead, ReadFilter, ReadRow, Root, Sequence};
 use super::{CheckStep, Checks, Evidence, Phase, Profile, ProfileOwner};
 use crate::Settings;
 use crate::ci::io::fs::{Print, Written};
@@ -24,9 +24,9 @@ impl bevy_app::Plugin for ReusePlugin {
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct Results<'w, 's> {
-    print_slot_written: Reads<'w, 's, Written, PrintSlot>,
-    jobs_slot_probed_capture: Reads<'w, 's, ProbedCapture, JobsSlot>,
-    artifacts_slot_probed_capture: Reads<'w, 's, ProbedCapture, ArtifactsSlot>,
+    print_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<PrintSlot>>,
+    jobs_slot_probed_capture: Query<'w, 's, ReadRow<ProbedCapture>, ReadFilter<JobsSlot>>,
+    artifacts_slot_probed_capture: Query<'w, 's, ReadRow<ProbedCapture>, ReadFilter<ArtifactsSlot>>,
 }
 
 #[derive(Component)]
@@ -43,8 +43,30 @@ struct MatchedJob {
     attempt: u64,
 }
 fn jobs(
-    mut roots: JobsRoots<'_, '_>,
-    mut profiles: JobsProfiles<'_, '_>,
+    mut roots: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static mut Checks,
+            &'static Context,
+            &'static Settings,
+            &'static mut Phase,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Completed>),
+    >,
+    mut profiles: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Profile,
+            &'static ProfileOwner,
+            &'static mut Evidence,
+        ),
+        Without<crate::ci::io::Owner>,
+    >,
     mut io: Io,
     results: Results,
 ) {
@@ -135,8 +157,23 @@ fn jobs(
     }
 }
 fn artifacts(
-    mut roots: ArtifactsRoots<'_, '_>,
-    mut profiles: ArtifactsProfiles<'_, '_>,
+    mut roots: Query<
+        '_,
+        '_,
+        (Entity, &'static mut Checks, &'static mut Phase),
+        (With<Root>, Without<Completed>),
+    >,
+    mut profiles: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static ProfileOwner,
+            &'static mut Evidence,
+            Option<&'static MatchedJob>,
+        ),
+        Without<crate::ci::io::Owner>,
+    >,
     mut io: Io,
     results: Results,
 ) {
@@ -205,7 +242,25 @@ fn artifacts(
         *phase = Phase::Candidate;
     }
 }
-fn emit(mut roots: EmitRoots<'_, '_>, profiles: EmitProfiles<'_, '_>, mut io: Io) {
+fn emit(
+    mut roots: Query<
+        '_,
+        '_,
+        (Entity, &'static mut Phase, &'static mut Sequence),
+        (With<Root>, With<Checks>, Without<Completed>),
+    >,
+    profiles: Query<
+        '_,
+        '_,
+        (
+            &'static Profile,
+            &'static ProfileOwner,
+            &'static Evidence,
+            &'static Order,
+        ),
+    >,
+    mut io: Io,
+) {
     for (entity, mut phase, mut sequence) in &mut roots {
         if *phase != Phase::Emit {
             continue;
@@ -239,7 +294,11 @@ fn emit(mut roots: EmitRoots<'_, '_>, profiles: EmitProfiles<'_, '_>, mut io: Io
         *phase = Phase::Printed;
     }
 }
-fn printed(roots: PrintedRoots<'_, '_>, mut io: Io, results: Results) {
+fn printed(
+    roots: Query<'_, '_, (Entity, &'static Phase), (With<Root>, Without<Completed>)>,
+    mut io: Io,
+    results: Results,
+) {
     for (entity, phase) in &roots {
         if *phase == Phase::Printed
             && LatestRead::from((&results.print_slot_written, entity))
@@ -250,63 +309,3 @@ fn printed(roots: PrintedRoots<'_, '_>, mut io: Io, results: Results) {
         }
     }
 }
-
-type JobsRoots<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut Checks,
-        &'static Context,
-        &'static Settings,
-        &'static mut Phase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Completed>),
->;
-type JobsProfiles<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Profile,
-        &'static ProfileOwner,
-        &'static mut Evidence,
-    ),
-    Without<crate::ci::io::Owner>,
->;
-type ArtifactsRoots<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static mut Checks, &'static mut Phase),
-    (With<Root>, Without<Completed>),
->;
-type ArtifactsProfiles<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ProfileOwner,
-        &'static mut Evidence,
-        Option<&'static MatchedJob>,
-    ),
-    Without<crate::ci::io::Owner>,
->;
-type EmitRoots<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static mut Phase, &'static mut Sequence),
-    (With<Root>, With<Checks>, Without<Completed>),
->;
-type EmitProfiles<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static Profile,
-        &'static ProfileOwner,
-        &'static Evidence,
-        &'static Order,
-    ),
->;
-type PrintedRoots<'w, 's> =
-    Query<'w, 's, (Entity, &'static Phase), (With<Root>, Without<Completed>)>;

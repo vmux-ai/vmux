@@ -1,7 +1,6 @@
 use super::DecideStep;
 use super::Failed;
 use super::IoWriter;
-use super::queries::BundleRequests;
 use super::queries::Facts;
 use super::queries::Layout;
 use super::queries::Layouts;
@@ -44,7 +43,15 @@ impl bevy_app::Plugin for LayoutPlugin {
     }
 }
 
-fn bundle_start(mut requests: BundleRequests, facts: Facts, wake: Res<JobWake>, mut io: IoWriter) {
+fn bundle_start(
+    mut requests: Query<
+        super::queries::RequestRow<super::requests::Bundle, BundlePhase>,
+        super::queries::ActiveRequest,
+    >,
+    facts: Facts,
+    wake: Res<JobWake>,
+    mut io: IoWriter,
+) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, BundlePhase::Start) {
             continue;
@@ -97,7 +104,15 @@ fn bundle_start(mut requests: BundleRequests, facts: Facts, wake: Res<JobWake>, 
     }
 }
 
-fn bundle_branch(mut requests: BundleRequests, facts: Facts, wake: Res<JobWake>, mut io: IoWriter) {
+fn bundle_branch(
+    mut requests: Query<
+        super::queries::RequestRow<super::requests::Bundle, BundlePhase>,
+        super::queries::ActiveRequest,
+    >,
+    facts: Facts,
+    wake: Res<JobWake>,
+    mut io: IoWriter,
+) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, BundlePhase::Branch) {
             continue;
@@ -148,7 +163,15 @@ fn bundle_branch(mut requests: BundleRequests, facts: Facts, wake: Res<JobWake>,
     }
 }
 
-fn bundle_plan(mut requests: BundleRequests, facts: Facts, wake: Res<JobWake>, mut io: IoWriter) {
+fn bundle_plan(
+    mut requests: Query<
+        super::queries::RequestRow<super::requests::Bundle, BundlePhase>,
+        super::queries::ActiveRequest,
+    >,
+    facts: Facts,
+    wake: Res<JobWake>,
+    mut io: IoWriter,
+) {
     for (entity, _, checkout, settings, mut phase, _sequence) in &mut requests {
         if !matches!(*phase, BundlePhase::Plan) {
             continue;
@@ -238,7 +261,10 @@ fn bundle_plan(mut requests: BundleRequests, facts: Facts, wake: Res<JobWake>, m
 }
 
 fn bundle_directories(
-    mut requests: BundleRequests,
+    mut requests: Query<
+        super::queries::RequestRow<super::requests::Bundle, BundlePhase>,
+        super::queries::ActiveRequest,
+    >,
     facts: Facts,
     layouts: Layouts,
     wake: Res<JobWake>,
@@ -306,7 +332,10 @@ fn bundle_directories(
 }
 
 fn configure_app(
-    mut requests: BundleRequests,
+    mut requests: Query<
+        super::queries::RequestRow<super::requests::Bundle, BundlePhase>,
+        super::queries::ActiveRequest,
+    >,
     facts: Facts,
     layouts: Layouts,
     wake: Res<JobWake>,

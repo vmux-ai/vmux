@@ -17,9 +17,7 @@ use super::Search;
 use super::Tagged;
 use super::Usage;
 use super::queries::DirectoryScans;
-use super::queries::Facts;
 use super::queries::Receipts;
-use super::queries::Requests;
 use super::queries::Scan;
 use crate::execution::Failure;
 use crate::storage_runtime::jobs::FileBytes;
@@ -51,7 +49,12 @@ impl bevy_app::Plugin for DiscoveryPlugin {
     }
 }
 
-fn directory(mut requests: Requests, facts: Facts, receipts: Receipts, mut io: IoWriter) {
+fn directory(
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    facts: Query<super::queries::FactRow>,
+    receipts: Receipts,
+    mut io: IoWriter,
+) {
     for (entity, request, captured, mut phase) in &mut requests {
         let Ok((checkout, _, _, _)) = facts.get(captured.root) else {
             continue;
@@ -136,8 +139,8 @@ fn directory(mut requests: Requests, facts: Facts, receipts: Receipts, mut io: I
 }
 
 fn scan_roots(
-    mut requests: Requests,
-    facts: Facts,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    facts: Query<super::queries::FactRow>,
     receipts: Receipts,
     scan: Scan,
     directories: DirectoryScans,
@@ -212,8 +215,8 @@ fn scan_roots(
 }
 
 fn scan_profiles(
-    mut requests: Requests,
-    facts: Facts,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    facts: Query<super::queries::FactRow>,
     receipts: Receipts,
     scan: Scan,
     mut io: IoWriter,
@@ -281,8 +284,8 @@ fn scan_profiles(
 }
 
 fn scan_caches(
-    mut requests: Requests,
-    facts: Facts,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    facts: Query<super::queries::FactRow>,
     receipts: Receipts,
     scan: Scan,
     directories: DirectoryScans,
@@ -375,8 +378,8 @@ fn scan_caches(
 }
 
 fn collect_caches(
-    mut requests: Requests,
-    facts: Facts,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    facts: Query<super::queries::FactRow>,
     receipts: Receipts,
     directories: DirectoryScans,
     mut io: IoWriter,

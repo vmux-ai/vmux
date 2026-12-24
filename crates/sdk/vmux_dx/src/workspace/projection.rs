@@ -27,10 +27,11 @@ impl bevy_app::Plugin for ProjectionPlugin {
     }
 }
 
-type Sources<'w, 's> =
-    Query<'w, 's, (Entity, &'static FeatureManifest), (With<RawFeature>, With<Active>)>;
-
-fn materialize(sources: Sources, mut failure: ResMut<Failure>, mut commands: Commands) {
+fn materialize(
+    sources: Query<(Entity, &FeatureManifest), (With<RawFeature>, With<Active>)>,
+    mut failure: ResMut<Failure>,
+    mut commands: Commands,
+) {
     if failure.0.is_some() {
         return;
     }
@@ -78,12 +79,9 @@ fn materialize(sources: Sources, mut failure: ResMut<Failure>, mut commands: Com
     }
 }
 
-type Validating<'w, 's> =
-    Query<'w, 's, (Entity, &'static Name, &'static DefaultCommand), (With<Provider>, With<Active>)>;
-
 fn validate(
     probe: Option<Res<Probe>>,
-    providers: Validating,
+    providers: Query<(Entity, &Name, &DefaultCommand), (With<Provider>, With<Active>)>,
     declarations: Query<(&Command, &Name, &ChildOf)>,
     features: Query<&FeatureManifest>,
     mut failure: ResMut<Failure>,
@@ -202,11 +200,8 @@ fn report(probe: Option<Res<Probe>>, failure: Res<Failure>, mut exits: MessageWr
     }
 }
 
-type Incoming<'w, 's> =
-    Query<'w, 's, (Entity, &'static CliInvocation), (Without<Dispatch>, Without<CliResult>)>;
-
 fn route(
-    requests: Incoming,
+    requests: Query<(Entity, &CliInvocation), (Without<Dispatch>, Without<CliResult>)>,
     providers: Query<Entity, With<Validated>>,
     catalog: Catalog,
     mut commands: Commands,

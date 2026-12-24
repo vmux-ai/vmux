@@ -133,23 +133,22 @@ struct Completed(Result<u8, String>);
 #[cfg(test)]
 #[derive(Component)]
 struct Emission(Vec<u8>);
-type Reads<'w, 's, T, S> = Query<
-    'w,
-    's,
-    (
-        &'static Owner,
-        &'static ChildOf,
-        &'static Order,
-        &'static OperationState,
-        Option<&'static T>,
-    ),
-    (With<S>, Without<Root>),
->;
+type ReadRow<T> = (
+    &'static Owner,
+    &'static ChildOf,
+    &'static Order,
+    &'static OperationState,
+    Option<&'static T>,
+);
+
+type ReadFilter<S> = (With<S>, Without<Root>);
 
 struct PendingRead(bool);
 
-impl<T: Component, S: Component> From<(&Reads<'_, '_, T, S>, Entity)> for PendingRead {
-    fn from((captures, root): (&Reads<'_, '_, T, S>, Entity)) -> Self {
+impl<T: Component, S: Component> From<(&Query<'_, '_, ReadRow<T>, ReadFilter<S>>, Entity)>
+    for PendingRead
+{
+    fn from((captures, root): (&Query<'_, '_, ReadRow<T>, ReadFilter<S>>, Entity)) -> Self {
         for (owner, parent, _, state, data) in captures {
             if owner.0 == root
                 && (parent.parent() != root
@@ -165,8 +164,10 @@ impl<T: Component, S: Component> From<(&Reads<'_, '_, T, S>, Entity)> for Pendin
 
 struct LatestRead<'a, T>(Option<&'a T>);
 
-impl<'a, T: Component, S: Component> From<(&'a Reads<'_, '_, T, S>, Entity)> for LatestRead<'a, T> {
-    fn from((captures, root): (&'a Reads<'_, '_, T, S>, Entity)) -> Self {
+impl<'a, T: Component, S: Component> From<(&'a Query<'_, '_, ReadRow<T>, ReadFilter<S>>, Entity)>
+    for LatestRead<'a, T>
+{
+    fn from((captures, root): (&'a Query<'_, '_, ReadRow<T>, ReadFilter<S>>, Entity)) -> Self {
         let mut latest = None;
         for (owner, parent, order, state, data) in captures {
             if owner.0 != root {
@@ -191,7 +192,17 @@ impl<'a, T: Component, S: Component> From<(&'a Reads<'_, '_, T, S>, Entity)> for
 #[derive(SystemParam)]
 struct Io<'w, 's> {
     commands: Commands<'w, 's>,
-    captures: IoCaptures<'w, 's>,
+    captures: Query<
+        'w,
+        's,
+        (
+            EntityRef<'static>,
+            &'static ChildOf,
+            &'static Order,
+            &'static OperationState,
+        ),
+        (With<Owner>, Without<Root>),
+    >,
 }
 impl Io<'_, '_> {
     fn request<J: Component, T: Component>(
@@ -272,7 +283,16 @@ fn initialize(input: Option<Res<Input>>, mut commands: Commands) {
         });
     }
 }
-fn admit(invocations: AdmitInvocations<'_, '_>, input: Res<Input>, mut commands: Commands) {
+fn admit(
+    invocations: Query<
+        '_,
+        '_,
+        (Entity, &'static CliInvocation),
+        (Without<Root>, Without<CliResult>),
+    >,
+    input: Res<Input>,
+    mut commands: Commands,
+) {
     for (entity, invocation) in &invocations {
         if !invocation.command.starts_with("dx.ci.") {
             continue;
@@ -315,7 +335,11 @@ fn admit(invocations: AdmitInvocations<'_, '_>, input: Res<Input>, mut commands:
         ));
     }
 }
-fn cancel(roots: CancelRoots<'_, '_>, children: CancelChildren<'_, '_>, mut commands: Commands) {
+fn cancel(
+    roots: Query<'_, '_, (Entity, &'static OperationState, Option<&'static Completed>), With<Root>>,
+    children: Query<'_, '_, (Entity, &'static Owner, &'static OperationState)>,
+    mut commands: Commands,
+) {
     for (root, state, complete) in &roots {
         let canceled = *state == OperationState::Canceled
             || crate::platform::SignalPending::from(()).0.is_some();
@@ -337,8 +361,17 @@ fn cancel(roots: CancelRoots<'_, '_>, children: CancelChildren<'_, '_>, mut comm
     }
 }
 fn failures(
-    failures: FailuresFailures<'_, '_>,
-    roots: FailuresRoots<'_, '_>,
+    failures: Query<
+        '_,
+        '_,
+        (
+            &'static Owner,
+            Option<&'static ChildOf>,
+            Option<&'static Failed>,
+            &'static OperationState,
+        ),
+    >,
+    roots: Query<'_, '_, Option<&'static Completed>, (With<Root>, Without<CliResult>)>,
     mut commands: Commands,
 ) {
     for (owner, parent, failure, state) in &failures {
@@ -362,7 +395,11 @@ fn failures(
         }
     }
 }
-fn finish(roots: FinishRoots<'_, '_>, flights: FinishFlights<'_, '_>, mut commands: Commands) {
+fn finish(
+    roots: Query<'_, '_, (Entity, &'static Completed), (With<Root>, Without<CliResult>)>,
+    flights: Query<'_, '_, (&'static Owner, &'static Flight)>,
+    mut commands: Commands,
+) {
     for (root, complete) in &roots {
         if flights.iter().any(|(owner, flight)| {
             owner.0 == root && flight.0.load(std::sync::atomic::Ordering::Acquire)
@@ -379,34 +416,3 @@ fn finish(roots: FinishRoots<'_, '_>, flights: FinishFlights<'_, '_>, mut comman
             .insert((CliResult(complete.0.clone()), state));
     }
 }
-type IoCaptures<'w, 's> = Query<
-    'w,
-    's,
-    (
-        EntityRef<'static>,
-        &'static ChildOf,
-        &'static Order,
-        &'static OperationState,
-    ),
-    (With<Owner>, Without<Root>),
->;
-type AdmitInvocations<'w, 's> =
-    Query<'w, 's, (Entity, &'static CliInvocation), (Without<Root>, Without<CliResult>)>;
-type CancelRoots<'w, 's> =
-    Query<'w, 's, (Entity, &'static OperationState, Option<&'static Completed>), With<Root>>;
-type CancelChildren<'w, 's> = Query<'w, 's, (Entity, &'static Owner, &'static OperationState)>;
-type FailuresFailures<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static Owner,
-        Option<&'static ChildOf>,
-        Option<&'static Failed>,
-        &'static OperationState,
-    ),
->;
-type FailuresRoots<'w, 's> =
-    Query<'w, 's, Option<&'static Completed>, (With<Root>, Without<CliResult>)>;
-type FinishRoots<'w, 's> =
-    Query<'w, 's, (Entity, &'static Completed), (With<Root>, Without<CliResult>)>;
-type FinishFlights<'w, 's> = Query<'w, 's, (&'static Owner, &'static Flight)>;

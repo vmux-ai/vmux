@@ -29,34 +29,6 @@ struct Outcome<J, V> {
     _job: PhantomData<fn() -> J>,
 }
 
-type Returned<'w, 's, J, V> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Owner,
-        &'static ChildOf,
-        &'static SubmittedParent,
-        Option<&'static Outcome<J, V>>,
-        Option<&'static BlockingTaskFailed<Outcome<J, V>>>,
-    ),
-    (
-        Or<(With<Outcome<J, V>>, With<BlockingTaskFailed<Outcome<J, V>>>)>,
-        Without<Received>,
-    ),
->;
-
-type Queued<'w, 's, J, V> = Query<
-    'w,
-    's,
-    (Entity, &'static Owner, &'static ChildOf, &'static J),
-    (
-        With<Io>,
-        Without<Submitted>,
-        Without<BlockingTaskRunning<Outcome<J, V>>>,
-    ),
->;
-
 pub(super) struct CliPackageIoPlugin;
 
 impl bevy_app::Plugin for CliPackageIoPlugin {
@@ -97,7 +69,20 @@ impl bevy_app::Plugin for CliPackageIoPlugin {
 }
 
 fn collect<J, V, D>(
-    results: Returned<J, V>,
+    results: Query<
+        (
+            Entity,
+            &Owner,
+            &ChildOf,
+            &SubmittedParent,
+            Option<&Outcome<J, V>>,
+            Option<&BlockingTaskFailed<Outcome<J, V>>>,
+        ),
+        (
+            Or<(With<Outcome<J, V>>, With<BlockingTaskFailed<Outcome<J, V>>>)>,
+            Without<Received>,
+        ),
+    >,
     accepted: Query<&AcceptedIo>,
     scopes: Query<&Scope>,
     mut commands: Commands,
@@ -143,7 +128,14 @@ fn collect<J, V, D>(
 }
 
 fn submit<J, V>(
-    pending: Queued<J, V>,
+    pending: Query<
+        (Entity, &Owner, &ChildOf, &J),
+        (
+            With<Io>,
+            Without<Submitted>,
+            Without<BlockingTaskRunning<Outcome<J, V>>>,
+        ),
+    >,
     scopes: Query<&Scope, Without<Failed>>,
     staging: Query<&Directory>,
     loans: Query<&Lease>,

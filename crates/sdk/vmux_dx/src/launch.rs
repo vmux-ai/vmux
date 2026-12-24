@@ -1,16 +1,19 @@
 use crate::Assigned;
+use crate::Attempt;
 use crate::Completed;
 use crate::ExecuteStep;
 use crate::ExecutionSet;
-use crate::Inputs;
+use crate::InputRow;
 use crate::Lease;
 use crate::Mailbox;
 use crate::NativeSubmitted;
 use crate::Parallel;
-use crate::Pending;
+use crate::Predecessor;
+use crate::Predecessors;
 use crate::Running;
 use crate::Settings;
 use crate::Started;
+use crate::Step;
 use crate::cli_package;
 use crate::debug;
 use crate::package;
@@ -60,10 +63,21 @@ impl bevy_app::Plugin for LaunchPlugin {
 }
 
 fn start(
-    steps: Pending,
+    steps: Query<
+        (
+            Entity,
+            Has<debug::Request>,
+            &ChildOf,
+            Option<&Predecessor>,
+            Option<&Predecessors>,
+            Has<Parallel>,
+            &Attempt,
+        ),
+        (With<Step>, Without<Running>, Without<Completed>),
+    >,
     running: Query<(Entity, Has<Parallel>), With<Running>>,
     completed: Query<Entity, With<Completed>>,
-    operations: Inputs,
+    operations: Query<InputRow, Without<vmux_ecs::cli::CliResult>>,
     mailbox: Res<Mailbox>,
     reads: Query<&OperationState, With<crate::repository::Read>>,
     mut commands: Commands,
@@ -156,15 +170,11 @@ impl StorageDispatcher<'_, '_> {
     }
 }
 
-type StorageStepQuery<'w, 's, W> = Query<
-    'w,
-    's,
-    (Entity, &'static W, &'static Started, &'static Settings),
-    (With<Running>, Without<Assigned>, Without<NativeSubmitted>),
->;
-
 fn dispatch_storage_check(
-    requests: StorageStepQuery<StorageCheckStep>,
+    requests: Query<
+        (Entity, &StorageCheckStep, &Started, &Settings),
+        (With<Running>, Without<Assigned>, Without<NativeSubmitted>),
+    >,
     mut dispatcher: StorageDispatcher,
 ) {
     for (entity, _, started, _) in &requests {
@@ -177,7 +187,10 @@ fn dispatch_storage_check(
 }
 
 fn dispatch_storage_preflight(
-    requests: StorageStepQuery<StoragePreflightStep>,
+    requests: Query<
+        (Entity, &StoragePreflightStep, &Started, &Settings),
+        (With<Running>, Without<Assigned>, Without<NativeSubmitted>),
+    >,
     mut dispatcher: StorageDispatcher,
 ) {
     for (entity, _, started, _) in &requests {
@@ -190,7 +203,10 @@ fn dispatch_storage_preflight(
 }
 
 fn dispatch_storage_finish(
-    requests: StorageStepQuery<StorageFinishStep>,
+    requests: Query<
+        (Entity, &StorageFinishStep, &Started, &Settings),
+        (With<Running>, Without<Assigned>, Without<NativeSubmitted>),
+    >,
     mut dispatcher: StorageDispatcher,
 ) {
     for (entity, step, started, _) in &requests {
@@ -203,7 +219,10 @@ fn dispatch_storage_finish(
 }
 
 fn dispatch_storage_status(
-    requests: StorageStepQuery<StorageStatusStep>,
+    requests: Query<
+        (Entity, &StorageStatusStep, &Started, &Settings),
+        (With<Running>, Without<Assigned>, Without<NativeSubmitted>),
+    >,
     mut dispatcher: StorageDispatcher,
 ) {
     for (entity, _, started, _) in &requests {
@@ -216,7 +235,10 @@ fn dispatch_storage_status(
 }
 
 fn dispatch_storage_clean(
-    requests: StorageStepQuery<StorageCleanStep>,
+    requests: Query<
+        (Entity, &StorageCleanStep, &Started, &Settings),
+        (With<Running>, Without<Assigned>, Without<NativeSubmitted>),
+    >,
     mut dispatcher: StorageDispatcher,
 ) {
     for (entity, step, started, settings) in &requests {
@@ -233,21 +255,11 @@ fn dispatch_storage_clean(
     }
 }
 
-type WorkflowStepQuery<'w, 's, W> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static W,
-        &'static Started,
-        &'static Checkout,
-        &'static Settings,
-    ),
-    (With<Running>, Without<Assigned>, Without<NativeSubmitted>),
->;
-
 fn dispatch_desktop_package(
-    requests: WorkflowStepQuery<DesktopPackageStep>,
+    requests: Query<
+        (Entity, &DesktopPackageStep, &Started, &Checkout, &Settings),
+        (With<Running>, Without<Assigned>, Without<NativeSubmitted>),
+    >,
     mut commands: Commands,
 ) {
     for (entity, step, started, _, _) in &requests {
@@ -263,7 +275,13 @@ fn dispatch_desktop_package(
     }
 }
 
-fn dispatch_cli_compile(requests: WorkflowStepQuery<CliCompileStep>, mut commands: Commands) {
+fn dispatch_cli_compile(
+    requests: Query<
+        (Entity, &CliCompileStep, &Started, &Checkout, &Settings),
+        (With<Running>, Without<Assigned>, Without<NativeSubmitted>),
+    >,
+    mut commands: Commands,
+) {
     for (entity, _, started, _, _) in &requests {
         commands.trigger(cli_package::Requested {
             entity,
@@ -275,7 +293,13 @@ fn dispatch_cli_compile(requests: WorkflowStepQuery<CliCompileStep>, mut command
     }
 }
 
-fn dispatch_cli_package(requests: WorkflowStepQuery<CliPackageStep>, mut commands: Commands) {
+fn dispatch_cli_package(
+    requests: Query<
+        (Entity, &CliPackageStep, &Started, &Checkout, &Settings),
+        (With<Running>, Without<Assigned>, Without<NativeSubmitted>),
+    >,
+    mut commands: Commands,
+) {
     for (entity, step, started, _, _) in &requests {
         commands.trigger(cli_package::Requested {
             entity,
@@ -287,7 +311,13 @@ fn dispatch_cli_package(requests: WorkflowStepQuery<CliPackageStep>, mut command
     }
 }
 
-fn dispatch_reset_layout(requests: WorkflowStepQuery<ResetLayoutStep>, mut commands: Commands) {
+fn dispatch_reset_layout(
+    requests: Query<
+        (Entity, &ResetLayoutStep, &Started, &Checkout, &Settings),
+        (With<Running>, Without<Assigned>, Without<NativeSubmitted>),
+    >,
+    mut commands: Commands,
+) {
     for (entity, _, started, _, _) in &requests {
         commands.trigger(reset::Requested {
             entity,
@@ -298,7 +328,13 @@ fn dispatch_reset_layout(requests: WorkflowStepQuery<ResetLayoutStep>, mut comma
     }
 }
 
-fn dispatch_internal_package(requests: WorkflowStepQuery<InternalStep>, mut commands: Commands) {
+fn dispatch_internal_package(
+    requests: Query<
+        (Entity, &InternalStep, &Started, &Checkout, &Settings),
+        (With<Running>, Without<Assigned>, Without<NativeSubmitted>),
+    >,
+    mut commands: Commands,
+) {
     for (entity, step, started, checkout, settings) in &requests {
         match step.task.as_str() {
             "package-binaries" => commands.trigger(package::Requested {

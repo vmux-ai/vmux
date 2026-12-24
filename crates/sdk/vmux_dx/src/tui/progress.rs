@@ -5,18 +5,20 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::OperationState;
+use vmux_ecs::cli::{CliInvocation, CliResult};
 use vmux_job::JobWake;
 
 use crate::debug::jobs::{AcquireTarget, AcquiredLock};
+use crate::repository::Checkout;
 use crate::tooling::jobs::{Acquire as BootstrapAcquire, Lock as BootstrapLock};
 use crate::tui_render::TerminalMode;
-use crate::{Completed, Step};
+use crate::{Accepted, Completed, Running, Settings, Step};
 
 use super::progress_feed::ProgressFeed;
 
 use super::{
-    FailedDiagnostic, HeaderShown, Hud, HudSession, LockWaitTiming, PresentSet, RunningSteps,
-    SessionCandidates, StepTiming, TerminalIo,
+    FailedDiagnostic, HeaderShown, Hud, HudSession, LockWaitTiming, PassthroughStep, PresentSet,
+    StepTiming, TerminalIo,
 };
 
 const LOCK_WAIT_THRESHOLD: Duration = Duration::from_millis(150);
@@ -35,7 +37,21 @@ impl bevy_app::Plugin for HudProgressPlugin {
     }
 }
 
-fn track_sessions(mut candidates: SessionCandidates, mut commands: Commands) {
+fn track_sessions(
+    mut candidates: Query<
+        (
+            Entity,
+            &CliInvocation,
+            Option<&crate::workspace::Dispatch>,
+            Option<&Checkout>,
+            Option<&Settings>,
+            Has<Accepted>,
+            Option<&mut HudSession>,
+        ),
+        Without<CliResult>,
+    >,
+    mut commands: Commands,
+) {
     for (entity, invocation, dispatch, checkout, settings, accepted, session) in &mut candidates {
         match session {
             None => {
@@ -70,32 +86,15 @@ fn track_sessions(mut candidates: SessionCandidates, mut commands: Commands) {
     }
 }
 
-type BootstrapLockWaiters<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static BootstrapAcquire,
-        Option<&'static mut LockWaitTiming>,
-    ),
-    (Without<BootstrapLock>, Without<AcquireTarget>),
->;
-
-type TargetLockWaiters<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static AcquireTarget,
-        Option<&'static mut LockWaitTiming>,
-    ),
-    (Without<AcquiredLock>, Without<BootstrapAcquire>),
->;
-
-#[allow(clippy::too_many_arguments)]
 fn track_locks(
-    mut bootstrap_locks: BootstrapLockWaiters,
-    mut target_locks: TargetLockWaiters,
+    mut bootstrap_locks: Query<
+        (Entity, &BootstrapAcquire, Option<&mut LockWaitTiming>),
+        (Without<BootstrapLock>, Without<AcquireTarget>),
+    >,
+    mut target_locks: Query<
+        (Entity, &AcquireTarget, Option<&mut LockWaitTiming>),
+        (Without<AcquiredLock>, Without<BootstrapAcquire>),
+    >,
     mut sessions: Query<(Entity, &mut HudSession)>,
     mode: Res<TerminalMode>,
     mut hud: ResMut<Hud>,
@@ -162,7 +161,6 @@ fn track_locks(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn track_bootstrap(
     compiling: Query<(Entity, Ref<crate::tooling::Compiling>)>,
     failed: Query<(), With<FailedDiagnostic>>,
@@ -246,7 +244,19 @@ impl StepHud<'_> {
 }
 
 fn track_steps(
-    mut steps: RunningSteps,
+    mut steps: Query<
+        (
+            Entity,
+            &Name,
+            &ChildOf,
+            Has<PassthroughStep>,
+            Has<Running>,
+            Has<Completed>,
+            &OperationState,
+            Option<&mut StepTiming>,
+        ),
+        With<Step>,
+    >,
     counter: StepCounter,
     mut sessions: Query<&mut HudSession>,
     mut display: StepHud,

@@ -34,7 +34,6 @@ with destination.open("wb") as output:
 pub(super) struct CefDistribution(pub(super) Native);
 
 impl CefDistribution {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn package(
         &self,
         cef: &Path,

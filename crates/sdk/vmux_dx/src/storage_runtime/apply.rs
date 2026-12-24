@@ -19,16 +19,10 @@ use super::Selected;
 use super::Stage;
 use super::Submitted;
 use super::Usage;
-use super::queries::AdmitRequests;
 use super::queries::Candidates;
-use super::queries::Facts;
 use super::queries::Profiles;
-use super::queries::PrunePending;
 use super::queries::Receipts;
-use super::queries::ReleaseRequests;
-use super::queries::Requests;
 use super::queries::Retention;
-use super::queries::WakeRequests;
 use crate::debug::jobs::{Flight, FlightPending};
 use crate::execution::Failure;
 use crate::storage_runtime::jobs::Inspect;
@@ -58,8 +52,8 @@ impl bevy_app::Plugin for ApplyPlugin {
 }
 
 fn collect_removals(
-    mut requests: Requests,
-    facts: Facts,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    facts: Query<super::queries::FactRow>,
     candidates: Candidates,
     profiles: Profiles,
     receipts: Receipts,
@@ -126,8 +120,8 @@ fn collect_removals(
 }
 
 fn remove(
-    mut requests: Requests,
-    facts: Facts,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    facts: Query<super::queries::FactRow>,
     candidates: Candidates,
     profiles: Profiles,
     receipts: Receipts,
@@ -230,8 +224,8 @@ fn remove(
 }
 
 fn prune(
-    pending: PrunePending,
-    requests: AdmitRequests,
+    pending: Query<(Entity, &Root, &ChildOf), (With<Io>, Without<Submitted>)>,
+    requests: Query<(&super::Captured, &ChildOf, Option<&super::Failed>)>,
     attempts: Query<&crate::Attempt>,
     states: Query<&OperationState>,
     mut commands: Commands,
@@ -259,7 +253,14 @@ fn prune(
 }
 
 fn wake(
-    requests: WakeRequests,
+    requests: Query<
+        Entity,
+        (
+            With<super::Request>,
+            Without<super::Complete>,
+            Without<super::Failed>,
+        ),
+    >,
     io: Query<(&Root, &OperationState), With<Io>>,
     observations: Query<&Observation>,
     facts: crate::process_observation::Facts,
@@ -282,7 +283,13 @@ fn wake(
 }
 
 fn release(
-    requests: ReleaseRequests,
+    requests: Query<
+        Entity,
+        (
+            With<super::Request>,
+            Or<(With<super::Failed>, With<super::Complete>)>,
+        ),
+    >,
     flights: Query<(&Root, &Flight)>,
     observations: Query<&Observation>,
     facts: crate::process_observation::Facts,

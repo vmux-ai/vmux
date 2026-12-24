@@ -1,10 +1,5 @@
 use super::Binaries;
 use super::DecideStep;
-use super::queries::CargoIncoming;
-use super::queries::CargoRequests;
-use super::queries::Pending;
-use super::queries::Replies;
-use super::queries::Requests;
 use super::queries::Writer;
 use super::state::CargoPhase;
 use super::state::CargoPreparation;
@@ -44,7 +39,13 @@ impl bevy_app::Plugin for BuildBinariesPlugin {
 }
 
 fn prepare_cargo(
-    requests: CargoIncoming,
+    requests: Query<
+        (Entity, &super::Scope),
+        (
+            Or<(With<super::Desktop>, With<Binaries>)>,
+            Without<CargoPhase>,
+        ),
+    >,
     mut contexts: Query<(&Checkout, &mut Settings)>,
     mut io: Writer,
 ) {
@@ -126,9 +127,16 @@ fn prepare_cargo(
 }
 
 fn probe_cargo(
-    mut requests: CargoRequests,
+    mut requests: Query<
+        (Entity, &super::Scope, &mut CargoPhase),
+        (
+            With<CargoPreparation>,
+            Without<super::state::Failed>,
+            Without<super::state::Complete>,
+        ),
+    >,
     contexts: Query<(&Checkout, &Settings)>,
-    pending: Pending,
+    pending: Query<&Owner, super::queries::PendingFilter>,
     mut io: Writer,
 ) {
     for (entity, scope, mut phase) in &mut requests {
@@ -156,11 +164,18 @@ fn probe_cargo(
 }
 
 fn configure_cargo(
-    mut requests: CargoRequests,
+    mut requests: Query<
+        (Entity, &super::Scope, &mut CargoPhase),
+        (
+            With<CargoPreparation>,
+            Without<super::state::Failed>,
+            Without<super::state::Complete>,
+        ),
+    >,
     mut contexts: Query<(&Checkout, &mut Settings)>,
-    outputs: Replies<ToolOutput>,
+    outputs: Query<super::queries::ReplyRow<ToolOutput>, With<Received>>,
     replies: Query<(Entity, &Owner, &Purpose), With<Received>>,
-    pending: Pending,
+    pending: Query<&Owner, super::queries::PendingFilter>,
     mut io: Writer,
 ) {
     for (entity, scope, mut phase) in &mut requests {
@@ -222,12 +237,12 @@ fn configure_cargo(
 }
 
 fn compile(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     cargo: Query<&CargoPhase>,
     binaries: Query<(), With<Binaries>>,
     contexts: Query<(&Checkout, &Settings)>,
-    outputs: Replies<ToolOutput>,
-    pending: Pending,
+    outputs: Query<super::queries::ReplyRow<ToolOutput>, With<Received>>,
+    pending: Query<&Owner, super::queries::PendingFilter>,
     mut io: Writer,
 ) {
     for (entity, scope, mut phase) in &mut requests {

@@ -1,8 +1,8 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 
-use super::super::{Completed, Io, LatestRead, Reads};
-use super::{Phase, PlanStep, Plans};
+use super::super::{Completed, Io, LatestRead, ReadFilter, ReadRow};
+use super::{Phase, PlanFilter, PlanRow, PlanStep};
 use crate::ci::io::fs::{Print, Written};
 use crate::ci::io::process::{Captured, CapturedText};
 
@@ -21,12 +21,12 @@ impl bevy_app::Plugin for OutputPlugin {
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct Results<'w, 's> {
-    print_slot_written: Reads<'w, 's, Written, PrintSlot>,
-    changed_slot_captured: Reads<'w, 's, Captured, ChangedSlot>,
-    before_mode_slot_captured: Reads<'w, 's, Captured, BeforeModeSlot>,
-    after_mode_slot_captured: Reads<'w, 's, Captured, AfterModeSlot>,
-    before_workflow_slot_captured: Reads<'w, 's, Captured, BeforeWorkflowSlot>,
-    after_workflow_slot_captured: Reads<'w, 's, Captured, AfterWorkflowSlot>,
+    print_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<PrintSlot>>,
+    changed_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<ChangedSlot>>,
+    before_mode_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<BeforeModeSlot>>,
+    after_mode_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<AfterModeSlot>>,
+    before_workflow_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<BeforeWorkflowSlot>>,
+    after_workflow_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<AfterWorkflowSlot>>,
 }
 
 #[derive(Component)]
@@ -42,7 +42,7 @@ struct AfterModeSlot;
 struct BeforeWorkflowSlot;
 #[derive(Component)]
 struct AfterWorkflowSlot;
-fn presentation_start(mut plans: Plans, mut io: Io) {
+fn presentation_start(mut plans: Query<PlanRow, PlanFilter>, mut io: Io) {
     for (entity, context, settings, plan, mut phase, mut sequence) in &mut plans {
         if *phase != Phase::Presentation {
             continue;
@@ -109,7 +109,7 @@ fn presentation_start(mut plans: Plans, mut io: Io) {
         *phase = Phase::Comparing;
     }
 }
-fn presentation_compare(mut plans: Plans, results: Results) {
+fn presentation_compare(mut plans: Query<PlanRow, PlanFilter>, results: Results) {
     for (entity, _, _, mut plan, mut phase, _) in &mut plans {
         if *phase != Phase::Comparing {
             continue;
@@ -156,7 +156,7 @@ fn presentation_compare(mut plans: Plans, results: Results) {
         *phase = Phase::Emit;
     }
 }
-fn emit(mut plans: Plans, mut io: Io, results: Results) {
+fn emit(mut plans: Query<PlanRow, PlanFilter>, mut io: Io, results: Results) {
     for (entity, _, _, plan, mut phase, mut sequence) in &mut plans {
         if *phase == Phase::Emit {
             io.emit(

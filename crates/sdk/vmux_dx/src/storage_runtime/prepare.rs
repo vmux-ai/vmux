@@ -11,12 +11,7 @@ use super::Purpose;
 use super::PurposeKind;
 use super::RequestKind;
 use super::Root;
-use super::queries::CancelRequests;
-use super::queries::Facts;
-use super::queries::InitializeIncoming;
 use super::queries::Receipts;
-use super::queries::Requests;
-use super::queries::StatusOutputs;
 use crate::execution::Failure;
 use crate::policy::GIB;
 use crate::storage_runtime::jobs::CanonicalPath;
@@ -49,7 +44,11 @@ impl bevy_app::Plugin for PreparePlugin {
     }
 }
 
-fn initialize(incoming: InitializeIncoming, facts: Facts, mut commands: Commands) {
+fn initialize(
+    incoming: Query<(Entity, &super::Captured), (With<super::Request>, Without<Cwd>)>,
+    facts: Query<super::queries::FactRow>,
+    mut commands: Commands,
+) {
     for (entity, captured) in &incoming {
         let Ok((checkout, _, _, _)) = facts.get(captured.root) else {
             continue;
@@ -69,7 +68,10 @@ fn initialize(incoming: InitializeIncoming, facts: Facts, mut commands: Commands
     }
 }
 
-fn status(outputs: StatusOutputs, mut commands: Commands) {
+fn status(
+    outputs: Query<(Entity, &Root, &Purpose, &ToolOutput), Without<Checked>>,
+    mut commands: Commands,
+) {
     for (entity, root, _, output) in &outputs {
         let success = output.0.status.success();
         if success {
@@ -86,8 +88,8 @@ fn status(outputs: StatusOutputs, mut commands: Commands) {
 }
 
 fn validate(
-    mut requests: Requests,
-    facts: Facts,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    facts: Query<super::queries::FactRow>,
     receipts: Receipts,
     missing: Query<(), With<Missing>>,
     mut io: IoWriter,
@@ -171,8 +173,8 @@ fn validate(
 }
 
 fn capacity(
-    mut requests: Requests,
-    facts: Facts,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    facts: Query<super::queries::FactRow>,
     anchors: Query<&Anchor>,
     receipts: Receipts,
     mut reports: MessageWriter<crate::tui::StorageReported>,
@@ -269,7 +271,7 @@ fn capacity(
 }
 
 fn cancel(
-    requests: CancelRequests,
+    requests: Query<(Entity, &super::Captured), (With<super::Request>, Without<super::Sent>)>,
     parents: Query<&ChildOf>,
     attempts: Query<&crate::Attempt>,
     states: Query<&OperationState>,

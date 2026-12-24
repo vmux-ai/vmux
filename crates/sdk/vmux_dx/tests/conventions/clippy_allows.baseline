@@ -38,13 +38,6 @@ crates/product/vmux_tui/src/settings/body.rs|1
 crates/product/vmux_tui/src/start_tui/root.rs|1
 crates/sdk/vmux_api/src/protocol/agent.rs|1
 crates/sdk/vmux_api/src/session/remote.rs|1
-crates/sdk/vmux_dx/src/host_steps.rs|1
-crates/sdk/vmux_dx/src/native/cef_source/distribution.rs|1
-crates/sdk/vmux_dx/src/native/release.rs|1
-crates/sdk/vmux_dx/src/package/codesign.rs|1
-crates/sdk/vmux_dx/src/tui/progress.rs|2
-crates/sdk/vmux_dx/src/tui_render/layout.rs|1
-crates/sdk/vmux_dx/src/tui_render/live_panes.rs|1
 crates/sdk/vmux_git/src/host/diff.rs|1
 crates/sdk/vmux_git/src/host/diff/requests.rs|1
 crates/sdk/vmux_git/src/host/diff/sync.rs|3

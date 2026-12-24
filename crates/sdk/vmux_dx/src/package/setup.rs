@@ -7,7 +7,6 @@ use super::Manifest;
 use super::Title;
 use super::Version;
 use super::queries::Receipts;
-use super::queries::Requests;
 use super::queries::Writer;
 use super::state::CargoPhase;
 use super::state::Optional;
@@ -39,7 +38,7 @@ impl bevy_app::Plugin for SetupPlugin {
 }
 
 fn prepare_desktop(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     cargo: Query<&CargoPhase>,
     desktops: Query<&Desktop>,
     contexts: Query<(&Checkout, &Settings)>,
@@ -130,7 +129,7 @@ fn prepare_desktop(
 }
 
 fn configure_desktop(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     receipts: Receipts,
     desktops: Query<&Desktop>,
     fast: Query<&Fast>,

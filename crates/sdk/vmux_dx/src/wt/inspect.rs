@@ -209,51 +209,13 @@ impl TryFrom<(&Path, &str)> for DiscoveredSpawn {
     }
 }
 
-type DiscoverRequests<'w, 's, T> =
-    Query<'w, 's, (Entity, &'static T), (Without<WorktreeDiscovered>, Without<CliResult>)>;
-
-type CleanPlanRequests<'w, 's> = Query<
-    'w,
-    's,
-    Entity,
-    (
-        With<WorktreeCleanRequest>,
-        With<WorktreeDiscovered>,
-        Without<WorktreeCleanPlanned>,
-        Without<CliResult>,
-    ),
->;
-
-fn discover_list(requests: DiscoverRequests<'_, '_, WorktreeListRequest>, mut commands: Commands) {
-    for (entity, request) in &requests {
-        match DiscoveredSpawn::try_from((request.root.as_path(), request.base_ref.as_str())) {
-            Ok(discovered) => {
-                for (index, item) in discovered.entries.into_iter().enumerate() {
-                    commands.spawn((
-                        ManagedWorktree,
-                        ChildOf(entity),
-                        Order(index as u32),
-                        item.0,
-                        item.1,
-                        item.2,
-                        item.3,
-                        item.4,
-                        item.5,
-                    ));
-                }
-                commands.entity(entity).insert(WorktreeDiscovered);
-            }
-            Err(error) => {
-                commands
-                    .entity(entity)
-                    .insert(CliResult(Err(error.to_string())));
-            }
-        }
-    }
-}
-
-fn discover_clean(
-    requests: DiscoverRequests<'_, '_, WorktreeCleanRequest>,
+fn discover_list(
+    requests: Query<
+        '_,
+        '_,
+        (Entity, &'static WorktreeListRequest),
+        (Without<WorktreeDiscovered>, Without<CliResult>),
+    >,
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
@@ -283,22 +245,66 @@ fn discover_clean(
     }
 }
 
-type CleanPlanCandidates<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static DirtyState,
-        &'static MergeStatus,
-        &'static WorktreeLockState,
-    ),
-    (With<ManagedWorktree>, Without<CleanDisposition>),
->;
+fn discover_clean(
+    requests: Query<
+        '_,
+        '_,
+        (Entity, &'static WorktreeCleanRequest),
+        (Without<WorktreeDiscovered>, Without<CliResult>),
+    >,
+    mut commands: Commands,
+) {
+    for (entity, request) in &requests {
+        match DiscoveredSpawn::try_from((request.root.as_path(), request.base_ref.as_str())) {
+            Ok(discovered) => {
+                for (index, item) in discovered.entries.into_iter().enumerate() {
+                    commands.spawn((
+                        ManagedWorktree,
+                        ChildOf(entity),
+                        Order(index as u32),
+                        item.0,
+                        item.1,
+                        item.2,
+                        item.3,
+                        item.4,
+                        item.5,
+                    ));
+                }
+                commands.entity(entity).insert(WorktreeDiscovered);
+            }
+            Err(error) => {
+                commands
+                    .entity(entity)
+                    .insert(CliResult(Err(error.to_string())));
+            }
+        }
+    }
+}
 
 fn plan_clean(
-    requests: CleanPlanRequests<'_, '_>,
-    worktrees: CleanPlanCandidates<'_, '_>,
+    requests: Query<
+        '_,
+        '_,
+        Entity,
+        (
+            With<WorktreeCleanRequest>,
+            With<WorktreeDiscovered>,
+            Without<WorktreeCleanPlanned>,
+            Without<CliResult>,
+        ),
+    >,
+    worktrees: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static ChildOf,
+            &'static DirtyState,
+            &'static MergeStatus,
+            &'static WorktreeLockState,
+        ),
+        (With<ManagedWorktree>, Without<CleanDisposition>),
+    >,
     mut commands: Commands,
 ) {
     for request_entity in &requests {

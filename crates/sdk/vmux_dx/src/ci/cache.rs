@@ -107,7 +107,20 @@ struct Enumerating;
 #[derive(Component)]
 struct Scheduled;
 
-fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
+fn start(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static CliInvocation,
+            &'static Context,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Transfer>, Without<Completed>),
+    >,
+    mut io: Io,
+) {
     for (entity, invocation, context, mut sequence) in &mut requests {
         let restore = match invocation.command.as_str() {
             "dx.ci.cache-stage" => false,
@@ -151,8 +164,18 @@ fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
 }
 
 fn load(
-    mut requests: LoadRequests<'_, '_>,
-    configurations: super::Reads<Bytes, ConfigurationSlot>,
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Context,
+            &'static mut Transfer,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Completed>),
+    >,
+    configurations: Query<super::ReadRow<Bytes>, super::ReadFilter<ConfigurationSlot>>,
     mut io: Io,
 ) {
     for (entity, context, mut transfer, mut sequence) in &mut requests {
@@ -209,8 +232,18 @@ fn load(
 }
 
 fn probe(
-    mut requests: ProbeRequests<'_, '_>,
-    directories: super::Reads<DirectoryFact, DirectorySlot>,
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Context,
+            &'static Transfer,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Enumerating>, Without<Completed>),
+    >,
+    directories: Query<super::ReadRow<DirectoryFact>, super::ReadFilter<DirectorySlot>>,
     mut io: Io,
 ) {
     for (entity, context, transfer, mut sequence) in &mut requests {
@@ -243,8 +276,23 @@ fn probe(
 }
 
 fn transfer(
-    mut requests: TransferRequests<'_, '_>,
-    facts: super::Reads<CapturedSources, FactsSlot>,
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Context,
+            &'static Transfer,
+            &'static mut Sequence,
+        ),
+        (
+            With<Root>,
+            With<Enumerating>,
+            Without<Scheduled>,
+            Without<Completed>,
+        ),
+    >,
+    facts: Query<super::ReadRow<CapturedSources>, super::ReadFilter<FactsSlot>>,
     mut io: Io,
 ) {
     for (entity, context, transfer, mut sequence) in &mut requests {
@@ -293,8 +341,18 @@ fn transfer(
 }
 
 fn finish(
-    requests: FinishRequests<'_, '_>,
-    writes: super::Reads<Written, TransferSlot>,
+    requests: Query<
+        '_,
+        '_,
+        Entity,
+        (
+            With<Root>,
+            With<Transfer>,
+            With<Scheduled>,
+            Without<Completed>,
+        ),
+    >,
+    writes: Query<super::ReadRow<Written>, super::ReadFilter<TransferSlot>>,
     mut io: Io,
 ) {
     for entity in &requests {
@@ -303,67 +361,6 @@ fn finish(
         }
     }
 }
-
-type StartRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CliInvocation,
-        &'static Context,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Transfer>, Without<Completed>),
->;
-type LoadRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Context,
-        &'static mut Transfer,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Completed>),
->;
-type ProbeRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Context,
-        &'static Transfer,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Enumerating>, Without<Completed>),
->;
-type TransferRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Context,
-        &'static Transfer,
-        &'static mut Sequence,
-    ),
-    (
-        With<Root>,
-        With<Enumerating>,
-        Without<Scheduled>,
-        Without<Completed>,
-    ),
->;
-type FinishRequests<'w, 's> = Query<
-    'w,
-    's,
-    Entity,
-    (
-        With<Root>,
-        With<Transfer>,
-        With<Scheduled>,
-        Without<Completed>,
-    ),
->;
 
 #[cfg(test)]
 mod tests {

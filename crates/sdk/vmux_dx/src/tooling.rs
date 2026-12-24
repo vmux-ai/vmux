@@ -122,61 +122,33 @@ pub(super) struct Complete;
 #[derive(Component)]
 pub(super) struct Guard;
 
-pub(super) type Pending<'w, 's> = Query<'w, 's, &'static Owner, (With<Io>, Without<Received>)>;
-
-pub(super) type Guards<'w, 's> = Query<'w, 's, &'static Owner, With<Guard>>;
-
-pub(super) type Loans<'w, 's> = Query<'w, 's, &'static Lock, With<Bootstrap>>;
-
-pub(super) type Flights<'w, 's> = Query<'w, 's, (&'static Owner, &'static Flight)>;
-
 #[derive(SystemParam)]
 pub(super) struct Scope<'w, 's> {
-    pub(super) pending: Pending<'w, 's>,
-    pub(super) guards: Guards<'w, 's>,
-    pub(super) loans: Loans<'w, 's>,
-    pub(super) flights: Flights<'w, 's>,
+    pub(super) pending: Query<'w, 's, &'static Owner, (With<Io>, Without<Received>)>,
+    pub(super) guards: Query<'w, 's, &'static Owner, With<Guard>>,
+    pub(super) loans: Query<'w, 's, &'static Lock, With<Bootstrap>>,
+    pub(super) flights: Query<'w, 's, (&'static Owner, &'static Flight)>,
 }
 
-pub(super) type AdvanceRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Checkout,
-        &'static Settings,
-        &'static Arguments,
-        &'static mut Phase,
-    ),
-    (With<Bootstrap>, Without<Failed>, Without<Complete>),
->;
+pub(super) type AdvanceRequestRow = (
+    Entity,
+    &'static Checkout,
+    &'static Settings,
+    &'static Arguments,
+    &'static mut Phase,
+);
 
-pub(super) type AdvanceResults<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Owner,
-        Option<&'static PathMetadata>,
-        Option<&'static Fingerprint>,
-        Option<&'static Done>,
-        Option<&'static Lock>,
-        Option<&'static ToolOutput>,
-    ),
-    With<Received>,
->;
+pub(super) type AdvanceRequestFilter = (With<Bootstrap>, Without<Failed>, Without<Complete>);
 
-type FinishRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Caller,
-        Option<&'static Failed>,
-        Option<&'static Complete>,
-    ),
-    With<Bootstrap>,
->;
+pub(super) type AdvanceResultRow = (
+    Entity,
+    &'static Owner,
+    Option<&'static PathMetadata>,
+    Option<&'static Fingerprint>,
+    Option<&'static Done>,
+    Option<&'static Lock>,
+    Option<&'static ToolOutput>,
+);
 
 fn accept(event: On<Requested>, existing: Query<(), With<Waiting>>, mut commands: Commands) {
     if existing.contains(event.entity) {
@@ -287,7 +259,7 @@ fn cancel(
 }
 
 fn finish(
-    requests: FinishRequests,
+    requests: Query<(Entity, &Caller, Option<&Failed>, Option<&Complete>), With<Bootstrap>>,
     flights: Query<(&Owner, &Flight)>,
     children: Query<(Entity, &Owner)>,
     guards: Query<(), With<Guard>>,

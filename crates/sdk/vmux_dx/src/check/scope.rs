@@ -79,28 +79,15 @@ impl TryFrom<(&Path, &str)> for ChangedFiles {
     }
 }
 
-type ScopeRequests<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static CheckWorkspaceRequest),
-    (Without<CheckScope>, Without<CliResult>),
->;
-
-type PlanWorkspaceRequests<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static CheckScope),
-    (
-        With<CheckWorkspaceRequest>,
-        Without<CheckPlanned>,
-        Without<CliResult>,
-    ),
->;
-
-type PlanMarkerRequests<'w, 's, T> =
-    Query<'w, 's, Entity, (With<T>, Without<CheckPlanned>, Without<CliResult>)>;
-
-fn resolve_workspace(requests: ScopeRequests<'_, '_>, mut commands: Commands) {
+fn resolve_workspace(
+    requests: Query<
+        '_,
+        '_,
+        (Entity, &'static CheckWorkspaceRequest),
+        (Without<CheckScope>, Without<CliResult>),
+    >,
+    mut commands: Commands,
+) {
     for (entity, request) in &requests {
         if request.scope_all {
             commands.entity(entity).insert(CheckScope {
@@ -157,7 +144,19 @@ fn resolve_workspace(requests: ScopeRequests<'_, '_>, mut commands: Commands) {
     }
 }
 
-fn plan_workspace(requests: PlanWorkspaceRequests<'_, '_>, mut commands: Commands) {
+fn plan_workspace(
+    requests: Query<
+        '_,
+        '_,
+        (Entity, &'static CheckScope),
+        (
+            With<CheckWorkspaceRequest>,
+            Without<CheckPlanned>,
+            Without<CliResult>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, _scope) in &requests {
         let gates = [
             GateKind::Fmt,
@@ -182,7 +181,19 @@ fn plan_workspace(requests: PlanWorkspaceRequests<'_, '_>, mut commands: Command
     }
 }
 
-fn plan_i18n(requests: PlanMarkerRequests<'_, '_, CheckI18nRequest>, mut commands: Commands) {
+fn plan_i18n(
+    requests: Query<
+        '_,
+        '_,
+        Entity,
+        (
+            With<CheckI18nRequest>,
+            Without<CheckPlanned>,
+            Without<CliResult>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for entity in &requests {
         commands.spawn((
             CheckGate,
@@ -198,7 +209,19 @@ fn plan_i18n(requests: PlanMarkerRequests<'_, '_, CheckI18nRequest>, mut command
     }
 }
 
-fn plan_demo(requests: PlanMarkerRequests<'_, '_, CheckDemoRequest>, mut commands: Commands) {
+fn plan_demo(
+    requests: Query<
+        '_,
+        '_,
+        Entity,
+        (
+            With<CheckDemoRequest>,
+            Without<CheckPlanned>,
+            Without<CliResult>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for entity in &requests {
         commands.spawn((
             CheckGate,

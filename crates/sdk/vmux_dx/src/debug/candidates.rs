@@ -2,7 +2,6 @@ use super::DecideStep;
 use super::Failed;
 use super::IoWriter;
 use super::queries::Facts;
-use super::queries::RunRequests;
 use super::requests::Run;
 use super::requests::RunPhase;
 use super::state::EntriesSlot;
@@ -28,7 +27,12 @@ impl bevy_app::Plugin for CandidatesPlugin {
     }
 }
 
-fn inspect_package(mut requests: RunRequests, facts: Facts, wake: Res<JobWake>, mut io: IoWriter) {
+fn inspect_package(
+    mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
+    facts: Facts,
+    wake: Res<JobWake>,
+    mut io: IoWriter,
+) {
     for (entity, request, checkout, settings, mut phase, _sequence) in &mut requests {
         if !matches!(*phase, RunPhase::Inspect) {
             continue;
@@ -103,7 +107,7 @@ fn inspect_package(mut requests: RunRequests, facts: Facts, wake: Res<JobWake>, 
 }
 
 fn collect_local_entries(
-    mut requests: RunRequests,
+    mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
     facts: Facts,
     wake: Res<JobWake>,
     mut io: IoWriter,

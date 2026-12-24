@@ -6,7 +6,9 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliInvocation;
 
-use super::super::{Completed, Context, ForwardArgs, Io, LatestRead, Reads, Root, Sequence};
+use super::super::{
+    Completed, Context, ForwardArgs, Io, LatestRead, ReadFilter, ReadRow, Root, Sequence,
+};
 use super::{
     ArtifactStep, BinarySlot, BinaryWriteSlot, Identity, Manifest, ManifestSlot, ManifestWriteSlot,
     PrintSlot, ToolchainSlot, TreeSlot,
@@ -38,13 +40,13 @@ impl bevy_app::Plugin for TransferPlugin {
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct Results<'w, 's> {
-    toolchain_slot_bytes: Reads<'w, 's, Bytes, ToolchainSlot>,
-    binary_slot_bytes: Reads<'w, 's, Bytes, BinarySlot>,
-    manifest_slot_bytes: Reads<'w, 's, Bytes, ManifestSlot>,
-    binary_write_slot_written: Reads<'w, 's, Written, BinaryWriteSlot>,
-    manifest_write_slot_written: Reads<'w, 's, Written, ManifestWriteSlot>,
-    print_slot_written: Reads<'w, 's, Written, PrintSlot>,
-    tree_slot_captured: Reads<'w, 's, Captured, TreeSlot>,
+    toolchain_slot_bytes: Query<'w, 's, ReadRow<Bytes>, ReadFilter<ToolchainSlot>>,
+    binary_slot_bytes: Query<'w, 's, ReadRow<Bytes>, ReadFilter<BinarySlot>>,
+    manifest_slot_bytes: Query<'w, 's, ReadRow<Bytes>, ReadFilter<ManifestSlot>>,
+    binary_write_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<BinaryWriteSlot>>,
+    manifest_write_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<ManifestWriteSlot>>,
+    print_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<PrintSlot>>,
+    tree_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<TreeSlot>>,
 }
 
 #[derive(Component)]
@@ -72,7 +74,21 @@ enum InstallPhase {
     Done,
 }
 
-fn publish_start(mut requests: PublishStartRequests<'_, '_>, mut io: Io) {
+fn publish_start(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static CliInvocation,
+            &'static Context,
+            &'static Settings,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Publisher>, Without<Completed>),
+    >,
+    mut io: Io,
+) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
         if !(invocation.command == "dx.ci.artifact-publish") {
             continue;
@@ -119,7 +135,21 @@ fn publish_start(mut requests: PublishStartRequests<'_, '_>, mut io: Io) {
             .insert((Publisher { directory }, PublishPhase::Identity));
     }
 }
-fn install_start(mut requests: InstallStartRequests<'_, '_>, mut io: Io) {
+fn install_start(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static CliInvocation,
+            &'static Context,
+            &'static Settings,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Installer>, Without<Completed>),
+    >,
+    mut io: Io,
+) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
         if !(invocation.command == "dx.ci.artifact-install") {
             continue;
@@ -175,7 +205,21 @@ fn install_start(mut requests: InstallStartRequests<'_, '_>, mut io: Io) {
             .insert((Installer, InstallPhase::Identity));
     }
 }
-fn identity(requests: IdentityRequests<'_, '_>, mut io: Io, results: Results) {
+fn identity(
+    requests: Query<
+        '_,
+        '_,
+        (Entity, &'static Settings),
+        (
+            With<Root>,
+            Or<(With<Publisher>, With<Installer>)>,
+            Without<Current>,
+            Without<Completed>,
+        ),
+    >,
+    mut io: Io,
+    results: Results,
+) {
     for (entity, settings) in &requests {
         let Some(tree) = LatestRead::from((&results.tree_slot_captured, entity))
             .0
@@ -197,7 +241,23 @@ fn identity(requests: IdentityRequests<'_, '_>, mut io: Io, results: Results) {
         io.commands.entity(entity).insert(Current(identity));
     }
 }
-fn publish(mut requests: PublishRequests<'_, '_>, mut io: Io, results: Results) {
+fn publish(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Context,
+            &'static Publisher,
+            &'static Current,
+            &'static mut PublishPhase,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Completed>),
+    >,
+    mut io: Io,
+    results: Results,
+) {
     for (entity, context, publisher, current, mut phase, mut sequence) in &mut requests {
         if *phase != PublishPhase::Identity {
             continue;
@@ -253,7 +313,22 @@ fn publish(mut requests: PublishRequests<'_, '_>, mut io: Io, results: Results) 
         *phase = PublishPhase::Write;
     }
 }
-fn install(mut requests: InstallRequests<'_, '_>, mut io: Io, results: Results) {
+fn install(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Context,
+            &'static Current,
+            &'static mut InstallPhase,
+            &'static mut Sequence,
+        ),
+        (With<Root>, With<Installer>, Without<Completed>),
+    >,
+    mut io: Io,
+    results: Results,
+) {
     for (entity, context, current, mut phase, mut sequence) in &mut requests {
         if *phase != InstallPhase::Identity {
             continue;
@@ -301,8 +376,18 @@ fn install(mut requests: InstallRequests<'_, '_>, mut io: Io, results: Results) 
     }
 }
 fn finish(
-    mut publishers: FinishPublishers<'_, '_>,
-    mut installers: FinishInstallers<'_, '_>,
+    mut publishers: Query<
+        '_,
+        '_,
+        (Entity, &'static mut PublishPhase),
+        (With<Root>, With<Publisher>, Without<Completed>),
+    >,
+    mut installers: Query<
+        '_,
+        '_,
+        (Entity, &'static mut InstallPhase),
+        (With<Root>, With<Installer>, Without<Completed>),
+    >,
     mut io: Io,
     results: Results,
 ) {
@@ -330,7 +415,21 @@ fn finish(
         }
     }
 }
-fn flags(mut requests: FlagsRequests<'_, '_>, mut io: Io, results: Results) {
+fn flags(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static CliInvocation,
+            &'static Settings,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Completed>),
+    >,
+    mut io: Io,
+    results: Results,
+) {
     for (entity, invocation, settings, mut sequence) in &mut requests {
         if !(invocation.command == "dx.ci.fast-rust") {
             continue;
@@ -384,87 +483,3 @@ fn flags(mut requests: FlagsRequests<'_, '_>, mut io: Io, results: Results) {
         }
     }
 }
-
-type PublishStartRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CliInvocation,
-        &'static Context,
-        &'static Settings,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Publisher>, Without<Completed>),
->;
-type InstallStartRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CliInvocation,
-        &'static Context,
-        &'static Settings,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Installer>, Without<Completed>),
->;
-type IdentityRequests<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Settings),
-    (
-        With<Root>,
-        Or<(With<Publisher>, With<Installer>)>,
-        Without<Current>,
-        Without<Completed>,
-    ),
->;
-type PublishRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Context,
-        &'static Publisher,
-        &'static Current,
-        &'static mut PublishPhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Completed>),
->;
-type InstallRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Context,
-        &'static Current,
-        &'static mut InstallPhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, With<Installer>, Without<Completed>),
->;
-type FinishPublishers<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static mut PublishPhase),
-    (With<Root>, With<Publisher>, Without<Completed>),
->;
-type FinishInstallers<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static mut InstallPhase),
-    (With<Root>, With<Installer>, Without<Completed>),
->;
-type FlagsRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CliInvocation,
-        &'static Settings,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Completed>),
->;

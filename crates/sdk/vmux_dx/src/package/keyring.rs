@@ -4,7 +4,6 @@ use super::Keys;
 use super::OriginalKeychain;
 use super::Password;
 use super::queries::Receipts;
-use super::queries::Requests;
 use super::queries::Writer;
 use super::state::Phase;
 use super::state::Purpose;
@@ -40,7 +39,7 @@ impl bevy_app::Plugin for KeyringPlugin {
 }
 
 fn create_keychain(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     receipts: Receipts,
     contexts: Query<(&Checkout, &Settings)>,
     keys: Keys,
@@ -131,7 +130,7 @@ fn create_keychain(
 }
 
 fn configure_keychain(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     receipts: Receipts,
     contexts: Query<(&Checkout, &Settings)>,
     keys: Keys,
@@ -224,7 +223,7 @@ fn configure_keychain(
 }
 
 fn activate_keychain(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     receipts: Receipts,
     contexts: Query<(&Checkout, &Settings)>,
     keys: Keys,
@@ -300,7 +299,7 @@ fn activate_keychain(
 }
 
 fn confirm_keychain(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     receipts: Receipts,
     contexts: Query<(&Checkout, &Settings)>,
     keys: Keys,

@@ -3,18 +3,16 @@ use std::time::{Duration, Instant};
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::OperationState;
-use vmux_ecs::cli::{CliInvocation, CliResult};
-use vmux_job::{BlockingTaskFailed, BlockingTaskPlugin, JobSet};
+use vmux_ecs::cli::CliInvocation;
+use vmux_job::{BlockingTaskPlugin, JobSet};
 use vmux_tui_dom::{ThemePreset, ThemeStore};
 
-use crate::repository::Checkout;
+use crate::ExecutionSet;
 use crate::tui_render::{CockpitPlugin, CockpitSet, TerminalMode};
-use crate::{Accepted, Completed, ExecutionSet, Running, Settings, Step};
 use cockpit::CockpitSessionPlugin;
 use control::TerminalIo;
 use events::HudEventsPlugin;
-use inspect::{InspectOutcome, InspectParent};
+use inspect::InspectOutcome;
 use live::HudLivePlugin;
 use progress::HudProgressPlugin;
 use prompt::PromptPlugin;
@@ -382,74 +380,3 @@ pub(super) struct PromptActive(pub(super) Entity);
 
 #[derive(Component)]
 pub(super) struct ResultPresented;
-
-pub(super) type IncomingCockpits<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static CliInvocation),
-    (
-        Without<InspectJob>,
-        Without<CockpitActive>,
-        Without<CliResult>,
-    ),
->;
-
-type FinishedInspections<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static InspectOutcome>,
-        Option<&'static BlockingTaskFailed<InspectOutcome>>,
-        &'static InspectParent,
-        &'static ChildOf,
-    ),
-    Or<(
-        With<InspectOutcome>,
-        With<BlockingTaskFailed<InspectOutcome>>,
-    )>,
->;
-
-pub(super) type SessionCandidates<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CliInvocation,
-        Option<&'static crate::workspace::Dispatch>,
-        Option<&'static Checkout>,
-        Option<&'static Settings>,
-        Has<Accepted>,
-        Option<&'static mut HudSession>,
-    ),
-    Without<CliResult>,
->;
-
-pub(super) type RunningSteps<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Name,
-        &'static ChildOf,
-        Has<PassthroughStep>,
-        Has<Running>,
-        Has<Completed>,
-        &'static OperationState,
-        Option<&'static mut StepTiming>,
-    ),
-    With<Step>,
->;
-
-pub(super) type ResultOperations<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut CliResult,
-        Option<&'static HudSession>,
-        Option<&'static FailedDiagnostic>,
-        Option<&'static Children>,
-    ),
-    (Added<CliResult>, Without<ResultPresented>),
->;

@@ -1,5 +1,5 @@
 use super::{
-    AutoBuild, Planned, Planning, PushRequest, PushStep, RouteStep,
+    AutoBuild, PlanFilter, PlanRow, Planned, PushRequest, PushStep, RouteStep,
     desktop_plan::PushDesktopDevPlan,
 };
 use crate::cargo;
@@ -42,7 +42,7 @@ impl bevy_app::Plugin for TargetsPlugin {
 }
 
 fn plan_provider(
-    operations: Planning,
+    operations: Query<PlanRow, PlanFilter>,
     providers: Query<&workspace::Provider>,
     mut commands: Commands,
 ) {
@@ -99,7 +99,7 @@ fn plan_provider(
     }
 }
 
-fn prepare_build(operations: Planning, mut commands: Commands) {
+fn prepare_build(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
     for (entity, invocation, dispatch, _storage, auto_build, tail) in &operations {
         let fresh_build = (invocation.command == "dx.build") && tail.0.is_none();
         if !(dispatch.is_none() && (fresh_build || auto_build)) {
@@ -127,7 +127,7 @@ fn prepare_build(operations: Planning, mut commands: Commands) {
 }
 
 fn plan_desktop_dev(
-    operations: Planning,
+    operations: Query<PlanRow, PlanFilter>,
     configs: Query<&DxProjectConfig>,
     mut commands: Commands,
 ) {
@@ -203,7 +203,7 @@ fn plan_desktop_dev(
 }
 
 fn plan_desktop_package(
-    operations: Planning,
+    operations: Query<PlanRow, PlanFilter>,
     configs: Query<&DxProjectConfig>,
     mut commands: Commands,
 ) {
@@ -278,7 +278,7 @@ fn plan_desktop_package(
     }
 }
 
-fn plan_mobile_release(operations: Planning, mut commands: Commands) {
+fn plan_mobile_release(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
     for (entity, invocation, dispatch, _storage, auto_build, _tail) in &operations {
         let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
             .0
@@ -314,7 +314,11 @@ fn plan_mobile_release(operations: Planning, mut commands: Commands) {
     }
 }
 
-fn plan_mobile(operations: Planning, configs: Query<&DxProjectConfig>, mut commands: Commands) {
+fn plan_mobile(
+    operations: Query<PlanRow, PlanFilter>,
+    configs: Query<&DxProjectConfig>,
+    mut commands: Commands,
+) {
     for (entity, invocation, dispatch, _storage, auto_build, _tail) in &operations {
         let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
             .0
@@ -391,7 +395,7 @@ fn plan_mobile(operations: Planning, configs: Query<&DxProjectConfig>, mut comma
     }
 }
 
-fn plan_web(operations: Planning, mut commands: Commands) {
+fn plan_web(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
     for (entity, invocation, dispatch, _storage, auto_build, _tail) in &operations {
         let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
             .0
@@ -450,7 +454,7 @@ fn plan_web(operations: Planning, mut commands: Commands) {
     }
 }
 
-fn refuse_build(operations: Planning, mut commands: Commands) {
+fn refuse_build(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
     for (entity, invocation, dispatch, _storage, auto_build, _tail) in &operations {
         let platform = vmux_ecs::cli::CliArgValue::from((invocation, "platform"))
             .0
@@ -470,7 +474,7 @@ fn refuse_build(operations: Planning, mut commands: Commands) {
     }
 }
 
-fn finish_build_plan(operations: Planning, mut commands: Commands) {
+fn finish_build_plan(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
     for (entity, invocation, dispatch, _storage, auto_build, _tail) in &operations {
         let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
             .0

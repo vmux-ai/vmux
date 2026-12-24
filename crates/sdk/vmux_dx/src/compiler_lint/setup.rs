@@ -3,8 +3,8 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::JobWake;
 
 use super::{
-    CapacitySlot, Configuration, Directories, Lock, Outputs, Phase, Requests, Step, ToolchainFile,
-    VersionFile,
+    CapacitySlot, Configuration, Directories, Lock, Outputs, Phase, RequestFilter, RequestRow,
+    Step, ToolchainFile, VersionFile,
 };
 use crate::compiler_lint::jobs::{Prepare, Read};
 use crate::debug::jobs::{AcquireTarget, AcquiredLock, CaptureOutput};
@@ -26,7 +26,7 @@ impl bevy_app::Plugin for SetupPlugin {
     }
 }
 
-fn read(mut requests: Requests, mut io: IoWriter, wake: Res<JobWake>) {
+fn read(mut requests: Query<RequestRow, RequestFilter>, mut io: IoWriter, wake: Res<JobWake>) {
     for (entity, _, checkout, _, mut phase, mut sequence) in &mut requests {
         if *phase != Phase::Read {
             continue;
@@ -64,7 +64,7 @@ fn read(mut requests: Requests, mut io: IoWriter, wake: Res<JobWake>) {
 }
 
 fn configure(
-    mut requests: Requests,
+    mut requests: Query<RequestRow, RequestFilter>,
     facts: Facts,
     outputs: Outputs,
     mut io: IoWriter,
@@ -142,7 +142,7 @@ fn configure(
     }
 }
 
-fn prepare(mut requests: Requests, mut io: IoWriter, wake: Res<JobWake>) {
+fn prepare(mut requests: Query<RequestRow, RequestFilter>, mut io: IoWriter, wake: Res<JobWake>) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
         if *phase != Phase::Prepare {
             continue;
@@ -163,7 +163,7 @@ fn prepare(mut requests: Requests, mut io: IoWriter, wake: Res<JobWake>) {
 }
 
 fn guard(
-    mut requests: Requests,
+    mut requests: Query<RequestRow, RequestFilter>,
     facts: Facts,
     outputs: Outputs,
     mut io: IoWriter,
@@ -200,7 +200,7 @@ fn guard(
 }
 
 fn capacity(
-    mut requests: Requests,
+    mut requests: Query<RequestRow, RequestFilter>,
     facts: Facts,
     outputs: Outputs,
     storage: Query<&Storage>,
@@ -256,7 +256,7 @@ fn capacity(
     }
 }
 
-fn acquire(mut requests: Requests, mut io: IoWriter, wake: Res<JobWake>) {
+fn acquire(mut requests: Query<RequestRow, RequestFilter>, mut io: IoWriter, wake: Res<JobWake>) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
         if *phase != Phase::Acquire {
             continue;
@@ -279,7 +279,7 @@ fn acquire(mut requests: Requests, mut io: IoWriter, wake: Res<JobWake>) {
 }
 
 fn adopt(
-    mut requests: Requests,
+    mut requests: Query<RequestRow, RequestFilter>,
     facts: Facts,
     outputs: Outputs,
     mut io: IoWriter,

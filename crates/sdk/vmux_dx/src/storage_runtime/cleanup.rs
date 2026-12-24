@@ -16,11 +16,8 @@ use super::Root;
 use super::Selected;
 use super::queries::Candidates;
 use super::queries::DirectoryScans;
-use super::queries::EvictRequests;
-use super::queries::Facts;
 use super::queries::Profiles;
 use super::queries::Receipts;
-use super::queries::Requests;
 use super::queries::Retention;
 use crate::execution::Failure;
 use crate::policy::Policy;
@@ -49,8 +46,15 @@ impl bevy_app::Plugin for CleanupPlugin {
 }
 
 fn evict(
-    requests: EvictRequests,
-    facts: Facts,
+    requests: Query<
+        (Entity, &super::Captured, &Phase),
+        (
+            With<super::Request>,
+            Without<Failed>,
+            Without<super::Complete>,
+        ),
+    >,
+    facts: Query<super::queries::FactRow>,
     retention: Retention,
     candidates: Candidates,
     profiles: Profiles,
@@ -108,8 +112,8 @@ fn evict(
 }
 
 fn select(
-    mut requests: Requests,
-    facts: Facts,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    facts: Query<super::queries::FactRow>,
     retention: Retention,
     receipts: Receipts,
     mut io: IoWriter,
@@ -177,8 +181,8 @@ fn select(
 }
 
 fn collect_deps(
-    mut requests: Requests,
-    facts: Facts,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    facts: Query<super::queries::FactRow>,
     retention: Retention,
     receipts: Receipts,
     mut directories: DirectoryScans,
@@ -260,8 +264,8 @@ fn collect_deps(
 }
 
 fn select_caches(
-    mut requests: Requests,
-    facts: Facts,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    facts: Query<super::queries::FactRow>,
     retention: Retention,
     candidates: Candidates,
     profiles: Profiles,
@@ -329,8 +333,8 @@ fn select_caches(
 }
 
 fn retain_apps(
-    mut requests: Requests,
-    facts: Facts,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    facts: Query<super::queries::FactRow>,
     retention: Retention,
     candidates: Candidates,
     profiles: Profiles,

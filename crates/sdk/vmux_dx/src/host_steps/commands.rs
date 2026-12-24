@@ -1,5 +1,6 @@
-use super::NativeReady;
 use super::NativeRunner;
+use super::NativeStep;
+use super::ReadyNativeStep;
 use crate::ExecutionSet;
 use crate::native::dependencies::Doctor;
 use crate::native::integration::IntegrationDispatcher;
@@ -46,16 +47,14 @@ impl bevy_app::Plugin for CommandsPlugin {
     }
 }
 
-fn run_verify_ios(steps: NativeReady<VerifyIosStep>, mut runner: NativeRunner) {
-    for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
+fn run_verify_ios(
+    steps: Query<(&VerifyIosStep, NativeStep), ReadyNativeStep>,
+    mut runner: NativeRunner,
+) {
+    for (step, target) in &steps {
         let signed = step.0;
         if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
+            &target,
             "Verify iOS bundle",
             move |checkout, env, _, _, _| IosVerifier(Native::new(checkout, env)).verify(signed),
         ) {
@@ -64,104 +63,74 @@ fn run_verify_ios(steps: NativeReady<VerifyIosStep>, mut runner: NativeRunner) {
     }
 }
 
-fn run_css(steps: NativeReady<CssStep>, mut runner: NativeRunner) {
-    for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
-        if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
-            "Build stylesheet",
-            |checkout, env, _, _, _| NativeWeb(Native::new(checkout, env)).css(),
-        ) {
+fn run_css(steps: Query<NativeStep, (With<CssStep>, ReadyNativeStep)>, mut runner: NativeRunner) {
+    for target in &steps {
+        if runner.spawn(&target, "Build stylesheet", |checkout, env, _, _, _| {
+            NativeWeb(Native::new(checkout, env)).css()
+        }) {
             break;
         }
     }
 }
 
-fn run_flatten_web(steps: NativeReady<FlattenWebStep>, mut runner: NativeRunner) {
-    for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
-        if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
-            "Publish web artifact",
-            |checkout, env, _, _, _| NativeWeb(Native::new(checkout, env)).flatten_web(),
-        ) {
+fn run_flatten_web(
+    steps: Query<NativeStep, (With<FlattenWebStep>, ReadyNativeStep)>,
+    mut runner: NativeRunner,
+) {
+    for target in &steps {
+        if runner.spawn(&target, "Publish web artifact", |checkout, env, _, _, _| {
+            NativeWeb(Native::new(checkout, env)).flatten_web()
+        }) {
             break;
         }
     }
 }
 
-fn run_simulator(steps: NativeReady<SimulatorStep>, mut runner: NativeRunner) {
-    for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
-        if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
-            "Prepare simulator",
-            |checkout, env, _, _, _| super::simulator::Simulator::new(checkout, env).prepare(),
-        ) {
+fn run_simulator(
+    steps: Query<NativeStep, (With<SimulatorStep>, ReadyNativeStep)>,
+    mut runner: NativeRunner,
+) {
+    for target in &steps {
+        if runner.spawn(&target, "Prepare simulator", |checkout, env, _, _, _| {
+            super::simulator::Simulator::new(checkout, env).prepare()
+        }) {
             break;
         }
     }
 }
 
-fn run_doctor(steps: NativeReady<DoctorStep>, mut runner: NativeRunner) {
-    for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
-        if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
-            "Inspect tools",
-            |checkout, env, _, _, _| Doctor(Native::new(checkout, env)).run(),
-        ) {
+fn run_doctor(
+    steps: Query<NativeStep, (With<DoctorStep>, ReadyNativeStep)>,
+    mut runner: NativeRunner,
+) {
+    for target in &steps {
+        if runner.spawn(&target, "Inspect tools", |checkout, env, _, _, _| {
+            Doctor(Native::new(checkout, env)).run()
+        }) {
             break;
         }
     }
 }
 
-fn run_ci_scope(steps: NativeReady<ScopeStep>, mut runner: NativeRunner) {
-    for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
+fn run_ci_scope(steps: Query<(&ScopeStep, NativeStep), ReadyNativeStep>, mut runner: NativeRunner) {
+    for (step, target) in &steps {
+        let args = step.0.clone();
+        if runner.spawn(&target, "Select CI scope", move |checkout, _, _, _, _| {
+            crate::ci_scope::Scope::new(checkout.root.clone())?.run(&args)
+        }) {
+            break;
+        }
+    }
+}
+
+fn run_ci_native(
+    steps: Query<(&NativeInputsStep, NativeStep), ReadyNativeStep>,
+    mut runner: NativeRunner,
+) {
+    for (step, target) in &steps {
         let args = step.0.clone();
         if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
-            "Select CI scope",
-            move |checkout, _, _, _, _| {
-                crate::ci_scope::Scope::new(checkout.root.clone())?.run(&args)
-            },
-        ) {
-            break;
-        }
-    }
-}
-
-fn run_ci_native(steps: NativeReady<NativeInputsStep>, mut runner: NativeRunner) {
-    for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
-        let args = step.0.clone();
-        if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
+            &target,
             "Classify native CI inputs",
             move |checkout, _, _, _, _| {
                 #[cfg(feature = "ci-syntax")]
@@ -180,103 +149,75 @@ fn run_ci_native(steps: NativeReady<NativeInputsStep>, mut runner: NativeRunner)
     }
 }
 
-fn run_example(steps: NativeReady<ExampleStep>, mut runner: NativeRunner) {
-    for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
+fn run_example(
+    steps: Query<(&ExampleStep, NativeStep), ReadyNativeStep>,
+    mut runner: NativeRunner,
+) {
+    for (step, target) in &steps {
         let step = step.clone();
-        if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
-            "Run example",
-            move |checkout, env, _, _, _| {
-                let catalog = crate::example::Catalog::load(&checkout.root)?;
-                if step.list || step.name.is_none() {
-                    print!("{catalog}");
-                    return Ok(());
-                }
-                let query = step.name.as_deref().unwrap_or_default();
-                let entry = catalog.resolve(query)?;
-                let plan =
-                    crate::example::LaunchPlan::from_entry(entry, step.headless, &step.forward);
-                plan.execute(checkout, env)
-            },
-        ) {
+        if runner.spawn(&target, "Run example", move |checkout, env, _, _, _| {
+            let catalog = crate::example::Catalog::load(&checkout.root)?;
+            if step.list || step.name.is_none() {
+                print!("{catalog}");
+                return Ok(());
+            }
+            let query = step.name.as_deref().unwrap_or_default();
+            let entry = catalog.resolve(query)?;
+            let plan = crate::example::LaunchPlan::from_entry(entry, step.headless, &step.forward);
+            plan.execute(checkout, env)
+        }) {
             break;
         }
     }
 }
 
-fn run_serve(steps: NativeReady<ServeStep>, mut runner: NativeRunner) {
-    for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
+fn run_serve(steps: Query<(&ServeStep, NativeStep), ReadyNativeStep>, mut runner: NativeRunner) {
+    for (step, target) in &steps {
         let step = step.clone();
-        if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
-            "Serve app",
-            move |checkout, env, _, _, _| {
-                let platform = step
-                    .platform
-                    .as_deref()
-                    .map(crate::serve::ServePlatform::parse)
-                    .transpose()?;
-                let plan = crate::serve::ServePlan::resolve(
-                    &checkout.root,
-                    platform,
-                    step.release,
-                    &step.forward,
-                )?;
-                plan.execute(checkout, env)
-            },
-        ) {
+        if runner.spawn(&target, "Serve app", move |checkout, env, _, _, _| {
+            let platform = step
+                .platform
+                .as_deref()
+                .map(crate::serve::ServePlatform::parse)
+                .transpose()?;
+            let plan = crate::serve::ServePlan::resolve(
+                &checkout.root,
+                platform,
+                step.release,
+                &step.forward,
+            )?;
+            plan.execute(checkout, env)
+        }) {
             break;
         }
     }
 }
 
-fn run_bundle(steps: NativeReady<BundleStep>, mut runner: NativeRunner) {
-    for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
+fn run_bundle(steps: Query<(&BundleStep, NativeStep), ReadyNativeStep>, mut runner: NativeRunner) {
+    for (step, target) in &steps {
         let step = step.clone();
-        if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
-            "Bundle app",
-            move |checkout, env, _, _, _| {
-                let platform = step
-                    .platform
-                    .as_deref()
-                    .map(crate::bundle::BundlePlatform::parse)
-                    .transpose()?;
-                let plan =
-                    crate::bundle::BundlePlan::resolve(&checkout.root, platform, !step.debug)?;
-                plan.execute(checkout, env)
-            },
-        ) {
+        if runner.spawn(&target, "Bundle app", move |checkout, env, _, _, _| {
+            let platform = step
+                .platform
+                .as_deref()
+                .map(crate::bundle::BundlePlatform::parse)
+                .transpose()?;
+            let plan = crate::bundle::BundlePlan::resolve(&checkout.root, platform, !step.debug)?;
+            plan.execute(checkout, env)
+        }) {
             break;
         }
     }
 }
 
-fn run_sdk_consumer(steps: NativeReady<ConsumerStep>, mut runner: NativeRunner) {
-    for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
+fn run_sdk_consumer(
+    steps: Query<(&ConsumerStep, NativeStep), ReadyNativeStep>,
+    mut runner: NativeRunner,
+) {
+    for (step, target) in &steps {
         let args = step.0.clone();
         if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
+            &target,
             "Validate public SDK",
             move |checkout, env, _, _, _| {
                 crate::consumer::Consumer::new(
@@ -292,17 +233,15 @@ fn run_sdk_consumer(steps: NativeReady<ConsumerStep>, mut runner: NativeRunner) 
     }
 }
 
-fn run_internal(steps: NativeReady<InternalStep>, mut runner: NativeRunner) {
-    for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
+fn run_internal(
+    steps: Query<(&InternalStep, NativeStep), ReadyNativeStep>,
+    mut runner: NativeRunner,
+) {
+    for (step, target) in &steps {
         let task = step.task.clone();
         let args = step.arguments.clone();
         if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
+            &target,
             "Run external integration",
             move |checkout, env, _, _, _| {
                 IntegrationDispatcher(Native::new(checkout, env)).run(&task, &args)

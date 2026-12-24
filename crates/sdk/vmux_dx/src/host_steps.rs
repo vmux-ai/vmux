@@ -3,6 +3,7 @@ use std::thread;
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::{QueryData, QueryFilter};
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::OperationState;
 use vmux_ecs::cli::CliResult;
@@ -13,7 +14,7 @@ use crate::execution::Failure;
 use crate::repository::Checkout;
 use crate::steps::{ConfiguredToolPath, ProducedArtifacts};
 use crate::{
-    Assigned, Attempt, Completion, Inputs, Lease, Mailbox, NativeSubmitted, Result, Running,
+    Assigned, Attempt, Completion, InputRow, Lease, Mailbox, NativeSubmitted, Result, Running,
     Settings,
 };
 
@@ -29,38 +30,34 @@ impl bevy_app::Plugin for HostStepsPlugin {
     }
 }
 
-pub(crate) type NativeReady<'w, 's, W> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static W,
-        Option<&'static ChildOf>,
-        &'static Attempt,
-        &'static debug::Captured,
-        &'static Checkout,
-        &'static Settings,
-    ),
-    (With<Running>, Without<NativeSubmitted>, Without<Assigned>),
->;
+#[derive(QueryData)]
+pub(crate) struct NativeStep {
+    pub(crate) entity: Entity,
+    pub(crate) parent: Option<&'static ChildOf>,
+    pub(crate) attempt: &'static Attempt,
+    pub(crate) captured: &'static debug::Captured,
+    pub(crate) checkout: &'static Checkout,
+    pub(crate) settings: &'static Settings,
+}
+
+#[derive(QueryFilter)]
+pub(crate) struct ReadyNativeStep {
+    _running: With<Running>,
+    _unsubmitted: Without<NativeSubmitted>,
+    _unassigned: Without<Assigned>,
+}
 
 #[derive(SystemParam)]
 pub(crate) struct NativeRunner<'w, 's> {
-    operations: Inputs<'w, 's>,
+    operations: Query<'w, 's, InputRow, Without<CliResult>>,
     mailbox: Res<'w, Mailbox>,
     commands: Commands<'w, 's>,
 }
 
 impl NativeRunner<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn spawn<F>(
         &mut self,
-        entity: Entity,
-        parent: Option<&ChildOf>,
-        attempt: &Attempt,
-        captured: &debug::Captured,
-        checkout: &Checkout,
-        settings: &Settings,
+        step: &NativeStepItem<'_, '_>,
         name: &'static str,
         execute: F,
     ) -> bool
@@ -75,6 +72,12 @@ impl NativeRunner<'_, '_> {
             + Send
             + 'static,
     {
+        let entity = step.entity;
+        let parent = step.parent;
+        let attempt = step.attempt;
+        let captured = step.captured;
+        let checkout = step.checkout;
+        let settings = step.settings;
         if parent.is_none_or(|parent| parent.parent() != captured.root)
             || attempt.0 != captured.attempt
         {

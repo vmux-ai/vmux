@@ -7,7 +7,9 @@ use bevy_ecs::prelude::*;
 use serde_json::Value;
 use vmux_ecs::cli::CliInvocation;
 
-use super::super::{Completed, Context, EnvText, Io, LatestRead, Reads, Root, Sequence};
+use super::super::{
+    Completed, Context, EnvText, Io, LatestRead, ReadFilter, ReadRow, Root, Sequence,
+};
 use super::{FactsSlot, Inputs, ListedSlot, PrintSlot, SourceStep};
 use crate::Settings;
 use crate::ci::io::fs::{Bytes, CapturedSources, Print, Publish, ReadFile, SourceFacts, Written};
@@ -28,13 +30,13 @@ impl bevy_app::Plugin for PlanPlugin {
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct Results<'w, 's> {
-    facts_slot_captured_sources: Reads<'w, 's, CapturedSources, FactsSlot>,
-    workspace_manifest_slot_bytes: Reads<'w, 's, Bytes, WorkspaceManifestSlot>,
-    configuration_slot_written: Reads<'w, 's, Written, ConfigurationSlot>,
-    print_slot_written: Reads<'w, 's, Written, PrintSlot>,
-    listed_slot_captured: Reads<'w, 's, Captured, ListedSlot>,
-    metadata_slot_captured: Reads<'w, 's, Captured, MetadataSlot>,
-    compiler_slot_captured: Reads<'w, 's, Captured, CompilerSlot>,
+    facts_slot_captured_sources: Query<'w, 's, ReadRow<CapturedSources>, ReadFilter<FactsSlot>>,
+    workspace_manifest_slot_bytes: Query<'w, 's, ReadRow<Bytes>, ReadFilter<WorkspaceManifestSlot>>,
+    configuration_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<ConfigurationSlot>>,
+    print_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<PrintSlot>>,
+    listed_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<ListedSlot>>,
+    metadata_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<MetadataSlot>>,
+    compiler_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<CompilerSlot>>,
 }
 
 #[derive(Component, Default, Clone, Copy, PartialEq, Eq)]
@@ -58,7 +60,21 @@ struct WorkspaceManifestSlot;
 #[derive(Component)]
 struct ConfigurationSlot;
 
-fn inputs_start(mut requests: InputsStartRequests<'_, '_>, mut io: Io) {
+fn inputs_start(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static CliInvocation,
+            &'static Context,
+            &'static Settings,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Inputs>, Without<Completed>),
+    >,
+    mut io: Io,
+) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
         if !(invocation.command == "dx.ci.cache-inputs") {
             continue;
@@ -157,7 +173,21 @@ fn inputs_start(mut requests: InputsStartRequests<'_, '_>, mut io: Io) {
         ));
     }
 }
-fn inputs_capture(mut requests: InputsCaptureRequests<'_, '_>, mut io: Io, results: Results) {
+fn inputs_capture(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Inputs,
+            &'static mut InputPhase,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Completed>),
+    >,
+    mut io: Io,
+    results: Results,
+) {
     for (entity, inputs, mut phase, mut sequence) in &mut requests {
         if *phase != InputPhase::Probes {
             continue;
@@ -217,7 +247,22 @@ fn inputs_capture(mut requests: InputsCaptureRequests<'_, '_>, mut io: Io, resul
     }
 }
 
-fn inputs_encode(mut requests: InputsEncodeRequests<'_, '_>, mut io: Io, results: Results) {
+fn inputs_encode(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Inputs,
+            &'static Settings,
+            &'static mut InputPhase,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Completed>),
+    >,
+    mut io: Io,
+    results: Results,
+) {
     for (entity, inputs, settings, mut phase, mut sequence) in &mut requests {
         if *phase != InputPhase::Facts {
             continue;
@@ -297,7 +342,16 @@ fn inputs_encode(mut requests: InputsEncodeRequests<'_, '_>, mut io: Io, results
         *phase = InputPhase::Publish;
     }
 }
-fn inputs_finish(mut requests: InputsFinishRequests<'_, '_>, mut io: Io, results: Results) {
+fn inputs_finish(
+    mut requests: Query<
+        '_,
+        '_,
+        (Entity, &'static mut InputPhase),
+        (With<Root>, With<Inputs>, Without<Completed>),
+    >,
+    mut io: Io,
+    results: Results,
+) {
     for (entity, mut phase) in &mut requests {
         if *phase == InputPhase::Publish
             && LatestRead::from((&results.configuration_slot_written, entity))
@@ -312,48 +366,6 @@ fn inputs_finish(mut requests: InputsFinishRequests<'_, '_>, mut io: Io, results
         }
     }
 }
-
-type InputsStartRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CliInvocation,
-        &'static Context,
-        &'static Settings,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Inputs>, Without<Completed>),
->;
-type InputsCaptureRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Inputs,
-        &'static mut InputPhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Completed>),
->;
-type InputsEncodeRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Inputs,
-        &'static Settings,
-        &'static mut InputPhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Completed>),
->;
-type InputsFinishRequests<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static mut InputPhase),
-    (With<Root>, With<Inputs>, Without<Completed>),
->;
 
 #[derive(Clone, Copy)]
 pub(super) struct ArtifactPlan<'a> {

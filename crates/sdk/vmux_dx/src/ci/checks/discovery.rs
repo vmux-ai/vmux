@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use vmux_ecs::Order;
 use vmux_ecs::cli::CliInvocation;
 
-use super::super::{Completed, Context, Io, LatestRead, Reads, Root, Sequence};
+use super::super::{Completed, Context, Io, LatestRead, ReadFilter, ReadRow, Root, Sequence};
 use super::reuse::JobsSlot;
 use super::{Candidate, CandidateOwner, CheckStep, Checks, Evidence, Phase, Profile, ProfileOwner};
 use crate::Settings;
@@ -29,8 +29,8 @@ impl bevy_app::Plugin for DiscoveryPlugin {
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct Results<'w, 's> {
-    tree_slot_captured: Reads<'w, 's, Captured, TreeSlot>,
-    runs_slot_probed_capture: Reads<'w, 's, ProbedCapture, RunsSlot>,
+    tree_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<TreeSlot>>,
+    runs_slot_probed_capture: Query<'w, 's, ReadRow<ProbedCapture>, ReadFilter<RunsSlot>>,
 }
 
 #[derive(Component)]
@@ -39,7 +39,21 @@ struct TreeSlot;
 #[derive(Component)]
 struct RunsSlot;
 
-fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
+fn start(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static CliInvocation,
+            &'static Context,
+            &'static Settings,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Checks>, Without<Completed>),
+    >,
+    mut io: Io,
+) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
         if !(invocation.command == "dx.ci.checks-plan") {
             continue;
@@ -87,8 +101,22 @@ fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
     }
 }
 fn fingerprint(
-    mut roots: FingerprintRoots<'_, '_>,
-    mut profiles: FingerprintProfiles<'_, '_>,
+    mut roots: Query<
+        '_,
+        '_,
+        (Entity, &'static Checks, &'static mut Phase),
+        (With<Root>, Without<Completed>),
+    >,
+    mut profiles: Query<
+        '_,
+        '_,
+        (
+            &'static Profile,
+            &'static ProfileOwner,
+            &'static mut Evidence,
+        ),
+        Without<crate::ci::io::Owner>,
+    >,
     mut io: Io,
     results: Results,
 ) {
@@ -180,7 +208,22 @@ fn fingerprint(
         *phase = Phase::Runs;
     }
 }
-fn list_runs(mut roots: ListRunsRoots<'_, '_>, mut io: Io) {
+fn list_runs(
+    mut roots: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Checks,
+            &'static Context,
+            &'static Settings,
+            &'static mut Phase,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Completed>),
+    >,
+    mut io: Io,
+) {
     for (entity, checks, context, settings, mut phase, mut sequence) in &mut roots {
         if *phase != Phase::Runs {
             continue;
@@ -205,8 +248,20 @@ fn list_runs(mut roots: ListRunsRoots<'_, '_>, mut io: Io) {
     }
 }
 fn next_run(
-    mut roots: NextRunRoots<'_, '_>,
-    runs: NextRunRuns<'_, '_>,
+    mut roots: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static mut Checks,
+            &'static Context,
+            &'static Settings,
+            &'static mut Phase,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Completed>),
+    >,
+    runs: Query<'_, '_, (&'static Candidate, &'static CandidateOwner, &'static Order)>,
     mut io: Io,
     results: Results,
 ) {
@@ -298,59 +353,6 @@ fn next_run(
         *phase = Phase::Jobs;
     }
 }
-
-type StartRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CliInvocation,
-        &'static Context,
-        &'static Settings,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Checks>, Without<Completed>),
->;
-type FingerprintRoots<'w, 's> =
-    Query<'w, 's, (Entity, &'static Checks, &'static mut Phase), (With<Root>, Without<Completed>)>;
-type FingerprintProfiles<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static Profile,
-        &'static ProfileOwner,
-        &'static mut Evidence,
-    ),
-    Without<crate::ci::io::Owner>,
->;
-type ListRunsRoots<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Checks,
-        &'static Context,
-        &'static Settings,
-        &'static mut Phase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Completed>),
->;
-type NextRunRoots<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut Checks,
-        &'static Context,
-        &'static Settings,
-        &'static mut Phase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Completed>),
->;
-type NextRunRuns<'w, 's> =
-    Query<'w, 's, (&'static Candidate, &'static CandidateOwner, &'static Order)>;
 
 #[derive(Clone, Copy)]
 struct UrlSegment<'a>(&'a str);

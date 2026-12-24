@@ -5,8 +5,8 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationState, Ready};
 
 use super::{
-    Aborting, Backup, DecideStep, Drained, Failed, Io, Moves, Owner, Purpose, PurposeKind, Replies,
-    Request, State, Writer,
+    Aborting, Backup, DecideStep, Drained, Failed, Io, Move, MoveRow, Owner, Purpose, PurposeKind,
+    Received, Request, State, Writer,
 };
 use crate::debug::jobs::{Flight, FlightPending};
 use crate::execution::Failure;
@@ -26,7 +26,11 @@ impl bevy_app::Plugin for StepsPlugin {
     }
 }
 
-fn adopt(done: Replies<Done>, moves: Moves, mut io: Writer) {
+fn adopt(
+    done: Query<(Entity, &Owner, &Purpose, &Done), With<Received>>,
+    moves: Query<MoveRow, With<Move>>,
+    mut io: Writer,
+) {
     for (receipt, _, purpose, _) in &done {
         let (target, state) = match purpose {
             Purpose {
@@ -68,8 +72,8 @@ fn adopt(done: Replies<Done>, moves: Moves, mut io: Writer) {
 }
 
 fn inspect(
-    metadata: Replies<PathMetadata>,
-    moves: Moves,
+    metadata: Query<(Entity, &Owner, &Purpose, &PathMetadata), With<Received>>,
+    moves: Query<MoveRow, With<Move>>,
     requests: Query<&Request>,
     aborting: Query<(), With<Aborting>>,
     mut io: Writer,
@@ -168,8 +172,8 @@ fn inspect(
 
 struct NextMove(Option<Entity>);
 
-impl From<(&Moves<'_, '_>, Entity, bool)> for NextMove {
-    fn from((moves, root, rollback): (&Moves<'_, '_>, Entity, bool)) -> Self {
+impl From<(&Query<'_, '_, MoveRow, With<Move>>, Entity, bool)> for NextMove {
+    fn from((moves, root, rollback): (&Query<'_, '_, MoveRow, With<Move>>, Entity, bool)) -> Self {
         let mut candidate = None;
         let mut candidate_order = None;
         for item in moves {
@@ -202,15 +206,9 @@ impl From<(&Moves<'_, '_>, Entity, bool)> for NextMove {
     }
 }
 
-type Rollbacks<'w, 's> =
-    Query<'w, 's, (Entity, &'static Request), (Without<Drained>, With<Aborting>)>;
-
-type Advancing<'w, 's> =
-    Query<'w, 's, (Entity, &'static Request), (Without<Drained>, Without<Aborting>)>;
-
 fn rollback(
-    requests: Rollbacks,
-    moves: Moves,
+    requests: Query<(Entity, &Request), (Without<Drained>, With<Aborting>)>,
+    moves: Query<MoveRow, With<Move>>,
     io_rows: Query<(Entity, &Owner, &OperationState), With<Io>>,
     flights: Query<(&Owner, &Flight)>,
     wake: Res<JobWake>,
@@ -315,8 +313,8 @@ fn rollback(
 }
 
 fn advance(
-    requests: Advancing,
-    moves: Moves,
+    requests: Query<(Entity, &Request), (Without<Drained>, Without<Aborting>)>,
+    moves: Query<MoveRow, With<Move>>,
     io_rows: Query<(Entity, &Owner, &OperationState), With<Io>>,
     flights: Query<(&Owner, &Flight)>,
     wake: Res<JobWake>,

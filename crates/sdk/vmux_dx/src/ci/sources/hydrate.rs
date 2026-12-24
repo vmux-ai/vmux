@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use vmux_ecs::cli::CliInvocation;
 
 use super::super::{
-    Completed, Context, EnvText, Io, LatestRead, PendingRead, Reads, Root, Sequence,
+    Completed, Context, EnvText, Io, LatestRead, PendingRead, ReadFilter, ReadRow, Root, Sequence,
 };
 use super::{FactsSlot, ListedSlot, Snapshot, SourceStep, SourceTimestamp};
 use crate::Settings;
@@ -38,11 +38,11 @@ impl bevy_app::Plugin for HydratePlugin {
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct Results<'w, 's> {
-    timestamps: Reads<'w, 's, Written, TimestampSlot>,
-    facts_slot_captured_sources: Reads<'w, 's, CapturedSources, FactsSlot>,
-    snapshot_slot_optional_bytes: Reads<'w, 's, OptionalBytes, SnapshotSlot>,
-    receipt_slot_written: Reads<'w, 's, Written, ReceiptSlot>,
-    listed_slot_captured: Reads<'w, 's, Captured, ListedSlot>,
+    timestamps: Query<'w, 's, ReadRow<Written>, ReadFilter<TimestampSlot>>,
+    facts_slot_captured_sources: Query<'w, 's, ReadRow<CapturedSources>, ReadFilter<FactsSlot>>,
+    snapshot_slot_optional_bytes: Query<'w, 's, ReadRow<OptionalBytes>, ReadFilter<SnapshotSlot>>,
+    receipt_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<ReceiptSlot>>,
+    listed_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<ListedSlot>>,
 }
 
 #[derive(Clone, Copy)]
@@ -81,7 +81,21 @@ struct SnapshotSlot;
 struct TimestampSlot;
 #[derive(Component)]
 struct ReceiptSlot;
-fn restore_start(mut requests: RestoreStartRequests<'_, '_>, mut io: Io) {
+fn restore_start(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static CliInvocation,
+            &'static Context,
+            &'static Settings,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Restore>, Without<Completed>),
+    >,
+    mut io: Io,
+) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
         if !(invocation.command == "dx.ci.cache-restore") {
             continue;
@@ -148,7 +162,21 @@ fn restore_start(mut requests: RestoreStartRequests<'_, '_>, mut io: Io) {
         ));
     }
 }
-fn restore_capture(mut requests: RestoreCaptureRequests<'_, '_>, mut io: Io, results: Results) {
+fn restore_capture(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Restore,
+            &'static mut RestorePhase,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Completed>),
+    >,
+    mut io: Io,
+    results: Results,
+) {
     for (entity, restore, mut phase, mut sequence) in &mut requests {
         if *phase != RestorePhase::Listed {
             continue;
@@ -208,7 +236,21 @@ impl TryFrom<(&[u8], &Context, &str, &str)> for Receipt {
 }
 #[derive(Component)]
 struct RestoredSnapshot(Snapshot);
-fn restore_apply(mut requests: RestoreApplyRequests<'_, '_>, mut io: Io, results: Results) {
+fn restore_apply(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Restore,
+            &'static mut RestorePhase,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Completed>),
+    >,
+    mut io: Io,
+    results: Results,
+) {
     for (entity, restore, mut phase, mut sequence) in &mut requests {
         if *phase != RestorePhase::Facts {
             continue;
@@ -307,7 +349,22 @@ fn restore_apply(mut requests: RestoreApplyRequests<'_, '_>, mut io: Io, results
         *phase = RestorePhase::Applying;
     }
 }
-fn restore_record(mut requests: RestoreRecordRequests<'_, '_>, mut io: Io, results: Results) {
+fn restore_record(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Restore,
+            &'static RestoredSnapshot,
+            &'static mut RestorePhase,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Completed>),
+    >,
+    mut io: Io,
+    results: Results,
+) {
     for (entity, restore, restored, mut phase, mut sequence) in &mut requests {
         if *phase != RestorePhase::Applying {
             continue;
@@ -361,7 +418,16 @@ fn restore_record(mut requests: RestoreRecordRequests<'_, '_>, mut io: Io, resul
         }
     }
 }
-fn restore_finish(mut requests: RestoreFinishRequests<'_, '_>, mut io: Io, results: Results) {
+fn restore_finish(
+    mut requests: Query<
+        '_,
+        '_,
+        (Entity, &'static mut RestorePhase),
+        (With<Root>, With<Restore>, Without<Completed>),
+    >,
+    mut io: Io,
+    results: Results,
+) {
     for (entity, mut phase) in &mut requests {
         if *phase == RestorePhase::Recording
             && LatestRead::from((&results.receipt_slot_written, entity))
@@ -373,56 +439,3 @@ fn restore_finish(mut requests: RestoreFinishRequests<'_, '_>, mut io: Io, resul
         }
     }
 }
-
-type RestoreStartRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CliInvocation,
-        &'static Context,
-        &'static Settings,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Restore>, Without<Completed>),
->;
-type RestoreCaptureRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Restore,
-        &'static mut RestorePhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Completed>),
->;
-type RestoreApplyRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Restore,
-        &'static mut RestorePhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Completed>),
->;
-type RestoreRecordRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Restore,
-        &'static RestoredSnapshot,
-        &'static mut RestorePhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Completed>),
->;
-type RestoreFinishRequests<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static mut RestorePhase),
-    (With<Root>, With<Restore>, Without<Completed>),
->;

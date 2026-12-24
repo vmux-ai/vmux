@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationState};
 
 use super::publish::PublishPhase;
-use super::queries::{Canceling, Facts, Initializing, Scope};
+use super::queries::{Facts, Scope};
 use super::requests::{
     Acquire, AcquirePhase, Bundle, BundlePhase, Capacity, CapacityPhase, Clear, ClearPhase,
     Compile, CompilePhase, IdentityPhase, IdentityRequest, Inheritance, Invoke, InvokePhase, Run,
@@ -62,7 +62,10 @@ fn accept<T: Component + Clone>(
         .insert(request.request.clone());
 }
 
-fn initialize(requests: Initializing, mut commands: Commands) {
+fn initialize(
+    requests: Query<(Entity, &super::Captured), (With<Request>, Without<Root>)>,
+    mut commands: Commands,
+) {
     for (entity, captured) in &requests {
         commands
             .entity(entity)
@@ -70,21 +73,17 @@ fn initialize(requests: Initializing, mut commands: Commands) {
     }
 }
 
-type Acquisitions<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Acquire,
-        &'static Checkout,
-        &'static mut AcquirePhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Io>, Without<Complete>, Without<Failed>),
->;
-
 fn acquire(
-    mut requests: Acquisitions,
+    mut requests: Query<
+        (
+            Entity,
+            &Acquire,
+            &Checkout,
+            &mut AcquirePhase,
+            &mut Sequence,
+        ),
+        (With<Root>, Without<Io>, Without<Complete>, Without<Failed>),
+    >,
     inheritance: Res<Inheritance>,
     facts: Facts,
     locks: Query<(Entity, &AcquiredLock, &ChildOf)>,
@@ -140,21 +139,22 @@ fn acquire(
     }
 }
 
-type Tools<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Tool,
-        &'static Checkout,
-        &'static Settings,
-        &'static mut ToolPhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Io>, Without<Complete>, Without<Failed>),
->;
-
-fn tool(mut requests: Tools, facts: Facts, mut io: IoWriter, wake: Res<JobWake>) {
+fn tool(
+    mut requests: Query<
+        (
+            Entity,
+            &Tool,
+            &Checkout,
+            &Settings,
+            &mut ToolPhase,
+            &mut Sequence,
+        ),
+        (With<Root>, Without<Io>, Without<Complete>, Without<Failed>),
+    >,
+    facts: Facts,
+    mut io: IoWriter,
+    wake: Res<JobWake>,
+) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         let previous = *phase;
         match *phase {
@@ -201,7 +201,7 @@ fn tool(mut requests: Tools, facts: Facts, mut io: IoWriter, wake: Res<JobWake>)
 }
 
 fn cancel(
-    requests: Canceling,
+    requests: Query<(Entity, &Root, &Owner, Option<&Failed>), (With<Request>, Without<Complete>)>,
     roots: Query<&OperationState, Without<Io>>,
     owners: Query<&Failed, With<Request>>,
     scope: Scope,
@@ -235,30 +235,29 @@ fn cancel(
     }
 }
 
-fn wake(changes: WakeChanges, wake: Res<JobWake>) {
+fn wake(
+    changes: Query<
+        Entity,
+        Or<(
+            Changed<CapacityPhase>,
+            Changed<IdentityPhase>,
+            Changed<ClearPhase>,
+            Changed<SignPhase>,
+            Changed<BundlePhase>,
+            Changed<PublishPhase>,
+            Changed<RunPhase>,
+            Changed<StopPhase>,
+            Changed<CompilePhase>,
+            Changed<SnapshotPhase>,
+            Changed<InvokePhase>,
+            Changed<SignaturePhase>,
+            Added<Complete>,
+            Added<Failed>,
+        )>,
+    >,
+    wake: Res<JobWake>,
+) {
     if !changes.is_empty() {
         wake.0.wake_by_ref();
     }
 }
-
-type WakeChanges<'w, 's> = Query<
-    'w,
-    's,
-    Entity,
-    Or<(
-        Changed<CapacityPhase>,
-        Changed<IdentityPhase>,
-        Changed<ClearPhase>,
-        Changed<SignPhase>,
-        Changed<BundlePhase>,
-        Changed<PublishPhase>,
-        Changed<RunPhase>,
-        Changed<StopPhase>,
-        Changed<CompilePhase>,
-        Changed<SnapshotPhase>,
-        Changed<InvokePhase>,
-        Changed<SignaturePhase>,
-        Added<Complete>,
-        Added<Failed>,
-    )>,
->;
