@@ -1,4 +1,4 @@
-use super::{Arguments, Completed, Context, Io, Root, Sequence, Stage};
+use super::{Completed, Context, EnvText, ForwardArgs, Io, LatestRead, Root, Sequence, Stage};
 use crate::Settings;
 use crate::ci::io::fs::{Print, Written};
 use crate::ci::io::process::{Captured, CapturedText};
@@ -97,7 +97,7 @@ fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
         if !(invocation.command == "dx.ci.cache-prune") {
             continue;
         }
-        let apply = match Arguments::values(invocation) {
+        let apply = match ForwardArgs::from(invocation).0 {
             [] => false,
             [value] if value == "--apply" => true,
             _ => {
@@ -105,8 +105,8 @@ fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
                 continue;
             }
         };
-        let repository = match Arguments::text(&settings.0, "GITHUB_REPOSITORY") {
-            Ok(value) => value,
+        let repository = match EnvText::try_from((&settings.0, "GITHUB_REPOSITORY")) {
+            Ok(value) => value.0,
             Err(error) => {
                 io.fail(entity, error);
                 continue;
@@ -171,7 +171,7 @@ fn verify_closed(
     mut io: Io,
 ) {
     for (entity, retention) in &requests {
-        let Some(output) = results.get(entity) else {
+        let Some(output) = LatestRead::from((&results, entity)).0 else {
             continue;
         };
         let pull: serde_json::Value = match CapturedText::try_from(output)
@@ -201,7 +201,7 @@ fn collect(
 ) {
     for (entity, context, settings, mut retention, mut sequence) in &mut requests {
         if retention.page > 0 {
-            let Some(output) = results.get(entity) else {
+            let Some(output) = LatestRead::from((&results, entity)).0 else {
                 continue;
             };
             let value: serde_json::Value = match CapturedText::try_from(output)
@@ -341,7 +341,7 @@ fn delete(
             continue;
         }
         if let Some(current) = retention.current {
-            let Some(output) = results.get(entity) else {
+            let Some(output) = LatestRead::from((&results, entity)).0 else {
                 continue;
             };
             if let Err(error) = CapturedText::try_from(output) {
@@ -386,7 +386,7 @@ fn finish(
     mut io: Io,
 ) {
     for (entity, retention) in &requests {
-        if prints.get(entity).is_none() || retention.current.is_some() {
+        if LatestRead::from((&prints, entity)).0.is_none() || retention.current.is_some() {
             continue;
         }
         if retention.apply && candidates.iter().any(|(_, owner, _)| owner.0 == entity) {

@@ -1,5 +1,5 @@
 use super::sources::Configuration;
-use super::{Arguments, Completed, Context, Io, Root, Sequence, Stage};
+use super::{Completed, Context, ForwardArgs, Io, LatestRead, Root, Sequence, Stage};
 use crate::ci::io::cache::{RestoreFiles, StageFiles};
 use crate::ci::io::fs::{
     Bytes, CapturedSources, DirectoryFact, DirectoryProbe, ReadFile, SourceFacts, Written,
@@ -111,7 +111,7 @@ fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
             "dx.ci.cache-unstage" => true,
             _ => continue,
         };
-        let [partition] = Arguments::values(invocation) else {
+        let [partition] = ForwardArgs::from(invocation).0 else {
             io.fail(entity, "Cache transfer requires one partition");
             continue;
         };
@@ -156,7 +156,7 @@ fn load(
         if transfer.configuration.is_some() {
             continue;
         }
-        let Some(bytes) = configurations.get(entity) else {
+        let Some(bytes) = LatestRead::from((&configurations, entity)).0 else {
             continue;
         };
         let configuration: Configuration = match serde_json::from_slice(&bytes.0) {
@@ -214,7 +214,7 @@ fn probe(
         let Some(configuration) = &transfer.configuration else {
             continue;
         };
-        let Some(directory) = directories.get(entity) else {
+        let Some(directory) = LatestRead::from((&directories, entity)).0 else {
             continue;
         };
         match directory.0 {
@@ -245,7 +245,7 @@ fn transfer(
     mut io: Io,
 ) {
     for (entity, context, transfer, mut sequence) in &mut requests {
-        let Some(facts) = facts.get(entity) else {
+        let Some(facts) = LatestRead::from((&facts, entity)).0 else {
             continue;
         };
         let files = match TransferFiles::try_from((transfer, facts)) {
@@ -292,7 +292,7 @@ fn finish(
     mut io: Io,
 ) {
     for entity in &requests {
-        if writes.get(entity).is_some() {
+        if LatestRead::from((&writes, entity)).0.is_some() {
             io.commands.entity(entity).insert(Completed(Ok(0)));
         }
     }

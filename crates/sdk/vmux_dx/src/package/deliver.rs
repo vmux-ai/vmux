@@ -26,7 +26,7 @@ use crate::Lease;
 use crate::Settings;
 use crate::cli_package::jobs::CreateTemporary;
 use crate::cli_package::jobs::Directory as TemporaryDirectory;
-use crate::debug::jobs::{Flight, PendingFlight};
+use crate::debug::jobs::{Flight, FlightPending};
 use crate::execution::Failure;
 use crate::publication;
 use crate::repository::Checkout;
@@ -219,7 +219,7 @@ fn cleanup_keychain(
         };
         if flights
             .iter()
-            .any(|(witness, flight)| witness.owner == entity && (flight).pending())
+            .any(|(witness, flight)| witness.owner == entity && FlightPending::from(flight).0)
         {
             continue;
         };

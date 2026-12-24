@@ -17,7 +17,6 @@ use crate::Started;
 use crate::cli_package;
 use crate::execution::Failure;
 use crate::package;
-use crate::platform::{DxPlatform, Host};
 use crate::publication;
 use crate::routing::AutoBuild;
 use crate::routing::Planned;
@@ -83,8 +82,14 @@ impl Drains<'_, '_> {
             .iter()
             .any(|(_, started)| started.context == context)
             || self.packages.pending(context)
-            || self.standalone.pending(context)
-            || self.publications.pending(context)
+            || self
+                .standalone
+                .iter()
+                .any(|witness| witness.context == context)
+            || self
+                .publications
+                .iter()
+                .any(|request| request.context == context)
     }
 
     fn pending_other(&self, context: Entity, excluding: Entity) -> bool {
@@ -92,8 +97,14 @@ impl Drains<'_, '_> {
             .iter()
             .any(|(entity, started)| entity != excluding && started.context == context)
             || self.packages.pending(context)
-            || self.standalone.pending(context)
-            || self.publications.pending(context)
+            || self
+                .standalone
+                .iter()
+                .any(|witness| witness.context == context)
+            || self
+                .publications
+                .iter()
+                .any(|request| request.context == context)
     }
 }
 
@@ -106,7 +117,7 @@ fn cancel(
     if signals.is_none() {
         return;
     }
-    let Some(signal) = Host::signal_pending() else {
+    let Some(signal) = crate::platform::SignalPending::from(()).0 else {
         return;
     };
     for (entity, mut state) in &mut operations {
@@ -119,47 +130,33 @@ fn cancel(
     }
 }
 
-#[derive(SystemParam)]
-struct Replies<'w, 's> {
-    commands: Commands<'w, 's>,
+struct FailStep {
+    root: Entity,
+    step: Entity,
+    code: u8,
+    diagnostic: String,
+    defer_exit: bool,
 }
 
-impl Replies<'_, '_> {
-    fn send(&mut self, entity: Entity, result: CliResult) {
-        self.commands.entity(entity).insert(result);
-    }
+impl Command for FailStep {
+    type Out = ();
 
-    fn fail_step(&mut self, root: Entity, step: Entity, error: &Failure, defer_exit: bool) {
-        self.commands
-            .entity(root)
-            .insert(tui::FailedDiagnostic(error.to_string()));
-        self.commands
-            .entity(step)
-            .remove::<Running>()
-            .insert((Completed, OperationState::Failed));
-        if defer_exit {
-            Host::terminate_all_children();
-            self.commands
-                .entity(root)
-                .insert(FailedExit(error.code() as u8));
-        } else {
-            self.send(root, CliResult(Ok(error.code() as u8)));
+    fn apply(self, world: &mut World) {
+        if let Ok(mut root) = world.get_entity_mut(self.root) {
+            root.insert(tui::FailedDiagnostic(self.diagnostic));
         }
-    }
-
-    fn request_auto_build(&mut self, root: Entity, step: Entity) {
-        self.commands.write_message(tui::Notice {
-            root: Some(root),
-            tone: tui::NoticeTone::Info,
-            text: "No up-to-date desktop build for this commit; building before launch".into(),
-        });
-        self.commands
-            .entity(step)
-            .insert(Name::new("Check existing artifact"));
-        self.commands
-            .entity(root)
-            .insert(AutoBuild)
-            .remove::<Planned>();
+        if let Ok(mut step) = world.get_entity_mut(self.step) {
+            step.remove::<Running>()
+                .insert((Completed, OperationState::Failed));
+        }
+        if self.defer_exit {
+            let _ = crate::platform::ChildrenTerminated::from(());
+            if let Ok(mut root) = world.get_entity_mut(self.root) {
+                root.insert(FailedExit(self.code));
+            }
+        } else if let Ok(mut root) = world.get_entity_mut(self.root) {
+            root.insert(CliResult(Ok(self.code)));
+        }
     }
 }
 
@@ -167,7 +164,7 @@ fn collect(
     mut completions: MessageReader<Completion>,
     steps: Completions,
     mut operations: Query<(&mut Settings, &mut OperationState), With<Accepted>>,
-    mut replies: Replies,
+    mut commands: Commands,
 ) {
     for completion in completions.read() {
         let Ok((parent, attempt, started)) = steps.get(completion.entity) else {
@@ -179,19 +176,17 @@ fn collect(
         if attempt.is_none_or(|attempt| attempt.0 != completion.attempt)
             || parent.is_none_or(|parent| parent.parent() != completion.context)
         {
-            replies.commands.entity(completion.entity).despawn();
+            commands.entity(completion.entity).despawn();
             if let Ok((_, mut state)) = operations.get_mut(completion.context) {
                 if *state == OperationState::Canceled {
-                    replies.send(
-                        completion.context,
-                        CliResult(Ok((128 + Host::signal_pending().unwrap_or(15)) as u8)),
-                    );
+                    commands.entity(completion.context).insert(CliResult(Ok((128
+                        + crate::platform::SignalPending::from(()).0.unwrap_or(15))
+                        as u8)));
                 } else {
                     *state = OperationState::Failed;
-                    replies.send(
-                        completion.context,
-                        CliResult(Err("Development step ownership changed".into())),
-                    );
+                    commands
+                        .entity(completion.context)
+                        .insert(CliResult(Err("Development step ownership changed".into())));
                 }
             }
             continue;
@@ -200,27 +195,23 @@ fn collect(
             continue;
         };
         if *state == OperationState::Canceled {
-            replies
-                .commands
+            commands
                 .entity(completion.entity)
                 .remove::<(Running, Lease)>()
                 .insert((Completed, OperationState::Canceled));
             continue;
         }
         if *state != OperationState::Running {
-            replies
-                .commands
+            commands
                 .entity(completion.entity)
                 .remove::<(Running, Lease)>()
                 .insert((Completed, OperationState::Failed));
-            replies.send(
-                completion.context,
-                CliResult(Err("Development operation is no longer running".into())),
-            );
+            commands.entity(completion.context).insert(CliResult(Err(
+                "Development operation is no longer running".into(),
+            )));
             continue;
         }
-        replies
-            .commands
+        commands
             .entity(completion.entity)
             .insert(Receipt(completion.result.clone()));
     }
@@ -261,65 +252,57 @@ fn apply(
     leases: Query<&Lease>,
     drains: Drains,
     mailbox: Res<Mailbox>,
-    mut replies: Replies,
+    mut commands: Commands,
 ) {
     for (entity, started, parent, attempt, receipt) in &receipts {
         let Ok((mut settings, mut state)) = operations.get_mut(started.context) else {
             continue;
         };
-        if parent.is_none_or(|parent| parent.parent() != started.context)
+        let root = started.context;
+        if parent.is_none_or(|parent| parent.parent() != root)
             || attempt.is_none_or(|attempt| attempt.0 != started.attempt)
         {
-            replies.commands.entity(entity).despawn();
+            commands.entity(entity).despawn();
             *state = OperationState::Failed;
-            replies.send(
-                started.context,
-                CliResult(Err("Development step ownership changed".into())),
-            );
+            commands
+                .entity(root)
+                .insert(CliResult(Err("Development step ownership changed".into())));
             continue;
         }
         if *state != OperationState::Running {
-            replies
-                .commands
+            commands
                 .entity(entity)
                 .remove::<(Running, Lease, Receipt)>()
                 .insert((Completed, state.clone()));
             continue;
         }
-        let parent = parent.unwrap();
         match &receipt.0 {
             Ok(()) => {
                 if let Ok(lease) = leases.get(entity) {
-                    replies
-                        .commands
-                        .entity(started.context)
-                        .insert(Lease(lease.0.clone()));
-                    replies.commands.entity(entity).remove::<Lease>();
+                    commands.entity(root).insert(Lease(lease.0.clone()));
+                    commands.entity(entity).remove::<Lease>();
                 }
                 if let Ok((executable, identity, artifacts, tool_path, missing)) =
                     outputs.get(entity)
                 {
                     if let Some(executable) = executable {
-                        replies
-                            .commands
-                            .entity(parent.parent())
+                        commands
+                            .entity(root)
                             .insert(executable.clone())
                             .remove::<Lease>();
                     }
                     if let Some(identity) = identity {
                         settings.0.set("APPLE_SIGNING_IDENTITY", &identity.0);
                     }
-                    if let Some(artifacts) = artifacts {
-                        for path in &artifacts.0 {
-                            replies.commands.spawn((
-                                Name::new(path.display().to_string()),
-                                Artifact(path.clone()),
-                                CreatedAt::now(),
-                                vmux_ecs::Ready,
-                                Completed,
-                                ChildOf(parent.parent()),
-                            ));
-                        }
+                    for path in artifacts.into_iter().flat_map(|items| &items.0) {
+                        commands.spawn((
+                            Name::new(path.display().to_string()),
+                            Artifact(path.clone()),
+                            CreatedAt::now(),
+                            vmux_ecs::Ready,
+                            Completed,
+                            ChildOf(root),
+                        ));
                     }
                     if let Some(tool_path) = tool_path {
                         settings.0.set(tool_path.key, &tool_path.path);
@@ -328,27 +311,42 @@ fn apply(
                         }
                     }
                     if missing {
-                        replies.request_auto_build(parent.parent(), entity);
+                        let text =
+                            "No up-to-date desktop build for this commit; building before launch"
+                                .into();
+                        commands.write_message(tui::Notice {
+                            root: Some(root),
+                            tone: tui::NoticeTone::Info,
+                            text,
+                        });
+                        commands
+                            .entity(entity)
+                            .insert(Name::new("Check existing artifact"));
+                        commands.entity(root).insert(AutoBuild).remove::<Planned>();
                         mailbox.wake.unpark();
                     }
                 }
-                replies
-                    .commands
+                commands
                     .entity(entity)
                     .remove::<Running>()
                     .insert((Completed, OperationState::Succeeded));
             }
             Err(error) => {
-                *state = if Host::signal_pending().is_some() {
+                *state = if crate::platform::SignalPending::from(()).0.is_some() {
                     OperationState::Canceled
                 } else {
                     OperationState::Failed
                 };
-                let defer_exit = drains.pending_other(parent.parent(), entity);
-                replies.fail_step(parent.parent(), entity, error, defer_exit);
+                commands.queue(FailStep {
+                    root,
+                    step: entity,
+                    code: error.code() as u8,
+                    diagnostic: error.to_string(),
+                    defer_exit: drains.pending_other(root, entity),
+                });
             }
         }
-        replies.commands.entity(entity).remove::<Receipt>();
+        commands.entity(entity).remove::<Receipt>();
     }
 }
 
@@ -363,7 +361,9 @@ fn retire(
             continue;
         };
         let result = if *state == OperationState::Canceled {
-            CliResult(Ok((128 + Host::signal_pending().unwrap_or(15)) as u8))
+            CliResult(Ok(
+                (128 + crate::platform::SignalPending::from(()).0.unwrap_or(15)) as u8,
+            ))
         } else {
             CliResult(Err(failure.0.to_string()))
         };

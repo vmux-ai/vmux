@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use serde_json::Value;
 use vmux_ecs::cli::CliInvocation;
 
-use super::super::{Arguments, Completed, Io, Reads, Root, Sequence};
+use super::super::{Completed, EnvText, Io, LatestRead, PendingRead, Reads, Root, Sequence};
 use super::{Phase, Plan, PlanStep, Plans};
 use crate::Settings;
 use crate::ci::io::fs::{Bytes, Location, ReadFile};
@@ -67,8 +67,8 @@ fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
         if !(invocation.command == "dx.ci.plan") {
             continue;
         }
-        let repository = match Arguments::text(&settings.0, "GITHUB_REPOSITORY") {
-            Ok(value) => value,
+        let repository = match EnvText::try_from((&settings.0, "GITHUB_REPOSITORY")) {
+            Ok(value) => value.0,
             Err(error) => {
                 io.fail(entity, error);
                 continue;
@@ -83,15 +83,15 @@ fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
             io.fail(entity, "Invalid CI repository");
             continue;
         }
-        let event = match Arguments::text(&settings.0, "GITHUB_EVENT_NAME") {
-            Ok(value) => value,
+        let event = match EnvText::try_from((&settings.0, "GITHUB_EVENT_NAME")) {
+            Ok(value) => value.0,
             Err(error) => {
                 io.fail(entity, error);
                 continue;
             }
         };
-        let checkout = match Arguments::text(&settings.0, "GITHUB_SHA") {
-            Ok(value) => value,
+        let checkout = match EnvText::try_from((&settings.0, "GITHUB_SHA")) {
+            Ok(value) => value.0,
             Err(error) => {
                 io.fail(entity, error);
                 continue;
@@ -114,8 +114,8 @@ fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
             presentation_only: false,
         };
         if event == "pull_request" {
-            let path = match Arguments::text(&settings.0, "GITHUB_EVENT_PATH") {
-                Ok(value) => std::path::PathBuf::from(value),
+            let path = match EnvText::try_from((&settings.0, "GITHUB_EVENT_PATH")) {
+                Ok(value) => std::path::PathBuf::from(value.0),
                 Err(error) => {
                     io.fail(entity, error);
                     continue;
@@ -152,7 +152,7 @@ fn event(mut plans: Plans, mut io: Io, results: Results) {
         if *phase != Phase::Event {
             continue;
         }
-        let Some(bytes) = results.event_slot_bytes.get(entity) else {
+        let Some(bytes) = LatestRead::from((&results.event_slot_bytes, entity)).0 else {
             continue;
         };
         let payload: Value = match serde_json::from_slice(&bytes.0) {
@@ -191,9 +191,8 @@ fn parents(mut plans: Plans, mut io: Io, results: Results) {
         if *phase != Phase::Parents {
             continue;
         }
-        let Some(result) = results
-            .parent_slot_captured
-            .get(entity)
+        let Some(result) = LatestRead::from((&results.parent_slot_captured, entity))
+            .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
@@ -242,9 +241,8 @@ fn tip(mut plans: Plans, mut io: Io, results: Results) {
         if *phase != Phase::Tip {
             continue;
         }
-        let Some(result) = results
-            .tip_slot_captured
-            .get(entity)
+        let Some(result) = LatestRead::from((&results.tip_slot_captured, entity))
+            .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
@@ -291,9 +289,8 @@ fn fetched(mut plans: Plans, mut io: Io, results: Results) {
         if *phase != Phase::Fetch {
             continue;
         }
-        let Some(result) = results
-            .fetch_slot_captured
-            .get(entity)
+        let Some(result) = LatestRead::from((&results.fetch_slot_captured, entity))
+            .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
@@ -349,15 +346,14 @@ fn ancestry(mut plans: Plans, mut io: Io, results: Results) {
         if *phase != Phase::Ancestry {
             continue;
         }
-        let Some(first) = results.ancestor_slot_captured.get(entity) else {
+        let Some(first) = LatestRead::from((&results.ancestor_slot_captured, entity)).0 else {
             continue;
         };
-        let Some(second) = results.descendant_slot_captured.get(entity) else {
+        let Some(second) = LatestRead::from((&results.descendant_slot_captured, entity)).0 else {
             continue;
         };
-        let Some(trees) = results
-            .base_tip_slot_captured
-            .get(entity)
+        let Some(trees) = LatestRead::from((&results.base_tip_slot_captured, entity))
+            .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
@@ -390,8 +386,10 @@ fn ancestry(mut plans: Plans, mut io: Io, results: Results) {
 fn probe(mut plans: Plans, mut io: Io, results: Results) {
     for (entity, context, settings, plan, phase, mut sequence) in &mut plans {
         if *phase != Phase::Merge
-            || results.merge_slot_captured.pending(entity)
-            || results.merge_slot_captured.get(entity).is_some()
+            || PendingRead::from((&results.merge_slot_captured, entity)).0
+            || LatestRead::from((&results.merge_slot_captured, entity))
+                .0
+                .is_some()
         {
             continue;
         }
@@ -443,10 +441,10 @@ fn merged(mut plans: Plans, mut io: Io, results: Results) {
             continue;
         }
         let (Some(tree), Some(actual), Some(base), Some(head)) = (
-            results.merge_slot_captured.get(entity),
-            results.tree_slot_captured.get(entity),
-            results.base_version_slot_captured.get(entity),
-            results.head_version_slot_captured.get(entity),
+            LatestRead::from((&results.merge_slot_captured, entity)).0,
+            LatestRead::from((&results.tree_slot_captured, entity)).0,
+            LatestRead::from((&results.base_version_slot_captured, entity)).0,
+            LatestRead::from((&results.head_version_slot_captured, entity)).0,
         ) else {
             continue;
         };

@@ -16,7 +16,6 @@ use super::state::PurposeKind;
 use super::state::Received;
 use crate::Settings;
 use crate::execution::Failure;
-use crate::platform::{DxPlatform, Host};
 use crate::repository::Checkout;
 use crate::storage_runtime::jobs::Capture;
 use crate::storage_runtime::jobs::ToolOutput;
@@ -92,10 +91,13 @@ fn prepare_cargo(
                 Some(PathBuf::from(path))
             } else if settings.0.get("CI") != Some(OsStr::new("true")) {
                 let home = PathBuf::from(settings.0.required("HOME")?);
-                Some(Host::cef_sdk_cache_dir(
-                    &home,
-                    settings.0.get("XDG_CACHE_HOME").map(Path::new),
-                ))
+                Some(
+                    crate::platform::CefSdkCacheDir::from((
+                        home.as_path(),
+                        settings.0.get("XDG_CACHE_HOME").map(Path::new),
+                    ))
+                    .0,
+                )
             } else {
                 None
             };

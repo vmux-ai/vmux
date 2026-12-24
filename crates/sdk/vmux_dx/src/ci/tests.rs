@@ -11,7 +11,7 @@ use bevy_ecs::prelude::*;
 use serde_json::Value;
 use vmux_ecs::cli::CliResult;
 
-use super::{Arguments, CiPlugin, Emission, Input};
+use super::{CiPlugin, CiRun, Emission, Input};
 use crate::environment::Environment;
 
 #[cfg(test)]
@@ -156,7 +156,7 @@ impl Fixture {
         }
         let entity = app
             .world_mut()
-            .spawn(Arguments::invocation(values).unwrap())
+            .spawn(CiRun::try_from(values).unwrap().0)
             .id();
         (app, entity)
     }

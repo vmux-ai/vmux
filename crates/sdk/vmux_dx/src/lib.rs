@@ -1,4 +1,4 @@
-pub use ci::CiPlugin;
+pub use ci::{CiPlugin, CiRun};
 #[cfg(feature = "development")]
 pub use manifest::ManifestPlugin;
 pub use project_config::{
@@ -89,7 +89,6 @@ mod platform;
 mod policy;
 #[cfg(feature = "development")]
 mod process_observation;
-#[allow(dead_code)]
 #[cfg(feature = "development")]
 mod product;
 pub mod project_config;
@@ -189,7 +188,16 @@ pub(crate) enum ExecutionSet {
 #[cfg(feature = "development")]
 impl bevy_app::Plugin for DxPlugin {
     fn build(&self, app: &mut App) {
-        Self::runtime(app);
+        if !app
+            .world()
+            .contains_resource::<vmux_job::blocking::BlockingRuntime>()
+        {
+            app.insert_resource(vmux_job::blocking::BlockingRuntime::new(
+                vmux_job::blocking::BlockingPool::new("vmux-dx-short", 1, 16),
+                vmux_job::blocking::BlockingPool::new("vmux-dx-long", 0, 0),
+                vmux_job::blocking::BlockingPool::new("vmux-dx-process", 1, 16),
+            ));
+        }
         app.add_plugins((
             (
                 FeaturePlugin::<Feature>::default(),
@@ -256,19 +264,6 @@ impl bevy_app::Plugin for DxPlugin {
 
 #[cfg(feature = "development")]
 impl DxPlugin {
-    fn runtime(app: &mut App) {
-        if !app
-            .world()
-            .contains_resource::<vmux_job::blocking::BlockingRuntime>()
-        {
-            app.insert_resource(vmux_job::blocking::BlockingRuntime::new(
-                vmux_job::blocking::BlockingPool::new("vmux-dx-short", 1, 16),
-                vmux_job::blocking::BlockingPool::new("vmux-dx-long", 0, 0),
-                vmux_job::blocking::BlockingPool::new("vmux-dx-process", 1, 16),
-            ));
-        }
-    }
-
     pub fn selected(arguments: impl Iterator<Item = OsString>) -> bool {
         workspace::Host::selected(arguments.collect())
     }

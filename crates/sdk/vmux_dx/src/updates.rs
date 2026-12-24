@@ -13,7 +13,6 @@ use vmux_ecs::{CreatedAt, Operation, OperationState};
 use crate::Result;
 use crate::environment::Environment;
 use crate::execution::Failure;
-use crate::platform::{DxPlatform, Host};
 use crate::signals::Signals;
 use installer::{Guard, Published, Verified};
 
@@ -95,7 +94,9 @@ impl AutoUpdateSession {
                 if let Err(error) = &result.0 {
                     eprintln!("CLI update unavailable: {error}");
                 }
-                return Host::signal_pending().map(|signal| (128 + signal) as u8);
+                return crate::platform::SignalPending::from(())
+                    .0
+                    .map(|signal| (128 + signal) as u8);
             }
             thread::park_timeout(Duration::from_millis(100));
         }
@@ -211,41 +212,41 @@ pub(crate) struct Installation {
     pub(crate) environment: Environment,
 }
 
-pub(crate) trait InstallationStatus {
-    fn standalone(&self) -> bool;
-
-    fn trusted(&self) -> bool;
+#[derive(Clone, Copy)]
+pub(crate) struct InstallationPolicy {
+    pub(crate) standalone: bool,
+    pub(crate) trusted: bool,
 }
 
-impl InstallationStatus for Installation {
-    fn standalone(&self) -> bool {
-        if !self.release_compatible {
-            return false;
-        }
-        if self.executable.parent().is_some_and(|parent| {
-            parent.join(".cargo-lock").exists() || parent.join(".fingerprint").is_dir()
-        }) {
-            return false;
-        }
-        for component in self.executable.components() {
-            let name = component.as_os_str();
-            if name == "target"
-                || name == ".vmux"
-                || name == ".build-tools"
-                || Path::new(name)
-                    .extension()
-                    .is_some_and(|extension| extension == "app")
-            {
-                return false;
+impl From<&Installation> for InstallationPolicy {
+    fn from(installation: &Installation) -> Self {
+        let mut standalone = installation.release_compatible
+            && !installation.executable.parent().is_some_and(|parent| {
+                parent.join(".cargo-lock").exists() || parent.join(".fingerprint").is_dir()
+            })
+            && installation
+                .executable
+                .file_name()
+                .is_some_and(|name| name == "vmux");
+        if standalone {
+            for component in installation.executable.components() {
+                let name = component.as_os_str();
+                if name == "target"
+                    || name == ".vmux"
+                    || name == ".build-tools"
+                    || Path::new(name)
+                        .extension()
+                        .is_some_and(|extension| extension == "app")
+                {
+                    standalone = false;
+                    break;
+                }
             }
         }
-        self.executable
-            .file_name()
-            .is_some_and(|name| name == "vmux")
-    }
-
-    fn trusted(&self) -> bool {
-        !self.key.trim().is_empty()
+        Self {
+            standalone,
+            trusted: !installation.key.trim().is_empty(),
+        }
     }
 }
 
@@ -261,17 +262,28 @@ pub(super) struct HandedOff(pub(super) u8);
 #[derive(Component)]
 pub(super) struct ActiveStep;
 
-impl ActiveStep {
-    pub(super) fn bundle<S: Component>(parent: Entity, step: S) -> impl Bundle {
-        (
-            ChildOf(parent),
-            Name::new("CLI update step"),
-            CreatedAt::now(),
-            OperationState::Running,
-            Attempt(0),
-            ActiveStep,
+#[derive(Bundle)]
+pub(super) struct ActiveStepBundle<S: Component> {
+    parent: ChildOf,
+    name: Name,
+    created: CreatedAt,
+    state: OperationState,
+    attempt: Attempt,
+    marker: ActiveStep,
+    step: S,
+}
+
+impl<S: Component> From<(Entity, S)> for ActiveStepBundle<S> {
+    fn from((parent, step): (Entity, S)) -> Self {
+        Self {
+            parent: ChildOf(parent),
+            name: Name::new("CLI update step"),
+            created: CreatedAt::now(),
+            state: OperationState::Running,
+            attempt: Attempt(0),
+            marker: ActiveStep,
             step,
-        )
+        }
     }
 }
 
@@ -506,7 +518,8 @@ fn accept(
                 continue;
             }
         };
-        if request.automatic && (!installation.standalone() || !installation.trusted()) {
+        let policy = InstallationPolicy::from(&installation);
+        if request.automatic && (!policy.standalone || !policy.trusted) {
             commands.entity(entity).insert(CliResult::default());
             continue;
         }
@@ -530,7 +543,10 @@ fn accept(
             CreatedAt::now(),
             installation,
         ));
-        commands.spawn(ActiveStep::bundle(entity, InspectStep(request.automatic)));
+        commands.spawn(ActiveStepBundle::from((
+            entity,
+            InspectStep(request.automatic),
+        )));
     }
 }
 

@@ -10,7 +10,6 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use crate::Result;
-use crate::platform::{DxPlatform, Host};
 #[cfg(feature = "development")]
 use crate::tui::progress_feed::ProgressFeed;
 
@@ -34,13 +33,13 @@ impl Execution {
 
     #[cfg(any(feature = "development", test))]
     pub fn run(&mut self) -> Result<()> {
-        Host::check_signal()?;
-        Host::configure_process_group(&mut self.command);
+        crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
+        let _ = crate::platform::ProcessGroupConfigured::from(&mut self.command);
         if !ProgressFeed::global().is_quiet() {
             let mut child = self.command.spawn()?;
-            let mut group = Host::track_signal_group(child.id());
+            let mut group = crate::platform::TrackedSignalGroup::from(child.id()).0;
             let status = group.wait(&mut child, false, &self.cancel);
-            Host::check_signal()?;
+            crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
             let status = status?;
             if !status.success() {
                 return Err(Failure::status(status).into());
@@ -52,7 +51,7 @@ impl Execution {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         let mut child = self.command.spawn()?;
-        let mut group = Host::track_signal_group(child.id());
+        let mut group = crate::platform::TrackedSignalGroup::from(child.id()).0;
         let tail = Arc::new(Mutex::new(VecDeque::<String>::with_capacity(120)));
         let stdout = child.stdout.take().ok_or("Missing command output")?;
         let stderr = child.stderr.take().ok_or("Missing command error output")?;
@@ -63,7 +62,7 @@ impl Execution {
         let status = group.wait(&mut child, true, &self.cancel);
         let _ = out_handle.join();
         let _ = err_handle.join();
-        Host::check_signal()?;
+        crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
         let status = status?;
         if !status.success() {
             if let Ok(lines) = tail.lock()
@@ -141,14 +140,14 @@ impl Execution {
     }
 
     pub fn output_any(&mut self, input: Option<&[u8]>) -> Result<Output> {
-        Host::check_signal()?;
-        Host::configure_process_group(&mut self.command);
+        crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
+        let _ = crate::platform::ProcessGroupConfigured::from(&mut self.command);
         self.command.stdout(Stdio::piped()).stderr(Stdio::piped());
         if input.is_some() {
             self.command.stdin(Stdio::piped());
         }
         let mut child = self.command.spawn()?;
-        let mut group = Host::track_signal_group(child.id());
+        let mut group = crate::platform::TrackedSignalGroup::from(child.id()).0;
         let stdout = child.stdout.take().ok_or("Missing command output")?;
         let stderr = child.stderr.take().ok_or("Missing command error output")?;
         let out = thread::spawn(move || Self::capture(stdout));
@@ -167,7 +166,7 @@ impl Execution {
             Some(handle) => handle.join().map_err(|_| "Command input writer panicked")?,
             None => Ok(()),
         };
-        Host::check_signal()?;
+        crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
         let status = status?;
         if status.success() {
             input?;
@@ -257,9 +256,11 @@ impl Failure {
 
     #[cfg(any(feature = "development", test))]
     pub(crate) fn status(status: ExitStatus) -> Self {
-        let code = status
-            .code()
-            .unwrap_or_else(|| 128 + Host::exit_status_signal(status).unwrap_or(1));
+        let code = status.code().unwrap_or_else(|| {
+            128 + crate::platform::ExitStatusSignal::from(status)
+                .0
+                .unwrap_or(1)
+        });
         Self {
             code,
             message: format!("Build command exited with {code}"),

@@ -7,7 +7,7 @@ use super::super::tailwind::NativeTailwind;
 use super::super::{Native, NativeCommand};
 use super::{BinaryInstaller, MAX_TOOL_TEXT_BYTES, ToolProbe};
 use crate::Result;
-use crate::platform::{DxPlatform, Host};
+use crate::platform::Host;
 use crate::temporary::Temporary;
 
 pub(crate) struct DioxusInstaller(pub(crate) Native);
@@ -77,7 +77,7 @@ impl DioxusBinary {
             installer.expose_tool(&destination)?;
             return Ok(());
         }
-        let asset = Host::dioxus_release_asset();
+        let asset = Host::DIOXUS_RELEASE_ASSET;
         let temporary = Temporary::create(&std::env::temp_dir(), "vmux-dioxus")?;
         let archive = temporary.path().join(asset);
         let checksums = temporary.path().join("checksums");
@@ -158,7 +158,7 @@ impl TailwindInstaller {
             installer.expose_tool(&destination)?;
             return Ok(());
         }
-        let platform = Host::tailwind_platform();
+        let platform = Host::TAILWIND_PLATFORM;
         let temporary = Temporary::create(&std::env::temp_dir(), "vmux-tailwind")?;
         let downloaded = temporary.path().join("tailwindcss");
         probe.download(

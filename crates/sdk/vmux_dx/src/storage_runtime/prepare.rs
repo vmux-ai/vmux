@@ -18,7 +18,6 @@ use super::queries::Receipts;
 use super::queries::Requests;
 use super::queries::StatusOutputs;
 use crate::execution::Failure;
-use crate::platform::{DxPlatform, Host};
 use crate::policy::GIB;
 use crate::storage_runtime::jobs::CanonicalPath;
 use crate::storage_runtime::jobs::Canonicalize;
@@ -278,7 +277,7 @@ fn cancel(
     mut commands: Commands,
 ) {
     for (entity, captured) in &requests {
-        let canceled = Host::signal_pending().is_some()
+        let canceled = crate::platform::SignalPending::from(()).0.is_some()
             || !parents
                 .get(entity)
                 .is_ok_and(|parent| parent.parent() == captured.root)
@@ -292,7 +291,7 @@ fn cancel(
             continue;
         }
         commands.entity(entity).insert(Failed(Failure::interrupted(
-            Host::signal_pending().unwrap_or(15),
+            crate::platform::SignalPending::from(()).0.unwrap_or(15),
         )));
         for (operation, root) in &operations {
             if root.0 == entity {

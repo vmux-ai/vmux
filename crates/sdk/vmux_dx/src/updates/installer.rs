@@ -9,11 +9,10 @@ use std::time::Duration;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use flate2::read::GzDecoder;
 
-use super::{Channel, Download, Installation, InstallationStatus, Manifest, Preferences};
+use super::{Channel, Download, Installation, InstallationPolicy, Manifest, Preferences};
 use crate::Result;
 use crate::execution::{Execution, Failure};
 use crate::fs_jobs::{OpenRead, RemoveDirAll, Rename};
-use crate::platform::{DxPlatform, Host};
 use crate::temporary::Temporary;
 
 const PREFERENCES_FILE: &str = "update.json";
@@ -24,7 +23,7 @@ impl TryFrom<(PathBuf, bool)> for InspectedInstall {
     type Error = Box<dyn std::error::Error + Send + Sync>;
 
     fn try_from((root, nonblocking): (PathBuf, bool)) -> Result<Self> {
-        Host::check_signal()?;
+        crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
         let Some(lease) = AcquiredUpdateLock::try_from((root.clone(), nonblocking))?.0 else {
             return Ok(Self(None));
         };
@@ -46,14 +45,16 @@ impl TryFrom<(PathBuf, bool)> for AcquiredUpdateLock {
             return Err("CLI update storage must not be a symlink".into());
         }
         fs::create_dir_all(&root)?;
-        Host::set_permissions_mode(&root, 0o700)?;
+        crate::platform::PermissionsModeSet::try_from((root.as_ref(), 0o700))
+            .map(|value| value.0)?;
         let path = root.join("update.lock");
         if fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_symlink()) {
             return Err("CLI update lock must not be a symlink".into());
         }
-        let file = Host::open_lock_nofollow(&path)?;
+        let file =
+            crate::platform::OpenedLockNofollow::try_from(path.as_ref()).map(|value| value.0)?;
         loop {
-            Host::check_signal()?;
+            crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
             match file.try_lock() {
                 Ok(()) => return Ok(Self(Some(Guard(file)))),
                 Err(TryLockError::WouldBlock) if nonblocking => return Ok(Self(None)),
@@ -79,7 +80,9 @@ impl TryFrom<PathBuf> for LoadedPreferences {
         if fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_symlink()) {
             return Err("CLI update preferences must not be a symlink".into());
         }
-        match Host::open_read_nofollow_nonblock(&path) {
+        match crate::platform::OpenedReadNofollowNonblock::try_from(path.as_ref())
+            .map(|value| value.0)
+        {
             Ok(file) => {
                 if !file.metadata()?.file_type().is_file() {
                     return Err("CLI update preferences must be a regular file".into());
@@ -105,7 +108,7 @@ impl TryFrom<(PathBuf, Preferences)> for SavedPreferences {
     type Error = Box<dyn std::error::Error + Send + Sync>;
 
     fn try_from((root, preferences): (PathBuf, Preferences)) -> Result<Self> {
-        Host::check_signal()?;
+        crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
         if !root.is_absolute() {
             return Err("CLI update storage must be an absolute path".into());
         }
@@ -113,7 +116,8 @@ impl TryFrom<(PathBuf, Preferences)> for SavedPreferences {
             return Err("CLI update storage must not be a symlink".into());
         }
         fs::create_dir_all(&root)?;
-        Host::set_permissions_mode(&root, 0o700)?;
+        crate::platform::PermissionsModeSet::try_from((root.as_ref(), 0o700))
+            .map(|value| value.0)?;
         let temporary = Temporary::create(&root, ".preferences")?;
         let source = temporary.path().join(PREFERENCES_FILE);
         let mut file = OpenOptions::new()
@@ -133,7 +137,7 @@ impl TryFrom<(Installation, Channel)> for CheckedReleaseManifest {
     type Error = Box<dyn std::error::Error + Send + Sync>;
 
     fn try_from((installation, channel): (Installation, Channel)) -> Result<Self> {
-        Host::check_signal()?;
+        crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
         let curl_bin = if cfg!(any(test, debug_assertions)) {
             installation
                 .environment
@@ -183,8 +187,8 @@ impl TryFrom<(Installation, String, Download)> for DownloadedRelease {
     fn try_from(
         (installation, version, download): (Installation, String, Download),
     ) -> Result<Self> {
-        Host::check_signal()?;
-        if !installation.trusted() {
+        crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
+        if !InstallationPolicy::from(&installation).trusted {
             return Err("This source-built CLI has no release verification key; use a signed standalone CLI release or rebuild with VMUX_UPDATE_PUBLIC_KEY".into());
         }
         let parent = installation
@@ -224,7 +228,7 @@ impl TryFrom<(Installation, String, Download)> for DownloadedRelease {
             ])
             .arg(&archive)
             .args(["--", &download.url]);
-        Host::apply_download_rlimits(&mut command);
+        let _ = crate::platform::DownloadRlimits::from(&mut command);
         Execution::new(command).run()?;
         let mut bytes = Vec::new();
         OpenRead::try_from(archive)?
@@ -242,7 +246,8 @@ impl TryFrom<(Installation, String, Download)> for DownloadedRelease {
         key.verify(&bytes, &signature, false)?;
         let path = temporary.path().join("vmux");
         ExtractedArchive::try_from((bytes, path.clone()))?;
-        Host::set_permissions_mode(&path, 0o755)?;
+        crate::platform::PermissionsModeSet::try_from((path.as_ref(), 0o755))
+            .map(|value| value.0)?;
         let mut probe = installation.environment.command(&path, temporary.path());
         probe.arg("--version").env("VMUX_CLI_UPDATE_HANDOFF", "1");
         let output = Execution::new(probe).output(None)?;
@@ -299,14 +304,14 @@ impl TryFrom<(Installation, Verified)> for PublishedRelease {
     type Error = Box<dyn std::error::Error + Send + Sync>;
 
     fn try_from((installation, verified): (Installation, Verified)) -> Result<Self> {
-        Host::check_signal()?;
+        crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
         if fs::symlink_metadata(&installation.executable)?.is_symlink() {
             return Err("CLI installation changed to a symlink during update".into());
         }
         let backup = verified.temporary.path().join("previous");
         fs::copy(&installation.executable, &backup)?;
         OpenRead::try_from(backup.clone())?.0.sync_all()?;
-        Host::check_signal()?;
+        crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
         fs::rename(&verified.path, &installation.executable)?;
         Ok(Self(Published {
             executable: installation.executable,
@@ -323,7 +328,7 @@ impl TryFrom<(Installation, Published)> for HandedOffRelease {
     type Error = Box<dyn std::error::Error + Send + Sync>;
 
     fn try_from((installation, published): (Installation, Published)) -> Result<Self> {
-        Host::check_signal()?;
+        crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
         let mut command = installation
             .environment
             .command(&installation.executable, &std::env::current_dir()?);

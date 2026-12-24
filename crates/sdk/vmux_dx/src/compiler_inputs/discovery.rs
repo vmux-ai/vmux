@@ -26,7 +26,7 @@ pub(super) fn discover(
             continue;
         }
         let name = structure.ident.to_string();
-        let Ok(proof) = harness(file, &name, &source) else {
+        let Ok(proof) = CompilerInputs::harness(file, &name, &source) else {
             continue;
         };
         let owner = format!("{}||impl:{name}", relative.display());

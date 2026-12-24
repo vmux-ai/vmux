@@ -1,31 +1,28 @@
 use std::ffi::OsString;
 
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::cli::CliInvocation;
 
-use super::Plans;
+use super::{PushRequest, PushStep};
 use crate::cargo;
 use crate::debug;
-use crate::platform::{DxPlatform, Host};
+use crate::platform::Host;
 use crate::project_config::DxProjectConfig;
 use crate::steps::{AutoTailwindStep, HelperStep, NativeToolsStep};
 
-#[derive(SystemParam)]
-pub(super) struct DesktopBundlePlans<'w, 's> {
-    pub(super) plans: Plans<'w, 's>,
+pub(super) struct PushDesktopDevPlan {
+    pub(super) entity: Entity,
+    pub(super) invocation: CliInvocation,
+    pub(super) config: DxProjectConfig,
+    pub(super) forwarded: Vec<OsString>,
 }
 
-impl DesktopBundlePlans<'_, '_> {
-    pub(super) fn desktop_bundle_dev(
-        &mut self,
-        entity: Entity,
-        invocation: &CliInvocation,
-        config: &DxProjectConfig,
-        forwarded: &mut Vec<OsString>,
-        tail: &mut crate::Tail,
-    ) {
-        let desktop = config.targets.desktop.as_ref();
+impl Command for PushDesktopDevPlan {
+    type Out = ();
+
+    fn apply(mut self, world: &mut World) {
+        let entity = self.entity;
+        let desktop = self.config.targets.desktop.as_ref();
         let helper_args = desktop.and_then(|d| {
             (!d.helpers.is_empty()).then(|| {
                 let mut args = vec![OsString::from("build")];
@@ -45,10 +42,12 @@ impl DesktopBundlePlans<'_, '_> {
             args
         });
         let (pkg, bin) = (
-            config.targets.desktop_package(&config.project.name),
-            config.targets.desktop_bin(&config.project.name),
+            self.config
+                .targets
+                .desktop_package(&self.config.project.name),
+            self.config.targets.desktop_bin(&self.config.project.name),
         );
-        let mut app_args = if Host::is_macos() {
+        let mut app_args = if Host::IS_MACOS {
             ["rustc", "-p", pkg, "--bin", bin]
                 .map(OsString::from)
                 .to_vec()
@@ -58,51 +57,48 @@ impl DesktopBundlePlans<'_, '_> {
         if desktop.is_some_and(|d| d.no_default_features_in_dev) {
             app_args.push("--no-default-features".into());
         }
-        if let Some(features) = vmux_ecs::cli::CliArgOsValue::from((invocation, "features")).0 {
+        if let Some(features) = vmux_ecs::cli::CliArgOsValue::from((&self.invocation, "features")).0
+        {
             app_args.extend(["--features".into(), features.to_owned()]);
         } else if let Some(default_features) = desktop.and_then(|d| d.dev_features.as_deref()) {
             app_args.extend(["--features".into(), OsString::from(default_features)]);
         }
-        app_args.append(forwarded);
-        if Host::is_macos() && desktop.is_some_and(|d| d.macos_headerpad) {
+        app_args.append(&mut self.forwarded);
+        if Host::IS_MACOS && desktop.is_some_and(|d| d.macos_headerpad) {
             app_args.extend(["--", "-C", "link-arg=-Wl,-headerpad,1000"].map(OsString::from));
         }
-        let p = &mut self.plans;
-        p.step(entity, tail, "Prepare native tools", NativeToolsStep);
+        PushStep::from((entity, "Prepare native tools", NativeToolsStep)).apply(world);
         let tailwind = AutoTailwindStep {
             platform: "desktop".into(),
             minify: false,
         };
-        p.step(entity, tail, "Build Tailwind stylesheet", tailwind);
+        PushStep::from((entity, "Build Tailwind stylesheet", tailwind)).apply(world);
         let identity = debug::IdentityRequest { print: false };
-        p.request(entity, tail, "Prepare signing identity", identity);
-        if config
+        PushRequest::from((entity, "Prepare signing identity", identity)).apply(world);
+        let has_cef = self
+            .config
             .packaging
             .as_ref()
             .and_then(|pkg| pkg.cef.as_ref())
-            .is_some()
-        {
-            p.step(entity, tail, "Prepare CEF helper", HelperStep);
+            .is_some();
+        if has_cef {
+            PushStep::from((entity, "Prepare CEF helper", HelperStep)).apply(world);
         }
-        p.request(entity, tail, "Invalidate old artifact", debug::Clear);
+        PushRequest::from((entity, "Invalidate old artifact", debug::Clear)).apply(world);
         for (label, arguments) in [
             ("Build helper binaries", helper_args),
             ("Build service daemon", service_args),
             ("Build desktop app", Some(app_args)),
         ] {
             if let Some(arguments) = arguments {
-                p.request(entity, tail, label, cargo::Run { arguments });
+                PushRequest::from((entity, label, cargo::Run { arguments })).apply(world);
             }
         }
-        if Host::is_macos() {
-            p.request(entity, tail, "Sign debug binaries", debug::Sign);
-            p.request(entity, tail, "Bundle debug app", debug::Bundle);
+        if Host::IS_MACOS {
+            PushRequest::from((entity, "Sign debug binaries", debug::Sign)).apply(world);
+            PushRequest::from((entity, "Bundle debug app", debug::Bundle)).apply(world);
         }
-        p.request(
-            entity,
-            tail,
-            "Verify and publish debug artifact",
-            debug::Publish,
-        );
+        PushRequest::from((entity, "Verify and publish debug artifact", debug::Publish))
+            .apply(world);
     }
 }

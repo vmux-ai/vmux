@@ -8,7 +8,7 @@ use super::{
     AdvanceRequests, AdvanceResults, Compiling, Complete, DecideStep, Failed, Guard, Io, Owner,
     Phase, Scope,
 };
-use crate::debug::jobs::PendingFlight;
+use crate::debug::jobs::FlightPending;
 use crate::execution::Failure;
 use crate::storage_runtime::jobs::{Capture, Inspect};
 use crate::tooling::jobs::{Acquire, CreateDirectory, Handoff, Lock, SourceKey};
@@ -344,7 +344,7 @@ fn handoff(
                 if scope
                     .flights
                     .iter()
-                    .any(|(owner, flight)| owner.0 == entity && (flight).pending())
+                    .any(|(owner, flight)| owner.0 == entity && FlightPending::from(flight).0)
                 {
                     continue;
                 }

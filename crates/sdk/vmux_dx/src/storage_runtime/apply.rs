@@ -29,7 +29,7 @@ use super::queries::ReleaseRequests;
 use super::queries::Requests;
 use super::queries::Retention;
 use super::queries::WakeRequests;
-use crate::debug::jobs::{Flight, PendingFlight};
+use crate::debug::jobs::{Flight, FlightPending};
 use crate::execution::Failure;
 use crate::storage_runtime::jobs::Inspect;
 use crate::storage_runtime::jobs::Io;
@@ -298,7 +298,7 @@ fn release(
         }
         if flights
             .iter()
-            .any(|(root, flight)| root.0 == entity && (flight).pending())
+            .any(|(root, flight)| root.0 == entity && FlightPending::from(flight).0)
         {
             continue;
         }

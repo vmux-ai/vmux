@@ -11,7 +11,7 @@ use super::dependencies::{CargoEnvironment, ToolProbe};
 use super::{Native, NativeCargo, NativeCommand};
 use crate::Result;
 use crate::fs_jobs::{CreateDir, CreateDirAll, ReadMetadata, ReadSymlinkMetadata, Rename};
-use crate::platform::{DxPlatform, Host};
+use crate::platform::Host;
 use crate::project_config::DxProjectConfig;
 use crate::target_lock::TargetLock;
 use crate::temporary::Temporary;
@@ -57,7 +57,7 @@ impl CefManifest {
 
     pub(crate) fn validate(&self, framework: &Path) -> Result<()> {
         let binary = framework.join("Chromium Embedded Framework");
-        if !Host::is_executable(&ReadMetadata::try_from(binary.clone())?.0) {
+        if !crate::platform::ExecutableFile::from(&ReadMetadata::try_from(binary.clone())?.0).0 {
             return Err("CEF framework binary is not executable".into());
         }
         let version = self.value("cef_version")?;
@@ -98,7 +98,7 @@ pub(crate) struct CefInstaller(pub(crate) Native);
 impl CefInstaller {
     pub(crate) fn install(&self) -> Result<()> {
         let destination = CefManifest(self.0.clone()).framework()?;
-        if Host::is_macos() {
+        if Host::IS_MACOS {
             MacosCefInstaller(self.0.clone()).install(&destination)
         } else {
             ExportCefInstaller(self.0.clone()).install(&destination)
@@ -110,7 +110,7 @@ struct MacosCefInstaller(Native);
 
 impl MacosCefInstaller {
     fn install(&self, destination: &Path) -> Result<()> {
-        if !Host::is_macos_arm64() {
+        if !Host::IS_MACOS_ARM64 {
             return Err("Custom CEF is published only for macOS ARM64".into());
         }
         let manifest = CefManifest(self.0.clone());
@@ -236,7 +236,7 @@ impl CefHelper {
         let xdg_cache = self.0.env_get("XDG_CACHE_HOME").map(PathBuf::from);
         let cache = PathBuf::from(self.0.get(
             "VMUX_CEF_HELPER_CACHE",
-            Host::cef_helper_cache_dir(&home, xdg_cache.as_deref()),
+            crate::platform::CefHelperCacheDir::from((home.as_path(), xdg_cache.as_deref())).0,
         ));
         CreateDirAll::try_from(cache.clone())?;
         let _lock = TargetLock::acquire(&self.0.checkout.root, &cache)?;
@@ -263,7 +263,7 @@ impl CefHelper {
             let built = crate::repository::CheckoutDirectory::from((&self.0.checkout, "debug"))
                 .0
                 .join(&cef.helper_bin);
-            if !Host::is_executable(&ReadMetadata::try_from(built.clone())?.0) {
+            if !crate::platform::ExecutableFile::from(&ReadMetadata::try_from(built.clone())?.0).0 {
                 return Err("CEF helper build produced no executable".into());
             }
             let temporary = cached.with_extension("tmp");
@@ -272,7 +272,8 @@ impl CefHelper {
         }
         let temporary = installed.with_extension("tmp");
         command.copy(&cached, &temporary)?;
-        Host::set_permissions_mode(&temporary, 0o755)?;
+        crate::platform::PermissionsModeSet::try_from((temporary.as_ref(), 0o755))
+            .map(|value| value.0)?;
         Rename::try_from((temporary, installed.clone()))?;
         AtomicFile::write(&stamp, format!("{fingerprint}\n").as_bytes())?;
         Ok(())

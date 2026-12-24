@@ -15,8 +15,8 @@ use crate::{Completed, Step};
 use super::progress_feed::ProgressFeed;
 
 use super::{
-    FailedDiagnostic, HeaderShown, Hud, HudSession, LiveOutput, LockWaitTiming, PresentSet,
-    RunningSteps, SessionCandidates, StepTiming, TerminalControl,
+    FailedDiagnostic, HeaderShown, Hud, HudSession, LockWaitTiming, PresentSet, RunningSteps,
+    SessionCandidates, StepTiming, TerminalIo,
 };
 
 const LOCK_WAIT_THRESHOLD: Duration = Duration::from_millis(150);
@@ -99,7 +99,7 @@ fn track_locks(
     mut sessions: Query<(Entity, &mut HudSession)>,
     mode: Res<TerminalMode>,
     mut hud: ResMut<Hud>,
-    mut output: LiveOutput,
+    mut output: TerminalIo,
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
@@ -169,7 +169,7 @@ fn track_bootstrap(
     mut sessions: Query<(Entity, &mut HudSession)>,
     mode: Res<TerminalMode>,
     mut hud: ResMut<Hud>,
-    mut output: LiveOutput,
+    mut output: TerminalIo,
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
@@ -232,14 +232,13 @@ impl StepCounter<'_, '_> {
 struct StepHud<'w> {
     mode: Res<'w, TerminalMode>,
     hud: ResMut<'w, Hud>,
-    output: LiveOutput<'w>,
-    terminal: TerminalControl<'w>,
+    output: TerminalIo<'w>,
 }
 
 impl StepHud<'_> {
     fn deactivate_live(&mut self) {
         if self.hud.live_session_active {
-            self.terminal.deactivate();
+            self.output.deactivate();
             self.hud.live_session_active = false;
             self.hud.expanded = false;
         }
@@ -279,7 +278,7 @@ fn track_steps(
                     total,
                     name.as_str(),
                 );
-                display.output.write_block(&banner);
+                display.output.write_stderr(&banner);
                 display.hud.active_step = Some(entity);
                 display.hud.active_passthrough = true;
             } else {
@@ -314,7 +313,7 @@ fn track_steps(
                 display.deactivate_live();
                 let line = crate::tui_render::ProgressRenderer(*display.mode)
                     .step_fail_line(name.as_str(), elapsed);
-                display.output.write_block(&line);
+                display.output.write_stderr(&line);
             }
         }
     }

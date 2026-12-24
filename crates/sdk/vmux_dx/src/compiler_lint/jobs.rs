@@ -8,7 +8,6 @@ use vmux_job::CancelToken;
 
 use crate::debug::jobs::{Guard, Payload};
 use crate::execution::Failure;
-use crate::platform::{DxPlatform, Host};
 
 #[derive(Component, Clone)]
 #[component(immutable)]
@@ -97,7 +96,7 @@ impl TryFrom<(Read, CancelToken, Arc<Guard>)> for Payload<Vec<u8>> {
         }
         let mut options = fs::OpenOptions::new();
         options.read(true);
-        Host::apply_nonblock(&mut options);
+        let _ = crate::platform::Nonblock::from(&mut options);
         let file = options
             .open(job.0)
             .map_err(|error| Failure::message(error.to_string()))?;

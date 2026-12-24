@@ -1,7 +1,6 @@
 use crate::Settings;
 use crate::ci::io::fs::Print;
 use crate::environment::Environment;
-use crate::platform::{DxPlatform, Host};
 use crate::signals::Signals;
 use bevy_app::{App, PreStartup, Update};
 use bevy_ecs::prelude::*;
@@ -56,19 +55,37 @@ impl bevy_app::Plugin for CiPlugin {
             );
     }
 }
-impl CiPlugin {
-    pub fn invocation(arguments: Vec<OsString>) -> crate::Result<CliInvocation> {
-        Arguments::invocation(arguments)
-    }
-    pub fn run(invocation: CliInvocation) -> crate::Result<u8> {
-        CiRun(invocation).execute()
+pub struct CiRun(pub CliInvocation);
+
+impl TryFrom<Vec<OsString>> for CiRun {
+    type Error = Box<dyn std::error::Error + Send + Sync>;
+
+    fn try_from(mut arguments: Vec<OsString>) -> crate::Result<Self> {
+        if arguments.is_empty() {
+            return Err("Usage: vmux-ci <operation> [arguments]".into());
+        }
+        let name = arguments
+            .remove(0)
+            .into_string()
+            .map_err(|_| "CI operation must be UTF-8")?;
+        if name.starts_with('-')
+            || !name
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte == b'-')
+        {
+            return Err("Invalid CI operation".into());
+        }
+        let mut values = BTreeMap::new();
+        values.insert("forward".into(), arguments);
+        Ok(Self(CliInvocation {
+            command: format!("dx.ci.{name}"),
+            arguments: values,
+        }))
     }
 }
 
-struct CiRun(CliInvocation);
-
 impl CiRun {
-    fn execute(self) -> crate::Result<u8> {
+    pub fn execute(self) -> crate::Result<u8> {
         let mut app = App::new();
         let wake = Arc::new(CliWake::current());
         app.insert_resource(Signals::install()?)
@@ -116,26 +133,42 @@ struct Completed(Result<u8, String>);
 #[cfg(test)]
 #[derive(Component)]
 struct Emission(Vec<u8>);
-#[derive(SystemParam)]
-struct Reads<'w, 's, T: Component, S: Component> {
-    captures: ReadsCaptures<'w, 's, T, S>,
-}
-impl<T: Component, S: Component> Reads<'_, '_, T, S> {
-    fn pending(&self, root: Entity) -> bool {
-        for (owner, parent, _, state, data) in &self.captures {
+type Reads<'w, 's, T, S> = Query<
+    'w,
+    's,
+    (
+        &'static Owner,
+        &'static ChildOf,
+        &'static Order,
+        &'static OperationState,
+        Option<&'static T>,
+    ),
+    (With<S>, Without<Root>),
+>;
+
+struct PendingRead(bool);
+
+impl<T: Component, S: Component> From<(&Reads<'_, '_, T, S>, Entity)> for PendingRead {
+    fn from((captures, root): (&Reads<'_, '_, T, S>, Entity)) -> Self {
+        for (owner, parent, _, state, data) in captures {
             if owner.0 == root
                 && (parent.parent() != root
                     || *state != OperationState::Succeeded
                     || data.is_none())
             {
-                return true;
+                return Self(true);
             }
         }
-        false
+        Self(false)
     }
-    fn get(&self, root: Entity) -> Option<&T> {
+}
+
+struct LatestRead<'a, T>(Option<&'a T>);
+
+impl<'a, T: Component, S: Component> From<(&'a Reads<'_, '_, T, S>, Entity)> for LatestRead<'a, T> {
+    fn from((captures, root): (&'a Reads<'_, '_, T, S>, Entity)) -> Self {
         let mut latest = None;
-        for (owner, parent, order, state, data) in &self.captures {
+        for (owner, parent, order, state, data) in captures {
             if owner.0 != root {
                 continue;
             }
@@ -146,11 +179,13 @@ impl<T: Component, S: Component> Reads<'_, '_, T, S> {
                 latest = Some((order.0, parent, state, data));
             }
         }
-        let (_, parent, state, data) = latest?;
+        let Some((_, parent, state, data)) = latest else {
+            return Self(None);
+        };
         if parent.parent() != root || *state != OperationState::Succeeded {
-            return None;
+            return Self(None);
         }
-        data
+        Self(data)
     }
 }
 #[derive(SystemParam)]
@@ -196,43 +231,31 @@ impl Io<'_, '_> {
             .insert(Completed(Err(error.into())));
     }
 }
-struct Arguments;
-impl Arguments {
-    fn invocation(mut arguments: Vec<OsString>) -> crate::Result<CliInvocation> {
-        if arguments.is_empty() {
-            return Err("Usage: vmux-ci <operation> [arguments]".into());
-        }
-        let name = arguments
-            .remove(0)
-            .into_string()
-            .map_err(|_| "CI operation must be UTF-8")?;
-        if name.starts_with('-')
-            || !name
-                .bytes()
-                .all(|byte| byte.is_ascii_lowercase() || byte == b'-')
-        {
-            return Err("Invalid CI operation".into());
-        }
-        let mut values = BTreeMap::new();
-        values.insert("forward".into(), arguments);
-        Ok(CliInvocation {
-            command: format!("dx.ci.{name}"),
-            arguments: values,
-        })
+struct ForwardArgs<'a>(&'a [OsString]);
+
+impl<'a> From<&'a CliInvocation> for ForwardArgs<'a> {
+    fn from(invocation: &'a CliInvocation) -> Self {
+        Self(
+            invocation
+                .arguments
+                .get("forward")
+                .map(Vec::as_slice)
+                .unwrap_or_default(),
+        )
     }
-    fn values(invocation: &CliInvocation) -> &[OsString] {
-        invocation
-            .arguments
-            .get("forward")
-            .map(Vec::as_slice)
-            .unwrap_or_default()
-    }
-    fn text(environment: &Environment, key: &str) -> Result<String, String> {
+}
+
+struct EnvText(String);
+
+impl TryFrom<(&Environment, &str)> for EnvText {
+    type Error = String;
+
+    fn try_from((environment, key): (&Environment, &str)) -> Result<Self, String> {
         environment
             .get(key)
             .and_then(OsStr::to_str)
             .filter(|value| !value.is_empty())
-            .map(str::to_string)
+            .map(|value| Self(value.to_string()))
             .ok_or_else(|| format!("Missing {key}"))
     }
 }
@@ -286,7 +309,8 @@ fn admit(invocations: AdmitInvocations<'_, '_>, input: Res<Input>, mut commands:
 }
 fn cancel(roots: CancelRoots<'_, '_>, children: CancelChildren<'_, '_>, mut commands: Commands) {
     for (root, state, complete) in &roots {
-        let canceled = *state == OperationState::Canceled || Host::signal_pending().is_some();
+        let canceled = *state == OperationState::Canceled
+            || crate::platform::SignalPending::from(()).0.is_some();
         let failed = complete.is_some_and(|complete| complete.0.is_err());
         if !canceled && !failed {
             continue;
@@ -347,18 +371,6 @@ fn finish(roots: FinishRoots<'_, '_>, flights: FinishFlights<'_, '_>, mut comman
             .insert((CliResult(complete.0.clone()), state));
     }
 }
-type ReadsCaptures<'w, 's, T, S> = Query<
-    'w,
-    's,
-    (
-        &'static Owner,
-        &'static ChildOf,
-        &'static Order,
-        &'static OperationState,
-        Option<&'static T>,
-    ),
-    (With<S>, Without<Root>),
->;
 type IoCaptures<'w, 's> = Query<
     'w,
     's,

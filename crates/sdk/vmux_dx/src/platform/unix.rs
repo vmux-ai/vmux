@@ -10,7 +10,22 @@ use std::process::Command;
 use std::process::ExitStatus;
 use std::sync::atomic::{AtomicI32, Ordering};
 
-use super::DxOsPlatform;
+#[cfg(any(feature = "development", test))]
+use super::ExitStatusSignal;
+#[cfg(test)]
+use super::SignalTracked;
+use super::{
+    ChildExited, ChildrenTerminated, FilePermissionsModeSet, FileSourceStats, NofollowNonblock,
+    PermissionsModeSet, ProcessGroupConfigured, SignalHandlersInstalled, SignalHandlersRestored,
+    SignalInterruptRequested, SignalPending, SignalSlotDisarmed, SymlinkCreated,
+    TrackedSignalGroup,
+};
+#[cfg(feature = "development")]
+use super::{
+    CreateMode, DownloadRlimits, EnteredRawTerminal, ExecReplaced, ExecutableFile, Nonblock,
+    NonblockCloexec, PermissionsMode, StdinNonblockingRead, StdinReadyPoll, SymlinkLoopError,
+    TerminalSize,
+};
 use crate::Result;
 use crate::signals::Group;
 
@@ -44,71 +59,113 @@ extern "C" fn forward(kind: i32) {
     }
 }
 
-impl DxOsPlatform for super::Host {
-    fn apply_nofollow_nonblock(options: &mut OpenOptions) {
+impl From<&mut OpenOptions> for NofollowNonblock {
+    fn from(options: &mut OpenOptions) -> Self {
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        Self(())
     }
+}
 
-    #[cfg(feature = "development")]
-    fn apply_nonblock(options: &mut OpenOptions) {
+#[cfg(feature = "development")]
+impl From<&mut OpenOptions> for Nonblock {
+    fn from(options: &mut OpenOptions) -> Self {
         options.custom_flags(libc::O_NONBLOCK);
+        Self(())
     }
+}
 
-    #[cfg(feature = "development")]
-    fn apply_nonblock_cloexec(options: &mut OpenOptions) {
+#[cfg(feature = "development")]
+impl From<&mut OpenOptions> for NonblockCloexec {
+    fn from(options: &mut OpenOptions) -> Self {
         options.custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC);
+        Self(())
     }
+}
 
-    #[cfg(feature = "development")]
-    fn apply_create_mode(options: &mut OpenOptions, mode: u32) {
+#[cfg(feature = "development")]
+impl From<(&mut OpenOptions, u32)> for CreateMode {
+    fn from((options, mode): (&mut OpenOptions, u32)) -> Self {
         options.mode(mode);
+        Self(())
     }
+}
 
-    fn set_permissions_mode(path: &Path, mode: u32) -> io::Result<()> {
-        std::fs::set_permissions(path, Permissions::from_mode(mode))
+impl TryFrom<(&Path, u32)> for PermissionsModeSet {
+    type Error = io::Error;
+
+    fn try_from((path, mode): (&Path, u32)) -> io::Result<Self> {
+        std::fs::set_permissions(path, Permissions::from_mode(mode))?;
+        Ok(Self(()))
     }
+}
 
-    fn set_file_permissions_mode(file: &File, mode: u32) -> io::Result<()> {
-        file.set_permissions(Permissions::from_mode(mode))
+impl TryFrom<(&File, u32)> for FilePermissionsModeSet {
+    type Error = io::Error;
+
+    fn try_from((file, mode): (&File, u32)) -> io::Result<Self> {
+        file.set_permissions(Permissions::from_mode(mode))?;
+        Ok(Self(()))
     }
+}
 
-    #[cfg(feature = "development")]
-    fn is_executable(metadata: &Metadata) -> bool {
-        metadata.permissions().mode() & 0o111 != 0
+#[cfg(feature = "development")]
+impl From<&Metadata> for ExecutableFile {
+    fn from(metadata: &Metadata) -> Self {
+        Self(metadata.permissions().mode() & 0o111 != 0)
     }
+}
 
-    #[cfg(feature = "development")]
-    fn permissions_mode(metadata: &Metadata) -> u32 {
-        metadata.permissions().mode()
+#[cfg(feature = "development")]
+impl From<&Metadata> for PermissionsMode {
+    fn from(metadata: &Metadata) -> Self {
+        Self(metadata.permissions().mode())
     }
+}
 
-    fn file_source_stats(metadata: &Metadata) -> (u32, i128, i128) {
-        (
+impl From<&Metadata> for FileSourceStats {
+    fn from(metadata: &Metadata) -> Self {
+        Self((
             metadata.mode(),
             metadata.atime() as i128 * 1_000_000_000 + metadata.atime_nsec() as i128,
             metadata.mtime() as i128 * 1_000_000_000 + metadata.mtime_nsec() as i128,
-        )
+        ))
     }
+}
 
-    fn create_symlink(original: &Path, link: &Path) -> io::Result<()> {
-        std::os::unix::fs::symlink(original, link)
+impl TryFrom<(&Path, &Path)> for SymlinkCreated {
+    type Error = io::Error;
+
+    fn try_from((original, link): (&Path, &Path)) -> io::Result<Self> {
+        std::os::unix::fs::symlink(original, link)?;
+        Ok(Self(()))
     }
+}
 
-    #[cfg(feature = "development")]
-    fn is_symlink_loop_error(error: &io::Error) -> bool {
-        error.raw_os_error() == Some(libc::ELOOP)
+#[cfg(feature = "development")]
+impl From<&io::Error> for SymlinkLoopError {
+    fn from(error: &io::Error) -> Self {
+        Self(error.raw_os_error() == Some(libc::ELOOP))
     }
+}
 
-    fn configure_process_group(command: &mut Command) {
+impl From<&mut Command> for ProcessGroupConfigured {
+    fn from(command: &mut Command) -> Self {
         command.process_group(0);
+        Self(())
     }
+}
 
-    #[cfg(any(feature = "development", test))]
-    fn exit_status_signal(status: ExitStatus) -> Option<i32> {
-        status.signal()
+#[cfg(any(feature = "development", test))]
+impl From<ExitStatus> for ExitStatusSignal {
+    fn from(status: ExitStatus) -> Self {
+        Self(status.signal())
     }
+}
 
-    fn child_exited(pid: u32) -> io::Result<bool> {
+impl TryFrom<u32> for ChildExited {
+    type Error = io::Error;
+
+    fn try_from(pid: u32) -> io::Result<Self> {
         let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
         let result = unsafe {
             libc::waitid(
@@ -121,15 +178,17 @@ impl DxOsPlatform for super::Host {
         if result != 0 {
             let error = io::Error::last_os_error();
             if error.kind() == io::ErrorKind::Interrupted {
-                return Ok(false);
+                return Ok(Self(false));
             }
             return Err(error);
         }
-        Ok(unsafe { info.si_pid() } != 0)
+        Ok(Self(unsafe { info.si_pid() } != 0))
     }
+}
 
-    #[cfg(feature = "development")]
-    fn apply_download_rlimits(command: &mut Command) {
+#[cfg(feature = "development")]
+impl From<&mut Command> for DownloadRlimits {
+    fn from(command: &mut Command) -> Self {
         unsafe {
             command.pre_exec(|| {
                 let size = libc::rlimit {
@@ -148,19 +207,21 @@ impl DxOsPlatform for super::Host {
                 Ok(())
             });
         }
+        Self(())
     }
+}
 
-    #[cfg(feature = "development")]
-    fn exec_replace(command: &mut Command) -> io::Error {
-        command.exec()
+#[cfg(feature = "development")]
+impl From<&mut Command> for ExecReplaced {
+    fn from(command: &mut Command) -> Self {
+        Self(command.exec())
     }
+}
 
-    #[cfg(any(feature = "development", test))]
-    fn signal_active() -> bool {
-        CHILD_GROUPS.iter().any(|s| s.load(Ordering::Acquire) > 0)
-    }
+impl TryFrom<()> for SignalHandlersInstalled {
+    type Error = Box<dyn std::error::Error + Send + Sync>;
 
-    fn install_signal_handlers() -> Result<([usize; 3], usize)> {
+    fn try_from((): ()) -> Result<Self> {
         for slot in &CHILD_GROUPS {
             slot.store(0, Ordering::Release);
         }
@@ -170,24 +231,29 @@ impl DxOsPlatform for super::Host {
         for (index, kind) in KINDS.into_iter().enumerate() {
             let prior = unsafe { libc::signal(kind, forward as *const () as usize) };
             if prior == libc::SIG_ERR {
-                Self::restore_signal_handlers(previous, installed);
+                let _ = SignalHandlersRestored::from((previous, installed));
                 return Err(io::Error::last_os_error().into());
             }
             previous[index] = prior;
             installed += 1;
         }
-        Ok((previous, installed))
+        Ok(Self((previous, installed)))
     }
+}
 
-    fn restore_signal_handlers(previous: [usize; 3], installed: usize) {
+impl From<([usize; 3], usize)> for SignalHandlersRestored {
+    fn from((previous, installed): ([usize; 3], usize)) -> Self {
         for (index, kind) in KINDS.into_iter().enumerate().take(installed) {
             unsafe {
                 libc::signal(kind, previous[index]);
             }
         }
+        Self(())
     }
+}
 
-    fn terminate_all_children() {
+impl From<()> for ChildrenTerminated {
+    fn from((): ()) -> Self {
         for slot in &CHILD_GROUPS {
             let group = slot.load(Ordering::Acquire);
             if group > 0 {
@@ -196,9 +262,12 @@ impl DxOsPlatform for super::Host {
                 }
             }
         }
+        Self(())
     }
+}
 
-    fn track_signal_group(pid: u32) -> Group {
+impl From<u32> for TrackedSignalGroup {
+    fn from(pid: u32) -> Self {
         let pgid = i32::try_from(pid).unwrap_or(0);
         let mut slot_index = None;
         if pgid > 0 {
@@ -218,34 +287,49 @@ impl DxOsPlatform for super::Host {
                 libc::kill(-pgid, pending);
             }
         }
-        Group::new(pid, slot_index)
+        Self(Group::new(pid, slot_index))
     }
+}
 
-    fn disarm_signal_slot(index: usize, pid: u32) {
+impl From<(usize, u32)> for SignalSlotDisarmed {
+    fn from((index, pid): (usize, u32)) -> Self {
         if let Ok(pgid) = i32::try_from(pid) {
             let _ =
                 CHILD_GROUPS[index].compare_exchange(pgid, 0, Ordering::AcqRel, Ordering::Acquire);
         }
+        Self(())
     }
+}
 
-    #[cfg(test)]
-    fn is_signal_tracked(pid: u32) -> bool {
-        CHILD_GROUPS
-            .iter()
-            .any(|slot| slot.load(Ordering::Acquire) == pid as i32)
+#[cfg(test)]
+impl From<u32> for SignalTracked {
+    fn from(pid: u32) -> Self {
+        Self(
+            CHILD_GROUPS
+                .iter()
+                .any(|slot| slot.load(Ordering::Acquire) == pid as i32),
+        )
     }
+}
 
-    fn signal_pending() -> Option<i32> {
+impl From<()> for SignalPending {
+    fn from((): ()) -> Self {
         let pending = INTERRUPTED.load(Ordering::Acquire);
-        if pending == 0 { None } else { Some(pending) }
+        let active = CHILD_GROUPS.iter().any(|s| s.load(Ordering::Acquire) > 0);
+        Self(if pending == 0 { None } else { Some(pending) }, active)
     }
+}
 
-    fn request_signal_interrupt() {
+impl From<()> for SignalInterruptRequested {
+    fn from((): ()) -> Self {
         forward(2);
+        Self(())
     }
+}
 
-    #[cfg(feature = "development")]
-    fn terminal_size() -> (u16, u16) {
+#[cfg(feature = "development")]
+impl From<()> for TerminalSize {
+    fn from((): ()) -> Self {
         let mut size = libc::winsize {
             ws_row: 0,
             ws_col: 0,
@@ -253,15 +337,19 @@ impl DxOsPlatform for super::Host {
             ws_ypixel: 0,
         };
         let status = unsafe { libc::ioctl(libc::STDERR_FILENO, libc::TIOCGWINSZ, &mut size) };
-        if status == 0 && size.ws_col > 0 && size.ws_row > 0 {
+        Self(if status == 0 && size.ws_col > 0 && size.ws_row > 0 {
             (size.ws_col, size.ws_row)
         } else {
             (80, 24)
-        }
+        })
     }
+}
 
-    #[cfg(feature = "development")]
-    fn enter_raw_terminal() -> io::Result<RawTerminal> {
+#[cfg(feature = "development")]
+impl TryFrom<()> for EnteredRawTerminal {
+    type Error = io::Error;
+
+    fn try_from((): ()) -> io::Result<Self> {
         let mut original = unsafe { std::mem::zeroed::<libc::termios>() };
         if unsafe { libc::tcgetattr(libc::STDIN_FILENO, &mut original) } != 0 {
             return Err(io::Error::last_os_error());
@@ -274,11 +362,15 @@ impl DxOsPlatform for super::Host {
         if unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &raw) } != 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok(RawTerminal(original))
+        Ok(Self(RawTerminal(original)))
     }
+}
 
-    #[cfg(feature = "development")]
-    fn read_stdin_nonblocking(buffer: &mut [u8]) -> io::Result<Option<usize>> {
+#[cfg(feature = "development")]
+impl TryFrom<&mut [u8]> for StdinNonblockingRead {
+    type Error = io::Error;
+
+    fn try_from(buffer: &mut [u8]) -> io::Result<Self> {
         let mut pollfd = libc::pollfd {
             fd: libc::STDIN_FILENO,
             events: libc::POLLIN,
@@ -286,7 +378,7 @@ impl DxOsPlatform for super::Host {
         };
         let ready = unsafe { libc::poll(&mut pollfd, 1, 0) };
         if ready <= 0 || (pollfd.revents & libc::POLLIN) == 0 {
-            return Ok(None);
+            return Ok(Self(None));
         }
         let count = unsafe {
             libc::read(
@@ -301,21 +393,23 @@ impl DxOsPlatform for super::Host {
                 error.kind(),
                 io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
             ) {
-                return Ok(None);
+                return Ok(Self(None));
             }
             return Err(error);
         }
-        Ok(Some(count as usize))
+        Ok(Self(Some(count as usize)))
     }
+}
 
-    #[cfg(feature = "development")]
-    fn poll_stdin_ready(timeout_ms: i32) -> bool {
+#[cfg(feature = "development")]
+impl From<i32> for StdinReadyPoll {
+    fn from(timeout_ms: i32) -> Self {
         let mut pfd = libc::pollfd {
             fd: libc::STDIN_FILENO,
             events: libc::POLLIN,
             revents: 0,
         };
         let _ = unsafe { libc::poll(&mut pfd, 1, timeout_ms) };
-        (pfd.revents & libc::POLLIN) != 0
+        Self((pfd.revents & libc::POLLIN) != 0)
     }
 }

@@ -2,7 +2,6 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{CreatedAt, OperationState};
 
-use crate::platform::{DxPlatform, Host};
 use crate::steps::StorageCleanStep;
 use crate::tui_render::{
     CleanPrompt, NoticeStyle, PromptDecided, PromptFrame, PromptSelection, RenderedFrame,
@@ -10,10 +9,7 @@ use crate::tui_render::{
 };
 use crate::{Predecessor, Step, Tail};
 
-use super::{
-    CleanConfirming, CleanPreviewed, FlushSet, Hud, LiveOutput, PromptActive, TerminalControl,
-    TuiSet,
-};
+use super::{CleanConfirming, CleanPreviewed, FlushSet, Hud, PromptActive, TerminalIo, TuiSet};
 
 pub(super) struct PromptPlugin;
 
@@ -29,7 +25,7 @@ fn open(
     mode: Res<TerminalMode>,
     existing: Query<(), With<CleanConfirming>>,
     mut hud: ResMut<Hud>,
-    mut output: LiveOutput,
+    mut output: TerminalIo,
     mut commands: Commands,
 ) {
     for preview in previews.read() {
@@ -62,10 +58,10 @@ fn open(
 
 fn cancel(
     active: Query<(Entity, &PromptActive), With<CleanConfirming>>,
-    mut session: TerminalControl,
+    mut session: TerminalIo,
     mut commands: Commands,
 ) {
-    if Host::signal_pending().is_none() {
+    if crate::platform::SignalPending::from(()).0.is_none() {
         return;
     }
     for (root, handle) in &active {
@@ -80,8 +76,7 @@ fn cancel(
 fn finish(
     mut decisions: MessageReader<PromptDecided>,
     mut roots: Query<(&mut Tail, &PromptActive), With<CleanConfirming>>,
-    mut output: LiveOutput,
-    mut session: TerminalControl,
+    mut io: TerminalIo,
     mode: Res<TerminalMode>,
     mut commands: Commands,
 ) {
@@ -89,7 +84,7 @@ fn finish(
         let Ok((mut tail, handle)) = roots.get_mut(decision.root) else {
             continue;
         };
-        session.deactivate();
+        io.deactivate();
         commands.entity(handle.0).despawn();
         commands
             .entity(decision.root)
@@ -114,7 +109,7 @@ fn finish(
         } else if mode.interactive {
             let line = crate::tui_render::ProgressRenderer(*mode)
                 .notice_line(NoticeStyle::Detail, "Kept preview only; no caches deleted.");
-            output.write_block(&line);
+            io.write_stderr(&line);
         }
     }
 }

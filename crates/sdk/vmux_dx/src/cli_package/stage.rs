@@ -4,13 +4,13 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 
 use super::{
-    Compile, Complete, DecideStep, Packages, Phase, Purpose, Receipts, Replies, Requests, Version,
-    Writer,
+    Compile, Complete, DecideStep, Failed, IoBundle, Packages, Phase, Purpose, Receipts, Replies,
+    Requests, Version,
 };
 use crate::Settings;
 use crate::cli_package::jobs::CreateTemporary;
 use crate::execution::Failure;
-use crate::platform::{DxPlatform, Host};
+use crate::platform::Host;
 use crate::repository::Checkout;
 use crate::storage_runtime::jobs::{Capture, ReadFile, ToolOutput};
 use crate::tooling::jobs::CreateDirectory;
@@ -33,27 +33,26 @@ fn compile(
     compilations: Query<(), With<Compile>>,
     contexts: Query<(&Checkout, &Settings)>,
     outputs: Replies<ToolOutput>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
         if !compilations.contains(entity) {
             continue;
         }
         if *phase == Phase::Start {
-            if !Host::is_macos_arm64() {
-                io.fail(
-                    entity,
-                    Failure::message(
-                        "Standalone CLI release packaging currently targets macOS aarch64",
-                    ),
-                );
+            if !Host::IS_MACOS_ARM64 {
+                commands.entity(entity).insert(Failed(Failure::message(
+                    "Standalone CLI release packaging currently targets macOS aarch64",
+                )));
                 continue;
             }
             let Ok((checkout, settings)) = contexts.get(scope.context) else {
                 continue;
             };
             if let Err(error) = settings.0.required("VMUX_UPDATE_PUBLIC_KEY") {
-                io.fail(entity, Failure::from_error(error));
+                commands
+                    .entity(entity)
+                    .insert(Failed(Failure::from_error(error)));
                 continue;
             }
             let mut environment = settings.0.clone();
@@ -96,7 +95,7 @@ fn compile(
             .to_vec();
             arguments.push(checkout.target.clone().into_os_string());
             *phase = Phase::Compiling;
-            io.request(
+            commands.spawn(IoBundle::from((
                 entity,
                 Purpose::Compile,
                 Capture {
@@ -105,18 +104,20 @@ fn compile(
                     program,
                     arguments,
                 },
-            );
+            )));
         }
         for (receipt, owner, purpose, output) in &outputs {
             if owner.0 != entity || !matches!(purpose.purpose, Purpose::Compile) {
                 continue;
             }
             if output.0.status.success() {
-                io.commands.entity(entity).insert(Complete);
+                commands.entity(entity).insert(Complete);
             } else {
-                io.fail(entity, Failure::status(output.0.status));
+                commands
+                    .entity(entity)
+                    .insert(Failed(Failure::status(output.0.status)));
             }
-            io.commands.entity(receipt).despawn();
+            commands.entity(receipt).despawn();
         }
     }
 }
@@ -125,28 +126,25 @@ fn prepare(
     mut requests: Packages,
     contexts: Query<(&Checkout, &Settings)>,
     receipts: Receipts,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, scope, package, mut phase) in &mut requests {
         let Ok((checkout, settings)) = contexts.get(scope.context) else {
             continue;
         };
         if *phase == Phase::Start {
-            if !Host::is_macos_arm64() {
-                io.fail(
-                    entity,
-                    Failure::message(
-                        "Standalone CLI release packaging currently targets macOS aarch64",
-                    ),
-                );
+            if !Host::IS_MACOS_ARM64 {
+                commands.entity(entity).insert(Failed(Failure::message(
+                    "Standalone CLI release packaging currently targets macOS aarch64",
+                )));
                 continue;
             }
             *phase = Phase::Version;
-            io.request(
+            commands.spawn(IoBundle::from((
                 entity,
                 Purpose::Version,
                 ReadFile(checkout.root.join("Cargo.toml")),
-            );
+            )));
         }
         for (receipt, owner, purpose, bytes) in &receipts.bytes {
             if owner.0 != entity
@@ -167,8 +165,10 @@ fn prepare(
                         .map(str::to_owned)
                 });
             let Some(version) = version else {
-                io.fail(entity, Failure::message("Missing workspace version"));
-                io.commands.entity(receipt).despawn();
+                commands
+                    .entity(entity)
+                    .insert(Failed(Failure::message("Missing workspace version")));
+                commands.entity(receipt).despawn();
                 continue;
             };
             let name = if package.preview {
@@ -176,13 +176,13 @@ fn prepare(
             } else {
                 format!("vmux-cli-v{version}-aarch64-apple-darwin.tar.gz")
             };
-            io.commands
+            commands
                 .entity(entity)
                 .insert((Version(version), Name::new(name)));
             let mut environment = settings.0.clone();
             environment.set("VMUX_CLI_UPDATE_HANDOFF", "1");
             *phase = Phase::Probe;
-            io.request(
+            commands.spawn(IoBundle::from((
                 entity,
                 Purpose::Probe,
                 Capture {
@@ -194,8 +194,8 @@ fn prepare(
                         .into_os_string(),
                     arguments: vec!["--version".into()],
                 },
-            );
-            io.commands.entity(receipt).despawn();
+            )));
+            commands.entity(receipt).despawn();
         }
     }
 }
@@ -205,7 +205,7 @@ fn create_staging(
     contexts: Query<(&Checkout, &Settings)>,
     receipts: Receipts,
     versions: Query<&Version>,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, scope, _package, mut phase) in &mut requests {
         let Ok((checkout, _settings)) = contexts.get(scope.context) else {
@@ -225,21 +225,20 @@ fn create_staging(
                 || std::str::from_utf8(&output.0.stdout).ok().map(str::trim)
                     != Some(format!("vmux {}", version.0).as_str())
             {
-                io.fail(
-                    entity,
-                    Failure::message("Standalone release CLI does not match the workspace version"),
-                );
+                commands.entity(entity).insert(Failed(Failure::message(
+                    "Standalone release CLI does not match the workspace version",
+                )));
             } else {
                 *phase = Phase::Directory;
-                io.request(
+                commands.spawn(IoBundle::from((
                     entity,
                     Purpose::Directory,
                     CreateDirectory(
                         crate::repository::CheckoutDirectory::from((checkout, "release")).0,
                     ),
-                );
+                )));
             }
-            io.commands.entity(receipt).despawn();
+            commands.entity(receipt).despawn();
         }
         for (receipt, owner, purpose, _) in &receipts.done {
             if owner.0 != entity
@@ -249,21 +248,21 @@ fn create_staging(
                 continue;
             }
             *phase = Phase::Temporary;
-            io.request(
+            commands.spawn(IoBundle::from((
                 entity,
                 Purpose::Temporary,
                 CreateTemporary {
                     parent: crate::repository::CheckoutDirectory::from((checkout, "release")).0,
                     prefix: ".cli-release".into(),
                 },
-            );
-            io.commands.entity(receipt).despawn();
+            )));
+            commands.entity(receipt).despawn();
         }
         for (receipt, owner, _, directory) in &receipts.temporary {
             if owner.0 == entity && *phase == Phase::Temporary {
-                io.commands.entity(entity).insert(directory.clone());
+                commands.entity(entity).insert(directory.clone());
                 *phase = Phase::SignBinary;
-                io.commands.entity(receipt).despawn();
+                commands.entity(receipt).despawn();
             }
         }
     }

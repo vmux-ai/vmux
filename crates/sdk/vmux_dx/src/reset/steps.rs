@@ -3,9 +3,9 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{Cwd, JobWake, Order};
 
 use super::{
-    Candidate, Complete, DecideStep, Development, Enumerated, Failed, Layout, Observation, Owner,
-    Pending, Phase, Purpose, PurposeKind, Receipts, Replies, Requests, Session, Store, Submitted,
-    Suffix, Writer,
+    Candidate, Complete, DecideStep, Development, Enumerated, Failed, IoBundle, Layout,
+    Observation, Owner, Pending, Phase, Purpose, PurposeKind, Receipts, Replies, Requests, Session,
+    Store, Submitted, Suffix,
 };
 use crate::Settings;
 use crate::execution::Failure;
@@ -36,7 +36,7 @@ fn resolve(
     metadata: Replies<PathMetadata>,
     canonical: Replies<CanonicalPath>,
     pending: Pending,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, _, mut phase) in &mut requests {
         let Ok(path) = paths.get(entity) else {
@@ -55,15 +55,15 @@ fn resolve(
                 .is_some_and(|value| value.is_dir() || value.is_symlink())
             {
                 *phase = Phase::Canonical;
-                io.request(
+                commands.spawn(IoBundle::from((
                     entity,
                     Purpose::new(PurposeKind::Root),
                     Canonicalize(path.0.clone()),
-                );
+                )));
             } else {
-                io.commands.entity(entity).insert(Complete);
+                commands.entity(entity).insert(Complete);
             }
-            io.commands.entity(receipt).despawn();
+            commands.entity(receipt).despawn();
         }
         for (receipt, owner, purpose, canonical) in &canonical {
             if owner.0 != entity
@@ -72,17 +72,17 @@ fn resolve(
             {
                 continue;
             }
-            io.commands.entity(entity).insert(Cwd(canonical.0.clone()));
+            commands.entity(entity).insert(Cwd(canonical.0.clone()));
             *phase = Phase::Observe;
-            io.commands.entity(receipt).despawn();
+            commands.entity(receipt).despawn();
         }
         if *phase == Phase::Select && !pending.iter().any(|owner| owner.0 == entity) {
             *phase = Phase::Inspect;
-            io.request(
+            commands.spawn(IoBundle::from((
                 entity,
                 Purpose::new(PurposeKind::Root),
                 Inspect(path.0.clone()),
-            );
+            )));
         }
     }
 }
@@ -137,7 +137,7 @@ fn timestamp(
     results: Replies<ToolOutput>,
     suffixes: Query<&Suffix>,
     pending: Pending,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, request, mut phase) in &mut requests {
         if *phase != Phase::Timestamp {
@@ -148,21 +148,25 @@ fn timestamp(
                 continue;
             }
             if !output.0.status.success() {
-                io.fail(entity, Failure::status(output.0.status));
+                commands
+                    .entity(entity)
+                    .insert(Failed(Failure::status(output.0.status)));
             } else {
                 match std::str::from_utf8(&output.0.stdout) {
                     Ok(value) if !value.trim().is_empty() && !value.contains('/') => {
-                        io.commands
+                        commands
                             .entity(entity)
                             .insert(Suffix(value.trim().to_owned()));
                         *phase = Phase::Stores;
                     }
                     _ => {
-                        io.fail(entity, Failure::message("Invalid layout backup timestamp"));
+                        commands
+                            .entity(entity)
+                            .insert(Failed(Failure::message("Invalid layout backup timestamp")));
                     }
                 }
             }
-            io.commands.entity(receipt).despawn();
+            commands.entity(receipt).despawn();
         }
         if suffixes.contains(entity)
             || pending.iter().any(|owner| owner.0 == entity)
@@ -173,7 +177,7 @@ fn timestamp(
         let Ok((checkout, settings)) = contexts.get(request.context) else {
             continue;
         };
-        io.request(
+        commands.spawn(IoBundle::from((
             entity,
             Purpose::new(PurposeKind::Root),
             Capture {
@@ -182,11 +186,11 @@ fn timestamp(
                 program: "date".into(),
                 arguments: vec!["+%Y%m%d-%H%M%S".into()],
             },
-        );
+        )));
     }
 }
 
-fn stores(mut requests: Requests, layout: Layout, receipts: Receipts, mut io: Writer) {
+fn stores(mut requests: Requests, layout: Layout, receipts: Receipts, mut commands: Commands) {
     for (entity, _, mut phase) in &mut requests {
         if *phase != Phase::Stores {
             continue;
@@ -195,10 +199,9 @@ fn stores(mut requests: Requests, layout: Layout, receipts: Receipts, mut io: Wr
             continue;
         };
         if !layout.enumerated.contains(entity) {
-            io.commands.entity(entity).insert(Enumerated);
+            commands.entity(entity).insert(Enumerated);
             for (order, name) in ["store.ron", "store.version"].into_iter().enumerate() {
-                let file = io
-                    .commands
+                let file = commands
                     .spawn((
                         Store,
                         Candidate,
@@ -209,11 +212,11 @@ fn stores(mut requests: Requests, layout: Layout, receipts: Receipts, mut io: Wr
                         ChildOf(entity),
                     ))
                     .id();
-                io.request(
+                commands.spawn(IoBundle::from((
                     entity,
                     Purpose::targeted(PurposeKind::Store, file),
                     Inspect(path.0.join(name)),
-                );
+                )));
             }
             continue;
         }
@@ -236,9 +239,9 @@ fn stores(mut requests: Requests, layout: Layout, receipts: Receipts, mut io: Wr
                 .as_ref()
                 .is_some_and(|value| value.is_file() || value.is_symlink())
             {
-                io.commands.entity(*file).insert(Submitted);
+                commands.entity(*file).insert(Submitted);
                 if layout.development.contains(entity) {
-                    io.request(
+                    commands.spawn(IoBundle::from((
                         entity,
                         Purpose::targeted(PurposeKind::Store, *file),
                         Remove {
@@ -246,10 +249,10 @@ fn stores(mut requests: Requests, layout: Layout, receipts: Receipts, mut io: Wr
                             directory: false,
                             lock: None,
                         },
-                    );
+                    )));
                 } else if let Ok(suffix) = layout.suffixes.get(entity) {
                     let name = path.0.file_name().unwrap().to_string_lossy();
-                    io.request(
+                    commands.spawn(IoBundle::from((
                         entity,
                         Purpose::targeted(PurposeKind::Store, *file),
                         Rename {
@@ -258,12 +261,12 @@ fn stores(mut requests: Requests, layout: Layout, receipts: Receipts, mut io: Wr
                                 .0
                                 .with_file_name(format!("{name}.cleanup-{}", suffix.0)),
                         },
-                    );
+                    )));
                 }
             } else {
-                io.commands.entity(*file).despawn();
+                commands.entity(*file).despawn();
             }
-            io.commands.entity(receipt).despawn();
+            commands.entity(receipt).despawn();
         }
         for (receipt, owner, purpose, _) in &receipts.done {
             if owner.0 != entity {
@@ -274,20 +277,20 @@ fn stores(mut requests: Requests, layout: Layout, receipts: Receipts, mut io: Wr
                 .as_ref()
                 .filter(|_| purpose.kind == PurposeKind::Store)
             {
-                io.commands.entity(*file).despawn();
-                io.commands.entity(receipt).despawn();
+                commands.entity(*file).despawn();
+                commands.entity(receipt).despawn();
             }
         }
         if !receipts.pending.iter().any(|owner| owner.0 == entity)
             && !layout.files.iter().any(|(_, owner, _)| owner.0 == entity)
         {
             *phase = Phase::Sessions;
-            io.commands.entity(entity).remove::<Enumerated>();
+            commands.entity(entity).remove::<Enumerated>();
         }
     }
 }
 
-fn sessions(mut requests: Requests, layout: Layout, receipts: Receipts, mut io: Writer) {
+fn sessions(mut requests: Requests, layout: Layout, receipts: Receipts, mut commands: Commands) {
     for (entity, _, mut phase) in &mut requests {
         if *phase != Phase::Sessions {
             continue;
@@ -296,12 +299,12 @@ fn sessions(mut requests: Requests, layout: Layout, receipts: Receipts, mut io: 
             continue;
         };
         if !layout.enumerated.contains(entity) {
-            io.commands.entity(entity).insert(Enumerated);
-            io.request(
+            commands.entity(entity).insert(Enumerated);
+            commands.spawn(IoBundle::from((
                 entity,
                 Purpose::new(PurposeKind::Profiles),
                 Inspect(path.0.join("profiles")),
-            );
+            )));
             continue;
         }
         let mut scheduled = false;
@@ -313,11 +316,11 @@ fn sessions(mut requests: Requests, layout: Layout, receipts: Receipts, mut io: 
                 && purpose.entity.is_none()
                 && metadata.0.as_ref().is_some_and(|v| v.is_dir())
             {
-                io.request(
+                commands.spawn(IoBundle::from((
                     entity,
                     Purpose::new(PurposeKind::Profiles),
                     ReadDirectory(path.0.join("profiles")),
-                );
+                )));
                 scheduled = true;
             } else if purpose.kind == PurposeKind::Session
                 && let Some(file) = purpose.entity
@@ -328,7 +331,7 @@ fn sessions(mut requests: Requests, layout: Layout, receipts: Receipts, mut io: 
                     .as_ref()
                     .is_some_and(|v| v.is_file() || v.is_symlink())
                 {
-                    io.request(
+                    commands.spawn(IoBundle::from((
                         entity,
                         Purpose::targeted(PurposeKind::Session, file),
                         Remove {
@@ -336,13 +339,13 @@ fn sessions(mut requests: Requests, layout: Layout, receipts: Receipts, mut io: 
                             directory: false,
                             lock: None,
                         },
-                    );
+                    )));
                     scheduled = true;
                 } else {
-                    io.commands.entity(file).despawn();
+                    commands.entity(file).despawn();
                 }
             }
-            io.commands.entity(receipt).despawn();
+            commands.entity(receipt).despawn();
         }
         for (receipt, owner, purpose, entries) in &receipts.entries {
             if owner.0 != entity
@@ -356,26 +359,25 @@ fn sessions(mut requests: Requests, layout: Layout, receipts: Receipts, mut io: 
                     continue;
                 }
                 let path = path.join("session.ron");
-                let file = io
-                    .commands
+                let file = commands
                     .spawn((Session, Owner(entity), Cwd(path.clone()), ChildOf(entity)))
                     .id();
-                io.request(
+                commands.spawn(IoBundle::from((
                     entity,
                     Purpose::targeted(PurposeKind::Session, file),
                     Inspect(path),
-                );
+                )));
                 scheduled = true;
             }
-            io.commands.entity(receipt).despawn();
+            commands.entity(receipt).despawn();
         }
         for (receipt, owner, purpose, _) in &receipts.done {
             if owner.0 == entity
                 && purpose.kind == PurposeKind::Session
                 && let Some(file) = purpose.entity
             {
-                io.commands.entity(file).despawn();
-                io.commands.entity(receipt).despawn();
+                commands.entity(file).despawn();
+                commands.entity(receipt).despawn();
             }
         }
         if !scheduled
@@ -394,7 +396,7 @@ fn logs(
     done: Replies<Done>,
     development: Query<(), With<Development>>,
     pending: Pending,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, _, mut phase) in &mut requests {
         if *phase != Phase::Logs {
@@ -416,7 +418,7 @@ fn logs(
             received = true;
             match &metadata.0 {
                 Some(value) if value.is_dir() || value.is_symlink() => {
-                    io.request(
+                    commands.spawn(IoBundle::from((
                         entity,
                         Purpose::new(PurposeKind::Logs),
                         Remove {
@@ -424,26 +426,26 @@ fn logs(
                             directory: value.is_dir(),
                             lock: None,
                         },
-                    );
+                    )));
                 }
                 _ => *phase = Phase::Done,
             }
-            io.commands.entity(receipt).despawn();
+            commands.entity(receipt).despawn();
         }
         for (receipt, owner, purpose, _) in &done {
             if owner.0 == entity && (purpose.kind == PurposeKind::Logs && purpose.entity.is_none())
             {
                 received = true;
                 *phase = Phase::Done;
-                io.commands.entity(receipt).despawn();
+                commands.entity(receipt).despawn();
             }
         }
         if !received && !pending.iter().any(|owner| owner.0 == entity) {
-            io.request(
+            commands.spawn(IoBundle::from((
                 entity,
                 Purpose::new(PurposeKind::Logs),
                 Inspect(path.0.join("logs")),
-            );
+            )));
         }
     }
 }

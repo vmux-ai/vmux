@@ -7,10 +7,9 @@ use std::sync::atomic::Ordering;
 use bevy_ecs::prelude::Component;
 use vmux_job::CancelToken;
 
-use super::jobs::{CleanupData, Guard, IoValue, Payload, Retained};
+use super::jobs::{CleanupData, Guard, Payload, Retained};
 use crate::environment::Environment;
 use crate::execution::{Execution, Failure};
-use crate::platform::{DxPlatform, Host};
 use crate::target_lock::TargetLock;
 
 #[derive(Component, Clone)]
@@ -41,7 +40,9 @@ impl TryFrom<(ProbeProcess, CancelToken, Arc<Guard>)> for Payload<Result<Output,
         if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
-        Host::check_signal().map_err(Failure::from_error)?;
+        crate::platform::SignalChecked::try_from(())
+            .map(|value| value.0)
+            .map_err(Failure::from_error)?;
         Ok(Self(output))
     }
 }
@@ -84,7 +85,13 @@ impl From<Arc<TargetLock>> for AcquiredLock {
     }
 }
 
-impl IoValue for AcquiredLock {}
+impl TryFrom<(Arc<TargetLock>, bool)> for AcquiredLock {
+    type Error = Failure;
+
+    fn try_from((value, _optional): (Arc<TargetLock>, bool)) -> Result<Self, Failure> {
+        Ok(Self(value))
+    }
+}
 
 #[derive(Component, Clone)]
 #[component(immutable)]
@@ -239,7 +246,7 @@ impl TryFrom<(SpawnProcess, CancelToken, Arc<Guard>)> for Payload<Arc<Process>> 
         });
         let mut command = job.environment.command(job.program, &job.cwd);
         command.args(job.arguments);
-        Host::configure_process_group(&mut command);
+        let _ = crate::platform::ProcessGroupConfigured::from(&mut command);
         let child = command
             .spawn()
             .map_err(|error| Failure::message(error.to_string()))?;
@@ -277,7 +284,7 @@ impl Drop for Process {
                 wake.wake_by_ref();
             }
         } else {
-            Host::terminate_signal_group(child.id());
+            let _ = crate::platform::SignalGroupTerminated::from(child.id());
             let _ = child.wait();
         }
     }

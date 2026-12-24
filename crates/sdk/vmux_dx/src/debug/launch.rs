@@ -16,7 +16,7 @@ use crate::debug::jobs::CaptureOutput;
 use crate::debug::jobs::RunProcess;
 use crate::debug::jobs::ToolOutput;
 use crate::execution::Failure;
-use crate::platform::{DxPlatform, Host};
+use crate::platform::Host;
 use crate::steps::MissingArtifact;
 use bevy_app::App;
 use bevy_app::Update;
@@ -140,7 +140,7 @@ fn run_verify(
             continue;
         }
         let previous_phase = *phase;
-        if !Host::is_macos() {
+        if !Host::IS_MACOS {
             *phase = RunPhase::Execute;
             if *phase != previous_phase {
                 wake.0.wake_by_ref();
@@ -243,7 +243,7 @@ fn run_execute(
             }) else {
                 continue;
             };
-            if Host::is_macos()
+            if Host::IS_MACOS
                 && let Some(processes) = facts.command_output::<ProcessSlot>(entity)
                 && let Some((pid, running)) = super::requests::ConflictingRunningApp::from((
                     request,
@@ -395,7 +395,7 @@ impl LaunchCommand<'_> {
         &self,
         environment: &mut crate::environment::Environment,
     ) -> (OsString, Vec<OsString>) {
-        self.build_for_os(Host::is_macos(), environment)
+        self.build_for_os(Host::IS_MACOS, environment)
     }
 
     fn build_for_os(

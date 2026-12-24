@@ -22,7 +22,6 @@ use super::queries::Receipts;
 use super::queries::Requests;
 use super::queries::Retention;
 use crate::execution::Failure;
-use crate::platform::{DxPlatform, Host};
 use crate::storage_runtime::jobs::Capture;
 use crate::storage_runtime::jobs::Open;
 use crate::storage_runtime::jobs::OpenedFile;
@@ -327,7 +326,7 @@ fn locks(
             planned = true;
             let mut options = OpenOptions::new();
             options.create(true).read(true).write(true).truncate(false);
-            Host::apply_nofollow_nonblock(&mut options);
+            let _ = crate::platform::NofollowNonblock::from(&mut options);
             io.commands.entity(profile).insert(Opening);
             io.request(
                 Open(path.0.join(".cargo-lock"), options),

@@ -6,8 +6,8 @@ use vmux_ecs::{Cwd, JobWake, OperationState, Order};
 
 use super::{
     Bytes, CargoVersionSlot, Directory, DirectoryReads, ForDirectory, HashesSlot, Input, KeySlot,
-    Listed, MarkerSlot, Original, Outputs, Phase, Requests, Run, RustcVersionSlot, Scanned, Slot,
-    Step,
+    Listed, MarkerSlot, Original, OutputText, Outputs, Phase, Requests, Run, RustcVersionSlot,
+    Scanned, Slot, Step,
 };
 use crate::Settings;
 use crate::debug::jobs::{
@@ -207,10 +207,10 @@ fn hashes(
         if *phase != Phase::Hashes || facts.pending(entity) {
             continue;
         }
-        let Some(cargo) = outputs.text::<CargoVersionSlot>(entity) else {
+        let Some(cargo) = OutputText::<CargoVersionSlot>::from((&outputs, entity)).0 else {
             continue;
         };
-        let Some(rustc) = outputs.text::<RustcVersionSlot>(entity) else {
+        let Some(rustc) = OutputText::<RustcVersionSlot>::from((&outputs, entity)).0 else {
             continue;
         };
         let mut bytes = format!("cargo={}\nrustc={}\n", cargo.trim_end(), rustc.trim_end());
@@ -292,7 +292,7 @@ fn key(
         if *phase != Phase::Key || facts.pending(entity) {
             continue;
         }
-        let Some(hashes) = outputs.text::<HashesSlot>(entity) else {
+        let Some(hashes) = OutputText::<HashesSlot>::from((&outputs, entity)).0 else {
             continue;
         };
         let Ok(input) = inputs.get(entity) else {
@@ -328,7 +328,7 @@ fn inspect(
         if *phase != Phase::Inspect || facts.pending(entity) {
             continue;
         }
-        let Some(key) = outputs.text::<KeySlot>(entity) else {
+        let Some(key) = OutputText::<KeySlot>::from((&outputs, entity)).0 else {
             continue;
         };
         let key = key.trim();
@@ -391,7 +391,7 @@ fn record(
                 .insert(Failed(Failure::message("Seed marker must be a directory")));
             continue;
         }
-        let Some(key) = outputs.text::<KeySlot>(entity) else {
+        let Some(key) = OutputText::<KeySlot>::from((&outputs, entity)).0 else {
             continue;
         };
         let marker = checkout.target.join(".vmux-seed");

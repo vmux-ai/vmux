@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{Arguments, Context, Stage};
+use super::{Context, EnvText, Stage};
 use crate::Settings;
 
 mod digest;
@@ -83,10 +83,10 @@ impl Identity {
         tree: &str,
         toolchain: &[u8],
     ) -> Result<Self, String> {
-        let repository = Arguments::text(&settings.0, "GITHUB_REPOSITORY")?;
-        let run = Arguments::text(&settings.0, "GITHUB_RUN_ID")?;
-        let os = Arguments::text(&settings.0, "RUNNER_OS")?;
-        let arch = Arguments::text(&settings.0, "RUNNER_ARCH")?;
+        let repository = EnvText::try_from((&settings.0, "GITHUB_REPOSITORY"))?.0;
+        let run = EnvText::try_from((&settings.0, "GITHUB_RUN_ID"))?.0;
+        let os = EnvText::try_from((&settings.0, "RUNNER_OS"))?.0;
+        let arch = EnvText::try_from((&settings.0, "RUNNER_ARCH"))?.0;
         if repository.split('/').count() != 2
             || repository.split('/').any(str::is_empty)
             || !run.bytes().all(|byte| byte.is_ascii_digit())

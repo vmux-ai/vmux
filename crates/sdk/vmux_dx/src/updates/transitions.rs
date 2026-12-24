@@ -6,12 +6,11 @@ use vmux_ecs::cli::CliResult;
 use vmux_ecs::{CreatedAt, OperationState};
 
 use super::{
-    ActiveStep, ActiveSteps, CheckAfterSave, CheckStep, Checked, CheckedManifest, Download,
-    DownloadStep, Downloaded, HandedOff, HandedOffProcess, HandoffStep, Inspected,
-    InstallationStatus, Lease, PublishStep, PublishedArtifact, Release, ReleaseSelection, Request,
+    ActiveStep, ActiveStepBundle, ActiveSteps, CheckAfterSave, CheckStep, Checked, CheckedManifest,
+    Download, DownloadStep, Downloaded, HandedOff, HandedOffProcess, HandoffStep, Inspected,
+    InstallationPolicy, Lease, PublishStep, PublishedArtifact, Release, ReleaseSelection, Request,
     SaveStep, Saved, Selection, Step, StepFailed,
 };
-use crate::platform::{DxPlatform, Host};
 
 pub(super) struct TransitionsPlugin;
 
@@ -57,7 +56,7 @@ fn apply_failed(
         }
         commands.entity(receipt.entity).despawn();
         eprintln!("CLI update failed: {}", receipt.error);
-        let state = if Host::signal_pending().is_some() {
+        let state = if crate::platform::SignalPending::from(()).0.is_some() {
             OperationState::Canceled
         } else {
             OperationState::Failed
@@ -185,10 +184,10 @@ fn apply_downloaded(
             continue;
         }
         commands.entity(receipt.entity).despawn();
-        commands.spawn(ActiveStep::bundle(
+        commands.spawn(ActiveStepBundle::from((
             entity,
             PublishStep(receipt.verified.clone()),
-        ));
+        )));
     }
 }
 
@@ -213,10 +212,10 @@ fn apply_published(
         if request.automatic {
             eprintln!("CLI {} installed", receipt.published.version());
             commands.entity(entity).remove::<Lease>();
-            commands.spawn(ActiveStep::bundle(
+            commands.spawn(ActiveStepBundle::from((
                 entity,
                 HandoffStep(receipt.published.clone()),
-            ));
+            )));
         } else {
             println!("CLI {} installed", receipt.published.version());
             if let Err(error) = receipt.published.complete() {
@@ -314,7 +313,7 @@ fn select_release(
                 .remove::<Lease>();
             continue;
         }
-        if !installation.standalone() {
+        if !InstallationPolicy::from(installation).standalone {
             commands.entity(entity).insert((OperationState::Failed, CliResult(Err("Standalone release updates require the DX-only CLI; runtime, build-cache, and app-bundled executables retain their existing update owner".into())))).remove::<Lease>();
             continue;
         }
@@ -327,13 +326,13 @@ fn select_release(
         }
         match selected {
             Some(download) => {
-                commands.spawn(ActiveStep::bundle(
+                commands.spawn(ActiveStepBundle::from((
                     entity,
                     DownloadStep {
                         version: release.version.clone(),
                         download,
                     },
-                ));
+                )));
                 commands.entity(entity).remove::<Release>();
             }
             None => {
@@ -361,7 +360,10 @@ fn select(operations: Selection, steps: Query<Entity, With<ActiveStep>>, mut com
         }
         if checked.is_some() {
             commands.entity(entity).remove::<Checked>();
-            commands.spawn(ActiveStep::bundle(entity, CheckStep(preferences.channel)));
+            commands.spawn(ActiveStepBundle::from((
+                entity,
+                CheckStep(preferences.channel),
+            )));
             continue;
         }
         let mut updated = preferences.clone();
@@ -394,6 +396,6 @@ fn select(operations: Selection, steps: Query<Entity, With<ActiveStep>>, mut com
             commands.entity(entity).insert(CheckAfterSave);
         }
         commands.entity(entity).insert(updated.clone());
-        commands.spawn(ActiveStep::bundle(entity, SaveStep(updated)));
+        commands.spawn(ActiveStepBundle::from((entity, SaveStep(updated))));
     }
 }

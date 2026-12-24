@@ -12,7 +12,7 @@ use crate::debug::jobs::{
     WriteFile,
 };
 use crate::execution::Failure;
-use crate::platform::{DxPlatform, Host};
+use crate::platform::Host;
 use crate::repository::Checkout;
 use crate::steps::ProducedArtifacts;
 
@@ -101,7 +101,7 @@ fn start(mut requests: PublishRequests, facts: Facts, wake: Res<JobWake>, mut io
                 continue;
             }
         };
-        if Host::is_macos()
+        if Host::IS_MACOS
             && let Some(product) = &product
         {
             let name = format!("{} Dev.app", product.value("VMUX_HOST_NAME"));
@@ -203,7 +203,7 @@ fn check(
             }
             let valid = matches!(
                 facts.related::<PathMetadata, ForLibrary>(entity, source),
-                Some(PathMetadata(Some(metadata))) if metadata.is_file() && Host::is_executable(metadata)
+                Some(PathMetadata(Some(metadata))) if metadata.is_file() && crate::platform::ExecutableFile::from(metadata).0
             );
             if !valid {
                 io.commands
@@ -254,7 +254,7 @@ fn write(
         let mut previous = None;
         let macos_bundle = crate::project_config::DxProjectConfig::load(&checkout.root)
             .is_ok_and(|config| config.targets.uses_macos_app_bundle());
-        if Host::is_macos() && macos_bundle {
+        if Host::IS_MACOS && macos_bundle {
             if !matches!(facts.get::<_, PathSlot>(entity), Some(PathMetadata(None))) {
                 io.commands.entity(entity).insert(Failed(Failure::message(
                     "Cannot publish debug app over existing artifact",

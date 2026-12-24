@@ -11,7 +11,6 @@ use crate::intake;
 use crate::native::Native;
 use crate::native::dependencies::Doctor;
 use crate::native::integration::GitHooks;
-use crate::platform::{DxPlatform, Host};
 use crate::repository::Checkout;
 use crate::steps::{SetupHealthStep, SetupHooksStep};
 use crate::tui::HudSession;
@@ -110,7 +109,7 @@ fn onboard(mut requests: SetupCandidates, mode: Option<Res<TerminalMode>>, mut c
         {
             Ok(outcome) => outcome,
             Err(error) => {
-                if let Some(signal) = Host::signal_pending() {
+                if let Some(signal) = crate::platform::SignalPending::from(()).0 {
                     commands
                         .entity(entity)
                         .insert(CliResult(Ok((128 + signal) as u8)));

@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProductMetadataError {
-    NonUtf8EnvVar(String),
     CustomIdentityMismatch,
     CustomNameAliasesDefault,
     CustomDirectoryConflict,
@@ -22,7 +21,6 @@ pub enum ProductMetadataError {
 impl fmt::Display for ProductMetadataError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NonUtf8EnvVar(name) => write!(formatter, "{name} must be UTF-8"),
             Self::CustomIdentityMismatch => formatter.write_str(
                 "A custom host requires a distinct VMUX_HOST_NAME and VMUX_HOST_NAMESPACE together",
             ),
@@ -68,23 +66,6 @@ pub struct ProductMetadata {
 }
 
 impl ProductMetadata {
-    pub fn current(root: &Path) -> Result<Self, ProductMetadataError> {
-        let mut values = BTreeMap::new();
-        for (key, value) in std::env::vars_os() {
-            let Some(name) = key.to_str() else {
-                continue;
-            };
-            if !name.starts_with("VMUX_HOST_") {
-                continue;
-            }
-            let value = value
-                .into_string()
-                .map_err(|_| ProductMetadataError::NonUtf8EnvVar(name.to_string()))?;
-            values.insert(name.into(), value);
-        }
-        Self::parse(root, &values)
-    }
-
     pub fn parse(
         root: &Path,
         input: &BTreeMap<String, String>,
@@ -124,29 +105,6 @@ impl ProductMetadata {
 
     pub fn values(&self) -> &BTreeMap<&'static str, String> {
         &self.values
-    }
-
-    pub fn emit(&self) {
-        for (key, value) in &self.values {
-            println!("cargo::rerun-if-env-changed={key}");
-            println!("cargo::rustc-env={key}={value}");
-            if matches!(
-                *key,
-                "VMUX_HOST_ICON"
-                    | "VMUX_HOST_TRAY_ICON"
-                    | "VMUX_HOST_ENTITLEMENTS"
-                    | "VMUX_HOST_DEV_ENTITLEMENTS"
-                    | "VMUX_HOST_USAGE_DESCRIPTIONS"
-                    | "VMUX_HOST_DMG_BACKGROUND"
-                    | "VMUX_HOST_MOBILE_ICON"
-                    | "VMUX_HOST_MOBILE_PLIST"
-                    | "VMUX_HOST_MOBILE_LAUNCH"
-                    | "VMUX_HOST_MOBILE_PRIVACY"
-                    | "VMUX_HOST_MOBILE_ENTITLEMENTS"
-            ) {
-                println!("cargo::rerun-if-changed={value}");
-            }
-        }
     }
 
     pub fn json(&self) -> String {

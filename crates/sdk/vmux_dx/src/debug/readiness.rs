@@ -8,7 +8,7 @@ use vmux_ecs::{JobWake, Order};
 
 use crate::debug::jobs::{HashFile, InspectPath, PathMetadata, ReadFile};
 use crate::execution::Failure;
-use crate::platform::{DxPlatform, Host};
+use crate::platform::Host;
 use crate::product::ProductMetadata;
 use crate::project_config::DxProjectConfig;
 use crate::repository::Checkout;
@@ -430,7 +430,8 @@ fn verify(
                         failure = Some("Debug input must be a regular file");
                         break;
                     }
-                    Some(PathMetadata(Some(metadata))) if Host::is_executable(metadata) => {}
+                    Some(PathMetadata(Some(metadata)))
+                        if crate::platform::ExecutableFile::from(metadata).0 => {}
                     _ => {
                         failure = Some(
                             "Development artifact is incomplete or has changed; run vmux build",
@@ -462,7 +463,7 @@ fn verify(
         io.commands
             .entity(entity)
             .insert(Target(target.launch.clone()));
-        *phase = if Host::is_macos() && target.macos_bundle {
+        *phase = if Host::IS_MACOS && target.macos_bundle {
             RunPhase::Verify
         } else {
             RunPhase::Execute

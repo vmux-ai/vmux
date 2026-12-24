@@ -11,7 +11,6 @@ use vmux_path::{BoundedFile, FileLock};
 
 use crate::Result;
 use crate::fs_jobs::{CreateDirAll, ReadSymlinkMetadata};
-use crate::platform::{DxPlatform, Host};
 use crate::tui::progress_feed::ProgressFeed;
 use crate::tui::terminal::TerminalProbe;
 
@@ -35,7 +34,8 @@ impl TargetLock {
     }
 
     fn try_acquire_at(path: &Path) -> Result<Option<Self>> {
-        let file = Arc::new(Host::open_lock_nofollow(path)?);
+        let file =
+            Arc::new(crate::platform::OpenedLockNofollow::try_from(path).map(|value| value.0)?);
         match FileLock::try_lock_exclusive(&file) {
             Ok(()) => {
                 let _ = WrittenLockHolder::from(file.as_ref());
@@ -61,7 +61,8 @@ impl TargetLock {
     fn acquire_at(path: &Path, mut on_wait: impl FnMut(), cancel: &CancelToken) -> Result<Self> {
         Self::check(cancel)?;
         let (mut waiting, mut last_pid) = (false, None);
-        let file = Arc::new(Host::open_lock_nofollow(path)?);
+        let file =
+            Arc::new(crate::platform::OpenedLockNofollow::try_from(path).map(|value| value.0)?);
         loop {
             Self::check(cancel)?;
             match FileLock::try_lock_exclusive(&file) {
@@ -85,7 +86,7 @@ impl TargetLock {
     }
 
     fn check(cancel: &CancelToken) -> Result<()> {
-        Host::check_signal()?;
+        crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
         if cancel.is_canceled() {
             return Err("Target lock acquisition canceled".into());
         }
@@ -125,7 +126,8 @@ impl TargetLock {
             return Err("Unsafe target lock root".into());
         }
         CreateDirAll::try_from(lock_root.clone())?;
-        Host::set_permissions_mode(&lock_root, 0o700)?;
+        crate::platform::PermissionsModeSet::try_from((lock_root.as_ref(), 0o700))
+            .map(|value| value.0)?;
         Ok(lock_root.join(format!("{}.lock", key.trim())))
     }
 }

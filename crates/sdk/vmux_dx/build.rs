@@ -35,10 +35,12 @@ mod platform {
     use std::io;
     use std::path::Path;
 
-    pub(crate) trait DxPlatform {
-        fn open_read_nofollow_nonblock_with_metadata(
-            path: impl AsRef<Path>,
-        ) -> io::Result<(File, Metadata)> {
+    pub(crate) struct OpenedReadNofollowNonblockWithMetadata(pub(crate) (File, Metadata));
+
+    impl TryFrom<&Path> for OpenedReadNofollowNonblockWithMetadata {
+        type Error = io::Error;
+
+        fn try_from(path: &Path) -> io::Result<Self> {
             let mut options = OpenOptions::new();
             options.read(true);
             #[cfg(unix)]
@@ -48,13 +50,9 @@ mod platform {
             );
             let file = options.open(path)?;
             let metadata = file.metadata()?;
-            Ok((file, metadata))
+            Ok(Self((file, metadata)))
         }
     }
-
-    pub(crate) struct Host;
-
-    impl DxPlatform for Host {}
 }
 
 fn main() {

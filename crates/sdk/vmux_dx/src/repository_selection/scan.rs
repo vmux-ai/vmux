@@ -18,7 +18,6 @@ use super::{
 };
 use crate::Completed;
 use crate::debug::jobs::{Flight, Guard};
-use crate::platform::{DxPlatform, Host};
 use crate::project_config::ProjectConfigLoader;
 use crate::repository::{Read, ReadOutput};
 
@@ -121,7 +120,7 @@ fn schedule(
     wake: Res<JobWake>,
     mut commands: Commands,
 ) {
-    if Host::signal_pending().is_some()
+    if crate::platform::SignalPending::from(()).0.is_some()
         || !running.is_empty()
         || reads
             .iter()
@@ -185,7 +184,7 @@ fn collect(
     mut commands: Commands,
 ) {
     for (entity, root, outcome, failed, submitted_parent, parent) in &receipts {
-        if Host::signal_pending().is_some() {
+        if crate::platform::SignalPending::from(()).0.is_some() {
             commands
                 .entity(entity)
                 .insert((Completed, OperationState::Canceled))

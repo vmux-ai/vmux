@@ -33,7 +33,7 @@ crates/sdk/vmux_dx/src/debug/maintenance.rs|1
 crates/sdk/vmux_dx/src/debug/readiness.rs|2
 crates/sdk/vmux_dx/src/debug/signing.rs|4
 crates/sdk/vmux_dx/src/intake.rs|4
-crates/sdk/vmux_dx/src/lifecycle.rs|4
+crates/sdk/vmux_dx/src/lifecycle.rs|3
 crates/sdk/vmux_dx/src/native.rs|9
 crates/sdk/vmux_dx/src/native/cache.rs|1
 crates/sdk/vmux_dx/src/native/cef.rs|1
@@ -50,7 +50,6 @@ crates/sdk/vmux_dx/src/repository_selection/resolution.rs|1
 crates/sdk/vmux_dx/src/repository_selection/scan.rs|2
 crates/sdk/vmux_dx/src/reset.rs|1
 crates/sdk/vmux_dx/src/reset/steps.rs|1
-crates/sdk/vmux_dx/src/routing/targets.rs|1
 crates/sdk/vmux_dx/src/setup.rs|1
 crates/sdk/vmux_dx/src/storage_runtime.rs|1
 crates/sdk/vmux_dx/src/storage_runtime/discovery.rs|1

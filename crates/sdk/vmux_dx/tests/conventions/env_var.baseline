@@ -98,7 +98,6 @@ crates/sdk/vmux_dx/src/consumer.rs|1
 crates/sdk/vmux_dx/src/debug/requests.rs|3
 crates/sdk/vmux_dx/src/environment.rs|1
 crates/sdk/vmux_dx/src/frontend.rs|2
-crates/sdk/vmux_dx/src/product.rs|1
 crates/sdk/vmux_dx/src/repository_selection/resolution.rs|2
 crates/sdk/vmux_dx/src/setup.rs|2
 crates/sdk/vmux_dx/src/target_lock.rs|2

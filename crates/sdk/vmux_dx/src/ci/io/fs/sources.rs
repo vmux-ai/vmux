@@ -9,7 +9,6 @@ use vmux_job::CancelToken;
 use super::super::Payload;
 use super::Location;
 use crate::fs_jobs::{ReadDir, ReadSymlinkMetadata};
-use crate::platform::{DxPlatform, Host};
 
 #[derive(Component, Clone)]
 pub(crate) struct SourceFacts {
@@ -133,8 +132,10 @@ impl SourceFileCapture {
         if metadata.len() > 256 * 1024 * 1024 {
             return Err("CI tracked file exceeds 256 MiB".into());
         }
-        let (mut file, opened_metadata) = Host::open_read_nofollow_nonblock_with_metadata(&path)
-            .map_err(|error| error.to_string())?;
+        let (mut file, opened_metadata) =
+            crate::platform::OpenedReadNofollowNonblockWithMetadata::try_from(path.as_ref())
+                .map(|value| value.0)
+                .map_err(|error| error.to_string())?;
         if !opened_metadata.is_file() {
             return Err("CI tracked input changed file type".into());
         }
@@ -153,7 +154,7 @@ impl SourceFileCapture {
             }
             hash.update(&buffer[..count]);
         }
-        let (mode, accessed, modified) = Host::file_source_stats(&metadata);
+        let (mode, accessed, modified) = crate::platform::FileSourceStats::from(&metadata).0;
         Ok(Some(SourceFile {
             name: relative
                 .to_str()
@@ -203,7 +204,7 @@ impl SourceTreeCapture {
                 directory: kind.is_dir(),
             });
         }
-        let (_, accessed, modified) = Host::file_source_stats(&metadata);
+        let (_, accessed, modified) = crate::platform::FileSourceStats::from(&metadata).0;
         Ok(SourceDirectory {
             accessed,
             modified,
@@ -250,7 +251,7 @@ impl SourceTreeCapture {
                     .path()
                     .symlink_metadata()
                     .map_err(|error| error.to_string())?;
-                let (_, _, modified) = Host::file_source_stats(&metadata);
+                let (_, _, modified) = crate::platform::FileSourceStats::from(&metadata).0;
                 entries.push(SourceEntry {
                     name: entry
                         .path()
@@ -307,7 +308,10 @@ impl GitReferenceCapture {
         if metadata.file_type().is_symlink() || !metadata.is_file() || metadata.len() > 4096 {
             return None;
         }
-        let (file, opened) = Host::open_read_nofollow_nonblock_with_metadata(path).ok()?;
+        let (file, opened) =
+            crate::platform::OpenedReadNofollowNonblockWithMetadata::try_from(path)
+                .map(|value| value.0)
+                .ok()?;
         if !opened.is_file() || opened.len() > 4096 {
             return None;
         }

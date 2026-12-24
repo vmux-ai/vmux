@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use serde_json::Value;
 use vmux_ecs::cli::CliInvocation;
 
-use super::super::{Arguments, Completed, Context, Io, Reads, Root, Sequence};
+use super::super::{Completed, Context, EnvText, Io, LatestRead, Reads, Root, Sequence};
 use super::{FactsSlot, Inputs, ListedSlot, PrintSlot, SourceStep};
 use crate::Settings;
 use crate::ci::io::fs::{Bytes, CapturedSources, Print, Publish, ReadFile, SourceFacts, Written};
@@ -63,8 +63,8 @@ fn inputs_start(mut requests: InputsStartRequests<'_, '_>, mut io: Io) {
         if !(invocation.command == "dx.ci.cache-inputs") {
             continue;
         }
-        let partition = match Arguments::text(&settings.0, "VMUX_CACHE_PARTITION") {
-            Ok(value) => value,
+        let partition = match EnvText::try_from((&settings.0, "VMUX_CACHE_PARTITION")) {
+            Ok(value) => value.0,
             Err(error) => {
                 io.fail(entity, error);
                 continue;
@@ -157,9 +157,8 @@ fn inputs_capture(mut requests: InputsCaptureRequests<'_, '_>, mut io: Io, resul
         if *phase != InputPhase::Probes {
             continue;
         }
-        let Some(listed) = results
-            .listed_slot_captured
-            .get(entity)
+        let Some(listed) = LatestRead::from((&results.listed_slot_captured, entity))
+            .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
@@ -171,9 +170,8 @@ fn inputs_capture(mut requests: InputsCaptureRequests<'_, '_>, mut io: Io, resul
                 continue;
             }
         };
-        let Some(metadata) = results
-            .metadata_slot_captured
-            .get(entity)
+        let Some(metadata) = LatestRead::from((&results.metadata_slot_captured, entity))
+            .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
@@ -219,13 +217,14 @@ fn inputs_encode(mut requests: InputsEncodeRequests<'_, '_>, mut io: Io, results
         if *phase != InputPhase::Facts {
             continue;
         }
-        let Some(facts) = results.facts_slot_captured_sources.get(entity) else {
+        let Some(facts) = LatestRead::from((&results.facts_slot_captured_sources, entity)).0 else {
             continue;
         };
-        let Some(metadata) = results.metadata_slot_captured.get(entity) else {
+        let Some(metadata) = LatestRead::from((&results.metadata_slot_captured, entity)).0 else {
             continue;
         };
-        let Some(manifest) = results.workspace_manifest_slot_bytes.get(entity) else {
+        let Some(manifest) = LatestRead::from((&results.workspace_manifest_slot_bytes, entity)).0
+        else {
             continue;
         };
         let metadata: Value = match CapturedText::try_from(metadata)
@@ -237,9 +236,8 @@ fn inputs_encode(mut requests: InputsEncodeRequests<'_, '_>, mut io: Io, results
                 continue;
             }
         };
-        let Some(compiler) = results
-            .compiler_slot_captured
-            .get(entity)
+        let Some(compiler) = LatestRead::from((&results.compiler_slot_captured, entity))
+            .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
@@ -297,8 +295,12 @@ fn inputs_encode(mut requests: InputsEncodeRequests<'_, '_>, mut io: Io, results
 fn inputs_finish(mut requests: InputsFinishRequests<'_, '_>, mut io: Io, results: Results) {
     for (entity, mut phase) in &mut requests {
         if *phase == InputPhase::Publish
-            && results.configuration_slot_written.get(entity).is_some()
-            && results.print_slot_written.get(entity).is_some()
+            && LatestRead::from((&results.configuration_slot_written, entity))
+                .0
+                .is_some()
+            && LatestRead::from((&results.print_slot_written, entity))
+                .0
+                .is_some()
         {
             *phase = InputPhase::Printed;
             io.commands.entity(entity).insert(Completed(Ok(0)));

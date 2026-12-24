@@ -6,7 +6,9 @@ use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_ecs::cli::CliInvocation;
 
-use super::super::{Arguments, Completed, Context, Io, Reads, Root, Sequence};
+use super::super::{
+    Completed, Context, EnvText, Io, LatestRead, PendingRead, Reads, Root, Sequence,
+};
 use super::{FactsSlot, ListedSlot, Snapshot, SourceStep, SourceTimestamp};
 use crate::Settings;
 use crate::ci::io::fs::{
@@ -97,15 +99,15 @@ fn restore_start(mut requests: RestoreStartRequests<'_, '_>, mut io: Io) {
                 continue;
             }
         };
-        let snapshot = match Arguments::text(&settings.0, "INPUT_SNAPSHOT") {
-            Ok(value) => value,
+        let snapshot = match EnvText::try_from((&settings.0, "INPUT_SNAPSHOT")) {
+            Ok(value) => value.0,
             Err(error) => {
                 io.fail(entity, error);
                 continue;
             }
         };
-        let target = match Arguments::text(&settings.0, "INPUT_TARGET") {
-            Ok(value) => PathBuf::from(value),
+        let target = match EnvText::try_from((&settings.0, "INPUT_TARGET")) {
+            Ok(value) => PathBuf::from(value.0),
             Err(error) => {
                 io.fail(entity, error);
                 continue;
@@ -151,9 +153,8 @@ fn restore_capture(mut requests: RestoreCaptureRequests<'_, '_>, mut io: Io, res
         if *phase != RestorePhase::Listed {
             continue;
         }
-        let Some(listed) = results
-            .listed_slot_captured
-            .get(entity)
+        let Some(listed) = LatestRead::from((&results.listed_slot_captured, entity))
+            .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
@@ -212,10 +213,11 @@ fn restore_apply(mut requests: RestoreApplyRequests<'_, '_>, mut io: Io, results
         if *phase != RestorePhase::Facts {
             continue;
         }
-        let Some(facts) = results.facts_slot_captured_sources.get(entity) else {
+        let Some(facts) = LatestRead::from((&results.facts_slot_captured_sources, entity)).0 else {
             continue;
         };
-        let Some(saved) = results.snapshot_slot_optional_bytes.get(entity) else {
+        let Some(saved) = LatestRead::from((&results.snapshot_slot_optional_bytes, entity)).0
+        else {
             continue;
         };
         let facts = facts.clone();
@@ -309,7 +311,7 @@ fn restore_record(mut requests: RestoreRecordRequests<'_, '_>, mut io: Io, resul
         if *phase != RestorePhase::Applying {
             continue;
         }
-        if results.timestamps.pending(entity) {
+        if PendingRead::from((&results.timestamps, entity)).0 {
             continue;
         }
         if restore.save {
@@ -352,7 +354,11 @@ fn restore_record(mut requests: RestoreRecordRequests<'_, '_>, mut io: Io, resul
 }
 fn restore_finish(mut requests: RestoreFinishRequests<'_, '_>, mut io: Io, results: Results) {
     for (entity, mut phase) in &mut requests {
-        if *phase == RestorePhase::Recording && results.receipt_slot_written.get(entity).is_some() {
+        if *phase == RestorePhase::Recording
+            && LatestRead::from((&results.receipt_slot_written, entity))
+                .0
+                .is_some()
+        {
             *phase = RestorePhase::Done;
             io.commands.entity(entity).insert(Completed(Ok(0)));
         }

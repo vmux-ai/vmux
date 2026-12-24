@@ -25,7 +25,6 @@ use crate::debug::jobs::PathMetadata;
 use crate::debug::jobs::RunProcess;
 use crate::debug::jobs::TemporaryValue;
 use crate::execution::Failure;
-use crate::platform::{DxPlatform, Host};
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
@@ -195,7 +194,7 @@ fn snapshot(mut requests: SnapshotRequests, facts: Facts, wake: Res<JobWake>, mu
                 *phase = SnapshotPhase::Inspect;
             }
             SnapshotPhase::Inspect => {
-                let valid = matches!(facts.get::<_, PathSlot>(entity), Some(PathMetadata(Some(metadata))) if metadata.is_file() && metadata.len() <= 64 * 1024 * 1024 && Host::is_executable(metadata));
+                let valid = matches!(facts.get::<_, PathSlot>(entity), Some(PathMetadata(Some(metadata))) if metadata.is_file() && metadata.len() <= 64 * 1024 * 1024 && crate::platform::ExecutableFile::from(metadata).0);
                 if !valid {
                     io.commands.entity(entity).insert(Failed(Failure::message(
                         "Workspace provider build produced no bounded executable",
@@ -236,7 +235,7 @@ fn snapshot(mut requests: SnapshotRequests, facts: Facts, wake: Res<JobWake>, mu
                 *phase = SnapshotPhase::Check;
             }
             SnapshotPhase::Check => {
-                let valid = matches!(facts.get::<_, PathSlot>(entity), Some(PathMetadata(Some(metadata))) if metadata.is_file() && metadata.len() <= 64 * 1024 * 1024 && Host::is_executable(metadata));
+                let valid = matches!(facts.get::<_, PathSlot>(entity), Some(PathMetadata(Some(metadata))) if metadata.is_file() && metadata.len() <= 64 * 1024 * 1024 && crate::platform::ExecutableFile::from(metadata).0);
                 if !valid {
                     io.commands.entity(entity).insert(Failed(Failure::message(
                         "Workspace executable snapshot is incomplete",

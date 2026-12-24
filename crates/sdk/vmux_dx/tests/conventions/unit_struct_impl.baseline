@@ -31,14 +31,7 @@ crates/sdk/vmux_api/src/command.rs|Source|13
 crates/sdk/vmux_api/src/prompt_media.rs|PromptMediaPaths|2
 crates/sdk/vmux_artifact/src/storage/archive.rs|ExpandedSize|2
 crates/sdk/vmux_capture/src/platform/macos.rs|Host|7
-crates/sdk/vmux_dx/src/ci.rs|Arguments|3
-crates/sdk/vmux_dx/src/ci.rs|CiPlugin|2
-crates/sdk/vmux_dx/src/consumer.rs|GitLock|2
-crates/sdk/vmux_dx/src/consumer.rs|GitManifest|2
-crates/sdk/vmux_dx/src/lib.rs|DxPlugin|2
-crates/sdk/vmux_dx/src/project_kind.rs|ProjectManifest|1
-crates/sdk/vmux_dx/src/tailwind.rs|TailwindConfig|1
-crates/sdk/vmux_dx/src/updates.rs|ActiveStep|1
+crates/sdk/vmux_dx/src/lib.rs|DxPlugin|1
 crates/sdk/vmux_dx/src/updates.rs|UpdatesPlugin|1
 crates/sdk/vmux_ecs/src/operation/components.rs|Operation|1
 crates/sdk/vmux_ecs/src/revision.rs|Record|1

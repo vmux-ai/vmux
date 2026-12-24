@@ -1,6 +1,5 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::Order;
 
 use super::{
@@ -53,32 +52,16 @@ pub(super) type RenderableCockpits<'w, 's> = Query<
     With<Cockpit>,
 >;
 
-#[derive(SystemParam)]
-pub(super) struct CockpitWorktrees<'w, 's> {
-    query: Query<
-        'w,
-        's,
-        (
-            &'static ChildOf,
-            &'static Order,
-            &'static Name,
-            &'static CockpitWorktree,
-        ),
-    >,
-}
-
-impl CockpitWorktrees<'_, '_> {
-    pub(super) fn ordered(&self, cockpit: Entity) -> Vec<(&str, &CockpitWorktree)> {
-        let mut rows: Vec<(u32, &str, &CockpitWorktree)> = self
-            .query
-            .iter()
-            .filter(|(parent, _, _, _)| parent.parent() == cockpit)
-            .map(|(_, order, name, wt)| (order.0, name.as_str(), wt))
-            .collect();
-        rows.sort_by_key(|(order, _, _)| *order);
-        rows.into_iter().map(|(_, name, wt)| (name, wt)).collect()
-    }
-}
+pub(super) type CockpitWorktrees<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static ChildOf,
+        &'static Order,
+        &'static Name,
+        &'static CockpitWorktree,
+    ),
+>;
 
 fn advance_cockpit(
     mut keys: MessageReader<TerminalKey>,
@@ -92,7 +75,14 @@ fn advance_cockpit(
         return;
     }
     for (entity, parent, mut focus, mut selection, mut profile, mut layout) in &mut cockpits {
-        let items = worktrees.ordered(entity);
+        let mut rows: Vec<(u32, &str, &CockpitWorktree)> = worktrees
+            .iter()
+            .filter(|(parent, _, _, _)| parent.parent() == entity)
+            .map(|(_, order, name, wt)| (order.0, name.as_str(), wt))
+            .collect();
+        rows.sort_by_key(|(order, _, _)| *order);
+        let items: Vec<(&str, &CockpitWorktree)> =
+            rows.into_iter().map(|(_, name, wt)| (name, wt)).collect();
         for &input in &inputs {
             if layout.leader_active {
                 layout.leader_active = false;

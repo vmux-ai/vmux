@@ -7,8 +7,8 @@ use crate::tui_render::TerminalMode;
 use super::progress_feed::ProgressFeed;
 
 use super::{
-    ArtifactObserved, HudSession, LiveOutput, Notice, NoticeTone, PresentSet, StoragePhase,
-    StorageReported,
+    ArtifactObserved, HudSession, Notice, NoticeTone, PresentSet, StoragePhase, StorageReported,
+    TerminalIo,
 };
 
 pub(super) struct HudEventsPlugin;
@@ -43,7 +43,7 @@ fn present_storage(
     mut sessions: Query<&mut HudSession>,
     preflight_steps: Query<&ChildOf, With<crate::steps::StoragePreflightStep>>,
     mode: Res<TerminalMode>,
-    mut output: LiveOutput,
+    mut output: TerminalIo,
 ) {
     for report in reports.read() {
         let free_label = format!("{:.1} GiB free", report.free_bytes as f64 / GIB as f64);
@@ -102,7 +102,7 @@ fn present_storage(
                     theme.green(&format!("{:.1} GiB", report.free_bytes as f64 / GIB as f64)),
                     theme.gold(&format!("{:.1} GiB", cache as f64 / GIB as f64)),
                 );
-                output.write_block(&text);
+                output.write_stderr(&text);
             }
             continue;
         }
@@ -140,7 +140,7 @@ fn present_notices(
     mut notices: MessageReader<Notice>,
     sessions: Query<&HudSession>,
     mode: Res<TerminalMode>,
-    mut output: LiveOutput,
+    mut output: TerminalIo,
 ) {
     for notice in notices.read() {
         let silent = notice

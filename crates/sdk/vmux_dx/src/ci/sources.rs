@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use super::{Arguments, Context, Stage};
+use super::{Context, EnvText, Stage};
 use crate::Settings;
 use crate::ci::io::fs::CapturedSources;
 
@@ -399,8 +399,8 @@ impl TryFrom<(&Inputs, &Settings, &CapturedSources, &str)> for InputsDigest {
                 }
             }
         }
-        let os = Arguments::text(&settings.0, "RUNNER_OS")?;
-        let arch = Arguments::text(&settings.0, "RUNNER_ARCH")?;
+        let os = EnvText::try_from((&settings.0, "RUNNER_OS"))?.0;
+        let arch = EnvText::try_from((&settings.0, "RUNNER_ARCH"))?.0;
         let restore_prefix = format!(
             "vmux-source-v4-{os}-{arch}-{}-{:x}",
             inputs.partition,
@@ -425,7 +425,7 @@ impl TryFrom<(&Inputs, &Settings, InputsDigest, &Value, &[u8])> for Configuratio
             &[u8],
         ),
     ) -> Result<Self, Self::Error> {
-        let sha = Arguments::text(&settings.0, "GITHUB_SHA")?;
+        let sha = EnvText::try_from((&settings.0, "GITHUB_SHA"))?.0;
         if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err("Invalid cache Git identity".into());
         }

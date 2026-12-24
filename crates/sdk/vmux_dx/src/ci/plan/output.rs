@@ -1,7 +1,7 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 
-use super::super::{Completed, Io, Reads};
+use super::super::{Completed, Io, LatestRead, Reads};
 use super::{Phase, PlanStep, Plans};
 use crate::ci::io::fs::{Print, Written};
 use crate::ci::io::process::{Captured, CapturedText};
@@ -114,37 +114,32 @@ fn presentation_compare(mut plans: Plans, results: Results) {
         if *phase != Phase::Comparing {
             continue;
         }
-        let Some(changed) = results
-            .changed_slot_captured
-            .get(entity)
+        let Some(changed) = LatestRead::from((&results.changed_slot_captured, entity))
+            .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
-        let Some(before_mode) = results
-            .before_mode_slot_captured
-            .get(entity)
+        let Some(before_mode) = LatestRead::from((&results.before_mode_slot_captured, entity))
+            .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
-        let Some(after_mode) = results
-            .after_mode_slot_captured
-            .get(entity)
+        let Some(after_mode) = LatestRead::from((&results.after_mode_slot_captured, entity))
+            .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
-        let Some(before) = results
-            .before_workflow_slot_captured
-            .get(entity)
+        let Some(before) = LatestRead::from((&results.before_workflow_slot_captured, entity))
+            .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
-        let Some(after) = results
-            .after_workflow_slot_captured
-            .get(entity)
+        let Some(after) = LatestRead::from((&results.after_workflow_slot_captured, entity))
+            .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
@@ -171,7 +166,11 @@ fn emit(mut plans: Plans, mut io: Io, results: Results) {
                 PrintSlot,
             );
             *phase = Phase::Printed;
-        } else if *phase == Phase::Printed && results.print_slot_written.get(entity).is_some() {
+        } else if *phase == Phase::Printed
+            && LatestRead::from((&results.print_slot_written, entity))
+                .0
+                .is_some()
+        {
             io.commands.entity(entity).insert(Completed(Ok(0)));
         }
     }

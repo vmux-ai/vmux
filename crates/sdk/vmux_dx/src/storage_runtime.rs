@@ -128,7 +128,7 @@ impl Request {
         }
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub(crate) fn clean(apply: bool) -> Self {
         Self::clean_targets(apply, None)
     }

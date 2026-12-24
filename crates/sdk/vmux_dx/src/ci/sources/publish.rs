@@ -7,7 +7,9 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliInvocation;
 
-use super::super::{Arguments, Completed, Context, Io, Reads, Root, Sequence};
+use super::super::{
+    Completed, Context, EnvText, Io, LatestRead, PendingRead, Reads, Root, Sequence,
+};
 use super::hydrate::Receipt;
 use super::{Configuration, FactsSlot, ListedSlot, PrintSlot, Snapshot, SourceStep};
 use crate::Settings;
@@ -136,8 +138,8 @@ fn checkpoint_start(mut requests: CheckpointStartRequests<'_, '_>, mut io: Io) {
                 CheckpointPhase::Listed,
             ));
         } else {
-            let partition = match Arguments::text(&settings.0, "VMUX_CACHE_PARTITION") {
-                Ok(value) => value,
+            let partition = match EnvText::try_from((&settings.0, "VMUX_CACHE_PARTITION")) {
+                Ok(value) => value.0,
                 Err(error) => {
                     io.fail(entity, error);
                     continue;
@@ -179,7 +181,9 @@ fn checkpoint_capture(
 ) {
     for (entity, settings, mut checkpoint, mut phase, mut sequence) in &mut requests {
         if *phase == CheckpointPhase::Configuration {
-            let Some(bytes) = results.checkpoint_configuration_slot_bytes.get(entity) else {
+            let Some(bytes) =
+                LatestRead::from((&results.checkpoint_configuration_slot_bytes, entity)).0
+            else {
                 continue;
             };
             let configuration: Configuration = match serde_json::from_slice(&bytes.0) {
@@ -221,9 +225,8 @@ fn checkpoint_capture(
             checkpoint.configuration = Some(configuration);
             *phase = CheckpointPhase::Listed;
         } else if *phase == CheckpointPhase::Listed {
-            let Some(listed) = results
-                .listed_slot_captured
-                .get(entity)
+            let Some(listed) = LatestRead::from((&results.listed_slot_captured, entity))
+                .0
                 .map(|c| CapturedText::try_from(c).map(|text| text.0))
             else {
                 continue;
@@ -255,10 +258,12 @@ fn checkpoint_write(mut requests: CheckpointWriteRequests<'_, '_>, mut io: Io, r
         if *phase != CheckpointPhase::Facts {
             continue;
         }
-        let Some(facts) = results.facts_slot_captured_sources.get(entity) else {
+        let Some(facts) = LatestRead::from((&results.facts_slot_captured_sources, entity)).0 else {
             continue;
         };
-        let Some(receipt) = results.checkpoint_receipt_slot_optional_bytes.get(entity) else {
+        let Some(receipt) =
+            LatestRead::from((&results.checkpoint_receipt_slot_optional_bytes, entity)).0
+        else {
             continue;
         };
         let Some(receipt) = receipt.0.as_ref() else {
@@ -312,8 +317,12 @@ fn checkpoint_write(mut requests: CheckpointWriteRequests<'_, '_>, mut io: Io, r
 fn checkpoint_finish(mut requests: CheckpointFinishRequests<'_, '_>, mut io: Io, results: Results) {
     for (entity, checkpoint, mut phase, mut sequence) in &mut requests {
         if *phase == CheckpointPhase::Publish
-            && results.checkpoint_write_slot_written.get(entity).is_some()
-            && results.print_slot_written.get(entity).is_some()
+            && LatestRead::from((&results.checkpoint_write_slot_written, entity))
+                .0
+                .is_some()
+            && LatestRead::from((&results.print_slot_written, entity))
+                .0
+                .is_some()
         {
             let configuration = checkpoint.configuration.as_ref().unwrap();
             let scope = Context {
@@ -330,8 +339,13 @@ fn checkpoint_finish(mut requests: CheckpointFinishRequests<'_, '_>, mut io: Io,
             );
             *phase = CheckpointPhase::Remove;
         } else if *phase == CheckpointPhase::Remove
-            && results.checkpoint_remove_slot_written.get(entity).is_some()
-            || *phase == CheckpointPhase::Done && results.print_slot_written.get(entity).is_some()
+            && LatestRead::from((&results.checkpoint_remove_slot_written, entity))
+                .0
+                .is_some()
+            || *phase == CheckpointPhase::Done
+                && LatestRead::from((&results.print_slot_written, entity))
+                    .0
+                    .is_some()
         {
             io.commands.entity(entity).insert(Completed(Ok(0)));
         }
@@ -371,11 +385,11 @@ fn validate(mut requests: ValidateRequests<'_, '_>, mut io: Io) {
 }
 fn validated(requests: ValidatedRequests<'_, '_>, mut io: Io, results: Results) {
     for entity in &requests {
-        if results.validation.pending(entity) {
+        if PendingRead::from((&results.validation, entity)).0 {
             continue;
         }
         let mut valid = true;
-        for (owner, _, _, _, data) in &results.validation.captures {
+        for (owner, _, _, _, data) in &results.validation {
             if owner.0 != entity {
                 continue;
             }

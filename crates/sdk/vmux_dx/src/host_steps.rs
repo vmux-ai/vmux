@@ -10,7 +10,6 @@ use vmux_ecs::cli::CliResult;
 use crate::debug;
 use crate::environment::Environment;
 use crate::execution::Failure;
-use crate::platform::{DxPlatform, Host};
 use crate::repository::Checkout;
 use crate::steps::{ConfiguredToolPath, ProducedArtifacts};
 use crate::{
@@ -117,7 +116,7 @@ impl NativeRunner<'_, '_> {
         thread::spawn(move || {
             let _lease = lease;
             let result = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                Host::check_signal()?;
+                crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
                 execute(&checkout, environment, &tool_path_tx, &artifacts_tx, entity)
             })) {
                 Ok(Ok(())) => Ok(()),

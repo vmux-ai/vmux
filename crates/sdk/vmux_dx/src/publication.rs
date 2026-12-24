@@ -8,7 +8,6 @@ use vmux_job::JobSet;
 
 use crate::Attempt;
 use crate::execution::Failure;
-use crate::platform::{DxPlatform, Host};
 use crate::temporary::Temporary;
 
 mod io;
@@ -250,30 +249,19 @@ fn cancel(
         }) && states
             .get(request.context)
             .is_ok_and(|state| *state == OperationState::Running);
-        if valid && Host::signal_pending().is_none() {
+        if valid && crate::platform::SignalPending::from(()).0.is_none() {
             continue;
         }
         if failed.is_none() {
             commands.entity(entity).insert(Failed(Failure::interrupted(
-                Host::signal_pending().unwrap_or(15),
+                crate::platform::SignalPending::from(()).0.unwrap_or(15),
             )));
         }
         commands.entity(entity).insert(Aborting);
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-pub(crate) struct Drains<'w, 's> {
-    requests: Query<'w, 's, &'static Request>,
-}
-
-impl Drains<'_, '_> {
-    pub(crate) fn pending(&self, context: Entity) -> bool {
-        self.requests
-            .iter()
-            .any(|request| request.context == context)
-    }
-}
+pub(crate) type Drains<'w, 's> = Query<'w, 's, &'static Request>;
 
 fn retire(
     requests: Query<(Entity, &Request, Option<&Failed>), With<Drained>>,

@@ -1,9 +1,7 @@
-use vmux_ecs::cli::CliInvocation;
-
 fn main() {
-    let invocation: vmux_dx::Result<CliInvocation> =
-        vmux_dx::CiPlugin::invocation(std::env::args_os().skip(1).collect());
-    match invocation.and_then(vmux_dx::CiPlugin::run) {
+    match vmux_dx::CiRun::try_from(std::env::args_os().skip(1).collect::<Vec<_>>())
+        .and_then(vmux_dx::CiRun::execute)
+    {
         Ok(code) => std::process::exit(i32::from(code)),
         Err(error) => {
             eprintln!("vmux-ci: {error}");

@@ -72,13 +72,14 @@ impl Consumer {
         let output = Execution::new(command).output(None)?;
         Graph::check_named(&self.root, "core", &String::from_utf8(output.stdout)?)?;
         if let Some(revision) = revision {
-            GitLock::check(
-                &vmux_path::BoundedFile::read_following_symlinks_to_string(
+            VerifiedGitLock::try_from((
+                vmux_path::BoundedFile::read_following_symlinks_to_string(
                     directory.join("Cargo.lock"),
                     16 * 1024 * 1024,
-                )?,
+                )?
+                .as_str(),
                 revision,
-            )?;
+            ))?;
             println!("All SDK packages use the same immutable Git revision");
         }
         println!("Framework consumer uses the public core without Profile or UI dependencies");
@@ -143,13 +144,14 @@ impl HostConsumer {
         let output = Execution::new(command).output(None)?;
         Graph::check_named(&self.0.root, "host", &String::from_utf8(output.stdout)?)?;
         if let Some(revision) = revision {
-            GitLock::check(
-                &vmux_path::BoundedFile::read_following_symlinks_to_string(
+            VerifiedGitLock::try_from((
+                vmux_path::BoundedFile::read_following_symlinks_to_string(
                     directory.join("Cargo.lock"),
                     16 * 1024 * 1024,
-                )?,
+                )?
+                .as_str(),
                 revision,
-            )?;
+            ))?;
             println!("Host consumer uses one immutable Git SDK revision");
         }
         println!("Host consumer keeps product namespaces isolated without renderer dependencies");
@@ -257,14 +259,16 @@ impl GitConsumer {
             source.join("Cargo.lock"),
             temporary.path().join("Cargo.lock"),
         ))?;
-        let manifest = GitManifest::pin(
-            &vmux_path::BoundedFile::read_following_symlinks_to_string(
+        let manifest = PinnedGitManifest::try_from((
+            vmux_path::BoundedFile::read_following_symlinks_to_string(
                 source.join("Cargo.toml"),
                 16 * 1024 * 1024,
-            )?,
-            &repository,
-            &revision,
-        )?;
+            )?
+            .as_str(),
+            repository.as_str(),
+            revision.as_str(),
+        ))?
+        .0;
         vmux_path::AtomicFile::write(temporary.path().join("Cargo.toml"), manifest.as_bytes())?;
         let mut command = self.0.cargo(&["metadata", "--format-version", "1"]);
         command
@@ -299,12 +303,34 @@ impl TryFrom<(PathBuf, PathBuf)> for CopiedDirectory {
     }
 }
 
-struct GitManifest;
+struct QuotedToml(String);
 
-impl GitManifest {
-    fn pin(source: &str, repository: &str, revision: &str) -> Result<String> {
-        let repository = Self::quoted(repository);
-        let revision = Self::quoted(revision);
+impl From<&str> for QuotedToml {
+    fn from(value: &str) -> Self {
+        let mut result = String::from("\"");
+        for character in value.chars() {
+            match character {
+                '"' => result.push_str("\\\""),
+                '\\' => result.push_str("\\\\"),
+                '\n' => result.push_str("\\n"),
+                '\r' => result.push_str("\\r"),
+                '\t' => result.push_str("\\t"),
+                other => result.push(other),
+            }
+        }
+        result.push('"');
+        Self(result)
+    }
+}
+
+struct PinnedGitManifest(String);
+
+impl TryFrom<(&str, &str, &str)> for PinnedGitManifest {
+    type Error = Box<dyn std::error::Error + Send + Sync>;
+
+    fn try_from((source, repository, revision): (&str, &str, &str)) -> Result<Self> {
+        let repository = QuotedToml::from(repository).0;
+        let revision = QuotedToml::from(revision).0;
         let mut result = String::new();
         let mut pinned = 0;
         for line in source.lines() {
@@ -337,36 +363,32 @@ impl GitManifest {
         if pinned == 0 {
             return Err("The consumer must declare SDK dependencies".into());
         }
-        Ok(result)
-    }
-
-    fn quoted(value: &str) -> String {
-        let mut result = String::from("\"");
-        for character in value.chars() {
-            match character {
-                '"' => result.push_str("\\\""),
-                '\\' => result.push_str("\\\\"),
-                '\n' => result.push_str("\\n"),
-                '\r' => result.push_str("\\r"),
-                '\t' => result.push_str("\\t"),
-                other => result.push(other),
-            }
-        }
-        result.push('"');
-        result
+        Ok(Self(result))
     }
 }
 
-struct GitLock;
+struct VerifiedGitLock(());
 
-impl GitLock {
-    fn check(lock: &str, revision: &str) -> Result<()> {
-        let mut name = None;
-        let mut source = None;
+impl TryFrom<(&str, &str)> for VerifiedGitLock {
+    type Error = Box<dyn std::error::Error + Send + Sync>;
+
+    fn try_from((lock, revision): (&str, &str)) -> Result<Self> {
+        let mut name: Option<&str> = None;
+        let mut source: Option<&str> = None;
         for line in lock.lines().chain(std::iter::once("[[package]]")) {
             if line == "[[package]]" {
                 if let Some(name) = name.take() {
-                    Self::package(name, source.take(), revision)?;
+                    let pkg_source = source.take();
+                    if name.starts_with("vmux_")
+                        && !pkg_source.is_some_and(|src: &str| {
+                            src.starts_with("git+") && src.ends_with(&format!("#{revision}"))
+                        })
+                    {
+                        return Err(format!(
+                            "SDK package {name} is not pinned to the tested Git revision"
+                        )
+                        .into());
+                    }
                 }
             } else if let Some(value) = line
                 .strip_prefix("name = \"")
@@ -380,20 +402,7 @@ impl GitLock {
                 source = Some(value);
             }
         }
-        Ok(())
-    }
-
-    fn package(name: &str, source: Option<&str>, revision: &str) -> Result<()> {
-        if name.starts_with("vmux_")
-            && !source.is_some_and(|source| {
-                source.starts_with("git+") && source.ends_with(&format!("#{revision}"))
-            })
-        {
-            return Err(
-                format!("SDK package {name} is not pinned to the tested Git revision").into(),
-            );
-        }
-        Ok(())
+        Ok(Self(()))
     }
 }
 
@@ -405,10 +414,15 @@ mod tests {
     fn pinning_preserves_features_and_refuses_unsupported_sdk_dependencies() {
         let manifest = "vmux_app = { path = \"../app\", features = [\"ecs\", \"project\"] }\n";
         assert_eq!(
-            GitManifest::pin(manifest, "file:///repo", "revision").unwrap(),
+            PinnedGitManifest::try_from((manifest, "file:///repo", "revision"))
+                .unwrap()
+                .0,
             "vmux_app = { git = \"file:///repo\", rev = \"revision\", features = [\"ecs\", \"project\"] }\n"
         );
-        assert!(GitManifest::pin("vmux_app = \"1\"\n", "file:///repo", "revision").is_err());
+        assert!(
+            PinnedGitManifest::try_from(("vmux_app = \"1\"\n", "file:///repo", "revision"))
+                .is_err()
+        );
     }
 
     #[test]
@@ -480,8 +494,10 @@ mod tests {
     #[test]
     fn git_lock_refuses_path_sources_and_mixed_sdk_revisions() {
         let lock = "[[package]]\nname = \"vmux_app\"\nsource = \"git+file:///repo#revision\"\n";
-        assert!(GitLock::check(lock, "revision").is_ok());
-        assert!(GitLock::check(lock, "other").is_err());
-        assert!(GitLock::check("[[package]]\nname = \"vmux_app\"\n", "revision").is_err());
+        assert!(VerifiedGitLock::try_from((lock, "revision")).is_ok());
+        assert!(VerifiedGitLock::try_from((lock, "other")).is_err());
+        assert!(
+            VerifiedGitLock::try_from(("[[package]]\nname = \"vmux_app\"\n", "revision")).is_err()
+        );
     }
 }

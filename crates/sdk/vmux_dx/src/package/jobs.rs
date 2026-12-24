@@ -11,7 +11,6 @@ use vmux_job::CancelToken;
 
 use crate::environment::Environment;
 use crate::execution::Failure;
-use crate::platform::{DxPlatform, Host};
 use crate::storage_runtime::jobs::Payload;
 use crate::temporary::Temporary;
 
@@ -25,7 +24,7 @@ impl TryFrom<(Hash, CancelToken)> for Payload<String> {
     fn try_from((job, cancel): (Hash, CancelToken)) -> Result<Self, Failure> {
         let mut options = OpenOptions::new();
         options.read(true);
-        Host::apply_nofollow_nonblock(&mut options);
+        let _ = crate::platform::NofollowNonblock::from(&mut options);
         let mut file = options
             .open(job.0)
             .map_err(|error| Failure::message(error.to_string()))?;
@@ -88,7 +87,7 @@ impl TryFrom<(Copy, CancelToken)> for Payload<()> {
         let staging = temporary.path().join("file");
         let mut source_options = OpenOptions::new();
         source_options.read(true);
-        Host::apply_nofollow_nonblock(&mut source_options);
+        let _ = crate::platform::NofollowNonblock::from(&mut source_options);
         let mut source = source_options
             .open(job.source)
             .map_err(|error| Failure::message(error.to_string()))?;
@@ -102,7 +101,10 @@ impl TryFrom<(Copy, CancelToken)> for Payload<()> {
         }
         let mut dest_options = OpenOptions::new();
         dest_options.create_new(true).write(true);
-        Host::apply_create_mode(&mut dest_options, Host::permissions_mode(&metadata));
+        let _ = crate::platform::CreateMode::from((
+            &mut dest_options,
+            crate::platform::PermissionsMode::from(&metadata).0,
+        ));
         let mut destination = dest_options
             .open(&staging)
             .map_err(|error| Failure::message(error.to_string()))?;
@@ -183,7 +185,7 @@ impl TryFrom<(CleanupCapture, CancelToken)> for Payload<Output> {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        Host::configure_process_group(&mut command);
+        let _ = crate::platform::ProcessGroupConfigured::from(&mut command);
         let mut child = command
             .spawn()
             .map_err(|error| Failure::message(error.to_string()))?;
@@ -192,7 +194,7 @@ impl TryFrom<(CleanupCapture, CancelToken)> for Payload<Output> {
         loop {
             match child.try_wait() {
                 Ok(Some(status)) => {
-                    Host::terminate_signal_group(child.id());
+                    let _ = crate::platform::SignalGroupTerminated::from(child.id());
                     return Ok(Self(Output {
                         status,
                         stdout: Vec::new(),
@@ -203,7 +205,7 @@ impl TryFrom<(CleanupCapture, CancelToken)> for Payload<Output> {
                     std::thread::sleep(Duration::from_millis(10));
                 }
                 result => {
-                    Host::terminate_signal_group(child.id());
+                    let _ = crate::platform::SignalGroupTerminated::from(child.id());
                     let _ = child.wait();
                     return Err(Failure::message(match result {
                         Err(error) => error.to_string(),

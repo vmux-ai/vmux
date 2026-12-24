@@ -101,7 +101,6 @@ impl CompilerInputs {
         Ok(inputs)
     }
 
-    #[allow(dead_code)]
     pub(super) fn harness(file: &syn::File, name: &str, source: &Path) -> Result<Self, String> {
         discovery::harness(file, name, source)
     }
