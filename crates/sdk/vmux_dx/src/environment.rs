@@ -13,6 +13,15 @@ pub struct Environment {
     values: BTreeMap<OsString, OsString>,
 }
 
+#[derive(bevy_ecs::prelude::Resource, Clone)]
+pub(crate) struct ProcessEnvironment(pub(crate) Environment);
+
+impl Default for ProcessEnvironment {
+    fn default() -> Self {
+        Self(Environment::current())
+    }
+}
+
 impl Environment {
     #[cfg(feature = "development")]
     pub fn product(&self, root: &Path) -> Result<ProductMetadata> {

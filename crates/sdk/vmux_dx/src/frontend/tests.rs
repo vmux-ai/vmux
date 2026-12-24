@@ -100,7 +100,14 @@ fn init_js_detects_pnpm_vite_wires_sdk_and_generates_valid_vmux_toml() {
     assert!(FrontendInitPlan::build(root, None, true).is_ok());
 
     let canonical = root.canonicalize().unwrap();
-    let serve = ServePlan::resolve(root, None, false, &[]).unwrap();
+    let serve = ServePlan::resolve(
+        root,
+        None,
+        false,
+        &[],
+        &crate::environment::Environment::current(),
+    )
+    .unwrap();
     let fe_serve = serve.frontend.expect("frontend serve plan");
     assert_eq!(fe_serve.dir, canonical.join("web"));
     assert_eq!(

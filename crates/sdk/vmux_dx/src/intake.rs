@@ -1,4 +1,4 @@
-use crate::environment::Environment;
+use crate::environment::ProcessEnvironment;
 use crate::frontend_init::FrontendInitPlan;
 use crate::project_config::{DxConfiguredProject, DxProjectConfig, ProjectConfigLoader};
 use crate::repository::{Checkout, ConfiguredTarget};
@@ -26,35 +26,36 @@ pub(crate) enum PrepareSet {
 
 impl bevy_app::Plugin for IntakePlugin {
     fn build(&self, app: &mut App) {
-        app.configure_sets(
-            Update,
-            (
-                PrepareSet::Tools,
-                PrepareSet::Onboard,
-                PrepareSet::Configure,
+        app.init_resource::<ProcessEnvironment>()
+            .configure_sets(
+                Update,
+                (
+                    PrepareSet::Tools,
+                    PrepareSet::Onboard,
+                    PrepareSet::Configure,
+                )
+                    .chain()
+                    .in_set(ExecuteStep::Prepare),
             )
-                .chain()
-                .in_set(ExecuteStep::Prepare),
-        )
-        .add_systems(
-            Update,
-            (normalize, initialize).chain().in_set(Stage::Initialize),
-        )
-        .add_systems(
-            Update,
-            (
-                admit,
-                (resolve, load_settings, configure_target, ensure_tooling).chain(),
+            .add_systems(
+                Update,
+                (normalize, initialize).chain().in_set(Stage::Initialize),
             )
-                .chain()
-                .in_set(PrepareSet::Tools),
-        )
-        .add_systems(
-            Update,
-            (configure_settings, accept)
-                .chain()
-                .in_set(PrepareSet::Configure),
-        );
+            .add_systems(
+                Update,
+                (
+                    admit,
+                    (resolve, load_settings, configure_target, ensure_tooling).chain(),
+                )
+                    .chain()
+                    .in_set(PrepareSet::Tools),
+            )
+            .add_systems(
+                Update,
+                (configure_settings, accept)
+                    .chain()
+                    .in_set(PrepareSet::Configure),
+            );
     }
 }
 
@@ -174,6 +175,7 @@ type Prep<F> = (With<Preparing>, Without<CliResult>, F);
 fn resolve(
     requests: Query<IncomingRow, IncomingFilter>,
     providers: Query<&workspace::Provider>,
+    process_env: Res<ProcessEnvironment>,
     mut commands: Commands,
 ) {
     for (entity, invocation, dispatch, resolved_context) in &requests {
@@ -250,7 +252,7 @@ fn resolve(
         };
         commands
             .entity(entity)
-            .insert((Preparing, checkout, Settings(Environment::current())));
+            .insert((Preparing, checkout, Settings(process_env.0.clone())));
     }
 }
 

@@ -110,10 +110,11 @@ impl TargetLock {
         let resolved = PathBuf::from(vmux_path::PathIdentity::resolve(target));
         let key = TargetHash::try_from((root, resolved.as_path()))?.0;
         let uid = CurrentUid::try_from(())?.0;
-        let lock_root = match std::env::var_os("VMUX_TARGET_LOCK_ROOT") {
+        let environment = crate::environment::Environment::current();
+        let lock_root = match environment.get("VMUX_TARGET_LOCK_ROOT") {
             Some(path) if !path.is_empty() => PathBuf::from(path),
             _ => {
-                let temporary = match std::env::var_os("TMPDIR") {
+                let temporary = match environment.get("TMPDIR") {
                     Some(path) if !path.is_empty() => PathBuf::from(path),
                     _ => PathBuf::from("/tmp"),
                 };

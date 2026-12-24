@@ -42,17 +42,27 @@ pub(super) struct Inheritance {
     pub(super) target: Option<OsString>,
 }
 
-impl Default for Inheritance {
-    fn default() -> Self {
-        let owner = match std::env::var("VMUX_TARGET_LOCK_OWNER_PID") {
-            Ok(value) => value.parse().ok(),
-            Err(_) => None,
-        };
+impl From<&crate::environment::Environment> for Inheritance {
+    fn from(environment: &crate::environment::Environment) -> Self {
+        let owner = environment
+            .get("VMUX_TARGET_LOCK_OWNER_PID")
+            .and_then(OsStr::to_str)
+            .and_then(|value| value.parse().ok());
         Self {
             owner,
-            root: std::env::var_os("VMUX_BUILD_STORAGE_ROOT"),
-            target: std::env::var_os("VMUX_TARGET_LOCK_TARGET"),
+            root: environment
+                .get("VMUX_BUILD_STORAGE_ROOT")
+                .map(OsStr::to_os_string),
+            target: environment
+                .get("VMUX_TARGET_LOCK_TARGET")
+                .map(OsStr::to_os_string),
         }
+    }
+}
+
+impl Default for Inheritance {
+    fn default() -> Self {
+        Self::from(&crate::environment::Environment::current())
     }
 }
 

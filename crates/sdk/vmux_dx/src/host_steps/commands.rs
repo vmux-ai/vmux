@@ -185,6 +185,7 @@ fn run_serve(steps: Query<(&ServeStep, NativeStep), ReadyNativeStep>, mut runner
                 platform,
                 step.release,
                 &step.forward,
+                &env,
             )?;
             plan.execute(checkout, env)
         }) {

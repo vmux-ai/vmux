@@ -6,6 +6,7 @@ use vmux_ecs::cli::{CliInvocation, CliResult};
 
 use crate::ExecutionSet;
 use crate::Settings;
+use crate::environment::ProcessEnvironment;
 use crate::host_steps::{NativeRunner, NativeStep, ReadyNativeStep};
 use crate::intake;
 use crate::native::Native;
@@ -27,7 +28,8 @@ pub(crate) struct SetupPlugin;
 
 impl bevy_app::Plugin for SetupPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, onboard.in_set(intake::PrepareSet::Onboard))
+        app.init_resource::<ProcessEnvironment>()
+            .add_systems(Update, onboard.in_set(intake::PrepareSet::Onboard))
             .add_systems(
                 Update,
                 (run_hooks, run_health).in_set(ExecutionSet::RunNative),
@@ -77,6 +79,7 @@ fn onboard(
         ),
     >,
     mode: Option<Res<TerminalMode>>,
+    process_env: Res<ProcessEnvironment>,
     mut commands: Commands,
 ) {
     let terminal_mode = mode.as_deref().copied();
@@ -133,8 +136,8 @@ fn onboard(
             }
             match crate::repository::ConfiguredTarget::try_from((
                 checkout.root.as_path(),
-                std::env::var_os("CARGO_TARGET_DIR").as_deref(),
-                std::env::var_os("CARGO_BUILD_TARGET").as_deref(),
+                process_env.0.get("CARGO_TARGET_DIR"),
+                process_env.0.get("CARGO_BUILD_TARGET"),
             )) {
                 Ok(configured) => {
                     checkout.target = configured.target;

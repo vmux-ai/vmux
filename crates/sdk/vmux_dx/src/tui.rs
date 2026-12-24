@@ -35,69 +35,99 @@ mod tests;
 #[derive(Resource, Default)]
 pub(crate) struct TerminalSession(pub(crate) RawTerminalSession);
 
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub(crate) struct TuiEnvConfig {
+    pub(crate) embedded_page: bool,
+    pub(crate) expanded: bool,
+    pub(crate) header_shown: bool,
+    pub(crate) verbose: bool,
+}
+
 pub(crate) struct TuiPlugin;
 
 impl bevy_app::Plugin for TuiPlugin {
     fn build(&self, app: &mut App) {
-        let probe = TerminalProbe::current();
-        app.insert_resource(TerminalMode {
-            interactive: probe.interactive,
-            color: probe.color,
-            width: probe.width,
-            theme: probe.theme,
-        })
-        .insert_resource(LiveWriter::new())
-        .insert_resource(Hud::new())
-        .insert_resource(TerminalSession::default())
-        .add_message::<StorageReported>()
-        .add_message::<Notice>()
-        .add_message::<CleanPreviewed>()
-        .add_message::<ArtifactObserved>()
-        .add_plugins((
-            CockpitPlugin,
-            CockpitSessionPlugin,
-            PromptPlugin,
-            HudEventsPlugin,
-            HudProgressPlugin,
-            HudLivePlugin,
-            HudResultsPlugin,
-            BlockingTaskPlugin::<InspectOutcome>::default(),
-        ))
-        .configure_sets(
-            Update,
-            (
-                TuiSet::Cockpit
-                    .in_set(JobSet::Apply)
-                    .after(crate::Stage::Initialize)
-                    .before(crate::repository_selection::Stage::Resolve),
-                TuiSet::Prompt
-                    .in_set(JobSet::Apply)
-                    .after(crate::storage_runtime::Stage::Release),
-                TuiSet::Interactive
-                    .after(TuiSet::Cockpit)
-                    .after(TuiSet::Prompt)
-                    .before(CockpitSet::Input),
-                CockpitSet::Input.after(TuiSet::Interactive),
-                CockpitSet::Render.after(CockpitSet::Input),
-                TuiSet::Flush.after(CockpitSet::Render),
-                (FlushSet::Cockpit, FlushSet::Prompt)
-                    .chain()
-                    .in_set(TuiSet::Flush),
-                TuiSet::Present
-                    .after(TuiSet::Flush)
-                    .after(ExecutionSet::Finish)
-                    .after(crate::tooling::Stage::Finish),
+        app.init_resource::<crate::environment::ProcessEnvironment>();
+        let process_env = app
+            .world()
+            .resource::<crate::environment::ProcessEnvironment>()
+            .0
+            .clone();
+        let env_config = TuiEnvConfig {
+            embedded_page: process_env
+                .get("VMUX_PROCESS_ID")
+                .is_some_and(|v| !v.is_empty()),
+            expanded: process_env
+                .get("VMUX_DX_TUI_EXPANDED")
+                .is_some_and(|v| v == "1"),
+            header_shown: process_env
+                .get("VMUX_DX_HUD_HEADER")
+                .is_some_and(|v| v == "1"),
+            verbose: process_env
+                .get("VMUX_VERBOSE")
+                .is_some_and(|v| !v.is_empty() && v != "0" && !v.eq_ignore_ascii_case("false")),
+        };
+        progress_feed::ProgressFeed::global().set_verbose(env_config.verbose);
+        let probe = TerminalProbe::from_env(&process_env);
+        app.insert_resource(env_config)
+            .insert_resource(TerminalMode {
+                interactive: probe.interactive,
+                color: probe.color,
+                width: probe.width,
+                theme: probe.theme,
+            })
+            .insert_resource(LiveWriter::new())
+            .insert_resource(Hud::new(env_config))
+            .insert_resource(TerminalSession::default())
+            .add_message::<StorageReported>()
+            .add_message::<Notice>()
+            .add_message::<CleanPreviewed>()
+            .add_message::<ArtifactObserved>()
+            .add_plugins((
+                CockpitPlugin,
+                CockpitSessionPlugin,
+                PromptPlugin,
+                HudEventsPlugin,
+                HudProgressPlugin,
+                HudLivePlugin,
+                HudResultsPlugin,
+                BlockingTaskPlugin::<InspectOutcome>::default(),
+            ))
+            .configure_sets(
+                Update,
                 (
-                    PresentSet::Session,
-                    PresentSet::Events,
-                    PresentSet::Steps,
-                    PresentSet::Live,
-                    PresentSet::Results,
-                )
-                    .chain()
-                    .in_set(TuiSet::Present),
-            ),
-        );
+                    TuiSet::Cockpit
+                        .in_set(JobSet::Apply)
+                        .after(crate::Stage::Initialize)
+                        .before(crate::repository_selection::Stage::Resolve),
+                    TuiSet::Prompt
+                        .in_set(JobSet::Apply)
+                        .after(crate::storage_runtime::Stage::Release),
+                    TuiSet::Interactive
+                        .after(TuiSet::Cockpit)
+                        .after(TuiSet::Prompt)
+                        .before(CockpitSet::Input),
+                    CockpitSet::Input.after(TuiSet::Interactive),
+                    CockpitSet::Render.after(CockpitSet::Input),
+                    TuiSet::Flush.after(CockpitSet::Render),
+                    (FlushSet::Cockpit, FlushSet::Prompt)
+                        .chain()
+                        .in_set(TuiSet::Flush),
+                    TuiSet::Present
+                        .after(TuiSet::Flush)
+                        .after(ExecutionSet::Finish)
+                        .after(crate::tooling::Stage::Finish),
+                    (
+                        PresentSet::Session,
+                        PresentSet::Events,
+                        PresentSet::Steps,
+                        PresentSet::Live,
+                        PresentSet::Results,
+                    )
+                        .chain()
+                        .in_set(TuiSet::Present),
+                ),
+            );
     }
 }
 
@@ -146,9 +176,7 @@ pub(crate) struct Hud {
 }
 
 impl Hud {
-    pub(super) fn new() -> Self {
-        let embedded_page = std::env::var_os("VMUX_PROCESS_ID").is_some_and(|v| !v.is_empty());
-        let expanded = std::env::var_os("VMUX_DX_TUI_EXPANDED").is_some_and(|v| v == "1");
+    pub(super) fn new(env_config: TuiEnvConfig) -> Self {
         Self {
             frame: 0,
             last_tick: Instant::now(),
@@ -156,9 +184,9 @@ impl Hud {
             active_passthrough: false,
             active_lock: None,
             bootstrap_compile: None,
-            expanded,
-            embedded_page,
-            sidebar_open: !embedded_page,
+            expanded: env_config.expanded,
+            embedded_page: env_config.embedded_page,
+            sidebar_open: !env_config.embedded_page,
             zoomed: false,
             focus_logs: true,
             step_scroll: 0,
@@ -266,7 +294,11 @@ pub(crate) struct HudSession {
 }
 
 impl HudSession {
-    pub(super) fn from_invocation(invocation: &CliInvocation, has_dispatch: bool) -> Self {
+    pub(super) fn from_invocation(
+        invocation: &CliInvocation,
+        has_dispatch: bool,
+        header_shown: bool,
+    ) -> Self {
         let meta = HudCommandMeta::from((invocation, has_dispatch));
         let branch = vmux_ecs::cli::CliArgValue::from((invocation, "branch"))
             .0
@@ -275,7 +307,6 @@ impl HudSession {
         let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
             .0
             .map(str::to_owned);
-        let header_shown = std::env::var_os("VMUX_DX_HUD_HEADER").is_some_and(|v| v == "1");
         Self {
             command: meta.display,
             branch,

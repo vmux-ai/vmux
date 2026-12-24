@@ -7,6 +7,7 @@ use vmux_ecs::cli::CliResult;
 
 use super::{Choice, Input, Inspected, Location, Scan, Scanned, Step, Worktree};
 use crate::Completed;
+use crate::environment::ProcessEnvironment;
 use crate::project_config::ProjectConfigLoader;
 use crate::project_kind::ProjectKind;
 use crate::repository::Checkout;
@@ -15,7 +16,7 @@ pub(super) struct ResolutionPlugin;
 
 impl bevy_app::Plugin for ResolutionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.init_resource::<ProcessEnvironment>().add_systems(
             Update,
             (settle, choose, finish).chain().in_set(Step::Select),
         );
@@ -110,6 +111,7 @@ fn choose(
 fn finish(
     requests: Query<(Entity, &Input, &Choice), (Without<Checkout>, Without<CliResult>)>,
     folders: Query<&Cwd>,
+    process_env: Res<ProcessEnvironment>,
     mut commands: Commands,
 ) {
     if crate::platform::SignalPending::from(()).0.is_some() {
@@ -152,8 +154,8 @@ fn finish(
         };
         match crate::repository::ConfiguredTarget::try_from((
             root.as_path(),
-            std::env::var_os("CARGO_TARGET_DIR").as_deref(),
-            std::env::var_os("CARGO_BUILD_TARGET").as_deref(),
+            process_env.0.get("CARGO_TARGET_DIR"),
+            process_env.0.get("CARGO_BUILD_TARGET"),
         )) {
             Ok(configured) => {
                 commands.entity(entity).insert(Checkout {

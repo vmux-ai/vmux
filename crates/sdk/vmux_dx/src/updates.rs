@@ -11,7 +11,7 @@ use vmux_ecs::cli::{CliInvocation, CliResult};
 use vmux_ecs::{CreatedAt, OperationBundle, OperationState};
 
 use crate::Result;
-use crate::environment::Environment;
+use crate::environment::{Environment, ProcessEnvironment};
 use crate::execution::Failure;
 use crate::signals::Signals;
 use installer::{Guard, Published, Verified};
@@ -24,7 +24,8 @@ pub struct UpdatesPlugin;
 
 impl bevy_app::Plugin for UpdatesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<StepFailed>()
+        app.init_resource::<ProcessEnvironment>()
+            .add_message::<StepFailed>()
             .add_message::<Inspected>()
             .add_message::<Saved>()
             .add_message::<CheckedManifest>()
@@ -77,13 +78,15 @@ impl AutoUpdateSession {
                 return None;
             }
         }
-        if std::env::var_os("VMUX_CLI_UPDATE_HANDOFF").is_some()
+        let environment = Environment::current();
+        if environment.get("VMUX_CLI_UPDATE_HANDOFF").is_some()
             || self.0.first().is_some_and(|n| n == "update")
         {
             return None;
         }
         let mut app = App::new();
-        app.add_plugins(UpdatesPlugin);
+        app.insert_resource(ProcessEnvironment(environment))
+            .add_plugins(UpdatesPlugin);
         let operation = app.world_mut().spawn(Request::automatic()).id();
         loop {
             app.update();
@@ -418,6 +421,7 @@ fn accept(
         (Without<Accepted>, Without<CliResult>),
     >,
     signals: Option<Res<Signals>>,
+    process_env: Res<ProcessEnvironment>,
     mut commands: Commands,
 ) {
     for (entity, invocation) in &invocations {
@@ -432,7 +436,7 @@ fn accept(
         let installation = match supplied {
             Some(installation) => installation.clone(),
             None => {
-                let environment = Environment::current();
+                let environment = process_env.0.clone();
                 let root = match environment.get("VMUX_CLI_UPDATE_ROOT") {
                     Some(path) => Ok(PathBuf::from(path)),
                     None => environment

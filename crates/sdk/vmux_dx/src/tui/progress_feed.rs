@@ -1,9 +1,10 @@
 use std::collections::VecDeque;
-use std::env;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use serde_json::Value;
+
+use crate::environment::Environment;
 
 const MAX_RECENT_LOGS: usize = 500;
 
@@ -11,6 +12,7 @@ static FEED: LazyLock<ProgressFeed> = LazyLock::new(ProgressFeed::new);
 
 pub(crate) struct ProgressFeed {
     quiet: AtomicBool,
+    verbose: AtomicBool,
     compiled: AtomicU32,
     detail: Mutex<Option<String>>,
     lock_holder: Mutex<Option<String>>,
@@ -20,8 +22,12 @@ pub(crate) struct ProgressFeed {
 
 impl ProgressFeed {
     fn new() -> Self {
+        let verbose = Environment::current()
+            .get("VMUX_VERBOSE")
+            .is_some_and(|v| !v.is_empty() && v != "0" && !v.eq_ignore_ascii_case("false"));
         Self {
             quiet: AtomicBool::new(false),
+            verbose: AtomicBool::new(verbose),
             compiled: AtomicU32::new(0),
             detail: Mutex::new(None),
             lock_holder: Mutex::new(None),
@@ -34,9 +40,12 @@ impl ProgressFeed {
         &FEED
     }
 
+    pub(crate) fn set_verbose(&self, enabled: bool) {
+        self.verbose.store(enabled, Ordering::Release);
+    }
+
     pub(crate) fn set_quiet(&self, enabled: bool) {
-        let verbose = env::var_os("VMUX_VERBOSE")
-            .is_some_and(|v| !v.is_empty() && v != "0" && !v.eq_ignore_ascii_case("false"));
+        let verbose = self.verbose.load(Ordering::Acquire);
         self.quiet.store(enabled && !verbose, Ordering::Release);
     }
 

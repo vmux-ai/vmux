@@ -18,7 +18,7 @@ use super::progress_feed::ProgressFeed;
 
 use super::{
     FailedDiagnostic, HeaderShown, Hud, HudSession, LockWaitTiming, PassthroughStep, PresentSet,
-    StepTiming, TerminalIo,
+    StepTiming, TerminalIo, TuiEnvConfig,
 };
 
 const LOCK_WAIT_THRESHOLD: Duration = Duration::from_millis(150);
@@ -50,12 +50,17 @@ fn track_sessions(
         ),
         Without<CliResult>,
     >,
+    env_config: Res<TuiEnvConfig>,
     mut commands: Commands,
 ) {
     for (entity, invocation, dispatch, checkout, settings, accepted, session) in &mut candidates {
         match session {
             None => {
-                let created = HudSession::from_invocation(invocation, dispatch.is_some());
+                let created = HudSession::from_invocation(
+                    invocation,
+                    dispatch.is_some(),
+                    env_config.header_shown,
+                );
                 let already_shown = created.header_shown;
                 commands.entity(entity).insert(created);
                 if already_shown {
