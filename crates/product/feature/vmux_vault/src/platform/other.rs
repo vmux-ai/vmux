@@ -1,4 +1,4 @@
-use std::fs::{Metadata, OpenOptions};
+use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 
 use zeroize::Zeroizing;
@@ -11,31 +11,6 @@ use crate::storage::keys::{KeyWriteReceipt, LOCKED};
 pub(crate) struct Platform;
 
 impl VaultPlatform for Platform {
-    fn apply_regular_read_flags(options: &mut OpenOptions) {
-        #[cfg(unix)]
-        UnixPlatform::apply_regular_read_flags(options);
-        #[cfg(not(unix))]
-        let _ = options;
-    }
-
-    fn create_private_dir(path: &Path) -> Result<(), String> {
-        #[cfg(unix)]
-        {
-            UnixPlatform::create_private_dir(path)
-        }
-        #[cfg(not(unix))]
-        {
-            std::fs::create_dir(path).map_err(|error| error.to_string())
-        }
-    }
-
-    fn apply_private_file_mode(options: &mut OpenOptions) {
-        #[cfg(unix)]
-        UnixPlatform::apply_private_file_mode(options);
-        #[cfg(not(unix))]
-        let _ = options;
-    }
-
     fn file_mode(metadata: &Metadata) -> u32 {
         #[cfg(unix)]
         {

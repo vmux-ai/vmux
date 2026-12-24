@@ -83,8 +83,8 @@ impl StateFile<'_> {
     }
 
     fn write(self, state: &State) -> io::Result<()> {
-        let bytes = serde_json::to_vec(state).map_err(io::Error::other)?;
-        vmux_path::AtomicFile::write(self.path(), &bytes)
+        vmux_path::AtomicFile::write_encoded(self.path(), state, serde_json::to_vec)
+            .map_err(io::Error::other)
     }
 }
 

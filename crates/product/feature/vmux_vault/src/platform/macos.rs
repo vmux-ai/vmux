@@ -1,4 +1,4 @@
-use std::fs::{Metadata, OpenOptions};
+use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 
 use ring::rand::{SecureRandom, SystemRandom};
@@ -12,18 +12,6 @@ use crate::storage::keys::{KeyWriteReceipt, LOCKED};
 pub(crate) struct Platform;
 
 impl VaultPlatform for Platform {
-    fn apply_regular_read_flags(options: &mut OpenOptions) {
-        UnixPlatform::apply_regular_read_flags(options);
-    }
-
-    fn create_private_dir(path: &Path) -> Result<(), String> {
-        UnixPlatform::create_private_dir(path)
-    }
-
-    fn apply_private_file_mode(options: &mut OpenOptions) {
-        UnixPlatform::apply_private_file_mode(options);
-    }
-
     fn file_mode(metadata: &Metadata) -> u32 {
         UnixPlatform::file_mode(metadata)
     }

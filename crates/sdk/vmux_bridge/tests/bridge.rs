@@ -435,23 +435,22 @@ fn native_transport_channels_round_trip_json_envelopes() {
 
     let encoded = outbound_rx.drain();
     assert_eq!(encoded.len(), 2);
-    let first = BridgeHostEnvelope::try_from(encoded[0].as_str()).expect("valid host haptic JSON");
-    assert_eq!(
-        first.command,
-        BridgeHostCommand::TriggerHaptic {
-            style: HapticStyle::Selection,
-        }
-    );
-    let second =
-        BridgeHostEnvelope::try_from(encoded[1].as_str()).expect("valid host biometric JSON");
-    assert_eq!(
-        second.command,
-        BridgeHostCommand::RequestBiometricAuth {
-            request_id: 500,
-            reason: "Approve deploy".to_string(),
-            allow_device_credential: false,
-        }
-    );
+    let commands: Vec<BridgeHostCommand> = encoded
+        .iter()
+        .map(|raw| {
+            BridgeHostEnvelope::try_from(raw.as_str())
+                .expect("valid host envelope JSON")
+                .command
+        })
+        .collect();
+    assert!(commands.contains(&BridgeHostCommand::TriggerHaptic {
+        style: HapticStyle::Selection,
+    }));
+    assert!(commands.contains(&BridgeHostCommand::RequestBiometricAuth {
+        request_id: 500,
+        reason: "Approve deploy".to_string(),
+        allow_device_credential: false,
+    }));
 
     let native_json = String::try_from(&BridgeNativeEnvelope::from(BiometricAuthCompleted {
         request_id: 500,

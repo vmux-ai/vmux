@@ -166,8 +166,4 @@ impl RegularFile {
             Err(error) => Err(error),
         }
     }
-
-    pub(crate) fn read_bounded(&self, max_bytes: u64) -> io::Result<Vec<u8>> {
-        BoundedFile::read_regular(&self.0, max_bytes)
-    }
 }

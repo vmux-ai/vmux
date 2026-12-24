@@ -256,10 +256,12 @@ impl VaultLocalState<'_> {
     }
 
     fn read_local_state(&self) -> Result<BTreeMap<String, LocalStateEntry>, String> {
-        let source = crate::storage::VaultFile(&VaultRepositoryPath::at(self.0).state_path())
-            .read_regular_bounded()?;
-        let source = std::str::from_utf8(&source).map_err(|error| error.to_string())?;
-        let state = ron::from_str::<LocalState>(source).map_err(|error| error.to_string())?;
+        let state = vmux_path::BoundedFile::read_decoded_str(
+            VaultRepositoryPath::at(self.0).state_path(),
+            crate::storage::VaultFile::MAX_FILE_BYTES,
+            |source| ron::from_str::<LocalState>(source),
+        )
+        .map_err(|error| error.to_string())?;
         if state.version != Self::FORMAT_VERSION {
             return Err("unsupported Vault local state".to_string());
         }
@@ -289,10 +291,10 @@ impl VaultLocalStateFile<'_> {
                 })
                 .collect(),
         };
-        let source = ron::ser::to_string(&state).map_err(|error| error.to_string())?;
-        vmux_path::AtomicFile::write_private(
+        vmux_path::AtomicFile::write_encoded_private(
             VaultRepositoryPath::at(self.0).state_path(),
-            source.as_bytes(),
+            &state,
+            ron::ser::to_string,
         )
         .map_err(|error| error.to_string())
     }

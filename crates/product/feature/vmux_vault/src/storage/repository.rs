@@ -66,12 +66,10 @@ impl VaultRepositoryPath {
     }
 
     pub(super) fn write_manifest(&self, manifest: &RemoteManifest) -> Result<(), String> {
-        let source = ron::ser::to_string_pretty(manifest, ron::ser::PrettyConfig::new())
-            .map_err(|error| error.to_string())?;
-        vmux_path::AtomicFile::write(
-            self.root.join(MANIFEST_FILE),
-            format!("{source}\n").as_bytes(),
-        )
+        vmux_path::AtomicFile::write_encoded(self.root.join(MANIFEST_FILE), manifest, |manifest| {
+            ron::ser::to_string_pretty(manifest, ron::ser::PrettyConfig::new())
+                .map(|source| format!("{source}\n"))
+        })
         .map_err(|error| error.to_string())
     }
 

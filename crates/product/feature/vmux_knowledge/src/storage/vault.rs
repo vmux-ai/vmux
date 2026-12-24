@@ -4,7 +4,6 @@ use std::io;
 use std::path::{Component as PathComponent, Path, PathBuf};
 
 pub use super::memories::MemoriesDir;
-use crate::platform::{Host, KnowledgePlatform};
 
 #[derive(Clone, Component)]
 pub struct KnowledgeVault {
@@ -14,22 +13,12 @@ pub struct KnowledgeVault {
 pub struct VaultIo;
 
 impl VaultIo {
-    pub(super) fn read_regular_text(path: &Path, max_bytes: u64) -> io::Result<String> {
-        Host::read_regular_text(path, max_bytes)
-    }
-
-    pub(super) fn apply_privacy(path: &Path, mode: u32) -> io::Result<()> {
-        Host::apply_privacy(path, mode)
-    }
-
     #[cfg_attr(not(feature = "host"), allow(dead_code))]
     pub(crate) fn ensure(root: &Path) -> io::Result<()> {
-        std::fs::create_dir_all(root)?;
-        Self::apply_privacy(root, 0o700)?;
+        vmux_path::SecurePath::ensure_private_dir(root)?;
         for directory in KnowledgeVault::KNOWLEDGE_SECTIONS {
             let path = root.join(directory);
-            std::fs::create_dir_all(&path)?;
-            Self::apply_privacy(&path, 0o700)?;
+            vmux_path::SecurePath::ensure_private_dir(&path)?;
         }
         for directory in KnowledgeVault::LEGACY_KNOWLEDGE_SECTIONS {
             let _ = std::fs::remove_dir(root.join(directory));
@@ -91,7 +80,7 @@ impl VaultIo {
             serde_json::to_string(title).map_err(|error| error.to_string())?,
             content
         );
-        vmux_path::AtomicFile::write_with_mode(&destination, source.as_bytes(), 0o600)
+        vmux_path::AtomicFile::write_private(&destination, source.as_bytes())
             .map_err(|error| error.to_string())?;
         Ok(destination)
     }
@@ -125,20 +114,23 @@ impl VaultIo {
             }
             Err(error) => return Err(error.to_string()),
         }
-        let existing = Self::read_regular_text(&destination, KnowledgeVault::MAX_NOTE_BYTES as u64)
-            .map_err(|error| {
-                if error.kind() == io::ErrorKind::InvalidData {
-                    "knowledge content exceeds 2 MiB".to_string()
-                } else {
-                    error.to_string()
-                }
-            })?;
+        let existing = vmux_path::BoundedFile::read_regular_to_string(
+            &destination,
+            KnowledgeVault::MAX_NOTE_BYTES as u64,
+        )
+        .map_err(|error| {
+            if error.kind() == io::ErrorKind::InvalidData {
+                "knowledge content exceeds 2 MiB".to_string()
+            } else {
+                error.to_string()
+            }
+        })?;
         let updated =
             crate::outline::NotePatcher(&existing).apply(section, content, replace_section);
         if updated.len() > KnowledgeVault::MAX_NOTE_BYTES {
             return Err("knowledge content exceeds 2 MiB".to_string());
         }
-        vmux_path::AtomicFile::write_with_mode(&destination, updated.as_bytes(), 0o600)
+        vmux_path::AtomicFile::write_private(&destination, updated.as_bytes())
             .map_err(|error| error.to_string())?;
         Ok(destination)
     }
@@ -189,8 +181,7 @@ impl VaultIo {
         if std::fs::symlink_metadata(root).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
             return Err("knowledge root cannot be a symlink".to_string());
         }
-        std::fs::create_dir_all(root).map_err(|error| error.to_string())?;
-        Self::apply_privacy(root, 0o700).map_err(|error| error.to_string())?;
+        vmux_path::SecurePath::ensure_private_dir(root).map_err(|error| error.to_string())?;
         let canonical_root = root.canonicalize().map_err(|error| error.to_string())?;
         let mut parent = canonical_root.clone();
         for component in note.parents() {
@@ -205,7 +196,8 @@ impl VaultIo {
                 Ok(_) => {}
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {
                     std::fs::create_dir(&parent).map_err(|error| error.to_string())?;
-                    Self::apply_privacy(&parent, 0o700).map_err(|error| error.to_string())?;
+                    vmux_path::SecurePath::restrict_dir(&parent)
+                        .map_err(|error| error.to_string())?;
                 }
                 Err(error) => return Err(error.to_string()),
             }
@@ -394,7 +386,8 @@ impl SkillsDir {
             if remaining == 0 {
                 break;
             }
-            let Ok(body) = VaultIo::read_regular_text(&path, remaining as u64) else {
+            let Ok(body) = vmux_path::BoundedFile::read_regular_to_string(&path, remaining as u64)
+            else {
                 continue;
             };
             embedded += body.len();
@@ -617,7 +610,7 @@ mod tests {
         let fifo = temp.path().join("fifo.md");
         let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
-        assert!(VaultIo::read_regular_text(&fifo, 1024).is_err());
+        assert!(vmux_path::BoundedFile::read_regular_to_string(&fifo, 1024).is_err());
         let snapshot = super::super::snapshot::RawSnapshot::capture(temp.path()).unwrap();
         assert!(snapshot.files.iter().all(|file| file.path != fifo));
     }

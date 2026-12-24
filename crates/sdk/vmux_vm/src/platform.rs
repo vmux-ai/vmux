@@ -11,7 +11,6 @@ use std::time::Duration;
 pub(crate) use macos::Platform;
 #[cfg(not(target_os = "macos"))]
 pub(crate) use other::Platform;
-pub(crate) use ssh::SshConfig;
 
 use crate::Settings;
 
@@ -19,7 +18,6 @@ use crate::Settings;
 mod macos;
 #[cfg(not(target_os = "macos"))]
 mod other;
-mod ssh;
 
 pub(crate) trait VmPlatform {
     fn machine_command(
@@ -27,8 +25,6 @@ pub(crate) trait VmPlatform {
         settings: &Settings,
         configuration: &Path,
     ) -> io::Result<Command>;
-
-    fn set_owner_only_permissions(path: &Path) -> io::Result<()>;
 
     fn require_native_backend() -> io::Result<()>;
 

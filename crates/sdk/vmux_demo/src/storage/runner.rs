@@ -57,8 +57,10 @@ impl DemoRunner {
         }
         if let Some(manifest_path) = options.sync_manifest.as_deref() {
             let resolved = paths.resolve(manifest_path);
-            let raw = vmux_path::BoundedFile::read_regular_to_string(&resolved, 4 * 1024 * 1024)?;
-            let mut entries: Vec<RecordedDemo> = serde_json::from_str(&raw)?;
+            let mut entries: Vec<RecordedDemo> =
+                vmux_path::BoundedFile::read_decoded_str(&resolved, 4 * 1024 * 1024, |raw| {
+                    serde_json::from_str(raw)
+                })?;
             let groups = Self::watch_groups(&catalog);
             let mut hashes = hasher.hash_watch_groups(&groups)?;
             let ui_hash = hashes.remove("").unwrap_or_default();

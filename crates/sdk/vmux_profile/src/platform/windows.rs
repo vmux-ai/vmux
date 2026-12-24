@@ -244,6 +244,7 @@ impl ProfilePlatform for Platform {
         Some(WindowsProfileLayout::data_base_for(local.as_deref(), &home))
     }
 
+    #[cfg(feature = "logging")]
     fn apply_nofollow_nonblock(options: &mut OpenOptions) {
         options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
     }
@@ -257,10 +258,6 @@ impl ProfilePlatform for Platform {
             Err(error) if error.raw_os_error() == Some(ERROR_PRIVILEGE_NOT_HELD) => Ok(()),
             Err(error) => Err(error),
         }
-    }
-
-    fn restrict_directory(_path: &Path) -> io::Result<()> {
-        Ok(())
     }
 
     fn downgrade_lock_to_shared(file: &File) -> io::Result<bool> {

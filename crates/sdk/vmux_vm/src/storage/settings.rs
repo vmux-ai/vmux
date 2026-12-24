@@ -1,7 +1,8 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use super::fs::RegularFile;
+use vmux_path::{AtomicFile, BoundedFile, FileCodecError};
+
 use crate::{Settings, SettingsPaths};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,39 +55,25 @@ impl SettingsIo {
 
     pub fn save(settings: &Settings) -> io::Result<PathBuf> {
         let target = Self(settings.directory.join("settings.ron"));
-        let pretty = ron::ser::PrettyConfig::new()
-            .struct_names(false)
-            .separate_tuple_members(true);
-        let mut text = ron::ser::to_string_pretty(settings, pretty).map_err(io::Error::other)?;
-        text.push('\n');
-        vmux_path::AtomicFile::write(&target.0, text.as_bytes())?;
+        SettingsFile(target.0.clone()).write_ron(settings)?;
         Ok(target.0)
     }
 
     pub(crate) fn load(path: &Path) -> io::Result<Settings> {
         let target = Self(path.to_path_buf());
-        match RegularFile::new(&target.0).read_bounded(64 * 1024) {
-            Ok(bytes) => {
-                let text = std::str::from_utf8(&bytes)
-                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-                ron::from_str(text).map_err(io::Error::other)
-            }
-            Err(error)
-                if error.kind() == io::ErrorKind::NotFound
-                    && target.0.extension().and_then(|ext| ext.to_str()) == Some("ron") =>
-            {
-                let legacy = target.0.with_extension("json");
-                let bytes = RegularFile::new(&legacy).read_bounded(64 * 1024)?;
-                let settings: Settings =
-                    serde_json::from_slice(&bytes).map_err(io::Error::other)?;
-                let _ = Self::save(&settings);
-                let mut backup = legacy.as_os_str().to_os_string();
-                backup.push(".migrated");
-                let _ = std::fs::rename(&legacy, Path::new(&backup));
-                Ok(settings)
-            }
-            Err(error) => Err(error),
+        if let Some(settings) = SettingsFile(target.0.clone()).read_optional_ron()? {
+            return Ok(settings);
         }
+        if target.0.extension().and_then(|ext| ext.to_str()) != Some("ron") {
+            return Err(io::Error::from(io::ErrorKind::NotFound));
+        }
+        let legacy = target.0.with_extension("json");
+        let settings = SettingsFile(legacy.clone()).read_json()?;
+        let _ = Self::save(&settings);
+        let mut backup = legacy.as_os_str().to_os_string();
+        backup.push(".migrated");
+        let _ = std::fs::rename(&legacy, Path::new(&backup));
+        Ok(settings)
     }
 
     pub fn clean_sockets(settings: &Settings) -> io::Result<()> {
@@ -106,5 +93,45 @@ impl SettingsIo {
             }
         }
         Ok(())
+    }
+}
+
+struct SettingsFile(PathBuf);
+
+impl SettingsFile {
+    fn write_ron(&self, settings: &Settings) -> io::Result<()> {
+        let pretty = ron::ser::PrettyConfig::new()
+            .struct_names(false)
+            .separate_tuple_members(true);
+        AtomicFile::write_encoded(&self.0, settings, |settings| {
+            ron::ser::to_string_pretty(settings, pretty).map(|mut text| {
+                text.push('\n');
+                text
+            })
+        })
+        .map_err(Self::codec_error)
+    }
+
+    fn read_optional_ron(&self) -> io::Result<Option<Settings>> {
+        BoundedFile::read_optional_decoded_str(&self.0, 64 * 1024, |text| {
+            ron::from_str::<Settings>(text)
+        })
+        .map_err(Self::codec_error)
+    }
+
+    fn read_json(&self) -> io::Result<Settings> {
+        BoundedFile::read_decoded(&self.0, 64 * 1024, |bytes| serde_json::from_slice(bytes))
+            .map_err(Self::codec_error)
+    }
+
+    fn codec_error<E: std::error::Error + Send + Sync + 'static>(
+        error: FileCodecError<E>,
+    ) -> io::Error {
+        match error {
+            FileCodecError::Io(error) => error,
+            FileCodecError::Encode(error) | FileCodecError::Decode(error) => {
+                io::Error::other(error)
+            }
+        }
     }
 }

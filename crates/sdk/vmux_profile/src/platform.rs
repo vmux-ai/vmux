@@ -1,8 +1,10 @@
-use std::fs::{File, OpenOptions};
+use std::fs::File;
+#[cfg(feature = "logging")]
+use std::fs::OpenOptions;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use vmux_path::AtomicFile;
+use vmux_path::{AtomicFile, FileLock, SecurePath};
 use zeroize::Zeroizing;
 
 use crate::ProfilePaths;
@@ -39,11 +41,10 @@ pub(crate) trait ProfilePlatform {
 
     fn remote_app_data_base() -> Option<PathBuf>;
 
+    #[cfg(feature = "logging")]
     fn apply_nofollow_nonblock(options: &mut OpenOptions);
 
     fn create_browser_profile_link(source: &Path, destination: &Path) -> io::Result<()>;
-
-    fn restrict_directory(path: &Path) -> io::Result<()>;
 
     fn downgrade_lock_to_shared(file: &File) -> io::Result<bool>;
 
@@ -73,25 +74,10 @@ pub(crate) trait ProfilePlatform {
 
     fn acquire_root_lock(directory: &Path) -> io::Result<File> {
         let lock_dir = directory.parent().unwrap_or(directory);
-        std::fs::create_dir_all(lock_dir)?;
         let lock_path = lock_dir.join(".safe-storage-root.lock");
-        let mut options = OpenOptions::new();
-        options.create(true).read(true).write(true).truncate(false);
-        Self::apply_nofollow_nonblock(&mut options);
-        let file = options.open(&lock_path)?;
-        if !file.metadata()?.is_file() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "Vmux Safe Storage root lock is not a regular file",
-            ));
-        }
-        loop {
-            match file.lock() {
-                Ok(()) => return Ok(file),
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) => return Err(error),
-            }
-        }
+        let file = FileLock::open_regular(&lock_path)?;
+        FileLock::lock_exclusive(&file)?;
+        Ok(file)
     }
 
     fn directory_has_entries(path: &Path) -> bool {
@@ -106,8 +92,7 @@ pub(crate) trait ProfilePlatform {
         let Some(parent) = path.parent() else {
             return Err(McpCredentialStorageError::MissingParentPath);
         };
-        std::fs::create_dir_all(parent)?;
-        Self::restrict_directory(parent)?;
+        SecurePath::ensure_private_dir(parent)?;
         AtomicFile::write_private(path, bytes).map_err(McpCredentialStorageError::from)
     }
 
@@ -115,9 +100,8 @@ pub(crate) trait ProfilePlatform {
         let Some(parent) = path.parent() else {
             return Err(io::Error::other("Vmux Safe Storage path has no parent"));
         };
-        std::fs::create_dir_all(parent)?;
-        Self::restrict_directory(root)?;
-        Self::restrict_directory(parent)?;
+        SecurePath::ensure_private_dir(parent)?;
+        SecurePath::restrict_dir(root)?;
         AtomicFile::write_private(path, bytes)
     }
 }

@@ -1,6 +1,6 @@
-use std::fs::File;
 use std::path::Path;
 
+#[cfg(feature = "host")]
 use crate::platform::{Platform, VaultPlatform};
 #[cfg(feature = "host")]
 use crate::storage::{EntryKind, LocalEntry, LocalPath, SnapshotPath};
@@ -8,52 +8,11 @@ use crate::storage::{EntryKind, LocalEntry, LocalPath, SnapshotPath};
 pub(crate) struct VaultFile<'a>(pub(crate) &'a Path);
 
 impl VaultFile<'_> {
-    const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
+    pub(crate) const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 
     pub(crate) fn read_regular_bounded(&self) -> Result<Vec<u8>, String> {
-        let mut options = std::fs::OpenOptions::new();
-        options.read(true);
-        Platform::apply_regular_read_flags(&mut options);
-        let file = options.open(self.0).map_err(|error| error.to_string())?;
-        self.read_opened(file)
-    }
-
-    pub(crate) fn read_regular_utf8_optional(&self) -> Result<Option<String>, String> {
-        let mut options = std::fs::OpenOptions::new();
-        options.read(true);
-        Platform::apply_regular_read_flags(&mut options);
-        let file = match options.open(self.0) {
-            Ok(file) => file,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error.to_string()),
-        };
-        let bytes = self.read_opened(file)?;
-        String::from_utf8(bytes)
-            .map(Some)
+        vmux_path::BoundedFile::read_regular(self.0, Self::MAX_FILE_BYTES)
             .map_err(|error| error.to_string())
-    }
-
-    fn read_opened(&self, file: File) -> Result<Vec<u8>, String> {
-        let meta = file.metadata().map_err(|error| error.to_string())?;
-        if !meta.file_type().is_file() || meta.len() > Self::MAX_FILE_BYTES {
-            return Err(format!(
-                "Vault file is not a regular file within size limit: {}",
-                self.0.display()
-            ));
-        }
-        let mut bytes = Vec::with_capacity(meta.len() as usize);
-        std::io::Read::read_to_end(
-            &mut std::io::Read::take(file, Self::MAX_FILE_BYTES + 1),
-            &mut bytes,
-        )
-        .map_err(|error| error.to_string())?;
-        if bytes.len() as u64 > Self::MAX_FILE_BYTES {
-            return Err(format!(
-                "Vault file exceeds size limit: {}",
-                self.0.display()
-            ));
-        }
-        Ok(bytes)
     }
 }
 

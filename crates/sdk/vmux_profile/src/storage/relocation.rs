@@ -1,6 +1,7 @@
-use std::fs::OpenOptions;
-use std::io::{self, Read};
+use std::io;
 use std::path::{Path, PathBuf};
+
+use vmux_path::BoundedFile;
 
 use crate::platform::{Platform, ProfilePlatform};
 use crate::relocation::{DirectoryChild, EntryObservation};
@@ -11,55 +12,7 @@ impl DisplayNameFile {
     const MAX_BYTES: u64 = 4096;
 
     fn read(&self) -> io::Result<Option<String>> {
-        let pre_meta = match std::fs::symlink_metadata(&self.0) {
-            Ok(metadata) => metadata,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error),
-        };
-        if pre_meta.file_type().is_symlink() || !pre_meta.file_type().is_file() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "display_name must be a regular file",
-            ));
-        }
-        if pre_meta.len() > Self::MAX_BYTES {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "display_name exceeds size limit",
-            ));
-        }
-        let mut options = OpenOptions::new();
-        options.read(true);
-        Platform::apply_nofollow_nonblock(&mut options);
-        let file = match options.open(&self.0) {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error),
-        };
-        let meta = file.metadata()?;
-        if !meta.file_type().is_file() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "display_name must be a regular file",
-            ));
-        }
-        if meta.len() > Self::MAX_BYTES {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "display_name exceeds size limit",
-            ));
-        }
-        let mut bytes = Vec::with_capacity(meta.len() as usize);
-        file.take(Self::MAX_BYTES + 1).read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > Self::MAX_BYTES {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "display_name exceeds size limit",
-            ));
-        }
-        String::from_utf8(bytes)
-            .map(Some)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+        BoundedFile::read_optional_regular_to_string(&self.0, Self::MAX_BYTES)
     }
 }
 

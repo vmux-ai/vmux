@@ -12,7 +12,7 @@ use crate::platform::{ArtifactPlatform, Host};
 
 use super::archive::ArchiveKind;
 use super::download::{self, RemoteArtifact};
-use super::store::{PackageStore, Receipt, ReceiptIo};
+use super::store::{PackageStore, Receipt, ReceiptFile};
 use super::temporary::TemporaryDirectory;
 use super::{CleanupJob, PendingJob};
 
@@ -333,7 +333,8 @@ fn submit_write_receipt(
                 std::fs::create_dir_all(&job.directory)
                     .map_err(|error| error.to_string())
                     .and_then(|()| {
-                        ReceiptIo::write(&job.receipt, &job.directory)
+                        ReceiptFile::in_dir(&job.directory)
+                            .write(&job.receipt)
                             .map_err(|error| error.to_string())
                     })
             };

@@ -1,4 +1,6 @@
-use std::fs::{File, OpenOptions};
+use std::fs::File;
+#[cfg(feature = "logging")]
+use std::fs::OpenOptions;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -9,7 +11,9 @@ use security_framework::passwords::{
 use security_framework_sys::base::errSecItemNotFound;
 use zeroize::Zeroizing;
 
-use super::unix::{DirectoryAnchor, UnixAccountFile, UnixFileDescriptor, UnixOpenFlags, UnixPath};
+#[cfg(feature = "logging")]
+use super::unix::UnixOpenFlags;
+use super::unix::{DirectoryAnchor, UnixAccountFile, UnixFileDescriptor, UnixPath};
 use super::{McpCredentialPlatform, ProfilePlatform};
 use crate::account_credentials::AccountCredentialsError;
 use crate::mcp_credentials::{McpCredentialStorageError, McpOauthCredentials};
@@ -74,16 +78,13 @@ impl ProfilePlatform for Platform {
         Some(PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support"))
     }
 
+    #[cfg(feature = "logging")]
     fn apply_nofollow_nonblock(options: &mut OpenOptions) {
         UnixOpenFlags::NOFOLLOW_NONBLOCK.apply(options);
     }
 
     fn create_browser_profile_link(source: &Path, destination: &Path) -> io::Result<()> {
         UnixPath::new(source).create_browser_profile_link(destination)
-    }
-
-    fn restrict_directory(path: &Path) -> io::Result<()> {
-        UnixPath::new(path).restrict_directory()
     }
 
     fn downgrade_lock_to_shared(file: &File) -> io::Result<bool> {

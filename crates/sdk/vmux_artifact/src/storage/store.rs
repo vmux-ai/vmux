@@ -1,11 +1,10 @@
 use std::collections::BTreeMap;
-use std::fs::OpenOptions;
-use std::io::{self, Read};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
-use vmux_path::Executable;
+use vmux_path::{AtomicFile, BoundedFile, Executable, FileCodecError};
 
 use crate::package_path::{PackageName, PackagePath};
 use crate::platform::{ArtifactPlatform, Host};
@@ -37,8 +36,6 @@ pub enum Resolution {
 }
 
 impl PackageStore {
-    const RECEIPT_MAX_BYTES: u64 = 1024 * 1024;
-
     pub fn at(root: impl Into<PathBuf>) -> Self {
         Self { root: root.into() }
     }
@@ -74,24 +71,11 @@ impl PackageStore {
     pub fn write_receipt(&self, name: &PackageName, receipt: &Receipt) -> io::Result<()> {
         let directory = self.package_dir(name);
         std::fs::create_dir_all(&directory)?;
-        ReceiptIo::write(receipt, &directory)
+        ReceiptFile::in_dir(&directory).write(receipt)
     }
 
     pub fn read_receipt(&self, name: &PackageName) -> Option<Receipt> {
-        let path = self.receipt_path(name);
-        Host::is_regular_non_reparse(&std::fs::symlink_metadata(&path).ok()?).then_some(())?;
-        let mut options = OpenOptions::new();
-        Host::apply_regular_read_flags(options.read(true));
-        let file = options.open(&path).ok()?;
-        Host::is_regular_non_reparse(&file.metadata().ok()?).then_some(())?;
-        let mut bytes = Vec::new();
-        file.take(Self::RECEIPT_MAX_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .ok()?;
-        (bytes.len() as u64 <= Self::RECEIPT_MAX_BYTES).then_some(())?;
-        serde_json::from_slice::<Receipt>(&bytes)
-            .ok()
-            .filter(|receipt| receipt.name == *name)
+        ReceiptFile(self.receipt_path(name)).read(name)
     }
 
     pub fn is_installed(&self, name: &PackageName) -> bool {
@@ -178,12 +162,33 @@ impl PackageStore {
     }
 }
 
-pub struct ReceiptIo;
+pub(crate) struct ReceiptFile(PathBuf);
 
-impl ReceiptIo {
-    pub fn write(receipt: &Receipt, package_dir: &Path) -> io::Result<()> {
-        let json = serde_json::to_vec_pretty(receipt)?;
-        vmux_path::AtomicFile::write(package_dir.join(RECEIPT_FILE), &json)
+impl ReceiptFile {
+    const MAX_BYTES: u64 = 1024 * 1024;
+
+    pub(crate) fn in_dir(package_dir: &Path) -> Self {
+        Self(package_dir.join(RECEIPT_FILE))
+    }
+
+    pub(crate) fn write(&self, receipt: &Receipt) -> io::Result<()> {
+        AtomicFile::write_encoded(&self.0, receipt, serde_json::to_vec_pretty).map_err(|error| {
+            match error {
+                FileCodecError::Io(error) => error,
+                FileCodecError::Encode(error) | FileCodecError::Decode(error) => {
+                    io::Error::other(error)
+                }
+            }
+        })
+    }
+
+    pub(crate) fn read(&self, name: &PackageName) -> Option<Receipt> {
+        Host::is_regular_non_reparse(&std::fs::symlink_metadata(&self.0).ok()?).then_some(())?;
+        BoundedFile::read_decoded(&self.0, Self::MAX_BYTES, |bytes| {
+            serde_json::from_slice::<Receipt>(bytes)
+        })
+        .ok()
+        .filter(|receipt| receipt.name == *name)
     }
 }
 

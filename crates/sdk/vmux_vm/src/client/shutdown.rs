@@ -8,7 +8,7 @@ use super::startup::EngineLocks;
 use crate::engine::{Phase, State, StateFile};
 use crate::http::UnixHttp;
 use crate::platform::{Platform, VmPlatform};
-use crate::storage::fs::{ProcessFs, RegularFile, Timeout};
+use crate::storage::fs::{ProcessFs, Timeout};
 use crate::{Settings, SettingsPaths};
 
 pub(super) struct EngineProbe {
@@ -31,10 +31,12 @@ impl EngineProbe {
 
     pub(super) fn status(&self) -> Status {
         let running = ProcessFs::new(&self.settings.directory).is_lease_locked("engine.lock");
-        let state = RegularFile::new(StateFile(&self.settings.directory).path())
-            .read_bounded(64 * 1024)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<State>(&bytes).ok());
+        let state = vmux_path::BoundedFile::read_decoded(
+            StateFile(&self.settings.directory).path(),
+            64 * 1024,
+            |bytes| serde_json::from_slice::<State>(bytes),
+        )
+        .ok();
         let phase = if running {
             match state.as_ref().map(|state| state.phase) {
                 Some(Phase::Stopped | Phase::Failed) | None => Phase::Created,
@@ -165,14 +167,20 @@ impl OwnedShutdown {
             }
             Err(error) => return Err(error),
         };
-        let bytes = match RegularFile::new(StateFile(&self.settings.directory).path())
-            .read_bounded(64 * 1024)
-        {
-            Ok(bytes) => bytes,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Err(error) => return Err(error),
+        let Some(state) = vmux_path::BoundedFile::read_optional_decoded(
+            StateFile(&self.settings.directory).path(),
+            64 * 1024,
+            |bytes| serde_json::from_slice::<State>(bytes),
+        )
+        .map_err(|error| match error {
+            vmux_path::FileCodecError::Io(error) => error,
+            vmux_path::FileCodecError::Encode(error) | vmux_path::FileCodecError::Decode(error) => {
+                io::Error::other(error)
+            }
+        })?
+        else {
+            return Ok(());
         };
-        let state: State = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
         if state.owner.as_deref() != Some(owner.scope.as_path()) {
             return Ok(());
         }

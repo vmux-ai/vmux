@@ -1,7 +1,6 @@
 use core::ffi::c_void;
-use std::fs::{Metadata, OpenOptions};
+use std::fs::Metadata;
 use std::io;
-use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::ptr;
 
@@ -12,7 +11,6 @@ use zeroize::Zeroizing;
 use super::{VaultKeyPlatform, VaultPlatform, WindowsCloudRoots};
 use crate::storage::keys::{KeyWriteReceipt, LOCKED, VaultCredentialTarget, VaultKeyBlob};
 
-const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 const CRED_TYPE_GENERIC: u32 = 1;
 const CRED_PERSIST_LOCAL_MACHINE: u32 = 2;
 const ERROR_NOT_FOUND: i32 = 1168;
@@ -169,18 +167,6 @@ impl WindowsCredentialStore {
 pub(crate) struct Platform;
 
 impl VaultPlatform for Platform {
-    fn apply_regular_read_flags(options: &mut OpenOptions) {
-        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
-    }
-
-    fn create_private_dir(path: &Path) -> Result<(), String> {
-        std::fs::create_dir(path).map_err(|error| error.to_string())
-    }
-
-    fn apply_private_file_mode(options: &mut OpenOptions) {
-        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
-    }
-
     fn file_mode(metadata: &Metadata) -> u32 {
         if metadata.permissions().readonly() {
             0o444

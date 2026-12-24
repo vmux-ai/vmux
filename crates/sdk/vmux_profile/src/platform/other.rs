@@ -1,11 +1,15 @@
-use std::fs::{File, OpenOptions};
+use std::fs::File;
+#[cfg(feature = "logging")]
+use std::fs::OpenOptions;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use zeroize::Zeroizing;
 
+#[cfg(all(unix, feature = "logging"))]
+use super::unix::UnixOpenFlags;
 #[cfg(unix)]
-use super::unix::{UnixAccountFile, UnixFileDescriptor, UnixOpenFlags, UnixPath};
+use super::unix::{UnixAccountFile, UnixFileDescriptor, UnixPath};
 use super::{McpCredentialPlatform, ProfilePlatform};
 use crate::ProfilePaths;
 use crate::account_credentials::AccountCredentialsError;
@@ -45,6 +49,7 @@ impl ProfilePlatform for Platform {
         }
     }
 
+    #[cfg(feature = "logging")]
     fn apply_nofollow_nonblock(options: &mut OpenOptions) {
         #[cfg(unix)]
         UnixOpenFlags::NOFOLLOW_NONBLOCK.apply(options);
@@ -60,18 +65,6 @@ impl ProfilePlatform for Platform {
         #[cfg(not(unix))]
         {
             let _ = (source, destination);
-            Ok(())
-        }
-    }
-
-    fn restrict_directory(path: &Path) -> io::Result<()> {
-        #[cfg(unix)]
-        {
-            UnixPath::new(path).restrict_directory()
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = path;
             Ok(())
         }
     }

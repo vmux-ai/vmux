@@ -33,7 +33,7 @@ crates/product/feature/vmux_editor/src/ui/text_geometry.rs|GutterWidth|2
 crates/product/feature/vmux_editor/src/ui/text_style.rs|GitLineTone|1
 crates/product/feature/vmux_editor/src/ui/text_style.rs|StyledSpanStyle|1
 crates/product/feature/vmux_editor/src/ui/workspace.rs|PointerDrag|1
-crates/product/feature/vmux_knowledge/src/storage/vault.rs|VaultIo|10
+crates/product/feature/vmux_knowledge/src/storage/vault.rs|VaultIo|8
 crates/product/feature/vmux_layout/src/host/cef.rs|Browser|4
 crates/product/feature/vmux_layout/src/host/cef.rs|LayoutCef|2
 crates/product/feature/vmux_layout/src/host/space.rs|Space|2
@@ -57,7 +57,6 @@ crates/sdk/vmux_api/src/chat.rs|CommandPreview|1
 crates/sdk/vmux_api/src/command.rs|Source|13
 crates/sdk/vmux_api/src/prompt_media.rs|PromptMediaPaths|2
 crates/sdk/vmux_artifact/src/storage/archive.rs|ExpandedSize|2
-crates/sdk/vmux_artifact/src/storage/store.rs|ReceiptIo|1
 crates/sdk/vmux_capture/src/platform/macos.rs|Host|7
 crates/sdk/vmux_dx/src/ci.rs|Arguments|3
 crates/sdk/vmux_dx/src/ci.rs|CiPlugin|2
