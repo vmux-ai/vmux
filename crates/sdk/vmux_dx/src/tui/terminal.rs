@@ -1,4 +1,3 @@
-use std::env;
 use std::io::{self, IsTerminal, Write};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -8,6 +7,7 @@ use bevy_ecs::prelude::Resource;
 use vmux_ecs::time::Clock;
 use vmux_tui_dom::{ThemePreset, ThemeStore};
 
+use crate::environment::Environment;
 use crate::platform::RawTerminal;
 use crate::tui_render::CockpitInput;
 
@@ -20,15 +20,20 @@ pub(crate) struct TerminalProbe {
 
 impl TerminalProbe {
     pub(crate) fn current() -> Self {
+        Self::from_env(&Environment::current())
+    }
+
+    pub(crate) fn from_env(env: &Environment) -> Self {
         let stdout_tty = io::stdout().is_terminal();
         let stderr_tty = io::stderr().is_terminal();
         let stdin_tty = io::stdin().is_terminal();
-        let ci = env::var_os("CI").is_some_and(|value| !value.is_empty());
-        let dumb = env::var_os("TERM").is_some_and(|value| value == "dumb");
-        let disabled = env::var_os("VMUX_NO_TUI")
+        let ci = env.get("CI").is_some_and(|value| !value.is_empty());
+        let dumb = env.get("TERM").is_some_and(|value| value == "dumb");
+        let disabled = env
+            .get("VMUX_NO_TUI")
             .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
         let interactive = stdout_tty && stderr_tty && stdin_tty && !ci && !dumb && !disabled;
-        let color = interactive && env::var_os("NO_COLOR").is_none();
+        let color = interactive && env.get("NO_COLOR").is_none();
         let width = if stderr_tty {
             crate::platform::TerminalSize::from(()).0.0
         } else {

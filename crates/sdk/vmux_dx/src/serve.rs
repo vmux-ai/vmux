@@ -229,6 +229,7 @@ impl ServePlan {
         platform: Option<ServePlatform>,
         release: bool,
         forward: &[OsString],
+        env: &Environment,
     ) -> Result<Self> {
         let project = ProjectKind::detect(dir)?;
         let work_dir = project.root().to_path_buf();
@@ -244,7 +245,7 @@ impl ServePlan {
                     .targets
                     .frontend
                     .as_ref()
-                    .map(|fe| FrontendPlanner { root, config: fe }.serve_plan())
+                    .map(|fe| FrontendPlanner { root, config: fe }.serve_plan(env))
                     .transpose()?;
                 let args = WorkspaceCargoArgs::try_from((&config, platform, release, forward))?.0;
                 (platform, tailwind, frontend, args)
@@ -255,7 +256,7 @@ impl ServePlan {
                 let frontend = DxProjectConfig::load(root)
                     .ok()
                     .and_then(|config| config.targets.frontend)
-                    .map(|fe| FrontendPlanner { root, config: &fe }.serve_plan())
+                    .map(|fe| FrontendPlanner { root, config: &fe }.serve_plan(env))
                     .transpose()?;
                 let platform = platform.unwrap_or(if *has_ui {
                     ServePlatform::Desktop
@@ -388,6 +389,7 @@ vmux_sdk = { version = "0.0.35", features = ["window"] }
             Some(ServePlatform::Web),
             true,
             &[OsString::from("--port"), OsString::from("8080")],
+            &Environment::current(),
         )
         .unwrap();
         assert_eq!(plan.platform, ServePlatform::Web);
@@ -451,7 +453,9 @@ dir = "crates/sdk/demo_ui"
         )
         .unwrap();
 
-        let desktop = ServePlan::resolve(&root, Some(ServePlatform::Desktop), false, &[]).unwrap();
+        let env = Environment::current();
+        let desktop =
+            ServePlan::resolve(&root, Some(ServePlatform::Desktop), false, &[], &env).unwrap();
         assert_eq!(desktop.platform, ServePlatform::Desktop);
         assert!(desktop.tailwind.is_some());
         assert_eq!(
@@ -466,7 +470,8 @@ dir = "crates/sdk/demo_ui"
             ]
         );
 
-        let service = ServePlan::resolve(&root, Some(ServePlatform::Service), true, &[]).unwrap();
+        let service =
+            ServePlan::resolve(&root, Some(ServePlatform::Service), true, &[], &env).unwrap();
         assert!(service.tailwind.is_none());
         assert!(service.cargo_args.contains(&OsString::from("--release")));
         assert!(service.cargo_args.contains(&OsString::from("demo_service")));
@@ -483,7 +488,7 @@ dir = "crates/sdk/demo_ui"
         )
         .unwrap();
 
-        let plan = ServePlan::resolve(&root, None, false, &[]).unwrap();
+        let plan = ServePlan::resolve(&root, None, false, &[], &Environment::current()).unwrap();
         assert_eq!(plan.platform, ServePlatform::Service);
         assert_eq!(plan.cargo_args, vec![OsString::from("run")]);
         assert!(plan.tailwind.is_none());
@@ -510,7 +515,14 @@ no_default_features_in_dev = true
         )
         .unwrap();
 
-        let release = ServePlan::resolve(&root, Some(ServePlatform::Desktop), true, &[]).unwrap();
+        let release = ServePlan::resolve(
+            &root,
+            Some(ServePlatform::Desktop),
+            true,
+            &[],
+            &Environment::current(),
+        )
+        .unwrap();
         assert_eq!(
             release.cargo_args,
             vec![

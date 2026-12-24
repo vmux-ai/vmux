@@ -1,4 +1,4 @@
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -6,6 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use sha2::{Digest, Sha256};
 
 use crate::Result;
+use crate::environment::Environment;
 use crate::fs_jobs::ReadSymlinkMetadata;
 use crate::project_config::FrontendTargetConfig;
 
@@ -93,7 +94,7 @@ pub(crate) struct FrontendPlanner<'a> {
 }
 
 impl FrontendPlanner<'_> {
-    pub(crate) fn serve_plan(&self) -> Result<FrontendServePlan> {
+    pub(crate) fn serve_plan(&self, env: &Environment) -> Result<FrontendServePlan> {
         let dir = self.resolve_path(&self.config.dir);
         let pm = FrontendPackageManager::detect(&dir, self.root);
         let dev_str = self
@@ -113,13 +114,17 @@ impl FrontendPlanner<'_> {
             .filter(|value| !value.is_empty())
             .unwrap_or(DEFAULT_DEV_URL)
             .to_owned();
-        let host_url = std::env::var("VMUX_HOST_URL")
-            .ok()
+        let host_url = env
+            .get("VMUX_HOST_URL")
+            .and_then(OsStr::to_str)
             .filter(|value| !value.trim().is_empty())
+            .map(str::to_owned)
             .unwrap_or_else(|| DEFAULT_HOST_URL.to_owned());
-        let bridge_token = std::env::var("VMUX_BRIDGE_TOKEN")
-            .ok()
+        let bridge_token = env
+            .get("VMUX_BRIDGE_TOKEN")
+            .and_then(OsStr::to_str)
             .filter(|value| !value.trim().is_empty())
+            .map(str::to_owned)
             .unwrap_or_else(|| BridgeTokenSeed(self.root).generate());
         Ok(FrontendServePlan {
             dir,

@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use vmux_tui_dom::Theme;
 
@@ -55,10 +55,9 @@ pub(crate) struct CompactPath<'a>(pub(crate) &'a Path);
 
 impl CompactPath<'_> {
     pub(crate) fn fit(self, max_width: usize) -> String {
-        let shortened = std::env::var_os("HOME")
-            .map(PathBuf::from)
+        let shortened = vmux_path::UserHome::current()
             .and_then(|home| {
-                let rel = self.0.strip_prefix(&home).ok()?;
+                let rel = self.0.strip_prefix(home.as_path()).ok()?;
                 if rel.as_os_str().is_empty() {
                     Some("~".to_owned())
                 } else {

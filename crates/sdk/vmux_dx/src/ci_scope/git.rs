@@ -1,21 +1,27 @@
+use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use std::process::Command;
 
 use crate::Result;
+use crate::environment::Environment;
 use crate::execution::Execution;
 
 pub(super) struct GitProbe<'a> {
     root: &'a Path,
+    cargo: OsString,
 }
 
 impl<'a> GitProbe<'a> {
     pub(super) fn new(root: &'a Path) -> Self {
-        Self { root }
+        let cargo = Environment::current()
+            .get("CARGO_BIN")
+            .map(OsStr::to_os_string)
+            .unwrap_or_else(|| OsString::from("cargo"));
+        Self { root, cargo }
     }
 
     pub(super) fn cargo_metadata(&self) -> Result<String> {
-        let mut command =
-            Command::new(std::env::var_os("CARGO_BIN").unwrap_or_else(|| "cargo".into()));
+        let mut command = Command::new(&self.cargo);
         command
             .args(["metadata", "--locked", "--no-deps", "--format-version=1"])
             .current_dir(self.root);
@@ -30,8 +36,7 @@ impl<'a> GitProbe<'a> {
     }
 
     pub(super) fn cargo_tree(&self, args: &[&str]) -> Result<String> {
-        let mut command =
-            Command::new(std::env::var_os("CARGO_BIN").unwrap_or_else(|| "cargo".into()));
+        let mut command = Command::new(&self.cargo);
         command
             .args([
                 "tree",

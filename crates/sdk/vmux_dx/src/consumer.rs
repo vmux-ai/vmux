@@ -24,7 +24,7 @@ impl Consumer {
         mut environment: Environment,
     ) -> Result<Self> {
         let root = root.canonicalize()?;
-        let target = target.or_else(|| std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from));
+        let target = target.or_else(|| environment.get("CARGO_TARGET_DIR").map(PathBuf::from));
         let target = match target {
             Some(target) if target.is_absolute() => target,
             Some(target) => root.join(target),

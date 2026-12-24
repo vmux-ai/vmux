@@ -1,17 +1,21 @@
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use crate::Result;
+use crate::environment::Environment;
 use crate::execution::Execution;
 
 pub(super) struct GitChanges {
     root: PathBuf,
+    env: Environment,
 }
 
 impl GitChanges {
     pub(super) fn new(root: PathBuf) -> Result<Self> {
         Ok(Self {
             root: root.canonicalize()?,
+            env: Environment::current(),
         })
     }
 
@@ -20,9 +24,11 @@ impl GitChanges {
     }
 
     pub(super) fn default_base(&self) -> Option<String> {
-        std::env::var("VMUX_CI_BASE")
-            .ok()
+        self.env
+            .get("VMUX_CI_BASE")
+            .and_then(OsStr::to_str)
             .filter(|base| !base.is_empty())
+            .map(str::to_owned)
     }
 
     pub(super) fn merge_base(&self, base: &str, head: &str) -> Result<String> {
@@ -53,8 +59,11 @@ impl GitChanges {
     }
 
     pub(super) fn library_metadata(&self) -> Result<String> {
-        let mut command =
-            Command::new(std::env::var_os("CARGO_BIN").unwrap_or_else(|| "cargo".into()));
+        let cargo = self
+            .env
+            .get("CARGO_BIN")
+            .unwrap_or_else(|| OsStr::new("cargo"));
+        let mut command = Command::new(cargo);
         command
             .args(["metadata", "--locked", "--no-deps", "--format-version=1"])
             .current_dir(&self.root);

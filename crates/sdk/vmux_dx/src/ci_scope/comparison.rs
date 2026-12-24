@@ -1,8 +1,9 @@
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::Result;
+use crate::environment::Environment;
 use crate::execution::Execution;
 
 pub(super) struct Comparison {
@@ -12,8 +13,12 @@ pub(super) struct Comparison {
 
 impl Comparison {
     pub(super) fn parse(args: &[OsString]) -> Result<Self> {
+        let environment = Environment::current();
         let mut comparison = Self {
-            base: std::env::var_os("VMUX_CI_BASE").filter(|base| !base.is_empty()),
+            base: environment
+                .get("VMUX_CI_BASE")
+                .filter(|base| !base.is_empty())
+                .map(OsStr::to_os_string),
             head: "HEAD".into(),
         };
         let mut args = args.iter();
