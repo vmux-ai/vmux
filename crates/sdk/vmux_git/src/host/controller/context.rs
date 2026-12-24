@@ -20,7 +20,7 @@ use super::super::repository::RepositoryQuery;
 use super::super::runtime::{GitRuntime, GitTask};
 use super::super::state::{
     CachedGitPage, GitDiffRevealRanges, GitRepositoryLoadRevision, GitState, GitStates,
-    RetainedPages,
+    RetainedPageEntry, RetainedPages,
 };
 use super::super::watch::GitWatch;
 use super::{
@@ -186,7 +186,7 @@ fn repository_received(
         &mut GitDiffRevealRanges,
     )>,
     mut states: GitStates,
-    mut cache: RetainedPages,
+    mut cache: RetainedPageEntry,
     branch_diffs: BranchDiffs,
     mut watch: Option<NonSendMut<GitWatch>>,
     mut commands: Commands,
@@ -221,7 +221,7 @@ fn repository_received(
         }
         return;
     }
-    match cache.restore(path) {
+    match RetainedPages(&mut cache).restore(path) {
         Some((cached_entity, mut cached, source, diff, branch_files)) => {
             let changed_selection =
                 super::AppliedControllerUrl::from((&mut cached.controller, page_url.as_str())).0;

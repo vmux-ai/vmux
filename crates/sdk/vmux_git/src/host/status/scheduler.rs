@@ -4,7 +4,6 @@ use std::time::{Duration, Instant};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{FileUiStateUpdates, FileUiStateWrite};
 use vmux_path::PathIdentity;
 
@@ -205,17 +204,13 @@ impl GitStatusResults {
 }
 
 type ChangedDiffSourceFilter = (Changed<GitDiffSource>, With<FileGit>);
-
-#[derive(SystemParam)]
-struct ChangedDiffSources<'w, 's> {
-    values: Query<'w, 's, (Entity, Ref<'static, GitDiffSource>), ChangedDiffSourceFilter>,
-}
+type ChangedDiffSources<'w, 's> =
+    Query<'w, 's, (Entity, Ref<'static, GitDiffSource>), ChangedDiffSourceFilter>;
 
 fn file_added(
     trigger: On<Add<FileGit>>,
     mut files: FileGitStates,
     wake: Option<Res<vmux_ecs::JobWake>>,
-    mut commands: Commands,
 ) {
     let Some(refresh) = files.schedule(
         trigger.entity,
@@ -225,24 +220,23 @@ fn file_added(
     ) else {
         return;
     };
-    commands.entity(trigger.entity).insert(refresh);
+    files.commands.entity(trigger.entity).insert(refresh);
 }
 
 fn refresh_changed_sources(
     sources: ChangedDiffSources,
     mut files: FileGitStates,
     wake: Option<Res<vmux_ecs::JobWake>>,
-    mut commands: Commands,
 ) {
     let wake = wake.as_deref().map(|wake| wake.0.clone());
-    for (entity, source) in &sources.values {
+    for (entity, source) in &sources {
         if source.is_added() {
             continue;
         }
         if let Some(refresh) =
             files.schedule(entity, FileGitStates::STATUS_DEBOUNCE, wake.clone(), false)
         {
-            commands.entity(entity).insert(refresh);
+            files.commands.entity(entity).insert(refresh);
         }
     }
 }
@@ -264,20 +258,19 @@ fn start_refreshes(
 fn poll_refreshes(
     refreshes: Query<(Entity, &GitStatusRefresh, Option<&GitDiffSource>), With<FileGit>>,
     mut files: FileGitStates,
-    mut commands: Commands,
 ) {
     for (entity, refresh, source) in &refreshes {
         if Instant::now() < refresh.due {
             continue;
         }
-        commands.entity(entity).remove::<GitStatusRefresh>();
+        files.commands.entity(entity).remove::<GitStatusRefresh>();
         let Some((path, document, repo_root)) =
             files.settle(entity, refresh.revision, refresh.discover_repository)
         else {
             continue;
         };
         let prepare_watch = refresh.discover_repository || repo_root.is_none();
-        commands.entity(entity).insert(PendingGitStatus {
+        files.commands.entity(entity).insert(PendingGitStatus {
             repo_root,
             path,
             document,
@@ -292,7 +285,6 @@ fn poll_tasks(
     mut tasks: Query<(Entity, &mut GitStatusTask)>,
     mut files: FileGitStates,
     mut watch: Option<NonSendMut<GitWatch>>,
-    mut commands: Commands,
 ) {
     for (entity, mut task) in &mut tasks {
         let Some(output) = task.task.poll() else {
@@ -339,17 +331,23 @@ fn poll_tasks(
                         Ok(None) => None,
                         Err(message) => Some(message),
                     };
-                    if let Some(message) = watch_error {
-                        files.apply_error(result.identity.webview, message);
+                    if let Some(message) = watch_error
+                        && let Ok(mut file) = files.files.get_mut(result.identity.webview)
+                    {
+                        file.state.message = message;
                     }
-                    commands.trigger(FileDiffRefresh {
+                    files.commands.trigger(FileDiffRefresh {
                         entity: result.identity.webview,
                     });
                 }
-                Err(message) => files.apply_error(result.identity.webview, message),
+                Err(message) => {
+                    if let Ok(mut file) = files.files.get_mut(result.identity.webview) {
+                        file.state.message = message;
+                    }
+                }
             }
         }
-        commands.entity(entity).despawn();
+        files.commands.entity(entity).despawn();
     }
 }
 

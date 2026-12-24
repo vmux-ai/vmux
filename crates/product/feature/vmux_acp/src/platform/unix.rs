@@ -6,51 +6,19 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 #[cfg(feature = "app")]
 use std::path::Path;
-#[cfg(all(feature = "service", not(target_os = "macos")))]
+#[cfg(feature = "service")]
 use std::path::PathBuf;
 #[cfg(feature = "service")]
 use std::process::Command;
 #[cfg(feature = "app")]
 use std::time::UNIX_EPOCH;
 
-#[cfg(not(target_os = "macos"))]
 use super::AcpPlatform;
-#[cfg(all(feature = "service", not(target_os = "macos")))]
+#[cfg(feature = "service")]
 use crate::acp::transport::sandbox::{SandboxFailure, SandboxWrapped};
 
-pub(super) struct UnixHost;
-
-impl UnixHost {
-    #[cfg(feature = "service")]
-    pub(super) fn configure_agent_process_group(command: &mut Command) {
-        command.process_group(0);
-    }
-
-    #[cfg(feature = "app")]
-    pub(super) fn apply_regular_readonly_flags(options: &mut OpenOptions) {
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-
-    #[cfg(feature = "app")]
-    pub(super) fn file_identity(path: &Path, metadata: &Metadata) -> Result<String, String> {
-        let _ = path;
-        let created = metadata
-            .created()
-            .ok()
-            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-            .map(|time| time.as_nanos());
-        Ok(format!(
-            "unix:{}:{}:{created:?}",
-            metadata.dev(),
-            metadata.ino()
-        ))
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
 pub(crate) struct Host;
 
-#[cfg(not(target_os = "macos"))]
 impl AcpPlatform for Host {
     fn path_separator() -> char {
         ':'
@@ -58,7 +26,7 @@ impl AcpPlatform for Host {
 
     #[cfg(feature = "service")]
     fn configure_agent_process_group(command: &mut Command) {
-        UnixHost::configure_agent_process_group(command);
+        command.process_group(0);
     }
 
     #[cfg(feature = "service")]
@@ -72,12 +40,22 @@ impl AcpPlatform for Host {
 
     #[cfg(feature = "app")]
     fn apply_regular_readonly_flags(options: &mut OpenOptions) {
-        UnixHost::apply_regular_readonly_flags(options);
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
 
     #[cfg(feature = "app")]
     fn file_identity(path: &Path, metadata: &Metadata) -> Result<String, String> {
-        UnixHost::file_identity(path, metadata)
+        let _ = path;
+        let created = metadata
+            .created()
+            .ok()
+            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+            .map(|time| time.as_nanos());
+        Ok(format!(
+            "unix:{}:{}:{created:?}",
+            metadata.dev(),
+            metadata.ino()
+        ))
     }
 
     #[cfg(feature = "app")]

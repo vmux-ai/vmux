@@ -82,10 +82,9 @@ fn prepare(
     transitions: Query<&StartInlineTransition>,
     preparing_views: Query<(Entity, &ChildOf), With<PreparingAgentChatView>>,
     manager_views: Query<(Entity, &ChildOf), With<SessionManagerView>>,
-    projection: TransitionProjection,
+    mut projection: TransitionProjection,
     mut workspaces: TabWorkspacePrep,
     wake: Option<Res<vmux_ecs::JobWake>>,
-    mut commands: Commands,
 ) {
     let mut preparing_by_stack: std::collections::HashMap<Entity, Entity> = preparing_views
         .iter()
@@ -115,12 +114,13 @@ fn prepare(
         if (!preparing_by_stack.contains_key(&task.stack) || transition_is_stale)
             && let Some(view) = transition_view
         {
-            projection.start_transition(&route, task, view, wake.as_deref(), &mut commands);
+            projection.start_transition(&route, task, view, wake.as_deref());
             preparing_by_stack.insert(task.stack, view);
             opened_stacks.insert(task.stack);
         }
         if opened_stacks.contains(&task.stack) {
-            commands
+            projection
+                .commands
                 .entity(task_entity)
                 .insert((PageOpenDeferred, AwaitingAgentTransitionPaint));
             continue;
@@ -128,7 +128,7 @@ fn prepare(
         if matches!(route, Route::Manager | Route::Provider { .. }) {
             continue;
         }
-        workspaces.prepare_task(task_entity, task, &mut commands);
+        workspaces.prepare_task(task_entity, task, &mut projection.commands);
     }
 }
 

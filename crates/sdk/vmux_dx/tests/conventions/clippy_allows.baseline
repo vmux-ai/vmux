@@ -12,7 +12,7 @@ crates/product/feature/vmux_acp/src/acp/projection/file_touch.rs|1
 crates/product/feature/vmux_acp/src/acp/session.rs|2
 crates/product/feature/vmux_acp/src/acp/transport/prompt.rs|1
 crates/product/feature/vmux_acp/src/acp/transport/session.rs|1
-crates/product/feature/vmux_acp/src/host/acp/config.rs|2
+crates/product/feature/vmux_acp/src/host/acp/config.rs|1
 crates/product/feature/vmux_acp/src/host/acp/installed/finalize.rs|1
 crates/product/feature/vmux_acp/src/host/acp/installer.rs|1
 crates/product/feature/vmux_acp/src/host/attach.rs|2
@@ -140,11 +140,9 @@ crates/sdk/vmux_dx/src/tui_render/layout.rs|1
 crates/sdk/vmux_dx/src/tui_render/live_panes.rs|1
 crates/sdk/vmux_ecs/src/external_identity.rs|2
 crates/sdk/vmux_ecs/src/profile/migration/relocation.rs|2
-crates/sdk/vmux_git/src/host/catalog.rs|1
 crates/sdk/vmux_git/src/host/diff.rs|1
 crates/sdk/vmux_git/src/host/diff/requests.rs|1
-crates/sdk/vmux_git/src/host/diff/sync.rs|4
-crates/sdk/vmux_git/src/host/job_runner/deliver.rs|2
+crates/sdk/vmux_git/src/host/diff/sync.rs|3
 crates/sdk/vmux_git/src/host/repository_summary.rs|2
 crates/sdk/vmux_git/src/host/review.rs|1
 crates/sdk/vmux_git/src/host/state/retention.rs|1

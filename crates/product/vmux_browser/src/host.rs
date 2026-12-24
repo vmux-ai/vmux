@@ -4,7 +4,6 @@ pub(crate) use crate::tool::AgentBrowserNavigate;
 pub(crate) use agent::AgentBrowserPlugin;
 pub use agent_pane::AgentBrowserResolve;
 use bevy::prelude::*;
-use bevy_cef::core::prelude::CommandLineConfig;
 use vmux_command::CommandBarPanelActive;
 use vmux_ecs::bookmark::BookmarkContextMenuActive;
 use vmux_flex::prelude::*;
@@ -27,23 +26,6 @@ mod authentication;
 pub struct WebviewLoadCompleted {
     pub at: std::time::Instant,
     pub webview: Entity,
-}
-
-pub(crate) struct CefStartup;
-
-impl CefStartup {
-    pub(crate) fn command_line() -> CommandLineConfig {
-        CommandLineConfig {
-            switches: vmux_ecs::profile::Profile::current()
-                .cef_keychain_switches()
-                .to_vec(),
-            switch_values: vec![("disable-features", "BackForwardCache")],
-        }
-    }
-
-    pub(crate) fn root_cache_path() -> Option<String> {
-        vmux_ecs::profile::ProfilePaths::current().cef_cache()
-    }
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
@@ -168,14 +150,11 @@ pub(crate) struct PageOpenAwaitSnapshot {
     pub(crate) started: std::time::Duration,
 }
 
-pub(crate) struct PageOpenResponse;
+pub(crate) struct PageOpenResponse(pub(crate) Option<[u8; 16]>);
 
 impl PageOpenResponse {
-    pub(crate) fn from_result(
-        request_id: Option<[u8; 16]>,
-        result: Result<(), String>,
-    ) -> Option<ServiceRequest> {
-        let request_id = request_id?;
+    pub(crate) fn service_request(self, result: Result<(), String>) -> Option<ServiceRequest> {
+        let request_id = self.0?;
         let result = match result {
             Ok(()) => AgentCommandResult::Ok,
             Err(message) => AgentCommandResult::Error(message),

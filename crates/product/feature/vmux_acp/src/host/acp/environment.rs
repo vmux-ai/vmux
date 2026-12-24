@@ -22,7 +22,7 @@ impl AcpEnvironment {
     ) -> Self {
         let login_env = login_env
             .iter()
-            .filter(|(key, _)| CatalogVariable::allowed(key))
+            .filter(|(key, _)| CatalogVariable(key).is_allowed())
             .cloned()
             .collect::<Vec<_>>();
         Self::build(base, &login_env, path_prepend)
@@ -67,12 +67,12 @@ impl From<AcpEnvironment> for Vec<(String, String)> {
     }
 }
 
-struct CatalogVariable;
+struct CatalogVariable<'a>(&'a str);
 
-impl CatalogVariable {
-    fn allowed(key: &str) -> bool {
+impl CatalogVariable<'_> {
+    fn is_allowed(&self) -> bool {
         matches!(
-            key,
+            self.0,
             "HOME"
                 | "PATH"
                 | "TMPDIR"
@@ -84,7 +84,7 @@ impl CatalogVariable {
                 | "XDG_CACHE_HOME"
                 | "XDG_DATA_HOME"
                 | "XDG_STATE_HOME"
-        ) || key.starts_with("LC_")
+        ) || self.0.starts_with("LC_")
     }
 }
 

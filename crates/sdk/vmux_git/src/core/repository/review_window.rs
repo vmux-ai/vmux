@@ -70,11 +70,9 @@ impl ReviewDiffDocument {
                 _ => None,
             };
             let spans = if kind == DiffKind::Hunk {
-                parse::DiffParser::source_spans(&text)
-            } else if let Some(spans) = highlighted {
-                spans
+                parse::DiffParser(&text).source_spans()
             } else {
-                Highlighter::line(&text, &repository.join(path))
+                highlighted.unwrap_or_else(|| Highlighter(&repository.join(path)).line(&text))
             };
             lines.push(DiffLine {
                 kind,

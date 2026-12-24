@@ -1,4 +1,4 @@
-use super::projection::{AcpTranscripts, RecordUserMessage};
+use super::projection::{AcpTranscriptQuery, AcpTranscripts, RecordUserMessage};
 use super::*;
 use bevy_ecs::system::RunSystemOnce;
 use std::collections::VecDeque;
@@ -578,7 +578,9 @@ fn accepted_user_input_is_projected_before_agent_startup() {
     assert!(matches!(prompt_rx.try_recv(), Ok(AcpPromptCommand { text, .. }) if text == "hello"));
     let messages = app
         .world_mut()
-        .run_system_once(move |transcripts: AcpTranscripts| transcripts.messages(session))
+        .run_system_once(move |transcripts: AcpTranscriptQuery| {
+            AcpTranscripts(&transcripts).messages(session)
+        })
         .unwrap();
     assert!(matches!(
         messages.as_slice(),

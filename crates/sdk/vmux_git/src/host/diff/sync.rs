@@ -135,7 +135,7 @@ fn page_targets(
     }
 }
 
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+#[allow(clippy::type_complexity)]
 fn start_requests(
     pending: Query<(
         Entity,
@@ -150,7 +150,6 @@ fn start_requests(
     mut files: FileGitStates,
     queued_diffs: QueuedGitJobs<DiffJob>,
     branch_diffs: BranchDiffs,
-    mut commands: Commands,
 ) {
     for (entity, pending, current, source, branch_files) in &pending {
         let target_changed = current.is_none_or(|current| current.target != pending.target);
@@ -167,10 +166,10 @@ fn start_requests(
                 page.snapshot.diff_rows.clear();
                 revealed.0.clear();
             }
-        } else if files.contains(entity) {
+        } else if files.files.contains(entity) {
             files.start_diff(entity, target_changed);
         } else {
-            commands.entity(entity).remove::<PendingGitDiff>();
+            files.commands.entity(entity).remove::<PendingGitDiff>();
             continue;
         }
         let mut sequence = generations.get(entity).copied().unwrap_or_default();
@@ -180,8 +179,8 @@ fn start_requests(
         let content = source
             .filter(|source| source.dirty)
             .map(|source| source.content.clone());
-        queued_diffs.cancel_for(entity, &mut commands);
-        branch_diffs.clear_continuations(entity, &mut commands);
+        queued_diffs.cancel_for(entity, &mut files.commands);
+        branch_diffs.clear_continuations(entity, &mut files.commands);
         let query = GitDiffQuery {
             target: target.clone(),
             generation,
@@ -192,7 +191,7 @@ fn start_requests(
             loading: true,
         };
         let mut job = DiffJob::from((&query, 0, content));
-        let mut owner = commands.entity(entity);
+        let mut owner = files.commands.entity(entity);
         owner
             .remove::<(PendingGitDiff, PendingGitDiffSeek)>()
             .insert((query, sequence, PrefetchBudget::fresh()));
@@ -213,7 +212,7 @@ fn start_requests(
         } else {
             owner.remove::<(BranchDiffCursor, BranchDiffPriority)>();
         }
-        commands.spawn((
+        files.commands.spawn((
             GitJob::new(entity),
             GitForegroundRead,
             GitRepository::at(target.repo_root),

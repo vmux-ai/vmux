@@ -294,13 +294,12 @@ fn retention_uses_the_accepted_alias_identity_before_page_removal() {
     std::fs::remove_file(&alias).unwrap();
     std::os::unix::fs::symlink(second.path(), &alias).unwrap();
     pages.0.world_mut().entity_mut(page).remove::<GitState>();
-    let mut context = bevy_ecs::system::SystemState::<super::super::state::RetainedPages>::new(
+    let mut context = bevy_ecs::system::SystemState::<super::super::state::RetainedPageEntry>::new(
         pages.0.world_mut(),
     );
+    let mut entries = context.get_mut(pages.0.world_mut()).unwrap();
     assert!(
-        context
-            .get_mut(pages.0.world_mut())
-            .unwrap()
+        super::super::state::RetainedPages(&mut entries)
             .restore(&alias.to_string_lossy())
             .is_none()
     );
@@ -450,13 +449,12 @@ fn rewriting_a_worktree_git_file_refuses_its_retained_page() {
     assert_eq!(std::fs::metadata(&marker).unwrap().ino(), previous_inode);
     pages.0.world_mut().entity_mut(page).remove::<GitState>();
     pages.0.world_mut().flush();
-    let mut context = bevy_ecs::system::SystemState::<super::super::state::RetainedPages>::new(
+    let mut context = bevy_ecs::system::SystemState::<super::super::state::RetainedPageEntry>::new(
         pages.0.world_mut(),
     );
+    let mut entries = context.get_mut(pages.0.world_mut()).unwrap();
     assert!(
-        context
-            .get_mut(pages.0.world_mut())
-            .unwrap()
+        super::super::state::RetainedPages(&mut entries)
             .restore(&linked.to_string_lossy())
             .is_none()
     );

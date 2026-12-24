@@ -381,10 +381,9 @@ fn navigate(
                     request_id,
                 });
             } else {
-                if let Some(response) = PageOpenResponse::from_result(
-                    request_id,
-                    Err(format!("browser_navigate: invalid pane id '{s}'")),
-                ) {
+                if let Some(response) = PageOpenResponse(request_id)
+                    .service_request(Err(format!("browser_navigate: invalid pane id '{s}'")))
+                {
                     service_requests.write(response);
                 }
             }
@@ -404,10 +403,9 @@ fn navigate(
                 request_id,
             });
         } else {
-            if let Some(response) = PageOpenResponse::from_result(
-                request_id,
-                Err("browser_navigate: no focused pane".to_string()),
-            ) {
+            if let Some(response) = PageOpenResponse(request_id)
+                .service_request(Err("browser_navigate: no focused pane".to_string()))
+            {
                 service_requests.write(response);
             }
         }

@@ -501,7 +501,7 @@ fn current_branch_diff_describes_oversized_untracked_file_without_reading_it() {
 #[test]
 fn branch_file_entries_preserve_rename_paths() {
     let entries =
-        GitBranchFileEntries::parse(b"R100\0src/old.rs\0src/new.rs\0", Path::new("client"));
+        GitBranchFileEntries(Path::new("client")).parse(b"R100\0src/old.rs\0src/new.rs\0");
 
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].change, GitPathChange::Renamed);

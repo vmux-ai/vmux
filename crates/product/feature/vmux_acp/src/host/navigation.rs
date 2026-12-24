@@ -302,7 +302,7 @@ fn discard_stale_inline_transitions(
     snapshots: Query<&InlineTransitionSnapshot>,
     mut chat_states: UiStateWriter<ChatUiState>,
     mut detail_states: UiStateWriter<SessionDetailUiState>,
-    mut runtime: SessionRuntime,
+    mut commands: Commands,
 ) {
     for (stack, transition) in &transitions {
         let Some(navigation) = transition.navigation else {
@@ -314,12 +314,9 @@ fn discard_stale_inline_transitions(
         {
             continue;
         }
-        runtime
-            .commands
-            .entity(stack)
-            .remove::<StartInlineTransition>();
+        commands.entity(stack).remove::<StartInlineTransition>();
         let Ok(snapshot) = snapshots.get(transition.webview) else {
-            if let Ok(mut view) = runtime.commands.get_entity(transition.webview) {
+            if let Ok(mut view) = commands.get_entity(transition.webview) {
                 view.remove::<(PreparingAgentChatView, StartInlineTransitionView)>();
             }
             continue;
@@ -330,8 +327,7 @@ fn discard_stale_inline_transitions(
                 chat_states.restore(transition.webview, snapshot.metadata.as_ref(), state)
             }
             None => {
-                runtime
-                    .commands
+                commands
                     .entity(transition.webview)
                     .remove::<UiState<ChatUiState>>();
             }
@@ -341,13 +337,12 @@ fn discard_stale_inline_transitions(
                 detail_states.restore(transition.webview, snapshot.metadata.as_ref(), state)
             }
             None => {
-                runtime
-                    .commands
+                commands
                     .entity(transition.webview)
                     .remove::<UiState<SessionDetailUiState>>();
             }
         }
-        runtime.restore_components(&snapshot, transition.webview);
+        SessionCommands(&mut commands).restore_components(&snapshot, transition.webview);
     }
 }
 
@@ -357,7 +352,7 @@ fn swap(
     catalog: AcpCatalog,
     targets: Query<&EntityTarget<Session>>,
     sessions: Query<(&SessionId, &Name, &Cwd), With<Session>>,
-    mut runtime: SessionRuntime,
+    mut commands: Commands,
 ) {
     for ev in reader.read() {
         let id = ev.target_agent.as_str();
@@ -390,25 +385,23 @@ fn swap(
             )
         });
 
-        runtime.detach(session_entity);
+        SessionCommands(&mut commands).detach(session_entity);
         let cwd = if ev.cwd.as_os_str().is_empty() {
             cwd.0.clone()
         } else {
             ev.cwd.clone()
         };
-        runtime
-            .commands
+        commands
             .entity(session_entity)
             .insert((AgentId(id.to_string()), Cwd(cwd.clone())));
         let cfg = settings.acp.iter().find(|cfg| cfg.id == id);
         let icon = catalog.icon(id);
         let agent_name = catalog.profile_name(id, cfg);
         let navigation = vmux_ecs::PageOpenId::new();
-        runtime
-            .commands
+        commands
             .entity(ev.stack)
             .insert(vmux_ecs::PageNavigation::new(navigation));
-        runtime.commands.spawn((
+        commands.spawn((
             AcpAgentAttachment::new(
                 session_entity,
                 ev.stack,
@@ -423,26 +416,20 @@ fn swap(
             vmux_ecs::PageNavigation::new(navigation),
         ));
         if let Some((imported, messages, pending)) = imported {
-            runtime
-                .commands
-                .entity(session_entity)
-                .insert((imported, pending));
+            commands.entity(session_entity).insert((imported, pending));
             for event in vmux_session::host::HandoffMessages::build_events(session_entity, messages)
             {
-                runtime.commands.spawn(event);
+                commands.spawn(event);
             }
         }
     }
 }
 
-#[derive(SystemParam)]
-struct SessionRuntime<'w, 's> {
-    commands: Commands<'w, 's>,
-}
+struct SessionCommands<'a, 'w, 's>(&'a mut Commands<'w, 's>);
 
-impl SessionRuntime<'_, '_> {
+impl SessionCommands<'_, '_, '_> {
     fn detach(&mut self, session: Entity) {
-        self.commands.entity(session).remove::<(
+        self.0.entity(session).remove::<(
             AcpSessionId,
             vmux_ecs::ProcessAnchor,
             crate::host::acp::AcpLaunchStarted,
@@ -462,11 +449,11 @@ impl SessionRuntime<'_, '_> {
 
     fn cleanup(&mut self, session: Entity) {
         self.detach(session);
-        self.commands.entity(session).remove::<PromptQueue>();
+        self.0.entity(session).remove::<PromptQueue>();
     }
 
     fn restore_components(&mut self, snapshot: &InlineTransitionSnapshot, view: Entity) {
-        let mut entity = self.commands.entity(view);
+        let mut entity = self.0.entity(view);
         match snapshot.metadata.clone() {
             Some(metadata) => {
                 entity.insert(metadata);
@@ -508,10 +495,10 @@ fn cleanup(
     trigger: On<Cleanup>,
     stacks: Query<(Entity, &EntityTarget<Session>)>,
     mut opens: MessageWriter<vmux_ecs::PageOpenRequest>,
-    mut runtime: SessionRuntime,
+    mut commands: Commands,
 ) {
     let session = trigger.event_target();
-    runtime.cleanup(session);
+    SessionCommands(&mut commands).cleanup(session);
     for (stack, target) in &stacks {
         if vmux_ecs::EntityTargetOps(*target).entity() == session {
             opens.write(vmux_ecs::PageOpenRequest {

@@ -270,11 +270,11 @@ impl GitRepositoryCmd<'_> {
 }
 
 #[cfg(any(feature = "ui", test))]
-struct GitBranchFileEntries;
+struct GitBranchFileEntries<'a>(&'a Path);
 
 #[cfg(any(feature = "ui", test))]
-impl GitBranchFileEntries {
-    fn parse(output: &[u8], prefix: &Path) -> Vec<GitBranchFileEntry> {
+impl GitBranchFileEntries<'_> {
+    fn parse(&self, output: &[u8]) -> Vec<GitBranchFileEntry> {
         let fields = output
             .split(|byte| *byte == 0)
             .filter(|field| !field.is_empty())
@@ -294,7 +294,7 @@ impl GitBranchFileEntries {
             }
             let previous = moved.then_some(fields[index + 1]);
             let path = fields[index + needed - 1];
-            entries.push(Self::entry(prefix, path, previous, change));
+            entries.push(self.entry(path, previous, change));
             index += needed;
         }
         entries
@@ -314,14 +314,14 @@ impl GitBranchFileEntries {
     }
 
     fn entry(
-        prefix: &Path,
+        &self,
         path: &[u8],
         previous: Option<&[u8]>,
         change: GitPathChange,
     ) -> GitBranchFileEntry {
-        let path = prefix.join(GitCommand::path_from_bytes(path));
+        let path = self.0.join(GitCommand::path_from_bytes(path));
         let encoded_path = GitCommand::path_bytes(&path);
-        let previous = previous.map(|previous| prefix.join(GitCommand::path_from_bytes(previous)));
+        let previous = previous.map(|previous| self.0.join(GitCommand::path_from_bytes(previous)));
         GitBranchFileEntry {
             path: path.to_string_lossy().into_owned(),
             path_bytes: encoded_path,

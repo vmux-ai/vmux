@@ -44,10 +44,11 @@ pub(super) struct TransitionProjection<'w, 's> {
             Has<InlineTransitionSnapshot>,
         ),
     >,
+    pub(super) commands: Commands<'w, 's>,
 }
 
 impl TransitionProjection<'_, '_> {
-    pub(super) fn capture(&self, view: Entity, commands: &mut Commands) {
+    pub(super) fn capture(&mut self, view: Entity) {
         if let Ok((
             metadata,
             session_view,
@@ -61,7 +62,7 @@ impl TransitionProjection<'_, '_> {
         )) = self.views.get(view)
             && !snapshot
         {
-            commands.entity(view).insert(InlineTransitionSnapshot {
+            self.commands.entity(view).insert(InlineTransitionSnapshot {
                 metadata: metadata.cloned(),
                 session_view,
                 session_manager_view,
@@ -74,33 +75,35 @@ impl TransitionProjection<'_, '_> {
         }
     }
 
-    fn reset(&self, view: Entity, commands: &mut Commands) {
-        commands.trigger(vmux_ecs::UiStateWrite::<ChatUiState>::from_event(
-            view,
-            &ChatSnapshot {
-                transcript_loading: true,
-                ..Default::default()
-            },
-        ));
-        commands.trigger(vmux_ecs::UiStateWrite::<ChatUiState>::from_event(
-            view,
-            &ChatTranscriptState::default(),
-        ));
-        commands.trigger(vmux_ecs::UiStateWrite::<SessionDetailUiState>::from_event(
-            view,
-            &SessionDetailUiState::default(),
-        ));
+    fn reset(&mut self, view: Entity) {
+        self.commands
+            .trigger(vmux_ecs::UiStateWrite::<ChatUiState>::from_event(
+                view,
+                &ChatSnapshot {
+                    transcript_loading: true,
+                    ..Default::default()
+                },
+            ));
+        self.commands
+            .trigger(vmux_ecs::UiStateWrite::<ChatUiState>::from_event(
+                view,
+                &ChatTranscriptState::default(),
+            ));
+        self.commands
+            .trigger(vmux_ecs::UiStateWrite::<SessionDetailUiState>::from_event(
+                view,
+                &SessionDetailUiState::default(),
+            ));
     }
 
     pub(super) fn start_transition(
-        &self,
+        &mut self,
         route: &Route,
         task: &PageOpenTask,
         view: Entity,
         wake: Option<&vmux_ecs::JobWake>,
-        commands: &mut Commands,
     ) {
-        self.capture(view, commands);
+        self.capture(view);
         let already_session = self.views.get(view).is_ok_and(
             |(
                 _,
@@ -117,7 +120,7 @@ impl TransitionProjection<'_, '_> {
             },
         );
         let metadata = TransitionTarget(route, &task.url).metadata();
-        let mut target = commands.entity(view);
+        let mut target = self.commands.entity(view);
         target
             .insert((metadata, SessionView, PreparingAgentChatView))
             .remove::<(
@@ -128,11 +131,13 @@ impl TransitionProjection<'_, '_> {
         if !already_session {
             target.remove::<vmux_ecs::page::PageReady>();
         }
-        self.reset(view, commands);
-        commands.entity(task.stack).insert(StartInlineTransition {
-            webview: view,
-            navigation: Some(task.id),
-        });
+        self.reset(view);
+        self.commands
+            .entity(task.stack)
+            .insert(StartInlineTransition {
+                webview: view,
+                navigation: Some(task.id),
+            });
         if let Some(wake) = wake {
             wake.0.wake_by_ref();
         }

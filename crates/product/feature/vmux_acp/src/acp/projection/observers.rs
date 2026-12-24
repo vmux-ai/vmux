@@ -10,9 +10,9 @@ use vmux_ecs::channel::ChannelReceived;
 
 use super::file_touch::FileTouchTracker;
 use super::{
-    AcpMessage, AcpTranscriptEntry, AcpTranscripts, ApplySessionUpdate, BeginHistoryReplay,
-    EmitFileTouched, EmitProposedDiff, EmitTranscriptSnapshot, FinishHistoryReplay,
-    RecordUserMessage, ResolveApprovalDetails, TranscriptWriter,
+    AcpMessage, AcpTranscriptEntry, AcpTranscriptQuery, AcpTranscripts, ApplySessionUpdate,
+    BeginHistoryReplay, EmitFileTouched, EmitProposedDiff, EmitTranscriptSnapshot,
+    FinishHistoryReplay, RecordUserMessage, ResolveApprovalDetails, TranscriptWriter,
 };
 use crate::acp::workspace::WorkspaceLocation;
 use crate::acp::{
@@ -271,13 +271,13 @@ fn apply_session_update(
 fn emit_transcript_snapshot(
     trigger: On<EmitTranscriptSnapshot>,
     sessions: Query<&AcpSessionShared>,
-    transcripts: AcpTranscripts,
+    transcripts: AcpTranscriptQuery,
 ) {
     let session = trigger.event().session;
     let Ok(shared) = sessions.get(session) else {
         return;
     };
-    let messages = transcripts.messages(session);
+    let messages = AcpTranscripts(&transcripts).messages(session);
     shared.0.emit(shared.0.snapshot_message(&messages));
 }
 

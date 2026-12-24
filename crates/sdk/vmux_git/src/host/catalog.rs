@@ -1,6 +1,5 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{UiEvent, UiPlugin};
 
 use crate::event::{GitCatalog, GitCatalogNextRequest};
@@ -35,12 +34,13 @@ impl From<&GitPageControllerState> for CatalogContext {
     }
 }
 
-#[derive(SystemParam)]
-struct CatalogSync<'w, 's> {
-    commands: Commands<'w, 's>,
+struct CatalogQueueTarget<'a> {
+    entity: Entity,
+    repo_root: &'a str,
+    current_branch: &'a str,
 }
 
-impl CatalogSync<'_, '_> {
+impl CatalogQueueTarget<'_> {
     fn requested_catalogs(
         controller: &GitPageControllerState,
         has_staged: bool,
@@ -96,18 +96,14 @@ impl CatalogSync<'_, '_> {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn queue_catalog(
-        &mut self,
-        entity: Entity,
+        &self,
         catalog: GitCatalog,
         offset: usize,
-        repo_root: &str,
-        current_branch: &str,
         state: &mut GitState,
         revision: &mut GitCatalogRevision,
         patches: &mut Vec<GitCatalogPatch>,
-    ) {
+    ) -> (GitJob, GitForegroundRead, GitRepository, CatalogJob) {
         let progress = crate::state::GitCatalogProgress {
             loading: true,
             ..state.snapshot.catalog(catalog)
@@ -121,19 +117,19 @@ impl CatalogSync<'_, '_> {
             message: None,
         });
         let generation = CatalogRevisionStarted::from((revision, catalog)).0;
-        self.commands.spawn((
-            GitJob::new(entity),
+        (
+            GitJob::new(self.entity),
             GitForegroundRead,
-            GitRepository::at(repo_root.to_string()),
+            GitRepository::at(self.repo_root.to_string()),
             CatalogJob {
                 catalog,
-                current_branch: current_branch.to_string(),
+                current_branch: self.current_branch.to_string(),
                 offset,
                 limit: CATALOG_PAGE_SIZE,
                 revision: state.snapshot.nonce,
                 generation,
             },
-        ));
+        )
     }
 }
 
@@ -162,7 +158,7 @@ type ChangedCatalogPages<'w, 's> = Query<
     )>,
 >;
 
-fn sync_catalogs(mut pages: ChangedCatalogPages, mut sync: CatalogSync) {
+fn sync_catalogs(mut pages: ChangedCatalogPages, mut commands: Commands) {
     for (entity, mut state, controller, mut revision, context) in &mut pages {
         let mut patches = Vec::new();
         let (current_branch, repo_root, commit_offset, selected_commit_missing, has_staged) = {
@@ -181,10 +177,19 @@ fn sync_catalogs(mut pages: ChangedCatalogPages, mut sync: CatalogSync) {
                 repository.files.iter().any(|entry| entry.staged),
             )
         };
+        let target = CatalogQueueTarget {
+            entity,
+            repo_root: &repo_root,
+            current_branch: &current_branch,
+        };
         let next_context = CatalogContext::from(&*controller);
         if context != Some(&next_context) {
-            CatalogSync::retry_failed(&controller, state.bypass_change_detection(), &mut patches);
-            sync.commands.entity(entity).insert(next_context);
+            CatalogQueueTarget::retry_failed(
+                &controller,
+                state.bypass_change_detection(),
+                &mut patches,
+            );
+            commands.entity(entity).insert(next_context);
         }
         let branch_files_pending = controller.focused_panel == GitPanel::Branches
             && !controller.selected_branch.is_empty()
@@ -192,25 +197,22 @@ fn sync_catalogs(mut pages: ChangedCatalogPages, mut sync: CatalogSync) {
             && state.snapshot.branch_files_reference != controller.selected_branch;
         if branch_files_pending {
             for patch in patches {
-                sync.commands
-                    .trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
-                        entity, &patch,
-                    ));
+                commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
+                    entity, &patch,
+                ));
             }
             continue;
         }
         let local_branches = state.snapshot.local_branches;
         if !local_branches.loaded && !local_branches.loading && !local_branches.failed {
-            sync.queue_catalog(
-                entity,
+            let job = target.queue_catalog(
                 GitCatalog::LocalBranches,
                 0,
-                &repo_root,
-                &current_branch,
                 state.bypass_change_detection(),
                 &mut revision,
                 &mut patches,
             );
+            commands.spawn(job);
         }
         let commits = state.snapshot.commits;
         if selected_commit_missing
@@ -221,38 +223,33 @@ fn sync_catalogs(mut pages: ChangedCatalogPages, mut sync: CatalogSync) {
             && !commits.loading
             && !commits.failed
         {
-            sync.queue_catalog(
-                entity,
+            let job = target.queue_catalog(
                 GitCatalog::Commits,
                 commit_offset,
-                &repo_root,
-                &current_branch,
                 state.bypass_change_detection(),
                 &mut revision,
                 &mut patches,
             );
+            commands.spawn(job);
         }
-        for catalog in CatalogSync::requested_catalogs(&controller, has_staged) {
+        for catalog in CatalogQueueTarget::requested_catalogs(&controller, has_staged) {
             let progress = state.snapshot.catalog(catalog);
             if progress.loaded || progress.loading || progress.failed {
                 continue;
             }
-            sync.queue_catalog(
-                entity,
+            let job = target.queue_catalog(
                 catalog,
                 0,
-                &repo_root,
-                &current_branch,
                 state.bypass_change_detection(),
                 &mut revision,
                 &mut patches,
             );
+            commands.spawn(job);
         }
         for patch in patches {
-            sync.commands
-                .trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
-                    entity, &patch,
-                ));
+            commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
+                entity, &patch,
+            ));
         }
     }
 }

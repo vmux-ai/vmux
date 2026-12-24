@@ -66,9 +66,9 @@ impl Reader {
             .flatten()
             .filter_map(|value| value.as_str().map(PathBuf::from))
             .collect::<Vec<_>>();
-        let history: Received = super::conversation::ChatDecoder::history(
+        let history = Received::from(super::conversation::ChatJson(
             value.get("history").unwrap_or(&serde_json::Value::Null),
-        );
+        ));
         Ok(super::conversation::ReadResult {
             path: watch_paths.first().cloned(),
             watch_paths,
@@ -148,7 +148,7 @@ impl ProviderReader for Reader {
             let Some(meta) = VibeMeta::read_file(file, &path) else {
                 continue;
             };
-            let title = PromptText::compact(&meta.title);
+            let title = PromptText(&meta.title).compact();
             sessions.push(ProviderSession {
                 kind: "acp:mistral-vibe".to_string(),
                 sid: meta.session_id,
@@ -190,41 +190,42 @@ impl VibeMeta {
             return None;
         }
         if meta.updated_at == 0 {
-            meta.updated_at = FileTime::modified(path);
+            meta.updated_at = FileTime(path).modified();
         }
         Some(meta)
     }
 
     fn read(&mut self, line: &str) {
-        if let Some(value) = JsonLine::string(line, "session_id") {
+        let line = JsonLine(line);
+        if let Some(value) = line.string("session_id") {
             self.session_id = value;
-        } else if let Some(value) = JsonLine::string(line, "title") {
+        } else if let Some(value) = line.string("title") {
             self.title = value;
-        } else if let Some(value) = JsonLine::string(line, "working_directory") {
+        } else if let Some(value) = line.string("working_directory") {
             self.cwd = value;
-        } else if let Some(value) = JsonLine::string(line, "start_time") {
-            self.created_at = Timestamp::parse(&value);
-        } else if let Some(value) = JsonLine::string(line, "end_time") {
-            self.updated_at = Timestamp::parse(&value);
+        } else if let Some(value) = line.string("start_time") {
+            self.created_at = Timestamp(&value).parse();
+        } else if let Some(value) = line.string("end_time") {
+            self.updated_at = Timestamp(&value).parse();
         }
     }
 }
 
-struct JsonLine;
+struct JsonLine<'a>(&'a str);
 
-impl JsonLine {
-    fn string(line: &str, name: &str) -> Option<String> {
+impl JsonLine<'_> {
+    fn string(&self, name: &str) -> Option<String> {
         let prefix = format!("\"{name}\":");
-        let value = line.strip_prefix(&prefix)?.trim().trim_end_matches(',');
+        let value = self.0.strip_prefix(&prefix)?.trim().trim_end_matches(',');
         serde_json::from_str(value).ok()
     }
 }
 
-struct FileTime;
+struct FileTime<'a>(&'a Path);
 
-impl FileTime {
-    fn modified(path: &Path) -> i64 {
-        let Ok(modified) = path.metadata().and_then(|metadata| metadata.modified()) else {
+impl FileTime<'_> {
+    fn modified(&self) -> i64 {
+        let Ok(modified) = self.0.metadata().and_then(|metadata| metadata.modified()) else {
             return 0;
         };
         let Ok(duration) = modified.duration_since(UNIX_EPOCH) else {

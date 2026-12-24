@@ -7,7 +7,7 @@ use vmux_ecs::service::{Shutdown, ShutdownComplete, ShutdownPending};
 use vmux_ecs::{CreatedAt, TokioTask};
 use vmux_session::SessionId;
 
-use super::projection::AcpTranscripts;
+use super::projection::{AcpTranscriptQuery, AcpTranscripts};
 use super::{
     AcpAgentName, AcpApprovalState, AcpCloseInput, AcpHistoryReplay, AcpRunState, AcpSessionAgent,
     AcpSessionAgentInfo, AcpSessionClosing, AcpSessionConfigRequest, AcpSessionConfigs,
@@ -63,7 +63,7 @@ fn read(
         &AcpHistoryReplay,
         Option<&AcpApprovalState>,
     )>,
-    transcripts: AcpTranscripts,
+    transcripts: AcpTranscriptQuery,
     mut snapshots: Query<(Entity, &mut SnapshotAcpSession)>,
     mut agent_infos: Query<(Entity, &mut AcpSessionAgentInfo)>,
     mut config_states: Query<(Entity, &mut AcpSessionConfigRequest)>,
@@ -75,7 +75,7 @@ fn read(
         for (entity, sid, shared, _, _, _, replay, _) in &sessions {
             if sid.0 == request.sid {
                 if !replay.active {
-                    let messages = transcripts.messages(entity);
+                    let messages = AcpTranscripts(&transcripts).messages(entity);
                     result = Some(shared.0.snapshot_message(&messages));
                 }
                 break;
@@ -158,7 +158,7 @@ fn list(
         &AcpRunState,
         &AcpApprovalState,
     )>,
-    transcripts: AcpTranscripts,
+    transcripts: AcpTranscriptQuery,
     mut lists: Query<(Entity, &mut ListAcpSessions)>,
     mut lookups: Query<(Entity, &mut FindAcpSession)>,
     mut commands: Commands,
@@ -167,7 +167,7 @@ fn list(
         let mut result = Vec::new();
         for (entity, sid, cwd, agent, created_at, name, configs, status, approval) in &sessions {
             let name = name.0.clone().unwrap_or_else(|| agent.0.clone());
-            let messages = transcripts.messages(entity);
+            let messages = AcpTranscripts(&transcripts).messages(entity);
             result.push(RemoteSession {
                 id: sid.clone(),
                 url: format!("{}{}", vmux_api::VmuxRoute::SESSIONS_ROOT, sid.0),
@@ -197,7 +197,7 @@ fn list(
         for (entity, sid, cwd, agent, created_at, name, configs, status, approval) in &sessions {
             if sid.0 == request.sid {
                 let name = name.0.clone().unwrap_or_else(|| agent.0.clone());
-                let messages = transcripts.messages(entity);
+                let messages = AcpTranscripts(&transcripts).messages(entity);
                 result = Some(RemoteSession {
                     id: sid.clone(),
                     url: format!("{}{}", vmux_api::VmuxRoute::SESSIONS_ROOT, sid.0),

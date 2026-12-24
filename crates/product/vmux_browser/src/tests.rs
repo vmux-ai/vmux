@@ -141,11 +141,7 @@ fn page_open_keeps_only_the_latest_request_for_a_stack() {
 
 #[test]
 fn cef_disables_bfcache_for_extension_ports() {
-    assert!(
-        CefStartup::command_line()
-            .switch_values
-            .contains(&("disable-features", "BackForwardCache"))
-    );
+    assert!(BrowserPlugin::CEF_SWITCH_VALUES.contains(&("disable-features", "BackForwardCache")));
 }
 
 #[test]
@@ -408,7 +404,7 @@ mod embedded_route_registration {
             },
         ];
 
-        let routes = BrowserPlugin::scheme_routes("vmux", &manifests);
+        let routes = Vec::from(EmbeddedSchemeRoutes("vmux", &manifests));
         assert_eq!(routes.len(), 2);
         assert_eq!(routes[0].scheme, "file");
         assert_eq!(routes[0].host, "files");

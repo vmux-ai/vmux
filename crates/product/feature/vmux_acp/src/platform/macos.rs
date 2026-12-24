@@ -10,7 +10,7 @@ use std::process::Command;
 use super::AcpPlatform;
 #[cfg(feature = "service")]
 use super::seatbelt::SeatbeltProfile;
-use super::unix::UnixHost;
+use super::unix::Host as UnixHost;
 #[cfg(feature = "service")]
 use crate::acp::transport::sandbox::{SandboxFailure, SandboxWrapped};
 

@@ -43,7 +43,7 @@ impl ProviderReader for Reader {
             let Ok(entry) = serde_json::from_str::<ClaudeHistoryLine>(&line) else {
                 continue;
             };
-            let prompt = PromptText::compact(&entry.display);
+            let prompt = PromptText(&entry.display).compact();
             if entry.session_id.trim().is_empty()
                 || entry.project.trim().is_empty()
                 || prompt.is_empty()
