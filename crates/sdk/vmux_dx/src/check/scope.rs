@@ -8,7 +8,7 @@ use vmux_ecs::cli::CliResult;
 
 use super::{
     CheckDemoRequest, CheckGate, CheckI18nRequest, CheckPlanned, CheckScope, CheckSet,
-    CheckWorkspaceRequest, GateDiagnostics, GateKind, GateStatus,
+    CheckSpecRequest, CheckWorkspaceRequest, GateDiagnostics, GateKind, GateStatus,
 };
 use crate::Result;
 use crate::ci_scope::{ScopeFilesQuery, ScopedPackages};
@@ -21,7 +21,7 @@ impl Plugin for ScopePlugin {
         app.add_systems(Update, resolve_workspace.in_set(CheckSet::Scope))
             .add_systems(
                 Update,
-                (plan_workspace, plan_i18n, plan_demo).in_set(CheckSet::Plan),
+                (plan_workspace, plan_i18n, plan_demo, plan_spec).in_set(CheckSet::Plan),
             );
     }
 }
@@ -205,6 +205,32 @@ fn plan_demo(requests: PlanMarkerRequests<'_, '_, CheckDemoRequest>, mut command
             ChildOf(entity),
             Order(0),
             GateKind::Demo,
+            GateStatus::Pending,
+            GateDiagnostics::default(),
+        ));
+        commands
+            .entity(entity)
+            .insert((CheckScope::default(), CheckPlanned));
+    }
+}
+
+fn plan_spec(
+    requests: Query<
+        Entity,
+        (
+            With<CheckSpecRequest>,
+            Without<CheckPlanned>,
+            Without<CliResult>,
+        ),
+    >,
+    mut commands: Commands,
+) {
+    for entity in &requests {
+        commands.spawn((
+            CheckGate,
+            ChildOf(entity),
+            Order(0),
+            GateKind::Spec,
             GateStatus::Pending,
             GateDiagnostics::default(),
         ));

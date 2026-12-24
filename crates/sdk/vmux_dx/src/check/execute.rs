@@ -9,9 +9,10 @@ use vmux_ecs::time::Clock;
 
 use super::demo::DemoValidation;
 use super::i18n::I18nAuditReport;
+use super::spec::SpecValidation;
 use super::{
     CheckDemoRequest, CheckExecuted, CheckGate, CheckI18nRequest, CheckPlanned, CheckScope,
-    CheckSet, CheckWorkspaceRequest, GateDiagnostics, GateKind, GateStatus,
+    CheckSet, CheckSpecRequest, CheckWorkspaceRequest, GateDiagnostics, GateKind, GateStatus,
 };
 use crate::Result;
 use crate::environment::Environment;
@@ -24,7 +25,7 @@ impl Plugin for ExecutePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (run_workspace, run_i18n, run_demo).in_set(CheckSet::Execute),
+            (run_workspace, run_i18n, run_demo, run_spec).in_set(CheckSet::Execute),
         );
     }
 }
@@ -284,7 +285,7 @@ impl From<(GateKind, &CheckScope)> for ScopedCargoPlan {
                 .map(str::to_owned)
                 .collect(),
             ))),
-            GateKind::EcsLint | GateKind::I18n | GateKind::Demo => Self(None),
+            GateKind::EcsLint | GateKind::I18n | GateKind::Demo | GateKind::Spec => Self(None),
         }
     }
 }
@@ -309,6 +310,11 @@ impl From<GateExecution<'_>> for CommandOutcome {
             GateKind::Demo => Self {
                 status: GateStatus::Skipped,
                 summary: "demo gate runs via `vmux check demo`".into(),
+                details: Vec::new(),
+            },
+            GateKind::Spec => Self {
+                status: GateStatus::Skipped,
+                summary: "spec gate runs via `vmux check spec <file>`".into(),
                 details: Vec::new(),
             },
             kind => match ScopedCargoPlan::from((kind, exec.scope)).0 {
@@ -469,6 +475,30 @@ fn run_demo(
             }
             let started = clock.now();
             let outcome = DemoValidation::from(request);
+            *status = outcome.status;
+            diagnostics.summary = outcome.summary;
+            diagnostics.duration_ms =
+                clock.now().saturating_duration_since(started).as_millis() as u64;
+            diagnostics.details = outcome.details;
+        }
+        commands.entity(entity).insert(CheckExecuted);
+    }
+}
+
+fn run_spec(
+    requests: SingleExecRequests<'_, '_, CheckSpecRequest>,
+    mut gates: GateQuery<'_, '_>,
+    clock: Option<Res<Clock>>,
+    mut commands: Commands,
+) {
+    let clock = clock.map(|c| c.clone()).unwrap_or_else(Clock::real);
+    for (entity, request) in &requests {
+        for (parent, _, _, mut status, mut diagnostics) in &mut gates {
+            if parent.parent() != entity {
+                continue;
+            }
+            let started = clock.now();
+            let outcome = SpecValidation::from(request.path.as_path());
             *status = outcome.status;
             diagnostics.summary = outcome.summary;
             diagnostics.duration_ms =

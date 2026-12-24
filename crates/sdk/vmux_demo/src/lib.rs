@@ -1,3 +1,8 @@
+pub use demo::review::{
+    ChapterKeyframe, ChecklistItem, DemoReviewCompleted, DemoReviewEntry, DemoReviewError,
+    DemoReviewPack, DemoReviewPlugin, DemoReviewRequest, DemoReviewResult, REVIEW_PACK_FILE_NAME,
+    ScreenshotReviewEntry,
+};
 pub use demo::{DemoEnvConfig, DemoOptions, DemoPlugin, DemoRunCompleted, DemoRunRequest};
 pub use screenshot::{ScreenshotOptions, ScreenshotRequest, StudioScreenshotPlan};
 

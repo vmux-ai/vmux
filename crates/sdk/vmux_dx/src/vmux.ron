@@ -186,12 +186,47 @@
             (id: "root", long: "root", global: true, value_name: "PATH", help: "Workspace root path"),
         ], commands: [
             (id: "dx.check.i18n", name: "i18n", about: "Audit all Fluent .ftl locale catalogs against en-US for missing/extra keys and $variable mismatches"),
+            (id: "dx.check.spec", name: "spec", about: "Validate a vmux-ship 9-section ECS spec (sections, 2-word crate names, Mermaid DAG cycles, Section 0 plain language)", arguments: [
+                (id: "file", index: 1, required: true, value_name: "FILE", help: "Path to the markdown spec file"),
+            ]),
             (id: "dx.check.demo", name: "demo", about: "Validate declarative RON website demos and check staleness", arguments: [
                 (id: "spec", long: "spec", value_name: "PATH", help: "Path to declarative RON demo scenarios (default: website/demo-scenarios.ron)"),
                 (id: "demos-ron", long: "demos-ron", value_name: "PATH", help: "Path to website/demos.ron manifest"),
                 (id: "only", long: "only", value_name: "SLUGS", help: "Comma-separated demo or screenshot slugs"),
                 (id: "check-stale", long: "check-stale", flag: true, help: "Check whether recorded demos are stale"),
                 (id: "warn-only", long: "warn-only", flag: true, help: "Report stale demos without exiting non-zero"),
+            ]),
+        ]),
+        (id: "dx.demo", name: "demo", about: "Validate, record, review, and publish declarative RON website demos", subcommand_required: true, arguments: [
+            (id: "root", long: "root", global: true, value_name: "PATH", help: "Workspace root path"),
+            (id: "spec", long: "spec", global: true, value_name: "PATH", help: "Path to declarative RON demo scenarios (default: website/demo-scenarios.ron)"),
+            (id: "demos-ron", long: "demos-ron", global: true, value_name: "PATH", help: "Path to website/demos.ron manifest"),
+            (id: "json", long: "json", flag: true, global: true, help: "Emit machine-readable JSON output"),
+        ], commands: [
+            (id: "dx.demo.check", name: "check", about: "Validate declarative RON demo manifests and optionally check stale captures", arguments: [
+                (id: "slug", index: 1, value_name: "SLUG", help: "Optional demo or screenshot slug (or comma-separated slugs)"),
+                (id: "stale", long: "stale", flag: true, help: "Check whether recorded demos are stale relative to watched UI sources and scenario definitions"),
+                (id: "warn-only", long: "warn-only", flag: true, help: "Report stale demos without exiting non-zero"),
+            ]),
+            (id: "dx.demo.record", name: "record", about: "Record declarative RON demo scenarios or screenshots", arguments: [
+                (id: "slug", index: 1, value_name: "SLUG", help: "Optional demo or screenshot slug (or comma-separated slugs)"),
+                (id: "out-dir", long: "out-dir", value_name: "PATH", help: "Output directory for encoded MP4s, posters, and 2x2 audit contact sheets"),
+                (id: "app-bundle", long: "app-bundle", value_name: "PATH", help: "Optional path to built Vmux Dev.app bundle"),
+                (id: "web-dist", long: "web-dist", value_name: "PATH", help: "Optional path to compiled crates/sdk/vmux_ui/dist"),
+                (id: "wallpaper", long: "wallpaper", value_name: "PATH", help: "Optional frosted wallpaper image path"),
+                (id: "jobs", long: "jobs", short: 'j', value_name: "N", help: "Parallel worker count for non-VM demos (default: 2)"),
+                (id: "screenshots", long: "screenshots", flag: true, help: "Capture declarative screenshots instead of demo videos"),
+                (id: "only-stale", long: "only-stale", flag: true, help: "Record only demos whose ui_fingerprint is missing or outdated"),
+            ]),
+            (id: "dx.demo.review", name: "review", about: "Generate a deterministic review pack (review-pack.json, chapter keyframes, and User Impact checklist) for demo-critic", arguments: [
+                (id: "slug", index: 1, value_name: "SLUG", help: "Optional demo or screenshot slug (or comma-separated slugs)"),
+                (id: "out", long: "out", value_name: "PATH", help: "Output directory for review-pack.json and extracted chapter keyframes (default: /tmp/vmux-demos-review)"),
+                (id: "media-dir", long: "media-dir", value_name: "PATH", help: "Directory containing recorded manifest.json, videos, and posters (default: /tmp/vmux-demos-out)"),
+            ]),
+            (id: "dx.demo.publish", name: "publish", about: "Publish verified demo assets to R2 and verify live CDN delivery", arguments: [
+                (id: "slug", index: 1, value_name: "SLUG", help: "Optional demo slug filter"),
+                (id: "manifest", long: "manifest", value_name: "PATH", help: "Path to recorded manifest.json to upload to R2 and sync into website/demos.ron"),
+                (id: "verify-cdn", long: "verify-cdn", flag: true, help: "Verify every R2 video and poster referenced in website/demos.ron is reachable live"),
             ]),
         ]),
         (id: "dx.wt", name: "wt", about: "Create, inspect, and clean isolated Git worktrees", subcommand_required: true, arguments: [

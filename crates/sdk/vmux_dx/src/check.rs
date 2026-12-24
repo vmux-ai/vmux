@@ -13,6 +13,8 @@ mod demo;
 mod execute;
 pub mod i18n;
 mod scope;
+pub mod spec;
+mod spec_dag;
 #[cfg(test)]
 mod tests;
 
@@ -63,6 +65,7 @@ pub enum GateKind {
     Policy,
     I18n,
     Demo,
+    Spec,
 }
 
 impl fmt::Display for GateKind {
@@ -76,6 +79,7 @@ impl fmt::Display for GateKind {
             Self::Policy => "policy",
             Self::I18n => "i18n",
             Self::Demo => "demo",
+            Self::Spec => "spec",
         };
         formatter.write_str(label)
     }
@@ -133,6 +137,12 @@ pub struct CheckDemoRequest {
     pub only: Option<String>,
     pub check_stale: bool,
     pub warn_only: bool,
+}
+
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
+pub struct CheckSpecRequest {
+    pub path: PathBuf,
+    pub json: bool,
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
@@ -247,7 +257,7 @@ fn parse(requests: ParseRequests<'_, '_>, mut commands: Commands) {
     for (entity, invocation) in &requests {
         if !matches!(
             invocation.command.as_str(),
-            "dx.check" | "dx.check.i18n" | "dx.check.demo"
+            "dx.check" | "dx.check.i18n" | "dx.check.demo" | "dx.check.spec"
         ) {
             continue;
         }
@@ -312,6 +322,24 @@ fn parse(requests: ParseRequests<'_, '_>, mut commands: Commands) {
                         check_stale,
                         warn_only,
                     },
+                ));
+            }
+            "dx.check.spec" => {
+                let Some(file) = CliArgOsValue::from((invocation, "file")).0 else {
+                    commands
+                        .entity(entity)
+                        .insert(CliResult(Err("Missing spec markdown file path".into())));
+                    continue;
+                };
+                let candidate = PathBuf::from(file);
+                let path = if candidate.is_absolute() {
+                    candidate
+                } else {
+                    root.join(candidate)
+                };
+                commands.entity(entity).insert((
+                    CheckFormat { json, mode: "spec" },
+                    CheckSpecRequest { path, json },
                 ));
             }
             _ => {}

@@ -68,6 +68,8 @@ mod consumer_graph;
 mod debug;
 #[cfg(feature = "development")]
 mod demo;
+#[cfg(feature = "development")]
+pub mod demo_cli;
 #[cfg(feature = "ci-runtime")]
 mod environment;
 #[cfg(feature = "development")]
@@ -237,6 +239,7 @@ impl bevy_app::Plugin for DxPlugin {
             version_bump::VersionBumpPlugin,
             ts_codegen::TsCodegenPlugin,
             check::CheckPlugin,
+            demo_cli::DemoCliPlugin,
             wt::WorktreePlugin,
             new::ScaffoldPlugin,
             intake::IntakePlugin,
