@@ -7,8 +7,7 @@ use vmux_ecs::time::Clock;
 
 use super::av_writer::{AvWriter, AvWriterConfig, AvWriterFinish};
 use super::pixel_buffer::BgraPixelBuffer;
-use crate::recording::GifSampling;
-use crate::recording::gif_encode::{GifFrame, GifScaleInput};
+use crate::platform::gif_encode::{GifFrame, GifSampling, GifScaleInput};
 
 pub(super) struct EncodeConfig {
     pub(super) temp_mp4: PathBuf,

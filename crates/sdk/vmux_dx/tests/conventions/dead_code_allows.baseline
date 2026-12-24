@@ -1,14 +1,3 @@
 # Shrink-only baseline of production `#[allow(dead_code)]` / `#[allow(unused*)]` (and `#[expect(...)]`)
 # suppressions under `crates/**/src/` (excluding `#[cfg(test)]` items/blocks and test files).
 # Format: <rel_path>|<count>, sorted lexicographically. Never add or increase counts (VMX-1012).
-crates/product/feature/vmux_knowledge/src/storage/vault.rs|1
-crates/product/feature/vmux_vault/src/lib.rs|1
-crates/product/feature/vmux_vault/src/platform/windows.rs|2
-crates/sdk/vmux_artifact/src/lib.rs|1
-crates/sdk/vmux_capture/src/platform.rs|1
-crates/sdk/vmux_capture/src/recording.rs|2
-crates/sdk/vmux_capture/src/recording/gif_encode.rs|4
-crates/sdk/vmux_capture/src/recording/ports.rs|5
-crates/sdk/vmux_ecs/src/platform/clipboard.rs|1
-crates/sdk/vmux_job/src/lib.rs|1
-crates/sdk/vmux_tool/src/lib.rs|2

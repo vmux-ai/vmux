@@ -100,7 +100,7 @@ impl ClipboardPlatform for Host {
                 continue;
             };
             let path = PathBuf::from(path.to_string());
-            if Self::is_image_path(&path) {
+            if super::Clipboard::is_image_path(&path) {
                 return Some(path.to_string_lossy().into_owned());
             }
         }

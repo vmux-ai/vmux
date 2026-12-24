@@ -1,18 +1,44 @@
+#[cfg(target_os = "macos")]
 use std::borrow::Cow;
+#[cfg(target_os = "macos")]
 use std::io::Write;
 
+#[cfg(target_os = "macos")]
 use crossbeam_channel::Receiver;
 
 use crate::CaptureSize;
 
-#[allow(dead_code)]
+#[derive(Clone, Copy)]
+pub(crate) struct GifSampling {
+    elapsed_ms: u64,
+    last_sampled_ms: Option<u64>,
+    fps: u32,
+}
+
+impl GifSampling {
+    pub(crate) fn new(elapsed_ms: u64, last_sampled_ms: Option<u64>, fps: u32) -> Self {
+        Self {
+            elapsed_ms,
+            last_sampled_ms,
+            fps,
+        }
+    }
+
+    pub(crate) fn should_sample(&self) -> bool {
+        let interval = (1000 / self.fps.max(1)) as u64;
+        match self.last_sampled_ms {
+            None => true,
+            Some(last) => self.elapsed_ms.saturating_sub(last) >= interval,
+        }
+    }
+}
+
 pub(crate) struct GifFrame {
     pub(crate) rgba: Vec<u8>,
     pub(crate) width: u32,
     pub(crate) height: u32,
 }
 
-#[allow(dead_code)]
 pub(crate) struct GifScaleInput {
     pub(crate) width: u32,
     pub(crate) height: u32,
@@ -53,13 +79,13 @@ impl TryFrom<GifScaleInput> for GifFrame {
     }
 }
 
-#[allow(dead_code)]
+#[cfg(target_os = "macos")]
 pub(crate) struct GifEncoder {
     pub(crate) rx: Receiver<GifFrame>,
     pub(crate) fps: u32,
 }
 
-#[allow(dead_code)]
+#[cfg(target_os = "macos")]
 impl GifEncoder {
     pub(crate) fn run<W: Write>(
         self,
@@ -140,5 +166,13 @@ mod tests {
         })
         .unwrap();
         assert_eq!(frame.rgba, vec![3, 2, 1, 4]);
+        assert_eq!((frame.width, frame.height), (1, 1));
+    }
+
+    #[test]
+    fn gif_sampling_respects_fps() {
+        assert!(GifSampling::new(0, None, 12).should_sample());
+        assert!(!GifSampling::new(40, Some(0), 12).should_sample());
+        assert!(GifSampling::new(90, Some(0), 12).should_sample());
     }
 }

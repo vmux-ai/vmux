@@ -8,7 +8,7 @@ use std::thread;
 use std::time::Duration;
 
 use super::Deadline;
-use crate::win32_spec::{
+use crate::platform::win32_spec::{
     CTRL_BREAK_EVENT, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, JOB_TERMINATION_EXIT_CODE,
     JobObjectExtendedLimitInformation, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
     STILL_ACTIVE, Win32JobLimits,

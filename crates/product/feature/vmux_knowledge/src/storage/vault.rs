@@ -13,7 +13,6 @@ pub struct KnowledgeVault {
 pub struct VaultIo;
 
 impl VaultIo {
-    #[cfg_attr(not(feature = "host"), allow(dead_code))]
     pub(crate) fn ensure(root: &Path) -> io::Result<()> {
         vmux_path::SecurePath::ensure_private_dir(root)?;
         for directory in KnowledgeVault::KNOWLEDGE_SECTIONS {

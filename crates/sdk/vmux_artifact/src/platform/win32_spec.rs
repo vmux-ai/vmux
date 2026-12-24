@@ -1,7 +1,6 @@
 pub(crate) const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 pub(crate) const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
 pub(crate) const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x0000_0010;
-pub(crate) const FILE_ATTRIBUTE_READONLY: u32 = 0x0000_0001;
 pub(crate) const MOVEFILE_REPLACE_EXISTING: u32 = 0x0000_0001;
 pub(crate) const MOVEFILE_WRITE_THROUGH: u32 = 0x0000_0008;
 pub(crate) const ATOMIC_REPLACE_FLAGS: u32 = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
@@ -10,21 +9,21 @@ pub(crate) const ERROR_PRIVILEGE_NOT_HELD: i32 = 1314;
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct FileTime {
-    pub(crate) low_date_time: u32,
-    pub(crate) high_date_time: u32,
+    pub(crate) _low_date_time: u32,
+    pub(crate) _high_date_time: u32,
 }
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ByHandleFileInformation {
     pub(crate) file_attributes: u32,
-    pub(crate) creation_time: FileTime,
-    pub(crate) last_access_time: FileTime,
-    pub(crate) last_write_time: FileTime,
+    pub(crate) _creation_time: FileTime,
+    pub(crate) _last_access_time: FileTime,
+    pub(crate) _last_write_time: FileTime,
     pub(crate) volume_serial_number: u32,
-    pub(crate) file_size_high: u32,
-    pub(crate) file_size_low: u32,
-    pub(crate) number_of_links: u32,
+    pub(crate) _file_size_high: u32,
+    pub(crate) _file_size_low: u32,
+    pub(crate) _number_of_links: u32,
     pub(crate) file_index_high: u32,
     pub(crate) file_index_low: u32,
 }
@@ -137,6 +136,5 @@ mod tests {
         assert!(Win32ArchiveMode::new(0o644).should_clear_readonly());
         assert!(!Win32ArchiveMode::new(0o444).should_clear_readonly());
         assert!(!Win32ArchiveMode::new(0o555).should_clear_readonly());
-        assert_eq!(FILE_ATTRIBUTE_READONLY, 0x0000_0001);
     }
 }

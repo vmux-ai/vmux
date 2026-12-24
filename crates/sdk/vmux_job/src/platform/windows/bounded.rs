@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use super::{BoundedOutput, Deadline, OwnedProcessGroup, OwnedProcessGroupIo, ProcessGroup};
 use crate::handle::{BoundedProcessOptions, ProcessError};
-use crate::win32_spec::{JOB_TERMINATION_EXIT_CODE, Win32BoundedReadSpec};
+use crate::platform::win32_spec::{JOB_TERMINATION_EXIT_CODE, Win32BoundedReadSpec};
 
 pub(super) struct BoundedRunner {
     group: OwnedProcessGroup,

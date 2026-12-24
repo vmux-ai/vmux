@@ -20,8 +20,6 @@ pub mod process {
     pub use crate::platform::*;
 }
 mod task_plugin;
-#[allow(dead_code)]
-mod win32_spec;
 
 #[vmux_ecs::plugin(requires(OperationPlugin), resources(BlockingRuntime), configure)]
 pub struct JobsPlugin;

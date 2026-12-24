@@ -21,7 +21,7 @@ use vmux_ecs::time::Clock;
 use super::Host;
 use super::av_writer::SendCell;
 use super::recording_encode::{EncodeConfig, EncodeState};
-use crate::recording::gif_encode::{GifEncoder, GifFrame};
+use crate::platform::gif_encode::{GifEncoder, GifFrame};
 use crate::recording::lifecycle::Source;
 use crate::recording::ports::{CaptureHandle, Completion, Encoded, OpenRequest, Opened};
 

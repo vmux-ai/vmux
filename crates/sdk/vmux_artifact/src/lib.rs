@@ -15,5 +15,3 @@ pub mod http;
 pub mod package_path;
 mod platform;
 mod storage;
-#[allow(dead_code)]
-mod win32_spec;

@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::ToolPlatform;
-use crate::win32_spec::{
+use crate::platform::win32_spec::{
     ByHandleFileInformation, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS,
     FILE_FLAG_OPEN_REPARSE_POINT, FILE_NAME_NORMALIZED, FILE_SHARE_ALL, Win32DirectoryFlags,
     Win32HandleIdentity, Win32PathExtList, Win32PathHelper, Win32ToolInvocation,

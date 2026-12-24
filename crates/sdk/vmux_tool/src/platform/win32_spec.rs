@@ -10,6 +10,7 @@ pub(crate) const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
 pub(crate) const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
 pub(crate) const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x0000_0010;
 pub(crate) const FILE_SHARE_ALL: u32 = 0x0000_0007;
+#[cfg(target_os = "windows")]
 pub(crate) const FILE_NAME_NORMALIZED: u32 = 0x0000_0000;
 
 const DEFAULT_PATHEXT: &[&str] = &[".EXE", ".CMD", ".BAT", ".COM"];
@@ -17,29 +18,35 @@ const DEFAULT_PATHEXT: &[&str] = &[".EXE", ".CMD", ".BAT", ".COM"];
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct FileTime {
-    pub(crate) low_date_time: u32,
-    pub(crate) high_date_time: u32,
+    pub(crate) _low_date_time: u32,
+    pub(crate) _high_date_time: u32,
 }
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ByHandleFileInformation {
-    pub(crate) file_attributes: u32,
-    pub(crate) creation_time: FileTime,
-    pub(crate) last_access_time: FileTime,
-    pub(crate) last_write_time: FileTime,
+    pub(crate) _file_attributes: u32,
+    pub(crate) _creation_time: FileTime,
+    pub(crate) _last_access_time: FileTime,
+    pub(crate) _last_write_time: FileTime,
     pub(crate) volume_serial_number: u32,
-    pub(crate) file_size_high: u32,
-    pub(crate) file_size_low: u32,
-    pub(crate) number_of_links: u32,
+    pub(crate) _file_size_high: u32,
+    pub(crate) _file_size_low: u32,
+    pub(crate) _number_of_links: u32,
     pub(crate) file_index_high: u32,
     pub(crate) file_index_low: u32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Eq)]
 pub(crate) struct Win32HandleIdentity {
     pub(crate) volume_serial: u32,
     pub(crate) file_index: u64,
+}
+
+impl PartialEq for Win32HandleIdentity {
+    fn eq(&self, other: &Self) -> bool {
+        self.volume_serial == other.volume_serial && self.file_index == other.file_index
+    }
 }
 
 impl From<&ByHandleFileInformation> for Win32HandleIdentity {
@@ -115,6 +122,7 @@ impl Win32PathExtList {
         results
     }
 
+    #[cfg(test)]
     pub(crate) fn extensions(&self) -> &[String] {
         &self.extensions
     }

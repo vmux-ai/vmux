@@ -1,12 +1,14 @@
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+#[cfg(test)]
+use std::sync::Arc;
 use std::task::Waker;
 use std::time::Instant;
 
 use bevy_ecs::prelude::*;
-use crossbeam_channel::{Receiver, Sender};
+use crossbeam_channel::Receiver;
 
 use crate::CropRect;
+pub(crate) use crate::platform::Completion;
 
 #[derive(Component)]
 pub(crate) struct CapturePorts {
@@ -22,16 +24,11 @@ impl From<Option<Waker>> for CapturePorts {
         Self {
             opened,
             encoded,
-            completion: Completion {
-                opened: opened_tx,
-                encoded: encoded_tx,
-                wake: Arc::new(Mutex::new(wake)),
-            },
+            completion: Completion::from((opened_tx, encoded_tx, wake)),
         }
     }
 }
 
-#[allow(dead_code)]
 pub(crate) struct OpenRequest {
     pub attempt: Entity,
     pub window: Entity,
@@ -57,57 +54,6 @@ pub(crate) struct Opened {
 pub(crate) struct Encoded {
     pub attempt: Entity,
     pub result: Result<u64, String>,
-}
-
-#[derive(Clone)]
-pub(crate) struct Completion {
-    #[allow(dead_code)]
-    opened: Sender<Opened>,
-    #[allow(dead_code)]
-    encoded: Sender<Encoded>,
-    wake: Arc<Mutex<Option<Waker>>>,
-}
-
-impl Completion {
-    #[allow(dead_code)]
-    pub(crate) fn opened(&self, receipt: Opened) {
-        if let Err(error) = self.opened.send(receipt)
-            && let Some(handle) = error.0.handle
-        {
-            handle.0.finish();
-        }
-        self.wake();
-    }
-
-    #[allow(dead_code)]
-    pub(crate) fn encoded(&self, receipt: Encoded) {
-        let _ = self.encoded.send(receipt);
-        self.wake();
-    }
-
-    pub(crate) fn set_waker(&self, waker: &Waker) {
-        let mut slot = self
-            .wake
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if slot
-            .as_ref()
-            .is_none_or(|current| !current.will_wake(waker))
-        {
-            *slot = Some(waker.clone());
-        }
-    }
-
-    pub(crate) fn wake(&self) {
-        let waker = self
-            .wake
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone();
-        if let Some(waker) = waker {
-            waker.wake_by_ref();
-        }
-    }
 }
 
 #[cfg(test)]

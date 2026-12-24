@@ -73,6 +73,12 @@ fn clippy_and_dead_code_baselines_are_sorted_valid_and_do_not_grow() {
     let root = Workspace::current().0;
     for rel_path in [CLIPPY_BASELINE_REL_PATH, DEAD_CODE_BASELINE_REL_PATH] {
         let current = read_baseline(&root, rel_path);
+        if rel_path == DEAD_CODE_BASELINE_REL_PATH {
+            assert!(
+                current.is_empty(),
+                "{rel_path} is drained and permanently locked at 0; do not re-add entries (VMX-1012)"
+            );
+        }
         if let Some(base_text) = load_base_file(&root, rel_path) {
             let base = parse_baseline(&base_text)
                 .unwrap_or_else(|error| panic!("valid base {rel_path}: {error}"));

@@ -4,7 +4,6 @@ use bevy_ecs::prelude::*;
 
 pub use lifecycle::{RecordingPlugin, RecordingSet};
 
-pub(crate) mod gif_encode;
 pub(crate) mod lifecycle;
 pub(crate) mod ports;
 
@@ -72,43 +71,4 @@ pub struct CapturedRecording {
 pub struct CaptureRecordingStopResponse {
     pub request_id: [u8; 16],
     pub result: Result<CapturedRecording, String>,
-}
-
-#[allow(dead_code)]
-#[derive(Clone, Copy)]
-pub(crate) struct GifSampling {
-    elapsed_ms: u64,
-    last_sampled_ms: Option<u64>,
-    fps: u32,
-}
-
-#[allow(dead_code)]
-impl GifSampling {
-    pub(crate) fn new(elapsed_ms: u64, last_sampled_ms: Option<u64>, fps: u32) -> Self {
-        Self {
-            elapsed_ms,
-            last_sampled_ms,
-            fps,
-        }
-    }
-
-    pub(crate) fn should_sample(&self) -> bool {
-        let interval = (1000 / self.fps.max(1)) as u64;
-        match self.last_sampled_ms {
-            None => true,
-            Some(last) => self.elapsed_ms.saturating_sub(last) >= interval,
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn gif_sampling_respects_fps() {
-        assert!(GifSampling::new(0, None, 12).should_sample());
-        assert!(!GifSampling::new(40, Some(0), 12).should_sample());
-        assert!(GifSampling::new(90, Some(0), 12).should_sample());
-    }
 }
