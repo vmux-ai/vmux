@@ -179,7 +179,6 @@ fn start_scan(
     >,
     mut ports: super::key::KeyPortAllocator,
     busy: BusyVaultWork,
-    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
     let Ok((namespace, mut state, namespace_generation, storage)) = registries.single_mut() else {
@@ -196,9 +195,7 @@ fn start_scan(
             vmux_ecs::OperationTargetRevision(namespace_generation.value),
         ))
         .id();
-    let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-    let Some((keys, ingress)) = ports.open(namespace, namespace_generation.value, entity, wake)
-    else {
+    let Some((keys, ingress)) = ports.open(namespace, namespace_generation.value, entity) else {
         return;
     };
     commands.entity(entity).insert((

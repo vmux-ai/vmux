@@ -36,32 +36,9 @@ impl Plugin for OpenPlugin {
 type PendingPageOpen = (Without<PageOpenHandled>, Without<PageOpenError>);
 
 #[derive(SystemParam)]
-struct PreviousSurfaceLookup<'w, 's> {
-    children: Query<'w, 's, &'static Children>,
-}
-
-impl PreviousSurfaceLookup<'_, '_> {
-    fn block(&self, stack: Entity, except: Option<Entity>, commands: &mut Commands) -> Vec<Entity> {
-        let previous = self
-            .children
-            .get(stack)
-            .map(|children| {
-                children
-                    .iter()
-                    .filter(|child| Some(*child) != except)
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        for surface in &previous {
-            commands.entity(*surface).try_insert(SurfaceBlocked);
-        }
-        previous
-    }
-}
-
-#[derive(SystemParam)]
 struct WarmPageOpener<'w, 's> {
     renderers: RendererPool<'w, 's>,
+    children: Query<'w, 's, &'static Children>,
     hosted_pages: ParamSet<
         'w,
         's,
@@ -186,7 +163,6 @@ fn open(
     tasks: Query<(Entity, &PageOpenTask), PendingPageOpen>,
     navigations: Query<&PageNavigation>,
     histories: Query<(), With<HostHistory>>,
-    previous_surfaces: PreviousSurfaceLookup,
     mut opener: WarmPageOpener,
     time: Res<Time>,
 ) {
@@ -214,21 +190,17 @@ fn open(
             let next = metadata.metadata_for(&task.url, &page.title);
             let existing = {
                 let hosted_browsers = opener.hosted_pages.p0();
-                previous_surfaces
-                    .children
-                    .get(task.stack)
-                    .ok()
-                    .and_then(|children| {
-                        children
-                            .iter()
-                            .filter_map(|child| {
-                                let (_, current, pending) = hosted_browsers.get(child).ok()?;
-                                vmux_ecs::page::PrewarmMatch::from((page, current.url.as_str()))
-                                    .0
-                                    .then_some((child, pending))
-                            })
-                            .max_by_key(|(_, pending)| *pending)
-                    })
+                opener.children.get(task.stack).ok().and_then(|children| {
+                    children
+                        .iter()
+                        .filter_map(|child| {
+                            let (_, current, pending) = hosted_browsers.get(child).ok()?;
+                            vmux_ecs::page::PrewarmMatch::from((page, current.url.as_str()))
+                                .0
+                                .then_some((child, pending))
+                        })
+                        .max_by_key(|(_, pending)| *pending)
+                })
             };
             if !histories.contains(task.stack) {
                 opener
@@ -236,14 +208,25 @@ fn open(
                     .entity(task.stack)
                     .insert(HostHistory::default());
             }
+            let except = existing.map(|(surface, _)| surface);
+            let previous = opener
+                .children
+                .get(task.stack)
+                .map(|children| {
+                    children
+                        .iter()
+                        .filter(|child| Some(*child) != except)
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            for surface in &previous {
+                opener.commands.entity(*surface).try_insert(SurfaceBlocked);
+            }
             if let Some((existing, pending)) = existing {
-                let previous =
-                    previous_surfaces.block(task.stack, Some(existing), &mut opener.commands);
                 opener.reuse(task, existing, pending, next, previous, time.elapsed());
                 opener.commands.entity(entity).insert(PageOpenHandled);
                 continue;
             }
-            let previous = previous_surfaces.block(task.stack, None, &mut opener.commands);
             opener.attach_or_spawn(entity, task, page, next, previous, time.elapsed());
             opener.commands.entity(entity).insert(PageOpenHandled);
         }

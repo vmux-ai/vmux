@@ -77,26 +77,26 @@ pub(super) struct Leases<'w, 's> {
             &'static Cwd,
             &'static CheckedOutBranch,
             &'static Lease,
-            Option<&'static OperationTarget>,
         ),
         With<Checkout>,
     >,
+    owners: Query<'w, 's, &'static OperationTarget, With<Checkout>>,
 }
 
 impl Leases<'_, '_> {
     pub(super) fn find(&self, path: &std::path::Path) -> Option<(Entity, Phase, Option<Entity>)> {
-        for (entity, cwd, _, lease, owner) in &self.checkouts {
+        for (entity, cwd, _, lease) in &self.checkouts {
             if cwd.0 == path {
-                return Some((entity, lease.0, owner.map(|target| target.entity())));
+                let owner = self.owners.get(entity).ok().map(OperationTarget::entity);
+                return Some((entity, lease.0, owner));
             }
         }
         None
     }
 
     pub(super) fn owns(&self, checkout: Entity, operation: Entity) -> bool {
-        match self.checkouts.get(checkout) {
-            Ok((_, _, _, _, Some(owner))) => owner.entity() == operation,
-            _ => false,
-        }
+        self.owners
+            .get(checkout)
+            .is_ok_and(|owner| owner.entity() == operation)
     }
 }

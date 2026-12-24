@@ -37,6 +37,7 @@ impl Plugin for TabPickerPlugin {
                     .in_set(WriteCommandBarRequests),
             )
             .add_observer(contribute)
+            .add_observer(contribute_rename)
             .add_observer(activate_contribution);
     }
 }
@@ -245,11 +246,12 @@ impl TreePickerSources<'_, '_> {
 }
 
 #[derive(SystemParam)]
-struct PickerRows<'w, 's> {
+struct TabPaneContributor<'w, 's> {
+    sources: TreePickerSources<'w, 's>,
     commands: Commands<'w, 's>,
 }
 
-impl PickerRows<'_, '_> {
+impl TabPaneContributor<'_, '_> {
     fn spawn_jump(
         &mut self,
         target: Entity,
@@ -275,57 +277,19 @@ impl PickerRows<'_, '_> {
         ));
     }
 
-    fn spawn_rename(&mut self, target: Entity, picker: &Option<CommandBarPicker>, query: &str) {
-        let draft = query.trim();
-        if draft.is_empty() {
-            return;
-        }
-        self.commands.spawn((
-            Name::new("Rename tab command-bar row"),
-            CommandBarContribution {
-                row: CommandBarResultItem {
-                    key: "tab:rename".to_string(),
-                    title: draft.to_string(),
-                    subtitle: "Rename active tab".to_string(),
-                    ..Default::default()
-                },
-                rank: 0,
-                close: false,
-                picker: picker.clone(),
-                preferred: true,
-                pre_filtered: true,
-                ..Default::default()
-            },
-            RenameTabContribution {
-                name: draft.to_string(),
-            },
-            ChildOf(target),
-        ));
-    }
-}
-
-#[derive(SystemParam)]
-struct TabPaneContributor<'w, 's> {
-    sources: TreePickerSources<'w, 's>,
-    rows: PickerRows<'w, 's>,
-}
-
-impl TabPaneContributor<'_, '_> {
+    #[allow(clippy::too_many_arguments)]
     fn contribute_tab(
         &mut self,
         target: Entity,
         picker: &Option<CommandBarPicker>,
-        space_entity: Entity,
-        space_name: &str,
-        space_active: bool,
-        tab_entity: Entity,
-        tab_label: &str,
-        tab_dir: &str,
-        tab_active: bool,
+        space: (Entity, &str, bool),
+        tab: (Entity, &str, &str, bool),
         is_tree: bool,
         needle: &str,
         rank: &mut i32,
     ) {
+        let (space_entity, space_name, space_active) = space;
+        let (tab_entity, tab_label, tab_dir, tab_active) = tab;
         let leaves = self.sources.focus.leaves(tab_entity);
         if is_tree
             && (needle.is_empty()
@@ -344,8 +308,7 @@ impl TabPaneContributor<'_, '_> {
                 tab: Some(tab_entity),
                 pane: None,
             };
-            self.rows
-                .spawn_jump(target, picker, *rank, row, false, jump);
+            self.spawn_jump(target, picker, *rank, row, false, jump);
             *rank += 1;
         }
         for leaf in leaves {
@@ -356,28 +319,26 @@ impl TabPaneContributor<'_, '_> {
             if !needle.is_empty() && !haystack.contains(needle) {
                 continue;
             }
-            let pane_active =
-                space_active && tab_active && self.sources.active_panes.get(leaf).unwrap_or(false);
-            let detail = if !pane_cwd.is_empty() {
-                pane_cwd
-            } else {
+            let detail = if pane_cwd.is_empty() {
                 pane_url
-            };
-            let subtitle = if detail.is_empty() {
-                format!("{space_name} › {tab_label}")
             } else {
-                format!("{space_name} › {tab_label} · {detail}")
-            };
-            let title = if is_tree {
-                format!("    {pane_title}")
-            } else {
-                pane_title
+                pane_cwd
             };
             let row = CommandBarResultItem {
                 key: format!("tree:pane:{}", leaf.to_bits()),
-                title,
-                subtitle,
-                active: pane_active,
+                title: if is_tree {
+                    format!("    {pane_title}")
+                } else {
+                    pane_title
+                },
+                subtitle: if detail.is_empty() {
+                    format!("{space_name} › {tab_label}")
+                } else {
+                    format!("{space_name} › {tab_label} · {detail}")
+                },
+                active: space_active
+                    && tab_active
+                    && self.sources.active_panes.get(leaf).unwrap_or(false),
                 ..Default::default()
             };
             let jump = TreeJumpContribution {
@@ -385,36 +346,70 @@ impl TabPaneContributor<'_, '_> {
                 tab: Some(tab_entity),
                 pane: Some(leaf),
             };
-            self.rows
-                .spawn_jump(target, picker, *rank, row, !is_tree && *rank == 0, jump);
+            self.spawn_jump(target, picker, *rank, row, !is_tree && *rank == 0, jump);
             *rank += 1;
         }
     }
 }
 
-fn contribute(
+fn contribute_rename(
     trigger: On<CommandBarQueryChanged>,
-    existing: Query<
-        (Entity, &ChildOf),
-        Or<(With<TreeJumpContribution>, With<RenameTabContribution>)>,
-    >,
-    mut contributor: TabPaneContributor,
+    existing: Query<(Entity, &ChildOf), With<RenameTabContribution>>,
+    mut commands: Commands,
 ) {
     let request = trigger.event();
     for (entity, parent) in &existing {
         if parent.parent() == request.target {
-            contributor.rows.commands.entity(entity).despawn();
+            commands.entity(entity).despawn();
         }
     }
     let Some(picker) = request.picker.as_ref() else {
         return;
     };
-    if picker.is(RENAME_TAB_PICKER) {
-        contributor
-            .rows
-            .spawn_rename(request.target, &request.picker, &request.query);
+    if !picker.is(RENAME_TAB_PICKER) {
         return;
     }
+    let draft = request.query.trim();
+    if draft.is_empty() {
+        return;
+    }
+    commands.spawn((
+        Name::new("Rename tab command-bar row"),
+        CommandBarContribution {
+            row: CommandBarResultItem {
+                key: "tab:rename".to_string(),
+                title: draft.to_string(),
+                subtitle: "Rename active tab".to_string(),
+                ..Default::default()
+            },
+            rank: 0,
+            close: false,
+            picker: request.picker.clone(),
+            preferred: true,
+            pre_filtered: true,
+            ..Default::default()
+        },
+        RenameTabContribution {
+            name: draft.to_string(),
+        },
+        ChildOf(request.target),
+    ));
+}
+
+fn contribute(
+    trigger: On<CommandBarQueryChanged>,
+    existing: Query<(Entity, &ChildOf), With<TreeJumpContribution>>,
+    mut contributor: TabPaneContributor,
+) {
+    let request = trigger.event();
+    for (entity, parent) in &existing {
+        if parent.parent() == request.target {
+            contributor.commands.entity(entity).despawn();
+        }
+    }
+    let Some(picker) = request.picker.as_ref() else {
+        return;
+    };
     let is_tree = picker.is(CHOOSE_TREE_PICKER);
     if !is_tree && !picker.is(FIND_WINDOW_PICKER) {
         return;
@@ -462,7 +457,7 @@ fn contribute(
                 tab: None,
                 pane: None,
             };
-            contributor.rows.spawn_jump(
+            contributor.spawn_jump(
                 request.target,
                 &request.picker,
                 rank,
@@ -476,13 +471,8 @@ fn contribute(
             contributor.contribute_tab(
                 request.target,
                 &request.picker,
-                space_entity,
-                &space_name,
-                space_active,
-                tab_entity,
-                &tab_label,
-                &tab_dir,
-                tab_active,
+                (space_entity, &space_name, space_active),
+                (tab_entity, &tab_label, &tab_dir, tab_active),
                 is_tree,
                 &needle,
                 &mut rank,

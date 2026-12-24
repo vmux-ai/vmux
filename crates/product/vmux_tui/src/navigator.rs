@@ -2,7 +2,6 @@ use std::path::PathBuf;
 
 use bevy::prelude::Component;
 
-pub use actions::NavigatorNavigation;
 pub use input::NavigatorPointerInput;
 pub use keys::NavigatorKeyInput;
 pub use render::NavigatorCanvas;
@@ -64,11 +63,12 @@ mod tests {
 
     fn send_key(world: &mut World, bytes: &[u8]) -> (usize, Option<NavigatorAction>) {
         let bytes = bytes.to_vec();
-        let (_, consumed, action) = world
-            .run_system_once(move |mut keys: NavigatorKeyInput| keys.handle_key(&bytes))
+        world
+            .run_system_once(move |mut navs: Query<&mut FileNavigator>| {
+                let mut nav = navs.single_mut().unwrap();
+                NavigatorKeyInput(&bytes).handle_key(&mut nav)
+            })
             .unwrap()
-            .unwrap();
-        (consumed, action)
     }
 
     #[test]

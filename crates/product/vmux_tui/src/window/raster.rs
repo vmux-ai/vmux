@@ -19,6 +19,32 @@ pub(super) struct CachedGlyph {
 }
 
 impl CachedGlyph {
+    fn get_or_load(atlas: &mut TuiGlyphAtlas, ch: char, font_size_px: f32) -> Option<&Self> {
+        let size_bits = font_size_px.to_bits();
+        let key = (ch, size_bits);
+        if !atlas.cache.contains_key(&key) {
+            if atlas.cache.len() >= MAX_GLYPH_CACHE {
+                atlas.cache.retain(|&(_, bits), _| bits == size_bits);
+                if atlas.cache.len() >= MAX_GLYPH_CACHE {
+                    atlas.cache.clear();
+                }
+            }
+            let (offset_x, offset_y, width, height, alpha) =
+                atlas.font.outline(ch, font_size_px)?;
+            atlas.cache.insert(
+                key,
+                Self {
+                    offset_x,
+                    offset_y,
+                    width,
+                    height,
+                    alpha,
+                },
+            );
+        }
+        atlas.cache.get(&key)
+    }
+
     fn blit(
         &self,
         buf: &mut [u8],
@@ -118,46 +144,24 @@ pub(super) struct TuiFramebuffer {
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
-pub(super) struct TuiGlyphCache<'w> {
+pub(super) struct TuiGridRenderer<'w, 's> {
     pub(super) atlas: ResMut<'w, TuiGlyphAtlas>,
+    pub(super) windows: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static Window,
+            &'static mut TuiCellMetrics,
+            &'static mut TuiFramebuffer,
+        ),
+        With<super::TuiWindow>,
+    >,
 }
 
-impl TuiGlyphCache<'_> {
-    fn glyph(&mut self, ch: char, font_size_px: f32) -> Option<&CachedGlyph> {
-        let size_bits = font_size_px.to_bits();
-        let key = (ch, size_bits);
-        if !self.atlas.cache.contains_key(&key) {
-            if self.atlas.cache.len() >= MAX_GLYPH_CACHE {
-                self.atlas.cache.retain(|&(_, bits), _| bits == size_bits);
-                if self.atlas.cache.len() >= MAX_GLYPH_CACHE {
-                    self.atlas.cache.clear();
-                }
-            }
-            let (offset_x, offset_y, width, height, alpha) =
-                self.atlas.font.outline(ch, font_size_px)?;
-            self.atlas.cache.insert(
-                key,
-                CachedGlyph {
-                    offset_x,
-                    offset_y,
-                    width,
-                    height,
-                    alpha,
-                },
-            );
-        }
-        self.atlas.cache.get(&key)
-    }
-}
-
-#[derive(bevy::ecs::system::SystemParam)]
-pub(super) struct TuiGridRenderer<'w> {
-    pub(super) glyphs: TuiGlyphCache<'w>,
-}
-
-impl TuiGridRenderer<'_> {
+impl TuiGridRenderer<'_, '_> {
     pub(super) fn render(
-        &mut self,
+        atlas: &mut TuiGlyphAtlas,
         metrics: &TuiCellMetrics,
         grid: &TuiGrid,
         width: usize,
@@ -170,14 +174,10 @@ impl TuiGridRenderer<'_> {
         }
         let bg = grid.default_bg;
         for chunk in buf.chunks_exact_mut(4) {
-            chunk[0] = bg.0;
-            chunk[1] = bg.1;
-            chunk[2] = bg.2;
-            chunk[3] = 255;
+            chunk.copy_from_slice(&[bg.0, bg.1, bg.2, 255]);
         }
         let canvas = PixelCanvas { width, height };
-        let cw = metrics.cell_w;
-        let ch = metrics.cell_h;
+        let (cw, ch) = (metrics.cell_w, metrics.cell_h);
         for row in 0..grid.rows {
             let py = usize::from(row) * ch;
             if py >= height {
@@ -204,7 +204,7 @@ impl TuiGridRenderer<'_> {
                     cell.fg
                 };
                 if !canvas.draw_box_glyph(buf, px, py, cw, ch, cell.ch, fg) {
-                    self.draw_text_glyph(metrics, buf, canvas, px, py, cell, fg);
+                    Self::draw_text_glyph(atlas, metrics, buf, canvas, px, py, cell, fg);
                 }
                 if cell.underline {
                     canvas.draw_underline(buf, px, py, cw, ch, fg);
@@ -212,18 +212,16 @@ impl TuiGridRenderer<'_> {
             }
         }
         if let Some((ccol, crow)) = grid.cursor {
-            let px = usize::from(ccol) * cw;
-            let py = usize::from(crow) * ch;
+            let (px, py) = (usize::from(ccol) * cw, usize::from(crow) * ch);
             if px < width && py < height {
-                let cursor_w = (cw / 4).max(2);
-                canvas.fill_rect(buf, px, py, cursor_w, ch, grid.default_fg);
+                canvas.fill_rect(buf, px, py, (cw / 4).max(2), ch, grid.default_fg);
             }
         }
     }
 
     #[allow(clippy::too_many_arguments)]
     fn draw_text_glyph(
-        &mut self,
+        atlas: &mut TuiGlyphAtlas,
         metrics: &TuiCellMetrics,
         buf: &mut [u8],
         canvas: PixelCanvas,
@@ -232,7 +230,7 @@ impl TuiGridRenderer<'_> {
         cell: &TuiCell,
         fg: Rgb,
     ) {
-        let Some(glyph) = self.glyphs.glyph(cell.ch, metrics.font_size_px) else {
+        let Some(glyph) = CachedGlyph::get_or_load(atlas, cell.ch, metrics.font_size_px) else {
             return;
         };
         let origin_x = px as i32 + glyph.offset_x;

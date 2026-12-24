@@ -50,23 +50,18 @@ pub(crate) struct WorkspaceNodeReader<'w, 's> {
     panes: Query<'w, 's, (Has<PaneSplit>, Option<&'static LastActivatedAt>), With<Pane>>,
     stacks: Query<'w, 's, &'static LastActivatedAt, (With<Stack>, Without<Retiring>)>,
     terminals: TreeTerminalQuery<'w, 's>,
-    metadata: Query<'w, 's, &'static PageMetadata>,
 }
 
 impl WorkspaceNodeReader<'_, '_> {
     pub(crate) fn active_tab(&self) -> Option<Entity> {
-        let active_space = self
-            .spaces
-            .iter()
-            .find(|(_, _, active)| *active)
-            .map(|(entity, _, _)| entity);
+        let space = self.spaces.iter().find(|(_, _, a)| *a).map(|(e, _, _)| e);
         self.tabs
             .iter()
-            .filter(|(_, _, _, parent, _)| {
-                active_space.is_none() || parent.is_some_and(|p| Some(p.parent()) == active_space)
+            .filter(|(_, _, _, p, _)| {
+                space.is_none() || p.is_some_and(|p| Some(p.parent()) == space)
             })
             .max_by_key(|(_, _, ts, _, _)| ts.0)
-            .map(|(entity, _, _, _, _)| entity)
+            .map(|(e, _, _, _, _)| e)
     }
 
     pub(crate) fn collect_leaves(&self, root: Entity, out: &mut Vec<Entity>) {
@@ -97,101 +92,69 @@ impl WorkspaceNodeReader<'_, '_> {
     }
 
     fn active_stack_of(&self, pane: Entity) -> Option<Entity> {
-        let children = self.children.get(pane).ok()?;
-        children
+        self.children
+            .get(pane)
+            .ok()?
             .iter()
-            .filter_map(|child| self.stacks.get(child).ok().map(|ts| (child, ts.0)))
+            .filter_map(|c| self.stacks.get(c).ok().map(|ts| (c, ts.0)))
             .max_by_key(|(_, ts)| *ts)
-            .map(|(stack, _)| stack)
+            .map(|(s, _)| s)
     }
 
     fn terminal_of(&self, stack: Entity) -> Option<Entity> {
-        let children = self.children.get(stack).ok()?;
-        children
+        self.children
+            .get(stack)
+            .ok()?
             .iter()
-            .find(|&child| self.terminals.contains(child))
+            .find(|&c| self.terminals.contains(c))
     }
 
     fn sorted_space_tabs(&self, space: Entity) -> Vec<(Entity, String, String)> {
-        let mut tabs: Vec<(Entity, String, String, u32)> = self
+        let mut tabs: Vec<_> = self
             .tabs
             .iter()
             .filter(|(_, _, _, parent, _)| parent.is_some_and(|p| p.parent() == space))
             .map(|(e, tab, _, _, order)| {
                 let label = if tab.name.is_empty() {
-                    "Tab".to_string()
+                    "Tab"
                 } else {
-                    tab.name.clone()
+                    &tab.name
                 };
-                (
-                    e,
-                    label,
-                    tab.startup_dir.clone().unwrap_or_default(),
-                    order.map_or(u32::MAX, |o| o.0),
-                )
+                let dir = tab.startup_dir.clone().unwrap_or_default();
+                (order.map_or(u32::MAX, |o| o.0), e, label.to_string(), dir)
             })
             .collect();
-        tabs.sort_by_key(|(e, _, _, order)| (*order, e.to_bits()));
-        tabs.into_iter()
-            .map(|(e, label, dir, _)| (e, label, dir))
-            .collect()
+        tabs.sort_by_key(|(order, e, _, _)| (*order, e.to_bits()));
+        tabs.into_iter().map(|(_, e, l, d)| (e, l, d)).collect()
     }
-}
 
-#[derive(SystemParam)]
-pub(crate) struct PaneMetadataReader<'w, 's> {
-    nodes: WorkspaceNodeReader<'w, 's>,
-}
-
-impl PaneMetadataReader<'_, '_> {
-    fn pane_info(&self, pane: Entity) -> (String, String, String, Vec<String>) {
-        let Some(stack) = self.nodes.active_stack_of(pane) else {
-            return ("Pane".to_string(), String::new(), String::new(), Vec::new());
+    fn pane_info(&self, pane: Entity, metadata: &Query<&PageMetadata>) -> (String, String, String) {
+        let Some(stack) = self.active_stack_of(pane) else {
+            return ("Pane".into(), String::new(), String::new());
         };
-        if let Some(terminal) = self.nodes.terminal_of(stack)
-            && let Ok((_, ui, identity, meta, cwd, _)) = self.nodes.terminals.get(terminal)
+        if let Some(terminal) = self.terminal_of(stack)
+            && let Ok((_, _, id, meta, cwd, _)) = self.terminals.get(terminal)
         {
-            let title = identity
-                .and_then(|id| id.title.clone())
+            let title = id
+                .and_then(|id| id.title.as_deref())
                 .filter(|t| !t.is_empty())
-                .or_else(|| meta.map(|m| m.title.clone()))
-                .filter(|t| !t.is_empty())
-                .unwrap_or_else(|| "Terminal".to_string());
+                .or_else(|| meta.map(|m| m.title.as_str()).filter(|t| !t.is_empty()))
+                .unwrap_or("Terminal");
             let url = meta.map(|m| m.url.clone()).unwrap_or_default();
-            let cwd_str = cwd
+            let cwd = cwd
                 .map(|c| c.0.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            let preview = ui
-                .and_then(|state| state.retained.as_ref())
-                .map(|state| {
-                    state
-                        .viewport
-                        .rows
-                        .iter()
-                        .rev()
-                        .filter_map(|(_, line)| {
-                            let text: String = line.spans.iter().map(|s| s.text.as_str()).collect();
-                            let trimmed = text.trim();
-                            (!trimmed.is_empty()).then(|| trimmed.to_string())
-                        })
-                        .take(3)
-                        .collect::<Vec<_>>()
-                        .into_iter()
-                        .rev()
-                        .collect()
-                })
-                .unwrap_or_default();
-            return (title, url, cwd_str, preview);
+            return (title.into(), url, cwd);
         }
-        if let Ok(meta) = self.nodes.metadata.get(stack) {
+        if let Ok(meta) = metadata.get(stack) {
             let title = if meta.title.is_empty() {
-                meta.url.clone()
+                &meta.url
             } else {
-                meta.title.clone()
+                &meta.title
             };
-            return (title, meta.url.clone(), String::new(), Vec::new());
+            return (title.clone(), meta.url.clone(), String::new());
         }
-        ("Pane".to_string(), String::new(), String::new(), Vec::new())
+        ("Pane".into(), String::new(), String::new())
     }
 }
 
@@ -243,12 +206,44 @@ impl PowerOverlayState<'_, '_> {
 
 #[derive(SystemParam)]
 pub(crate) struct WorkspaceTreeQuery<'w, 's> {
-    meta: PaneMetadataReader<'w, 's>,
+    nodes: WorkspaceNodeReader<'w, 's>,
+    metadata: Query<'w, 's, &'static PageMetadata>,
 }
 
 impl WorkspaceTreeQuery<'_, '_> {
+    fn pane_preview(&self, pane: Entity) -> Vec<String> {
+        let Some(stack) = self.nodes.active_stack_of(pane) else {
+            return Vec::new();
+        };
+        let Some(terminal) = self.nodes.terminal_of(stack) else {
+            return Vec::new();
+        };
+        let Ok((_, ui, _, _, _, _)) = self.nodes.terminals.get(terminal) else {
+            return Vec::new();
+        };
+        let mut lines: Vec<String> = ui
+            .and_then(|state| state.retained.as_ref())
+            .map(|state| {
+                state
+                    .viewport
+                    .rows
+                    .iter()
+                    .rev()
+                    .filter_map(|(_, line)| {
+                        let text: String = line.spans.iter().map(|s| s.text.as_str()).collect();
+                        let trimmed = text.trim();
+                        (!trimmed.is_empty()).then(|| trimmed.to_string())
+                    })
+                    .take(3)
+                    .collect()
+            })
+            .unwrap_or_default();
+        lines.reverse();
+        lines
+    }
+
     pub(crate) fn entries(&self, collapsed: &HashSet<Entity>) -> Vec<TreeEntry> {
-        let nodes = &self.meta.nodes;
+        let nodes = &self.nodes;
         let active_tab = nodes.active_tab();
         let mut spaces: Vec<(Entity, String, bool)> = nodes
             .spaces
@@ -280,7 +275,7 @@ impl WorkspaceTreeQuery<'_, '_> {
                 let focused_pane = nodes.focused_pane_in(tab);
                 let tab_collapsed = collapsed.contains(&tab);
                 let tab_preview = focused_pane
-                    .map(|p| self.meta.pane_info(p).3)
+                    .map(|p| self.pane_preview(p))
                     .unwrap_or_default();
                 entries.push(TreeEntry {
                     kind: TreeEntryKind::Tab {
@@ -298,7 +293,7 @@ impl WorkspaceTreeQuery<'_, '_> {
                     continue;
                 }
                 for pane in leaves {
-                    let (title, url, cwd, preview) = self.meta.pane_info(pane);
+                    let (title, url, cwd) = nodes.pane_info(pane, &self.metadata);
                     let detail = if !cwd.is_empty() { cwd } else { url };
                     entries.push(TreeEntry {
                         kind: TreeEntryKind::Pane { space, tab, pane },
@@ -307,7 +302,7 @@ impl WorkspaceTreeQuery<'_, '_> {
                         active: space_active
                             && active_tab == Some(tab)
                             && focused_pane == Some(pane),
-                        preview,
+                        preview: self.pane_preview(pane),
                     });
                 }
             }
@@ -318,12 +313,13 @@ impl WorkspaceTreeQuery<'_, '_> {
 
 #[derive(SystemParam)]
 pub(crate) struct WorkspaceWindowQuery<'w, 's> {
-    meta: PaneMetadataReader<'w, 's>,
+    nodes: WorkspaceNodeReader<'w, 's>,
+    metadata: Query<'w, 's, &'static PageMetadata>,
 }
 
 impl WorkspaceWindowQuery<'_, '_> {
     pub(crate) fn entries(&self, query: &str) -> Vec<FindWindowEntry> {
-        let nodes = &self.meta.nodes;
+        let nodes = &self.nodes;
         let needle = query.trim().to_ascii_lowercase();
         let active_tab = nodes.active_tab();
         let mut spaces: Vec<(Entity, String, bool)> = nodes
@@ -339,7 +335,7 @@ impl WorkspaceWindowQuery<'_, '_> {
                 nodes.collect_leaves(tab, &mut leaves);
                 let focused_pane = nodes.focused_pane_in(tab);
                 for pane in leaves {
-                    let (title, url, cwd, _) = self.meta.pane_info(pane);
+                    let (title, url, cwd) = nodes.pane_info(pane, &self.metadata);
                     let haystack = format!("{space_name} {tab_name} {title} {url} {cwd} {tab_dir}")
                         .to_ascii_lowercase();
                     if !needle.is_empty() && !haystack.contains(&needle) {

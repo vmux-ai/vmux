@@ -59,6 +59,15 @@ const EMPTY_ACTIVE_STACK: ActiveStack = ActiveStack {
 #[derive(SystemParam)]
 pub struct FocusedStack<'w, 's> {
     profiles: Query<'w, 's, (&'static ProfileId, Ref<'static, ActiveStack>)>,
+    stacks: Query<
+        'w,
+        's,
+        (),
+        (
+            With<crate::stack::Stack>,
+            Without<crate::presentation::Retiring>,
+        ),
+    >,
 }
 
 impl FocusedStack<'_, '_> {
@@ -78,22 +87,13 @@ impl FocusedStack<'_, '_> {
             .find_map(|(profile, active)| profile.agent.is_none().then_some(active.is_changed()))
             .unwrap_or(false)
     }
-}
 
-impl Deref for FocusedStack<'_, '_> {
-    type Target = ActiveStack;
-
-    fn deref(&self) -> &Self::Target {
-        self.as_ref().unwrap_or(&EMPTY_ACTIVE_STACK)
+    pub fn live_stack(&self) -> Option<Entity> {
+        self.as_ref()
+            .and_then(|active| active.stack)
+            .filter(|stack| self.stacks.contains(*stack))
     }
-}
 
-#[derive(SystemParam)]
-pub struct ActivePaneQuery<'w, 's> {
-    profiles: Query<'w, 's, (&'static ProfileId, &'static ActiveStack)>,
-}
-
-impl ActivePaneQuery<'_, '_> {
     pub fn get(&self, profile: &ProfileId) -> Option<ActiveStack> {
         self.profiles
             .iter()
@@ -109,6 +109,14 @@ impl ActivePaneQuery<'_, '_> {
             let id = profile.agent.as_deref()?;
             (active.pane == Some(pane)).then_some((id, *active))
         })
+    }
+}
+
+impl Deref for FocusedStack<'_, '_> {
+    type Target = ActiveStack;
+
+    fn deref(&self) -> &Self::Target {
+        self.as_ref().unwrap_or(&EMPTY_ACTIVE_STACK)
     }
 }
 

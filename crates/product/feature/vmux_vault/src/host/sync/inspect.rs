@@ -174,7 +174,7 @@ fn submit_verify_remote_ref(
                 .entity(entity)
                 .remove::<SyncVerifyRemoteRef>()
                 .insert(SyncListRemoteRefs);
-            git.tasks.notify(wake);
+            git.notify(wake);
             continue;
         };
         let task = git.spawn(

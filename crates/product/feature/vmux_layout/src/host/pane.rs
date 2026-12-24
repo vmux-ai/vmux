@@ -72,6 +72,7 @@ pub(super) struct OverlayInput<'w, 's> {
         ),
         With<vmux_ecs::WindowOverlay>,
     >,
+    pub(super) focused: crate::window::FocusedWindow<'w, 's>,
 }
 
 impl OverlayInput<'_, '_> {

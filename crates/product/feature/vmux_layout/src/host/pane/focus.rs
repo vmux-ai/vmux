@@ -231,7 +231,6 @@ struct PointerFocusInput<'w, 's> {
             &'static mut PointerFocus,
         ),
     >,
-    focused_window: crate::window::FocusedWindow<'w, 's>,
     overlays: super::OverlayInput<'w, 's>,
     keys: Res<'w, ButtonInput<KeyCode>>,
     active_drags: Query<'w, 's, (), With<PaneDrag>>,
@@ -239,7 +238,7 @@ struct PointerFocusInput<'w, 's> {
 
 impl PointerFocusInput<'_, '_> {
     fn sample(&mut self) -> Option<(Entity, Vec2, bool)> {
-        let window_entity = self.focused_window.entity()?;
+        let window_entity = self.overlays.focused.entity()?;
         let (window, input, mut pointer) = self.windows.get_mut(window_entity).ok()?;
         if input.sequence == pointer.sequence {
             return None;

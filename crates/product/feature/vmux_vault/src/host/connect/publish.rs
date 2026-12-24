@@ -343,7 +343,7 @@ fn submit_gh_repo_create(
                 .insert(VaultOperationOutcome(Err(
                     "invalid Vault repository name".to_string()
                 )));
-            git.tasks.notify(wake);
+            git.notify(wake);
             continue;
         }
         let task = git.spawn_gh(

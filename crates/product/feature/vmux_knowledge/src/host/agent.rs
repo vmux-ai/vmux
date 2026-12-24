@@ -382,7 +382,7 @@ fn read(
 fn write(
     mut requests: MessageReader<AgentRequestMessage<AgentWriteKnowledge>>,
     agents: AgentPaneQuery,
-    active_pane: vmux_layout::active_pane::ActivePaneQuery,
+    active_pane: vmux_layout::active_pane::FocusedStack,
     mut open: MessageWriter<vmux_layout::OpenBesideRequest>,
 ) -> Vec<AgentCommandResponse> {
     let mut responses = Vec::new();
@@ -420,7 +420,7 @@ fn write(
 fn patch(
     mut requests: MessageReader<AgentRequestMessage<AgentPatchKnowledge>>,
     agents: AgentPaneQuery,
-    active_pane: vmux_layout::active_pane::ActivePaneQuery,
+    active_pane: vmux_layout::active_pane::FocusedStack,
     mut open: MessageWriter<vmux_layout::OpenBesideRequest>,
 ) -> Vec<AgentCommandResponse> {
     let mut responses = Vec::new();

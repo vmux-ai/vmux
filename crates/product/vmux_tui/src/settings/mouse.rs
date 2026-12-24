@@ -1,5 +1,7 @@
 use bevy::ecs::system::SystemParam;
-use bevy::prelude::{Entity, Query};
+use bevy::prelude::{Entity, Query, With};
+use vmux_ecs::UiState;
+use vmux_setting::Settings;
 use vmux_setting::state::SettingsUiState;
 
 use crate::render::HitMap;
@@ -12,6 +14,8 @@ use super::{FocusColumn, SettingsModal, SettingsMutation, SettingsRow};
 #[derive(SystemParam)]
 pub struct SettingsPointerInput<'w, 's> {
     pub(crate) modals: Query<'w, 's, (Entity, &'static mut SettingsModal)>,
+    pub(crate) settings_entities:
+        Query<'w, 's, (Entity, &'static UiState<SettingsUiState>), With<Settings>>,
 }
 
 impl SettingsPointerInput<'_, '_> {

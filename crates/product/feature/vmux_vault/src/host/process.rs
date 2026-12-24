@@ -9,6 +9,13 @@ use vmux_ecs::{JobWake, TaskPoll};
 
 use super::VaultOperationOutput;
 
+const GIT_PROTO_ARGS: [&str; 4] = [
+    "-c",
+    "protocol.ext.allow=never",
+    "-c",
+    "protocol.fd.allow=never",
+];
+
 const GH_SCRUB_VARS: [&str; 7] = [
     "GH_CONFIG_DIR",
     "GH_ENTERPRISE_TOKEN",
@@ -82,11 +89,12 @@ impl ProcessOutcome {
 }
 
 #[derive(SystemParam)]
-pub(crate) struct VaultTasks<'w> {
+pub(crate) struct VaultTasks<'w, 's> {
+    pub(crate) commands: Commands<'w, 's>,
     job_wake: Option<Res<'w, JobWake>>,
 }
 
-impl VaultTasks<'_> {
+impl VaultTasks<'_, '_> {
     pub(crate) fn wake(&self) -> VaultWake {
         VaultWake(
             self.job_wake
@@ -106,7 +114,10 @@ impl VaultTasks<'_> {
         wake: &VaultWake,
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Task<T> {
-        let wake = wake.0.clone();
+        let wake = wake
+            .0
+            .clone()
+            .or_else(|| self.job_wake.as_deref().map(|w| w.0.clone()));
         IoTaskPool::get().spawn(async move {
             let result = work();
             if let Some(wake) = wake {
@@ -122,99 +133,114 @@ impl VaultTasks<'_> {
 }
 
 #[derive(SystemParam)]
-pub(crate) struct GitProcesses<'w> {
-    pub(crate) tasks: VaultTasks<'w>,
+pub(crate) struct GitProcesses<'w, 's> {
+    pub(crate) commands: Commands<'w, 's>,
+    job_wake: Option<Res<'w, JobWake>>,
 }
 
-impl GitProcesses<'_> {
-    pub(crate) fn spawn(
+impl GitProcesses<'_, '_> {
+    pub(crate) fn notify(&self, wake: &VaultWake) {
+        if let Some(wake) = wake.0.as_ref().or(self.job_wake.as_deref().map(|w| &w.0)) {
+            wake.wake_by_ref();
+        }
+    }
+
+    fn spawn_task(
         &self,
         wake: &VaultWake,
-        directory: PathBuf,
-        args: Vec<String>,
+        work: impl FnOnce() -> Result<ProcessOutcome, String> + Send + 'static,
     ) -> GitProcessTask {
-        GitProcessTask(self.tasks.spawn(wake, move || {
-            let mut command = Command::new("git");
-            command.current_dir(&directory);
-            vmux_job::process::GitEnv::scrub(&mut command);
-            command.args([
-                "-c",
-                "protocol.ext.allow=never",
-                "-c",
-                "protocol.fd.allow=never",
-            ]);
-            if let Some(executable) =
-                vmux_path::Executable::find("gh").map(vmux_path::Executable::into_path)
-            {
-                let config_dir = vmux_profile::ProfilePaths::current()
-                    .application_data()
-                    .join("auth/github");
-                let quoted = format!("'{}'", executable.to_string_lossy().replace('\'', "'\\''"));
-                let helper =
-                    format!("credential.https://github.com.helper=!{quoted} auth git-credential");
-                command
-                    .args(["-c", "credential.https://github.com.helper=", "-c", &helper])
-                    .env("GH_CONFIG_DIR", &config_dir);
-                for variable in GH_SCRUB_VARS {
-                    command.env_remove(variable);
-                }
+        let wake = wake
+            .0
+            .clone()
+            .or_else(|| self.job_wake.as_deref().map(|w| w.0.clone()));
+        GitProcessTask(IoTaskPool::get().spawn(async move {
+            let result = work();
+            if let Some(wake) = wake {
+                wake.wake();
             }
-            let output = command
-                .args(&args)
-                .output()
-                .map_err(|error| format!("failed to run git: {error}"))?;
-            Ok(ProcessOutcome::from_output(output))
+            result
         }))
     }
 
+    pub(crate) fn spawn(
+        &self,
+        wake: &VaultWake,
+        dir: PathBuf,
+        args: Vec<String>,
+    ) -> GitProcessTask {
+        self.spawn_git(wake, Some(dir), args)
+    }
+
     pub(crate) fn spawn_global(&self, wake: &VaultWake, args: Vec<String>) -> GitProcessTask {
-        GitProcessTask(self.tasks.spawn(wake, move || {
-            let mut command = Command::new("git");
-            vmux_job::process::GitEnv::scrub(&mut command);
-            let output = command
-                .args([
-                    "-c",
-                    "protocol.ext.allow=never",
-                    "-c",
-                    "protocol.fd.allow=never",
-                ])
+        self.spawn_git(wake, None, args)
+    }
+
+    fn spawn_git(
+        &self,
+        wake: &VaultWake,
+        dir: Option<PathBuf>,
+        args: Vec<String>,
+    ) -> GitProcessTask {
+        self.spawn_task(wake, move || {
+            let mut cmd = Command::new("git");
+            vmux_job::process::GitEnv::scrub(&mut cmd);
+            cmd.args(GIT_PROTO_ARGS);
+            if let Some(dir) = dir {
+                cmd.current_dir(dir);
+                if let Some(exe) = vmux_path::Executable::find("gh") {
+                    let cfg = vmux_profile::ProfilePaths::current()
+                        .application_data()
+                        .join("auth/github");
+                    let q = exe.into_path().to_string_lossy().replace('\'', "'\\''");
+                    let h = format!(
+                        "credential.https://github.com.helper=!'{}' auth git-credential",
+                        q
+                    );
+                    cmd.args(["-c", "credential.https://github.com.helper=", "-c", &h])
+                        .env("GH_CONFIG_DIR", cfg);
+                    for v in GH_SCRUB_VARS {
+                        cmd.env_remove(v);
+                    }
+                }
+            }
+            let out = cmd
                 .args(&args)
                 .output()
-                .map_err(|error| format!("failed to run git: {error}"))?;
-            Ok(ProcessOutcome::from_output(output))
-        }))
+                .map_err(|e| format!("failed to run git: {e}"))?;
+            Ok(ProcessOutcome::from_output(out))
+        })
     }
 
     pub(crate) fn spawn_gh(
         &self,
         wake: &VaultWake,
-        directory: Option<PathBuf>,
+        dir: Option<PathBuf>,
         args: Vec<String>,
     ) -> GitProcessTask {
-        GitProcessTask(self.tasks.spawn(wake, move || {
-            let executable = vmux_path::Executable::find("gh")
-                .map(vmux_path::Executable::into_path)
-                .ok_or_else(|| "GitHub CLI is not installed".to_string())?;
-            let config_dir = vmux_profile::ProfilePaths::current()
+        self.spawn_task(wake, move || {
+            let exe = vmux_path::Executable::find("gh")
+                .ok_or_else(|| "GitHub CLI is not installed".to_string())?
+                .into_path();
+            let cfg = vmux_profile::ProfilePaths::current()
                 .application_data()
                 .join("auth/github");
-            std::fs::create_dir_all(&config_dir)
-                .map_err(|error| format!("failed to create GitHub config directory: {error}"))?;
-            let mut command = Command::new(executable);
-            for variable in GH_SCRUB_VARS {
-                command.env_remove(variable);
+            std::fs::create_dir_all(&cfg)
+                .map_err(|e| format!("failed to create GitHub config directory: {e}"))?;
+            let mut cmd = Command::new(exe);
+            for v in GH_SCRUB_VARS {
+                cmd.env_remove(v);
             }
-            command
-                .env("GH_CONFIG_DIR", config_dir)
+            cmd.env("GH_CONFIG_DIR", cfg)
                 .env("GH_NO_UPDATE_NOTIFIER", "1");
-            if let Some(directory) = directory {
-                command.current_dir(directory);
+            if let Some(dir) = dir {
+                cmd.current_dir(dir);
             }
-            let output = command
+            let out = cmd
                 .args(&args)
                 .output()
-                .map_err(|error| format!("failed to run gh: {error}"))?;
-            Ok(ProcessOutcome::from_output(output))
-        }))
+                .map_err(|e| format!("failed to run gh: {e}"))?;
+            Ok(ProcessOutcome::from_output(out))
+        })
     }
 }

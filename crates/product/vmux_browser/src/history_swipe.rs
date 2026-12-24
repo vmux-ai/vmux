@@ -1,5 +1,4 @@
 use crate::native_history::HistoryClaims;
-use bevy::ecs::system::SystemParam;
 use bevy::prelude::{
     App, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, MessageReader,
     MessageWriter, NonSend, On, Or, Plugin, Query, Remove, Res, Update, With, Without,
@@ -51,39 +50,6 @@ fn initialize(
     }
 }
 
-#[derive(SystemParam)]
-struct NativeDocuments<'w> {
-    browsers: NonSend<'w, Browsers>,
-    #[cfg(test)]
-    test_urls: Option<Res<'w, tests::TestDocumentUrls>>,
-}
-
-impl NativeDocuments<'_> {
-    fn available(&self, owner: Entity) -> bool {
-        #[cfg(test)]
-        if let Some(urls) = &self.test_urls {
-            return urls.0.contains_key(&owner);
-        }
-        self.browsers.has_browser(owner)
-    }
-
-    fn url(&self, owner: Entity) -> Option<String> {
-        #[cfg(test)]
-        if let Some(urls) = &self.test_urls {
-            return urls.0.get(&owner).cloned();
-        }
-        self.browsers.page_url(&owner)
-    }
-
-    fn inject(&self, owner: Entity, script: &str) -> bool {
-        if self.browsers.page_url(&owner).is_none() {
-            return false;
-        }
-        self.browsers.execute_js(&owner, script);
-        true
-    }
-}
-
 fn receive(receiver: Res<HistorySwipeEventReceiver>, mut events: MessageWriter<HistorySwipeRaw>) {
     while let Ok(event) = receiver.0.try_recv() {
         events.write(event);
@@ -92,7 +58,8 @@ fn receive(receiver: Res<HistorySwipeEventReceiver>, mut events: MessageWriter<H
 
 fn invalidate(
     mut navigated: MessageReader<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>,
-    native: NativeDocuments,
+    browsers: NonSend<Browsers>,
+    #[cfg(test)] test_urls: Option<Res<tests::TestDocumentUrls>>,
     mut installations: Query<(Entity, &mut Installation), With<vmux_layout::Browser>>,
     mut history: HistoryClaims,
 ) {
@@ -105,7 +72,14 @@ fn invalidate(
         }
     }
     for (webview, mut installation) in &mut installations {
-        if !native.available(webview) {
+        #[cfg(test)]
+        let available = test_urls.as_ref().map_or_else(
+            || browsers.has_browser(webview),
+            |urls| urls.0.contains_key(&webview),
+        );
+        #[cfg(not(test))]
+        let available = browsers.has_browser(webview);
+        if !available {
             installation.token.clear();
         }
     }
@@ -113,7 +87,8 @@ fn invalidate(
 
 fn install(
     mut loaded: MessageReader<WebviewLoadCompleted>,
-    native: NativeDocuments,
+    browsers: NonSend<Browsers>,
+    #[cfg(test)] test_urls: Option<Res<tests::TestDocumentUrls>>,
     mut installations: Query<&mut Installation, With<vmux_layout::Browser>>,
     mut history: HistoryClaims,
 ) {
@@ -123,7 +98,14 @@ fn install(
             continue;
         };
         current.token.clear();
-        let Some(url) = native.url(event.webview) else {
+        #[cfg(test)]
+        let url = test_urls.as_ref().map_or_else(
+            || browsers.page_url(&event.webview),
+            |urls| urls.0.get(&event.webview).cloned(),
+        );
+        #[cfg(not(test))]
+        let url = browsers.page_url(&event.webview);
+        let Some(url) = url else {
             continue;
         };
         if !url.starts_with("http://") && !url.starts_with("https://") {
@@ -135,7 +117,8 @@ fn install(
             "(() => {{ const emit = window.cef?.historySwipe; if (typeof emit !== 'function') return; const token = '{}'; {recognizer} }})();",
             installation.token,
         );
-        if native.inject(event.webview, &script) {
+        if browsers.page_url(&event.webview).is_some() {
+            browsers.execute_js(&event.webview, &script);
             *current = installation;
         }
     }
@@ -143,7 +126,8 @@ fn install(
 
 fn dispatch(
     mut events: MessageReader<HistorySwipeRaw>,
-    native: NativeDocuments,
+    browsers: NonSend<Browsers>,
+    #[cfg(test)] test_urls: Option<Res<tests::TestDocumentUrls>>,
     installations: Query<&Installation, With<vmux_layout::Browser>>,
     blocked: Query<
         (),
@@ -162,7 +146,14 @@ fn dispatch(
         let Ok(installation) = installations.get(event.webview) else {
             continue;
         };
-        let Some(url) = native.url(event.webview) else {
+        #[cfg(test)]
+        let url = test_urls.as_ref().map_or_else(
+            || browsers.page_url(&event.webview),
+            |urls| urls.0.get(&event.webview).cloned(),
+        );
+        #[cfg(not(test))]
+        let url = browsers.page_url(&event.webview);
+        let Some(url) = url else {
             continue;
         };
         if installation.token.is_empty()

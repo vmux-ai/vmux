@@ -57,52 +57,13 @@ impl JoinDirectionSpec<'_> {
 }
 
 #[derive(SystemParam)]
-struct TabTargetResolver<'w, 's> {
+struct PaneJoiner<'w, 's> {
     tabs: Query<
         'w,
         's,
         (&'static Tab, &'static LastActivatedAt),
         Without<crate::presentation::Retiring>,
     >,
-}
-
-impl TabTargetResolver<'_, '_> {
-    fn resolve(
-        &self,
-        source_tab: Entity,
-        requested: Option<&str>,
-        siblings: &[Entity],
-    ) -> Option<Entity> {
-        if let Some(raw) = requested.map(str::trim).filter(|s| !s.is_empty()) {
-            if let Ok(bits) = raw.parse::<u64>()
-                && let Some(entity) = Entity::try_from_bits(bits)
-                && siblings.contains(&entity)
-            {
-                return Some(entity);
-            }
-            if let Ok(index) = raw.parse::<usize>()
-                && index >= 1
-                && index <= siblings.len()
-            {
-                return Some(siblings[index - 1]);
-            }
-            let lower = raw.to_ascii_lowercase();
-            return siblings.iter().copied().find(|&entity| {
-                self.tabs
-                    .get(entity)
-                    .is_ok_and(|(tab, _)| tab.name.to_ascii_lowercase() == lower)
-            });
-        }
-        siblings
-            .iter()
-            .copied()
-            .filter(|&entity| entity != source_tab)
-            .max_by_key(|&entity| self.tabs.get(entity).map(|(_, ts)| ts.0).unwrap_or(0))
-    }
-}
-
-#[derive(SystemParam)]
-struct PaneJoiner<'w, 's> {
     detacher: PaneDetacher<'w, 's>,
 }
 
@@ -145,8 +106,7 @@ impl PaneJoiner<'_, '_> {
             .detacher
             .pane_sizes
             .get(target_leaf)
-            .map(|s| s.flex_grow)
-            .unwrap_or(1.0);
+            .map_or(1.0, |s| s.flex_grow);
         let gap = self
             .detacher
             .settings
@@ -170,16 +130,13 @@ impl PaneJoiner<'_, '_> {
                 ChildOf(target_parent),
             ))
             .id();
-        self.detacher.commands.entity(target_leaf).insert((
-            ChildOf(new_split),
-            PaneSize { flex_grow: 1.0 },
-            leaf_node.clone(),
-        ));
-        self.detacher.commands.entity(source_pane).insert((
-            ChildOf(new_split),
-            PaneSize { flex_grow: 1.0 },
-            leaf_node,
-        ));
+        for pane in [target_leaf, source_pane] {
+            self.detacher.commands.entity(pane).insert((
+                ChildOf(new_split),
+                PaneSize { flex_grow: 1.0 },
+                leaf_node.clone(),
+            ));
+        }
     }
 }
 
@@ -190,7 +147,6 @@ fn apply(
     tab_hierarchy: TabHierarchy,
     focus: LayoutFocus,
     pane_stacks: PaneStacks,
-    targets: TabTargetResolver,
     mut joiner: PaneJoiner,
 ) {
     let pending: Vec<(Option<String>, Option<String>)> = joins
@@ -210,8 +166,39 @@ fn apply(
             continue;
         };
         let siblings = tab_hierarchy.siblings(source_tab);
-        let Some(target_tab) = targets.resolve(source_tab, target_spec.as_deref(), &siblings)
-        else {
+        let target_tab = if let Some(raw) = target_spec
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            if let Some(entity) = raw
+                .parse::<u64>()
+                .ok()
+                .and_then(Entity::try_from_bits)
+                .filter(|entity| siblings.contains(entity))
+            {
+                Some(entity)
+            } else if let Ok(index) = raw.parse::<usize>()
+                && (1..=siblings.len()).contains(&index)
+            {
+                Some(siblings[index - 1])
+            } else {
+                let lower = raw.to_ascii_lowercase();
+                siblings.iter().copied().find(|&entity| {
+                    joiner
+                        .tabs
+                        .get(entity)
+                        .is_ok_and(|(tab, _)| tab.name.to_ascii_lowercase() == lower)
+                })
+            }
+        } else {
+            siblings
+                .iter()
+                .copied()
+                .filter(|&entity| entity != source_tab)
+                .max_by_key(|&entity| joiner.tabs.get(entity).map(|(_, ts)| ts.0).unwrap_or(0))
+        };
+        let Some(target_tab) = target_tab else {
             continue;
         };
         if target_tab == source_tab {

@@ -434,7 +434,7 @@ fn submit_resolve_url(
                 .entity(entity)
                 .remove::<(ConnectResolveUrl, ConnectActive, RepoClaim)>()
                 .insert(VaultOperationOutcome(Err(err)));
-            git.tasks.notify(wake);
+            git.notify(wake);
             continue;
         }
         if spec.is_direct_url() {
@@ -445,7 +445,7 @@ fn submit_resolve_url(
                     ConnectRemoteUrl(repository.into()),
                     ConnectReadPreviousOrigin,
                 ));
-            git.tasks.notify(wake);
+            git.notify(wake);
             continue;
         }
         let args = [

@@ -1,8 +1,5 @@
 use std::path::PathBuf;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::{Entity, Query};
-
 use crate::input::CsiInput;
 use crate::platform::{Host, TuiPlatform};
 use crate::render::HitMap;
@@ -37,57 +34,48 @@ impl FileNavigator {
     }
 }
 
-#[derive(SystemParam)]
-pub struct NavigatorPointerInput<'w, 's> {
-    pub(crate) navigators: Query<'w, 's, (Entity, &'static mut FileNavigator)>,
+pub struct NavigatorPointerInput {
+    pub col: u16,
+    pub row: u16,
 }
 
-impl NavigatorPointerInput<'_, '_> {
-    pub fn handle_scroll(&mut self, delta: i32) -> bool {
-        let Ok((_, mut nav)) = self.navigators.single_mut() else {
-            return false;
-        };
-        NavigatorNavigation::move_selection(&mut nav, if delta < 0 { -3 } else { 3 });
-        true
+impl NavigatorPointerInput {
+    pub fn handle_scroll(nav: &mut FileNavigator, delta: i32) {
+        NavigatorNavigation {
+            delta: if delta < 0 { -3 } else { 3 },
+        }
+        .move_selection(nav);
     }
 
-    pub fn handle_click(
-        &mut self,
-        col: u16,
-        row: u16,
-        hits: &HitMap,
-    ) -> Option<(Entity, Option<NavigatorAction>)> {
-        let Ok((entity, mut nav)) = self.navigators.single_mut() else {
-            return None;
-        };
+    pub fn handle_click(self, nav: &mut FileNavigator, hits: &HitMap) -> Option<NavigatorAction> {
         if let Some(modal) = hits.nav_modal_rect
-            && !modal.contains(col, row)
+            && !modal.contains(self.col, self.row)
         {
-            return Some((entity, Some(NavigatorAction::Close)));
+            return Some(NavigatorAction::Close);
         }
         for &(y, parent_idx) in &hits.nav_parent_rows {
-            if y == row && col < hits.nav_center_x {
+            if y == self.row && self.col < hits.nav_center_x {
                 if let Some((_, path, is_dir)) = nav.parent_entries.get(parent_idx)
                     && *is_dir
                 {
                     nav.current_dir = path.clone();
                     nav.filter.clear();
-                    NavigatorNavigation::reload(&mut nav, None);
+                    NavigatorNavigation::reload(nav, None);
                 }
-                return Some((entity, None));
+                return None;
             }
         }
         for &(y, vis_idx) in &hits.nav_center_rows {
-            if y == row && col >= hits.nav_center_x && col < hits.nav_preview_x {
+            if y == self.row && self.col >= hits.nav_center_x && self.col < hits.nav_preview_x {
                 if vis_idx == nav.selected {
-                    return Some((entity, NavigatorNavigation::enter(&mut nav)));
+                    return NavigatorNavigation::enter(nav);
                 }
                 nav.selected = vis_idx;
-                NavigatorNavigation::refresh_preview(&mut nav);
-                return Some((entity, None));
+                NavigatorNavigation::refresh_preview(nav);
+                return None;
             }
         }
-        Some((entity, None))
+        None
     }
 
     pub(super) fn apply_filter_key(

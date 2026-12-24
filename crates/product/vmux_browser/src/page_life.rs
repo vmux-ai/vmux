@@ -1,4 +1,3 @@
-use bevy::ecs::system::SystemParam;
 use bevy::prelude::{
     App, Changed, Commands, MessageReader, MessageWriter, NonSend, Plugin, Query, Res, Time, With,
 };
@@ -63,14 +62,18 @@ fn receive(
 
 fn drain_loading_state(
     mut events: MessageReader<bevy_cef::core::prelude::WebviewLoadingStateEvent>,
-    native: LoadingIdentity,
+    browsers: Option<NonSend<Browsers>>,
     time: Res<Time>,
     mut handoffs: Query<&mut vmux_layout::hosted_page::SurfaceHandoff>,
     mut commands: Commands,
     mut completed: MessageWriter<WebviewLoadCompleted>,
 ) {
     for ev in events.read() {
-        if native.identity(ev.webview) != Some((ev.surface_generation, ev.navigation_epoch)) {
+        if browsers
+            .as_deref()
+            .and_then(|browsers| browsers.loading_identity(&ev.webview))
+            != Some((ev.surface_generation, ev.navigation_epoch))
+        {
             continue;
         }
         if ev.is_loading
@@ -96,18 +99,6 @@ fn drain_loading_state(
             can_go_back: ev.can_go_back,
             can_go_forward: ev.can_go_forward,
         });
-    }
-}
-
-#[derive(SystemParam)]
-struct LoadingIdentity<'w> {
-    browsers: Option<NonSend<'w, Browsers>>,
-}
-
-impl LoadingIdentity<'_> {
-    fn identity(&self, webview: Entity) -> Option<(u64, u64)> {
-        let browsers = self.browsers.as_ref()?;
-        browsers.loading_identity(&webview)
     }
 }
 

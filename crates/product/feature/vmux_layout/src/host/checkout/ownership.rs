@@ -65,7 +65,7 @@ fn reserve(
                     && leases
                         .checkouts
                         .get(checkout)
-                        .is_ok_and(|(_, _, seen, _, _)| seen.0 == branch.0) =>
+                        .is_ok_and(|(_, _, seen, _)| seen.0 == branch.0) =>
             {
                 checkout
             }

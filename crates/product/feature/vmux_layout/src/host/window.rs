@@ -83,11 +83,16 @@ impl Plugin for WindowLayoutPlugin {
 pub struct FocusedWindow<'w, 's> {
     windows:
         Query<'w, 's, (Entity, Ref<'static, Active>), (With<Window>, Without<vmux_ecs::TuiWindow>)>,
+    primary: Query<'w, 's, Entity, (With<PrimaryWindow>, Without<vmux_ecs::TuiWindow>)>,
 }
 
 impl FocusedWindow<'_, '_> {
     pub fn entity(&self) -> Option<Entity> {
         self.windows.iter().next().map(|(entity, _)| entity)
+    }
+
+    pub fn primary(&self) -> Option<Entity> {
+        self.primary.iter().next()
     }
 
     pub fn is_changed(&self) -> bool {

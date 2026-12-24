@@ -102,15 +102,17 @@ impl Plugin for RestorePlugin {
 #[derive(SystemParam)]
 struct Topology<'w, 's> {
     roots: Query<'w, 's, Option<&'static Claimed>, With<Root>>,
+    commands: Commands<'w, 's>,
 }
 
-fn admit(request: On<RestoreRequest>, topology: Topology, mut commands: Commands) {
+fn admit(request: On<RestoreRequest>, mut topology: Topology) {
     if topology
         .roots
         .get(request.root)
         .map_or(true, |claimed| claimed.is_some())
     {
-        commands
+        topology
+            .commands
             .entity(request.operation)
             .remove::<vmux_ecs::OperationRetained>()
             .insert((
@@ -119,7 +121,7 @@ fn admit(request: On<RestoreRequest>, topology: Topology, mut commands: Commands
             ));
         return;
     }
-    commands.entity(request.operation).insert((
+    topology.commands.entity(request.operation).insert((
         RestoreIntent {
             root: request.root,
             space: request.space,
@@ -130,7 +132,8 @@ fn admit(request: On<RestoreRequest>, topology: Topology, mut commands: Commands
         EntityTarget::<Root>::new(request.root),
         Pending,
     ));
-    commands
+    topology
+        .commands
         .entity(request.root)
         .insert(Claimed(request.operation));
 }

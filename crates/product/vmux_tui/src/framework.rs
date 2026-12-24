@@ -460,10 +460,13 @@ mod tests {
         ))
         .add_systems(
             Last,
-            (|screens: Query<(Entity, &TuiScreen)>, mut frames: TuiFrameMut| {
-                for (entity, screen) in &screens {
+            (|screens: Query<Entity, With<TuiScreen>>, mut frames: TuiFrameMut| {
+                for entity in &screens {
+                    let Some(&screen) = frames.screen(entity) else {
+                        continue;
+                    };
                     frames.begin(entity);
-                    let (left, right) = TuiScreenOps(*screen).rect().split_vertical(30);
+                    let (left, right) = TuiScreenOps(screen).rect().split_vertical(30);
                     frames.draw_box(
                         entity,
                         left,
@@ -471,7 +474,7 @@ mod tests {
                         "1",
                         true,
                         &["fn main() {}".to_owned()],
-                        TuiScreenOps(*screen).theme(),
+                        TuiScreenOps(screen).theme(),
                     );
                     frames.draw_box(
                         entity,
@@ -480,7 +483,7 @@ mod tests {
                         "2",
                         false,
                         &["ready".to_owned()],
-                        TuiScreenOps(*screen).theme(),
+                        TuiScreenOps(screen).theme(),
                     );
                     frames.finish(entity);
                 }

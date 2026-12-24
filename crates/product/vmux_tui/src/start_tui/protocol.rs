@@ -1,5 +1,5 @@
 use bevy::ecs::system::SystemParam;
-use bevy::prelude::MessageWriter;
+use bevy::prelude::{MessageWriter, Query};
 use uuid::Uuid;
 use vmux_api::ProcessId;
 use vmux_api::json::JsonValue;
@@ -14,12 +14,17 @@ use super::contract::{
 use super::state::{ConfiguredAgent, StartSession};
 
 #[derive(SystemParam)]
-pub(super) struct StartSessionSender<'w> {
+pub(super) struct StartSessionSender<'w, 's> {
+    pub(super) sessions: Query<'w, 's, &'static mut StartSession>,
     pub(super) requests: MessageWriter<'w, ServiceRequest>,
 }
 
-impl StartSessionSender<'_> {
-    pub(super) fn send_spawn(&mut self, session: &mut StartSession, resume_id: Option<String>) {
+impl StartSessionSender<'_, '_> {
+    pub(super) fn send_spawn(
+        requests: &mut MessageWriter<ServiceRequest>,
+        session: &mut StartSession,
+        resume_id: Option<String>,
+    ) {
         let Some(agent) = Self::selected_agent(session).cloned() else {
             return;
         };
@@ -29,40 +34,41 @@ impl StartSessionSender<'_> {
         session.phase = StartPhase::Starting;
         session.error_message = None;
         session.dirty = true;
-        self.requests
-            .write(ServiceRequest(ClientMessage::SpawnAcpAgent {
-                sid,
-                agent_id: agent.id,
-                command: agent.command,
-                args: agent.args,
-                env: agent.env,
-                cwd: session.workspace.clone(),
-                anchor: ProcessId::new(),
-                mcp_command: None,
-                mcp_args: Vec::new(),
-                resume_acp_session_id: resume_id,
-            }));
+        requests.write(ServiceRequest(ClientMessage::SpawnAcpAgent {
+            sid,
+            agent_id: agent.id,
+            command: agent.command,
+            args: agent.args,
+            env: agent.env,
+            cwd: session.workspace.clone(),
+            anchor: ProcessId::new(),
+            mcp_command: None,
+            mcp_args: Vec::new(),
+            resume_acp_session_id: resume_id,
+        }));
     }
 
-    pub(super) fn send_catalog(&mut self, session: &mut StartSession) {
+    pub(super) fn send_catalog(
+        requests: &mut MessageWriter<ServiceRequest>,
+        session: &mut StartSession,
+    ) {
         let Some(agent) = Self::selected_agent(session).cloned() else {
             return;
         };
         let request_id = Self::next_id(session);
-        self.requests
-            .write(ServiceRequest(ClientMessage::ListAcpSessions {
-                request_id,
-                agent_id: agent.id,
-                agent_name: agent.name,
-                command: agent.command,
-                args: agent.args,
-                env: agent.env,
-                cwd: session.workspace.clone(),
-            }));
+        requests.write(ServiceRequest(ClientMessage::ListAcpSessions {
+            request_id,
+            agent_id: agent.id,
+            agent_name: agent.name,
+            command: agent.command,
+            args: agent.args,
+            env: agent.env,
+            cwd: session.workspace.clone(),
+        }));
     }
 
     pub(super) fn send_config(
-        &mut self,
+        requests: &mut MessageWriter<ServiceRequest>,
         session: &mut StartSession,
         config_id: Option<String>,
         value: String,
@@ -71,13 +77,12 @@ impl StartSessionSender<'_> {
             return;
         };
         let request_id = Self::next_id(session);
-        self.requests
-            .write(ServiceRequest(ClientMessage::AcpSetSessionConfig {
-                sid,
-                request_id,
-                config_id,
-                value,
-            }));
+        requests.write(ServiceRequest(ClientMessage::AcpSetSessionConfig {
+            sid,
+            request_id,
+            config_id,
+            value,
+        }));
     }
 
     fn selected_agent(session: &StartSession) -> Option<&ConfiguredAgent> {

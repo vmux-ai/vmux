@@ -77,8 +77,7 @@ fn connect_github(
     for (entity, _request) in &operations {
         let storage = captured.0.clone();
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.clone())
-        else {
+        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity) else {
             continue;
         };
         let worker_storage = storage.clone();
@@ -161,8 +160,7 @@ fn generate_recovery_key(
     for (entity, _request) in &operations {
         let storage = captured.0.clone();
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.clone())
-        else {
+        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity) else {
             continue;
         };
         let completion_wake = wake.clone();
@@ -234,8 +232,7 @@ fn create_recovery_key(
     for (entity, _request) in &operations {
         let storage = captured.0.clone();
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.clone())
-        else {
+        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity) else {
             continue;
         };
         let worker_keys = keys.clone();

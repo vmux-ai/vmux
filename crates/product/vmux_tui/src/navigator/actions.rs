@@ -1,6 +1,3 @@
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::{Entity, Query};
-
 use super::browse::{NavigatorListing, NavigatorPreview, NavigatorSnapshot};
 use super::{FileNavigator, NavigatorAction, NavigatorMode};
 
@@ -18,12 +15,11 @@ impl From<&FileNavigator> for NavigatorAction {
     }
 }
 
-#[derive(SystemParam)]
-pub struct NavigatorNavigation<'w, 's> {
-    pub(crate) navigators: Query<'w, 's, (Entity, &'static mut FileNavigator)>,
+pub struct NavigatorNavigation {
+    pub delta: isize,
 }
 
-impl NavigatorNavigation<'_, '_> {
+impl NavigatorNavigation {
     pub(super) fn reload(nav: &mut FileNavigator, select_name: Option<&str>) {
         let snap =
             NavigatorSnapshot::load(&nav.current_dir, nav.show_hidden, &nav.filter, select_name);
@@ -35,13 +31,13 @@ impl NavigatorNavigation<'_, '_> {
         nav.preview_is_dir = snap.preview.is_dir;
     }
 
-    pub(super) fn move_selection(nav: &mut FileNavigator, delta: isize) {
+    pub(super) fn move_selection(self, nav: &mut FileNavigator) {
         let len = NavigatorListing::from(&*nav).visible_indices().len();
         if len == 0 {
             nav.selected = 0;
             return;
         }
-        let next = (nav.selected as isize + delta).clamp(0, len as isize - 1) as usize;
+        let next = (nav.selected as isize + self.delta).clamp(0, len as isize - 1) as usize;
         if next != nav.selected {
             nav.selected = next;
             Self::refresh_preview(nav);

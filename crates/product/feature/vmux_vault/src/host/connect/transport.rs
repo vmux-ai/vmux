@@ -374,7 +374,7 @@ fn submit_verify_remote_ref(
                 .entity(entity)
                 .remove::<ConnectVerifyRemoteRef>()
                 .insert(ConnectListRemoteRefs);
-            git.tasks.notify(wake);
+            git.notify(wake);
             continue;
         };
         let task = git.spawn(

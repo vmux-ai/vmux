@@ -121,7 +121,6 @@ fn request_reorder(
     trigger: On<UiEvent<TabReorderRequest>>,
     targets: TabTargets,
     child_of: Query<&ChildOf>,
-    children: Query<&Children>,
     mut order: SiblingOrder,
 ) {
     let request = &trigger.event().payload;
@@ -144,25 +143,28 @@ fn request_reorder(
         return;
     }
     let parent = source_parent.parent();
-    let Ok(siblings) = children.get(parent) else {
-        return;
-    };
-    let kind_positions = siblings
-        .iter()
-        .enumerate()
-        .filter(|(_, entity)| targets.tabs.contains(*entity))
-        .map(|(index, _)| index)
-        .collect::<Vec<_>>();
-    let Some(from) = SiblingOrder::index(source, siblings, &kind_positions) else {
-        return;
-    };
-    let Some(to) = SiblingOrder::index(target, siblings, &kind_positions) else {
-        return;
+    let (kind_positions, from, to) = {
+        let Ok(siblings) = order.children.get(parent) else {
+            return;
+        };
+        let kind_positions = siblings
+            .iter()
+            .enumerate()
+            .filter(|(_, entity)| targets.tabs.contains(*entity))
+            .map(|(index, _)| index)
+            .collect::<Vec<_>>();
+        let Some(from) = SiblingOrder::index(source, siblings, &kind_positions) else {
+            return;
+        };
+        let Some(to) = SiblingOrder::index(target, siblings, &kind_positions) else {
+            return;
+        };
+        (kind_positions, from, to)
     };
     let destination = request
         .drop_placement
         .destination(from, to, kind_positions.len());
-    order.move_to(parent, siblings, &kind_positions, from, destination);
+    order.move_to(parent, &kind_positions, from, destination);
 }
 
 #[derive(SystemParam)]

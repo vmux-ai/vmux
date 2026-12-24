@@ -48,10 +48,17 @@ pub(in crate::host) struct TabScaffold {
 
 #[derive(SystemParam)]
 pub(in crate::host) struct TabSpawner<'w, 's> {
+    settings: Option<Res<'w, LayoutSettings>>,
     commands: Commands<'w, 's>,
 }
 
 impl TabSpawner<'_, '_> {
+    pub(in crate::host) fn gap_px(&self) -> f32 {
+        self.settings
+            .as_deref()
+            .map_or(crate::event::PANE_GAP_PX, |settings| settings.pane.gap)
+    }
+
     pub(in crate::host) fn spawn(
         &mut self,
         space: Entity,
@@ -111,7 +118,6 @@ impl TabSpawner<'_, '_> {
 
 fn spawn(
     mut reader: MessageReader<TabLayoutSpawnRequest>,
-    settings: Res<LayoutSettings>,
     mut page_open_requests: MessageWriter<PageOpenRequest>,
     spaces: Query<&EffectiveStartupUrl, With<crate::space::Space>>,
     active_tabs: Query<(Entity, &ChildOf), (With<Tab>, With<Active>)>,
@@ -119,6 +125,7 @@ fn spawn(
     transitions: Query<&crate::presentation::Transition>,
     mut tabs: TabSpawner,
 ) {
+    let gap_px = tabs.gap_px();
     for request in reader.read() {
         let Ok(startup_url) = spaces.get(request.space) else {
             continue;
@@ -142,7 +149,7 @@ fn spawn(
             tab: tab_e,
             pane: leaf,
             stack,
-        } = tabs.spawn(request.space, request.primary_window, settings.pane.gap);
+        } = tabs.spawn(request.space, request.primary_window, gap_px);
         tabs.commands.entity(tab_e).insert(Tab {
             name: request.name.clone().unwrap_or_default(),
             startup_dir,

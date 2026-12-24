@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use bevy::ecs::system::SystemParam;
-use bevy::prelude::{Entity, Has, MessageWriter, Query, Res, ResMut};
+use bevy::prelude::{Entity, Has, MessageWriter, Query, Res, ResMut, With};
 use serde_json::Value;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_api::space::{ProjectActivateRequest, ProjectForgetRequest};
@@ -11,19 +11,19 @@ use vmux_layout::pane::SynchronizePanes;
 use vmux_layout::settings::LayoutSettings;
 use vmux_setting::{SettingsDocument, SettingsPatch, SettingsRegistry, SettingsSaveRequest};
 use vmux_space::SpaceConfig;
+use vmux_terminal::ProcessExited;
 
 use crate::session::{CommandPromptHistory, TuiDisplay, TuiModals};
 use crate::theme::ThemeStore;
 use crate::world::{BootConfig, LayoutProjection};
 
-use super::command_options::{
-    PasteBufferSummary, PromptOptionsExec, PromptPaneExec, SettingsJsonPath,
-};
+use super::command_options::{PasteBufferSummary, PromptOptionsExec, SettingsJsonPath};
 use super::command_parse::{PromptPathResolver, TuiPromptCommand};
 
 #[derive(SystemParam)]
 pub(crate) struct PromptTerminalRouter<'w, 's> {
     synced: Query<'w, 's, Has<SynchronizePanes>>,
+    exited_terminals: Query<'w, 's, (), With<ProcessExited>>,
 }
 
 impl PromptTerminalRouter<'_, '_> {
@@ -31,6 +31,33 @@ impl PromptTerminalRouter<'_, '_> {
         projection
             .active_tab()
             .is_some_and(|tab| self.synced.get(tab).unwrap_or(false))
+    }
+
+    pub(crate) fn respawn_pane(
+        &self,
+        projection: &LayoutProjection,
+        kill: bool,
+        invocations: &mut MessageWriter<CommandInvocation>,
+    ) -> Result<Option<String>, String> {
+        let tab = projection.active_tab().ok_or("No active terminal pane")?;
+        let pane = projection
+            .focused_pane_in(tab)
+            .ok_or("No active terminal pane")?;
+        let stack = projection
+            .active_stack_of(pane)
+            .ok_or("No active terminal pane")?;
+        let terminal = projection
+            .terminal_of(stack)
+            .ok_or("No active terminal pane")?;
+        let (pid, ..) = projection
+            .terminals
+            .get(terminal)
+            .map_err(|_| "No active terminal pane")?;
+        if pid.is_some() && !self.exited_terminals.contains(terminal) && !kill {
+            return Err("Pane is still running; pass -k to kill and respawn".into());
+        }
+        invocations.write(CommandInvocation::new(Entity::PLACEHOLDER, "respawn_pane"));
+        Ok(None)
     }
 
     fn active_tab_terminals(projection: &LayoutProjection) -> Vec<(Entity, ProcessId)> {
@@ -104,7 +131,6 @@ impl PromptTerminalRouter<'_, '_> {
 pub(crate) struct PromptExecContext<'w, 's> {
     pub(crate) history: ResMut<'w, CommandPromptHistory>,
     pub(crate) options: PromptOptionsExec<'w, 's>,
-    pub(crate) pane: PromptPaneExec<'w, 's>,
     pub(crate) router: PromptTerminalRouter<'w, 's>,
     pub(crate) layout_settings: Res<'w, LayoutSettings>,
     pub(crate) settings_registry: Res<'w, SettingsRegistry>,
@@ -133,11 +159,11 @@ impl PromptExecContext<'_, '_> {
                 .run_space(projection, cmd, boot, space_config, settings_saves)
                 .map(|()| None),
             TuiPromptCommand::PipePane { path } => {
-                self.pane
+                self.options
                     .pipe_pane(projection, boot, path, command_invocations)
             }
             TuiPromptCommand::RespawnPane { kill } => {
-                self.pane
+                self.router
                     .respawn_pane(projection, kill, command_invocations)
             }
             TuiPromptCommand::SynchronizePanes { state } => {
