@@ -105,27 +105,27 @@ fn observe(
     ));
 }
 
-type ListedPackages<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static Paths,
-        &'static OperationState,
-        Option<&'static ReadDirectoryOutcome>,
-        Option<&'static BlockingTaskFailed<ReadDirectoryOutcome>>,
-    ),
-    (
-        With<Listing>,
-        Or<(
-            With<ReadDirectoryOutcome>,
-            With<BlockingTaskFailed<ReadDirectoryOutcome>>,
-        )>,
-    ),
->;
-
-fn packages(requests: ListedPackages<'_, '_>, manifests: Query<&Manifest>, mut commands: Commands) {
+fn packages(
+    requests: Query<
+        (
+            Entity,
+            &ChildOf,
+            &Paths,
+            &OperationState,
+            Option<&ReadDirectoryOutcome>,
+            Option<&BlockingTaskFailed<ReadDirectoryOutcome>>,
+        ),
+        (
+            With<Listing>,
+            Or<(
+                With<ReadDirectoryOutcome>,
+                With<BlockingTaskFailed<ReadDirectoryOutcome>>,
+            )>,
+        ),
+    >,
+    manifests: Query<&Manifest>,
+    mut commands: Commands,
+) {
     for (entity, parent, paths, state, outcome, failed) in &requests {
         if *state != OperationState::Running {
             continue;
@@ -218,28 +218,24 @@ fn packages(requests: ListedPackages<'_, '_>, manifests: Query<&Manifest>, mut c
     }
 }
 
-type ReadDirectories<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Directory,
-        &'static EntityTarget<Observation>,
-        &'static OperationState,
-        Option<&'static ReadDirectoryOutcome>,
-        Option<&'static BlockingTaskFailed<ReadDirectoryOutcome>>,
-    ),
-    (
-        Without<DirectoryDone>,
-        Or<(
-            With<ReadDirectoryOutcome>,
-            With<BlockingTaskFailed<ReadDirectoryOutcome>>,
-        )>,
-    ),
->;
-
 fn directories(
-    requests: ReadDirectories<'_, '_>,
+    requests: Query<
+        (
+            Entity,
+            &Directory,
+            &EntityTarget<Observation>,
+            &OperationState,
+            Option<&ReadDirectoryOutcome>,
+            Option<&BlockingTaskFailed<ReadDirectoryOutcome>>,
+        ),
+        (
+            Without<DirectoryDone>,
+            Or<(
+                With<ReadDirectoryOutcome>,
+                With<BlockingTaskFailed<ReadDirectoryOutcome>>,
+            )>,
+        ),
+    >,
     paths: Query<&Paths>,
     mut packages: Query<(&PackageRoot, &mut EntryCount), With<Package>>,
     mut commands: Commands,
@@ -332,25 +328,24 @@ fn directories(
     }
 }
 
-type InspectedLinks<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static OperationState,
-        Option<&'static InspectLinkOutcome>,
-        Option<&'static BlockingTaskFailed<InspectLinkOutcome>>,
-    ),
-    (
-        With<Link>,
-        Or<(
-            With<InspectLinkOutcome>,
-            With<BlockingTaskFailed<InspectLinkOutcome>>,
-        )>,
-    ),
->;
-
-fn links(requests: InspectedLinks<'_, '_>, mut commands: Commands) {
+fn links(
+    requests: Query<
+        (
+            Entity,
+            &OperationState,
+            Option<&InspectLinkOutcome>,
+            Option<&BlockingTaskFailed<InspectLinkOutcome>>,
+        ),
+        (
+            With<Link>,
+            Or<(
+                With<InspectLinkOutcome>,
+                With<BlockingTaskFailed<InspectLinkOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, state, outcome, _failed) in &requests {
         if *state != OperationState::Running {
             continue;

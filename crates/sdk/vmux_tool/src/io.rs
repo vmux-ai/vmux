@@ -45,18 +45,16 @@ impl Plugin for ObservationIoPlugin {
     }
 }
 
-pub(crate) type PendingIo<'w, 's, In, Out> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static In,
-        &'static OperationState,
-        Option<&'static OperationPolicy>,
-        Has<OperationAdmitted>,
-    ),
-    (With<Operation>, Without<BlockingTaskRunning<Out>>),
->;
+pub(crate) type PendingIoData<In> = (
+    Entity,
+    &'static In,
+    &'static OperationState,
+    Option<&'static OperationPolicy>,
+    Has<OperationAdmitted>,
+);
 
-pub(crate) type CleanupIo<'w, 's, In> =
-    Query<'w, 's, (Entity, &'static OperationState), (With<Operation>, With<In>)>;
+pub(crate) type PendingIoFilter<Out> = (With<Operation>, Without<BlockingTaskRunning<Out>>);
+
+pub(crate) type CleanupIoData = (Entity, &'static OperationState);
+
+pub(crate) type CleanupIoFilter<In> = (With<Operation>, With<In>);

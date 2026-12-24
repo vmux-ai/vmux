@@ -8,7 +8,7 @@ use crate::docker::Container;
 
 use super::{
     BatchSet, Completion, Entry, Failure, Identifier, Incoming, Links, Position, Project, Rank,
-    Roots, Rows, Service, SourceOrder, Stage,
+    RootData, Rows, Scope, Service, SourceOrder, Stage,
 };
 
 pub(super) struct PlanPlugin;
@@ -24,7 +24,11 @@ impl Plugin for PlanPlugin {
     }
 }
 
-fn ingest(mut containers: MessageReader<Container>, mut roots: Roots, mut commands: Commands) {
+fn ingest(
+    mut containers: MessageReader<Container>,
+    mut roots: Query<RootData, With<Scope>>,
+    mut commands: Commands,
+) {
     let Ok((root, mut stage, _, _, _, _)) = roots.single_mut() else {
         return;
     };
@@ -46,7 +50,7 @@ fn ingest(mut containers: MessageReader<Container>, mut roots: Roots, mut comman
     *stage = Stage::Link;
 }
 
-fn link(mut roots: Roots, rows: Rows, mut commands: Commands) {
+fn link(mut roots: Query<RootData, With<Scope>>, rows: Rows, mut commands: Commands) {
     let Ok((root, mut stage, _, _, _, _)) = roots.single_mut() else {
         return;
     };
@@ -92,7 +96,7 @@ fn link(mut roots: Roots, rows: Rows, mut commands: Commands) {
     *stage = Stage::Select;
 }
 
-fn select(mut roots: Roots, rows: Rows, mut commands: Commands) {
+fn select(mut roots: Query<RootData, With<Scope>>, rows: Rows, mut commands: Commands) {
     let Ok((root, mut stage, _, requested, _, mut sequence)) = roots.single_mut() else {
         return;
     };
@@ -127,7 +131,7 @@ fn select(mut roots: Roots, rows: Rows, mut commands: Commands) {
     *stage = Stage::Expand;
 }
 
-fn expand(mut roots: Roots, rows: Rows, mut commands: Commands) {
+fn expand(mut roots: Query<RootData, With<Scope>>, rows: Rows, mut commands: Commands) {
     let Ok((root, mut stage, _, _, _, mut sequence)) = roots.single_mut() else {
         return;
     };
@@ -168,7 +172,7 @@ fn expand(mut roots: Roots, rows: Rows, mut commands: Commands) {
     *stage = Stage::Order;
 }
 
-fn order(mut roots: Roots, rows: Rows, mut commands: Commands) {
+fn order(mut roots: Query<RootData, With<Scope>>, rows: Rows, mut commands: Commands) {
     let Ok((root, mut stage, _, _, _, mut sequence)) = roots.single_mut() else {
         return;
     };

@@ -70,50 +70,13 @@ impl From<&ActiveNotification> for DeliverNotificationJob {
 #[derive(Component, Clone, Debug)]
 pub(crate) struct DeliveryOutcome(pub(crate) Result<(), String>);
 
-type ExistingNotifications<'w, 's> = Query<
-    'w,
-    's,
-    &'static NotificationId,
-    Or<(With<ActiveNotification>, With<PendingNotification>)>,
->;
-
-type PendingDeliveries<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static DeliverNotificationJob,
-        &'static OperationState,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<DeliveryOutcome>>,
-    ),
->;
-
-type CompletedDeliveries<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PendingNotification,
-        &'static OperationState,
-        Option<&'static DeliveryOutcome>,
-        Option<&'static BlockingTaskFailed<DeliveryOutcome>>,
-    ),
-    Or<(
-        With<DeliveryOutcome>,
-        With<BlockingTaskFailed<DeliveryOutcome>>,
-    )>,
->;
-
 fn admit(
     mut commands: Commands,
     mut requests: MessageReader<ShowNotificationRequest>,
     permission: Res<NotificationPermissionState>,
     backend: Res<NotificationBackend>,
     mut dry_run: ResMut<NotificationDryRunLog>,
-    existing: ExistingNotifications,
+    existing: Query<&NotificationId, Or<(With<ActiveNotification>, With<PendingNotification>)>>,
 ) -> Vec<Result<ActiveNotification, NotificationFailed>> {
     let mut known_ids: HashSet<NotificationId> = existing.iter().copied().collect();
     let mut outcomes = Vec::new();
@@ -168,7 +131,17 @@ fn admit(
     outcomes
 }
 
-fn submit(pending: PendingDeliveries, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit(
+    pending: Query<
+        (Entity, &DeliverNotificationJob, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<DeliveryOutcome>>,
+        ),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, job, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
@@ -187,7 +160,19 @@ fn submit(pending: PendingDeliveries, mut submit: BlockingSubmit, mut commands: 
 
 fn collect(
     mut commands: Commands,
-    completed: CompletedDeliveries,
+    completed: Query<
+        (
+            Entity,
+            &PendingNotification,
+            &OperationState,
+            Option<&DeliveryOutcome>,
+            Option<&BlockingTaskFailed<DeliveryOutcome>>,
+        ),
+        Or<(
+            With<DeliveryOutcome>,
+            With<BlockingTaskFailed<DeliveryOutcome>>,
+        )>,
+    >,
 ) -> Vec<Result<ActiveNotification, NotificationFailed>> {
     let mut outcomes = Vec::new();
     for (entity, pending, state, outcome, failed) in &completed {

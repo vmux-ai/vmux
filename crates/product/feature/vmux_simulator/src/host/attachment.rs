@@ -93,20 +93,16 @@ struct RetireSet;
 
 type Attaching = (With<Attempt>, Without<Busy>, Without<Failure>);
 
-type RetiringRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static OperationState,
-        Option<&'static OperationTarget>,
-        Option<&'static Failure>,
-    ),
-    (With<Attempt>, Without<Busy>),
->;
-
 fn retire(
-    operations: RetiringRequests,
+    operations: Query<
+        (
+            Entity,
+            &OperationState,
+            Option<&OperationTarget>,
+            Option<&Failure>,
+        ),
+        (With<Attempt>, Without<Busy>),
+    >,
     views: Query<&EntityTarget<Attempt>>,
     children: Query<(Entity, &ChildOf), With<Reported>>,
     mut commands: Commands,
@@ -304,21 +300,21 @@ struct Points(Option<(f32, f32)>);
 #[derive(Component)]
 struct Pixels(Option<(u32, u32)>);
 
-type Views<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PageMetadata,
-        Option<&'static AttachedRoute>,
-        Option<&'static SimulatorDevice>,
-        Option<&'static EntityTarget<Attempt>>,
-        Has<AttachmentFailed>,
-    ),
-    With<PageReady>,
->;
-
-fn admit(views: Views, paths: Res<NativePaths>, mut commands: Commands) {
+fn admit(
+    views: Query<
+        (
+            Entity,
+            &PageMetadata,
+            Option<&AttachedRoute>,
+            Option<&SimulatorDevice>,
+            Option<&EntityTarget<Attempt>>,
+            Has<AttachmentFailed>,
+        ),
+        With<PageReady>,
+    >,
+    paths: Res<NativePaths>,
+    mut commands: Commands,
+) {
     for (view, metadata, attached, device, pending, failed) in &views {
         let Ok(route) = SimulatorRoute::try_from(metadata.url.as_str()) else {
             continue;

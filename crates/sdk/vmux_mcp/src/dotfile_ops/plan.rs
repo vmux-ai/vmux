@@ -45,14 +45,12 @@ impl Plugin for PlanPlugin {
     }
 }
 
-type SelectPackage<'w, 's, K> = Query<
-    'w,
-    's,
-    (Entity, &'static CapturedPackage),
-    (With<CapturedKind<K>>, With<Loaded>, Without<Names>),
->;
+type SelectPackageFilter<K> = (With<CapturedKind<K>>, With<Loaded>, Without<Names>);
 
-fn select_inspect(work: SelectPackage<PlanDotfilePackage>, mut commands: Commands) {
+fn select_inspect(
+    work: Query<(Entity, &CapturedPackage), SelectPackageFilter<PlanDotfilePackage>>,
+    mut commands: Commands,
+) {
     for (entity, request) in &work {
         commands
             .entity(entity)
@@ -60,7 +58,10 @@ fn select_inspect(work: SelectPackage<PlanDotfilePackage>, mut commands: Command
     }
 }
 
-fn select_link(work: SelectPackage<LinkDotfilePackage>, mut commands: Commands) {
+fn select_link(
+    work: Query<(Entity, &CapturedPackage), SelectPackageFilter<LinkDotfilePackage>>,
+    mut commands: Commands,
+) {
     for (entity, request) in &work {
         commands
             .entity(entity)
@@ -68,7 +69,10 @@ fn select_link(work: SelectPackage<LinkDotfilePackage>, mut commands: Commands) 
     }
 }
 
-fn select_disable(work: SelectPackage<DisableDotfilePackage>, mut commands: Commands) {
+fn select_disable(
+    work: Query<(Entity, &CapturedPackage), SelectPackageFilter<DisableDotfilePackage>>,
+    mut commands: Commands,
+) {
     for (entity, request) in &work {
         commands.entity(entity).insert((
             Names(vec![request.0.clone()]),
@@ -79,7 +83,10 @@ fn select_disable(work: SelectPackage<DisableDotfilePackage>, mut commands: Comm
     }
 }
 
-fn select_unlink(work: SelectPackage<UnlinkDotfilePackage>, mut commands: Commands) {
+fn select_unlink(
+    work: Query<(Entity, &CapturedPackage), SelectPackageFilter<UnlinkDotfilePackage>>,
+    mut commands: Commands,
+) {
     for (entity, request) in &work {
         commands
             .entity(entity)
@@ -188,22 +195,26 @@ fn discover(
     }
 }
 
-type OutcomeQuery<'w, 's, D, Out, F> = Query<
-    'w,
-    's,
-    (
-        D,
-        Option<&'static Out>,
-        Option<&'static BlockingTaskFailed<Out>>,
-    ),
-    (F, Or<(With<Out>, With<BlockingTaskFailed<Out>>)>),
->;
+type OutcomeData<D, Out> = (
+    D,
+    Option<&'static Out>,
+    Option<&'static BlockingTaskFailed<Out>>,
+);
+
+type OutcomeFilter<Out, F> = (F, Or<(With<Out>, With<BlockingTaskFailed<Out>>)>);
 
 fn directories(
-    directories: OutcomeQuery<
-        (Entity, &ChildOf, &EntityTarget<Package>, &Directory),
-        ReadDirectoryOutcome,
-        Without<DirectoryDone>,
+    directories: Query<
+        OutcomeData<
+            (
+                Entity,
+                &'static ChildOf,
+                &'static EntityTarget<Package>,
+                &'static Directory,
+            ),
+            ReadDirectoryOutcome,
+        >,
+        OutcomeFilter<ReadDirectoryOutcome, Without<DirectoryDone>>,
     >,
     packages: Query<(&Name, &PackageRoot), With<Package>>,
     mut work: Query<(&NativePaths, &OperationState, &mut EntryCount, Has<Disable>)>,
@@ -297,7 +308,10 @@ fn directories(
 }
 
 fn inspected(
-    files: OutcomeQuery<(Entity, &ChildOf), InspectLinkOutcome, (With<File>, Without<LinkState>)>,
+    files: Query<
+        OutcomeData<(Entity, &'static ChildOf), InspectLinkOutcome>,
+        OutcomeFilter<InspectLinkOutcome, (With<File>, Without<LinkState>)>,
+    >,
     mut commands: Commands,
 ) {
     for ((entity, owner), outcome, failed) in &files {
@@ -405,7 +419,10 @@ fn finalize(
 }
 
 fn discovered(
-    work: OutcomeQuery<(Entity, &OperationState), ReadDirectoryOutcome, With<Discovery>>,
+    work: Query<
+        OutcomeData<(Entity, &'static OperationState), ReadDirectoryOutcome>,
+        OutcomeFilter<ReadDirectoryOutcome, With<Discovery>>,
+    >,
     mut commands: Commands,
 ) {
     for ((entity, state), outcome, failed) in &work {

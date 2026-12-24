@@ -40,14 +40,13 @@ impl GuestControl {
     }
 }
 
-type UnboundListeners<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Settings, &'static mut Phase),
-    (With<Engine>, With<Lease>, Without<Listener>),
->;
-
-fn listen(mut engines: UnboundListeners, mut commands: Commands) {
+fn listen(
+    mut engines: Query<
+        (Entity, &Settings, &mut Phase),
+        (With<Engine>, With<Lease>, Without<Listener>),
+    >,
+    mut commands: Commands,
+) {
     for (entity, settings, mut phase) in &mut engines {
         if !matches!(
             *phase,

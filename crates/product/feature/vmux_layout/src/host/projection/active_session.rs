@@ -260,22 +260,18 @@ impl PendingSelectionProjection<'_, '_> {
     }
 }
 
-type ActiveSessionLayouts<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Ref<'static, LayoutCef>,
-        Option<Ref<'static, PaneTreeProjection>>,
-        Option<Ref<'static, ProjectProjection>>,
-        Option<Ref<'static, TeamProjection>>,
-        Option<&'static ActiveSessionProjection>,
-    ),
-    With<LayoutCef>,
->;
-
 fn publish(
-    layouts: ActiveSessionLayouts,
+    layouts: Query<
+        (
+            Entity,
+            Ref<LayoutCef>,
+            Option<Ref<PaneTreeProjection>>,
+            Option<Ref<ProjectProjection>>,
+            Option<Ref<TeamProjection>>,
+            Option<&ActiveSessionProjection>,
+        ),
+        With<LayoutCef>,
+    >,
     mut sections: SectionsProjection,
     focus: crate::stack::FocusedStack,
     mut pending_selections: PendingSelectionProjection,

@@ -182,25 +182,24 @@ fn return_packages(
     }
 }
 
-type ReturnedPackages<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        Option<&'static MovePathOutcome>,
-        Option<&'static BlockingTaskFailed<MovePathOutcome>>,
-    ),
-    (
-        With<Returning>,
-        Or<(
-            With<MovePathOutcome>,
-            With<BlockingTaskFailed<MovePathOutcome>>,
-        )>,
-    ),
->;
-
-fn returned_packages(packages: ReturnedPackages<'_, '_>, mut commands: Commands) {
+fn returned_packages(
+    packages: Query<
+        (
+            Entity,
+            &ChildOf,
+            Option<&MovePathOutcome>,
+            Option<&BlockingTaskFailed<MovePathOutcome>>,
+        ),
+        (
+            With<Returning>,
+            Or<(
+                With<MovePathOutcome>,
+                With<BlockingTaskFailed<MovePathOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, parent, outcome, failed) in &packages {
         commands.entity(entity).remove::<(
             Returning,
@@ -281,24 +280,23 @@ fn close_staging(
     }
 }
 
-type ClosingStagingWork<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static CloseTemporaryOutcome>,
-        Option<&'static BlockingTaskFailed<CloseTemporaryOutcome>>,
-    ),
-    (
-        With<Closing>,
-        Or<(
-            With<CloseTemporaryOutcome>,
-            With<BlockingTaskFailed<CloseTemporaryOutcome>>,
-        )>,
-    ),
->;
-
-fn staging_closed(work: ClosingStagingWork<'_, '_>, mut commands: Commands) {
+fn staging_closed(
+    work: Query<
+        (
+            Entity,
+            Option<&CloseTemporaryOutcome>,
+            Option<&BlockingTaskFailed<CloseTemporaryOutcome>>,
+        ),
+        (
+            With<Closing>,
+            Or<(
+                With<CloseTemporaryOutcome>,
+                With<BlockingTaskFailed<CloseTemporaryOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, outcome, failed) in &work {
         commands.entity(entity).remove::<(
             Closing,

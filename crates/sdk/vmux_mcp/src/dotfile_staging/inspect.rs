@@ -70,22 +70,18 @@ fn observe_roots(
     }
 }
 
-type OutcomeQuery<'w, 's, D, Out, F> = Query<
-    'w,
-    's,
-    (
-        D,
-        Option<&'static Out>,
-        Option<&'static BlockingTaskFailed<Out>>,
-    ),
-    (F, Or<(With<Out>, With<BlockingTaskFailed<Out>>)>),
->;
+type OutcomeData<D, Out> = (
+    D,
+    Option<&'static Out>,
+    Option<&'static BlockingTaskFailed<Out>>,
+);
+
+type OutcomeFilter<Out, F> = (F, Or<(With<Out>, With<BlockingTaskFailed<Out>>)>);
 
 fn roots_observed(
-    paths: OutcomeQuery<
-        (Entity, &ChildOf),
-        ObservePathOutcome,
-        Or<(With<InputRoot>, With<OutputRoot>)>,
+    paths: Query<
+        OutcomeData<(Entity, &'static ChildOf), ObservePathOutcome>,
+        OutcomeFilter<ObservePathOutcome, Or<(With<InputRoot>, With<OutputRoot>)>>,
     >,
     mut commands: Commands,
 ) {
@@ -166,10 +162,12 @@ fn enumerate(
 }
 
 fn select_packages(
-    work: OutcomeQuery<
-        (Entity, &OperationState, &Destination),
-        ReadDirectoryOutcome,
-        (With<Enumerating>, Without<Enumerated>, Without<Failure>),
+    work: Query<
+        OutcomeData<(Entity, &'static OperationState, &'static Destination), ReadDirectoryOutcome>,
+        OutcomeFilter<
+            ReadDirectoryOutcome,
+            (With<Enumerating>, Without<Enumerated>, Without<Failure>),
+        >,
     >,
     mut commands: Commands,
 ) {
@@ -258,10 +256,9 @@ fn select_packages(
 }
 
 fn target_observed(
-    packages: OutcomeQuery<
-        (Entity, &ChildOf),
-        ObservePathOutcome,
-        (With<Package>, Without<TargetChecked>),
+    packages: Query<
+        OutcomeData<(Entity, &'static ChildOf), ObservePathOutcome>,
+        OutcomeFilter<ObservePathOutcome, (With<Package>, Without<TargetChecked>)>,
     >,
     mut commands: Commands,
 ) {
@@ -293,10 +290,17 @@ fn target_observed(
 }
 
 fn directory_read(
-    directories: OutcomeQuery<
-        (Entity, &ChildOf, &EntityTarget<Package>, &Directory),
-        ReadDirectoryOutcome,
-        Without<Walked>,
+    directories: Query<
+        OutcomeData<
+            (
+                Entity,
+                &'static ChildOf,
+                &'static EntityTarget<Package>,
+                &'static Directory,
+            ),
+            ReadDirectoryOutcome,
+        >,
+        OutcomeFilter<ReadDirectoryOutcome, Without<Walked>>,
     >,
     packages: Query<&Source, With<Package>>,
     mut work: Query<(&OperationState, &mut EntryCount)>,
@@ -396,7 +400,10 @@ fn directory_read(
 }
 
 fn file_observed(
-    files: OutcomeQuery<(Entity, &ChildOf), ObservePathOutcome, With<File>>,
+    files: Query<
+        OutcomeData<(Entity, &'static ChildOf), ObservePathOutcome>,
+        OutcomeFilter<ObservePathOutcome, With<File>>,
+    >,
     mut commands: Commands,
 ) {
     for ((entity, parent), outcome, failed) in &files {

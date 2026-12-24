@@ -216,19 +216,15 @@ fn capture_emit(
     }
 }
 
-type PendingBridgeRequests<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, Option<&'static ChildOf>, &'static HttpRequest),
-    (
-        With<HttpResponder>,
-        Without<WebSession>,
-        Without<PendingUiPoll>,
-    ),
->;
-
 fn serve(
-    requests: PendingBridgeRequests,
+    requests: Query<
+        (Entity, Option<&ChildOf>, &HttpRequest),
+        (
+            With<HttpResponder>,
+            Without<WebSession>,
+            Without<PendingUiPoll>,
+        ),
+    >,
     pending_polls: Query<&PendingUiPoll>,
     bridges: Query<(Entity, &WebSession, &WebSessionOutbox)>,
     authorities: Query<(&UiIpcGeneration, &UiIpcNavigationRevision, &UiIpcEpoch)>,

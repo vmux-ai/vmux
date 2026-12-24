@@ -7,11 +7,11 @@ use vmux_git::state::CheckedOutBranch;
 use vmux_git::worktree::WorktreeCommand;
 
 use super::{
-    BlockingResult, BranchCreated, BranchSelected, Canonicalize, CanonicalizeOutcome, CleanupHold,
-    Destination, DestinationSet, Effects, Existing, Failure, Job, LeaseCheckout, LocalBranch,
-    PathAttempt, Phase, Progress, Prunable, PrunedRegistration, Registration, RepositoryGuard,
-    RepositoryIdentity, RequestedBranch, RestoreMissing, Restored, RunCommand, RunCommandOutcome,
-    StorageDirectory, StorageRoot, io, lease,
+    BlockingResultData, BlockingResultFilter, BranchCreated, BranchSelected, Canonicalize,
+    CanonicalizeOutcome, CleanupHold, Destination, DestinationSet, Effects, Existing, Failure, Job,
+    LeaseCheckout, LocalBranch, PathAttempt, Phase, Progress, Prunable, PrunedRegistration,
+    Registration, RepositoryGuard, RepositoryIdentity, RequestedBranch, RestoreMissing, Restored,
+    RunCommand, RunCommandOutcome, StorageDirectory, StorageRoot, io, lease,
 };
 
 pub(super) struct DestinationPlugin;
@@ -46,7 +46,10 @@ fn registrations(
         ),
         With<Operation>,
     >,
-    completed: BlockingResult<RunCommandOutcome>,
+    completed: Query<
+        BlockingResultData<RunCommandOutcome>,
+        BlockingResultFilter<RunCommandOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, repository, guard, progress, job) in &operations {
@@ -131,7 +134,10 @@ fn branches(
         ),
         With<Operation>,
     >,
-    completed: BlockingResult<RunCommandOutcome>,
+    completed: Query<
+        BlockingResultData<RunCommandOutcome>,
+        BlockingResultFilter<RunCommandOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, repository, guard, progress, job) in &operations {
@@ -195,7 +201,10 @@ fn prune_registration(
         Option<&Job>,
         Has<PrunedRegistration>,
     )>,
-    completed: BlockingResult<RunCommandOutcome>,
+    completed: Query<
+        BlockingResultData<RunCommandOutcome>,
+        BlockingResultFilter<RunCommandOutcome>,
+    >,
     observations: Query<(Entity, &ChildOf), Or<(With<Registration>, With<LocalBranch>)>>,
     mut effects: Effects,
 ) {
@@ -364,7 +373,10 @@ fn destination(
 
 fn storage(
     operations: Query<(Entity, &StorageDirectory, &Progress, Option<&Job>)>,
-    completed: BlockingResult<io::CreateDirectoryOutcome>,
+    completed: Query<
+        BlockingResultData<io::CreateDirectoryOutcome>,
+        BlockingResultFilter<io::CreateDirectoryOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, storage, progress, job) in &operations {
@@ -403,7 +415,10 @@ fn canonical_storage(
         Option<&Job>,
         Has<RestoreMissing>,
     )>,
-    completed: BlockingResult<CanonicalizeOutcome>,
+    completed: Query<
+        BlockingResultData<CanonicalizeOutcome>,
+        BlockingResultFilter<CanonicalizeOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, storage, progress, job, restoring) in &operations {

@@ -107,24 +107,20 @@ fn sync_capture(
     }
 }
 
-type NativeCaptures<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut ShortcutCapture,
-        &'static mut CloseArm,
-        &'static mut ProbeSequence,
-        &'static mut ProbeMatch,
-        &'static mut ProbePendingAt,
-        &'static ChildOf,
-    ),
-    With<NativeKeyCapture>,
->;
-
 fn capture_native_keys(
     mut inputs: MessageReader<NativeKeyInput>,
-    mut captures: NativeCaptures,
+    mut captures: Query<
+        (
+            Entity,
+            &mut ShortcutCapture,
+            &mut CloseArm,
+            &mut ProbeSequence,
+            &mut ProbeMatch,
+            &mut ProbePendingAt,
+            &ChildOf,
+        ),
+        With<NativeKeyCapture>,
+    >,
     mut close_requests: MessageWriter<CloseStackRequest>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,

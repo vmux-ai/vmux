@@ -85,37 +85,17 @@ pub(crate) struct PurgedReports;
 #[derive(Component, Clone, Debug)]
 pub(crate) struct PurgeReportsOutcome(pub(crate) Result<PurgedReports, String>);
 
-type PendingWriteQuery<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static WriteReportJob, &'static OperationState),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<WriteReportOutcome>>,
-    ),
->;
-
-type PendingScanQuery<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static ScanReportsJob, &'static OperationState),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<ScanReportsOutcome>>,
-    ),
->;
-
-type PendingPurgeQuery<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static PurgeReportsJob, &'static OperationState),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<PurgeReportsOutcome>>,
-    ),
->;
-
-fn submit_write(pending: PendingWriteQuery, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit_write(
+    pending: Query<
+        (Entity, &WriteReportJob, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<WriteReportOutcome>>,
+        ),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, job, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
@@ -208,7 +188,17 @@ fn submit_write(pending: PendingWriteQuery, mut submit: BlockingSubmit, mut comm
     }
 }
 
-fn submit_scan(pending: PendingScanQuery, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit_scan(
+    pending: Query<
+        (Entity, &ScanReportsJob, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<ScanReportsOutcome>>,
+        ),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, job, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
@@ -273,7 +263,17 @@ fn submit_scan(pending: PendingScanQuery, mut submit: BlockingSubmit, mut comman
     }
 }
 
-fn submit_purge(pending: PendingPurgeQuery, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit_purge(
+    pending: Query<
+        (Entity, &PurgeReportsJob, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<PurgeReportsOutcome>>,
+        ),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, job, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;

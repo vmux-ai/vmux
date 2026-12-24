@@ -86,19 +86,15 @@ struct CredentialRemoved;
 #[derive(Component)]
 struct CredentialRestored;
 
-type BeginRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PendingMcpOperation,
-        &'static EntityTarget<McpCatalogServer>,
-    ),
-    Without<Active>,
->;
-
 fn begin(
-    requests: BeginRequests<'_, '_>,
+    requests: Query<
+        (
+            Entity,
+            &PendingMcpOperation,
+            &EntityTarget<McpCatalogServer>,
+        ),
+        Without<Active>,
+    >,
     servers: Query<&McpCatalogServer>,
     credentials: Query<(
         Entity,

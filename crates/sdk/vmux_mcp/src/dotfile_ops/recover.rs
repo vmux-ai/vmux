@@ -170,26 +170,25 @@ fn restored_config(
     }
 }
 
-type RevertedLinks<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        Option<&'static LinkPathOutcome>,
-        Option<&'static BlockingTaskFailed<LinkPathOutcome>>,
-    ),
-    (
-        With<Reverting>,
-        With<Linking>,
-        Or<(
-            With<LinkPathOutcome>,
-            With<BlockingTaskFailed<LinkPathOutcome>>,
-        )>,
-    ),
->;
-
-fn link_reverted(files: RevertedLinks<'_, '_>, mut commands: Commands) {
+fn link_reverted(
+    files: Query<
+        (
+            Entity,
+            &ChildOf,
+            Option<&LinkPathOutcome>,
+            Option<&BlockingTaskFailed<LinkPathOutcome>>,
+        ),
+        (
+            With<Reverting>,
+            With<Linking>,
+            Or<(
+                With<LinkPathOutcome>,
+                With<BlockingTaskFailed<LinkPathOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (file, owner, outcome, failed) in &files {
         commands.entity(file).remove::<(
             LinkPathOutcome,
@@ -216,26 +215,25 @@ fn link_reverted(files: RevertedLinks<'_, '_>, mut commands: Commands) {
     }
 }
 
-type RevertedUnlinks<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        Option<&'static UnlinkPathOutcome>,
-        Option<&'static BlockingTaskFailed<UnlinkPathOutcome>>,
-    ),
-    (
-        With<Reverting>,
-        With<Unlinking>,
-        Or<(
-            With<UnlinkPathOutcome>,
-            With<BlockingTaskFailed<UnlinkPathOutcome>>,
-        )>,
-    ),
->;
-
-fn unlink_reverted(files: RevertedUnlinks<'_, '_>, mut commands: Commands) {
+fn unlink_reverted(
+    files: Query<
+        (
+            Entity,
+            &ChildOf,
+            Option<&UnlinkPathOutcome>,
+            Option<&BlockingTaskFailed<UnlinkPathOutcome>>,
+        ),
+        (
+            With<Reverting>,
+            With<Unlinking>,
+            Or<(
+                With<UnlinkPathOutcome>,
+                With<BlockingTaskFailed<UnlinkPathOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (file, owner, outcome, failed) in &files {
         commands.entity(file).remove::<(
             UnlinkPathOutcome,
@@ -327,22 +325,18 @@ fn paths(
     }
 }
 
-type CleaningFiles<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        Option<&'static CleanupPathOutcome>,
-        Option<&'static BlockingTaskFailed<CleanupPathOutcome>>,
-        Has<CleanupPath>,
-        Has<CleaningReversePaths>,
-    ),
-    With<CleaningPaths>,
->;
-
 fn paths_done(
-    files: CleaningFiles<'_, '_>,
+    files: Query<
+        (
+            Entity,
+            &ChildOf,
+            Option<&CleanupPathOutcome>,
+            Option<&BlockingTaskFailed<CleanupPathOutcome>>,
+            Has<CleanupPath>,
+            Has<CleaningReversePaths>,
+        ),
+        With<CleaningPaths>,
+    >,
     captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
     mut commands: Commands,
 ) {

@@ -40,21 +40,21 @@ impl Plugin for AttachmentSessionPlugin {
     }
 }
 
-type PointRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Phase,
-        &'static OperationState,
-        &'static AttemptAxe,
-        &'static AttemptDevice,
-        Option<&'static Points>,
-    ),
-    Attaching,
->;
-
-fn read_points(requests: PointRequests, wake: Option<Res<JobWake>>, mut commands: Commands) {
+fn read_points(
+    requests: Query<
+        (
+            Entity,
+            &Phase,
+            &OperationState,
+            &AttemptAxe,
+            &AttemptDevice,
+            Option<&Points>,
+        ),
+        Attaching,
+    >,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
     for (entity, phase, state, axe, device, result) in &requests {
         if *phase != Phase::Points
             || !matches!(state, OperationState::Pending | OperationState::Running)
@@ -88,21 +88,21 @@ fn read_points(requests: PointRequests, wake: Option<Res<JobWake>>, mut commands
     }
 }
 
-type PixelRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Phase,
-        &'static OperationState,
-        &'static AttemptAxe,
-        &'static AttemptDevice,
-        Option<&'static Pixels>,
-    ),
-    Attaching,
->;
-
-fn read_pixels(requests: PixelRequests, wake: Option<Res<JobWake>>, mut commands: Commands) {
+fn read_pixels(
+    requests: Query<
+        (
+            Entity,
+            &Phase,
+            &OperationState,
+            &AttemptAxe,
+            &AttemptDevice,
+            Option<&Pixels>,
+        ),
+        Attaching,
+    >,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
     for (entity, phase, state, axe, device, result) in &requests {
         if *phase != Phase::Pixels
             || !matches!(state, OperationState::Pending | OperationState::Running)
@@ -163,22 +163,18 @@ fn read_pixels(requests: PixelRequests, wake: Option<Res<JobWake>>, mut commands
     }
 }
 
-type HidRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Phase,
-        &'static OperationState,
-        &'static AttemptAxe,
-        &'static AttemptDevice,
-        Option<&'static HidBroker>,
-    ),
-    Attaching,
->;
-
 fn connect_hid(
-    requests: HidRequests,
+    requests: Query<
+        (
+            Entity,
+            &Phase,
+            &OperationState,
+            &AttemptAxe,
+            &AttemptDevice,
+            Option<&HidBroker>,
+        ),
+        Attaching,
+    >,
     runtime: Res<TokioRuntime>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -209,22 +205,18 @@ fn connect_hid(
     }
 }
 
-type ClipboardRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Phase,
-        &'static OperationState,
-        &'static AttemptAxe,
-        &'static AttemptDevice,
-        Option<&'static SimulatorClipboard>,
-    ),
-    Attaching,
->;
-
 fn connect_clipboard(
-    requests: ClipboardRequests,
+    requests: Query<
+        (
+            Entity,
+            &Phase,
+            &OperationState,
+            &AttemptAxe,
+            &AttemptDevice,
+            Option<&SimulatorClipboard>,
+        ),
+        Attaching,
+    >,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -252,22 +244,18 @@ fn connect_clipboard(
     }
 }
 
-type KeyboardRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Phase,
-        &'static OperationState,
-        &'static AttemptAxe,
-        &'static AttemptDevice,
-        Option<&'static SimulatorKeyboard>,
-    ),
-    Attaching,
->;
-
 fn connect_keyboard(
-    requests: KeyboardRequests,
+    requests: Query<
+        (
+            Entity,
+            &Phase,
+            &OperationState,
+            &AttemptAxe,
+            &AttemptDevice,
+            Option<&SimulatorKeyboard>,
+        ),
+        Attaching,
+    >,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -295,22 +283,22 @@ fn connect_keyboard(
     }
 }
 
-type StreamRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Phase,
-        &'static OperationState,
-        &'static AttemptAxe,
-        &'static AttemptDevice,
-        &'static Pixels,
-        Option<&'static StreamServer>,
-    ),
-    Attaching,
->;
-
-fn start_stream(requests: StreamRequests, wake: Option<Res<JobWake>>, mut commands: Commands) {
+fn start_stream(
+    requests: Query<
+        (
+            Entity,
+            &Phase,
+            &OperationState,
+            &AttemptAxe,
+            &AttemptDevice,
+            &Pixels,
+            Option<&StreamServer>,
+        ),
+        Attaching,
+    >,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
     for (entity, phase, state, axe, device, pixels, result) in &requests {
         if *phase != Phase::Stream
             || !matches!(state, OperationState::Pending | OperationState::Running)
@@ -336,29 +324,25 @@ fn start_stream(requests: StreamRequests, wake: Option<Res<JobWake>>, mut comman
     }
 }
 
-type Finished<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Phase,
-        &'static AttachedRoute,
-        &'static OperationState,
-        &'static OperationTarget,
-        &'static AttemptAxe,
-        &'static AttemptDevice,
-        &'static Points,
-        &'static Pixels,
-        &'static HidBroker,
-        &'static SimulatorClipboard,
-        &'static SimulatorKeyboard,
-        &'static StreamServer,
-    ),
-    Attaching,
->;
-
 fn finish(
-    requests: Finished,
+    requests: Query<
+        (
+            Entity,
+            &Phase,
+            &AttachedRoute,
+            &OperationState,
+            &OperationTarget,
+            &AttemptAxe,
+            &AttemptDevice,
+            &Points,
+            &Pixels,
+            &HidBroker,
+            &SimulatorClipboard,
+            &SimulatorKeyboard,
+            &StreamServer,
+        ),
+        Attaching,
+    >,
     views: Query<(&PageMetadata, &EntityTarget<Attempt>), With<PageReady>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,

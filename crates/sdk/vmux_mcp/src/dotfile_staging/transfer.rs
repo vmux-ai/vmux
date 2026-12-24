@@ -56,21 +56,17 @@ fn create_staging(
     }
 }
 
-type CreatingStagingWork<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static TemporaryTransfer,
-        Option<&'static CreateTemporaryOutcome>,
-        Option<&'static BlockingTaskFailed<CreateTemporaryOutcome>>,
-        Has<CreateTemporary>,
-    ),
-    With<CreatingStaging>,
->;
-
 fn staging_created(
-    work: CreatingStagingWork<'_, '_>,
+    work: Query<
+        (
+            Entity,
+            &TemporaryTransfer,
+            Option<&CreateTemporaryOutcome>,
+            Option<&BlockingTaskFailed<CreateTemporaryOutcome>>,
+            Has<CreateTemporary>,
+        ),
+        With<CreatingStaging>,
+    >,
     captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
     mut commands: Commands,
 ) {
@@ -193,25 +189,24 @@ fn copy(
     }
 }
 
-type CreatedDirectoryEntries<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        Option<&'static CreateDirectoryOutcome>,
-        Option<&'static BlockingTaskFailed<CreateDirectoryOutcome>>,
-    ),
-    (
-        With<CreatingDirectory>,
-        Or<(
-            With<CreateDirectoryOutcome>,
-            With<BlockingTaskFailed<CreateDirectoryOutcome>>,
-        )>,
-    ),
->;
-
-fn directories_created(entries: CreatedDirectoryEntries<'_, '_>, mut commands: Commands) {
+fn directories_created(
+    entries: Query<
+        (
+            Entity,
+            &ChildOf,
+            Option<&CreateDirectoryOutcome>,
+            Option<&BlockingTaskFailed<CreateDirectoryOutcome>>,
+        ),
+        (
+            With<CreatingDirectory>,
+            Or<(
+                With<CreateDirectoryOutcome>,
+                With<BlockingTaskFailed<CreateDirectoryOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, owner, outcome, failed) in &entries {
         commands.entity(entity).remove::<(
             CreatingDirectory,
@@ -237,25 +232,24 @@ fn directories_created(entries: CreatedDirectoryEntries<'_, '_>, mut commands: C
     }
 }
 
-type CopiedFileEntries<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        Option<&'static CopyFileOutcome>,
-        Option<&'static BlockingTaskFailed<CopyFileOutcome>>,
-    ),
-    (
-        With<Copying>,
-        Or<(
-            With<CopyFileOutcome>,
-            With<BlockingTaskFailed<CopyFileOutcome>>,
-        )>,
-    ),
->;
-
-fn files_copied(entries: CopiedFileEntries<'_, '_>, mut commands: Commands) {
+fn files_copied(
+    entries: Query<
+        (
+            Entity,
+            &ChildOf,
+            Option<&CopyFileOutcome>,
+            Option<&BlockingTaskFailed<CopyFileOutcome>>,
+        ),
+        (
+            With<Copying>,
+            Or<(
+                With<CopyFileOutcome>,
+                With<BlockingTaskFailed<CopyFileOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, owner, outcome, failed) in &entries {
         commands.entity(entity).remove::<(
             Copying,

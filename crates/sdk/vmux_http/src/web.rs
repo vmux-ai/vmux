@@ -451,21 +451,9 @@ fn bind_server(config: Res<WebConfig>, mut commands: Commands) {
     commands.spawn((HttpServer::bind(config.addr), WebServer));
 }
 
-type PendingRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static HttpRequest,
-        &'static HttpResponder,
-    ),
-    Without<Dispatched>,
->;
-
 fn dispatch(
     servers: Query<(), With<WebServer>>,
-    requests: PendingRequests,
+    requests: Query<(Entity, &ChildOf, &HttpRequest, &HttpResponder), Without<Dispatched>>,
     mut commands: Commands,
 ) {
     for (entity, child_of, request, responder) in &requests {

@@ -103,27 +103,26 @@ fn cancel(
     }
 }
 
-type PreparedActivationActivations<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Request,
-        &'static Staging,
-        Option<&'static EnsurePackagesOutcome>,
-        Option<&'static BlockingTaskFailed<EnsurePackagesOutcome>>,
-        Has<ActivationCanceled>,
-    ),
-    (
-        With<PreparingActivation>,
-        Or<(
-            With<EnsurePackagesOutcome>,
-            With<BlockingTaskFailed<EnsurePackagesOutcome>>,
-        )>,
-    ),
->;
-
-fn prepared(activations: PreparedActivationActivations<'_, '_>, mut commands: Commands) {
+fn prepared(
+    activations: Query<
+        (
+            Entity,
+            &Request,
+            &Staging,
+            Option<&EnsurePackagesOutcome>,
+            Option<&BlockingTaskFailed<EnsurePackagesOutcome>>,
+            Has<ActivationCanceled>,
+        ),
+        (
+            With<PreparingActivation>,
+            Or<(
+                With<EnsurePackagesOutcome>,
+                With<BlockingTaskFailed<EnsurePackagesOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, activation, staging, outcome, failed, canceled) in &activations {
         commands.entity(entity).remove::<(
             PreparingActivation,
@@ -161,24 +160,23 @@ fn prepared(activations: PreparedActivationActivations<'_, '_>, mut commands: Co
     }
 }
 
-type BackedUpActivations<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Request,
-        &'static Staging,
-        Option<&'static BackupOutcome>,
-        Option<&'static BlockingTaskFailed<BackupOutcome>>,
-        Has<ActivationCanceled>,
-    ),
-    (
-        With<BackingUp>,
-        Or<(With<BackupOutcome>, With<BlockingTaskFailed<BackupOutcome>>)>,
-    ),
->;
-
-fn backed_up(activations: BackedUpActivations<'_, '_>, mut commands: Commands) {
+fn backed_up(
+    activations: Query<
+        (
+            Entity,
+            &Request,
+            &Staging,
+            Option<&BackupOutcome>,
+            Option<&BlockingTaskFailed<BackupOutcome>>,
+            Has<ActivationCanceled>,
+        ),
+        (
+            With<BackingUp>,
+            Or<(With<BackupOutcome>, With<BlockingTaskFailed<BackupOutcome>>)>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, activation, staging, outcome, failed, canceled) in &activations {
         commands
             .entity(entity)
@@ -227,27 +225,26 @@ fn backed_up(activations: BackedUpActivations<'_, '_>, mut commands: Commands) {
     }
 }
 
-type CommittedActivations<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Request,
-        &'static Staging,
-        &'static BackupMoved,
-        Option<&'static ActivateOutcome>,
-        Option<&'static BlockingTaskFailed<ActivateOutcome>>,
-    ),
-    (
-        With<CommittingActivation>,
-        Or<(
-            With<ActivateOutcome>,
-            With<BlockingTaskFailed<ActivateOutcome>>,
-        )>,
-    ),
->;
-
-fn committed(activations: CommittedActivations<'_, '_>, mut commands: Commands) {
+fn committed(
+    activations: Query<
+        (
+            Entity,
+            &Request,
+            &Staging,
+            &BackupMoved,
+            Option<&ActivateOutcome>,
+            Option<&BlockingTaskFailed<ActivateOutcome>>,
+        ),
+        (
+            With<CommittingActivation>,
+            Or<(
+                With<ActivateOutcome>,
+                With<BlockingTaskFailed<ActivateOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, activation, staging, backup, outcome, failed) in &activations {
         commands.entity(entity).remove::<(
             CommittingActivation,
@@ -279,25 +276,24 @@ fn committed(activations: CommittedActivations<'_, '_>, mut commands: Commands) 
     }
 }
 
-type RestoredActivations<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ActivationError,
-        Option<&'static RestoreOutcome>,
-        Option<&'static BlockingTaskFailed<RestoreOutcome>>,
-    ),
-    (
-        With<RestoringActivation>,
-        Or<(
-            With<RestoreOutcome>,
-            With<BlockingTaskFailed<RestoreOutcome>>,
-        )>,
-    ),
->;
-
-fn restored(activations: RestoredActivations<'_, '_>, mut commands: Commands) {
+fn restored(
+    activations: Query<
+        (
+            Entity,
+            &ActivationError,
+            Option<&RestoreOutcome>,
+            Option<&BlockingTaskFailed<RestoreOutcome>>,
+        ),
+        (
+            With<RestoringActivation>,
+            Or<(
+                With<RestoreOutcome>,
+                With<BlockingTaskFailed<RestoreOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, original, outcome, failed) in &activations {
         commands.entity(entity).remove::<(
             RestoringActivation,
@@ -359,9 +355,10 @@ fn orphan(
     }
 }
 
-type WakeReady<'w, 's> = Query<'w, 's, Entity, Or<(Added<Completed>, Added<RestoreFailed>)>>;
-
-fn wake(ready: WakeReady<'_, '_>, wake: Option<Res<vmux_ecs::JobWake>>) {
+fn wake(
+    ready: Query<Entity, Or<(Added<Completed>, Added<RestoreFailed>)>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
+) {
     if !ready.is_empty()
         && let Some(wake) = wake
     {

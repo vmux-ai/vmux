@@ -24,16 +24,11 @@ impl Plugin for IoPlugin {
     }
 }
 
-pub(crate) type BlockingResult<'w, 's, O> = Query<
-    'w,
-    's,
-    (Option<&'static O>, Option<&'static BlockingTaskFailed<O>>),
-    Or<(With<O>, With<BlockingTaskFailed<O>>)>,
->;
+pub(crate) type BlockingResultData<O> =
+    (Option<&'static O>, Option<&'static BlockingTaskFailed<O>>);
 
-pub(super) type PendingIo<'w, 's, In, Out> = Query<
-    'w,
-    's,
-    (Entity, &'static In, &'static OperationState),
-    (With<Operation>, Without<BlockingTaskRunning<Out>>),
->;
+pub(crate) type BlockingResultFilter<O> = Or<(With<O>, With<BlockingTaskFailed<O>>)>;
+
+pub(super) type PendingIoData<In> = (Entity, &'static In, &'static OperationState);
+
+pub(super) type PendingIoFilter<Out> = (With<Operation>, Without<BlockingTaskRunning<Out>>);

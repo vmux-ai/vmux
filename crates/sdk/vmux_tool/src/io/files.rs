@@ -12,7 +12,7 @@ use vmux_ecs::{JobWake, OperationPolicy, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, JobSet, Lane};
 
 use super::links::{PathChanged, PathReceipt, PathReceiptOps};
-use super::{CleanupIo, PendingIo};
+use super::{CleanupIoData, CleanupIoFilter, PendingIoData, PendingIoFilter};
 use crate::platform::{Host, ToolPlatform};
 
 pub(super) struct FilesIoPlugin;
@@ -54,7 +54,10 @@ fn wake_request(world: DeferredWorld, _context: HookContext) {
     }
 }
 
-fn cleanup_request<In: Component>(requests: CleanupIo<'_, '_, In>, mut commands: Commands) {
+fn cleanup_request<In: Component>(
+    requests: Query<CleanupIoData, CleanupIoFilter<In>>,
+    mut commands: Commands,
+) {
     for (entity, state) in &requests {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(entity).try_remove::<In>();
@@ -72,7 +75,7 @@ pub struct ObservePath {
 pub struct ObservePathOutcome(pub Result<PathFacts, String>);
 
 fn submit_observe_path(
-    pending: PendingIo<ObservePath, ObservePathOutcome>,
+    pending: Query<PendingIoData<ObservePath>, PendingIoFilter<ObservePathOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -183,7 +186,7 @@ pub struct MovePath {
 pub struct MovePathOutcome(pub Result<PathChanged, String>);
 
 fn submit_move_path(
-    pending: PendingIo<MovePath, MovePathOutcome>,
+    pending: Query<PendingIoData<MovePath>, PendingIoFilter<MovePathOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -244,7 +247,7 @@ pub struct CopyFile {
 pub struct CopyFileOutcome(pub Result<BytesCopied, String>);
 
 fn submit_copy(
-    pending: PendingIo<CopyFile, CopyFileOutcome>,
+    pending: Query<PendingIoData<CopyFile>, PendingIoFilter<CopyFileOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -359,7 +362,7 @@ pub struct CreateDirectory {
 pub struct CreateDirectoryOutcome(pub Result<DirectoryCreated, String>);
 
 fn submit_create_directory(
-    pending: PendingIo<CreateDirectory, CreateDirectoryOutcome>,
+    pending: Query<PendingIoData<CreateDirectory>, PendingIoFilter<CreateDirectoryOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

@@ -92,15 +92,14 @@ impl From<PendingLoadSnapshotFile> for LoadSnapshotFileOutcome {
     }
 }
 
-type PendingJob<'w, 's, In, Out> = Query<
-    'w,
-    's,
-    (Entity, &'static In, &'static OperationState),
-    (With<Operation>, Without<BlockingTaskRunning<Out>>),
->;
-
 fn submit_discovery(
-    pending: PendingJob<PendingSocketDiscovery, SocketDiscoveryOutcome>,
+    pending: Query<
+        (Entity, &PendingSocketDiscovery, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<SocketDiscoveryOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -154,7 +153,13 @@ fn submit_discovery(
 }
 
 fn submit_query(
-    pending: PendingJob<PendingSocketQuery, SocketQueryOutcome>,
+    pending: Query<
+        (Entity, &PendingSocketQuery, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<SocketQueryOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -212,7 +217,13 @@ fn submit_query(
 }
 
 fn submit_load_snapshot_file(
-    pending: PendingJob<PendingLoadSnapshotFile, LoadSnapshotFileOutcome>,
+    pending: Query<
+        (Entity, &PendingLoadSnapshotFile, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<LoadSnapshotFileOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

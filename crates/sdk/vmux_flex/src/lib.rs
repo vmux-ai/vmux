@@ -66,18 +66,6 @@ pub enum LayoutSystems {
     PostLayout,
 }
 
-type NodeQuery<'w, 's> = Query<'w, 's, (Ref<'static, Node>, Option<Ref<'static, ChildOf>>)>;
-type RootQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static FlexViewport>,
-        Option<&'static ChildOf>,
-    ),
-    With<Node>,
->;
-
 #[derive(SystemParam)]
 struct Viewports<'w, 's> {
     contexts: Query<'w, 's, &'static LayoutContext>,
@@ -174,8 +162,17 @@ impl Viewports<'_, '_> {
 
 #[derive(SystemParam)]
 struct NodeSync<'w, 's> {
-    nodes: NodeQuery<'w, 's>,
-    roots: RootQuery<'w, 's>,
+    nodes: Query<'w, 's, (Ref<'static, Node>, Option<Ref<'static, ChildOf>>)>,
+    roots: Query<
+        'w,
+        's,
+        (
+            Entity,
+            Option<&'static FlexViewport>,
+            Option<&'static ChildOf>,
+        ),
+        With<Node>,
+    >,
 }
 
 impl NodeSync<'_, '_> {

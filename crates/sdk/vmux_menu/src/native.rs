@@ -142,7 +142,8 @@ struct BarMenuTree<'w, 's> {
     separators: Query<'w, 's, (), With<Separator>>,
     predefined: Query<'w, 's, (&'static Predefined, Option<&'static About>)>,
     parents: Query<'w, 's, &'static ChildOf>,
-    changed_children: ChangedTreeChildren<'w, 's>,
+    changed_children:
+        Query<'w, 's, Entity, (Or<(With<MenuBar>, With<Submenu>)>, Changed<Children>)>,
 }
 
 impl BarMenuTree<'_, '_> {
@@ -329,27 +330,18 @@ impl ContextMenuTree<'_, '_> {
     }
 }
 
-type ChangedTreeChildren<'w, 's> =
-    Query<'w, 's, Entity, (Or<(With<MenuBar>, With<Submenu>)>, Changed<Children>)>;
-
-type MenuBarQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static Children>,
-        Option<Ref<'static, NativeMenuWindow>>,
-        Ref<'static, MenuBar>,
-    ),
->;
-
 fn install_handler(mut state: NativeMenuState) {
     state.ensure_handler();
 }
 
 fn sync_bar(
     mut state: NativeMenuState,
-    bars: MenuBarQuery,
+    bars: Query<(
+        Entity,
+        Option<&Children>,
+        Option<Ref<NativeMenuWindow>>,
+        Ref<MenuBar>,
+    )>,
     mut removed_children: RemovedComponents<Children>,
     mut tree: BarMenuTree,
 ) {

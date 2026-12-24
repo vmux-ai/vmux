@@ -138,30 +138,26 @@ fn on_remove(trigger: On<Remove<HostedPage>>, mut catalog: NonSendMut<crate::Pag
     catalog.remove_hosted(trigger.event_target());
 }
 
-type UnmountedPages<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static HostedPage,
-        Option<&'static ChildOf>,
-        Option<&'static ComputedNode>,
-        Option<&'static PageStylesheet>,
-        Option<&'static FilePath>,
-        &'static PageAppearance,
-        &'static mut UiIpcGeneration,
-        &'static mut UiIpcNavigationRevision,
-        &'static mut UiIpcEpoch,
-        &'static mut PageBounds,
-        &'static mut PageLifecycle,
-        Has<PageRoot>,
-        Has<UiIpcBlocked>,
-    ),
-    Without<UiIpcReady>,
->;
-
 fn mount(
-    mut pages: UnmountedPages,
+    mut pages: Query<
+        (
+            Entity,
+            &HostedPage,
+            Option<&ChildOf>,
+            Option<&ComputedNode>,
+            Option<&PageStylesheet>,
+            Option<&FilePath>,
+            &PageAppearance,
+            &mut UiIpcGeneration,
+            &mut UiIpcNavigationRevision,
+            &mut UiIpcEpoch,
+            &mut PageBounds,
+            &mut PageLifecycle,
+            Has<PageRoot>,
+            Has<UiIpcBlocked>,
+        ),
+        Without<UiIpcReady>,
+    >,
     windows: TargetWindows,
     mode: Res<BackendMode>,
     #[cfg(native_host)] catalog: NonSend<crate::PageCatalog>,
@@ -308,21 +304,17 @@ fn unmount_retired(
 #[cfg(not(native_host))]
 fn unmount_retired(_mode: Res<BackendMode>) {}
 
-type BoundsQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static ChildOf>,
-        Option<&'static ComputedNode>,
-        Has<PageRoot>,
-        &'static mut PageBounds,
-    ),
-    (With<HostedPage>, With<UiIpcReady>),
->;
-
 fn sync_bounds(
-    mut pages: BoundsQuery,
+    mut pages: Query<
+        (
+            Entity,
+            Option<&ChildOf>,
+            Option<&ComputedNode>,
+            Has<PageRoot>,
+            &mut PageBounds,
+        ),
+        (With<HostedPage>, With<UiIpcReady>),
+    >,
     windows: TargetWindows,
     mode: Res<BackendMode>,
     #[cfg(native_host)] mut native_pages: native::NativePages,
@@ -353,26 +345,13 @@ fn sync_bounds(
 }
 
 #[cfg(native_host)]
-type ChangedAppearanceQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static PageAppearance,
-        &'static mut crate::PageSurfaceAppearance,
-    ),
-    (With<HostedPage>, With<UiIpcReady>, Changed<PageAppearance>),
->;
-
-#[cfg(not(native_host))]
-type ChangedAppearanceQuery<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static PageAppearance),
-    (With<HostedPage>, With<UiIpcReady>, Changed<PageAppearance>),
->;
-
-#[cfg(native_host)]
-fn sync_appearance(mut pages: ChangedAppearanceQuery, mode: Res<BackendMode>) {
+fn sync_appearance(
+    mut pages: Query<
+        (&PageAppearance, &mut crate::PageSurfaceAppearance),
+        (With<HostedPage>, With<UiIpcReady>, Changed<PageAppearance>),
+    >,
+    mode: Res<BackendMode>,
+) {
     if !mode.0 {
         return;
     }
@@ -385,7 +364,13 @@ fn sync_appearance(mut pages: ChangedAppearanceQuery, mode: Res<BackendMode>) {
 }
 
 #[cfg(not(native_host))]
-fn sync_appearance(pages: ChangedAppearanceQuery, mode: Res<BackendMode>) {
+fn sync_appearance(
+    pages: Query<
+        (Entity, &PageAppearance),
+        (With<HostedPage>, With<UiIpcReady>, Changed<PageAppearance>),
+    >,
+    mode: Res<BackendMode>,
+) {
     for (entity, appearance) in &pages {
         let _ = (entity, appearance, &mode);
     }

@@ -8,7 +8,7 @@ use bevy_ecs::world::DeferredWorld;
 use vmux_ecs::{JobWake, Operation, OperationAdmitted, OperationPolicy, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
 
-use super::{CleanupJob, PendingJob};
+use super::{CleanupJobData, CleanupJobFilter, PendingJobData, PendingJobFilter};
 
 #[derive(Resource)]
 struct RegisteredTemporaryIo;
@@ -47,7 +47,10 @@ fn wake_request(world: DeferredWorld, _context: HookContext) {
     }
 }
 
-fn cleanup_request<In: Component>(requests: CleanupJob<'_, '_, In>, mut commands: Commands) {
+fn cleanup_request<In: Component>(
+    requests: Query<CleanupJobData, CleanupJobFilter<In>>,
+    mut commands: Commands,
+) {
     for (entity, state) in &requests {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(entity).try_remove::<In>();
@@ -64,25 +67,21 @@ pub struct CreateTemporary {
 #[derive(Component)]
 pub struct CreateTemporaryOutcome(pub Result<(), String>);
 
-type PendingCreate<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CreateTemporary,
-        &'static TemporaryTransfer,
-        &'static OperationState,
-        Option<&'static OperationPolicy>,
-        Has<OperationAdmitted>,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<CreateTemporaryOutcome>>,
-    ),
->;
-
 fn submit_create(
-    pending: PendingCreate<'_, '_>,
+    pending: Query<
+        (
+            Entity,
+            &CreateTemporary,
+            &TemporaryTransfer,
+            &OperationState,
+            Option<&OperationPolicy>,
+            Has<OperationAdmitted>,
+        ),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<CreateTemporaryOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -186,7 +185,7 @@ pub struct CloseTemporary {
 pub struct CloseTemporaryOutcome(pub Result<(), String>);
 
 fn submit_close(
-    pending: PendingJob<CloseTemporary, CloseTemporaryOutcome>,
+    pending: Query<PendingJobData<CloseTemporary>, PendingJobFilter<CloseTemporaryOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

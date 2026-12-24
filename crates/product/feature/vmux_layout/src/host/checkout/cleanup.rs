@@ -3,8 +3,9 @@ use std::sync::Arc;
 use bevy::prelude::*;
 
 use super::{
-    BlockingResult, CleanupFinished, CleanupHold, Effects, Job, KeepCheckout, LeaseCheckout, Phase,
-    Progress, RepositoryGuard, RepositoryIdentity, RetainedReason, io, lease,
+    BlockingResultData, BlockingResultFilter, CleanupFinished, CleanupHold, Effects, Job,
+    KeepCheckout, LeaseCheckout, Phase, Progress, RepositoryGuard, RepositoryIdentity,
+    RetainedReason, io, lease,
 };
 
 mod finalize;
@@ -75,7 +76,10 @@ fn lock(
         Has<CleanupHold>,
     )>,
     leases: lease::Leases,
-    completed: BlockingResult<io::AcquireOutcome>,
+    completed: Query<
+        BlockingResultData<io::AcquireOutcome>,
+        BlockingResultFilter<io::AcquireOutcome>,
+    >,
     durable: Query<(), With<lease::Durable>>,
     mut effects: Effects,
 ) {

@@ -28,21 +28,15 @@ impl From<&Window> for LayoutContext {
     }
 }
 
-type Windows<'w, 's> = Query<
-    'w,
-    's,
-    (
+fn sync(
+    windows: Query<(
         Entity,
-        &'static Window,
-        Option<&'static LayoutContext>,
+        &Window,
+        Option<&LayoutContext>,
         Has<PrimaryWindow>,
         Has<PrimaryViewport>,
         Has<Bound>,
-    ),
->;
-
-fn sync(
-    windows: Windows,
+    )>,
     bound: Query<(), With<Bound>>,
     mut removed: RemovedComponents<Window>,
     mut commands: Commands,

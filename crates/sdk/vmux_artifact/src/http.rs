@@ -12,7 +12,7 @@ use vmux_http::{HeaderName, HeaderValue};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, JobSet, Lane};
 use zeroize::Zeroizing;
 
-use crate::storage::{CleanupJob, PendingJob};
+use crate::storage::{CleanupJobData, CleanupJobFilter, PendingJobData, PendingJobFilter};
 
 #[cfg(test)]
 mod tests;
@@ -53,7 +53,10 @@ fn wake_request(world: DeferredWorld, _context: HookContext) {
     }
 }
 
-fn cleanup_request<In: Component>(requests: CleanupJob<'_, '_, In>, mut commands: Commands) {
+fn cleanup_request<In: Component>(
+    requests: Query<CleanupJobData, CleanupJobFilter<In>>,
+    mut commands: Commands,
+) {
     for (entity, state) in &requests {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(entity).try_remove::<In>();
@@ -204,7 +207,7 @@ impl TryFrom<&Get> for HttpClientRequest {
 }
 
 fn submit_get(
-    pending: PendingJob<Get, GetOutcome>,
+    pending: Query<PendingJobData<Get>, PendingJobFilter<GetOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -297,7 +300,7 @@ impl TryFrom<&LoopbackGet> for url::Url {
 }
 
 fn submit_loopback_get(
-    pending: PendingJob<LoopbackGet, LoopbackGetOutcome>,
+    pending: Query<PendingJobData<LoopbackGet>, PendingJobFilter<LoopbackGetOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

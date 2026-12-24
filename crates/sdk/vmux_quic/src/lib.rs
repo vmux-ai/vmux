@@ -11,8 +11,8 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 pub use bytes::Bytes;
 use peer::{
-    HandshakeOutcome, IncomingAttempt, PeerClosed, PeerLifecyclePlugin, PeerSlots, PeerStreams,
-    PendingHandshake, ServerRuntime,
+    HandshakeOutcome, IncomingAttempt, PeerClosed, PeerLifecyclePlugin, PeerSlotFilter,
+    PeerStreams, PendingHandshake, ServerRuntime,
 };
 pub use peer::{QuicFrameReceived, QuicPeer, QuicPeerConnected, QuicPeerDisconnected, QuicPeerIo};
 use quinn::crypto::rustls::HandshakeData;
@@ -209,19 +209,11 @@ fn clear_server_state(mut world: DeferredWorld, context: HookContext) {
     )>();
 }
 
-type PendingServers<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut QuicServer,
-        Option<&'static RateLimiter<IpAddr>>,
-    ),
-    (Without<ServerRuntime>, Without<QuicServerError>),
->;
-
 fn start_servers(
-    mut pending: PendingServers,
+    mut pending: Query<
+        (Entity, &mut QuicServer, Option<&RateLimiter<IpAddr>>),
+        (Without<ServerRuntime>, Without<QuicServerError>),
+    >,
     default_runtime: Option<Res<QuicRuntime>>,
     shared_runtime: Option<Res<TokioRuntime>>,
     incoming_tx: Res<MessageSender<IncomingAttempt>>,
@@ -315,7 +307,7 @@ fn start_servers(
 fn accept_incoming(
     mut attempts: MessageMutator<IncomingAttempt>,
     servers: Query<&ServerRuntime>,
-    slots: PeerSlots,
+    slots: Query<&ChildOf, PeerSlotFilter>,
     mut rate_limiters: RateLimiters<IpAddr>,
     handshake_tx: Res<MessageSender<HandshakeOutcome>>,
     shutdown: Option<Res<ShutdownState>>,

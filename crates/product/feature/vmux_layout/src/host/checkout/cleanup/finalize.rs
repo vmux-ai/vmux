@@ -89,7 +89,10 @@ fn references(
 fn reference_results(
     operations: Query<(Entity, &LeaseCheckout, &Progress, &Job)>,
     directories: Query<&lease::DirectoryGuard>,
-    completed: io::BlockingResult<io::ReferencesOutcome>,
+    completed: Query<
+        io::BlockingResultData<io::ReferencesOutcome>,
+        io::BlockingResultFilter<io::ReferencesOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, checkout, progress, job) in &operations {
@@ -224,7 +227,10 @@ fn remove(
         &Progress,
         Option<&Job>,
     )>,
-    completed: io::BlockingResult<io::RunCommandOutcome>,
+    completed: Query<
+        io::BlockingResultData<io::RunCommandOutcome>,
+        io::BlockingResultFilter<io::RunCommandOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, repository, guard, destination, progress, job) in &operations {
@@ -280,7 +286,10 @@ fn branch(
         Option<&JournalPath>,
     )>,
     branches: Query<(), With<lease::DeleteBranch>>,
-    completed: io::BlockingResult<io::RunCommandOutcome>,
+    completed: Query<
+        io::BlockingResultData<io::RunCommandOutcome>,
+        io::BlockingResultFilter<io::RunCommandOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, repository, guard, branch, checkout, progress, job, journal) in &operations {

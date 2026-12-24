@@ -413,21 +413,15 @@ fn is_copy_mode(
     }
 }
 
-type SelectionTextQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static ProcessId,
-        &'static ProcessSize,
-        &'static ProcessSelection,
-        &'static ProcessCopyMode,
-        &'static mut ProcessEmulator,
-    ),
->;
-
 fn selection_text(
     mut requests: Single<&mut RuntimeInbox<runtime::SelectionTextRequest>>,
-    mut processes: SelectionTextQuery,
+    mut processes: Query<(
+        &ProcessId,
+        &ProcessSize,
+        &ProcessSelection,
+        &ProcessCopyMode,
+        &mut ProcessEmulator,
+    )>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
         let result = processes

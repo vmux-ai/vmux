@@ -2,7 +2,8 @@ use bevy::prelude::*;
 use vmux_ecs::{Cwd, OperationError, OperationState, OperationTarget, OperationTargetRevision};
 
 use crate::host::checkout::{
-    BlockingResult, CanonicalizeOutcome, IdentifyOutcome, InspectOutcome, RunCommandOutcome,
+    BlockingResultData, BlockingResultFilter, CanonicalizeOutcome, IdentifyOutcome, InspectOutcome,
+    RunCommandOutcome,
 };
 use crate::tab::TabWorktree;
 use crate::worktree::{
@@ -279,10 +280,13 @@ fn cancel_drained(
         Option<&ResolutionWork>,
         Option<&CheckoutWork>,
     )>,
-    canonical: BlockingResult<CanonicalizeOutcome>,
-    inspect: BlockingResult<InspectOutcome>,
-    identity: BlockingResult<IdentifyOutcome>,
-    git: BlockingResult<RunCommandOutcome>,
+    canonical: Query<
+        BlockingResultData<CanonicalizeOutcome>,
+        BlockingResultFilter<CanonicalizeOutcome>,
+    >,
+    inspect: Query<BlockingResultData<InspectOutcome>, BlockingResultFilter<InspectOutcome>>,
+    identity: Query<BlockingResultData<IdentifyOutcome>, BlockingResultFilter<IdentifyOutcome>>,
+    git: Query<BlockingResultData<RunCommandOutcome>, BlockingResultFilter<RunCommandOutcome>>,
     states: Query<&OperationState>,
     pending: Query<&PendingWorkspaceSelection>,
     mut commands: Commands,

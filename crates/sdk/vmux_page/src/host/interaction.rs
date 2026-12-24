@@ -26,22 +26,18 @@ impl Plugin for PageHostInteractionPlugin {
     }
 }
 
-type DeliverablePagesQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static UiIpcGeneration,
-        &'static UiIpcNavigationRevision,
-        &'static UiIpcEpoch,
-        &'static PageMetadata,
-        &'static mut PageLifecycle,
-    ),
-    (With<HostedPage>, With<UiIpcReady>),
->;
-
 fn deliver(
     trigger: On<UiEmitEvent>,
-    mut pages: DeliverablePagesQuery,
+    mut pages: Query<
+        (
+            &UiIpcGeneration,
+            &UiIpcNavigationRevision,
+            &UiIpcEpoch,
+            &PageMetadata,
+            &mut PageLifecycle,
+        ),
+        (With<HostedPage>, With<UiIpcReady>),
+    >,
     blocked: Query<(), With<UiIpcBlocked>>,
     permissions: Query<&UiEventPermissions>,
     mode: Res<BackendMode>,

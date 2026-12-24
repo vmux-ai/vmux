@@ -113,29 +113,25 @@ fn observe(
     }
 }
 
-type ReadSources<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Source,
-        &'static ChildOf,
-        &'static OperationState,
-        Option<&'static ReadFileOutcome>,
-        Option<&'static BlockingTaskFailed<ReadFileOutcome>>,
-        Has<GlobalConfigFile>,
-    ),
-    (
-        Without<SourceDone>,
-        Or<(
-            With<ReadFileOutcome>,
-            With<BlockingTaskFailed<ReadFileOutcome>>,
-        )>,
-    ),
->;
-
 fn read(
-    sources: ReadSources<'_, '_>,
+    sources: Query<
+        (
+            Entity,
+            &Source,
+            &ChildOf,
+            &OperationState,
+            Option<&ReadFileOutcome>,
+            Option<&BlockingTaskFailed<ReadFileOutcome>>,
+            Has<GlobalConfigFile>,
+        ),
+        (
+            Without<SourceDone>,
+            Or<(
+                With<ReadFileOutcome>,
+                With<BlockingTaskFailed<ReadFileOutcome>>,
+            )>,
+        ),
+    >,
     mut diagnostics: Query<&mut Diagnostics>,
     mut commands: Commands,
 ) {

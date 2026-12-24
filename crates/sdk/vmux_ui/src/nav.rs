@@ -338,13 +338,10 @@ fn pop_to_root<R: Route>(
     }
 }
 
-type PresentedModals<'w, 's, R> =
-    Query<'w, 's, (&'static ChildOf, &'static NavDepth), (With<PresentedModal>, With<Shows<R>>)>;
-
 fn present_route<R: Route>(
     mut requests: MessageReader<PresentRoute<R>>,
     hosts: Query<Entity, With<NavigationSnapshot<R>>>,
-    modals: PresentedModals<R>,
+    modals: Query<(&ChildOf, &NavDepth), (With<PresentedModal>, With<Shows<R>>)>,
     mut commands: Commands,
 ) {
     let mut max_depths = HashMap::<Entity, usize>::new();

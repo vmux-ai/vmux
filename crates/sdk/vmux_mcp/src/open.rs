@@ -122,21 +122,15 @@ fn cancel(
     }
 }
 
-type OpenWork<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Work,
-        &'static OperationState,
-        Option<&'static CreateEmptyFileOutcome>,
-        Option<&'static BlockingTaskFailed<CreateEmptyFileOutcome>>,
-        Has<CreateEmptyFile>,
-    ),
->;
-
 fn finish(
-    work: OpenWork<'_, '_>,
+    work: Query<(
+        Entity,
+        &Work,
+        &OperationState,
+        Option<&CreateEmptyFileOutcome>,
+        Option<&BlockingTaskFailed<CreateEmptyFileOutcome>>,
+        Has<CreateEmptyFile>,
+    )>,
     captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
     pages: Query<(&State, &PageMetadata)>,
     stores: Query<&ToolStore, With<Registry>>,
@@ -183,24 +177,20 @@ struct CreateEmptyFile {
 #[derive(Component)]
 struct CreateEmptyFileOutcome(Result<PathChanged, String>);
 
-type PendingCreateEmptyFile<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CreateEmptyFile,
-        &'static OperationState,
-        Option<&'static OperationPolicy>,
-        Has<vmux_ecs::OperationAdmitted>,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<CreateEmptyFileOutcome>>,
-    ),
->;
-
 fn submit_create_empty_file(
-    pending: PendingCreateEmptyFile<'_, '_>,
+    pending: Query<
+        (
+            Entity,
+            &CreateEmptyFile,
+            &OperationState,
+            Option<&OperationPolicy>,
+            Has<vmux_ecs::OperationAdmitted>,
+        ),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<CreateEmptyFileOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

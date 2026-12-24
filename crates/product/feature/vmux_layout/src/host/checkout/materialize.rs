@@ -4,11 +4,11 @@ use bevy::prelude::*;
 use vmux_git::worktree::WorktreeCommand;
 
 use super::{
-    AbortRequested, BaseRef, BlockingResult, BranchCreated, CleanupFinished, CreationRevision,
-    Destination, Effects, Failure, Generated, IdentityObserved, Inspect, InspectOutcome, Job,
-    JournalPath, JournalWritten, LeaseCheckout, MaterializeSet, MutationAttempted, MutationMade,
-    Phase, Progress, RepositoryGuard, RepositoryIdentity, RequestedBranch, RunCommand,
-    RunCommandOutcome, StorageDirectory, io, lease,
+    AbortRequested, BaseRef, BlockingResultData, BlockingResultFilter, BranchCreated,
+    CleanupFinished, CreationRevision, Destination, Effects, Failure, Generated, IdentityObserved,
+    Inspect, InspectOutcome, Job, JournalPath, JournalWritten, LeaseCheckout, MaterializeSet,
+    MutationAttempted, MutationMade, Phase, Progress, RepositoryGuard, RepositoryIdentity,
+    RequestedBranch, RunCommand, RunCommandOutcome, StorageDirectory, io, lease,
 };
 
 pub(super) struct MaterializePlugin;
@@ -40,7 +40,7 @@ fn observe_identity(
         &Progress,
         Option<&Job>,
     )>,
-    completed: BlockingResult<InspectOutcome>,
+    completed: Query<BlockingResultData<InspectOutcome>, BlockingResultFilter<InspectOutcome>>,
     mut effects: Effects,
 ) {
     for (operation, destination, checkout, progress, job) in &operations {
@@ -103,7 +103,10 @@ fn evidence(
         &lease::InitialRevision,
         Has<lease::DeleteBranch>,
     )>,
-    completed: BlockingResult<io::WriteJournalOutcome>,
+    completed: Query<
+        BlockingResultData<io::WriteJournalOutcome>,
+        BlockingResultFilter<io::WriteJournalOutcome>,
+    >,
     leases: lease::Leases,
     mut effects: Effects,
 ) {
@@ -172,7 +175,10 @@ fn evidence(
 
 fn journal_directory(
     operations: Query<(Entity, &StorageDirectory, &Progress, Option<&Job>)>,
-    completed: BlockingResult<io::CreateDirectoryOutcome>,
+    completed: Query<
+        BlockingResultData<io::CreateDirectoryOutcome>,
+        BlockingResultFilter<io::CreateDirectoryOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, storage, progress, job) in &operations {
@@ -220,7 +226,10 @@ fn journal(
         Has<Generated>,
         Has<BranchCreated>,
     )>,
-    completed: BlockingResult<io::WriteJournalOutcome>,
+    completed: Query<
+        BlockingResultData<io::WriteJournalOutcome>,
+        BlockingResultFilter<io::WriteJournalOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (
@@ -365,7 +374,10 @@ fn add(
 
 fn created(
     operations: Query<(Entity, &Job, &LeaseCheckout, &Progress)>,
-    completed: BlockingResult<io::CreateOutcome>,
+    completed: Query<
+        BlockingResultData<io::CreateOutcome>,
+        BlockingResultFilter<io::CreateOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, job, checkout, progress) in &operations {
@@ -427,7 +439,10 @@ fn record_base(
         &Progress,
         Option<&Job>,
     )>,
-    completed: BlockingResult<RunCommandOutcome>,
+    completed: Query<
+        BlockingResultData<RunCommandOutcome>,
+        BlockingResultFilter<RunCommandOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, repository, guard, branch, base, progress, job) in &operations {

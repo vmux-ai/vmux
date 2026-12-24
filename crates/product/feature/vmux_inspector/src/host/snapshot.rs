@@ -102,37 +102,17 @@ struct PendingSnapshotDiff {
 #[derive(Component)]
 struct SnapshotDiffOutcome(SnapshotDiff);
 
-type PendingDiffJobs<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PendingSnapshotDiff,
-        &'static OperationState,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<SnapshotDiffOutcome>>,
-    ),
->;
-
-type CompletedDiffJobs<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static OperationTarget,
-        &'static DiffRuntimeGeneration,
-        Option<&'static SnapshotDiffOutcome>,
-        Option<&'static BlockingTaskFailed<SnapshotDiffOutcome>>,
-    ),
-    Or<(
-        With<SnapshotDiffOutcome>,
-        With<BlockingTaskFailed<SnapshotDiffOutcome>>,
-    )>,
->;
-
-fn submit_diff_jobs(pending: PendingDiffJobs, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit_diff_jobs(
+    pending: Query<
+        (Entity, &PendingSnapshotDiff, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<SnapshotDiffOutcome>>,
+        ),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, request, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
@@ -456,7 +436,19 @@ fn collect_prepared_diffs(
 }
 
 fn collect_diff_jobs(
-    jobs: CompletedDiffJobs,
+    jobs: Query<
+        (
+            Entity,
+            &OperationTarget,
+            &DiffRuntimeGeneration,
+            Option<&SnapshotDiffOutcome>,
+            Option<&BlockingTaskFailed<SnapshotDiffOutcome>>,
+        ),
+        Or<(
+            With<SnapshotDiffOutcome>,
+            With<BlockingTaskFailed<SnapshotDiffOutcome>>,
+        )>,
+    >,
     mut sessions: Query<&mut InspectorSession>,
     mut commands: Commands,
 ) {

@@ -236,7 +236,7 @@ fn mouse_wheel(
 
 fn scroll_window(
     mut requests: Single<&mut RuntimeInbox<runtime::ScrollWindowRequest>>,
-    mut processes: SelectionProcesses,
+    mut processes: Query<SelectionProcessData>,
     mut viewports: Query<&mut ProcessViewport>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
@@ -376,23 +376,19 @@ fn snapshot(
     }
 }
 
-type SelectionProcesses<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ProcessId,
-        &'static ProcessSize,
-        &'static ProcessUpdates,
-        &'static mut ProcessEmulator,
-        &'static mut ProcessSelection,
-        &'static ProcessCopyMode,
-    ),
->;
+type SelectionProcessData = (
+    Entity,
+    &'static ProcessId,
+    &'static ProcessSize,
+    &'static ProcessUpdates,
+    &'static mut ProcessEmulator,
+    &'static mut ProcessSelection,
+    &'static ProcessCopyMode,
+);
 
 fn set_selection(
     mut requests: Single<&mut RuntimeInbox<runtime::SetSelectionRequest>>,
-    mut processes: SelectionProcesses,
+    mut processes: Query<SelectionProcessData>,
     mut viewports: Query<&mut ProcessViewport>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
@@ -417,7 +413,7 @@ fn set_selection(
 
 fn extend_selection(
     mut requests: Single<&mut RuntimeInbox<runtime::ExtendSelectionRequest>>,
-    mut processes: SelectionProcesses,
+    mut processes: Query<SelectionProcessData>,
     mut viewports: Query<&mut ProcessViewport>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
@@ -442,7 +438,7 @@ fn extend_selection(
 
 fn select_word(
     mut requests: Single<&mut RuntimeInbox<runtime::SelectWordRequest>>,
-    mut processes: SelectionProcesses,
+    mut processes: Query<SelectionProcessData>,
     mut viewports: Query<&mut ProcessViewport>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
@@ -470,7 +466,7 @@ fn select_word(
 
 fn select_line(
     mut requests: Single<&mut RuntimeInbox<runtime::SelectLineRequest>>,
-    mut processes: SelectionProcesses,
+    mut processes: Query<SelectionProcessData>,
     mut viewports: Query<&mut ProcessViewport>,
 ) {
     while let Ok(request) = requests.0.try_recv() {

@@ -239,22 +239,18 @@ fn mutate(
     }
 }
 
-type LinkingFiles<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static ForwardReceipt,
-        Option<&'static LinkPathOutcome>,
-        Option<&'static BlockingTaskFailed<LinkPathOutcome>>,
-        Has<LinkPath>,
-    ),
-    (With<Changing>, With<Linking>),
->;
-
 fn link_effects(
-    files: LinkingFiles<'_, '_>,
+    files: Query<
+        (
+            Entity,
+            &ChildOf,
+            &ForwardReceipt,
+            Option<&LinkPathOutcome>,
+            Option<&BlockingTaskFailed<LinkPathOutcome>>,
+            Has<LinkPath>,
+        ),
+        (With<Changing>, With<Linking>),
+    >,
     work: Query<Has<Failure>, With<Work>>,
     captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
     mut commands: Commands,
@@ -297,22 +293,18 @@ fn link_effects(
     }
 }
 
-type UnlinkingFiles<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static ForwardReceipt,
-        Option<&'static UnlinkPathOutcome>,
-        Option<&'static BlockingTaskFailed<UnlinkPathOutcome>>,
-        Has<UnlinkPath>,
-    ),
-    (With<Changing>, With<Unlinking>),
->;
-
 fn unlink_effects(
-    files: UnlinkingFiles<'_, '_>,
+    files: Query<
+        (
+            Entity,
+            &ChildOf,
+            &ForwardReceipt,
+            Option<&UnlinkPathOutcome>,
+            Option<&BlockingTaskFailed<UnlinkPathOutcome>>,
+            Has<UnlinkPath>,
+        ),
+        (With<Changing>, With<Unlinking>),
+    >,
     work: Query<Has<Failure>, With<Work>>,
     captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
     mut commands: Commands,

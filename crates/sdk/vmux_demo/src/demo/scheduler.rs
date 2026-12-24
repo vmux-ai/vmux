@@ -59,30 +59,6 @@ impl bevy_app::Plugin for DemoSchedulerPlugin {
     }
 }
 
-type DispatchTasks<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static DemoTask,
-        &'static mut DemoTaskPhase,
-        Option<&'static DemoTaskShot>,
-        Option<&'static DemoTaskVideo>,
-    ),
->;
-
-type FinalizeTasks<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static DemoTaskPhase,
-        Option<&'static DemoTaskRecorded>,
-    ),
->;
-
 fn intake(
     requests: Query<(Entity, &DemoRunRequest), Without<DemoRunPhase>>,
     wake: Option<Res<JobWake>>,
@@ -155,21 +131,21 @@ impl DemoRunFinisher<'_, '_> {
     }
 }
 
-type BlockingOutcome<'w, 's, D, O> = Query<
-    'w,
-    's,
-    (
-        D,
-        Option<&'static O>,
-        Option<&'static BlockingTaskFailed<O>>,
-    ),
-    Or<(With<O>, With<BlockingTaskFailed<O>>)>,
->;
+type BlockingOutcomeData<D, O> = (
+    D,
+    Option<&'static O>,
+    Option<&'static BlockingTaskFailed<O>>,
+);
+
+type BlockingOutcomeFilter<O> = Or<(With<O>, With<BlockingTaskFailed<O>>)>;
 
 fn collect_utility(
-    mut runs: BlockingOutcome<
-        (Entity, &'static DemoRunBound, &'static mut DemoRunPhase),
-        DemoUtilityOutcome,
+    mut runs: Query<
+        BlockingOutcomeData<
+            (Entity, &'static DemoRunBound, &'static mut DemoRunPhase),
+            DemoUtilityOutcome,
+        >,
+        BlockingOutcomeFilter<DemoUtilityOutcome>,
     >,
     mut finisher: DemoRunFinisher,
 ) {
@@ -189,9 +165,12 @@ fn collect_utility(
 }
 
 fn collect_load(
-    mut runs: BlockingOutcome<
-        (Entity, &'static mut DemoRunBound, &'static mut DemoRunPhase),
-        DemoLoadOutcome,
+    mut runs: Query<
+        BlockingOutcomeData<
+            (Entity, &'static mut DemoRunBound, &'static mut DemoRunPhase),
+            DemoLoadOutcome,
+        >,
+        BlockingOutcomeFilter<DemoLoadOutcome>,
     >,
     mut finisher: DemoRunFinisher,
 ) {
@@ -266,9 +245,12 @@ fn collect_load(
 }
 
 fn collect_shot_tasks(
-    mut tasks: BlockingOutcome<
-        (Entity, &'static DemoTask, &'static mut DemoTaskPhase),
-        DemoCaptureShotOutcome,
+    mut tasks: Query<
+        BlockingOutcomeData<
+            (Entity, &'static DemoTask, &'static mut DemoTaskPhase),
+            DemoCaptureShotOutcome,
+        >,
+        BlockingOutcomeFilter<DemoCaptureShotOutcome>,
     >,
     mut commands: Commands,
 ) {
@@ -296,9 +278,12 @@ fn collect_shot_tasks(
 }
 
 fn collect_video_tasks(
-    mut tasks: BlockingOutcome<
-        (Entity, &'static DemoTask, &'static mut DemoTaskPhase),
-        DemoRecordVideoOutcome,
+    mut tasks: Query<
+        BlockingOutcomeData<
+            (Entity, &'static DemoTask, &'static mut DemoTaskPhase),
+            DemoRecordVideoOutcome,
+        >,
+        BlockingOutcomeFilter<DemoRecordVideoOutcome>,
     >,
     mut commands: Commands,
 ) {
@@ -331,7 +316,14 @@ fn collect_video_tasks(
 fn dispatch(
     runs: Query<(Entity, &DemoRunBound, &DemoRunPhase, &DemoRunCatalog)>,
     root_states: Query<&OperationState>,
-    mut tasks: DispatchTasks,
+    mut tasks: Query<(
+        Entity,
+        &ChildOf,
+        &DemoTask,
+        &mut DemoTaskPhase,
+        Option<&DemoTaskShot>,
+        Option<&DemoTaskVideo>,
+    )>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -421,7 +413,7 @@ fn dispatch(
 fn finalize(
     mut runs: Query<(Entity, &DemoRunBound, &mut DemoRunPhase)>,
     root_states: Query<&OperationState>,
-    tasks: FinalizeTasks,
+    tasks: Query<(Entity, &ChildOf, &DemoTaskPhase, Option<&DemoTaskRecorded>)>,
     wake: Option<Res<JobWake>>,
     mut finisher: DemoRunFinisher,
 ) {
@@ -487,9 +479,12 @@ fn finalize(
 }
 
 fn collect_finalize(
-    mut runs: BlockingOutcome<
-        (Entity, &'static DemoRunBound, &'static mut DemoRunPhase),
-        DemoFinalizeManifestOutcome,
+    mut runs: Query<
+        BlockingOutcomeData<
+            (Entity, &'static DemoRunBound, &'static mut DemoRunPhase),
+            DemoFinalizeManifestOutcome,
+        >,
+        BlockingOutcomeFilter<DemoFinalizeManifestOutcome>,
     >,
     mut finisher: DemoRunFinisher,
 ) {

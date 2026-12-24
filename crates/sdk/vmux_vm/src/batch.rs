@@ -210,19 +210,14 @@ struct Poll {
 #[derive(Component)]
 struct Observation(RunState);
 
-type Roots<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut Stage,
-        &'static Endpoint,
-        &'static Requested,
-        &'static Deadline,
-        &'static mut Sequence,
-    ),
-    With<Scope>,
->;
+type RootData = (
+    Entity,
+    &'static mut Stage,
+    &'static Endpoint,
+    &'static Requested,
+    &'static Deadline,
+    &'static mut Sequence,
+);
 
 #[derive(QueryData)]
 struct EntryView {
@@ -240,36 +235,20 @@ struct EntryView {
     parent: &'static ChildOf,
 }
 
-type Entries<'w, 's> = Query<'w, 's, EntryView, With<Entry>>;
-
-type Observations<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Option<&'static Observation>,
-        Option<&'static ReadError>,
-        Option<&'static Poll>,
-        Option<&'static Failure>,
-    ),
-    With<Entry>,
->;
-
-type Effects<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Identifier,
-        &'static ChildOf,
-        Option<&'static RetryAt>,
-    ),
-    With<Effect>,
->;
-
 #[derive(SystemParam)]
 struct Rows<'w, 's> {
-    entries: Entries<'w, 's>,
-    observations: Observations<'w, 's>,
+    entries: Query<'w, 's, EntryView, With<Entry>>,
+    observations: Query<
+        'w,
+        's,
+        (
+            Option<&'static Observation>,
+            Option<&'static ReadError>,
+            Option<&'static Poll>,
+            Option<&'static Failure>,
+        ),
+        With<Entry>,
+    >,
 }
 
 impl Rows<'_, '_> {

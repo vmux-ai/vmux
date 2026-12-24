@@ -54,47 +54,35 @@ impl Plugin for AdmitPlugin {
     }
 }
 
-type PendingRequests<'w, 's, R> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static R,
-        Option<&'static ToolStoreTarget>,
-        Option<&'static ToolStore>,
-        Option<&'static OperationState>,
-        Has<OperationRetained>,
-        Option<(&'static SharedReadLease, &'static StoreLease)>,
-    ),
-    (Without<Accepted<R>>, Without<ToolOperationFinished>),
->;
+type PendingRequestData<R> = (
+    Entity,
+    &'static R,
+    Option<&'static ToolStoreTarget>,
+    Option<&'static ToolStore>,
+    Option<&'static OperationState>,
+    Has<OperationRetained>,
+    Option<(&'static SharedReadLease, &'static StoreLease)>,
+);
 
-type ActiveWork<'w, 's, R, C = ()> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Work,
-        C,
-        &'static ToolStore,
-        &'static OperationState,
-        Has<Saving>,
-        Has<Rollback>,
-        Has<Failure>,
-    ),
-    With<CapturedKind<R>>,
->;
+type PendingRequestFilter<R> = (Without<Accepted<R>>, Without<ToolOperationFinished>);
 
-type SourceRequests<'w, 's, R> = Query<
-    'w,
-    's,
-    (
-        Option<&'static R>,
-        Option<&'static ToolStoreTarget>,
-        Option<&'static ToolStore>,
-        Option<&'static OperationState>,
-    ),
->;
+type ActiveWorkData<C = ()> = (
+    Entity,
+    &'static Work,
+    C,
+    &'static ToolStore,
+    &'static OperationState,
+    Has<Saving>,
+    Has<Rollback>,
+    Has<Failure>,
+);
+
+type SourceRequestData<R> = (
+    Option<&'static R>,
+    Option<&'static ToolStoreTarget>,
+    Option<&'static ToolStore>,
+    Option<&'static OperationState>,
+);
 
 type RequestRow<'a> = (
     Entity,
@@ -242,7 +230,10 @@ impl CancelWriter<'_, '_> {
     }
 }
 
-fn accept_unit<R: Component>(requests: PendingRequests<R>, mut admission: AdmitWriter) {
+fn accept_unit<R: Component>(
+    requests: Query<PendingRequestData<R>, PendingRequestFilter<R>>,
+    mut admission: AdmitWriter,
+) {
     let read_only =
         std::any::TypeId::of::<R>() == std::any::TypeId::of::<DiscoverDotfilePackages>();
     for (entity, _, target, direct, state, retained, shared) in &requests {
@@ -254,7 +245,13 @@ fn accept_unit<R: Component>(requests: PendingRequests<R>, mut admission: AdmitW
     }
 }
 
-fn accept_plan(requests: PendingRequests<PlanDotfilePackage>, mut admission: AdmitWriter) {
+fn accept_plan(
+    requests: Query<
+        PendingRequestData<PlanDotfilePackage>,
+        PendingRequestFilter<PlanDotfilePackage>,
+    >,
+    mut admission: AdmitWriter,
+) {
     for (entity, request, target, direct, state, retained, shared) in &requests {
         let extra = CapturedPackage(request.package.clone());
         admission.admit::<PlanDotfilePackage>(
@@ -265,7 +262,13 @@ fn accept_plan(requests: PendingRequests<PlanDotfilePackage>, mut admission: Adm
     }
 }
 
-fn accept_link(requests: PendingRequests<LinkDotfilePackage>, mut admission: AdmitWriter) {
+fn accept_link(
+    requests: Query<
+        PendingRequestData<LinkDotfilePackage>,
+        PendingRequestFilter<LinkDotfilePackage>,
+    >,
+    mut admission: AdmitWriter,
+) {
     for (entity, request, target, direct, state, retained, shared) in &requests {
         let extra = CapturedPackage(request.package.clone());
         admission.admit::<LinkDotfilePackage>(
@@ -276,7 +279,13 @@ fn accept_link(requests: PendingRequests<LinkDotfilePackage>, mut admission: Adm
     }
 }
 
-fn accept_disable(requests: PendingRequests<DisableDotfilePackage>, mut admission: AdmitWriter) {
+fn accept_disable(
+    requests: Query<
+        PendingRequestData<DisableDotfilePackage>,
+        PendingRequestFilter<DisableDotfilePackage>,
+    >,
+    mut admission: AdmitWriter,
+) {
     for (entity, request, target, direct, state, retained, shared) in &requests {
         let extra = CapturedPackage(request.package.clone());
         admission.admit::<DisableDotfilePackage>(
@@ -287,7 +296,13 @@ fn accept_disable(requests: PendingRequests<DisableDotfilePackage>, mut admissio
     }
 }
 
-fn accept_unlink(requests: PendingRequests<UnlinkDotfilePackage>, mut admission: AdmitWriter) {
+fn accept_unlink(
+    requests: Query<
+        PendingRequestData<UnlinkDotfilePackage>,
+        PendingRequestFilter<UnlinkDotfilePackage>,
+    >,
+    mut admission: AdmitWriter,
+) {
     for (entity, request, target, direct, state, retained, shared) in &requests {
         let extra = CapturedPackage(request.package.clone());
         admission.admit::<UnlinkDotfilePackage>(
@@ -298,7 +313,10 @@ fn accept_unlink(requests: PendingRequests<UnlinkDotfilePackage>, mut admission:
     }
 }
 
-fn accept_adopt(requests: PendingRequests<AdoptDotfile>, mut admission: AdmitWriter) {
+fn accept_adopt(
+    requests: Query<PendingRequestData<AdoptDotfile>, PendingRequestFilter<AdoptDotfile>>,
+    mut admission: AdmitWriter,
+) {
     for (entity, request, target, direct, state, retained, shared) in &requests {
         let extra = (
             CapturedAdoptPath(request.path.clone()),
@@ -313,8 +331,8 @@ fn accept_adopt(requests: PendingRequests<AdoptDotfile>, mut admission: AdmitWri
 }
 
 fn cancel_unit<R: Component>(
-    work: ActiveWork<R>,
-    requests: SourceRequests<R>,
+    work: Query<ActiveWorkData, With<CapturedKind<R>>>,
+    requests: Query<SourceRequestData<R>>,
     mut admission: CancelWriter,
 ) {
     for (entity, original, (), store, state, saving, rolling_back, failed) in &work {
@@ -327,8 +345,8 @@ fn cancel_unit<R: Component>(
 }
 
 fn cancel_plan(
-    work: ActiveWork<PlanDotfilePackage, &'static CapturedPackage>,
-    requests: SourceRequests<PlanDotfilePackage>,
+    work: Query<ActiveWorkData<&'static CapturedPackage>, With<CapturedKind<PlanDotfilePackage>>>,
+    requests: Query<SourceRequestData<PlanDotfilePackage>>,
     mut admission: CancelWriter,
 ) {
     for (entity, original, captured, store, state, saving, rolling_back, failed) in &work {
@@ -341,8 +359,8 @@ fn cancel_plan(
 }
 
 fn cancel_link(
-    work: ActiveWork<LinkDotfilePackage, &'static CapturedPackage>,
-    requests: SourceRequests<LinkDotfilePackage>,
+    work: Query<ActiveWorkData<&'static CapturedPackage>, With<CapturedKind<LinkDotfilePackage>>>,
+    requests: Query<SourceRequestData<LinkDotfilePackage>>,
     mut admission: CancelWriter,
 ) {
     for (entity, original, captured, store, state, saving, rolling_back, failed) in &work {
@@ -355,8 +373,11 @@ fn cancel_link(
 }
 
 fn cancel_disable(
-    work: ActiveWork<DisableDotfilePackage, &'static CapturedPackage>,
-    requests: SourceRequests<DisableDotfilePackage>,
+    work: Query<
+        ActiveWorkData<&'static CapturedPackage>,
+        With<CapturedKind<DisableDotfilePackage>>,
+    >,
+    requests: Query<SourceRequestData<DisableDotfilePackage>>,
     mut admission: CancelWriter,
 ) {
     for (entity, original, captured, store, state, saving, rolling_back, failed) in &work {
@@ -369,8 +390,8 @@ fn cancel_disable(
 }
 
 fn cancel_unlink(
-    work: ActiveWork<UnlinkDotfilePackage, &'static CapturedPackage>,
-    requests: SourceRequests<UnlinkDotfilePackage>,
+    work: Query<ActiveWorkData<&'static CapturedPackage>, With<CapturedKind<UnlinkDotfilePackage>>>,
+    requests: Query<SourceRequestData<UnlinkDotfilePackage>>,
     mut admission: CancelWriter,
 ) {
     for (entity, original, captured, store, state, saving, rolling_back, failed) in &work {
@@ -383,8 +404,11 @@ fn cancel_unlink(
 }
 
 fn cancel_adopt(
-    work: ActiveWork<AdoptDotfile, (&'static CapturedAdoptPath, &'static CapturedPackage)>,
-    requests: SourceRequests<AdoptDotfile>,
+    work: Query<
+        ActiveWorkData<(&'static CapturedAdoptPath, &'static CapturedPackage)>,
+        With<CapturedKind<AdoptDotfile>>,
+    >,
+    requests: Query<SourceRequestData<AdoptDotfile>>,
     mut admission: CancelWriter,
 ) {
     for (entity, original, (path, package), store, state, saving, rolling_back, failed) in &work {

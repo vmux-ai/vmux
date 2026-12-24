@@ -193,59 +193,21 @@ fn dispatch_purge(
     ));
 }
 
-type CompletedWrites<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static WriteReportOutcome>,
-        Option<&'static BlockingTaskFailed<WriteReportOutcome>>,
-    ),
-    (
-        With<WriteReportOp>,
-        Or<(
-            With<WriteReportOutcome>,
-            With<BlockingTaskFailed<WriteReportOutcome>>,
-        )>,
-    ),
->;
-
-type CompletedScans<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static ScanReportsOutcome>,
-        Option<&'static BlockingTaskFailed<ScanReportsOutcome>>,
-    ),
-    (
-        With<ScanReportsOp>,
-        Or<(
-            With<ScanReportsOutcome>,
-            With<BlockingTaskFailed<ScanReportsOutcome>>,
-        )>,
-    ),
->;
-
-type CompletedPurges<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static PurgeReportsOutcome>,
-        Option<&'static BlockingTaskFailed<PurgeReportsOutcome>>,
-    ),
-    (
-        With<PurgeReportsOp>,
-        Or<(
-            With<PurgeReportsOutcome>,
-            With<BlockingTaskFailed<PurgeReportsOutcome>>,
-        )>,
-    ),
->;
-
 fn apply_write(
-    results: CompletedWrites,
+    results: Query<
+        (
+            Entity,
+            Option<&WriteReportOutcome>,
+            Option<&BlockingTaskFailed<WriteReportOutcome>>,
+        ),
+        (
+            With<WriteReportOp>,
+            Or<(
+                With<WriteReportOutcome>,
+                With<BlockingTaskFailed<WriteReportOutcome>>,
+            )>,
+        ),
+    >,
     config: Res<CrashConfig>,
     mut pending: ResMut<PendingCrashReports>,
     mut persisted: MessageWriter<CrashReportPersisted>,
@@ -270,7 +232,20 @@ fn apply_write(
 }
 
 fn apply_scan(
-    results: CompletedScans,
+    results: Query<
+        (
+            Entity,
+            Option<&ScanReportsOutcome>,
+            Option<&BlockingTaskFailed<ScanReportsOutcome>>,
+        ),
+        (
+            With<ScanReportsOp>,
+            Or<(
+                With<ScanReportsOutcome>,
+                With<BlockingTaskFailed<ScanReportsOutcome>>,
+            )>,
+        ),
+    >,
     config: Res<CrashConfig>,
     mut pending: ResMut<PendingCrashReports>,
     mut discovered: MessageWriter<CrashReportsDiscovered>,
@@ -295,7 +270,20 @@ fn apply_scan(
 }
 
 fn apply_purge(
-    results: CompletedPurges,
+    results: Query<
+        (
+            Entity,
+            Option<&PurgeReportsOutcome>,
+            Option<&BlockingTaskFailed<PurgeReportsOutcome>>,
+        ),
+        (
+            With<PurgeReportsOp>,
+            Or<(
+                With<PurgeReportsOutcome>,
+                With<BlockingTaskFailed<PurgeReportsOutcome>>,
+            )>,
+        ),
+    >,
     mut pending: ResMut<PendingCrashReports>,
     mut commands: Commands,
 ) {

@@ -2,7 +2,8 @@ use bevy::prelude::*;
 use vmux_git::worktree::WorktreeCommand;
 
 use crate::host::checkout::{
-    BlockingResult, Canonicalize, CanonicalizeOutcome, RunCommand, RunCommandOutcome,
+    BlockingResultData, BlockingResultFilter, Canonicalize, CanonicalizeOutcome, RunCommand,
+    RunCommandOutcome,
 };
 
 use super::ActivationStep;
@@ -40,7 +41,10 @@ fn execution_directory(
         &ResolutionProgress,
         Option<&ResolutionWork>,
     )>,
-    completed: BlockingResult<CanonicalizeOutcome>,
+    completed: Query<
+        BlockingResultData<CanonicalizeOutcome>,
+        BlockingResultFilter<CanonicalizeOutcome>,
+    >,
     mut effects: ResolutionEffects,
 ) {
     for (operation, checkout, git, relative, progress, job) in &operations {
@@ -93,7 +97,10 @@ fn remote(
         &ResolutionProgress,
         Option<&ResolutionWork>,
     )>,
-    completed: BlockingResult<RunCommandOutcome>,
+    completed: Query<
+        BlockingResultData<RunCommandOutcome>,
+        BlockingResultFilter<RunCommandOutcome>,
+    >,
     mut effects: ResolutionEffects,
 ) {
     for (operation, repository, progress, job) in &operations {
@@ -142,7 +149,10 @@ fn candidate(
         &ResolutionProgress,
         Option<&ResolutionWork>,
     )>,
-    completed: BlockingResult<RunCommandOutcome>,
+    completed: Query<
+        BlockingResultData<RunCommandOutcome>,
+        BlockingResultFilter<RunCommandOutcome>,
+    >,
     mut effects: ResolutionEffects,
 ) {
     for (operation, repository, attempt, progress, job) in &operations {
@@ -213,7 +223,10 @@ fn configuration(
         &ResolutionProgress,
         Option<&ResolutionWork>,
     )>,
-    completed: BlockingResult<RunCommandOutcome>,
+    completed: Query<
+        BlockingResultData<RunCommandOutcome>,
+        BlockingResultFilter<RunCommandOutcome>,
+    >,
     mut effects: ResolutionEffects,
 ) {
     for (operation, repository, default, branch, progress, job) in &operations {
@@ -284,7 +297,10 @@ fn verify(
         &ResolutionProgress,
         Option<&ResolutionWork>,
     )>,
-    completed: BlockingResult<RunCommandOutcome>,
+    completed: Query<
+        BlockingResultData<RunCommandOutcome>,
+        BlockingResultFilter<RunCommandOutcome>,
+    >,
     mut effects: ResolutionEffects,
 ) {
     for (operation, repository, default, configured, progress, job) in &operations {

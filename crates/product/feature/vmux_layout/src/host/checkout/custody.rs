@@ -187,7 +187,10 @@ fn journal(
         &lease::InitialRevision,
         Has<lease::DeleteBranch>,
     )>,
-    completed: io::BlockingResult<io::WriteJournalOutcome>,
+    completed: Query<
+        io::BlockingResultData<io::WriteJournalOutcome>,
+        io::BlockingResultFilter<io::WriteJournalOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (
@@ -294,7 +297,10 @@ fn move_directory(
         &Progress,
         Option<&Job>,
     )>,
-    completed: io::BlockingResult<io::RunCommandOutcome>,
+    completed: Query<
+        io::BlockingResultData<io::RunCommandOutcome>,
+        io::BlockingResultFilter<io::RunCommandOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, repository, guard, locations, progress, job) in &operations {
@@ -352,7 +358,10 @@ fn observe_move(
         Has<Returning>,
     )>,
     identities: Query<&lease::Identity>,
-    completed: io::BlockingResult<io::InspectOutcome>,
+    completed: Query<
+        io::BlockingResultData<io::InspectOutcome>,
+        io::BlockingResultFilter<io::InspectOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, mut custody, mut locations, checkout, progress, job, returning) in
@@ -450,7 +459,10 @@ fn observe_move(
 
 fn check_return(
     operations: Query<(Entity, &Custody, &Progress, Option<&Job>)>,
-    completed: io::BlockingResult<io::InspectOutcome>,
+    completed: Query<
+        io::BlockingResultData<io::InspectOutcome>,
+        io::BlockingResultFilter<io::InspectOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, custody, progress, job) in &operations {

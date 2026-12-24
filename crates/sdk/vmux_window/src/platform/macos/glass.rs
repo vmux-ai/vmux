@@ -134,30 +134,16 @@ impl Drop for NativeWindowGlass {
     }
 }
 
-type UninstalledGlassWindows<'w, 's> = Query<
-    'w,
-    's,
-    Entity,
-    (
-        With<Window>,
-        With<WindowGlassManaged>,
-        Without<WindowGlassInstalled>,
-    ),
->;
-
-type ChangedSurfaceWindows<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static WindowSurface),
-    (
-        With<WindowGlassInstalled>,
-        Or<(Changed<WindowSurface>, Added<WindowGlassInstalled>)>,
-    ),
->;
-
 fn install(
     mut handles: NonSendMut<WindowGlassHandles>,
-    windows: UninstalledGlassWindows,
+    windows: Query<
+        Entity,
+        (
+            With<Window>,
+            With<WindowGlassManaged>,
+            Without<WindowGlassInstalled>,
+        ),
+    >,
     mut commands: Commands,
 ) {
     if MainThreadMarker::new().is_none() {
@@ -352,7 +338,16 @@ fn apply_backdrop(
     }
 }
 
-fn apply_surface_background(handles: NonSend<WindowGlassHandles>, windows: ChangedSurfaceWindows) {
+fn apply_surface_background(
+    handles: NonSend<WindowGlassHandles>,
+    windows: Query<
+        (Entity, &WindowSurface),
+        (
+            With<WindowGlassInstalled>,
+            Or<(Changed<WindowSurface>, Added<WindowGlassInstalled>)>,
+        ),
+    >,
+) {
     if MainThreadMarker::new().is_none() {
         return;
     }

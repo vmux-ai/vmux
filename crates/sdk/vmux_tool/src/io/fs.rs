@@ -10,7 +10,7 @@ use bevy_ecs::world::DeferredWorld;
 use vmux_ecs::{JobWake, OperationPolicy, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, JobSet, Lane};
 
-use super::{CleanupIo, PendingIo};
+use super::{CleanupIoData, CleanupIoFilter, PendingIoData, PendingIoFilter};
 use crate::platform::{Host, ToolPlatform};
 
 pub(super) struct FsIoPlugin;
@@ -55,7 +55,10 @@ fn wake_request(world: DeferredWorld, _context: HookContext) {
     }
 }
 
-fn cleanup_request<In: Component>(requests: CleanupIo<'_, '_, In>, mut commands: Commands) {
+fn cleanup_request<In: Component>(
+    requests: Query<CleanupIoData, CleanupIoFilter<In>>,
+    mut commands: Commands,
+) {
     for (entity, state) in &requests {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(entity).try_remove::<In>();
@@ -74,7 +77,7 @@ pub struct ReadFile {
 pub struct ReadFileOutcome(pub Result<FileBytes, String>);
 
 fn submit_read_file(
-    pending: PendingIo<ReadFile, ReadFileOutcome>,
+    pending: Query<PendingIoData<ReadFile>, PendingIoFilter<ReadFileOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -159,7 +162,7 @@ pub struct ReadDirectory {
 pub struct ReadDirectoryOutcome(pub Result<DirectoryEntries, String>);
 
 fn submit_read_directory(
-    pending: PendingIo<ReadDirectory, ReadDirectoryOutcome>,
+    pending: Query<PendingIoData<ReadDirectory>, PendingIoFilter<ReadDirectoryOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -270,7 +273,7 @@ pub struct WriteFile {
 pub struct WriteFileOutcome(pub Result<(), String>);
 
 fn submit_write_file(
-    pending: PendingIo<WriteFile, WriteFileOutcome>,
+    pending: Query<PendingIoData<WriteFile>, PendingIoFilter<WriteFileOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -317,7 +320,7 @@ pub struct InspectLink {
 pub struct InspectLinkOutcome(pub Result<LinkFacts, String>);
 
 fn submit_inspect_link(
-    pending: PendingIo<InspectLink, InspectLinkOutcome>,
+    pending: Query<PendingIoData<InspectLink>, PendingIoFilter<InspectLinkOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -396,7 +399,7 @@ pub struct FindExecutable {
 pub struct FindExecutableOutcome(pub Result<ExecutableFacts, String>);
 
 fn submit_find_executable(
-    pending: PendingIo<FindExecutable, FindExecutableOutcome>,
+    pending: Query<PendingIoData<FindExecutable>, PendingIoFilter<FindExecutableOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

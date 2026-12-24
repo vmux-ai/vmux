@@ -72,21 +72,20 @@ fn write_manifest(
     }
 }
 
-type RemoveCredentialRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PhaseState,
-        &'static Source,
-        &'static Credentials,
-        Option<&'static CredentialRemoved>,
-        Option<&'static TaskError<CredentialRemoved>>,
-    ),
-    (With<Active>, Idle),
->;
-
-fn delete(requests: RemoveCredentialRequests<'_, '_>, mut commands: Commands) {
+fn delete(
+    requests: Query<
+        (
+            Entity,
+            &PhaseState,
+            &Source,
+            &Credentials,
+            Option<&CredentialRemoved>,
+            Option<&TaskError<CredentialRemoved>>,
+        ),
+        (With<Active>, Idle),
+    >,
+    mut commands: Commands,
+) {
     for (entity, phase, source, credentials, done, error) in &requests {
         if !matches!(phase.0, Phase::RemoveCredential) {
             continue;
@@ -208,19 +207,10 @@ fn rollback(
     }
 }
 
-type FinishRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PhaseState,
-        &'static Source,
-        Option<&'static Failure>,
-    ),
-    (With<Active>, Idle),
->;
-
-fn finish(requests: FinishRequests<'_, '_>, mut commands: Commands) {
+fn finish(
+    requests: Query<(Entity, &PhaseState, &Source, Option<&Failure>), (With<Active>, Idle)>,
+    mut commands: Commands,
+) {
     for (entity, phase, source, failure) in &requests {
         if !matches!(phase.0, Phase::Complete) {
             continue;

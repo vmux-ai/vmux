@@ -18,21 +18,6 @@ impl Plugin for WindowInputGesturesPlugin {
     }
 }
 
-type GestureWindowQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static mut PointerCapture,
-        &'static mut WindowGesture,
-        &'static mut WindowNativeDrag,
-        &'static vmux_input::PointerState,
-        &'static mut WindowResizeDrag,
-        &'static mut TitlebarClicks,
-        &'static mut WindowZoom,
-    ),
-    With<Window>,
->;
-
 impl TryFrom<&WindowInput> for WindowResizeDrag {
     type Error = ();
 
@@ -59,7 +44,18 @@ impl TryFrom<&WindowInput> for WindowResizeDrag {
 
 fn gestures(
     mut inputs: MessageReader<WindowInput>,
-    mut windows: GestureWindowQuery,
+    mut windows: Query<
+        (
+            &mut PointerCapture,
+            &mut WindowGesture,
+            &mut WindowNativeDrag,
+            &vmux_input::PointerState,
+            &mut WindowResizeDrag,
+            &mut TitlebarClicks,
+            &mut WindowZoom,
+        ),
+        With<Window>,
+    >,
     regions: vmux_browser::WindowDragRegions,
     mut effects: MessageWriter<WindowEffect>,
 ) {

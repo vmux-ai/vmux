@@ -159,21 +159,20 @@ impl Runtime {
     }
 }
 
-type InitializingEngines<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut Settings,
-        &'static mut Phase,
-        &'static Launch,
-        &'static Deadline,
-        Option<&'static ApplicationOwner>,
-    ),
-    With<Engine>,
->;
-
-fn initialize(mut engines: InitializingEngines, mut commands: Commands) {
+fn initialize(
+    mut engines: Query<
+        (
+            Entity,
+            &mut Settings,
+            &mut Phase,
+            &Launch,
+            &Deadline,
+            Option<&ApplicationOwner>,
+        ),
+        With<Engine>,
+    >,
+    mut commands: Commands,
+) {
     for (entity, mut settings, mut phase, launcher, deadline, owner) in &mut engines {
         if *phase != Phase::Created {
             continue;
@@ -292,20 +291,14 @@ fn launch(
     }
 }
 
-type ObservedProcesses<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static mut Process,
-        Option<&'static Machine>,
-        Option<&'static Network>,
-    ),
->;
-
 fn observe(
-    mut processes: ObservedProcesses,
+    mut processes: Query<(
+        Entity,
+        &ChildOf,
+        &mut Process,
+        Option<&Machine>,
+        Option<&Network>,
+    )>,
     mut engines: Query<&mut Phase, With<Engine>>,
     mut commands: Commands,
 ) {
@@ -342,20 +335,14 @@ fn observe(
     }
 }
 
-type RetiringProcesses<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static mut Process,
-        Option<&'static Machine>,
-        Option<&'static Terminating>,
-    ),
->;
-
 fn retire(
-    mut processes: RetiringProcesses,
+    mut processes: Query<(
+        Entity,
+        &ChildOf,
+        &mut Process,
+        Option<&Machine>,
+        Option<&Terminating>,
+    )>,
     engines: Query<(&Phase, Option<&ForcedShutdown>), With<Engine>>,
     machines: Query<&ChildOf, (With<Machine>, With<Process>)>,
     mut commands: Commands,
@@ -420,22 +407,18 @@ fn retire(
     }
 }
 
-type CompletingEngines<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Settings,
-        &'static mut Phase,
-        Option<&'static Lease>,
-        Option<&'static Failure>,
-        Option<&'static ResultSink>,
-    ),
-    With<Engine>,
->;
-
 fn finish(
-    mut engines: CompletingEngines,
+    mut engines: Query<
+        (
+            Entity,
+            &Settings,
+            &mut Phase,
+            Option<&Lease>,
+            Option<&Failure>,
+            Option<&ResultSink>,
+        ),
+        With<Engine>,
+    >,
     processes: Query<&ChildOf, With<Process>>,
     mut exits: MessageWriter<AppExit>,
     mut commands: Commands,
@@ -478,22 +461,21 @@ fn finish(
     }
 }
 
-type PublishedEngines<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Settings,
-        &'static mut Phase,
-        Option<&'static Failure>,
-        Option<&'static ConnectionIssue>,
-        Option<&'static Published>,
-        Option<&'static ApplicationOwner>,
-    ),
-    (With<Engine>, With<Lease>),
->;
-
-fn publish(mut engines: PublishedEngines, mut commands: Commands) {
+fn publish(
+    mut engines: Query<
+        (
+            Entity,
+            &Settings,
+            &mut Phase,
+            Option<&Failure>,
+            Option<&ConnectionIssue>,
+            Option<&Published>,
+            Option<&ApplicationOwner>,
+        ),
+        (With<Engine>, With<Lease>),
+    >,
+    mut commands: Commands,
+) {
     for (entity, settings, mut phase, failure, issue, previous, owner) in &mut engines {
         let message = match failure {
             Some(failure) => Some(failure.0.clone()),
@@ -521,10 +503,8 @@ fn publish(mut engines: PublishedEngines, mut commands: Commands) {
     }
 }
 
-type LeasedEngines<'w, 's> = Query<'w, 's, (Entity, &'static Phase), (With<Engine>, With<Lease>)>;
-
 fn release(
-    engines: LeasedEngines,
+    engines: Query<(Entity, &Phase), (With<Engine>, With<Lease>)>,
     processes: Query<&ChildOf, With<Process>>,
     mut commands: Commands,
 ) {

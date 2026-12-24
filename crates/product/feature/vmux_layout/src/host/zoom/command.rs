@@ -30,13 +30,6 @@ impl Plugin for ZoomCommandPlugin {
     }
 }
 
-type ZoomTabs<'w, 's> = Query<
-    'w,
-    's,
-    (Option<&'static Zoomed>, Option<&'static PaneZoomTransition>),
-    (With<Tab>, With<LastActivatedAt>),
->;
-
 #[derive(SystemParam)]
 struct ZoomLayout<'w, 's> {
     parents: Query<'w, 's, &'static ChildOf>,
@@ -48,7 +41,14 @@ struct ZoomLayout<'w, 's> {
 }
 
 impl ZoomLayout<'_, '_> {
-    fn tab_of(&self, leaf: Entity, tabs: &ZoomTabs) -> Option<Entity> {
+    fn tab_of(
+        &self,
+        leaf: Entity,
+        tabs: &Query<
+            (Option<&Zoomed>, Option<&PaneZoomTransition>),
+            (With<Tab>, With<LastActivatedAt>),
+        >,
+    ) -> Option<Entity> {
         let mut current = leaf;
         loop {
             if tabs.contains(current) {
@@ -149,7 +149,7 @@ fn toggle(
     mut toggle_requests: MessageReader<ToggleZoomRequest>,
     active_tab: ActiveTabParam,
     focus: LayoutFocus,
-    tabs: ZoomTabs,
+    tabs: Query<(Option<&Zoomed>, Option<&PaneZoomTransition>), (With<Tab>, With<LastActivatedAt>)>,
     mut layout: ZoomLayout,
     mut commands: Commands,
 ) {
@@ -200,7 +200,7 @@ fn unzoom_on_request(
     mut open_requests: MessageReader<OpenRequest>,
     active_tab: ActiveTabParam,
     focus: LayoutFocus,
-    tabs: ZoomTabs,
+    tabs: Query<(Option<&Zoomed>, Option<&PaneZoomTransition>), (With<Tab>, With<LastActivatedAt>)>,
     mut layout: ZoomLayout,
     mut commands: Commands,
 ) {

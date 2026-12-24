@@ -30,22 +30,21 @@ impl Plugin for CommitPlugin {
     }
 }
 
-type CredentialWriteRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PhaseState,
-        &'static Source,
-        &'static Credentials,
-        &'static ProposedCredential,
-        Option<&'static CredentialWritten>,
-        Option<&'static TaskError<CredentialWritten>>,
-    ),
-    (With<Active>, Idle),
->;
-
-fn credential_write(requests: CredentialWriteRequests<'_, '_>, mut commands: Commands) {
+fn credential_write(
+    requests: Query<
+        (
+            Entity,
+            &PhaseState,
+            &Source,
+            &Credentials,
+            &ProposedCredential,
+            Option<&CredentialWritten>,
+            Option<&TaskError<CredentialWritten>>,
+        ),
+        (With<Active>, Idle),
+    >,
+    mut commands: Commands,
+) {
     for (entity, phase, source, credentials, proposed, result, error) in &requests {
         if !matches!(phase.0, Phase::CredentialWrite) {
             continue;
@@ -218,19 +217,10 @@ fn rollback(
     }
 }
 
-type FinishRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PhaseState,
-        &'static Source,
-        Option<&'static PrimaryFailure>,
-    ),
-    (With<Active>, Idle),
->;
-
-fn finish(requests: FinishRequests<'_, '_>, mut commands: Commands) {
+fn finish(
+    requests: Query<(Entity, &PhaseState, &Source, Option<&PrimaryFailure>), (With<Active>, Idle)>,
+    mut commands: Commands,
+) {
     for (entity, phase, source, failure) in &requests {
         if !matches!(phase.0, Phase::Complete) {
             continue;

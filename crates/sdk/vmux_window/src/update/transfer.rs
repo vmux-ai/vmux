@@ -31,7 +31,13 @@ impl Plugin for TransferPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (finish_manifest, finish_download, finish_install)
+            (
+                finish_manifest,
+                ApplyDeferred,
+                finish_download,
+                ApplyDeferred,
+                finish_install,
+            )
                 .chain()
                 .in_set(UpdateSet::Apply),
         )
@@ -81,78 +87,17 @@ impl From<UpdateHttpConfig> for HttpClientConfig {
     }
 }
 
-type PendingManifests<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static PendingManifestCheck),
-    (
-        Without<IoTask<ManifestOutcome>>,
-        Without<ManifestOutcome>,
-        Without<TaskError<ManifestOutcome>>,
-    ),
->;
-
-type ReadyManifests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut UpdateChecker,
-        &'static PendingManifestCheck,
-        Option<&'static mut ManifestOutcome>,
-        Option<&'static TaskError<ManifestOutcome>>,
-    ),
-    Or<(Added<ManifestOutcome>, Added<TaskError<ManifestOutcome>>)>,
->;
-
-type PendingDownloads<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static UpdateChecker, &'static PendingDownload),
-    (
-        Without<IoTask<DownloadOutcome>>,
-        Without<DownloadOutcome>,
-        Without<TaskError<DownloadOutcome>>,
-    ),
->;
-
-type ReadyDownloads<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut UpdateChecker,
-        &'static PendingDownload,
-        Option<&'static mut DownloadOutcome>,
-        Option<&'static TaskError<DownloadOutcome>>,
-    ),
-    Or<(Added<DownloadOutcome>, Added<TaskError<DownloadOutcome>>)>,
->;
-
-type PendingInstalls<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static mut PendingInstall),
-    (
-        Without<IoTask<InstallOutcome>>,
-        Without<InstallOutcome>,
-        Without<TaskError<InstallOutcome>>,
-    ),
->;
-
-type ReadyInstalls<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut UpdateChecker,
-        Option<&'static InstallOutcome>,
-        Option<&'static TaskError<InstallOutcome>>,
-    ),
-    Or<(Added<InstallOutcome>, Added<TaskError<InstallOutcome>>)>,
->;
-
-fn start_manifest(pending: PendingManifests, mut commands: Commands) {
+fn start_manifest(
+    pending: Query<
+        (Entity, &PendingManifestCheck),
+        (
+            Without<IoTask<ManifestOutcome>>,
+            Without<ManifestOutcome>,
+            Without<TaskError<ManifestOutcome>>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, check) in &pending {
         let current_version = check.current_version.clone();
         let endpoint = check.endpoint.clone();
@@ -209,7 +154,16 @@ fn start_manifest(pending: PendingManifests, mut commands: Commands) {
 }
 
 fn finish_manifest(
-    mut ready: ReadyManifests,
+    mut ready: Query<
+        (
+            Entity,
+            &mut UpdateChecker,
+            &PendingManifestCheck,
+            Option<&mut ManifestOutcome>,
+            Option<&TaskError<ManifestOutcome>>,
+        ),
+        Or<(Added<ManifestOutcome>, Added<TaskError<ManifestOutcome>>)>,
+    >,
     mut status: ResMut<UpdateStatus>,
     mut commands: Commands,
 ) {
@@ -246,7 +200,18 @@ fn finish_manifest(
     }
 }
 
-fn start_download(pending: PendingDownloads, wake: Option<Res<JobWake>>, mut commands: Commands) {
+fn start_download(
+    pending: Query<
+        (Entity, &UpdateChecker, &PendingDownload),
+        (
+            Without<IoTask<DownloadOutcome>>,
+            Without<DownloadOutcome>,
+            Without<TaskError<DownloadOutcome>>,
+        ),
+    >,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
     let waker = wake.as_deref().map(|wake| wake.0.clone());
     for (entity, checker, download) in &pending {
         let url = download.url.clone();
@@ -299,7 +264,16 @@ fn start_download(pending: PendingDownloads, wake: Option<Res<JobWake>>, mut com
 }
 
 fn finish_download(
-    mut ready: ReadyDownloads,
+    mut ready: Query<
+        (
+            Entity,
+            &mut UpdateChecker,
+            &PendingDownload,
+            Option<&mut DownloadOutcome>,
+            Option<&TaskError<DownloadOutcome>>,
+        ),
+        Or<(Added<DownloadOutcome>, Added<TaskError<DownloadOutcome>>)>,
+    >,
     mut status: ResMut<UpdateStatus>,
     mut commands: Commands,
 ) {
@@ -352,7 +326,17 @@ impl TryFrom<(&[u8], &str, &str)> for VerifiedSignature {
     }
 }
 
-fn start_install(mut pending: PendingInstalls, mut commands: Commands) {
+fn start_install(
+    mut pending: Query<
+        (Entity, &mut PendingInstall),
+        (
+            Without<IoTask<InstallOutcome>>,
+            Without<InstallOutcome>,
+            Without<TaskError<InstallOutcome>>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, mut install) in &mut pending {
         let version = install.version.clone();
         let archive = std::mem::take(&mut install.archive);
@@ -447,7 +431,15 @@ fn start_install(mut pending: PendingInstalls, mut commands: Commands) {
 }
 
 fn finish_install(
-    mut ready: ReadyInstalls,
+    mut ready: Query<
+        (
+            Entity,
+            &mut UpdateChecker,
+            Option<&InstallOutcome>,
+            Option<&TaskError<InstallOutcome>>,
+        ),
+        Or<(Added<InstallOutcome>, Added<TaskError<InstallOutcome>>)>,
+    >,
     mut status: ResMut<UpdateStatus>,
     mut commands: Commands,
 ) {

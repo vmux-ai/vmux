@@ -55,24 +55,20 @@ struct ResolveWorkspaceRoot {
 #[derive(Component)]
 struct WorkspaceRootOutcome(Result<(Option<McpWorkspaceRoot>, Option<String>), String>);
 
-type PendingWorkspaceRoots<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ResolveWorkspaceRoot,
-        &'static OperationState,
-        Option<&'static OperationPolicy>,
-        Has<vmux_ecs::OperationAdmitted>,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<WorkspaceRootOutcome>>,
-    ),
->;
-
 fn submit_workspace_root(
-    pending: PendingWorkspaceRoots<'_, '_>,
+    pending: Query<
+        (
+            Entity,
+            &ResolveWorkspaceRoot,
+            &OperationState,
+            Option<&OperationPolicy>,
+            Has<vmux_ecs::OperationAdmitted>,
+        ),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<WorkspaceRootOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -160,25 +156,24 @@ fn start(
     }
 }
 
-type CompletedWorkspaceJobs<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        Option<&'static WorkspaceRootOutcome>,
-        Option<&'static BlockingTaskFailed<WorkspaceRootOutcome>>,
-    ),
-    (
-        With<ResolveWorkspaceJob>,
-        Or<(
-            With<WorkspaceRootOutcome>,
-            With<BlockingTaskFailed<WorkspaceRootOutcome>>,
-        )>,
-    ),
->;
-
-fn workspace_ready(jobs: CompletedWorkspaceJobs<'_, '_>, mut commands: Commands) {
+fn workspace_ready(
+    jobs: Query<
+        (
+            Entity,
+            &ChildOf,
+            Option<&WorkspaceRootOutcome>,
+            Option<&BlockingTaskFailed<WorkspaceRootOutcome>>,
+        ),
+        (
+            With<ResolveWorkspaceJob>,
+            Or<(
+                With<WorkspaceRootOutcome>,
+                With<BlockingTaskFailed<WorkspaceRootOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (job, parent, outcome, failed) in &jobs {
         commands.entity(job).despawn();
         let (workspace, diagnostic) = match (outcome, failed) {
@@ -256,22 +251,18 @@ fn spawn_layer_reads(
     }
 }
 
-type PendingLayerReads<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static LayerRead,
-        Option<&'static ReadFileOutcome>,
-        Option<&'static BlockingTaskFailed<ReadFileOutcome>>,
-    ),
-    Without<LayerReadDone>,
->;
-
 fn collect(
     requests: Query<(Entity, &McpResolveRequest, &ResolveLayers)>,
-    reads: PendingLayerReads<'_, '_>,
+    reads: Query<
+        (
+            Entity,
+            &ChildOf,
+            &LayerRead,
+            Option<&ReadFileOutcome>,
+            Option<&BlockingTaskFailed<ReadFileOutcome>>,
+        ),
+        Without<LayerReadDone>,
+    >,
     mut commands: Commands,
 ) {
     for (entity, request, layers) in &requests {

@@ -75,19 +75,18 @@ fn inspect(
     }
 }
 
-type BindRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PhaseState,
-        Option<&'static CallbackListener>,
-        Option<&'static TaskError<CallbackListener>>,
-    ),
-    (With<Active>, Idle),
->;
-
-fn bind(requests: BindRequests<'_, '_>, mut commands: Commands) {
+fn bind(
+    requests: Query<
+        (
+            Entity,
+            &PhaseState,
+            Option<&CallbackListener>,
+            Option<&TaskError<CallbackListener>>,
+        ),
+        (With<Active>, Idle),
+    >,
+    mut commands: Commands,
+) {
     for (entity, phase, result, error) in &requests {
         if !matches!(phase.0, Phase::Bind) {
             continue;
@@ -107,19 +106,13 @@ fn bind(requests: BindRequests<'_, '_>, mut commands: Commands) {
     }
 }
 
-type ClientRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PhaseState,
-        Option<&'static Http>,
-        Option<&'static TaskError<Http>>,
-    ),
-    (With<Active>, Idle),
->;
-
-fn client(requests: ClientRequests<'_, '_>, mut commands: Commands) {
+fn client(
+    requests: Query<
+        (Entity, &PhaseState, Option<&Http>, Option<&TaskError<Http>>),
+        (With<Active>, Idle),
+    >,
+    mut commands: Commands,
+) {
     for (entity, phase, result, error) in &requests {
         if !matches!(phase.0, Phase::Client) {
             continue;
@@ -139,21 +132,20 @@ fn client(requests: ClientRequests<'_, '_>, mut commands: Commands) {
     }
 }
 
-type ProtectedRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PhaseState,
-        &'static Http,
-        &'static McpCatalogServer,
-        Option<&'static ProtectedResource>,
-        Option<&'static TaskError<ProtectedResource>>,
-    ),
-    (With<Active>, Idle),
->;
-
-fn protected(requests: ProtectedRequests<'_, '_>, mut commands: Commands) {
+fn protected(
+    requests: Query<
+        (
+            Entity,
+            &PhaseState,
+            &Http,
+            &McpCatalogServer,
+            Option<&ProtectedResource>,
+            Option<&TaskError<ProtectedResource>>,
+        ),
+        (With<Active>, Idle),
+    >,
+    mut commands: Commands,
+) {
     for (entity, phase, http, server, result, error) in &requests {
         if !matches!(phase.0, Phase::Protected) {
             continue;
@@ -177,21 +169,20 @@ fn protected(requests: ProtectedRequests<'_, '_>, mut commands: Commands) {
     }
 }
 
-type AuthorizationRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PhaseState,
-        &'static Http,
-        &'static ProtectedResource,
-        Option<&'static AuthorizationServer>,
-        Option<&'static TaskError<AuthorizationServer>>,
-    ),
-    (With<Active>, Idle),
->;
-
-fn authorization(requests: AuthorizationRequests<'_, '_>, mut commands: Commands) {
+fn authorization(
+    requests: Query<
+        (
+            Entity,
+            &PhaseState,
+            &Http,
+            &ProtectedResource,
+            Option<&AuthorizationServer>,
+            Option<&TaskError<AuthorizationServer>>,
+        ),
+        (With<Active>, Idle),
+    >,
+    mut commands: Commands,
+) {
     for (entity, phase, http, protected, result, error) in &requests {
         if !matches!(phase.0, Phase::Authorization) {
             continue;
@@ -227,22 +218,21 @@ fn authorization(requests: AuthorizationRequests<'_, '_>, mut commands: Commands
     }
 }
 
-type RegisterRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PhaseState,
-        &'static Http,
-        &'static AuthorizationServer,
-        &'static CallbackListener,
-        Option<&'static ClientRegistration>,
-        Option<&'static TaskError<ClientRegistration>>,
-    ),
-    (With<Active>, Idle),
->;
-
-fn register(requests: RegisterRequests<'_, '_>, mut commands: Commands) {
+fn register(
+    requests: Query<
+        (
+            Entity,
+            &PhaseState,
+            &Http,
+            &AuthorizationServer,
+            &CallbackListener,
+            Option<&ClientRegistration>,
+            Option<&TaskError<ClientRegistration>>,
+        ),
+        (With<Active>, Idle),
+    >,
+    mut commands: Commands,
+) {
     for (entity, phase, http, authorization, callback, result, error) in &requests {
         if !matches!(phase.0, Phase::Register) {
             continue;

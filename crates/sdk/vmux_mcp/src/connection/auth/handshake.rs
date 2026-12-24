@@ -36,24 +36,20 @@ impl Plugin for HandshakePlugin {
     }
 }
 
-type DeviceAuthorizeRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PhaseState,
-        &'static Source,
-        &'static McpCatalogServer,
-        &'static Http,
-        &'static AuthorizationServer,
-        Option<&'static DeviceAuthorization>,
-        Option<&'static TaskError<DeviceAuthorization>>,
-    ),
-    (With<Active>, Idle),
->;
-
 fn device_authorize(
-    requests: DeviceAuthorizeRequests<'_, '_>,
+    requests: Query<
+        (
+            Entity,
+            &PhaseState,
+            &Source,
+            &McpCatalogServer,
+            &Http,
+            &AuthorizationServer,
+            Option<&DeviceAuthorization>,
+            Option<&TaskError<DeviceAuthorization>>,
+        ),
+        (With<Active>, Idle),
+    >,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
@@ -138,23 +134,23 @@ fn device_authorize(
     }
 }
 
-type ConsentRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PhaseState,
-        &'static Source,
-        &'static McpCatalogServer,
-        &'static Http,
-        &'static AuthorizationServer,
-        &'static ClientRegistration,
-        &'static CallbackListener,
-    ),
-    (With<Active>, Idle),
->;
-
-fn consent(requests: ConsentRequests<'_, '_>, clock: Res<Clock>, mut commands: Commands) {
+fn consent(
+    requests: Query<
+        (
+            Entity,
+            &PhaseState,
+            &Source,
+            &McpCatalogServer,
+            &Http,
+            &AuthorizationServer,
+            &ClientRegistration,
+            &CallbackListener,
+        ),
+        (With<Active>, Idle),
+    >,
+    clock: Res<Clock>,
+    mut commands: Commands,
+) {
     for (entity, phase, source, server, http, authorization, registration, callback) in &requests {
         if !matches!(phase.0, Phase::Consent) {
             continue;
@@ -204,23 +200,23 @@ fn consent(requests: ConsentRequests<'_, '_>, clock: Res<Clock>, mut commands: C
     }
 }
 
-type CallbackRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PhaseState,
-        &'static CallbackListener,
-        &'static Pkce,
-        &'static CallbackState,
-        Option<&'static Cancellation>,
-        Option<&'static Code>,
-        Option<&'static TaskError<Code>>,
-    ),
-    (With<Active>, Idle),
->;
-
-fn callback(requests: CallbackRequests<'_, '_>, clock: Res<Clock>, mut commands: Commands) {
+fn callback(
+    requests: Query<
+        (
+            Entity,
+            &PhaseState,
+            &CallbackListener,
+            &Pkce,
+            &CallbackState,
+            Option<&Cancellation>,
+            Option<&Code>,
+            Option<&TaskError<Code>>,
+        ),
+        (With<Active>, Idle),
+    >,
+    clock: Res<Clock>,
+    mut commands: Commands,
+) {
     for (entity, phase, callback, pkce, state, cancellation, result, error) in &requests {
         if !matches!(phase.0, Phase::Callback) {
             continue;
@@ -277,24 +273,20 @@ fn callback(requests: CallbackRequests<'_, '_>, clock: Res<Clock>, mut commands:
     }
 }
 
-type DevicePollRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PhaseState,
-        &'static Http,
-        &'static AuthorizationServer,
-        &'static mut DevicePolling,
-        Option<&'static Cancellation>,
-        Option<&'static DevicePollOutcome>,
-        Option<&'static TaskError<DevicePollOutcome>>,
-    ),
-    (With<Active>, Idle),
->;
-
 fn device_poll(
-    mut requests: DevicePollRequests<'_, '_>,
+    mut requests: Query<
+        (
+            Entity,
+            &PhaseState,
+            &Http,
+            &AuthorizationServer,
+            &mut DevicePolling,
+            Option<&Cancellation>,
+            Option<&DevicePollOutcome>,
+            Option<&TaskError<DevicePollOutcome>>,
+        ),
+        (With<Active>, Idle),
+    >,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
@@ -374,26 +366,25 @@ fn device_poll(
     }
 }
 
-type ExchangeRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PhaseState,
-        &'static Http,
-        &'static AuthorizationServer,
-        &'static ClientRegistration,
-        &'static CallbackListener,
-        &'static Pkce,
-        &'static Code,
-        &'static McpCatalogServer,
-        Option<&'static TokenResponse>,
-        Option<&'static TaskError<TokenResponse>>,
-    ),
-    (With<Active>, Idle),
->;
-
-fn exchange(requests: ExchangeRequests<'_, '_>, mut commands: Commands) {
+fn exchange(
+    requests: Query<
+        (
+            Entity,
+            &PhaseState,
+            &Http,
+            &AuthorizationServer,
+            &ClientRegistration,
+            &CallbackListener,
+            &Pkce,
+            &Code,
+            &McpCatalogServer,
+            Option<&TokenResponse>,
+            Option<&TaskError<TokenResponse>>,
+        ),
+        (With<Active>, Idle),
+    >,
+    mut commands: Commands,
+) {
     for (
         entity,
         phase,
@@ -446,22 +437,21 @@ fn exchange(requests: ExchangeRequests<'_, '_>, mut commands: Commands) {
     }
 }
 
-type AccountRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PhaseState,
-        &'static McpCatalogServer,
-        &'static Http,
-        &'static TokenResponse,
-        Option<&'static AccountLookup>,
-        Option<&'static TaskError<AccountLookup>>,
-    ),
-    (With<Active>, Idle),
->;
-
-fn account(requests: AccountRequests<'_, '_>, mut commands: Commands) {
+fn account(
+    requests: Query<
+        (
+            Entity,
+            &PhaseState,
+            &McpCatalogServer,
+            &Http,
+            &TokenResponse,
+            Option<&AccountLookup>,
+            Option<&TaskError<AccountLookup>>,
+        ),
+        (With<Active>, Idle),
+    >,
+    mut commands: Commands,
+) {
     for (entity, phase, server, http, token, result, error) in &requests {
         if !matches!(phase.0, Phase::Account) {
             continue;

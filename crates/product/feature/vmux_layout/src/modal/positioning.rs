@@ -58,16 +58,11 @@ fn sync_viewport(
     }
 }
 
-#[cfg(feature = "geometry")]
-type TargetBoundsQuery<'w, 's> = Query<'w, 's, &'static vmux_flex::ComputedNode>;
-
-#[cfg(not(feature = "geometry"))]
-type TargetBoundsQuery<'w, 's> = Query<'w, 's, &'static OverlayBounds, Without<Overlay>>;
-
 fn compute_bounds(
     viewports: Query<&OverlayViewport>,
     parents: Query<&ChildOf>,
-    targets: TargetBoundsQuery,
+    #[cfg(feature = "geometry")] targets: Query<&vmux_flex::ComputedNode>,
+    #[cfg(not(feature = "geometry"))] targets: Query<&OverlayBounds, Without<Overlay>>,
     mut overlays: Query<
         (
             Entity,

@@ -446,20 +446,18 @@ fn collection_view(
     }
 }
 
-type ProjectedViews<'w, 's> = Query<
-    'w,
-    's,
-    (
+fn publish_state(
+    views: Query<(
         Entity,
-        Ref<'static, Shortcuts>,
-        Ref<'static, ProbeSequence>,
-        Ref<'static, ProbeMatch>,
-        Ref<'static, CollectionView>,
-        Option<Ref<'static, KeyContext>>,
-    ),
->;
-
-fn publish_state(views: ProjectedViews, bindings: CanonicalBindings, mut commands: Commands) {
+        Ref<Shortcuts>,
+        Ref<ProbeSequence>,
+        Ref<ProbeMatch>,
+        Ref<CollectionView>,
+        Option<Ref<KeyContext>>,
+    )>,
+    bindings: CanonicalBindings,
+    mut commands: Commands,
+) {
     let canonical_changed = bindings.changed();
     for (entity, marker, sequence, phase, collection_view, context) in &views {
         let context_changed = context.as_ref().is_some_and(Ref::is_changed);

@@ -1,7 +1,11 @@
 use super::{
     Effects,
     custody::{Locations, ResolvedLocation},
-    io, lease,
+    io::{
+        self, BlockingResultData as ResultData, BlockingResultFilter as ResultFilter,
+        DirectoryPathsOutcome, InspectOutcome, ReadFileOutcome,
+    },
+    lease,
 };
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
@@ -110,7 +114,7 @@ fn accept(
 
 fn repositories(
     operations: Query<(Entity, &Cwd, Option<&NativeJob>), (With<Recovery>, With<Pending>)>,
-    completed: io::BlockingResult<io::DirectoryPathsOutcome>,
+    completed: Query<ResultData<DirectoryPathsOutcome>, ResultFilter<DirectoryPathsOutcome>>,
     mut effects: Effects,
 ) {
     for (operation, root, job) in &operations {
@@ -157,7 +161,7 @@ fn journals(
         (Entity, &Cwd, &ChildOf, Option<&NativeJob>),
         (With<RepositoryDirectory>, With<Pending>),
     >,
-    completed: io::BlockingResult<io::DirectoryPathsOutcome>,
+    completed: Query<ResultData<DirectoryPathsOutcome>, ResultFilter<DirectoryPathsOutcome>>,
     mut effects: Effects,
 ) {
     for (directory, cwd, root, job) in &directories {
@@ -207,7 +211,7 @@ fn journals(
 
 fn read(
     files: Query<(Entity, &Cwd, &ChildOf, Option<&NativeJob>), (With<JournalFile>, With<Pending>)>,
-    completed: io::BlockingResult<io::ReadFileOutcome>,
+    completed: Query<ResultData<ReadFileOutcome>, ResultFilter<ReadFileOutcome>>,
     mut effects: Effects,
 ) {
     for (file, cwd, root, job) in &files {
@@ -326,7 +330,7 @@ fn locate(
         ),
         (With<JournalFile>, Without<Located>),
     >,
-    completed: io::BlockingResult<io::InspectOutcome>,
+    completed: Query<ResultData<InspectOutcome>, ResultFilter<InspectOutcome>>,
     mut effects: Effects,
 ) {
     for (file, mut record, mut locations, root, job) in &mut records {

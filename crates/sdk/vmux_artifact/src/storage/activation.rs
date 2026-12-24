@@ -11,7 +11,7 @@ use crate::package_path::PackageName;
 
 use super::store::PackageStore;
 use super::temporary::TemporaryDirectory as Staging;
-use super::{CleanupJob, PendingJob};
+use super::{CleanupJobData, CleanupJobFilter, PendingJobData, PendingJobFilter};
 
 #[derive(Resource)]
 struct RegisteredActivationIo;
@@ -63,7 +63,10 @@ fn wake_request(world: DeferredWorld, _context: HookContext) {
     }
 }
 
-fn cleanup_request<In: Component>(requests: CleanupJob<'_, '_, In>, mut commands: Commands) {
+fn cleanup_request<In: Component>(
+    requests: Query<CleanupJobData, CleanupJobFilter<In>>,
+    mut commands: Commands,
+) {
     for (entity, state) in &requests {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(entity).try_remove::<In>();
@@ -81,7 +84,7 @@ pub struct EnsurePackages {
 pub struct EnsurePackagesOutcome(pub Result<(), String>);
 
 fn submit_ensure_packages(
-    pending: PendingJob<EnsurePackages, EnsurePackagesOutcome>,
+    pending: Query<PendingJobData<EnsurePackages>, PendingJobFilter<EnsurePackagesOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -122,7 +125,7 @@ pub struct Backup {
 pub struct BackupOutcome(pub Result<BackedUp, String>);
 
 fn submit_backup(
-    pending: PendingJob<Backup, BackupOutcome>,
+    pending: Query<PendingJobData<Backup>, PendingJobFilter<BackupOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -179,7 +182,7 @@ pub struct Restore {
 pub struct RestoreOutcome(pub Result<(), String>);
 
 fn submit_restore(
-    pending: PendingJob<Restore, RestoreOutcome>,
+    pending: Query<PendingJobData<Restore>, PendingJobFilter<RestoreOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -224,7 +227,7 @@ pub struct Activate {
 pub struct ActivateOutcome(pub Result<(), String>);
 
 fn submit_activate(
-    pending: PendingJob<Activate, ActivateOutcome>,
+    pending: Query<PendingJobData<Activate>, PendingJobFilter<ActivateOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

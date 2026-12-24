@@ -32,20 +32,19 @@ impl Plugin for AcquirePlugin {
     }
 }
 
-type StoreLockRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PhaseState,
-        &'static ToolStore,
-        Option<&'static StoreLease>,
-        Option<&'static TaskError<StoreLease>>,
-    ),
-    (With<Active>, Idle),
->;
-
-fn store_lock(requests: StoreLockRequests<'_, '_>, mut commands: Commands) {
+fn store_lock(
+    requests: Query<
+        (
+            Entity,
+            &PhaseState,
+            &ToolStore,
+            Option<&StoreLease>,
+            Option<&TaskError<StoreLease>>,
+        ),
+        (With<Active>, Idle),
+    >,
+    mut commands: Commands,
+) {
     for (entity, phase, store, result, error) in &requests {
         if !matches!(phase.0, Phase::StoreLock) {
             continue;
@@ -70,20 +69,19 @@ fn store_lock(requests: StoreLockRequests<'_, '_>, mut commands: Commands) {
     }
 }
 
-type CredentialLockRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PhaseState,
-        &'static Credentials,
-        Option<&'static CredentialLease>,
-        Option<&'static TaskError<CredentialLease>>,
-    ),
-    (With<Active>, Idle),
->;
-
-fn credential_lock(requests: CredentialLockRequests<'_, '_>, mut commands: Commands) {
+fn credential_lock(
+    requests: Query<
+        (
+            Entity,
+            &PhaseState,
+            &Credentials,
+            Option<&CredentialLease>,
+            Option<&TaskError<CredentialLease>>,
+        ),
+        (With<Active>, Idle),
+    >,
+    mut commands: Commands,
+) {
     for (entity, phase, credentials, result, error) in &requests {
         if !matches!(phase.0, Phase::CredentialLock) {
             continue;
@@ -149,21 +147,20 @@ fn original_manifest(
     }
 }
 
-type OriginalCredentialRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PhaseState,
-        &'static Source,
-        &'static Credentials,
-        Option<&'static OriginalCredential>,
-        Option<&'static TaskError<OriginalCredential>>,
-    ),
-    (With<Active>, Idle),
->;
-
-fn original_credential(requests: OriginalCredentialRequests<'_, '_>, mut commands: Commands) {
+fn original_credential(
+    requests: Query<
+        (
+            Entity,
+            &PhaseState,
+            &Source,
+            &Credentials,
+            Option<&OriginalCredential>,
+            Option<&TaskError<OriginalCredential>>,
+        ),
+        (With<Active>, Idle),
+    >,
+    mut commands: Commands,
+) {
     for (entity, phase, source, credentials, result, error) in &requests {
         if !matches!(phase.0, Phase::OriginalCredential) {
             continue;
@@ -188,26 +185,22 @@ fn original_credential(requests: OriginalCredentialRequests<'_, '_>, mut command
     }
 }
 
-type PrepareCommitRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PhaseState,
-        &'static Source,
-        &'static McpCatalogServer,
-        &'static OriginalManifest,
-        Option<&'static Cancellation>,
-        Option<&'static AuthorizationServer>,
-        Option<&'static ClientRegistration>,
-        Option<&'static TokenResponse>,
-        Option<&'static AccountLookup>,
-    ),
-    (With<Active>, Idle),
->;
-
 fn prepare(
-    requests: PrepareCommitRequests<'_, '_>,
+    requests: Query<
+        (
+            Entity,
+            &PhaseState,
+            &Source,
+            &McpCatalogServer,
+            &OriginalManifest,
+            Option<&Cancellation>,
+            Option<&AuthorizationServer>,
+            Option<&ClientRegistration>,
+            Option<&TokenResponse>,
+            Option<&AccountLookup>,
+        ),
+        (With<Active>, Idle),
+    >,
     current: Query<Entity, With<McpCredentials>>,
     mut commands: Commands,
 ) {
