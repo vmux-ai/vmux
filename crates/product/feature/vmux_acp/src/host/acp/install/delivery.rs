@@ -274,24 +274,20 @@ fn deliver(
                 continue;
             }
             let managed_mcp_servers = ManagedMcpList::from_resolved(resolved, mcp_scope).0;
-            let spawn = SpawnMessage {
-                launch: launch.clone(),
-            };
             let resolved_env = runtime
                 .env_config
                 .as_deref()
                 .cloned()
                 .unwrap_or_else(|| AcpEnvConfig::from(ProcessAcpEnv));
-            let msg = spawn.build(
-                sid,
-                agent,
-                cwd,
-                anchor,
-                resume,
-                runtime.default_shell.as_deref(),
-                &resolved_env,
-                managed_mcp_servers,
-            );
+            let spawn = SpawnMessage {
+                launch: launch.clone(),
+                default_shell: runtime
+                    .default_shell
+                    .as_deref()
+                    .map(|shell| shell.0.clone()),
+                env_config: resolved_env,
+            };
+            let msg = spawn.build(sid, agent, cwd, anchor, resume, managed_mcp_servers);
             service_requests.write(ServiceRequest(msg));
             *state = RunState::Idle;
             commands

@@ -6,7 +6,6 @@ use vmux_artifact::package_path::PackagePath;
 use vmux_ecs::event::InstallPhase;
 use vmux_ecs::{Cwd, ProcessAnchor};
 use vmux_session::{AgentId, SessionId};
-use vmux_setting::DefaultShell;
 
 use super::environment::AcpEnvConfig;
 use super::mcp::McpLaunchSpec;
@@ -50,6 +49,8 @@ impl From<&AcpInstallRequest> for AcpInstallKey {
 
 pub(super) struct SpawnMessage {
     pub(super) launch: AcpLaunch,
+    pub(super) default_shell: Option<String>,
+    pub(super) env_config: AcpEnvConfig,
 }
 
 impl SpawnMessage {
@@ -94,16 +95,15 @@ impl SpawnMessage {
         cwd: &Cwd,
         anchor: &ProcessAnchor,
         resume: Option<&AcpSessionId>,
-        default_shell: Option<&DefaultShell>,
-        env_config: &AcpEnvConfig,
         managed_mcp_servers: Vec<vmux_api::protocol::ManagedMcpServer>,
     ) -> ClientMessage {
-        let spec = if env_config.builtin_mcp {
-            let shell = default_shell.map_or_else(
-                || env_config.shell.clone().unwrap_or_default(),
-                |shell| shell.0.clone(),
-            );
-            McpLaunchSpec::acp(&cwd.0, anchor.0, &shell)
+        let spec = if self.env_config.builtin_mcp {
+            let shell = self
+                .default_shell
+                .as_deref()
+                .or(self.env_config.shell.as_deref())
+                .unwrap_or_default();
+            McpLaunchSpec::acp(&cwd.0, anchor.0, shell)
         } else {
             McpLaunchSpec::proxy(&cwd.0)
         };
