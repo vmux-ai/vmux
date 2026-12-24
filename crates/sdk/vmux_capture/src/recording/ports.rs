@@ -132,10 +132,13 @@ impl From<crate::platform::RecordingHandle> for CaptureHandle {
 
 #[cfg(test)]
 #[derive(Clone)]
-pub(crate) struct TestCaptureHandle {
-    pause: Arc<dyn Fn() + Send + Sync>,
-    resume: Arc<dyn Fn() + Send + Sync>,
-    finish: Arc<dyn Fn() + Send + Sync>,
+pub(crate) enum TestCaptureHandle {
+    Native(crate::platform::RecordingHandle),
+    Mock {
+        pause: Arc<dyn Fn() + Send + Sync>,
+        resume: Arc<dyn Fn() + Send + Sync>,
+        finish: Arc<dyn Fn() + Send + Sync>,
+    },
 }
 
 #[cfg(test)]
@@ -145,7 +148,7 @@ impl TestCaptureHandle {
         resume: impl Fn() + Send + Sync + 'static,
         finish: impl Fn() + Send + Sync + 'static,
     ) -> Self {
-        Self {
+        Self::Mock {
             pause: Arc::new(pause),
             resume: Arc::new(resume),
             finish: Arc::new(finish),
@@ -153,15 +156,24 @@ impl TestCaptureHandle {
     }
 
     pub(crate) fn pause(&self) {
-        (self.pause)();
+        match self {
+            Self::Native(handle) => handle.pause(),
+            Self::Mock { pause, .. } => pause(),
+        }
     }
 
     pub(crate) fn resume(&self) {
-        (self.resume)();
+        match self {
+            Self::Native(handle) => handle.resume(),
+            Self::Mock { resume, .. } => resume(),
+        }
     }
 
     pub(crate) fn finish(&self) {
-        (self.finish)();
+        match self {
+            Self::Native(handle) => handle.finish(),
+            Self::Mock { finish, .. } => finish(),
+        }
     }
 }
 
@@ -172,14 +184,7 @@ pub(crate) struct CaptureHandle(pub(crate) TestCaptureHandle);
 #[cfg(test)]
 impl From<crate::platform::RecordingHandle> for CaptureHandle {
     fn from(handle: crate::platform::RecordingHandle) -> Self {
-        let pause_handle = handle.clone();
-        let resume_handle = handle.clone();
-        let finish_handle = handle;
-        Self(TestCaptureHandle::new(
-            move || pause_handle.pause(),
-            move || resume_handle.resume(),
-            move || finish_handle.finish(),
-        ))
+        Self(TestCaptureHandle::Native(handle))
     }
 }
 
