@@ -1,5 +1,3 @@
-#![allow(clippy::new_ret_no_self)]
-
 use bevy::prelude::*;
 
 pub use bookmark_defaults::BookmarkDefaultsSyncPlugin;

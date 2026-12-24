@@ -84,11 +84,8 @@ pub(super) struct LayoutTransition {
 impl LayoutTransition {
     const DURATION: f32 = vmux_ui::motion::Motion::LAYOUT_MS as f32 / 1000.0;
 
-    #[allow(clippy::too_many_arguments)]
     fn start(
-        url_only: bool,
-        hide: bool,
-        hide_url: bool,
+        request: &StartVisibilityTransition,
         started: std::time::Duration,
         header_start: f32,
         side_sheet_start: f32,
@@ -96,6 +93,12 @@ impl LayoutTransition {
         previous: Option<&Self>,
         settings: &LayoutSettings,
     ) -> Self {
+        let StartVisibilityTransition {
+            url_only,
+            hide,
+            hide_url,
+            ..
+        } = *request;
         let side_sheet_open_width =
             crate::event::SideSheetResizeEvent::live(settings.side_sheet.width).clamped();
         Self {
@@ -329,9 +332,7 @@ fn start_visibility_transition(
             .then(|| existing.get(request.window).ok())
             .flatten();
         let transition = LayoutTransition::start(
-            request.url_only,
-            request.hide,
-            request.hide_url,
+            request,
             time.elapsed(),
             header_start,
             side_sheet_start,

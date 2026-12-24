@@ -14,6 +14,29 @@ use crate::host::{
     HandoffEvent, HandoffMessages, ImportedConversation, PendingAgentChoice, SessionView,
 };
 
+pub(super) type SessionRow<'a> = (
+    Entity,
+    Ref<'a, AgentId>,
+    Ref<'a, Name>,
+    Ref<'a, RunState>,
+    Option<Ref<'a, AgentTurnMeta>>,
+    Option<Ref<'a, Profile>>,
+    Ref<'a, PromptQueue>,
+    Option<Ref<'a, ImportedConversation>>,
+    Option<Ref<'a, AgentConversationTitle>>,
+    bool,
+    Option<Ref<'a, Children>>,
+);
+
+pub(super) struct QueuePushCheck<'a> {
+    pub(super) session: Entity,
+    pub(super) webview: Entity,
+    pub(super) initialized: bool,
+    pub(super) state_changed: bool,
+    pub(super) push: &'a PushState,
+    pub(super) context: [bool; 7],
+}
+
 pub(super) type ChangedSession = (
     Entity,
     Ref<'static, AgentId>,
@@ -160,26 +183,12 @@ impl PushWorld<'_, '_> {
         (transcripts, loading)
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn push_queue_ready(
-        &self,
-        webview: Entity,
-        initialized: bool,
-        context_changed: bool,
-        conversation_changed: bool,
-        push: &PushState,
-        context: [bool; 7],
-        meta: Option<&Ref<'_, PageMetadata>>,
-        choice: Option<&Ref<'_, PendingAgentChoice>>,
-    ) -> bool {
-        !context_changed
-            && !conversation_changed
-            && !push.pending
-            && initialized
-            && self.synced.contains(webview)
-            && context == push.context
-            && !meta.is_some_and(|meta| meta.is_changed())
-            && !choice.is_some_and(|choice| choice.is_changed())
+    pub(super) fn push_queue_ready(&self, check: &QueuePushCheck<'_>) -> bool {
+        !check.state_changed
+            && !check.push.pending
+            && check.initialized
+            && self.synced.contains(check.webview)
+            && check.context == check.push.context
     }
 
     pub(super) fn run_details_changed(&self, session: Entity) -> bool {

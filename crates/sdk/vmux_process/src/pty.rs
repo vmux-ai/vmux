@@ -116,20 +116,32 @@ pub(crate) struct SpawnedPty {
     pub(crate) pty: NativePty,
 }
 
+pub(crate) struct PtySpawnSpec<'a> {
+    pub(crate) id: ProcessId,
+    pub(crate) command: &'a str,
+    pub(crate) args: Vec<String>,
+    pub(crate) cwd: &'a str,
+    pub(crate) env: Vec<(String, String)>,
+    pub(crate) cols: u16,
+    pub(crate) rows: u16,
+}
+
 impl SpawnedPty {
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn spawn(
         runtime: &TokioHandle,
-        id: ProcessId,
-        command: &str,
-        mut args: Vec<String>,
-        cwd: &str,
-        mut env: Vec<(String, String)>,
-        cols: u16,
-        rows: u16,
+        spec: PtySpawnSpec<'_>,
         wake_tx: mpsc::UnboundedSender<()>,
         reader_send_delay: Duration,
     ) -> Result<Self, String> {
+        let PtySpawnSpec {
+            id,
+            command,
+            mut args,
+            cwd,
+            mut env,
+            cols,
+            rows,
+        } = spec;
         ShellIntegration(&ServicePaths::shell_integration_dir())
             .inject(command, &mut args, &mut env);
         let pair = Platform::open_pty_pair(cols, rows)?;

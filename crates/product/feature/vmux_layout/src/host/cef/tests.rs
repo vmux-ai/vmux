@@ -150,7 +150,10 @@ fn external_url_url_change_clears_favicon() {
 struct DeliveredLayoutStates(usize);
 
 fn build_test_page(mut commands: Commands) {
-    commands.spawn(Browser::new("https://example.com"));
+    commands.spawn(Browser::new_with_title(
+        "https://example.com",
+        "https://example.com",
+    ));
 }
 
 fn record(trigger: On<vmux_ecs::UiEmitEvent>, mut delivered: ResMut<DeliveredLayoutStates>) {

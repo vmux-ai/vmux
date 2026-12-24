@@ -1,10 +1,8 @@
 use bevy_ecs::prelude::*;
-use vmux_ecs::PageMetadata;
 use vmux_session::PromptQueue;
 
-use super::push::PushWorld;
+use super::push::{PushWorld, QueuePushCheck};
 use super::{ChatProjection, PushState};
-use crate::host::PendingAgentChoice;
 
 impl PushWorld<'_, '_> {
     pub(super) fn collect_updates(
@@ -41,19 +39,10 @@ impl PushWorld<'_, '_> {
         updates
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn queue_only_update(
         &self,
-        session: Entity,
-        webview: Entity,
         queue: &Ref<'_, PromptQueue>,
-        initialized: bool,
-        context_changed: bool,
-        conversation_changed: bool,
-        push: &PushState,
-        context: [bool; 7],
-        meta: Option<&Ref<'_, PageMetadata>>,
-        choice: Option<&Ref<'_, PendingAgentChoice>>,
+        check: &QueuePushCheck<'_>,
         now: std::time::Instant,
     ) -> Option<(
         Entity,
@@ -64,25 +53,14 @@ impl PushWorld<'_, '_> {
         [bool; 7],
         std::time::Instant,
     )> {
-        if queue.is_changed()
-            && self.push_queue_ready(
-                webview,
-                initialized,
-                context_changed,
-                conversation_changed,
-                push,
-                context,
-                meta,
-                choice,
-            )
-        {
+        if queue.is_changed() && self.push_queue_ready(check) {
             Some((
-                session,
-                webview,
+                check.session,
+                check.webview,
                 Some(queue.paused),
                 None,
-                initialized,
-                context,
+                check.initialized,
+                check.context,
                 now,
             ))
         } else {

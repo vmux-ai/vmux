@@ -86,60 +86,63 @@ pub(super) struct NativePages<'w> {
     pub(super) runtime: Res<'w, vmux_task::TokioRuntime>,
 }
 
+pub(super) struct NativePageMount {
+    pub(super) entity: Entity,
+    pub(super) window: Entity,
+    pub(super) page: &'static Page,
+    pub(super) bounds: PageBounds,
+    pub(super) appearance: PageAppearance,
+    pub(super) interactive: bool,
+    pub(super) generation: u64,
+    pub(super) stylesheet: Option<String>,
+    pub(super) asset_directory: Option<PathBuf>,
+    pub(super) proxy: Option<EventLoopProxy<WinitUserEvent>>,
+}
+
 impl NativePages<'_> {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn mount_page(
         &mut self,
-        entity: Entity,
-        window_entity: Entity,
-        page: &'static Page,
-        bounds: PageBounds,
-        appearance: PageAppearance,
-        interactive: bool,
-        generation: u64,
-        stylesheet: Option<String>,
-        asset_directory: Option<PathBuf>,
-        proxy: Option<EventLoopProxy<WinitUserEvent>>,
+        mount: NativePageMount,
     ) -> Result<(u64, WryWebViewState), String> {
-        let page_url = Arc::new(Mutex::new(page.url.to_string()));
+        let page_url = Arc::new(Mutex::new(mount.page.url.to_string()));
         let navigation_revision = Rc::new(Cell::new(1));
         let ipc_epoch = Rc::new(Cell::new(1));
-        let waker: Rc<dyn RendererWake> = Rc::new(WinitPageWake { proxy });
+        let waker: Rc<dyn RendererWake> = Rc::new(WinitPageWake { proxy: mount.proxy });
         let embed = Embedding {
             outbox: Rc::new(ChannelOutbox {
-                page: entity,
-                generation,
+                page: mount.entity,
+                generation: mount.generation,
                 page_url,
                 sender: self.renderer.sender.clone(),
                 waker: Rc::clone(&waker),
             }),
             assets: Rc::new(StaticAssets {
-                default_css: stylesheet,
-                directory: asset_directory,
+                default_css: mount.stylesheet,
+                directory: mount.asset_directory,
             }),
             waker: Rc::clone(&waker),
             lifecycle: Rc::new(ChannelLifecycle {
-                page: entity,
-                generation,
+                page: mount.entity,
+                generation: mount.generation,
                 sender: self.renderer.sender.clone(),
                 waker,
             }),
             navigation_revision,
             ipc_epoch,
         };
-        let rect = wry::Rect::from(bounds);
-        let native_appearance = Appearance::from(appearance);
+        let rect = wry::Rect::from(mount.bounds);
+        let native_appearance = Appearance::from(mount.appearance);
         let (webview, state) = WINIT_WINDOWS.with_borrow(|windows| {
-            let Some(window) = windows.get_window(window_entity) else {
+            let Some(window) = windows.get_window(mount.window) else {
                 return Err("target winit window is not ready".to_string());
             };
             WryWebViewBuilder {
-                page,
+                page: mount.page,
                 bounds: rect,
                 embed,
                 instance: Instance::default(),
                 appearance: native_appearance,
-                interactive,
+                interactive: mount.interactive,
             }
             .build_with_runtime(&**window, self.runtime.clone(), &self.views.context)
             .map_err(|error| error.to_string())
@@ -149,13 +152,13 @@ impl NativePages<'_> {
             .set_visible(true)
             .inspect_err(|e| error!("vmux_page: set_visible failed: {e}"));
         let revision = webview.navigation_revision().max(1);
-        self.views.active.insert(entity, webview);
+        self.views.active.insert(mount.entity, webview);
         self.renderer.pages.insert(
-            entity,
+            mount.entity,
             MountedPageMeta {
-                window: window_entity,
-                bounds,
-                generation,
+                window: mount.window,
+                bounds: mount.bounds,
+                generation: mount.generation,
             },
         );
         Ok((revision, state))

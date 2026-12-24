@@ -1,12 +1,14 @@
 use crate::host::highlight::HighlightScheme;
 use crate::lsp::client::ServerClient;
 use bevy_cef::prelude::Browsers;
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use lsp_types::GotoDefinitionResponse::*;
+use lsp_types::{
+    DocumentChanges, OneOf, OptionalVersionedTextDocumentIdentifier, TextDocumentEdit,
+};
 use vmux_ecs::event::{CompletionItem, FileCodeActions};
 use vmux_ecs::{FileUiStateWrite, OperationState};
 use vmux_path::PathIdentity;
@@ -268,10 +270,10 @@ impl LspResponseDecoder<'_> {
         self,
         legend: Option<&crate::lsp::semantic::SemanticLegend>,
     ) -> Vec<crate::lsp::semantic::SemanticToken> {
-        let Some(legend) = legend else {
-            return Vec::new();
-        };
-        let Some(data) = self.0.pointer("/result/data").and_then(|d| d.as_array()) else {
+        let (Some(legend), Some(data)) = (
+            legend,
+            self.0.pointer("/result/data").and_then(|d| d.as_array()),
+        ) else {
             return Vec::new();
         };
         let data: Vec<u32> = data
@@ -284,25 +286,25 @@ impl LspResponseDecoder<'_> {
         })
     }
 
-    #[allow(clippy::mutable_key_type)]
     pub(super) fn one_document_edit(
         path: &Path,
         edits: Vec<lsp_types::TextEdit>,
     ) -> Option<lsp_types::WorkspaceEdit> {
         let uri: lsp_types::Uri = LspManager::uri_for(path)?.parse().ok()?;
-        let mut changes = HashMap::new();
-        changes.insert(uri, edits);
+        let text_document = OptionalVersionedTextDocumentIdentifier { uri, version: None };
+        let edits = edits.into_iter().map(OneOf::Left).collect();
+        let edits = vec![TextDocumentEdit {
+            text_document,
+            edits,
+        }];
         Some(lsp_types::WorkspaceEdit {
-            changes: Some(changes),
+            document_changes: Some(DocumentChanges::Edits(edits)),
             ..Default::default()
         })
     }
 
     pub(super) fn parse_definition(self) -> Option<(PathBuf, u32, u32)> {
-        let result = self.0.get("result")?;
-        if result.is_null() {
-            return None;
-        }
+        let result = self.0.get("result").filter(|v| !v.is_null())?;
         match serde_json::from_value::<lsp_types::GotoDefinitionResponse>(result.clone()).ok()? {
             Scalar(l) => Self::loc_tuple(&l.uri, l.range.start),
             Array(ls) => ls
@@ -328,12 +330,9 @@ impl LspResponseDecoder<'_> {
     }
 
     pub(super) fn parse_completion(self) -> Vec<CompletionItem> {
-        let Some(result) = self.0.get("result") else {
+        let Some(result) = self.0.get("result").filter(|v| !v.is_null()) else {
             return Vec::new();
         };
-        if result.is_null() {
-            return Vec::new();
-        }
         let items = match serde_json::from_value::<lsp_types::CompletionResponse>(result.clone()) {
             Ok(lsp_types::CompletionResponse::Array(a)) => a,
             Ok(lsp_types::CompletionResponse::List(l)) => l.items,

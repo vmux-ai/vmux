@@ -211,18 +211,18 @@ fn mount(
                 continue;
             };
             let event_proxy = proxy.as_ref().map(|wrapper| (***wrapper).clone());
-            match native_pages.mount_page(
+            match native_pages.mount_page(native::NativePageMount {
                 entity,
-                window_entity,
+                window: window_entity,
                 page,
-                resolved_bounds,
-                *appearance,
-                !blocked,
-                next_generation,
-                stylesheet.map(|sheet| sheet.0.clone()),
-                asset_dir.map(|path| path.as_ref().to_path_buf()),
-                event_proxy,
-            ) {
+                bounds: resolved_bounds,
+                appearance: *appearance,
+                interactive: !blocked,
+                generation: next_generation,
+                stylesheet: stylesheet.map(|sheet| sheet.0.clone()),
+                asset_directory: asset_dir.map(|path| path.as_ref().to_path_buf()),
+                proxy: event_proxy,
+            }) {
                 Ok((nav_rev, webview_state)) => {
                     let ipc_epoch = webview_state.interactive.ipc_epoch.max(1);
                     generation.0 = next_generation;

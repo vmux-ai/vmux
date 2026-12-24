@@ -1,10 +1,9 @@
 use bevy_ecs::prelude::*;
 use vmux_ecs::team::Profile;
-use vmux_session::{AgentConversationTitle, AgentId, AgentTurnMeta, PromptQueue, RunState};
+use vmux_session::RunState;
 
-use super::push::PushWorld;
+use super::push::{PushWorld, QueuePushCheck, SessionRow};
 use super::{ChatProjection, PushState};
-use crate::host::ImportedConversation;
 
 type PreparedUpdate = (
     Entity,
@@ -14,20 +13,6 @@ type PreparedUpdate = (
     bool,
     [bool; 7],
     std::time::Instant,
-);
-
-type SessionRow<'a> = (
-    Entity,
-    Ref<'a, AgentId>,
-    Ref<'a, Name>,
-    Ref<'a, RunState>,
-    Option<Ref<'a, AgentTurnMeta>>,
-    Option<Ref<'a, Profile>>,
-    Ref<'a, PromptQueue>,
-    Option<Ref<'a, ImportedConversation>>,
-    Option<Ref<'a, AgentConversationTitle>>,
-    bool,
-    Option<Ref<'a, Children>>,
 );
 
 impl PushWorld<'_, '_> {
@@ -41,24 +26,15 @@ impl PushWorld<'_, '_> {
         loading_changes: &std::collections::HashSet<Entity>,
         now: std::time::Instant,
     ) -> Vec<PreparedUpdate> {
-        let (sid, aid, name, state, meta, prof, queue, imp, title, loading, children) = item;
+        let (sid, _, _, state, meta, prof, queue, imp, title, _, children) = &item;
+        let sid = *sid;
         let Ok(mut push) = pushes.get_mut(sid) else {
             return Vec::new();
         };
         let conv_changed =
             children.as_ref().is_some_and(|c| c.is_changed()) || changed_transcripts.contains(&sid);
         let details = loading_changes.contains(&sid) || self.run_details_changed(sid);
-        let ctx_changed = Self::context_changed(
-            user_moved,
-            details,
-            &aid,
-            &name,
-            &state,
-            meta.as_ref(),
-            prof.as_ref(),
-            imp.as_ref(),
-            title.as_ref(),
-        );
+        let ctx_changed = Self::context_changed(user_moved || details, &item);
         let moved = ctx_changed || queue.is_changed();
         if !moved && !conv_changed && !push.pending {
             return Vec::new();
@@ -72,7 +48,7 @@ impl PushWorld<'_, '_> {
         let mut any_full = false;
         let elapsed = push.last.map(|last| now.saturating_duration_since(last));
         let due =
-            super::PushSchedule::new(matches!(*state, RunState::Streaming), moved, elapsed).due();
+            super::PushSchedule::new(matches!(**state, RunState::Streaming), moved, elapsed).due();
         for (webview, stack) in views {
             let page_meta = self.stacks.get(stack).ok().and_then(|(_, _, _, m)| m);
             let choice = self.choices.get(webview).ok();
@@ -86,19 +62,18 @@ impl PushWorld<'_, '_> {
                 choice.as_ref(),
             );
             let init = self.has_binding(webview, sid);
-            if let Some(update) = self.queue_only_update(
-                sid,
+            let check = QueuePushCheck {
+                session: sid,
                 webview,
-                &queue,
-                init,
-                ctx_changed,
-                conv_changed,
-                &push,
-                ctx,
-                page_meta.as_ref(),
-                choice.as_ref(),
-                now,
-            ) {
+                initialized: init,
+                state_changed: ctx_changed
+                    || conv_changed
+                    || page_meta.as_ref().is_some_and(|meta| meta.is_changed())
+                    || choice.as_ref().is_some_and(|choice| choice.is_changed()),
+                push: &push,
+                context: ctx,
+            };
+            if let Some(update) = self.queue_only_update(queue, &check, now) {
                 results.push(update);
                 continue;
             }
@@ -108,18 +83,9 @@ impl PushWorld<'_, '_> {
             }
             any_full = true;
             let projection = self.project_session(
-                sid,
-                &aid,
-                &name,
-                &state,
-                meta.as_deref(),
-                prof.as_deref(),
+                &item,
                 user_profile,
                 page_meta.as_deref(),
-                &queue,
-                imp.as_deref(),
-                title.as_deref(),
-                loading,
                 choice.as_deref(),
                 init,
             );

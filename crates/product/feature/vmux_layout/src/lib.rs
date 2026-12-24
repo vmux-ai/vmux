@@ -1,5 +1,3 @@
-#![allow(clippy::new_ret_no_self)]
-
 pub use external_surface::{
     ActivateExternalSurface, CloseExternalSurface, CloseExternalSurfacePane,
     ConfigureExternalSurface, ExternalAppId, ExternalSurfaceBounds, ExternalSurfaceId,

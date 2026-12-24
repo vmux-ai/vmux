@@ -114,7 +114,7 @@ fn http_bridge_enforces_token_host_origin_and_round_trips_events() {
             .json(),
         )
         .id();
-    let mut bridge = WebSessionOps::new(page, "http://127.0.0.1:3030/");
+    let mut bridge = WebSessionOps::create(page, "http://127.0.0.1:3030/");
     bridge.allowed_origins.push("http://localhost:5173".into());
     let token = bridge.token.clone();
     app.world_mut().spawn((bridge, WebSessionOutbox::default()));
@@ -281,7 +281,7 @@ fn http_bridge_long_poll_wakes_on_emit_and_times_out_on_deadline() {
             .json(),
         )
         .id();
-    let bridge = WebSessionOps::new(page, "http://127.0.0.1:3030/");
+    let bridge = WebSessionOps::create(page, "http://127.0.0.1:3030/");
     let token = bridge.token.clone();
     app.world_mut().spawn((bridge, WebSessionOutbox::default()));
 
@@ -353,7 +353,7 @@ fn http_bridge_enforces_strict_host_remote_cors_waiter_cap_and_shutdown_drain() 
             .json(),
         )
         .id();
-    let bridge = WebSessionOps::new(page, "http://127.0.0.1:3030/");
+    let bridge = WebSessionOps::create(page, "http://127.0.0.1:3030/");
     let token = bridge.token.clone();
     let bridge_entity = app
         .world_mut()

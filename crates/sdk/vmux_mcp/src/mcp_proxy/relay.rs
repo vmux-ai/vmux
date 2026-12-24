@@ -146,27 +146,17 @@ impl HttpRelay {
         body: &str,
     ) -> Result<Vec<Value>, String> {
         let is_oauth = matches!(auth, McpAuthSpec::OAuth { .. });
-        let mut response = self.send_once(
+        let post = RelayPost {
             post_url,
             resource_url,
             headers,
             header_env,
             bearer_env,
-            is_oauth,
-            false,
             body,
-        )?;
+        };
+        let mut response = self.send_once(&post, is_oauth, false)?;
         if response.status() == StatusCode::UNAUTHORIZED && is_oauth {
-            response = self.send_once(
-                post_url,
-                resource_url,
-                headers,
-                header_env,
-                bearer_env,
-                true,
-                true,
-                body,
-            )?;
+            response = self.send_once(&post, true, true)?;
         }
         let parser = HttpResponseParser {
             max_bytes: MAX_EVENT_BYTES as u64,
@@ -180,19 +170,13 @@ impl HttpRelay {
         Ok(frames)
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn send_once(
         &self,
-        post_url: &str,
-        resource_url: &str,
-        headers: &BTreeMap<String, String>,
-        header_env: &BTreeMap<String, String>,
-        bearer_env: Option<&str>,
+        post: &RelayPost<'_>,
         is_oauth: bool,
         force_refresh: bool,
-        body: &str,
     ) -> Result<Response, String> {
-        let parsed = Url::parse(post_url).map_err(|e| e.to_string())?;
+        let parsed = Url::parse(post.post_url).map_err(|e| e.to_string())?;
         let mut request = HttpClientRequest::post(parsed)
             .header_str("Content-Type", "application/json")
             .and_then(|req| req.header_str("Accept", "application/json, text/event-stream"))
@@ -208,10 +192,10 @@ impl HttpRelay {
                 .map_err(|e| e.to_string())?;
         }
         for (name, value) in self.headers.build(
-            resource_url,
-            headers,
-            header_env,
-            bearer_env,
+            post.resource_url,
+            post.headers,
+            post.header_env,
+            post.bearer_env,
             is_oauth,
             force_refresh,
         )? {
@@ -220,7 +204,16 @@ impl HttpRelay {
                 .map_err(|e| e.to_string())?;
         }
         self.client
-            .send(request.body(body.as_bytes().to_vec()))
+            .send(request.body(post.body.as_bytes().to_vec()))
             .map_err(|e| e.to_string())
     }
+}
+
+struct RelayPost<'a> {
+    post_url: &'a str,
+    resource_url: &'a str,
+    headers: &'a BTreeMap<String, String>,
+    header_env: &'a BTreeMap<String, String>,
+    bearer_env: Option<&'a str>,
+    body: &'a str,
 }

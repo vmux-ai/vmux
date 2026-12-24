@@ -223,28 +223,28 @@ impl ReadyWorld<'_, '_> {
         let error = self.errors.get(session_entity).ok();
         let imported_messages = self.handoffs.messages(session_entity);
         let mut projection = self.transcripts.read(session_entity, |conversation| {
-            ChatProjection::new(
+            ChatProjection::from(super::ChatProjectionInput {
                 agent_id,
-                &conversation.messages,
-                &conversation.created_at,
+                messages: &conversation.messages,
+                message_times: &conversation.created_at,
                 state,
-                approval,
-                error,
+                run_approval: approval,
+                run_error: error,
                 turn_meta,
                 profile,
                 user_profile,
                 meta,
                 queue,
-                self.queued.snapshot(session_entity),
+                queued: self.queued.snapshot(session_entity),
                 imported,
-                &imported_messages,
-                title,
-                name.as_str(),
+                imported_messages: &imported_messages,
+                conversation_title: title,
+                fallback_title: name.as_str(),
                 transcript_loading,
                 choice,
-                viewport.as_ref(),
-                &conversation.event_ids,
-            )
+                viewport: viewport.as_ref(),
+                event_ids: &conversation.event_ids,
+            })
         });
         if let Ok(preparation) = self.preparation.get(session_entity) {
             projection.prepare(preparation);
