@@ -266,11 +266,8 @@ fn validate(
     entity.insert((Ready, EffectiveStartupUrl(header.entry.clone())));
 }
 
-type Applications<'w, 's> =
-    Query<'w, 's, Entity, (With<HostedApplication>, With<Ready>, Without<Published>)>;
-
 fn publish(
-    applications: Applications,
+    applications: Query<Entity, (With<HostedApplication>, With<Ready>, Without<Published>)>,
     mut ready: MessageWriter<HostedApplicationReady>,
     mut commands: Commands,
 ) {

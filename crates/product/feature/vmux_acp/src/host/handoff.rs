@@ -127,27 +127,17 @@ struct PendingSaveHandoff {
 #[derive(Component)]
 struct SaveHandoffOutcome(Result<(), String>);
 
-type PendingLoads<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static PendingLoadHandoff, &'static OperationState),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<LoadHandoffOutcome>>,
-    ),
->;
-
-type PendingSaves<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static PendingSaveHandoff, &'static OperationState),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<SaveHandoffOutcome>>,
-    ),
->;
-
-fn submit_load(pending: PendingLoads, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit_load(
+    pending: Query<
+        (Entity, &PendingLoadHandoff, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<LoadHandoffOutcome>>,
+        ),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, request, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
@@ -171,7 +161,17 @@ fn submit_load(pending: PendingLoads, mut submit: BlockingSubmit, mut commands: 
     }
 }
 
-fn submit_save(pending: PendingSaves, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit_save(
+    pending: Query<
+        (Entity, &PendingSaveHandoff, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<SaveHandoffOutcome>>,
+        ),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, request, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
@@ -266,23 +266,19 @@ fn request_load(
     }
 }
 
-type CompletedLoads<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static LoadHandoff,
-        Option<&'static LoadHandoffOutcome>,
-        Option<&'static BlockingTaskFailed<LoadHandoffOutcome>>,
-    ),
-    Or<(
-        With<LoadHandoffOutcome>,
-        With<BlockingTaskFailed<LoadHandoffOutcome>>,
-    )>,
->;
-
 fn apply_load(
-    completed: CompletedLoads,
+    completed: Query<
+        (
+            Entity,
+            &LoadHandoff,
+            Option<&LoadHandoffOutcome>,
+            Option<&BlockingTaskFailed<LoadHandoffOutcome>>,
+        ),
+        Or<(
+            With<LoadHandoffOutcome>,
+            With<BlockingTaskFailed<LoadHandoffOutcome>>,
+        )>,
+    >,
     sessions: Query<(&vmux_session::AgentId, &AcpSessionId), Without<ImportedConversation>>,
     mut commands: Commands,
 ) {
@@ -370,24 +366,23 @@ fn request_save(
     }
 }
 
-type CompletedSaves<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static SaveHandoffOutcome>,
-        Option<&'static BlockingTaskFailed<SaveHandoffOutcome>>,
-    ),
-    (
-        With<SaveHandoff>,
-        Or<(
-            With<SaveHandoffOutcome>,
-            With<BlockingTaskFailed<SaveHandoffOutcome>>,
-        )>,
-    ),
->;
-
-fn apply_save(completed: CompletedSaves, mut commands: Commands) {
+fn apply_save(
+    completed: Query<
+        (
+            Entity,
+            Option<&SaveHandoffOutcome>,
+            Option<&BlockingTaskFailed<SaveHandoffOutcome>>,
+        ),
+        (
+            With<SaveHandoff>,
+            Or<(
+                With<SaveHandoffOutcome>,
+                With<BlockingTaskFailed<SaveHandoffOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (operation, outcome, failed) in &completed {
         if let Some(SaveHandoffOutcome(Err(error))) = outcome {
             tracing::warn!("acp: failed to persist handoff metadata: {error}");

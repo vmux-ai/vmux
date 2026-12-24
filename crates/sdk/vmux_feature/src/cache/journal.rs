@@ -75,77 +75,6 @@ impl From<Result<Written, String>> for WriteReceipt {
     }
 }
 
-type PendingWrites<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static Plan,
-        &'static Phase,
-        Option<&'static Temporary>,
-        Option<&'static RetryAt>,
-        Has<Abandoned>,
-    ),
-    Without<Waiting>,
->;
-
-type Writes<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static SubmittedOwner,
-        Option<&'static mut WriteOutcome>,
-        Option<&'static BlockingTaskFailed<WriteOutcome>>,
-    ),
-    Or<(With<WriteOutcome>, With<BlockingTaskFailed<WriteOutcome>>)>,
->;
-
-type WriteReceipts<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static SubmittedOwner,
-        &'static mut WriteReceipt,
-    ),
->;
-
-type Confirms<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static SubmittedOwner,
-        Option<&'static mut ConfirmOutcome>,
-        Option<&'static BlockingTaskFailed<ConfirmOutcome>>,
-    ),
-    Or<(
-        With<ConfirmOutcome>,
-        With<BlockingTaskFailed<ConfirmOutcome>>,
-    )>,
->;
-
-type Cleanups<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static SubmittedOwner,
-        Option<&'static mut CleanupOutcome>,
-        Option<&'static BlockingTaskFailed<CleanupOutcome>>,
-    ),
-    Or<(
-        With<CleanupOutcome>,
-        With<BlockingTaskFailed<CleanupOutcome>>,
-    )>,
->;
-
 fn retry(
     mut operations: Query<(Entity, &RetryAt, Option<&mut RetryWake>)>,
     wake: Option<Res<vmux_ecs::JobWake>>,
@@ -178,7 +107,18 @@ fn retry(
 }
 
 fn send(
-    operations: PendingWrites,
+    operations: Query<
+        (
+            Entity,
+            &ChildOf,
+            &Plan,
+            &Phase,
+            Option<&Temporary>,
+            Option<&RetryAt>,
+            Has<Abandoned>,
+        ),
+        Without<Waiting>,
+    >,
     stores: Query<&Handle>,
     now: Res<Now>,
     #[cfg(feature = "http")] clears: Query<&Clear, Without<ClearCommitted>>,
@@ -247,7 +187,19 @@ fn send(
     }
 }
 
-fn adopt_write(mut inputs: Writes, mut commands: Commands) {
+fn adopt_write(
+    mut inputs: Query<
+        (
+            Entity,
+            &ChildOf,
+            &SubmittedOwner,
+            Option<&mut WriteOutcome>,
+            Option<&BlockingTaskFailed<WriteOutcome>>,
+        ),
+        Or<(With<WriteOutcome>, With<BlockingTaskFailed<WriteOutcome>>)>,
+    >,
+    mut commands: Commands,
+) {
     for (entity, owner, accepted, outcome, failed) in &mut inputs {
         if accepted.0 != Some(owner.parent()) {
             commands.entity(entity).despawn();
@@ -269,7 +221,7 @@ fn adopt_write(mut inputs: Writes, mut commands: Commands) {
 }
 
 fn written(
-    mut inputs: WriteReceipts,
+    mut inputs: Query<(Entity, &ChildOf, &SubmittedOwner, &mut WriteReceipt)>,
     operations: Query<(), With<Plan>>,
     now: Res<Now>,
     mut commands: Commands,
@@ -320,7 +272,19 @@ fn written(
 }
 
 fn confirmed(
-    mut inputs: Confirms,
+    mut inputs: Query<
+        (
+            Entity,
+            &ChildOf,
+            &SubmittedOwner,
+            Option<&mut ConfirmOutcome>,
+            Option<&BlockingTaskFailed<ConfirmOutcome>>,
+        ),
+        Or<(
+            With<ConfirmOutcome>,
+            With<BlockingTaskFailed<ConfirmOutcome>>,
+        )>,
+    >,
     operations: Query<(), With<Plan>>,
     now: Res<Now>,
     mut commands: Commands,
@@ -354,7 +318,19 @@ fn confirmed(
 }
 
 fn cleaned(
-    mut inputs: Cleanups,
+    mut inputs: Query<
+        (
+            Entity,
+            &ChildOf,
+            &SubmittedOwner,
+            Option<&mut CleanupOutcome>,
+            Option<&BlockingTaskFailed<CleanupOutcome>>,
+        ),
+        Or<(
+            With<CleanupOutcome>,
+            With<BlockingTaskFailed<CleanupOutcome>>,
+        )>,
+    >,
     operations: Query<(), With<Plan>>,
     now: Res<Now>,
     mut commands: Commands,

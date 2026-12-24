@@ -55,47 +55,6 @@ where
     }
 }
 
-type InvalidateEntries<'w, 's, Q, K, V, E> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static QueryKey<Q, K>,
-        &'static mut QuerySnapshot<Q, V, E>,
-        &'static mut QueryPhase,
-        &'static QueryPolicy,
-        Has<Active>,
-        Option<&'static QueryInFlight>,
-    ),
->;
-
-type TagInvalidateEntries<'w, 's, Q, K, V, E> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static QueryKey<Q, K>,
-        &'static QueryTags,
-        &'static mut QuerySnapshot<Q, V, E>,
-        &'static mut QueryPhase,
-        &'static QueryPolicy,
-        Has<Active>,
-        Option<&'static QueryInFlight>,
-    ),
->;
-
-type CancelEntries<'w, 's, Q, K, V, E> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static QueryKey<Q, K>,
-        &'static QuerySnapshot<Q, V, E>,
-        &'static mut QueryPhase,
-        Option<&'static QueryInFlight>,
-    ),
->;
-
 #[derive(SystemParam)]
 struct QueryInvalidation<'w, 's> {
     clock: Res<'w, Clock>,
@@ -162,7 +121,15 @@ impl QueryInvalidation<'_, '_> {
 
 fn by_key<Q, K, V, E>(
     mut requests: MessageReader<QueryInvalidate<Q, K>>,
-    mut entries: InvalidateEntries<Q, K, V, E>,
+    mut entries: Query<(
+        Entity,
+        &QueryKey<Q, K>,
+        &mut QuerySnapshot<Q, V, E>,
+        &mut QueryPhase,
+        &QueryPolicy,
+        Has<Active>,
+        Option<&QueryInFlight>,
+    )>,
     mut invalidator: QueryInvalidation,
 ) where
     Q: Send + Sync + 'static,
@@ -194,7 +161,16 @@ fn by_key<Q, K, V, E>(
 
 fn by_tag<Q, K, V, E>(
     mut requests: MessageReader<QueryInvalidateTag>,
-    mut entries: TagInvalidateEntries<Q, K, V, E>,
+    mut entries: Query<(
+        Entity,
+        &QueryKey<Q, K>,
+        &QueryTags,
+        &mut QuerySnapshot<Q, V, E>,
+        &mut QueryPhase,
+        &QueryPolicy,
+        Has<Active>,
+        Option<&QueryInFlight>,
+    )>,
     mut invalidator: QueryInvalidation,
 ) where
     Q: Send + Sync + 'static,
@@ -226,7 +202,13 @@ fn by_tag<Q, K, V, E>(
 
 fn cancel<Q, K, V, E>(
     mut requests: MessageReader<QueryCancelRequest<Q, K>>,
-    mut entries: CancelEntries<Q, K, V, E>,
+    mut entries: Query<(
+        Entity,
+        &QueryKey<Q, K>,
+        &QuerySnapshot<Q, V, E>,
+        &mut QueryPhase,
+        Option<&QueryInFlight>,
+    )>,
     mut commands: Commands,
 ) where
     Q: Send + Sync + 'static,

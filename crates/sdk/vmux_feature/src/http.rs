@@ -245,27 +245,10 @@ struct FetchOutcome {
     result: Option<Result<Response, String>>,
 }
 
-type PendingFetch<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Fetch,
-        Option<&'static ChildOf>,
-        &'static OperationState,
-        Option<&'static SubmittedOwner>,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<FetchOutcome>>,
-        Without<FetchOutcome>,
-    ),
->;
-
-type TerminalFetch<'w, 's> =
-    Query<'w, 's, (Entity, &'static OperationState), (With<Operation>, With<Fetch>)>;
-
-fn cleanup_fetch(requests: TerminalFetch, mut commands: Commands) {
+fn cleanup_fetch(
+    requests: Query<(Entity, &OperationState), (With<Operation>, With<Fetch>)>,
+    mut commands: Commands,
+) {
     for (entity, state) in &requests {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(entity).try_remove::<Fetch>();
@@ -273,7 +256,24 @@ fn cleanup_fetch(requests: TerminalFetch, mut commands: Commands) {
     }
 }
 
-fn submit_fetch(pending: PendingFetch, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit_fetch(
+    pending: Query<
+        (
+            Entity,
+            &Fetch,
+            Option<&ChildOf>,
+            &OperationState,
+            Option<&SubmittedOwner>,
+        ),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<FetchOutcome>>,
+            Without<FetchOutcome>,
+        ),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, job, parent, state, owner) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(entity).try_remove::<Fetch>();
@@ -359,5 +359,3 @@ impl Entropy {
         u64::from_be_bytes(bytes)
     }
 }
-
-type Credentials<'w, 's> = Query<'w, 's, (&'static Credential, &'static Revision)>;

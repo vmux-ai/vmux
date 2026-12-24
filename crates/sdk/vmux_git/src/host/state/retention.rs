@@ -118,21 +118,19 @@ impl CachedGitPage {
 #[derive(Component)]
 pub(in crate::host) struct RetainedPageTouch(Instant);
 
-pub(in crate::host) type RetainedPageEntry<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut CachedGitPage,
-        &'static mut RetainedPageTouch,
-        Option<&'static PageRepositorySource>,
-        Option<&'static GitDiffQuery>,
-        Option<&'static GitBranchFilesQuery>,
-    ),
->;
+#[derive(bevy_ecs::query::QueryData)]
+#[query_data(mutable)]
+pub(in crate::host) struct RetainedPageData {
+    entity: Entity,
+    cached: &'static mut CachedGitPage,
+    touched: &'static mut RetainedPageTouch,
+    source: Option<&'static PageRepositorySource>,
+    diff: Option<&'static GitDiffQuery>,
+    branch_files: Option<&'static GitBranchFilesQuery>,
+}
 
 pub(in crate::host) struct RetainedPages<'a, 'w, 's>(
-    pub(in crate::host) &'a mut RetainedPageEntry<'w, 's>,
+    pub(in crate::host) &'a mut Query<'w, 's, RetainedPageData>,
 );
 
 impl RetainedPages<'_, '_, '_> {
@@ -148,9 +146,12 @@ impl RetainedPages<'_, '_, '_> {
         Option<GitBranchFilesQuery>,
     )> {
         let requested = PathBuf::from(PathIdentity::lexical(path));
-        for (entity, mut cached, mut touched, source, diff, branch_files) in &mut *self.0 {
-            let matches = source.is_none_or(|source| SourceMatch::from((source, path)).0)
-                && cached
+        for mut entry in &mut *self.0 {
+            let matches = entry
+                .source
+                .is_none_or(|source| SourceMatch::from((source, path)).0)
+                && entry
+                    .cached
                     .aliases
                     .iter()
                     .any(|(alias, id)| *alias == requested && id.matches(Path::new(path)));
@@ -158,21 +159,21 @@ impl RetainedPages<'_, '_, '_> {
                 continue;
             }
             let restored = CachedGitPage {
-                aliases: cached.aliases.clone(),
-                snapshot: cached.snapshot.clone(),
-                controller: cached.controller.clone(),
-                watch: cached.watch.take(),
+                aliases: entry.cached.aliases.clone(),
+                snapshot: entry.cached.snapshot.clone(),
+                controller: entry.cached.controller.clone(),
+                watch: entry.cached.watch.take(),
             };
-            touched.0 = Instant::now();
+            entry.touched.0 = Instant::now();
             return Some((
-                entity,
+                entry.entity,
                 restored.restoring(),
-                source.cloned(),
-                diff.map(|diff| GitDiffQuery {
+                entry.source.cloned(),
+                entry.diff.map(|diff| GitDiffQuery {
                     loading: false,
                     ..diff.clone()
                 }),
-                branch_files.cloned(),
+                entry.branch_files.cloned(),
             ));
         }
         None

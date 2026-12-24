@@ -5,7 +5,7 @@ use vmux_job::JobSet;
 
 use super::client::{self, AdminHttpClient, Endpoint, EndpointSummary};
 use super::{
-    Context, Declarations, Flag, FlagStatus, OwnedPageValues, Pending, PublicationAttempt,
+    Context, Declarations, Draft, Flag, FlagStatus, History, Pending, PublicationAttempt,
     ReadRequested, Selection,
 };
 use crate::administration::Capabilities;
@@ -30,7 +30,7 @@ fn load(
     mut requests: MessageReader<ReadRequested>,
     mut contexts: Query<&mut Context>,
     endpoints: Query<&Endpoint>,
-    owned: OwnedPageValues,
+    owned: Query<(Entity, &ChildOf), Or<(With<Flag>, With<Draft>, With<History>)>>,
     access: crate::access::Access,
     mut commands: Commands,
 ) {

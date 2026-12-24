@@ -395,25 +395,22 @@ fn operation_outputs(
     }
 }
 
-type Failures<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static GitJob,
-        &'static FailureOutput,
-        Option<&'static RepositoryJob>,
-        Option<&'static CatalogJob>,
-        Option<&'static BranchFilesJob>,
-        Option<&'static DiffJob>,
-        Option<&'static CommitJob>,
-        Option<&'static FetchJob>,
-        Option<&'static GitRepository>,
-    ),
->;
+#[derive(bevy_ecs::query::QueryData)]
+struct FailedJobOutput {
+    entity: Entity,
+    job: &'static GitJob,
+    output: &'static FailureOutput,
+    repository: Option<&'static RepositoryJob>,
+    catalog: Option<&'static CatalogJob>,
+    branch_files: Option<&'static BranchFilesJob>,
+    diff: Option<&'static DiffJob>,
+    commit: Option<&'static CommitJob>,
+    fetch: Option<&'static FetchJob>,
+    authority: Option<&'static GitRepository>,
+}
 
 fn failure_outputs(
-    outputs: Failures,
+    outputs: Query<FailedJobOutput>,
     branch_queries: Query<&GitBranchFilesQuery>,
     mut diff_queries: Query<&mut GitDiffQuery>,
     mut controllers: Query<&mut GitPageControllerState>,
@@ -421,9 +418,10 @@ fn failure_outputs(
     mut files: FileGitStates,
     operations: Query<(), With<GitMutation>>,
 ) {
-    for (entity, job, output, repository, catalog, branch_files, diff, commit, fetch, authority) in
-        &outputs
-    {
+    for item in &outputs {
+        let entity = item.entity;
+        let job = item.job;
+        let output = item.output;
         let operation = operations.contains(entity);
         if operation {
             files.commands.trigger(OperationCompleted {
@@ -435,10 +433,10 @@ fn failure_outputs(
                 .entity(entity)
                 .remove::<(GitJob, FailureOutput, GitRepository)>();
         }
-        if fetch.is_some() {
+        if item.fetch.is_some() {
             files.commands.entity(job.webview).try_insert(ClearFetching);
         }
-        if commit.is_some() {
+        if item.commit.is_some() {
             if let Ok(mut controller) = controllers.get_mut(job.webview) {
                 controller.commit_pending.clear();
             }
@@ -446,12 +444,13 @@ fn failure_outputs(
                 file.state.commit_pending.clear();
             }
         }
-        if let Some(repository) = repository {
+        if let Some(repository) = item.repository {
             if states.repository_requested_at(job.webview, &repository.path, repository.revision) {
                 states.fail_repository(job.webview, &output.0);
             }
         } else if states.contains(job.webview) {
-            let current = authority
+            let current = item
+                .authority
                 .is_some_and(|repository| states.repository_matches(job.webview, &repository.0));
             if !current {
                 if !operation {
@@ -459,27 +458,28 @@ fn failure_outputs(
                 }
                 continue;
             }
-            if let Some(catalog) = catalog {
+            if let Some(catalog) = item.catalog {
                 states.fail_catalog(job.webview, catalog.catalog, catalog.generation, &output.0);
-            } else if let Some(branch_files) = branch_files
+            } else if let Some(branch_files) = item.branch_files
                 && branch_queries.get(job.webview).is_ok_and(|query| {
                     query.generation == branch_files.generation
                         && query.reference == branch_files.reference
                 })
             {
                 states.fail_branch_files(job.webview, &output.0);
-            } else if let Some(diff) = diff
+            } else if let Some(diff) = item.diff
                 && let Ok(mut query) = diff_queries.get_mut(job.webview)
                 && query.generation == diff.generation
             {
                 query.loading = false;
                 query.revision = query.revision.wrapping_add(1).max(1);
                 states.fail_diff(job.webview, diff.generation, &output.0);
-            } else if catalog.is_none() && branch_files.is_none() && diff.is_none() {
+            } else if item.catalog.is_none() && item.branch_files.is_none() && item.diff.is_none() {
                 states.apply_error(job.webview, &output.0);
             }
         } else if files.files.contains(job.webview) {
-            let current = authority
+            let current = item
+                .authority
                 .is_some_and(|repository| files.repository_matches(job.webview, &repository.0));
             if !current {
                 if !operation {
@@ -487,14 +487,14 @@ fn failure_outputs(
                 }
                 continue;
             }
-            if let Some(diff) = diff
+            if let Some(diff) = item.diff
                 && let Ok(mut query) = diff_queries.get_mut(job.webview)
                 && files.accepts_diff(job.webview, diff.generation, &query)
             {
                 query.loading = false;
                 query.revision = query.revision.wrapping_add(1).max(1);
                 files.fail_diff(job.webview, diff.generation, output.0.message.clone());
-            } else if diff.is_none()
+            } else if item.diff.is_none()
                 && let Ok(mut file) = files.files.get_mut(job.webview)
             {
                 file.state.message = output.0.message.clone();

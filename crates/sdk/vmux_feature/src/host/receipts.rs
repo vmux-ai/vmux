@@ -2,8 +2,10 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 
+use vmux_job::BlockingTaskFailed;
+
 use super::client::{self, Endpoint, EndpointSummary};
-use super::{AuditReceived, Completions, Context, HostPhase, Received, RequestData};
+use super::{AuditReceived, Context, HostPhase, Pending, Received};
 use crate::administration::{Capabilities, Snapshot};
 
 pub(super) struct ReceiptsPlugin;
@@ -22,7 +24,17 @@ impl Plugin for ReceiptsPlugin {
 #[derive(SystemParam)]
 struct SnapshotRequests<'w, 's> {
     endpoints: Query<'w, 's, &'static Endpoint>,
-    requests: RequestData<'w, 's>,
+    requests: Query<
+        'w,
+        's,
+        (
+            Option<&'static crate::administration::Save>,
+            Option<&'static crate::administration::Review>,
+            Option<&'static crate::administration::Publish>,
+            Option<&'static crate::administration::Discard>,
+            Option<&'static crate::administration::Rollback>,
+        ),
+    >,
 }
 
 impl SnapshotRequests<'_, '_> {
@@ -74,7 +86,20 @@ impl SnapshotRequests<'_, '_> {
 }
 
 fn receive(
-    mut results: Completions<'_, '_, client::SnapshotOutcome>,
+    mut results: Query<
+        (
+            Entity,
+            &ChildOf,
+            &Pending,
+            &client::SubmittedOwner,
+            Option<&mut client::SnapshotOutcome>,
+            Option<&BlockingTaskFailed<client::SnapshotOutcome>>,
+        ),
+        Or<(
+            With<client::SnapshotOutcome>,
+            With<BlockingTaskFailed<client::SnapshotOutcome>>,
+        )>,
+    >,
     mut contexts: Query<&mut Context>,
     requested: SnapshotRequests,
     mut received: MessageWriter<Received>,
@@ -143,7 +168,20 @@ fn receive(
 }
 
 fn receive_audit(
-    mut results: Completions<'_, '_, client::AuditOutcome>,
+    mut results: Query<
+        (
+            Entity,
+            &ChildOf,
+            &Pending,
+            &client::SubmittedOwner,
+            Option<&mut client::AuditOutcome>,
+            Option<&BlockingTaskFailed<client::AuditOutcome>>,
+        ),
+        Or<(
+            With<client::AuditOutcome>,
+            With<BlockingTaskFailed<client::AuditOutcome>>,
+        )>,
+    >,
     mut contexts: Query<&mut Context>,
     requests: Query<&crate::administration::ListAudit>,
     endpoints: Query<&Endpoint>,
@@ -211,7 +249,20 @@ fn receive_audit(
 }
 
 fn inspect(
-    mut results: Completions<'_, '_, client::InspectOutcome>,
+    mut results: Query<
+        (
+            Entity,
+            &ChildOf,
+            &Pending,
+            &client::SubmittedOwner,
+            Option<&mut client::InspectOutcome>,
+            Option<&BlockingTaskFailed<client::InspectOutcome>>,
+        ),
+        Or<(
+            With<client::InspectOutcome>,
+            With<BlockingTaskFailed<client::InspectOutcome>>,
+        )>,
+    >,
     mut contexts: Query<&mut Context>,
     endpoints: Query<&Endpoint>,
     mut received: MessageWriter<Received>,

@@ -2,17 +2,14 @@ use std::collections::BTreeMap;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::OperationState;
+use vmux_ecs::{Operation, OperationState};
 use vmux_http::Method;
-use vmux_job::{BlockingSubmit, JobSet, Lane};
+use vmux_job::{BlockingSubmit, BlockingTaskRunning, JobSet, Lane};
 
 use crate::administration::{self, Snapshot};
 use crate::flag::LegacyBoolean;
 
-use super::{
-    Discard, PendingClientWithPayload, Publish, Review, Rollback, Save, SnapshotOutcome,
-    SubmittedOwner,
-};
+use super::{Discard, Publish, Review, Rollback, Save, SnapshotOutcome, SubmittedOwner};
 
 pub(super) struct WriteClientPlugin;
 
@@ -33,7 +30,21 @@ impl Plugin for WriteClientPlugin {
 }
 
 fn submit_save(
-    pending: PendingClientWithPayload<Save, administration::Save, SnapshotOutcome>,
+    pending: Query<
+        (
+            Entity,
+            &Save,
+            &administration::Save,
+            Option<&ChildOf>,
+            &OperationState,
+            Option<&SubmittedOwner>,
+        ),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<SnapshotOutcome>>,
+            Without<SnapshotOutcome>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -91,7 +102,21 @@ fn submit_save(
 }
 
 fn submit_review(
-    pending: PendingClientWithPayload<Review, administration::Review, SnapshotOutcome>,
+    pending: Query<
+        (
+            Entity,
+            &Review,
+            &administration::Review,
+            Option<&ChildOf>,
+            &OperationState,
+            Option<&SubmittedOwner>,
+        ),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<SnapshotOutcome>>,
+            Without<SnapshotOutcome>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -127,7 +152,21 @@ fn submit_review(
 }
 
 fn submit_publish(
-    pending: PendingClientWithPayload<Publish, administration::Publish, SnapshotOutcome>,
+    pending: Query<
+        (
+            Entity,
+            &Publish,
+            &administration::Publish,
+            Option<&ChildOf>,
+            &OperationState,
+            Option<&SubmittedOwner>,
+        ),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<SnapshotOutcome>>,
+            Without<SnapshotOutcome>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -160,7 +199,21 @@ fn submit_publish(
 }
 
 fn submit_discard(
-    pending: PendingClientWithPayload<Discard, administration::Discard, SnapshotOutcome>,
+    pending: Query<
+        (
+            Entity,
+            &Discard,
+            &administration::Discard,
+            Option<&ChildOf>,
+            &OperationState,
+            Option<&SubmittedOwner>,
+        ),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<SnapshotOutcome>>,
+            Without<SnapshotOutcome>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -201,7 +254,21 @@ fn submit_discard(
 }
 
 fn submit_rollback(
-    pending: PendingClientWithPayload<Rollback, administration::Rollback, SnapshotOutcome>,
+    pending: Query<
+        (
+            Entity,
+            &Rollback,
+            &administration::Rollback,
+            Option<&ChildOf>,
+            &OperationState,
+            Option<&SubmittedOwner>,
+        ),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<SnapshotOutcome>>,
+            Without<SnapshotOutcome>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

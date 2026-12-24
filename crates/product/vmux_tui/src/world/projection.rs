@@ -18,48 +18,42 @@ use vmux_terminal::Terminal;
 use super::TerminalScrollTop;
 use crate::theme::{Palette, Rgb};
 
-type TabQuery<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static LastActivatedAt, Option<&'static ChildOf>),
-    (With<Tab>, Without<Retiring>),
->;
-
-type PaneQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Option<&'static PaneSplit>,
-        Option<&'static Node>,
-        Option<&'static LastActivatedAt>,
-    ),
-    With<Pane>,
->;
-
-type TerminalQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Option<&'static ProcessId>,
-        Option<&'static UiState<TerminalUiState>>,
-        Option<&'static PageIdentity>,
-        Option<&'static PageMetadata>,
-        Option<&'static TerminalScrollTop>,
-        Option<&'static vmux_ecs::Cwd>,
-    ),
-    With<Terminal>,
->;
-
 #[derive(SystemParam)]
 pub(crate) struct LayoutProjection<'w, 's> {
     pub(crate) layouts: Query<'w, 's, (Entity, &'static UiState<LayoutUiState>)>,
     pub(crate) spaces: Query<'w, 's, Entity, (With<Space>, With<Active>)>,
-    pub(crate) tabs: TabQuery<'w, 's>,
+    pub(crate) tabs: Query<
+        'w,
+        's,
+        (Entity, &'static LastActivatedAt, Option<&'static ChildOf>),
+        (With<Tab>, Without<Retiring>),
+    >,
     pub(crate) zoomed: Query<'w, 's, &'static Zoomed>,
     pub(crate) children: Query<'w, 's, &'static Children>,
-    pub(crate) panes: PaneQuery<'w, 's>,
+    pub(crate) panes: Query<
+        'w,
+        's,
+        (
+            Option<&'static PaneSplit>,
+            Option<&'static Node>,
+            Option<&'static LastActivatedAt>,
+        ),
+        With<Pane>,
+    >,
     pub(crate) stacks: Query<'w, 's, &'static LastActivatedAt, (With<Stack>, Without<Retiring>)>,
-    pub(crate) terminals: TerminalQuery<'w, 's>,
+    pub(crate) terminals: Query<
+        'w,
+        's,
+        (
+            Option<&'static ProcessId>,
+            Option<&'static UiState<TerminalUiState>>,
+            Option<&'static PageIdentity>,
+            Option<&'static PageMetadata>,
+            Option<&'static TerminalScrollTop>,
+            Option<&'static vmux_ecs::Cwd>,
+        ),
+        With<Terminal>,
+    >,
     pub(crate) metadata: Query<'w, 's, &'static PageMetadata>,
 }
 

@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use bevy::ecs::relationship::Relationship;
+use bevy::ecs::world::EntityRef;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy::winit::{EventLoopProxyWrapper, WINIT_WINDOWS};
@@ -21,7 +22,7 @@ use vmux_page::{
 use super::MacosUpdateSet;
 use super::embedder::PageEmbedderSources;
 use super::native_focus::{HostedSurface, HostedSurfaceGeneration};
-use super::page_discovery::{OpenScratch, PageEntityQuery};
+use super::page_discovery::OpenScratch;
 use super::presentation::Placement;
 use super::renderer::PageRenderer;
 use crate::HostedPageLifecycle;
@@ -109,7 +110,7 @@ struct SurfaceOpenContext<'w, 's> {
         'w,
         's,
         (
-            PageEntityQuery<'w, 's>,
+            Query<'w, 's, EntityRef<'static>, Without<bevy::ecs::resource::IsResource>>,
             (
                 NonSendMut<'w, WryWebViews>,
                 NonSendMut<'w, PageRenderer>,

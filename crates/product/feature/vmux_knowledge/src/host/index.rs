@@ -115,15 +115,11 @@ fn drain_watch(
     }
 }
 
-type DirtyIndexes<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static KnowledgeIndexGeneration),
-    (With<KnowledgeIndex>, With<KnowledgeIndexDirty>),
->;
-
 fn start(
-    indexes: DirtyIndexes,
+    indexes: Query<
+        (Entity, &KnowledgeIndexGeneration),
+        (With<KnowledgeIndex>, With<KnowledgeIndexDirty>),
+    >,
     vault: Single<&KnowledgeVault>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,

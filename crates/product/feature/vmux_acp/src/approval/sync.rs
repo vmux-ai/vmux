@@ -149,23 +149,19 @@ fn write(
     }
 }
 
-type CompletedFileIo<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static EntityTarget<File>,
-        &'static BaseRevision,
-        Option<&'static mut FileIoOutcome>,
-        Option<&'static BlockingTaskFailed<FileIoOutcome>>,
-        &'static ExpectedOwner,
-        Option<&'static ChildOf>,
-    ),
-    Or<(With<FileIoOutcome>, With<BlockingTaskFailed<FileIoOutcome>>)>,
->;
-
 fn finish(
-    mut results: CompletedFileIo,
+    mut results: Query<
+        (
+            Entity,
+            &EntityTarget<File>,
+            &BaseRevision,
+            Option<&mut FileIoOutcome>,
+            Option<&BlockingTaskFailed<FileIoOutcome>>,
+            &ExpectedOwner,
+            Option<&ChildOf>,
+        ),
+        Or<(With<FileIoOutcome>, With<BlockingTaskFailed<FileIoOutcome>>)>,
+    >,
     mut loaded: MessageWriter<Loaded>,
     mut saved: MessageWriter<Saved>,
     files: Query<&File>,
@@ -240,25 +236,21 @@ fn finish(
     }
 }
 
-type CompletedScopeResolve<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static mut ScopeResolveOutcome>,
-        Option<&'static BlockingTaskFailed<ScopeResolveOutcome>>,
-    ),
-    (
-        With<ScopeRequest>,
-        Or<(
-            With<ScopeResolveOutcome>,
-            With<BlockingTaskFailed<ScopeResolveOutcome>>,
-        )>,
-    ),
->;
-
 fn finish_scope(
-    mut results: CompletedScopeResolve,
+    mut results: Query<
+        (
+            Entity,
+            Option<&mut ScopeResolveOutcome>,
+            Option<&BlockingTaskFailed<ScopeResolveOutcome>>,
+        ),
+        (
+            With<ScopeRequest>,
+            Or<(
+                With<ScopeResolveOutcome>,
+                With<BlockingTaskFailed<ScopeResolveOutcome>>,
+            )>,
+        ),
+    >,
     mut scoped: MessageWriter<Scoped>,
     mut commands: Commands,
 ) {

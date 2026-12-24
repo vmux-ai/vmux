@@ -64,22 +64,14 @@ struct PendingLoginEnvironment {
 #[derive(Component)]
 struct LoginEnvironmentOutcome(Result<Vec<(String, String)>, String>);
 
-type PendingEnvironmentQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PendingLoginEnvironment,
-        &'static OperationState,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<LoginEnvironmentOutcome>>,
-    ),
->;
-
 fn submit_environment(
-    pending: PendingEnvironmentQuery,
+    pending: Query<
+        (Entity, &PendingLoginEnvironment, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<LoginEnvironmentOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -194,25 +186,24 @@ fn start(
     }
 }
 
-type WrittenRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static OperationState,
-        Option<&'static WriteFileOutcome>,
-        Option<&'static BlockingTaskFailed<WriteFileOutcome>>,
-    ),
-    (
-        With<Writing>,
-        Or<(
-            With<WriteFileOutcome>,
-            With<BlockingTaskFailed<WriteFileOutcome>>,
-        )>,
-    ),
->;
-
-fn written(requests: WrittenRequests<'_, '_>, mut commands: Commands) {
+fn written(
+    requests: Query<
+        (
+            Entity,
+            &OperationState,
+            Option<&WriteFileOutcome>,
+            Option<&BlockingTaskFailed<WriteFileOutcome>>,
+        ),
+        (
+            With<Writing>,
+            Or<(
+                With<WriteFileOutcome>,
+                With<BlockingTaskFailed<WriteFileOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, state, outcome, failed) in &requests {
         if *state != OperationState::Running {
             continue;
@@ -261,27 +252,26 @@ fn environment(
     }
 }
 
-type CompletedEnvironments<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static InstalledLaunch,
-        &'static OperationState,
-        Option<&'static LoginEnvironmentOutcome>,
-        Option<&'static BlockingTaskFailed<LoginEnvironmentOutcome>>,
-    ),
-    (
-        With<Prepared>,
-        Without<Completed>,
-        Or<(
-            With<LoginEnvironmentOutcome>,
-            With<BlockingTaskFailed<LoginEnvironmentOutcome>>,
-        )>,
-    ),
->;
-
-fn completed(requests: CompletedEnvironments, mut commands: Commands) {
+fn completed(
+    requests: Query<
+        (
+            Entity,
+            &InstalledLaunch,
+            &OperationState,
+            Option<&LoginEnvironmentOutcome>,
+            Option<&BlockingTaskFailed<LoginEnvironmentOutcome>>,
+        ),
+        (
+            With<Prepared>,
+            Without<Completed>,
+            Or<(
+                With<LoginEnvironmentOutcome>,
+                With<BlockingTaskFailed<LoginEnvironmentOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, prepared, state, outcome, failed) in &requests {
         if *state != OperationState::Running {
             continue;

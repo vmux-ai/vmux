@@ -199,20 +199,14 @@ fn cleanup<M: Send + Sync + 'static>(trigger: On<Remove<State<M>>>, mut commands
         .try_remove::<(Pending<M>, Deadline<Pending<M>>)>();
 }
 
-type PendingSearches<'w, 's, M> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static State<M>,
-        &'static Pending<M>,
-        Option<&'static Deadline<Pending<M>>>,
-    ),
->;
-
 fn publish<M: Send + Sync + 'static>(
     clock: Res<Clock>,
-    pending: PendingSearches<'_, '_, M>,
+    pending: Query<(
+        Entity,
+        &State<M>,
+        &Pending<M>,
+        Option<&Deadline<Pending<M>>>,
+    )>,
     mut commands: Commands,
 ) {
     for (target, state, pending, deadline) in &pending {

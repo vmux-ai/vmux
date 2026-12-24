@@ -72,22 +72,18 @@ fn on_timeout(
     commands.trigger(OperationRetryRequested::new(entity, "Operation timed out"));
 }
 
-type RetryEntries<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static mut OperationState,
-        Option<&'static mut OperationRetry>,
-        Option<&'static mut RetryBackoff<RetryDeadline>>,
-        Has<OperationRetryWaiting>,
-    ),
-    With<Operation>,
->;
-
 fn retry_requested(
     trigger: On<OperationRetryRequested>,
     clock: Res<Clock>,
-    mut operations: RetryEntries,
+    mut operations: Query<
+        (
+            &mut OperationState,
+            Option<&mut OperationRetry>,
+            Option<&mut RetryBackoff<RetryDeadline>>,
+            Has<OperationRetryWaiting>,
+        ),
+        With<Operation>,
+    >,
     mut commands: Commands,
 ) {
     let event = trigger.event();
@@ -126,21 +122,17 @@ fn retry_requested(
         )>();
 }
 
-type RetryDueEntries<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static OperationState,
-        Option<&'static OperationTimeout>,
-        Has<OperationRetryWaiting>,
-    ),
-    With<Operation>,
->;
-
 fn on_retry_due(
     trigger: On<DeadlineReached<RetryDeadline>>,
     clock: Res<Clock>,
-    operations: RetryDueEntries,
+    operations: Query<
+        (
+            &OperationState,
+            Option<&OperationTimeout>,
+            Has<OperationRetryWaiting>,
+        ),
+        With<Operation>,
+    >,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();

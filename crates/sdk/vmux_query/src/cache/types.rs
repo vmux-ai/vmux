@@ -6,17 +6,6 @@ use bevy_ecs::system::SystemParam;
 
 use crate::{QueryPhase, QueryPolicy};
 
-type ClientEntries<'w, 's, K, V, E> = Query<
-    'w,
-    's,
-    (
-        &'static K,
-        &'static QueryPhase,
-        Option<&'static V>,
-        &'static QueryCacheMeta<V, E>,
-    ),
->;
-
 #[derive(Component, Debug, PartialEq, Eq)]
 pub struct QueryFetchPending<V: Component> {
     pub attempt: u32,
@@ -194,7 +183,16 @@ pub struct QueryCacheClient<
     V: Component + Clone,
     E: Clone + Send + Sync + 'static = String,
 > {
-    entries: ClientEntries<'w, 's, K, V, E>,
+    entries: Query<
+        'w,
+        's,
+        (
+            &'static K,
+            &'static QueryPhase,
+            Option<&'static V>,
+            &'static QueryCacheMeta<V, E>,
+        ),
+    >,
     fetch_writer: MessageWriter<'w, QueryCacheFetch<K, V>>,
     cancel_writer: MessageWriter<'w, QueryCacheCancel<K, V>>,
     invalidate_writer: MessageWriter<'w, QueryCacheInvalidate<K, V>>,

@@ -10,7 +10,7 @@ use url::Url;
 use vmux_ecs::{JobWake, Operation, OperationState};
 use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
 use vmux_http::{HeaderName, HeaderValue, Method};
-use vmux_job::{BlockingTaskPlugin, BlockingTaskRunning, JobSet};
+use vmux_job::{BlockingTaskPlugin, JobSet};
 
 use crate::administration::{self, Snapshot};
 
@@ -51,51 +51,16 @@ fn wake_request(world: DeferredWorld, _context: HookContext) {
     }
 }
 
-type TerminalClient<'w, 's, In> =
-    Query<'w, 's, (Entity, &'static OperationState), (With<Operation>, With<In>)>;
-
-fn cleanup_request<In: Component>(requests: TerminalClient<In>, mut commands: Commands) {
+fn cleanup_request<In: Component>(
+    requests: Query<(Entity, &OperationState), (With<Operation>, With<In>)>,
+    mut commands: Commands,
+) {
     for (entity, state) in &requests {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(entity).try_remove::<In>();
         }
     }
 }
-
-type PendingClient<'w, 's, In, Out> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static In,
-        Option<&'static ChildOf>,
-        &'static OperationState,
-        Option<&'static SubmittedOwner>,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<Out>>,
-        Without<Out>,
-    ),
->;
-
-type PendingClientWithPayload<'w, 's, In, Payload, Out> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static In,
-        &'static Payload,
-        Option<&'static ChildOf>,
-        &'static OperationState,
-        Option<&'static SubmittedOwner>,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<Out>>,
-        Without<Out>,
-    ),
->;
 
 #[derive(Component)]
 #[component(immutable)]

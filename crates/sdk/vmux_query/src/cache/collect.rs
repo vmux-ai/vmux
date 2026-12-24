@@ -43,67 +43,20 @@ where
     }
 }
 
-type ValueEntries<'w, 's, K, V, E> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut QueryCacheMeta<V, E>,
-        &'static mut QueryPhase,
-    ),
-    (
-        With<K>,
-        With<QueryFetchPending<V>>,
-        Changed<V>,
-        Without<IoTask<V, E>>,
-    ),
->;
-
-type ErrorEntries<'w, 's, K, V, E> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static TaskError<V, E>,
-        &'static mut QueryCacheMeta<V, E>,
-        &'static mut QueryPhase,
-        &'static QueryPolicy,
-        &'static QueryFetchPending<V>,
-        Has<V>,
-    ),
-    (With<K>, Without<IoTask<V, E>>),
->;
-
-type InactiveEntries<'w, 's, K, V, E> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static QueryPolicy,
-        Option<&'static QueryGcDeadline>,
-        Has<QueryFetchPending<V>>,
-    ),
-    (With<K>, With<QueryCacheMeta<V, E>>, Without<Active>),
->;
-
-type ActiveDeadlines<'w, 's, K, V, E> = Query<
-    'w,
-    's,
-    Entity,
-    (
-        With<K>,
-        With<QueryCacheMeta<V, E>>,
-        With<Active>,
-        With<QueryGcDeadline>,
-    ),
->;
-
 fn resolve_values<
     K: Component + Clone + Eq + Hash,
     V: Component + Clone,
     E: Clone + Send + Sync + 'static,
 >(
-    mut entries: ValueEntries<K, V, E>,
+    mut entries: Query<
+        (Entity, &mut QueryCacheMeta<V, E>, &mut QueryPhase),
+        (
+            With<K>,
+            With<QueryFetchPending<V>>,
+            Changed<V>,
+            Without<IoTask<V, E>>,
+        ),
+    >,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
@@ -124,7 +77,18 @@ fn resolve_errors<
     V: Component + Clone,
     E: Clone + From<String> + Send + Sync + 'static,
 >(
-    mut entries: ErrorEntries<K, V, E>,
+    mut entries: Query<
+        (
+            Entity,
+            &TaskError<V, E>,
+            &mut QueryCacheMeta<V, E>,
+            &mut QueryPhase,
+            &QueryPolicy,
+            &QueryFetchPending<V>,
+            Has<V>,
+        ),
+        (With<K>, Without<IoTask<V, E>>),
+    >,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
@@ -168,8 +132,24 @@ fn evict<
     V: Component + Clone,
     E: Clone + Send + Sync + 'static,
 >(
-    inactive: InactiveEntries<K, V, E>,
-    active_deadlines: ActiveDeadlines<K, V, E>,
+    inactive: Query<
+        (
+            Entity,
+            &QueryPolicy,
+            Option<&QueryGcDeadline>,
+            Has<QueryFetchPending<V>>,
+        ),
+        (With<K>, With<QueryCacheMeta<V, E>>, Without<Active>),
+    >,
+    active_deadlines: Query<
+        Entity,
+        (
+            With<K>,
+            With<QueryCacheMeta<V, E>>,
+            With<Active>,
+            With<QueryGcDeadline>,
+        ),
+    >,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {

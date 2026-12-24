@@ -47,23 +47,10 @@ struct NativePrefix {
     repeating: bool,
 }
 
-type NativeStreams<'w, 's> =
-    Query<'w, 's, (Entity, &'static ChildOf, &'static mut NativeChord), With<KeyboardStream>>;
-type NativeClaims<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static NativeKey,
-        Has<ConsumesNativeKey>,
-        Has<PassesNativeKey>,
-    ),
-    With<Active>,
->;
-
 #[derive(SystemParam)]
 struct Sequences<'w, 's> {
-    streams: NativeStreams<'w, 's>,
+    streams:
+        Query<'w, 's, (Entity, &'static ChildOf, &'static mut NativeChord), With<KeyboardStream>>,
     maps: Query<'w, 's, Ref<'static, Keymap>>,
 }
 
@@ -241,7 +228,17 @@ struct Routing<'w, 's> {
     tui_windows: Query<'w, 's, &'static Window, With<TuiWindow>>,
     contexts: Query<'w, 's, &'static KeyboardContext>,
     captures: Query<'w, 's, Entity, With<NativeKeyCapture>>,
-    claims: NativeClaims<'w, 's>,
+    claims: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static NativeKey,
+            Has<ConsumesNativeKey>,
+            Has<PassesNativeKey>,
+        ),
+        With<Active>,
+    >,
     user: Query<'w, 's, Entity, With<User>>,
 }
 
@@ -350,7 +347,15 @@ fn publish_suppression(
     maps: Query<&Keymap>,
     contexts: Query<&KeyboardContext>,
     captures: Query<(), With<NativeKeyCapture>>,
-    claims: NativeClaims,
+    claims: Query<
+        (
+            Entity,
+            &NativeKey,
+            Has<ConsumesNativeKey>,
+            Has<PassesNativeKey>,
+        ),
+        With<Active>,
+    >,
     mut masks: MessageWriter<KeyboardSuppression>,
 ) {
     let text_entry = contexts

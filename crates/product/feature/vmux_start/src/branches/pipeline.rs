@@ -28,20 +28,19 @@ impl Plugin for BranchPipelinePlugin {
     }
 }
 
-type DiscoveryResults<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static BranchRead,
-        Option<&'static DiscoveryOutput>,
-        Option<&'static TaskError<DiscoveryOutput>>,
-        Has<ReadRetired>,
-    ),
-    Or<(With<DiscoveryOutput>, With<TaskError<DiscoveryOutput>>)>,
->;
-
-fn discover(outputs: DiscoveryResults, mut commands: Commands) {
+fn discover(
+    outputs: Query<
+        (
+            Entity,
+            &BranchRead,
+            Option<&DiscoveryOutput>,
+            Option<&TaskError<DiscoveryOutput>>,
+            Has<ReadRetired>,
+        ),
+        Or<(With<DiscoveryOutput>, With<TaskError<DiscoveryOutput>>)>,
+    >,
+    mut commands: Commands,
+) {
     for (entity, read, output, error, retired) in &outputs {
         commands
             .entity(entity)
@@ -71,19 +70,18 @@ fn discover(outputs: DiscoveryResults, mut commands: Commands) {
     }
 }
 
-type RefsResults<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static RefsOutput>,
-        Option<&'static TaskError<RefsOutput>>,
-        Has<ReadRetired>,
-    ),
-    Or<(With<RefsOutput>, With<TaskError<RefsOutput>>)>,
->;
-
-fn materialize_refs(outputs: RefsResults, mut commands: Commands) {
+fn materialize_refs(
+    outputs: Query<
+        (
+            Entity,
+            Option<&RefsOutput>,
+            Option<&TaskError<RefsOutput>>,
+            Has<ReadRetired>,
+        ),
+        Or<(With<RefsOutput>, With<TaskError<RefsOutput>>)>,
+    >,
+    mut commands: Commands,
+) {
     for (read, output, error, retired) in &outputs {
         commands
             .entity(read)
@@ -109,22 +107,21 @@ fn materialize_refs(outputs: RefsResults, mut commands: Commands) {
     }
 }
 
-type RegistrationsResults<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static RegistrationsOutput>,
-        Option<&'static TaskError<RegistrationsOutput>>,
-        Has<ReadRetired>,
-    ),
-    Or<(
-        With<RegistrationsOutput>,
-        With<TaskError<RegistrationsOutput>>,
-    )>,
->;
-
-fn materialize_registrations(outputs: RegistrationsResults, mut commands: Commands) {
+fn materialize_registrations(
+    outputs: Query<
+        (
+            Entity,
+            Option<&RegistrationsOutput>,
+            Option<&TaskError<RegistrationsOutput>>,
+            Has<ReadRetired>,
+        ),
+        Or<(
+            With<RegistrationsOutput>,
+            With<TaskError<RegistrationsOutput>>,
+        )>,
+    >,
+    mut commands: Commands,
+) {
     for (read, output, error, retired) in &outputs {
         commands
             .entity(read)
@@ -155,30 +152,26 @@ fn materialize_registrations(outputs: RegistrationsResults, mut commands: Comman
     }
 }
 
-type FinishedReads<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static BranchRead,
-        Option<&'static Discovered>,
-        Option<&'static LookupFailure>,
-        Has<ReadRetired>,
-    ),
-    (
-        With<BranchRead>,
-        Without<IoTask<DiscoveryOutput>>,
-        Without<IoTask<RefsOutput>>,
-        Without<IoTask<RegistrationsOutput>>,
-        Or<(
-            With<ReadRetired>,
-            (With<RefsComplete>, With<RegistrationsComplete>),
-        )>,
-    ),
->;
-
 fn publish(
-    reads: FinishedReads,
+    reads: Query<
+        (
+            Entity,
+            &BranchRead,
+            Option<&Discovered>,
+            Option<&LookupFailure>,
+            Has<ReadRetired>,
+        ),
+        (
+            With<BranchRead>,
+            Without<IoTask<DiscoveryOutput>>,
+            Without<IoTask<RefsOutput>>,
+            Without<IoTask<RegistrationsOutput>>,
+            Or<(
+                With<ReadRetired>,
+                (With<RefsComplete>, With<RegistrationsComplete>),
+            )>,
+        ),
+    >,
     requests: Query<
         (
             Entity,

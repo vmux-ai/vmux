@@ -183,21 +183,16 @@ fn poll_discovery(
 }
 
 #[cfg(feature = "ui")]
-type DiscoveredJobs<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static RepositoryJob,
-        &'static RepositoryDiscovery,
-        &'static RepositoryRequestIdentity,
-    ),
-    (With<GitJob>, Without<RepositorySubscriber>),
->;
-
-#[cfg(feature = "ui")]
 fn join(
-    jobs: DiscoveredJobs,
+    jobs: Query<
+        (
+            Entity,
+            &RepositoryJob,
+            &RepositoryDiscovery,
+            &RepositoryRequestIdentity,
+        ),
+        (With<GitJob>, Without<RepositorySubscriber>),
+    >,
     reads: Query<(Entity, &RepositoryRead, Has<ReadTask>)>,
     runtime: Res<GitRuntime>,
     wake: Option<Res<vmux_ecs::JobWake>>,
@@ -404,12 +399,8 @@ fn refresh_aliases(
 }
 
 #[cfg(feature = "ui")]
-type CompletedReads<'w, 's> =
-    Query<'w, 's, (Entity, &'static RepositoryRead), (With<RepositoryOutput>, Without<ReadTask>)>;
-
-#[cfg(feature = "ui")]
 fn evict(
-    reads: CompletedReads,
+    reads: Query<(Entity, &RepositoryRead), (With<RepositoryOutput>, Without<ReadTask>)>,
     live_reads: Query<(), With<RepositoryRead>>,
     subscribers: Query<&RepositorySubscriber>,
     aliases: Query<(Entity, &RepositoryAlias)>,

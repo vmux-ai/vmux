@@ -60,19 +60,6 @@ impl From<&PageManifest> for AddressOption {
     }
 }
 
-type Sources<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PageMetadata,
-        Option<&'static AddressContribution>,
-        Option<&'static RouteAddress>,
-        Option<&'static AddressScope>,
-    ),
-    With<HostsPage>,
->;
-
 #[derive(SystemParam)]
 struct AddressRoutes<'w, 's> {
     pages: Query<'w, 's, &'static PageManifest>,
@@ -147,7 +134,19 @@ impl AddressRoutes<'_, '_> {
     }
 }
 
-fn retain(pages: Sources, mut commands: Commands) {
+fn retain(
+    pages: Query<
+        (
+            Entity,
+            &PageMetadata,
+            Option<&AddressContribution>,
+            Option<&RouteAddress>,
+            Option<&AddressScope>,
+        ),
+        With<HostsPage>,
+    >,
+    mut commands: Commands,
+) {
     for (owner, metadata, current, automatic, scope) in &pages {
         if let Some(current) = current
             && current.0.url != metadata.url
@@ -211,7 +210,19 @@ fn retain(pages: Sources, mut commands: Commands) {
     }
 }
 
-fn project(mut routes: AddressRoutes, pages: Sources) {
+fn project(
+    mut routes: AddressRoutes,
+    pages: Query<
+        (
+            Entity,
+            &PageMetadata,
+            Option<&AddressContribution>,
+            Option<&RouteAddress>,
+            Option<&AddressScope>,
+        ),
+        With<HostsPage>,
+    >,
+) {
     for (owner, metadata, current, automatic, _) in &pages {
         if let Some(current) = current
             && current.0.url == metadata.url

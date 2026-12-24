@@ -37,13 +37,10 @@ fn attach_on_ready<S: PageRoute>(
     }
 }
 
-type RouteAttachPages<'w, 's, S> =
-    Query<'w, 's, (Entity, &'static PageMetadata), (Without<S>, Changed<PageMetadata>)>;
-
-type RouteRetirePages<'w, 's, S> =
-    Query<'w, 's, (Entity, &'static PageMetadata), (With<S>, Changed<PageMetadata>)>;
-
-fn attach<S: PageRoute>(pages: RouteAttachPages<S>, mut commands: Commands) {
+fn attach<S: PageRoute>(
+    pages: Query<(Entity, &PageMetadata), (Without<S>, Changed<PageMetadata>)>,
+    mut commands: Commands,
+) {
     for (entity, page) in &pages {
         if S::matches(&page.url) {
             commands.entity(entity).insert(S::default());
@@ -51,7 +48,10 @@ fn attach<S: PageRoute>(pages: RouteAttachPages<S>, mut commands: Commands) {
     }
 }
 
-fn retire<S: PageRoute>(pages: RouteRetirePages<S>, mut commands: Commands) {
+fn retire<S: PageRoute>(
+    pages: Query<(Entity, &PageMetadata), (With<S>, Changed<PageMetadata>)>,
+    mut commands: Commands,
+) {
     for (entity, page) in &pages {
         if !S::matches(&page.url) {
             commands.entity(entity).remove::<S>();

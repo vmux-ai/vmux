@@ -87,25 +87,24 @@ fn observe(
     }
 }
 
-type CompletedFileProbes<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static FileExistsOutcome>,
-        Option<&'static BlockingTaskFailed<FileExistsOutcome>>,
-        &'static OperationState,
-    ),
-    (
-        With<FileProbe>,
-        Or<(
-            With<FileExistsOutcome>,
-            With<BlockingTaskFailed<FileExistsOutcome>>,
-        )>,
-    ),
->;
-
-fn files(requests: CompletedFileProbes, mut commands: Commands) {
+fn files(
+    requests: Query<
+        (
+            Entity,
+            Option<&FileExistsOutcome>,
+            Option<&BlockingTaskFailed<FileExistsOutcome>>,
+            &OperationState,
+        ),
+        (
+            With<FileProbe>,
+            Or<(
+                With<FileExistsOutcome>,
+                With<BlockingTaskFailed<FileExistsOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, outcome, failed, state) in &requests {
         if *state != OperationState::Running {
             continue;
@@ -131,27 +130,23 @@ fn files(requests: CompletedFileProbes, mut commands: Commands) {
     }
 }
 
-type ReceiptProbeResults<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        Option<&'static ReadFileOutcome>,
-        Option<&'static BlockingTaskFailed<ReadFileOutcome>>,
-        &'static OperationState,
-    ),
-    (
-        With<ReceiptProbe>,
-        Or<(
-            With<ReadFileOutcome>,
-            With<BlockingTaskFailed<ReadFileOutcome>>,
-        )>,
-    ),
->;
-
 fn receipts(
-    requests: ReceiptProbeResults<'_, '_>,
+    requests: Query<
+        (
+            Entity,
+            &ChildOf,
+            Option<&ReadFileOutcome>,
+            Option<&BlockingTaskFailed<ReadFileOutcome>>,
+            &OperationState,
+        ),
+        (
+            With<ReceiptProbe>,
+            Or<(
+                With<ReadFileOutcome>,
+                With<BlockingTaskFailed<ReadFileOutcome>>,
+            )>,
+        ),
+    >,
     parents: Query<&Request>,
     removals: Query<&RemoveRequest>,
     mut commands: Commands,
@@ -188,21 +183,11 @@ fn receipts(
     }
 }
 
-type InspectionRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Request,
-        &'static mut Plan,
-        &'static OperationState,
-        Has<Binary>,
-    ),
-    (With<Inspecting>, Without<Inspected>, Without<Prepared>),
->;
-
 fn inspect(
-    mut requests: InspectionRequests,
+    mut requests: Query<
+        (Entity, &Request, &mut Plan, &OperationState, Has<Binary>),
+        (With<Inspecting>, Without<Inspected>, Without<Prepared>),
+    >,
     probes: Query<(
         &ChildOf,
         Has<Observed>,
@@ -285,24 +270,23 @@ fn inspect(
     }
 }
 
-type ChecksumRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Request,
-        &'static mut Plan,
-        Option<&'static GetOutcome>,
-        Option<&'static BlockingTaskFailed<GetOutcome>>,
-        &'static OperationState,
-    ),
-    (
-        With<Checksumming>,
-        Or<(With<GetOutcome>, With<BlockingTaskFailed<GetOutcome>>)>,
-    ),
->;
-
-fn checksum(mut requests: ChecksumRequests<'_, '_>, mut commands: Commands) {
+fn checksum(
+    mut requests: Query<
+        (
+            Entity,
+            &Request,
+            &mut Plan,
+            Option<&GetOutcome>,
+            Option<&BlockingTaskFailed<GetOutcome>>,
+            &OperationState,
+        ),
+        (
+            With<Checksumming>,
+            Or<(With<GetOutcome>, With<BlockingTaskFailed<GetOutcome>>)>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, request, mut plan, outcome, failed, state) in &mut requests {
         if *state != OperationState::Running {
             continue;

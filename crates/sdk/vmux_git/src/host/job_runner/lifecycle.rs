@@ -24,18 +24,16 @@ impl Plugin for LifecyclePlugin {
     }
 }
 
-type AcceptedJobs<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static GitJob,
+fn accept(
+    trigger: On<Add<GitJob>>,
+    jobs: Query<(
+        &GitJob,
         Has<GitReadJob>,
-        Option<&'static RepositoryJob>,
+        Option<&RepositoryJob>,
         Has<RepositoryRequestIdentity>,
-    ),
->;
-
-fn accept(trigger: On<Add<GitJob>>, jobs: AcceptedJobs, mut commands: Commands) {
+    )>,
+    mut commands: Commands,
+) {
     let entity = trigger.event_target();
     let Ok((job, read, repository, identified)) = jobs.get(entity) else {
         return;
@@ -68,18 +66,16 @@ fn running(
     }
 }
 
-type CancelableJobs<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Option<&'static OperationState>,
+fn cancel(
+    trigger: On<Remove<GitJob>>,
+    jobs: Query<(
+        Option<&OperationState>,
         Has<GitJobRunning>,
         Has<GitMutation>,
         Has<RepositoryJob>,
-    ),
->;
-
-fn cancel(trigger: On<Remove<GitJob>>, jobs: CancelableJobs, mut commands: Commands) {
+    )>,
+    mut commands: Commands,
+) {
     let entity = trigger.event_target();
     let Ok((state, running, mutation, is_repository)) = jobs.get(entity) else {
         return;
@@ -103,37 +99,30 @@ fn cancel(trigger: On<Remove<GitJob>>, jobs: CancelableJobs, mut commands: Comma
     }
 }
 
-type DrainedJobs<'w, 's> = Query<
-    'w,
-    's,
-    Entity,
-    (
-        With<GitJobRetired>,
-        Without<GitJobRunning>,
-        Without<GitMutation>,
-    ),
->;
-
-fn finish_retired(jobs: DrainedJobs, mut commands: Commands) {
+fn finish_retired(
+    jobs: Query<
+        Entity,
+        (
+            With<GitJobRetired>,
+            Without<GitJobRunning>,
+            Without<GitMutation>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for entity in &jobs {
         commands.entity(entity).despawn();
     }
 }
 
-type OrphanCheckJobs<'w, 's> = Query<
-    'w,
-    's,
-    (
+fn cancel_orphaned(
+    jobs: Query<(
         Entity,
-        &'static GitJob,
-        Option<&'static RepositoryJob>,
+        &GitJob,
+        Option<&RepositoryJob>,
         Has<GitJobRunning>,
         Has<GitMutation>,
-    ),
->;
-
-fn cancel_orphaned(
-    jobs: OrphanCheckJobs,
+    )>,
     owners: Query<(Option<&GitState>, Option<&FileGit>)>,
     load_revisions: Query<&GitRepositoryLoadRevision>,
     mut commands: Commands,

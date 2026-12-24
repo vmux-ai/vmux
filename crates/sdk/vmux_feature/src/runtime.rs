@@ -294,23 +294,19 @@ fn expire(mut providers: Query<(&Generation, &mut Lease), With<Provider>>, now: 
     }
 }
 
-type Definitions<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static Definition,
-        Option<&'static Retention>,
-        Option<&'static DevelopmentOverride>,
-    ),
-    Without<Provider>,
->;
-
 fn evaluate(
     providers: Query<(&Name, &Revision, &Generation, &Lease), With<Provider>>,
     published: Query<(&Name, &ChildOf, &Configuration), With<Published>>,
-    definitions: Definitions,
+    definitions: Query<
+        (
+            Entity,
+            &ChildOf,
+            &Definition,
+            Option<&Retention>,
+            Option<&DevelopmentOverride>,
+        ),
+        Without<Provider>,
+    >,
     bindings: Bindings,
     now: Res<Now>,
     overrides: Res<OverridePolicy>,
@@ -417,20 +413,20 @@ impl Bindings<'_, '_> {
     }
 }
 
-type Evaluations<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static EvaluatedDecision>,
-        Option<&'static EvaluatedFailure>,
-        Option<&'static Decision<Value>>,
-        Option<&'static EvaluationFailure>,
-    ),
-    Or<(With<EvaluatedDecision>, With<EvaluatedFailure>)>,
->;
-
-fn install(evaluations: Evaluations, mut changes: MessageWriter<Changed>, mut commands: Commands) {
+fn install(
+    evaluations: Query<
+        (
+            Entity,
+            Option<&EvaluatedDecision>,
+            Option<&EvaluatedFailure>,
+            Option<&Decision<Value>>,
+            Option<&EvaluationFailure>,
+        ),
+        Or<(With<EvaluatedDecision>, With<EvaluatedFailure>)>,
+    >,
+    mut changes: MessageWriter<Changed>,
+    mut commands: Commands,
+) {
     for (entity, evaluated_decision, evaluated_failure, current, failure) in &evaluations {
         let mut target = commands.entity(entity);
         target.remove::<(EvaluatedDecision, EvaluatedFailure)>();

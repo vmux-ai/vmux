@@ -7,8 +7,8 @@ use uuid::Uuid;
 use vmux_ecs::{OperationBundle, Revision};
 
 use super::{
-    Accepted, ApplyPhase, Artifact, Binding, LastOperation, Phase, Plan, Save, SaveSnapshot,
-    StagePhase, Store, StoreFailure, Stored, WritableStores, Writing,
+    Accepted, ApplyPhase, Artifact, Binding, LastOperation, Phase, Plan, Ready, Save, SaveSnapshot,
+    StagePhase, Store, StoreFailure, Stored, Writing,
 };
 use crate::cache_document::SavedSnapshot;
 use crate::flag::Source;
@@ -106,7 +106,7 @@ fn receive(
 
 fn prepare(
     operations: Query<(Entity, &ChildOf, &Save), Without<Plan>>,
-    stores: WritableStores,
+    stores: Query<(), (With<Ready>, Without<Writing>, Without<StoreFailure>)>,
     stored: Stored,
     mut commands: Commands,
 ) {

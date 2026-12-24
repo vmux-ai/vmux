@@ -22,25 +22,24 @@ impl Plugin for FinalizePlugin {
     }
 }
 
-type CompletedFiles<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static FileExistsOutcome>,
-        Option<&'static BlockingTaskFailed<FileExistsOutcome>>,
-    ),
-    (
-        With<File>,
-        Without<Ready>,
-        Or<(
-            With<FileExistsOutcome>,
-            With<BlockingTaskFailed<FileExistsOutcome>>,
-        )>,
-    ),
->;
-
-fn files(files: CompletedFiles, mut commands: Commands) {
+fn files(
+    files: Query<
+        (
+            Entity,
+            Option<&FileExistsOutcome>,
+            Option<&BlockingTaskFailed<FileExistsOutcome>>,
+        ),
+        (
+            With<File>,
+            Without<Ready>,
+            Or<(
+                With<FileExistsOutcome>,
+                With<BlockingTaskFailed<FileExistsOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, outcome, _) in &files {
         let ready = matches!(outcome, Some(FileExistsOutcome(Ok(FileExists(true)))));
         commands

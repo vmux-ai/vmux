@@ -4,7 +4,7 @@ use vmux_ecs::Revision;
 use vmux_job::{BlockingTaskFailed, JobSet};
 
 use super::{
-    Authentication, Candidate, Credentials, Endpoint, FetchOutcome, Pending, PollDelay, PollState,
+    Authentication, Candidate, Credential, Endpoint, FetchOutcome, Pending, PollDelay, PollState,
     SubmittedOwner,
 };
 use crate::flag::Source;
@@ -20,30 +20,9 @@ impl bevy_app::Plugin for ReceiptPlugin {
     }
 }
 
-type FetchResults<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static Pending,
-        &'static SubmittedOwner,
-        Option<&'static mut FetchOutcome>,
-        Option<&'static BlockingTaskFailed<FetchOutcome>>,
-    ),
-    Or<(With<FetchOutcome>, With<BlockingTaskFailed<FetchOutcome>>)>,
->;
-
-type ReceivingProviders<'w, 's> = Query<
-    'w,
-    's,
-    (&'static Generation, &'static Lease, &'static mut PollState),
-    (With<Provider>, With<Endpoint>),
->;
-
 #[derive(bevy_ecs::system::SystemParam)]
 struct ReceiptContext<'w, 's> {
-    credentials: Credentials<'w, 's>,
+    credentials: Query<'w, 's, (&'static Credential, &'static Revision)>,
     now: Res<'w, Now>,
     contexts: Query<'w, 's, &'static crate::flag::Context>,
 }
@@ -64,8 +43,18 @@ impl ReceiptContext<'_, '_> {
 }
 
 fn receive(
-    mut results: FetchResults,
-    mut providers: ReceivingProviders,
+    mut results: Query<
+        (
+            Entity,
+            &ChildOf,
+            &Pending,
+            &SubmittedOwner,
+            Option<&mut FetchOutcome>,
+            Option<&BlockingTaskFailed<FetchOutcome>>,
+        ),
+        Or<(With<FetchOutcome>, With<BlockingTaskFailed<FetchOutcome>>)>,
+    >,
+    mut providers: Query<(&Generation, &Lease, &mut PollState), (With<Provider>, With<Endpoint>)>,
     authority: ReceiptContext,
     mut accepted: MessageWriter<Receive>,
     mut failures: MessageWriter<RefreshFailed>,

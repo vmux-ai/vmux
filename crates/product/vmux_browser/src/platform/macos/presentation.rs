@@ -66,25 +66,22 @@ pub(super) struct PresentationCompleted {
     pub(super) cached: bool,
 }
 
-type HostedPresentations<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut SurfaceHistory,
-        Ref<'static, HostedSurface>,
-        &'static HostedSurfaceGeneration,
-        Option<&'static vmux_layout::hosted_page::SurfaceHandoff>,
-        Option<&'static vmux_layout::page_slot::SurfaceOpacity>,
-        Has<vmux_layout::hosted_page::SurfacePaintReady>,
-        Has<PageReady>,
-        Has<vmux_ecs::PagePresented>,
-        Has<vmux_layout::hosted_page::SurfaceBlocked>,
-        Has<vmux_ecs::PageTransition>,
-        Has<vmux_layout::PendingWebviewReveal>,
-    ),
-    With<HostsPage>,
->;
+#[derive(bevy::ecs::query::QueryData)]
+#[query_data(mutable)]
+struct HostedPresentation {
+    entity: Entity,
+    history: &'static mut SurfaceHistory,
+    page: Ref<'static, HostedSurface>,
+    generation: &'static HostedSurfaceGeneration,
+    handoff: Option<&'static vmux_layout::hosted_page::SurfaceHandoff>,
+    opacity: Option<&'static vmux_layout::page_slot::SurfaceOpacity>,
+    paint_ready: Has<vmux_layout::hosted_page::SurfacePaintReady>,
+    ready: Has<PageReady>,
+    presented: Has<vmux_ecs::PagePresented>,
+    blocked: Has<vmux_layout::hosted_page::SurfaceBlocked>,
+    transitioning: Has<vmux_ecs::PageTransition>,
+    revealing: Has<vmux_layout::PendingWebviewReveal>,
+}
 
 #[derive(SystemParam)]
 pub(super) struct Placement<'w, 's> {
@@ -251,7 +248,7 @@ fn collect(
 
 fn place(
     views: Option<NonSend<WryWebViews>>,
-    mut hosted: HostedPresentations,
+    mut hosted: Query<HostedPresentation, With<HostsPage>>,
     lookup: Placement,
     clock: Res<Clock>,
     mut commands: Commands,
@@ -260,66 +257,59 @@ fn place(
         return;
     };
     let now = clock.now();
-    for (
-        entity,
-        mut history,
-        page,
-        generation,
-        handoff,
-        opacity,
-        paint_ready,
-        ready,
-        presented,
-        blocked,
-        transitioning,
-        revealing,
-    ) in &mut hosted
-    {
+    for mut item in &mut hosted {
+        let entity = item.entity;
         let Some(surface) = views.active.get(&entity) else {
             continue;
         };
         let native = PlatformWebView(&surface.raw);
-        let pending = handoff.is_some_and(|h| !h.retain_visible);
-        let next = lookup.presentation(entity, &page, handoff, opacity, paint_ready);
-        let reusable = ready
-            && presented
-            && handoff.is_none()
-            && !blocked
-            && !transitioning
-            && !revealing
+        let pending = item.handoff.is_some_and(|h| !h.retain_visible);
+        let next = lookup.presentation(
+            entity,
+            &item.page,
+            item.handoff,
+            item.opacity,
+            item.paint_ready,
+        );
+        let reusable = item.ready
+            && item.presented
+            && item.handoff.is_none()
+            && !item.blocked
+            && !item.transitioning
+            && !item.revealing
             && !views.replacements.contains_key(&entity);
         let cached = reusable
             && lookup.frame_queries.presentation(entity) == PresentationLayer::Incoming
-            && history.cached.is_some_and(|cached| {
+            && item.history.cached.is_some_and(|cached| {
                 cached.matches(
-                    generation.0,
+                    item.generation.0,
                     surface.navigation_revision(),
                     next,
                     native.bounds(),
                 )
             });
-        let previous = history.applied;
-        let same = !page.is_changed()
+        let previous = item.history.applied;
+        let same = !item.page.is_changed()
             && previous.is_some_and(|current| {
-                current.generation == generation.0 && current.presentation == next
+                current.generation == item.generation.0 && current.presentation == next
             });
         let applied = AppliedSurfacePresentation::apply_next(
             previous,
             surface,
-            generation.0,
+            item.generation.0,
             next,
             same,
             pending,
         );
-        history.applied = Some(applied);
+        item.history.applied = Some(applied);
         if applied.settled {
-            history.attempt = None;
+            item.history.attempt = None;
             commands
                 .entity(entity)
                 .try_remove::<Deadline<SurfaceSettleDeadline>>();
             commands.trigger(PresentationCompleted {
                 surface: entity,
-                generation: generation.0,
+                generation: item.generation.0,
                 presentation: next,
                 pending,
                 reusable,
@@ -332,7 +322,12 @@ fn place(
             vmux_layout::hosted_page::SurfacePresentationReady,
             vmux_layout::hosted_page::SurfaceTransitionReady,
         )>();
-        if SurfaceSettleAttempt::should_retry(&mut history.attempt, generation.0, next, now) {
+        if SurfaceSettleAttempt::should_retry(
+            &mut item.history.attempt,
+            item.generation.0,
+            next,
+            now,
+        ) {
             target.try_insert(Deadline::<SurfaceSettleDeadline>::after(
                 &clock,
                 SURFACE_SETTLE_RETRY_INTERVAL,
@@ -343,12 +338,12 @@ fn place(
         target
             .try_remove::<Deadline<SurfaceSettleDeadline>>()
             .try_insert(vmux_layout::hosted_page::SurfaceHandoffFailed);
-        history.applied = Some(AppliedSurfacePresentation {
-            generation: generation.0,
+        item.history.applied = Some(AppliedSurfacePresentation {
+            generation: item.generation.0,
             presentation: SurfacePresentation::Hidden,
             settled: true,
         });
-        history.attempt = None;
+        item.history.attempt = None;
     }
 }
 

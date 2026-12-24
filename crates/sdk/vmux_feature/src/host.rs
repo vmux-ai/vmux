@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::{OperationBundle, Revision, UiIpcEventPlugin, UiStatePlugin};
-use vmux_job::{BlockingTaskFailed, JobSet};
+use vmux_job::JobSet;
 
 use crate::administration::{Capabilities, Publication, Snapshot};
 use crate::flag::Configuration;
@@ -204,35 +204,6 @@ struct ReadRequested {
 
 #[derive(Component)]
 struct PublicationAttempt(crate::administration::Publish);
-
-type RequestData<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Option<&'static crate::administration::Save>,
-        Option<&'static crate::administration::Review>,
-        Option<&'static crate::administration::Publish>,
-        Option<&'static crate::administration::Discard>,
-        Option<&'static crate::administration::Rollback>,
-    ),
->;
-
-type Completions<'w, 's, O> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static Pending,
-        &'static client::SubmittedOwner,
-        Option<&'static mut O>,
-        Option<&'static BlockingTaskFailed<O>>,
-    ),
-    Or<(With<O>, With<BlockingTaskFailed<O>>)>,
->;
-
-type OwnedPageValues<'w, 's> =
-    Query<'w, 's, (Entity, &'static ChildOf), Or<(With<Flag>, With<Draft>, With<History>)>>;
 
 #[derive(Message)]
 struct Received {

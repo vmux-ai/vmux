@@ -33,24 +33,18 @@ where
     }
 }
 
-type ManagedInfiniteEntries<'w, 's, Q, K> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static InfiniteQueryKey<Q, K>,
-        Has<Active>,
-        Has<QuerySubscriptionManaged>,
-    ),
->;
-
 fn sync_subscriptions<Q, K>(
     all_subscriptions: Query<&InfiniteQuerySubscription<Q, K>>,
     changed_subscriptions: Query<
         &InfiniteQuerySubscription<Q, K>,
         Changed<InfiniteQuerySubscription<Q, K>>,
     >,
-    entries: ManagedInfiniteEntries<Q, K>,
+    entries: Query<(
+        Entity,
+        &InfiniteQueryKey<Q, K>,
+        Has<Active>,
+        Has<QuerySubscriptionManaged>,
+    )>,
     mut fetch_writer: MessageWriter<InfiniteFetchRequest<Q, K>>,
     mut commands: Commands,
 ) where

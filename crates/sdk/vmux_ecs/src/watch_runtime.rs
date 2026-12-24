@@ -162,20 +162,14 @@ fn invalidate(
     }
 }
 
-type WatchEntries<'w, 's> = Query<
-    'w,
-    's,
-    (
+fn reconcile(
+    watches: Query<(
         Entity,
-        Ref<'static, FileWatch>,
+        Ref<FileWatch>,
         Has<Watching>,
         Has<WatchReset>,
-        Option<&'static WatchError>,
-    ),
->;
-
-fn reconcile(
-    watches: WatchEntries,
+        Option<&WatchError>,
+    )>,
     mut control: WatchControl,
     mut reconciled: MessageWriter<FileWatchReconciled>,
     mut commands: Commands,

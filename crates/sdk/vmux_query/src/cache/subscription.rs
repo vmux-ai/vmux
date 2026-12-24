@@ -10,18 +10,6 @@ use crate::{QuerySet, QuerySubscriptionManaged};
 
 use super::types::{QueryCacheFetch, QueryCacheMeta, QueryCacheSubscription};
 
-type ManagedEntries<'w, 's, K, V, E> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static K,
-        Has<Active>,
-        Has<QuerySubscriptionManaged>,
-    ),
-    With<QueryCacheMeta<V, E>>,
->;
-
 #[vmux_ecs::phantom_default]
 pub(super) struct QueryCacheSubscriptionPlugin<
     K: Component + Clone + Eq + Hash,
@@ -58,7 +46,10 @@ fn sync_entries<
         &QueryCacheSubscription<K, V>,
         Changed<QueryCacheSubscription<K, V>>,
     >,
-    entries: ManagedEntries<K, V, E>,
+    entries: Query<
+        (Entity, &K, Has<Active>, Has<QuerySubscriptionManaged>),
+        With<QueryCacheMeta<V, E>>,
+    >,
     mut fetch_writer: MessageWriter<QueryCacheFetch<K, V>>,
     mut commands: Commands,
 ) {

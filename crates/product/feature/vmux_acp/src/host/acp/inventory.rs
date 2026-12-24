@@ -91,25 +91,24 @@ fn observe(
     }
 }
 
-type ListingDirectories<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static OperationState,
-        Option<&'static ReadDirectoryOutcome>,
-        Option<&'static BlockingTaskFailed<ReadDirectoryOutcome>>,
-    ),
-    (
-        With<Listing>,
-        Or<(
-            With<ReadDirectoryOutcome>,
-            With<BlockingTaskFailed<ReadDirectoryOutcome>>,
-        )>,
-    ),
->;
-
-fn directories(requests: ListingDirectories<'_, '_>, mut commands: Commands) {
+fn directories(
+    requests: Query<
+        (
+            Entity,
+            &OperationState,
+            Option<&ReadDirectoryOutcome>,
+            Option<&BlockingTaskFailed<ReadDirectoryOutcome>>,
+        ),
+        (
+            With<Listing>,
+            Or<(
+                With<ReadDirectoryOutcome>,
+                With<BlockingTaskFailed<ReadDirectoryOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, state, outcome, failed) in &requests {
         if *state != OperationState::Running {
             continue;
@@ -170,26 +169,25 @@ fn directories(requests: ListingDirectories<'_, '_>, mut commands: Commands) {
     }
 }
 
-type ReadReceipts<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Expected,
-        &'static OperationState,
-        Option<&'static ReadFileOutcome>,
-        Option<&'static BlockingTaskFailed<ReadFileOutcome>>,
-    ),
-    (
-        Without<ReadDone>,
-        Or<(
-            With<ReadFileOutcome>,
-            With<BlockingTaskFailed<ReadFileOutcome>>,
-        )>,
-    ),
->;
-
-fn receipts(requests: ReadReceipts<'_, '_>, mut commands: Commands) {
+fn receipts(
+    requests: Query<
+        (
+            Entity,
+            &Expected,
+            &OperationState,
+            Option<&ReadFileOutcome>,
+            Option<&BlockingTaskFailed<ReadFileOutcome>>,
+        ),
+        (
+            Without<ReadDone>,
+            Or<(
+                With<ReadFileOutcome>,
+                With<BlockingTaskFailed<ReadFileOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, expected, state, outcome, _failed) in &requests {
         if *state != OperationState::Running {
             continue;

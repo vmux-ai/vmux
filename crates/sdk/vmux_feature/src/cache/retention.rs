@@ -10,7 +10,7 @@ use vmux_ecs::{OperationBundle, Revision};
 use super::{
     ApplyPhase, Disable, DurableRevision, Environment, Installation, LastOperation, Phase, Plan,
     Ready, Retained, RetentionAccepted, RetentionData, StagePhase, Store, StoreFailure, Stored,
-    WritableStores, Writing,
+    Writing,
 };
 use crate::cache_document::OffRecord;
 use crate::flag::{OfflinePolicy, Retention, Snapshot, Source, SubjectKind, Value};
@@ -33,34 +33,6 @@ struct ObservedOff {
     store: Entity,
     record: OffRecord,
 }
-
-type MemoryRecords<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Name,
-        &'static Environment,
-        &'static Installation,
-        &'static mut Revision,
-        &'static DurableRevision,
-        &'static ChildOf,
-    ),
-    (With<Retained>, Without<Provider>),
->;
-
-type SavedDisables<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static Name,
-        &'static Environment,
-        &'static Installation,
-        &'static mut DurableRevision,
-        &'static ChildOf,
-    ),
-    With<Retained>,
->;
 
 fn detect(
     definitions: Query<(Entity, &ChildOf, &Definition)>,
@@ -145,7 +117,18 @@ fn detect(
 
 fn memory(
     observations: Query<(Entity, &ObservedOff)>,
-    mut records: MemoryRecords,
+    mut records: Query<
+        (
+            Entity,
+            &Name,
+            &Environment,
+            &Installation,
+            &mut Revision,
+            &DurableRevision,
+            &ChildOf,
+        ),
+        (With<Retained>, Without<Provider>),
+    >,
     pending: Query<(&ChildOf, &Disable)>,
     mut commands: Commands,
 ) {
@@ -235,7 +218,7 @@ fn memory(
 
 fn prepare_disable(
     operations: Query<(Entity, &ChildOf, &Disable), Without<Plan>>,
-    stores: WritableStores,
+    stores: Query<(), (With<Ready>, Without<Writing>, Without<StoreFailure>)>,
     stored: Stored,
     mut commands: Commands,
 ) {
@@ -292,7 +275,16 @@ fn prepare_disable(
 fn apply_disable(
     operations: Query<(Entity, &ChildOf, &Plan, &Phase, &Disable)>,
     stores: Query<&Writing, With<Store>>,
-    mut records: SavedDisables,
+    mut records: Query<
+        (
+            &Name,
+            &Environment,
+            &Installation,
+            &mut DurableRevision,
+            &ChildOf,
+        ),
+        With<Retained>,
+    >,
     mut accepted: MessageWriter<RetentionAccepted>,
     mut commands: Commands,
 ) {

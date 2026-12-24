@@ -320,16 +320,6 @@ impl<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Fro
     }
 }
 
-type InfiniteClientEntries<'w, 's, Q, K, C, P, E> = Query<
-    'w,
-    's,
-    (
-        &'static InfiniteQueryKey<Q, K>,
-        &'static QueryPhase,
-        &'static InfinitePages<Q, P, C, E>,
-    ),
->;
-
 pub type InfinitePagesView<'a, Q, P, C, E = String> = (QueryPhase, &'a InfinitePages<Q, P, C, E>);
 
 #[derive(SystemParam)]
@@ -342,7 +332,15 @@ pub struct InfiniteQueryClient<
     P: Clone + Send + Sync + 'static,
     E: Clone + Send + Sync + 'static = String,
 > {
-    entries: InfiniteClientEntries<'w, 's, Q, K, C, P, E>,
+    entries: Query<
+        'w,
+        's,
+        (
+            &'static InfiniteQueryKey<Q, K>,
+            &'static QueryPhase,
+            &'static InfinitePages<Q, P, C, E>,
+        ),
+    >,
     fetch_writer: MessageWriter<'w, InfiniteFetchRequest<Q, K>>,
     next_writer: MessageWriter<'w, FetchNextPage<Q, K>>,
     prev_writer: MessageWriter<'w, FetchPreviousPage<Q, K>>,

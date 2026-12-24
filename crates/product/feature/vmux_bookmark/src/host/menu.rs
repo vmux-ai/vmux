@@ -36,25 +36,23 @@ struct FolderMenuRow {
     parent: Option<Entity>,
 }
 
-type BookmarkMenuEntries<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Uuid,
-        Option<&'static Name>,
-        Option<&'static PageMetadata>,
-        Has<Pin>,
-        Has<Bookmark>,
-        Has<Folder>,
-        Has<Collapsed>,
-        Option<&'static ChildOf>,
-    ),
->;
-
 #[derive(SystemParam)]
 struct BookmarkMenuBuilder<'w, 's> {
-    entries: BookmarkMenuEntries<'w, 's>,
+    entries: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static Uuid,
+            Option<&'static Name>,
+            Option<&'static PageMetadata>,
+            Has<Pin>,
+            Has<Bookmark>,
+            Has<Folder>,
+            Has<Collapsed>,
+            Option<&'static ChildOf>,
+        ),
+    >,
     appearance: Option<Res<'w, vmux_ecs::AppearanceState>>,
     context_menus: Query<'w, 's, Entity, With<ContextMenu>>,
     commands: Commands<'w, 's>,
@@ -339,7 +337,21 @@ impl FolderMenuRow {
 
 #[derive(SystemParam)]
 struct SimpleBookmarkMenu<'w, 's> {
-    entries: BookmarkMenuEntries<'w, 's>,
+    entries: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static Uuid,
+            Option<&'static Name>,
+            Option<&'static PageMetadata>,
+            Has<Pin>,
+            Has<Bookmark>,
+            Has<Folder>,
+            Has<Collapsed>,
+            Option<&'static ChildOf>,
+        ),
+    >,
     commands: Commands<'w, 's>,
 }
 

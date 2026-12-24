@@ -52,35 +52,6 @@ where
     }
 }
 
-type InvalidatePages<'w, 's, Q, K, C, P, E> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static InfiniteQueryKey<Q, K>,
-        &'static mut InfinitePages<Q, P, C, E>,
-        &'static mut QueryPhase,
-        &'static QueryPolicy,
-        Has<Active>,
-        Option<&'static InfiniteInFlight>,
-    ),
->;
-
-type TagInvalidatePages<'w, 's, Q, K, C, P, E> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static InfiniteQueryKey<Q, K>,
-        &'static QueryTags,
-        &'static mut InfinitePages<Q, P, C, E>,
-        &'static mut QueryPhase,
-        &'static QueryPolicy,
-        Has<Active>,
-        Option<&'static InfiniteInFlight>,
-    ),
->;
-
 #[derive(SystemParam)]
 struct InfiniteInvalidation<'w, 's> {
     clock: Res<'w, Clock>,
@@ -146,7 +117,15 @@ impl InfiniteInvalidation<'_, '_> {
 
 fn by_key<Q, K, C, P, E>(
     mut requests: MessageReader<InfiniteInvalidate<Q, K>>,
-    mut entries: InvalidatePages<Q, K, C, P, E>,
+    mut entries: Query<(
+        Entity,
+        &InfiniteQueryKey<Q, K>,
+        &mut InfinitePages<Q, P, C, E>,
+        &mut QueryPhase,
+        &QueryPolicy,
+        Has<Active>,
+        Option<&InfiniteInFlight>,
+    )>,
     mut invalidator: InfiniteInvalidation,
 ) where
     Q: Send + Sync + 'static,
@@ -178,7 +157,16 @@ fn by_key<Q, K, C, P, E>(
 
 fn by_tag<Q, K, C, P, E>(
     mut requests: MessageReader<QueryInvalidateTag>,
-    mut entries: TagInvalidatePages<Q, K, C, P, E>,
+    mut entries: Query<(
+        Entity,
+        &InfiniteQueryKey<Q, K>,
+        &QueryTags,
+        &mut InfinitePages<Q, P, C, E>,
+        &mut QueryPhase,
+        &QueryPolicy,
+        Has<Active>,
+        Option<&InfiniteInFlight>,
+    )>,
     mut invalidator: InfiniteInvalidation,
 ) where
     Q: Send + Sync + 'static,

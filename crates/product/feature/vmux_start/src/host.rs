@@ -269,29 +269,25 @@ impl ContributionChanges<'_, '_> {
     }
 }
 
-type LauncherPages<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PageMetadata,
-        Has<StartWorkSynced>,
-        Option<Ref<'static, KeyboardOwner>>,
-        Option<&'static GitProjection>,
-        Option<&'static ProjectRowsProjection>,
-    ),
-    (
-        With<HostsLauncher>,
-        Without<crate::StartInlineTransitionView>,
-    ),
->;
-
 fn sync_pages(
     tab_context: LauncherTabContext,
     prompt_projector: StartPromptProjector,
     mut contributions: ContributionChanges,
     focused: vmux_layout::stack::FocusedStack,
-    starts: LauncherPages,
+    starts: Query<
+        (
+            Entity,
+            &PageMetadata,
+            Has<StartWorkSynced>,
+            Option<Ref<KeyboardOwner>>,
+            Option<&GitProjection>,
+            Option<&ProjectRowsProjection>,
+        ),
+        (
+            With<HostsLauncher>,
+            Without<crate::StartInlineTransitionView>,
+        ),
+    >,
     mut repo_info: Option<Single<&mut vmux_git::RepoInfoCache>>,
     space_projects: vmux_space::SpaceProjects,
     mut commands: Commands,

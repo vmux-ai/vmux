@@ -9,7 +9,7 @@ use vmux_job::JobSet;
 use zeroize::Zeroizing;
 
 use super::{
-    Authentication, Candidate, CredentialSource, Credentials, Deadline, Endpoint, Fetch, Pending,
+    Authentication, Candidate, Credential, CredentialSource, Deadline, Endpoint, Fetch, Pending,
     PollState, RequireAuthorization,
 };
 use crate::runtime::{Lease, Now};
@@ -29,57 +29,22 @@ impl bevy_app::Plugin for PollingPlugin {
     }
 }
 
-type PollingProviders<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Name,
-        &'static Endpoint,
-        &'static Generation,
-        &'static Lease,
-        &'static mut PollState,
-        Option<&'static mut Deadline>,
-    ),
-    With<Provider>,
->;
-
-type CredentialProviders<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Name,
-        &'static Revision,
-        &'static mut Generation,
-        &'static mut Lease,
-        &'static mut PollState,
-        Option<&'static CredentialSource>,
-        Has<RequireAuthorization>,
-        Option<&'static Authentication>,
-    ),
-    (With<Provider>, With<Endpoint>),
->;
-
-type ChangedProviders<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static mut Generation,
-        &'static mut Lease,
-        &'static mut Revision,
-        Ref<'static, Name>,
-    ),
-    (
-        With<Provider>,
-        With<Endpoint>,
-        Or<(Changed<Endpoint>, Changed<Name>)>,
-    ),
->;
-
 fn authorization(
-    mut providers: CredentialProviders,
-    credentials: Credentials,
+    mut providers: Query<
+        (
+            Entity,
+            &Name,
+            &Revision,
+            &mut Generation,
+            &mut Lease,
+            &mut PollState,
+            Option<&CredentialSource>,
+            Has<RequireAuthorization>,
+            Option<&Authentication>,
+        ),
+        (With<Provider>, With<Endpoint>),
+    >,
+    credentials: Query<(&Credential, &Revision)>,
     contexts: Query<&crate::flag::Context>,
     now: Res<Now>,
     mut commands: Commands,
@@ -149,7 +114,16 @@ fn remove(
     }
 }
 
-fn reset(mut providers: ChangedProviders) {
+fn reset(
+    mut providers: Query<
+        (&mut Generation, &mut Lease, &mut Revision, Ref<Name>),
+        (
+            With<Provider>,
+            With<Endpoint>,
+            Or<(Changed<Endpoint>, Changed<Name>)>,
+        ),
+    >,
+) {
     for (mut generation, mut lease, mut revision, environment) in &mut providers {
         generation.0 = generation.0.saturating_add(1);
         lease.available = false;
@@ -160,8 +134,19 @@ fn reset(mut providers: ChangedProviders) {
 }
 
 fn poll(
-    mut providers: PollingProviders,
-    credentials: Credentials,
+    mut providers: Query<
+        (
+            Entity,
+            &Name,
+            &Endpoint,
+            &Generation,
+            &Lease,
+            &mut PollState,
+            Option<&mut Deadline>,
+        ),
+        With<Provider>,
+    >,
+    credentials: Query<(&Credential, &Revision)>,
     definitions: Query<(&ChildOf, &crate::Definition)>,
     contexts: Query<&crate::flag::Context>,
     now: Res<Now>,

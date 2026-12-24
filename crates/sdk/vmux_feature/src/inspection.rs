@@ -82,22 +82,20 @@ impl
     }
 }
 
-type Evaluations<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Definition,
-        &'static ChildOf,
-        Option<&'static Decision<Value>>,
-        Option<&'static DevelopmentOverride>,
-    ),
->;
-
 #[derive(SystemParam)]
 pub(crate) struct Inspection<'w, 's> {
     sources: Query<'w, 's, (Entity, &'static FeatureManifest)>,
-    evaluations: Evaluations<'w, 's>,
+    evaluations: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static Definition,
+            &'static ChildOf,
+            Option<&'static Decision<Value>>,
+            Option<&'static DevelopmentOverride>,
+        ),
+    >,
     contexts: Query<'w, 's, &'static Context>,
     providers: Query<'w, 's, &'static Name, With<Provider>>,
     policy: Res<'w, OverridePolicy>,
@@ -187,7 +185,17 @@ impl Inspection<'_, '_> {
 #[derive(SystemParam)]
 struct OverrideTargets<'w, 's> {
     sources: Query<'w, 's, (Entity, &'static FeatureManifest)>,
-    evaluations: Evaluations<'w, 's>,
+    evaluations: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static Definition,
+            &'static ChildOf,
+            Option<&'static Decision<Value>>,
+            Option<&'static DevelopmentOverride>,
+        ),
+    >,
     contexts: Query<'w, 's, &'static Context>,
     providers: Query<'w, 's, &'static Name, With<Provider>>,
     policy: Res<'w, OverridePolicy>,

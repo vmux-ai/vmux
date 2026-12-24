@@ -63,36 +63,6 @@ struct DockerTaskTarget {
     request_id: u64,
 }
 
-type CompletedDockerListTasks<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static DockerTaskTarget,
-        Option<&'static DockerListOutcome>,
-        Option<&'static BlockingTaskFailed<DockerListOutcome>>,
-    ),
-    Or<(
-        With<DockerListOutcome>,
-        With<BlockingTaskFailed<DockerListOutcome>>,
-    )>,
->;
-
-type CompletedDockerLogTasks<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static DockerTaskTarget,
-        Option<&'static DockerLogsOutcome>,
-        Option<&'static BlockingTaskFailed<DockerLogsOutcome>>,
-    ),
-    Or<(
-        With<DockerLogsOutcome>,
-        With<BlockingTaskFailed<DockerLogsOutcome>>,
-    )>,
->;
-
 fn on_init(
     trigger: On<UiEvent<ContainersTuiInitRequest>>,
     mut pages: Query<&mut ContainersPageState>,
@@ -210,7 +180,18 @@ fn on_key(
 }
 
 fn apply_docker_list(
-    tasks: CompletedDockerListTasks,
+    tasks: Query<
+        (
+            Entity,
+            &DockerTaskTarget,
+            Option<&DockerListOutcome>,
+            Option<&BlockingTaskFailed<DockerListOutcome>>,
+        ),
+        Or<(
+            With<DockerListOutcome>,
+            With<BlockingTaskFailed<DockerListOutcome>>,
+        )>,
+    >,
     mut pages: Query<&mut ContainersPageState>,
     mut commands: Commands,
 ) {
@@ -286,7 +267,18 @@ fn apply_docker_list(
 }
 
 fn apply_docker_logs(
-    tasks: CompletedDockerLogTasks,
+    tasks: Query<
+        (
+            Entity,
+            &DockerTaskTarget,
+            Option<&DockerLogsOutcome>,
+            Option<&BlockingTaskFailed<DockerLogsOutcome>>,
+        ),
+        Or<(
+            With<DockerLogsOutcome>,
+            With<BlockingTaskFailed<DockerLogsOutcome>>,
+        )>,
+    >,
     mut pages: Query<&mut ContainersPageState>,
     mut commands: Commands,
 ) {

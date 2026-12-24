@@ -83,21 +83,19 @@ impl OverlayState {
     }
 }
 
-type OverlayStateQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static Node,
-        &'static Visibility,
-        Has<KeyboardOwner>,
-        Has<OverlayShownInline>,
-    ),
-    With<WindowOverlay>,
->;
-
 #[derive(SystemParam)]
 pub struct Overlay<'w, 's> {
-    surfaces: OverlayStateQuery<'w, 's>,
+    surfaces: Query<
+        'w,
+        's,
+        (
+            &'static Node,
+            &'static Visibility,
+            Has<KeyboardOwner>,
+            Has<OverlayShownInline>,
+        ),
+        With<WindowOverlay>,
+    >,
 }
 
 impl Overlay<'_, '_> {

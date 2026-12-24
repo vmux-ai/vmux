@@ -103,7 +103,13 @@ where
         )
         .add_systems(
             Update,
-            (move |pending: PendingInfiniteTasks<Q, K, C, P, E>,
+            (move |pending: Query<
+                (Entity, &PendingInfiniteFetch<Q, K, C>, &OperationState),
+                (
+                    With<Operation>,
+                    Without<BlockingTaskRunning<InfiniteTaskOutcome<Q, P, C, E>>>,
+                ),
+            >,
                    mut submit: BlockingSubmit,
                    mut commands: Commands| {
                 for (entity, request, state) in &pending {
@@ -133,7 +139,10 @@ where
         if let Some(extract_tags) = self.tags {
             app.add_systems(
                 Update,
-                (move |mut added: AddedInfiniteTags<Q, K>| {
+                (move |mut added: Query<
+                    (&InfiniteQueryKey<Q, K>, &mut QueryTags),
+                    Added<InfiniteQueryKey<Q, K>>,
+                >| {
                     for (entry_key, mut tags) in &mut added {
                         if tags.tags.is_empty() {
                             tags.tags = extract_tags(&entry_key.key);
@@ -164,57 +173,17 @@ struct InfiniteQueryDefaults<Q: Send + Sync + 'static> {
     marker: PhantomData<fn() -> Q>,
 }
 
-type AddedInfiniteTags<'w, 's, Q, K> = Query<
-    'w,
-    's,
-    (&'static InfiniteQueryKey<Q, K>, &'static mut QueryTags),
-    Added<InfiniteQueryKey<Q, K>>,
->;
-
-type DispatchPages<'w, 's, Q, K, C, P, E> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static InfiniteQueryKey<Q, K>,
-        &'static InfinitePages<Q, P, C, E>,
-        &'static mut QueryPhase,
-        &'static mut QueryPolicy,
-        &'static mut QueryTags,
-        Option<&'static InfiniteInFlight>,
-    ),
->;
-
-type IdlePages<'w, 's, Q, K, C, P, E> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static InfiniteQueryKey<Q, K>,
-        &'static InfinitePages<Q, P, C, E>,
-        &'static mut QueryPhase,
-        &'static QueryPolicy,
-    ),
-    Without<InfiniteInFlight>,
->;
-
-type PendingInfiniteTasks<'w, 's, Q, K, C, P, E> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PendingInfiniteFetch<Q, K, C>,
-        &'static OperationState,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<InfiniteTaskOutcome<Q, P, C, E>>>,
-    ),
->;
-
 fn dispatch_initial<Q, K, C, P, E>(
     mut requests: MessageReader<InfiniteFetchRequest<Q, K>>,
-    mut entries: DispatchPages<Q, K, C, P, E>,
+    mut entries: Query<(
+        Entity,
+        &InfiniteQueryKey<Q, K>,
+        &InfinitePages<Q, P, C, E>,
+        &mut QueryPhase,
+        &mut QueryPolicy,
+        &mut QueryTags,
+        Option<&InfiniteInFlight>,
+    )>,
     defaults: Res<InfiniteQueryDefaults<Q>>,
     clock: Res<Clock>,
     mut commands: Commands,
@@ -322,7 +291,16 @@ fn dispatch_initial<Q, K, C, P, E>(
 
 fn fetch_next<Q, K, C, P, E>(
     mut requests: MessageReader<FetchNextPage<Q, K>>,
-    mut entries: IdlePages<Q, K, C, P, E>,
+    mut entries: Query<
+        (
+            Entity,
+            &InfiniteQueryKey<Q, K>,
+            &InfinitePages<Q, P, C, E>,
+            &mut QueryPhase,
+            &QueryPolicy,
+        ),
+        Without<InfiniteInFlight>,
+    >,
     clock: Res<Clock>,
     mut commands: Commands,
 ) where
@@ -365,7 +343,16 @@ fn fetch_next<Q, K, C, P, E>(
 
 fn fetch_previous<Q, K, C, P, E>(
     mut requests: MessageReader<FetchPreviousPage<Q, K>>,
-    mut entries: IdlePages<Q, K, C, P, E>,
+    mut entries: Query<
+        (
+            Entity,
+            &InfiniteQueryKey<Q, K>,
+            &InfinitePages<Q, P, C, E>,
+            &mut QueryPhase,
+            &QueryPolicy,
+        ),
+        Without<InfiniteInFlight>,
+    >,
     clock: Res<Clock>,
     mut commands: Commands,
 ) where

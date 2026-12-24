@@ -11,9 +11,9 @@ use vmux_ecs::{
 use super::Registrations;
 use super::model::{
     Accepted, AliasCompleted, AliasRequest, AliasesReady, Aliasing, ArchiveProjectRequest, Clock,
-    Dispatched, HideAlias, LoadError, Persisting, Prepared, Proposals, RemoveProjectRequest,
-    RequestedProject, Root, SaveProjectRequest, WriteCompleted, WriteResult, WriteTaskRequest,
-    Writing,
+    Dispatched, HideAlias, LoadError, Persisting, Prepared, Proposal, ProposalData,
+    RemoveProjectRequest, RequestedProject, Root, SaveProjectRequest, WriteCompleted, WriteResult,
+    WriteTaskRequest, Writing,
 };
 use crate::{ProjectId, Record, Snapshot};
 
@@ -27,20 +27,8 @@ impl Plugin for RegistrationWritePlugin {
     }
 }
 
-type IdleRoots<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Root,
-        Has<Ready>,
-        Option<&'static LoadError>,
-    ),
-    Without<Writing>,
->;
-
 fn write(
-    roots: IdleRoots,
+    roots: Query<(Entity, &Root, Has<Ready>, Option<&LoadError>), Without<Writing>>,
     requests: Query<
         (
             Entity,
@@ -229,17 +217,15 @@ fn aliases(
     }
 }
 
-type PendingWrites<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Prepared, Has<Aliasing>, Has<AliasesReady>),
-    Without<Dispatched>,
->;
-
 #[derive(SystemParam)]
 pub(super) struct PreparedWrites<'w, 's> {
-    pending: PendingWrites<'w, 's>,
-    proposals: Proposals<'w, 's>,
+    pending: Query<
+        'w,
+        's,
+        (Entity, &'static Prepared, Has<Aliasing>, Has<AliasesReady>),
+        Without<Dispatched>,
+    >,
+    proposals: Query<'w, 's, ProposalData, With<Proposal>>,
     aliases: Query<'w, 's, (&'static RequestedProject, &'static ChildOf), With<HideAlias>>,
 }
 
@@ -270,17 +256,15 @@ fn dispatch(
         {
             continue;
         }
-        let Ok((id, parent, name, directory, repository, revision, save, remove, archive, _)) =
-            prepared_writes.proposals.get(proposal)
-        else {
+        let Ok(proposal_data) = prepared_writes.proposals.get(proposal) else {
             continue;
         };
-        if parent.parent() != owner {
+        if proposal_data.parent.parent() != owner {
             continue;
         }
-        if remove
+        if proposal_data.remove
             && !aliases_ready
-            && let Some(directory) = directory
+            && let Some(directory) = proposal_data.directory
         {
             if !aliasing {
                 aliases.write(AliasRequest {
@@ -291,10 +275,12 @@ fn dispatch(
             }
             continue;
         }
-        let id = &id.0;
+        let id = &proposal_data.requested.0;
         let mut snapshot = Snapshot::default();
         for (_, parent, current, name, directory, repository, revision) in &registrations.records {
-            if parent.parent() != owner || ((save || remove) && *current == *id) {
+            if parent.parent() != owner
+                || ((proposal_data.save || proposal_data.remove) && *current == *id)
+            {
                 continue;
             }
             snapshot.projects.insert(
@@ -303,19 +289,24 @@ fn dispatch(
             );
         }
         for (parent, current) in &registrations.hidden {
-            if parent.parent() == owner && (!save || *current != *id) {
+            if parent.parent() == owner && (!proposal_data.save || *current != *id) {
                 snapshot.hidden.insert(current.0.clone());
             }
         }
         for (parent, current) in &registrations.archived {
-            if parent.parent() == owner && ((archive.is_none() && !remove) || *current != *id) {
+            if parent.parent() == owner
+                && ((proposal_data.archive.is_none() && !proposal_data.remove) || *current != *id)
+            {
                 snapshot.archived.insert(current.0.clone());
             }
         }
-        if save {
-            let (Some(name), Some(directory), Some(repository), Some(revision)) =
-                (name, directory, repository, revision)
-            else {
+        if proposal_data.save {
+            let (Some(name), Some(directory), Some(repository), Some(revision)) = (
+                proposal_data.name,
+                proposal_data.directory,
+                proposal_data.repository,
+                proposal_data.revision,
+            ) else {
                 continue;
             };
             snapshot.projects.insert(
@@ -323,10 +314,10 @@ fn dispatch(
                 Record::capture(name, directory, repository, revision),
             );
         }
-        if remove && directory.is_some() {
+        if proposal_data.remove && proposal_data.directory.is_some() {
             snapshot.hidden.insert(id.0.clone());
         }
-        if archive.is_some_and(|archive| archive.0) {
+        if proposal_data.archive.is_some_and(|archive| archive.0) {
             snapshot.archived.insert(id.0.clone());
         }
         for (alias, parent) in &prepared_writes.aliases {

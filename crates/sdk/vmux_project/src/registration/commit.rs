@@ -9,7 +9,7 @@ use vmux_ecs::{Cwd, EntityTargetOps, OperationCompleted, OperationState, Revisio
 use super::Registrations;
 use super::model::{
     Accepted, Archived, Error, Hidden, Persisting, Prepared, Project, ProjectChanged, ProjectSaved,
-    Proposals, Registered, Repository, Root, WriteCompleted, WriteResult, Writing,
+    Proposal, ProposalData, Registered, Repository, Root, WriteCompleted, WriteResult, Writing,
 };
 use crate::ProjectId;
 
@@ -159,7 +159,7 @@ fn finish(
     mut results: MessageReader<WriteResult>,
     roots: Query<(&Root, &Writing)>,
     pending: Query<&Prepared>,
-    proposals: Proposals,
+    proposals: Query<ProposalData, With<Proposal>>,
     projects: Query<(Entity, &ChildOf, &ProjectId), With<Project>>,
     mut effects: WriteEffects,
     mut commands: WorldCommands,
@@ -178,21 +178,20 @@ fn finish(
         if prepared.ticket != result.ticket {
             continue;
         }
-        let Ok((id, parent, name, directory, repository, revision, save, remove, archive, target)) =
-            proposals.get(writing.proposal)
-        else {
+        let Ok(proposal) = proposals.get(writing.proposal) else {
             continue;
         };
-        if parent.parent() != result.ticket.owner || !handled.insert(writing.operation) {
+        if proposal.parent.parent() != result.ticket.owner || !handled.insert(writing.operation) {
             continue;
         }
-        let id = &id.0;
+        let id = &proposal.requested.0;
         commands
             .entity(result.ticket.owner)
             .remove::<(Writing, Persisting)>();
         let mut outcome = result.result.clone().map(|_| None);
         if let Ok(hidden) = &result.result {
-            let existing = target
+            let existing = proposal
+                .target
                 .and_then(|t| projects.get(EntityTargetOps(*t).entity()).ok())
                 .filter(|(_, parent, current)| {
                     parent.parent() == result.ticket.owner && *current == id
@@ -208,10 +207,13 @@ fn finish(
                     .spawn((Project, id.clone(), ChildOf(result.ticket.owner)))
                     .id(),
             };
-            if save {
-                let (Some(name), Some(directory), Some(repository), Some(revision)) =
-                    (name, directory, repository, revision)
-                else {
+            if proposal.save {
+                let (Some(name), Some(directory), Some(repository), Some(revision)) = (
+                    proposal.name,
+                    proposal.directory,
+                    proposal.repository,
+                    proposal.revision,
+                ) else {
                     continue;
                 };
                 commands
@@ -234,12 +236,12 @@ fn finish(
                 });
                 outcome = Ok(Some(id.clone()));
             }
-            if remove {
+            if proposal.remove {
                 commands
                     .entity(entity)
                     .remove::<(Registered, Archived, Name, Cwd, Repository, Revision)>();
             }
-            if let Some(archive) = archive {
+            if let Some(archive) = proposal.archive {
                 if archive.0 {
                     commands.entity(entity).insert(Archived);
                 } else {

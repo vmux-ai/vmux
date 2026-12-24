@@ -47,60 +47,27 @@ where
     }
 }
 
-type CompletedInfiniteTasks<'w, 's, Q, P, C, E> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static InfiniteTaskOutcome<Q, P, C, E>>,
-        Option<&'static BlockingTaskFailed<InfiniteTaskOutcome<Q, P, C, E>>>,
-    ),
-    (
-        With<Operation>,
-        Or<(
-            With<InfiniteTaskOutcome<Q, P, C, E>>,
-            With<BlockingTaskFailed<InfiniteTaskOutcome<Q, P, C, E>>>,
-        )>,
-    ),
->;
-
-type CollectPages<'w, 's, Q, P, C, E> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut InfinitePages<Q, P, C, E>,
-        &'static mut QueryPhase,
-        &'static InfiniteInFlight,
-    ),
->;
-
-type InactivePages<'w, 's, Q, K> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static QueryPolicy,
-        Option<&'static QueryGcDeadline>,
-        Option<&'static InfiniteInFlight>,
-    ),
-    (With<InfiniteQueryKey<Q, K>>, Without<Active>),
->;
-
-type ActivePageDeadlines<'w, 's, Q, K> = Query<
-    'w,
-    's,
-    Entity,
-    (
-        With<InfiniteQueryKey<Q, K>>,
-        With<Active>,
-        With<QueryGcDeadline>,
-    ),
->;
-
 fn collect<Q, C, P, E>(
-    completed: CompletedInfiniteTasks<Q, P, C, E>,
-    mut entries: CollectPages<Q, P, C, E>,
+    completed: Query<
+        (
+            Entity,
+            Option<&InfiniteTaskOutcome<Q, P, C, E>>,
+            Option<&BlockingTaskFailed<InfiniteTaskOutcome<Q, P, C, E>>>,
+        ),
+        (
+            With<Operation>,
+            Or<(
+                With<InfiniteTaskOutcome<Q, P, C, E>>,
+                With<BlockingTaskFailed<InfiniteTaskOutcome<Q, P, C, E>>>,
+            )>,
+        ),
+    >,
+    mut entries: Query<(
+        Entity,
+        &mut InfinitePages<Q, P, C, E>,
+        &mut QueryPhase,
+        &InfiniteInFlight,
+    )>,
     clock: Res<Clock>,
     mut commands: Commands,
 ) where
@@ -165,8 +132,23 @@ fn collect<Q, C, P, E>(
 }
 
 fn evict<Q, K>(
-    inactive: InactivePages<Q, K>,
-    active_deadlines: ActivePageDeadlines<Q, K>,
+    inactive: Query<
+        (
+            Entity,
+            &QueryPolicy,
+            Option<&QueryGcDeadline>,
+            Option<&InfiniteInFlight>,
+        ),
+        (With<InfiniteQueryKey<Q, K>>, Without<Active>),
+    >,
+    active_deadlines: Query<
+        Entity,
+        (
+            With<InfiniteQueryKey<Q, K>>,
+            With<Active>,
+            With<QueryGcDeadline>,
+        ),
+    >,
     clock: Res<Clock>,
     mut commands: Commands,
 ) where

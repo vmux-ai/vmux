@@ -82,22 +82,18 @@ fn refresh(
     }
 }
 
-type CompletedRefreshes<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static mut ArchiveRefreshOutcome>,
-        Option<&'static BlockingTaskFailed<ArchiveRefreshOutcome>>,
-    ),
-    Or<(
-        With<ArchiveRefreshOutcome>,
-        With<BlockingTaskFailed<ArchiveRefreshOutcome>>,
-    )>,
->;
-
 fn finish(
-    mut tasks: CompletedRefreshes,
+    mut tasks: Query<
+        (
+            Entity,
+            Option<&mut ArchiveRefreshOutcome>,
+            Option<&BlockingTaskFailed<ArchiveRefreshOutcome>>,
+        ),
+        Or<(
+            With<ArchiveRefreshOutcome>,
+            With<BlockingTaskFailed<ArchiveRefreshOutcome>>,
+        )>,
+    >,
     mut observations: MessageWriter<ArchivesReceived>,
     mut commands: Commands,
 ) {

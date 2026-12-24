@@ -9,7 +9,7 @@ use vmux_ecs::{OperationBundle, Revision};
 
 use super::{
     Abandoned, DurableRevision, Environment, Installation, Plan, Ready, Retained, RetentionData,
-    StagePhase, StoreFailure, Stored, WritableStores, Writing,
+    StagePhase, StoreFailure, Stored, Writing,
 };
 use crate::cache_document::{ClearJournal, OffRecord, SavedSnapshot};
 use crate::flag::{Context, OfflinePolicy, Retention, Snapshot, Source, SubjectKind, Value};
@@ -172,35 +172,21 @@ impl ClearAuthority<'_, '_> {
     }
 }
 
-pub(super) type ClearRecords<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Name,
-        &'static Environment,
-        &'static Installation,
-        &'static Revision,
-        &'static DurableRevision,
-        &'static ChildOf,
-    ),
-    (With<Retained>, Without<Provider>),
->;
-
-type CancelableClears<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Clear, Has<Plan>),
-    (Without<Abandoned>, Without<ClearCommitted>),
->;
-
-type PendingClears<'w, 's> =
-    Query<'w, 's, (Entity, &'static ChildOf, &'static Clear), (Without<Plan>, Without<Abandoned>)>;
-
 fn propose_clear(
     evaluations: Query<Entity, With<Definition>>,
     authority: ClearAuthority,
-    records: ClearRecords,
+    records: Query<
+        (
+            Entity,
+            &Name,
+            &Environment,
+            &Installation,
+            &Revision,
+            &DurableRevision,
+            &ChildOf,
+        ),
+        (With<Retained>, Without<Provider>),
+    >,
     pending: Query<&Clear>,
     stores: Query<(), (With<Ready>, Without<StoreFailure>)>,
     now: Res<Now>,
@@ -242,7 +228,7 @@ fn propose_clear(
 }
 
 fn invalidate_clear(
-    operations: CancelableClears,
+    operations: Query<(Entity, &Clear, Has<Plan>), (Without<Abandoned>, Without<ClearCommitted>)>,
     authority: ClearAuthority,
     records: Query<(&Revision, &DurableRevision), With<Retained>>,
     now: Res<Now>,
@@ -266,8 +252,8 @@ fn invalidate_clear(
 }
 
 fn prepare_clear(
-    operations: PendingClears,
-    stores: WritableStores,
+    operations: Query<(Entity, &ChildOf, &Clear), (Without<Plan>, Without<Abandoned>)>,
+    stores: Query<(), (With<Ready>, Without<Writing>, Without<StoreFailure>)>,
     stored: Stored,
     mut commands: Commands,
 ) {

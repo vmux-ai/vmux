@@ -325,26 +325,25 @@ fn lease(
     }
 }
 
-type ReadingProbes<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Selected,
-        &'static OperationState,
-        Option<&'static ReadFileOutcome>,
-        Option<&'static BlockingTaskFailed<ReadFileOutcome>>,
-    ),
-    (
-        With<Reading>,
-        Or<(
-            With<ReadFileOutcome>,
-            With<BlockingTaskFailed<ReadFileOutcome>>,
-        )>,
-    ),
->;
-
-fn receipt(probes: ReadingProbes<'_, '_>, mut commands: Commands) {
+fn receipt(
+    probes: Query<
+        (
+            Entity,
+            &Selected,
+            &OperationState,
+            Option<&ReadFileOutcome>,
+            Option<&BlockingTaskFailed<ReadFileOutcome>>,
+        ),
+        (
+            With<Reading>,
+            Or<(
+                With<ReadFileOutcome>,
+                With<BlockingTaskFailed<ReadFileOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, selected, state, outcome, _failed) in &probes {
         let agent = &selected.0;
         if *state != OperationState::Running {
