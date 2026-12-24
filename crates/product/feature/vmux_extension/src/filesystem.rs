@@ -4,14 +4,13 @@ use std::sync::Arc;
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use sha2::{Digest, Sha256};
-use vmux_job::JobPlugin;
 use vmux_path::{AtomicFile, BoundedFile, PathIdentity};
 
 use crate::core::{CleanupCompleted, CleanupRequest, Ticket};
 use crate::snapshot::{ExtEntry, Index};
 
 pub(crate) use fs::ExtensionPath;
-use jobs::{CleanupJob, Clock, MaterializeJob, ReadJob, WriteJob};
+use jobs::{Clock, FilesystemJobsPlugin};
 
 mod fs;
 mod jobs;
@@ -23,17 +22,11 @@ pub struct FilesystemPlugin;
 
 impl Plugin for FilesystemPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            JobPlugin::<ReadJob>::default(),
-            JobPlugin::<WriteJob>::default(),
-            JobPlugin::<CleanupJob>::default(),
-            JobPlugin::<MaterializeJob>::default(),
-            queue::QueuePlugin,
-        ))
-        .add_message::<CleanupCompleted>()
-        .add_message::<MaterializeRequest>()
-        .add_message::<MaterializeCompleted>()
-        .init_resource::<Clock>();
+        app.add_plugins((FilesystemJobsPlugin, queue::QueuePlugin))
+            .add_message::<CleanupCompleted>()
+            .add_message::<MaterializeRequest>()
+            .add_message::<MaterializeCompleted>()
+            .init_resource::<Clock>();
     }
 }
 

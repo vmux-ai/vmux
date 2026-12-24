@@ -1,11 +1,12 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_tasks::{IoTaskPool, Task};
-use vmux_ecs::{JobWake, TaskPoll, UiEvent, UiIpcEventPlugin};
-use vmux_job::Job;
+use vmux_ecs::{JobWake, OperationBundle, UiEvent, UiIpcEventPlugin};
+use vmux_job::{BlockingTaskFailed, JobSet};
 
 use super::SimulatorDevice;
-use super::media_jobs::ReadConsoleLogsJob;
+use super::media_jobs::{
+    BoundedCommandOutcome, CONSOLE_LOG_TIMEOUT, MAX_LOG_STDOUT_BYTES, PendingBoundedCommand,
+};
 use crate::event::{
     SimulatorLogsClearRequest, SimulatorLogsFilterRequest, SimulatorLogsRefreshRequest,
     SimulatorToggleLogsRequest,
@@ -32,9 +33,15 @@ impl Plugin for SimulatorMediaLogsPlugin {
                     fetch_initial_logs
                         .run_if(any_with_component::<SimulatorConsoleLogsState>)
                         .run_if(any_with_component::<SimulatorDevice>),
-                    poll_logs_ui_tasks.run_if(any_with_component::<PendingLogsUiTask>),
                 )
                     .chain(),
+            )
+            .add_systems(
+                Update,
+                apply_logs_ui_tasks.in_set(JobSet::Apply).run_if(
+                    any_with_component::<BoundedCommandOutcome>
+                        .or_else(any_with_component::<BlockingTaskFailed<BoundedCommandOutcome>>),
+                ),
             );
     }
 }
@@ -47,9 +54,11 @@ pub(super) struct SimulatorConsoleLogsState {
 }
 
 #[derive(Component)]
-struct PendingLogsUiTask {
+struct PendingLogsUi {
+    target: Entity,
     udid: String,
-    task: Task<Result<Vec<String>, String>>,
+    filter: Option<String>,
+    limit: usize,
 }
 
 #[derive(Component)]
@@ -82,11 +91,12 @@ fn sync_logs_query(
 fn fetch_initial_logs(
     pages: Query<(Entity, &SimulatorConsoleLogsState), Without<InitialLogsFetched>>,
     devices: Query<(), With<SimulatorDevice>>,
-    pending: Query<(), With<PendingLogsUiTask>>,
+    pending: Query<&PendingLogsUi>,
     mut commands: Commands,
 ) {
     for (entity, state) in &pages {
-        if state.open && devices.contains(entity) && !pending.contains(entity) {
+        let has_pending = pending.iter().any(|task| task.target == entity);
+        if state.open && devices.contains(entity) && !has_pending {
             commands.entity(entity).insert(InitialLogsFetched);
             commands.trigger(UiEvent {
                 page: entity,
@@ -122,25 +132,34 @@ fn on_toggle_logs(
     let Some(device) = device else {
         return;
     };
-    let udid = device.udid.clone();
-    let task_udid = udid.clone();
-    let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-    commands.entity(entity).insert(PendingLogsUiTask {
-        udid,
-        task: IoTaskPool::get().spawn(async move {
-            let result = ReadConsoleLogsJob {
-                udid: task_udid,
-                seconds: 20,
-                filter,
-                limit: 120,
-            }
-            .run();
-            if let Some(wake) = wake {
-                wake.wake();
-            }
-            result
-        }),
-    });
+    commands.spawn((
+        OperationBundle::named("simulator-console-logs-ui"),
+        PendingLogsUi {
+            target: entity,
+            udid: device.udid.clone(),
+            filter,
+            limit: 120,
+        },
+        PendingBoundedCommand {
+            program: "xcrun".to_string(),
+            args: vec![
+                "simctl".to_string(),
+                "spawn".to_string(),
+                device.udid.clone(),
+                "log".to_string(),
+                "show".to_string(),
+                "--last".to_string(),
+                "20s".to_string(),
+                "--style".to_string(),
+                "compact".to_string(),
+            ],
+            timeout: CONSOLE_LOG_TIMEOUT,
+            max_stdout: MAX_LOG_STDOUT_BYTES,
+        },
+    ));
+    if let Some(wake) = wake.as_ref() {
+        wake.0.wake_by_ref();
+    }
 }
 
 fn on_logs_filter(
@@ -172,26 +191,34 @@ fn on_logs_refresh(
     let (Ok(device), Ok(state)) = (devices.get(entity), logs.get(entity)) else {
         return;
     };
-    let udid = device.udid.clone();
-    let task_udid = udid.clone();
-    let filter = state.filter.clone();
-    let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-    commands.entity(entity).insert(PendingLogsUiTask {
-        udid,
-        task: IoTaskPool::get().spawn(async move {
-            let result = ReadConsoleLogsJob {
-                udid: task_udid,
-                seconds: 30,
-                filter: Some(filter),
-                limit: 150,
-            }
-            .run();
-            if let Some(wake) = wake {
-                wake.wake();
-            }
-            result
-        }),
-    });
+    commands.spawn((
+        OperationBundle::named("simulator-console-logs-ui"),
+        PendingLogsUi {
+            target: entity,
+            udid: device.udid.clone(),
+            filter: Some(state.filter.clone()),
+            limit: 150,
+        },
+        PendingBoundedCommand {
+            program: "xcrun".to_string(),
+            args: vec![
+                "simctl".to_string(),
+                "spawn".to_string(),
+                device.udid.clone(),
+                "log".to_string(),
+                "show".to_string(),
+                "--last".to_string(),
+                "30s".to_string(),
+                "--style".to_string(),
+                "compact".to_string(),
+            ],
+            timeout: CONSOLE_LOG_TIMEOUT,
+            max_stdout: MAX_LOG_STDOUT_BYTES,
+        },
+    ));
+    if let Some(wake) = wake.as_ref() {
+        wake.0.wake_by_ref();
+    }
 }
 
 fn on_logs_clear(
@@ -203,26 +230,78 @@ fn on_logs_clear(
     }
 }
 
-fn poll_logs_ui_tasks(
-    mut tasks: Query<(Entity, Option<&SimulatorDevice>, &mut PendingLogsUiTask)>,
+type CompletedLogsUi<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static PendingLogsUi,
+        Option<&'static BoundedCommandOutcome>,
+        Option<&'static BlockingTaskFailed<BoundedCommandOutcome>>,
+    ),
+    Or<(
+        With<BoundedCommandOutcome>,
+        With<BlockingTaskFailed<BoundedCommandOutcome>>,
+    )>,
+>;
+
+fn apply_logs_ui_tasks(
+    tasks: CompletedLogsUi,
+    devices: Query<&SimulatorDevice>,
     mut logs: Query<&mut SimulatorConsoleLogsState>,
-    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let poll = TaskPoll(wake.as_deref());
-    for (entity, device, mut pending) in &mut tasks {
-        let Some(result) = poll.poll(&mut pending.task) else {
-            continue;
-        };
-        commands.entity(entity).remove::<PendingLogsUiTask>();
-        if device.is_none_or(|device| device.udid != pending.udid) {
+    for (task_entity, pending, outcome, failed) in &tasks {
+        commands.entity(task_entity).despawn();
+        if devices
+            .get(pending.target)
+            .ok()
+            .is_none_or(|device| device.udid != pending.udid)
+        {
             continue;
         }
-        if let Ok(mut state) = logs.get_mut(entity) {
-            match result {
-                Ok(lines) => state.lines = lines,
-                Err(error) => state.lines = vec![error],
+        let Ok(mut state) = logs.get_mut(pending.target) else {
+            continue;
+        };
+        let result = match (outcome, failed) {
+            (Some(BoundedCommandOutcome(Ok((stdout, stderr, ok)))), _) => {
+                if !ok {
+                    Err(format!(
+                        "simulator console logs failed: {}",
+                        String::from_utf8_lossy(stderr).trim()
+                    ))
+                } else {
+                    let needle = pending
+                        .filter
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|value| !value.is_empty())
+                        .map(str::to_ascii_lowercase);
+                    let mut lines: Vec<String> = String::from_utf8_lossy(stdout)
+                        .lines()
+                        .filter(|line| !line.trim().is_empty())
+                        .filter(|line| {
+                            needle
+                                .as_deref()
+                                .is_none_or(|query| line.to_ascii_lowercase().contains(query))
+                        })
+                        .map(str::to_owned)
+                        .collect();
+                    let cap = pending.limit.clamp(1, 500);
+                    if lines.len() > cap {
+                        let drain = lines.len() - cap;
+                        lines.drain(..drain);
+                    }
+                    Ok(lines)
+                }
             }
+            (Some(BoundedCommandOutcome(Err(error))), _) => Err(error.clone()),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
+        };
+        match result {
+            Ok(lines) => state.lines = lines,
+            Err(error) => state.lines = vec![error],
         }
     }
 }

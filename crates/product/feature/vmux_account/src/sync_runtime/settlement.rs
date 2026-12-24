@@ -1,165 +1,68 @@
-use std::path::PathBuf;
 use std::time::Duration;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::common_conditions::not;
-use rusqlite::{Connection, TransactionBehavior, params};
-use uuid::Uuid;
-use vmux_ecs::record::Record;
+use vmux_ecs::Uuid as Id;
 use vmux_ecs::time::DeadlineReached;
-use vmux_ecs::{JobWake, Uuid as Id};
 use vmux_feature::Definition;
-use vmux_job::{Job, JobPlugin, JobRequest, JobResult};
+use vmux_job::{BlockingTaskFailed, BlockingTaskRunning};
 
-use super::store::{SyncDb, SyncTx};
+pub(super) use super::settlement_jobs::{
+    Acknowledge, AcknowledgeOutcome, PendingAcknowledge, PendingSaveConflict, SaveConflict,
+    SaveConflictOutcome, SettlementJobsPlugin,
+};
+#[cfg(test)]
+pub(super) use super::settlement_jobs::{run_acknowledge_for_test, run_save_conflict_for_test};
 use super::{
     Attempts, Busy, Context, Delayed, DiscoveryDelayed, DiscoverySyncPause, Enumerated, Outbound,
-    Pause, ProfileSyncFlag, Refresh, RemoteDeleted, RemoteRevision, Results, SyncPause, SyncPhase,
-    SyncedRevision,
+    Pause, ProfileSyncFlag, Refresh, RemoteDeleted, RemoteRevision, SyncPause, SyncPhase,
+    SyncedRevision, TaskOwner, TaskResults,
 };
 use crate::mutations::{NoUpload, WriteRequest};
-use crate::sync::{Checkpoint, Origin, Pending};
+use crate::sync::{Origin, Pending};
 use crate::{Account, Owner, Profile, Root, Set, SyncEnabled};
 
 pub(super) struct SettlementPlugin;
 
 impl bevy_app::Plugin for SettlementPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            JobPlugin::<Acknowledge>::default(),
-            JobPlugin::<SaveConflict>::default(),
-        ))
-        .add_observer(wake::<Acknowledge>)
-        .add_observer(wake::<SaveConflict>)
-        .add_observer(on_sync_pause)
-        .add_observer(on_discovery_pause)
-        .add_systems(
-            Update,
-            define
-                .before(vmux_feature::Set::Accept)
-                .run_if(not(any_with_component::<ProfileSyncFlag>)),
-        )
-        .add_systems(
-            Update,
-            outbox
-                .after(Set::Write)
-                .before(Set::Dispatch)
-                .run_if(on_message::<WriteRequest>),
-        )
-        .add_systems(
-            Update,
-            (
-                reset
-                    .run_if(any_with_component::<Root>)
-                    .run_if(any_with_component::<Origin>),
-                receive_ack.run_if(any_with_component::<JobResult<Acknowledge>>),
-                retry_ack.run_if(any_with_component::<Acknowledge>),
-                receive_conflict.run_if(any_with_component::<JobResult<SaveConflict>>),
-                retry_conflict.run_if(any_with_component::<SaveConflict>),
+        app.add_plugins(SettlementJobsPlugin)
+            .add_observer(on_sync_pause)
+            .add_observer(on_discovery_pause)
+            .add_systems(
+                Update,
+                define
+                    .before(vmux_feature::Set::Accept)
+                    .run_if(not(any_with_component::<ProfileSyncFlag>)),
             )
-                .chain()
-                .in_set(SyncPhase::Settlement),
-        );
-    }
-}
-
-#[derive(Component, Clone)]
-pub(super) struct Acknowledge {
-    pub(super) data: PathBuf,
-    pub(super) origin: Origin,
-    pub(super) receipt: vmux_ecs::record::Receipt,
-}
-
-impl Job for Acknowledge {
-    type Output = Result<Checkpoint, String>;
-
-    fn run(self) -> Self::Output {
-        let mut db = SyncDb(
-            Connection::open(self.data.join("accounts.sqlite"))
-                .map_err(|error| error.to_string())?,
-        );
-        db.ensure_schema()?;
-        let transaction =
-            db.0.transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(|error| error.to_string())?;
-        let tx = SyncTx(&transaction);
-        let pending = tx
-            .entry(&self.origin, self.receipt.operation_id)?
-            .ok_or("outbound operation disappeared")?;
-        if pending.profile_id != self.receipt.entity_id
-            || pending
-                .base_revision
-                .and_then(|revision| revision.checked_add(1))
-                != Some(self.receipt.revision)
-        {
-            return Err("receipt does not match the sealed operation".into());
-        }
-        tx.checkpoint(
-            &self.origin,
-            pending.profile_id,
-            self.receipt.revision,
-            pending.local_revision,
-            pending.name.is_none(),
-        )?;
-        transaction
-            .execute(
-                "delete from profile_outbox where id=?1 and server=?2 and account_id=?3",
-                params![
-                    pending.operation_id.to_string(),
-                    self.origin.server,
-                    self.origin.account.to_string()
-                ],
+            .add_systems(
+                Update,
+                outbox
+                    .after(Set::Write)
+                    .before(Set::Dispatch)
+                    .run_if(on_message::<WriteRequest>),
             )
-            .map_err(|error| error.to_string())?;
-        let checkpoint = tx
-            .state(&self.origin, pending.profile_id)?
-            .ok_or("Profile checkpoint disappeared")?;
-        transaction.commit().map_err(|error| error.to_string())?;
-        Ok(checkpoint)
-    }
-}
-
-#[derive(Component, Clone)]
-pub(super) struct SaveConflict {
-    pub(super) data: PathBuf,
-    pub(super) origin: Origin,
-    pub(super) operation: Uuid,
-    pub(super) current: Option<Record>,
-}
-
-impl Job for SaveConflict {
-    type Output = Result<(), String>;
-
-    fn run(self) -> Self::Output {
-        let mut db = SyncDb(
-            Connection::open(self.data.join("accounts.sqlite"))
-                .map_err(|error| error.to_string())?,
-        );
-        db.ensure_schema()?;
-        let transaction =
-            db.0.transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(|error| error.to_string())?;
-        let tx = SyncTx(&transaction);
-        let mut pending = tx
-            .entry(&self.origin, self.operation)?
-            .ok_or("outbound operation disappeared")?;
-        pending.conflict = self.current;
-        pending.conflicted = true;
-        let value = serde_json::to_string(&pending).map_err(|error| error.to_string())?;
-        transaction
-            .execute(
-                "update profile_outbox set value=?2 where id=?1",
-                params![pending.operation_id.to_string(), value],
-            )
-            .map_err(|error| error.to_string())?;
-        transaction.commit().map_err(|error| error.to_string())
-    }
-}
-
-fn wake<J: Job>(_input: On<Add<JobRequest<J>>>, wake: Option<Res<JobWake>>) {
-    if let Some(wake) = wake {
-        wake.0.wake_by_ref();
+            .add_systems(
+                Update,
+                (
+                    reset
+                        .run_if(any_with_component::<Root>)
+                        .run_if(any_with_component::<Origin>),
+                    receive_ack.run_if(
+                        any_with_component::<AcknowledgeOutcome>
+                            .or_else(any_with_component::<BlockingTaskFailed<AcknowledgeOutcome>>),
+                    ),
+                    retry_ack.run_if(any_with_component::<Acknowledge>),
+                    receive_conflict
+                        .run_if(any_with_component::<SaveConflictOutcome>.or_else(
+                            any_with_component::<BlockingTaskFailed<SaveConflictOutcome>>,
+                        )),
+                    retry_conflict.run_if(any_with_component::<SaveConflict>),
+                )
+                    .chain()
+                    .in_set(SyncPhase::Settlement),
+            );
     }
 }
 
@@ -309,7 +212,7 @@ fn reset(
 }
 
 fn receive_ack(
-    mut results: Results<Acknowledge>,
+    mut results: TaskResults<AcknowledgeOutcome>,
     requests: Query<&Origin, With<Outbound>>,
     attempts: Query<&Attempts>,
     context: Context,
@@ -317,12 +220,22 @@ fn receive_ack(
     accounts: Query<&ChildOf, With<Account>>,
     mut commands: Commands,
 ) {
-    for (entity, mut result, owner, parent) in &mut results {
-        if !vmux_job::JobOwnership::accepts(owner, parent) {
+    for (entity, outcome, failed, owner, parent) in &mut results {
+        if owner.0 != parent.map(ChildOf::parent) {
+            commands.entity(entity).remove::<(
+                AcknowledgeOutcome,
+                BlockingTaskFailed<AcknowledgeOutcome>,
+                TaskOwner<AcknowledgeOutcome>,
+                PendingAcknowledge,
+            )>();
             continue;
         }
-        let value = std::mem::replace(&mut result.0, Err("consumed".into()));
-        if let Ok(Ok(checkpoint)) = value {
+        let value = match (outcome, failed) {
+            (Some(mut outcome), _) => outcome.0.take().unwrap_or_else(|| Err("consumed".into())),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
+        };
+        if let Ok(checkpoint) = value {
             if let Some(parent) = parent {
                 let root = parent.parent();
                 if let Ok(request) = requests.get(entity)
@@ -362,28 +275,45 @@ fn receive_ack(
             let duration = Duration::from(&count);
             commands
                 .entity(entity)
-                .remove::<JobResult<Acknowledge>>()
-                .remove::<JobRequest<Acknowledge>>()
+                .remove::<(
+                    AcknowledgeOutcome,
+                    BlockingTaskFailed<AcknowledgeOutcome>,
+                    TaskOwner<AcknowledgeOutcome>,
+                    PendingAcknowledge,
+                )>()
                 .insert((Busy, count, Pause { duration }));
         }
     }
 }
 
 fn receive_conflict(
-    mut results: Results<SaveConflict>,
+    mut results: TaskResults<SaveConflictOutcome>,
     attempts: Query<&Attempts>,
     mut commands: Commands,
 ) {
-    for (entity, mut result, owner, parent) in &mut results {
-        if !vmux_job::JobOwnership::accepts(owner, parent) {
+    for (entity, outcome, failed, owner, parent) in &mut results {
+        if owner.0 != parent.map(ChildOf::parent) {
+            commands.entity(entity).remove::<(
+                SaveConflictOutcome,
+                BlockingTaskFailed<SaveConflictOutcome>,
+                TaskOwner<SaveConflictOutcome>,
+                PendingSaveConflict,
+            )>();
             continue;
         }
-        let value = std::mem::replace(&mut result.0, Err("consumed".into()));
+        let value = match (outcome, failed) {
+            (Some(mut outcome), _) => outcome.0.take().unwrap_or_else(|| Err("consumed".into())),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
+        };
         let mut target = commands.entity(entity);
-        target
-            .remove::<JobResult<SaveConflict>>()
-            .remove::<JobRequest<SaveConflict>>();
-        if matches!(value, Ok(Ok(()))) {
+        target.remove::<(
+            SaveConflictOutcome,
+            BlockingTaskFailed<SaveConflictOutcome>,
+            TaskOwner<SaveConflictOutcome>,
+            PendingSaveConflict,
+        )>();
+        if value.is_ok() {
             target
                 .remove::<Busy>()
                 .remove::<Attempts>()
@@ -401,36 +331,40 @@ fn receive_conflict(
 }
 
 fn retry_ack(pending: AckRetries<'_, '_>, mut commands: Commands) {
-    for (entity, request) in &pending {
-        commands.entity(entity).insert(JobRequest(request.clone()));
+    for entity in &pending {
+        commands.entity(entity).insert(PendingAcknowledge);
     }
 }
 
 type AckRetries<'w, 's> = Query<
     'w,
     's,
-    (Entity, &'static Acknowledge),
+    Entity,
     (
+        With<Acknowledge>,
         With<Busy>,
-        Without<JobRequest<Acknowledge>>,
+        Without<PendingAcknowledge>,
+        Without<BlockingTaskRunning<AcknowledgeOutcome>>,
         Without<Delayed>,
         Without<Pause>,
     ),
 >;
 
 fn retry_conflict(pending: ConflictRetries<'_, '_>, mut commands: Commands) {
-    for (entity, request) in &pending {
-        commands.entity(entity).insert(JobRequest(request.clone()));
+    for entity in &pending {
+        commands.entity(entity).insert(PendingSaveConflict);
     }
 }
 
 type ConflictRetries<'w, 's> = Query<
     'w,
     's,
-    (Entity, &'static SaveConflict),
+    Entity,
     (
+        With<SaveConflict>,
         With<Busy>,
-        Without<JobRequest<SaveConflict>>,
+        Without<PendingSaveConflict>,
+        Without<BlockingTaskRunning<SaveConflictOutcome>>,
         Without<Delayed>,
         Without<Pause>,
     ),
@@ -438,6 +372,10 @@ type ConflictRetries<'w, 's> = Query<
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
+    use uuid::Uuid;
+
     use super::*;
     use crate::sync_runtime::Outbound;
     use vmux_ecs::time::{Clock, Deadline, TimePlugin};
@@ -475,8 +413,8 @@ mod tests {
                 ChildOf(root),
                 Outbound,
                 Busy,
-                ack.clone(),
-                JobRequest(ack),
+                ack,
+                PendingAcknowledge,
             ))
             .id();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -492,19 +430,11 @@ mod tests {
         assert!(app.world().entity(entity).contains::<Acknowledge>());
         assert!(app.world().entity(entity).contains::<Delayed>());
         assert!(app.world().entity(entity).contains::<Deadline<SyncPause>>());
-        assert!(
-            !app.world()
-                .entity(entity)
-                .contains::<JobRequest<Acknowledge>>()
-        );
+        assert!(!app.world().entity(entity).contains::<PendingAcknowledge>());
 
         clock.advance(std::time::Duration::from_secs(10));
         app.update();
-        assert!(
-            app.world()
-                .entity(entity)
-                .contains::<JobRequest<Acknowledge>>()
-        );
+        assert!(app.world().entity(entity).contains::<PendingAcknowledge>());
     }
 
     #[test]

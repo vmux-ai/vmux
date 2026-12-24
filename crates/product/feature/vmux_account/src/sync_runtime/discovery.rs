@@ -5,10 +5,9 @@ use bevy_ecs::prelude::*;
 use uuid::Uuid;
 use vmux_ecs::record::{Deleted, Record};
 use vmux_ecs::{JobWake, Operation, Revision, Uuid as Id};
-use vmux_job::JobRequest;
 
 use super::inventory::OutboxLoading;
-use super::settlement::SaveConflict;
+use super::settlement::{PendingSaveConflict, SaveConflict};
 use super::{
     Adoption, Busy, Conflict, Context, DiscoveryDelayed, DiscoveryPause, Enumerated, Outbound,
     Refresh, RemoteProfile, Seed, SentOn, SyncPhase,
@@ -355,8 +354,8 @@ fn reconcile(
             commands.entity(outbound).insert((
                 Busy,
                 Conflict(Some(record.0.clone())),
-                request.clone(),
-                JobRequest(request),
+                request,
+                PendingSaveConflict,
             ));
         } else {
             let Ok(name) = super::RemoteProfileRecord(&record.0).name(origin.account) else {

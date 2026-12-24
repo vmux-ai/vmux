@@ -13,19 +13,14 @@ use crate::webstore::ChromeWebStore;
 use crate::{ExtensionManifest, download, store};
 
 #[derive(Component, Clone)]
-pub(super) struct Staging(pub(super) Arc<StagingDirectory>);
+pub(super) struct Staging {
+    pub(super) _dir: Arc<StagingDirectory>,
+}
 
 pub(super) struct StagingDirectory(pub(super) PathBuf);
 
-impl Staging {
-    pub(super) fn new(path: PathBuf) -> Self {
-        IoTaskPool::get_or_init(TaskPool::new);
-        Self(Arc::new(StagingDirectory(path)))
-    }
-}
-
+#[cfg(test)]
 impl StagingDirectory {
-    #[cfg(test)]
     pub(super) fn await_removal(path: &Path) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while path.exists() {
@@ -55,7 +50,7 @@ impl Drop for StagingDirectory {
 pub(super) struct ResolvedInstall {
     pub(super) id: String,
     pub(super) profile: String,
-    pub(super) staging: Staging,
+    pub(super) staging: Arc<StagingDirectory>,
     pub(super) crx_path: PathBuf,
     pub(super) download_url: String,
 }
@@ -64,20 +59,20 @@ pub(super) struct ResolvedInstall {
 pub(super) struct DownloadedInstall {
     pub(super) id: String,
     pub(super) profile: String,
-    pub(super) staging: Staging,
+    pub(super) staging: Arc<StagingDirectory>,
     pub(super) crx_path: PathBuf,
 }
 
 pub(super) struct PackageInstaller {
     pub(super) id: String,
     pub(super) profile: String,
-    pub(super) staging: Staging,
+    pub(super) staging: Arc<StagingDirectory>,
 }
 
 pub(super) struct InstallOutput {
     pub(super) entry: store::ExtEntry,
     pub(super) source: PathBuf,
-    pub(super) staging: Staging,
+    pub(super) staging: Arc<StagingDirectory>,
 }
 
 impl ResolvedInstall {
@@ -94,8 +89,9 @@ impl ResolvedInstall {
             .join("staging")
             .join(&id)
             .join(operation.to_bits().to_string());
-        let staging = Staging::new(staging);
-        let crx_path = staging.0.0.join("download.crx");
+        IoTaskPool::get_or_init(TaskPool::new);
+        let staging = Arc::new(StagingDirectory(staging));
+        let crx_path = staging.0.join("download.crx");
         let download_url = ChromeWebStore::crx_url(&id, "120.0.0.0");
         Ok(Self {
             id,
@@ -111,7 +107,7 @@ impl ResolvedInstall {
         progress: impl FnMut(u64, Option<u64>),
         cancel: &vmux_job::CancelToken,
     ) -> Result<DownloadedInstall, String> {
-        self.staging.0.0.create_dir_all()?;
+        self.staging.0.create_dir_all()?;
         download::Downloader(cancel).fetch(&self.download_url, &self.crx_path, progress)?;
         Ok(DownloadedInstall {
             id: self.id,
@@ -127,7 +123,7 @@ impl PackageInstaller {
         let archive = CrxArchive::new(bytes);
         let public_key = archive.verify_for(&self.id)?;
         let public_key_b64 = Some(base64::engine::general_purpose::STANDARD.encode(public_key));
-        let unpack_dir = self.staging.0.0.join("unpacked");
+        let unpack_dir = self.staging.0.join("unpacked");
         archive.unpack(&unpack_dir)?;
         let manifest_json =
             BoundedFile::read_regular_to_string(unpack_dir.join("manifest.json"), 2 * 1024 * 1024)

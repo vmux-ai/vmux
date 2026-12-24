@@ -4,7 +4,6 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::JobWake;
 use vmux_ecs::time::{Clock, Deadline};
-use vmux_job::JobRequest;
 use vmux_transport::quic::endpoint::Trust;
 
 use super::{
@@ -79,9 +78,7 @@ fn open(
             port: request.server.port,
             wake: wake.as_ref().map(|wake| wake.0.clone()),
         };
-        commands
-            .entity(request.entity)
-            .insert((operation.clone(), JobRequest(operation)));
+        commands.entity(request.entity).insert(operation);
         if let Some(wake) = &wake {
             wake.0.wake_by_ref();
         }
@@ -103,9 +100,7 @@ fn send(
             connection: peer.connection.clone(),
             request: request.request.clone(),
         };
-        commands
-            .entity(request.entity)
-            .insert((operation.clone(), JobRequest(operation)));
+        commands.entity(request.entity).insert(operation);
         if let Some(wake) = &wake {
             wake.0.wake_by_ref();
         }
@@ -132,9 +127,7 @@ fn list(
                 after: request.after,
             },
         };
-        commands
-            .entity(request.entity)
-            .insert((operation.clone(), JobRequest(operation)));
+        commands.entity(request.entity).insert(operation);
         if let Some(wake) = &wake {
             wake.0.wake_by_ref();
         }
@@ -176,9 +169,7 @@ fn upload(
                 connection: peer.connection.clone(),
                 request: Request::ChangeProfile(request.change.clone()),
             };
-            commands
-                .entity(request.entity)
-                .insert((operation.clone(), JobRequest(operation)));
+            commands.entity(request.entity).insert(operation);
             if let Some(wake) = &wake {
                 wake.0.wake_by_ref();
             }

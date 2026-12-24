@@ -1,3 +1,4 @@
+use std::marker::PhantomData;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -6,14 +7,17 @@ use bevy_ecs::prelude::*;
 use rusqlite::{Connection, TransactionBehavior, params};
 use uuid::Uuid;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_ecs::{JobWake, Uuid as Id};
-use vmux_job::{Job, JobPlugin, JobRequest, JobResult};
+use vmux_ecs::{JobWake, Operation, OperationState, Uuid as Id};
+use vmux_job::{
+    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
+};
 
-use super::settlement::{Acknowledge, SaveConflict};
+use super::settlement::{Acknowledge, PendingAcknowledge, PendingSaveConflict, SaveConflict};
 use super::store::{SyncDb, SyncTx};
 use super::{
     Attempts, BaseRevision, Busy, Conflict, Context, Delayed, DiscoveryDelayed, DiscoveryPause,
-    DiscoverySyncPause, Outbound, Pause, Refresh, Results, SentOn, SyncPause, SyncPhase,
+    DiscoverySyncPause, Outbound, Pause, Refresh, SentOn, SyncPause, SyncPhase, TaskOwner,
+    TaskResults,
 };
 use crate::cloud::transport::Reply;
 use crate::mutations::Target;
@@ -28,14 +32,23 @@ impl bevy_app::Plugin for TransferPlugin {
         app.add_plugins((
             DeadlinePlugin::<SyncPause>::default(),
             DeadlinePlugin::<DiscoverySyncPause>::default(),
-            JobPlugin::<Seal>::default(),
+            BlockingTaskPlugin::<SealOutcome>::default(),
         ))
         .add_observer(wake::<Seal>)
         .add_systems(
             Update,
+            submit_seal
+                .in_set(JobSet::Submit)
+                .run_if(any_with_component::<Seal>),
+        )
+        .add_systems(
+            Update,
             (
                 seal.run_if(any_with_component::<Outbound>),
-                receive_seal.run_if(any_with_component::<JobResult<Seal>>),
+                receive_seal.run_if(
+                    any_with_component::<SealOutcome>
+                        .or_else(any_with_component::<BlockingTaskFailed<SealOutcome>>),
+                ),
                 receive_upload
                     .run_if(any_with_component::<Sending>)
                     .run_if(any_with_component::<Reply>),
@@ -51,7 +64,7 @@ impl bevy_app::Plugin for TransferPlugin {
 #[derive(Component)]
 struct Sending;
 
-#[derive(Clone)]
+#[derive(Component, Clone)]
 pub(super) struct Seal {
     pub(super) data: PathBuf,
     pub(super) origin: Origin,
@@ -59,45 +72,74 @@ pub(super) struct Seal {
     pub(super) revision: u64,
 }
 
-impl Job for Seal {
-    type Output = Result<Pending, String>;
+#[derive(Component)]
+pub(super) struct SealOutcome(pub(super) Option<Result<Pending, String>>);
 
-    fn run(self) -> Self::Output {
-        let mut db = SyncDb(
-            Connection::open(self.data.join("accounts.sqlite"))
-                .map_err(|error| error.to_string())?,
-        );
-        db.ensure_schema()?;
-        let transaction =
-            db.0.transaction_with_behavior(TransactionBehavior::Immediate)
-                .map_err(|error| error.to_string())?;
-        let tx = SyncTx(&transaction);
-        let mut pending = tx
-            .entry(&self.origin, self.operation)?
-            .ok_or("outbound operation disappeared")?;
-        if pending.base_revision.is_none() {
-            if tx
-                .state(&self.origin, pending.profile_id)?
-                .map_or(0, |state| state.remote_revision)
-                != self.revision
-            {
-                return Err("Profile checkpoint changed before dispatch".into());
-            }
-            pending.base_revision = Some(self.revision);
-            let value = serde_json::to_string(&pending).map_err(|error| error.to_string())?;
-            transaction
-                .execute(
-                    "update profile_outbox set value=?2 where id=?1",
-                    params![pending.operation_id.to_string(), value],
-                )
-                .map_err(|error| error.to_string())?;
+type PendingSeals<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Seal,
+        Option<&'static ChildOf>,
+        &'static OperationState,
+    ),
+    (With<Operation>, Without<BlockingTaskRunning<SealOutcome>>),
+>;
+
+fn submit_seal(pending: PendingSeals, mut submit: BlockingSubmit, mut commands: Commands) {
+    for (entity, job, parent, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<Seal>();
+            continue;
         }
-        transaction.commit().map_err(|error| error.to_string())?;
-        Ok(pending)
+        let job = job.clone();
+        if submit.spawn(entity, Lane::Short, move || {
+            let result = (|| -> Result<Pending, String> {
+                let mut db = SyncDb(
+                    Connection::open(job.data.join("accounts.sqlite"))
+                        .map_err(|error| error.to_string())?,
+                );
+                db.ensure_schema()?;
+                let transaction =
+                    db.0.transaction_with_behavior(TransactionBehavior::Immediate)
+                        .map_err(|error| error.to_string())?;
+                let tx = SyncTx(&transaction);
+                let mut pending = tx
+                    .entry(&job.origin, job.operation)?
+                    .ok_or("outbound operation disappeared")?;
+                if pending.base_revision.is_none() {
+                    if tx
+                        .state(&job.origin, pending.profile_id)?
+                        .map_or(0, |state| state.remote_revision)
+                        != job.revision
+                    {
+                        return Err("Profile checkpoint changed before dispatch".into());
+                    }
+                    pending.base_revision = Some(job.revision);
+                    let value =
+                        serde_json::to_string(&pending).map_err(|error| error.to_string())?;
+                    transaction
+                        .execute(
+                            "update profile_outbox set value=?2 where id=?1",
+                            params![pending.operation_id.to_string(), value],
+                        )
+                        .map_err(|error| error.to_string())?;
+                }
+                transaction.commit().map_err(|error| error.to_string())?;
+                Ok(pending)
+            })();
+            SealOutcome(Some(result))
+        }) {
+            commands.entity(entity).try_remove::<Seal>().try_insert((
+                OperationState::Running,
+                TaskOwner::<SealOutcome>(parent.map(ChildOf::parent), PhantomData),
+            ));
+        }
     }
 }
 
-fn wake<J: Job>(_input: On<Add<JobRequest<J>>>, wake: Option<Res<JobWake>>) {
+fn wake<T: Component>(_input: On<Add<T>>, wake: Option<Res<JobWake>>) {
     if let Some(wake) = wake {
         wake.0.wake_by_ref();
     }
@@ -198,19 +240,19 @@ fn seal(
                 connection,
                 binding_revision,
             },
-            JobRequest(Seal {
+            Seal {
                 data: path.0.clone(),
                 origin: origin.clone(),
                 operation,
                 revision,
-            }),
+            },
         ));
         active.insert(root);
     }
 }
 
 fn receive_seal(
-    mut results: Results<Seal>,
+    mut results: TaskResults<SealOutcome>,
     context: Context,
     sent: Query<(&ChildOf, &SentOn, &Origin)>,
     mut requests: MessageWriter<UploadRequest>,
@@ -218,15 +260,25 @@ fn receive_seal(
     attempts: Query<&Attempts>,
     wake: Option<Res<JobWake>>,
 ) {
-    for (entity, mut result, owner, parent) in &mut results {
-        if !vmux_job::JobOwnership::accepts(owner, parent) {
+    for (entity, outcome, failed, owner, parent) in &mut results {
+        commands.entity(entity).remove::<(
+            SealOutcome,
+            BlockingTaskFailed<SealOutcome>,
+            TaskOwner<SealOutcome>,
+            Seal,
+        )>();
+        if owner.0 != parent.map(ChildOf::parent) {
             continue;
         }
-        let value = std::mem::replace(&mut result.0, Err("consumed".into()));
+        let value = match (outcome, failed) {
+            (Some(mut outcome), _) => outcome.0.take().unwrap_or_else(|| Err("consumed".into())),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
+        };
         let Ok((parent, sent, origin)) = sent.get(entity) else {
             continue;
         };
-        if let Ok(Ok(entry)) = value {
+        if let Ok(entry) = value {
             if let Some(base_revision) = entry.base_revision
                 && context.connection(parent.parent()).is_some_and(
                     |(connection, current, revision)| {
@@ -281,10 +333,6 @@ fn receive_seal(
                 .insert((count, Pause { duration: delay }));
             commands.entity(parent.parent()).insert(Refresh);
         }
-        commands
-            .entity(entity)
-            .remove::<JobResult<Seal>>()
-            .remove::<JobRequest<Seal>>();
     }
 }
 
@@ -305,6 +353,7 @@ fn receive_upload(
                     && revision == sent.binding_revision
             });
         let value = reply.0.take();
+        let mut retry = !current;
         if current {
             let Ok(path) = roots.get(root) else {
                 continue;
@@ -316,14 +365,14 @@ fn receive_upload(
                         && base.0.and_then(|revision| revision.checked_add(1))
                             == Some(receipt.revision) =>
                 {
-                    let request = Acknowledge {
-                        data: path.0.clone(),
-                        origin: origin.clone(),
-                        receipt,
-                    };
-                    commands
-                        .entity(entity)
-                        .insert((request.clone(), JobRequest(request)));
+                    commands.entity(entity).insert((
+                        Acknowledge {
+                            data: path.0.clone(),
+                            origin: origin.clone(),
+                            receipt,
+                        },
+                        PendingAcknowledge,
+                    ));
                 }
                 Some(Ok(Response::Conflict { current })) => {
                     if let Ok(operation) = id.0.parse()
@@ -334,49 +383,25 @@ fn receive_upload(
                                     .is_ok()
                         })
                     {
-                        let request = SaveConflict {
-                            data: path.0.clone(),
-                            origin: origin.clone(),
-                            operation,
-                            current: current.clone(),
-                        };
                         commands.entity(entity).insert((
                             Conflict(current.clone()),
-                            request.clone(),
-                            JobRequest(request),
+                            SaveConflict {
+                                data: path.0.clone(),
+                                origin: origin.clone(),
+                                operation,
+                                current,
+                            },
+                            PendingSaveConflict,
                         ));
                     } else {
-                        let count = Attempts(
-                            attempts
-                                .get(entity)
-                                .map_or(0, |value| value.0.saturating_add(1)),
-                        );
-                        let delay = Duration::from(&count);
-                        commands
-                            .entity(entity)
-                            .remove::<Busy>()
-                            .insert((count, Pause { duration: delay }));
+                        retry = true;
                     }
                 }
-                _ => {
-                    let count = Attempts(
-                        attempts
-                            .get(entity)
-                            .map_or(0, |value| value.0.saturating_add(1)),
-                    );
-                    let delay = Duration::from(&count);
-                    commands
-                        .entity(entity)
-                        .remove::<Busy>()
-                        .insert((count, Pause { duration: delay }));
-                }
+                _ => retry = true,
             }
-        } else {
-            let count = Attempts(
-                attempts
-                    .get(entity)
-                    .map_or(0, |value| value.0.saturating_add(1)),
-            );
+        }
+        if retry {
+            let count = Attempts(attempts.get(entity).map_or(0, |v| v.0.saturating_add(1)));
             let delay = Duration::from(&count);
             commands
                 .entity(entity)
@@ -420,5 +445,32 @@ fn delay_discovery(
         } else {
             entity.remove::<super::Enumerated>();
         }
+    }
+}
+
+#[cfg(test)]
+pub(super) fn run_seal_for_test(request: Seal) -> Result<Pending, String> {
+    let mut app = App::new();
+    app.add_plugins((
+        vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
+        BlockingTaskPlugin::<SealOutcome>::default(),
+    ))
+    .add_systems(Update, submit_seal.in_set(JobSet::Submit));
+    let entity = app
+        .world_mut()
+        .spawn((
+            Operation::bundle("account.profile-transfer").unwrap(),
+            request,
+        ))
+        .id();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        app.update();
+        if let Some(mut outcome) = app.world_mut().get_mut::<SealOutcome>(entity) {
+            return outcome.0.take().unwrap();
+        }
+        assert!(std::time::Instant::now() < deadline, "seal timed out");
+        std::thread::sleep(Duration::from_millis(1));
     }
 }

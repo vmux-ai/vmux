@@ -2,8 +2,8 @@ use std::collections::HashSet;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{OperationBundle, OperationState};
-use vmux_job::{Job, JobRequest, JobResult, Lane};
+use vmux_ecs::{Operation, OperationBundle, OperationState};
+use vmux_job::{BlockingSubmit, BlockingTaskFailed, BlockingTaskRunning, JobSet, Lane};
 
 use crate::NotifySet;
 use crate::model::{
@@ -26,10 +26,19 @@ impl Plugin for DispatchPlugin {
         )
         .add_systems(
             Update,
+            submit
+                .in_set(JobSet::Submit)
+                .run_if(any_with_component::<DeliverNotificationJob>),
+        )
+        .add_systems(
+            Update,
             collect
                 .pipe(apply_deliveries)
                 .in_set(NotifySet::Collect)
-                .run_if(any_with_component::<JobResult<DeliverNotificationJob>>),
+                .run_if(
+                    any_with_component::<DeliveryOutcome>
+                        .or_else(any_with_component::<BlockingTaskFailed<DeliveryOutcome>>),
+                ),
         );
     }
 }
@@ -37,7 +46,7 @@ impl Plugin for DispatchPlugin {
 #[derive(Component, Clone, Debug)]
 pub(crate) struct PendingNotification(pub(crate) ActiveNotification);
 
-#[derive(Clone, Debug)]
+#[derive(Component, Clone, Debug)]
 pub(crate) struct DeliverNotificationJob {
     pub(crate) title: String,
     pub(crate) body: String,
@@ -58,23 +67,28 @@ impl From<&ActiveNotification> for DeliverNotificationJob {
     }
 }
 
-impl Job for DeliverNotificationJob {
-    type Output = Result<(), String>;
-
-    fn run(self) -> Self::Output {
-        Host::deliver(&self)
-    }
-
-    fn lane(&self) -> Lane {
-        Lane::Short
-    }
-}
+#[derive(Component, Clone, Debug)]
+pub(crate) struct DeliveryOutcome(pub(crate) Result<(), String>);
 
 type ExistingNotifications<'w, 's> = Query<
     'w,
     's,
     &'static NotificationId,
     Or<(With<ActiveNotification>, With<PendingNotification>)>,
+>;
+
+type PendingDeliveries<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static DeliverNotificationJob,
+        &'static OperationState,
+    ),
+    (
+        With<Operation>,
+        Without<BlockingTaskRunning<DeliveryOutcome>>,
+    ),
 >;
 
 type CompletedDeliveries<'w, 's> = Query<
@@ -84,8 +98,13 @@ type CompletedDeliveries<'w, 's> = Query<
         Entity,
         &'static PendingNotification,
         &'static OperationState,
-        &'static JobResult<DeliverNotificationJob>,
+        Option<&'static DeliveryOutcome>,
+        Option<&'static BlockingTaskFailed<DeliveryOutcome>>,
     ),
+    Or<(
+        With<DeliveryOutcome>,
+        With<BlockingTaskFailed<DeliveryOutcome>>,
+    )>,
 >;
 
 fn admit(
@@ -141,7 +160,7 @@ fn admit(
                     OperationBundle::named("deliver-notification"),
                     id,
                     PendingNotification(validated),
-                    JobRequest(job),
+                    job,
                 ));
             }
         }
@@ -149,22 +168,44 @@ fn admit(
     outcomes
 }
 
+fn submit(pending: PendingDeliveries, mut submit: BlockingSubmit, mut commands: Commands) {
+    for (entity, job, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
+        }
+        let job = job.clone();
+        if submit.spawn(entity, Lane::Short, move || {
+            DeliveryOutcome(Host::deliver(&job))
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<DeliverNotificationJob>()
+                .try_insert(OperationState::Running);
+        }
+    }
+}
+
 fn collect(
     mut commands: Commands,
     completed: CompletedDeliveries,
 ) -> Vec<Result<ActiveNotification, NotificationFailed>> {
     let mut outcomes = Vec::new();
-    for (entity, pending, state, result) in &completed {
+    for (entity, pending, state, outcome, failed) in &completed {
         commands.entity(entity).despawn();
         if *state == OperationState::Canceled {
             continue;
         }
-        match &result.0 {
-            Ok(Ok(())) => outcomes.push(Ok(pending.0.clone())),
-            Ok(Err(reason)) | Err(reason) => outcomes.push(Err(NotificationFailed {
+        match (outcome, failed) {
+            (Some(DeliveryOutcome(Ok(()))), _) => outcomes.push(Ok(pending.0.clone())),
+            (Some(DeliveryOutcome(Err(reason))), _) => outcomes.push(Err(NotificationFailed {
                 id: pending.0.id,
                 reason: reason.clone(),
             })),
+            (None, Some(failed)) => outcomes.push(Err(NotificationFailed {
+                id: pending.0.id,
+                reason: failed.error.to_string(),
+            })),
+            (None, None) => {}
         }
     }
     outcomes

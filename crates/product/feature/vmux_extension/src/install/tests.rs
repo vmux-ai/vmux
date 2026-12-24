@@ -1,13 +1,14 @@
 use std::io::Write;
+use std::sync::Arc;
 
 use crate::catalog::ExtensionCatalog;
 use crate::crx::ChromeExtensionId;
 use base64::Engine;
+use bevy::tasks::{IoTaskPool, TaskPool};
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
-use vmux_job::Job;
 
-use super::package::{DownloadedInstall, InstallOutput, PackageInstaller, Staging};
+use super::package::{DownloadedInstall, InstallOutput, PackageInstaller, StagingDirectory};
 use super::*;
 
 impl PackageInstaller {
@@ -87,6 +88,11 @@ impl PackageInstaller {
     }
 }
 
+fn test_staging(path: std::path::PathBuf) -> Arc<StagingDirectory> {
+    IoTaskPool::get_or_init(TaskPool::new);
+    Arc::new(StagingDirectory(path))
+}
+
 #[test]
 fn crx_unpack_stages_verified_source_without_changing_the_installed_package_or_index() {
     let root = tempfile::tempdir().unwrap();
@@ -101,7 +107,7 @@ fn crx_unpack_stages_verified_source_without_changing_the_installed_package_or_i
         PackageInstaller {
             id: fixture_id.clone(),
             profile: "test".into(),
-            staging: Staging::new(tampered_dir),
+            staging: test_staging(tampered_dir),
         }
         .unpack(tampered)
         .is_err()
@@ -113,7 +119,7 @@ fn crx_unpack_stages_verified_source_without_changing_the_installed_package_or_i
     let output = PackageInstaller {
         id: fixture_id.clone(),
         profile: "test".into(),
-        staging: Staging::new(root.path().join("staging/operation")),
+        staging: test_staging(root.path().join("staging/operation")),
     }
     .unpack(fixture_bytes)
     .unwrap();
@@ -128,7 +134,7 @@ fn crx_unpack_stages_verified_source_without_changing_the_installed_package_or_i
     let result = PackageInstaller {
         id: fixture_id,
         profile: "test".into(),
-        staging: Staging::new(failed.clone()),
+        staging: test_staging(failed.clone()),
     }
     .unpack(Vec::new());
     assert!(result.is_err());
@@ -144,7 +150,7 @@ fn crx_unpack_stages_verified_source_without_changing_the_installed_package_or_i
         Some(base64::engine::general_purpose::STANDARD.encode(&fixture_spki))
     );
     assert!(!output.entry.enabled_for("test"));
-    let staged = output.staging.0.0.clone();
+    let staged = output.staging.0.clone();
     drop(output);
     package::StagingDirectory::await_removal(&staged);
     assert!(!staged.exists());
@@ -164,35 +170,43 @@ fn unpack_refuses_download_from_a_replaced_install_context() {
     let staged = directory.path().join("staging/request");
     std::fs::create_dir_all(&staged).unwrap();
     let mut app = App::new();
-    app.add_plugins((vmux_ecs::OperationPlugin, crate::CorePlugin));
-    let root = app
+    app.add_plugins((
+        vmux_ecs::OperationPlugin,
+        vmux_job::JobsPlugin,
+        crate::CorePlugin,
+        jobs::InstallJobsPlugin,
+    ));
+    app.world_mut().spawn((
+        crate::Root(directory.path().to_path_buf()),
+        crate::Seed(Ok(store::Index::default())),
+    ));
+    app.update();
+    let entity = app
         .world_mut()
         .spawn((
-            crate::Root(directory.path().to_path_buf()),
-            crate::Seed(Ok(store::Index::default())),
+            Operation::bundle("extension.install").unwrap().running(),
+            PendingUnpack {
+                downloaded: DownloadedInstall {
+                    id: fixture_id.clone(),
+                    profile: "previous-profile".into(),
+                    staging: test_staging(staged.clone()),
+                    crx_path: crx_path.clone(),
+                },
+                expected_id: fixture_id,
+                expected_profile: "current-profile".into(),
+            },
         ))
         .id();
-    app.update();
-    let ticket = app
-        .world()
-        .get::<crate::core::Scope>(root)
-        .unwrap()
-        .0
-        .clone();
-    let job = UnpackJob {
-        downloaded: DownloadedInstall {
-            id: fixture_id.clone(),
-            profile: "previous-profile".into(),
-            staging: Staging::new(staged.clone()),
-            crx_path: crx_path.clone(),
-        },
-        request: InstallRequest {
-            ticket,
-            profile: "current-profile".into(),
-            id: fixture_id,
-        },
-    };
-    assert!(job.run().is_err());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        app.update();
+        if let Some(outcome) = app.world().get::<UnpackOutcome>(entity) {
+            assert!(outcome.0.is_err());
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "unpack timed out");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
     assert!(!staged.join("unpacked").exists());
     assert_eq!(std::fs::read(crx_path).unwrap(), fixture_bytes);
     assert!(
@@ -257,11 +271,11 @@ fn requester_completion_waits_for_materialization_and_the_core_metadata_commit()
                 profile: "personal".into(),
                 id: id.into(),
             },
-            JobResult::<UnpackJob>(Ok(Ok(InstallOutput {
+            UnpackOutcome(Ok(InstallOutput {
                 entry: entry.clone(),
                 source: staged.join("unpacked"),
-                staging: Staging::new(staged.clone()),
-            }))),
+                staging: test_staging(staged.clone()),
+            })),
         ))
         .id();
     app.update();
@@ -346,7 +360,7 @@ fn requester_completion_waits_for_materialization_and_the_core_metadata_commit()
                 profile: "personal".into(),
                 id: id.into(),
             },
-            JobResult::<UnpackJob>(Ok(Ok(InstallOutput {
+            UnpackOutcome(Ok(InstallOutput {
                 entry: store::ExtEntry {
                     id: id.into(),
                     name: "Example".into(),
@@ -354,8 +368,8 @@ fn requester_completion_waits_for_materialization_and_the_core_metadata_commit()
                     ..Default::default()
                 },
                 source: canceled_staging.join("unpacked"),
-                staging: Staging::new(canceled_staging.clone()),
-            }))),
+                staging: test_staging(canceled_staging.clone()),
+            })),
         ))
         .id();
     app.update();

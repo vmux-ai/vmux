@@ -1,14 +1,14 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, Operation};
-use vmux_job::{JobOwner, JobOwnership, JobPlugin, JobRequest, JobResult, JobSet};
+use vmux_job::{BlockingTaskFailed, JobSet};
 
 use crate::{
     Location, ReadCompleted, ReadRequest, Root, Set, WriteCompleted, WriteFailure, WriteRequest,
 };
 
-use read::ReadJob;
-use write::WriteJob;
+use read::{LocalReadPlugin, ReadJob, ReadOutcome, ReadOwner};
+use write::{LocalWritePlugin, WriteJob, WriteOutcome, WriteOwner};
 
 mod db;
 mod read;
@@ -18,30 +18,29 @@ pub struct LocalPlugin;
 
 impl bevy_app::Plugin for LocalPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            JobPlugin::<ReadJob>::default(),
-            JobPlugin::<WriteJob>::default(),
-        ))
-        .add_systems(
-            Update,
-            (
-                read.run_if(on_message::<ReadRequest>),
-                write.run_if(on_message::<WriteRequest>),
+        app.add_plugins((LocalReadPlugin, LocalWritePlugin))
+            .add_systems(
+                Update,
+                (
+                    read.run_if(on_message::<ReadRequest>),
+                    write.run_if(on_message::<WriteRequest>),
+                )
+                    .in_set(Set::Dispatch),
             )
-                .in_set(Set::Dispatch),
-        )
-        .add_systems(
-            Update,
-            (
-                receive_read
-                    .pipe(emit_read_completed)
-                    .run_if(any_with_component::<JobResult<ReadJob>>),
-                receive_write
-                    .pipe(emit_write_completed)
-                    .run_if(any_with_component::<JobResult<WriteJob>>),
-            )
-                .in_set(JobSet::Apply),
-        );
+            .add_systems(
+                Update,
+                (
+                    receive_read.pipe(emit_read_completed).run_if(
+                        any_with_component::<ReadOutcome>
+                            .or_else(any_with_component::<BlockingTaskFailed<ReadOutcome>>),
+                    ),
+                    receive_write.pipe(emit_write_completed).run_if(
+                        any_with_component::<WriteOutcome>
+                            .or_else(any_with_component::<BlockingTaskFailed<WriteOutcome>>),
+                    ),
+                )
+                    .in_set(JobSet::Apply),
+            );
     }
 }
 
@@ -62,9 +61,9 @@ fn read(
         let Ok(location) = locations.get(request.root) else {
             continue;
         };
-        commands.entity(request.entity).insert(JobRequest(ReadJob {
+        commands.entity(request.entity).insert(ReadJob {
             data: location.0.clone(),
-        }));
+        });
         if let Some(wake) = &wake {
             wake.0.wake_by_ref();
         }
@@ -102,35 +101,66 @@ fn write(
         let Ok(location) = locations.get(request.root) else {
             continue;
         };
-        commands.entity(request.entity).insert(JobRequest(WriteJob {
+        commands.entity(request.entity).insert(WriteJob {
             data: location.0.clone(),
             request: request.clone(),
-        }));
+        });
         if let Some(wake) = &wake {
             wake.0.wake_by_ref();
         }
     }
 }
 
-fn receive_read(mut results: Results<ReadJob>, mut commands: Commands) -> Vec<ReadCompleted> {
+type ReadResults<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Option<&'static mut ReadOutcome>,
+        Option<&'static BlockingTaskFailed<ReadOutcome>>,
+        &'static ReadOwner,
+        Option<&'static ChildOf>,
+    ),
+    Or<(With<ReadOutcome>, With<BlockingTaskFailed<ReadOutcome>>)>,
+>;
+
+type WriteResults<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Option<&'static mut WriteOutcome>,
+        Option<&'static BlockingTaskFailed<WriteOutcome>>,
+        &'static WriteOwner,
+        Option<&'static ChildOf>,
+    ),
+    Or<(With<WriteOutcome>, With<BlockingTaskFailed<WriteOutcome>>)>,
+>;
+
+fn receive_read(mut results: ReadResults, mut commands: Commands) -> Vec<ReadCompleted> {
     let mut completed = Vec::new();
-    for (entity, mut result, owner, parent) in &mut results {
-        if !owner.accepts(parent) {
+    for (entity, outcome, failed, owner, parent) in &mut results {
+        commands.entity(entity).remove::<(
+            ReadOutcome,
+            BlockingTaskFailed<ReadOutcome>,
+            ReadOwner,
+            ReadJob,
+        )>();
+        if owner.0 != parent.map(ChildOf::parent) {
             continue;
         }
-        let value = std::mem::replace(&mut result.0, Err("read result consumed".into()));
-        let value = match value {
-            Ok(value) => value,
-            Err(error) => Err(error),
+        let value = match (outcome, failed) {
+            (Some(mut outcome), _) => outcome
+                .0
+                .take()
+                .unwrap_or_else(|| Err("read result consumed".into())),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
         };
         completed.push(ReadCompleted {
             entity,
             result: Some(value),
         });
-        commands
-            .entity(entity)
-            .remove::<JobResult<ReadJob>>()
-            .remove::<JobRequest<ReadJob>>();
     }
     completed
 }
@@ -144,25 +174,30 @@ fn emit_read_completed(
     }
 }
 
-fn receive_write(mut results: Results<WriteJob>, mut commands: Commands) -> Vec<WriteCompleted> {
+fn receive_write(mut results: WriteResults, mut commands: Commands) -> Vec<WriteCompleted> {
     let mut completed = Vec::new();
-    for (entity, mut result, owner, parent) in &mut results {
-        if !owner.accepts(parent) {
+    for (entity, outcome, failed, owner, parent) in &mut results {
+        commands.entity(entity).remove::<(
+            WriteOutcome,
+            BlockingTaskFailed<WriteOutcome>,
+            WriteOwner,
+            WriteJob,
+        )>();
+        if owner.0 != parent.map(ChildOf::parent) {
             continue;
         }
-        let value = std::mem::replace(&mut result.0, Err("write result consumed".into()));
-        let value = match value {
-            Ok(value) => value,
-            Err(error) => Err(WriteFailure::Storage(error)),
+        let value = match (outcome, failed) {
+            (Some(mut outcome), _) => outcome
+                .0
+                .take()
+                .unwrap_or_else(|| Err(WriteFailure::Storage("write result consumed".into()))),
+            (None, Some(failed)) => Err(WriteFailure::Storage(failed.error.to_string())),
+            (None, None) => continue,
         };
         completed.push(WriteCompleted {
             entity,
             result: Some(value),
         });
-        commands
-            .entity(entity)
-            .remove::<JobResult<WriteJob>>()
-            .remove::<JobRequest<WriteJob>>();
     }
     completed
 }
@@ -175,14 +210,3 @@ fn emit_write_completed(
         replies.write(reply);
     }
 }
-
-type Results<'w, 's, J> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut JobResult<J>,
-        &'static JobOwner<J>,
-        Option<&'static ChildOf>,
-    ),
->;

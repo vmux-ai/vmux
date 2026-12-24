@@ -2,11 +2,13 @@ use std::sync::Arc;
 use std::task::Waker;
 use std::time::Duration;
 
-use bevy_app::App;
+use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::time::DeadlinePlugin;
-use vmux_job::blocking::Lane;
-use vmux_job::{CancelToken, Job, JobPlugin};
+use vmux_ecs::{Operation, OperationState};
+use vmux_job::{
+    BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, CancelToken, JobSet, Lane,
+};
 use vmux_transport::SingleWorkerRuntime;
 use vmux_transport::framing::{FrameStream, RoundTripError};
 use vmux_transport::quic::MessageType;
@@ -63,13 +65,21 @@ pub(crate) struct CloseRequest {
 impl bevy_app::Plugin for TransportPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            JobPlugin::<Open>::default(),
-            JobPlugin::<RoundTrip>::default(),
+            BlockingTaskPlugin::<OpenOutcome>::default(),
+            BlockingTaskPlugin::<RoundTripOutcome>::default(),
             DeadlinePlugin::<PollDelay>::default(),
             dispatch::DispatchPlugin,
             apply::ApplyPlugin,
         ))
-        .add_message::<CloseRequest>();
+        .add_message::<CloseRequest>()
+        .add_systems(
+            Update,
+            (
+                submit_open.run_if(any_with_component::<Open>),
+                submit_round_trip.run_if(any_with_component::<RoundTrip>),
+            )
+                .in_set(JobSet::Submit),
+        );
     }
 }
 
@@ -101,44 +111,11 @@ pub(super) struct Open {
     pub(super) local_only: bool,
 }
 
-impl Job for Open {
-    type Output = Result<Transport, String>;
+#[derive(Component)]
+pub(super) struct OpenOwner(pub(super) Option<Entity>);
 
-    fn lane(&self) -> Lane {
-        Lane::Long
-    }
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        let runtime = Arc::new(SingleWorkerRuntime::new().map_err(|error| error.to_string())?);
-        let opened = runtime.block_on(async {
-            let canceled = Cancellation(cancel).wait();
-            tokio::select! {
-                _ = canceled => Err("account connection canceled".to_string()),
-                result = tokio::time::timeout(Duration::from_secs(10), async {
-                    let address = vmux_transport::quic::endpoint::QuicAddress::resolve_preferring_ipv4(&self.host, self.port).await.map_err(|error| error.to_string())?;
-                    if self.local_only && !address.ip().is_loopback() { return Err("local Account trust requires a loopback address".into()); }
-                    let endpoint = self.trust.endpoint(address).map_err(|error| error.to_string())?;
-                    let connection = endpoint.connect(address, &self.host).map_err(|error| error.to_string())?.await.map_err(|error| error.to_string())?;
-                    Ok::<_, String>((endpoint, connection))
-                }) => result.map_err(|_| "account connection timed out".to_string())?,
-            }
-        })?;
-        let (endpoint, connection) = opened;
-        let watched = connection.clone();
-        let watch = runtime.spawn(async move {
-            watched.closed().await;
-            if let Some(wake) = self.wake {
-                wake.wake();
-            }
-        });
-        Ok(Transport {
-            runtime,
-            endpoint,
-            connection,
-            watch,
-        })
-    }
-}
+#[derive(Component)]
+pub(super) struct OpenOutcome(pub(super) Option<Result<Transport, String>>);
 
 #[derive(Clone, Component)]
 #[component(immutable)]
@@ -148,43 +125,142 @@ pub(super) struct RoundTrip {
     pub(super) request: Request,
 }
 
-impl Job for RoundTrip {
-    type Output = Result<Response, String>;
+#[derive(Component)]
+pub(super) struct RoundTripOwner(pub(super) Option<Entity>);
 
-    fn lane(&self) -> Lane {
-        Lane::Long
-    }
+#[derive(Component)]
+pub(super) struct RoundTripOutcome(pub(super) Option<Result<Response, String>>);
 
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        self.runtime.block_on(async {
-            let canceled = Cancellation(cancel).wait();
-            tokio::select! {
-                _ = canceled => Err("account request canceled".to_string()),
-                result = tokio::time::timeout(Duration::from_secs(10), async {
-                    let response: Response = FrameStream::SETUP
-                        .round_trip_json(
-                            &self.connection,
-                            MessageType::ACCOUNT_REQUEST,
-                            &self.request,
-                            MessageType::ACCOUNT_RESPONSE,
-                        )
-                        .await
-                        .map_err(|error| match error {
-                            RoundTripError::FrameTooLarge { .. } => {
-                                "account request exceeds frame limit".to_string()
-                            }
-                            RoundTripError::Receive(inner) => {
-                                format!("invalid account frame: {inner:?}")
-                            }
-                            other => other.to_string(),
-                        })?;
-                    if !self.request.accepts(&response) {
-                        return Err("unexpected account response".into());
+type PendingOpen<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Open,
+        Option<&'static ChildOf>,
+        &'static OperationState,
+    ),
+    (With<Operation>, Without<BlockingTaskRunning<OpenOutcome>>),
+>;
+
+type PendingRoundTrip<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static RoundTrip,
+        Option<&'static ChildOf>,
+        &'static OperationState,
+    ),
+    (
+        With<Operation>,
+        Without<BlockingTaskRunning<RoundTripOutcome>>,
+    ),
+>;
+
+fn submit_open(pending: PendingOpen, mut submit: BlockingSubmit, mut commands: Commands) {
+    for (entity, job, parent, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<Open>();
+            continue;
+        }
+        let job = job.clone();
+        if submit.spawn_with_cancel(entity, Lane::Long, move |cancel| {
+            let result = (|| -> Result<Transport, String> {
+                let runtime =
+                    Arc::new(SingleWorkerRuntime::new().map_err(|error| error.to_string())?);
+                let opened = runtime.block_on(async {
+                    let canceled = Cancellation(&cancel).wait();
+                    tokio::select! {
+                        _ = canceled => Err("account connection canceled".to_string()),
+                        result = tokio::time::timeout(Duration::from_secs(10), async {
+                            let address = vmux_transport::quic::endpoint::QuicAddress::resolve_preferring_ipv4(&job.host, job.port).await.map_err(|error| error.to_string())?;
+                            if job.local_only && !address.ip().is_loopback() { return Err("local Account trust requires a loopback address".into()); }
+                            let endpoint = job.trust.endpoint(address).map_err(|error| error.to_string())?;
+                            let connection = endpoint.connect(address, &job.host).map_err(|error| error.to_string())?.await.map_err(|error| error.to_string())?;
+                            Ok::<_, String>((endpoint, connection))
+                        }) => result.map_err(|_| "account connection timed out".to_string())?,
                     }
-                    Ok(response)
-                }) => result.map_err(|_| "account request timed out".to_string())?,
-            }
-        })
+                })?;
+                let (endpoint, connection) = opened;
+                let watched = connection.clone();
+                let watch = runtime.spawn(async move {
+                    watched.closed().await;
+                    if let Some(wake) = job.wake {
+                        wake.wake();
+                    }
+                });
+                Ok(Transport {
+                    runtime,
+                    endpoint,
+                    connection,
+                    watch,
+                })
+            })();
+            OpenOutcome(Some(result))
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<Open>()
+                .try_insert((
+                    OperationState::Running,
+                    OpenOwner(parent.map(ChildOf::parent)),
+                ));
+        }
+    }
+}
+
+fn submit_round_trip(
+    pending: PendingRoundTrip,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, job, parent, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<RoundTrip>();
+            continue;
+        }
+        let job = job.clone();
+        if submit.spawn_with_cancel(entity, Lane::Long, move |cancel| {
+            let result = job.runtime.block_on(async {
+                let canceled = Cancellation(&cancel).wait();
+                tokio::select! {
+                    _ = canceled => Err("account request canceled".to_string()),
+                    result = tokio::time::timeout(Duration::from_secs(10), async {
+                        let response: Response = FrameStream::SETUP
+                            .round_trip_json(
+                                &job.connection,
+                                MessageType::ACCOUNT_REQUEST,
+                                &job.request,
+                                MessageType::ACCOUNT_RESPONSE,
+                            )
+                            .await
+                            .map_err(|error| match error {
+                                RoundTripError::FrameTooLarge { .. } => {
+                                    "account request exceeds frame limit".to_string()
+                                }
+                                RoundTripError::Receive(inner) => {
+                                    format!("invalid account frame: {inner:?}")
+                                }
+                                other => other.to_string(),
+                            })?;
+                        if !job.request.accepts(&response) {
+                            return Err("unexpected account response".into());
+                        }
+                        Ok(response)
+                    }) => result.map_err(|_| "account request timed out".to_string())?,
+                }
+            });
+            RoundTripOutcome(Some(result))
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<RoundTrip>()
+                .try_insert((
+                    OperationState::Running,
+                    RoundTripOwner(parent.map(ChildOf::parent)),
+                ));
+        }
     }
 }
 
