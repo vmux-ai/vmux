@@ -10,7 +10,7 @@ use vmux_ecs::store::{AutoSave, StorePath, WorkspaceSaveRequest, WorkspaceStore}
 use vmux_layout::space::Space;
 
 use crate::page_host::PageLaunch;
-use crate::platform::{Host, TuiPlatform};
+use crate::platform::{Host, ProcessTuiEnv, TuiEnvConfig, TuiPlatform};
 use crate::service::bridge::TuiWindowRequest;
 use crate::session::{TuiDisplay, TuiSessionPlugin};
 use crate::start_tui::StartInitRequest;
@@ -25,12 +25,15 @@ pub struct TuiPlugin;
 
 impl Plugin for TuiPlugin {
     fn build(&self, app: &mut App) {
+        app.world_mut()
+            .get_resource_or_insert_with(|| TuiEnvConfig::from(ProcessTuiEnv));
         app.add_systems(Update, (handle_interactive, handle_start, handle_pages));
     }
 }
 
 fn handle_interactive(
     invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
+    tui_env: Res<TuiEnvConfig>,
     mut commands: Commands,
 ) {
     for (entity, invocation) in &invocations {
@@ -92,15 +95,17 @@ fn handle_interactive(
             continue;
         }
         let launch_options = TtySessionLaunchOptions::from(invocation);
-        let login_session = launch_options.login_session_flag
-            || env::var_os("VMUX_LOGIN_SESSION")
-                .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
+        let login_session = launch_options.login_session_flag || tui_env.login_session;
         if !login_session
-            && env::var_os("VMUX_PROCESS_ID").is_some()
+            && tui_env.process_id.is_some()
             && !vmux_ecs::cli::CliFlag::from((invocation, "inline")).0
             && (TuiWindowRequest {
                 cwd: cwd.clone(),
                 theme: explicit_theme.then_some(theme),
+                anchor: tui_env
+                    .process_id
+                    .as_deref()
+                    .and_then(|value| value.parse().ok()),
             })
             .send()
             .is_ok()

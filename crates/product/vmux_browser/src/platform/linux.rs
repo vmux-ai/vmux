@@ -52,16 +52,48 @@ pub(super) struct LinuxEnvProbe;
 
 impl From<LinuxEnvProbe> for LinuxCefEnvironment {
     fn from(_probe: LinuxEnvProbe) -> Self {
-        let wayland_display = std::env::var("WAYLAND_DISPLAY").ok();
-        let x11_display = std::env::var("DISPLAY").ok();
-        let xdg_session_type = std::env::var("XDG_SESSION_TYPE").ok();
-        let ozone_override = std::env::var("VMUX_CEF_OZONE_PLATFORM").ok();
-        let force_software_osr = std::env::var("VMUX_CEF_SOFTWARE_OSR")
-            .ok()
-            .is_some_and(|value| matches!(value.trim(), "1" | "true" | "TRUE"));
-        let disable_sandbox_override = std::env::var("VMUX_CEF_NO_SANDBOX")
-            .ok()
-            .is_some_and(|value| matches!(value.trim(), "1" | "true" | "TRUE"));
+        let mut wayland_display = None;
+        let mut x11_display = None;
+        let mut xdg_session_type = None;
+        let mut ozone_override = None;
+        let mut force_software_osr = false;
+        let mut disable_sandbox_override = false;
+        let mut vk_icd_filenames_present = false;
+        let mut current_desktop = String::new();
+        let mut dbus_session_address_present = false;
+        let mut is_test_session = false;
+        let mut override_store = None;
+        for (key, value) in std::env::vars_os() {
+            let Some(name) = key.to_str() else {
+                continue;
+            };
+            match name {
+                "WAYLAND_DISPLAY" => wayland_display = value.into_string().ok(),
+                "DISPLAY" => x11_display = value.into_string().ok(),
+                "XDG_SESSION_TYPE" => xdg_session_type = value.into_string().ok(),
+                "VMUX_CEF_OZONE_PLATFORM" => ozone_override = value.into_string().ok(),
+                "VMUX_CEF_SOFTWARE_OSR" => {
+                    force_software_osr = value
+                        .to_str()
+                        .is_some_and(|v| matches!(v.trim(), "1" | "true" | "TRUE"));
+                }
+                "VMUX_CEF_NO_SANDBOX" => {
+                    disable_sandbox_override = value
+                        .to_str()
+                        .is_some_and(|v| matches!(v.trim(), "1" | "true" | "TRUE"));
+                }
+                "VK_ICD_FILENAMES" => vk_icd_filenames_present = true,
+                "XDG_CURRENT_DESKTOP" => {
+                    if let Ok(desktop) = value.into_string() {
+                        current_desktop = desktop;
+                    }
+                }
+                "DBUS_SESSION_BUS_ADDRESS" => dbus_session_address_present = !value.is_empty(),
+                "VMUX_TEST" => is_test_session = true,
+                "VMUX_CEF_PASSWORD_STORE" => override_store = value.into_string().ok(),
+                _ => {}
+            }
+        }
         let unprivileged_userns_clone =
             BoundedSysctlText::from(Path::new("/proc/sys/kernel/unprivileged_userns_clone"))
                 .0
@@ -78,12 +110,7 @@ impl From<LinuxEnvProbe> for LinuxCefEnvironment {
         let vulkan_supported = dmabuf_supported
             && (Path::new("/usr/share/vulkan/icd.d").exists()
                 || Path::new("/etc/vulkan/icd.d").exists()
-                || std::env::var_os("VK_ICD_FILENAMES").is_some());
-        let current_desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
-        let dbus_session_address_present =
-            std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some_and(|value| !value.is_empty());
-        let is_test_session = std::env::var_os("VMUX_TEST").is_some();
-        let override_store = std::env::var("VMUX_CEF_PASSWORD_STORE").ok();
+                || vk_icd_filenames_present);
         Self {
             wayland_display,
             x11_display,

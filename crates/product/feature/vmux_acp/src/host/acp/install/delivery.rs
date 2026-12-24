@@ -13,6 +13,7 @@ use vmux_setting::DefaultShell;
 use super::{InstallContext, InstallPhase};
 use crate::AcpSessionId;
 use crate::host::acp::environment::AcpEnvironment;
+use crate::host::acp::environment::{AcpEnvConfig, ProcessAcpEnv};
 use crate::host::acp::installer::SpawnMessage;
 use crate::host::acp::{
     AcpInstallJob, AcpInstallKey, AcpInstallOutcome, AcpInstallResult, AcpInstallWaiter,
@@ -201,11 +202,17 @@ fn deliver_failures(
     }
 }
 
+#[derive(bevy_ecs::system::SystemParam)]
+struct DeliveryRuntime<'w> {
+    default_shell: Option<Res<'w, DefaultShell>>,
+    env_config: Option<Res<'w, AcpEnvConfig>>,
+    wake: Option<Res<'w, vmux_ecs::JobWake>>,
+}
+
 fn deliver(
     mcp: McpResolution,
     connected: Option<Single<(), With<ServiceConnected>>>,
-    default_shell: Option<Res<DefaultShell>>,
-    wake: Option<Res<vmux_ecs::JobWake>>,
+    runtime: DeliveryRuntime,
     mut jobs: Query<(Entity, &mut AcpInstallJob, Option<&AcpInstallWaiters>)>,
     mut waiters: Query<
         (
@@ -267,18 +274,20 @@ fn deliver(
                 continue;
             }
             let managed_mcp_servers = ManagedMcpList::from_resolved(resolved, mcp_scope).0;
+            let resolved_env = runtime
+                .env_config
+                .as_deref()
+                .cloned()
+                .unwrap_or_else(|| AcpEnvConfig::from(ProcessAcpEnv));
             let spawn = SpawnMessage {
                 launch: launch.clone(),
+                default_shell: runtime
+                    .default_shell
+                    .as_deref()
+                    .map(|shell| shell.0.clone()),
+                env_config: resolved_env,
             };
-            let msg = spawn.build(
-                sid,
-                agent,
-                cwd,
-                anchor,
-                resume,
-                default_shell.as_deref(),
-                managed_mcp_servers,
-            );
+            let msg = spawn.build(sid, agent, cwd, anchor, resume, managed_mcp_servers);
             service_requests.write(ServiceRequest(msg));
             *state = RunState::Idle;
             commands
@@ -293,7 +302,7 @@ fn deliver(
                 .remove::<(AcpInstallWaiter, vmux_tool::McpResolveResult)>();
         }
         commands.entity(job_entity).despawn();
-        if let Some(wake) = &wake {
+        if let Some(wake) = &runtime.wake {
             wake.0.wake_by_ref();
         }
     }

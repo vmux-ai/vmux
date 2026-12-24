@@ -19,6 +19,7 @@ pub(crate) use self::text::{
     BoundedLines, PROVIDER_LINE_LIMIT, PROVIDER_READ_LIMIT, PromptText, Reader, Timestamp,
 };
 use self::watch_state::{ProviderConversationChanged, SourceChange};
+use super::acp::environment::{AcpEnvConfig, ProcessAcpEnv};
 
 mod archive;
 mod catalog;
@@ -38,6 +39,8 @@ pub(super) struct ExternalPlugin;
 
 impl bevy_app::prelude::Plugin for ExternalPlugin {
     fn build(&self, app: &mut App) {
+        app.world_mut()
+            .get_resource_or_insert_with(|| AcpEnvConfig::from(ProcessAcpEnv));
         app.add_plugins((
             FileWatchPlugin,
             catalog::CatalogPlugin,
@@ -146,6 +149,7 @@ impl ConversationSource {
         conversation::ReadResult::try_from(history::ConversationReadJob {
             source: self,
             paths: paths.clone(),
+            vibe_session_root: None,
             cursor,
             native,
             hint,
@@ -161,31 +165,33 @@ struct SourcePaths {
     vibe: PathBuf,
 }
 
-impl SourcePaths {
-    fn current() -> Option<Self> {
-        let isolated = std::env::var_os("VMUX_DEMO_ISOLATED")
-            .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
-        if isolated {
-            let codex = std::env::var_os("CODEX_HOME").map(PathBuf::from)?;
-            let claude = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from)?;
-            let vibe = std::env::var_os("VIBE_HOME").map(PathBuf::from)?;
-            return Some(Self {
+impl TryFrom<&AcpEnvConfig> for SourcePaths {
+    type Error = ();
+
+    fn try_from(env: &AcpEnvConfig) -> Result<Self, Self::Error> {
+        if env.demo_isolated {
+            let codex = env.codex_home.clone().ok_or(())?;
+            let claude = env.claude_config_dir.clone().ok_or(())?;
+            let vibe = env.vibe_home.clone().ok_or(())?;
+            return Ok(Self {
                 codex,
                 claude,
                 vibe,
             });
         }
-        let home = std::env::var_os("HOME").map(PathBuf::from)?;
-        Some(Self {
-            codex: std::env::var_os("CODEX_HOME")
-                .map(PathBuf::from)
+        let home = vmux_path::UserHome::current()
+            .map(PathBuf::from)
+            .ok_or(())?;
+        Ok(Self {
+            codex: env
+                .codex_home
+                .clone()
                 .unwrap_or_else(|| home.join(".codex")),
-            claude: std::env::var_os("CLAUDE_CONFIG_DIR")
-                .map(PathBuf::from)
+            claude: env
+                .claude_config_dir
+                .clone()
                 .unwrap_or_else(|| home.join(".claude")),
-            vibe: std::env::var_os("VIBE_HOME")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| home.join(".vibe")),
+            vibe: env.vibe_home.clone().unwrap_or_else(|| home.join(".vibe")),
         })
     }
 }

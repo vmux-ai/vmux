@@ -41,7 +41,10 @@ impl AcpPlatform for Host {
             .rev()
             .find(|(key, _)| key.eq_ignore_ascii_case("PATH"))
             .map(|(_, value)| value.clone())
-            .or_else(|| std::env::var("PATH").ok())
+            .or_else(|| {
+                vmux_path::Executable::system_path_env()
+                    .map(|value| value.to_string_lossy().into_owned())
+            })
             .unwrap_or_default();
         let pathext = env
             .iter()

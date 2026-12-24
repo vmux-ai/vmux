@@ -41,15 +41,23 @@ pub(super) struct Win32EnvProbe;
 
 impl From<Win32EnvProbe> for WindowsCefEnvironment {
     fn from(_probe: Win32EnvProbe) -> Self {
-        let disable_gpu_sandbox = std::env::var("VMUX_CEF_DISABLE_GPU_SANDBOX")
-            .ok()
-            .is_none_or(|value| !matches!(value.trim(), "0" | "false" | "FALSE"));
-        let force_software_osr = std::env::var("VMUX_CEF_SOFTWARE_OSR")
-            .ok()
-            .is_some_and(|value| matches!(value.trim(), "1" | "true" | "TRUE"));
-        let headless = std::env::var("VMUX_HEADLESS")
-            .ok()
-            .is_some_and(|value| matches!(value.trim(), "1" | "true" | "TRUE"));
+        let mut disable_gpu_sandbox = true;
+        let mut force_software_osr = false;
+        let mut headless = false;
+        for (key, value) in std::env::vars() {
+            match key.as_str() {
+                "VMUX_CEF_DISABLE_GPU_SANDBOX" => {
+                    disable_gpu_sandbox = !matches!(value.trim(), "0" | "false" | "FALSE");
+                }
+                "VMUX_CEF_SOFTWARE_OSR" => {
+                    force_software_osr = matches!(value.trim(), "1" | "true" | "TRUE");
+                }
+                "VMUX_HEADLESS" => {
+                    headless = matches!(value.trim(), "1" | "true" | "TRUE");
+                }
+                _ => {}
+            }
+        }
         let remote_desktop = unsafe { GetSystemMetrics(SM_REMOTESESSION) != 0 };
         Self {
             disable_gpu_sandbox,

@@ -172,7 +172,9 @@ impl AcpEnvState {
         {
             let sep = Host::path_separator();
             let dir_text = dir.to_string_lossy().into_owned();
-            let existing = std::env::var("PATH").unwrap_or_default();
+            let existing = vmux_path::Executable::system_path_env()
+                .map(|value| value.to_string_lossy().into_owned())
+                .unwrap_or_default();
             let already_first = existing
                 .split(sep)
                 .next()

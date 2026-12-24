@@ -27,7 +27,7 @@ pub use tool::TerminalToolPlugin;
 mod agent;
 mod agent_run;
 mod blocking_run;
-mod cli;
+pub(crate) mod cli;
 mod command;
 pub(crate) mod component;
 pub(crate) mod contract;

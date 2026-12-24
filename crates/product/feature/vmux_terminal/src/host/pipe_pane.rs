@@ -62,9 +62,9 @@ impl PipePathSpec<'_> {
             return std::env::temp_dir().join(format!("vmux-pipe-{short}.log"));
         };
         if let Some(rest) = raw.strip_prefix("~/")
-            && let Ok(home) = std::env::var("HOME")
+            && let Some(home) = vmux_path::UserHome::current()
         {
-            return PathBuf::from(home).join(rest);
+            return home.as_path().join(rest);
         }
         PathBuf::from(raw)
     }

@@ -10,6 +10,7 @@ use vmux_session::{
 };
 
 use super::{ConversationReadJob, HistoryPhase};
+use crate::host::acp::environment::{AcpEnvConfig, ProcessAcpEnv};
 use crate::host::external::state::{
     ConversationCursor, ConversationFile, ConversationLoadPending, ConversationLoadRevision,
     ConversationReadOutcome, ConversationRefreshRequested, FailedConversationRead,
@@ -81,10 +82,14 @@ fn initial(
         ),
     >,
     native: Option<Res<NativeReaders>>,
+    env: Option<Res<AcpEnvConfig>>,
     versions: HistoryVersions,
     mut commands: Commands,
     mut submit: BlockingSubmit,
 ) {
+    let vibe_session_root = env
+        .as_deref()
+        .and_then(|env| env.mistral_vibe_session_root.clone());
     for (session, kind, provider_sid, created_at, requested, cursor, file) in &sessions {
         if kind.0.starts_with("acp:") {
             continue;
@@ -108,6 +113,7 @@ fn initial(
         let hint = file.map(|file| file.0.clone());
         let known = versions.file(session);
         let paths = paths.clone();
+        let vibe_session_root = vibe_session_root.clone();
         let Some(read) = versions.capture(session, false) else {
             continue;
         };
@@ -119,6 +125,7 @@ fn initial(
                         ConversationReadJob {
                             source,
                             paths,
+                            vibe_session_root,
                             cursor,
                             native,
                             hint,
@@ -168,6 +175,7 @@ fn failed(
         ),
     >,
     native: Option<Res<NativeReaders>>,
+    env: Option<Res<AcpEnvConfig>>,
     versions: HistoryVersions,
     mut commands: Commands,
     mut submit: BlockingSubmit,
@@ -175,15 +183,20 @@ fn failed(
     if sessions.is_empty() {
         return;
     }
+    let resolved_env = env
+        .as_deref()
+        .cloned()
+        .unwrap_or_else(|| AcpEnvConfig::from(ProcessAcpEnv));
     let paths = match paths {
         Some(paths) => paths.into_inner().clone(),
         None => {
-            let Some(paths) = SourcePaths::current() else {
+            let Ok(paths) = SourcePaths::try_from(&resolved_env) else {
                 return;
             };
             paths
         }
     };
+    let vibe_session_root = resolved_env.mistral_vibe_session_root;
     for (session, kind, provider_sid, created_at, state, cursor, file) in &sessions {
         if !matches!(state, RunState::Errored) {
             commands
@@ -201,6 +214,7 @@ fn failed(
         let hint = file.map(|file| file.0.clone());
         let known = versions.file(session);
         let paths = paths.clone();
+        let vibe_session_root = vibe_session_root.clone();
         let cursor = cursor.map(|cursor| cursor.0);
         let Some(read) = versions.capture(session, true) else {
             continue;
@@ -213,6 +227,7 @@ fn failed(
                         ConversationReadJob {
                             source,
                             paths,
+                            vibe_session_root,
                             cursor,
                             native,
                             hint,
@@ -266,10 +281,14 @@ fn refreshes(
         ),
     >,
     native: Option<Res<NativeReaders>>,
+    env: Option<Res<AcpEnvConfig>>,
     versions: HistoryVersions,
     mut commands: Commands,
     mut submit: BlockingSubmit,
 ) {
+    let vibe_session_root = env
+        .as_deref()
+        .and_then(|env| env.mistral_vibe_session_root.clone());
     for (session, kind, provider_sid, created_at, requested, cursor, file) in &sessions {
         let Some(source) = ConversationSource::new(kind, provider_sid, created_at.0) else {
             commands
@@ -286,6 +305,7 @@ fn refreshes(
         let hint = file.map(|file| file.0.clone());
         let known = versions.file(session);
         let paths = paths.clone();
+        let vibe_session_root = vibe_session_root.clone();
         let Some(read) = versions.capture(session, false) else {
             continue;
         };
@@ -297,6 +317,7 @@ fn refreshes(
                         ConversationReadJob {
                             source,
                             paths,
+                            vibe_session_root,
                             cursor,
                             native,
                             hint,

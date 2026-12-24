@@ -144,16 +144,29 @@ pub(super) struct WindowsShellEnv {
 impl WindowsShellEnv {
     #[cfg(target_os = "windows")]
     pub(super) fn from_process_env() -> Self {
-        Self {
-            comspec: std::env::var("COMSPEC").ok(),
-            path: std::env::var("PATH").ok(),
-            program_files: std::env::var("ProgramFiles").ok(),
-            program_files_x86: std::env::var("ProgramFiles(x86)").ok(),
-            local_app_data: std::env::var("LOCALAPPDATA").ok(),
-            system_root: std::env::var("SystemRoot")
-                .or_else(|_| std::env::var("WINDIR"))
-                .ok(),
+        let mut env = Self::default();
+        let mut windir = None;
+        for (key, value) in std::env::vars() {
+            if key.eq_ignore_ascii_case("COMSPEC") {
+                env.comspec = Some(value);
+            } else if key.eq_ignore_ascii_case("PATH") {
+                env.path = Some(value);
+            } else if key.eq_ignore_ascii_case("ProgramFiles") {
+                env.program_files = Some(value);
+            } else if key.eq_ignore_ascii_case("ProgramFiles(x86)") {
+                env.program_files_x86 = Some(value);
+            } else if key.eq_ignore_ascii_case("LOCALAPPDATA") {
+                env.local_app_data = Some(value);
+            } else if key.eq_ignore_ascii_case("SystemRoot") {
+                env.system_root = Some(value);
+            } else if key.eq_ignore_ascii_case("WINDIR") {
+                windir = Some(value);
+            }
         }
+        if env.system_root.is_none() {
+            env.system_root = windir;
+        }
+        env
     }
 
     #[cfg(target_os = "windows")]

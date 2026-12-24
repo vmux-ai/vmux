@@ -19,6 +19,7 @@ use crate::theme::ThemePreset;
 pub(crate) struct TuiWindowRequest {
     pub(crate) cwd: PathBuf,
     pub(crate) theme: Option<ThemePreset>,
+    pub(crate) anchor: Option<ProcessId>,
 }
 
 impl TuiWindowRequest {
@@ -26,9 +27,7 @@ impl TuiWindowRequest {
         if !vmux_profile::ServicePaths::current().socket().exists() {
             return Err("Desktop service unavailable".into());
         }
-        let anchor = std::env::var("VMUX_PROCESS_ID")
-            .ok()
-            .and_then(|v| v.parse::<ProcessId>().ok());
+        let anchor = self.anchor;
         let runtime = TokioRuntime::new();
         let payload = AgentTuiWindowOpen {
             cwd: Some(self.cwd.to_string_lossy().into_owned()),

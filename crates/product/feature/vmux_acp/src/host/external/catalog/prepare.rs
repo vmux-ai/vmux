@@ -61,7 +61,7 @@ fn begin(
     if settings.is_none() {
         return;
     }
-    let Some(cwd) = std::env::var_os("HOME")
+    let Some(cwd) = vmux_path::UserHome::current()
         .map(PathBuf::from)
         .filter(|path| path.is_dir())
         .or_else(|| std::env::current_dir().ok().filter(|path| path.is_dir()))

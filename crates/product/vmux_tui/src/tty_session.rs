@@ -1,9 +1,7 @@
-use std::env;
-
 use bevy_app::{App, AppExit, Plugin, PreStartup, PreUpdate, Update};
 use bevy_ecs::prelude::*;
 
-use crate::platform::{Host, TuiPlatform};
+use crate::platform::{Host, ProcessTuiEnv, TuiEnvConfig, TuiPlatform};
 
 pub use degrade::{Ansi16Color, Ansi256Color, DegradedFrame};
 pub use login_spec::{
@@ -67,6 +65,7 @@ impl Plugin for TtySessionPlugin {
 
 fn detect(
     launch: Res<TtySessionLaunchOptions>,
+    tui_env: Option<Res<TuiEnvConfig>>,
     existing_env: Option<Res<TtyEnvironment>>,
     existing_profile: Option<Res<TtySessionProfile>>,
     mut commands: Commands,
@@ -81,22 +80,23 @@ fn detect(
         merged.ascii_box_flag |= launch.ascii_box_flag;
         merged
     } else {
-        let truthy = |key: &str| {
-            env::var_os(key).is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
-        };
+        let process_env = tui_env
+            .as_deref()
+            .cloned()
+            .unwrap_or_else(|| TuiEnvConfig::from(ProcessTuiEnv));
         let captured = TtyEnvironment {
-            term: env::var("TERM").ok(),
-            colorterm: env::var("COLORTERM").ok(),
-            ssh_connection: env::var("SSH_CONNECTION").ok(),
-            ssh_tty: env::var("SSH_TTY").ok(),
-            xdg_vtnr: env::var("XDG_VTNR").ok(),
-            no_color: env::var_os("NO_COLOR").is_some(),
-            vmux_login_session: truthy("VMUX_LOGIN_SESSION"),
+            term: process_env.term,
+            colorterm: process_env.colorterm,
+            ssh_connection: process_env.ssh_connection,
+            ssh_tty: process_env.ssh_tty,
+            xdg_vtnr: process_env.xdg_vtnr,
+            no_color: process_env.no_color,
+            vmux_login_session: process_env.login_session,
             tty_device: Host::tty_device_path(),
             is_tty: Host::is_tty(),
             login_session_flag: launch.login_session_flag,
             no_mouse_flag: launch.no_mouse_flag,
-            ascii_box_flag: launch.ascii_box_flag || truthy("VMUX_ASCII_BOX"),
+            ascii_box_flag: launch.ascii_box_flag || process_env.ascii_box,
         };
         commands.insert_resource(captured.clone());
         captured

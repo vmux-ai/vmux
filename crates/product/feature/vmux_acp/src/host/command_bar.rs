@@ -9,6 +9,7 @@ use vmux_ecs::{Cwd, DomainSet, EntityTarget, LastActivatedAt, PipelinePlugin};
 use vmux_session::SessionId;
 use vmux_session::{AgentId, Session};
 
+use super::acp::environment::AcpEnvConfig;
 use super::acp::installed::{InstalledAgent, InstalledSet};
 use super::acp::registry::RegistryAgent;
 use vmux_session::Route as SessionRoute;
@@ -72,6 +73,7 @@ fn retire(
 fn publish(
     agents: Query<(Entity, &RegistryAgent, Option<&ContributedPage>), With<InstalledAgent>>,
     sessions: Query<(&AgentId, Option<&LastActivatedAt>), With<Session>>,
+    env: Option<Res<AcpEnvConfig>>,
     mut commands: Commands,
 ) {
     let mut recent = Vec::<(String, i64)>::new();
@@ -112,7 +114,9 @@ fn publish(
                     prompt_target: true,
                     startup: false,
                     is_local: crate::host::local_models::LocalAgentPolicy::is_local_config(
-                        &agent.id, None,
+                        &agent.id,
+                        None,
+                        env.as_deref(),
                     ),
                     ..Default::default()
                 },

@@ -78,14 +78,40 @@ pub struct WindowsGitInstallRoots {
     pub user_profile: Option<String>,
 }
 
+#[derive(Default)]
+struct WindowsGitProcessEnv {
+    path: String,
+    pathext: Option<String>,
+    roots: WindowsGitInstallRoots,
+}
+
+struct ProcessWindowsGitEnv;
+
+impl From<ProcessWindowsGitEnv> for WindowsGitProcessEnv {
+    fn from(_: ProcessWindowsGitEnv) -> Self {
+        let mut env = Self::default();
+        for (key, value) in std::env::vars() {
+            if key.eq_ignore_ascii_case("PATH") {
+                env.path = value;
+            } else if key.eq_ignore_ascii_case("PATHEXT") {
+                env.pathext = Some(value);
+            } else if key.eq_ignore_ascii_case("ProgramFiles") {
+                env.roots.program_files = Some(value);
+            } else if key.eq_ignore_ascii_case("ProgramFiles(x86)") {
+                env.roots.program_files_x86 = Some(value);
+            } else if key.eq_ignore_ascii_case("LOCALAPPDATA") {
+                env.roots.local_app_data = Some(value);
+            } else if key.eq_ignore_ascii_case("USERPROFILE") {
+                env.roots.user_profile = Some(value);
+            }
+        }
+        env
+    }
+}
+
 impl WindowsGitInstallRoots {
     pub fn from_env() -> Self {
-        Self {
-            program_files: std::env::var("ProgramFiles").ok(),
-            program_files_x86: std::env::var("ProgramFiles(x86)").ok(),
-            local_app_data: std::env::var("LOCALAPPDATA").ok(),
-            user_profile: std::env::var("USERPROFILE").ok(),
-        }
+        WindowsGitProcessEnv::from(ProcessWindowsGitEnv).roots
     }
 
     pub fn candidates_for(&self, tool: &str) -> Vec<PathBuf> {
@@ -201,11 +227,12 @@ impl WindowsGitToolLookup {
     }
 
     pub fn from_env(tool: &str) -> Self {
+        let env = WindowsGitProcessEnv::from(ProcessWindowsGitEnv);
         Self {
             tool: tool.to_string(),
-            path_env: std::env::var("PATH").unwrap_or_default(),
-            pathext: WindowsGitPathExt::from_env(std::env::var("PATHEXT").ok().as_deref()),
-            roots: WindowsGitInstallRoots::from_env(),
+            path_env: env.path,
+            pathext: WindowsGitPathExt::from_env(env.pathext.as_deref()),
+            roots: env.roots,
         }
     }
 

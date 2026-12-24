@@ -1,5 +1,6 @@
 use std::time::{Duration, Instant};
 
+use crate::host::acp::environment::{AcpEnvConfig, LoopbackEndpoint, ProcessAcpEnv};
 use crate::{AcpAgentConfig, AgentSettings};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -27,6 +28,8 @@ pub(super) struct LocalModelsPlugin;
 
 impl Plugin for LocalModelsPlugin {
     fn build(&self, app: &mut App) {
+        app.world_mut()
+            .get_resource_or_insert_with(|| AcpEnvConfig::from(ProcessAcpEnv));
         app.add_plugins((
             PipelinePlugin,
             DeadlinePlugin::<LocalModelProbeDeadline>::default(),
@@ -81,6 +84,7 @@ pub(crate) struct LocalAgentPolicy<'w, 's> {
     spaces: SpaceHierarchy<'w, 's>,
     focused_space: FocusedSpace<'w, 's>,
     settings: Option<Res<'w, AgentSettings>>,
+    env: Option<Res<'w, AcpEnvConfig>>,
 }
 
 impl LocalAgentPolicy<'_, '_> {
@@ -98,7 +102,7 @@ impl LocalAgentPolicy<'_, '_> {
             .settings
             .as_deref()
             .and_then(|settings| settings.acp.iter().find(|cfg| cfg.id == agent_id));
-        !Self::is_local_config(agent_id, config)
+        !Self::is_local_config(agent_id, config, self.env.as_deref())
     }
 
     pub(crate) fn reject_if_blocked(
@@ -120,15 +124,21 @@ impl LocalAgentPolicy<'_, '_> {
         true
     }
 
-    pub(crate) fn is_local_config(agent_id: &str, config: Option<&AcpAgentConfig>) -> bool {
+    pub(in crate::host) fn is_local_config(
+        agent_id: &str,
+        config: Option<&AcpAgentConfig>,
+        env: Option<&AcpEnvConfig>,
+    ) -> bool {
         let lower = agent_id.trim().to_ascii_lowercase();
         let is_ollama = lower == "ollama" || lower.starts_with("ollama:");
         let is_lmstudio =
             matches!(lower.as_str(), "lmstudio" | "lm-studio") || lower.starts_with("lmstudio:");
-        if is_ollama && !LoopbackEndpoint::env_allows(&["VMUX_OLLAMA_URL", "OLLAMA_HOST"], config) {
+        if is_ollama
+            && !LoopbackEndpoint::env_allows(&["VMUX_OLLAMA_URL", "OLLAMA_HOST"], config, env)
+        {
             return false;
         }
-        if is_lmstudio && !LoopbackEndpoint::env_allows(&["VMUX_LMSTUDIO_URL"], config) {
+        if is_lmstudio && !LoopbackEndpoint::env_allows(&["VMUX_LMSTUDIO_URL"], config, env) {
             return false;
         }
         if is_ollama
@@ -158,6 +168,7 @@ impl LocalAgentPolicy<'_, '_> {
             return LoopbackEndpoint::env_allows(
                 &["VMUX_OLLAMA_URL", "OLLAMA_HOST", "VMUX_LMSTUDIO_URL"],
                 Some(config),
+                env,
             );
         }
         config
@@ -170,65 +181,11 @@ impl LocalAgentPolicy<'_, '_> {
     }
 }
 
-struct LoopbackEndpoint<'a>(&'a str);
-
-impl LoopbackEndpoint<'_> {
-    fn env_allows(vars: &[&str], config: Option<&AcpAgentConfig>) -> bool {
-        for var in vars {
-            for (_, value) in config
-                .into_iter()
-                .flat_map(|cfg| cfg.env.iter())
-                .filter(|(key, _)| key.eq_ignore_ascii_case(var))
-            {
-                if !value.trim().is_empty() && !LoopbackEndpoint(value).is_valid() {
-                    return false;
-                }
-            }
-            if let Ok(value) = std::env::var(var)
-                && !value.trim().is_empty()
-                && !LoopbackEndpoint(&value).is_valid()
-            {
-                return false;
-            }
-        }
-        true
-    }
-
-    fn is_llm_base_url_key(key: &str) -> bool {
-        "OPENAI_BASE_URL|OPENAI_API_BASE|ANTHROPIC_BASE_URL|OLLAMA_HOST|OLLAMA_BASE_URL|VMUX_OLLAMA_URL|VMUX_LMSTUDIO_URL|LMSTUDIO_BASE_URL|GEMINI_BASE_URL|MISTRAL_BASE_URL|MISTRAL_API_BASE|LITELLM_BASE_URL|LLM_BASE_URL|API_BASE_URL|BASE_URL"
-            .split('|')
-            .any(|candidate| key.eq_ignore_ascii_case(candidate))
-    }
-
-    fn is_valid(&self) -> bool {
-        let trimmed = self.0.trim();
-        if trimmed.is_empty() {
-            return false;
-        }
-        let candidate = if trimmed.contains("://") {
-            trimmed.to_string()
-        } else {
-            format!("http://{trimmed}")
-        };
-        let Ok(url) = url::Url::parse(&candidate) else {
-            return false;
-        };
-        if !matches!(url.scheme(), "http" | "https")
-            || !url.username().is_empty()
-            || url.password().is_some()
-        {
-            return false;
-        }
-        match url.host() {
-            Some(url::Host::Domain(host)) => host.eq_ignore_ascii_case("localhost"),
-            Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
-            Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
-            None => false,
-        }
-    }
-}
-
-fn spawn_endpoints(existing: Query<(), With<LocalProviderEndpoint>>, mut commands: Commands) {
+fn spawn_endpoints(
+    env: Res<AcpEnvConfig>,
+    existing: Query<(), With<LocalProviderEndpoint>>,
+    mut commands: Commands,
+) {
     if !existing.is_empty() {
         return;
     }
@@ -255,24 +212,23 @@ fn spawn_endpoints(existing: Query<(), With<LocalProviderEndpoint>>, mut command
     for (id, name, vars, default_url, path, kind, rank) in specs {
         let base_url = vars
             .iter()
-            .filter_map(|var| std::env::var(var).ok())
-            .find_map(|value| {
-                let t = value.trim();
-                (!t.is_empty() && LoopbackEndpoint(t).is_valid()).then(|| {
-                    if t.starts_with("http://") || t.starts_with("https://") {
-                        t.to_string()
-                    } else {
-                        format!("http://{t}")
-                    }
-                })
+            .filter_map(|var| LoopbackEndpoint::env_value(var, &env))
+            .map(str::trim)
+            .find(|t| !t.is_empty() && LoopbackEndpoint(t).is_valid())
+            .map(|t| {
+                if t.starts_with("http://") || t.starts_with("https://") {
+                    t.to_string()
+                } else {
+                    format!("http://{t}")
+                }
             })
             .unwrap_or_else(|| default_url.to_string());
         let probe_url = format!("{}{path}", base_url.trim_end_matches('/'));
         commands.spawn((
             Name::new(format!("Local provider {name}")),
             LocalProviderEndpoint {
-                id: id.to_string(),
-                name: name.to_string(),
+                id: id.into(),
+                name: name.into(),
                 base_url,
                 probe_url,
                 kind,
@@ -522,11 +478,11 @@ mod tests {
 
     #[test]
     fn local_provider_detection_allows_local_and_blocks_cloud() {
-        assert!(LocalAgentPolicy::is_local_config("ollama", None));
-        assert!(LocalAgentPolicy::is_local_config("lmstudio", None));
-        assert!(!LocalAgentPolicy::is_local_config("claude", None));
-        assert!(!LocalAgentPolicy::is_local_config("codex", None));
-        assert!(!LocalAgentPolicy::is_local_config("gemini", None));
+        assert!(LocalAgentPolicy::is_local_config("ollama", None, None));
+        assert!(LocalAgentPolicy::is_local_config("lmstudio", None, None));
+        assert!(!LocalAgentPolicy::is_local_config("claude", None, None));
+        assert!(!LocalAgentPolicy::is_local_config("codex", None, None));
+        assert!(!LocalAgentPolicy::is_local_config("gemini", None, None));
 
         let custom_local = AcpAgentConfig {
             id: "custom-vibe".into(),
@@ -539,7 +495,8 @@ mod tests {
         };
         assert!(LocalAgentPolicy::is_local_config(
             "custom-vibe",
-            Some(&custom_local)
+            Some(&custom_local),
+            None,
         ));
 
         let spoofed_url = AcpAgentConfig {
@@ -560,7 +517,8 @@ mod tests {
         };
         assert!(!LocalAgentPolicy::is_local_config(
             "spoofed",
-            Some(&spoofed_url)
+            Some(&spoofed_url),
+            None,
         ));
 
         let remote_ollama = AcpAgentConfig {
@@ -574,7 +532,8 @@ mod tests {
         };
         assert!(!LocalAgentPolicy::is_local_config(
             "ollama",
-            Some(&remote_ollama)
+            Some(&remote_ollama),
+            None,
         ));
     }
 
