@@ -15,41 +15,37 @@ use vmux_terminal::{ProcessExited, Terminal};
 
 use super::types::{FindWindowEntry, TreeEntry, TreeEntryKind};
 
-type TreeTabQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Tab,
-        &'static LastActivatedAt,
-        Option<&'static ChildOf>,
-        Option<&'static Order>,
-    ),
-    (With<Tab>, Without<Retiring>),
->;
-
-type TreeTerminalQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Option<&'static ProcessId>,
-        Option<&'static UiState<TerminalUiState>>,
-        Option<&'static PageIdentity>,
-        Option<&'static PageMetadata>,
-        Option<&'static vmux_ecs::Cwd>,
-        Has<ProcessExited>,
-    ),
-    With<Terminal>,
->;
-
 #[derive(SystemParam)]
 pub(crate) struct WorkspaceNodeReader<'w, 's> {
     spaces: Query<'w, 's, (Entity, &'static SpaceId, Has<Active>), With<Space>>,
-    tabs: TreeTabQuery<'w, 's>,
+    tabs: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static Tab,
+            &'static LastActivatedAt,
+            Option<&'static ChildOf>,
+            Option<&'static Order>,
+        ),
+        (With<Tab>, Without<Retiring>),
+    >,
     children: Query<'w, 's, &'static Children>,
     panes: Query<'w, 's, (Has<PaneSplit>, Option<&'static LastActivatedAt>), With<Pane>>,
     stacks: Query<'w, 's, &'static LastActivatedAt, (With<Stack>, Without<Retiring>)>,
-    terminals: TreeTerminalQuery<'w, 's>,
+    terminals: Query<
+        'w,
+        's,
+        (
+            Option<&'static ProcessId>,
+            Option<&'static UiState<TerminalUiState>>,
+            Option<&'static PageIdentity>,
+            Option<&'static PageMetadata>,
+            Option<&'static vmux_ecs::Cwd>,
+            Has<ProcessExited>,
+        ),
+        With<Terminal>,
+    >,
 }
 
 impl WorkspaceNodeReader<'_, '_> {

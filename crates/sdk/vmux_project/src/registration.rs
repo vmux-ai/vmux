@@ -8,9 +8,7 @@ use vmux_ecs::{Cwd, EntityTarget, IdentityIndexPlugin, Ready, Revision, StatusPl
 use crate::{ProjectId, Record, Snapshot};
 use commit::RegistrationCommitPlugin;
 use lifecycle::RegistrationLoadPlugin;
-use model::{
-    Archive, Clock, Prepared, Proposal, Records, RemoveIntent, RequestedProject, SaveIntent,
-};
+use model::{Archive, Clock, Prepared, Proposal, RemoveIntent, RequestedProject, SaveIntent};
 use write::RegistrationWritePlugin;
 
 #[cfg(feature = "filesystem")]
@@ -75,24 +73,36 @@ impl Plugin for ProjectPlugin {
 
 #[derive(SystemParam)]
 pub struct Registrations<'w, 's> {
-    roots: RootStatus<'w, 's>,
-    records: Records<'w, 's>,
+    roots: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static Root,
+            Has<Ready>,
+            Option<&'static LoadError>,
+        ),
+    >,
+    records: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static ChildOf,
+            &'static ProjectId,
+            &'static Name,
+            &'static Cwd,
+            &'static Repository,
+            &'static Revision,
+        ),
+        With<Registered>,
+    >,
     projects: Query<'w, 's, (Entity, &'static ChildOf, &'static ProjectId), With<Project>>,
     hidden: Query<'w, 's, (&'static ChildOf, &'static ProjectId), With<Hidden>>,
     archived: Query<'w, 's, (&'static ChildOf, &'static ProjectId), With<Archived>>,
     unused: Query<'w, 's, Entity, UnusedProjects>,
 }
 
-type RootStatus<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Root,
-        Has<Ready>,
-        Option<&'static LoadError>,
-    ),
->;
 type UnusedProjects = (
     With<Project>,
     Without<Registered>,

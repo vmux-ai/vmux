@@ -4,8 +4,7 @@ use vmux_ecs::{OperationBundle, Revision};
 
 use super::{
     ApplyPhase, Assign, AssignmentCapacity, Binding, CacheLimits, LastOperation, Phase, Plan,
-    RetireAssignments, SaveAssignment, StagePhase, Store, StoreFailure, Stored, WritableStores,
-    Writing,
+    Ready, RetireAssignments, SaveAssignment, StagePhase, Store, StoreFailure, Stored, Writing,
 };
 use crate::flag::{Assignment, Configuration, ValidatedAssignment};
 
@@ -81,7 +80,7 @@ fn receive_assignment(
 
 fn prepare_assignment(
     operations: Query<(Entity, &ChildOf, &Assign), Without<Plan>>,
-    stores: WritableStores,
+    stores: Query<(), (With<Ready>, Without<Writing>, Without<StoreFailure>)>,
     stored: Stored,
     limits: Res<CacheLimits>,
     mut commands: Commands,
@@ -223,7 +222,7 @@ fn receive_retirement(
 
 fn prepare_retirement(
     operations: Query<(Entity, &RetireAssignments), Without<Plan>>,
-    stores: WritableStores,
+    stores: Query<(), (With<Ready>, Without<Writing>, Without<StoreFailure>)>,
     stored: Stored,
     mut commands: Commands,
 ) {

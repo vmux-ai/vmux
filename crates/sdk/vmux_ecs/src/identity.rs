@@ -119,13 +119,10 @@ fn on_remove_owner<I: Component, M: Component>(
 #[derive(SystemParam)]
 pub struct IdentityIndexWriter<'w, 's, I: Component + Clone + Eq + Hash, M: Component = I> {
     entities: Query<'w, 's, (Entity, &'static I, Option<&'static ChildOf>), With<M>>,
-    changed: ChangedIdentities<'w, 's, I, M>,
+    changed: Query<'w, 's, (), (With<M>, Or<(Added<M>, Changed<I>, Changed<ChildOf>)>)>,
     current: ResMut<'w, IdentityIndex<I, M>>,
     dirty: ResMut<'w, IdentityIndexDirty<I, M>>,
 }
-
-type ChangedIdentities<'w, 's, I, M> =
-    Query<'w, 's, (), (With<M>, Or<(Added<M>, Changed<I>, Changed<ChildOf>)>)>;
 
 impl<I: Component + Clone + Eq + Hash, M: Component> IdentityIndexWriter<'_, '_, I, M> {
     pub fn rebuild(&mut self) {

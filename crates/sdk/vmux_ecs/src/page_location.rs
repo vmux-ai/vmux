@@ -50,18 +50,18 @@ fn ready(
     ));
 }
 
-type Locations<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PageMetadata,
-        Option<&'static crate::UiState<PageLocationUiState>>,
-    ),
-    Changed<PageMetadata>,
->;
-
-fn sync(pages: Locations, permissions: Query<&UiEventPermissions>, mut commands: Commands) {
+fn sync(
+    pages: Query<
+        (
+            Entity,
+            &PageMetadata,
+            Option<&crate::UiState<PageLocationUiState>>,
+        ),
+        Changed<PageMetadata>,
+    >,
+    permissions: Query<&UiEventPermissions>,
+    mut commands: Commands,
+) {
     for (entity, metadata, state) in &pages {
         if !vmux_api::page::UiPermissionQuery::new(&metadata.url, PageLocationUiState::PERMISSION)
             .allowed_by(permissions.iter())

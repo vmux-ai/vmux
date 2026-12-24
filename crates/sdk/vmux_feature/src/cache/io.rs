@@ -51,27 +51,10 @@ fn wake_request(world: DeferredWorld, _context: HookContext) {
 #[component(immutable)]
 pub(super) struct SubmittedOwner(pub(super) Option<Entity>);
 
-type PendingIo<'w, 's, In, Out> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static In,
-        Option<&'static ChildOf>,
-        &'static OperationState,
-        Option<&'static SubmittedOwner>,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<Out>>,
-        Without<Out>,
-    ),
->;
-
-type TerminalIo<'w, 's, In> =
-    Query<'w, 's, (Entity, &'static OperationState), (With<Operation>, With<In>)>;
-
-fn cleanup_request<In: Component>(requests: TerminalIo<In>, mut commands: Commands) {
+fn cleanup_request<In: Component>(
+    requests: Query<(Entity, &OperationState), (With<Operation>, With<In>)>,
+    mut commands: Commands,
+) {
     for (entity, state) in &requests {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(entity).try_remove::<In>();
@@ -110,7 +93,20 @@ pub(super) struct Opened {
 pub(super) struct OpenOutcome(pub(super) Option<Result<Opened, String>>);
 
 fn submit_open(
-    pending: PendingIo<Open, OpenOutcome>,
+    pending: Query<
+        (
+            Entity,
+            &Open,
+            Option<&ChildOf>,
+            &OperationState,
+            Option<&SubmittedOwner>,
+        ),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<OpenOutcome>>,
+            Without<OpenOutcome>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -213,7 +209,20 @@ pub(super) struct Written {
 pub(super) struct WriteOutcome(pub(super) Option<Written>);
 
 fn submit_write(
-    pending: PendingIo<Write, WriteOutcome>,
+    pending: Query<
+        (
+            Entity,
+            &Write,
+            Option<&ChildOf>,
+            &OperationState,
+            Option<&SubmittedOwner>,
+        ),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<WriteOutcome>>,
+            Without<WriteOutcome>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -305,7 +314,20 @@ pub(super) struct Confirm {
 pub(super) struct ConfirmOutcome(pub(super) Option<Result<(), String>>);
 
 fn submit_confirm(
-    pending: PendingIo<Confirm, ConfirmOutcome>,
+    pending: Query<
+        (
+            Entity,
+            &Confirm,
+            Option<&ChildOf>,
+            &OperationState,
+            Option<&SubmittedOwner>,
+        ),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<ConfirmOutcome>>,
+            Without<ConfirmOutcome>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -357,7 +379,20 @@ pub(super) struct Cleanup {
 pub(super) struct CleanupOutcome(pub(super) Option<Result<(), String>>);
 
 fn submit_cleanup(
-    pending: PendingIo<Cleanup, CleanupOutcome>,
+    pending: Query<
+        (
+            Entity,
+            &Cleanup,
+            Option<&ChildOf>,
+            &OperationState,
+            Option<&SubmittedOwner>,
+        ),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<CleanupOutcome>>,
+            Without<CleanupOutcome>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

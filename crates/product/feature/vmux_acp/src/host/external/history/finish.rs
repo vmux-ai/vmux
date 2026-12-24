@@ -31,23 +31,19 @@ impl bevy_app::prelude::Plugin for FinishPlugin {
     }
 }
 
-type CompletedConversationLoads<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ConversationLoadRevision,
-        Option<&'static mut ConversationReadOutcome>,
-        Option<&'static BlockingTaskFailed<ConversationReadOutcome>>,
-    ),
-    Or<(
-        With<ConversationReadOutcome>,
-        With<BlockingTaskFailed<ConversationReadOutcome>>,
-    )>,
->;
-
 fn finish(
-    mut tasks: CompletedConversationLoads,
+    mut tasks: Query<
+        (
+            Entity,
+            &ConversationLoadRevision,
+            Option<&mut ConversationReadOutcome>,
+            Option<&BlockingTaskFailed<ConversationReadOutcome>>,
+        ),
+        Or<(
+            With<ConversationReadOutcome>,
+            With<BlockingTaskFailed<ConversationReadOutcome>>,
+        )>,
+    >,
     mut received: MessageWriter<HistoryReceived>,
     mut commands: Commands,
 ) {

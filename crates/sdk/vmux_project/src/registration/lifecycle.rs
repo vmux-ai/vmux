@@ -27,18 +27,6 @@ impl Plugin for RegistrationLoadPlugin {
     }
 }
 
-type ChangedRoots<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Root,
-        Option<&'static LoadedDirectory>,
-        Option<&'static LoadTicket>,
-        Option<&'static Writing>,
-    ),
-    ComponentChanged<Root>,
->;
 type UnloadedRoots = (
     Without<Ready>,
     Without<Loading>,
@@ -48,7 +36,18 @@ type UnloadedRoots = (
 
 #[derive(SystemParam)]
 pub(super) struct LifecycleRoots<'w, 's> {
-    changed: ChangedRoots<'w, 's>,
+    changed: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static Root,
+            Option<&'static LoadedDirectory>,
+            Option<&'static LoadTicket>,
+            Option<&'static Writing>,
+        ),
+        ComponentChanged<Root>,
+    >,
     unloaded: Query<'w, 's, (Entity, &'static Root), UnloadedRoots>,
     all: Query<'w, 's, (Entity, &'static Root)>,
 }

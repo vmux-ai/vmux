@@ -217,23 +217,22 @@ fn start(
     }
 }
 
-type DownloadedCatalogs<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Source,
-        &'static OperationState,
-        Option<&'static GetOutcome>,
-        Option<&'static BlockingTaskFailed<GetOutcome>>,
-    ),
-    (
-        With<Downloading>,
-        Or<(With<GetOutcome>, With<BlockingTaskFailed<GetOutcome>>)>,
-    ),
->;
-
-fn downloaded(requests: DownloadedCatalogs<'_, '_>, mut commands: Commands) {
+fn downloaded(
+    requests: Query<
+        (
+            Entity,
+            &Source,
+            &OperationState,
+            Option<&GetOutcome>,
+            Option<&BlockingTaskFailed<GetOutcome>>,
+        ),
+        (
+            With<Downloading>,
+            Or<(With<GetOutcome>, With<BlockingTaskFailed<GetOutcome>>)>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, source, state, outcome, _failed) in &requests {
         if *state != OperationState::Running {
             continue;
@@ -271,25 +270,24 @@ fn downloaded(requests: DownloadedCatalogs<'_, '_>, mut commands: Commands) {
     }
 }
 
-type CachedCatalogs<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static OperationState,
-        Option<&'static ReadFileOutcome>,
-        Option<&'static BlockingTaskFailed<ReadFileOutcome>>,
-    ),
-    (
-        With<Reading>,
-        Or<(
-            With<ReadFileOutcome>,
-            With<BlockingTaskFailed<ReadFileOutcome>>,
-        )>,
-    ),
->;
-
-fn cached(requests: CachedCatalogs<'_, '_>, mut commands: Commands) {
+fn cached(
+    requests: Query<
+        (
+            Entity,
+            &OperationState,
+            Option<&ReadFileOutcome>,
+            Option<&BlockingTaskFailed<ReadFileOutcome>>,
+        ),
+        (
+            With<Reading>,
+            Or<(
+                With<ReadFileOutcome>,
+                With<BlockingTaskFailed<ReadFileOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, state, outcome, _failed) in &requests {
         if *state != OperationState::Running {
             continue;
@@ -318,25 +316,24 @@ fn cached(requests: CachedCatalogs<'_, '_>, mut commands: Commands) {
     }
 }
 
-type WrittenCatalogs<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static OperationState,
-        Option<&'static WriteFileOutcome>,
-        Option<&'static BlockingTaskFailed<WriteFileOutcome>>,
-    ),
-    (
-        With<Writing>,
-        Or<(
-            With<WriteFileOutcome>,
-            With<BlockingTaskFailed<WriteFileOutcome>>,
-        )>,
-    ),
->;
-
-fn written(requests: WrittenCatalogs<'_, '_>, mut commands: Commands) {
+fn written(
+    requests: Query<
+        (
+            Entity,
+            &OperationState,
+            Option<&WriteFileOutcome>,
+            Option<&BlockingTaskFailed<WriteFileOutcome>>,
+        ),
+        (
+            With<Writing>,
+            Or<(
+                With<WriteFileOutcome>,
+                With<BlockingTaskFailed<WriteFileOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, state, outcome, failed) in &requests {
         if *state != OperationState::Running {
             continue;

@@ -122,13 +122,10 @@ impl PageActivated {
     }
 }
 
-type PresentPages<'w, 's, M> = Query<'w, 's, (), (With<M>, With<PageReady>)>;
-type ActivePages<'w, 's, M> = Query<'w, 's, (), (With<M>, With<PageReady>, With<KeyboardOwner>)>;
-
 #[derive(SystemParam)]
 pub struct Activity<'w, 's, M: Component> {
-    present: PresentPages<'w, 's, M>,
-    active: ActivePages<'w, 's, M>,
+    present: Query<'w, 's, (), (With<M>, With<PageReady>)>,
+    active: Query<'w, 's, (), (With<M>, With<PageReady>, With<KeyboardOwner>)>,
 }
 
 impl<M: Component> Activity<'_, '_, M> {

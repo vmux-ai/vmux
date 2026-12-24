@@ -305,9 +305,6 @@ struct RetryAt(u64);
 #[derive(Component)]
 pub struct WriteFailure(pub String);
 
-type WritableStores<'w, 's> =
-    Query<'w, 's, (), (With<Ready>, Without<Writing>, Without<StoreFailure>)>;
-
 #[derive(SystemParam)]
 struct RetentionData<'w, 's> {
     providers: Query<

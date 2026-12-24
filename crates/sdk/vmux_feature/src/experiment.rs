@@ -143,9 +143,6 @@ fn restore(
     }
 }
 
-type AssignmentFailures<'w, 's> =
-    Query<'w, 's, (), Or<(With<StoreFailure>, With<AssignmentCapacity>)>>;
-
 fn select(
     evaluations: Query<(
         Entity,
@@ -157,7 +154,7 @@ fn select(
     bindings: Bindings,
     providers: Query<(&Name, &Binding)>,
     catalog: Catalog,
-    failures: AssignmentFailures,
+    failures: Query<(), Or<(With<StoreFailure>, With<AssignmentCapacity>)>>,
     mut requests: MessageWriter<SaveAssignment>,
     mut commands: Commands,
 ) {

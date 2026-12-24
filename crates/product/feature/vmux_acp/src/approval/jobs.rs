@@ -46,28 +46,14 @@ pub(super) struct ResolvedScope {
     pub(super) directory: Option<PathBuf>,
 }
 
-type PendingFileIoQuery<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static PendingFileIo, &'static OperationState),
-    (With<Operation>, Without<BlockingTaskRunning<FileIoOutcome>>),
->;
-
-type PendingScopeQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PendingScopeResolve,
-        &'static OperationState,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<ScopeResolveOutcome>>,
-    ),
->;
-
-fn submit_file_io(pending: PendingFileIoQuery, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit_file_io(
+    pending: Query<
+        (Entity, &PendingFileIo, &OperationState),
+        (With<Operation>, Without<BlockingTaskRunning<FileIoOutcome>>),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, request, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
@@ -89,7 +75,13 @@ fn submit_file_io(pending: PendingFileIoQuery, mut submit: BlockingSubmit, mut c
 }
 
 fn submit_scope_resolve(
-    pending: PendingScopeQuery,
+    pending: Query<
+        (Entity, &PendingScopeResolve, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<ScopeResolveOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

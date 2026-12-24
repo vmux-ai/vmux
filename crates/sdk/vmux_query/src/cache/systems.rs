@@ -95,80 +95,21 @@ struct RegisteredCache<K, V, E>(
     PhantomData<fn() -> E>,
 );
 
-type InvalidateEntries<'w, 's, K, V, E> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static K,
-        &'static mut QueryCacheMeta<V, E>,
-        &'static mut QueryPhase,
-        Has<V>,
-        Has<Active>,
-        Has<QueryFetchPending<V>>,
-    ),
->;
-
-type TagInvalidateEntries<'w, 's, K, V, E> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static QueryTags,
-        &'static mut QueryCacheMeta<V, E>,
-        &'static mut QueryPhase,
-        Has<V>,
-        Has<Active>,
-        Has<QueryFetchPending<V>>,
-    ),
-    With<K>,
->;
-
-type CancelEntries<'w, 's, K, V, E> = Query<
-    'w,
-    's,
-    (Entity, &'static K, &'static mut QueryPhase, Has<V>),
-    With<QueryCacheMeta<V, E>>,
->;
-
-type DispatchEntries<'w, 's, K, V, E> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static K,
-        &'static QueryCacheMeta<V, E>,
-        &'static mut QueryPhase,
-        &'static mut QueryPolicy,
-        &'static mut QueryTags,
-        Has<V>,
-        Has<QueryFetchPending<V>>,
-    ),
->;
-
-type RetryEntries<'w, 's, K, V, E> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut QueryPhase,
-        &'static QueryRetryAt,
-        Has<V>,
-    ),
-    (
-        With<K>,
-        With<QueryCacheMeta<V, E>>,
-        Without<QueryFetchPending<V>>,
-    ),
->;
-
 fn invalidate<
     K: Component + Clone + Eq + Hash,
     V: Component + Clone,
     E: Clone + Send + Sync + 'static,
 >(
     mut requests: MessageReader<QueryCacheInvalidate<K, V>>,
-    mut entries: InvalidateEntries<K, V, E>,
+    mut entries: Query<(
+        Entity,
+        &K,
+        &mut QueryCacheMeta<V, E>,
+        &mut QueryPhase,
+        Has<V>,
+        Has<Active>,
+        Has<QueryFetchPending<V>>,
+    )>,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
@@ -211,7 +152,18 @@ fn invalidate_by_tag<
     E: Clone + Send + Sync + 'static,
 >(
     mut requests: MessageReader<QueryInvalidateTag>,
-    mut entries: TagInvalidateEntries<K, V, E>,
+    mut entries: Query<
+        (
+            Entity,
+            &QueryTags,
+            &mut QueryCacheMeta<V, E>,
+            &mut QueryPhase,
+            Has<V>,
+            Has<Active>,
+            Has<QueryFetchPending<V>>,
+        ),
+        With<K>,
+    >,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
@@ -248,7 +200,7 @@ fn cancel<
     E: Clone + Send + Sync + 'static,
 >(
     mut requests: MessageReader<QueryCacheCancel<K, V>>,
-    mut entries: CancelEntries<K, V, E>,
+    mut entries: Query<(Entity, &K, &mut QueryPhase, Has<V>), With<QueryCacheMeta<V, E>>>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
@@ -278,7 +230,16 @@ fn dispatch<
     E: Clone + Send + Sync + 'static,
 >(
     mut requests: MessageReader<QueryCacheFetch<K, V>>,
-    mut entries: DispatchEntries<K, V, E>,
+    mut entries: Query<(
+        Entity,
+        &K,
+        &QueryCacheMeta<V, E>,
+        &mut QueryPhase,
+        &mut QueryPolicy,
+        &mut QueryTags,
+        Has<V>,
+        Has<QueryFetchPending<V>>,
+    )>,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
@@ -364,7 +325,14 @@ fn retry_due<
     V: Component + Clone,
     E: Clone + Send + Sync + 'static,
 >(
-    mut entries: RetryEntries<K, V, E>,
+    mut entries: Query<
+        (Entity, &mut QueryPhase, &QueryRetryAt, Has<V>),
+        (
+            With<K>,
+            With<QueryCacheMeta<V, E>>,
+            Without<QueryFetchPending<V>>,
+        ),
+    >,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {

@@ -75,23 +75,21 @@ impl OperationExpiry {
     const RETENTION: Duration = Duration::from_secs(300);
 }
 
-type SupersedeEntries<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static OperationKind,
-        &'static OperationState,
-        Option<&'static OperationPolicy>,
-        Option<&'static OperationTarget>,
-        Option<&'static Arrival>,
-    ),
-    With<Operation>,
->;
-
 #[derive(SystemParam)]
 struct Supersede<'w, 's> {
     targets: Query<'w, 's, &'static TargetedOperations>,
-    entries: SupersedeEntries<'w, 's>,
+    entries: Query<
+        'w,
+        's,
+        (
+            &'static OperationKind,
+            &'static OperationState,
+            Option<&'static OperationPolicy>,
+            Option<&'static OperationTarget>,
+            Option<&'static Arrival>,
+        ),
+        With<Operation>,
+    >,
 }
 
 impl Supersede<'_, '_> {
@@ -178,21 +176,17 @@ fn detach_target(
     )>();
 }
 
-type PolicyEntries<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static OperationKind,
-        &'static OperationState,
-        Option<&'static OperationPolicy>,
-        Option<&'static Arrival>,
-    ),
-    With<Operation>,
->;
-
 fn enforce_supersede(
     targets: Query<&TargetedOperations>,
-    entries: PolicyEntries,
+    entries: Query<
+        (
+            &OperationKind,
+            &OperationState,
+            Option<&OperationPolicy>,
+            Option<&Arrival>,
+        ),
+        With<Operation>,
+    >,
     mut commands: Commands,
 ) {
     for members in &targets {
@@ -244,23 +238,19 @@ fn enforce_supersede(
     }
 }
 
-type SerializedEntries<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static OperationPolicy>,
-        &'static mut OperationState,
-        Option<&'static Arrival>,
-        Has<OperationAdmitted>,
-        Has<OperationRetryWaiting>,
-    ),
-    With<Operation>,
->;
-
 fn admit(
     targets: Query<&TargetedOperations>,
-    mut entries: SerializedEntries,
+    mut entries: Query<
+        (
+            Entity,
+            Option<&OperationPolicy>,
+            &mut OperationState,
+            Option<&Arrival>,
+            Has<OperationAdmitted>,
+            Has<OperationRetryWaiting>,
+        ),
+        With<Operation>,
+    >,
     mut commands: Commands,
 ) {
     for (entity, _, state, _, has_admitted, waiting) in &entries {
@@ -335,11 +325,8 @@ fn complete(
     }
 }
 
-type ChangedOperations<'w, 's> =
-    Query<'w, 's, (Entity, &'static OperationState), (With<Operation>, Changed<OperationState>)>;
-
 fn finish(
-    operations: ChangedOperations,
+    operations: Query<(Entity, &OperationState), (With<Operation>, Changed<OperationState>)>,
     clock: Res<Clock>,
     mut expiry: ResMut<OperationExpiry>,
     mut commands: Commands,

@@ -48,29 +48,15 @@ pub(super) struct PendingDockerLogs {
 #[derive(Component)]
 pub(super) struct DockerLogsOutcome(pub(super) String);
 
-type PendingDockerListTasks<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static OperationState),
-    (
-        With<Operation>,
-        With<PendingDockerList>,
-        Without<BlockingTaskRunning<DockerListOutcome>>,
-    ),
->;
-
-type PendingDockerLogTasks<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static PendingDockerLogs, &'static OperationState),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<DockerLogsOutcome>>,
-    ),
->;
-
 fn submit_docker_list(
-    pending: PendingDockerListTasks,
+    pending: Query<
+        (Entity, &OperationState),
+        (
+            With<Operation>,
+            With<PendingDockerList>,
+            Without<BlockingTaskRunning<DockerListOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -126,7 +112,13 @@ fn submit_docker_list(
 }
 
 fn submit_docker_logs(
-    pending: PendingDockerLogTasks,
+    pending: Query<
+        (Entity, &PendingDockerLogs, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<DockerLogsOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

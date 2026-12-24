@@ -149,9 +149,6 @@ struct LegacyArchive {
     projects: BTreeSet<String>,
 }
 
-type ActiveIo<'w, 's> =
-    Query<'w, 's, &'static Cwd, Or<(With<ReadTask>, With<AliasTask>, With<WriteTask>)>>;
-
 #[derive(SystemParam)]
 struct FileOwners<'w, 's> {
     roots: Query<'w, 's, &'static Root>,
@@ -255,7 +252,7 @@ fn start(
     reads: Query<(Entity, &Cwd, &QueuedRead)>,
     aliases: Query<(Entity, &Cwd, &QueuedAliases)>,
     writes: Query<(Entity, &Cwd, &QueuedWrite)>,
-    active: ActiveIo,
+    active: Query<&Cwd, Or<(With<ReadTask>, With<AliasTask>, With<WriteTask>)>>,
     mut owners: FileOwners,
     wake: Option<Res<FileWake>>,
     mut commands: WorldCommands,

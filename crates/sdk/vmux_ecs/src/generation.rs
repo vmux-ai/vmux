@@ -279,40 +279,32 @@ impl<Tag: Send + Sync + 'static> fmt::Debug for Stale<Tag> {
     }
 }
 
-type ChangedWork<'w, 's, Tag> = Query<
-    'w,
-    's,
-    (),
-    (
-        With<AtGeneration<Tag>>,
-        Without<Stale<Tag>>,
-        Or<(
-            Added<AtGeneration<Tag>>,
-            Changed<ChildOf>,
-            Changed<OperationTarget>,
-        )>,
-    ),
->;
-
-type GuardedWork<'w, 's, Tag> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static AtGeneration<Tag>,
-        Option<&'static ChildOf>,
-        Option<&'static OperationTarget>,
-        Option<&'static mut OperationState>,
-        Has<Operation>,
-    ),
-    Without<Stale<Tag>>,
->;
-
 fn guard<Tag: Send + Sync + 'static>(
     owners: Query<&Generation<Tag>>,
     changed_owners: Query<(), Changed<Generation<Tag>>>,
-    changed_work: ChangedWork<Tag>,
-    mut work: GuardedWork<Tag>,
+    changed_work: Query<
+        (),
+        (
+            With<AtGeneration<Tag>>,
+            Without<Stale<Tag>>,
+            Or<(
+                Added<AtGeneration<Tag>>,
+                Changed<ChildOf>,
+                Changed<OperationTarget>,
+            )>,
+        ),
+    >,
+    mut work: Query<
+        (
+            Entity,
+            &AtGeneration<Tag>,
+            Option<&ChildOf>,
+            Option<&OperationTarget>,
+            Option<&mut OperationState>,
+            Has<Operation>,
+        ),
+        Without<Stale<Tag>>,
+    >,
     mut commands: Commands,
 ) {
     if changed_owners.is_empty() && changed_work.is_empty() {

@@ -71,9 +71,6 @@ impl PageClaim {
     }
 }
 
-pub(super) type PageEntityQuery<'w, 's> =
-    Query<'w, 's, EntityRef<'static>, Without<bevy::ecs::resource::IsResource>>;
-
 #[derive(Default)]
 pub(crate) struct PageDiscovery {
     registrations: Vec<PageRegistration>,
@@ -201,7 +198,7 @@ fn mark_candidate_removed<C: Component>(event: On<Remove<C>>, mut commands: Comm
 
 fn discover_claims(
     mut state: ParamSet<(
-        PageEntityQuery,
+        Query<EntityRef, Without<bevy::ecs::resource::IsResource>>,
         Query<&mut SurfaceHandoff>,
         Query<
             EntityRef,
@@ -322,7 +319,7 @@ impl OpenChanges<'_, '_> {
     fn collect_candidates(
         &mut self,
         state: &mut ParamSet<(
-            PageEntityQuery,
+            Query<EntityRef, Without<bevy::ecs::resource::IsResource>>,
             Query<&mut SurfaceHandoff>,
             Query<
                 EntityRef,

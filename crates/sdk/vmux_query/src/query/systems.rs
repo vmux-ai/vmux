@@ -91,7 +91,13 @@ where
         )
         .add_systems(
             Update,
-            (move |pending: PendingQueryTasks<Q, K, V, E>,
+            (move |pending: Query<
+                (Entity, &PendingQueryFetch<Q, K>, &OperationState),
+                (
+                    With<Operation>,
+                    Without<BlockingTaskRunning<QueryTaskOutcome<Q, V, E>>>,
+                ),
+            >,
                    mut submit: BlockingSubmit,
                    mut commands: Commands| {
                 for (entity, request, state) in &pending {
@@ -117,7 +123,10 @@ where
         if let Some(extract_tags) = self.tags {
             app.add_systems(
                 Update,
-                (move |mut added: AddedQueryTags<Q, K>| {
+                (move |mut added: Query<
+                    (&QueryKey<Q, K>, &mut QueryTags),
+                    Added<QueryKey<Q, K>>,
+                >| {
                     for (entry_key, mut tags) in &mut added {
                         if tags.tags.is_empty() {
                             tags.tags = extract_tags(&entry_key.key);
@@ -148,100 +157,17 @@ struct QueryDefaults<Q: Send + Sync + 'static> {
     marker: PhantomData<fn() -> Q>,
 }
 
-type AddedQueryTags<'w, 's, Q, K> =
-    Query<'w, 's, (&'static QueryKey<Q, K>, &'static mut QueryTags), Added<QueryKey<Q, K>>>;
-
-type DispatchEntries<'w, 's, Q, K, V, E> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static QueryKey<Q, K>,
-        &'static QuerySnapshot<Q, V, E>,
-        &'static mut QueryPhase,
-        &'static mut QueryPolicy,
-        &'static mut QueryTags,
-        Option<&'static QueryInFlight>,
-    ),
->;
-
-type RetryEntries<'w, 's, Q, K, V, E> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static QueryKey<Q, K>,
-        &'static QuerySnapshot<Q, V, E>,
-        &'static mut QueryPhase,
-        &'static QueryPolicy,
-        &'static QueryRetryAt,
-    ),
-    (Without<QueryInFlight>, With<Active>),
->;
-
-type PendingQueryTasks<'w, 's, Q, K, V, E> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PendingQueryFetch<Q, K>,
-        &'static OperationState,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<QueryTaskOutcome<Q, V, E>>>,
-    ),
->;
-
-type CompletedQueryTasks<'w, 's, Q, V, E> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static QueryTaskOutcome<Q, V, E>>,
-        Option<&'static BlockingTaskFailed<QueryTaskOutcome<Q, V, E>>>,
-    ),
-    (
-        With<Operation>,
-        Or<(
-            With<QueryTaskOutcome<Q, V, E>>,
-            With<BlockingTaskFailed<QueryTaskOutcome<Q, V, E>>>,
-        )>,
-    ),
->;
-
-type CollectEntries<'w, 's, Q, V, E> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut QuerySnapshot<Q, V, E>,
-        &'static mut QueryPhase,
-        &'static QueryPolicy,
-        &'static QueryInFlight,
-        Has<Active>,
-    ),
->;
-
-type InactiveEntries<'w, 's, Q, K> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static QueryPolicy,
-        Option<&'static QueryGcDeadline>,
-        Option<&'static QueryInFlight>,
-        Has<QueryRetryAt>,
-    ),
-    (With<QueryKey<Q, K>>, Without<Active>),
->;
-
-type ActiveDeadlines<'w, 's, Q, K> =
-    Query<'w, 's, Entity, (With<QueryKey<Q, K>>, With<Active>, With<QueryGcDeadline>)>;
-
 fn dispatch<Q, K, V, E>(
     mut requests: MessageReader<QueryFetchRequest<Q, K>>,
-    mut entries: DispatchEntries<Q, K, V, E>,
+    mut entries: Query<(
+        Entity,
+        &QueryKey<Q, K>,
+        &QuerySnapshot<Q, V, E>,
+        &mut QueryPhase,
+        &mut QueryPolicy,
+        &mut QueryTags,
+        Option<&QueryInFlight>,
+    )>,
     defaults: Res<QueryDefaults<Q>>,
     clock: Res<Clock>,
     mut commands: Commands,
@@ -350,7 +276,17 @@ fn dispatch<Q, K, V, E>(
 }
 
 fn retry_due<Q, K, V, E>(
-    mut entries: RetryEntries<Q, K, V, E>,
+    mut entries: Query<
+        (
+            Entity,
+            &QueryKey<Q, K>,
+            &QuerySnapshot<Q, V, E>,
+            &mut QueryPhase,
+            &QueryPolicy,
+            &QueryRetryAt,
+        ),
+        (Without<QueryInFlight>, With<Active>),
+    >,
     clock: Res<Clock>,
     mut commands: Commands,
 ) where
@@ -391,8 +327,28 @@ fn retry_due<Q, K, V, E>(
 }
 
 fn collect<Q, V, E>(
-    completed: CompletedQueryTasks<Q, V, E>,
-    mut entries: CollectEntries<Q, V, E>,
+    completed: Query<
+        (
+            Entity,
+            Option<&QueryTaskOutcome<Q, V, E>>,
+            Option<&BlockingTaskFailed<QueryTaskOutcome<Q, V, E>>>,
+        ),
+        (
+            With<Operation>,
+            Or<(
+                With<QueryTaskOutcome<Q, V, E>>,
+                With<BlockingTaskFailed<QueryTaskOutcome<Q, V, E>>>,
+            )>,
+        ),
+    >,
+    mut entries: Query<(
+        Entity,
+        &mut QuerySnapshot<Q, V, E>,
+        &mut QueryPhase,
+        &QueryPolicy,
+        &QueryInFlight,
+        Has<Active>,
+    )>,
     clock: Res<Clock>,
     mut commands: Commands,
 ) where
@@ -462,8 +418,17 @@ fn collect<Q, V, E>(
 }
 
 fn evict<Q, K>(
-    inactive: InactiveEntries<Q, K>,
-    active_deadlines: ActiveDeadlines<Q, K>,
+    inactive: Query<
+        (
+            Entity,
+            &QueryPolicy,
+            Option<&QueryGcDeadline>,
+            Option<&QueryInFlight>,
+            Has<QueryRetryAt>,
+        ),
+        (With<QueryKey<Q, K>>, Without<Active>),
+    >,
+    active_deadlines: Query<Entity, (With<QueryKey<Q, K>>, With<Active>, With<QueryGcDeadline>)>,
     clock: Res<Clock>,
     mut commands: Commands,
 ) where

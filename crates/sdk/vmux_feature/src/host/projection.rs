@@ -8,7 +8,7 @@ use vmux_ecs::{Revision, UiStateWriter};
 use super::client::{Endpoint, EndpointSummary};
 use super::{
     AuditReceived, Context, Declarations, Draft, Flag, FlagStatus, History, HostPhase,
-    OwnedPageValues, PublicationAttempt, Received, Selection,
+    PublicationAttempt, Received, Selection,
 };
 use crate::flag::Configuration;
 use crate::state::{ChangeRow, FeaturesUiState, FlagRow, HistoryRow};
@@ -75,17 +75,6 @@ impl PageValues<'_, '_> {
     }
 }
 
-type EmittedContexts<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Context,
-        &'static Selection,
-        Option<&'static crate::inspection::OverrideOutcome>,
-    ),
->;
-
 fn adopt_audit(
     mut received: MessageReader<AuditReceived>,
     mut contexts: Query<&mut Context>,
@@ -141,7 +130,7 @@ fn adopt_audit(
 fn adopt(
     mut received: MessageReader<Received>,
     mut contexts: Query<(&mut Context, Option<&PublicationAttempt>)>,
-    owned: OwnedPageValues<'_, '_>,
+    owned: Query<(Entity, &ChildOf), Or<(With<Flag>, With<Draft>, With<History>)>>,
     flags: Query<(&Name, &ChildOf, &Flag)>,
     declarations: Declarations,
     mut commands: Commands,
@@ -243,7 +232,12 @@ fn adopt(
 }
 
 fn emit(
-    contexts: EmittedContexts,
+    contexts: Query<(
+        Entity,
+        &Context,
+        &Selection,
+        Option<&crate::inspection::OverrideOutcome>,
+    )>,
     values: PageValues,
     declarations: Declarations,
     inspection: crate::inspection::Inspection,

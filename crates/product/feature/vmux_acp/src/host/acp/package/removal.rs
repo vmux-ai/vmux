@@ -124,26 +124,25 @@ fn links(
     }
 }
 
-type InspectedBinLinks<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static BinLink,
-        Option<&'static InspectLinkOutcome>,
-        Option<&'static BlockingTaskFailed<InspectLinkOutcome>>,
-        &'static OperationState,
-    ),
-    (
-        Without<Observed>,
-        Or<(
-            With<InspectLinkOutcome>,
-            With<BlockingTaskFailed<InspectLinkOutcome>>,
-        )>,
-    ),
->;
-
-fn unlink(links: InspectedBinLinks<'_, '_>, mut commands: Commands) {
+fn unlink(
+    links: Query<
+        (
+            Entity,
+            &BinLink,
+            Option<&InspectLinkOutcome>,
+            Option<&BlockingTaskFailed<InspectLinkOutcome>>,
+            &OperationState,
+        ),
+        (
+            Without<Observed>,
+            Or<(
+                With<InspectLinkOutcome>,
+                With<BlockingTaskFailed<InspectLinkOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, link, outcome, failed, state) in &links {
         if *state != OperationState::Running {
             continue;
@@ -189,22 +188,21 @@ fn unlink(links: InspectedBinLinks<'_, '_>, mut commands: Commands) {
     }
 }
 
-type UnlinkedBins<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static UnlinkOutcome>,
-        Option<&'static BlockingTaskFailed<UnlinkOutcome>>,
-        &'static OperationState,
-    ),
-    (
-        With<Unlinking>,
-        Or<(With<UnlinkOutcome>, With<BlockingTaskFailed<UnlinkOutcome>>)>,
-    ),
->;
-
-fn unlinked(links: UnlinkedBins<'_, '_>, mut commands: Commands) {
+fn unlinked(
+    links: Query<
+        (
+            Entity,
+            Option<&UnlinkOutcome>,
+            Option<&BlockingTaskFailed<UnlinkOutcome>>,
+            &OperationState,
+        ),
+        (
+            With<Unlinking>,
+            Or<(With<UnlinkOutcome>, With<BlockingTaskFailed<UnlinkOutcome>>)>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, outcome, failed, state) in &links {
         if *state != OperationState::Running {
             continue;
@@ -264,22 +262,21 @@ fn delete_directory(
     }
 }
 
-type RemovedPackages<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static RemoveOutcome>,
-        Option<&'static BlockingTaskFailed<RemoveOutcome>>,
-        &'static OperationState,
-    ),
-    (
-        With<Removing>,
-        Or<(With<RemoveOutcome>, With<BlockingTaskFailed<RemoveOutcome>>)>,
-    ),
->;
-
-fn removed(requests: RemovedPackages<'_, '_>, mut commands: Commands) {
+fn removed(
+    requests: Query<
+        (
+            Entity,
+            Option<&RemoveOutcome>,
+            Option<&BlockingTaskFailed<RemoveOutcome>>,
+            &OperationState,
+        ),
+        (
+            With<Removing>,
+            Or<(With<RemoveOutcome>, With<BlockingTaskFailed<RemoveOutcome>>)>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, outcome, failed, state) in &requests {
         if *state != OperationState::Running {
             continue;

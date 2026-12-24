@@ -1,15 +1,12 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::OperationState;
+use vmux_ecs::{Operation, OperationState};
 use vmux_http::Method;
-use vmux_job::{BlockingSubmit, JobSet, Lane};
+use vmux_job::{BlockingSubmit, BlockingTaskRunning, JobSet, Lane};
 
 use crate::administration::{self, Snapshot};
 
-use super::{
-    Audit, AuditOutcome, Inspect, InspectOutcome, Load, PendingClient, PendingClientWithPayload,
-    SnapshotOutcome, SubmittedOwner,
-};
+use super::{Audit, AuditOutcome, Inspect, InspectOutcome, Load, SnapshotOutcome, SubmittedOwner};
 
 pub(super) struct ReadClientPlugin;
 
@@ -23,7 +20,20 @@ impl Plugin for ReadClientPlugin {
 }
 
 fn submit_inspect(
-    pending: PendingClient<Inspect, InspectOutcome>,
+    pending: Query<
+        (
+            Entity,
+            &Inspect,
+            Option<&ChildOf>,
+            &OperationState,
+            Option<&SubmittedOwner>,
+        ),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<InspectOutcome>>,
+            Without<InspectOutcome>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -54,7 +64,20 @@ fn submit_inspect(
 }
 
 fn submit_load(
-    pending: PendingClient<Load, SnapshotOutcome>,
+    pending: Query<
+        (
+            Entity,
+            &Load,
+            Option<&ChildOf>,
+            &OperationState,
+            Option<&SubmittedOwner>,
+        ),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<SnapshotOutcome>>,
+            Without<SnapshotOutcome>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -85,7 +108,21 @@ fn submit_load(
 }
 
 fn submit_audit(
-    pending: PendingClientWithPayload<Audit, administration::ListAudit, AuditOutcome>,
+    pending: Query<
+        (
+            Entity,
+            &Audit,
+            &administration::ListAudit,
+            Option<&ChildOf>,
+            &OperationState,
+            Option<&SubmittedOwner>,
+        ),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<AuditOutcome>>,
+            Without<AuditOutcome>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

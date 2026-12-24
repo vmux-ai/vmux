@@ -126,19 +126,6 @@ impl GitWatchRefreshes<'_, '_> {
 }
 
 #[cfg(feature = "ui")]
-type SubscriptionPages<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut GitState,
-        Option<Ref<'static, PagePresented>>,
-        Has<vmux_ecs::PageTransition>,
-        &'static mut GitRepositoryLoadRevision,
-    ),
->;
-
-#[cfg(feature = "ui")]
 fn page_subscriptions_changed(
     presented: Query<(), Added<PagePresented>>,
     transitions: Query<(), Added<vmux_ecs::PageTransition>>,
@@ -163,7 +150,13 @@ fn page_subscriptions_changed(
 fn sync_page_subscriptions(
     mut repo_info: Option<Single<&mut RepoInfoCache>>,
     watch: Option<NonSendMut<GitWatch>>,
-    mut pages: SubscriptionPages,
+    mut pages: Query<(
+        Entity,
+        &mut GitState,
+        Option<Ref<PagePresented>>,
+        Has<vmux_ecs::PageTransition>,
+        &mut GitRepositoryLoadRevision,
+    )>,
     files: Query<(), With<FileGit>>,
     repository_jobs: Query<&GitJob, With<RepositoryJob>>,
     mut removed_files: RemovedComponents<FileGit>,

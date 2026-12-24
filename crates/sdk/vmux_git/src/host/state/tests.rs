@@ -56,7 +56,7 @@ impl CachedPages {
     )> {
         self.0.world_mut().flush();
         let mut context =
-            bevy_ecs::system::SystemState::<RetainedPageEntry>::new(self.0.world_mut());
+            bevy_ecs::system::SystemState::<Query<RetainedPageData>>::new(self.0.world_mut());
         let mut entries = context.get_mut(self.0.world_mut()).unwrap();
         RetainedPages(&mut entries)
             .restore(&path.to_string_lossy())

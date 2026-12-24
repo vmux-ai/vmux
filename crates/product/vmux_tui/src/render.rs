@@ -108,20 +108,6 @@ pub(crate) struct RenderedFrame {
     pub pending_flush: bool,
 }
 
-type SurfaceWindow<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static mut TuiDisplay,
-        &'static mut HitMap,
-        &'static mut RenderedFrame,
-        &'static SidebarResizeDrag,
-        &'static PaneResizeDrag,
-        &'static TuiCopyModeState,
-    ),
-    With<PrimaryWindow>,
->;
-
 #[derive(SystemParam)]
 struct RenderPowerOverlays<'w, 's> {
     state: PowerOverlayState<'w, 's>,
@@ -251,7 +237,17 @@ impl RenderOverlays<'_, '_> {
 }
 
 fn compose(
-    mut windows: SurfaceWindow,
+    mut windows: Query<
+        (
+            &mut TuiDisplay,
+            &mut HitMap,
+            &mut RenderedFrame,
+            &SidebarResizeDrag,
+            &PaneResizeDrag,
+            &TuiCopyModeState,
+        ),
+        With<PrimaryWindow>,
+    >,
     layout_settings: Res<LayoutSettings>,
     projection: LayoutProjection,
     overlays: RenderOverlays,

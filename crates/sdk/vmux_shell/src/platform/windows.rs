@@ -21,40 +21,6 @@ impl Plugin for WindowsShellPlatformPlugin {
     }
 }
 
-type OpenExternalQueue<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PendingOpenExternal,
-        &'static OperationState,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<ShellTaskOutcome>>,
-    ),
->;
-
-type RevealPathQueue<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static PendingRevealPath, &'static OperationState),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<ShellTaskOutcome>>,
-    ),
->;
-
-type TrashPathQueue<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static PendingTrashPath, &'static OperationState),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<ShellTaskOutcome>>,
-    ),
->;
-
 impl From<&PendingOpenExternal> for Command {
     fn from(request: &PendingOpenExternal) -> Self {
         let mut command = Self::new("rundll32.exe");
@@ -64,7 +30,13 @@ impl From<&PendingOpenExternal> for Command {
 }
 
 fn submit_open_external(
-    pending: OpenExternalQueue,
+    pending: Query<
+        (Entity, &PendingOpenExternal, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<ShellTaskOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -105,7 +77,13 @@ fn submit_open_external(
 }
 
 fn submit_reveal_path(
-    pending: RevealPathQueue,
+    pending: Query<
+        (Entity, &PendingRevealPath, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<ShellTaskOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -147,7 +125,17 @@ fn submit_reveal_path(
     }
 }
 
-fn submit_trash_path(pending: TrashPathQueue, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit_trash_path(
+    pending: Query<
+        (Entity, &PendingTrashPath, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<ShellTaskOutcome>>,
+        ),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, request, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;

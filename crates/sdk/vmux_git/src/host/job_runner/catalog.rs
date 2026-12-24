@@ -287,37 +287,21 @@ fn start_jobs(
     }
 }
 
-type CompletedCatalogPages<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static mut CatalogPageOutcome>,
-        Option<&'static BlockingTaskFailed<CatalogPageOutcome>>,
-        Has<GitJobRetired>,
-    ),
-    Or<(
-        With<CatalogPageOutcome>,
-        With<BlockingTaskFailed<CatalogPageOutcome>>,
-    )>,
->;
-
-type CompletedCatalogSnapshots<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static mut CatalogSnapshotOutcome>,
-        Option<&'static BlockingTaskFailed<CatalogSnapshotOutcome>>,
-        Has<GitJobRetired>,
-    ),
-    Or<(
-        With<CatalogSnapshotOutcome>,
-        With<BlockingTaskFailed<CatalogSnapshotOutcome>>,
-    )>,
->;
-
-fn apply_page_results(mut jobs: CompletedCatalogPages, mut commands: Commands) {
+fn apply_page_results(
+    mut jobs: Query<
+        (
+            Entity,
+            Option<&mut CatalogPageOutcome>,
+            Option<&BlockingTaskFailed<CatalogPageOutcome>>,
+            Has<GitJobRetired>,
+        ),
+        Or<(
+            With<CatalogPageOutcome>,
+            With<BlockingTaskFailed<CatalogPageOutcome>>,
+        )>,
+    >,
+    mut commands: Commands,
+) {
     for (entity, outcome, failed, retired) in &mut jobs {
         let mut entity_commands = commands.entity(entity);
         entity_commands.remove::<(
@@ -355,7 +339,21 @@ fn apply_page_results(mut jobs: CompletedCatalogPages, mut commands: Commands) {
     }
 }
 
-fn apply_snapshot_results(mut jobs: CompletedCatalogSnapshots, mut commands: Commands) {
+fn apply_snapshot_results(
+    mut jobs: Query<
+        (
+            Entity,
+            Option<&mut CatalogSnapshotOutcome>,
+            Option<&BlockingTaskFailed<CatalogSnapshotOutcome>>,
+            Has<GitJobRetired>,
+        ),
+        Or<(
+            With<CatalogSnapshotOutcome>,
+            With<BlockingTaskFailed<CatalogSnapshotOutcome>>,
+        )>,
+    >,
+    mut commands: Commands,
+) {
     for (entity, outcome, failed, retired) in &mut jobs {
         let mut entity_commands = commands.entity(entity);
         entity_commands.remove::<(

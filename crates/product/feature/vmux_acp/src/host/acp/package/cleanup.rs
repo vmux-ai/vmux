@@ -99,26 +99,22 @@ fn close_staging(
     }
 }
 
-type ClosedStaging<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static StagingFor,
-        Option<&'static CloseStagingOutcome>,
-        Option<&'static BlockingTaskFailed<CloseStagingOutcome>>,
-    ),
-    (
-        With<ClosingStaging>,
-        Or<(
-            With<CloseStagingOutcome>,
-            With<BlockingTaskFailed<CloseStagingOutcome>>,
-        )>,
-    ),
->;
-
 fn closed(
-    staging: ClosedStaging<'_, '_>,
+    staging: Query<
+        (
+            Entity,
+            &StagingFor,
+            Option<&CloseStagingOutcome>,
+            Option<&BlockingTaskFailed<CloseStagingOutcome>>,
+        ),
+        (
+            With<ClosingStaging>,
+            Or<(
+                With<CloseStagingOutcome>,
+                With<BlockingTaskFailed<CloseStagingOutcome>>,
+            )>,
+        ),
+    >,
     owners: Query<&OperationState>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,

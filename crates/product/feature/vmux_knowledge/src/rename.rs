@@ -353,29 +353,16 @@ fn poll(
     }
 }
 
-type WritableScopes<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, Option<&'static OperationState>),
-    (With<ApplyingRename>, Without<RewriteFailed>),
->;
-type PendingPatches<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static NotePatch,
-        &'static RewriteSource,
-        &'static Order,
-        &'static ChildOf,
-    ),
-    (Without<RewriteDone>, Without<RewriteTask>),
->;
-
 fn start(
-    scopes: WritableScopes,
+    scopes: Query<
+        (Entity, Option<&OperationState>),
+        (With<ApplyingRename>, Without<RewriteFailed>),
+    >,
     tasks: Query<&ChildOf, With<RewriteTask>>,
-    patches: PendingPatches,
+    patches: Query<
+        (Entity, &NotePatch, &RewriteSource, &Order, &ChildOf),
+        (Without<RewriteDone>, Without<RewriteTask>),
+    >,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {

@@ -124,17 +124,6 @@ impl<K: Send + Sync + 'static> LeaseTicket<K> {
     }
 }
 
-type WaitingRequests<'w, 's, K> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static LeaseRequest<K>,
-        Option<&'static LeaseTicket<K>>,
-    ),
-    Without<LeaseGranted<K>>,
->;
-
 fn stamp<K: Send + Sync + 'static>(
     trigger: On<Insert<LeaseRequest<K>>>,
     mut clock: ResMut<LeaseClock<K>>,
@@ -159,7 +148,7 @@ fn discard_ticket<K: Send + Sync + 'static>(
 fn release<K: Clone + Eq + Hash + Send + Sync + 'static>(
     trigger: On<Remove<LeaseGranted<K>>>,
     granted: Query<(Entity, &LeaseGranted<K>)>,
-    waiting: WaitingRequests<K>,
+    waiting: Query<(Entity, &LeaseRequest<K>, Option<&LeaseTicket<K>>), Without<LeaseGranted<K>>>,
     mut clock: ResMut<LeaseClock<K>>,
     mut commands: Commands,
 ) {
@@ -210,7 +199,7 @@ fn release<K: Clone + Eq + Hash + Send + Sync + 'static>(
 
 fn arbitrate<K: Clone + Eq + Hash + Send + Sync + 'static>(
     granted: Query<&LeaseGranted<K>>,
-    waiting: WaitingRequests<K>,
+    waiting: Query<(Entity, &LeaseRequest<K>, Option<&LeaseTicket<K>>), Without<LeaseGranted<K>>>,
     mut clock: ResMut<LeaseClock<K>>,
     mut commands: Commands,
 ) {

@@ -20,7 +20,7 @@ impl bevy_app::Plugin for StorePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (open, reset)
+            (open, ApplyDeferred, reset)
                 .chain()
                 .in_set(Bind)
                 .after(Set::Clock)
@@ -36,63 +36,18 @@ impl bevy_app::Plugin for StorePlugin {
     }
 }
 
-type UnopenedStores<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Location),
-    (
-        With<Store>,
-        Without<Opening>,
-        Without<Ready>,
-        Without<StoreFailure>,
-    ),
->;
-
-type ReboundProviders<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static mut Generation, &'static mut Lease),
-    (With<Provider>, Changed<Binding>),
->;
-
-type Opens<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static SubmittedOwner,
-        Option<&'static mut OpenOutcome>,
-        Option<&'static BlockingTaskFailed<OpenOutcome>>,
-    ),
-    Or<(With<OpenOutcome>, With<BlockingTaskFailed<OpenOutcome>>)>,
->;
-
-type Providers<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Name,
-        &'static Generation,
-        &'static Binding,
-        Option<&'static Restored>,
-    ),
-    With<Provider>,
->;
-
-type Retaining<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static Definition,
-        Option<&'static Retention>,
-    ),
->;
-
-fn open(stores: UnopenedStores, mut commands: Commands) {
+fn open(
+    stores: Query<
+        (Entity, &Location),
+        (
+            With<Store>,
+            Without<Opening>,
+            Without<Ready>,
+            Without<StoreFailure>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (store, location) in &stores {
         commands.entity(store).insert(Opening);
         commands.spawn((
@@ -105,7 +60,10 @@ fn open(stores: UnopenedStores, mut commands: Commands) {
     }
 }
 
-fn reset(mut providers: ReboundProviders, mut commands: Commands) {
+fn reset(
+    mut providers: Query<(Entity, &mut Generation, &mut Lease), (With<Provider>, Changed<Binding>)>,
+    mut commands: Commands,
+) {
     for (entity, mut generation, mut lease) in &mut providers {
         generation.0 = generation.0.saturating_add(1);
         lease.available = false;
@@ -113,7 +71,20 @@ fn reset(mut providers: ReboundProviders, mut commands: Commands) {
     }
 }
 
-fn opened(mut inputs: Opens, stores: Query<(), With<Store>>, mut commands: Commands) {
+fn opened(
+    mut inputs: Query<
+        (
+            Entity,
+            &ChildOf,
+            &SubmittedOwner,
+            Option<&mut OpenOutcome>,
+            Option<&BlockingTaskFailed<OpenOutcome>>,
+        ),
+        Or<(With<OpenOutcome>, With<BlockingTaskFailed<OpenOutcome>>)>,
+    >,
+    stores: Query<(), With<Store>>,
+    mut commands: Commands,
+) {
     for (entity, owner, accepted, outcome, failed) in &mut inputs {
         let store = owner.parent();
         if !stores.contains(store) || accepted.0 != Some(owner.parent()) {
@@ -187,7 +158,7 @@ fn opened(mut inputs: Opens, stores: Query<(), With<Store>>, mut commands: Comma
 }
 
 fn restore(
-    providers: Providers,
+    providers: Query<(Entity, &Name, &Generation, &Binding, Option<&Restored>), With<Provider>>,
     stores: Query<(), With<Ready>>,
     artifacts: Query<(&Name, &ChildOf, &Artifact)>,
     now: Res<Now>,
@@ -226,7 +197,7 @@ fn restore(
 }
 
 fn retention(
-    definitions: Retaining,
+    definitions: Query<(Entity, &ChildOf, &Definition, Option<&Retention>)>,
     providers: Query<(&Name, &Binding), With<Provider>>,
     stores: Query<(Has<Ready>, Has<StoreFailure>), With<Store>>,
     sources: Query<&FeatureManifest>,

@@ -261,16 +261,6 @@ impl<Q: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Fro
     }
 }
 
-type QueryClientEntries<'w, 's, Q, K, V, E> = Query<
-    'w,
-    's,
-    (
-        &'static QueryKey<Q, K>,
-        &'static QueryPhase,
-        &'static QuerySnapshot<Q, V, E>,
-    ),
->;
-
 #[derive(SystemParam)]
 pub struct QueryClient<
     'w,
@@ -280,7 +270,15 @@ pub struct QueryClient<
     V: Clone + Send + Sync + 'static,
     E: Clone + Send + Sync + 'static = String,
 > {
-    entries: QueryClientEntries<'w, 's, Q, K, V, E>,
+    entries: Query<
+        'w,
+        's,
+        (
+            &'static QueryKey<Q, K>,
+            &'static QueryPhase,
+            &'static QuerySnapshot<Q, V, E>,
+        ),
+    >,
     fetch_writer: MessageWriter<'w, QueryFetchRequest<Q, K>>,
     cancel_writer: MessageWriter<'w, QueryCancelRequest<Q, K>>,
     invalidate_writer: MessageWriter<'w, QueryInvalidate<Q, K>>,

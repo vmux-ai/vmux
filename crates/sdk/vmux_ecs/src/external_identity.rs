@@ -83,12 +83,9 @@ fn on_remove_marker<P: Component, I: Component, M: Component>(
     }
 }
 
-type Changes<'w, 's, P, I, M> =
-    Query<'w, 's, (), (With<M>, Or<(Added<M>, Changed<P>, Changed<I>)>)>;
-
 fn sync<P: Component + Clone + Eq + Hash, I: Component + Clone + Eq + Hash, M: Component>(
     entities: Query<(Entity, &P, &I), With<M>>,
-    changes: Changes<P, I, M>,
+    changes: Query<(), (With<M>, Or<(Added<M>, Changed<P>, Changed<I>)>)>,
     mut current: ResMut<ExternalIdentityIndex<P, I, M>>,
     mut dirty: ResMut<ExternalIdentityDirty<P, I, M>>,
 ) {

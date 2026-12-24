@@ -75,7 +75,13 @@ where
         .add_systems(Update, dispatch::<M, I, O, R, E>.in_set(QuerySet::Dispatch))
         .add_systems(
             Update,
-            (move |pending: PendingMutationTasks<M, I, O, E>,
+            (move |pending: Query<
+                (Entity, &PendingMutationRun<M, I>, &OperationState),
+                (
+                    With<Operation>,
+                    Without<BlockingTaskRunning<MutationTaskOutcome<M, O, E>>>,
+                ),
+            >,
                    mut submit: BlockingSubmit,
                    mut commands: Commands| {
                 for (entity, request, state) in &pending {
@@ -325,47 +331,6 @@ struct MutationOutcomeWriters<
     invalidations: MessageWriter<'w, QueryInvalidateTag>,
 }
 
-type PendingMutationTasks<'w, 's, M, I, O, E> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PendingMutationRun<M, I>,
-        &'static OperationState,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<MutationTaskOutcome<M, O, E>>>,
-    ),
->;
-
-type CompletedMutationTasks<'w, 's, M, O, E> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static MutationTaskOutcome<M, O, E>>,
-        Option<&'static BlockingTaskFailed<MutationTaskOutcome<M, O, E>>>,
-    ),
-    (
-        With<Operation>,
-        Or<(
-            With<MutationTaskOutcome<M, O, E>>,
-            With<BlockingTaskFailed<MutationTaskOutcome<M, O, E>>>,
-        )>,
-    ),
->;
-
-type MutationRecords<'w, 's, M, I, O, R, E> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut MutationPhase,
-        &'static mut MutationRecord<M, I, O, R, E>,
-    ),
->;
-
 fn dispatch<M, I, O, R, E>(
     mut requests: MessageReader<MutationRequest<M, I, R>>,
     defaults: Res<MutationDefaults<M>>,
@@ -404,8 +369,25 @@ fn dispatch<M, I, O, R, E>(
 }
 
 fn collect<M, I, O, R, E>(
-    completed: CompletedMutationTasks<M, O, E>,
-    mut records: MutationRecords<M, I, O, R, E>,
+    completed: Query<
+        (
+            Entity,
+            Option<&MutationTaskOutcome<M, O, E>>,
+            Option<&BlockingTaskFailed<MutationTaskOutcome<M, O, E>>>,
+        ),
+        (
+            With<Operation>,
+            Or<(
+                With<MutationTaskOutcome<M, O, E>>,
+                With<BlockingTaskFailed<MutationTaskOutcome<M, O, E>>>,
+            )>,
+        ),
+    >,
+    mut records: Query<(
+        Entity,
+        &mut MutationPhase,
+        &mut MutationRecord<M, I, O, R, E>,
+    )>,
     mut writers: MutationOutcomeWriters<M, O, R, E>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,

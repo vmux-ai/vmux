@@ -34,17 +34,17 @@ pub(crate) struct FileExistsOutcome(pub(crate) Result<FileExists, String>);
 #[derive(Clone, Copy)]
 pub(crate) struct FileExists(pub(crate) bool);
 
-type PendingExists<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Exists, &'static OperationState),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<FileExistsOutcome>>,
-    ),
->;
-
-fn submit_exists(pending: PendingExists, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit_exists(
+    pending: Query<
+        (Entity, &Exists, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<FileExistsOutcome>>,
+        ),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, request, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;

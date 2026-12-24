@@ -260,14 +260,13 @@ fn page_ready(
     commands.entity(entity).insert(GitState::default());
 }
 
-type ChangedGitPages<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static vmux_ecs::PageMetadata),
-    (With<GitState>, Changed<vmux_ecs::PageMetadata>),
->;
-
-fn cleanup_inactive_views(pages: ChangedGitPages, mut commands: Commands) {
+fn cleanup_inactive_views(
+    pages: Query<
+        (Entity, &vmux_ecs::PageMetadata),
+        (With<GitState>, Changed<vmux_ecs::PageMetadata>),
+    >,
+    mut commands: Commands,
+) {
     for (entity, page) in &pages {
         let projects = page.url.trim_end_matches('/') == "vmux://projects"
             || page.url.starts_with("vmux://projects/");
@@ -279,21 +278,20 @@ fn cleanup_inactive_views(pages: ChangedGitPages, mut commands: Commands) {
     }
 }
 
-type ChangedGitSelections<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static GitState,
-        Ref<'static, GitRepositoryRevision>,
-        Option<&'static RepositoryPath>,
-        Option<&'static RepositoryName>,
-        Option<&'static CheckedOutBranch>,
-    ),
-    Or<(Changed<GitState>, Changed<GitRepositoryRevision>)>,
->;
-
-fn sync_selection(pages: ChangedGitSelections, mut commands: Commands) {
+fn sync_selection(
+    pages: Query<
+        (
+            Entity,
+            &GitState,
+            Ref<GitRepositoryRevision>,
+            Option<&RepositoryPath>,
+            Option<&RepositoryName>,
+            Option<&CheckedOutBranch>,
+        ),
+        Or<(Changed<GitState>, Changed<GitRepositoryRevision>)>,
+    >,
+    mut commands: Commands,
+) {
     for (entity, state, _, current_path, current_name, current_branch) in &pages {
         let Some(repository) = state.snapshot.repository.as_ref() else {
             if current_path.is_some() || current_name.is_some() || current_branch.is_some() {
@@ -402,18 +400,15 @@ fn repository_request(
     ));
 }
 
-type GitStateQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
+fn publish(
+    views: Query<(
         Entity,
-        Ref<'static, GitState>,
-        Ref<'static, GitPageControllerState>,
-        Ref<'static, GitDirectoryNavigation>,
-    ),
->;
-
-fn publish(views: GitStateQuery, mut commands: Commands) {
+        Ref<GitState>,
+        Ref<GitPageControllerState>,
+        Ref<GitDirectoryNavigation>,
+    )>,
+    mut commands: Commands,
+) {
     for (entity, view, controller, directory) in &views {
         if view.is_changed() {
             commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(

@@ -30,28 +30,24 @@ impl Plugin for StagePlugin {
     }
 }
 
-type StagingRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Plan,
-        Option<&'static Staging>,
-        Option<&'static CreateStagingOutcome>,
-        Option<&'static BlockingTaskFailed<CreateStagingOutcome>>,
-        &'static OperationState,
-    ),
-    (
-        With<StagingRequested>,
-        Or<(
-            With<CreateStagingOutcome>,
-            With<BlockingTaskFailed<CreateStagingOutcome>>,
-        )>,
-    ),
->;
-
 fn staging(
-    requests: StagingRequests<'_, '_>,
+    requests: Query<
+        (
+            Entity,
+            &Plan,
+            Option<&Staging>,
+            Option<&CreateStagingOutcome>,
+            Option<&BlockingTaskFailed<CreateStagingOutcome>>,
+            &OperationState,
+        ),
+        (
+            With<StagingRequested>,
+            Or<(
+                With<CreateStagingOutcome>,
+                With<BlockingTaskFailed<CreateStagingOutcome>>,
+            )>,
+        ),
+    >,
     mut commands: Commands,
     wake: Option<Res<vmux_ecs::JobWake>>,
 ) {
@@ -122,27 +118,26 @@ fn staging(
     }
 }
 
-type DownloadedRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Plan,
-        &'static Staging,
-        Option<&'static DownloadOutcome>,
-        Option<&'static BlockingTaskFailed<DownloadOutcome>>,
-        &'static OperationState,
-    ),
-    (
-        With<Downloading>,
-        Or<(
-            With<DownloadOutcome>,
-            With<BlockingTaskFailed<DownloadOutcome>>,
-        )>,
-    ),
->;
-
-fn downloaded(requests: DownloadedRequests<'_, '_>, mut commands: Commands) {
+fn downloaded(
+    requests: Query<
+        (
+            Entity,
+            &Plan,
+            &Staging,
+            Option<&DownloadOutcome>,
+            Option<&BlockingTaskFailed<DownloadOutcome>>,
+            &OperationState,
+        ),
+        (
+            With<Downloading>,
+            Or<(
+                With<DownloadOutcome>,
+                With<BlockingTaskFailed<DownloadOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, plan, staging, outcome, failed, state) in &requests {
         if *state != OperationState::Running {
             continue;
@@ -180,27 +175,26 @@ fn downloaded(requests: DownloadedRequests<'_, '_>, mut commands: Commands) {
     }
 }
 
-type ExtractedRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Plan,
-        &'static Staging,
-        Option<&'static ExtractOutcome>,
-        Option<&'static BlockingTaskFailed<ExtractOutcome>>,
-        &'static OperationState,
-    ),
-    (
-        With<Extracting>,
-        Or<(
-            With<ExtractOutcome>,
-            With<BlockingTaskFailed<ExtractOutcome>>,
-        )>,
-    ),
->;
-
-fn extracted(requests: ExtractedRequests<'_, '_>, mut commands: Commands) {
+fn extracted(
+    requests: Query<
+        (
+            Entity,
+            &Plan,
+            &Staging,
+            Option<&ExtractOutcome>,
+            Option<&BlockingTaskFailed<ExtractOutcome>>,
+            &OperationState,
+        ),
+        (
+            With<Extracting>,
+            Or<(
+                With<ExtractOutcome>,
+                With<BlockingTaskFailed<ExtractOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, plan, staging, outcome, failed, state) in &requests {
         if *state != OperationState::Running {
             continue;
@@ -246,25 +240,24 @@ fn extracted(requests: ExtractedRequests<'_, '_>, mut commands: Commands) {
     }
 }
 
-type ExecutableTasks<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static MakeExecutableOutcome>,
-        Option<&'static BlockingTaskFailed<MakeExecutableOutcome>>,
-        &'static OperationState,
-    ),
-    (
-        With<Executing>,
-        Or<(
-            With<MakeExecutableOutcome>,
-            With<BlockingTaskFailed<MakeExecutableOutcome>>,
-        )>,
-    ),
->;
-
-fn executable(tasks: ExecutableTasks<'_, '_>, mut commands: Commands) {
+fn executable(
+    tasks: Query<
+        (
+            Entity,
+            Option<&MakeExecutableOutcome>,
+            Option<&BlockingTaskFailed<MakeExecutableOutcome>>,
+            &OperationState,
+        ),
+        (
+            With<Executing>,
+            Or<(
+                With<MakeExecutableOutcome>,
+                With<BlockingTaskFailed<MakeExecutableOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, outcome, failed, state) in &tasks {
         if *state != OperationState::Running {
             continue;
@@ -334,28 +327,27 @@ fn receipt(
     }
 }
 
-type ReceiptedRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Request,
-        &'static Plan,
-        &'static Staging,
-        Option<&'static WriteReceiptOutcome>,
-        Option<&'static BlockingTaskFailed<WriteReceiptOutcome>>,
-        &'static OperationState,
-    ),
-    (
-        With<ArtifactReceipt>,
-        Or<(
-            With<WriteReceiptOutcome>,
-            With<BlockingTaskFailed<WriteReceiptOutcome>>,
-        )>,
-    ),
->;
-
-fn receipted(requests: ReceiptedRequests<'_, '_>, mut commands: Commands) {
+fn receipted(
+    requests: Query<
+        (
+            Entity,
+            &Request,
+            &Plan,
+            &Staging,
+            Option<&WriteReceiptOutcome>,
+            Option<&BlockingTaskFailed<WriteReceiptOutcome>>,
+            &OperationState,
+        ),
+        (
+            With<ArtifactReceipt>,
+            Or<(
+                With<WriteReceiptOutcome>,
+                With<BlockingTaskFailed<WriteReceiptOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, request, plan, staging, outcome, failed, state) in &requests {
         if *state != OperationState::Running {
             continue;

@@ -146,25 +146,19 @@ fn forward_emit(
     });
 }
 
-type CefAuthority<'w, 's> = Query<
-    'w,
-    's,
-    (
+fn sync_authority(
+    targets: Query<(
         Entity,
-        &'static BinIpcSurfaceGeneration,
-        &'static BinIpcNavigationRevision,
-        &'static BinIpcEpoch,
-        Option<&'static UiIpcGeneration>,
-        Option<&'static UiIpcNavigationRevision>,
-        Option<&'static UiIpcEpoch>,
+        &BinIpcSurfaceGeneration,
+        &BinIpcNavigationRevision,
+        &BinIpcEpoch,
+        Option<&UiIpcGeneration>,
+        Option<&UiIpcNavigationRevision>,
+        Option<&UiIpcEpoch>,
         Has<BinIpcBlocked>,
         Has<UiIpcBlocked>,
         Has<UiIpcReady>,
-    ),
->;
-
-fn sync_authority(
-    targets: CefAuthority,
+    )>,
     browsers: Option<NonSend<Browsers>>,
     mut commands: Commands,
 ) {

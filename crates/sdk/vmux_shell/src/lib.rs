@@ -464,26 +464,22 @@ fn dispatch_deep_links(
     }
 }
 
-type CompletedShellTasks<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ShellOperationId,
-        Option<&'static ShellTaskOutcome>,
-        Option<&'static BlockingTaskFailed<ShellTaskOutcome>>,
-    ),
-    (
-        With<Operation>,
-        Or<(
-            With<ShellTaskOutcome>,
-            With<BlockingTaskFailed<ShellTaskOutcome>>,
-        )>,
-    ),
->;
-
 fn complete(
-    tasks: CompletedShellTasks,
+    tasks: Query<
+        (
+            Entity,
+            &ShellOperationId,
+            Option<&ShellTaskOutcome>,
+            Option<&BlockingTaskFailed<ShellTaskOutcome>>,
+        ),
+        (
+            With<Operation>,
+            Or<(
+                With<ShellTaskOutcome>,
+                With<BlockingTaskFailed<ShellTaskOutcome>>,
+            )>,
+        ),
+    >,
     mut completed: MessageWriter<ShellOperationCompleted>,
     mut commands: Commands,
 ) {

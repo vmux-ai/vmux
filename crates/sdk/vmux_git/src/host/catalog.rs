@@ -141,28 +141,34 @@ impl Plugin for CatalogPlugin {
     }
 }
 
-type ChangedCatalogPages<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut GitState,
-        Ref<'static, GitPageControllerState>,
-        &'static mut GitCatalogRevision,
-        Option<&'static CatalogContext>,
-    ),
-    Or<(
-        Changed<GitState>,
-        Changed<GitPageControllerState>,
-        Changed<GitCatalogRevision>,
-    )>,
->;
+#[derive(bevy_ecs::query::QueryData)]
+#[query_data(mutable)]
+struct CatalogPage {
+    entity: Entity,
+    state: &'static mut GitState,
+    controller: Ref<'static, GitPageControllerState>,
+    revision: &'static mut GitCatalogRevision,
+    context: Option<&'static CatalogContext>,
+}
 
-fn sync_catalogs(mut pages: ChangedCatalogPages, mut commands: Commands) {
-    for (entity, mut state, controller, mut revision, context) in &mut pages {
+fn sync_catalogs(
+    mut pages: Query<
+        CatalogPage,
+        Or<(
+            Changed<GitState>,
+            Changed<GitPageControllerState>,
+            Changed<GitCatalogRevision>,
+        )>,
+    >,
+    mut commands: Commands,
+) {
+    for mut page in &mut pages {
+        let entity = page.entity;
+        let controller = page.controller;
+        let context = page.context;
         let mut patches = Vec::new();
         let (current_branch, repo_root, commit_offset, selected_commit_missing, has_staged) = {
-            let Some(repository) = state.snapshot.repository.as_ref() else {
+            let Some(repository) = page.state.snapshot.repository.as_ref() else {
                 continue;
             };
             (
@@ -186,15 +192,15 @@ fn sync_catalogs(mut pages: ChangedCatalogPages, mut commands: Commands) {
         if context != Some(&next_context) {
             CatalogQueueTarget::retry_failed(
                 &controller,
-                state.bypass_change_detection(),
+                page.state.bypass_change_detection(),
                 &mut patches,
             );
             commands.entity(entity).insert(next_context);
         }
         let branch_files_pending = controller.focused_panel == GitPanel::Branches
             && !controller.selected_branch.is_empty()
-            && state.snapshot.branch_files_error.is_empty()
-            && state.snapshot.branch_files_reference != controller.selected_branch;
+            && page.state.snapshot.branch_files_error.is_empty()
+            && page.state.snapshot.branch_files_reference != controller.selected_branch;
         if branch_files_pending {
             for patch in patches {
                 commands.trigger(vmux_ecs::UiStateWrite::<GitUiState>::from_event(
@@ -203,18 +209,18 @@ fn sync_catalogs(mut pages: ChangedCatalogPages, mut commands: Commands) {
             }
             continue;
         }
-        let local_branches = state.snapshot.local_branches;
+        let local_branches = page.state.snapshot.local_branches;
         if !local_branches.loaded && !local_branches.loading && !local_branches.failed {
             let job = target.queue_catalog(
                 GitCatalog::LocalBranches,
                 0,
-                state.bypass_change_detection(),
-                &mut revision,
+                page.state.bypass_change_detection(),
+                &mut page.revision,
                 &mut patches,
             );
             commands.spawn(job);
         }
-        let commits = state.snapshot.commits;
+        let commits = page.state.snapshot.commits;
         if selected_commit_missing
             && CommitObjectId::from(controller.selected_commit.as_str()).0
             && commit_offset < AUTO_COMMIT_LIMIT
@@ -226,22 +232,22 @@ fn sync_catalogs(mut pages: ChangedCatalogPages, mut commands: Commands) {
             let job = target.queue_catalog(
                 GitCatalog::Commits,
                 commit_offset,
-                state.bypass_change_detection(),
-                &mut revision,
+                page.state.bypass_change_detection(),
+                &mut page.revision,
                 &mut patches,
             );
             commands.spawn(job);
         }
         for catalog in CatalogQueueTarget::requested_catalogs(&controller, has_staged) {
-            let progress = state.snapshot.catalog(catalog);
+            let progress = page.state.snapshot.catalog(catalog);
             if progress.loaded || progress.loading || progress.failed {
                 continue;
             }
             let job = target.queue_catalog(
                 catalog,
                 0,
-                state.bypass_change_detection(),
-                &mut revision,
+                page.state.bypass_change_detection(),
+                &mut page.revision,
                 &mut patches,
             );
             commands.spawn(job);

@@ -3,11 +3,12 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::{OperationBundle, Revision};
 
-use super::reclaim::{Clear, ClearAuthority, ClearCommitted, ClearRecords};
+use super::reclaim::{Clear, ClearAuthority, ClearCommitted};
 use super::{
-    Abandoned, Artifact, Disable, LastOperation, Phase, Plan, RetentionCleared, StagePhase, Store,
-    StoreFailure, Writing,
+    Abandoned, Artifact, Disable, DurableRevision, Environment, Installation, LastOperation, Phase,
+    Plan, Retained, RetentionCleared, StagePhase, Store, StoreFailure, Writing,
 };
+use crate::Provider;
 use crate::cache_document::OffRecord;
 use crate::flag::Retention;
 use crate::runtime::Now;
@@ -25,38 +26,23 @@ impl bevy_app::Plugin for ReclaimCommitPlugin {
     }
 }
 
-type CompletedClears<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static Plan,
-        &'static Phase,
-        &'static Clear,
-        Has<Abandoned>,
-    ),
-    With<ClearCommitted>,
->;
-
-type ClearProposals<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static Plan,
-        &'static Phase,
-        &'static Clear,
-        Has<Abandoned>,
-    ),
-    Without<ClearCommitted>,
->;
-
 #[derive(SystemParam)]
 struct ClearCommit<'w, 's> {
     stores: Query<'w, 's, &'static Writing, (With<Store>, Without<StoreFailure>)>,
-    records: ClearRecords<'w, 's>,
+    records: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static Name,
+            &'static Environment,
+            &'static Installation,
+            &'static Revision,
+            &'static DurableRevision,
+            &'static ChildOf,
+        ),
+        (With<Retained>, Without<Provider>),
+    >,
 }
 
 impl ClearCommit<'_, '_> {
@@ -97,7 +83,10 @@ impl ClearCommit<'_, '_> {
 }
 
 fn admit_clear(
-    proposals: ClearProposals,
+    proposals: Query<
+        (Entity, &ChildOf, &Plan, &Phase, &Clear, Has<Abandoned>),
+        Without<ClearCommitted>,
+    >,
     committed: ClearCommit,
     authority: ClearAuthority,
     now: Res<Now>,
@@ -149,7 +138,10 @@ fn admit_clear(
 }
 
 fn apply_clear(
-    operations: CompletedClears,
+    operations: Query<
+        (Entity, &ChildOf, &Plan, &Phase, &Clear, Has<Abandoned>),
+        With<ClearCommitted>,
+    >,
     committed: ClearCommit,
     committed_clears: Query<(), With<ClearCommitted>>,
     artifacts: Query<(Entity, &Name, &ChildOf, &Artifact)>,

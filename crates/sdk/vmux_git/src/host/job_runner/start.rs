@@ -231,19 +231,16 @@ fn poll_diffs(
     }
 }
 
-type OperationTasks<'w, 's> = Query<
-    'w,
-    's,
-    (
+fn poll_operations(
+    mut tasks: Query<(
         Entity,
-        &'static mut OperationTask,
+        &mut OperationTask,
         Has<GitJobRetired>,
         Has<GitJob>,
         Has<GitMutation>,
-    ),
->;
-
-fn poll_operations(mut tasks: OperationTasks, mut commands: Commands) {
+    )>,
+    mut commands: Commands,
+) {
     for (entity, mut task, retired, attached, mutation) in &mut tasks {
         if retired || !attached {
             task.0.cancel();

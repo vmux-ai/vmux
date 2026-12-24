@@ -20,7 +20,7 @@ use super::super::repository::RepositoryQuery;
 use super::super::runtime::{GitRuntime, GitTask};
 use super::super::state::{
     CachedGitPage, GitDiffRevealRanges, GitRepositoryLoadRevision, GitState, GitStates,
-    RetainedPageEntry, RetainedPages,
+    RetainedPageData, RetainedPages,
 };
 use super::super::watch::GitWatch;
 use super::{
@@ -186,7 +186,7 @@ fn repository_received(
         &mut GitDiffRevealRanges,
     )>,
     mut states: GitStates,
-    mut cache: RetainedPageEntry,
+    mut cache: Query<RetainedPageData>,
     branch_diffs: BranchDiffs,
     mut watch: Option<NonSendMut<GitWatch>>,
     mut commands: Commands,

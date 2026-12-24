@@ -132,24 +132,6 @@ fn orphan_activation(
     }
 }
 
-type ConfiguredCompletions<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static WriteFileOutcome>,
-        Option<&'static BlockingTaskFailed<WriteFileOutcome>>,
-        &'static OperationState,
-    ),
-    (
-        With<Configuring>,
-        Or<(
-            With<WriteFileOutcome>,
-            With<BlockingTaskFailed<WriteFileOutcome>>,
-        )>,
-    ),
->;
-
 fn configured(
     requests: Query<
         (Entity, Option<&NpmConfig>, &OperationState),
@@ -160,7 +142,21 @@ fn configured(
             Without<Prepared>,
         ),
     >,
-    completions: ConfiguredCompletions<'_, '_>,
+    completions: Query<
+        (
+            Entity,
+            Option<&WriteFileOutcome>,
+            Option<&BlockingTaskFailed<WriteFileOutcome>>,
+            &OperationState,
+        ),
+        (
+            With<Configuring>,
+            Or<(
+                With<WriteFileOutcome>,
+                With<BlockingTaskFailed<WriteFileOutcome>>,
+            )>,
+        ),
+    >,
     mut commands: Commands,
 ) {
     for (entity, config, state) in &requests {
@@ -206,26 +202,6 @@ fn configured(
     }
 }
 
-type PublishedCompletions<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Plan,
-        Option<&'static WriteReceiptOutcome>,
-        Option<&'static BlockingTaskFailed<WriteReceiptOutcome>>,
-        &'static OperationState,
-    ),
-    (
-        With<AgentWriting>,
-        Without<ArtifactReceipt>,
-        Or<(
-            With<WriteReceiptOutcome>,
-            With<BlockingTaskFailed<WriteReceiptOutcome>>,
-        )>,
-    ),
->;
-
 fn published(
     requests: Query<
         (
@@ -237,7 +213,23 @@ fn published(
         ),
         (With<Publishing>, Without<AgentWriting>, Without<Prepared>),
     >,
-    completed: PublishedCompletions<'_, '_>,
+    completed: Query<
+        (
+            Entity,
+            &Plan,
+            Option<&WriteReceiptOutcome>,
+            Option<&BlockingTaskFailed<WriteReceiptOutcome>>,
+            &OperationState,
+        ),
+        (
+            With<AgentWriting>,
+            Without<ArtifactReceipt>,
+            Or<(
+                With<WriteReceiptOutcome>,
+                With<BlockingTaskFailed<WriteReceiptOutcome>>,
+            )>,
+        ),
+    >,
     mut commands: Commands,
 ) {
     for (entity, request, plan, receipt, state) in &requests {
@@ -288,24 +280,23 @@ fn published(
     }
 }
 
-type ProgressRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut InstallState,
-        Option<&'static Transfer>,
-        Has<Downloading>,
-        Has<Extracting>,
-        Has<Executables>,
-        Has<Node>,
-        Has<Uv>,
-        Option<&'static Prepared>,
-    ),
-    With<Request>,
->;
-
-fn progress(mut requests: ProgressRequests, wake: Option<Res<vmux_ecs::JobWake>>) {
+fn progress(
+    mut requests: Query<
+        (
+            Entity,
+            &mut InstallState,
+            Option<&Transfer>,
+            Has<Downloading>,
+            Has<Extracting>,
+            Has<Executables>,
+            Has<Node>,
+            Has<Uv>,
+            Option<&Prepared>,
+        ),
+        With<Request>,
+    >,
+    wake: Option<Res<vmux_ecs::JobWake>>,
+) {
     for (_, mut state, transfer, downloading, extracting, executables, node, uv, prepared) in
         &mut requests
     {

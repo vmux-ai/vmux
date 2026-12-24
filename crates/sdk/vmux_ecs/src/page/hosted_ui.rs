@@ -47,16 +47,9 @@ struct HostedUiManifest<M> {
     marker: PhantomData<fn() -> M>,
 }
 
-type HostedViewQuery<'w, 's, M> = Query<
-    'w,
-    's,
-    (Entity, &'static PageMetadata, Has<M>),
-    (With<HostsPage>, Changed<PageMetadata>),
->;
-
 fn sync_hosted_view<M: Component + Default>(
     manifest: Res<HostedUiManifest<M>>,
-    views: HostedViewQuery<M>,
+    views: Query<(Entity, &PageMetadata, Has<M>), (With<HostsPage>, Changed<PageMetadata>)>,
     mut commands: Commands,
 ) {
     for (entity, page, marked) in &views {

@@ -199,35 +199,16 @@ pub struct WriteResult {
     pub result: Result<BTreeSet<String>, Error>,
 }
 
-pub(super) type Proposals<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static RequestedProject,
-        &'static ChildOf,
-        Option<&'static Name>,
-        Option<&'static Cwd>,
-        Option<&'static Repository>,
-        Option<&'static Revision>,
-        Has<SaveIntent>,
-        Has<RemoveIntent>,
-        Option<&'static Archive>,
-        Option<&'static EntityTarget<Project>>,
-    ),
-    With<Proposal>,
->;
-
-pub(super) type Records<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static ProjectId,
-        &'static Name,
-        &'static Cwd,
-        &'static Repository,
-        &'static Revision,
-    ),
-    With<Registered>,
->;
+#[derive(bevy_ecs::query::QueryData)]
+pub(super) struct ProposalData {
+    pub(super) requested: &'static RequestedProject,
+    pub(super) parent: &'static ChildOf,
+    pub(super) name: Option<&'static Name>,
+    pub(super) directory: Option<&'static Cwd>,
+    pub(super) repository: Option<&'static Repository>,
+    pub(super) revision: Option<&'static Revision>,
+    pub(super) save: Has<SaveIntent>,
+    pub(super) remove: Has<RemoveIntent>,
+    pub(super) archive: Option<&'static Archive>,
+    pub(super) target: Option<&'static EntityTarget<Project>>,
+}

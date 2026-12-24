@@ -80,21 +80,18 @@ struct UiJsonEnvelope<'a, S, U> {
     frame: &'a UiStateFrame<S, U>,
 }
 
-type UiStateAuthority<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static UiIpcGeneration,
-        &'static UiIpcNavigationRevision,
-        &'static UiIpcEpoch,
-        &'static crate::PageMetadata,
-        Option<&'static UiWireFormat>,
-    ),
->;
+#[derive(bevy_ecs::query::QueryData)]
+struct UiStateAuthority {
+    generation: &'static UiIpcGeneration,
+    navigation_revision: &'static UiIpcNavigationRevision,
+    ipc_epoch: &'static UiIpcEpoch,
+    metadata: &'static crate::PageMetadata,
+    format: Option<&'static UiWireFormat>,
+}
 
 fn prepare<S>(
     mut updates: Query<(Entity, &mut UiState<S>)>,
-    authority: UiStateAuthority,
+    authority: Query<UiStateAuthority>,
     permissions: Query<&UiEventPermissions>,
     mut cache: ResMut<UiStateCache<S>>,
 ) where
@@ -109,11 +106,16 @@ fn prepare<S>(
         }
         let updates = updates.bypass_change_detection();
         updates.dirty = false;
-        let Ok((generation, navigation_revision, ipc_epoch, metadata, format)) =
-            authority.get(entity)
-        else {
+        let Ok(page_authority) = authority.get(entity) else {
             continue;
         };
+        let (generation, navigation_revision, ipc_epoch, metadata, format) = (
+            page_authority.generation,
+            page_authority.navigation_revision,
+            page_authority.ipc_epoch,
+            page_authority.metadata,
+            page_authority.format,
+        );
         UiStateStore::bind(updates, CacheStore::<S>::key(metadata), &mut cache.0);
         if generation.0 == 0
             || navigation_revision.0 == 0
