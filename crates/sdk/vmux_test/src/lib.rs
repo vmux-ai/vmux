@@ -2,7 +2,8 @@ use std::fmt;
 use std::time::{Duration, Instant};
 
 use bevy_app::{App, Plugin};
-use bevy_ecs::prelude::{ChildOf, Commands, Component, Entity, On, Query, With, World};
+use bevy_ecs::message::{Message, Messages};
+use bevy_ecs::prelude::{ChildOf, Commands, Component, Entity, On, Query, Resource, With, World};
 use rkyv::api::high::{HighDeserializer, HighSerializer, HighValidator};
 use rkyv::bytecheck::CheckBytes;
 use rkyv::ser::allocator::ArenaHandle;
@@ -11,23 +12,27 @@ use vmux_api::{
     UiEvent as UiEventContract, UiEventPermissions, UiState as UiStateContract, UiStateFrame,
 };
 use vmux_ecs::{
-    OperationBundle, OperationPlugin, OperationState, PageMetadata, PrimitivesPlugin, UiEmitEvent,
-    UiIpcBlocked, UiIpcEpoch, UiIpcGeneration, UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady,
-    UiPageReady, UiReceiveRaw,
+    OperationBundle, OperationPlugin, OperationState, PageMetadata, PrimitivesPlugin,
+    ScheduleExecutorPlugin, ShutdownPlugin, UiEmitEvent, UiIpcBlocked, UiIpcEpoch, UiIpcGeneration,
+    UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady, UiPageReady, UiReceiveRaw,
 };
-use vmux_time::Clock;
+use vmux_time::{Clock, TimePlugin};
 
+pub use core_plugins::TestCorePlugins;
 pub use harness::TestApp;
 #[cfg(feature = "http-bridge")]
 pub use http_bridge::{TestHttpApp, TestHttpBridge};
 pub use mock_http::{MockHttpRequests, MockHttpServer};
+pub use temp_dir::{TestDirError, TestTempDir};
 pub use ui_recorder::{RecordedUiState, UiStateRecorderPlugin};
 pub use wake::TestJobWake;
 
+mod core_plugins;
 mod harness;
 #[cfg(feature = "http-bridge")]
 mod http_bridge;
 mod mock_http;
+mod temp_dir;
 mod ui_recorder;
 mod wake;
 
@@ -166,6 +171,8 @@ pub trait TestAppExt {
 
     fn tick_n(&mut self, count: usize);
 
+    fn update_n(&mut self, frames: usize);
+
     fn advance(&mut self, duration: Duration);
 
     fn tick_until(
@@ -174,11 +181,21 @@ pub trait TestAppExt {
         predicate: impl FnMut(&World) -> bool,
     ) -> Result<usize, TestHarnessError>;
 
+    fn update_until(
+        &mut self,
+        max_frames: usize,
+        predicate: impl FnMut(&World) -> bool,
+    ) -> Result<usize, TestHarnessError>;
+
     fn drive_until(
         &mut self,
         timeout: Duration,
         predicate: impl FnMut(&World) -> bool,
     ) -> Result<usize, TestHarnessError>;
+
+    fn assert_resource<R: Resource>(&self) -> &R;
+
+    fn drain_messages<M: Message>(&mut self) -> Vec<M>;
 
     fn spawn_test_page(
         &mut self,
@@ -224,11 +241,20 @@ impl TestAppExt for App {
     fn init_test_harness(&mut self, initial_unix_millis: i64) -> Clock {
         let clock = Clock::fake(initial_unix_millis);
         self.insert_resource(clock.clone());
+        if !self.is_plugin_added::<ScheduleExecutorPlugin>() {
+            self.add_plugins(ScheduleExecutorPlugin::default());
+        }
+        if !self.is_plugin_added::<TimePlugin>() {
+            self.add_plugins(TimePlugin);
+        }
         if !self.is_plugin_added::<PrimitivesPlugin>() {
             self.add_plugins(PrimitivesPlugin);
         }
         if !self.is_plugin_added::<OperationPlugin>() {
             self.add_plugins(OperationPlugin);
+        }
+        if !self.is_plugin_added::<ShutdownPlugin>() {
+            self.add_plugins(ShutdownPlugin);
         }
         if !self.is_plugin_added::<UiIpcPlugin>() {
             self.add_plugins(UiIpcPlugin);
@@ -270,6 +296,10 @@ impl TestAppExt for App {
         }
     }
 
+    fn update_n(&mut self, frames: usize) {
+        self.tick_n(frames);
+    }
+
     fn advance(&mut self, duration: Duration) {
         if let Some(clock) = self.world().get_resource::<Clock>().cloned() {
             clock.advance(duration);
@@ -291,6 +321,14 @@ impl TestAppExt for App {
         Err(TestHarnessError::TickLimitExceeded { max_ticks })
     }
 
+    fn update_until(
+        &mut self,
+        max_frames: usize,
+        predicate: impl FnMut(&World) -> bool,
+    ) -> Result<usize, TestHarnessError> {
+        self.tick_until(max_frames, predicate)
+    }
+
     fn drive_until(
         &mut self,
         timeout: Duration,
@@ -309,6 +347,22 @@ impl TestAppExt for App {
             }
             std::thread::sleep(Duration::from_millis(1));
         }
+    }
+
+    fn assert_resource<R: Resource>(&self) -> &R {
+        self.world().get_resource::<R>().unwrap_or_else(|| {
+            panic!(
+                "expected resource `{}` to exist in test world",
+                std::any::type_name::<R>()
+            )
+        })
+    }
+
+    fn drain_messages<M: Message>(&mut self) -> Vec<M> {
+        self.world_mut()
+            .get_resource_mut::<Messages<M>>()
+            .map(|mut messages| messages.drain().collect())
+            .unwrap_or_default()
     }
 
     fn spawn_test_page(
