@@ -1,11 +1,23 @@
+use std::path::PathBuf;
+
 use crate::ServicePaths;
 
-pub struct ServiceRuntimeFiles;
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServiceRuntimeFiles {
+    socket: PathBuf,
+    pid: PathBuf,
+    identity: PathBuf,
+}
 
 impl ServiceRuntimeFiles {
     pub fn remove(paths: &ServicePaths) {
-        let _ = std::fs::remove_file(paths.socket());
-        let _ = std::fs::remove_file(paths.pid());
-        let _ = std::fs::remove_file(paths.identity());
+        let files = Self {
+            socket: paths.socket(),
+            pid: paths.pid(),
+            identity: paths.identity(),
+        };
+        let _ = std::fs::remove_file(files.socket);
+        let _ = std::fs::remove_file(files.pid);
+        let _ = std::fs::remove_file(files.identity);
     }
 }

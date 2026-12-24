@@ -310,10 +310,17 @@ impl SafeStorage {
     }
 }
 
-pub struct SafeStorageName;
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SafeStorageName(String);
 
 impl SafeStorageName {
     pub fn of(value: &str) -> String {
+        Self::from(value).0
+    }
+}
+
+impl From<&str> for SafeStorageName {
+    fn from(value: &str) -> Self {
         let digest = (value.len() > 100)
             .then(|| ring::digest::digest(&ring::digest::SHA256, value.as_bytes()));
         let (prefix, bytes): (&str, &[u8]) = match &digest {
@@ -325,7 +332,7 @@ impl SafeStorageName {
         bytes.iter().for_each(|b| {
             let _ = write!(&mut out, "{b:02x}");
         });
-        out
+        Self(out)
     }
 }
 

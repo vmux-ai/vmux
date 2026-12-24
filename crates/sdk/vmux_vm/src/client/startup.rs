@@ -9,7 +9,7 @@ use super::preparation::{Owner, Preparation};
 use super::shutdown::EngineProbe;
 use crate::engine::Phase;
 use crate::platform::{Platform, SshConfig, VmPlatform};
-use crate::storage::fs::{ProcessFs, Timeout};
+use crate::storage::fs::{ProcessFs, RegularFile, Timeout};
 use crate::storage::image::GuestImage;
 use crate::{Settings, SettingsIo, SettingsPaths};
 
@@ -37,7 +37,7 @@ impl EngineStartup {
         let _lock = locks.lock_retry()?;
         let _machine = locks.lock_named("machine.lock")?;
         let _network = locks.lock_named("network.lock")?;
-        GuestImage::prepare(&settings, preparation)?;
+        GuestImage::new(&settings).prepare(preparation)?;
         SshConfig::new(&settings).prepare(preparation)?;
         preparation.check()?;
         SettingsIo::save(&settings)?;
@@ -81,8 +81,8 @@ impl EngineStartup {
         }
         locks.wait_retired()?;
         self.prepare_for(&preparation)?;
-        let log = ProcessFs::open_regular_append(&SettingsPaths::from(&settings).log)?;
-        let helper = ProcessFs::named_helper(helper, &settings, "")?;
+        let log = RegularFile::new(SettingsPaths::from(&settings).log).open_append()?;
+        let helper = ProcessFs::new(&settings.directory).named_helper(helper, "")?;
         let mut child = Platform::spawn_engine_helper(
             &helper,
             &settings,
@@ -217,7 +217,7 @@ impl EngineLocks {
     pub(super) fn wait_retired(&self) -> io::Result<()> {
         let deadline = Timeout::after(Duration::from_secs(65));
         loop {
-            match ProcessFs::retired(&self.directory) {
+            match ProcessFs::new(&self.directory).retired() {
                 Ok(()) => return Ok(()),
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
                     if deadline.expired() {
@@ -234,6 +234,6 @@ impl EngineLocks {
     }
 
     pub(super) fn lock_named(&self, name: &str) -> io::Result<File> {
-        ProcessFs::open_lease(&self.directory, name)
+        ProcessFs::new(&self.directory).open_lease(name)
     }
 }

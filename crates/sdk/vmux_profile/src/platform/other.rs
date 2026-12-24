@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
 
 #[cfg(unix)]
-use super::unix::UnixPlatform;
+use super::unix::{UnixAccountFile, UnixFileDescriptor, UnixOpenFlags, UnixPath};
 use super::{McpCredentialPlatform, ProfilePlatform};
 use crate::ProfilePaths;
 use crate::account_credentials::AccountCredentialsError;
@@ -47,7 +47,7 @@ impl ProfilePlatform for Platform {
 
     fn apply_nofollow_nonblock(options: &mut OpenOptions) {
         #[cfg(unix)]
-        UnixPlatform::apply_nofollow_nonblock(options);
+        UnixOpenFlags::NOFOLLOW_NONBLOCK.apply(options);
         #[cfg(not(unix))]
         let _ = options;
     }
@@ -55,7 +55,7 @@ impl ProfilePlatform for Platform {
     fn create_browser_profile_link(source: &Path, destination: &Path) -> io::Result<()> {
         #[cfg(unix)]
         {
-            UnixPlatform::create_browser_profile_link(source, destination)
+            UnixPath::new(source).create_browser_profile_link(destination)
         }
         #[cfg(not(unix))]
         {
@@ -67,7 +67,7 @@ impl ProfilePlatform for Platform {
     fn restrict_directory(path: &Path) -> io::Result<()> {
         #[cfg(unix)]
         {
-            UnixPlatform::restrict_directory(path)
+            UnixPath::new(path).restrict_directory()
         }
         #[cfg(not(unix))]
         {
@@ -79,7 +79,7 @@ impl ProfilePlatform for Platform {
     fn downgrade_lock_to_shared(file: &File) -> io::Result<bool> {
         #[cfg(unix)]
         {
-            UnixPlatform::downgrade_lock_to_shared(file)
+            UnixFileDescriptor::of(file).downgrade_lock_to_shared()
         }
         #[cfg(not(unix))]
         {
@@ -101,7 +101,7 @@ impl ProfilePlatform for Platform {
     ) -> Result<Option<Vec<u8>>, AccountCredentialsError> {
         #[cfg(unix)]
         {
-            UnixPlatform::read_existing_account_envelope(context_dir, file_path)
+            UnixAccountFile::new(context_dir, file_path).read_existing_envelope()
         }
         #[cfg(not(unix))]
         {
@@ -116,7 +116,7 @@ impl ProfilePlatform for Platform {
     ) -> Result<File, AccountCredentialsError> {
         #[cfg(unix)]
         {
-            UnixPlatform::acquire_account_lock(context_dir, lock_path)
+            UnixAccountFile::new(context_dir, lock_path).acquire_lock()
         }
         #[cfg(not(unix))]
         {

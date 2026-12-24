@@ -7,8 +7,6 @@ use std::time::{Duration, Instant};
 
 use vmux_path::{AtomicFile, BoundedFile, FileLock};
 
-use crate::Settings;
-
 #[derive(Clone, Copy)]
 pub(crate) struct Timeout(Instant);
 
@@ -22,18 +20,18 @@ impl Timeout {
     }
 }
 
-pub(crate) struct ProcessFs;
+pub(crate) struct ProcessFs(PathBuf);
 
 impl ProcessFs {
-    pub(crate) fn named_helper(
-        helper: &Path,
-        settings: &Settings,
-        role: &str,
-    ) -> io::Result<PathBuf> {
-        let directory = settings.directory.join("helpers");
+    pub(crate) fn new(directory: impl Into<PathBuf>) -> Self {
+        Self(directory.into())
+    }
+
+    pub(crate) fn named_helper(&self, helper: &Path, role: &str) -> io::Result<PathBuf> {
+        let directory = self.0.join("helpers");
         std::fs::create_dir_all(&directory)?;
-        let name = settings
-            .directory
+        let name = self
+            .0
             .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or("Default");
@@ -64,12 +62,63 @@ impl ProcessFs {
         Ok(path)
     }
 
-    pub(crate) fn open_regular_append(path: &Path) -> io::Result<File> {
+    pub(crate) fn open_lease(&self, name: &str) -> io::Result<File> {
+        if !self.0.exists() {
+            return Err(io::Error::from(io::ErrorKind::NotFound));
+        }
+        let file = FileLock::open_regular(self.0.join(name))?;
+        match FileLock::try_lock_exclusive(&file) {
+            Ok(()) => Ok(file),
+            Err(TryLockError::WouldBlock) => Err(io::Error::from(io::ErrorKind::WouldBlock)),
+            Err(TryLockError::Error(error)) => Err(error),
+        }
+    }
+
+    pub(crate) fn is_lease_locked(&self, name: &str) -> bool {
+        let Ok(file) = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(self.0.join(name))
+        else {
+            return false;
+        };
+        if !file.metadata().is_ok_and(|meta| meta.file_type().is_file()) {
+            return false;
+        }
+        matches!(
+            FileLock::try_lock_shared(&file),
+            Err(TryLockError::WouldBlock)
+        )
+    }
+
+    pub(crate) fn retired(&self) -> io::Result<()> {
+        let machine = self.open_lease("machine.lock")?;
+        let network = self.open_lease("network.lock")?;
+        let _ = network.unlock();
+        let _ = machine.unlock();
+        Ok(())
+    }
+
+    pub(crate) fn reserve_loopback_port() -> io::Result<u16> {
+        Ok(std::net::TcpListener::bind("127.0.0.1:0")?
+            .local_addr()?
+            .port())
+    }
+}
+
+pub(crate) struct RegularFile(PathBuf);
+
+impl RegularFile {
+    pub(crate) fn new(path: impl Into<PathBuf>) -> Self {
+        Self(path.into())
+    }
+
+    pub(crate) fn open_append(&self) -> io::Result<File> {
         let file = OpenOptions::new()
             .create(true)
             .append(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(path)?;
+            .open(&self.0)?;
         if !file.metadata()?.file_type().is_file() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -87,11 +136,11 @@ impl ProcessFs {
         Ok(file)
     }
 
-    pub(crate) fn open_regular_optional(path: &Path) -> io::Result<Option<File>> {
+    pub(crate) fn open_optional(&self) -> io::Result<Option<File>> {
         let mut options = OpenOptions::new();
         options.read(true);
         options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-        match options.open(path) {
+        match options.open(&self.0) {
             Ok(file) => {
                 if !file.metadata()?.file_type().is_file() {
                     return Err(io::Error::new(
@@ -106,8 +155,8 @@ impl ProcessFs {
         }
     }
 
-    pub(crate) fn regular_dev_ino(path: &Path) -> io::Result<Option<(u64, u64)>> {
-        match std::fs::symlink_metadata(path) {
+    pub(crate) fn dev_ino(&self) -> io::Result<Option<(u64, u64)>> {
+        match std::fs::symlink_metadata(&self.0) {
             Ok(meta) if !meta.file_type().is_file() => Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "VM stop marker must be a regular file",
@@ -118,50 +167,7 @@ impl ProcessFs {
         }
     }
 
-    pub(crate) fn read_regular_bounded(path: &Path, max_bytes: u64) -> io::Result<Vec<u8>> {
-        BoundedFile::read_regular(path, max_bytes)
-    }
-
-    pub(crate) fn open_lease(directory: &Path, name: &str) -> io::Result<File> {
-        if !directory.exists() {
-            return Err(io::Error::from(io::ErrorKind::NotFound));
-        }
-        let file = FileLock::open_regular(directory.join(name))?;
-        match FileLock::try_lock_exclusive(&file) {
-            Ok(()) => Ok(file),
-            Err(TryLockError::WouldBlock) => Err(io::Error::from(io::ErrorKind::WouldBlock)),
-            Err(TryLockError::Error(error)) => Err(error),
-        }
-    }
-
-    pub(crate) fn is_lease_locked(directory: &Path, name: &str) -> bool {
-        let Ok(file) = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(directory.join(name))
-        else {
-            return false;
-        };
-        if !file.metadata().is_ok_and(|meta| meta.file_type().is_file()) {
-            return false;
-        }
-        matches!(
-            FileLock::try_lock_shared(&file),
-            Err(TryLockError::WouldBlock)
-        )
-    }
-
-    pub(crate) fn retired(directory: &Path) -> io::Result<()> {
-        let machine = Self::open_lease(directory, "machine.lock")?;
-        let network = Self::open_lease(directory, "network.lock")?;
-        let _ = network.unlock();
-        let _ = machine.unlock();
-        Ok(())
-    }
-
-    pub(crate) fn reserve_loopback_port() -> io::Result<u16> {
-        Ok(std::net::TcpListener::bind("127.0.0.1:0")?
-            .local_addr()?
-            .port())
+    pub(crate) fn read_bounded(&self, max_bytes: u64) -> io::Result<Vec<u8>> {
+        BoundedFile::read_regular(&self.0, max_bytes)
     }
 }

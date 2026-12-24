@@ -387,9 +387,9 @@ fn shutdown(
         if Instant::now() < window.next {
             continue;
         }
-        let settings = settings.clone();
+        let control = GuestControl::for_settings(settings);
         commands.entity(entity).insert(StopTask(
-            IoTaskPool::get().spawn(async move { GuestControl::stop(&settings) }),
+            IoTaskPool::get().spawn(async move { control.stop() }),
         ));
     }
 }

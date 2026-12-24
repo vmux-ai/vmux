@@ -52,7 +52,7 @@ impl EngineClient {
     }
 
     pub fn foreground(&self, helper: &Path) -> io::Result<()> {
-        crate::engine::Runtime::run(self.settings.clone(), helper.to_path_buf())
+        crate::engine::Runtime::new(self.settings.clone(), helper.to_path_buf()).run()
     }
 
     pub fn stop(&self) -> io::Result<()> {

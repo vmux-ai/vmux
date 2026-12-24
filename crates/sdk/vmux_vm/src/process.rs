@@ -11,15 +11,18 @@ use bevy_ecs::prelude::Component;
 use crate::storage::fs::ProcessFs;
 use crate::{Settings, SettingsPaths};
 
-pub struct Executable;
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Executable(PathBuf);
 
 impl Executable {
     pub fn find(name: &str) -> io::Result<PathBuf> {
-        vmux_path::Executable::find(name)
+        let found = vmux_path::Executable::find(name)
             .map(vmux_path::Executable::into_path)
+            .map(Self)
             .ok_or_else(|| {
                 io::Error::new(io::ErrorKind::NotFound, format!("{name} is not installed"))
-            })
+            })?;
+        Ok(found.0)
     }
 }
 
@@ -87,7 +90,7 @@ pub(crate) struct Lease(File);
 
 impl Lease {
     pub(crate) fn new(directory: &Path, name: &str) -> io::Result<Self> {
-        Ok(Self(ProcessFs::open_lease(directory, name)?))
+        Ok(Self(ProcessFs::new(directory).open_lease(name)?))
     }
 }
 
@@ -152,7 +155,7 @@ impl ParentWatch {
                 }
                 let deadline = Instant::now() + Duration::from_secs(60);
                 while Instant::now() < deadline {
-                    let _ = crate::control::GuestControl::stop(&settings);
+                    let _ = crate::control::GuestControl::for_settings(&settings).stop();
                     std::thread::sleep(Duration::from_secs(1));
                 }
                 std::process::exit(1);
@@ -180,9 +183,13 @@ mod tests {
         let source = directory.path().join("helper");
         std::fs::write(&source, b"#!/bin/sh\nprintf '%s' \"$0\"\n").unwrap();
         std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let helper = ProcessFs::named_helper(&source, &settings, " - Linux").unwrap();
+        let helper = ProcessFs::new(&settings.directory)
+            .named_helper(&source, " - Linux")
+            .unwrap();
         std::fs::write(&helper, b"obsolete helper").unwrap();
-        let helper = ProcessFs::named_helper(&source, &settings, " - Linux").unwrap();
+        let helper = ProcessFs::new(&settings.directory)
+            .named_helper(&source, " - Linux")
+            .unwrap();
         let result = Command::new(&helper).output().unwrap();
         assert!(result.status.success());
         assert_eq!(

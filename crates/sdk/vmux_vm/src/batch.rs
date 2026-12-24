@@ -36,14 +36,18 @@ impl Plugin for BatchPlugin {
     }
 }
 
-pub(crate) struct Runtime;
+pub(crate) struct Runtime(Client);
 
 impl Runtime {
-    pub(crate) fn run(client: Client, ids: &[String], owner: Option<&Owner>) -> io::Result<()> {
+    pub(crate) fn new(client: Client) -> Self {
+        Self(client)
+    }
+
+    pub(crate) fn run(self, ids: &[String], owner: Option<&Owner>) -> io::Result<()> {
         if let Some(owner) = owner {
             owner.check()?;
         }
-        let containers = client.list()?;
+        let containers = self.0.list()?;
         let mut app = App::new();
         app.add_plugins(BatchPlugin);
         let root = app
@@ -52,7 +56,7 @@ impl Runtime {
                 Name::new("Docker startup"),
                 Scope,
                 Stage::Ingest,
-                Endpoint(client),
+                Endpoint(self.0),
                 Requested(ids.to_vec()),
                 Deadline(Instant::now() + Duration::from_secs(120)),
                 Sequence::default(),

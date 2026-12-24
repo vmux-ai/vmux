@@ -9,35 +9,43 @@ use security_framework::passwords::{
 use security_framework_sys::base::errSecItemNotFound;
 use zeroize::Zeroizing;
 
-use super::unix::{DirectoryAnchor, UnixPlatform};
+use super::unix::{DirectoryAnchor, UnixAccountFile, UnixFileDescriptor, UnixOpenFlags, UnixPath};
 use super::{McpCredentialPlatform, ProfilePlatform};
 use crate::account_credentials::AccountCredentialsError;
 use crate::mcp_credentials::{McpCredentialStorageError, McpOauthCredentials};
-use crate::safe_storage::{
-    ProtectedFile, SafeStorage, SafeStorageContext, SafeStorageError, SafeStorageName,
-};
+use crate::safe_storage::{SafeStorage, SafeStorageContext, SafeStorageError, SafeStorageName};
 use crate::{Product, ProfilePaths};
 
 const ROOT_SERVICE: &str = Product::keychain_service();
 const ROOT_ACCOUNT: &str = "root";
 const ROOT_LABEL: &str = Product::keychain_label();
 
-pub(crate) struct Platform;
+struct MacosKeychain {
+    service: &'static str,
+    account: &'static str,
+    label: &'static str,
+}
 
-impl Platform {
-    fn keychain_options() -> PasswordOptions {
-        let mut options = PasswordOptions::new_generic_password(ROOT_SERVICE, ROOT_ACCOUNT);
+impl MacosKeychain {
+    const ROOT: Self = Self {
+        service: ROOT_SERVICE,
+        account: ROOT_ACCOUNT,
+        label: ROOT_LABEL,
+    };
+
+    fn options(&self) -> PasswordOptions {
+        let mut options = PasswordOptions::new_generic_password(self.service, self.account);
         options.set_access_synchronized(Some(false));
-        options.set_label(ROOT_LABEL);
+        options.set_label(self.label);
         options
     }
 
-    fn read_keychain_silent() -> Result<Option<Zeroizing<Vec<u8>>>, SafeStorageError> {
+    fn read_silent(&self) -> Result<Option<Zeroizing<Vec<u8>>>, SafeStorageError> {
         let mut search = ItemSearchOptions::new();
         let results = search
             .class(ItemClass::generic_password())
-            .service(ROOT_SERVICE)
-            .account(ROOT_ACCOUNT)
+            .service(self.service)
+            .account(self.account)
             .load_data(true)
             .skip_authenticated_items(true)
             .search();
@@ -49,13 +57,9 @@ impl Platform {
             _ => None,
         }))
     }
-
-    fn mcp_file(context: &SafeStorageContext, account: &str) -> ProtectedFile {
-        context.protected_file(
-            PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::of(account))),
-        )
-    }
 }
+
+pub(crate) struct Platform;
 
 impl ProfilePlatform for Platform {
     fn native_home() -> PathBuf {
@@ -71,19 +75,19 @@ impl ProfilePlatform for Platform {
     }
 
     fn apply_nofollow_nonblock(options: &mut OpenOptions) {
-        UnixPlatform::apply_nofollow_nonblock(options);
+        UnixOpenFlags::NOFOLLOW_NONBLOCK.apply(options);
     }
 
     fn create_browser_profile_link(source: &Path, destination: &Path) -> io::Result<()> {
-        UnixPlatform::create_browser_profile_link(source, destination)
+        UnixPath::new(source).create_browser_profile_link(destination)
     }
 
     fn restrict_directory(path: &Path) -> io::Result<()> {
-        UnixPlatform::restrict_directory(path)
+        UnixPath::new(path).restrict_directory()
     }
 
     fn downgrade_lock_to_shared(file: &File) -> io::Result<bool> {
-        UnixPlatform::downgrade_lock_to_shared(file)
+        UnixFileDescriptor::of(file).downgrade_lock_to_shared()
     }
 
     fn relocate_no_replace(source: &Path, target: &Path) -> io::Result<()> {
@@ -109,14 +113,14 @@ impl ProfilePlatform for Platform {
         context_dir: &Path,
         file_path: &Path,
     ) -> Result<Option<Vec<u8>>, AccountCredentialsError> {
-        UnixPlatform::read_existing_account_envelope(context_dir, file_path)
+        UnixAccountFile::new(context_dir, file_path).read_existing_envelope()
     }
 
     fn acquire_account_lock(
         context_dir: &Path,
         lock_path: &Path,
     ) -> Result<File, AccountCredentialsError> {
-        UnixPlatform::acquire_account_lock(context_dir, lock_path)
+        UnixAccountFile::new(context_dir, lock_path).acquire_lock()
     }
 
     fn read_safe_storage_root(
@@ -125,9 +129,9 @@ impl ProfilePlatform for Platform {
     ) -> Result<Option<Zeroizing<Vec<u8>>>, SafeStorageError> {
         context.require_desktop_process()?;
         if silent {
-            return Self::read_keychain_silent();
+            return MacosKeychain::ROOT.read_silent();
         }
-        match generic_password(Self::keychain_options()) {
+        match generic_password(MacosKeychain::ROOT.options()) {
             Ok(payload) => Ok(Some(Zeroizing::new(payload))),
             Err(error) if error.code() == errSecItemNotFound => Ok(None),
             Err(error) => Err(SafeStorageError::KeychainDenied(format!(
@@ -141,7 +145,7 @@ impl ProfilePlatform for Platform {
         payload: &[u8],
     ) -> Result<(), SafeStorageError> {
         context.require_desktop_process()?;
-        set_generic_password_options(payload, Self::keychain_options()).map_err(|error| {
+        set_generic_password_options(payload, MacosKeychain::ROOT.options()).map_err(|error| {
             SafeStorageError::KeychainDenied(format!(
                 "failed to store Vmux Safe Storage root key: {error}"
             ))
@@ -175,7 +179,9 @@ impl McpCredentialPlatform for Platform {
         _paths: &ProfilePaths,
         account: &str,
     ) -> Result<Option<McpOauthCredentials>, McpCredentialStorageError> {
-        let file = Self::mcp_file(backend, account);
+        let file = backend.protected_file(
+            PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::of(account))),
+        );
         let Some(envelope) = file.read()? else {
             return Ok(None);
         };
@@ -190,7 +196,9 @@ impl McpCredentialPlatform for Platform {
         bytes: &[u8],
     ) -> Result<(), McpCredentialStorageError> {
         McpOauthCredentials::try_from(bytes)?;
-        let file = Self::mcp_file(backend, account);
+        let file = backend.protected_file(
+            PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::of(account))),
+        );
         let envelope = SafeStorage::seal_mcp(backend, account, bytes)?;
         file.write(&envelope)
             .map_err(McpCredentialStorageError::from)
@@ -201,7 +209,10 @@ impl McpCredentialPlatform for Platform {
         _paths: &ProfilePaths,
         account: &str,
     ) -> Result<(), McpCredentialStorageError> {
-        Self::mcp_file(backend, account)
+        backend
+            .protected_file(
+                PathBuf::from("mcp").join(format!("{}.bin", SafeStorageName::of(account))),
+            )
             .remove()
             .map_err(McpCredentialStorageError::from)
     }

@@ -8,7 +8,7 @@ use super::startup::EngineLocks;
 use crate::engine::{Phase, State, StateFile};
 use crate::http::UnixHttp;
 use crate::platform::{Platform, VmPlatform};
-use crate::storage::fs::{ProcessFs, Timeout};
+use crate::storage::fs::{ProcessFs, RegularFile, Timeout};
 use crate::{Settings, SettingsPaths};
 
 pub(super) struct EngineProbe {
@@ -30,11 +30,11 @@ impl EngineProbe {
     }
 
     pub(super) fn status(&self) -> Status {
-        let running = ProcessFs::is_lease_locked(&self.settings.directory, "engine.lock");
-        let state =
-            ProcessFs::read_regular_bounded(&StateFile(&self.settings.directory).path(), 64 * 1024)
-                .ok()
-                .and_then(|bytes| serde_json::from_slice::<State>(&bytes).ok());
+        let running = ProcessFs::new(&self.settings.directory).is_lease_locked("engine.lock");
+        let state = RegularFile::new(StateFile(&self.settings.directory).path())
+            .read_bounded(64 * 1024)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<State>(&bytes).ok());
         let phase = if running {
             match state.as_ref().map(|state| state.phase) {
                 Some(Phase::Stopped | Phase::Failed) | None => Phase::Created,
@@ -165,10 +165,9 @@ impl OwnedShutdown {
             }
             Err(error) => return Err(error),
         };
-        let bytes = match ProcessFs::read_regular_bounded(
-            &StateFile(&self.settings.directory).path(),
-            64 * 1024,
-        ) {
+        let bytes = match RegularFile::new(StateFile(&self.settings.directory).path())
+            .read_bounded(64 * 1024)
+        {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
             Err(error) => return Err(error),
@@ -180,7 +179,7 @@ impl OwnedShutdown {
         if probe.status().running {
             return EngineShutdown::new(&self.settings).stop_running(deadline);
         }
-        if let Err(error) = ProcessFs::retired(&self.settings.directory) {
+        if let Err(error) = ProcessFs::new(&self.settings.directory).retired() {
             if error.kind() != io::ErrorKind::WouldBlock {
                 return Err(error);
             }

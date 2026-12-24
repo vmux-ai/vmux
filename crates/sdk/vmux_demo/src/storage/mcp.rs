@@ -9,7 +9,7 @@ use crate::Result;
 
 pub(crate) type McpWire = (Child, ChildStdin, BufReader<ChildStdout>, u64);
 
-pub(crate) struct DemoMcp;
+pub(crate) struct DemoMcp(McpWire);
 
 impl DemoMcp {
     pub(crate) fn connect(
@@ -49,7 +49,7 @@ impl DemoMcp {
             Ok((stdin, stdout))
         })();
         match init_result {
-            Ok((stdin, stdout)) => Ok((child, stdin, stdout, 2u64)),
+            Ok((stdin, stdout)) => Ok(Self((child, stdin, stdout, 2u64)).0),
             Err(error) => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -58,8 +58,9 @@ impl DemoMcp {
         }
     }
 
-    pub(crate) fn disconnect(mut wire: McpWire) {
-        let _ = wire.0.kill();
-        let _ = wire.0.wait();
+    pub(crate) fn disconnect(wire: McpWire) {
+        let mut session = Self(wire);
+        let _ = session.0.0.kill();
+        let _ = session.0.0.wait();
     }
 }

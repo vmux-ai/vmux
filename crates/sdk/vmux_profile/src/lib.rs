@@ -48,13 +48,26 @@ pub struct Profile {
     id: String,
 }
 
-pub struct SessionEnvironment;
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SessionEnvironment {
+    pub test: bool,
+    pub profile: Profile,
+    pub data_dir_override: bool,
+}
 
 impl SessionEnvironment {
+    pub fn current() -> Self {
+        Self {
+            test: Self::is_test(),
+            profile: Profile::current(),
+            data_dir_override: std::env::var_os("VMUX_DATA_DIR")
+                .is_some_and(|path| !path.is_empty()),
+        }
+    }
+
     pub fn requires_inherited_service_environment() -> bool {
-        Self::is_test()
-            || Profile::current().id() != "personal"
-            || std::env::var_os("VMUX_DATA_DIR").is_some_and(|path| !path.is_empty())
+        let current = Self::current();
+        current.test || current.profile.id() != "personal" || current.data_dir_override
     }
 
     pub fn is_test() -> bool {

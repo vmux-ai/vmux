@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::Result;
@@ -55,10 +55,11 @@ const DIFF_FILES: &[(&str, &str)] = &[
     ),
 ];
 
-pub(super) struct SeedStore;
+pub(super) struct WorkspaceSeeder(pub(super) PathBuf);
 
-impl SeedStore {
-    pub(super) fn seed_git_workspace(repo_dir: &Path) -> Result<()> {
+impl WorkspaceSeeder {
+    pub(super) fn seed_git_workspace(&self) -> Result<()> {
+        let repo_dir = &self.0;
         let _ = fs::remove_dir_all(repo_dir);
         fs::create_dir_all(repo_dir.join("src"))?;
         fs::create_dir_all(repo_dir.join("tests"))?;
@@ -97,12 +98,12 @@ impl SeedStore {
             .args(["test", "--no-run", "--quiet"])
             .current_dir(repo_dir)
             .status();
-        Self::seed_sqlite(repo_dir)?;
+        self.seed_sqlite()?;
         Ok(())
     }
 
-    fn seed_sqlite(repo_dir: &Path) -> Result<()> {
-        let data_dir = repo_dir.join("data");
+    fn seed_sqlite(&self) -> Result<()> {
+        let data_dir = self.0.join("data");
         fs::create_dir_all(&data_dir)?;
         let db_path = data_dir.join("pulse.sqlite");
         let _ = fs::remove_file(&db_path);
@@ -146,8 +147,21 @@ impl SeedStore {
         Ok(())
     }
 
-    pub(super) fn seed_extensions(data_dir: &Path, profile: &str) -> Result<()> {
-        let ext_dir = data_dir.join("test/extensions");
+    fn git(dir: &Path, args: &[&str]) -> Result<()> {
+        let out = Command::new("git").args(args).current_dir(dir).output()?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr);
+            return Err(format!("git {} failed: {}", args.join(" "), err.trim()).into());
+        }
+        Ok(())
+    }
+}
+
+pub(super) struct DataDirSeeder(pub(super) PathBuf);
+
+impl DataDirSeeder {
+    pub(super) fn seed_extensions(&self, profile: &str) -> Result<()> {
+        let ext_dir = self.0.join("test/extensions");
         let mut entries = Vec::with_capacity(crate::demo::batch::DEMO_EXTENSIONS.len());
         for &(id, name, version, enabled, permissions, host_permissions) in
             crate::demo::batch::DEMO_EXTENSIONS
@@ -204,7 +218,7 @@ impl SeedStore {
             .find(|entry| entry.id == "extensions_index")
             .map(|entry| entry.relative_path)
             .ok_or("missing extensions_index storage catalog entry")?;
-        let index_path = data_dir.join("test").join(index_rel);
+        let index_path = self.0.join("test").join(index_rel);
         let index = serde_json::json!({ "version": 3, "entries": entries });
         vmux_path::AtomicFile::write_with_mode(
             index_path,
@@ -214,14 +228,14 @@ impl SeedStore {
         Ok(())
     }
 
-    pub(super) fn seed_vault(data_dir: &Path) -> Result<()> {
-        let vault_dir = data_dir.join("test/vault");
+    pub(super) fn seed_vault(&self) -> Result<()> {
+        let vault_dir = self.0.join("test/vault");
         let _ = fs::remove_dir_all(&vault_dir);
         fs::create_dir_all(&vault_dir)?;
-        Self::git(&vault_dir, &["init", "-b", "main"])?;
-        Self::git(&vault_dir, &["config", "user.name", "Gregor"])?;
-        Self::git(&vault_dir, &["config", "user.email", "gregor@vmux.ai"])?;
-        Self::git(
+        WorkspaceSeeder::git(&vault_dir, &["init", "-b", "main"])?;
+        WorkspaceSeeder::git(&vault_dir, &["config", "user.name", "Gregor"])?;
+        WorkspaceSeeder::git(&vault_dir, &["config", "user.email", "gregor@vmux.ai"])?;
+        WorkspaceSeeder::git(
             &vault_dir,
             &[
                 "remote",
@@ -236,15 +250,22 @@ impl SeedStore {
             manifest.as_bytes(),
             0o644,
         )?;
-        Self::git(&vault_dir, &["add", "vault.ron"])?;
-        Self::git(&vault_dir, &["commit", "-m", "chore: initialize vault"])?;
+        WorkspaceSeeder::git(&vault_dir, &["add", "vault.ron"])?;
+        WorkspaceSeeder::git(&vault_dir, &["commit", "-m", "chore: initialize vault"])?;
         Ok(())
     }
+}
 
-    pub(super) fn seed_demo_agent_home(home_dir: &Path, agent_home: &Path) -> Result<()> {
-        let claude_dst = agent_home.join(".claude");
-        let codex_dst = agent_home.join(".codex");
-        let vibe_dst = agent_home.join(".vibe");
+pub(super) struct AgentHomeSeeder {
+    pub(super) home_dir: PathBuf,
+    pub(super) agent_home: PathBuf,
+}
+
+impl AgentHomeSeeder {
+    pub(super) fn seed(&self) -> Result<()> {
+        let claude_dst = self.agent_home.join(".claude");
+        let codex_dst = self.agent_home.join(".codex");
+        let vibe_dst = self.agent_home.join(".vibe");
         fs::create_dir_all(&claude_dst)?;
         fs::create_dir_all(&codex_dst)?;
         fs::create_dir_all(&vibe_dst)?;
@@ -264,11 +285,11 @@ impl SeedStore {
             english_rules,
             0o644,
         );
-        let claude_creds = home_dir.join(".claude/.credentials.json");
+        let claude_creds = self.home_dir.join(".claude/.credentials.json");
         if claude_creds.is_file() {
             let _ = fs::copy(&claude_creds, claude_dst.join(".credentials.json"));
         }
-        let claude_settings = home_dir.join(".claude/settings.json");
+        let claude_settings = self.home_dir.join(".claude/settings.json");
         if let Ok(raw) =
             vmux_path::BoundedFile::read_regular_to_string(&claude_settings, 1024 * 1024)
             && let Some(cleaned) = crate::demo::stage::DemoAgentConfig(&raw).clean_claude_settings()
@@ -279,11 +300,11 @@ impl SeedStore {
                 0o644,
             );
         }
-        let codex_auth = home_dir.join(".codex/auth.json");
+        let codex_auth = self.home_dir.join(".codex/auth.json");
         if codex_auth.is_file() {
             let _ = fs::copy(&codex_auth, codex_dst.join("auth.json"));
         }
-        let codex_cfg = home_dir.join(".codex/config.toml");
+        let codex_cfg = self.home_dir.join(".codex/config.toml");
         if let Ok(raw) = vmux_path::BoundedFile::read_regular_to_string(&codex_cfg, 1024 * 1024) {
             let _ = vmux_path::AtomicFile::write_with_mode(
                 codex_dst.join("config.toml"),
@@ -293,11 +314,11 @@ impl SeedStore {
                 0o644,
             );
         }
-        let vibe_env = home_dir.join(".vibe/.env");
+        let vibe_env = self.home_dir.join(".vibe/.env");
         if vibe_env.is_file() {
             let _ = fs::copy(&vibe_env, vibe_dst.join(".env"));
         }
-        let vibe_cfg = home_dir.join(".vibe/config.toml");
+        let vibe_cfg = self.home_dir.join(".vibe/config.toml");
         if let Ok(raw) = vmux_path::BoundedFile::read_regular_to_string(&vibe_cfg, 1024 * 1024) {
             vmux_path::AtomicFile::write_with_mode(
                 vibe_dst.join("config.toml"),
@@ -306,15 +327,6 @@ impl SeedStore {
                     .as_bytes(),
                 0o644,
             )?;
-        }
-        Ok(())
-    }
-
-    fn git(dir: &Path, args: &[&str]) -> Result<()> {
-        let out = Command::new("git").args(args).current_dir(dir).output()?;
-        if !out.status.success() {
-            let err = String::from_utf8_lossy(&out.stderr);
-            return Err(format!("git {} failed: {}", args.join(" "), err.trim()).into());
         }
         Ok(())
     }
