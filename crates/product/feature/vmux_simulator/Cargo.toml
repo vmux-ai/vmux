@@ -70,5 +70,8 @@ objc2-foundation = { workspace = true, features = [
     "NSUUID",
 ] }
 
+[dev-dependencies]
+vmux_test = { version = "=0.0.35", path = "../../../sdk/vmux_test" }
+
 [lints]
 workspace = true

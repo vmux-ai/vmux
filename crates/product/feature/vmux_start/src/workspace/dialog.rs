@@ -346,16 +346,14 @@ impl InitialDirCandidates<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vmux_test::TestTempDir;
 
     #[test]
     fn resolve_initial_dir_falls_through_non_directory_candidates() {
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("not-a-dir");
-        std::fs::write(&file, "x").unwrap();
-        let current = dir.path().join("current");
-        let home = dir.path().join("home");
-        std::fs::create_dir(&current).unwrap();
-        std::fs::create_dir(&home).unwrap();
+        let dir = TestTempDir::new("vmux-start-dialog").unwrap();
+        let file = dir.write_file("not-a-dir", "x").unwrap();
+        let current = dir.create_dir("current").unwrap();
+        let home = dir.create_dir("home").unwrap();
 
         assert_eq!(
             InitialDirCandidates {

@@ -11,6 +11,8 @@ use vmux_ecs::{JobWake, Operation, OperationState, Uuid as Id};
 use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
 };
+#[cfg(test)]
+use vmux_test::TestAppExt;
 
 use super::settlement::{Acknowledge, PendingAcknowledge, PendingSaveConflict, SaveConflict};
 use super::store::{SyncDb, SyncTx};
@@ -459,13 +461,14 @@ pub(super) fn run_seal_for_test(request: Seal) -> Result<Pending, String> {
             request,
         ))
         .id();
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        app.update();
-        if let Some(mut outcome) = app.world_mut().get_mut::<SealOutcome>(entity) {
-            return outcome.0.take().unwrap();
-        }
-        assert!(std::time::Instant::now() < deadline, "seal timed out");
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    app.drive_until(Duration::from_secs(5), |world| {
+        world.get::<SealOutcome>(entity).is_some()
+    })
+    .expect("seal timed out");
+    app.world_mut()
+        .get_mut::<SealOutcome>(entity)
+        .unwrap()
+        .0
+        .take()
+        .unwrap()
 }

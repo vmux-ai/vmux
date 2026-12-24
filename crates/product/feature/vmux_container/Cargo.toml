@@ -31,7 +31,6 @@ rkyv = { workspace = true }
 rusqlite = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-tempfile = "3"
 tracing = { version = "0.1", optional = true }
 url = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
@@ -53,5 +52,5 @@ workspace = true
 
 [dev-dependencies]
 serde_json = { workspace = true }
-tempfile = "3"
+vmux_test = { version = "=0.0.35", path = "../../../sdk/vmux_test" }
 dioxus-ssr = "=0.7.9"

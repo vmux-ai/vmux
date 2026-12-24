@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn authenticated_link_keeps_local_identity_and_requires_durable_explicit_profile_consent() {
-    let data = tempfile::tempdir().unwrap();
+    let data = TestTempDir::new("vmux-account-lifecycle").unwrap();
     let mut fixture = Fixture::at(data.path());
     let local_id = fixture.account().1;
     let profile = fixture.profile("personal");
@@ -55,28 +55,15 @@ fn authenticated_link_keeps_local_identity_and_requires_durable_explicit_profile
         root: restored.root,
         account_id: local_id,
     });
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    loop {
-        restored.app.update();
-        if !crate::BindingState::from(
-            restored
-                .app
-                .world()
-                .get::<Binding>(restored.account().0)
-                .unwrap(),
-        )
-        .linked
-            && restored
-                .app
-                .world()
-                .get::<Disconnecting>(restored.root)
-                .is_none()
-        {
-            break;
-        }
-        assert!(std::time::Instant::now() < deadline, "disconnect timed out");
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
+    let account_entity = restored.account().0;
+    let root = restored.root;
+    restored
+        .app
+        .drive_until(Duration::from_secs(5), |world| {
+            !crate::BindingState::from(world.get::<Binding>(account_entity).unwrap()).linked
+                && world.get::<Disconnecting>(root).is_none()
+        })
+        .expect("disconnect timed out");
     let entity = restored.entity("personal");
     assert!(!restored.app.world().get::<SyncEnabled>(entity).unwrap().0);
     assert_eq!(restored.profile("personal").0, profile.0);
@@ -98,7 +85,7 @@ fn authenticated_link_keeps_local_identity_and_requires_durable_explicit_profile
 
 #[test]
 fn canceled_authentication_and_stale_context_cannot_link_or_select_profiles() {
-    let data = tempfile::tempdir().unwrap();
+    let data = TestTempDir::new("vmux-account-lifecycle").unwrap();
     let mut fixture = Fixture::at(data.path());
     fixture.gateway(Uuid::from_u128(99), false);
     let profile = fixture.profile("personal").0;
@@ -188,7 +175,7 @@ fn canceled_authentication_and_stale_context_cannot_link_or_select_profiles() {
 
 #[test]
 fn a_disabled_cloud_gate_refuses_sync_enable_without_rewriting_local_preferences() {
-    let data = tempfile::tempdir().unwrap();
+    let data = TestTempDir::new("vmux-account-lifecycle").unwrap();
     let mut fixture = Fixture::at(data.path());
     let (account, _, generation) = fixture.account();
     fixture.app.world_mut().entity_mut(account).insert(Binding {
@@ -210,7 +197,7 @@ fn a_disabled_cloud_gate_refuses_sync_enable_without_rewriting_local_preferences
 #[cfg(feature = "cloud")]
 #[test]
 fn a_current_off_cancels_cloud_work_and_preserves_accepted_local_writes_after_restart() {
-    let data = tempfile::tempdir().unwrap();
+    let data = TestTempDir::new("vmux-account-lifecycle").unwrap();
     let mut fixture = Fixture::at(data.path());
     fixture.gateway(Uuid::from_u128(99), true);
     fixture.app.add_plugins((
@@ -343,7 +330,7 @@ fn a_current_off_cancels_cloud_work_and_preserves_accepted_local_writes_after_re
 
 #[test]
 fn failed_binding_and_sync_writes_preserve_committed_settings_and_allow_retry() {
-    let data = tempfile::tempdir().unwrap();
+    let data = TestTempDir::new("vmux-account-lifecycle").unwrap();
     let mut fixture = Fixture::at(data.path());
     let (account, account_id, generation) = fixture.account();
     let binding = Binding {
@@ -426,7 +413,7 @@ fn failed_binding_and_sync_writes_preserve_committed_settings_and_allow_retry() 
 
 #[test]
 fn legacy_profiles_and_offline_edits_restore_with_stable_identity_and_ownership() {
-    let data = tempfile::tempdir().unwrap();
+    let data = TestTempDir::new("vmux-account-lifecycle").unwrap();
     let directory = data.path().join("profiles/personal");
     std::fs::create_dir_all(&directory).unwrap();
     std::fs::write(directory.join("display_name"), "Original").unwrap();
@@ -458,7 +445,7 @@ fn legacy_profiles_and_offline_edits_restore_with_stable_identity_and_ownership(
 
 #[test]
 fn replay_returns_the_original_receipt_without_reverting_newer_profile_edits() {
-    let data = tempfile::tempdir().unwrap();
+    let data = TestTempDir::new("vmux-account-lifecycle").unwrap();
     let mut fixture = Fixture::at(data.path());
     let operation = Uuid::new_v4();
     let first = fixture.create(operation, "Work").result.unwrap();
@@ -475,7 +462,7 @@ fn replay_returns_the_original_receipt_without_reverting_newer_profile_edits() {
 
 #[test]
 fn concurrent_hosts_refuse_stale_writes_and_refresh_without_losing_the_draft() {
-    let data = tempfile::tempdir().unwrap();
+    let data = TestTempDir::new("vmux-account-lifecycle").unwrap();
     let mut first = Fixture::at(data.path());
     let mut second = Fixture::at(data.path());
     let profile = first.profile("personal").0;
@@ -499,7 +486,7 @@ fn concurrent_hosts_refuse_stale_writes_and_refresh_without_losing_the_draft() {
 
 #[test]
 fn failed_writes_preserve_committed_names_and_can_retry_after_a_database_lock() {
-    let data = tempfile::tempdir().unwrap();
+    let data = TestTempDir::new("vmux-account-lifecycle").unwrap();
     let mut fixture = Fixture::at(data.path());
     let before = fixture.profile("personal");
     let held = rusqlite::Connection::open(data.path().join("accounts.sqlite")).unwrap();
@@ -546,7 +533,7 @@ fn failed_writes_preserve_committed_names_and_can_retry_after_a_database_lock() 
 
 #[test]
 fn failed_capture_returns_a_result_and_allows_a_later_valid_write() {
-    let data = tempfile::tempdir().unwrap();
+    let data = TestTempDir::new("vmux-account-lifecycle").unwrap();
     let mut fixture = Fixture::at(data.path());
     let before = fixture.profile("personal");
     let entity = fixture.entity("personal");
@@ -585,7 +572,7 @@ fn failed_capture_returns_a_result_and_allows_a_later_valid_write() {
 
 #[test]
 fn exhausted_revisions_return_a_result_without_writing_a_new_name() {
-    let data = tempfile::tempdir().unwrap();
+    let data = TestTempDir::new("vmux-account-lifecycle").unwrap();
     let mut fixture = Fixture::at(data.path());
     let before = fixture.profile("personal");
     let entity = fixture.entity("personal");

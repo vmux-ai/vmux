@@ -1,15 +1,15 @@
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::task::{Poll, Wake, Waker};
+use std::task::{Poll, Waker};
 
 use super::*;
 use bevy_ecs::system::RunSystemOnce;
+use vmux_test::{TestAppExt, TestJobWake, TestTempDir};
 use vmux_vm::{Phase, Status};
 
 #[test]
 fn offline_host_restores_saved_containers_and_fresh_inventory_replaces_the_cache() {
     IoTaskPool::get_or_init(|| bevy_tasks::TaskPoolBuilder::new().num_threads(2).build());
-    let directory = tempfile::tempdir().unwrap();
+    let directory = TestTempDir::new("vmux-container-inv-offline").unwrap();
     let settings = Settings::new(directory.path(), "/fixtures/shared");
     let cache_path = Host::inventory_cache_path(&settings);
     std::fs::write(&cache_path, r#"{"version":1,"containers":[{"id":"aaaaaaaaaaaa","name":"account","image":"account:dev","state":"exited","status":"","project":"vmux-cloud","service":"account","dependencies":[],"ports":[]}]}"#).unwrap();
@@ -31,16 +31,12 @@ fn offline_host_restores_saved_containers_and_fresh_inventory_replaces_the_cache
             }),
         ))
         .id();
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while !app
-        .world()
-        .get::<Inventory>(engine)
-        .is_some_and(|inventory| inventory.ready)
-    {
-        assert!(Instant::now() < deadline);
-        app.update();
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    app.drive_until(Duration::from_secs(3), |world| {
+        world
+            .get::<Inventory>(engine)
+            .is_some_and(|inventory| inventory.ready)
+    })
+    .unwrap();
     let rows = app
         .world_mut()
         .run_system_once(move |entries: Query<EntryRow, With<Entry>>| {
@@ -67,18 +63,12 @@ fn offline_host_restores_saved_containers_and_fresh_inventory_replaces_the_cache
             task: IoTaskPool::get().spawn(async { Ok(Vec::new()) }),
         },
     ));
-    loop {
-        assert!(Instant::now() < deadline);
-        app.update();
-        let world = app.world();
-        if world.get::<SnapshotTask>(engine).is_none()
+    app.drive_until(Duration::from_secs(3), |world| {
+        world.get::<SnapshotTask>(engine).is_none()
             && world.get::<SaveTask>(engine).is_none()
             && world.get::<PendingSave>(engine).is_none()
-        {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    })
+    .unwrap();
     assert!(Host::load_inventory_cache(&settings).unwrap().is_empty());
     assert_eq!(
         app.world().get::<Inventory>(engine).unwrap().revision,
@@ -88,7 +78,7 @@ fn offline_host_restores_saved_containers_and_fresh_inventory_replaces_the_cache
 
 #[test]
 fn cache_save_ignores_only_relative_uptime_and_refuses_unknown_versions() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = TestTempDir::new("vmux-container-inv-cache").unwrap();
     let settings = Settings::new(directory.path(), "/fixtures/shared");
     let cache_path = Host::inventory_cache_path(&settings);
     let mut container = DockerContainer {
@@ -233,12 +223,10 @@ fn a_snapshot_started_before_completion_cannot_replace_current_entries() {
             ChildOf(engine),
         ))
         .id();
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while app.world().get::<SnapshotTask>(engine).is_some() {
-        assert!(Instant::now() < deadline);
-        app.update();
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    app.drive_until(Duration::from_secs(2), |world| {
+        world.get::<SnapshotTask>(engine).is_none()
+    })
+    .unwrap();
     assert!(app.world().get::<Entry>(entry).is_some());
     assert_eq!(
         app.world().get::<Inventory>(engine).unwrap().revision,
@@ -249,11 +237,10 @@ fn a_snapshot_started_before_completion_cannot_replace_current_entries() {
         origin: Origin::Daemon,
         task: IoTaskPool::get().spawn(async { Ok(Vec::new()) }),
     });
-    while app.world().get::<SnapshotTask>(engine).is_some() {
-        assert!(Instant::now() < deadline);
-        app.update();
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    app.drive_until(Duration::from_secs(2), |world| {
+        world.get::<SnapshotTask>(engine).is_none()
+    })
+    .unwrap();
     assert!(app.world().get::<Entry>(entry).is_none());
     assert_eq!(
         app.world().get::<Inventory>(engine).unwrap().revision,
@@ -263,17 +250,11 @@ fn a_snapshot_started_before_completion_cannot_replace_current_entries() {
 
 #[test]
 fn poll_registers_job_wake_on_pending_snapshot_task() {
-    struct CountWake(AtomicUsize);
-    impl Wake for CountWake {
-        fn wake(self: Arc<Self>) {
-            self.0.fetch_add(1, Ordering::SeqCst);
-        }
-    }
     IoTaskPool::get_or_init(|| bevy_tasks::TaskPoolBuilder::new().num_threads(2).build());
-    let wakes = Arc::new(CountWake(AtomicUsize::new(0)));
+    let (wake, wakes) = TestJobWake::channel(8);
     let mut app = App::new();
     app.add_plugins((vmux_ecs::time::TimePlugin, InventoryPlugin))
-        .insert_resource(JobWake(Waker::from(Arc::clone(&wakes))));
+        .insert_resource(wake);
     let gate = Arc::new(Mutex::new((false, None::<Waker>)));
     let gate_task = Arc::clone(&gate);
     let engine = app
@@ -303,7 +284,7 @@ fn poll_registers_job_wake_on_pending_snapshot_task() {
         ))
         .id();
     app.update();
-    wakes.0.store(0, Ordering::SeqCst);
+    let _ = wakes.try_iter().count();
     let waker = {
         let mut s = gate.lock().unwrap();
         s.0 = true;
@@ -312,11 +293,9 @@ fn poll_registers_job_wake_on_pending_snapshot_task() {
     if let Some(waker) = waker {
         waker.wake();
     }
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while wakes.0.load(Ordering::SeqCst) == 0 && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert!(wakes.0.load(Ordering::SeqCst) > 0);
+    wakes
+        .recv_timeout(Duration::from_secs(2))
+        .expect("pending snapshot task should fire job wake");
     app.update();
     assert!(app.world().get::<SnapshotTask>(engine).is_none());
 }

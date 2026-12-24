@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -10,6 +10,7 @@ use bevy_tasks::{IoTaskPool, TaskPool};
 use vmux_ecs::{
     Generation, Operation, OperationRetained, OperationTarget, OperationTargetRevision,
 };
+use vmux_test::{TestAppExt, TestTempDir};
 use zeroize::Zeroizing;
 
 use crate::host::connect::{
@@ -100,13 +101,13 @@ struct VaultHarness {
     app: App,
     namespace: Entity,
     storage: VaultStorage,
-    _key_dir: tempfile::TempDir,
+    _key_dir: TestTempDir,
 }
 
 impl VaultHarness {
     fn new(root: &Path, repository: PathBuf, fixture: Arc<IsolatedKeyFixture>) -> Self {
         IoTaskPool::get_or_init(TaskPool::new);
-        let key_dir = tempfile::tempdir().unwrap();
+        let key_dir = TestTempDir::new("vmux-vault-harness").unwrap();
         let storage = VaultStorage {
             root: root.to_path_buf(),
             repository: repository.clone(),
@@ -181,22 +182,20 @@ impl VaultHarness {
     }
 
     fn run_until_outcome(&mut self, op: Entity) -> Result<String, String> {
-        let deadline = Instant::now() + Duration::from_secs(15);
-        loop {
-            self.app.update();
-            if let Some(outcome) = self
-                .app
-                .world_mut()
-                .entity_mut(op)
-                .take::<VaultOperationOutcome>()
-            {
-                self.app.world_mut().despawn(op);
-                self.app.update();
-                return outcome.0.map(|output| output.message);
-            }
-            assert!(Instant::now() < deadline, "vault operation did not finish");
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        self.app
+            .drive_until(Duration::from_secs(15), |world| {
+                world.get::<VaultOperationOutcome>(op).is_some()
+            })
+            .expect("vault operation did not finish");
+        let outcome = self
+            .app
+            .world_mut()
+            .entity_mut(op)
+            .take::<VaultOperationOutcome>()
+            .unwrap();
+        self.app.world_mut().despawn(op);
+        self.app.update();
+        outcome.0.map(|output| output.message)
     }
 
     fn initialize(&mut self) -> Result<String, String> {

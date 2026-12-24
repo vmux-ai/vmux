@@ -109,24 +109,17 @@ fn poll_walks(
 mod tests {
     use std::future::Future;
     use std::pin::Pin;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
-    use std::task::{Context, Poll, Wake, Waker};
+    use std::task::{Context, Poll, Waker};
     use std::time::Duration;
+
+    use vmux_test::{TestJobWake, TestTempDir};
 
     use super::*;
     use crate::host::command_bar::completion::RootWalkResult;
     use crate::host::snapshot::{
         CommandBarProjectRoots, CommandBarWorkSnapshot, CommandBarWorkspaceSnapshot,
     };
-
-    struct CountWake(AtomicUsize);
-
-    impl Wake for CountWake {
-        fn wake(self: Arc<Self>) {
-            self.0.fetch_add(1, Ordering::SeqCst);
-        }
-    }
 
     struct Gate(Arc<Mutex<(bool, Option<Waker>)>>);
 
@@ -149,10 +142,9 @@ mod tests {
         bevy_tasks::IoTaskPool::get_or_init(|| {
             bevy_tasks::TaskPoolBuilder::new().num_threads(2).build()
         });
-        let wakes = Arc::new(CountWake(AtomicUsize::new(0)));
+        let (wake, wakes) = TestJobWake::channel(8);
         let mut app = App::new();
-        app.add_plugins(IndexPlugin)
-            .insert_resource(JobWake(Waker::from(Arc::clone(&wakes))));
+        app.add_plugins(IndexPlugin).insert_resource(wake);
         let gate = Arc::new(Mutex::new((false, None::<Waker>)));
         let gate_task = Arc::clone(&gate);
         let root = app
@@ -166,7 +158,7 @@ mod tests {
             ))
             .id();
         app.update();
-        wakes.0.store(0, Ordering::SeqCst);
+        let _ = wakes.try_iter().count();
         {
             let mut state = gate.lock().unwrap();
             state.0 = true;
@@ -174,11 +166,9 @@ mod tests {
                 waker.wake();
             }
         }
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while wakes.0.load(Ordering::SeqCst) == 0 && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        assert!(wakes.0.load(Ordering::SeqCst) > 0);
+        wakes
+            .recv_timeout(Duration::from_secs(2))
+            .expect("pending walk task should fire job wake");
         app.update();
         assert!(app.world().get::<RootWalkTask>(root).is_none());
     }
@@ -214,7 +204,7 @@ mod tests {
         bevy_tasks::IoTaskPool::get_or_init(|| {
             bevy_tasks::TaskPoolBuilder::new().num_threads(2).build()
         });
-        let dir = tempfile::tempdir().unwrap();
+        let dir = TestTempDir::new("vmux-command-index").unwrap();
         let path = dir.path().to_path_buf();
         let mut app = App::new();
         app.add_plugins(IndexPlugin);

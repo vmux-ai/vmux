@@ -10,6 +10,8 @@ use uuid::Uuid;
 use vmux_ecs::record::Record;
 use vmux_ecs::{JobWake, Operation, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
+#[cfg(test)]
+use vmux_test::TestAppExt;
 
 use super::TaskOwner;
 use super::store::{SyncDb, SyncTx};
@@ -218,18 +220,16 @@ pub(super) fn run_acknowledge_for_test(request: Acknowledge) -> Result<Checkpoin
             PendingAcknowledge,
         ))
         .id();
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        app.update();
-        if let Some(mut outcome) = app.world_mut().get_mut::<AcknowledgeOutcome>(entity) {
-            return outcome.0.take().unwrap();
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "acknowledge timed out"
-        );
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    app.drive_until(Duration::from_secs(5), |world| {
+        world.get::<AcknowledgeOutcome>(entity).is_some()
+    })
+    .expect("acknowledge timed out");
+    app.world_mut()
+        .get_mut::<AcknowledgeOutcome>(entity)
+        .unwrap()
+        .0
+        .take()
+        .unwrap()
 }
 
 #[cfg(test)]
@@ -249,16 +249,14 @@ pub(super) fn run_save_conflict_for_test(request: SaveConflict) -> Result<(), St
             PendingSaveConflict,
         ))
         .id();
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        app.update();
-        if let Some(mut outcome) = app.world_mut().get_mut::<SaveConflictOutcome>(entity) {
-            return outcome.0.take().unwrap();
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "save conflict timed out"
-        );
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    app.drive_until(Duration::from_secs(5), |world| {
+        world.get::<SaveConflictOutcome>(entity).is_some()
+    })
+    .expect("save conflict timed out");
+    app.world_mut()
+        .get_mut::<SaveConflictOutcome>(entity)
+        .unwrap()
+        .0
+        .take()
+        .unwrap()
 }

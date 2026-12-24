@@ -116,7 +116,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn apply_mutation_rejects_chained_symlink_escape() {
-        let root = tempfile::tempdir().unwrap();
+        let root = vmux_test::TestTempDir::new("vmux-vault-files").unwrap();
         let up_entry = LocalEntry {
             kind: EntryKind::Symlink,
             mode: 0o120000,

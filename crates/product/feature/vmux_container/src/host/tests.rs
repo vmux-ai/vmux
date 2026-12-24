@@ -1,10 +1,11 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::{BinEvent, UiEventPermissions};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{KeyboardOwner, PageMetadata, Revision, UiEvent, UiStateWrite};
+use vmux_test::{TestAppExt, TestCorePlugins, TestTempDir};
 use vmux_vm::{EngineClient, Phase, Settings, Status};
 
 use crate::ContainerPlugin;
@@ -13,22 +14,24 @@ use crate::event::{ContainerSettingsRequest, ContainerStartRequest, ContainerUiS
 
 use super::{ConfigurationRevision, EngineView, LastError, Logs, Observed, PageView, Source};
 
-#[test]
-fn unreadable_configuration_is_visible_and_cannot_start_or_overwrite_an_engine() {
-    let directory = tempfile::tempdir().unwrap();
-    let config = directory.path().join("settings.ron");
-    let bytes = b"invalid persisted settings";
-    std::fs::write(&config, bytes).unwrap();
+fn container_app() -> App {
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::time::TimePlugin,
-        vmux_ecs::OperationPlugin,
+        TestCorePlugins,
         vmux_job::JobsPlugin,
-        vmux_ecs::UiIpcPlugin,
         vmux_feature::RegistryPlugin,
         ContainerPlugin,
-    ))
-    .insert_resource(Source(config.clone()));
+    ));
+    app
+}
+
+#[test]
+fn unreadable_configuration_is_visible_and_cannot_start_or_overwrite_an_engine() {
+    let directory = TestTempDir::new("vc").unwrap();
+    let bytes = b"invalid persisted settings";
+    let config = directory.write_file("settings.ron", bytes).unwrap();
+    let mut app = container_app();
+    app.insert_resource(Source(config.clone()));
     app.world_mut().run_schedule(Startup);
     let page = app
         .world_mut()
@@ -97,19 +100,11 @@ fn unreadable_configuration_is_visible_and_cannot_start_or_overwrite_an_engine()
 
 #[test]
 fn typed_configuration_persists_and_projects_the_accepted_operation() {
-    let directory = tempfile::tempdir().unwrap();
-    let mut settings = Settings::new(directory.path().join("engine"), directory.path());
+    let directory = TestTempDir::new("vc").unwrap();
+    let mut settings = Settings::new(directory.join("engine"), directory.path());
     settings.cpus = 1;
     let settings = EngineClient::new(settings).configure().unwrap();
-    let mut app = App::new();
-    app.add_plugins((
-        vmux_ecs::time::TimePlugin,
-        vmux_ecs::OperationPlugin,
-        vmux_job::JobsPlugin,
-        vmux_ecs::UiIpcPlugin,
-        vmux_feature::RegistryPlugin,
-        ContainerPlugin,
-    ));
+    let mut app = container_app();
     let engine = app
         .world_mut()
         .spawn((
@@ -134,12 +129,10 @@ fn typed_configuration_persists_and_projects_the_accepted_operation() {
             memory_mib: 2048,
         },
     });
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while app.world().get::<ConfigurationRevision>(engine).unwrap().0 == 0 {
-        assert!(Instant::now() < deadline, "configuration did not complete");
-        app.world_mut().run_schedule(Update);
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    app.drive_until(Duration::from_secs(3), |world| {
+        world.get::<ConfigurationRevision>(engine).unwrap().0 != 0
+    })
+    .expect("configuration did not complete");
     let persisted = Settings::load(&settings.directory.join("settings.ron")).unwrap();
     assert_eq!(persisted.cpus, 2);
     assert_eq!(persisted.memory_mib, 2048);
@@ -164,17 +157,9 @@ fn typed_configuration_persists_and_projects_the_accepted_operation() {
 #[test]
 fn log_retry_clears_its_failure_and_preserves_other_completion_errors() {
     for interrupted in [false, true] {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = TestTempDir::new("vc").unwrap();
         let settings = Settings::new(directory.path(), directory.path());
-        let mut app = App::new();
-        app.add_plugins((
-            vmux_ecs::time::TimePlugin,
-            vmux_ecs::OperationPlugin,
-            vmux_job::JobsPlugin,
-            vmux_ecs::UiIpcPlugin,
-            vmux_feature::RegistryPlugin,
-            ContainerPlugin,
-        ));
+        let mut app = container_app();
         let engine = app
             .world_mut()
             .spawn((
@@ -259,20 +244,12 @@ fn record_frame(event: On<vmux_ecs::UiEmitEvent>, mut delivery: ResMut<Delivery>
 
 #[test]
 fn idle_projection_sleeps_but_changes_and_page_ready_deliver_current_state() {
-    let mut app = App::new();
-    app.add_plugins((
-        vmux_ecs::time::TimePlugin,
-        vmux_ecs::OperationPlugin,
-        vmux_job::JobsPlugin,
-        vmux_ecs::UiIpcPlugin,
-        vmux_feature::RegistryPlugin,
-        ContainerPlugin,
-    ))
-    .add_message::<AppExit>()
-    .init_resource::<Delivery>()
-    .add_observer(record_write)
-    .add_observer(record_frame);
-    let directory = tempfile::tempdir().unwrap();
+    let mut app = container_app();
+    app.add_message::<AppExit>()
+        .init_resource::<Delivery>()
+        .add_observer(record_write)
+        .add_observer(record_frame);
+    let directory = TestTempDir::new("vc").unwrap();
     let settings = Settings::new(directory.path(), directory.path());
     let engine = app
         .world_mut()

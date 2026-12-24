@@ -66,7 +66,7 @@ vmux_window = { version = "=0.0.35", path = "../../../sdk/vmux_window", features
 zeroize = { version = "1", optional = true }
 
 [dev-dependencies]
-tempfile = "3"
+vmux_test = { version = "=0.0.35", path = "../../../sdk/vmux_test" }
 
 [lints]
 workspace = true

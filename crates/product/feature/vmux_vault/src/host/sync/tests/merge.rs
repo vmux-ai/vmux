@@ -3,10 +3,11 @@ use std::os::unix::fs::PermissionsExt;
 
 use super::{IsolatedKeyFixture, VaultHarness};
 use crate::storage::{INDEX_FILE, MANIFEST_FILE, RonMap, VaultRepositoryPath};
+use vmux_test::TestTempDir;
 
 #[test]
 fn initialization_commits_only_encrypted_paths_and_content() {
-    let root = tempfile::tempdir().unwrap();
+    let root = TestTempDir::new("vmux-vault-merge").unwrap();
     std::fs::create_dir_all(root.path().join("knowledge")).unwrap();
     std::fs::create_dir_all(root.path().join("workspace/project")).unwrap();
     std::fs::write(root.path().join("settings.ron"), "(secret: true)\n").unwrap();
@@ -40,7 +41,7 @@ fn initialization_commits_only_encrypted_paths_and_content() {
 
 #[test]
 fn initialization_rejects_unencrypted_staging_files() {
-    let root = tempfile::tempdir().unwrap();
+    let root = TestTempDir::new("vmux-vault-merge").unwrap();
     let repo = VaultHarness::prepare_repo(root.path());
     std::fs::write(repo.join("plaintext.txt"), "secret\n").unwrap();
     let fixture = IsolatedKeyFixture::fixed(root.path().join("keys"), 11);
@@ -53,8 +54,8 @@ fn initialization_rejects_unencrypted_staging_files() {
 
 #[test]
 fn empty_remote_receives_encrypted_initial_and_followup_syncs() {
-    let root = tempfile::tempdir().unwrap();
-    let remote_dir = tempfile::tempdir().unwrap();
+    let root = TestTempDir::new("vmux-vault-merge").unwrap();
+    let remote_dir = TestTempDir::new("vmux-vault-merge").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
     std::fs::write(root.path().join("settings.ron"), "()\n").unwrap();
@@ -76,8 +77,8 @@ fn empty_remote_receives_encrypted_initial_and_followup_syncs() {
 
 #[test]
 fn stale_encrypted_commit_is_discarded_and_regenerated_from_plaintext() {
-    let root = tempfile::tempdir().unwrap();
-    let remote_dir = tempfile::tempdir().unwrap();
+    let root = TestTempDir::new("vmux-vault-merge").unwrap();
+    let remote_dir = TestTempDir::new("vmux-vault-merge").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
     let path = root.path().join("settings.ron");
@@ -105,9 +106,9 @@ fn stale_encrypted_commit_is_discarded_and_regenerated_from_plaintext() {
 
 #[test]
 fn existing_encrypted_vault_merges_non_conflicting_local_files() {
-    let seed = tempfile::tempdir().unwrap();
-    let root = tempfile::tempdir().unwrap();
-    let remote_dir = tempfile::tempdir().unwrap();
+    let seed = TestTempDir::new("vmux-vault-merge").unwrap();
+    let root = TestTempDir::new("vmux-vault-merge").unwrap();
+    let remote_dir = TestTempDir::new("vmux-vault-merge").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
     std::fs::write(seed.path().join("settings.ron"), "(remote: true)\n").unwrap();
@@ -142,9 +143,9 @@ fn existing_encrypted_vault_merges_non_conflicting_local_files() {
 
 #[test]
 fn existing_encrypted_vault_merges_structured_files_by_key() {
-    let seed = tempfile::tempdir().unwrap();
-    let root = tempfile::tempdir().unwrap();
-    let remote_dir = tempfile::tempdir().unwrap();
+    let seed = TestTempDir::new("vmux-vault-merge").unwrap();
+    let root = TestTempDir::new("vmux-vault-merge").unwrap();
+    let remote_dir = TestTempDir::new("vmux-vault-merge").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
     std::fs::write(seed.path().join("settings.ron"), "(remote: true)\n").unwrap();
@@ -181,9 +182,9 @@ fn existing_encrypted_vault_merges_structured_files_by_key() {
 
 #[test]
 fn same_structured_key_prefers_the_local_value() {
-    let first_dir = tempfile::tempdir().unwrap();
-    let second_dir = tempfile::tempdir().unwrap();
-    let remote_dir = tempfile::tempdir().unwrap();
+    let first_dir = TestTempDir::new("vmux-vault-merge").unwrap();
+    let second_dir = TestTempDir::new("vmux-vault-merge").unwrap();
+    let remote_dir = TestTempDir::new("vmux-vault-merge").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
     std::fs::write(first_dir.path().join("settings.ron"), "(value: 1)\n").unwrap();
@@ -226,9 +227,9 @@ fn same_structured_key_prefers_the_local_value() {
 
 #[test]
 fn markdown_changes_from_two_devices_merge_automatically() {
-    let first_dir = tempfile::tempdir().unwrap();
-    let second_dir = tempfile::tempdir().unwrap();
-    let remote_dir = tempfile::tempdir().unwrap();
+    let first_dir = TestTempDir::new("vmux-vault-merge").unwrap();
+    let second_dir = TestTempDir::new("vmux-vault-merge").unwrap();
+    let remote_dir = TestTempDir::new("vmux-vault-merge").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
     std::fs::create_dir_all(first_dir.path().join("knowledge")).unwrap();
@@ -275,9 +276,9 @@ fn markdown_changes_from_two_devices_merge_automatically() {
 
 #[test]
 fn toml_changes_from_two_devices_merge_by_key() {
-    let first_dir = tempfile::tempdir().unwrap();
-    let second_dir = tempfile::tempdir().unwrap();
-    let remote_dir = tempfile::tempdir().unwrap();
+    let first_dir = TestTempDir::new("vmux-vault-merge").unwrap();
+    let second_dir = TestTempDir::new("vmux-vault-merge").unwrap();
+    let remote_dir = TestTempDir::new("vmux-vault-merge").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
     std::fs::create_dir_all(first_dir.path().join("external")).unwrap();
@@ -325,9 +326,9 @@ fn toml_changes_from_two_devices_merge_by_key() {
 
 #[test]
 fn opaque_conflicts_keep_remote_and_create_one_local_copy() {
-    let first_dir = tempfile::tempdir().unwrap();
-    let second_dir = tempfile::tempdir().unwrap();
-    let remote_dir = tempfile::tempdir().unwrap();
+    let first_dir = TestTempDir::new("vmux-vault-merge").unwrap();
+    let second_dir = TestTempDir::new("vmux-vault-merge").unwrap();
+    let remote_dir = TestTempDir::new("vmux-vault-merge").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
     std::fs::create_dir_all(first_dir.path().join("knowledge")).unwrap();
@@ -375,9 +376,9 @@ fn opaque_conflicts_keep_remote_and_create_one_local_copy() {
 #[cfg(unix)]
 #[test]
 fn reconcile_advances_persisted_baseline_before_push_failure() {
-    let first_dir = tempfile::tempdir().unwrap();
-    let second_dir = tempfile::tempdir().unwrap();
-    let remote_dir = tempfile::tempdir().unwrap();
+    let first_dir = TestTempDir::new("vmux-vault-merge").unwrap();
+    let second_dir = TestTempDir::new("vmux-vault-merge").unwrap();
+    let remote_dir = TestTempDir::new("vmux-vault-merge").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
     std::fs::create_dir_all(first_dir.path().join("knowledge")).unwrap();
@@ -442,9 +443,9 @@ fn reconcile_advances_persisted_baseline_before_push_failure() {
 #[cfg(unix)]
 #[test]
 fn reconcile_advances_in_memory_baseline_across_push_retry() {
-    let first_dir = tempfile::tempdir().unwrap();
-    let second_dir = tempfile::tempdir().unwrap();
-    let remote_dir = tempfile::tempdir().unwrap();
+    let first_dir = TestTempDir::new("vmux-vault-merge").unwrap();
+    let second_dir = TestTempDir::new("vmux-vault-merge").unwrap();
+    let remote_dir = TestTempDir::new("vmux-vault-merge").unwrap();
     let remote = remote_dir.path().join("vault.git");
     VaultHarness::create_bare(&remote);
     std::fs::create_dir_all(first_dir.path().join("knowledge")).unwrap();

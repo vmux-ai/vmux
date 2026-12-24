@@ -372,7 +372,9 @@ fn created(
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+
+    use vmux_test::{TestAppExt, TestTempDir};
 
     use super::*;
 
@@ -397,28 +399,24 @@ mod tests {
         }
 
         fn settle(&mut self) -> Result<String, String> {
-            let until = Instant::now() + Duration::from_secs(5);
-            loop {
-                self.app.update();
-                if let Some(context) = self.app.world().get::<Context>(self.scope) {
-                    return Ok(context.subject.key.clone());
-                }
-                if let Some(failure) = self.app.world().get::<Failure>(self.scope) {
-                    return Err(failure.0.clone());
-                }
-                assert!(
-                    Instant::now() < until,
-                    "installation identity did not settle"
-                );
-                std::thread::sleep(Duration::from_millis(1));
+            let scope = self.scope;
+            self.app
+                .drive_until(Duration::from_secs(5), |world| {
+                    world.get::<Context>(scope).is_some() || world.get::<Failure>(scope).is_some()
+                })
+                .expect("installation identity did not settle");
+            if let Some(context) = self.app.world().get::<Context>(scope) {
+                Ok(context.subject.key.clone())
+            } else {
+                Err(self.app.world().get::<Failure>(scope).unwrap().0.clone())
             }
         }
     }
 
     #[test]
     fn first_run_and_restart_keep_the_same_durable_installation_subject() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("flags/installation-id");
+        let directory = TestTempDir::new("vmux-account-id-first").unwrap();
+        let path = directory.join("flags/installation-id");
         let first = Fixture::new(&path).settle().unwrap();
         assert!(Uuid::parse_str(&first).is_ok());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), first);
@@ -427,8 +425,8 @@ mod tests {
 
     #[test]
     fn competing_writers_adopt_the_same_subject_without_overwriting_an_identity() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("installation-id");
+        let directory = TestTempDir::new("vmux-account-id-race").unwrap();
+        let path = directory.join("installation-id");
         let mut first = Fixture::new(&path);
         let mut second = Fixture::new(&path);
         first.app.update();
@@ -440,9 +438,10 @@ mod tests {
 
     #[test]
     fn a_corrupt_identity_preserves_its_bytes_and_never_publishes_context() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("installation-id");
-        std::fs::write(&path, "corrupt previous identity").unwrap();
+        let directory = TestTempDir::new("vmux-account-id-corrupt").unwrap();
+        let path = directory
+            .write_file("installation-id", "corrupt previous identity")
+            .unwrap();
         let mut fixture = Fixture::new(&path);
         assert!(fixture.settle().unwrap_err().contains("corrupt"));
         assert!(fixture.app.world().get::<Context>(fixture.scope).is_none());

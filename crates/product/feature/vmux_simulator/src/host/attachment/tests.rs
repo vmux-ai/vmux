@@ -3,32 +3,31 @@ use bevy_tasks::TaskPoolBuilder;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
+use vmux_test::{TestAppExt, TestTempDir};
 
 struct Fixture {
     app: App,
-    directory: PathBuf,
+    directory: TestTempDir,
 }
 
 #[cfg(test)]
 impl Fixture {
     fn new(booted: &str, available: &str, block_boot: bool, boot_exit: u8) -> Self {
         IoTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(4).build());
-        let directory = std::env::temp_dir().join(format!(
-            "vmx253-simulator-attachment-{}",
-            uuid::Uuid::new_v4()
-        ));
-        fs::create_dir(&directory).unwrap();
-        fs::write(directory.join("actions"), "").unwrap();
-        fs::write(directory.join("booted.json"), booted).unwrap();
-        fs::write(directory.join("available.json"), available).unwrap();
-        fs::write(directory.join("boot-exit"), boot_exit.to_string()).unwrap();
+        let directory = TestTempDir::new("vmux-sim-attachment").unwrap();
+        directory.write_file("actions", "").unwrap();
+        directory.write_file("booted.json", booted).unwrap();
+        directory.write_file("available.json", available).unwrap();
+        directory
+            .write_file("boot-exit", boot_exit.to_string())
+            .unwrap();
         if block_boot {
-            fs::write(directory.join("block-boot"), "").unwrap();
+            directory.write_file("block-boot", "").unwrap();
         }
-        let axe = directory.join("axe");
-        fs::write(
-            &axe,
-            r#"#!/bin/sh
+        let axe = directory
+            .write_file(
+                "axe",
+                r#"#!/bin/sh
 fixture_dir=$(dirname "$0")
 printf '%s\n' "$*" >> "$fixture_dir/actions"
 if [ "$1" = "--version" ]; then
@@ -40,11 +39,13 @@ while [ -d "$fixture_dir" ] && [ ! -f "$fixture_dir/release-axe" ]; do
 done
 exit 1
 "#,
-        )
-        .unwrap();
+            )
+            .unwrap();
         fs::set_permissions(&axe, fs::Permissions::from_mode(0o700)).unwrap();
-        let xcrun = directory.join("xcrun");
-        fs::write(&xcrun, r#"#!/bin/sh
+        let xcrun = directory
+            .write_file(
+                "xcrun",
+                r#"#!/bin/sh
 fixture_dir=$(dirname "$0")
 printf '%s\n' "$*" >> "$fixture_dir/actions"
 if [ "$2" = "list" ]; then
@@ -64,7 +65,9 @@ if [ "$2" = "bootstatus" ]; then
     exit 0
 fi
 exit 1
-"#).unwrap();
+"#,
+            )
+            .unwrap();
         fs::set_permissions(&xcrun, fs::Permissions::from_mode(0o700)).unwrap();
         let mut app = App::new();
         app.insert_resource(NativePaths {
@@ -89,19 +92,10 @@ exit 1
             .id()
     }
 
-    fn wait(&mut self, mut ready: impl FnMut(&World) -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            self.app.update();
-            if ready(self.app.world()) {
-                return;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "attachment did not reach the expected observable state"
-            );
-            std::thread::sleep(Duration::from_millis(5));
-        }
+    fn wait(&mut self, ready: impl FnMut(&World) -> bool) {
+        self.app
+            .drive_until(Duration::from_secs(5), ready)
+            .expect("attachment did not reach the expected observable state");
     }
 
     fn actions(&self) -> Vec<String> {
@@ -234,18 +228,11 @@ done
             }
             std::thread::sleep(Duration::from_millis(5));
         }
-        fs::write(self.directory.join("release-pixels"), "").unwrap();
-        let poll_deadline = Instant::now() + Duration::from_secs(15);
-        while app.world().get::<Pixels>(first).is_none()
-            || app.world().get::<Pixels>(second).is_none()
-        {
-            assert!(
-                Instant::now() < poll_deadline,
-                "pixel reads did not complete"
-            );
-            app.update();
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        self.directory.write_file("release-pixels", "").unwrap();
+        app.drive_until(Duration::from_secs(15), |world| {
+            world.get::<Pixels>(first).is_some() && world.get::<Pixels>(second).is_some()
+        })
+        .expect("pixel reads did not complete");
         let results = [
             app.world().get::<Pixels>(first).unwrap().0,
             app.world().get::<Pixels>(second).unwrap().0,
@@ -283,14 +270,13 @@ impl Drop for Fixture {
         for entity in &operations {
             world.entity_mut(*entity).insert(OperationState::Canceled);
         }
-        let _ = fs::write(self.directory.join("release-boot"), "");
-        let _ = fs::write(self.directory.join("release-axe"), "");
+        let _ = self.directory.write_file("release-boot", "");
+        let _ = self.directory.write_file("release-axe", "");
         self.wait(|world| {
             operations
                 .iter()
                 .all(|entity| world.get::<Attempt>(*entity).is_none())
         });
-        fs::remove_dir_all(&self.directory).unwrap();
     }
 }
 
@@ -378,9 +364,7 @@ fn replacing_a_route_retains_accepted_io_until_drain_and_rejects_its_result() {
         .get_mut::<PageMetadata>(page)
         .unwrap()
         .url = "vmux://simulator/ios/10.0".to_owned();
-    for _ in 0..3 {
-        fixture.app.update();
-    }
+    fixture.app.update_n(3);
     assert_eq!(fixture.operation(page), old);
     assert_eq!(
         fixture.app.world().get::<OperationState>(old),

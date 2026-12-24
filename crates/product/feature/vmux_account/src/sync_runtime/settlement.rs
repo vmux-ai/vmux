@@ -393,26 +393,31 @@ fn retry_conflict(
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+    use std::time::Duration;
 
     use uuid::Uuid;
+    use vmux_test::TestAppExt;
 
     use super::*;
     use crate::sync_runtime::Outbound;
-    use vmux_ecs::time::{Clock, Deadline, TimePlugin};
+    use vmux_ecs::time::Deadline;
 
-    #[test]
-    fn failed_acknowledge_retries_after_sync_pause_deadline() {
+    fn sync_app() -> App {
         let mut app = App::new();
-        let clock = Clock::fake(0);
-        app.insert_resource(clock.clone()).add_plugins((
-            TimePlugin,
-            vmux_ecs::OperationPlugin,
+        app.init_test_harness(0);
+        app.add_plugins((
             vmux_job::JobsPlugin,
             vmux_feature::FeaturePlugin,
             crate::AccountPlugin,
             crate::local::LocalPlugin,
             crate::sync_runtime::ProfileSyncPlugin,
         ));
+        app
+    }
+
+    #[test]
+    fn failed_acknowledge_retries_after_sync_pause_deadline() {
+        let mut app = sync_app();
         let root = app.world_mut().spawn(Root).id();
         let ack = Acknowledge {
             data: PathBuf::from("/tmp/nonexistent-ack-test"),
@@ -437,46 +442,30 @@ mod tests {
                 PendingAcknowledge,
             ))
             .id();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !app.world().entity(entity).contains::<Delayed>() {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "Acknowledge job did not fail into Delayed backoff"
-            );
-            app.update();
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        app.drive_until(Duration::from_secs(5), |world| {
+            world.entity(entity).contains::<Delayed>()
+        })
+        .expect("Acknowledge job did not fail into Delayed backoff");
         assert!(app.world().entity(entity).contains::<Busy>());
         assert!(app.world().entity(entity).contains::<Acknowledge>());
         assert!(app.world().entity(entity).contains::<Delayed>());
         assert!(app.world().entity(entity).contains::<Deadline<SyncPause>>());
         assert!(!app.world().entity(entity).contains::<PendingAcknowledge>());
 
-        clock.advance(std::time::Duration::from_secs(10));
-        app.update();
+        app.advance(Duration::from_secs(10));
         assert!(app.world().entity(entity).contains::<PendingAcknowledge>());
     }
 
     #[test]
     fn discovery_pause_does_not_set_inventory_delayed_and_sync_pause_preserves_enumerated() {
-        let mut app = App::new();
-        let clock = Clock::fake(0);
-        app.insert_resource(clock.clone()).add_plugins((
-            TimePlugin,
-            vmux_ecs::OperationPlugin,
-            vmux_job::JobsPlugin,
-            vmux_feature::FeaturePlugin,
-            crate::AccountPlugin,
-            crate::local::LocalPlugin,
-            crate::sync_runtime::ProfileSyncPlugin,
-        ));
+        let mut app = sync_app();
         let connection = app.world_mut().spawn_empty().id();
         let root = app
             .world_mut()
             .spawn((
                 Root,
                 crate::sync_runtime::DiscoveryPause {
-                    duration: std::time::Duration::from_secs(5),
+                    duration: Duration::from_secs(5),
                 },
             ))
             .id();
@@ -493,13 +482,12 @@ mod tests {
         assert!(!app.world().entity(root).contains::<Delayed>());
 
         app.world_mut().entity_mut(root).insert(Pause {
-            duration: std::time::Duration::from_secs(1),
+            duration: Duration::from_secs(1),
         });
         app.update();
         assert!(app.world().entity(root).contains::<Delayed>());
 
-        clock.advance(std::time::Duration::from_secs(2));
-        app.update();
+        app.advance(Duration::from_secs(2));
         assert!(!app.world().entity(root).contains::<Delayed>());
         assert!(app.world().entity(root).contains::<Enumerated>());
         assert!(
@@ -508,8 +496,7 @@ mod tests {
                 .contains::<crate::sync_runtime::DiscoveryDelayed>()
         );
 
-        clock.advance(std::time::Duration::from_secs(4));
-        app.update();
+        app.advance(Duration::from_secs(4));
         assert!(
             !app.world()
                 .entity(root)

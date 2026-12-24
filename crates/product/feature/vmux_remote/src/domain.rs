@@ -100,9 +100,10 @@ fn publish(
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
     use vmux_feature::flag::{Configuration, Context, Source};
     use vmux_feature::{Generation, Provider, Receive, Tick};
+    use vmux_test::{TestAppExt, TestTempDir};
 
     struct Fixture {
         app: App,
@@ -118,8 +119,8 @@ mod tests {
 
     #[test]
     fn consumers_close_admission_in_the_same_frame_as_the_accepted_off() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut fixture = Fixture::new(Some(&directory.path().join("flags.json")));
+        let directory = TestTempDir::new("vmux-remote-domain").unwrap();
+        let mut fixture = Fixture::new(Some(&directory.join("flags.json")));
         fixture.wait_available();
         assert!(fixture.app.world().resource::<Observed>().0);
         fixture.receive(1, false);
@@ -176,18 +177,16 @@ mod tests {
         }
 
         fn wait_available(&mut self) {
-            let until = Instant::now() + Duration::from_secs(5);
-            loop {
-                self.app.update();
-                if self.decision().is_some_and(|decision| decision.value) {
-                    return;
-                }
-                assert!(
-                    Instant::now() < until,
-                    "Live never became available after readable retention restore"
-                );
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            self.app
+                .drive_until(Duration::from_secs(5), |world| {
+                    world.iter_entities().any(|entity| {
+                        entity.contains::<Live>()
+                            && entity
+                                .get::<Decision<bool>>()
+                                .is_some_and(|decision| decision.value)
+                    })
+                })
+                .expect("Live never became available after readable retention restore");
         }
 
         fn receive(&mut self, revision: u64, enabled: bool) {
@@ -224,9 +223,9 @@ mod tests {
 
     #[test]
     fn independent_process_worlds_use_their_own_release_decision() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut desktop = Fixture::new(Some(&directory.path().join("desktop.json")));
-        let mut daemon = Fixture::new(Some(&directory.path().join("daemon.json")));
+        let directory = TestTempDir::new("vmux-remote-worlds").unwrap();
+        let mut desktop = Fixture::new(Some(&directory.join("desktop.json")));
+        let mut daemon = Fixture::new(Some(&directory.join("daemon.json")));
         desktop.wait_available();
         daemon.wait_available();
         desktop.receive(1, false);
@@ -239,45 +238,37 @@ mod tests {
 
     #[test]
     fn retained_off_survives_restart_expiry_and_a_requested_enable_override() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("daemon.json");
+        let directory = TestTempDir::new("vmux-remote-retained").unwrap();
+        let path = directory.join("daemon.json");
         {
             let mut fixture = Fixture::new(Some(&path));
             fixture.wait_available();
             fixture.receive(1, false);
-            let until = Instant::now() + Duration::from_secs(5);
-            loop {
-                fixture.app.update();
-                if fixture
-                    .app
-                    .world_mut()
-                    .resource_mut::<Messages<vmux_feature::cache::RetentionAccepted>>()
-                    .drain()
-                    .any(|receipt| receipt.revision == 1)
-                {
-                    break;
-                }
-                assert!(
-                    Instant::now() < until,
-                    "retained off was not durably acknowledged"
-                );
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            fixture
+                .app
+                .drive_until(Duration::from_secs(5), |world| {
+                    let messages =
+                        world.resource::<Messages<vmux_feature::cache::RetentionAccepted>>();
+                    messages
+                        .get_cursor()
+                        .read(messages)
+                        .any(|receipt| receipt.revision == 1)
+                })
+                .expect("retained off was not durably acknowledged");
         }
         let mut restored = Fixture::new(Some(&path));
         restored.app.world_mut().write_message(Tick(1200));
-        let until = Instant::now() + Duration::from_secs(5);
-        loop {
-            restored.app.update();
-            if restored
-                .decision()
-                .is_some_and(|decision| decision.details.retained_revision == Some(1))
-            {
-                break;
-            }
-            assert!(Instant::now() < until, "retained off was not restored");
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        restored
+            .app
+            .drive_until(Duration::from_secs(5), |world| {
+                world.iter_entities().any(|entity| {
+                    entity.contains::<Live>()
+                        && entity
+                            .get::<Decision<bool>>()
+                            .is_some_and(|decision| decision.details.retained_revision == Some(1))
+                })
+            })
+            .expect("retained off was not restored");
         let live = restored
             .app
             .world_mut()
@@ -298,8 +289,8 @@ mod tests {
 
     #[test]
     fn inspection_of_another_environment_does_not_redirect_live() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut fixture = Fixture::new(Some(&directory.path().join("flags.json")));
+        let directory = TestTempDir::new("vmux-remote-env").unwrap();
+        let mut fixture = Fixture::new(Some(&directory.join("flags.json")));
         fixture.wait_available();
         let other = fixture
             .app
