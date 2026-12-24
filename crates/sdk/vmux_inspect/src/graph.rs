@@ -137,7 +137,7 @@ impl Command for GraphProbe {
             return;
         }
 
-        let runtimes = ReadRuntimes.apply(world).unwrap();
+        let Ok(runtimes) = ReadRuntimes.apply(world);
         for req in runtime_reqs {
             world.write_message(InspectRuntimesResponse {
                 correlation_id: req.correlation_id,
@@ -146,11 +146,10 @@ impl Command for GraphProbe {
         }
 
         if !graph_reqs.is_empty() || !dirty_subs.is_empty() {
-            let graph = ReadGraph {
+            let Ok(graph) = ReadGraph {
                 runtimes: runtimes.clone(),
             }
-            .apply(world)
-            .unwrap();
+            .apply(world);
             for req in graph_reqs {
                 world.write_message(InspectGraphResponse {
                     correlation_id: req.correlation_id,
@@ -191,8 +190,8 @@ impl Command for ReadGraph {
             .first()
             .map(|row| row.id.clone())
             .unwrap_or_else(|| format!("desktop-{}", std::process::id()));
-        let profile = FindProfile.apply(world).unwrap();
-        let manifests = CollectManifests.apply(world).unwrap();
+        let Ok(profile) = FindProfile.apply(world);
+        let Ok(manifests) = CollectManifests.apply(world);
         let catalog = world
             .get_resource::<PluginGraphCatalog>()
             .map(|catalog| catalog.entries.clone())

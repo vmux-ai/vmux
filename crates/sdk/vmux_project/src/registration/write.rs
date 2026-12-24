@@ -83,14 +83,22 @@ fn write(
                 ArchiveProjectRequest,
             )>();
             let validated = if let Some(save) = save {
-                registrations.validate_save(owner, &root.0, save)
+                registrations
+                    .validate_save(owner, &root.0, save)
+                    .map(|(target, revision)| (target, Some((save, revision))))
             } else if let Some(remove) = remove {
-                registrations.validate_entity(owner, &root.0, &remove.url)
+                registrations
+                    .validate_entity(owner, &root.0, &remove.url)
+                    .map(|target| (target, None))
+            } else if let Some(archive) = archive {
+                registrations
+                    .validate_entity(owner, &root.0, &archive.url)
+                    .map(|target| (target, None))
             } else {
-                registrations.validate_entity(owner, &root.0, &archive.unwrap().url)
+                continue;
             };
-            let target = match validated {
-                Ok(target) => target,
+            let (target, save) = match validated {
+                Ok(validated) => validated,
                 Err(error) => {
                     commands.trigger(OperationCompleted {
                         entity: requester,
@@ -119,7 +127,7 @@ fn write(
                     ChildOf(owner),
                 ))
                 .id();
-            let lease = registrations.spawn_write_proposal(
+            let Some(lease) = registrations.spawn_write_proposal(
                 owner,
                 &root.0,
                 requester,
@@ -130,7 +138,10 @@ fn write(
                 remove,
                 archive,
                 &mut commands,
-            );
+            ) else {
+                commands.entity(accepted).despawn();
+                continue;
+            };
             commands.entity(requester).insert(Accepted {
                 operation: accepted,
                 owner,

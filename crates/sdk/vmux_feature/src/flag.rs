@@ -138,12 +138,14 @@ impl TryFrom<(ValueType, &str)> for Value {
         let result = match (value_type, value) {
             (ValueType::Boolean, serde_json::Value::Bool(value)) => Self::Boolean(value),
             (ValueType::String, serde_json::Value::String(value)) => Self::String(value),
-            (ValueType::Integer, serde_json::Value::Number(value)) if value.is_i64() => {
-                Self::Integer(value.as_i64().unwrap())
-            }
-            (ValueType::Float, serde_json::Value::Number(value)) if value.as_f64().is_some() => {
-                Self::Float(value.as_f64().unwrap())
-            }
+            (ValueType::Integer, serde_json::Value::Number(value)) => match value.as_i64() {
+                Some(integer) => Self::Integer(integer),
+                None => return Err("flag value does not match its declared type".into()),
+            },
+            (ValueType::Float, serde_json::Value::Number(value)) => match value.as_f64() {
+                Some(float) => Self::Float(float),
+                None => return Err("flag value does not match its declared type".into()),
+            },
             (ValueType::Json, value) => Self::Json(value),
             _ => return Err("flag value does not match its declared type".into()),
         };

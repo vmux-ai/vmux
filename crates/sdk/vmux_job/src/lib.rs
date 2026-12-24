@@ -356,18 +356,20 @@ fn collect<J: Job>(
     mut commands: Commands,
 ) {
     for (native, mut running, captured, target) in &mut running {
-        let accepted = match target {
-            Some(target) => match requests.get(target.entity()) {
-                Ok((state, ticket, parent)) => {
-                    matches!(state, OperationState::Pending | OperationState::Running)
+        let accepted_owner = target.and_then(|target| {
+            let owner = target.entity();
+            match requests.get(owner) {
+                Ok((state, ticket, parent))
+                    if matches!(state, OperationState::Pending | OperationState::Running)
                         && ticket.task == native
-                        && parent.map(ChildOf::parent) == captured.owner
+                        && parent.map(ChildOf::parent) == captured.owner =>
+                {
+                    Some(owner)
                 }
-                Err(_) => false,
-            },
-            None => false,
-        };
-        if !accepted || running.canceled {
+                _ => None,
+            }
+        });
+        let Some(owner) = accepted_owner.filter(|_| !running.canceled) else {
             if !running.canceled {
                 running.task.cancel();
                 running.canceled = true;
@@ -376,14 +378,13 @@ fn collect<J: Job>(
                 commands.entity(native).try_despawn();
             }
             continue;
-        }
+        };
         if !running.task.is_finished() {
             continue;
         }
         let Some(result) = running.task.poll() else {
             continue;
         };
-        let owner = target.unwrap().entity();
         let result = result.map_err(|panic| WorkerPanic(panic).message());
         commands
             .entity(owner)

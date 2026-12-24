@@ -155,7 +155,12 @@ pub(crate) fn derive_patch(input: &DeriveInput, api_crate: &str) -> syn::Result<
     let (impl_generics, type_generics, where_clause) = generics.split_for_impl();
     let mut implementations = Vec::new();
     for field in &fields.named {
-        let field_name = field.ident.as_ref().unwrap();
+        let Some(field_name) = field.ident.as_ref() else {
+            return Err(syn::Error::new_spanned(
+                field,
+                "UiStatePatch fields must be named",
+            ));
+        };
         let stored = option_inner(&field.ty).ok_or_else(|| {
             syn::Error::new_spanned(&field.ty, "UiStatePatch fields require type Option<T>")
         })?;

@@ -122,7 +122,7 @@ fn restore(
     });
     let operation = commands
         .spawn((
-            Pending::write(page, &context),
+            Pending::write(page, provider, &context),
             request.clone(),
             JobRequest(client::Rollback {
                 endpoint: captured,

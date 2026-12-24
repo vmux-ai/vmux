@@ -94,7 +94,9 @@ impl Features<'_, '_> {
                 }
             }
             if before == ready.len() {
-                let id = ids.iter().find(|id| !ready.contains(**id)).unwrap();
+                let Some(id) = ids.iter().find(|id| !ready.contains(**id)) else {
+                    break;
+                };
                 return Err(format!("cyclic feature dependencies include {id}"));
             }
         }

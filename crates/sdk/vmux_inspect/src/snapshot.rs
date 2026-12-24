@@ -144,12 +144,11 @@ fn apply(world: &mut World) {
     for req in captures {
         let raw = RawUuid::new_v4().simple().to_string();
         let id = format!("snap-{}", raw.get(..8).unwrap_or(&raw));
-        let data = CaptureSnapshotCommand {
+        let Ok(data) = CaptureSnapshotCommand {
             id: id.clone(),
             redaction: redaction.clone(),
         }
-        .apply(world)
-        .unwrap();
+        .apply(world);
         let result = CommitSnapshotCommand {
             id,
             label: req.label,
@@ -162,7 +161,7 @@ fn apply(world: &mut World) {
         });
     }
     for req in deletes {
-        let deleted = DeleteSnapshotCommand(req.id.clone()).apply(world).unwrap();
+        let Ok(deleted) = DeleteSnapshotCommand(req.id.clone()).apply(world);
         world.write_message(InspectSnapshotDeleted {
             correlation_id: req.correlation_id,
             id: req.id,
@@ -181,7 +180,7 @@ fn apply(world: &mut World) {
         });
     }
     for req in lists {
-        let snapshots = ListSnapshotsCommand.apply(world).unwrap();
+        let Ok(snapshots) = ListSnapshotsCommand.apply(world);
         world.write_message(InspectSnapshotsListed {
             correlation_id: req.correlation_id,
             snapshots,
@@ -202,26 +201,20 @@ fn prepare_diffs(world: &mut World) {
         .cloned()
         .unwrap_or_default();
     for req in diffs {
-        let result = match FindSnapshotPayloadCommand(req.before_id.clone())
-            .apply(world)
-            .unwrap()
-        {
+        let Ok(before) = FindSnapshotPayloadCommand(req.before_id.clone()).apply(world);
+        let result = match before {
             None => Err(format!("snapshot not found: {}", req.before_id)),
             Some(before) => {
                 let after = if req.live {
-                    Ok(Arc::new(
-                        CaptureSnapshotCommand {
-                            id: "live".to_string(),
-                            redaction: redaction.clone(),
-                        }
-                        .apply(world)
-                        .unwrap(),
-                    ))
+                    let Ok(snapshot) = CaptureSnapshotCommand {
+                        id: "live".to_string(),
+                        redaction: redaction.clone(),
+                    }
+                    .apply(world);
+                    Ok(Arc::new(snapshot))
                 } else if let Some(ref after_id) = req.after_id {
-                    FindSnapshotPayloadCommand(after_id.clone())
-                        .apply(world)
-                        .unwrap()
-                        .ok_or_else(|| format!("snapshot not found: {after_id}"))
+                    let Ok(snapshot) = FindSnapshotPayloadCommand(after_id.clone()).apply(world);
+                    snapshot.ok_or_else(|| format!("snapshot not found: {after_id}"))
                 } else {
                     Err("select a target snapshot or live world to diff".to_string())
                 };
@@ -250,7 +243,7 @@ fn finish(world: &mut World) {
     if dirty_subs.is_empty() {
         return;
     }
-    let snapshots = ListSnapshotsCommand.apply(world).unwrap();
+    let Ok(snapshots) = ListSnapshotsCommand.apply(world);
     for entity in dirty_subs {
         if let Some(mut proj) = world.get_mut::<InspectProjection>(entity) {
             proj.snapshots = snapshots.clone();

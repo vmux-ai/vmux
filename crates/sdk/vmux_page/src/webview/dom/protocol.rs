@@ -181,15 +181,13 @@ impl FramePoll {
         let Some(sequence) = self.acknowledged else {
             return false;
         };
-        let revision = {
-            let mut delivered = dom.delivered_frame.borrow_mut();
-            if delivered
-                .as_ref()
-                .is_none_or(|frame| frame.sequence != sequence)
-            {
-                return false;
-            }
-            delivered.take().unwrap().revision
+        let Some(revision) = ({
+            dom.delivered_frame
+                .borrow_mut()
+                .take_if(|frame| frame.sequence == sequence)
+                .map(|frame| frame.revision)
+        }) else {
+            return false;
         };
         dom.page_flushed();
         dom.lifecycle

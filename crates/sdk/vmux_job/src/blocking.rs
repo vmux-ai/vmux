@@ -242,23 +242,23 @@ impl CapacityWake {
         &self,
         sender: &mpsc::SyncSender<Work>,
         work: Work,
-        mut wake: Option<Waker>,
+        wake: Option<Waker>,
     ) -> Result<(), SpawnError> {
         let result = {
             let mut waiters = self.waiters.lock().map_err(|_| SpawnError::Unavailable)?;
             let result = sender.try_send(work);
             if matches!(&result, Err(mpsc::TrySendError::Full(_)))
-                && let Some(waker) = &wake
+                && let Some(waker) = wake
             {
                 let mut registered = false;
                 for current in &*waiters {
-                    if current.will_wake(waker) {
+                    if current.will_wake(&waker) {
                         registered = true;
                         break;
                     }
                 }
                 if !registered {
-                    waiters.push(wake.take().unwrap());
+                    waiters.push(waker);
                 }
             }
             result

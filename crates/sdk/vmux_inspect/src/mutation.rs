@@ -367,7 +367,7 @@ impl Command for ApplyReflectedMutation {
                 }
             }
         };
-        Ok(RecordMutationCommand {
+        let Ok(record) = RecordMutationCommand {
             entity: req.entity,
             type_id,
             component_name: full_name,
@@ -378,8 +378,8 @@ impl Command for ApplyReflectedMutation {
             snapshot_id,
             previous_reflect_json,
         }
-        .apply(world)
-        .unwrap())
+        .apply(world);
+        Ok(record)
     }
 }
 
@@ -407,14 +407,14 @@ impl Command for RollbackMutationCommand {
             ));
             return Err(error);
         }
-        let rollback_entity = {
+        let rollback_entry = {
             let mut query = world.query::<(Entity, &MutationRollbackEntry)>();
             query
                 .iter(world)
                 .find(|(_, entry)| entry.record.mutation_id == req.mutation_id)
-                .map(|(entity, _)| entity)
+                .map(|(entity, entry)| (entity, entry.clone()))
         };
-        let Some(entry_entity) = rollback_entity else {
+        let Some((entry_entity, entry)) = rollback_entry else {
             let error = format!("mutation not found: {}", req.mutation_id);
             world.write_message(MutationAudit::message(
                 "InspectRollbackMutationRequest",
@@ -424,10 +424,6 @@ impl Command for RollbackMutationCommand {
             ));
             return Err(error);
         };
-        let entry = world
-            .get::<MutationRollbackEntry>(entry_entity)
-            .unwrap()
-            .clone();
         if entry.record.rolled_back {
             let error = format!("mutation {} was already rolled back", req.mutation_id);
             world.write_message(MutationAudit::message(

@@ -127,16 +127,16 @@ fn save(
     if revision.0 != trigger.event().payload.expected_revision {
         return;
     }
-    let Some(endpoint) = context
-        .endpoint
-        .and_then(|entity| endpoints.get(entity).ok())
-    else {
+    let Some(endpoint_entity) = context.endpoint else {
+        return;
+    };
+    let Ok(endpoint) = endpoints.get(endpoint_entity) else {
         return;
     };
     if *context != *endpoint {
         return;
     }
-    let captured = match access.capture(context.endpoint.unwrap(), endpoint) {
+    let captured = match access.capture(endpoint_entity, endpoint) {
         Ok(captured) => captured,
         Err(error) => {
             context.error = error;
@@ -161,7 +161,7 @@ fn save(
     };
     let operation = commands
         .spawn((
-            Pending::write(page, &context),
+            Pending::write(page, endpoint_entity, &context),
             JobRequest(client::Save {
                 endpoint: captured,
                 request: request.clone(),
@@ -208,16 +208,16 @@ fn review(
     {
         return;
     }
-    let Some(endpoint) = context
-        .endpoint
-        .and_then(|entity| endpoints.get(entity).ok())
-    else {
+    let Some(endpoint_entity) = context.endpoint else {
+        return;
+    };
+    let Ok(endpoint) = endpoints.get(endpoint_entity) else {
         return;
     };
     if *context != *endpoint {
         return;
     }
-    let captured = match access.capture(context.endpoint.unwrap(), endpoint) {
+    let captured = match access.capture(endpoint_entity, endpoint) {
         Ok(captured) => captured,
         Err(error) => {
             context.error = error;
@@ -232,7 +232,7 @@ fn review(
     };
     let operation = commands
         .spawn((
-            Pending::write(page, &context),
+            Pending::write(page, endpoint_entity, &context),
             JobRequest(client::Review {
                 endpoint: captured,
                 request: request.clone(),
@@ -280,16 +280,16 @@ fn publish(
     {
         return;
     }
-    let Some(endpoint) = context
-        .endpoint
-        .and_then(|entity| endpoints.get(entity).ok())
-    else {
+    let Some(endpoint_entity) = context.endpoint else {
+        return;
+    };
+    let Ok(endpoint) = endpoints.get(endpoint_entity) else {
         return;
     };
     if *context != *endpoint {
         return;
     }
-    let captured = match access.capture(context.endpoint.unwrap(), endpoint) {
+    let captured = match access.capture(endpoint_entity, endpoint) {
         Ok(captured) => captured,
         Err(error) => {
             context.error = error;
@@ -320,7 +320,7 @@ fn publish(
         .insert(PublicationAttempt(publication.clone()));
     let operation = commands
         .spawn((
-            Pending::write(page, &context),
+            Pending::write(page, endpoint_entity, &context),
             JobRequest(client::Publish {
                 endpoint: captured,
                 request: publication.clone(),
@@ -368,16 +368,16 @@ fn discard(
         commands.entity(entity).despawn();
         return;
     }
-    let Some(endpoint) = context
-        .endpoint
-        .and_then(|entity| endpoints.get(entity).ok())
-    else {
+    let Some(endpoint_entity) = context.endpoint else {
+        return;
+    };
+    let Ok(endpoint) = endpoints.get(endpoint_entity) else {
         return;
     };
     if *context != *endpoint {
         return;
     }
-    let captured = match access.capture(context.endpoint.unwrap(), endpoint) {
+    let captured = match access.capture(endpoint_entity, endpoint) {
         Ok(captured) => captured,
         Err(error) => {
             context.error = error;
@@ -391,7 +391,7 @@ fn discard(
     };
     let operation = commands
         .spawn((
-            Pending::write(page, &context),
+            Pending::write(page, endpoint_entity, &context),
             JobRequest(client::Discard {
                 endpoint: captured,
                 request: request.clone(),
