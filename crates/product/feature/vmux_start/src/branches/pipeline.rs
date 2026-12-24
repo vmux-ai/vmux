@@ -5,11 +5,11 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::command_bar::{CommandBarUiState, StartProjectBranches};
 use vmux_api::space::ProjectBranch;
-use vmux_ecs::{IoTask, OperationRetained, OperationState, TaskError};
+use vmux_ecs::{IoTask, OperationRetained, OperationState, PageMetadata, TaskError};
 
 use super::BranchPhase;
 use super::bridge::{
-    BranchRead, BranchRef, BranchRequest, BranchSubscriber, CurrentRequestCheck, CurrentRequests,
+    BranchRead, BranchRef, BranchRequest, BranchSubscriber, CurrentRequest, CurrentRequestCheck,
     Discovered, DiscoveryOutput, LookupFailure, Observation, ReadRetired, RefsComplete, RefsOutput,
     Registration, RegistrationsComplete, RegistrationsOutput, RequestRefused, RequestRetired,
 };
@@ -188,7 +188,7 @@ fn publish(
         ),
         Without<RequestRetired>,
     >,
-    current: CurrentRequests,
+    current: Query<(&CurrentRequest, Option<&PageMetadata>)>,
     refs: Query<(&Observation, &Name, &vmux_ecs::Order), With<BranchRef>>,
     registrations: Query<(&Observation, &Registration, &vmux_ecs::Order)>,
     mut commands: Commands,

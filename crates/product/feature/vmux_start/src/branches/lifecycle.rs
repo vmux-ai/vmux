@@ -14,9 +14,8 @@ use vmux_git::{GitRuntime, RepositorySource};
 use super::BranchPhase;
 use super::bridge::{
     BranchRead, BranchRequest, BranchSubscriber, CancelWork, CurrentRequest, CurrentRequestCheck,
-    CurrentRequests, Discovered, DiscoveryOutput, GitBridge, LookupFailure, Observation,
-    ReadRetired, RefsComplete, RefsOutput, RegistrationsComplete, RegistrationsOutput,
-    RequestRefused, RequestRetired,
+    Discovered, DiscoveryOutput, GitBridge, LookupFailure, Observation, ReadRetired, RefsComplete,
+    RefsOutput, RegistrationsComplete, RegistrationsOutput, RequestRefused, RequestRetired,
 };
 
 pub(super) struct BranchLifecyclePlugin;
@@ -89,7 +88,7 @@ fn cancel_retired(trigger: On<Add<ReadRetired>>, work: Query<&CancelWork>) {
 
 fn retire(
     requests: Query<(Entity, &BranchRequest), Without<RequestRetired>>,
-    current: CurrentRequests,
+    current: Query<(&CurrentRequest, Option<&PageMetadata>)>,
     reads: Query<(Entity, &BranchRead, Option<&Discovered>), Without<ReadRetired>>,
     subscribers: Query<(&BranchSubscriber, Has<RequestRetired>, Has<RequestRefused>)>,
     mut commands: Commands,

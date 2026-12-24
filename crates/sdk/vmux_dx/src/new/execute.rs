@@ -22,32 +22,16 @@ impl Plugin for ExecutePlugin {
     }
 }
 
-type PendingDirPrep<'w, 's> = Query<
-    'w,
-    's,
-    Entity,
-    (
-        With<ScaffoldRequest>,
-        With<ScaffoldPlanned>,
-        Without<ScaffoldDirsReady>,
-        Without<CliResult>,
-    ),
->;
-
-type PendingWrites<'w, 's> = Query<
-    'w,
-    's,
-    Entity,
-    (
-        With<ScaffoldRequest>,
-        With<ScaffoldDirsReady>,
-        Without<ScaffoldWritten>,
-        Without<CliResult>,
-    ),
->;
-
 fn prepare_dirs(
-    requests: PendingDirPrep<'_, '_>,
+    requests: Query<
+        Entity,
+        (
+            With<ScaffoldRequest>,
+            With<ScaffoldPlanned>,
+            Without<ScaffoldDirsReady>,
+            Without<CliResult>,
+        ),
+    >,
     targets: Query<(&ChildOf, &TargetDir, &GeneratedFiles), With<ScaffoldTarget>>,
     mut commands: Commands,
 ) {
@@ -90,7 +74,15 @@ fn prepare_dirs(
 }
 
 fn write_files(
-    requests: PendingWrites<'_, '_>,
+    requests: Query<
+        Entity,
+        (
+            With<ScaffoldRequest>,
+            With<ScaffoldDirsReady>,
+            Without<ScaffoldWritten>,
+            Without<CliResult>,
+        ),
+    >,
     targets: Query<(&ChildOf, &TargetDir, &GeneratedFiles), With<ScaffoldTarget>>,
     mut commands: Commands,
 ) {

@@ -244,14 +244,9 @@ impl Plugin for PlanPlugin {
     }
 }
 
-type PendingPlans<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static ScaffoldRequest),
-    (Without<ScaffoldPlanned>, Without<CliResult>),
->;
+type PlanFilter = (Without<ScaffoldPlanned>, Without<CliResult>);
 
-fn plan_app(requests: PendingPlans<'_, '_>, mut commands: Commands) {
+fn plan_app(requests: Query<(Entity, &ScaffoldRequest), PlanFilter>, mut commands: Commands) {
     for (entity, request) in &requests {
         if request.kind != TargetKind::App {
             continue;
@@ -336,7 +331,7 @@ fn plan_app(requests: PendingPlans<'_, '_>, mut commands: Commands) {
     }
 }
 
-fn plan_crate(requests: PendingPlans<'_, '_>, mut commands: Commands) {
+fn plan_crate(requests: Query<(Entity, &ScaffoldRequest), PlanFilter>, mut commands: Commands) {
     for (entity, request) in &requests {
         let (member_prefix, license, feature_path, categories, features_section, kind_label) =
             match request.kind {
@@ -427,7 +422,7 @@ fn plan_crate(requests: PendingPlans<'_, '_>, mut commands: Commands) {
     }
 }
 
-fn plan_module(requests: PendingPlans<'_, '_>, mut commands: Commands) {
+fn plan_module(requests: Query<(Entity, &ScaffoldRequest), PlanFilter>, mut commands: Commands) {
     for (entity, request) in &requests {
         if request.kind != TargetKind::Plugin {
             continue;

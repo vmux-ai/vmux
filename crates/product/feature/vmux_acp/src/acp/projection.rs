@@ -109,16 +109,11 @@ pub(super) struct RecordUserMessage {
     pub(super) attachments: Vec<AgentAttachment>,
 }
 
-pub(crate) type AcpTranscriptQuery<'w, 's> = Query<
-    'w,
-    's,
-    (&'static ChildOf, &'static Order, &'static AcpMessage),
-    With<AcpTranscriptEntry>,
->;
+pub(crate) struct AcpTranscripts<'a, 'w, 's, 'c, 'o, 'm>(
+    pub(crate) &'a Query<'w, 's, (&'c ChildOf, &'o Order, &'m AcpMessage), With<AcpTranscriptEntry>>,
+);
 
-pub(crate) struct AcpTranscripts<'a, 'w, 's>(pub(crate) &'a AcpTranscriptQuery<'w, 's>);
-
-impl AcpTranscripts<'_, '_, '_> {
+impl AcpTranscripts<'_, '_, '_, '_, '_, '_> {
     pub(crate) fn messages(&self, session: Entity) -> Vec<Message> {
         let mut ordered = Vec::new();
         for (parent, order, message) in self.0 {

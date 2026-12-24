@@ -203,10 +203,6 @@ impl GitStatusResults {
     }
 }
 
-type ChangedDiffSourceFilter = (Changed<GitDiffSource>, With<FileGit>);
-type ChangedDiffSources<'w, 's> =
-    Query<'w, 's, (Entity, Ref<'static, GitDiffSource>), ChangedDiffSourceFilter>;
-
 fn file_added(
     trigger: On<Add<FileGit>>,
     mut files: FileGitStates,
@@ -224,7 +220,7 @@ fn file_added(
 }
 
 fn refresh_changed_sources(
-    sources: ChangedDiffSources,
+    sources: Query<(Entity, Ref<GitDiffSource>), (Changed<GitDiffSource>, With<FileGit>)>,
     mut files: FileGitStates,
     wake: Option<Res<vmux_ecs::JobWake>>,
 ) {

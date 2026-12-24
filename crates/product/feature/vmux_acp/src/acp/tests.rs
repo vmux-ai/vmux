@@ -1,5 +1,6 @@
-use super::projection::{AcpTranscriptQuery, AcpTranscripts, RecordUserMessage};
+use super::projection::{AcpMessage, AcpTranscriptEntry, AcpTranscripts, RecordUserMessage};
 use super::*;
+use bevy_ecs::prelude::{ChildOf, With};
 use bevy_ecs::system::RunSystemOnce;
 use std::collections::VecDeque;
 use vmux_api::protocol::{
@@ -7,6 +8,7 @@ use vmux_api::protocol::{
     SharedEvent, SharedFailure, SharedMessage, SharedResponse,
 };
 use vmux_api::session::{ClientOpId, Message};
+use vmux_ecs::Order;
 use vmux_transport::service::{
     RemoteDriver, RemoteFuture, RemoteOperationStore, ServiceProtocolConnection,
     ServiceProtocolDriver,
@@ -578,9 +580,11 @@ fn accepted_user_input_is_projected_before_agent_startup() {
     assert!(matches!(prompt_rx.try_recv(), Ok(AcpPromptCommand { text, .. }) if text == "hello"));
     let messages = app
         .world_mut()
-        .run_system_once(move |transcripts: AcpTranscriptQuery| {
-            AcpTranscripts(&transcripts).messages(session)
-        })
+        .run_system_once(
+            move |transcripts: Query<(&ChildOf, &Order, &AcpMessage), With<AcpTranscriptEntry>>| {
+                AcpTranscripts(&transcripts).messages(session)
+            },
+        )
         .unwrap();
     assert!(matches!(
         messages.as_slice(),
