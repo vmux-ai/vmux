@@ -10,6 +10,7 @@ use super::{
     AccountLookup, Active, CallbackState, Code, DevicePollOutcome, DevicePolling, Idle, Phase,
     PhaseState, Pkce, PrimaryFailure, Source, Stage,
 };
+use crate::mcp_proxy::{McpEnvConfig, ProcessMcpEnv};
 use crate::oauth::{
     AuthorizationServer, CancelledWait, ClientRegistration, DeviceAuthorization, DevicePollStep,
     OauthCallback as CallbackListener, OauthCallbackPoller, OauthDeviceClient, OauthDiscovery,
@@ -20,6 +21,8 @@ pub(super) struct HandshakePlugin;
 
 impl Plugin for HandshakePlugin {
     fn build(&self, app: &mut App) {
+        app.world_mut()
+            .get_resource_or_insert_with(|| McpEnvConfig::from(ProcessMcpEnv));
         app.add_systems(
             Update,
             (
@@ -51,6 +54,7 @@ fn device_authorize(
         (With<Active>, Idle),
     >,
     clock: Res<Clock>,
+    env: Res<McpEnvConfig>,
     mut commands: Commands,
 ) {
     for (entity, phase, source, server, http, authorization, result, error) in &requests {
@@ -67,7 +71,7 @@ fn device_authorize(
         let client_id = server
             .client_id_env
             .as_deref()
-            .and_then(|key| std::env::var(key).ok())
+            .and_then(|key| env.vars.get(key).cloned())
             .or_else(|| server.client_id.clone())
             .filter(|id| !id.trim().is_empty());
         if let Some(device) = result {

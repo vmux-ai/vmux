@@ -11,6 +11,7 @@ use vmux_ecs::cli::{CliInvocation, CliResult, CliWake};
 use vmux_feature::manifest::FeaturePlugin;
 
 use crate::disclosure::ToolDisclosureMode;
+use crate::mcp_proxy::McpEnvConfig;
 use crate::protocol::{McpConfig, McpInput, McpOutput, McpPlugin, McpRuntime, McpServer, McpSet};
 
 pub struct McpCliPlugin;
@@ -109,6 +110,7 @@ fn start_stdio(
     invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
     runtimes: Query<&McpRuntime>,
     wake: Res<CliWake>,
+    env: Res<McpEnvConfig>,
     mut commands: Commands,
 ) {
     let runtime = runtimes
@@ -124,8 +126,11 @@ fn start_stdio(
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_string);
-        let disclosure_mode = ToolDisclosureMode::from_flag(
+        let disclosure_mode = ToolDisclosureMode::from_env_and_flag(
             vmux_ecs::cli::CliFlag::from((invocation, "full_tools")).0,
+            env.vars
+                .get(ToolDisclosureMode::FULL_TOOLS_ENV)
+                .map(String::as_str),
         );
         let config =
             match McpConfig::from_invocation(invocation, profile.as_deref(), runtime.clone()) {

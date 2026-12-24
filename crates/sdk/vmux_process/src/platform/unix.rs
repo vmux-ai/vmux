@@ -18,6 +18,7 @@ use vmux_api::protocol::ProcessId;
 use vmux_job::process::{BoundedProcess, BoundedProcessOptions};
 
 use super::ProcessPlatform;
+use crate::login_shell::{CurrentProcessEnv, ProcessEnvConfig};
 use crate::signal::{
     ProcessLiveness, ProcessSignal, ProcessSignalError, SignalDelivery, SignalKind,
 };
@@ -139,7 +140,7 @@ impl ExecutableLookup<'_> {
             .rev()
             .find(|(name, _)| name == "PATH")
             .map(|(_, value)| OsString::from(value))
-            .or_else(|| std::env::var_os("PATH"))
+            .or_else(vmux_path::Executable::system_path_env)
             .ok_or_else(|| format!("unable to resolve command without PATH: {}", self.command))?;
         for path_entry in std::env::split_paths(&path) {
             let candidate = Path::new(self.cwd).join(path_entry).join(command_path);
@@ -313,7 +314,8 @@ impl ProcessPlatform for Platform {
                 if paths.isolated() {
                     Some(paths.tool_home().to_string_lossy().into_owned())
                 } else {
-                    std::env::var("HOME").ok()
+                    vmux_path::UserHome::current()
+                        .map(|home| home.as_path().to_string_lossy().into_owned())
                 }
             });
         let mut cmd = CommandBuilder::new("/bin/sh");
@@ -362,11 +364,12 @@ impl ProcessPlatform for Platform {
         let mut reader = pair.master.try_clone_reader().ok()?;
         let mut command = CommandBuilder::new(shell);
         command.args(args);
-        for (key, value) in std::env::vars() {
+        let env = ProcessEnvConfig::from(CurrentProcessEnv);
+        for (key, value) in env.vars {
             command.env(key, value);
         }
         command.env("TERM", "xterm-256color");
-        if let Some(home) = std::env::var_os("HOME") {
+        if let Some(home) = env.home {
             command.cwd(home);
         }
         let mut child = pair.slave.spawn_command(command).ok()?;

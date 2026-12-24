@@ -3,6 +3,7 @@ use vmux_ecs::{ScheduleExecutorPlugin, UiIpcPlugin};
 use vmux_flex::FlexPlugin;
 
 use crate::render::TuiRenderPlugin;
+use crate::storage::file::{ProcessTuiDomEnv, TuiDomEnvConfig};
 use crate::surface::TuiSurfacePlugin;
 use crate::terminal::TerminalOptions;
 use crate::terminal_plugin::{TuiConfig, TuiTerminalPlugin};
@@ -39,6 +40,8 @@ impl TuiPlugin {
 
 impl Plugin for TuiPlugin {
     fn build(&self, app: &mut App) {
+        app.world_mut()
+            .get_resource_or_insert_with(|| TuiDomEnvConfig::from(ProcessTuiDomEnv));
         app.insert_resource(self.config).add_plugins((
             ScheduleExecutorPlugin::default(),
             FlexPlugin,

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use bevy_app::{App, Plugin, PreStartup};
 use bevy_ecs::prelude::{Commands, Query, *};
 use bevy_ecs::schedule::ScheduleLabel;
-use vmux_profile::{NativeRelocation, Product, ProfilePaths, SessionEnvironment};
+use vmux_profile::{NativeRelocation, Product, ProfileEnvironment, ProfilePaths};
 
 use prune::{PruneNode, PrunePlugin, PruneSettled, PruneWaitingChildren};
 use relocation::{
@@ -71,15 +71,15 @@ pub struct ProfileMigrationSpec {
 impl ProfileMigrationSpec {
     pub fn current() -> Self {
         let paths = ProfilePaths::current();
-        let home = std::env::var_os("HOME")
+        let home = vmux_path::UserHome::current()
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("/"));
+        let env = ProfileEnvironment::current();
         Self {
             home,
             data: paths.shared_data(),
             managed_data: paths.application_data(),
-            disabled: SessionEnvironment::is_test()
-                || std::env::var_os("VMUX_DATA_DIR").is_some_and(|value| !value.is_empty()),
+            disabled: env.test || env.data_dir.is_some(),
         }
     }
 }

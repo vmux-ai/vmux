@@ -94,13 +94,15 @@ pub enum ColorProfile {
 
 impl ColorProfile {
     pub fn detect() -> Self {
-        if let Ok(colorterm) = std::env::var("COLORTERM") {
+        let env =
+            crate::storage::file::TuiDomEnvConfig::from(crate::storage::file::ProcessTuiDomEnv);
+        if let Some(colorterm) = env.colorterm {
             let lower = colorterm.to_ascii_lowercase();
             if lower.contains("truecolor") || lower.contains("24bit") {
                 return Self::TrueColor;
             }
         }
-        if let Ok(term) = std::env::var("TERM") {
+        if let Some(term) = env.term {
             let lower = term.to_ascii_lowercase();
             if lower.contains("256color") || lower.contains("kitty") || lower.contains("alacritty")
             {

@@ -4,11 +4,13 @@ use std::io;
 use crate::theme::preferences::SharedSettings;
 use crate::theme::{BarPosition, ThemePreset};
 
-use super::file::{MAX_SHARED_SETTINGS_BYTES, ThemeStorageFile};
+use super::file::{MAX_SHARED_SETTINGS_BYTES, ProcessTuiDomEnv, ThemeStorageFile, TuiDomEnvConfig};
 
 pub struct ThemeStore {
     config: Option<ThemeStorageFile>,
     shared_settings: Option<ThemeStorageFile>,
+    tui_bar: Option<String>,
+    tui_theme: Option<String>,
 }
 
 impl Default for ThemeStore {
@@ -19,9 +21,12 @@ impl Default for ThemeStore {
 
 impl ThemeStore {
     pub fn open() -> Self {
+        let env = TuiDomEnvConfig::from(ProcessTuiDomEnv);
         Self {
-            config: ThemeStorageFile::config(),
-            shared_settings: ThemeStorageFile::shared_settings(),
+            config: ThemeStorageFile::config(&env),
+            shared_settings: ThemeStorageFile::shared_settings(&env),
+            tui_bar: env.tui_bar,
+            tui_theme: env.tui_theme,
         }
     }
 
@@ -42,13 +47,13 @@ impl ThemeStore {
     }
 
     pub fn load_bar_position() -> BarPosition {
-        if let Some(value) =
-            std::env::var_os("VMUX_TUI_BAR").and_then(|value| value.into_string().ok())
-            && let Some(position) = BarPosition::parse(&value)
+        let store = Self::open();
+        if let Some(value) = store.tui_bar.as_deref()
+            && let Some(position) = BarPosition::parse(value)
         {
             return position;
         }
-        Self::open()
+        store
             .config
             .as_ref()
             .and_then(ThemeStorageFile::read_stored)
@@ -83,9 +88,8 @@ impl ThemeStore {
     }
 
     fn read_explicit(&self) -> Option<ThemePreset> {
-        if let Some(name) =
-            std::env::var_os("VMUX_TUI_THEME").and_then(|value| value.into_string().ok())
-            && let Some(preset) = ThemePreset::parse(&name)
+        if let Some(name) = self.tui_theme.as_deref()
+            && let Some(preset) = ThemePreset::parse(name)
         {
             return Some(preset);
         }

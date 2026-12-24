@@ -1,6 +1,8 @@
 #[cfg(target_os = "linux")]
 use std::env;
 #[cfg(target_os = "linux")]
+use std::ffi::OsStr;
+#[cfg(target_os = "linux")]
 use std::io::{ErrorKind, Write};
 use std::path::Path;
 #[cfg(target_os = "linux")]
@@ -178,9 +180,9 @@ pub(super) struct AvailableTools {
 
 #[cfg(target_os = "linux")]
 impl AvailableTools {
-    fn detect() -> Self {
-        let dirs: Vec<PathBuf> = env::var_os("PATH")
-            .map(|raw| env::split_paths(&raw).collect())
+    fn detect(path: Option<&OsStr>) -> Self {
+        let dirs: Vec<PathBuf> = path
+            .map(|raw| env::split_paths(raw).collect())
             .unwrap_or_else(|| vec![PathBuf::from("/usr/bin"), PathBuf::from("/bin")]);
         let present = |name: &str| {
             dirs.iter().any(|dir| dir.join(name).is_file())
@@ -361,14 +363,24 @@ impl CommandPlan {
 
     #[cfg(target_os = "linux")]
     fn detect(operation: ClipboardOperation) -> Self {
-        let wayland = env::var("WAYLAND_DISPLAY").ok();
-        let display = env::var("DISPLAY").ok();
+        let mut wayland = None;
+        let mut display = None;
+        let mut path = None;
+        for (key, value) in env::vars_os() {
+            if key == "WAYLAND_DISPLAY" {
+                wayland = value.into_string().ok();
+            } else if key == "DISPLAY" {
+                display = value.into_string().ok();
+            } else if key == "PATH" {
+                path = Some(value);
+            }
+        }
         Self::from_env(
             SessionEnv {
                 wayland_display: wayland.as_deref(),
                 display: display.as_deref(),
             },
-            AvailableTools::detect(),
+            AvailableTools::detect(path.as_deref()),
             operation,
         )
     }

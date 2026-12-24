@@ -131,8 +131,15 @@ impl TryFrom<(HotkeyChord, u32)> for NativeHotkeyHandle {
     type Error = String;
 
     fn try_from((chord, id): (HotkeyChord, u32)) -> Result<Self, Self::Error> {
-        let has_wayland = env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty());
-        let has_x11 = env::var_os("DISPLAY").is_some_and(|v| !v.is_empty());
+        let mut has_wayland = false;
+        let mut has_x11 = false;
+        for (key, value) in env::vars_os() {
+            if key == "WAYLAND_DISPLAY" && !value.is_empty() {
+                has_wayland = true;
+            } else if key == "DISPLAY" && !value.is_empty() {
+                has_x11 = true;
+            }
+        }
         if !has_wayland && !has_x11 {
             return Err(
                 "no Linux display session (WAYLAND_DISPLAY and DISPLAY are unset)".to_string(),

@@ -103,14 +103,8 @@ fn submit_write(
         let job = job.clone();
         if submit.spawn(entity, Lane::Short, move || {
             let result = (|| -> Result<WrittenReport, String> {
-                let home_dir = std::env::var("HOME")
-                    .ok()
-                    .filter(|value| !value.is_empty())
-                    .or_else(|| {
-                        std::env::var("USERPROFILE")
-                            .ok()
-                            .filter(|value| !value.is_empty())
-                    });
+                let home_dir = vmux_path::UserHome::current()
+                    .map(|home| home.as_path().to_string_lossy().into_owned());
                 let scrubbed = ScrubbedCrashReport::from((job.report, home_dir.as_deref())).0;
                 let encoded = EncodedCrashReport::try_from((&scrubbed, job.format))?;
                 std::fs::create_dir_all(&job.report_dir).map_err(|error| error.to_string())?;
