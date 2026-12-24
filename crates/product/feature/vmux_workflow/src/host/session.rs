@@ -499,31 +499,35 @@ fn publish_state(
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
+    use vmux_test::{TestCorePlugins, TestTempDir};
 
     use super::*;
 
-    fn write_two_workflows(root: &std::path::Path) {
-        let dir = root.join(".vmux/workflows");
-        fs::create_dir_all(&dir).unwrap();
+    fn write_two_workflows(prefix: &str) -> TestTempDir {
+        let dir = TestTempDir::new(prefix).unwrap();
         for (file, name) in [("alpha.yml", "Alpha"), ("beta.yml", "Beta")] {
-            fs::write(
-                dir.join(file),
+            dir.write_file(
+                format!(".vmux/workflows/{file}"),
                 format!(
                     "name: {name}\njobs:\n  build:\n    steps: [{{ name: Build, run: echo {name} }}]\n"
                 ),
             )
             .unwrap();
         }
+        dir
+    }
+
+    fn session_app() -> App {
+        let mut app = App::new();
+        app.add_plugins((TestCorePlugins, SessionPlugin));
+        app
     }
 
     #[test]
     fn switching_workflows_mid_run_ignores_old_run_signals() {
-        let dir = tempfile::tempdir().unwrap();
-        write_two_workflows(dir.path());
+        let dir = write_two_workflows("vmux-wf-switch");
 
-        let mut app = App::new();
-        app.add_plugins((vmux_ecs::UiIpcPlugin, SessionPlugin));
+        let mut app = session_app();
         let entity = app
             .world_mut()
             .spawn(WorkflowSession {
@@ -580,13 +584,10 @@ mod tests {
 
     #[test]
     fn url_switch_and_root_refresh_isolate_active_run_signals() {
-        let first = tempfile::tempdir().unwrap();
-        let second = tempfile::tempdir().unwrap();
-        write_two_workflows(first.path());
-        write_two_workflows(second.path());
+        let first = write_two_workflows("vmux-wf-first");
+        let second = write_two_workflows("vmux-wf-second");
 
-        let mut app = App::new();
-        app.add_plugins((vmux_ecs::UiIpcPlugin, SessionPlugin));
+        let mut app = session_app();
         let entity = app
             .world_mut()
             .spawn((
@@ -654,11 +655,9 @@ mod tests {
 
     #[test]
     fn refresh_fallback_onto_active_run_restores_live_state_and_clears_error() {
-        let dir = tempfile::tempdir().unwrap();
-        write_two_workflows(dir.path());
+        let dir = write_two_workflows("vmux-wf-fallback");
 
-        let mut app = App::new();
-        app.add_plugins((vmux_ecs::UiIpcPlugin, SessionPlugin));
+        let mut app = session_app();
         let entity = app
             .world_mut()
             .spawn((

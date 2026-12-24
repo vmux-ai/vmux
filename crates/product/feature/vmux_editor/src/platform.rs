@@ -147,7 +147,7 @@ mod tests {
 
     #[test]
     fn bounded_reads_reject_fifo_symlink_and_oversized_files() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = vmux_test::TestTempDir::new("vmux-ed-src-platform").unwrap();
         let fifo = dir.path().join("pipe.txt");
         let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);

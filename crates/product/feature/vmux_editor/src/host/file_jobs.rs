@@ -204,21 +204,19 @@ mod tests {
     fn bytes_job_rejects_fifo_without_blocking_and_follows_regular_symlinks() {
         let mut app = App::new();
         app.add_plugins((
-            vmux_ecs::time::TimePlugin,
-            vmux_ecs::OperationPlugin,
+            vmux_test::TestCorePlugins,
             vmux_job::JobsPlugin,
             FileJobsPlugin,
         ));
-        let dir = tempfile::tempdir().unwrap();
-        let fifo = dir.path().join("pipe");
+        let dir = vmux_test::TestTempDir::new("vmux-ed-file-jobs").unwrap();
+        let fifo = dir.join("pipe");
         let cname = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(cname.as_ptr(), 0o600) }, 0);
         let err = run_bytes(&mut app, fifo, 1024).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
 
-        let target = dir.path().join("target.txt");
-        std::fs::write(&target, b"ok").unwrap();
-        let link = dir.path().join("link.txt");
+        let target = dir.write_file("target.txt", b"ok").unwrap();
+        let link = dir.join("link.txt");
         std::os::unix::fs::symlink(&target, &link).unwrap();
         assert_eq!(run_bytes(&mut app, link, 1024).unwrap(), b"ok");
     }

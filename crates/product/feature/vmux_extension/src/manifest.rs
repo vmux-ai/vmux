@@ -438,13 +438,13 @@ mod tests {
 
     #[test]
     fn prepare_unpacked_overwrites_mismatched_or_non_string_key() {
-        let dir = tempfile::tempdir().unwrap();
-        let manifest_path = dir.path().join("manifest.json");
-        std::fs::write(
-            &manifest_path,
-            r#"{"manifest_version":3,"name":"x","version":"1","key":"attacker-key"}"#,
-        )
-        .unwrap();
+        let dir = vmux_test::TestTempDir::new("vmux-ext-manifest").unwrap();
+        let manifest_path = dir
+            .write_file(
+                "manifest.json",
+                r#"{"manifest_version":3,"name":"x","version":"1","key":"attacker-key"}"#,
+            )
+            .unwrap();
         ExtensionManifest::prepare_unpacked(dir.path(), "verified-key", None).unwrap();
         let parsed: Value =
             serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap()).unwrap();

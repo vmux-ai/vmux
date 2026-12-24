@@ -44,13 +44,10 @@ fn legacy_child_project_folds_into_parent_checkout() {
 
 #[test]
 fn startup_dir_resolves_tab_then_space_then_global_with_worktree_fallback() {
-    let tmp = tempfile::tempdir().unwrap();
-    let tab_dir = tmp.path().join("tab");
-    let space_dir = tmp.path().join("space");
-    let global_dir = tmp.path().join("global");
-    std::fs::create_dir_all(&tab_dir).unwrap();
-    std::fs::create_dir_all(&space_dir).unwrap();
-    std::fs::create_dir_all(&global_dir).unwrap();
+    let tmp = vmux_test::TestTempDir::new("vmux-space-settings").unwrap();
+    let tab_dir = tmp.create_dir("tab").unwrap();
+    let space_dir = tmp.create_dir("space").unwrap();
+    let global_dir = tmp.create_dir("global").unwrap();
 
     let mut config = SpaceConfig::default();
     let missing_wt = tmp.path().join("missing-worktree");

@@ -117,7 +117,7 @@ fn creation_uses_canonical_global_ids_and_preserves_nested_namespaces() {
 
 #[test]
 fn creation_uses_the_new_identity_for_startup_overrides() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = vmux_test::TestTempDir::new("vmux-space-lifecycle").unwrap();
     let path = directory.path().to_string_lossy().to_string();
     let mut fixture = IdentityFixture::new();
     fixture

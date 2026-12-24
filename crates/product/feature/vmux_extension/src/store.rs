@@ -92,7 +92,7 @@ mod tests {
 
     #[test]
     fn index_round_trip() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = vmux_test::TestTempDir::new("vmux-ext-store").unwrap();
         let store = ExtensionStore::at(dir.path());
         let mut idx = Index::default();
         idx.upsert(ExtEntry::fixture("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", true));
@@ -104,10 +104,10 @@ mod tests {
 
     #[test]
     fn legacy_global_enablement_migrates_only_to_personal_profile() {
-        let root = tempfile::tempdir().unwrap();
+        let root = vmux_test::TestTempDir::new("vmux-ext-legacy").unwrap();
         let store = ExtensionStore::at(root.path());
-        std::fs::write(
-            root.path().join("index.json"),
+        root.write_file(
+            "index.json",
             serde_json::json!({
                 "entries": [{
                     "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",

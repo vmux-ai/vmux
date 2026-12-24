@@ -85,7 +85,7 @@ fn npm_endpoint(
 
 struct Fixture {
     app: App,
-    directory: tempfile::TempDir,
+    directory: vmux_test::TestTempDir,
     store: ToolStore,
     source: Entity,
     provider: Entity,
@@ -96,19 +96,19 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let directory = tempfile::tempdir().unwrap();
-        let program = directory.path().join("fixture-npm");
-        std::fs::write(
-            &program,
-            r##"#!/usr/bin/env python3
+        let directory = vmux_test::TestTempDir::new("vmux-ed-lsp-tool").unwrap();
+        let program = directory
+            .write_file(
+                "fixture-npm",
+                r##"#!/usr/bin/env python3
 import pathlib, sys
 root = pathlib.Path(sys.argv[sys.argv.index("--prefix") + 1])
 binary = root / "node_modules/.bin/server"
 binary.parent.mkdir(parents=True)
 binary.write_text("#!/bin/sh\nprintf language-ready")
 "##,
-        )
-        .unwrap();
+            )
+            .unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
         bevy_tasks::IoTaskPool::get_or_init(|| {
             bevy_tasks::TaskPoolBuilder::new().num_threads(2).build()

@@ -389,7 +389,7 @@ fn panel_width_clamps() {
 
 #[test]
 fn open_editors_track_on_navigate_and_close() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = vmux_test::TestTempDir::new("vmux-ed-ost-explorer-tests-panel").unwrap();
     let dir = tmp.path().join("src");
     fs::create_dir(&dir).unwrap();
     let mut app = App::new();

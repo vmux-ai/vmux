@@ -7,6 +7,7 @@ use vmux_api::control::{
 };
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_ecs::service::Executor;
+use vmux_test::TestTempDir;
 use vmux_transport::service::ServiceConnection;
 use vmux_transport::service_peer::CodeRequirement;
 
@@ -14,15 +15,15 @@ struct Fixture {
     app: bevy_app::App,
     connection: Arc<ServiceConnection>,
     installation: Uuid,
-    _directory: tempfile::TempDir,
+    _directory: TestTempDir,
     exited: mpsc::Receiver<()>,
 }
 
 #[cfg(test)]
 impl Fixture {
     async fn new(trusted: bool) -> Self {
-        let directory = tempfile::tempdir().unwrap();
-        let socket = directory.path().join("service.sock");
+        let directory = TestTempDir::new("vmux-svc-control").unwrap();
+        let socket = directory.join("service.sock");
         let listener = UnixListener::bind(&socket).unwrap();
         let binary = std::env::current_exe().unwrap();
         let policy_binary = if trusted {

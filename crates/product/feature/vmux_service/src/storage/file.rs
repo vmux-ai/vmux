@@ -75,15 +75,16 @@ impl RemoteExposureIo {
 
 #[cfg(all(test, unix))]
 mod tests {
+    use vmux_test::TestTempDir;
+
     use super::*;
     use crate::storage::authorization::AuthorizationFile;
     use crate::storage::service::ServiceFs;
 
     #[test]
     fn service_file_reads_and_auth_lock_reject_fifo_symlink_and_oversized_files() {
-        let dir = tempfile::tempdir().unwrap();
-        let regular = dir.path().join("state.txt");
-        std::fs::write(&regular, "enabled\n").unwrap();
+        let dir = TestTempDir::new("vmux-svc-file").unwrap();
+        let regular = dir.write_file("state.txt", "enabled\n").unwrap();
         assert_eq!(RemoteFs::read_to_string(&regular).unwrap(), "enabled\n");
         assert_eq!(ServiceFs(&regular).read_to_string().unwrap(), "enabled\n");
 

@@ -1,5 +1,6 @@
 use std::io::Write;
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::catalog::ExtensionCatalog;
 use crate::crx::ChromeExtensionId;
@@ -7,6 +8,7 @@ use base64::Engine;
 use bevy::tasks::{IoTaskPool, TaskPool};
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
+use vmux_test::{TestAppExt, TestCorePlugins, TestTempDir};
 
 use super::package::{DownloadedInstall, InstallOutput, PackageInstaller, StagingDirectory};
 use super::*;
@@ -95,7 +97,7 @@ fn test_staging(path: std::path::PathBuf) -> Arc<StagingDirectory> {
 
 #[test]
 fn crx_unpack_stages_verified_source_without_changing_the_installed_package_or_index() {
-    let root = tempfile::tempdir().unwrap();
+    let root = TestTempDir::new("vmux-ext-unpack").unwrap();
     let (fixture_id, fixture_bytes, fixture_spki) = PackageInstaller::fixture_crx(
         r#"{"manifest_version":3,"name":"Fixture","version":"1.0","background":{"service_worker":"background.js"}}"#,
     );
@@ -162,16 +164,16 @@ fn crx_unpack_stages_verified_source_without_changing_the_installed_package_or_i
 
 #[test]
 fn unpack_refuses_download_from_a_replaced_install_context() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = TestTempDir::new("vmux-ext-replaced").unwrap();
     let (fixture_id, fixture_bytes, _) =
         PackageInstaller::fixture_crx(r#"{"name":"Example","version":"1","manifest_version":3}"#);
-    let crx_path = directory.path().join("download.crx");
-    std::fs::write(&crx_path, &fixture_bytes).unwrap();
-    let staged = directory.path().join("staging/request");
-    std::fs::create_dir_all(&staged).unwrap();
+    let crx_path = directory
+        .write_file("download.crx", &fixture_bytes)
+        .unwrap();
+    let staged = directory.create_dir("staging/request").unwrap();
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::OperationPlugin,
+        TestCorePlugins,
         vmux_job::JobsPlugin,
         crate::CorePlugin,
         jobs::InstallJobsPlugin,
@@ -197,16 +199,11 @@ fn unpack_refuses_download_from_a_replaced_install_context() {
             },
         ))
         .id();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    loop {
-        app.update();
-        if let Some(outcome) = app.world().get::<UnpackOutcome>(entity) {
-            assert!(outcome.0.is_err());
-            break;
-        }
-        assert!(std::time::Instant::now() < deadline, "unpack timed out");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    app.drive_until(Duration::from_secs(5), |world| {
+        world.get::<UnpackOutcome>(entity).is_some()
+    })
+    .expect("unpack timed out");
+    assert!(app.world().get::<UnpackOutcome>(entity).unwrap().0.is_err());
     assert!(!staged.join("unpacked").exists());
     assert_eq!(std::fs::read(crx_path).unwrap(), fixture_bytes);
     assert!(
@@ -220,13 +217,14 @@ fn unpack_refuses_download_from_a_replaced_install_context() {
 
 #[test]
 fn requester_completion_waits_for_materialization_and_the_core_metadata_commit() {
-    let directory = tempfile::tempdir().unwrap();
-    let staged = directory.path().join("staging/success");
-    std::fs::create_dir_all(&staged).unwrap();
-    std::fs::write(staged.join("download.crx"), "download").unwrap();
+    let directory = TestTempDir::new("vmux-ext-commit").unwrap();
+    let staged = directory.create_dir("staging/success").unwrap();
+    directory
+        .write_file("staging/success/download.crx", "download")
+        .unwrap();
     let mut app = App::new();
     app.add_plugins((
-        vmux_ecs::OperationPlugin,
+        TestCorePlugins,
         vmux_job::JobsPlugin,
         crate::CorePlugin,
         InstallPlugin,
@@ -281,40 +279,25 @@ fn requester_completion_waits_for_materialization_and_the_core_metadata_commit()
         .id();
     app.update();
     let materialize = app
-        .world_mut()
-        .resource_mut::<Messages<MaterializeRequest>>()
-        .drain()
+        .drain_messages::<MaterializeRequest>()
+        .into_iter()
         .next()
         .unwrap();
     assert_eq!(materialize.operation, operation);
-    assert!(
-        app.world_mut()
-            .resource_mut::<Messages<ExtensionInstallCompleted>>()
-            .drain()
-            .next()
-            .is_none()
-    );
+    assert!(app.drain_messages::<ExtensionInstallCompleted>().is_empty());
     app.world_mut().write_message(MaterializeCompleted {
         ticket: ticket.clone(),
         operation,
         result: Ok(entry),
     });
-    app.update();
-    app.update();
+    app.update_n(2);
     let write = app
-        .world_mut()
-        .resource_mut::<Messages<crate::WriteTaskRequest>>()
-        .drain()
+        .drain_messages::<crate::WriteTaskRequest>()
+        .into_iter()
         .next()
         .unwrap();
     assert_eq!(write.operation, operation);
-    assert!(
-        app.world_mut()
-            .resource_mut::<Messages<ExtensionInstallCompleted>>()
-            .drain()
-            .next()
-            .is_none()
-    );
+    assert!(app.drain_messages::<ExtensionInstallCompleted>().is_empty());
     app.world_mut().write_message(crate::WriteCompleted {
         ticket: ticket.clone(),
         operation,
@@ -323,18 +306,14 @@ fn requester_completion_waits_for_materialization_and_the_core_metadata_commit()
     });
     app.update();
     let completed = app
-        .world_mut()
-        .resource_mut::<Messages<ExtensionInstallCompleted>>()
-        .drain()
+        .drain_messages::<ExtensionInstallCompleted>()
+        .into_iter()
         .next()
         .unwrap();
     assert_eq!(completed.requester, requester);
     assert_eq!(completed.id, id);
     assert!(completed.success);
-    assert_eq!(
-        app.world().get::<OperationState>(operation),
-        Some(&OperationState::Succeeded)
-    );
+    app.assert_operation_succeeded(operation);
     assert!(
         app.world()
             .get::<ExtensionInstallRequest>(operation)
@@ -344,9 +323,10 @@ fn requester_completion_waits_for_materialization_and_the_core_metadata_commit()
     drop(materialize);
     package::StagingDirectory::await_removal(&staged);
     assert!(!staged.exists());
-    let canceled_staging = directory.path().join("staging/canceled");
-    std::fs::create_dir_all(&canceled_staging).unwrap();
-    std::fs::write(canceled_staging.join("download.crx"), "download").unwrap();
+    let canceled_staging = directory.create_dir("staging/canceled").unwrap();
+    directory
+        .write_file("staging/canceled/download.crx", "download")
+        .unwrap();
     let canceled = app
         .world_mut()
         .spawn((
@@ -375,9 +355,8 @@ fn requester_completion_waits_for_materialization_and_the_core_metadata_commit()
         .id();
     app.update();
     let worker = app
-        .world_mut()
-        .resource_mut::<Messages<MaterializeRequest>>()
-        .drain()
+        .drain_messages::<MaterializeRequest>()
+        .into_iter()
         .next()
         .unwrap();
     app.world_mut()

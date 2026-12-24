@@ -55,7 +55,7 @@ vmux_tool = { version = "=0.0.35", path = "../../../sdk/vmux_tool", optional = t
 vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
 
 [dev-dependencies]
-tempfile = "3"
+vmux_test = { version = "=0.0.35", path = "../../../sdk/vmux_test" }
 
 [lints]
 workspace = true

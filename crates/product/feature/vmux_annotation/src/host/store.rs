@@ -432,24 +432,6 @@ mod tests {
     };
     use vmux_ecs::UiEvent;
 
-    fn test_app(root: PathBuf) -> App {
-        let mut app = App::new();
-        app.add_plugins((
-            bevy_app::TaskPoolPlugin::default(),
-            vmux_ecs::UiIpcPlugin,
-            vmux_feature::RegistryPlugin,
-            crate::AnnotationPlugin,
-        ));
-        app.world_mut()
-            .query::<&mut AnnotationState>()
-            .single_mut(app.world_mut())
-            .unwrap()
-            .store_root = Some(root);
-        app.world_mut()
-            .insert_resource(ActiveAnnotationSpace("space-pr".to_string()));
-        app
-    }
-
     fn read_stored(dir: &Path, space: &str) -> StoredSpaceAnnotations {
         let path = StoreFilePath(dir, space).resolve();
         let raw = vmux_path::BoundedFile::read_regular_to_string(&path, MAX_STORE_BYTES).unwrap();
@@ -458,8 +440,7 @@ mod tests {
 
     #[test]
     fn pin_drag_create_resolve_and_persist_roundtrip() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut app = test_app(dir.path().to_path_buf());
+        let (mut app, dir) = super::super::test_app("vmux-ann-roundtrip", "space-pr");
         let page = app
             .world_mut()
             .spawn(UiState::<AnnotationUiState>::default())
@@ -517,7 +498,7 @@ mod tests {
             other => panic!("unexpected anchor: {other:?}"),
         }
 
-        let mut app2 = test_app(dir.path().to_path_buf());
+        let mut app2 = super::super::test_app_at(dir.path().to_path_buf(), "space-pr");
         app2.update();
         let mut q = app2.world_mut().query::<&AnnotationRecord>();
         let reloaded: Vec<_> = q.iter(app2.world()).collect();
@@ -527,8 +508,7 @@ mod tests {
 
     #[test]
     fn small_drag_creates_point_pin_and_clear_resolved_prunes_only_resolved() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut app = test_app(dir.path().to_path_buf());
+        let (mut app, dir) = super::super::test_app("vmux-ann-clear", "space-pr");
         let page = app
             .world_mut()
             .spawn(UiState::<AnnotationUiState>::default())
@@ -589,10 +569,7 @@ mod tests {
 
     #[test]
     fn git_pages_receive_annotation_ui_state_projection_automatically() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut app = test_app(dir.path().to_path_buf());
-        app.world_mut()
-            .insert_resource(ActiveAnnotationSpace("git-space".to_string()));
+        let (mut app, _dir) = super::super::test_app("vmux-ann-git", "git-space");
         app.update();
 
         app.world_mut().trigger(UiEvent {

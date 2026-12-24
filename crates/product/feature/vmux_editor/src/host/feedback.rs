@@ -190,21 +190,19 @@ fn expire_explorer_notice(
 
 #[cfg(test)]
 mod tests {
+    use vmux_test::TestAppExt;
+
     use super::*;
 
     #[test]
     fn reactive_deadlines_expire_edit_failure_and_explorer_notice() {
         let mut app = App::new();
+        app.init_test_harness(1_000);
         app.add_plugins((
-            (
-                bevy_app::TaskPoolPlugin::default(),
-                bevy_time::TimePlugin,
-                vmux_ecs::time::TimePlugin,
-            ),
+            bevy_app::TaskPoolPlugin::default(),
+            bevy_time::TimePlugin,
             FeedbackPlugin,
         ));
-        let clock = Clock::fake(1_000);
-        app.insert_resource(clock.clone());
         let target = app.world_mut().spawn_empty().id();
 
         app.world_mut()
@@ -223,8 +221,7 @@ mod tests {
                 .is_some()
         );
 
-        clock.advance(NOTICE_DURATION);
-        app.update();
+        app.advance(NOTICE_DURATION);
         assert!(app.world().get::<EditFailureTimer>(target).is_none());
         assert!(app.world().get::<ExplorerNoticeTimer>(target).is_none());
         assert!(

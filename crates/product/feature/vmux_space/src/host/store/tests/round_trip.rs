@@ -11,34 +11,51 @@ use vmux_api::{BuiltinIcon, PageIcon};
 use vmux_ecs::store::StoreAppExt;
 use vmux_ecs::{
     ArchivedPage, ArchivedPagePosition, ArchivedTabPage, CreatedAt, LastVisitedAt, PaneStep,
-    PrimitivesPlugin, SplitAxis, TransitionType, Url, Visit, VisitCount, VisitedUrl,
+    SplitAxis, TransitionType, Url, Visit, VisitCount, VisitedUrl,
 };
 use vmux_layout::pane::{Pane, PaneId};
 use vmux_layout::side_sheet::SideSheetSectionsExpanded;
 use vmux_layout::space::SpaceId;
 use vmux_layout::window::WindowGeometry;
+use vmux_test::{TestCorePlugins, TestTempDir};
 
 use super::super::schema::WorkspaceStoreSource;
 use super::super::snapshot::save_space_to_path;
 use super::super::*;
 use super::{HomeEnvGuard, registry_app, store_body_with_key};
 
+fn save_app() -> App {
+    let mut app = registry_app();
+    app.add_observer(save_on_default_event);
+    app
+}
+
+fn load_app() -> App {
+    let mut app = App::new();
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        bevy_time::TimePlugin,
+        AssetPlugin::default(),
+        TestCorePlugins,
+        SchemaPlugin,
+    ))
+    .add_observer(load_on_default_event);
+    app
+}
+
 #[test]
 fn url_and_visit_round_trip() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let path = dir.path().join("test_history.ron");
+    let dir = TestTempDir::new("vmux-space-rt-visit").expect("tempdir");
+    let path = dir.join("test_history.ron");
 
-    let mut app_save = App::new();
+    let mut app_save = save_app();
     app_save
-        .add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-        .add_plugins((PrimitivesPlugin, SchemaPlugin))
         .register_stored::<Visit>()
         .register_stored::<Url>()
         .register_stored::<VisitCount>()
         .register_stored::<LastVisitedAt>()
         .register_stored::<VisitedUrl>()
-        .register_stored::<TransitionType>()
-        .add_observer(save_on_default_event);
+        .register_stored::<TransitionType>();
 
     let url_e = app_save
         .world_mut()
@@ -70,20 +87,14 @@ fn url_and_visit_round_trip() {
 
     assert!(path.exists(), "save file should exist");
 
-    let mut app_load = App::new();
+    let mut app_load = load_app();
     app_load
-        .add_plugins((
-            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            AssetPlugin::default(),
-        ))
-        .add_plugins((PrimitivesPlugin, SchemaPlugin))
         .register_stored::<Visit>()
         .register_stored::<Url>()
         .register_stored::<VisitCount>()
         .register_stored::<LastVisitedAt>()
         .register_stored::<VisitedUrl>()
-        .register_stored::<TransitionType>()
-        .add_observer(load_on_default_event);
+        .register_stored::<TransitionType>();
     app_load.update();
 
     app_load
@@ -126,14 +137,10 @@ fn url_and_visit_round_trip() {
 
 #[test]
 fn persisted_git_branch_icon_still_loads() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let path = dir.path().join("legacy-git-icon.ron");
+    let dir = TestTempDir::new("vmux-space-rt-icon").expect("tempdir");
+    let path = dir.join("legacy-git-icon.ron");
 
-    let mut app_save = App::new();
-    app_save
-        .add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-        .add_plugins((PrimitivesPlugin, SchemaPlugin))
-        .add_observer(save_on_default_event);
+    let mut app_save = save_app();
     app_save.world_mut().spawn((
         Save,
         PageMetadata {
@@ -151,14 +158,7 @@ fn persisted_git_branch_icon_still_loads() {
     assert_ne!(legacy, current, "project icon serialized differently");
     std::fs::write(&path, legacy).expect("legacy store");
 
-    let mut app_load = App::new();
-    app_load
-        .add_plugins((
-            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            AssetPlugin::default(),
-        ))
-        .add_plugins((PrimitivesPlugin, SchemaPlugin))
-        .add_observer(load_on_default_event);
+    let mut app_load = load_app();
     app_load.update();
     app_load
         .world_mut()
@@ -177,12 +177,15 @@ fn persisted_git_branch_icon_still_loads() {
 #[test]
 fn bookmark_card_choices_survive_workspace_save_and_load() {
     for expanded in [false, true] {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("store.ron");
+        let directory = TestTempDir::new("vmux-space-rt-bm").unwrap();
+        let path = directory.join("store.ron");
         let mut saved = App::new();
         saved
-            .add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-            .add_plugins(PrimitivesPlugin)
+            .add_plugins((
+                bevy_app::TaskPoolPlugin::default(),
+                bevy_time::TimePlugin,
+                TestCorePlugins,
+            ))
             .register_stored::<Space>()
             .register_stored::<SideSheetSectionsExpanded>()
             .add_observer(save_on_default_event);
@@ -199,10 +202,11 @@ fn bookmark_card_choices_survive_workspace_save_and_load() {
         let mut restored = App::new();
         restored
             .add_plugins((
-                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+                bevy_app::TaskPoolPlugin::default(),
+                bevy_time::TimePlugin,
                 AssetPlugin::default(),
+                TestCorePlugins,
             ))
-            .add_plugins(PrimitivesPlugin)
             .register_stored::<Space>()
             .register_stored::<SideSheetSectionsExpanded>()
             .add_observer(load_on_default_event);
@@ -223,11 +227,11 @@ fn bookmark_card_choices_survive_workspace_save_and_load() {
 
 #[test]
 fn legacy_side_sheet_sections_load_through_store() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let path = dir.path().join("store.ron");
-    std::fs::write(
-        &path,
-        r#"(
+    let dir = TestTempDir::new("vmux-space-rt-sheet").expect("tempdir");
+    let path = dir
+        .write_file(
+            "store.ron",
+            r#"(
   resources: {},
   entities: {
     1: (
@@ -243,17 +247,11 @@ fn legacy_side_sheet_sections_load_through_store() {
   },
 )
 "#,
-    )
-    .expect("write store");
+        )
+        .expect("write store");
 
-    let mut app = App::new();
-    app.add_plugins((
-        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        AssetPlugin::default(),
-    ))
-    .add_plugins((PrimitivesPlugin, SchemaPlugin))
-    .register_type::<SideSheetSectionsExpanded>()
-    .add_observer(load_on_default_event);
+    let mut app = load_app();
+    app.register_type::<SideSheetSectionsExpanded>();
     app.update();
     app.world_mut()
         .commands()
@@ -270,17 +268,14 @@ fn legacy_side_sheet_sections_load_through_store() {
 
 #[test]
 fn window_geometry_round_trips_through_store() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let path = dir.path().join("store.ron");
+    let dir = TestTempDir::new("vmux-space-rt-geom").expect("tempdir");
+    let path = dir.join("store.ron");
 
-    let mut app_save = App::new();
-    app_save.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
-    app_save.add_plugins((PrimitivesPlugin, SchemaPlugin));
+    let mut app_save = save_app();
     app_save
         .register_stored::<WindowGeometry>()
         .register_type::<Option<IVec2>>()
         .register_type::<Option<Vec2>>();
-    app_save.add_observer(save_on_default_event);
     app_save.world_mut().spawn((
         Save,
         WindowGeometry {
@@ -294,18 +289,11 @@ fn window_geometry_round_trips_through_store() {
     app_save.update();
     assert!(path.exists(), "store file should exist");
 
-    let mut app_load = App::new();
-    app_load
-        .add_plugins((
-            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            AssetPlugin::default(),
-        ))
-        .add_plugins((PrimitivesPlugin, SchemaPlugin));
+    let mut app_load = load_app();
     app_load
         .register_type::<WindowGeometry>()
         .register_type::<Option<IVec2>>()
         .register_type::<Option<Vec2>>();
-    app_load.add_observer(load_on_default_event);
     app_load.update();
     app_load
         .world_mut()
@@ -361,17 +349,14 @@ fn custom_save_writes_schema_version_next_to_saved_store() {
         return;
     }
     let _home = HomeEnvGuard::use_temp_home("custom-save-schema-version");
-    let dir = tempfile::tempdir().expect("tempdir");
-    let path = dir.path().join("custom-store.ron");
+    let dir = TestTempDir::new("vmux-space-rt-custom").expect("tempdir");
+    let path = dir.join("custom-store.ron");
 
-    let mut app_save = App::new();
+    let mut app_save = save_app();
     app_save
-        .add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-        .add_plugins((PrimitivesPlugin, SchemaPlugin))
         .register_stored::<Space>()
         .register_stored::<SpaceId>()
-        .register_stored::<WindowGeometry>()
-        .add_observer(save_on_default_event);
+        .register_stored::<WindowGeometry>();
     app_save.world_mut().spawn((
         Save,
         Space,
@@ -401,12 +386,10 @@ fn custom_save_writes_schema_version_next_to_saved_store() {
 
 #[test]
 fn pane_id_and_position_round_trip_through_store() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let path = dir.path().join("store.ron");
+    let dir = TestTempDir::new("vmux-space-rt-pane").expect("tempdir");
+    let path = dir.join("store.ron");
 
-    let mut app_save = App::new();
-    app_save.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
-    app_save.add_plugins((PrimitivesPlugin, SchemaPlugin));
+    let mut app_save = save_app();
     app_save
         .register_stored::<PaneId>()
         .register_stored::<ArchivedPage>()
@@ -415,7 +398,6 @@ fn pane_id_and_position_round_trip_through_store() {
         .register_type::<PaneStep>()
         .register_type::<SplitAxis>()
         .register_type::<Vec<PaneStep>>();
-    app_save.add_observer(save_on_default_event);
     app_save
         .world_mut()
         .spawn((Save, Pane, PaneId("p-1".to_string())));
@@ -446,21 +428,15 @@ fn pane_id_and_position_round_trip_through_store() {
     app_save.update();
     assert!(path.exists());
 
-    let mut app_load = App::new();
+    let mut app_load = load_app();
     app_load
-        .add_plugins((
-            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            AssetPlugin::default(),
-        ))
-        .add_plugins((PrimitivesPlugin, SchemaPlugin))
         .register_type::<PaneId>()
         .register_type::<ArchivedPage>()
         .register_type::<ArchivedPagePosition>()
         .register_type::<ArchivedTabPage>()
         .register_type::<PaneStep>()
         .register_type::<SplitAxis>()
-        .register_type::<Vec<PaneStep>>()
-        .add_observer(load_on_default_event);
+        .register_type::<Vec<PaneStep>>();
     app_load.update();
     app_load
         .world_mut()
@@ -595,13 +571,7 @@ fn unavailable_persisted_icon_store_loads_after_migration() {
 )
 "#;
     let (normalized, _) = PageIcon::normalize_persisted(body).expect("unknown icon");
-    let mut app = App::new();
-    app.add_plugins((
-        (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-        AssetPlugin::default(),
-    ))
-    .add_plugins((PrimitivesPlugin, SchemaPlugin))
-    .add_observer(load_on_default_event);
+    let mut app = load_app();
     app.update();
     app.world_mut()
         .commands()

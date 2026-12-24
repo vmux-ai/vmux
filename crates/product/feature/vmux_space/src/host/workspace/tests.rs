@@ -2,16 +2,17 @@ use bevy_ecs::system::RunSystemOnce;
 use vmux_ecs::{ProcessAnchor, ProcessId};
 use vmux_session::event::ChatChoiceSelected;
 use vmux_session::host::{PendingAgentChoice, SessionView};
+use vmux_test::TestTempDir;
 use vmux_ui::i18n::Locale;
 
 use super::selection::InitializeGitAgentChoice;
 use super::*;
 
-struct TestRepository(tempfile::TempDir);
+struct TestRepository(TestTempDir);
 
 impl TestRepository {
     fn new() -> Self {
-        let repo = tempfile::tempdir().unwrap();
+        let repo = TestTempDir::new("vmux-space-repo").unwrap();
         let git = |args: &[&str]| {
             let status = std::process::Command::new("git")
                 .current_dir(repo.path())
@@ -57,7 +58,7 @@ fn workspace_selection_continuations_resume_original_request() {
 
 #[test]
 fn initialize_git_choice_uses_new_project_root_directly() {
-    let workspace = tempfile::tempdir().unwrap();
+    let workspace = TestTempDir::new("vmux-space-ws-init").unwrap();
     let workspace_path = workspace.path().canonicalize().unwrap();
     let mut app = App::new();
     app.add_plugins(WorkspaceAgentPlugin);
@@ -113,7 +114,7 @@ fn initialize_git_choice_uses_new_project_root_directly() {
 fn worktree_activation_rebinds_existing_acp_session_without_replacing_view() {
     let repo = TestRepository::new();
     let project_dir = repo.path().canonicalize().unwrap();
-    let managed_root = tempfile::tempdir().unwrap();
+    let managed_root = TestTempDir::new("vmux-space-ws-managed").unwrap();
     let native = CheckoutInfo::try_from(project_dir.as_path()).unwrap();
     let path = managed_root.path().join("workspace-test");
     native
@@ -141,7 +142,7 @@ fn worktree_activation_rebinds_existing_acp_session_without_replacing_view() {
     };
     let execution_dir = activation.execution_dir.clone();
     let anchor = ProcessId::new();
-    let projects_dir = tempfile::tempdir().unwrap();
+    let projects_dir = TestTempDir::new("vmux-space-ws-projects").unwrap();
     let projects = projects_dir.path().to_path_buf();
     let mut app = App::new();
     app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
@@ -227,7 +228,7 @@ fn worktree_activation_rebinds_existing_acp_session_without_replacing_view() {
 fn selected_workspace_binds_repository_without_eager_worktree_creation() {
     let repo = TestRepository::new();
     let project_dir = repo.path().canonicalize().unwrap();
-    let external_root = tempfile::tempdir().unwrap();
+    let external_root = TestTempDir::new("vmux-space-ws-ext").unwrap();
     let external = external_root.path().join("existing");
     let checkout = CheckoutInfo::try_from(project_dir.as_path()).unwrap();
     checkout
@@ -322,7 +323,7 @@ fn selected_workspace_binds_repository_without_eager_worktree_creation() {
 
 #[test]
 fn selected_workspace_binds_non_git_directory_without_worktree() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = TestTempDir::new("vmux-space-ws-nongit").unwrap();
     let selected = directory.path().canonicalize().unwrap();
     let mut app = App::new();
     app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin));
@@ -359,7 +360,7 @@ fn selected_workspace_binds_non_git_directory_without_worktree() {
 fn worktree_candidates_resolve_known_path_and_offer_create_when_ambiguous() {
     let repo = TestRepository::new();
     let project_dir = repo.path().canonicalize().unwrap();
-    let roots = tempfile::tempdir().unwrap();
+    let roots = TestTempDir::new("vmux-space-ws-cand").unwrap();
     let first = roots.path().join("first");
     let second = roots.path().join("second");
     let checkout = CheckoutInfo::try_from(project_dir.as_path()).unwrap();

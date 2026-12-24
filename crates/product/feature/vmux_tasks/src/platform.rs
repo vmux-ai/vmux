@@ -140,23 +140,27 @@ pub(crate) trait TasksPlatform {
 
 #[cfg(all(test, unix))]
 mod tests {
+    use vmux_test::TestTempDir;
+
     use super::*;
 
     #[test]
     fn list_skips_symlinks_fifos_and_oversized_and_delete_removes_dangling_symlink() {
-        let temp = tempfile::tempdir().unwrap();
-        let dir = temp.path().join(".vmux").join("tasks");
-        fs::create_dir_all(&dir).unwrap();
-        let outside = temp.path().join("secret.md");
-        fs::write(&outside, "---\nid: secret\ntitle: Secret\n---\n").unwrap();
+        let temp = TestTempDir::new("vmux-tasks-list").unwrap();
+        let dir = temp.create_dir(".vmux/tasks").unwrap();
+        let outside = temp
+            .write_file("secret.md", "---\nid: secret\ntitle: Secret\n---\n")
+            .unwrap();
         std::os::unix::fs::symlink(&outside, dir.join("secret.md")).unwrap();
 
         let fifo = dir.join("pipe.md");
         let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
 
-        fs::write(dir.join("huge.md"), "x".repeat(1024 * 1024 + 64)).unwrap();
-        fs::write(dir.join("ok.md"), "---\nid: tsk-1\ntitle: Valid\n---\n").unwrap();
+        temp.write_file(".vmux/tasks/huge.md", "x".repeat(1024 * 1024 + 64))
+            .unwrap();
+        temp.write_file(".vmux/tasks/ok.md", "---\nid: tsk-1\ntitle: Valid\n---\n")
+            .unwrap();
 
         let items = Host::list(temp.path());
         assert_eq!(items.len(), 1);

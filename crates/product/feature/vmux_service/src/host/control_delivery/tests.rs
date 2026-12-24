@@ -8,6 +8,7 @@ use tokio::sync::mpsc;
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_ecs::service::{Executor, Wake};
 use vmux_feature::Provider;
+use vmux_test::TestTempDir;
 use vmux_transport::service::ServiceConnection;
 
 struct Fixture {
@@ -17,15 +18,15 @@ struct Fixture {
     source: Entity,
     socket: PathBuf,
     binary: PathBuf,
-    _directory: tempfile::TempDir,
+    _directory: TestTempDir,
     exited: mpsc::Receiver<()>,
 }
 
 #[cfg(test)]
 impl Fixture {
     async fn new() -> Self {
-        let directory = tempfile::tempdir().unwrap();
-        let socket = directory.path().join("service.sock");
+        let directory = TestTempDir::new("vmux-svc-delivery").unwrap();
+        let socket = directory.join("service.sock");
         let listener = UnixListener::bind(&socket).unwrap();
         let binary = std::env::current_exe().unwrap();
         let (wake, _wakes) = mpsc::unbounded_channel();

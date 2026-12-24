@@ -132,7 +132,7 @@ mod tests {
 
     #[test]
     fn build_preview_dir_text_image_info() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-ed-src-host-preview").unwrap();
         let d = tmp.path().join("sub");
         std::fs::create_dir(&d).unwrap();
         assert!(matches!(PreviewSource(&d).build(true), PreviewKind::Dir(_)));
@@ -161,7 +161,7 @@ mod tests {
 
     #[test]
     fn build_preview_image_over_cap_is_info() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-ed-src-host-preview").unwrap();
         let p = tmp.path().join("huge.png");
         std::fs::write(&p, png_bytes(8, 8)).unwrap();
         let k = PreviewSource(&p).build_with_cap(1, true);
@@ -171,7 +171,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn build_preview_rejects_fifo_image_without_blocking() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-ed-src-host-preview").unwrap();
         let fifo = tmp.path().join("pipe.png");
         let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);

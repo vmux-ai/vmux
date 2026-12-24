@@ -318,11 +318,13 @@ impl BridgeConfig {
 
 #[cfg(test)]
 mod tests {
+    use vmux_test::TestTempDir;
+
     use super::*;
 
     #[test]
     fn prepares_classic_worker_without_mutating_source() {
-        let root = tempfile::tempdir().unwrap();
+        let root = TestTempDir::new("vmux-ext-rt-classic").unwrap();
         let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let version = "1.0";
         let source = FileStore::source_dir(root.path(), id, version);
@@ -390,8 +392,8 @@ mod tests {
 
     #[test]
     fn prepares_runtime_outside_shared_package_store() {
-        let root = tempfile::tempdir().unwrap();
-        let runtime_store = tempfile::tempdir().unwrap();
+        let root = TestTempDir::new("vmux-ext-rt-store").unwrap();
+        let runtime_store = TestTempDir::new("vmux-ext-rt-out").unwrap();
         let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let version = "1.0";
         let source = FileStore::source_dir(root.path(), id, version);
@@ -427,7 +429,7 @@ mod tests {
 
     #[test]
     fn prepares_module_worker_with_static_imports_in_order() {
-        let root = tempfile::tempdir().unwrap();
+        let root = TestTempDir::new("vmux-ext-rt-module").unwrap();
         let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let version = "1.0";
         let source = FileStore::source_dir(root.path(), id, version);
@@ -467,7 +469,7 @@ mod tests {
 
     #[test]
     fn prepends_message_retry_to_static_content_scripts() {
-        let root = tempfile::tempdir().unwrap();
+        let root = TestTempDir::new("vmux-ext-rt-retry").unwrap();
         let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let version = "1.0";
         let source = FileStore::source_dir(root.path(), id, version);
@@ -537,7 +539,7 @@ mod tests {
 
     #[test]
     fn injects_page_shim_before_popup_application() {
-        let root = tempfile::tempdir().unwrap();
+        let root = TestTempDir::new("vmux-ext-rt-popup").unwrap();
         let id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let version = "1.0";
         let source = FileStore::source_dir(root.path(), id, version);

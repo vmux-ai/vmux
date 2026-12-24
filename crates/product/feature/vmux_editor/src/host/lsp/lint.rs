@@ -222,7 +222,7 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn managed_linter_runs_via_store_resolution_and_path_env() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-ed-src-host-lsp-lint").unwrap();
         let store = crate::lsp::store::PackageStore::at(tmp.path());
         std::fs::create_dir_all(store.bin_dir()).unwrap();
         let helper = store.bin_dir().join("vmux-fake-ruff-helper");

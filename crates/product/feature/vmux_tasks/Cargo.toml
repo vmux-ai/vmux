@@ -42,7 +42,7 @@ vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features
 libc = "0.2"
 
 [dev-dependencies]
-tempfile = "3"
+vmux_test = { version = "=0.0.35", path = "../../../sdk/vmux_test" }
 
 [lints]
 workspace = true

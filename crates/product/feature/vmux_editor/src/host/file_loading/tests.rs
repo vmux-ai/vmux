@@ -1,22 +1,14 @@
-use std::sync::{Arc, mpsc};
-use std::task::Wake;
+use std::sync::mpsc;
 use std::time::Duration;
 
 use vmux_ecs::profile::ActiveProfile;
 use vmux_job::blocking::{BlockingPool, BlockingRuntime, BlockingTask, Lane};
+use vmux_test::{TestJobWake, TestTempDir};
 
 use super::super::fold_filesystem::{FileStore, FileWake};
 use super::super::fold_preferences::{Root, Snapshot};
 
 use super::*;
-
-struct HostWake(mpsc::Sender<()>);
-
-impl Wake for HostWake {
-    fn wake(self: Arc<Self>) {
-        let _ = self.0.send(());
-    }
-}
 
 struct BlockedWorker {
     task: BlockingTask<()>,
@@ -57,20 +49,19 @@ impl Drop for BlockedWorker {
 struct Host {
     app: App,
     view: Entity,
-    directory: tempfile::TempDir,
+    directory: TestTempDir,
     wake: mpsc::Receiver<()>,
 }
 
 impl Host {
     fn new(name: &str, content: &str) -> Self {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join(name);
-        std::fs::write(&path, content).unwrap();
-        let (sender, wake) = mpsc::channel();
+        let directory = TestTempDir::new("vmux-ed-loading").unwrap();
+        let path = directory.write_file(name, content).unwrap();
+        let (job_wake, wake) = TestJobWake::channel(64);
         let mut app = App::new();
         app.add_plugins(super::super::file_lifecycle::FileLifecyclePlugin)
             .insert_non_send(bevy_cef::prelude::Browsers::default())
-            .insert_resource(JobWake(Arc::new(HostWake(sender)).into()))
+            .insert_resource(job_wake)
             .insert_resource(BlockingRuntime::new(
                 BlockingPool::new("file-loading", 1, 1),
                 BlockingPool::new("file-loading-long", 0, 0),

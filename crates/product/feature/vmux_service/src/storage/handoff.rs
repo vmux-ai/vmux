@@ -168,11 +168,13 @@ impl SocketShutdown<'_> {
 
 #[cfg(test)]
 mod tests {
+    use vmux_test::TestTempDir;
+
     use super::*;
 
     #[test]
     fn application_shutdown_does_not_contact_a_socket_reached_through_a_symlink() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = TestTempDir::new("vmux-svc-handoff-sym").unwrap();
         let target = directory.path().join("unrelated.sock");
         let listener = std::os::unix::net::UnixListener::bind(&target).unwrap();
         listener.set_nonblocking(true).unwrap();
@@ -190,7 +192,7 @@ mod tests {
 
     #[test]
     fn application_shutdown_waits_for_the_daemon_lease_after_its_acknowledgement() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = TestTempDir::new("vmux-svc-handoff-lease").unwrap();
         let socket = directory.path().join("service.sock");
         let lock = directory.path().join("service.lock");
         let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
@@ -241,7 +243,7 @@ mod tests {
 
     #[test]
     fn application_shutdown_does_not_follow_a_daemon_lock_symlink() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = TestTempDir::new("vmux-svc-handoff-lock").unwrap();
         let data = directory.path().join("data");
         std::fs::write(&data, "preserved").unwrap();
         let lock = directory.path().join("service.lock");
@@ -259,7 +261,7 @@ mod tests {
 
     #[test]
     fn switching_builds_sends_shutdown_only_to_the_previous_runtime() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = TestTempDir::new("vmux-svc-handoff-switch").unwrap();
         let old = directory.path().join("vmux-local.sock");
         let unrelated = directory.path().join("vmux-dev.sock");
         let listener = std::os::unix::net::UnixListener::bind(&old).unwrap();

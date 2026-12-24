@@ -342,7 +342,6 @@ impl From<JumpTarget<'_>> for Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ActiveAnnotationSpace;
     use bevy_ecs::prelude::Entity;
     use vmux_api::annotation::AnnotationCreateRequest;
 
@@ -398,23 +397,9 @@ mod tests {
 
     #[test]
     fn dispatch_formats_mixed_annotations_into_session_prompt_and_marks_dispatched() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut app = App::new();
-        app.add_plugins((
-            bevy_app::TaskPoolPlugin::default(),
-            vmux_ecs::UiIpcPlugin,
-            vmux_feature::RegistryPlugin,
-            crate::AnnotationPlugin,
-        ))
-        .init_resource::<CapturedPrompts>()
-        .add_observer(capture_prompt);
-        app.world_mut()
-            .query::<&mut AnnotationState>()
-            .single_mut(app.world_mut())
-            .unwrap()
-            .store_root = Some(dir.path().to_path_buf());
-        app.world_mut()
-            .insert_resource(ActiveAnnotationSpace("pr-space".to_string()));
+        let (mut app, _dir) = super::super::test_app("vmux-ann-dispatch", "pr-space");
+        app.init_resource::<CapturedPrompts>()
+            .add_observer(capture_prompt);
         app.update();
 
         app.world_mut().trigger(UiEvent {
@@ -495,23 +480,9 @@ mod tests {
 
     #[test]
     fn jump_request_emits_open_request_for_diff_and_code_anchors() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut app = App::new();
-        app.add_plugins((
-            bevy_app::TaskPoolPlugin::default(),
-            vmux_ecs::UiIpcPlugin,
-            vmux_feature::RegistryPlugin,
-            crate::AnnotationPlugin,
-        ))
-        .init_resource::<CapturedOpens>()
-        .add_observer(capture_open);
-        app.world_mut()
-            .query::<&mut AnnotationState>()
-            .single_mut(app.world_mut())
-            .unwrap()
-            .store_root = Some(dir.path().to_path_buf());
-        app.world_mut()
-            .insert_resource(ActiveAnnotationSpace("jump-space".to_string()));
+        let (mut app, _dir) = super::super::test_app("vmux-ann-jump", "jump-space");
+        app.init_resource::<CapturedOpens>()
+            .add_observer(capture_open);
         app.update();
 
         app.world_mut().trigger(UiEvent {

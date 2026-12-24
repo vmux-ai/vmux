@@ -292,8 +292,8 @@ mod tests {
 
     #[test]
     fn load_rejects_directory() {
-        let dir = std::env::temp_dir();
-        let err = HighlightedFile::load(&dir, true).unwrap_err();
+        let dir = vmux_test::TestTempDir::new("vmux-ed-hl-dir").unwrap();
+        let err = HighlightedFile::load(dir.path(), true).unwrap_err();
         assert!(
             err.to_string().to_lowercase().contains("not a file"),
             "got: {err}"
@@ -302,16 +302,15 @@ mod tests {
 
     #[test]
     fn load_serves_a_file_past_the_highlight_cap_without_colouring_it() {
-        let mut p = std::env::temp_dir();
-        p.push(format!("vmux-editor-large-{}.rs", std::process::id()));
+        let dir = vmux_test::TestTempDir::new("vmux-ed-hl-large").unwrap();
         let line = "fn main() { let x = 1; }\n";
-        std::fs::write(
-            &p,
-            line.repeat(1 + Highlighter::MAX_HIGHLIGHT_BYTES as usize / line.len()),
-        )
-        .unwrap();
+        let p = dir
+            .write_file(
+                "large.rs",
+                line.repeat(1 + Highlighter::MAX_HIGHLIGHT_BYTES as usize / line.len()),
+            )
+            .unwrap();
         let out = HighlightedFile::load(&p, true).unwrap();
-        let _ = std::fs::remove_file(&p);
         assert_eq!(
             Highlighter::syntax(&p).name,
             "Rust",
@@ -325,11 +324,9 @@ mod tests {
 
     #[test]
     fn load_reads_and_highlights() {
-        let mut p = std::env::temp_dir();
-        p.push(format!("vmux-editor-{}.rs", std::process::id()));
-        std::fs::write(&p, "fn x() {}\n").unwrap();
+        let dir = vmux_test::TestTempDir::new("vmux-ed-hl-read").unwrap();
+        let p = dir.write_file("sample.rs", "fn x() {}\n").unwrap();
         let out = HighlightedFile::load(&p, true).unwrap();
-        let _ = std::fs::remove_file(&p);
         assert_eq!(Highlighter::syntax(&p).name, "Rust");
         assert_eq!(out.lines.len(), 1);
     }
@@ -337,8 +334,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn load_rejects_fifo_without_blocking() {
-        let dir = tempfile::tempdir().unwrap();
-        let fifo = dir.path().join("pipe.rs");
+        let dir = vmux_test::TestTempDir::new("vmux-ed-hl-fifo").unwrap();
+        let fifo = dir.join("pipe.rs");
         let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
         let err = HighlightedFile::load(&fifo, true).unwrap_err();

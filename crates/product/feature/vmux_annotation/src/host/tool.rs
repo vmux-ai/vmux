@@ -279,16 +279,13 @@ fn send_query_results(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ActiveAnnotationSpace;
     use vmux_api::protocol::AgentRequestId;
+    use vmux_test::TestAppExt;
     use vmux_tool::ToolQueryRequest;
 
     fn drain_result(app: &mut App, request_id: AgentRequestId) -> Result<String, String> {
-        let mut reader = app
-            .world_mut()
-            .resource_mut::<bevy_ecs::prelude::Messages<ServiceRequest>>();
-        reader
-            .drain()
+        app.drain_messages::<ServiceRequest>()
+            .into_iter()
             .find_map(|ServiceRequest(msg)| match msg {
                 ClientMessage::AgentQueryResult(res) if res.request_id == request_id => {
                     if res.is_error {
@@ -304,21 +301,7 @@ mod tests {
 
     #[test]
     fn mcp_add_list_and_resolve_roundtrip() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut app = App::new();
-        app.add_plugins((
-            bevy_app::TaskPoolPlugin::default(),
-            vmux_ecs::UiIpcPlugin,
-            vmux_feature::RegistryPlugin,
-            crate::AnnotationPlugin,
-        ));
-        app.world_mut()
-            .query::<&mut AnnotationState>()
-            .single_mut(app.world_mut())
-            .unwrap()
-            .store_root = Some(dir.path().to_path_buf());
-        app.world_mut()
-            .insert_resource(ActiveAnnotationSpace("mcp-space".to_string()));
+        let (mut app, _dir) = super::super::test_app("vmux-ann-tool", "mcp-space");
         app.update();
 
         let add_id = AgentRequestId([1; 16]);

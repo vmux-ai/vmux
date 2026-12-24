@@ -3,6 +3,7 @@ use super::*;
 use bevy_ecs::message::Messages;
 use vmux_ecs::watch::FileWatchEventKind;
 use vmux_feature::settings::SettingsSectionPlugin;
+use vmux_test::TestTempDir;
 
 fn save_test_app() -> App {
     let mut app = App::new();
@@ -53,8 +54,8 @@ fn request_settings_save_sets_due() {
 
 #[test]
 fn flush_writes_after_due_elapses() {
-    let dir = tempfile::tempdir().unwrap();
-    let config = dir.path().join("settings.ron");
+    let dir = TestTempDir::new("vmux-setting-flush").unwrap();
+    let config = dir.join("settings.ron");
     let mut app = save_test_app();
     app.world_mut().spawn((
         SettingsSaveDebounce {
@@ -76,8 +77,8 @@ fn flush_writes_after_due_elapses() {
 
 #[test]
 fn flush_skips_before_due() {
-    let dir = tempfile::tempdir().unwrap();
-    let config = dir.path().join("settings.ron");
+    let dir = TestTempDir::new("vmux-setting-skip").unwrap();
+    let config = dir.join("settings.ron");
     let mut app = save_test_app();
     app.world_mut().spawn((
         SettingsSaveDebounce {
@@ -99,10 +100,11 @@ fn flush_skips_before_due() {
 
 #[test]
 fn reload_settings_reacts_only_to_matching_watch_events() {
-    let dir = tempfile::tempdir().unwrap();
-    let config = dir.path().join("settings.ron");
-    std::fs::write(&config, r#"(appearance: (mode: dark))"#).unwrap();
-    let other = tempfile::tempdir().unwrap();
+    let dir = TestTempDir::new("vmux-setting-reload").unwrap();
+    let config = dir
+        .write_file("settings.ron", r#"(appearance: (mode: dark))"#)
+        .unwrap();
+    let other = TestTempDir::new("vmux-setting-other").unwrap();
 
     let mut app = save_test_app();
     app.add_message::<FileWatchEvent>()
@@ -154,12 +156,12 @@ fn reload_settings_reacts_only_to_matching_watch_events() {
 
 #[test]
 fn reload_settings_loads_locale_overrides_from_config_locales_dir() {
-    let dir = tempfile::tempdir().unwrap();
-    let config = dir.path().join("settings.ron");
-    let locales_dir = dir.path().join("locales");
-    std::fs::create_dir_all(&locales_dir).unwrap();
-    std::fs::write(locales_dir.join("en-IE.ftl"), "menu-edit = Reloaded Edit\n").unwrap();
-    std::fs::write(&config, r#"(appearance: (locale: "en-IE"))"#).unwrap();
+    let dir = TestTempDir::new("vmux-setting-locales").unwrap();
+    dir.write_file("locales/en-IE.ftl", "menu-edit = Reloaded Edit\n")
+        .unwrap();
+    let config = dir
+        .write_file("settings.ron", r#"(appearance: (locale: "en-IE"))"#)
+        .unwrap();
 
     let mut app = save_test_app();
     app.add_message::<FileWatchEvent>()
@@ -212,8 +214,8 @@ fn request_settings_save_schedules_reactive_deadline_wake() {
 
 #[test]
 fn flush_settings_save_on_exit_persists_pending_debounce_immediately() {
-    let dir = tempfile::tempdir().unwrap();
-    let config = dir.path().join("settings.ron");
+    let dir = TestTempDir::new("vmux-setting-exit").unwrap();
+    let config = dir.join("settings.ron");
     let mut app = save_test_app();
     app.world_mut().resource_mut::<AppearanceSettings>().locale = "ja".into();
     let runtime = app
@@ -244,8 +246,8 @@ fn flush_settings_save_on_exit_persists_pending_debounce_immediately() {
 
 #[test]
 fn exit_flush_preserves_app_exit_for_other_last_systems_and_should_exit() {
-    let dir = tempfile::tempdir().unwrap();
-    let config = dir.path().join("settings.ron");
+    let dir = TestTempDir::new("vmux-setting-exit-keep").unwrap();
+    let config = dir.join("settings.ron");
     let mut app = save_test_app();
     app.world_mut().spawn((
         SettingsSaveDebounce { due: None },

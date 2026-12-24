@@ -242,7 +242,7 @@ mod tests {
 
     #[test]
     fn vmux_fixture_index_round_trips_profile_grants() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = vmux_test::TestTempDir::new("vmux-ext-conformance").unwrap();
         let extension =
             fixture::prepare_fixture(temp.path(), "vmux", "http://127.0.0.1/capture").unwrap();
         let home = temp.path().join("home");

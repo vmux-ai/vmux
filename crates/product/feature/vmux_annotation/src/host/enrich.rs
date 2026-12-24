@@ -371,7 +371,6 @@ fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ActiveAnnotationSpace;
     use vmux_api::annotation::{
         AnnotationCreateRequest, AnnotationModeToggleRequest, AnnotationPointerMoveRequest,
         AnnotationTool, VisualRegion,
@@ -380,21 +379,7 @@ mod tests {
 
     #[test]
     fn browser_snapshot_hit_test_upgrades_visual_region_to_innermost_element() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut app = App::new();
-        app.add_plugins((
-            bevy_app::TaskPoolPlugin::default(),
-            vmux_ecs::UiIpcPlugin,
-            vmux_feature::RegistryPlugin,
-            crate::AnnotationPlugin,
-        ));
-        app.world_mut()
-            .query::<&mut AnnotationState>()
-            .single_mut(app.world_mut())
-            .unwrap()
-            .store_root = Some(dir.path().to_path_buf());
-        app.world_mut()
-            .insert_resource(ActiveAnnotationSpace("dom-space".to_string()));
+        let (mut app, _dir) = super::super::test_app("vmux-ann-dom", "dom-space");
         app.update();
 
         app.world_mut().trigger(UiEvent {
@@ -459,21 +444,7 @@ mod tests {
 
     #[test]
     fn hover_snapshot_cache_snaps_pointer_move_to_innermost_element() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut app = App::new();
-        app.add_plugins((
-            bevy_app::TaskPoolPlugin::default(),
-            vmux_ecs::UiIpcPlugin,
-            vmux_feature::RegistryPlugin,
-            crate::AnnotationPlugin,
-        ));
-        app.world_mut()
-            .query::<&mut AnnotationState>()
-            .single_mut(app.world_mut())
-            .unwrap()
-            .store_root = Some(dir.path().to_path_buf());
-        app.world_mut()
-            .insert_resource(ActiveAnnotationSpace("hover-space".to_string()));
+        let (mut app, _dir) = super::super::test_app("vmux-ann-hover", "hover-space");
         app.update();
 
         app.world_mut().trigger(UiEvent {
@@ -562,21 +533,7 @@ mod tests {
 
     #[test]
     fn hover_snapshot_matches_trailing_slash_and_highlights_pointer_on_arrival() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut app = App::new();
-        app.add_plugins((
-            bevy_app::TaskPoolPlugin::default(),
-            vmux_ecs::UiIpcPlugin,
-            vmux_feature::RegistryPlugin,
-            crate::AnnotationPlugin,
-        ));
-        app.world_mut()
-            .query::<&mut AnnotationState>()
-            .single_mut(app.world_mut())
-            .unwrap()
-            .store_root = Some(dir.path().to_path_buf());
-        app.world_mut()
-            .insert_resource(ActiveAnnotationSpace("instant-hover".to_string()));
+        let (mut app, _dir) = super::super::test_app("vmux-ann-instant-hover", "instant-hover");
         app.update();
 
         app.world_mut().trigger(UiEvent {

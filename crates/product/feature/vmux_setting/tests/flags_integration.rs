@@ -10,13 +10,10 @@ use bevy_ecs::system::RunSystemOnce;
 use dioxus::core::VirtualDom;
 use serde_json::{Value, json};
 use vmux_api::protocol::{AgentRequestId, ClientMessage};
-use vmux_api::{BinEvent, UiEventPermissions, UiState as UiStateContract, UiStateFrame};
+use vmux_api::{BinEvent, UiStateFrame};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::service::ServiceRequest;
-use vmux_ecs::{
-    JsonArguments, PageMetadata, UiEmitEvent, UiEvent, UiIpcEpoch, UiIpcGeneration,
-    UiIpcNavigationRevision, UiIpcReady,
-};
+use vmux_ecs::{JsonArguments, UiEvent};
 use vmux_flag::{
     FlagChanged, FlagDefinition, FlagEnvOverrides, FlagKey, FlagKind, FlagLocalOverrides,
     FlagPlugin, FlagSource, FlagState, FlagValue, Flags, RegisterFlagRequest,
@@ -26,31 +23,10 @@ use vmux_setting::event::{
 };
 use vmux_setting::state::{FlagRowSnapshot, FlagRowSource, FlagRowValue, SettingsFlagsUiState};
 use vmux_setting::{SettingToolPlugin, Settings, SettingsFlagsPlugin, SettingsPlugin};
+use vmux_test::{TestAppExt, TestCorePlugins};
 use vmux_tool::{ToolInvocation, ToolQuery, ToolQueryRequest, ToolRegistryPlugin};
 use vmux_ui::hooks::EventListenerError;
 use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
-
-#[derive(Resource, Default)]
-struct EmittedFlagsUi(Vec<SettingsFlagsUiState>);
-
-fn record_flags_ui_state(trigger: On<UiEmitEvent>, mut emitted: ResMut<EmittedFlagsUi>) {
-    if trigger.event().id != SettingsFlagsUiState::id() {
-        return;
-    }
-    let frame = rkyv::from_bytes::<
-        UiStateFrame<SettingsFlagsUiState, <SettingsFlagsUiState as UiStateContract>::Update>,
-        rkyv::rancor::Error,
-    >(trigger.event().payload.bytes())
-    .unwrap();
-    let state = match frame {
-        UiStateFrame::Snapshot(state) => state,
-        UiStateFrame::Updates(updates) => {
-            SettingsFlagsUiState::from_updates(emitted.0.last().cloned(), updates)
-        }
-    };
-    emitted.0.push(state);
-    trigger.event().receipt.mark_delivered();
-}
 
 #[derive(Default)]
 struct TestPageHost {
@@ -105,26 +81,20 @@ impl TestPageHost {
     }
 }
 
-fn spawn_ready_settings_page(app: &mut App) -> Entity {
-    app.world_mut().spawn(UiEventPermissions {
-        url: "vmux://settings/",
-        owns_subtree: false,
-        permissions: &[SettingsFlagsUiState::PERMISSION],
-    });
+fn flags_app() -> (App, Entity) {
+    let mut app = App::new();
+    app.add_plugins((
+        TaskPoolPlugin::default(),
+        bevy_time::TimePlugin,
+        TestCorePlugins,
+        FlagPlugin,
+        SettingsFlagsPlugin,
+    ));
+    let page = app.spawn_test_page("vmux://settings/", &[SettingsFlagsUiState::PERMISSION]);
     app.world_mut()
-        .spawn((
-            Settings,
-            PageReady,
-            PageMetadata {
-                url: "vmux://settings/".to_string(),
-                ..Default::default()
-            },
-            UiIpcGeneration(1),
-            UiIpcNavigationRevision(1),
-            UiIpcEpoch(1),
-            UiIpcReady,
-        ))
-        .id()
+        .entity_mut(page)
+        .insert((Settings, PageReady));
+    (app, page)
 }
 
 fn register_flag(
@@ -175,9 +145,9 @@ fn invoke_mcp_tool(
         query: agent_request,
     });
     app.update();
-    let mut reader = app.world_mut().resource_mut::<Messages<ServiceRequest>>();
-    let reply = reader
-        .drain()
+    let reply = app
+        .drain_messages::<ServiceRequest>()
+        .into_iter()
         .find_map(|ServiceRequest(msg)| match msg {
             ClientMessage::AgentQueryResult(result) if result.request_id == request_id => {
                 Some(result)
@@ -195,17 +165,7 @@ fn invoke_mcp_tool(
 
 #[test]
 fn settings_flags_panel_toggles_and_resets_live() {
-    let mut app = App::new();
-    app.add_plugins((
-        TaskPoolPlugin::default(),
-        bevy_time::TimePlugin,
-        FlagPlugin,
-        SettingsFlagsPlugin,
-    ))
-    .init_resource::<EmittedFlagsUi>()
-    .add_observer(record_flags_ui_state);
-
-    let page = spawn_ready_settings_page(&mut app);
+    let (mut app, page) = flags_app();
     register_flag(
         &mut app,
         "labs.alpha",
@@ -232,13 +192,7 @@ fn settings_flags_panel_toggles_and_resets_live() {
     );
     app.update();
 
-    let initial = app
-        .world()
-        .resource::<EmittedFlagsUi>()
-        .0
-        .last()
-        .unwrap()
-        .clone();
+    let initial = app.last_ui_state::<SettingsFlagsUiState>(page).unwrap();
     assert_eq!(initial.total_count, 3);
     assert_eq!(initial.rows.len(), 3);
     assert_eq!(initial.rows[0].key, "labs.alpha");
@@ -278,11 +232,7 @@ fn settings_flags_panel_toggles_and_resets_live() {
     });
     app.update();
 
-    let changes: Vec<FlagChanged> = app
-        .world_mut()
-        .resource_mut::<Messages<FlagChanged>>()
-        .drain()
-        .collect();
+    let changes = app.drain_messages::<FlagChanged>();
     assert_eq!(changes.len(), 3);
     assert!(changes.iter().any(|change| {
         change.key.0 == "labs.alpha"
@@ -291,13 +241,7 @@ fn settings_flags_panel_toggles_and_resets_live() {
             && change.source == FlagSource::Local
     }));
 
-    let overridden = app
-        .world()
-        .resource::<EmittedFlagsUi>()
-        .0
-        .last()
-        .unwrap()
-        .clone();
+    let overridden = app.last_ui_state::<SettingsFlagsUiState>(page).unwrap();
     let alpha = overridden
         .rows
         .iter()
@@ -333,13 +277,7 @@ fn settings_flags_panel_toggles_and_resets_live() {
         },
     });
     app.update();
-    let filtered = app
-        .world()
-        .resource::<EmittedFlagsUi>()
-        .0
-        .last()
-        .unwrap()
-        .clone();
+    let filtered = app.last_ui_state::<SettingsFlagsUiState>(page).unwrap();
     assert_eq!(filtered.total_count, 3);
     assert_eq!(filtered.rows.len(), 1);
     assert_eq!(filtered.rows[0].key, "labs.channel");
@@ -358,13 +296,7 @@ fn settings_flags_panel_toggles_and_resets_live() {
     });
     app.update();
 
-    let reset_state = app
-        .world()
-        .resource::<EmittedFlagsUi>()
-        .0
-        .last()
-        .unwrap()
-        .clone();
+    let reset_state = app.last_ui_state::<SettingsFlagsUiState>(page).unwrap();
     let alpha_after = reset_state
         .rows
         .iter()
@@ -382,17 +314,7 @@ fn settings_flags_panel_toggles_and_resets_live() {
 
 #[test]
 fn env_override_locks_ui_and_beats_local_override() {
-    let mut app = App::new();
-    app.add_plugins((
-        TaskPoolPlugin::default(),
-        bevy_time::TimePlugin,
-        FlagPlugin,
-        SettingsFlagsPlugin,
-    ))
-    .init_resource::<EmittedFlagsUi>()
-    .add_observer(record_flags_ui_state);
-
-    let page = spawn_ready_settings_page(&mut app);
+    let (mut app, page) = flags_app();
     app.world_mut()
         .resource_mut::<FlagEnvOverrides>()
         .0
@@ -407,13 +329,7 @@ fn env_override_locks_ui_and_beats_local_override() {
     );
     app.update();
 
-    let snapshot = app
-        .world()
-        .resource::<EmittedFlagsUi>()
-        .0
-        .last()
-        .unwrap()
-        .clone();
+    let snapshot = app.last_ui_state::<SettingsFlagsUiState>(page).unwrap();
     assert_eq!(snapshot.rows.len(), 1);
     let row = &snapshot.rows[0];
     assert_eq!(row.key, "labs.env_locked");
@@ -471,19 +387,8 @@ fn env_override_locks_ui_and_beats_local_override() {
 
 #[test]
 fn mcp_flags_tools_list_and_override_reactively() {
-    let mut app = App::new();
-    app.add_plugins((
-        TaskPoolPlugin::default(),
-        bevy_time::TimePlugin,
-        FlagPlugin,
-        ToolRegistryPlugin,
-        SettingToolPlugin,
-        SettingsFlagsPlugin,
-    ))
-    .init_resource::<EmittedFlagsUi>()
-    .add_observer(record_flags_ui_state);
-
-    let _page = spawn_ready_settings_page(&mut app);
+    let (mut app, page) = flags_app();
+    app.add_plugins((ToolRegistryPlugin, SettingToolPlugin));
     app.world_mut()
         .resource_mut::<FlagEnvOverrides>()
         .0
@@ -549,7 +454,7 @@ fn mcp_flags_tools_list_and_override_reactively() {
         .unwrap();
     assert!(flag_enabled);
 
-    let ui_after_set = app.world().resource::<EmittedFlagsUi>().0.last().unwrap();
+    let ui_after_set = app.last_ui_state::<SettingsFlagsUiState>(page).unwrap();
     let ui_child = ui_after_set
         .rows
         .iter()
@@ -602,7 +507,7 @@ fn mcp_flags_tools_list_and_override_reactively() {
     assert_eq!(reset_row.value, FlagRowValue::Bool(false));
     assert_eq!(reset_row.source, FlagRowSource::Default);
 
-    let ui_after_reset = app.world().resource::<EmittedFlagsUi>().0.last().unwrap();
+    let ui_after_reset = app.last_ui_state::<SettingsFlagsUiState>(page).unwrap();
     let ui_child_reset = ui_after_reset
         .rows
         .iter()
@@ -624,8 +529,7 @@ fn settings_plugin_composes_cleanly_with_flag_plugin() {
         .add_plugins((
             TaskPoolPlugin::default(),
             bevy_time::TimePlugin,
-            vmux_ecs::PrimitivesPlugin,
-            vmux_ecs::UiIpcPlugin,
+            TestCorePlugins,
             vmux_feature::RegistryPlugin,
             FlagPlugin,
             SettingsPlugin,

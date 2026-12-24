@@ -369,18 +369,18 @@ mod tests {
     use vmux_api::inspect::{
         ConnectionStatus, PluginGraphSnapshot, RuntimeKind, SnapshotData, TracePage,
     };
+    use vmux_test::TestTempDir;
 
     #[cfg(unix)]
     #[test]
     fn discovers_live_socket_and_reaps_dead_pid_socket() {
-        let dir = tempfile::tempdir().unwrap();
-        let live_path = dir.path().join(format!("cli-{}.sock", std::process::id()));
+        let dir = TestTempDir::new("vmux-inspector-live").unwrap();
+        let live_path = dir.join(format!("cli-{}.sock", std::process::id()));
         let _listener = crate::platform::bind_private_for_test(&live_path).unwrap();
         let mode = std::fs::metadata(&live_path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
 
-        let stale_path = dir.path().join("mcp-999999.sock");
-        std::fs::write(&stale_path, b"").unwrap();
+        let stale_path = dir.write_file("mcp-999999.sock", b"").unwrap();
 
         let live = Host::discover_live_sockets(dir.path());
         assert_eq!(live.len(), 1);
@@ -390,8 +390,8 @@ mod tests {
 
     #[test]
     fn post_mortem_snapshot_round_trips_as_offline_read_only() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("run.snapshot.json");
+        let dir = TestTempDir::new("vmux-inspector-pm").unwrap();
+        let path = dir.join("run.snapshot.json");
         let archive = PostMortemArchive(PostMortemSnapshot {
             runtime: RuntimeTargetRow {
                 id: "cli-42".into(),
@@ -425,8 +425,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn load_post_mortem_rejects_fifo_and_symlink_without_blocking() {
-        let dir = tempfile::tempdir().unwrap();
-        let fifo = dir.path().join("pipe.snapshot.json");
+        let dir = TestTempDir::new("vmux-inspector-fifo").unwrap();
+        let fifo = dir.join("pipe.snapshot.json");
         let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
         let fifo_err = LoadSnapshotFileOutcome::from(PendingLoadSnapshotFile { path: fifo })
@@ -434,9 +434,8 @@ mod tests {
             .unwrap_err();
         assert!(fifo_err.contains("regular file"));
 
-        let real = dir.path().join("real.snapshot.json");
-        std::fs::write(&real, b"{}").unwrap();
-        let link = dir.path().join("link.snapshot.json");
+        let real = dir.write_file("real.snapshot.json", b"{}").unwrap();
+        let link = dir.join("link.snapshot.json");
         std::os::unix::fs::symlink(&real, &link).unwrap();
         let link_err = LoadSnapshotFileOutcome::from(PendingLoadSnapshotFile { path: link })
             .0

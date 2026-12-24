@@ -382,17 +382,17 @@ mod tests {
 
     #[test]
     fn unpacks_crx3_to_dir() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = vmux_test::TestTempDir::new("vmux-ext-crx").unwrap();
         let crx = CrxArchive::make_crx3(&CrxArchive::make_zip());
         CrxArchive::new(crx).unpack(dir.path()).unwrap();
-        let manifest = std::fs::read_to_string(dir.path().join("manifest.json")).unwrap();
+        let manifest = std::fs::read_to_string(dir.join("manifest.json")).unwrap();
         assert!(manifest.contains("\"version\":\"1.0\""));
-        assert!(dir.path().join("sub/popup.html").exists());
+        assert!(dir.join("sub/popup.html").exists());
     }
 
     #[test]
     fn rejects_bad_magic() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = vmux_test::TestTempDir::new("vmux-ext-crx-bad").unwrap();
         assert!(
             CrxArchive::new(b"NOPExxxxxxxxxxxx".to_vec())
                 .unpack(dir.path())

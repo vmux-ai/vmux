@@ -353,14 +353,14 @@ mod tests {
 
     struct Fixture {
         app: App,
-        directory: tempfile::TempDir,
+        directory: vmux_test::TestTempDir,
         store: PackageStore,
         operation: Entity,
     }
 
     impl Fixture {
         fn new() -> Self {
-            let directory = tempfile::tempdir().unwrap();
+            let directory = vmux_test::TestTempDir::new("vmux-ed-src-host-lsp-removal").unwrap();
             let store = PackageStore::at(directory.path());
             let name = PackageName::parse("server").unwrap();
             std::fs::create_dir_all(store.package_dir(&name)).unwrap();

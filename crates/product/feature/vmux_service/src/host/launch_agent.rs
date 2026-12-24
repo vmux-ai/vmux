@@ -127,16 +127,16 @@ mod tests {
 
     #[test]
     fn launchd_parses_paths_with_xml_metacharacters_without_changing_arguments() {
-        let directory = tempfile::tempdir().unwrap();
-        let plist = directory.path().join("service.plist");
+        let directory = vmux_test::TestTempDir::new("vmux-svc-launchd").unwrap();
         let binary =
             PathBuf::from("/Applications/Atlas & \"Lab\" <dev>.app/Contents/MacOS/Atlas Service");
         let log = PathBuf::from("/tmp/Atlas & \"Lab\" <dev>.log");
-        std::fs::write(
-            &plist,
-            LaunchAgent::for_profile("dev").plist_xml(&binary, &log),
-        )
-        .unwrap();
+        let plist = directory
+            .write_file(
+                "service.plist",
+                LaunchAgent::for_profile("dev").plist_xml(&binary, &log),
+            )
+            .unwrap();
         let output = Command::new("python3")
             .arg("-c")
             .arg("import plistlib,sys; p=plistlib.load(open(sys.argv[1],'rb')); assert p['ProgramArguments']==[sys.argv[2]]; assert p['StandardOutPath']==sys.argv[3]; assert p['StandardErrorPath']==sys.argv[3]; assert p['EnvironmentVariables']=={'VMUX_BUILD_PROFILE':'dev'}; assert p['KeepAlive']=={'Crashed':True,'SuccessfulExit':False}; assert p['RunAtLoad'] is False")
