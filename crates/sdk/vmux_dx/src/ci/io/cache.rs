@@ -1,39 +1,36 @@
 use std::path::{Path, PathBuf};
 
-use vmux_job::{CancelToken, Job};
+use bevy_ecs::prelude::Component;
+use vmux_job::CancelToken;
 
-use super::IoJob;
-use super::fs::{Location, Written};
+use super::Payload;
+use super::fs::Location;
 use crate::fs_jobs::{CreateDirAll, HardLink, ReadLink};
 use crate::platform::{DxPlatform, Host};
 use crate::temporary::Temporary;
 
-#[derive(Clone)]
+#[derive(Component, Clone)]
 pub(crate) struct StageFiles {
     pub(crate) destination: Location,
     pub(crate) files: Vec<Location>,
 }
 
-impl IoJob for StageFiles {
-    type Data = Written;
-}
+impl TryFrom<(StageFiles, CancelToken)> for Payload<()> {
+    type Error = String;
 
-impl Job for StageFiles {
-    type Output = Result<Written, String>;
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from((job, cancel): (StageFiles, CancelToken)) -> Result<Self, String> {
         let transfer = CacheTransfer {
-            root: self.destination.root.clone(),
-            cancel: cancel.clone(),
+            root: job.destination.root.clone(),
+            cancel,
         };
-        let destination = self.destination.resolve()?;
+        let destination = job.destination.resolve()?;
         let parent = destination.parent().ok_or("Missing cache staging parent")?;
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
         let temporary =
             Temporary::create(parent, ".vmux-cache-stage").map_err(|error| error.to_string())?;
-        for source in &self.files {
+        for source in &job.files {
             transfer.check()?;
-            if source.root != self.destination.root {
+            if source.root != job.destination.root {
                 return Err("Cache staging roots differ".into());
             }
             let from = transfer.leaf(&source.relative)?;
@@ -41,40 +38,36 @@ impl Job for StageFiles {
             transfer.link(&from, &to, &source.relative)?;
         }
         transfer.check()?;
-        self.destination.resolve()?;
+        job.destination.resolve()?;
         if destination.exists() {
             std::fs::remove_dir_all(&destination).map_err(|error| error.to_string())?;
         }
         std::fs::rename(temporary.path(), destination).map_err(|error| error.to_string())?;
-        Ok(Written)
+        Ok(Self(()))
     }
 }
 
-#[derive(Clone)]
+#[derive(Component, Clone)]
 pub(crate) struct RestoreFiles {
     pub(crate) source: Location,
     pub(crate) files: Vec<PathBuf>,
 }
 
-impl IoJob for RestoreFiles {
-    type Data = Written;
-}
+impl TryFrom<(RestoreFiles, CancelToken)> for Payload<()> {
+    type Error = String;
 
-impl Job for RestoreFiles {
-    type Output = Result<Written, String>;
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from((job, cancel): (RestoreFiles, CancelToken)) -> Result<Self, String> {
         let transfer = CacheTransfer {
-            root: self.source.root.clone(),
-            cancel: cancel.clone(),
+            root: job.source.root.clone(),
+            cancel,
         };
-        let source = self.source.resolve()?;
+        let source = job.source.resolve()?;
         let parent = source.parent().ok_or("Missing cache restoration parent")?;
         let temporary =
             Temporary::create(parent, ".vmux-cache-restore").map_err(|error| error.to_string())?;
-        for relative in &self.files {
+        for relative in &job.files {
             transfer.check()?;
-            let from = transfer.leaf(&self.source.relative.join(relative))?;
+            let from = transfer.leaf(&job.source.relative.join(relative))?;
             let to = transfer.leaf(relative)?;
             let staging = temporary.path().join(relative);
             transfer.link(&from, &staging, relative)?;
@@ -83,7 +76,7 @@ impl Job for RestoreFiles {
             transfer.leaf(relative)?;
             std::fs::rename(staging, to).map_err(|error| error.to_string())?;
         }
-        Ok(Written)
+        Ok(Self(()))
     }
 }
 
@@ -121,18 +114,17 @@ impl CacheTransfer {
         let metadata = source
             .symlink_metadata()
             .map_err(|error| error.to_string())?;
-        CreateDirAll(
+        CreateDirAll::try_from(
             destination
                 .parent()
                 .ok_or("Missing staged artifact parent")?
                 .to_path_buf(),
         )
-        .run()
         .map_err(|error| error.to_string())?;
         if metadata.file_type().is_symlink() {
-            let link = ReadLink(source.to_path_buf())
-                .run()
-                .map_err(|error| error.to_string())?;
+            let link = ReadLink::try_from(source.to_path_buf())
+                .map_err(|error| error.to_string())?
+                .0;
             if link.is_absolute() {
                 return Err("Cache symlink target must be relative".into());
             }
@@ -159,12 +151,8 @@ impl CacheTransfer {
             }
             Host::create_symlink(&link, destination).map_err(|error| error.to_string())?;
         } else if metadata.is_file() {
-            HardLink {
-                original: source.to_path_buf(),
-                link: destination.to_path_buf(),
-            }
-            .run()
-            .map_err(|error| error.to_string())?;
+            HardLink::try_from((source.to_path_buf(), destination.to_path_buf()))
+                .map_err(|error| error.to_string())?;
         } else {
             return Err("Cache artifact must be a regular file or symbolic link".into());
         }

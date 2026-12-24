@@ -1,8 +1,6 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use vmux_job::Job;
-
 use crate::fs_jobs::ReadSymlinkMetadata;
 
 const CONFIG_FILES: &[&str] = &[
@@ -59,9 +57,8 @@ impl TailwindTarget {
     fn detect_config(project_root: &Path) -> Option<PathBuf> {
         for candidate in CONFIG_FILES {
             let path = project_root.join(candidate);
-            if ReadSymlinkMetadata(path.clone())
-                .run()
-                .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
+            if ReadSymlinkMetadata::try_from(path.clone())
+                .is_ok_and(|metadata| metadata.0.is_file() && !metadata.0.file_type().is_symlink())
             {
                 return Some(path);
             }
@@ -73,9 +70,8 @@ impl TailwindTarget {
         let mut fallback = None;
         for candidate in ENTRY_FILES {
             let path = project_root.join(candidate);
-            if !ReadSymlinkMetadata(path.clone())
-                .run()
-                .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
+            if !ReadSymlinkMetadata::try_from(path.clone())
+                .is_ok_and(|metadata| metadata.0.is_file() && !metadata.0.file_type().is_symlink())
             {
                 continue;
             }
@@ -137,12 +133,9 @@ impl TailwindPlan {
                     (entry.input.as_deref(), entry.output.as_deref())
                 {
                     let input_path = directory.join(input);
-                    if ReadSymlinkMetadata(input_path.clone())
-                        .run()
-                        .is_ok_and(|metadata| {
-                            metadata.is_file() && !metadata.file_type().is_symlink()
-                        })
-                    {
+                    if ReadSymlinkMetadata::try_from(input_path.clone()).is_ok_and(|metadata| {
+                        metadata.0.is_file() && !metadata.0.file_type().is_symlink()
+                    }) {
                         plans.push(Self {
                             target: TailwindTarget {
                                 root: directory.clone(),

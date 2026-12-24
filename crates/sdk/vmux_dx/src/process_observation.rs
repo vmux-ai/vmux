@@ -1,17 +1,19 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::process::Output;
+use std::sync::Arc;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::{Cwd, OperationState, Ready};
-use vmux_job::{JobOwner, JobPlugin, JobResult, JobSet};
+use vmux_job::{BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet};
 
 use crate::Attempt;
-use crate::debug::jobs::Task;
+use crate::debug::jobs::Guard;
 use crate::environment::Environment;
 use crate::execution::Failure;
-use crate::storage_runtime::jobs::{Capture, ToolOutput};
+use crate::storage_runtime::jobs::ToolOutput;
 
 mod lifecycle;
 mod observe;
@@ -21,7 +23,7 @@ pub(crate) struct ProcessObservationPlugin;
 impl bevy_app::Plugin for ProcessObservationPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            JobPlugin::<Task<Read>>::default(),
+            BlockingTaskPlugin::<ReadOutcome>::default(),
             lifecycle::LifecyclePlugin,
             observe::ObservePlugin,
         ))
@@ -105,7 +107,16 @@ pub(super) struct User(pub(super) String);
 pub(super) struct Submitted;
 
 #[derive(Component)]
+pub(super) struct SubmittedParent(pub(super) Entity);
+
+#[derive(Component)]
 pub(super) struct Received;
+
+#[derive(Component)]
+pub(super) struct ReadOutcome {
+    pub(super) result: Result<Output, Failure>,
+    pub(super) _guard: Arc<Guard>,
+}
 
 #[derive(Component, Clone)]
 #[component(immutable)]
@@ -114,23 +125,6 @@ pub(super) struct Read {
     pub(super) directory: PathBuf,
     pub(super) program: OsString,
     pub(super) arguments: Vec<OsString>,
-}
-
-impl vmux_job::Job for Read {
-    type Output = Result<ToolOutput, Failure>;
-
-    fn lane(&self) -> vmux_job::blocking::Lane {
-        vmux_job::blocking::Lane::Process
-    }
-
-    fn run(self) -> Self::Output {
-        vmux_job::Job::run(Capture {
-            environment: self.environment,
-            directory: self.directory,
-            program: self.program,
-            arguments: self.arguments,
-        })
-    }
 }
 
 type Owners<'w, 's> = Query<'w, 's, (&'static Attempt, &'static ChildOf)>;
@@ -160,13 +154,24 @@ pub(super) type Returned<'w, 's> = Query<
         Entity,
         &'static Owner,
         &'static ChildOf,
-        &'static JobOwner<Task<Read>>,
-        &'static JobResult<Task<Read>>,
+        &'static SubmittedParent,
+        Option<&'static ReadOutcome>,
+        Option<&'static BlockingTaskFailed<ReadOutcome>>,
     ),
-    Without<Received>,
+    (
+        Or<(With<ReadOutcome>, With<BlockingTaskFailed<ReadOutcome>>)>,
+        Without<Received>,
+    ),
 >;
-pub(super) type Pending<'w, 's> =
-    Query<'w, 's, (Entity, &'static Owner, &'static Read, &'static ChildOf), Without<Submitted>>;
+pub(super) type Pending<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static Owner, &'static Read, &'static ChildOf),
+    (
+        Without<Submitted>,
+        Without<BlockingTaskRunning<ReadOutcome>>,
+    ),
+>;
 pub(super) type Active<'w, 's> =
     Query<'w, 's, (Entity, &'static Request, &'static ChildOf), Without<Drained>>;
 

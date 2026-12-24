@@ -2,7 +2,6 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
-use vmux_job::Job;
 
 use crate::Result;
 use crate::fs_jobs::ReadDir;
@@ -36,7 +35,7 @@ impl RustContractScanner<'_> {
     }
 
     fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {
-        let Ok(entries) = ReadDir(dir.to_path_buf()).run() else {
+        let Ok(ReadDir(entries)) = ReadDir::try_from(dir.to_path_buf()) else {
             return;
         };
         for entry in entries.into_iter().flatten() {

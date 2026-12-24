@@ -4,12 +4,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bevy_ecs::prelude::Component;
-use vmux_job::blocking::Lane;
-use vmux_job::{CancelToken, Job};
+use vmux_job::CancelToken;
 
 use crate::execution::Failure;
 use crate::platform::{DxPlatform, Host};
-use crate::storage_runtime::jobs::{Done, StorageJob};
+use crate::storage_runtime::jobs::Payload;
 use crate::temporary::Temporary;
 
 #[derive(Component, Clone)]
@@ -19,29 +18,27 @@ pub(crate) struct CreateTemporary {
     pub prefix: String,
 }
 
-impl StorageJob for CreateTemporary {
-    type Data = Directory;
-}
+impl TryFrom<(CreateTemporary, CancelToken)> for Payload<Arc<Temporary>> {
+    type Error = Failure;
 
-impl Job for CreateTemporary {
-    type Output = Result<Directory, Failure>;
-
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from((job, cancel): (CreateTemporary, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Packaging canceled"));
         }
-        Temporary::create(&self.parent, &self.prefix)
-            .map(|value| Directory(Arc::new(value)))
+        Temporary::create(&job.parent, &job.prefix)
+            .map(|value| Self(Arc::new(value)))
             .map_err(Failure::from_error)
     }
 }
 
 #[derive(Component, Clone)]
 pub(crate) struct Directory(pub Arc<Temporary>);
+
+impl From<Arc<Temporary>> for Directory {
+    fn from(value: Arc<Temporary>) -> Self {
+        Self(value)
+    }
+}
 
 #[derive(Component, Clone)]
 #[component(immutable)]
@@ -50,18 +47,10 @@ pub(crate) struct WriteArchive {
     pub destination: PathBuf,
 }
 
-impl StorageJob for WriteArchive {
-    type Data = Done;
-}
+impl TryFrom<(WriteArchive, CancelToken)> for Payload<()> {
+    type Error = Failure;
 
-impl Job for WriteArchive {
-    type Output = Result<Done, Failure>;
-
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from((job, cancel): (WriteArchive, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Packaging canceled"));
         }
@@ -69,7 +58,7 @@ impl Job for WriteArchive {
         options.read(true);
         Host::apply_nofollow_nonblock(&mut options);
         let binary = options
-            .open(self.binary)
+            .open(job.binary)
             .map_err(|error| Failure::message(error.to_string()))?;
         let metadata = binary
             .metadata()
@@ -80,7 +69,7 @@ impl Job for WriteArchive {
             ));
         }
         let output =
-            File::create(self.destination).map_err(|error| Failure::message(error.to_string()))?;
+            File::create(job.destination).map_err(|error| Failure::message(error.to_string()))?;
         let encoder = flate2::write::GzEncoder::new(output, flate2::Compression::default());
         let mut archive = tar::Builder::new(encoder);
         let mut header = tar::Header::new_gnu();
@@ -98,7 +87,7 @@ impl Job for WriteArchive {
             .map_err(|error| Failure::message(error.to_string()))?
             .sync_all()
             .map_err(|error| Failure::message(error.to_string()))?;
-        Ok(Done)
+        Ok(Self(()))
     }
 }
 
@@ -106,18 +95,10 @@ impl Job for WriteArchive {
 #[component(immutable)]
 pub(crate) struct ReadArchive(pub PathBuf);
 
-impl StorageJob for ReadArchive {
-    type Data = Bytes;
-}
+impl TryFrom<(ReadArchive, CancelToken)> for Payload<Vec<u8>> {
+    type Error = Failure;
 
-impl Job for ReadArchive {
-    type Output = Result<Bytes, Failure>;
-
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from((job, cancel): (ReadArchive, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Packaging canceled"));
         }
@@ -125,7 +106,7 @@ impl Job for ReadArchive {
         options.read(true);
         Host::apply_nofollow_nonblock(&mut options);
         let file = options
-            .open(self.0)
+            .open(job.0)
             .map_err(|error| Failure::message(error.to_string()))?;
         if !file
             .metadata()
@@ -141,30 +122,16 @@ impl Job for ReadArchive {
         if bytes.len() > 64 * 1024 * 1024 {
             return Err(Failure::message("CLI archive exceeds 64 MiB"));
         }
-        Ok(Bytes(bytes))
+        Ok(Self(bytes))
     }
 }
 
 #[derive(Component, Clone)]
 pub(crate) struct Bytes(pub Vec<u8>);
 
-pub(crate) struct Scoped<J: StorageJob>(pub J);
-
-impl<J: StorageJob> Clone for Scoped<J> {
-    fn clone(&self) -> Self {
-        Self(self.0.clone())
-    }
-}
-
-impl<J: StorageJob> Job for Scoped<J> {
-    type Output = Result<J::Data, Failure>;
-
-    fn lane(&self) -> Lane {
-        self.0.lane()
-    }
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        self.0.run_with_cancel(cancel)
+impl From<Vec<u8>> for Bytes {
+    fn from(value: Vec<u8>) -> Self {
+        Self(value)
     }
 }
 
@@ -179,11 +146,13 @@ mod tests {
         let archive = directory.path().join("cli.tar.gz");
         let payload = b"#!/bin/sh\nprintf 'vmux 9.0.0\\n'\n";
         std::fs::write(&binary, payload).unwrap();
-        WriteArchive {
-            binary,
-            destination: archive.clone(),
-        }
-        .run()
+        Payload::<()>::try_from((
+            WriteArchive {
+                binary,
+                destination: archive.clone(),
+            },
+            CancelToken::none(),
+        ))
         .unwrap();
         let decoder = flate2::read::GzDecoder::new(File::open(archive).unwrap());
         let mut archive = tar::Archive::new(decoder);
@@ -205,11 +174,13 @@ mod tests {
         let path = std::ffi::CString::new(binary.as_os_str().as_encoded_bytes()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
         assert!(
-            WriteArchive {
-                binary,
-                destination: archive.clone()
-            }
-            .run()
+            Payload::<()>::try_from((
+                WriteArchive {
+                    binary,
+                    destination: archive.clone(),
+                },
+                CancelToken::none(),
+            ))
             .is_err()
         );
         assert!(!archive.exists());

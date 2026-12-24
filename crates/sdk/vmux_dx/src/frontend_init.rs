@@ -2,7 +2,6 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 use vmux_ecs::cli::CliInvocation;
-use vmux_job::Job;
 
 use crate::Result;
 use crate::frontend::FrontendPackageManager;
@@ -46,7 +45,7 @@ impl FrontendInitPlan {
         let pm = FrontendPackageManager::detect(&frontend_abs, root);
         let inspected = PackageJsonInspector(&pkg).inspect(&frontend_rel_dir, &frontend_abs, pm);
         let project_name = FrontendDirLocator(root).project_name(&pkg);
-        let has_cargo_toml = ReadSymlinkMetadata(root.join("Cargo.toml")).run().is_ok();
+        let has_cargo_toml = ReadSymlinkMetadata::try_from(root.join("Cargo.toml")).is_ok();
         let updated_package_json =
             PackageJsonPatcher(&mut pkg).wire_sdk(&frontend_rel_dir, env!("CARGO_PKG_VERSION"))?;
         let vmux_toml_contents = VmuxTomlUpdater {
@@ -129,10 +128,7 @@ impl FrontendDirLocator<'_> {
             } else {
                 self.0.join(dir)
             };
-            if ReadSymlinkMetadata(candidate.join("package.json"))
-                .run()
-                .is_err()
-            {
+            if ReadSymlinkMetadata::try_from(candidate.join("package.json")).is_err() {
                 return Err(format!(
                     "No package.json found in '{}'; pass --dir pointing to your JS/TS app",
                     candidate.display()
@@ -147,7 +143,7 @@ impl FrontendDirLocator<'_> {
             } else {
                 self.0.join(candidate).join("package.json")
             };
-            if ReadSymlinkMetadata(path).run().is_ok() {
+            if ReadSymlinkMetadata::try_from(path).is_ok() {
                 return Ok((*candidate).to_owned());
             }
         }
@@ -224,10 +220,8 @@ impl PackageJsonInspector<'_> {
             "http://127.0.0.1:5173".to_owned()
         };
         let has_ts = self.has_dependency("typescript")
-            || ReadSymlinkMetadata(abs_dir.join("tsconfig.json"))
-                .run()
-                .is_ok();
-        let codegen_out = if has_ts || ReadSymlinkMetadata(abs_dir.join("src")).run().is_ok() {
+            || ReadSymlinkMetadata::try_from(abs_dir.join("tsconfig.json")).is_ok();
+        let codegen_out = if has_ts || ReadSymlinkMetadata::try_from(abs_dir.join("src")).is_ok() {
             let file = if has_ts {
                 "src/contracts.ts"
             } else {
@@ -318,7 +312,7 @@ impl VmuxTomlUpdater<'_> {
             block.push_str(&format!("codegen_out = {out:?}\n"));
         }
         let path = self.root.join("vmux.toml");
-        if ReadSymlinkMetadata(path.clone()).run().is_ok() {
+        if ReadSymlinkMetadata::try_from(path.clone()).is_ok() {
             let existing =
                 vmux_path::BoundedFile::read_following_symlinks_to_string(&path, 16 * 1024 * 1024)?;
             let parsed = DxProjectConfig::from_toml(&existing, &path)?;

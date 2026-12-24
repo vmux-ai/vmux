@@ -1,7 +1,5 @@
 use std::path::{Path, PathBuf};
 
-use vmux_job::Job;
-
 use crate::fs_jobs::ReadDir;
 
 pub(super) struct WorkspaceWalker<'a> {
@@ -59,7 +57,7 @@ impl<'a> WorkspaceWalker<'a> {
     }
 
     fn walk_named(&mut self, dir: &Path, target_file: &str) {
-        let Ok(entries) = ReadDir(dir.to_path_buf()).run() else {
+        let Ok(ReadDir(entries)) = ReadDir::try_from(dir.to_path_buf()) else {
             return;
         };
         for entry in entries.into_iter().flatten() {
@@ -83,7 +81,7 @@ impl<'a> WorkspaceWalker<'a> {
 
     #[cfg(any(feature = "ci-syntax", test))]
     fn walk_sources(&mut self, dir: &Path, skip_build_rs: bool) {
-        let Ok(entries) = ReadDir(dir.to_path_buf()).run() else {
+        let Ok(ReadDir(entries)) = ReadDir::try_from(dir.to_path_buf()) else {
             return;
         };
         for entry in entries.into_iter().flatten() {

@@ -1,99 +1,161 @@
+use std::marker::PhantomData;
+use std::process::Output;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationState};
-use vmux_job::{JobOwner, JobOwnership, JobPlugin, JobRequest, JobResult};
+use vmux_job::{
+    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, CancelToken, Lane,
+};
 
+use super::jobs::{Bytes, CreateTemporary, Directory, ReadArchive, WriteArchive};
 use super::{AcceptedIo, Failed, Io, Owner, Received, Scope, Stage, Submitted, Witness};
 use crate::Lease;
-use crate::cli_package::jobs::{Directory, Scoped};
-use crate::debug::jobs::Task;
+use crate::debug::jobs::{Flight, Guard};
 use crate::execution::Failure;
-use crate::storage_runtime::jobs::StorageJob;
+use crate::storage_runtime::jobs::{Capture, Done, FileBytes, Payload, ReadFile, ToolOutput};
+use crate::temporary::Temporary;
+use crate::tooling::jobs::CreateDirectory;
 
-type Returned<'w, 's, J> = Query<
+#[derive(Component)]
+struct SubmittedParent(Entity);
+
+#[derive(Component)]
+struct Outcome<J, V> {
+    result: Result<V, Failure>,
+    _guard: Arc<Guard>,
+    _job: PhantomData<fn() -> J>,
+}
+
+type Returned<'w, 's, J, V> = Query<
     'w,
     's,
     (
         Entity,
         &'static Owner,
         &'static ChildOf,
-        &'static JobOwner<Task<Scoped<J>>>,
-        &'static JobResult<Task<Scoped<J>>>,
+        &'static SubmittedParent,
+        Option<&'static Outcome<J, V>>,
+        Option<&'static BlockingTaskFailed<Outcome<J, V>>>,
     ),
-    Without<Received>,
+    (
+        Or<(With<Outcome<J, V>>, With<BlockingTaskFailed<Outcome<J, V>>>)>,
+        Without<Received>,
+    ),
 >;
-type Queued<'w, 's, J> =
-    Query<'w, 's, (Entity, &'static Owner, &'static J), (With<Io>, Without<Submitted>)>;
 
-pub(super) struct IoPlugin<J: StorageJob>(std::marker::PhantomData<fn() -> J>);
+type Queued<'w, 's, J, V> = Query<
+    'w,
+    's,
+    (Entity, &'static Owner, &'static ChildOf, &'static J),
+    (
+        With<Io>,
+        Without<Submitted>,
+        Without<BlockingTaskRunning<Outcome<J, V>>>,
+    ),
+>;
 
-impl<J: StorageJob> Default for IoPlugin<J> {
-    fn default() -> Self {
-        Self(std::marker::PhantomData)
-    }
-}
+pub(super) struct CliPackageIoPlugin;
 
-impl<J: StorageJob> bevy_app::Plugin for IoPlugin<J> {
+impl bevy_app::Plugin for CliPackageIoPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(JobPlugin::<Task<Scoped<J>>>::default())
-            .add_systems(Update, collect::<J>.in_set(Stage::Collect))
-            .add_systems(Update, submit::<J>.in_set(Stage::Submit));
+        app.add_plugins((
+            BlockingTaskPlugin::<Outcome<Capture, Output>>::default(),
+            BlockingTaskPlugin::<Outcome<ReadFile, Vec<u8>>>::default(),
+            BlockingTaskPlugin::<Outcome<CreateDirectory, ()>>::default(),
+            BlockingTaskPlugin::<Outcome<CreateTemporary, Arc<Temporary>>>::default(),
+            BlockingTaskPlugin::<Outcome<WriteArchive, ()>>::default(),
+            BlockingTaskPlugin::<Outcome<ReadArchive, Vec<u8>>>::default(),
+        ))
+        .add_systems(
+            Update,
+            (
+                collect::<Capture, Output, ToolOutput>,
+                collect::<ReadFile, Vec<u8>, FileBytes>,
+                collect::<CreateDirectory, (), Done>,
+                collect::<CreateTemporary, Arc<Temporary>, Directory>,
+                collect::<WriteArchive, (), Done>,
+                collect::<ReadArchive, Vec<u8>, Bytes>,
+            )
+                .in_set(Stage::Collect),
+        )
+        .add_systems(
+            Update,
+            (
+                submit::<Capture, Output>,
+                submit::<ReadFile, Vec<u8>>,
+                submit::<CreateDirectory, ()>,
+                submit::<CreateTemporary, Arc<Temporary>>,
+                submit::<WriteArchive, ()>,
+                submit::<ReadArchive, Vec<u8>>,
+            )
+                .in_set(Stage::Submit),
+        );
     }
 }
 
-fn collect<J: StorageJob>(
-    results: Returned<J>,
+fn collect<J, V, D>(
+    results: Returned<J, V>,
     accepted: Query<&AcceptedIo>,
     scopes: Query<&Scope>,
     mut commands: Commands,
-) {
-    for (entity, owner, parent, job_owner, result) in &results {
+) where
+    J: Component,
+    V: Send + Sync + 'static + Clone,
+    D: Component + From<V>,
+{
+    for (entity, owner, parent, submitted_parent, outcome, failed) in &results {
         let current = accepted.get(entity).is_ok_and(|input| {
             scopes
                 .get(owner.0)
                 .is_ok_and(|scope| scope.context == input.context && scope.attempt == input.attempt)
         });
-        if !current || parent.parent() != owner.0 || !job_owner.accepts(Some(parent)) {
+        if !current || parent.parent() != owner.0 || submitted_parent.0 != parent.parent() {
             commands
                 .entity(entity)
                 .insert(Received)
-                .remove::<JobResult<Task<Scoped<J>>>>();
+                .try_remove::<(Outcome<J, V>, BlockingTaskFailed<Outcome<J, V>>)>();
             continue;
         }
-        match &result.0 {
-            Ok(report) => match &report.result {
-                Ok(value) => {
-                    commands.entity(entity).insert((
-                        value.clone(),
-                        Received,
-                        OperationState::Succeeded,
-                    ));
-                }
-                Err(error) => {
-                    commands.entity(owner.0).insert(Failed(error.clone()));
-                }
-            },
+        let result = match (outcome, failed) {
+            (Some(outcome), _) => outcome.result.clone(),
+            (None, Some(failed)) => Err(Failure::message(failed.error.to_string())),
+            (None, None) => continue,
+        };
+        match result {
+            Ok(value) => {
+                commands.entity(entity).insert((
+                    D::from(value),
+                    Received,
+                    OperationState::Succeeded,
+                ));
+            }
             Err(error) => {
-                commands
-                    .entity(owner.0)
-                    .insert(Failed(Failure::message(error.clone())));
+                commands.entity(owner.0).insert(Failed(error));
             }
         }
         commands
             .entity(entity)
-            .remove::<JobResult<Task<Scoped<J>>>>();
+            .try_remove::<(Outcome<J, V>, BlockingTaskFailed<Outcome<J, V>>)>();
     }
 }
 
-fn submit<J: StorageJob>(
-    pending: Queued<J>,
+fn submit<J, V>(
+    pending: Queued<J, V>,
     scopes: Query<&Scope, Without<Failed>>,
     staging: Query<&Directory>,
     loans: Query<&Lease>,
     wake: Res<JobWake>,
+    mut submit: BlockingSubmit,
     mut commands: Commands,
-) {
-    for (entity, owner, job) in &pending {
+) where
+    J: Component + Clone,
+    V: Send + Sync + 'static,
+    Payload<V>: TryFrom<(J, CancelToken), Error = Failure>,
+{
+    for (entity, owner, parent, job) in &pending {
         let Ok(scope) = scopes.get(owner.0) else {
             continue;
         };
@@ -102,12 +164,23 @@ fn submit<J: StorageJob>(
             .get(owner.0)
             .ok()
             .map(|directory| directory.0.clone());
-        let (task, flight) = Task::new(
-            Scoped(job.clone()),
+        let complete = Arc::new(AtomicBool::new(false));
+        let flight = Flight(complete.clone());
+        let guard = Arc::new(Guard::new(
             loan,
             temporary.into_iter().collect(),
+            complete,
             wake.0.clone(),
-        );
+            None,
+        ));
+        let job = job.clone();
+        if !submit.spawn_with_cancel(entity, Lane::Process, move |cancel| Outcome::<J, V> {
+            result: Payload::<V>::try_from((job, cancel)).map(|value| value.0),
+            _guard: guard,
+            _job: PhantomData,
+        }) {
+            continue;
+        }
         commands.spawn((
             Witness {
                 owner: owner.0,
@@ -119,14 +192,13 @@ fn submit<J: StorageJob>(
         ));
         commands.entity(entity).insert((
             Submitted,
+            SubmittedParent(parent.parent()),
             AcceptedIo {
                 context: scope.context,
                 attempt: scope.attempt,
             },
-            JobRequest(task),
             flight,
             OperationState::Running,
         ));
-        wake.0.wake_by_ref();
     }
 }

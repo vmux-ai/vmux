@@ -11,12 +11,8 @@ use crate::debug::jobs::{Flight, PendingFlight};
 use crate::execution::Failure;
 use crate::platform::{DxPlatform, Host};
 use crate::process_observation;
-use crate::storage_runtime::jobs::{
-    Canonicalize, Capture, DirectoryEntries, Done, Inspect, PathMetadata, ReadDirectory, Remove,
-    StorageJob,
-};
+use crate::storage_runtime::jobs::{DirectoryEntries, Done, PathMetadata};
 use crate::{Attempt, Completion, Settings};
-use jobs::Rename;
 
 mod io;
 pub(crate) mod jobs;
@@ -26,36 +22,28 @@ pub(crate) struct ResetPlugin;
 
 impl bevy_app::Plugin for ResetPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            io::IoPlugin::<Inspect>::default(),
-            io::IoPlugin::<Canonicalize>::default(),
-            io::IoPlugin::<ReadDirectory>::default(),
-            io::IoPlugin::<Capture>::default(),
-            io::IoPlugin::<Remove>::default(),
-            io::IoPlugin::<Rename>::default(),
-            steps::StepsPlugin,
-        ))
-        .configure_sets(
-            Update,
-            (Stage::Collect, Stage::Decide, Stage::Submit, Stage::Finish)
-                .chain()
-                .in_set(JobSet::Apply)
-                .after(crate::Stage::Execute),
-        )
-        .configure_sets(
-            Update,
-            (DecideStep::Start, DecideStep::Apply, DecideStep::Wake)
-                .chain()
-                .in_set(Stage::Decide),
-        )
-        .add_observer(accept)
-        .add_systems(PreUpdate, cancel)
-        .add_systems(
-            Update,
-            (cancel, initialize).chain().in_set(DecideStep::Start),
-        )
-        .add_systems(Update, wake.in_set(DecideStep::Wake))
-        .add_systems(Update, finish.in_set(Stage::Finish));
+        app.add_plugins((io::ResetIoPlugin, steps::StepsPlugin))
+            .configure_sets(
+                Update,
+                (Stage::Collect, Stage::Decide, Stage::Submit, Stage::Finish)
+                    .chain()
+                    .in_set(JobSet::Apply)
+                    .after(crate::Stage::Execute),
+            )
+            .configure_sets(
+                Update,
+                (DecideStep::Start, DecideStep::Apply, DecideStep::Wake)
+                    .chain()
+                    .in_set(Stage::Decide),
+            )
+            .add_observer(accept)
+            .add_systems(PreUpdate, cancel)
+            .add_systems(
+                Update,
+                (cancel, initialize).chain().in_set(DecideStep::Start),
+            )
+            .add_systems(Update, wake.in_set(DecideStep::Wake))
+            .add_systems(Update, finish.in_set(Stage::Finish));
     }
 }
 
@@ -206,7 +194,7 @@ impl Writer<'_, '_> {
         self.commands.entity(entity).insert(Failed(failure));
     }
 
-    pub(super) fn request<J: StorageJob>(&mut self, owner: Entity, purpose: Purpose, job: J) {
+    pub(super) fn request<J: Component>(&mut self, owner: Entity, purpose: Purpose, job: J) {
         self.commands.spawn((
             Io,
             Owner(owner),

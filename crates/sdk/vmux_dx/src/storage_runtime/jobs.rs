@@ -6,8 +6,7 @@ use std::process::Output;
 use std::sync::{Arc, Mutex};
 
 use bevy_ecs::prelude::Component;
-use vmux_job::blocking::Lane;
-use vmux_job::{CancelToken, Job};
+use vmux_job::CancelToken;
 
 use crate::environment::Environment;
 use crate::execution::{Execution, Failure};
@@ -20,33 +19,23 @@ pub(crate) const DEFAULT_DIRECTORY_BATCH: usize = 512;
 #[derive(Component, Default)]
 pub(crate) struct Io;
 
-pub(crate) trait StorageJob: Job<Output = Result<Self::Data, Failure>> + Component {
-    type Data: Component + Clone;
-}
+pub(crate) struct Payload<T>(pub(crate) T);
 
 #[derive(Component, Clone)]
 #[component(immutable)]
 #[require(Io)]
 pub(crate) struct Inspect(pub PathBuf);
 
-impl StorageJob for Inspect {
-    type Data = PathMetadata;
-}
+impl TryFrom<(Inspect, CancelToken)> for Payload<Option<Metadata>> {
+    type Error = Failure;
 
-impl Job for Inspect {
-    type Output = Result<PathMetadata, Failure>;
-
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from((job, cancel): (Inspect, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Storage IO canceled"));
         }
-        match fs::symlink_metadata(self.0) {
-            Ok(metadata) => Ok(PathMetadata(Some(metadata))),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(PathMetadata(None)),
+        match fs::symlink_metadata(job.0) {
+            Ok(metadata) => Ok(Self(Some(metadata))),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self(None)),
             Err(error) => Err(Failure::message(error.to_string())),
         }
     }
@@ -57,24 +46,16 @@ impl Job for Inspect {
 #[require(Io)]
 pub(crate) struct Canonicalize(pub PathBuf);
 
-impl StorageJob for Canonicalize {
-    type Data = CanonicalPath;
-}
+impl TryFrom<(Canonicalize, CancelToken)> for Payload<PathBuf> {
+    type Error = Failure;
 
-impl Job for Canonicalize {
-    type Output = Result<CanonicalPath, Failure>;
-
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from((job, cancel): (Canonicalize, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Storage IO canceled"));
         }
-        self.0
+        job.0
             .canonicalize()
-            .map(CanonicalPath)
+            .map(Self)
             .map_err(|error| Failure::message(error.to_string()))
     }
 }
@@ -84,22 +65,14 @@ impl Job for Canonicalize {
 #[require(Io)]
 pub(crate) struct ReadDirectory(pub PathBuf);
 
-impl StorageJob for ReadDirectory {
-    type Data = DirectoryEntries;
-}
+impl TryFrom<(ReadDirectory, CancelToken)> for Payload<Vec<(PathBuf, Metadata)>> {
+    type Error = Failure;
 
-impl Job for ReadDirectory {
-    type Output = Result<DirectoryEntries, Failure>;
-
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from((job, cancel): (ReadDirectory, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Storage IO canceled"));
         }
-        let entries = fs::read_dir(&self.0).map_err(|error| Failure::message(error.to_string()))?;
+        let entries = fs::read_dir(&job.0).map_err(|error| Failure::message(error.to_string()))?;
         let mut observed = Vec::new();
         for entry in entries {
             if cancel.is_canceled() {
@@ -108,7 +81,7 @@ impl Job for ReadDirectory {
             if observed.len() >= MAX_DIRECTORY_ENTRIES {
                 return Err(Failure::message(format!(
                     "Storage directory {} exceeds {} entries",
-                    self.0.display(),
+                    job.0.display(),
                     MAX_DIRECTORY_ENTRIES
                 )));
             }
@@ -118,7 +91,7 @@ impl Job for ReadDirectory {
                 fs::symlink_metadata(&path).map_err(|error| Failure::message(error.to_string()))?;
             observed.push((path, metadata));
         }
-        Ok(DirectoryEntries(observed))
+        Ok(Self(observed))
     }
 }
 
@@ -133,40 +106,39 @@ pub(crate) struct ReadDirectoryBatch {
     pub batch: usize,
 }
 
-impl StorageJob for ReadDirectoryBatch {
-    type Data = DirectoryBatch;
+#[derive(Clone)]
+pub(crate) struct DirectoryBatchValue {
+    pub path: PathBuf,
+    pub entries: Vec<(PathBuf, Metadata)>,
+    pub next: Option<DirectoryCursor>,
 }
 
-impl Job for ReadDirectoryBatch {
-    type Output = Result<DirectoryBatch, Failure>;
+impl TryFrom<(ReadDirectoryBatch, CancelToken)> for Payload<DirectoryBatchValue> {
+    type Error = Failure;
 
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from((job, cancel): (ReadDirectoryBatch, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Storage IO canceled"));
         }
-        let cursor = match self.cursor {
+        let cursor = match job.cursor {
             Some(cursor) => cursor,
             None => {
-                let reader = fs::read_dir(&self.path)
-                    .map_err(|error| Failure::message(error.to_string()))?;
+                let reader =
+                    fs::read_dir(&job.path).map_err(|error| Failure::message(error.to_string()))?;
                 Arc::new(Mutex::new(Some(reader)))
             }
         };
-        let target = self.batch.max(1);
+        let target = job.batch.max(1);
         let mut observed = Vec::with_capacity(target.min(DEFAULT_DIRECTORY_BATCH));
         let mut eof = false;
         {
             let mut guard = cursor.lock().unwrap();
             let Some(reader) = guard.as_mut() else {
-                return Ok(DirectoryBatch {
-                    path: self.path,
+                return Ok(Self(DirectoryBatchValue {
+                    path: job.path,
                     entries: observed,
                     next: None,
-                });
+                }));
             };
             while observed.len() < target {
                 if cancel.is_canceled() {
@@ -197,11 +169,11 @@ impl Job for ReadDirectoryBatch {
                 }
             }
         }
-        Ok(DirectoryBatch {
-            path: self.path,
+        Ok(Self(DirectoryBatchValue {
+            path: job.path,
             entries: observed,
             next: if eof { None } else { Some(cursor) },
-        })
+        }))
     }
 }
 
@@ -210,18 +182,10 @@ impl Job for ReadDirectoryBatch {
 #[require(Io)]
 pub(crate) struct ReadFile(pub PathBuf);
 
-impl StorageJob for ReadFile {
-    type Data = FileBytes;
-}
+impl TryFrom<(ReadFile, CancelToken)> for Payload<Vec<u8>> {
+    type Error = Failure;
 
-impl Job for ReadFile {
-    type Output = Result<FileBytes, Failure>;
-
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from((job, cancel): (ReadFile, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Storage IO canceled"));
         }
@@ -229,7 +193,7 @@ impl Job for ReadFile {
         options.read(true);
         Host::apply_nonblock(&mut options);
         let file = options
-            .open(self.0)
+            .open(job.0)
             .map_err(|error| Failure::message(error.to_string()))?;
         if !file
             .metadata()
@@ -245,7 +209,7 @@ impl Job for ReadFile {
         if bytes.len() > 1024 * 1024 {
             return Err(Failure::message("Storage metadata exceeds 1 MiB"));
         }
-        Ok(FileBytes(bytes))
+        Ok(Self(bytes))
     }
 }
 
@@ -254,24 +218,16 @@ impl Job for ReadFile {
 #[require(Io)]
 pub(crate) struct Open(pub PathBuf, pub OpenOptions);
 
-impl StorageJob for Open {
-    type Data = OpenedFile;
-}
+impl TryFrom<(Open, CancelToken)> for Payload<Arc<File>> {
+    type Error = Failure;
 
-impl Job for Open {
-    type Output = Result<OpenedFile, Failure>;
-
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from((job, cancel): (Open, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Storage IO canceled"));
         }
-        let file = self
+        let file = job
             .1
-            .open(self.0)
+            .open(job.0)
             .map_err(|error| Failure::message(error.to_string()))?;
         if !file
             .metadata()
@@ -280,7 +236,7 @@ impl Job for Open {
         {
             return Err(Failure::message("Cargo lock must be a regular file"));
         }
-        Ok(OpenedFile(Arc::new(file)))
+        Ok(Self(Arc::new(file)))
     }
 }
 
@@ -293,29 +249,22 @@ pub(crate) struct Remove {
     pub lock: Option<Arc<File>>,
 }
 
-impl StorageJob for Remove {
-    type Data = Done;
-}
+impl TryFrom<(Remove, CancelToken)> for Payload<()> {
+    type Error = Failure;
 
-impl Job for Remove {
-    type Output = Result<Done, Failure>;
-
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from((job, cancel): (Remove, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Storage IO canceled"));
         }
-        let _lock = self.lock;
-        let result = if self.directory {
-            fs::remove_dir_all(self.path)
+        let _lock = job.lock;
+        let result = if job.directory {
+            fs::remove_dir_all(job.path)
         } else {
-            fs::remove_file(self.path)
+            fs::remove_file(job.path)
         };
-        result.map_err(|error| Failure::message(error.to_string()))?;
-        Ok(Done)
+        result
+            .map(Self)
+            .map_err(|error| Failure::message(error.to_string()))
     }
 }
 
@@ -329,27 +278,19 @@ pub(crate) struct Capture {
     pub arguments: Vec<OsString>,
 }
 
-impl StorageJob for Capture {
-    type Data = ToolOutput;
-}
+impl TryFrom<(Capture, CancelToken)> for Payload<Output> {
+    type Error = Failure;
 
-impl Job for Capture {
-    type Output = Result<ToolOutput, Failure>;
-
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from((job, cancel): (Capture, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Storage IO canceled"));
         }
-        let mut command = self.environment.command(self.program, &self.directory);
-        command.args(self.arguments);
+        let mut command = job.environment.command(job.program, &job.directory);
+        command.args(job.arguments);
         Execution::new(command)
-            .with_cancel(cancel)
+            .with_cancel(&cancel)
             .output_any(None)
-            .map(ToolOutput)
+            .map(Self)
             .map_err(Failure::from_error)
     }
 }
@@ -358,13 +299,31 @@ impl Job for Capture {
 #[require(Io)]
 pub(crate) struct PathMetadata(pub Option<Metadata>);
 
+impl From<Option<Metadata>> for PathMetadata {
+    fn from(value: Option<Metadata>) -> Self {
+        Self(value)
+    }
+}
+
 #[derive(Component, Clone)]
 #[require(Io)]
 pub(crate) struct CanonicalPath(pub PathBuf);
 
+impl From<PathBuf> for CanonicalPath {
+    fn from(value: PathBuf) -> Self {
+        Self(value)
+    }
+}
+
 #[derive(Component, Clone)]
 #[require(Io)]
 pub(crate) struct DirectoryEntries(pub Vec<(PathBuf, Metadata)>);
+
+impl From<Vec<(PathBuf, Metadata)>> for DirectoryEntries {
+    fn from(value: Vec<(PathBuf, Metadata)>) -> Self {
+        Self(value)
+    }
+}
 
 #[derive(Component, Clone)]
 #[require(Io)]
@@ -374,21 +333,55 @@ pub(crate) struct DirectoryBatch {
     pub next: Option<DirectoryCursor>,
 }
 
+impl From<DirectoryBatchValue> for DirectoryBatch {
+    fn from(value: DirectoryBatchValue) -> Self {
+        Self {
+            path: value.path,
+            entries: value.entries,
+            next: value.next,
+        }
+    }
+}
+
 #[derive(Component, Clone)]
 #[require(Io)]
 pub(crate) struct FileBytes(pub Vec<u8>);
+
+impl From<Vec<u8>> for FileBytes {
+    fn from(value: Vec<u8>) -> Self {
+        Self(value)
+    }
+}
 
 #[derive(Component, Clone)]
 #[require(Io)]
 pub(crate) struct OpenedFile(pub Arc<File>);
 
+impl From<Arc<File>> for OpenedFile {
+    fn from(value: Arc<File>) -> Self {
+        Self(value)
+    }
+}
+
 #[derive(Component, Clone)]
 #[require(Io)]
 pub(crate) struct ToolOutput(pub Output);
 
+impl From<Output> for ToolOutput {
+    fn from(value: Output) -> Self {
+        Self(value)
+    }
+}
+
 #[derive(Component, Clone)]
 #[require(Io)]
 pub(crate) struct Done;
+
+impl From<()> for Done {
+    fn from((): ()) -> Self {
+        Self
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -404,13 +397,16 @@ mod tests {
         let mut batches = 0usize;
         let mut seen = std::collections::BTreeSet::new();
         loop {
-            let batch = ReadDirectoryBatch {
-                path: directory.path().to_path_buf(),
-                cursor,
-                batch: DEFAULT_DIRECTORY_BATCH,
-            }
-            .run()
-            .unwrap();
+            let batch = Payload::<DirectoryBatchValue>::try_from((
+                ReadDirectoryBatch {
+                    path: directory.path().to_path_buf(),
+                    cursor,
+                    batch: DEFAULT_DIRECTORY_BATCH,
+                },
+                CancelToken::none(),
+            ))
+            .unwrap()
+            .0;
             assert!(batch.entries.len() <= DEFAULT_DIRECTORY_BATCH);
             batches += 1;
             for (path, _) in batch.entries {

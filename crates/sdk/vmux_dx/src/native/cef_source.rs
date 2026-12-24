@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 
 use depot::{DepotGit, DepotTools};
 use distribution::CefDistribution;
-use vmux_job::Job;
 use vmux_path::{AtomicFile, BoundedFile};
 
 use super::cef::CefManifest;
@@ -85,8 +84,8 @@ impl CefSourcePreflight {
         if build == self.0.checkout.root || self.0.checkout.root.starts_with(&build) {
             return Err("CEF build directory overlaps repository sources".into());
         }
-        CreateDirAll(build.clone()).run()?;
-        CreateDirAll(dist.clone()).run()?;
+        CreateDirAll::try_from(build.clone())?;
+        CreateDirAll::try_from(dist.clone())?;
         let capacity = command.text("df", &[OsStr::new("-Pk"), build.as_os_str()])?;
         let available: u64 = capacity
             .lines()

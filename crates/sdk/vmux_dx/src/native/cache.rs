@@ -1,7 +1,6 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use vmux_job::Job;
 use vmux_path::{AtomicFile, BoundedFile};
 
 use super::dependencies::CargoEnvironment;
@@ -21,7 +20,7 @@ pub(crate) struct SeedCache(pub(crate) Native);
 
 impl SeedCache {
     pub(super) fn files(path: &Path, output: &mut Vec<PathBuf>) -> Result<()> {
-        for entry in ReadDir(path.to_path_buf()).run()? {
+        for entry in ReadDir::try_from(path.to_path_buf())?.0 {
             let entry = entry?;
             let name = entry.file_name();
             if matches!(
@@ -108,9 +107,9 @@ impl SeedCache {
         let key = self.seed_key()?;
         let marker = self.0.checkout.target.join(".vmux-seed");
         if marker.is_dir() {
-            RemoveDirAll(marker.clone()).run()?;
+            RemoveDirAll::try_from(marker.clone())?;
         }
-        CreateDirAll(marker.clone()).run()?;
+        CreateDirAll::try_from(marker.clone())?;
         AtomicFile::write(marker.join(key), b"")?;
         Ok(())
     }
@@ -153,16 +152,15 @@ impl TargetSeeder {
                 let target = Path::new(path).join(relative);
                 let marker = target.join(".vmux-seed").join(&key);
                 if target == self.0.checkout.target
-                    || ReadSymlinkMetadata(target.clone())
-                        .run()
-                        .is_ok_and(|metadata| metadata.is_symlink())
+                    || ReadSymlinkMetadata::try_from(target.clone())
+                        .is_ok_and(|metadata| metadata.0.is_symlink())
                 {
                     continue;
                 }
-                let Ok(metadata) = ReadMetadata(marker).run() else {
+                let Ok(metadata) = ReadMetadata::try_from(marker) else {
                     continue;
                 };
-                let modified = metadata.modified()?;
+                let modified = metadata.0.modified()?;
                 if newest.as_ref().is_none_or(|(time, _)| modified > *time) {
                     newest = Some((modified, target));
                 }
@@ -170,7 +168,11 @@ impl TargetSeeder {
             newest.map(|(_, target)| target)
         };
         let Some(source) = source else { return Ok(()) };
-        if !source.is_dir() || ReadSymlinkMetadata(source.clone()).run()?.is_symlink() {
+        if !source.is_dir()
+            || ReadSymlinkMetadata::try_from(source.clone())?
+                .0
+                .is_symlink()
+        {
             return Ok(());
         }
         let source = source.canonicalize()?;
@@ -205,11 +207,7 @@ impl TargetSeeder {
         if self.0.checkout.target.exists() {
             return Err("Target appeared during seed".into());
         }
-        Rename {
-            from: clone,
-            to: self.0.checkout.target.clone(),
-        }
-        .run()?;
+        Rename::try_from((clone, self.0.checkout.target.clone()))?;
         println!(
             "Seeded target: {} -> {}",
             source.display(),
@@ -285,13 +283,13 @@ impl TargetRelocator {
     }
 
     fn remove_incremental(path: &Path) -> Result<()> {
-        for entry in ReadDir(path.to_path_buf()).run()? {
+        for entry in ReadDir::try_from(path.to_path_buf())?.0 {
             let entry = entry?;
             if !entry.file_type()?.is_dir() {
                 continue;
             }
             if entry.file_name() == "incremental" {
-                RemoveDirAll(entry.path()).run()?;
+                RemoveDirAll::try_from(entry.path())?;
             } else {
                 Self::remove_incremental(&entry.path())?;
             }

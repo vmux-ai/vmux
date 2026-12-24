@@ -1,8 +1,6 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use vmux_job::Job;
-
 use super::super::release::WorkspaceRelease;
 use super::super::{Native, NativeCommand};
 use super::IosTarget;
@@ -80,7 +78,7 @@ impl IosResources {
             ]);
         Execution::new(ibtool).run()?;
         command.copy(&stage.path().join("Assets.car"), &app.join("Assets.car"))?;
-        for entry in ReadDir(stage.path().to_path_buf()).run()? {
+        for entry in ReadDir::try_from(stage.path().to_path_buf())?.0 {
             let entry = entry?;
             let name = entry.file_name();
             let text = name.to_string_lossy();

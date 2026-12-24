@@ -363,9 +363,11 @@ fn done(
 mod tests {
     use super::*;
     use crate::debug::Clear;
+    use crate::debug::jobs::{Guard, Payload, Pending};
     use crate::debug::tests::Fixture;
     use std::fs;
-    use vmux_job::Job;
+    use std::sync::Arc;
+    use vmux_job::CancelToken;
 
     #[test]
     fn unique_staging_paths_do_not_collide_with_stale_tmp_files() {
@@ -380,12 +382,41 @@ mod tests {
         assert_ne!(first, legacy_tmp);
         assert_eq!(first.parent(), ready.parent());
 
-        let _first_lease = WriteFile(first.clone(), b"ready-1".to_vec()).run().unwrap();
-        assert!(RenamePath(first, ready.clone()).run().is_ok());
-        let _second_lease = WriteFile(second.clone(), b"ready-2".to_vec())
-            .run()
-            .unwrap();
-        assert!(RenamePath(second, ready.clone()).run().is_ok());
+        let guard = Arc::new(Guard::new(
+            None,
+            Vec::new(),
+            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            std::task::Waker::noop().clone(),
+            None,
+        ));
+        let _first_lease = Payload::<Arc<Pending>>::try_from((
+            WriteFile(first.clone(), b"ready-1".to_vec()),
+            CancelToken::none(),
+            guard.clone(),
+        ))
+        .unwrap();
+        assert!(
+            Payload::<()>::try_from((
+                RenamePath(first, ready.clone()),
+                CancelToken::none(),
+                guard.clone()
+            ))
+            .is_ok()
+        );
+        let _second_lease = Payload::<Arc<Pending>>::try_from((
+            WriteFile(second.clone(), b"ready-2".to_vec()),
+            CancelToken::none(),
+            guard.clone(),
+        ))
+        .unwrap();
+        assert!(
+            Payload::<()>::try_from((
+                RenamePath(second, ready.clone()),
+                CancelToken::none(),
+                guard
+            ))
+            .is_ok()
+        );
         assert_eq!(fs::read(&ready).unwrap(), b"ready-2");
     }
 

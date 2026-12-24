@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use crate::fs_jobs::{Job, ReadDir, ReadSymlinkMetadata};
+use crate::fs_jobs::{ReadDir, ReadSymlinkMetadata};
 use crate::platform::{DxPlatform, Host};
 
 pub struct Source(PathBuf);
@@ -141,9 +141,8 @@ impl BootstrapDirs<'_> {
                 continue;
             }
             let directory = self.0.join(&relative);
-            if !ReadSymlinkMetadata(directory.clone())
-                .run()
-                .is_ok_and(|meta| meta.file_type().is_dir())
+            if !ReadSymlinkMetadata::try_from(directory.clone())
+                .is_ok_and(|meta| meta.0.file_type().is_dir())
             {
                 continue;
             }
@@ -193,7 +192,7 @@ impl SourceTreeWalk<'_> {
                 "CLI source tree exceeds its traversal bound",
             ));
         }
-        for entry in ReadDir(path.to_path_buf()).run()? {
+        for entry in ReadDir::try_from(path.to_path_buf())?.0 {
             if canceled() {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::Interrupted,

@@ -48,13 +48,10 @@ crates/sdk/vmux_capture/src/platform.rs::CapturePlatform
 crates/sdk/vmux_demo/src/platform.rs::DemoPlatform
 crates/sdk/vmux_dialog/src/platform.rs::DialogPlatform
 crates/sdk/vmux_display/src/platform.rs::DisplayPlatform
-crates/sdk/vmux_dx/src/ci/io.rs::IoJob
-crates/sdk/vmux_dx/src/debug/jobs.rs::IoJob
 crates/sdk/vmux_dx/src/debug/jobs.rs::IoValue
 crates/sdk/vmux_dx/src/debug/jobs.rs::PendingFlight
 crates/sdk/vmux_dx/src/platform.rs::DxOsPlatform
 crates/sdk/vmux_dx/src/platform.rs::DxPlatform
-crates/sdk/vmux_dx/src/storage_runtime/jobs.rs::StorageJob
 crates/sdk/vmux_dx/src/updates.rs::InstallationStatus
 crates/sdk/vmux_ecs/src/agent/routing.rs::AgentRequestAppExt
 crates/sdk/vmux_ecs/src/page/route.rs::PageRoute

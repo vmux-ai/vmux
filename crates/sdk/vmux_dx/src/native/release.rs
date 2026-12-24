@@ -4,7 +4,6 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
-use vmux_job::Job;
 use vmux_path::{AtomicFile, BoundedFile};
 
 use super::{Native, NativeCommand};
@@ -41,8 +40,8 @@ impl WorkspaceRelease {
         }
         print!("{output}");
         if let Some(path) = self.0.env_get("GITHUB_OUTPUT") {
-            OpenAppend(PathBuf::from(path))
-                .run()?
+            OpenAppend::try_from(PathBuf::from(path))?
+                .0
                 .write_all(output.as_bytes())?;
         }
         Ok(())

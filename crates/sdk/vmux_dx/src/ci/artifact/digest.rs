@@ -172,9 +172,9 @@ fn key_capture(mut requests: KeyCaptureRequests<'_, '_>, mut io: Io, results: Re
         };
         let listed = CapturedText::try_from(listed).map(|text| text.0);
         let graph = CapturedText::try_from(graph).map(|text| text.0);
-        let paths = match (listed, graph) {
+        let (root, paths) = match (listed, graph) {
             (Ok(listed), Ok(graph)) => match super::KeyPaths::try_from((listed, graph, context)) {
-                Ok(super::KeyPaths(paths)) => paths,
+                Ok(super::KeyPaths(ctx, paths)) => (ctx.root.clone(), paths),
                 Err(error) => {
                     io.fail(entity, error);
                     continue;
@@ -189,7 +189,7 @@ fn key_capture(mut requests: KeyCaptureRequests<'_, '_>, mut io: Io, results: Re
             entity,
             &mut sequence,
             SourceFacts {
-                root: context.root.clone(),
+                root,
                 paths,
                 target: None,
             },

@@ -6,7 +6,6 @@ use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use vmux_ecs::cli::{CliInvocation, CliResult};
-use vmux_job::Job;
 
 use crate::fs_jobs::CreateDirAll;
 use crate::ts_codegen_rust::RustContractScanner;
@@ -120,7 +119,7 @@ impl TsRustSync<'_> {
                 .unwrap_or_default();
         if existing != rendered {
             if let Some(parent) = self.out.parent() {
-                CreateDirAll(parent.to_path_buf()).run()?;
+                CreateDirAll::try_from(parent.to_path_buf())?;
             }
             vmux_path::AtomicFile::write(self.out, rendered.as_bytes())?;
         }
@@ -201,7 +200,7 @@ impl TsCodegenPlan {
                 return Ok(());
             }
             if let Some(parent) = target.parent() {
-                CreateDirAll(parent.to_path_buf()).run()?;
+                CreateDirAll::try_from(parent.to_path_buf())?;
             }
             vmux_path::AtomicFile::write(target, rendered.as_bytes())?;
             println!(
@@ -261,7 +260,7 @@ impl TsCodegenWatcher<'_> {
                     let rendered = TsCodegen(&contracts).render_module();
                     if rendered != last {
                         if let Some(parent) = target.parent() {
-                            CreateDirAll(parent.to_path_buf()).run()?;
+                            CreateDirAll::try_from(parent.to_path_buf())?;
                         }
                         vmux_path::AtomicFile::write(target, rendered.as_bytes())?;
                         println!(

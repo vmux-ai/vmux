@@ -1,8 +1,12 @@
+use std::ffi::OsString;
+use std::path::PathBuf;
+
 use super::{Arguments, Completed, Context, Io, Root, Sequence, Stage};
 use crate::Settings;
 use crate::ci::io::fs::{Print, Written};
 use crate::ci::io::process::{Capture, Captured, CapturedText};
 use crate::consumer_graph::Graph;
+use crate::environment::Environment;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliInvocation;
@@ -23,7 +27,7 @@ impl bevy_app::Plugin for CiSdkPlugin {
 #[derive(Component)]
 pub(super) struct Sdk {
     suite: String,
-    commands: Vec<Capture>,
+    commands: Vec<(PathBuf, Environment, OsString, Vec<OsString>)>,
     graphs: Vec<(usize, bool)>,
     next: usize,
 }
@@ -129,11 +133,12 @@ fn configure_core(mut requests: ConfigureRequests<'_, '_>, mut io: Io) {
             if lib {
                 arguments.push("--lib");
             }
-            sdk.commands.push(Capture::process(
-                &context.root,
-                &settings.0,
-                cargo,
-                &arguments,
+            let command = Capture::process(&context.root, &settings.0, cargo, &arguments);
+            sdk.commands.push((
+                command.root,
+                command.environment,
+                command.program,
+                command.arguments,
             ));
         }
         if sdk.suite != "test-framework" {
@@ -153,7 +158,7 @@ fn configure_consumer(mut requests: ConfigureRequests<'_, '_>, mut io: Io) {
             }
             let manifest = format!("tests/sdk/{name}/Cargo.toml");
             let target = match settings.0.get("CARGO_TARGET_DIR") {
-                Some(value) => std::path::PathBuf::from(value),
+                Some(value) => PathBuf::from(value),
                 None => context.root.join("target"),
             };
             let target = target.join(format!("sdk-{name}"));
@@ -199,34 +204,36 @@ fn configure_consumer(mut requests: ConfigureRequests<'_, '_>, mut io: Io) {
                         environment.set(key, value);
                     }
                 }
-                sdk.commands.push(Capture::process(
-                    &context.root,
-                    &environment,
-                    cargo,
-                    &[
-                        "test",
-                        "--locked",
-                        "--manifest-path",
-                        &manifest,
-                        "--target-dir",
-                        target,
-                    ],
-                ));
-            }
-            sdk.commands.push(Capture::process(
-                &context.root,
-                &settings.0,
-                cargo,
-                &[
-                    "tree",
+                let test_args = [
+                    "test",
                     "--locked",
-                    "--prefix",
-                    "none",
-                    "--format",
-                    "{p}",
                     "--manifest-path",
                     &manifest,
-                ],
+                    "--target-dir",
+                    target,
+                ];
+                sdk.commands.push((
+                    context.root.clone(),
+                    environment,
+                    OsString::from(cargo),
+                    test_args.into_iter().map(OsString::from).collect(),
+                ));
+            }
+            let tree_args = [
+                "tree",
+                "--locked",
+                "--prefix",
+                "none",
+                "--format",
+                "{p}",
+                "--manifest-path",
+                &manifest,
+            ];
+            sdk.commands.push((
+                context.root.clone(),
+                settings.0.clone(),
+                OsString::from(cargo),
+                tree_args.into_iter().map(OsString::from).collect(),
             ));
             let position = sdk.commands.len();
             sdk.graphs.push((position, host));
@@ -278,7 +285,14 @@ fn advance(
             io.commands.entity(entity).insert(Finishing);
             continue;
         }
-        let command = sdk.commands[sdk.next].clone();
+        let (root, environment, program, arguments) = sdk.commands[sdk.next].clone();
+        let command = Capture {
+            root,
+            environment,
+            program,
+            arguments,
+            input: None,
+        };
         io.request(entity, &mut sequence, command, ExecutionSlot);
         sdk.next += 1;
     }

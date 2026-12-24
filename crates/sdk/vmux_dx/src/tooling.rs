@@ -13,9 +13,9 @@ use crate::execution::Failure;
 use crate::platform::{DxPlatform, Host};
 use crate::repository::Checkout;
 use crate::storage::Storage;
-use crate::storage_runtime::jobs::{Capture, Done, Inspect, PathMetadata, ToolOutput};
+use crate::storage_runtime::jobs::{Done, Inspect, PathMetadata, ToolOutput};
 use crate::{Completion, Settings};
-use jobs::{Acquire, CreateDirectory, Fingerprint, Handoff, Lock, SourceKey};
+use jobs::{Fingerprint, Lock};
 
 mod io;
 pub(crate) mod jobs;
@@ -25,32 +25,24 @@ pub(crate) struct ToolingPlugin;
 
 impl bevy_app::Plugin for ToolingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            io::IoPlugin::<Inspect>::default(),
-            io::IoPlugin::<SourceKey>::default(),
-            io::IoPlugin::<CreateDirectory>::default(),
-            io::IoPlugin::<Acquire>::default(),
-            io::IoPlugin::<Capture>::default(),
-            io::IoPlugin::<Handoff>::default(),
-            steps::StepsPlugin,
-        ))
-        .configure_sets(
-            Update,
-            (Stage::Collect, Stage::Decide, Stage::Submit, Stage::Finish)
-                .chain()
-                .in_set(JobSet::Apply)
-                .after(crate::Stage::Execute),
-        )
-        .configure_sets(
-            Update,
-            (DecideStep::Guard, DecideStep::Advance)
-                .chain()
-                .in_set(Stage::Decide),
-        )
-        .add_observer(accept)
-        .add_systems(PreUpdate, cancel)
-        .add_systems(Update, (cancel, guard).chain().in_set(DecideStep::Guard))
-        .add_systems(Update, finish.in_set(Stage::Finish));
+        app.add_plugins((io::ToolingIoPlugin, steps::StepsPlugin))
+            .configure_sets(
+                Update,
+                (Stage::Collect, Stage::Decide, Stage::Submit, Stage::Finish)
+                    .chain()
+                    .in_set(JobSet::Apply)
+                    .after(crate::Stage::Execute),
+            )
+            .configure_sets(
+                Update,
+                (DecideStep::Guard, DecideStep::Advance)
+                    .chain()
+                    .in_set(Stage::Decide),
+            )
+            .add_observer(accept)
+            .add_systems(PreUpdate, cancel)
+            .add_systems(Update, (cancel, guard).chain().in_set(DecideStep::Guard))
+            .add_systems(Update, finish.in_set(Stage::Finish));
     }
 }
 

@@ -1,3 +1,5 @@
+use std::fmt::Write as _;
+
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use globset::GlobBuilder;
@@ -183,12 +185,12 @@ fn list_runs(mut roots: ListRunsRoots<'_, '_>, mut io: Io) {
         let endpoint = format!(
             "repos/{}/actions/workflows/ci.yml/runs?event=pull_request&branch={}&per_page=20",
             checks.repository,
-            UrlSegment(&checks.branch)
+            String::from(UrlSegment(&checks.branch))
         );
         io.request(
             entity,
             &mut sequence,
-            ProbeCapture(crate::ci::io::process::Capture::process(
+            ProbeCapture::from(crate::ci::io::process::Capture::process(
                 &context.root,
                 &settings.0,
                 "gh",
@@ -283,7 +285,7 @@ fn next_run(
         io.request(
             entity,
             &mut sequence,
-            ProbeCapture(crate::ci::io::process::Capture::process(
+            ProbeCapture::from(crate::ci::io::process::Capture::process(
                 &context.root,
                 &settings.0,
                 "gh",
@@ -351,15 +353,16 @@ type NextRunRuns<'w, 's> =
 #[derive(Clone, Copy)]
 struct UrlSegment<'a>(&'a str);
 
-impl std::fmt::Display for UrlSegment<'_> {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        for byte in self.0.bytes() {
+impl From<UrlSegment<'_>> for String {
+    fn from(segment: UrlSegment<'_>) -> Self {
+        let mut encoded = String::with_capacity(segment.0.len());
+        for byte in segment.0.bytes() {
             if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
-                write!(formatter, "{}", byte as char)?;
+                encoded.push(byte as char);
             } else {
-                write!(formatter, "%{byte:02X}")?;
+                let _ = write!(encoded, "%{byte:02X}");
             }
         }
-        Ok(())
+        encoded
     }
 }

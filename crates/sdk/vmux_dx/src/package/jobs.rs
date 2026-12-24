@@ -1,42 +1,33 @@
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write as _};
 use std::path::PathBuf;
-use std::process::Stdio;
+use std::process::{Output, Stdio};
 use std::time::Duration;
 
 use bevy_ecs::prelude::Component;
 use sha2::{Digest, Sha256};
 use vmux_ecs::time::Clock;
-use vmux_job::Job;
-use vmux_job::blocking::{CancelToken, Lane};
+use vmux_job::CancelToken;
 
 use crate::environment::Environment;
 use crate::execution::Failure;
 use crate::platform::{DxPlatform, Host};
-use crate::storage_runtime::jobs::{Done, StorageJob, ToolOutput};
+use crate::storage_runtime::jobs::Payload;
 use crate::temporary::Temporary;
 
 #[derive(Component, Clone)]
 #[component(immutable)]
 pub(crate) struct Hash(pub PathBuf);
 
-impl StorageJob for Hash {
-    type Data = Fingerprint;
-}
+impl TryFrom<(Hash, CancelToken)> for Payload<String> {
+    type Error = Failure;
 
-impl Job for Hash {
-    type Output = Result<Fingerprint, Failure>;
-
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from((job, cancel): (Hash, CancelToken)) -> Result<Self, Failure> {
         let mut options = OpenOptions::new();
         options.read(true);
         Host::apply_nofollow_nonblock(&mut options);
         let mut file = options
-            .open(self.0)
+            .open(job.0)
             .map_err(|error| Failure::message(error.to_string()))?;
         if !file
             .metadata()
@@ -61,12 +52,18 @@ impl Job for Hash {
             }
             hash.update(&bytes[..count]);
         }
-        Ok(Fingerprint(format!("{:x}", hash.finalize())))
+        Ok(Self(format!("{:x}", hash.finalize())))
     }
 }
 
 #[derive(Component, Clone)]
 pub(crate) struct Fingerprint(pub String);
+
+impl From<String> for Fingerprint {
+    fn from(value: String) -> Self {
+        Self(value)
+    }
+}
 
 #[derive(Component, Clone)]
 #[component(immutable)]
@@ -75,22 +72,14 @@ pub(crate) struct Copy {
     pub destination: PathBuf,
 }
 
-impl StorageJob for Copy {
-    type Data = Done;
-}
+impl TryFrom<(Copy, CancelToken)> for Payload<()> {
+    type Error = Failure;
 
-impl Job for Copy {
-    type Output = Result<Done, Failure>;
-
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from((job, cancel): (Copy, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Package copy canceled"));
         }
-        let parent = self
+        let parent = job
             .destination
             .parent()
             .ok_or_else(|| Failure::message("Missing copy parent"))?;
@@ -101,7 +90,7 @@ impl Job for Copy {
         source_options.read(true);
         Host::apply_nofollow_nonblock(&mut source_options);
         let mut source = source_options
-            .open(self.source)
+            .open(job.source)
             .map_err(|error| Failure::message(error.to_string()))?;
         let metadata = source
             .metadata()
@@ -146,9 +135,9 @@ impl Job for Copy {
         if cancel.is_canceled() {
             return Err(Failure::message("Package copy canceled"));
         }
-        fs::rename(staging, self.destination)
+        fs::rename(staging, job.destination)
             .map_err(|error| Failure::message(error.to_string()))?;
-        Ok(Done)
+        Ok(Self(()))
     }
 }
 
@@ -160,27 +149,19 @@ pub(crate) struct Write {
     pub mode: u32,
 }
 
-impl StorageJob for Write {
-    type Data = Done;
-}
+impl TryFrom<(Write, CancelToken)> for Payload<()> {
+    type Error = Failure;
 
-impl Job for Write {
-    type Output = Result<Done, Failure>;
-
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from((job, cancel): (Write, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Package write canceled"));
         }
-        if self.path.parent().is_none() {
+        if job.path.parent().is_none() {
             return Err(Failure::message("Missing write parent"));
         }
-        vmux_path::AtomicFile::write_with_mode(&self.path, &self.bytes, self.mode)
+        vmux_path::AtomicFile::write_with_mode(&job.path, &job.bytes, job.mode)
             .map_err(|error| Failure::message(error.to_string()))?;
-        Ok(Done)
+        Ok(Self(()))
     }
 }
 
@@ -192,21 +173,13 @@ pub(crate) struct CleanupCapture {
     pub arguments: Vec<std::ffi::OsString>,
 }
 
-impl StorageJob for CleanupCapture {
-    type Data = ToolOutput;
-}
+impl TryFrom<(CleanupCapture, CancelToken)> for Payload<Output> {
+    type Error = Failure;
 
-impl Job for CleanupCapture {
-    type Output = Result<ToolOutput, Failure>;
-
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run(self) -> Self::Output {
-        let mut command = self.environment.command("security", &self.directory);
+    fn try_from((job, _cancel): (CleanupCapture, CancelToken)) -> Result<Self, Failure> {
+        let mut command = job.environment.command("security", &job.directory);
         command
-            .args(self.arguments)
+            .args(job.arguments)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
@@ -220,7 +193,7 @@ impl Job for CleanupCapture {
             match child.try_wait() {
                 Ok(Some(status)) => {
                     Host::terminate_signal_group(child.id());
-                    return Ok(ToolOutput(std::process::Output {
+                    return Ok(Self(Output {
                         status,
                         stdout: Vec::new(),
                         stderr: Vec::new(),
@@ -239,26 +212,6 @@ impl Job for CleanupCapture {
                 }
             }
         }
-    }
-}
-
-pub(crate) struct Scoped<J: StorageJob>(pub J);
-
-impl<J: StorageJob> Clone for Scoped<J> {
-    fn clone(&self) -> Self {
-        Self(self.0.clone())
-    }
-}
-
-impl<J: StorageJob> Job for Scoped<J> {
-    type Output = Result<J::Data, Failure>;
-
-    fn lane(&self) -> Lane {
-        self.0.lane()
-    }
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        self.0.run_with_cancel(cancel)
     }
 }
 
@@ -285,11 +238,13 @@ mod tests {
             let worker = std::thread::spawn(move || {
                 sender
                     .send(
-                        Copy {
-                            source,
-                            destination,
-                        }
-                        .run()
+                        Payload::<()>::try_from((
+                            Copy {
+                                source,
+                                destination,
+                            },
+                            CancelToken::none(),
+                        ))
                         .is_err(),
                     )
                     .unwrap()
@@ -312,11 +267,13 @@ mod tests {
         fs::write(&source, b"executable").unwrap();
         fs::set_permissions(&source, fs::Permissions::from_mode(0o751)).unwrap();
         fs::write(&destination, b"previous").unwrap();
-        Copy {
-            source,
-            destination: destination.clone(),
-        }
-        .run()
+        Payload::<()>::try_from((
+            Copy {
+                source,
+                destination: destination.clone(),
+            },
+            CancelToken::none(),
+        ))
         .unwrap();
         assert_eq!(fs::read(&destination).unwrap(), b"executable");
         assert_eq!(

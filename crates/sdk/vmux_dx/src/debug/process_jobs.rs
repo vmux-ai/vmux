@@ -1,15 +1,13 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::process::Output;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use bevy_ecs::prelude::Component;
-use vmux_job::blocking::Lane;
-use vmux_job::{CancelToken, Job};
+use vmux_job::CancelToken;
 
-use super::jobs::{
-    CleanupData, Done, Guard, IoJob, IoValue, ProbeOutput, ProcessValue, Retained, ToolOutput,
-};
+use super::jobs::{CleanupData, Guard, IoValue, Payload, Retained};
 use crate::environment::Environment;
 use crate::execution::{Execution, Failure};
 use crate::platform::{DxPlatform, Host};
@@ -25,32 +23,26 @@ pub struct ProbeProcess {
     pub arguments: Vec<OsString>,
 }
 
-impl IoJob for ProbeProcess {
-    type Data = ProbeOutput;
-}
+impl TryFrom<(ProbeProcess, CancelToken, Arc<Guard>)> for Payload<Result<Output, Failure>> {
+    type Error = Failure;
 
-impl Job for ProbeProcess {
-    type Output = Result<ProbeOutput, Failure>;
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from(
+        (job, cancel, _guard): (ProbeProcess, CancelToken, Arc<Guard>),
+    ) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
-        let mut command = self.environment.command(self.program, &self.cwd);
-        command.args(self.arguments);
+        let mut command = job.environment.command(job.program, &job.cwd);
+        command.args(job.arguments);
         let output = Execution::new(command)
-            .with_cancel(cancel)
+            .with_cancel(&cancel)
             .output_any(None)
             .map_err(Failure::from_error);
         if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
         Host::check_signal().map_err(Failure::from_error)?;
-        Ok(ProbeOutput(output))
-    }
-
-    fn lane(&self) -> Lane {
-        Lane::Process
+        Ok(Self(output))
     }
 }
 
@@ -63,34 +55,34 @@ pub struct HashInput {
     pub bytes: Vec<u8>,
 }
 
-impl IoJob for HashInput {
-    type Data = ToolOutput;
-}
+impl TryFrom<(HashInput, CancelToken, Arc<Guard>)> for Payload<Output> {
+    type Error = Failure;
 
-impl Job for HashInput {
-    type Output = Result<ToolOutput, Failure>;
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from(
+        (job, cancel, _guard): (HashInput, CancelToken, Arc<Guard>),
+    ) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
-        let mut command = self.environment.command("git", &self.cwd);
+        let mut command = job.environment.command("git", &job.cwd);
         command.args(["hash-object", "--stdin"]);
-        let output = Execution::new(command)
-            .with_cancel(cancel)
-            .output_any(Some(&self.bytes))
-            .map_err(Failure::from_error)?;
-        Ok(ToolOutput(output))
-    }
-
-    fn lane(&self) -> Lane {
-        Lane::Process
+        Execution::new(command)
+            .with_cancel(&cancel)
+            .output_any(Some(&job.bytes))
+            .map(Self)
+            .map_err(Failure::from_error)
     }
 }
 
 #[derive(Component, Clone)]
 #[require(crate::debug::Io)]
 pub struct AcquiredLock(pub Arc<TargetLock>);
+
+impl From<Arc<TargetLock>> for AcquiredLock {
+    fn from(value: Arc<TargetLock>) -> Self {
+        Self(value)
+    }
+}
 
 impl IoValue for AcquiredLock {}
 
@@ -102,21 +94,15 @@ pub struct AcquireTarget {
     pub target: PathBuf,
 }
 
-impl IoJob for AcquireTarget {
-    type Data = AcquiredLock;
-}
+impl TryFrom<(AcquireTarget, CancelToken, Arc<Guard>)> for Payload<Arc<TargetLock>> {
+    type Error = Failure;
 
-impl Job for AcquireTarget {
-    type Output = Result<AcquiredLock, Failure>;
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        let lease = TargetLock::acquire_cancellable(&self.root, &self.target, cancel)
+    fn try_from(
+        (job, cancel, _guard): (AcquireTarget, CancelToken, Arc<Guard>),
+    ) -> Result<Self, Failure> {
+        let lease = TargetLock::acquire_cancellable(&job.root, &job.target, &cancel)
             .map_err(Failure::from_error)?;
-        Ok(AcquiredLock(Arc::new(lease)))
-    }
-
-    fn lane(&self) -> Lane {
-        Lane::Process
+        Ok(Self(Arc::new(lease)))
     }
 }
 
@@ -146,28 +132,22 @@ impl CaptureOutput {
     }
 }
 
-impl IoJob for CaptureOutput {
-    type Data = ToolOutput;
-}
+impl TryFrom<(CaptureOutput, CancelToken, Arc<Guard>)> for Payload<Output> {
+    type Error = Failure;
 
-impl Job for CaptureOutput {
-    type Output = Result<ToolOutput, Failure>;
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from(
+        (job, cancel, _guard): (CaptureOutput, CancelToken, Arc<Guard>),
+    ) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
-        let mut command = self.environment.command(self.program, &self.cwd);
-        command.args(self.arguments);
-        let output = Execution::new(command)
-            .with_cancel(cancel)
+        let mut command = job.environment.command(job.program, &job.cwd);
+        command.args(job.arguments);
+        Execution::new(command)
+            .with_cancel(&cancel)
             .output_any(None)
-            .map_err(Failure::from_error)?;
-        Ok(ToolOutput(output))
-    }
-
-    fn lane(&self) -> Lane {
-        Lane::Process
+            .map(Self)
+            .map_err(Failure::from_error)
     }
 }
 
@@ -197,28 +177,22 @@ impl RunProcess {
     }
 }
 
-impl IoJob for RunProcess {
-    type Data = Done;
-}
+impl TryFrom<(RunProcess, CancelToken, Arc<Guard>)> for Payload<()> {
+    type Error = Failure;
 
-impl Job for RunProcess {
-    type Output = Result<Done, Failure>;
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from(
+        (job, cancel, _guard): (RunProcess, CancelToken, Arc<Guard>),
+    ) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
-        let mut command = self.environment.command(self.program, &self.cwd);
-        command.args(self.arguments);
+        let mut command = job.environment.command(job.program, &job.cwd);
+        command.args(job.arguments);
         Execution::new(command)
-            .with_cancel(cancel)
+            .with_cancel(&cancel)
             .run()
-            .map_err(Failure::from_error)?;
-        Ok(Done)
-    }
-
-    fn lane(&self) -> Lane {
-        Lane::Process
+            .map(Self)
+            .map_err(Failure::from_error)
     }
 }
 
@@ -230,7 +204,6 @@ pub struct SpawnProcess {
     pub cwd: PathBuf,
     pub program: OsString,
     pub arguments: Vec<OsString>,
-    retained: Option<Retained>,
 }
 
 impl SpawnProcess {
@@ -245,52 +218,38 @@ impl SpawnProcess {
             cwd: cwd.to_owned(),
             program,
             arguments,
-            retained: None,
         }
     }
 }
 
-impl IoJob for SpawnProcess {
-    type Data = ProcessValue;
+impl TryFrom<(SpawnProcess, CancelToken, Arc<Guard>)> for Payload<Arc<Process>> {
+    type Error = Failure;
 
-    fn retain(&mut self, guard: &Arc<Guard>) {
-        if let Some(route) = &guard.cleanup {
-            self.retained = Some(Retained {
-                target: guard.target.clone(),
-                temporary: guard.temporary.clone(),
-                io: guard.complete.clone(),
-                route: route.clone(),
-            });
-        }
-    }
-}
-
-impl Job for SpawnProcess {
-    type Output = Result<ProcessValue, Failure>;
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from(
+        (job, cancel, guard): (SpawnProcess, CancelToken, Arc<Guard>),
+    ) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
-        let mut command = self.environment.command(self.program, &self.cwd);
-        command.args(self.arguments);
+        let retained = guard.cleanup.as_ref().map(|route| Retained {
+            target: guard.target.clone(),
+            temporary: guard.temporary.clone(),
+            io: guard.complete.clone(),
+            route: route.clone(),
+        });
+        let mut command = job.environment.command(job.program, &job.cwd);
+        command.args(job.arguments);
         Host::configure_process_group(&mut command);
         let child = command
             .spawn()
             .map_err(|error| Failure::message(error.to_string()))?;
-        if let Some(retained) = &self.retained {
+        if let Some(retained) = &retained {
             retained.route.flight.store(false, Ordering::Release);
         }
-        Ok(ProcessValue {
-            _lease: Arc::new(Process {
-                child: Some(child),
-                retained: self.retained,
-            }),
-        })
-    }
-
-    fn lane(&self) -> Lane {
-        Lane::Process
+        Ok(Self(Arc::new(Process {
+            child: Some(child),
+            retained,
+        })))
     }
 }
 

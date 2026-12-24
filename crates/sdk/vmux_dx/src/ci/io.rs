@@ -1,90 +1,141 @@
 use std::marker::PhantomData;
+use std::process::Output;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use bevy_app::{App, Plugin, Update};
+use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::OperationState;
-use vmux_job::blocking::Lane;
-use vmux_job::{Job, JobPlugin, JobResult, JobSet};
+use vmux_job::{
+    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, CancelToken,
+    JobSet, Lane,
+};
+
+use cache::{RestoreFiles, StageFiles};
+use fs::{
+    Bytes, CapturedSources, DirectoryFact, DirectoryProbe, OptionalBytes, OptionalRead, Print,
+    ProbeRead, ProbedBytes, Publish, ReadFile, RemoveDirectory, RemoveFile, RemoveLink, SetTimes,
+    SourceFacts, SourceSnapshot, Written,
+};
+use process::{Capture, Captured, ProbeCapture, ProbedCapture};
 
 pub(crate) mod cache;
 pub(crate) mod fs;
 pub(crate) mod process;
 
-pub(crate) trait IoJob: Job<Output = Result<Self::Data, String>> {
-    type Data: Component + Clone;
-}
+pub(crate) struct Payload<T>(pub(crate) T);
 
-pub(crate) struct IoPlugin<J: IoJob>(PhantomData<fn() -> J>);
+pub(crate) struct CiIoPlugin;
 
-impl<J: IoJob> Default for IoPlugin<J> {
-    fn default() -> Self {
-        Self(PhantomData)
-    }
-}
-
-impl<J: IoJob> Plugin for IoPlugin<J> {
+impl Plugin for CiIoPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(JobPlugin::<Tracked<J>>::default())
-            .add_systems(Update, adopt::<J>.in_set(JobSet::Apply));
+        app.add_plugins((
+            BlockingTaskPlugin::<Outcome<Capture, Output>>::default(),
+            BlockingTaskPlugin::<Outcome<ProbeCapture, Result<Output, String>>>::default(),
+            BlockingTaskPlugin::<Outcome<ReadFile, Vec<u8>>>::default(),
+            BlockingTaskPlugin::<Outcome<Publish, ()>>::default(),
+            BlockingTaskPlugin::<Outcome<DirectoryProbe, Option<bool>>>::default(),
+            BlockingTaskPlugin::<Outcome<Print, ()>>::default(),
+            BlockingTaskPlugin::<Outcome<OptionalRead, Option<Vec<u8>>>>::default(),
+            BlockingTaskPlugin::<Outcome<ProbeRead, Result<Vec<u8>, String>>>::default(),
+        ))
+        .add_plugins((
+            BlockingTaskPlugin::<Outcome<RemoveFile, ()>>::default(),
+            BlockingTaskPlugin::<Outcome<RemoveLink, ()>>::default(),
+            BlockingTaskPlugin::<Outcome<RemoveDirectory, ()>>::default(),
+            BlockingTaskPlugin::<Outcome<SetTimes, ()>>::default(),
+            BlockingTaskPlugin::<Outcome<SourceFacts, SourceSnapshot>>::default(),
+            BlockingTaskPlugin::<Outcome<StageFiles, ()>>::default(),
+            BlockingTaskPlugin::<Outcome<RestoreFiles, ()>>::default(),
+        ))
+        .add_systems(
+            Update,
+            (
+                submit::<Capture, Output, true>,
+                submit::<ProbeCapture, Result<Output, String>, true>,
+                submit::<ReadFile, Vec<u8>, false>,
+                submit::<Publish, (), false>,
+                submit::<DirectoryProbe, Option<bool>, false>,
+                submit::<Print, (), false>,
+                submit::<OptionalRead, Option<Vec<u8>>, false>,
+                submit::<ProbeRead, Result<Vec<u8>, String>, false>,
+                submit::<RemoveFile, (), false>,
+                submit::<RemoveLink, (), false>,
+                submit::<RemoveDirectory, (), false>,
+                submit::<SetTimes, (), false>,
+                submit::<SourceFacts, SourceSnapshot, false>,
+                submit::<StageFiles, (), false>,
+                submit::<RestoreFiles, (), false>,
+            )
+                .in_set(JobSet::Submit),
+        )
+        .add_systems(
+            Update,
+            (
+                adopt::<Capture, Output, Captured>,
+                adopt::<ProbeCapture, Result<Output, String>, ProbedCapture>,
+                adopt::<ReadFile, Vec<u8>, Bytes>,
+                adopt::<Publish, (), Written>,
+                adopt::<DirectoryProbe, Option<bool>, DirectoryFact>,
+                adopt::<Print, (), Written>,
+                adopt::<OptionalRead, Option<Vec<u8>>, OptionalBytes>,
+                adopt::<ProbeRead, Result<Vec<u8>, String>, ProbedBytes>,
+                adopt::<RemoveFile, (), Written>,
+                adopt::<RemoveLink, (), Written>,
+                adopt::<RemoveDirectory, (), Written>,
+                adopt::<SetTimes, (), Written>,
+                adopt::<SourceFacts, SourceSnapshot, CapturedSources>,
+                adopt::<StageFiles, (), Written>,
+                adopt::<RestoreFiles, (), Written>,
+            )
+                .in_set(JobSet::Apply),
+        )
+        .add_systems(
+            PostUpdate,
+            (
+                cleanup::<Capture>,
+                cleanup::<ProbeCapture>,
+                cleanup::<ReadFile>,
+                cleanup::<Publish>,
+                cleanup::<DirectoryProbe>,
+                cleanup::<Print>,
+                cleanup::<OptionalRead>,
+                cleanup::<ProbeRead>,
+                cleanup::<RemoveFile>,
+                cleanup::<RemoveLink>,
+                cleanup::<RemoveDirectory>,
+                cleanup::<SetTimes>,
+                cleanup::<SourceFacts>,
+                cleanup::<StageFiles>,
+                cleanup::<RestoreFiles>,
+            )
+                .in_set(JobSet::Cleanup),
+        );
     }
 }
 
-pub(crate) struct Tracked<J: IoJob> {
-    job: J,
-    guard: Arc<Guard>,
-}
+pub(crate) struct Guard(Arc<AtomicBool>);
 
-impl<J: IoJob> Clone for Tracked<J> {
-    fn clone(&self) -> Self {
-        Self {
-            job: self.job.clone(),
-            guard: self.guard.clone(),
-        }
+impl Guard {
+    pub(crate) fn new(pending: Arc<AtomicBool>) -> Self {
+        Self(pending)
     }
 }
-
-impl<J: IoJob> Tracked<J> {
-    pub(crate) fn new(job: J) -> (Self, Flight) {
-        let pending = Arc::new(AtomicBool::new(true));
-        let flight = Flight(pending.clone());
-        let guard = Arc::new(Guard(pending));
-        (Self { job, guard }, flight)
-    }
-}
-
-impl<J: IoJob> Job for Tracked<J> {
-    type Output = Report<J::Data>;
-
-    fn lane(&self) -> Lane {
-        self.job.lane()
-    }
-
-    fn run_with_cancel(self, cancel: &vmux_job::CancelToken) -> Self::Output {
-        let result = if cancel.is_canceled() {
-            Err("CI operation canceled".into())
-        } else {
-            self.job.run_with_cancel(cancel)
-        };
-        Report {
-            result,
-            _guard: self.guard,
-        }
-    }
-}
-
-pub(crate) struct Report<T> {
-    result: Result<T, String>,
-    _guard: Arc<Guard>,
-}
-
-struct Guard(Arc<AtomicBool>);
 
 impl Drop for Guard {
     fn drop(&mut self) {
         self.0.store(false, Ordering::Release);
     }
+}
+
+#[derive(Component)]
+pub(crate) struct PendingGuard(pub(crate) Arc<Guard>);
+
+#[derive(Component)]
+struct Outcome<J, V> {
+    result: Result<V, String>,
+    _guard: Arc<Guard>,
+    _job: PhantomData<fn() -> J>,
 }
 
 #[derive(Component)]
@@ -96,44 +147,108 @@ pub(crate) struct Owner(pub Entity);
 #[derive(Component, Clone)]
 pub(crate) struct Failed(pub String);
 
-fn adopt<J: IoJob>(results: AdoptResults<'_, '_, J>, mut commands: Commands) {
-    for (entity, result, owner, parent, state) in &results {
+fn submit<J, V, const PROCESS: bool>(
+    pending: PendingJobs<'_, '_, J, V>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) where
+    J: Component + Clone,
+    V: Send + Sync + 'static,
+    Payload<V>: TryFrom<(J, CancelToken), Error = String>,
+{
+    let lane = if PROCESS { Lane::Process } else { Lane::Short };
+    for (entity, job, guard, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<(J, PendingGuard)>();
+            continue;
+        }
+        let job = job.clone();
+        let guard = guard.0.clone();
+        if submit.spawn_with_cancel(entity, lane, move |cancel| {
+            let result = if cancel.is_canceled() {
+                Err("CI operation canceled".into())
+            } else {
+                Payload::<V>::try_from((job, cancel)).map(|value| value.0)
+            };
+            Outcome::<J, V> {
+                result,
+                _guard: guard,
+                _job: PhantomData,
+            }
+        }) {
+            commands.entity(entity).try_remove::<(J, PendingGuard)>();
+        }
+    }
+}
+
+fn cleanup<J: Component>(pending: PendingCleanup<'_, '_, J>, mut commands: Commands) {
+    for (entity, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<(J, PendingGuard)>();
+        }
+    }
+}
+
+fn adopt<J, V, D>(results: AdoptResults<'_, '_, J, V>, mut commands: Commands)
+where
+    J: Component,
+    V: Send + Sync + 'static + Clone,
+    D: Component + From<V>,
+{
+    for (entity, outcome, failed, owner, parent, state) in &results {
         if owner.0 != parent.parent()
             || !matches!(state, OperationState::Pending | OperationState::Running)
         {
             continue;
         }
-        match &result.0 {
-            Ok(report) => match &report.result {
+        if let Some(outcome) = outcome {
+            match &outcome.result {
                 Ok(data) => {
                     commands
                         .entity(entity)
-                        .insert((data.clone(), OperationState::Succeeded));
+                        .insert((D::from(data.clone()), OperationState::Succeeded));
                 }
                 Err(error) => {
                     commands
                         .entity(entity)
                         .insert((Failed(error.clone()), OperationState::Failed));
                 }
-            },
-            Err(error) => {
-                commands
-                    .entity(entity)
-                    .insert((Failed(error.clone()), OperationState::Failed));
             }
+        } else if let Some(failed) = failed {
+            commands
+                .entity(entity)
+                .insert((Failed(failed.error.to_string()), OperationState::Failed));
         }
-        commands.entity(entity).remove::<JobResult<Tracked<J>>>();
+        commands
+            .entity(entity)
+            .try_remove::<(Outcome<J, V>, BlockingTaskFailed<Outcome<J, V>>)>();
     }
 }
 
-type AdoptResults<'w, 's, J> = Query<
+type PendingJobs<'w, 's, J, V> = Query<
     'w,
     's,
     (
         Entity,
-        &'static JobResult<Tracked<J>>,
+        &'static J,
+        &'static PendingGuard,
+        &'static OperationState,
+    ),
+    Without<BlockingTaskRunning<Outcome<J, V>>>,
+>;
+
+type PendingCleanup<'w, 's, J> = Query<'w, 's, (Entity, &'static OperationState), With<J>>;
+
+type AdoptResults<'w, 's, J, V> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Option<&'static Outcome<J, V>>,
+        Option<&'static BlockingTaskFailed<Outcome<J, V>>>,
         &'static Owner,
         &'static ChildOf,
         &'static OperationState,
     ),
+    Or<(With<Outcome<J, V>>, With<BlockingTaskFailed<Outcome<J, V>>>)>,
 >;

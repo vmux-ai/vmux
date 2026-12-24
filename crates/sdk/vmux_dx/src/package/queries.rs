@@ -18,6 +18,7 @@ use super::SigningDirectory;
 use super::Staging;
 use super::Version;
 use super::Witness;
+use super::io::{Outcome, SubmittedParent};
 use super::state::CargoPhase;
 use super::state::CargoPreparation;
 use super::state::Complete;
@@ -35,12 +36,10 @@ use super::state::Submitted;
 use crate::Lease;
 use crate::Settings;
 use crate::cli_package::jobs::Directory as TemporaryDirectory;
-use crate::debug::jobs::Task;
 use crate::debug::jobs::{Flight, PendingFlight};
 use crate::execution::Failure;
 use crate::package::jobs::Copy;
 use crate::package::jobs::Fingerprint;
-use crate::package::jobs::Scoped;
 use crate::package::jobs::Write;
 use crate::publication;
 use crate::repository::Checkout;
@@ -48,7 +47,6 @@ use crate::storage_runtime::jobs::Capture;
 use crate::storage_runtime::jobs::DirectoryEntries;
 use crate::storage_runtime::jobs::FileBytes;
 use crate::storage_runtime::jobs::PathMetadata;
-use crate::storage_runtime::jobs::StorageJob;
 use crate::storage_runtime::jobs::ToolOutput;
 use bevy_ecs::prelude::*;
 use std::ffi::OsString;
@@ -57,8 +55,8 @@ use vmux_ecs::Cwd;
 use vmux_ecs::Operation;
 use vmux_ecs::OperationState;
 use vmux_ecs::Order;
-use vmux_job::JobOwner;
-use vmux_job::JobResult;
+use vmux_job::BlockingTaskFailed;
+use vmux_job::BlockingTaskRunning;
 
 pub(super) type Closing<'w, 's> = Query<
     'w,
@@ -123,20 +121,32 @@ pub(super) type Requests<'w, 's> = Query<
 >;
 pub(super) type Replies<'w, 's, T> =
     Query<'w, 's, (Entity, &'static Owner, &'static Purpose, &'static T), With<Received>>;
-pub(super) type Returned<'w, 's, J> = Query<
+pub(super) type Returned<'w, 's, J, V> = Query<
     'w,
     's,
     (
         Entity,
         &'static Owner,
         &'static ChildOf,
-        &'static JobOwner<Task<Scoped<J>>>,
-        &'static JobResult<Task<Scoped<J>>>,
+        &'static SubmittedParent,
+        Option<&'static Outcome<J, V>>,
+        Option<&'static BlockingTaskFailed<Outcome<J, V>>>,
     ),
-    Without<Received>,
+    (
+        Or<(With<Outcome<J, V>>, With<BlockingTaskFailed<Outcome<J, V>>>)>,
+        Without<Received>,
+    ),
 >;
-pub(super) type Queued<'w, 's, J> =
-    Query<'w, 's, (Entity, &'static Owner, &'static J), (With<Io>, Without<Submitted>)>;
+pub(super) type Queued<'w, 's, J, V> = Query<
+    'w,
+    's,
+    (Entity, &'static Owner, &'static ChildOf, &'static J),
+    (
+        With<Io>,
+        Without<Submitted>,
+        Without<BlockingTaskRunning<Outcome<J, V>>>,
+    ),
+>;
 pub(super) type Pending<'w, 's> = Query<'w, 's, &'static Owner, (With<Io>, Without<Received>)>;
 
 #[derive(bevy_ecs::system::SystemParam)]
@@ -326,7 +336,7 @@ impl Writer<'_, '_> {
         self.commands.entity(entity).insert(Failed(failure));
     }
 
-    pub(super) fn request<J: StorageJob>(
+    pub(super) fn request<J: Component>(
         &mut self,
         root: Entity,
         purpose: Purpose,

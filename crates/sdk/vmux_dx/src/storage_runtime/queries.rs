@@ -39,8 +39,8 @@ use super::Sent;
 use super::Submitted;
 use super::Tagged;
 use super::Usage;
+use super::io::{Outcome, SubmittedParent};
 use crate::Settings;
-use crate::debug::jobs::Task;
 use crate::repository::Checkout;
 use crate::storage::Storage;
 use crate::storage_runtime::jobs::CanonicalPath;
@@ -56,8 +56,8 @@ use bevy_ecs::system::SystemParam;
 use vmux_ecs::Cwd;
 use vmux_ecs::OperationAdmitted;
 use vmux_ecs::OperationState;
-use vmux_job::JobOwner;
-use vmux_job::JobResult;
+use vmux_job::BlockingTaskFailed;
+use vmux_job::BlockingTaskRunning;
 
 pub(super) type MetadataReplies<'w, 's> = Query<
     'w,
@@ -323,17 +323,21 @@ pub(super) struct Metering<'w, 's> {
 pub(super) type InitializeIncoming<'w, 's> =
     Query<'w, 's, (Entity, &'static Captured), (With<Request>, Without<Cwd>)>;
 
-pub(super) type ReceiveResults<'w, 's, J> = Query<
+pub(super) type ReceiveResults<'w, 's, J, V> = Query<
     'w,
     's,
     (
         Entity,
-        &'static JobResult<Task<J>>,
-        &'static JobOwner<Task<J>>,
+        Option<&'static Outcome<J, V>>,
+        Option<&'static BlockingTaskFailed<Outcome<J, V>>>,
+        &'static SubmittedParent,
         &'static ChildOf,
         &'static Root,
     ),
-    Without<Received>,
+    (
+        Or<(With<Outcome<J, V>>, With<BlockingTaskFailed<Outcome<J, V>>>)>,
+        Without<Received>,
+    ),
 >;
 
 pub(super) type ReceiveRequests<'w, 's> =
@@ -372,11 +376,22 @@ pub(super) type PrunePending<'w, 's> =
 pub(super) type AdmitRequests<'w, 's> =
     Query<'w, 's, (&'static Captured, &'static ChildOf, Option<&'static Failed>)>;
 
-pub(super) type IssuePending<'w, 's, J> = Query<
+pub(super) type IssuePending<'w, 's, J, V> = Query<
     'w,
     's,
-    (Entity, &'static J, &'static Root, &'static OperationState),
-    (With<Io>, With<OperationAdmitted>, Without<Submitted>),
+    (
+        Entity,
+        &'static J,
+        &'static Root,
+        &'static ChildOf,
+        &'static OperationState,
+    ),
+    (
+        With<Io>,
+        With<OperationAdmitted>,
+        Without<Submitted>,
+        Without<BlockingTaskRunning<Outcome<J, V>>>,
+    ),
 >;
 
 pub(super) type WakeRequests<'w, 's> =

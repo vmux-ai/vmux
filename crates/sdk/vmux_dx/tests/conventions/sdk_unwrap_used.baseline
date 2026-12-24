@@ -24,7 +24,6 @@ crates/sdk/vmux_dx/src/debug/assembly.rs|7
 crates/sdk/vmux_dx/src/debug/credentials.rs|6
 crates/sdk/vmux_dx/src/debug/drain.rs|1
 crates/sdk/vmux_dx/src/debug/fingerprint.rs|2
-crates/sdk/vmux_dx/src/debug/io.rs|2
 crates/sdk/vmux_dx/src/debug/jobs.rs|1
 crates/sdk/vmux_dx/src/debug/launch.rs|2
 crates/sdk/vmux_dx/src/debug/layout.rs|4

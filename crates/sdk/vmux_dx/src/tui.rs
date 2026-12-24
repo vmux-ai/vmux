@@ -5,19 +5,19 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::OperationState;
 use vmux_ecs::cli::{CliInvocation, CliResult};
-use vmux_job::{JobOwner, JobPlugin, JobResult, JobSet};
+use vmux_job::{BlockingTaskFailed, BlockingTaskPlugin, JobSet};
 use vmux_tui_dom::{ThemePreset, ThemeStore};
 
-use crate::debug::jobs::Task;
 use crate::repository::Checkout;
 use crate::tui_render::{CockpitPlugin, CockpitSet, TerminalMode};
 use crate::{Accepted, Completed, ExecutionSet, Running, Settings, Step};
 use cockpit::CockpitSessionPlugin;
 use control::{LiveOutput, TerminalControl};
 use events::HudEventsPlugin;
-use inspect::InspectCockpit;
+use inspect::{InspectOutcome, InspectParent};
 use live::HudLivePlugin;
 use progress::HudProgressPlugin;
+use prompt::PromptPlugin;
 use results::HudResultsPlugin;
 use terminal::{LiveWriter, RawTerminalSession, TerminalProbe};
 
@@ -28,6 +28,7 @@ mod inspect;
 mod live;
 mod progress;
 pub(crate) mod progress_feed;
+mod prompt;
 mod results;
 pub(crate) mod terminal;
 #[cfg(test)]
@@ -57,11 +58,12 @@ impl bevy_app::Plugin for TuiPlugin {
         .add_plugins((
             CockpitPlugin,
             CockpitSessionPlugin,
+            PromptPlugin,
             HudEventsPlugin,
             HudProgressPlugin,
             HudLivePlugin,
             HudResultsPlugin,
-            JobPlugin::<Task<InspectCockpit>>::default(),
+            BlockingTaskPlugin::<InspectOutcome>::default(),
         ))
         .configure_sets(
             Update,
@@ -80,6 +82,9 @@ impl bevy_app::Plugin for TuiPlugin {
                 CockpitSet::Input.after(TuiSet::Interactive),
                 CockpitSet::Render.after(CockpitSet::Input),
                 TuiSet::Flush.after(CockpitSet::Render),
+                (FlushSet::Cockpit, FlushSet::Prompt)
+                    .chain()
+                    .in_set(TuiSet::Flush),
                 TuiSet::Present
                     .after(TuiSet::Flush)
                     .after(ExecutionSet::Finish)
@@ -105,6 +110,12 @@ pub(crate) enum TuiSet {
     Interactive,
     Flush,
     Present,
+}
+
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum FlushSet {
+    Cockpit,
+    Prompt,
 }
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -377,15 +388,20 @@ pub(super) type IncomingCockpits<'w, 's> = Query<
     ),
 >;
 
-pub(super) type FinishedInspections<'w, 's> = Query<
+type FinishedInspections<'w, 's> = Query<
     'w,
     's,
     (
         Entity,
-        &'static JobResult<Task<InspectCockpit>>,
-        &'static JobOwner<Task<InspectCockpit>>,
+        Option<&'static InspectOutcome>,
+        Option<&'static BlockingTaskFailed<InspectOutcome>>,
+        &'static InspectParent,
         &'static ChildOf,
     ),
+    Or<(
+        With<InspectOutcome>,
+        With<BlockingTaskFailed<InspectOutcome>>,
+    )>,
 >;
 
 pub(super) type SessionCandidates<'w, 's> = Query<

@@ -1,21 +1,17 @@
 use crate::Settings;
-use crate::ci::io::cache::{RestoreFiles, StageFiles};
-use crate::ci::io::fs::{
-    DirectoryProbe, OptionalRead, Print, ProbeRead, Publish, ReadFile, RemoveDirectory, RemoveFile,
-    RemoveLink, SetTimes, SourceFacts,
-};
-use crate::ci::io::process::{Capture, ProbeCapture};
+use crate::ci::io::fs::Print;
 use crate::environment::Environment;
 use crate::platform::{DxPlatform, Host};
 use crate::signals::Signals;
 use bevy_app::{App, PreStartup, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use io::{Failed, Flight, IoJob, IoPlugin, Owner, Tracked};
+use io::{CiIoPlugin, Failed, Flight, Guard, Owner, PendingGuard};
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::task::Waker;
 use std::thread;
 use std::time::Duration;
@@ -23,7 +19,7 @@ use vmux_ecs::JobWake;
 use vmux_ecs::cli::{CliInvocation, CliResult, CliWake};
 use vmux_ecs::{CreatedAt, Cwd, Operation, OperationState, Order};
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_job::{JobRequest, JobSet};
+use vmux_job::JobSet;
 mod artifact;
 mod cache;
 mod checks;
@@ -38,45 +34,26 @@ mod workflow;
 pub struct CiPlugin;
 impl bevy_app::Plugin for CiPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            FeaturePlugin::<Feature>::default(),
-            IoPlugin::<Capture>::default(),
-            IoPlugin::<ProbeCapture>::default(),
-            IoPlugin::<ReadFile>::default(),
-            IoPlugin::<Publish>::default(),
-            IoPlugin::<DirectoryProbe>::default(),
-            IoPlugin::<Print>::default(),
-        ))
-        .add_plugins((
-            IoPlugin::<OptionalRead>::default(),
-            IoPlugin::<ProbeRead>::default(),
-            IoPlugin::<RemoveFile>::default(),
-            IoPlugin::<RemoveLink>::default(),
-            IoPlugin::<RemoveDirectory>::default(),
-            IoPlugin::<SetTimes>::default(),
-            IoPlugin::<SourceFacts>::default(),
-            IoPlugin::<StageFiles>::default(),
-            IoPlugin::<RestoreFiles>::default(),
-        ))
-        .add_plugins((
-            plan::CiPlanPlugin,
-            artifact::CiArtifactPlugin,
-            sources::CiSourcesPlugin,
-            cache::CiCachePlugin,
-            checks::CiChecksPlugin,
-            sdk::CiSdkPlugin,
-            retention::CiRetentionPlugin,
-        ))
-        .configure_sets(
-            Update,
-            (Stage::Admit, Stage::Step).chain().before(JobSet::Submit),
-        )
-        .add_systems(PreStartup, initialize)
-        .add_systems(Update, (admit, cancel).chain().in_set(Stage::Admit))
-        .add_systems(
-            Update,
-            (cancel, failures, finish).chain().after(JobSet::Apply),
-        );
+        app.add_plugins((FeaturePlugin::<Feature>::default(), CiIoPlugin))
+            .add_plugins((
+                plan::CiPlanPlugin,
+                artifact::CiArtifactPlugin,
+                sources::CiSourcesPlugin,
+                cache::CiCachePlugin,
+                checks::CiChecksPlugin,
+                sdk::CiSdkPlugin,
+                retention::CiRetentionPlugin,
+            ))
+            .configure_sets(
+                Update,
+                (Stage::Admit, Stage::Step).chain().before(JobSet::Submit),
+            )
+            .add_systems(PreStartup, initialize)
+            .add_systems(Update, (admit, cancel).chain().in_set(Stage::Admit))
+            .add_systems(
+                Update,
+                (cancel, failures, finish).chain().after(JobSet::Apply),
+            );
     }
 }
 impl CiPlugin {
@@ -182,7 +159,7 @@ struct Io<'w, 's> {
     captures: IoCaptures<'w, 's>,
 }
 impl Io<'_, '_> {
-    fn request<J: IoJob, T: Component>(
+    fn request<J: Component, T: Component>(
         &mut self,
         root: Entity,
         sequence: &mut Sequence,
@@ -190,10 +167,13 @@ impl Io<'_, '_> {
         slot: T,
     ) -> Entity {
         sequence.0 += 1;
-        let (job, flight) = Tracked::new(job);
+        let pending = Arc::new(AtomicBool::new(true));
+        let guard = Arc::new(Guard::new(pending.clone()));
+        let flight = Flight(pending);
         self.commands
             .spawn((
-                JobRequest(job),
+                job,
+                PendingGuard(guard),
                 flight,
                 Owner(root),
                 ChildOf(root),

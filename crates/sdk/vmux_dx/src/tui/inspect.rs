@@ -1,15 +1,25 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 
-use bevy_ecs::prelude::Component;
-use vmux_job::Job;
-use vmux_job::blocking::Lane;
+use bevy_ecs::prelude::{Component, Entity};
+use vmux_job::CancelToken;
 
+use crate::debug::jobs::Guard;
 use crate::execution::Failure;
 
 #[derive(Component, Clone)]
 pub(crate) struct InspectCockpit {
     pub root: PathBuf,
+}
+
+#[derive(Component)]
+pub(super) struct InspectParent(pub(super) Entity);
+
+#[derive(Component)]
+pub(super) struct InspectOutcome {
+    pub(super) result: Result<CockpitFacts, Failure>,
+    pub(super) _guard: Arc<Guard>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,21 +28,14 @@ pub(crate) struct CockpitFacts {
     pub free_bytes: Option<u64>,
 }
 
-impl Job for InspectCockpit {
-    type Output = Result<CockpitFacts, Failure>;
+impl TryFrom<(InspectCockpit, CancelToken)> for CockpitFacts {
+    type Error = Failure;
 
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run_with_cancel(self, cancel: &vmux_job::CancelToken) -> Self::Output {
+    fn try_from((job, cancel): (InspectCockpit, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::interrupted(15));
         }
-        let canonical = self
-            .root
-            .canonicalize()
-            .unwrap_or_else(|_| self.root.clone());
+        let canonical = job.root.canonicalize().unwrap_or_else(|_| job.root.clone());
         let mut worktrees = Vec::new();
         if let Ok(output) = Command::new("git")
             .arg("-C")
@@ -78,7 +81,7 @@ impl Job for InspectCockpit {
         WorktreeMatcher(&canonical).mark_current(&mut worktrees);
         let free_bytes = Command::new("df")
             .args(["-Pk"])
-            .arg(&self.root)
+            .arg(&job.root)
             .output()
             .ok()
             .filter(|output| output.status.success())
@@ -88,7 +91,7 @@ impl Job for InspectCockpit {
                 let blocks = line.split_whitespace().nth(3)?.parse::<u64>().ok()?;
                 blocks.checked_mul(1024)
             });
-        Ok(CockpitFacts {
+        Ok(Self {
             worktrees,
             free_bytes,
         })

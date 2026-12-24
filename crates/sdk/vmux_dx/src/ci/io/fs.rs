@@ -6,10 +6,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use bevy_ecs::prelude::Component;
 pub(crate) use directory::{DirectoryFact, DirectoryProbe, Print, RemoveDirectory};
 use sha2::{Digest, Sha256};
-pub(crate) use sources::{CapturedSources, SourceFacts};
-use vmux_job::Job;
+pub(crate) use sources::{CapturedSources, SourceFacts, SourceSnapshot};
+use vmux_job::CancelToken;
 
-use super::IoJob;
+use super::Payload;
 use crate::fs_jobs::ReadSymlinkMetadata;
 use crate::platform::{DxPlatform, Host};
 
@@ -45,8 +45,8 @@ impl Location {
                 PathComponent::CurDir => continue,
                 _ => return Err("CI path escapes its checkout".into()),
             }
-            match ReadSymlinkMetadata(path.clone()).run() {
-                Ok(metadata) if metadata.file_type().is_symlink() => {
+            match ReadSymlinkMetadata::try_from(path.clone()) {
+                Ok(ReadSymlinkMetadata(metadata)) if metadata.file_type().is_symlink() => {
                     return Err("CI paths must not contain symbolic links".into());
                 }
                 Ok(_) => {}
@@ -61,21 +61,17 @@ impl Location {
     }
 }
 
-#[derive(Clone)]
+#[derive(Component, Clone)]
 pub(crate) struct ReadFile {
     pub(crate) location: Location,
     pub(crate) limit: u64,
 }
 
-impl IoJob for ReadFile {
-    type Data = Bytes;
-}
+impl TryFrom<(ReadFile, CancelToken)> for Payload<Vec<u8>> {
+    type Error = String;
 
-impl Job for ReadFile {
-    type Output = Result<Bytes, String>;
-
-    fn run(self) -> Self::Output {
-        let path = self.location.resolve()?;
+    fn try_from((job, _cancel): (ReadFile, CancelToken)) -> Result<Self, String> {
+        let path = job.location.resolve()?;
         let mut options = OpenOptions::new();
         options.read(true);
         Host::apply_nofollow_nonblock(&mut options);
@@ -84,51 +80,53 @@ impl Job for ReadFile {
         if !metadata.is_file() {
             return Err(format!(
                 "CI input {:?} is not a regular file",
-                self.location.relative
+                job.location.relative
             ));
         }
-        if metadata.len() > self.limit {
+        if metadata.len() > job.limit {
             return Err(format!(
                 "CI input {:?} exceeds its bound: {} bytes > {} bytes",
-                self.location.relative,
+                job.location.relative,
                 metadata.len(),
-                self.limit
+                job.limit
             ));
         }
         let mut bytes = Vec::new();
         Read::by_ref(&mut file)
-            .take(self.limit + 1)
+            .take(job.limit + 1)
             .read_to_end(&mut bytes)
             .map_err(|error| error.to_string())?;
-        if bytes.len() as u64 > self.limit {
+        if bytes.len() as u64 > job.limit {
             return Err("CI input exceeded its bound while reading".into());
         }
-        Ok(Bytes(bytes))
+        Ok(Self(bytes))
     }
 }
 
 #[derive(Component, Clone)]
 pub(crate) struct Bytes(pub Vec<u8>);
 
-#[derive(Clone)]
+impl From<Vec<u8>> for Bytes {
+    fn from(bytes: Vec<u8>) -> Self {
+        Self(bytes)
+    }
+}
+
+#[derive(Component, Clone)]
 pub(crate) struct Publish {
     pub(crate) location: Location,
     pub(crate) bytes: Vec<u8>,
     pub(crate) executable: bool,
 }
 
-impl IoJob for Publish {
-    type Data = Written;
-}
+impl TryFrom<(Publish, CancelToken)> for Payload<()> {
+    type Error = String;
 
-impl Job for Publish {
-    type Output = Result<Written, String>;
-
-    fn run(self) -> Self::Output {
-        let path = self.location.resolve()?;
+    fn try_from((job, _cancel): (Publish, CancelToken)) -> Result<Self, String> {
+        let path = job.location.resolve()?;
         let parent = path.parent().ok_or("Missing CI publication directory")?;
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        let digest = format!("{:x}", Sha256::digest(&self.bytes));
+        let digest = format!("{:x}", Sha256::digest(&job.bytes));
         let fragment = digest.get(..16).unwrap_or(&digest).to_owned();
         static STAGING_SEQ: AtomicU64 = AtomicU64::new(0);
         let mut opened = None;
@@ -151,16 +149,16 @@ impl Job for Publish {
         let (staging, mut file) =
             opened.ok_or_else(|| "Unable to create unique CI staging file".to_string())?;
         let mut owned = Staging(staging.clone());
-        file.write_all(&self.bytes)
+        file.write_all(&job.bytes)
             .map_err(|error| error.to_string())?;
-        let mode = if self.executable { 0o755 } else { 0o600 };
+        let mode = if job.executable { 0o755 } else { 0o600 };
         Host::set_file_permissions_mode(&file, mode).map_err(|error| error.to_string())?;
         file.sync_all().map_err(|error| error.to_string())?;
         drop(file);
-        self.location.resolve()?;
+        job.location.resolve()?;
         std::fs::rename(&staging, &path).map_err(|error| error.to_string())?;
         owned.0 = PathBuf::new();
-        Ok(Written)
+        Ok(Self(()))
     }
 }
 
@@ -177,121 +175,143 @@ impl Drop for Staging {
 #[derive(Component, Clone)]
 pub(crate) struct Written;
 
-#[derive(Clone)]
+impl From<()> for Written {
+    fn from((): ()) -> Self {
+        Self
+    }
+}
+
+#[derive(Component, Clone)]
 pub(crate) struct OptionalRead {
     pub(crate) location: Location,
     pub(crate) limit: u64,
 }
 
-impl IoJob for OptionalRead {
-    type Data = OptionalBytes;
-}
+impl TryFrom<(OptionalRead, CancelToken)> for Payload<Option<Vec<u8>>> {
+    type Error = String;
 
-impl Job for OptionalRead {
-    type Output = Result<OptionalBytes, String>;
-
-    fn run(self) -> Self::Output {
-        let path = self.location.resolve()?;
+    fn try_from((job, cancel): (OptionalRead, CancelToken)) -> Result<Self, String> {
+        let path = job.location.resolve()?;
         if !path.exists() {
-            return Ok(OptionalBytes(None));
+            return Ok(Self(None));
         }
-        let bytes = ReadFile {
-            location: self.location,
-            limit: self.limit,
-        }
-        .run()?;
-        Ok(OptionalBytes(Some(bytes.0)))
+        let bytes = Payload::<Vec<u8>>::try_from((
+            ReadFile {
+                location: job.location,
+                limit: job.limit,
+            },
+            cancel,
+        ))?
+        .0;
+        Ok(Self(Some(bytes)))
     }
 }
 
 #[derive(Component, Clone)]
 pub(crate) struct OptionalBytes(pub Option<Vec<u8>>);
 
-#[derive(Clone)]
-pub(crate) struct ProbeRead(pub ReadFile);
-
-impl IoJob for ProbeRead {
-    type Data = ProbedBytes;
+impl From<Option<Vec<u8>>> for OptionalBytes {
+    fn from(bytes: Option<Vec<u8>>) -> Self {
+        Self(bytes)
+    }
 }
 
-impl Job for ProbeRead {
-    type Output = Result<ProbedBytes, String>;
+#[derive(Component, Clone)]
+pub(crate) struct ProbeRead {
+    pub(crate) location: Location,
+    pub(crate) limit: u64,
+}
 
-    fn run(self) -> Self::Output {
-        Ok(ProbedBytes(self.0.run().map(|bytes| bytes.0)))
+impl From<ReadFile> for ProbeRead {
+    fn from(read: ReadFile) -> Self {
+        Self {
+            location: read.location,
+            limit: read.limit,
+        }
+    }
+}
+
+impl TryFrom<(ProbeRead, CancelToken)> for Payload<Result<Vec<u8>, String>> {
+    type Error = String;
+
+    fn try_from((job, cancel): (ProbeRead, CancelToken)) -> Result<Self, String> {
+        Ok(Self(
+            Payload::<Vec<u8>>::try_from((
+                ReadFile {
+                    location: job.location,
+                    limit: job.limit,
+                },
+                cancel,
+            ))
+            .map(|value| value.0),
+        ))
     }
 }
 
 #[derive(Component, Clone)]
 pub(crate) struct ProbedBytes(pub Result<Vec<u8>, String>);
 
-#[derive(Clone)]
+impl From<Result<Vec<u8>, String>> for ProbedBytes {
+    fn from(bytes: Result<Vec<u8>, String>) -> Self {
+        Self(bytes)
+    }
+}
+
+#[derive(Component, Clone)]
 pub(crate) struct SetTimes {
     pub(crate) location: Location,
     pub(crate) accessed: i128,
     pub(crate) modified: i128,
 }
 
-impl IoJob for SetTimes {
-    type Data = Written;
-}
+impl TryFrom<(SetTimes, CancelToken)> for Payload<()> {
+    type Error = String;
 
-impl Job for SetTimes {
-    type Output = Result<Written, String>;
-
-    fn run(self) -> Self::Output {
-        let path = self.location.resolve()?;
+    fn try_from((job, _cancel): (SetTimes, CancelToken)) -> Result<Self, String> {
+        let path = job.location.resolve()?;
         let atime = filetime::FileTime::from_unix_time(
-            self.accessed.div_euclid(1_000_000_000) as i64,
-            self.accessed.rem_euclid(1_000_000_000) as u32,
+            job.accessed.div_euclid(1_000_000_000) as i64,
+            job.accessed.rem_euclid(1_000_000_000) as u32,
         );
         let mtime = filetime::FileTime::from_unix_time(
-            self.modified.div_euclid(1_000_000_000) as i64,
-            self.modified.rem_euclid(1_000_000_000) as u32,
+            job.modified.div_euclid(1_000_000_000) as i64,
+            job.modified.rem_euclid(1_000_000_000) as u32,
         );
         filetime::set_file_times(path, atime, mtime).map_err(|error| error.to_string())?;
-        Ok(Written)
+        Ok(Self(()))
     }
 }
 
-#[derive(Clone)]
+#[derive(Component, Clone)]
 pub(crate) struct RemoveFile(pub Location);
 
-impl IoJob for RemoveFile {
-    type Data = Written;
-}
+impl TryFrom<(RemoveFile, CancelToken)> for Payload<()> {
+    type Error = String;
 
-impl Job for RemoveFile {
-    type Output = Result<Written, String>;
-
-    fn run(self) -> Self::Output {
-        let path = self.0.resolve()?;
+    fn try_from((job, _cancel): (RemoveFile, CancelToken)) -> Result<Self, String> {
+        let path = job.0.resolve()?;
         match std::fs::remove_file(path) {
-            Ok(()) => Ok(Written),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Written),
+            Ok(()) => Ok(Self(())),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self(())),
             Err(error) => Err(error.to_string()),
         }
     }
 }
 
-#[derive(Clone)]
+#[derive(Component, Clone)]
 pub(crate) struct RemoveLink(pub Location);
 
-impl IoJob for RemoveLink {
-    type Data = Written;
-}
+impl TryFrom<(RemoveLink, CancelToken)> for Payload<()> {
+    type Error = String;
 
-impl Job for RemoveLink {
-    type Output = Result<Written, String>;
-
-    fn run(self) -> Self::Output {
-        let parent = self.0.relative.parent().ok_or("Missing symlink parent")?;
+    fn try_from((job, _cancel): (RemoveLink, CancelToken)) -> Result<Self, String> {
+        let parent = job.0.relative.parent().ok_or("Missing symlink parent")?;
         let parent = Location {
-            root: self.0.root,
+            root: job.0.root,
             relative: parent.into(),
         }
         .resolve()?;
-        let name = self
+        let name = job
             .0
             .relative
             .file_name()
@@ -305,6 +325,6 @@ impl Job for RemoveLink {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => return Err(error.to_string()),
         }
-        Ok(Written)
+        Ok(Self(()))
     }
 }

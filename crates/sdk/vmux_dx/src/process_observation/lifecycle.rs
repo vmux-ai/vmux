@@ -1,16 +1,21 @@
+use std::process::Output;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
 use bevy_app::{App, PreUpdate, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, Operation, OperationState};
-use vmux_job::{JobRequest, JobResult};
+use vmux_job::{BlockingSubmit, BlockingTaskFailed, Lane};
 
 use super::{
-    Active, DrainRequests, Drained, Failed, Incoming, Owner, Pending, Phase, Read, Received,
-    Request, Returned, Scope, Step, Submitted, WakeRequests,
+    Active, DrainRequests, Drained, Failed, Incoming, Owner, Pending, Phase, Read, ReadOutcome,
+    Received, Request, Returned, Scope, Step, Submitted, SubmittedParent, WakeRequests,
 };
 use crate::Lease;
-use crate::debug::jobs::{Flight, PendingFlight, Task};
+use crate::debug::jobs::{Flight, Guard, PendingFlight};
 use crate::execution::Failure;
 use crate::platform::{DxPlatform, Host};
+use crate::storage_runtime::jobs::{Capture, Payload, ToolOutput};
 
 pub(super) struct LifecyclePlugin;
 
@@ -42,34 +47,34 @@ fn initialize(incoming: Incoming, scope: Scope, mut commands: Commands) {
 }
 
 fn collect(results: Returned, mut commands: Commands) {
-    for (entity, owner, parent, job_owner, result) in &results {
-        if parent.parent() != owner.0 || !vmux_job::JobOwnership::accepts(job_owner, Some(parent)) {
+    for (entity, owner, parent, submitted_parent, outcome, failed) in &results {
+        if parent.parent() != owner.0 || submitted_parent.0 != parent.parent() {
             commands
                 .entity(entity)
                 .insert(OperationState::Canceled)
-                .remove::<JobResult<Task<Read>>>();
+                .try_remove::<(ReadOutcome, BlockingTaskFailed<ReadOutcome>)>();
             continue;
         }
-        match &result.0 {
-            Ok(report) => match &report.result {
-                Ok(output) => {
-                    commands.entity(entity).insert((
-                        output.clone(),
-                        Received,
-                        OperationState::Succeeded,
-                    ));
-                }
-                Err(error) => {
-                    commands.entity(owner.0).insert(Failed(error.clone()));
-                }
-            },
+        let result = match (outcome, failed) {
+            (Some(outcome), _) => outcome.result.clone(),
+            (None, Some(failed)) => Err(Failure::message(failed.error.to_string())),
+            (None, None) => continue,
+        };
+        match result {
+            Ok(output) => {
+                commands.entity(entity).insert((
+                    ToolOutput(output),
+                    Received,
+                    OperationState::Succeeded,
+                ));
+            }
             Err(error) => {
-                commands
-                    .entity(owner.0)
-                    .insert(Failed(Failure::message(error.clone())));
+                commands.entity(owner.0).insert(Failed(error));
             }
         }
-        commands.entity(entity).remove::<JobResult<Task<Read>>>();
+        commands
+            .entity(entity)
+            .try_remove::<(ReadOutcome, BlockingTaskFailed<ReadOutcome>)>();
     }
 }
 
@@ -78,6 +83,7 @@ fn submit(
     requests: Query<&Request, Without<Failed>>,
     loans: Query<&Lease>,
     wake: Res<JobWake>,
+    mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
     for (entity, owner, read, parent) in &pending {
@@ -88,14 +94,26 @@ fn submit(
             continue;
         };
         let loan = loans.get(request.context).ok().map(|loan| loan.0.clone());
-        let (task, flight) = Task::new(read.clone(), loan, Vec::new(), wake.0.clone());
-        commands.entity(entity).insert((
-            Submitted,
-            JobRequest(task),
-            flight,
-            OperationState::Running,
-        ));
-        wake.0.wake_by_ref();
+        let capture = Capture {
+            environment: read.environment.clone(),
+            directory: read.directory.clone(),
+            program: read.program.clone(),
+            arguments: read.arguments.clone(),
+        };
+        let complete = Arc::new(AtomicBool::new(false));
+        let flight = Flight(complete.clone());
+        let guard = Arc::new(Guard::new(loan, Vec::new(), complete, wake.0.clone(), None));
+        if submit.spawn_with_cancel(entity, Lane::Process, move |cancel| ReadOutcome {
+            result: Payload::<Output>::try_from((capture, cancel)).map(|value| value.0),
+            _guard: guard,
+        }) {
+            commands.entity(entity).insert((
+                Submitted,
+                SubmittedParent(parent.parent()),
+                flight,
+                OperationState::Running,
+            ));
+        }
     }
 }
 

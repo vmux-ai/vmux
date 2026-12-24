@@ -1,3 +1,5 @@
+use std::fmt::Write as _;
+
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use serde_json::Value;
@@ -218,7 +220,7 @@ fn parents(mut plans: Plans, mut io: Io, results: Results) {
             let endpoint = format!(
                 "repos/{}/branches/{}",
                 plan.repository,
-                UrlSegment(&plan.base_branch)
+                String::from(UrlSegment(&plan.base_branch))
             );
             io.request(
                 entity,
@@ -487,15 +489,16 @@ type StartRequests<'w, 's> = Query<
 #[derive(Clone, Copy)]
 struct UrlSegment<'a>(&'a str);
 
-impl std::fmt::Display for UrlSegment<'_> {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        for byte in self.0.bytes() {
+impl From<UrlSegment<'_>> for String {
+    fn from(segment: UrlSegment<'_>) -> Self {
+        let mut encoded = String::with_capacity(segment.0.len());
+        for byte in segment.0.bytes() {
             if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) {
-                write!(formatter, "{}", byte as char)?;
+                encoded.push(byte as char);
             } else {
-                write!(formatter, "%{byte:02X}")?;
+                let _ = write!(encoded, "%{byte:02X}");
             }
         }
-        Ok(())
+        encoded
     }
 }

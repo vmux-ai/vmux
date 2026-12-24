@@ -1,7 +1,5 @@
 use std::process::{Child, Stdio};
 
-use vmux_job::Job;
-
 use super::Native;
 use super::tailwind::NativeTailwind;
 use crate::Result;
@@ -56,7 +54,7 @@ impl NativeServe {
             self.0.env_set("VMUX_BRIDGE_TOKEN", &frontend.bridge_token);
             self.0.env_set("VMUX_HOST_URL", &frontend.host_url);
             if let Some(codegen) = &frontend.codegen
-                && ReadSymlinkMetadata(codegen.src.clone()).run().is_ok()
+                && ReadSymlinkMetadata::try_from(codegen.src.clone()).is_ok()
             {
                 let _ = TsRustSync {
                     src: &codegen.src,

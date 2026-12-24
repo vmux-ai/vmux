@@ -1,7 +1,6 @@
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
-use vmux_job::Job;
 use vmux_path::AtomicFile;
 
 use super::cache::{SeedCache, TargetRelocator};
@@ -102,7 +101,7 @@ impl GitHooks {
             ],
         )?;
         let directory = PathBuf::from(path.trim()).join("hooks");
-        CreateDirAll(directory.clone()).run()?;
+        CreateDirAll::try_from(directory.clone())?;
         let hook = directory.join("pre-push");
         AtomicFile::write_with_mode(
             &hook,

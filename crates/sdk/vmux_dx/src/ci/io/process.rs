@@ -3,14 +3,13 @@ use std::path::PathBuf;
 use std::process::Output;
 
 use bevy_ecs::prelude::Component;
-use vmux_job::blocking::Lane;
-use vmux_job::{CancelToken, Job};
+use vmux_job::CancelToken;
 
-use super::IoJob;
+use super::Payload;
 use crate::environment::Environment;
 use crate::execution::Execution;
 
-#[derive(Clone)]
+#[derive(Component, Clone)]
 pub(crate) struct Capture {
     pub(crate) root: PathBuf,
     pub(crate) environment: Environment,
@@ -53,30 +52,28 @@ impl Capture {
     }
 }
 
-impl IoJob for Capture {
-    type Data = Captured;
-}
+impl TryFrom<(Capture, CancelToken)> for Payload<Output> {
+    type Error = String;
 
-impl Job for Capture {
-    type Output = Result<Captured, String>;
-
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        let mut command = self.environment.command(self.program, &self.root);
-        command.args(self.arguments);
+    fn try_from((job, cancel): (Capture, CancelToken)) -> Result<Self, String> {
+        let mut command = job.environment.command(job.program, &job.root);
+        command.args(job.arguments);
         Execution::new(command)
-            .with_cancel(cancel)
-            .output_any(self.input.as_deref())
-            .map(Captured)
+            .with_cancel(&cancel)
+            .output_any(job.input.as_deref())
+            .map(Self)
             .map_err(|error| error.to_string())
     }
 }
 
 #[derive(Component, Clone)]
 pub(crate) struct Captured(pub Output);
+
+impl From<Output> for Captured {
+    fn from(output: Output) -> Self {
+        Self(output)
+    }
+}
 
 pub(crate) struct CapturedText<'a>(pub(crate) &'a str);
 
@@ -96,29 +93,57 @@ impl<'a> TryFrom<&'a Captured> for CapturedText<'a> {
     }
 }
 
-#[derive(Clone)]
-pub(crate) struct ProbeCapture(pub Capture);
-
-impl IoJob for ProbeCapture {
-    type Data = ProbedCapture;
+#[derive(Component, Clone)]
+pub(crate) struct ProbeCapture {
+    pub(crate) root: PathBuf,
+    pub(crate) environment: Environment,
+    pub(crate) program: OsString,
+    pub(crate) arguments: Vec<OsString>,
+    pub(crate) input: Option<Vec<u8>>,
 }
 
-impl Job for ProbeCapture {
-    type Output = Result<ProbedCapture, String>;
-
-    fn lane(&self) -> Lane {
-        Lane::Process
+impl From<Capture> for ProbeCapture {
+    fn from(capture: Capture) -> Self {
+        Self {
+            root: capture.root,
+            environment: capture.environment,
+            program: capture.program,
+            arguments: capture.arguments,
+            input: capture.input,
+        }
     }
+}
 
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        Ok(ProbedCapture(
-            self.0.run_with_cancel(cancel).map(|captured| captured.0),
+impl From<ProbeCapture> for Capture {
+    fn from(probe: ProbeCapture) -> Self {
+        Self {
+            root: probe.root,
+            environment: probe.environment,
+            program: probe.program,
+            arguments: probe.arguments,
+            input: probe.input,
+        }
+    }
+}
+
+impl TryFrom<(ProbeCapture, CancelToken)> for Payload<Result<Output, String>> {
+    type Error = String;
+
+    fn try_from((job, cancel): (ProbeCapture, CancelToken)) -> Result<Self, String> {
+        Ok(Self(
+            Payload::<Output>::try_from((Capture::from(job), cancel)).map(|value| value.0),
         ))
     }
 }
 
 #[derive(Component, Clone)]
 pub(crate) struct ProbedCapture(pub Result<Output, String>);
+
+impl From<Result<Output, String>> for ProbedCapture {
+    fn from(output: Result<Output, String>) -> Self {
+        Self(output)
+    }
+}
 
 pub(crate) struct ProbedText<'a>(pub(crate) &'a str);
 

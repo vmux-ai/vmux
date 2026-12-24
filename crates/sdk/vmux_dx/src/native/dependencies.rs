@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 
 pub(crate) use doctor::Doctor;
 pub(crate) use toolchains::{DioxusBinary, DioxusInstaller, TailwindInstaller};
-use vmux_job::Job;
 use vmux_path::BoundedFile;
 
 use super::cef::CefInstaller;
@@ -103,7 +102,7 @@ impl BinaryInstaller {
         let directory = destination
             .parent()
             .ok_or("Missing binary destination parent")?;
-        CreateDirAll(directory.to_path_buf()).run()?;
+        CreateDirAll::try_from(directory.to_path_buf())?;
         let temporary = Temporary::create(directory, ".vmux-tool")?;
         let binary = temporary.path().join("binary");
         NativeCommand(self.0.clone()).copy(source, &binary)?;
@@ -126,11 +125,7 @@ impl BinaryInstaller {
             )
             .into());
         }
-        Rename {
-            from: binary,
-            to: destination.to_path_buf(),
-        }
-        .run()?;
+        Rename::try_from((binary, destination.to_path_buf()))?;
         Host::clear_quarantine(&self.0.env_snapshot(), &self.0.checkout.root, destination);
         Ok(())
     }
@@ -148,7 +143,7 @@ impl BinaryInstaller {
             if value.contains(['\r', '\n']) {
                 return Err("CI tool path must be a single line".into());
             }
-            writeln!(OpenAppend(PathBuf::from(path)).run()?, "{value}")?;
+            writeln!(OpenAppend::try_from(PathBuf::from(path))?.0, "{value}")?;
         }
         Ok(())
     }
@@ -244,7 +239,7 @@ impl NativeDependencies {
             &format!("https://github.com/WebAssembly/binaryen/releases/download/version_{version}/binaryen-version_{version}-{architecture}.tar.gz"),
             &archive,
         )?;
-        CreateDirAll(directory.clone()).run()?;
+        CreateDirAll::try_from(directory.clone())?;
         NativeCommand(self.0.clone()).run(
             "tar",
             &[
@@ -302,7 +297,7 @@ impl CargoEnvironment {
         };
         self.0.env_remove("CEF_PATH");
         if let Some(cache) = cache {
-            CreateDirAll(cache.clone()).run()?;
+            CreateDirAll::try_from(cache.clone())?;
             self.0.env_set("CEF_PATH", cache.as_os_str());
         }
         if self.0.env_eq("VMUX_BUILD_PROFILE", "dev") && !self.0.env_present("CARGO_INCREMENTAL") {

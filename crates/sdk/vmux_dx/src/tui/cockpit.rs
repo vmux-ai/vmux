@@ -1,28 +1,27 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliResult};
-use vmux_ecs::{CreatedAt, Operation, OperationState, Order};
-use vmux_job::{JobRequest, JobWake};
+use vmux_ecs::{Operation, OperationState, Order};
+use vmux_job::{BlockingSubmit, JobWake, Lane};
 use vmux_tui_dom::{ThemePreset, ThemeStore};
 
-use crate::debug::jobs::{Flight, PendingFlight, Task};
+use crate::debug::jobs::{Flight, Guard, PendingFlight};
 use crate::platform::{DxPlatform, Host};
-use crate::steps::StorageCleanStep;
 use crate::tui_render::{
     CleanPrompt, Cockpit, CockpitAction, CockpitDecided, CockpitFocus, CockpitFrame, CockpitLayout,
     CockpitPanel, CockpitProfile, CockpitSelection, CockpitStatus, CockpitStorage, CockpitViewport,
-    CockpitWorktree, NoticeStyle, PromptDecided, PromptFrame, PromptSelection, RenderedFrame,
-    TerminalKey, TerminalMode,
+    CockpitWorktree, PromptFrame, RenderedFrame, TerminalKey, TerminalMode,
 };
-use crate::{Predecessor, Step, Tail};
 
-use super::inspect::InspectCockpit;
+use super::inspect::{CockpitFacts, InspectCockpit, InspectOutcome, InspectParent};
 use super::{
-    CleanConfirming, CleanPreviewed, CockpitActive, FailedDiagnostic, FinishedInspections, Hud,
+    CleanConfirming, CockpitActive, FailedDiagnostic, FinishedInspections, FlushSet, Hud,
     HudSession, IncomingCockpits, InspectJob, LiveOutput, PromptActive, TerminalControl, TuiSet,
 };
 
@@ -34,16 +33,12 @@ impl bevy_app::Plugin for CockpitSessionPlugin {
             Update,
             (start, open, cancel).chain().in_set(TuiSet::Cockpit),
         )
-        .add_systems(
-            Update,
-            (prompt_clean, cancel_prompt).chain().in_set(TuiSet::Prompt),
-        )
         .add_systems(Update, drive_terminal.in_set(TuiSet::Interactive))
         .add_systems(
             Update,
-            (persist_theme, flush_interactive, finish, finish_prompt)
+            (persist_theme, flush_interactive, finish)
                 .chain()
-                .in_set(TuiSet::Flush),
+                .in_set(FlushSet::Cockpit),
         );
     }
 }
@@ -54,6 +49,7 @@ fn start(
     mut hud: ResMut<Hud>,
     mut output: LiveOutput,
     wake: Res<JobWake>,
+    mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
     if cfg!(feature = "runtime-cli") {
@@ -98,31 +94,42 @@ fn start(
             )));
             continue;
         }
-        let root = match CliArgOsValue::from((invocation, "root")).0 {
-            Some(path) => PathBuf::from(path),
-            None => match std::env::current_dir() {
-                Ok(path) => path,
-                Err(error) => {
-                    commands
-                        .entity(entity)
-                        .insert(CliResult(Err(error.to_string())));
-                    continue;
-                }
-            },
+        let root = match CliArgOsValue::from((invocation, "root"))
+            .0
+            .map(PathBuf::from)
+            .map_or_else(std::env::current_dir, Ok)
+        {
+            Ok(path) => path,
+            Err(error) => {
+                commands
+                    .entity(entity)
+                    .insert(CliResult(Err(error.to_string())));
+                continue;
+            }
         };
+        let complete = Arc::new(AtomicBool::new(false));
+        let flight = Flight(complete.clone());
+        let guard = Arc::new(Guard::new(None, Vec::new(), complete, wake.0.clone(), None));
         let job = InspectCockpit { root };
-        let (task, flight) = Task::new(job.clone(), None, Vec::new(), wake.0.clone());
         let child = commands
             .spawn((
                 Operation::bundle("dx.tui.inspect").unwrap().running(),
-                JobRequest(task),
+                InspectParent(entity),
                 flight,
-                job,
+                job.clone(),
                 ChildOf(entity),
             ))
             .id();
-        commands.entity(entity).insert(InspectJob(child));
-        wake.0.wake_by_ref();
+        let spawned =
+            submit.spawn_with_cancel(child, Lane::Process, move |cancel| InspectOutcome {
+                result: CockpitFacts::try_from((job, cancel)),
+                _guard: guard,
+            });
+        if spawned {
+            commands.entity(entity).insert(InspectJob(child));
+        } else {
+            commands.entity(child).despawn();
+        }
     }
 }
 
@@ -131,43 +138,36 @@ fn open(
     requests: Query<&InspectJob, Without<CliResult>>,
     mut commands: Commands,
 ) {
-    for (job_entity, result, owner, parent) in &results {
+    for (job_entity, outcome, failed, submitted_parent, parent) in &results {
         let root = parent.parent();
-        let Ok(handle) = requests.get(root) else {
-            commands.entity(job_entity).despawn();
-            continue;
-        };
-        if handle.0 != job_entity || !vmux_job::JobOwnership::accepts(owner, Some(parent)) {
-            commands.entity(job_entity).despawn();
+        let valid = requests
+            .get(root)
+            .is_ok_and(|handle| handle.0 == job_entity && submitted_parent.0 == root);
+        commands.entity(job_entity).despawn();
+        if !valid {
             continue;
         }
-        commands.entity(job_entity).despawn();
         commands.entity(root).remove::<InspectJob>();
-        let facts = match &result.0 {
-            Ok(report) => match &report.result {
-                Ok(facts) => facts.clone(),
-                Err(error) => {
-                    let message = error.to_string();
-                    if !message.is_empty() {
-                        commands.entity(root).insert(FailedDiagnostic(message));
-                    }
-                    commands
-                        .entity(root)
-                        .insert(CliResult(Ok(error.code() as u8)));
-                    continue;
+        let facts = match (outcome, failed) {
+            (Some(InspectOutcome { result: Ok(f), .. }), _) => f.clone(),
+            (Some(InspectOutcome { result: Err(e), .. }), _) => {
+                let message = e.to_string();
+                if !message.is_empty() {
+                    commands.entity(root).insert(FailedDiagnostic(message));
                 }
-            },
-            Err(error) => {
-                commands.entity(root).insert(CliResult(Err(error.clone())));
+                commands.entity(root).insert(CliResult(Ok(e.code() as u8)));
                 continue;
             }
+            (None, Some(f)) => {
+                commands
+                    .entity(root)
+                    .insert(CliResult(Err(f.error.to_string())));
+                continue;
+            }
+            (None, None) => continue,
         };
         let (cols, rows) = Host::terminal_size();
-        let current = facts
-            .worktrees
-            .iter()
-            .position(|entry| entry.3)
-            .unwrap_or(0);
+        let current = facts.worktrees.iter().position(|e| e.3).unwrap_or(0);
         let cockpit = commands
             .spawn((
                 Cockpit,
@@ -190,7 +190,7 @@ fn open(
                 RenderedFrame::default(),
             ))
             .id();
-        for (idx, (display, branch, path, is_current, dirty)) in
+        for (idx, (display, branch, path, current, dirty)) in
             facts.worktrees.into_iter().enumerate()
         {
             commands.spawn((
@@ -199,7 +199,7 @@ fn open(
                 CockpitWorktree {
                     branch,
                     path,
-                    current: is_current,
+                    current,
                     dirty,
                 },
                 ChildOf(cockpit),
@@ -226,72 +226,21 @@ fn cancel(
         *state = OperationState::Canceled;
         if !flight.pending() {
             commands.entity(handle.0).despawn();
+            let code = (128 + signal) as u8;
             commands
                 .entity(entity)
                 .remove::<InspectJob>()
-                .insert(CliResult(Ok((128 + signal) as u8)));
+                .insert(CliResult(Ok(code)));
         }
     }
     for (root, handle) in &active {
         session.deactivate();
         commands.entity(handle.0).despawn();
+        let code = (128 + signal) as u8;
         commands
             .entity(root)
             .remove::<CockpitActive>()
-            .insert(CliResult(Ok((128 + signal) as u8)));
-    }
-}
-
-fn prompt_clean(
-    mut previews: MessageReader<CleanPreviewed>,
-    mode: Res<TerminalMode>,
-    existing: Query<(), With<CleanConfirming>>,
-    mut hud: ResMut<Hud>,
-    mut output: LiveOutput,
-    mut commands: Commands,
-) {
-    for preview in previews.read() {
-        if !mode.interactive || preview.reclaimable_count == 0 || existing.contains(preview.root) {
-            continue;
-        }
-        hud.live_session_active = false;
-        hud.expanded = false;
-        output.stop_ticker();
-        output.clear_transient();
-        let prompt = commands
-            .spawn((
-                CleanPrompt {
-                    reclaimable_count: preview.reclaimable_count,
-                    free_bytes: preview.free_bytes,
-                    cache_bytes: preview.cache_bytes,
-                    targets: preview.targets.clone(),
-                },
-                PromptSelection(true),
-                PromptFrame(0),
-                RenderedFrame::default(),
-                ChildOf(preview.root),
-            ))
-            .id();
-        commands
-            .entity(preview.root)
-            .insert((CleanConfirming, PromptActive(prompt)));
-    }
-}
-
-fn cancel_prompt(
-    active: Query<(Entity, &PromptActive), With<CleanConfirming>>,
-    mut session: TerminalControl,
-    mut commands: Commands,
-) {
-    if Host::signal_pending().is_none() {
-        return;
-    }
-    for (root, handle) in &active {
-        session.deactivate();
-        commands.entity(handle.0).despawn();
-        commands
-            .entity(root)
-            .remove::<(CleanConfirming, PromptActive)>();
+            .insert(CliResult(Ok(code)));
     }
 }
 
@@ -362,17 +311,19 @@ impl InteractivePanels<'_, '_> {
         self.session.deactivate();
         for (entity, parent, _, _) in &self.cockpits {
             self.commands.entity(entity).despawn();
+            let result = (FailedDiagnostic(message.clone()), CliResult(Ok(1)));
             self.commands
                 .entity(parent.parent())
                 .remove::<CockpitActive>()
-                .insert((FailedDiagnostic(message.clone()), CliResult(Ok(1))));
+                .insert(result);
         }
         for (entity, parent, _) in &self.prompts {
             self.commands.entity(entity).despawn();
+            let result = (FailedDiagnostic(message.clone()), CliResult(Ok(1)));
             self.commands
                 .entity(parent.parent())
                 .remove::<(CleanConfirming, PromptActive)>()
-                .insert((FailedDiagnostic(message.clone()), CliResult(Ok(1))));
+                .insert(result);
         }
     }
 }
@@ -452,12 +403,10 @@ fn finish(
             invocation.arguments.remove("branch");
         }
         if decision.action.uses_profile() {
-            invocation.arguments.insert(
-                "build-profile".into(),
-                vec![OsString::from(
-                    crate::tui_render::CockpitProfileOps(decision.profile).as_str(),
-                )],
-            );
+            let profile = crate::tui_render::CockpitProfileOps(decision.profile).as_str();
+            invocation
+                .arguments
+                .insert("build-profile".into(), vec![OsString::from(profile)]);
         }
         if decision.action == CockpitAction::Desktop {
             invocation.command = "dx.run".into();
@@ -470,48 +419,6 @@ fn finish(
             s.profile = CliArgValue::from((inv, "build-profile"))
                 .0
                 .map(str::to_owned);
-        }
-    }
-}
-
-fn finish_prompt(
-    mut decisions: MessageReader<PromptDecided>,
-    mut roots: Query<(&mut Tail, &PromptActive), With<CleanConfirming>>,
-    mut output: LiveOutput,
-    mut session: TerminalControl,
-    mode: Res<TerminalMode>,
-    mut commands: Commands,
-) {
-    for decision in decisions.read() {
-        let Ok((mut tail, handle)) = roots.get_mut(decision.root) else {
-            continue;
-        };
-        session.deactivate();
-        commands.entity(handle.0).despawn();
-        commands
-            .entity(decision.root)
-            .remove::<(CleanConfirming, PromptActive)>();
-        if decision.confirmed {
-            let mut step = commands.spawn((
-                Step,
-                Name::new("Clean build cache"),
-                StorageCleanStep {
-                    apply: true,
-                    allowed_targets: Some(decision.targets.clone()),
-                },
-                OperationState::Pending,
-                CreatedAt::now(),
-                ChildOf(decision.root),
-                crate::Attempt(1),
-            ));
-            if let Some(previous) = tail.0 {
-                step.insert(Predecessor(previous));
-            }
-            tail.0 = Some(step.id());
-        } else if mode.interactive {
-            let line = crate::tui_render::ProgressRenderer(*mode)
-                .notice_line(NoticeStyle::Detail, "Kept preview only; no caches deleted.");
-            output.write_block(&line);
         }
     }
 }
