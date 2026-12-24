@@ -10,6 +10,7 @@ use tokio::task::JoinHandle;
 use vmux_api::protocol::ProcessId;
 
 use super::ProcessPlatform;
+use crate::signal::{ProcessLiveness, ProcessSignalError, SignalDelivery, SignalKind};
 
 const CAPTURE_MAX_BYTES: usize = 1024 * 1024;
 const CAPTURE_POLL_ATTEMPTS: usize = 1000;
@@ -19,6 +20,26 @@ pub(crate) struct Platform;
 
 impl ProcessPlatform for Platform {
     type PtyReaderState = ();
+
+    fn probe_pid(pid: u32) -> ProcessLiveness {
+        if pid <= 1 {
+            ProcessLiveness::InvalidPid
+        } else {
+            ProcessLiveness::Unsupported
+        }
+    }
+
+    fn send_signal(
+        pid: u32,
+        _process_group: bool,
+        _signal: SignalKind,
+    ) -> Result<SignalDelivery, ProcessSignalError> {
+        if pid <= 1 {
+            Err(ProcessSignalError::InvalidPid(pid))
+        } else {
+            Err(ProcessSignalError::Unsupported { pid })
+        }
+    }
 
     fn kill_process_group(_pid: u32) {}
 

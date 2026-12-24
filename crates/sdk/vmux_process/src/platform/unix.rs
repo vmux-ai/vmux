@@ -15,9 +15,12 @@ use tokio::runtime::Handle as TokioHandle;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use vmux_api::protocol::ProcessId;
-use vmux_job::process::{BoundedProcess, BoundedProcessOptions, ProcessGroup};
+use vmux_job::process::{BoundedProcess, BoundedProcessOptions};
 
 use super::ProcessPlatform;
+use crate::signal::{
+    ProcessLiveness, ProcessSignal, ProcessSignalError, SignalDelivery, SignalKind,
+};
 
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(10);
 const CAPTURE_MAX_BYTES: usize = 1024 * 1024;
@@ -144,8 +147,52 @@ impl Platform {
 impl ProcessPlatform for Platform {
     type PtyReaderState = UnixPtyReaderState;
 
+    fn probe_pid(pid: u32) -> ProcessLiveness {
+        let Ok(raw_pid) = libc::pid_t::try_from(pid) else {
+            return ProcessLiveness::InvalidPid;
+        };
+        if raw_pid <= 1 {
+            return ProcessLiveness::InvalidPid;
+        }
+        if unsafe { libc::kill(raw_pid, 0) } == 0 {
+            return ProcessLiveness::Alive;
+        }
+        match io::Error::last_os_error().raw_os_error() {
+            Some(libc::EPERM) => ProcessLiveness::Alive,
+            _ => ProcessLiveness::NotFound,
+        }
+    }
+
+    fn send_signal(
+        pid: u32,
+        process_group: bool,
+        signal: SignalKind,
+    ) -> Result<SignalDelivery, ProcessSignalError> {
+        let Ok(raw_pid) = libc::pid_t::try_from(pid) else {
+            return Err(ProcessSignalError::InvalidPid(pid));
+        };
+        if raw_pid <= 1 {
+            return Err(ProcessSignalError::InvalidPid(pid));
+        }
+        let target = if process_group { -raw_pid } else { raw_pid };
+        let code = match signal {
+            SignalKind::Interrupt => libc::SIGINT,
+            SignalKind::Terminate => libc::SIGTERM,
+            SignalKind::Kill => libc::SIGKILL,
+        };
+        if unsafe { libc::kill(target, code) } == 0 {
+            return Ok(SignalDelivery::Delivered);
+        }
+        let error = io::Error::last_os_error();
+        match error.raw_os_error() {
+            Some(libc::ESRCH) => Ok(SignalDelivery::AlreadyExited),
+            Some(libc::EPERM) => Err(ProcessSignalError::PermissionDenied { pid, source: error }),
+            _ => Err(ProcessSignalError::Failed { pid, source: error }),
+        }
+    }
+
     fn kill_process_group(pid: u32) {
-        ProcessGroup::kill_pid(pid);
+        let _ = ProcessSignal::kill_group(pid);
     }
 
     fn spawn_pty_reader(
@@ -356,7 +403,7 @@ impl ProcessPlatform for Platform {
             drop(reader);
             drop(pair.master);
             if let Some(id) = child.process_id() {
-                ProcessGroup::kill_pid(id);
+                let _ = ProcessSignal::kill_group(id);
             }
             let _ = child.kill();
             let _ = child.wait();

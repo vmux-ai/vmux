@@ -3,6 +3,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use crate::platform::{Host, PathPlatform};
+use crate::storage::codec::FileCodecError;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BoundedFile {
@@ -53,23 +54,48 @@ impl BoundedFile {
         Self::at(path, max_bytes).reader().read_utf8(true)
     }
 
+    pub fn read_decoded<T, E>(
+        path: impl AsRef<Path>,
+        max_bytes: u64,
+        decode: impl FnOnce(&[u8]) -> Result<T, E>,
+    ) -> Result<T, FileCodecError<E>> {
+        let bytes = Self::read_regular(path, max_bytes)?;
+        decode(&bytes).map_err(FileCodecError::Decode)
+    }
+
+    pub fn read_optional_decoded<T, E>(
+        path: impl AsRef<Path>,
+        max_bytes: u64,
+        decode: impl FnOnce(&[u8]) -> Result<T, E>,
+    ) -> Result<Option<T>, FileCodecError<E>> {
+        let Some(bytes) = Self::read_optional_regular(path, max_bytes)? else {
+            return Ok(None);
+        };
+        decode(&bytes).map(Some).map_err(FileCodecError::Decode)
+    }
+
+    pub fn read_decoded_str<T, E>(
+        path: impl AsRef<Path>,
+        max_bytes: u64,
+        decode: impl FnOnce(&str) -> Result<T, E>,
+    ) -> Result<T, FileCodecError<E>> {
+        let text = Self::read_regular_to_string(path, max_bytes)?;
+        decode(&text).map_err(FileCodecError::Decode)
+    }
+
+    pub fn read_optional_decoded_str<T, E>(
+        path: impl AsRef<Path>,
+        max_bytes: u64,
+        decode: impl FnOnce(&str) -> Result<T, E>,
+    ) -> Result<Option<T>, FileCodecError<E>> {
+        let Some(text) = Self::read_optional_regular_to_string(path, max_bytes)? else {
+            return Ok(None);
+        };
+        decode(&text).map(Some).map_err(FileCodecError::Decode)
+    }
+
     pub fn sync_regular(path: impl AsRef<Path>) -> io::Result<()> {
-        let path = path.as_ref();
-        let mut options = OpenOptions::new();
-        options.read(true);
-        Host::apply_regular_open_flags(&mut options, false);
-        let file = options.open(path)?;
-        if !file.metadata()?.file_type().is_file() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "path must be a regular file",
-            ));
-        }
-        file.sync_all()?;
-        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-            Host::sync_parent_dir(parent)?;
-        }
-        Ok(())
+        BoundedReader::sync_regular(path.as_ref())
     }
 
     pub fn sync_directory(path: impl AsRef<Path>) -> io::Result<()> {
@@ -97,6 +123,23 @@ struct BoundedReader<'a> {
 }
 
 impl BoundedReader<'_> {
+    fn sync_regular(path: &Path) -> io::Result<()> {
+        let mut options = OpenOptions::new();
+        options.read(true);
+        Host::apply_regular_open_flags(&mut options, false);
+        let file = options.open(path)?;
+        if !file.metadata()?.file_type().is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "path must be a regular file",
+            ));
+        }
+        file.sync_all()?;
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            Host::sync_parent_dir(parent)?;
+        }
+        Ok(())
+    }
     fn read_utf8(&self, follow_symlinks: bool) -> io::Result<String> {
         String::from_utf8(self.read_bytes(follow_symlinks)?)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
@@ -317,5 +360,79 @@ mod tests {
             assert_eq!(unsafe { libc::mkfifo(cname.as_ptr(), 0o600) }, 0);
             assert!(FileLock::open_regular(&fifo).is_err());
         }
+    }
+
+    #[derive(Debug, PartialEq, Eq, thiserror::Error)]
+    #[error("decode failed: {0}")]
+    struct FakeDecodeError(&'static str);
+
+    #[test]
+    fn bounded_file_decoded_helpers_roundtrip_handle_missing_corrupt_and_oversized_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("config.ron");
+        let missing = dir.path().join("absent.ron");
+
+        crate::AtomicFile::write(&file, b"version=42").unwrap();
+
+        let parsed = BoundedFile::read_decoded(&file, 64, |bytes| {
+            let text = std::str::from_utf8(bytes).map_err(|_| FakeDecodeError("utf8"))?;
+            let raw = text
+                .strip_prefix("version=")
+                .ok_or(FakeDecodeError("prefix"))?;
+            raw.parse::<u32>().map_err(|_| FakeDecodeError("number"))
+        })
+        .unwrap();
+        assert_eq!(parsed, 42);
+
+        let parsed_str = BoundedFile::read_decoded_str(&file, 64, |text| {
+            let raw = text
+                .strip_prefix("version=")
+                .ok_or(FakeDecodeError("prefix"))?;
+            raw.parse::<u32>().map_err(|_| FakeDecodeError("number"))
+        })
+        .unwrap();
+        assert_eq!(parsed_str, 42);
+
+        assert_eq!(
+            BoundedFile::read_optional_decoded(&missing, 64, |_| Ok::<u32, FakeDecodeError>(0))
+                .unwrap(),
+            None
+        );
+        assert_eq!(
+            BoundedFile::read_optional_decoded_str(&missing, 64, |_| {
+                Ok::<u32, FakeDecodeError>(0)
+            })
+            .unwrap(),
+            None
+        );
+        assert_eq!(
+            BoundedFile::read_optional_decoded_str(&file, 64, |text| {
+                text.strip_prefix("version=")
+                    .ok_or(FakeDecodeError("prefix"))?
+                    .parse::<u32>()
+                    .map_err(|_| FakeDecodeError("number"))
+            })
+            .unwrap(),
+            Some(42)
+        );
+
+        crate::AtomicFile::write(&file, b"corrupt-body").unwrap();
+        let decode_err = BoundedFile::read_decoded_str(&file, 64, |text| {
+            text.strip_prefix("version=")
+                .ok_or(FakeDecodeError("prefix"))
+                .map(str::to_string)
+        })
+        .unwrap_err();
+        assert!(matches!(
+            decode_err,
+            FileCodecError::Decode(FakeDecodeError("prefix"))
+        ));
+
+        let size_err =
+            BoundedFile::read_decoded(&file, 4, |_| Ok::<(), FakeDecodeError>(())).unwrap_err();
+        assert!(matches!(
+            size_err,
+            FileCodecError::Io(ref error) if error.kind() == io::ErrorKind::InvalidData
+        ));
     }
 }

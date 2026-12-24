@@ -1,4 +1,4 @@
-use std::fs::{OpenOptions, Permissions};
+use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -12,9 +12,19 @@ const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x0000_0010;
 pub(crate) struct Host;
 
 impl PathPlatform for Host {
-    fn mode_permissions(_mode: u32) -> Option<Permissions> {
-        None
+    fn set_permissions_mode(_path: &Path, _mode: u32) -> io::Result<()> {
+        Ok(())
     }
+
+    fn set_file_permissions_mode(_file: &File, _mode: u32) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn create_dir_all_with_mode(path: &Path, _mode: u32) -> io::Result<()> {
+        std::fs::create_dir_all(path)
+    }
+
+    fn apply_create_mode(_options: &mut OpenOptions, _mode: u32) {}
 
     fn sync_parent_dir(_parent: &Path) -> io::Result<()> {
         Ok(())
