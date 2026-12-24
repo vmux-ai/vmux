@@ -20,6 +20,7 @@ pub(crate) use other::Platform;
 pub(crate) use unix::Platform;
 
 use crate::LoginShellEnvironment;
+use crate::signal::{ProcessLiveness, ProcessSignalError, SignalDelivery, SignalKind};
 
 #[cfg(not(unix))]
 mod other;
@@ -30,6 +31,14 @@ pub(crate) type PlatformPtyReaderState = <Platform as ProcessPlatform>::PtyReade
 
 pub(crate) trait ProcessPlatform {
     type PtyReaderState: Send;
+
+    fn probe_pid(pid: u32) -> ProcessLiveness;
+
+    fn send_signal(
+        pid: u32,
+        process_group: bool,
+        signal: SignalKind,
+    ) -> Result<SignalDelivery, ProcessSignalError>;
 
     fn kill_process_group(pid: u32);
 

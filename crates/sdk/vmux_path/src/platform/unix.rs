@@ -1,6 +1,6 @@
-use std::fs::{File, OpenOptions, Permissions};
+use std::fs::{DirBuilder, File, OpenOptions, Permissions};
 use std::io;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use crate::platform::PathPlatform;
@@ -8,8 +8,21 @@ use crate::platform::PathPlatform;
 pub(crate) struct Host;
 
 impl PathPlatform for Host {
-    fn mode_permissions(mode: u32) -> Option<Permissions> {
-        Some(Permissions::from_mode(mode))
+    fn set_permissions_mode(path: &Path, mode: u32) -> io::Result<()> {
+        std::fs::set_permissions(path, Permissions::from_mode(mode))
+    }
+
+    fn set_file_permissions_mode(file: &File, mode: u32) -> io::Result<()> {
+        file.set_permissions(Permissions::from_mode(mode))
+    }
+
+    fn create_dir_all_with_mode(path: &Path, mode: u32) -> io::Result<()> {
+        DirBuilder::new().recursive(true).mode(mode).create(path)?;
+        std::fs::set_permissions(path, Permissions::from_mode(mode))
+    }
+
+    fn apply_create_mode(options: &mut OpenOptions, mode: u32) {
+        options.mode(mode);
     }
 
     fn sync_parent_dir(parent: &Path) -> io::Result<()> {

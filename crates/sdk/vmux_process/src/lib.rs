@@ -8,6 +8,7 @@ pub use runtime::{
     ProcessRuntimeHandle, ProcessRuntimeQueries, ProcessRuntimeSelection,
 };
 pub use service::{ProcessService, ProcessServicePlugin};
+pub use signal::{ProcessLiveness, ProcessSignal, ProcessSignalError, SignalDelivery};
 pub use viewport::{ProcessCommandLifecycle, ProcessMode, ProcessSnapshot, ProcessUpdate};
 
 mod browser_command;
@@ -24,4 +25,5 @@ mod selection;
 mod service;
 mod shell_events;
 mod shell_integration;
+mod signal;
 mod viewport;

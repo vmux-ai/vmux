@@ -4,8 +4,10 @@ pub use file_url::FileUrl;
 pub use navigation::NavigationText;
 pub use storage::atomic::{AtomicFile, AtomicPublication};
 pub use storage::bounded::{BoundedFile, FileLock};
+pub use storage::codec::FileCodecError;
 pub use storage::executable::Executable;
 pub use storage::git_worktree::GitCheckoutRoot;
+pub use storage::secure::SecurePath;
 pub use url_presentation::UrlPresentation;
 pub use windows_path::{
     WindowsHomeEnv, WindowsPath, WindowsPathExt, WindowsPathKind, WindowsPathValidator,

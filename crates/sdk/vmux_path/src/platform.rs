@@ -1,4 +1,4 @@
-use std::fs::{OpenOptions, Permissions};
+use std::fs::{File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -17,7 +17,10 @@ mod unix;
 mod windows;
 
 pub(crate) trait PathPlatform {
-    fn mode_permissions(mode: u32) -> Option<Permissions>;
+    fn set_permissions_mode(path: &Path, mode: u32) -> io::Result<()>;
+    fn set_file_permissions_mode(file: &File, mode: u32) -> io::Result<()>;
+    fn create_dir_all_with_mode(path: &Path, mode: u32) -> io::Result<()>;
+    fn apply_create_mode(options: &mut OpenOptions, mode: u32);
     fn sync_parent_dir(parent: &Path) -> io::Result<()>;
     fn apply_regular_open_flags(options: &mut OpenOptions, follow_symlinks: bool);
     fn is_executable(path: &Path) -> bool;
