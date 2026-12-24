@@ -4,11 +4,80 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use bevy_ecs::prelude::Component;
+use bevy_app::{App, PostUpdate, Update};
+use bevy_ecs::lifecycle::HookContext;
+use bevy_ecs::prelude::*;
+use bevy_ecs::world::DeferredWorld;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
-use vmux_job::Job;
+use vmux_ecs::{JobWake, Operation, OperationState};
+use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
 use vmux_path::{BoundedFile, FileLock};
+
+pub(super) struct CacheIoPlugin;
+
+impl bevy_app::Plugin for CacheIoPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins((
+            BlockingTaskPlugin::<OpenOutcome>::default(),
+            BlockingTaskPlugin::<WriteOutcome>::default(),
+            BlockingTaskPlugin::<ConfirmOutcome>::default(),
+            BlockingTaskPlugin::<CleanupOutcome>::default(),
+        ))
+        .add_systems(
+            Update,
+            (submit_open, submit_write, submit_confirm, submit_cleanup).in_set(JobSet::Submit),
+        )
+        .add_systems(
+            PostUpdate,
+            (
+                cleanup_request::<Open>,
+                cleanup_request::<Write>,
+                cleanup_request::<Confirm>,
+                cleanup_request::<Cleanup>,
+            )
+                .in_set(JobSet::Cleanup),
+        );
+    }
+}
+
+fn wake_request(world: DeferredWorld, _context: HookContext) {
+    if let Some(wake) = world.get_resource::<JobWake>() {
+        wake.0.wake_by_ref();
+    }
+}
+
+#[derive(Component)]
+#[component(immutable)]
+pub(super) struct SubmittedOwner(pub(super) Option<Entity>);
+
+type PendingIo<'w, 's, In, Out> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static In,
+        Option<&'static ChildOf>,
+        &'static OperationState,
+        Option<&'static SubmittedOwner>,
+    ),
+    (
+        With<Operation>,
+        Without<BlockingTaskRunning<Out>>,
+        Without<Out>,
+    ),
+>;
+
+type TerminalIo<'w, 's, In> =
+    Query<'w, 's, (Entity, &'static OperationState), (With<Operation>, With<In>)>;
+
+fn cleanup_request<In: Component>(requests: TerminalIo<In>, mut commands: Commands) {
+    for (entity, state) in &requests {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<In>();
+        }
+    }
+}
 
 pub(super) struct Writer {
     path: PathBuf,
@@ -27,7 +96,7 @@ impl Writer {
 }
 
 #[derive(Clone, Component)]
-#[component(immutable)]
+#[component(immutable, on_insert = wake_request)]
 pub(super) struct Open {
     pub(super) path: PathBuf,
 }
@@ -37,73 +106,85 @@ pub(super) struct Opened {
     pub(super) bytes: Option<Vec<u8>>,
 }
 
-impl Job for Open {
-    type Output = Result<Opened, String>;
+#[derive(Component)]
+pub(super) struct OpenOutcome(pub(super) Option<Result<Opened, String>>);
 
-    fn run(self) -> Self::Output {
-        self.open().map_err(|error| error.to_string())
-    }
-}
-
-impl Open {
-    fn open(self) -> std::io::Result<Opened> {
-        let parent = self
-            .path
-            .parent()
-            .ok_or_else(|| std::io::Error::other("feature cache needs a parent"))?;
-        let lock = FileLock::open_regular(self.path.with_extension("lock"))?;
-        FileLock::try_lock_exclusive(&lock)
-            .map_err(|error| std::io::Error::other(error.to_string()))?;
-        self.cleanup_temporaries(parent)?;
-        let bytes = BoundedFile::read_optional_regular(&self.path, 16 * 1024 * 1024)?;
-        if bytes.is_some() {
-            BoundedFile::sync_regular(&self.path)?;
+fn submit_open(
+    pending: PendingIo<Open, OpenOutcome>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, job, parent, state, owner) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<Open>();
+            continue;
         }
-        Ok(Opened {
-            writer: Arc::new(Writer {
-                path: self.path,
-                lock: Mutex::new(lock),
-            }),
-            bytes,
-        })
-    }
-
-    fn cleanup_temporaries(&self, parent: &Path) -> std::io::Result<()> {
-        let stem = self
-            .path
-            .file_stem()
-            .and_then(|name| name.to_str())
-            .ok_or_else(|| std::io::Error::other("feature cache needs a file name"))?;
-        let prefix = format!("{stem}.");
-        let mut removed = false;
-        for entry in std::fs::read_dir(parent)? {
-            let entry = entry?;
-            let name = entry.file_name();
-            let Some(name) = name.to_str() else { continue };
-            let Some(identifier) = name
-                .strip_prefix(&prefix)
-                .and_then(|name| name.strip_suffix(".tmp"))
-            else {
-                continue;
-            };
-            let Ok(operation) = Uuid::parse_str(identifier) else {
-                continue;
-            };
-            if operation.to_string() != identifier || !entry.file_type()?.is_file() {
-                continue;
-            }
-            std::fs::remove_file(entry.path())?;
-            removed = true;
+        let current_owner = parent.map(ChildOf::parent);
+        if owner.is_some_and(|owner| owner.0 != current_owner) {
+            continue;
         }
-        if removed {
-            BoundedFile::sync_directory(parent)?;
+        let path = job.path.clone();
+        if submit.spawn(entity, Lane::Short, move || {
+            let result = (|| -> std::io::Result<Opened> {
+                let parent = path
+                    .parent()
+                    .ok_or_else(|| std::io::Error::other("feature cache needs a parent"))?;
+                let lock = FileLock::open_regular(path.with_extension("lock"))?;
+                FileLock::try_lock_exclusive(&lock)
+                    .map_err(|error| std::io::Error::other(error.to_string()))?;
+                let stem = path
+                    .file_stem()
+                    .and_then(|name| name.to_str())
+                    .ok_or_else(|| std::io::Error::other("feature cache needs a file name"))?;
+                let prefix = format!("{stem}.");
+                let mut removed = false;
+                for entry in std::fs::read_dir(parent)? {
+                    let entry = entry?;
+                    let name = entry.file_name();
+                    let Some(name) = name.to_str() else { continue };
+                    let Some(identifier) = name
+                        .strip_prefix(&prefix)
+                        .and_then(|name| name.strip_suffix(".tmp"))
+                    else {
+                        continue;
+                    };
+                    let Ok(operation) = Uuid::parse_str(identifier) else {
+                        continue;
+                    };
+                    if operation.to_string() != identifier || !entry.file_type()?.is_file() {
+                        continue;
+                    }
+                    std::fs::remove_file(entry.path())?;
+                    removed = true;
+                }
+                if removed {
+                    BoundedFile::sync_directory(parent)?;
+                }
+                let bytes = BoundedFile::read_optional_regular(&path, 16 * 1024 * 1024)?;
+                if bytes.is_some() {
+                    BoundedFile::sync_regular(&path)?;
+                }
+                Ok(Opened {
+                    writer: Arc::new(Writer {
+                        path,
+                        lock: Mutex::new(lock),
+                    }),
+                    bytes,
+                })
+            })()
+            .map_err(|error| error.to_string());
+            OpenOutcome(Some(result))
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<Open>()
+                .try_insert((OperationState::Running, SubmittedOwner(current_owner)));
         }
-        Ok(())
     }
 }
 
 #[derive(Clone, Component)]
-#[component(immutable)]
+#[component(immutable, on_insert = wake_request)]
 pub(super) struct Write {
     pub(super) writer: Arc<Writer>,
     pub(super) operation: Uuid,
@@ -128,143 +209,220 @@ pub(super) struct Written {
     pub(super) error: Option<String>,
 }
 
-impl Job for Write {
-    type Output = Written;
+#[derive(Component)]
+pub(super) struct WriteOutcome(pub(super) Option<Written>);
 
-    fn run(self) -> Self::Output {
-        let mut stage = Stage::NotInstalled;
-        let mut created = false;
-        let result = self.write(&mut stage, &mut created);
-        Written {
-            stage,
-            temporary: if created && stage == Stage::NotInstalled {
-                Some(self.writer.temporary(self.operation))
-            } else {
-                None
-            },
-            error: result.err().map(|error| error.to_string()),
+fn submit_write(
+    pending: PendingIo<Write, WriteOutcome>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, job, parent, state, owner) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<Write>();
+            continue;
         }
-    }
-}
-
-impl Write {
-    fn write(&self, stage: &mut Stage, created: &mut bool) -> std::io::Result<()> {
-        if self.bytes.len() > 16 * 1024 * 1024 {
-            return Err(std::io::Error::other("feature cache exceeds 16 MiB"));
+        let current_owner = parent.map(ChildOf::parent);
+        if owner.is_some_and(|owner| owner.0 != current_owner) {
+            continue;
         }
-        let _owner = self
-            .writer
-            .lock
-            .lock()
-            .map_err(|_| std::io::Error::other("feature writer lock is poisoned"))?;
-        let temporary = self.writer.temporary(self.operation);
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)?;
-        *created = true;
-        file.write_all(&self.bytes)?;
-        file.sync_all()?;
-        drop(file);
-        if self
-            .permit
-            .as_ref()
-            .is_some_and(|permit| !permit.load(Ordering::Acquire))
-        {
-            return Err(std::io::Error::other(
-                "feature cache transaction was canceled",
-            ));
+        let job = job.clone();
+        if submit.spawn(entity, Lane::Short, move || {
+            let mut stage = Stage::NotInstalled;
+            let mut created = false;
+            let result = (|| -> std::io::Result<()> {
+                if job.bytes.len() > 16 * 1024 * 1024 {
+                    return Err(std::io::Error::other("feature cache exceeds 16 MiB"));
+                }
+                let _owner = job
+                    .writer
+                    .lock
+                    .lock()
+                    .map_err(|_| std::io::Error::other("feature writer lock is poisoned"))?;
+                let temporary = job.writer.temporary(job.operation);
+                let mut file = OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&temporary)?;
+                created = true;
+                file.write_all(&job.bytes)?;
+                file.sync_all()?;
+                drop(file);
+                if job
+                    .permit
+                    .as_ref()
+                    .is_some_and(|permit| !permit.load(Ordering::Acquire))
+                {
+                    return Err(std::io::Error::other(
+                        "feature cache transaction was canceled",
+                    ));
+                }
+                #[cfg(test)]
+                if job.fail_before_replacement {
+                    return Err(std::io::Error::other("injected pre-replacement failure"));
+                }
+                std::fs::rename(&temporary, &job.writer.path)?;
+                stage = Stage::Replaced;
+                #[cfg(test)]
+                if job.fail_directory_sync {
+                    return Err(std::io::Error::other("injected directory sync failure"));
+                }
+                BoundedFile::sync_directory(
+                    job.writer
+                        .path
+                        .parent()
+                        .ok_or_else(|| std::io::Error::other("feature cache needs a parent"))?,
+                )?;
+                stage = Stage::Durable;
+                Ok(())
+            })();
+            WriteOutcome(Some(Written {
+                stage,
+                temporary: if created && stage == Stage::NotInstalled {
+                    Some(job.writer.temporary(job.operation))
+                } else {
+                    None
+                },
+                error: result.err().map(|error| error.to_string()),
+            }))
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<Write>()
+                .try_insert((OperationState::Running, SubmittedOwner(current_owner)));
         }
-        #[cfg(test)]
-        if self.fail_before_replacement {
-            return Err(std::io::Error::other("injected pre-replacement failure"));
-        }
-        std::fs::rename(&temporary, &self.writer.path)?;
-        *stage = Stage::Replaced;
-        #[cfg(test)]
-        if self.fail_directory_sync {
-            return Err(std::io::Error::other("injected directory sync failure"));
-        }
-        BoundedFile::sync_directory(
-            self.writer
-                .path
-                .parent()
-                .ok_or_else(|| std::io::Error::other("feature cache needs a parent"))?,
-        )?;
-        *stage = Stage::Durable;
-        Ok(())
     }
 }
 
 #[derive(Clone, Component)]
-#[component(immutable)]
+#[component(immutable, on_insert = wake_request)]
 pub(super) struct Confirm {
     pub(super) writer: Arc<Writer>,
     pub(super) fingerprint: [u8; 32],
 }
 
-impl Job for Confirm {
-    type Output = Result<(), String>;
+#[derive(Component)]
+pub(super) struct ConfirmOutcome(pub(super) Option<Result<(), String>>);
 
-    fn run(self) -> Self::Output {
-        self.confirm().map_err(|error| error.to_string())
-    }
-}
-
-impl Confirm {
-    fn confirm(self) -> std::io::Result<()> {
-        let _owner = self
-            .writer
-            .lock
-            .lock()
-            .map_err(|_| std::io::Error::other("feature writer lock is poisoned"))?;
-        let bytes = BoundedFile::read_regular(&self.writer.path, 16 * 1024 * 1024)?;
-        if <[u8; 32]>::from(Sha256::digest(&bytes)) != self.fingerprint {
-            return Err(std::io::Error::other(
-                "feature cache differs from its uncertain transaction",
-            ));
+fn submit_confirm(
+    pending: PendingIo<Confirm, ConfirmOutcome>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, job, parent, state, owner) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<Confirm>();
+            continue;
         }
-        BoundedFile::sync_regular(&self.writer.path)?;
-        Ok(())
+        let current_owner = parent.map(ChildOf::parent);
+        if owner.is_some_and(|owner| owner.0 != current_owner) {
+            continue;
+        }
+        let job = job.clone();
+        if submit.spawn(entity, Lane::Short, move || {
+            let result = (|| -> std::io::Result<()> {
+                let _owner = job
+                    .writer
+                    .lock
+                    .lock()
+                    .map_err(|_| std::io::Error::other("feature writer lock is poisoned"))?;
+                let bytes = BoundedFile::read_regular(&job.writer.path, 16 * 1024 * 1024)?;
+                if <[u8; 32]>::from(Sha256::digest(&bytes)) != job.fingerprint {
+                    return Err(std::io::Error::other(
+                        "feature cache differs from its uncertain transaction",
+                    ));
+                }
+                BoundedFile::sync_regular(&job.writer.path)?;
+                Ok(())
+            })()
+            .map_err(|error| error.to_string());
+            ConfirmOutcome(Some(result))
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<Confirm>()
+                .try_insert((OperationState::Running, SubmittedOwner(current_owner)));
+        }
     }
 }
 
 #[derive(Clone, Component)]
-#[component(immutable)]
+#[component(immutable, on_insert = wake_request)]
 pub(super) struct Cleanup {
     pub(super) writer: Arc<Writer>,
     pub(super) operation: Uuid,
 }
 
-impl Job for Cleanup {
-    type Output = Result<(), String>;
+#[derive(Component)]
+pub(super) struct CleanupOutcome(pub(super) Option<Result<(), String>>);
 
-    fn run(self) -> Self::Output {
-        self.cleanup().map_err(|error| error.to_string())
-    }
-}
-
-impl Cleanup {
-    fn cleanup(self) -> std::io::Result<()> {
-        let _owner = self
-            .writer
-            .lock
-            .lock()
-            .map_err(|_| std::io::Error::other("feature writer lock is poisoned"))?;
-        let temporary = self.writer.temporary(self.operation);
-        match std::fs::remove_file(&temporary) {
-            Ok(()) => {
-                BoundedFile::sync_directory(self.writer.path.parent().unwrap_or(Path::new(".")))
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(error),
+fn submit_cleanup(
+    pending: PendingIo<Cleanup, CleanupOutcome>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, job, parent, state, owner) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<Cleanup>();
+            continue;
+        }
+        let current_owner = parent.map(ChildOf::parent);
+        if owner.is_some_and(|owner| owner.0 != current_owner) {
+            continue;
+        }
+        let job = job.clone();
+        if submit.spawn(entity, Lane::Short, move || {
+            let result = (|| -> std::io::Result<()> {
+                let _owner = job
+                    .writer
+                    .lock
+                    .lock()
+                    .map_err(|_| std::io::Error::other("feature writer lock is poisoned"))?;
+                let temporary = job.writer.temporary(job.operation);
+                match std::fs::remove_file(&temporary) {
+                    Ok(()) => BoundedFile::sync_directory(
+                        job.writer.path.parent().unwrap_or(Path::new(".")),
+                    ),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                    Err(error) => Err(error),
+                }
+            })()
+            .map_err(|error| error.to_string());
+            CleanupOutcome(Some(result))
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<Cleanup>()
+                .try_insert((OperationState::Running, SubmittedOwner(current_owner)));
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
+    use std::time::{Duration, Instant};
+
+    use vmux_ecs::OperationBundle;
+
     use super::*;
+
+    pub(in super::super) fn run_blocking<In: Component, Out: Component>(input: In) -> Out {
+        let mut app = App::new();
+        app.add_plugins((vmux_job::JobsPlugin, CacheIoPlugin));
+        let entity = app
+            .world_mut()
+            .spawn((OperationBundle::named("flags.cache.io.test"), input))
+            .id();
+        let until = Instant::now() + Duration::from_secs(5);
+        loop {
+            app.update();
+            if let Some(outcome) = app.world_mut().entity_mut(entity).take::<Out>() {
+                return outcome;
+            }
+            assert!(Instant::now() < until, "cache IO task did not finish");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
 
     #[test]
     fn restart_recovers_only_regular_temporary_files_owned_by_the_selected_cache() {
@@ -280,7 +438,10 @@ mod tests {
         for file in [&orphan, &unrelated, &malformed] {
             std::fs::write(file, b"preserved input").unwrap()
         }
-        let opened = Open { path }.run().unwrap();
+        let opened = run_blocking::<_, OpenOutcome>(Open { path })
+            .0
+            .unwrap()
+            .unwrap();
         assert!(opened.bytes.is_none());
         assert!(!orphan.exists());
         assert_eq!(std::fs::read(unrelated).unwrap(), b"preserved input");
@@ -292,34 +453,40 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("cache.json");
         std::fs::write(&path, b"previous").unwrap();
-        let opened = Open { path: path.clone() }.run().unwrap();
+        let opened = run_blocking::<_, OpenOutcome>(Open { path: path.clone() })
+            .0
+            .unwrap()
+            .unwrap();
         let operation = Uuid::new_v4();
         let candidate: Arc<[u8]> = Arc::from(&b"candidate"[..]);
-        let result = Write {
+        let result = run_blocking::<_, WriteOutcome>(Write {
             writer: opened.writer.clone(),
             operation,
             bytes: candidate.clone(),
             permit: None,
             fail_directory_sync: true,
             fail_before_replacement: false,
-        }
-        .run();
+        })
+        .0
+        .unwrap();
         assert_eq!(result.stage, Stage::Replaced);
         assert!(result.error.is_some());
         assert_eq!(std::fs::read(&path).unwrap(), &*candidate);
         assert!(
-            Confirm {
+            run_blocking::<_, ConfirmOutcome>(Confirm {
                 writer: opened.writer.clone(),
-                fingerprint: Sha256::digest(b"wrong candidate").into()
-            }
-            .run()
+                fingerprint: Sha256::digest(b"wrong candidate").into(),
+            })
+            .0
+            .unwrap()
             .is_err()
         );
-        Confirm {
+        run_blocking::<_, ConfirmOutcome>(Confirm {
             writer: opened.writer.clone(),
             fingerprint: Sha256::digest(&candidate).into(),
-        }
-        .run()
+        })
+        .0
+        .unwrap()
         .unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), &*candidate);
         assert!(!opened.writer.temporary(operation).exists());
@@ -330,40 +497,46 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("cache.json");
         std::fs::write(&path, b"previous").unwrap();
-        let opened = Open { path: path.clone() }.run().unwrap();
+        let opened = run_blocking::<_, OpenOutcome>(Open { path: path.clone() })
+            .0
+            .unwrap()
+            .unwrap();
         let operation = Uuid::new_v4();
         let candidate: Arc<[u8]> = Arc::from(&b"candidate"[..]);
-        let result = Write {
+        let result = run_blocking::<_, WriteOutcome>(Write {
             writer: opened.writer.clone(),
             operation,
             bytes: candidate.clone(),
             permit: None,
             fail_directory_sync: false,
             fail_before_replacement: true,
-        }
-        .run();
+        })
+        .0
+        .unwrap();
         assert_eq!(result.stage, Stage::NotInstalled);
         assert_eq!(std::fs::read(&path).unwrap(), b"previous");
         assert_eq!(
             result.temporary.as_ref(),
             Some(&opened.writer.temporary(operation))
         );
-        Cleanup {
+        run_blocking::<_, CleanupOutcome>(Cleanup {
             writer: opened.writer.clone(),
             operation,
-        }
-        .run()
+        })
+        .0
+        .unwrap()
         .unwrap();
         assert!(!opened.writer.temporary(operation).exists());
-        let retried = Write {
+        let retried = run_blocking::<_, WriteOutcome>(Write {
             writer: opened.writer.clone(),
             operation,
             bytes: candidate.clone(),
             permit: None,
             fail_directory_sync: false,
             fail_before_replacement: false,
-        }
-        .run();
+        })
+        .0
+        .unwrap();
         assert_eq!(retried.stage, Stage::Durable);
         assert_eq!(std::fs::read(&path).unwrap(), &*candidate);
     }

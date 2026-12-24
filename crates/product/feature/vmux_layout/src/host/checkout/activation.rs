@@ -2,14 +2,13 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 use vmux_git::worktree::WorktreeCommand;
-use vmux_job::JobResult;
 
 use super::{
     ActivationMetadata, ActivationSet, AddedCheckout, BaseRef, BlockingResult, Canonicalize,
     CanonicalizeOutcome, CheckoutPrepared, Destination, Effects, Identify, IdentifyOutcome,
     Inspect, InspectOutcome, Job, LeaseCheckout, Phase, PreparedCheckout, Progress,
-    RelativeDirectory, RepositoryGuard, RepositoryIdentity, RequestedBranch, Restored,
-    SourceDirectory, lease,
+    RelativeDirectory, RepositoryGuard, RepositoryIdentity, RequestedBranch, Restored, RunCommand,
+    RunCommandOutcome, SourceDirectory, lease,
 };
 use crate::tab::TabWorktree;
 use crate::worktree::{TabWorktreeActivation, TabWorktreeReady};
@@ -139,7 +138,7 @@ fn verify_branch(
         &Progress,
         Option<&Job>,
     )>,
-    completed: Query<&JobResult<WorktreeCommand>>,
+    completed: BlockingResult<RunCommandOutcome>,
     mut effects: Effects,
 ) {
     for (operation, destination, guard, expected, progress, job) in &operations {
@@ -150,9 +149,9 @@ fn verify_branch(
             if effects.stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request(
+            let task = effects.request_io(
                 operation,
-                WorktreeCommand {
+                RunCommand(WorktreeCommand {
                     directory: destination.0.clone(),
                     arguments: vec![
                         "symbolic-ref".into(),
@@ -161,25 +160,28 @@ fn verify_branch(
                         "HEAD".into(),
                     ],
                     guard: Some(Arc::clone(&guard.0)),
-                },
+                }),
             );
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok((branch, _, true))) if branch.trim() == expected.0 => {
+        match (outcome, failed) {
+            (Some(RunCommandOutcome(Ok((branch, _, true)))), _) if branch.trim() == expected.0 => {
                 effects.finish(operation, job.0, Phase::Execution)
             }
-            Ok(Ok(_)) => effects.fail(
+            (Some(RunCommandOutcome(Ok(_))), _) => effects.fail(
                 operation,
                 job.0,
                 format!("worktree is no longer on expected branch {}", expected.0),
             ),
-            Ok(Err(error)) => effects.fail(operation, job.0, error.0.clone()),
-            Err(error) => effects.fail(operation, job.0, error.clone()),
+            (Some(RunCommandOutcome(Err(error))), _) => {
+                effects.fail(operation, job.0, error.0.clone())
+            }
+            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, None) => {}
         }
     }
 }

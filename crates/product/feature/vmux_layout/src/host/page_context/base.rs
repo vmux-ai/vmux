@@ -1,8 +1,9 @@
 use bevy::prelude::*;
 use vmux_git::worktree::WorktreeCommand;
-use vmux_job::JobResult;
 
-use crate::host::checkout::{BlockingResult, Canonicalize, CanonicalizeOutcome};
+use crate::host::checkout::{
+    BlockingResult, Canonicalize, CanonicalizeOutcome, RunCommand, RunCommandOutcome,
+};
 
 use super::ActivationStep;
 use super::state::{
@@ -92,7 +93,7 @@ fn remote(
         &ResolutionProgress,
         Option<&ResolutionWork>,
     )>,
-    completed: Query<&JobResult<WorktreeCommand>>,
+    completed: BlockingResult<RunCommandOutcome>,
     mut effects: ResolutionEffects,
 ) {
     for (operation, repository, progress, job) in &operations {
@@ -100,13 +101,13 @@ fn remote(
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request(
+            let task = effects.request_io(
                 operation,
-                WorktreeCommand {
+                RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
                     arguments: vec!["symbolic-ref".into(), "refs/remotes/origin/HEAD".into()],
                     guard: None,
-                },
+                }),
             );
             effects
                 .commands
@@ -114,11 +115,11 @@ fn remote(
                 .insert(ResolutionWork(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, _failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok((reference, _, true))) if !reference.trim().is_empty() => {
+        match outcome {
+            Some(RunCommandOutcome(Ok((reference, _, true)))) if !reference.trim().is_empty() => {
                 effects
                     .commands
                     .entity(operation)
@@ -141,7 +142,7 @@ fn candidate(
         &ResolutionProgress,
         Option<&ResolutionWork>,
     )>,
-    completed: Query<&JobResult<WorktreeCommand>>,
+    completed: BlockingResult<RunCommandOutcome>,
     mut effects: ResolutionEffects,
 ) {
     for (operation, repository, attempt, progress, job) in &operations {
@@ -162,9 +163,9 @@ fn candidate(
             }
         };
         let Some(job) = job else {
-            let task = effects.request(
+            let task = effects.request_io(
                 operation,
-                WorktreeCommand {
+                RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
                     arguments: vec![
                         "rev-parse".into(),
@@ -173,7 +174,7 @@ fn candidate(
                         candidate.into(),
                     ],
                     guard: None,
-                },
+                }),
             );
             effects
                 .commands
@@ -181,11 +182,11 @@ fn candidate(
                 .insert(ResolutionWork(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, _failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok((_, _, true))) => {
+        match outcome {
+            Some(RunCommandOutcome(Ok((_, _, true)))) => {
                 effects
                     .commands
                     .entity(operation)
@@ -212,7 +213,7 @@ fn configuration(
         &ResolutionProgress,
         Option<&ResolutionWork>,
     )>,
-    completed: Query<&JobResult<WorktreeCommand>>,
+    completed: BlockingResult<RunCommandOutcome>,
     mut effects: ResolutionEffects,
 ) {
     for (operation, repository, default, branch, progress, job) in &operations {
@@ -234,9 +235,9 @@ fn configuration(
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request(
+            let task = effects.request_io(
                 operation,
-                WorktreeCommand {
+                RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
                     arguments: vec![
                         "config".into(),
@@ -244,7 +245,7 @@ fn configuration(
                         format!("branch.{}.vmux-base", branch.0),
                     ],
                     guard: None,
-                },
+                }),
             );
             effects
                 .commands
@@ -252,11 +253,11 @@ fn configuration(
                 .insert(ResolutionWork(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, _failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok((reference, _, true))) if !reference.trim().is_empty() => {
+        match outcome {
+            Some(RunCommandOutcome(Ok((reference, _, true)))) if !reference.trim().is_empty() => {
                 effects
                     .commands
                     .entity(operation)
@@ -283,7 +284,7 @@ fn verify(
         &ResolutionProgress,
         Option<&ResolutionWork>,
     )>,
-    completed: Query<&JobResult<WorktreeCommand>>,
+    completed: BlockingResult<RunCommandOutcome>,
     mut effects: ResolutionEffects,
 ) {
     for (operation, repository, default, configured, progress, job) in &operations {
@@ -291,9 +292,9 @@ fn verify(
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request(
+            let task = effects.request_io(
                 operation,
-                WorktreeCommand {
+                RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
                     arguments: vec![
                         "rev-parse".into(),
@@ -302,7 +303,7 @@ fn verify(
                         configured.0.clone(),
                     ],
                     guard: None,
-                },
+                }),
             );
             effects
                 .commands
@@ -310,11 +311,11 @@ fn verify(
                 .insert(ResolutionWork(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, _failed)) = completed.get(job.0) else {
             continue;
         };
-        let reference = match &result.0 {
-            Ok(Ok((_, _, true))) => &configured.0,
+        let reference = match outcome {
+            Some(RunCommandOutcome(Ok((_, _, true)))) => &configured.0,
             _ => &default.0,
         };
         effects

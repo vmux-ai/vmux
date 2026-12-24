@@ -8,7 +8,6 @@ use sha2::{Digest, Sha256};
 use vmux_ecs::Operation;
 use vmux_ecs::time::{Clock, Deadline};
 use vmux_git::worktree::CheckoutInfo;
-use vmux_job::JobRequest;
 
 use crate::worktree::TabWorktreeActivation;
 
@@ -19,7 +18,7 @@ pub use intake::{
 };
 pub(crate) use io::{
     BlockingResult, Canonicalize, CanonicalizeOutcome, Identify, IdentifyOutcome, Inspect,
-    InspectOutcome,
+    InspectOutcome, RunCommand, RunCommandOutcome,
 };
 pub use recovery::{CheckoutRecoveryComplete, RecoverCheckouts};
 
@@ -357,18 +356,6 @@ impl Effects<'_, '_> {
             .entity(owner)
             .remove::<RetryReady>()
             .insert(deadline);
-    }
-
-    fn request<J: vmux_job::Job>(&mut self, owner: Entity, request: J) -> Entity {
-        self.commands
-            .spawn((
-                Name::new("Managed checkout IO"),
-                vmux_ecs::Active,
-                Operation::bundle("managed-checkout-io").expect("fixed checkout IO kind"),
-                JobRequest(request),
-                ChildOf(owner),
-            ))
-            .id()
     }
 
     fn request_io<C: Component>(&mut self, owner: Entity, request: C) -> Entity {

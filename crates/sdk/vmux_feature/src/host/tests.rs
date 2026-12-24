@@ -6,7 +6,6 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use vmux_api::BinEvent;
 use vmux_ecs::UiEvent;
-use vmux_job::JobRequest;
 
 struct Server {
     url: String,
@@ -333,9 +332,7 @@ impl Fixture {
         let operation = commands
             .spawn((
                 Pending::read(page, owner, &context),
-                JobRequest(client::Load {
-                    endpoint: endpoint.clone(),
-                }),
+                client::Load(client::AdminHttpClient::from(&endpoint)),
             ))
             .id();
         context.pending = Some(operation);
@@ -598,14 +595,11 @@ fn an_unrelated_snapshot_cannot_acknowledge_a_saved_draft() {
     let operation = commands
         .spawn((
             Pending::write(fixture.page, context.endpoint.unwrap(), &context),
-            JobRequest(client::Save {
-                endpoint,
-                request: request.clone(),
-            }),
+            request,
+            client::Save(client::AdminHttpClient::from(&endpoint)),
         ))
         .id();
     context.pending = Some(operation);
-    commands.entity(operation).insert(request);
     commands.entity(fixture.page).insert(context);
     fixture.app.world_mut().flush();
     fixture.wait_for_request(&server);

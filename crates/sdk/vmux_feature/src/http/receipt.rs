@@ -1,10 +1,11 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::Revision;
-use vmux_job::{JobOwner, JobOwnership, JobResult, JobSet};
+use vmux_job::{BlockingTaskFailed, JobSet};
 
 use super::{
-    Authentication, Candidate, Credentials, Endpoint, Fetch, Pending, PollDelay, PollState,
+    Authentication, Candidate, Credentials, Endpoint, FetchOutcome, Pending, PollDelay, PollState,
+    SubmittedOwner,
 };
 use crate::flag::Source;
 use crate::runtime::{Lease, Now};
@@ -26,9 +27,11 @@ type FetchResults<'w, 's> = Query<
         Entity,
         &'static ChildOf,
         &'static Pending,
-        &'static JobOwner<Fetch>,
-        &'static mut JobResult<Fetch>,
+        &'static SubmittedOwner,
+        Option<&'static mut FetchOutcome>,
+        Option<&'static BlockingTaskFailed<FetchOutcome>>,
     ),
+    Or<(With<FetchOutcome>, With<BlockingTaskFailed<FetchOutcome>>)>,
 >;
 
 type ReceivingProviders<'w, 's> = Query<
@@ -68,13 +71,13 @@ fn receive(
     mut failures: MessageWriter<RefreshFailed>,
     mut commands: Commands,
 ) {
-    for (entity, owner, pending, job_owner, mut result) in &mut results {
+    for (entity, owner, pending, submitted, outcome, failed) in &mut results {
         let provider = owner.parent();
         let Ok((generation, lease, mut state)) = providers.get_mut(provider) else {
             commands.entity(entity).despawn();
             continue;
         };
-        if !job_owner.accepts(Some(owner))
+        if submitted.0 != Some(owner.parent())
             || generation.0 != pending.generation
             || state.pending != Some(entity)
             || state.credential != pending.credential
@@ -97,10 +100,16 @@ fn receive(
             commands.entity(entity).despawn();
             continue;
         }
-        let outcome = std::mem::replace(&mut result.0, Err("consumed feature fetch".into()));
-        let (entropy, outcome) = match outcome {
-            Ok(value) => value,
-            Err(error) => (0, Err(error)),
+        let (entropy, outcome) = match (outcome, failed) {
+            (Some(mut outcome), _) => (
+                outcome.entropy,
+                outcome
+                    .result
+                    .take()
+                    .unwrap_or_else(|| Err("consumed feature fetch".into())),
+            ),
+            (None, Some(failed)) => (0, Err(failed.error.to_string())),
+            (None, None) => (0, Err("consumed feature fetch".into())),
         };
         let mut success = false;
         if let Ok(response) = outcome {

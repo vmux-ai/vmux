@@ -5,14 +5,13 @@ use bevy::prelude::*;
 use vmux_ecs::{Cwd, Operation, OperationTarget};
 use vmux_git::state::CheckedOutBranch;
 use vmux_git::worktree::WorktreeCommand;
-use vmux_job::JobResult;
 
 use super::{
     BlockingResult, BranchCreated, BranchSelected, Canonicalize, CanonicalizeOutcome, CleanupHold,
     Destination, DestinationSet, Effects, Existing, Failure, Job, LeaseCheckout, LocalBranch,
     PathAttempt, Phase, Progress, Prunable, PrunedRegistration, Registration, RepositoryGuard,
-    RepositoryIdentity, RequestedBranch, RestoreMissing, Restored, StorageDirectory, StorageRoot,
-    io, lease,
+    RepositoryIdentity, RequestedBranch, RestoreMissing, Restored, RunCommand, RunCommandOutcome,
+    StorageDirectory, StorageRoot, io, lease,
 };
 
 pub(super) struct DestinationPlugin;
@@ -47,7 +46,7 @@ fn registrations(
         ),
         With<Operation>,
     >,
-    completed: Query<&JobResult<WorktreeCommand>>,
+    completed: BlockingResult<RunCommandOutcome>,
     mut effects: Effects,
 ) {
     for (operation, repository, guard, progress, job) in &operations {
@@ -58,9 +57,9 @@ fn registrations(
             if effects.stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request(
+            let task = effects.request_io(
                 operation,
-                WorktreeCommand {
+                RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
                     arguments: vec![
                         "worktree".into(),
@@ -69,16 +68,16 @@ fn registrations(
                         "-z".into(),
                     ],
                     guard: Some(Arc::clone(&guard.0)),
-                },
+                }),
             );
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok((stdout, _, true))) => {
+        match (outcome, failed) {
+            (Some(RunCommandOutcome(Ok((stdout, _, true)))), _) => {
                 let mut path = None;
                 let mut branch = None;
                 let mut prunable = false;
@@ -109,9 +108,14 @@ fn registrations(
                 }
                 effects.finish(operation, job.0, Phase::Branches);
             }
-            Ok(Ok((_, stderr, _))) => effects.fail(operation, job.0, stderr.trim().to_string()),
-            Ok(Err(error)) => effects.fail(operation, job.0, error.0.clone()),
-            Err(error) => effects.fail(operation, job.0, error.clone()),
+            (Some(RunCommandOutcome(Ok((_, stderr, _)))), _) => {
+                effects.fail(operation, job.0, stderr.trim().to_string())
+            }
+            (Some(RunCommandOutcome(Err(error))), _) => {
+                effects.fail(operation, job.0, error.0.clone())
+            }
+            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, None) => {}
         }
     }
 }
@@ -127,7 +131,7 @@ fn branches(
         ),
         With<Operation>,
     >,
-    completed: Query<&JobResult<WorktreeCommand>>,
+    completed: BlockingResult<RunCommandOutcome>,
     mut effects: Effects,
 ) {
     for (operation, repository, guard, progress, job) in &operations {
@@ -138,9 +142,9 @@ fn branches(
             if effects.stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request(
+            let task = effects.request_io(
                 operation,
-                WorktreeCommand {
+                RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
                     arguments: vec![
                         "branch".into(),
@@ -148,16 +152,16 @@ fn branches(
                         "--format=%(refname:short)".into(),
                     ],
                     guard: Some(Arc::clone(&guard.0)),
-                },
+                }),
             );
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok((stdout, _, true))) => {
+        match (outcome, failed) {
+            (Some(RunCommandOutcome(Ok((stdout, _, true)))), _) => {
                 for branch in stdout.lines() {
                     if !branch.is_empty() {
                         effects.commands.spawn((
@@ -170,9 +174,14 @@ fn branches(
                 }
                 effects.finish(operation, job.0, Phase::Destination);
             }
-            Ok(Ok((_, stderr, _))) => effects.fail(operation, job.0, stderr.trim().to_string()),
-            Ok(Err(error)) => effects.fail(operation, job.0, error.0.clone()),
-            Err(error) => effects.fail(operation, job.0, error.clone()),
+            (Some(RunCommandOutcome(Ok((_, stderr, _)))), _) => {
+                effects.fail(operation, job.0, stderr.trim().to_string())
+            }
+            (Some(RunCommandOutcome(Err(error))), _) => {
+                effects.fail(operation, job.0, error.0.clone())
+            }
+            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, None) => {}
         }
     }
 }
@@ -186,7 +195,7 @@ fn prune_registration(
         Option<&Job>,
         Has<PrunedRegistration>,
     )>,
-    completed: Query<&JobResult<WorktreeCommand>>,
+    completed: BlockingResult<RunCommandOutcome>,
     observations: Query<(Entity, &ChildOf), Or<(With<Registration>, With<LocalBranch>)>>,
     mut effects: Effects,
 ) {
@@ -205,9 +214,9 @@ fn prune_registration(
                 ));
                 continue;
             }
-            let task = effects.request(
+            let task = effects.request_io(
                 operation,
-                WorktreeCommand {
+                RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
                     arguments: vec![
                         "worktree".into(),
@@ -216,16 +225,16 @@ fn prune_registration(
                         "now".into(),
                     ],
                     guard: Some(Arc::clone(&guard.0)),
-                },
+                }),
             );
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok((_, _, true))) => {
+        match (outcome, failed) {
+            (Some(RunCommandOutcome(Ok((_, _, true)))), _) => {
                 for (entity, parent) in &observations {
                     if parent.parent() == operation {
                         effects.commands.entity(entity).try_despawn();
@@ -238,9 +247,14 @@ fn prune_registration(
                     .remove::<Existing>();
                 effects.finish(operation, job.0, Phase::Registrations);
             }
-            Ok(Ok((_, error, _))) => effects.fail(operation, job.0, error.trim().to_string()),
-            Ok(Err(error)) => effects.fail(operation, job.0, error.0.clone()),
-            Err(error) => effects.fail(operation, job.0, error.clone()),
+            (Some(RunCommandOutcome(Ok((_, error, _)))), _) => {
+                effects.fail(operation, job.0, error.trim().to_string())
+            }
+            (Some(RunCommandOutcome(Err(error))), _) => {
+                effects.fail(operation, job.0, error.0.clone())
+            }
+            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, None) => {}
         }
     }
 }

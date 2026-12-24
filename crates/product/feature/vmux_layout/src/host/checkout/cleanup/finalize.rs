@@ -3,7 +3,6 @@ use std::sync::Arc;
 use bevy::prelude::*;
 use vmux_ecs::OperationTarget;
 use vmux_git::worktree::WorktreeCommand;
-use vmux_job::JobResult;
 
 use super::super::{
     CleanupFinished, Destination, Effects, Job, JournalPath, LeaseCheckout, Phase, Progress,
@@ -225,7 +224,7 @@ fn remove(
         &Progress,
         Option<&Job>,
     )>,
-    completed: Query<&JobResult<WorktreeCommand>>,
+    completed: io::BlockingResult<io::RunCommandOutcome>,
     mut effects: Effects,
 ) {
     for (operation, repository, guard, destination, progress, job) in &operations {
@@ -233,9 +232,9 @@ fn remove(
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request(
+            let task = effects.request_io(
                 operation,
-                WorktreeCommand {
+                io::RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
                     arguments: vec![
                         "worktree".into(),
@@ -243,21 +242,28 @@ fn remove(
                         destination.0.to_string_lossy().into_owned(),
                     ],
                     guard: Some(Arc::clone(&guard.0)),
-                },
+                }),
             );
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok((_, _, true))) => effects.finish(operation, job.0, Phase::CleanupBranch),
-            Ok(Ok((_, error, _))) => {
+        match (outcome, failed) {
+            (Some(io::RunCommandOutcome(Ok((_, _, true)))), _) => {
+                effects.finish(operation, job.0, Phase::CleanupBranch)
+            }
+            (Some(io::RunCommandOutcome(Ok((_, error, _)))), _) => {
                 effects.retain(operation, Some(job.0), error.trim().to_string())
             }
-            Ok(Err(error)) => effects.retain(operation, Some(job.0), error.0.clone()),
-            Err(error) => effects.retain(operation, Some(job.0), error.clone()),
+            (Some(io::RunCommandOutcome(Err(error))), _) => {
+                effects.retain(operation, Some(job.0), error.0.clone())
+            }
+            (None, Some(failed)) => {
+                effects.retain(operation, Some(job.0), failed.error.to_string())
+            }
+            (None, None) => {}
         }
     }
 }
@@ -274,7 +280,7 @@ fn branch(
         Option<&JournalPath>,
     )>,
     branches: Query<(), With<lease::DeleteBranch>>,
-    completed: Query<&JobResult<WorktreeCommand>>,
+    completed: io::BlockingResult<io::RunCommandOutcome>,
     mut effects: Effects,
 ) {
     for (operation, repository, guard, branch, checkout, progress, job, journal) in &operations {
@@ -299,22 +305,22 @@ fn branch(
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request(
+            let task = effects.request_io(
                 operation,
-                WorktreeCommand {
+                io::RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
                     arguments: vec!["branch".into(), "-d".into(), "--".into(), branch.0.clone()],
                     guard: Some(Arc::clone(&guard.0)),
-                },
+                }),
             );
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok((_, _, true))) => {
+        match (outcome, failed) {
+            (Some(io::RunCommandOutcome(Ok((_, _, true)))), _) => {
                 effects
                     .commands
                     .entity(checkout.0)
@@ -323,11 +329,16 @@ fn branch(
                 effects.commands.entity(operation).insert(CleanupFinished);
                 effects.finish(operation, job.0, next);
             }
-            Ok(Ok((_, error, _))) => {
+            (Some(io::RunCommandOutcome(Ok((_, error, _)))), _) => {
                 effects.retain(operation, Some(job.0), error.trim().to_string())
             }
-            Ok(Err(error)) => effects.retain(operation, Some(job.0), error.0.clone()),
-            Err(error) => effects.retain(operation, Some(job.0), error.clone()),
+            (Some(io::RunCommandOutcome(Err(error))), _) => {
+                effects.retain(operation, Some(job.0), error.0.clone())
+            }
+            (None, Some(failed)) => {
+                effects.retain(operation, Some(job.0), failed.error.to_string())
+            }
+            (None, None) => {}
         }
     }
 }

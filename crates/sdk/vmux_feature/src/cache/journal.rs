@@ -6,9 +6,12 @@ use std::time::Duration;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::OperationBundle;
-use vmux_job::{Job, JobOwner, JobOwnership, JobRequest, JobResult};
+use vmux_job::BlockingTaskFailed;
 
-use super::io::{Cleanup, Confirm, Open, Stage, Write, Written};
+use super::io::{
+    Cleanup, CleanupOutcome, Confirm, ConfirmOutcome, Stage, SubmittedOwner, Write, WriteOutcome,
+    Written,
+};
 #[cfg(feature = "http")]
 use super::reclaim::{Clear, ClearCommitted};
 use super::{
@@ -20,25 +23,13 @@ pub(super) struct JournalPlugin;
 
 impl bevy_app::Plugin for JournalPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            (
-                retry,
-                send,
-                dispatch::<Open>,
-                dispatch::<Write>,
-                dispatch::<Confirm>,
-                dispatch::<Cleanup>,
-            )
-                .chain()
-                .in_set(StagePhase::Send),
-        )
-        .add_systems(
-            Update,
-            (adopt_write, written, confirmed, cleaned)
-                .chain()
-                .in_set(ApplyPhase::Io),
-        );
+        app.add_systems(Update, (retry, send).chain().in_set(StagePhase::Send))
+            .add_systems(
+                Update,
+                (adopt_write, written, confirmed, cleaned)
+                    .chain()
+                    .in_set(ApplyPhase::Io),
+            );
     }
 }
 
@@ -67,8 +58,8 @@ struct WriteReceipt {
     error: Option<String>,
 }
 
-impl WriteReceipt {
-    fn from_native(result: Result<Written, String>) -> Self {
+impl From<Result<Written, String>> for WriteReceipt {
+    fn from(result: Result<Written, String>) -> Self {
         match result {
             Ok(written) => Self {
                 stage: Some(written.stage),
@@ -99,18 +90,17 @@ type PendingWrites<'w, 's> = Query<
     Without<Waiting>,
 >;
 
-type Undispatched<'w, 's, J> =
-    Query<'w, 's, (Entity, &'static J), (Without<JobRequest<J>>, Without<JobResult<J>>)>;
-
 type Writes<'w, 's> = Query<
     'w,
     's,
     (
         Entity,
         &'static ChildOf,
-        &'static JobOwner<Write>,
-        &'static mut JobResult<Write>,
+        &'static SubmittedOwner,
+        Option<&'static mut WriteOutcome>,
+        Option<&'static BlockingTaskFailed<WriteOutcome>>,
     ),
+    Or<(With<WriteOutcome>, With<BlockingTaskFailed<WriteOutcome>>)>,
 >;
 
 type WriteReceipts<'w, 's> = Query<
@@ -119,7 +109,7 @@ type WriteReceipts<'w, 's> = Query<
     (
         Entity,
         &'static ChildOf,
-        &'static JobOwner<Write>,
+        &'static SubmittedOwner,
         &'static mut WriteReceipt,
     ),
 >;
@@ -130,9 +120,14 @@ type Confirms<'w, 's> = Query<
     (
         Entity,
         &'static ChildOf,
-        &'static JobOwner<Confirm>,
-        &'static mut JobResult<Confirm>,
+        &'static SubmittedOwner,
+        Option<&'static mut ConfirmOutcome>,
+        Option<&'static BlockingTaskFailed<ConfirmOutcome>>,
     ),
+    Or<(
+        With<ConfirmOutcome>,
+        With<BlockingTaskFailed<ConfirmOutcome>>,
+    )>,
 >;
 
 type Cleanups<'w, 's> = Query<
@@ -141,9 +136,14 @@ type Cleanups<'w, 's> = Query<
     (
         Entity,
         &'static ChildOf,
-        &'static JobOwner<Cleanup>,
-        &'static mut JobResult<Cleanup>,
+        &'static SubmittedOwner,
+        Option<&'static mut CleanupOutcome>,
+        Option<&'static BlockingTaskFailed<CleanupOutcome>>,
     ),
+    Or<(
+        With<CleanupOutcome>,
+        With<BlockingTaskFailed<CleanupOutcome>>,
+    )>,
 >;
 
 fn retry(
@@ -247,31 +247,24 @@ fn send(
     }
 }
 
-fn dispatch<J: Job + Component>(
-    requests: Undispatched<J>,
-    wake: Option<Res<vmux_ecs::JobWake>>,
-    mut commands: Commands,
-) {
-    for (entity, request) in &requests {
-        commands.entity(entity).insert(JobRequest(request.clone()));
-        if let Some(wake) = &wake {
-            wake.0.wake_by_ref();
-        }
-    }
-}
-
 fn adopt_write(mut inputs: Writes, mut commands: Commands) {
-    for (entity, owner, accepted, mut result) in &mut inputs {
-        if !accepted.accepts(Some(owner)) {
+    for (entity, owner, accepted, outcome, failed) in &mut inputs {
+        if accepted.0 != Some(owner.parent()) {
             commands.entity(entity).despawn();
             continue;
         }
-        let outcome = std::mem::replace(&mut result.0, Err("consumed cache write".into()));
+        let outcome = match (outcome, failed) {
+            (Some(mut outcome), _) => outcome
+                .0
+                .take()
+                .ok_or_else(|| "consumed cache write".to_string()),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => Err("consumed cache write".into()),
+        };
         commands
             .entity(entity)
-            .insert(WriteReceipt::from_native(outcome))
-            .remove::<JobResult<Write>>()
-            .remove::<JobRequest<Write>>();
+            .insert(WriteReceipt::from(outcome))
+            .remove::<(WriteOutcome, BlockingTaskFailed<WriteOutcome>)>();
     }
 }
 
@@ -283,7 +276,7 @@ fn written(
 ) {
     for (entity, owner, accepted, mut result) in &mut inputs {
         let operation = owner.parent();
-        if !operations.contains(operation) || !accepted.accepts(Some(owner)) {
+        if !operations.contains(operation) || accepted.0 != Some(owner.parent()) {
             commands.entity(entity).despawn();
             continue;
         }
@@ -332,17 +325,20 @@ fn confirmed(
     now: Res<Now>,
     mut commands: Commands,
 ) {
-    for (entity, owner, accepted, mut result) in &mut inputs {
+    for (entity, owner, accepted, outcome, failed) in &mut inputs {
         let operation = owner.parent();
-        if !operations.contains(operation) || !accepted.accepts(Some(owner)) {
+        if !operations.contains(operation) || accepted.0 != Some(owner.parent()) {
             commands.entity(entity).despawn();
             continue;
         }
-        let outcome =
-            match std::mem::replace(&mut result.0, Err("consumed cache confirmation".into())) {
-                Ok(value) => value,
-                Err(error) => Err(error),
-            };
+        let outcome = match (outcome, failed) {
+            (Some(mut outcome), _) => outcome
+                .0
+                .take()
+                .unwrap_or_else(|| Err("consumed cache confirmation".into())),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => Err("consumed cache confirmation".into()),
+        };
         commands.entity(entity).despawn();
         let mut target = commands.entity(operation);
         target.remove::<Waiting>();
@@ -363,15 +359,19 @@ fn cleaned(
     now: Res<Now>,
     mut commands: Commands,
 ) {
-    for (entity, owner, accepted, mut result) in &mut inputs {
+    for (entity, owner, accepted, outcome, failed) in &mut inputs {
         let operation = owner.parent();
-        if !operations.contains(operation) || !accepted.accepts(Some(owner)) {
+        if !operations.contains(operation) || accepted.0 != Some(owner.parent()) {
             commands.entity(entity).despawn();
             continue;
         }
-        let outcome = match std::mem::replace(&mut result.0, Err("consumed cache cleanup".into())) {
-            Ok(value) => value,
-            Err(error) => Err(error),
+        let outcome = match (outcome, failed) {
+            (Some(mut outcome), _) => outcome
+                .0
+                .take()
+                .unwrap_or_else(|| Err("consumed cache cleanup".into())),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => Err("consumed cache cleanup".into()),
         };
         commands.entity(entity).despawn();
         let mut target = commands.entity(operation);

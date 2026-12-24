@@ -1,9 +1,9 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{OperationBundle, Revision};
-use vmux_job::{JobOwner, JobOwnership, JobResult, JobSet};
+use vmux_job::{BlockingTaskFailed, JobSet};
 
-use super::io::Open;
+use super::io::{Open, OpenOutcome, SubmittedOwner};
 use super::{
     Artifact, Bind, Binding, DurableRevision, Environment, Handle, Installation, LastOperation,
     Location, Opening, Ready, Restored, Retained, Store, StoreFailure,
@@ -61,9 +61,11 @@ type Opens<'w, 's> = Query<
     (
         Entity,
         &'static ChildOf,
-        &'static JobOwner<Open>,
-        &'static mut JobResult<Open>,
+        &'static SubmittedOwner,
+        Option<&'static mut OpenOutcome>,
+        Option<&'static BlockingTaskFailed<OpenOutcome>>,
     ),
+    Or<(With<OpenOutcome>, With<BlockingTaskFailed<OpenOutcome>>)>,
 >;
 
 type Providers<'w, 's> = Query<
@@ -112,15 +114,19 @@ fn reset(mut providers: ReboundProviders, mut commands: Commands) {
 }
 
 fn opened(mut inputs: Opens, stores: Query<(), With<Store>>, mut commands: Commands) {
-    for (entity, owner, accepted, mut result) in &mut inputs {
+    for (entity, owner, accepted, outcome, failed) in &mut inputs {
         let store = owner.parent();
-        if !stores.contains(store) || !accepted.accepts(Some(owner)) {
+        if !stores.contains(store) || accepted.0 != Some(owner.parent()) {
             commands.entity(entity).despawn();
             continue;
         }
-        let outcome = match std::mem::replace(&mut result.0, Err("consumed cache open".into())) {
-            Ok(value) => value,
-            Err(error) => Err(error),
+        let outcome = match (outcome, failed) {
+            (Some(mut outcome), _) => outcome
+                .0
+                .take()
+                .unwrap_or_else(|| Err("consumed cache open".into())),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => Err("consumed cache open".into()),
         };
         commands.entity(entity).despawn();
         commands.entity(store).remove::<Opening>();

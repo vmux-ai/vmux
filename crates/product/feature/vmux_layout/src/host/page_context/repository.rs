@@ -3,10 +3,10 @@ use std::path::PathBuf;
 use bevy::prelude::*;
 use vmux_ecs::Cwd;
 use vmux_git::worktree::WorktreeCommand;
-use vmux_job::JobResult;
 
 use crate::host::checkout::{
-    BlockingResult, Canonicalize, CanonicalizeOutcome, Identify, IdentifyOutcome,
+    BlockingResult, Canonicalize, CanonicalizeOutcome, Identify, IdentifyOutcome, RunCommand,
+    RunCommandOutcome,
 };
 
 use super::ActivationStep;
@@ -101,7 +101,7 @@ fn head(
         &ResolutionProgress,
         Option<&ResolutionWork>,
     )>,
-    completed: Query<&JobResult<WorktreeCommand>>,
+    completed: BlockingResult<RunCommandOutcome>,
     mut effects: ResolutionEffects,
 ) {
     for (operation, checkout, request, progress, job) in &operations {
@@ -109,13 +109,13 @@ fn head(
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request(
+            let task = effects.request_io(
                 operation,
-                WorktreeCommand {
+                RunCommand(WorktreeCommand {
                     directory: checkout.0.root.clone(),
                     arguments: vec!["status".into(), "--porcelain=v2".into(), "--branch".into()],
                     guard: None,
-                },
+                }),
             );
             effects
                 .commands
@@ -123,11 +123,11 @@ fn head(
                 .insert(ResolutionWork(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok((output, _, true))) => {
+        match (outcome, failed) {
+            (Some(RunCommandOutcome(Ok((output, _, true)))), _) => {
                 let mut branch = String::new();
                 for line in output.lines() {
                     if let Some(value) = line.strip_prefix("# branch.head ")
@@ -155,9 +155,14 @@ fn head(
                     .insert(ObservedBranch(branch));
                 effects.finish(operation, job.0, ResolvePhase::GitDirectory);
             }
-            Ok(Ok((_, error, _))) => effects.fail(operation, Some(job.0), error.trim().into()),
-            Ok(Err(error)) => effects.fail(operation, Some(job.0), error.0.clone()),
-            Err(error) => effects.fail(operation, Some(job.0), error.clone()),
+            (Some(RunCommandOutcome(Ok((_, error, _)))), _) => {
+                effects.fail(operation, Some(job.0), error.trim().into())
+            }
+            (Some(RunCommandOutcome(Err(error))), _) => {
+                effects.fail(operation, Some(job.0), error.0.clone())
+            }
+            (None, Some(failed)) => effects.fail(operation, Some(job.0), failed.error.to_string()),
+            (None, None) => {}
         }
     }
 }
@@ -169,7 +174,7 @@ fn git_directory(
         &ResolutionProgress,
         Option<&ResolutionWork>,
     )>,
-    completed: Query<&JobResult<WorktreeCommand>>,
+    completed: BlockingResult<RunCommandOutcome>,
     mut effects: ResolutionEffects,
 ) {
     for (operation, checkout, progress, job) in &operations {
@@ -177,13 +182,13 @@ fn git_directory(
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request(
+            let task = effects.request_io(
                 operation,
-                WorktreeCommand {
+                RunCommand(WorktreeCommand {
                     directory: checkout.0.root.clone(),
                     arguments: vec!["rev-parse".into(), "--absolute-git-dir".into()],
                     guard: None,
-                },
+                }),
             );
             effects
                 .commands
@@ -191,11 +196,11 @@ fn git_directory(
                 .insert(ResolutionWork(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok((path, _, true))) => {
+        match (outcome, failed) {
+            (Some(RunCommandOutcome(Ok((path, _, true)))), _) => {
                 effects
                     .commands
                     .entity(operation)
@@ -204,9 +209,14 @@ fn git_directory(
                     )));
                 effects.finish(operation, job.0, ResolvePhase::ProjectRoot);
             }
-            Ok(Ok((_, error, _))) => effects.fail(operation, Some(job.0), error.trim().into()),
-            Ok(Err(error)) => effects.fail(operation, Some(job.0), error.0.clone()),
-            Err(error) => effects.fail(operation, Some(job.0), error.clone()),
+            (Some(RunCommandOutcome(Ok((_, error, _)))), _) => {
+                effects.fail(operation, Some(job.0), error.trim().into())
+            }
+            (Some(RunCommandOutcome(Err(error))), _) => {
+                effects.fail(operation, Some(job.0), error.0.clone())
+            }
+            (None, Some(failed)) => effects.fail(operation, Some(job.0), failed.error.to_string()),
+            (None, None) => {}
         }
     }
 }
@@ -218,7 +228,7 @@ fn project_root(
         &ResolutionProgress,
         Option<&ResolutionWork>,
     )>,
-    completed: Query<&JobResult<WorktreeCommand>>,
+    completed: BlockingResult<RunCommandOutcome>,
     mut effects: ResolutionEffects,
 ) {
     for (operation, checkout, progress, job) in &operations {
@@ -239,9 +249,9 @@ fn project_root(
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request(
+            let task = effects.request_io(
                 operation,
-                WorktreeCommand {
+                RunCommand(WorktreeCommand {
                     directory: checkout.0.root.clone(),
                     arguments: vec![
                         "--git-dir".into(),
@@ -252,7 +262,7 @@ fn project_root(
                         "core.worktree".into(),
                     ],
                     guard: None,
-                },
+                }),
             );
             effects
                 .commands
@@ -260,11 +270,11 @@ fn project_root(
                 .insert(ResolutionWork(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, _failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok((root, _, true))) if !root.trim().is_empty() => {
+        match outcome {
+            Some(RunCommandOutcome(Ok((root, _, true)))) if !root.trim().is_empty() => {
                 let mut root = PathBuf::from(root.strip_suffix('\n').unwrap_or(root));
                 if !root.is_absolute() {
                     root = checkout.0.common_dir.join(root);

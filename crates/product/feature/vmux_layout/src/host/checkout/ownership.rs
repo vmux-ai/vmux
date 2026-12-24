@@ -4,14 +4,14 @@ use bevy::prelude::*;
 use vmux_ecs::{Cwd, OperationTarget};
 use vmux_git::state::CheckedOutBranch;
 use vmux_git::worktree::WorktreeCommand;
-use vmux_job::JobResult;
 
 use super::{
     AbortRequested, BaseRef, BlockingResult, BranchCreated, BranchSelected, CleanupFinished,
     CleanupHold, CreationRevision, Destination, Effects, Existing, Failure, Generated,
     IdentityObserved, Inspect, InspectOutcome, Job, JournalPath, JournalWritten, LeaseCheckout,
     MutationAttempted, MutationMade, OwnershipSet, Phase, Progress, RepositoryGuard,
-    RepositoryIdentity, RequestedBranch, RestoreMissing, Restored, SourceRepository, lease,
+    RepositoryIdentity, RequestedBranch, RestoreMissing, Restored, RunCommand, RunCommandOutcome,
+    SourceRepository, lease,
 };
 
 pub(super) struct OwnershipPlugin;
@@ -286,7 +286,7 @@ fn resolve_base(
         Has<Generated>,
         Has<BranchCreated>,
     )>,
-    completed: Query<&JobResult<WorktreeCommand>>,
+    completed: BlockingResult<RunCommandOutcome>,
     mut effects: Effects,
 ) {
     for (operation, repository, guard, base, branch, checkout, progress, job, generated, created) in
@@ -304,9 +304,9 @@ fn resolve_base(
             } else {
                 &branch.0
             };
-            let task = effects.request(
+            let task = effects.request_io(
                 operation,
-                WorktreeCommand {
+                RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
                     arguments: vec![
                         "rev-parse".into(),
@@ -314,16 +314,16 @@ fn resolve_base(
                         format!("{reference}^{{commit}}"),
                     ],
                     guard: Some(Arc::clone(&guard.0)),
-                },
+                }),
             );
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok((revision, _, true))) => {
+        match (outcome, failed) {
+            (Some(RunCommandOutcome(Ok((revision, _, true)))), _) => {
                 let revision = revision.trim().to_string();
                 effects
                     .commands
@@ -341,9 +341,14 @@ fn resolve_base(
                     .insert(CreationRevision(revision));
                 effects.finish(operation, job.0, Phase::JournalDirectory);
             }
-            Ok(Ok((_, error, _))) => effects.fail(operation, job.0, error.trim().to_string()),
-            Ok(Err(error)) => effects.fail(operation, job.0, error.0.clone()),
-            Err(error) => effects.fail(operation, job.0, error.clone()),
+            (Some(RunCommandOutcome(Ok((_, error, _)))), _) => {
+                effects.fail(operation, job.0, error.trim().to_string())
+            }
+            (Some(RunCommandOutcome(Err(error))), _) => {
+                effects.fail(operation, job.0, error.0.clone())
+            }
+            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, None) => {}
         }
     }
 }

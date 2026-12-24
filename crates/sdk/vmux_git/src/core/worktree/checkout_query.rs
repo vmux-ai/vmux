@@ -15,14 +15,8 @@ pub struct WorktreeCommand {
     pub guard: Option<Arc<File>>,
 }
 
-impl vmux_job::Job for WorktreeCommand {
-    type Output = Result<(String, String, bool), GitError>;
-
-    fn lane(&self) -> vmux_job::blocking::Lane {
-        vmux_job::blocking::Lane::Process
-    }
-
-    fn run(self) -> Self::Output {
+impl WorktreeCommand {
+    pub fn run(self) -> Result<(String, String, bool), GitError> {
         let mut arguments = Vec::with_capacity(self.arguments.len());
         for argument in &self.arguments {
             arguments.push(argument.as_str());

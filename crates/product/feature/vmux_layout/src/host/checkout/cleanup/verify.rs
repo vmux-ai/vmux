@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 use vmux_git::worktree::WorktreeCommand;
-use vmux_job::JobResult;
 
 use super::super::{
     Destination, Effects, Job, LeaseCheckout, Phase, Progress, RepositoryGuard, RepositoryIdentity,
@@ -33,7 +32,7 @@ fn registration(
         &Progress,
         Option<&Job>,
     )>,
-    completed: Query<&JobResult<WorktreeCommand>>,
+    completed: io::BlockingResult<io::RunCommandOutcome>,
     mut effects: Effects,
 ) {
     for (operation, repository, guard, destination, expected, progress, job) in &operations {
@@ -41,9 +40,9 @@ fn registration(
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request(
+            let task = effects.request_io(
                 operation,
-                WorktreeCommand {
+                io::RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
                     arguments: vec![
                         "worktree".into(),
@@ -52,16 +51,16 @@ fn registration(
                         "-z".into(),
                     ],
                     guard: Some(Arc::clone(&guard.0)),
-                },
+                }),
             );
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok((output, _, true))) => {
+        match (outcome, failed) {
+            (Some(io::RunCommandOutcome(Ok((output, _, true)))), _) => {
                 let mut path = None;
                 let mut branch = None;
                 let mut matching = false;
@@ -90,11 +89,16 @@ fn registration(
                     );
                 }
             }
-            Ok(Ok((_, error, _))) => {
+            (Some(io::RunCommandOutcome(Ok((_, error, _)))), _) => {
                 effects.retain(operation, Some(job.0), error.trim().to_string())
             }
-            Ok(Err(error)) => effects.retain(operation, Some(job.0), error.0.clone()),
-            Err(error) => effects.retain(operation, Some(job.0), error.clone()),
+            (Some(io::RunCommandOutcome(Err(error))), _) => {
+                effects.retain(operation, Some(job.0), error.0.clone())
+            }
+            (None, Some(failed)) => {
+                effects.retain(operation, Some(job.0), failed.error.to_string())
+            }
+            (None, None) => {}
         }
     }
 }
@@ -162,7 +166,7 @@ fn head(
         &Progress,
         Option<&Job>,
     )>,
-    completed: Query<&JobResult<WorktreeCommand>>,
+    completed: io::BlockingResult<io::RunCommandOutcome>,
     mut effects: Effects,
 ) {
     for (operation, destination, guard, expected, progress, job) in &operations {
@@ -170,9 +174,9 @@ fn head(
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request(
+            let task = effects.request_io(
                 operation,
-                WorktreeCommand {
+                io::RunCommand(WorktreeCommand {
                     directory: destination.0.clone(),
                     arguments: vec![
                         "symbolic-ref".into(),
@@ -181,25 +185,32 @@ fn head(
                         "HEAD".into(),
                     ],
                     guard: Some(Arc::clone(&guard.0)),
-                },
+                }),
             );
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok((current, _, true))) if current.trim() == expected.0 => {
+        match (outcome, failed) {
+            (Some(io::RunCommandOutcome(Ok((current, _, true)))), _)
+                if current.trim() == expected.0 =>
+            {
                 effects.finish(operation, job.0, Phase::CleanupRevision);
             }
-            Ok(Ok(_)) => effects.retain(
+            (Some(io::RunCommandOutcome(Ok(_))), _) => effects.retain(
                 operation,
                 Some(job.0),
                 "worktree HEAD changed before cleanup".into(),
             ),
-            Ok(Err(error)) => effects.retain(operation, Some(job.0), error.0.clone()),
-            Err(error) => effects.retain(operation, Some(job.0), error.clone()),
+            (Some(io::RunCommandOutcome(Err(error))), _) => {
+                effects.retain(operation, Some(job.0), error.0.clone())
+            }
+            (None, Some(failed)) => {
+                effects.retain(operation, Some(job.0), failed.error.to_string())
+            }
+            (None, None) => {}
         }
     }
 }
@@ -214,7 +225,7 @@ fn revision(
         Option<&Job>,
     )>,
     revisions: Query<&lease::InitialRevision>,
-    completed: Query<&JobResult<WorktreeCommand>>,
+    completed: io::BlockingResult<io::RunCommandOutcome>,
     mut effects: Effects,
 ) {
     for (operation, destination, guard, checkout, progress, job) in &operations {
@@ -230,31 +241,38 @@ fn revision(
             continue;
         };
         let Some(job) = job else {
-            let task = effects.request(
+            let task = effects.request_io(
                 operation,
-                WorktreeCommand {
+                io::RunCommand(WorktreeCommand {
                     directory: destination.0.clone(),
                     arguments: vec!["rev-parse".into(), "--verify".into(), "HEAD".into()],
                     guard: Some(Arc::clone(&guard.0)),
-                },
+                }),
             );
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok((current, _, true))) if current.trim() == expected.0 => {
+        match (outcome, failed) {
+            (Some(io::RunCommandOutcome(Ok((current, _, true)))), _)
+                if current.trim() == expected.0 =>
+            {
                 effects.finish(operation, job.0, Phase::CleanupStatus);
             }
-            Ok(Ok(_)) => effects.retain(
+            (Some(io::RunCommandOutcome(Ok(_))), _) => effects.retain(
                 operation,
                 Some(job.0),
                 "worktree revision changed before cleanup".into(),
             ),
-            Ok(Err(error)) => effects.retain(operation, Some(job.0), error.0.clone()),
-            Err(error) => effects.retain(operation, Some(job.0), error.clone()),
+            (Some(io::RunCommandOutcome(Err(error))), _) => {
+                effects.retain(operation, Some(job.0), error.0.clone())
+            }
+            (None, Some(failed)) => {
+                effects.retain(operation, Some(job.0), failed.error.to_string())
+            }
+            (None, None) => {}
         }
     }
 }
@@ -269,7 +287,7 @@ fn status(
         Has<custody::Moved>,
         Has<custody::Inspected>,
     )>,
-    completed: Query<&JobResult<WorktreeCommand>>,
+    completed: io::BlockingResult<io::RunCommandOutcome>,
     mut effects: Effects,
 ) {
     for (operation, destination, guard, progress, job, moved, inspected) in &operations {
@@ -277,9 +295,9 @@ fn status(
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request(
+            let task = effects.request_io(
                 operation,
-                WorktreeCommand {
+                io::RunCommand(WorktreeCommand {
                     directory: destination.0.clone(),
                     arguments: vec![
                         "status".into(),
@@ -288,16 +306,16 @@ fn status(
                         "--ignored=matching".into(),
                     ],
                     guard: Some(Arc::clone(&guard.0)),
-                },
+                }),
             );
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok((output, _, true))) if output.trim().is_empty() => {
+        match (outcome, failed) {
+            (Some(io::RunCommandOutcome(Ok((output, _, true)))), _) if output.trim().is_empty() => {
                 let next = if inspected {
                     Phase::CleanupRemove
                 } else if moved {
@@ -307,16 +325,21 @@ fn status(
                 };
                 effects.finish(operation, job.0, next);
             }
-            Ok(Ok((_, error, true))) => effects.retain(
+            (Some(io::RunCommandOutcome(Ok((_, error, true)))), _) => effects.retain(
                 operation,
                 Some(job.0),
                 format!("checkout contains local files and was retained: {error}"),
             ),
-            Ok(Ok((_, error, _))) => {
+            (Some(io::RunCommandOutcome(Ok((_, error, _)))), _) => {
                 effects.retain(operation, Some(job.0), error.trim().to_string())
             }
-            Ok(Err(error)) => effects.retain(operation, Some(job.0), error.0.clone()),
-            Err(error) => effects.retain(operation, Some(job.0), error.clone()),
+            (Some(io::RunCommandOutcome(Err(error))), _) => {
+                effects.retain(operation, Some(job.0), error.0.clone())
+            }
+            (None, Some(failed)) => {
+                effects.retain(operation, Some(job.0), failed.error.to_string())
+            }
+            (None, None) => {}
         }
     }
 }

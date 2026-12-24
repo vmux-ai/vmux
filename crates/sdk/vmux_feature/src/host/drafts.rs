@@ -3,9 +3,8 @@ use std::collections::BTreeMap;
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Revision, UiEvent};
-use vmux_job::JobRequest;
 
-use super::client::{self, Endpoint};
+use super::client::{self, AdminHttpClient, Endpoint};
 use super::{Context, Draft, Flag, FlagStatus, Pending, PublicationAttempt};
 use crate::flag::{Configuration, ValidConfiguration, Value};
 use crate::state::{
@@ -162,15 +161,12 @@ fn save(
     let operation = commands
         .spawn((
             Pending::write(page, endpoint_entity, &context),
-            JobRequest(client::Save {
-                endpoint: captured,
-                request: request.clone(),
-            }),
+            request,
+            client::Save(AdminHttpClient::from(&captured)),
         ))
         .id();
     context.pending = Some(operation);
     context.error.clear();
-    commands.entity(operation).insert(request);
 }
 
 fn review(
@@ -233,15 +229,12 @@ fn review(
     let operation = commands
         .spawn((
             Pending::write(page, endpoint_entity, &context),
-            JobRequest(client::Review {
-                endpoint: captured,
-                request: request.clone(),
-            }),
+            request,
+            client::Review(AdminHttpClient::from(&captured)),
         ))
         .id();
     context.pending = Some(operation);
     context.error.clear();
-    commands.entity(operation).insert(request);
 }
 
 fn publish(
@@ -321,15 +314,12 @@ fn publish(
     let operation = commands
         .spawn((
             Pending::write(page, endpoint_entity, &context),
-            JobRequest(client::Publish {
-                endpoint: captured,
-                request: publication.clone(),
-            }),
+            publication,
+            client::Publish(AdminHttpClient::from(&captured)),
         ))
         .id();
     context.pending = Some(operation);
     context.error.clear();
-    commands.entity(operation).insert(publication);
 }
 
 fn discard(
@@ -392,13 +382,10 @@ fn discard(
     let operation = commands
         .spawn((
             Pending::write(page, endpoint_entity, &context),
-            JobRequest(client::Discard {
-                endpoint: captured,
-                request: request.clone(),
-            }),
+            request,
+            client::Discard(AdminHttpClient::from(&captured)),
         ))
         .id();
     context.pending = Some(operation);
     context.error.clear();
-    commands.entity(operation).insert(request);
 }

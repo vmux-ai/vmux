@@ -1,16 +1,105 @@
-use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
 
+use bevy_app::{App, Plugin, PostUpdate};
+use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
+use bevy_ecs::world::DeferredWorld;
 use sha2::{Digest, Sha256};
 use url::Url;
+use vmux_ecs::{JobWake, Operation, OperationState};
 use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
 use vmux_http::{HeaderName, HeaderValue, Method};
-use vmux_job::Job;
+use vmux_job::{BlockingTaskPlugin, BlockingTaskRunning, JobSet};
 
 use crate::administration::{self, Snapshot};
-use crate::flag::LegacyBoolean;
+
+mod read;
+mod write;
+
+pub(super) struct ClientPlugin;
+
+impl Plugin for ClientPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins((
+            BlockingTaskPlugin::<InspectOutcome>::default(),
+            BlockingTaskPlugin::<SnapshotOutcome>::default(),
+            BlockingTaskPlugin::<AuditOutcome>::default(),
+            read::ReadClientPlugin,
+            write::WriteClientPlugin,
+        ))
+        .add_systems(
+            PostUpdate,
+            (
+                cleanup_request::<Inspect>,
+                cleanup_request::<Load>,
+                cleanup_request::<Save>,
+                cleanup_request::<Review>,
+                cleanup_request::<Publish>,
+                cleanup_request::<Discard>,
+                cleanup_request::<Audit>,
+                cleanup_request::<Rollback>,
+            )
+                .in_set(JobSet::Cleanup),
+        );
+    }
+}
+
+fn wake_request(world: DeferredWorld, _context: HookContext) {
+    if let Some(wake) = world.get_resource::<JobWake>() {
+        wake.0.wake_by_ref();
+    }
+}
+
+type TerminalClient<'w, 's, In> =
+    Query<'w, 's, (Entity, &'static OperationState), (With<Operation>, With<In>)>;
+
+fn cleanup_request<In: Component>(requests: TerminalClient<In>, mut commands: Commands) {
+    for (entity, state) in &requests {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<In>();
+        }
+    }
+}
+
+type PendingClient<'w, 's, In, Out> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static In,
+        Option<&'static ChildOf>,
+        &'static OperationState,
+        Option<&'static SubmittedOwner>,
+    ),
+    (
+        With<Operation>,
+        Without<BlockingTaskRunning<Out>>,
+        Without<Out>,
+    ),
+>;
+
+type PendingClientWithPayload<'w, 's, In, Payload, Out> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static In,
+        &'static Payload,
+        Option<&'static ChildOf>,
+        &'static OperationState,
+        Option<&'static SubmittedOwner>,
+    ),
+    (
+        With<Operation>,
+        Without<BlockingTaskRunning<Out>>,
+        Without<Out>,
+    ),
+>;
+
+#[derive(Component)]
+#[component(immutable)]
+pub(super) struct SubmittedOwner(pub(super) Option<Entity>);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AdminEndpointError {
@@ -140,11 +229,12 @@ impl From<&Endpoint> for EndpointSummary {
     }
 }
 
-struct AdminHttpClient {
+#[derive(Clone)]
+pub(super) struct AdminHttpClient {
     url: Url,
-    environment: String,
+    pub(super) environment: String,
     bearer: Option<String>,
-    schema: u32,
+    pub(super) schema: u32,
 }
 
 impl From<&Endpoint> for AdminHttpClient {
@@ -249,221 +339,43 @@ impl AdminHttpClient {
     }
 }
 
-#[derive(Clone)]
-pub(super) struct Inspect {
-    pub endpoint: Endpoint,
-}
+#[derive(Component, Clone)]
+#[component(immutable, on_insert = wake_request)]
+pub(super) struct Inspect(pub(super) AdminHttpClient);
 
-impl Job for Inspect {
-    type Output = Result<crate::snapshot::Document, String>;
+#[derive(Component)]
+pub(super) struct InspectOutcome(pub(super) Option<Result<crate::snapshot::Document, String>>);
 
-    fn lane(&self) -> vmux_job::blocking::Lane {
-        vmux_job::blocking::Lane::Long
-    }
+#[derive(Component, Clone)]
+#[component(immutable, on_insert = wake_request)]
+pub(super) struct Load(pub(super) AdminHttpClient);
 
-    fn run(self) -> Self::Output {
-        let path = format!(
-            "/v1/flags/snapshot?environment={}",
-            self.endpoint.environment
-        );
-        let bytes = AdminHttpClient::from(&self.endpoint).request(Method::GET, &path, None)?;
-        crate::snapshot::Document::try_from(bytes.as_slice())
-    }
-}
+#[derive(Component, Clone)]
+#[component(immutable, on_insert = wake_request)]
+pub(super) struct Save(pub(super) AdminHttpClient);
 
-#[derive(Clone)]
-pub(super) struct Load {
-    pub endpoint: Endpoint,
-}
+#[derive(Component, Clone)]
+#[component(immutable, on_insert = wake_request)]
+pub(super) struct Review(pub(super) AdminHttpClient);
 
-impl Job for Load {
-    type Output = Result<Snapshot, String>;
+#[derive(Component, Clone)]
+#[component(immutable, on_insert = wake_request)]
+pub(super) struct Publish(pub(super) AdminHttpClient);
 
-    fn lane(&self) -> vmux_job::blocking::Lane {
-        vmux_job::blocking::Lane::Long
-    }
+#[derive(Component, Clone)]
+#[component(immutable, on_insert = wake_request)]
+pub(super) struct Discard(pub(super) AdminHttpClient);
 
-    fn run(self) -> Self::Output {
-        let client = AdminHttpClient::from(&self.endpoint);
-        let path = client.path("/v1/flags/administration", "");
-        let bytes = client.request(Method::GET, &path, None)?;
-        Snapshot::try_from((bytes.as_slice(), self.endpoint.environment.as_str()))
-    }
-}
+#[derive(Component, Clone)]
+#[component(immutable, on_insert = wake_request)]
+pub(super) struct Rollback(pub(super) AdminHttpClient);
 
-#[derive(Clone)]
-pub(super) struct Save {
-    pub endpoint: Endpoint,
-    pub request: administration::Save,
-}
+#[derive(Component)]
+pub(super) struct SnapshotOutcome(pub(super) Option<Result<Snapshot, String>>);
 
-impl Job for Save {
-    type Output = Result<Snapshot, String>;
+#[derive(Component, Clone)]
+#[component(immutable, on_insert = wake_request)]
+pub(super) struct Audit(pub(super) AdminHttpClient);
 
-    fn lane(&self) -> vmux_job::blocking::Lane {
-        vmux_job::blocking::Lane::Long
-    }
-
-    fn run(self) -> Self::Output {
-        let body = if self.endpoint.schema == 1 {
-            let mut changes = BTreeMap::new();
-            for (key, configuration) in &self.request.changes {
-                changes.insert(
-                    key.clone(),
-                    LegacyBoolean::try_from(configuration)
-                        .map_err(|_| "features-typed-unavailable")?
-                        .0,
-                );
-            }
-            serde_json::to_vec(&administration::Save {
-                operation_id: String::new(),
-                draft_id: self.request.draft_id.clone(),
-                expected_revision: self.request.expected_revision,
-                base_revision: self.request.base_revision,
-                changes,
-            })
-        } else {
-            serde_json::to_vec(&self.request)
-        }
-        .map_err(|error| error.to_string())?;
-        let client = AdminHttpClient::from(&self.endpoint);
-        let url = client.draft_url("/v1/flags/draft", &self.request.draft_id)?;
-        let method = if self.endpoint.schema == 1 {
-            Method::POST
-        } else {
-            Method::PUT
-        };
-        let bytes = client.request_url(method, url, Some(body))?;
-        Snapshot::try_from((bytes.as_slice(), self.endpoint.environment.as_str()))
-    }
-}
-
-#[derive(Clone)]
-pub(super) struct Review {
-    pub endpoint: Endpoint,
-    pub request: administration::Review,
-}
-
-impl Job for Review {
-    type Output = Result<Snapshot, String>;
-
-    fn lane(&self) -> vmux_job::blocking::Lane {
-        vmux_job::blocking::Lane::Long
-    }
-
-    fn run(self) -> Self::Output {
-        let mut request = self.request;
-        if self.endpoint.schema == 1 {
-            request.operation_id.clear();
-        }
-        let body = serde_json::to_vec(&request).map_err(|error| error.to_string())?;
-        let client = AdminHttpClient::from(&self.endpoint);
-        let path = client.path("/v1/flags/review", "/review");
-        let bytes = client.request(Method::POST, &path, Some(body))?;
-        Snapshot::try_from((bytes.as_slice(), self.endpoint.environment.as_str()))
-    }
-}
-
-#[derive(Clone)]
-pub(super) struct Publish {
-    pub endpoint: Endpoint,
-    pub request: administration::Publish,
-}
-
-impl Job for Publish {
-    type Output = Result<Snapshot, String>;
-
-    fn lane(&self) -> vmux_job::blocking::Lane {
-        vmux_job::blocking::Lane::Long
-    }
-
-    fn run(self) -> Self::Output {
-        let body = serde_json::to_vec(&self.request).map_err(|error| error.to_string())?;
-        let client = AdminHttpClient::from(&self.endpoint);
-        let path = client.path("/v1/flags/publish", "/publish");
-        let bytes = client.request(Method::POST, &path, Some(body))?;
-        Snapshot::try_from((bytes.as_slice(), self.endpoint.environment.as_str()))
-    }
-}
-
-#[derive(Clone)]
-pub(super) struct Discard {
-    pub endpoint: Endpoint,
-    pub request: administration::Discard,
-}
-
-impl Job for Discard {
-    type Output = Result<Snapshot, String>;
-
-    fn lane(&self) -> vmux_job::blocking::Lane {
-        vmux_job::blocking::Lane::Long
-    }
-
-    fn run(self) -> Self::Output {
-        let mut request = self.request;
-        if self.endpoint.schema == 1 {
-            request.operation_id.clear();
-        }
-        let client = AdminHttpClient::from(&self.endpoint);
-        let url = client.draft_url("/v1/flags/discard", &request.draft_id)?;
-        let body = serde_json::to_vec(&request).map_err(|error| error.to_string())?;
-        let method = if self.endpoint.schema == 1 {
-            Method::POST
-        } else {
-            Method::DELETE
-        };
-        let bytes = client.request_url(method, url, Some(body))?;
-        Snapshot::try_from((bytes.as_slice(), self.endpoint.environment.as_str()))
-    }
-}
-
-#[derive(Clone)]
-pub(super) struct Audit {
-    pub endpoint: Endpoint,
-    pub request: administration::ListAudit,
-}
-
-impl Job for Audit {
-    type Output = Result<administration::AuditPage, String>;
-
-    fn lane(&self) -> vmux_job::blocking::Lane {
-        vmux_job::blocking::Lane::Long
-    }
-
-    fn run(self) -> Self::Output {
-        let client = AdminHttpClient::from(&self.endpoint);
-        let mut path = client.path("/v1/flags/audit", "/audit");
-        path.push_str(&format!("?limit={}", self.request.limit));
-        if let Some(before) = self.request.before {
-            path.push_str(&format!("&before={before}"));
-        }
-        let bytes = client.request(Method::GET, &path, None)?;
-        administration::AuditPage::try_from((
-            bytes.as_slice(),
-            self.endpoint.environment.as_str(),
-            &self.request,
-        ))
-    }
-}
-
-#[derive(Clone)]
-pub(super) struct Rollback {
-    pub endpoint: Endpoint,
-    pub request: administration::Rollback,
-}
-
-impl Job for Rollback {
-    type Output = Result<Snapshot, String>;
-
-    fn lane(&self) -> vmux_job::blocking::Lane {
-        vmux_job::blocking::Lane::Long
-    }
-
-    fn run(self) -> Self::Output {
-        let body = serde_json::to_vec(&self.request).map_err(|error| error.to_string())?;
-        let client = AdminHttpClient::from(&self.endpoint);
-        let path = client.path("/v1/flags/rollback", "/rollback");
-        let bytes = client.request(Method::POST, &path, Some(body))?;
-        Snapshot::try_from((bytes.as_slice(), self.endpoint.environment.as_str()))
-    }
-}
+#[derive(Component)]
+pub(super) struct AuditOutcome(pub(super) Option<Result<administration::AuditPage, String>>);

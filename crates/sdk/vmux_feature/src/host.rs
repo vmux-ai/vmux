@@ -4,7 +4,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::{OperationBundle, Revision, UiIpcEventPlugin, UiStatePlugin};
-use vmux_job::{JobOwner, JobPlugin, JobResult, JobSet};
+use vmux_job::{BlockingTaskFailed, JobSet};
 
 use crate::administration::{Capabilities, Publication, Snapshot};
 use crate::flag::Configuration;
@@ -27,14 +27,7 @@ impl Plugin for FeatureHostPlugin {
         app.add_plugins((
             crate::inspection::InspectionPlugin,
             crate::access::AdministrationAccessPlugin,
-            JobPlugin::<client::Inspect>::default(),
-            JobPlugin::<client::Load>::default(),
-            JobPlugin::<client::Save>::default(),
-            JobPlugin::<client::Review>::default(),
-            JobPlugin::<client::Publish>::default(),
-            JobPlugin::<client::Discard>::default(),
-            JobPlugin::<client::Audit>::default(),
-            JobPlugin::<client::Rollback>::default(),
+            client::ClientPlugin,
             UiStatePlugin::<FeaturesUiState>::default(),
             UiIpcEventPlugin::<(
                 FeaturesOpenRequest,
@@ -229,16 +222,18 @@ type RequestData<'w, 's> = Query<
     ),
 >;
 
-type Completions<'w, 's, J> = Query<
+type Completions<'w, 's, O> = Query<
     'w,
     's,
     (
         Entity,
         &'static ChildOf,
         &'static Pending,
-        &'static JobOwner<J>,
-        &'static mut JobResult<J>,
+        &'static client::SubmittedOwner,
+        Option<&'static mut O>,
+        Option<&'static BlockingTaskFailed<O>>,
     ),
+    Or<(With<O>, With<BlockingTaskFailed<O>>)>,
 >;
 
 type OwnedPageValues<'w, 's> =

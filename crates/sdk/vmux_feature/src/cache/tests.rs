@@ -10,7 +10,8 @@ use crate::http::{Credential, CredentialSource, Endpoint, HttpPlugin, RequireAut
 use crate::manifest::{FeatureManifestOwner, FeatureManifestSource};
 use crate::snapshot::Document;
 use crate::{Current, Definition, Receive, Tick};
-use vmux_job::{Job, JobOwner, JobRequest};
+#[cfg(feature = "http")]
+use io::{Write, WriteOutcome};
 
 struct FixtureFeature;
 
@@ -424,17 +425,23 @@ fn pending_clear_restart_keeps_off_before_authority_loss_can_be_repaired() {
     let _server = fixture.authenticate(7);
     fixture.planned_clear();
     let world = fixture.app.world_mut();
-    let (io, request, owner) = world
-        .query::<(Entity, &Write, Option<&JobOwner<Write>>)>()
+    let (io, request, running) = world
+        .query::<(
+            Entity,
+            &Write,
+            Option<&vmux_job::BlockingTaskRunning<WriteOutcome>>,
+        )>()
         .single(world)
         .unwrap();
     assert!(
-        owner.is_none(),
+        running.is_none(),
         "crash fixture must precede native job adoption"
     );
     let request = request.clone();
-    world.entity_mut(io).remove::<JobRequest<Write>>();
-    let result = request.run();
+    world.entity_mut(io).remove::<Write>();
+    let result = io::tests::run_blocking::<_, WriteOutcome>(request)
+        .0
+        .unwrap();
     assert!(result.error.is_none(), "real pending-journal write failed");
     let bytes = std::fs::read(&path).unwrap();
     let persisted = Envelope::try_from(bytes.as_slice()).unwrap();
@@ -548,9 +555,7 @@ fn failed_clear_wakes_for_same_operation_retry_and_never_acknowledges_uncertain_
         let mut request = request.clone();
         request.fail_directory_sync = uncertain;
         request.fail_before_replacement = !uncertain;
-        world
-            .entity_mut(io)
-            .insert((request.clone(), JobRequest(request)));
+        world.entity_mut(io).insert(request);
         let until = Instant::now() + Duration::from_secs(5);
         loop {
             fixture.app.update();
