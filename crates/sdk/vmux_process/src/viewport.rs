@@ -1,7 +1,11 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use alacritty_terminal::term::TermMode;
+use alacritty_terminal::{
+    grid::Dimensions,
+    index::{Column, Line},
+    term::TermMode,
+};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use tokio::sync::broadcast;
@@ -11,7 +15,7 @@ use vmux_ecs::event::{
 };
 use vmux_ecs::scroll::{OVERSCAN_CAP, OVERSCAN_FLOOR, Overscan, ScrollWindow, TERMINAL_OVERSCAN_K};
 
-use crate::emulator::{TerminalEmulator, TerminalGrid};
+use crate::emulator::{TermRowRef, TerminalEmulator};
 use crate::pty::PtyInputWriter;
 use crate::selection::{ProcessCopyMode, ProcessSelection, SelectionBounds};
 
@@ -89,6 +93,39 @@ pub struct ProcessSnapshot {
     pub cursor: TermCursor,
     pub cols: u16,
     pub rows: u16,
+}
+
+impl From<&TerminalEmulator> for ProcessSnapshot {
+    fn from(emulator: &TerminalEmulator) -> Self {
+        let grid = emulator.term.grid();
+        let num_lines = grid.screen_lines();
+        let offset = grid.display_offset() as i32;
+        let mut lines: Vec<TermLine> = Vec::with_capacity(num_lines);
+        for row_idx in 0..num_lines {
+            lines.push(
+                TermRowRef {
+                    term: &emulator.term,
+                    row_idx,
+                    offset,
+                }
+                .line(false),
+            );
+        }
+        let point = grid.cursor.point;
+        let cursor_char = grid[point.line][point.column].c.to_string();
+        Self {
+            lines,
+            cursor: TermCursor {
+                col: point.column.0 as u16,
+                row: point.line.0 as u32,
+                shape: CursorShape::Block,
+                visible: offset == 0 && emulator.term.mode().contains(TermMode::SHOW_CURSOR),
+                ch: cursor_char,
+            },
+            cols: grid.columns() as u16,
+            rows: num_lines as u16,
+        }
+    }
 }
 
 #[derive(Component, Default)]
@@ -314,7 +351,7 @@ impl ScreenViewport {
                 row: u32::from(cursor_pos.1),
                 shape: CursorShape::Block,
                 visible: cursor_visible,
-                ch: emulator.cursor_char(copy_cursor),
+                ch: Self::cursor_char(emulator, copy_cursor),
             },
             cols: self.num_cols as u16,
             rows: self.num_lines as u16,
@@ -329,6 +366,25 @@ impl ScreenViewport {
         };
         let _ = updates.send(ProcessUpdate::Viewport(patch));
         changed_rows
+    }
+
+    fn cursor_char(emulator: &TerminalEmulator, copy_cursor: Option<(u16, u16)>) -> String {
+        let grid = emulator.term.grid();
+        let num_lines = grid.screen_lines();
+        let num_cols = grid.columns();
+        let offset = grid.display_offset() as i32;
+        if let Some((col, row)) = copy_cursor {
+            if (row as usize) < num_lines && (col as usize) < num_cols {
+                grid[Line(row as i32 - offset)][Column(col as usize)]
+                    .c
+                    .to_string()
+            } else {
+                " ".to_string()
+            }
+        } else {
+            let point = grid.cursor.point;
+            grid[point.line][point.column].c.to_string()
+        }
     }
 }
 
@@ -375,7 +431,11 @@ impl DocumentViewport {
         let full = viewport.win_hashes.is_empty();
         viewport.win_hashes = live;
 
-        let (cursor_col, cursor_doc_row, cursor_char) = emulator.document_cursor(history);
+        let grid = emulator.term.grid();
+        let point = grid.cursor.point;
+        let cursor_col = point.column.0 as u16;
+        let cursor_doc_row = history + point.line.0 as u32;
+        let cursor_char = grid[point.line][point.column].c.to_string();
         let cursor_visible = cursor_doc_row >= first_row
             && cursor_doc_row < end_row
             && emulator.mode().contains(TermMode::SHOW_CURSOR);

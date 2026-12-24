@@ -11,13 +11,15 @@ use super::{
     ProcessDirectory, ProcessExit, ProcessInput, ProcessPid, ProcessShell, ProcessSize,
     ProcessStartedAt, ProcessStepSet, ProcessUpdates,
 };
-use crate::emulator::{ProcessEmulator, TerminalText};
+use crate::emulator::{CellSelection, ProcessEmulator};
 use crate::platform::{Platform, ProcessPlatform};
 use crate::pty::ProcessPty;
 use crate::runtime::{self, ProcessRuntimeError, RuntimeInbox};
 use crate::selection::{CopyModeScrollOp, ProcessCopyMode, ProcessSelection, SelectionBounds};
 use crate::shell_integration::ShellDirectory;
-use crate::viewport::{ProcessMode, ProcessTerminalMode, ProcessUpdate, ViewportSync};
+use crate::viewport::{
+    ProcessMode, ProcessSnapshot, ProcessTerminalMode, ProcessUpdate, ViewportSync,
+};
 
 pub(super) struct InteractPlugin;
 
@@ -247,20 +249,15 @@ fn scroll_window(
             .find(|(_, id, ..)| **id == request.process_id)
         {
             None => Err(ProcessRuntimeError::NotFound(request.process_id)),
-            Some((entity, _, updates, mut emulator, mut selection, copy_mode)) => {
+            Some((entity, _, _, updates, mut emulator, mut selection, copy_mode)) => {
                 if let Ok(mut viewport) = viewport_sync.viewports.get_mut(entity) {
                     viewport.following = request.follow;
                     viewport.view_top = request.top_row;
                     viewport.win_hashes.clear();
                     viewport.last_win = None;
                 }
-                viewport_sync.sync(
-                    entity,
-                    emulator.0.get(),
-                    &mut selection,
-                    copy_mode,
-                    &updates.0,
-                );
+                let emu = emulator.0.get();
+                viewport_sync.sync(entity, emu, &mut selection, copy_mode, &updates.0);
                 Ok(())
             }
         };
@@ -383,14 +380,14 @@ fn snapshot(
         let result = processes
             .iter_mut()
             .find(|(id, _)| **id == request.process_id)
-            .map(|(_, mut emulator)| emulator.0.get().snapshot())
+            .map(|(_, mut emulator)| ProcessSnapshot::from(&*emulator.0.get()))
             .ok_or(ProcessRuntimeError::NotFound(request.process_id));
         let _ = request.reply.send(result);
     }
 }
 
 #[allow(clippy::type_complexity)]
-type SizedSelectionProcesses<'w, 's> = Query<
+type SelectionProcesses<'w, 's> = Query<
     'w,
     's,
     (
@@ -404,23 +401,9 @@ type SizedSelectionProcesses<'w, 's> = Query<
     ),
 >;
 
-#[allow(clippy::type_complexity)]
-type SelectionProcesses<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ProcessId,
-        &'static ProcessUpdates,
-        &'static mut ProcessEmulator,
-        &'static mut ProcessSelection,
-        &'static ProcessCopyMode,
-    ),
->;
-
 fn set_selection(
     mut requests: Single<&mut RuntimeInbox<runtime::SetSelectionRequest>>,
-    mut processes: SizedSelectionProcesses,
+    mut processes: SelectionProcesses,
     mut viewport_sync: ViewportSync,
 ) {
     while let Ok(request) = requests.0.try_recv() {
@@ -430,11 +413,8 @@ fn set_selection(
         {
             None => Err(ProcessRuntimeError::NotFound(request.process_id)),
             Some((entity, _, size, updates, mut emulator, mut selection, copy_mode)) => {
-                let bounds = SelectionBounds {
-                    cols: size.cols,
-                    rows: size.rows,
-                };
-                bounds.set(&mut selection, request.range);
+                let (cols, rows) = (size.cols, size.rows);
+                SelectionBounds { cols, rows }.set(&mut selection, request.range);
                 let emu = emulator.0.get();
                 viewport_sync.sync(entity, emu, &mut selection, copy_mode, &updates.0);
                 Ok(())
@@ -446,7 +426,7 @@ fn set_selection(
 
 fn extend_selection(
     mut requests: Single<&mut RuntimeInbox<runtime::ExtendSelectionRequest>>,
-    mut processes: SizedSelectionProcesses,
+    mut processes: SelectionProcesses,
     mut viewport_sync: ViewportSync,
 ) {
     while let Ok(request) = requests.0.try_recv() {
@@ -456,11 +436,8 @@ fn extend_selection(
         {
             None => Err(ProcessRuntimeError::NotFound(request.process_id)),
             Some((entity, _, size, updates, mut emulator, mut selection, copy_mode)) => {
-                let bounds = SelectionBounds {
-                    cols: size.cols,
-                    rows: size.rows,
-                };
-                bounds.extend_to(&mut selection, request.col, request.row);
+                let (cols, rows) = (size.cols, size.rows);
+                SelectionBounds { cols, rows }.extend_to(&mut selection, request.col, request.row);
                 let emu = emulator.0.get();
                 viewport_sync.sync(entity, emu, &mut selection, copy_mode, &updates.0);
                 Ok(())
@@ -481,9 +458,12 @@ fn select_word(
             .find(|(_, id, ..)| **id == request.process_id)
         {
             None => Err(ProcessRuntimeError::NotFound(request.process_id)),
-            Some((entity, _, updates, mut emulator, mut selection, copy_mode)) => {
+            Some((entity, _, _, updates, mut emulator, mut selection, copy_mode)) => {
                 let emu = emulator.0.get();
-                if SelectionBounds::select_word_at(&mut selection, emu, request.col, request.row) {
+                if let Some(range) = CellSelection(request.col, request.row)
+                    .select_word(emu, SelectionBounds::is_word_char)
+                {
+                    selection.0 = Some(range);
                     viewport_sync.sync(entity, emu, &mut selection, copy_mode, &updates.0);
                 }
                 Ok(())
@@ -504,9 +484,10 @@ fn select_line(
             .find(|(_, id, ..)| **id == request.process_id)
         {
             None => Err(ProcessRuntimeError::NotFound(request.process_id)),
-            Some((entity, _, updates, mut emulator, mut selection, copy_mode)) => {
+            Some((entity, _, _, updates, mut emulator, mut selection, copy_mode)) => {
                 let emu = emulator.0.get();
-                if SelectionBounds::select_line_at(&mut selection, emu, request.row) {
+                if let Some(range) = CellSelection::select_line(request.row, emu) {
+                    selection.0 = Some(range);
                     viewport_sync.sync(entity, emu, &mut selection, copy_mode, &updates.0);
                 }
                 Ok(())

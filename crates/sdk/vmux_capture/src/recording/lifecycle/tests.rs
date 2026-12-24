@@ -9,7 +9,7 @@ use vmux_ecs::OperationState;
 
 use super::*;
 use crate::recording::ports::{
-    CaptureControl, CaptureHandle, Completion, Encoded, OpenCapture, OpenRequest, Opened,
+    CaptureHandle, Completion, Encoded, OpenCapture, OpenRequest, Opened, TestCaptureHandle,
     TestOpenBackend,
 };
 
@@ -40,19 +40,24 @@ struct HandleFixture {
     resumes: AtomicUsize,
 }
 
-impl CaptureControl for HandleFixture {
-    fn pause(&self) {
-        self.pauses.fetch_add(1, Ordering::SeqCst);
-    }
-
-    fn resume(&self) {
-        self.resumes.fetch_add(1, Ordering::SeqCst);
-    }
-
-    fn finish(&self) {
-        if !self.finished.swap(true, Ordering::SeqCst) {
-            self.finishes.fetch_add(1, Ordering::SeqCst);
-        }
+impl HandleFixture {
+    fn control(self: &Arc<Self>) -> TestCaptureHandle {
+        let pause = Arc::clone(self);
+        let resume = Arc::clone(self);
+        let finish = Arc::clone(self);
+        TestCaptureHandle::new(
+            move || {
+                pause.pauses.fetch_add(1, Ordering::SeqCst);
+            },
+            move || {
+                resume.resumes.fetch_add(1, Ordering::SeqCst);
+            },
+            move || {
+                if !finish.finished.swap(true, Ordering::SeqCst) {
+                    finish.finishes.fetch_add(1, Ordering::SeqCst);
+                }
+            },
+        )
     }
 }
 
@@ -117,10 +122,9 @@ impl Fixture {
             .take()
             .expect("an accepted native open");
         let handle = Arc::new(HandleFixture::default());
-        let control: Arc<dyn CaptureControl> = handle.clone();
         completion.opened(Opened {
             attempt: request.attempt,
-            handle: Some(CaptureHandle::from(control)),
+            handle: Some(CaptureHandle::from(handle.control())),
             result: Ok(Instant::now()),
         });
         self.native = Some((request, completion, handle));

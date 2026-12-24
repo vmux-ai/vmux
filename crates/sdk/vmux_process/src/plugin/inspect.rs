@@ -1,3 +1,8 @@
+use alacritty_terminal::{
+    grid::Dimensions,
+    index::{Column, Line},
+    term::cell::Flags as CellFlags,
+};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::ProcessId;
@@ -7,7 +12,7 @@ use super::{
     ProcessCommandStatus, ProcessExit, ProcessInput, ProcessRawOutput, ProcessRunCompletion,
     ProcessSize, ProcessStepSet, ProcessUpdates,
 };
-use crate::emulator::{ProcessEmulator, TerminalText};
+use crate::emulator::{ProcessEmulator, SignedSelection, TermRowRef};
 use crate::pty::ProcessPty;
 use crate::runtime::{self, ProcessRuntimeError, RuntimeInbox};
 use crate::selection::{CopyModeKeyApply, CopyModeState, ProcessCopyMode, ProcessSelection};
@@ -207,7 +212,27 @@ fn output(
         let result = processes
             .iter_mut()
             .find(|(id, _)| **id == request.process_id)
-            .map(|(_, mut emulator)| emulator.0.get().visible_text())
+            .map(|(_, mut emulator)| {
+                let term = &emulator.0.get().term;
+                let grid = term.grid();
+                let num_lines = grid.screen_lines();
+                let offset = grid.display_offset() as i32;
+                let mut rows = Vec::with_capacity(num_lines);
+                for row_idx in 0..num_lines {
+                    let line = TermRowRef {
+                        term,
+                        row_idx,
+                        offset,
+                    }
+                    .line(false);
+                    let mut text = String::new();
+                    for span in line.spans {
+                        text.push_str(&span.text);
+                    }
+                    rows.push(text);
+                }
+                rows.join("\n")
+            })
             .ok_or(ProcessRuntimeError::NotFound(request.process_id));
         let _ = request.reply.send(result);
     }
@@ -222,7 +247,7 @@ fn capture(
             .iter_mut()
             .find(|(id, _)| **id == request.process_id)
             .ok_or(ProcessRuntimeError::NotFound(request.process_id))
-            .and_then(|(_, mut emulator)| emulator.0.get().capture(request.options));
+            .and_then(|(_, mut emulator)| request.options.capture(emulator.0.get()));
         let _ = request.reply.send(result);
     }
 }
@@ -235,7 +260,29 @@ fn transcript(
         let result = processes
             .iter_mut()
             .find(|(id, _)| **id == request.process_id)
-            .map(|(_, mut emulator)| emulator.0.get().full_text())
+            .map(|(_, mut emulator)| {
+                let grid = emulator.0.get().term.grid();
+                let num_cols = grid.columns();
+                let top = grid.topmost_line().0;
+                let bottom = grid.bottommost_line().0;
+                let mut lines = Vec::new();
+                for line_idx in top..=bottom {
+                    let row = &grid[Line(line_idx)];
+                    let mut text = String::with_capacity(num_cols);
+                    for col in 0..num_cols {
+                        let cell = &row[Column(col)];
+                        if cell.flags.contains(CellFlags::WIDE_CHAR_SPACER) {
+                            continue;
+                        }
+                        text.push(cell.c);
+                    }
+                    lines.push(text.trim_end().to_string());
+                }
+                while lines.last().is_some_and(String::is_empty) {
+                    lines.pop();
+                }
+                lines.join("\n")
+            })
             .ok_or(ProcessRuntimeError::NotFound(request.process_id));
         let _ = request.reply.send(result);
     }
@@ -385,7 +432,7 @@ fn selection_text(
                     .or_else(|| {
                         selection
                             .0
-                            .and_then(|range| emu.extract_selection_text(range))
+                            .and_then(|range| SignedSelection::from(range).extract(emu))
                     })
                     .unwrap_or_default()
             })

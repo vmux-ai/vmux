@@ -10,8 +10,8 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use vmux_input::{PointerCapture, PointerSet};
 
 use super::super::window_interaction::{WindowFrame, WindowTitlebarGesture};
+use super::WindowInputInbox;
 use super::plugin::{WindowEffect, WindowGestureFinished, WindowInputPhase, WindowNativeDrag};
-use super::{WindowInputInbox, WindowInputInboxOps};
 
 pub(super) struct WindowInputEffectsPlugin;
 

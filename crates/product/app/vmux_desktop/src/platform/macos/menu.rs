@@ -23,15 +23,7 @@ pub(crate) struct EditMenuHandles {
     items: Vec<Retained<NSMenuItem>>,
 }
 
-pub(crate) trait EditMenuControl {
-    fn current_main_menu() -> Option<Retained<NSMenu>>;
-
-    fn collect(main_menu: &NSMenu) -> Vec<Retained<NSMenuItem>>;
-
-    fn items_enabled(intent: HostFocusIntent, binds_chords: bool) -> bool;
-}
-
-impl EditMenuControl for EditMenuHandles {
+impl EditMenuHandles {
     fn current_main_menu() -> Option<Retained<NSMenu>> {
         let mtm = MainThreadMarker::new()?;
         NSApplication::sharedApplication(mtm).mainMenu()
@@ -71,7 +63,7 @@ impl EditMenuControl for EditMenuHandles {
         items
     }
 
-    fn items_enabled(intent: HostFocusIntent, binds_chords: bool) -> bool {
+    pub(crate) fn items_enabled(intent: HostFocusIntent, binds_chords: bool) -> bool {
         match intent.kind {
             HostFocusTarget::WinitHost => false,
             HostFocusTarget::HostedPane => !binds_chords,

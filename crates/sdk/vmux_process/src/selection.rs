@@ -8,7 +8,7 @@ use scroll::CopyModeJumpOp;
 pub(crate) use scroll::CopyModeScrollOp;
 use search::CopyModeSearch;
 
-use crate::emulator::{TerminalEmulator, TerminalGrid, TerminalText};
+use crate::emulator::{SignedSelection, TerminalEmulator};
 use crate::pty::PtyInputWriter;
 use crate::viewport::ProcessViewport;
 
@@ -53,44 +53,6 @@ impl SelectionBounds {
             },
         };
         selection.0 = Some(range);
-    }
-
-    pub(crate) fn select_word_at(
-        selection: &mut ProcessSelection,
-        emulator: &TerminalEmulator,
-        col: u16,
-        row: u16,
-    ) -> bool {
-        let Some((start_col, end_col)) = emulator.word_bounds_at(col, row, Self::is_word_char)
-        else {
-            return false;
-        };
-        selection.0 = Some(TermSelectionRange {
-            start_col,
-            start_row: row,
-            end_col,
-            end_row: row,
-            is_block: false,
-        });
-        true
-    }
-
-    pub(crate) fn select_line_at(
-        selection: &mut ProcessSelection,
-        emulator: &TerminalEmulator,
-        row: u16,
-    ) -> bool {
-        let Some(end_col) = emulator.line_end_col(row) else {
-            return false;
-        };
-        selection.0 = Some(TermSelectionRange {
-            start_col: 0,
-            start_row: row,
-            end_col,
-            end_row: row,
-            is_block: false,
-        });
-        true
     }
 
     pub(crate) fn clear_on_changed_rows(
@@ -211,19 +173,24 @@ impl CopyModeState {
 
     pub(crate) fn selection_text(&self, emulator: &TerminalEmulator, cols: u16) -> Option<String> {
         let end = (self.cursor.0, i32::from(self.cursor.1));
-        match self.visual? {
-            CopyModeVisualMode::Character => {
-                emulator.extract_signed_selection_text(self.anchor, end, false)
-            }
-            CopyModeVisualMode::Line => emulator.extract_signed_selection_text(
-                (0, self.anchor.1.min(end.1)),
-                (cols.saturating_sub(1), self.anchor.1.max(end.1)),
-                false,
-            ),
-            CopyModeVisualMode::Block => {
-                emulator.extract_signed_selection_text(self.anchor, end, true)
-            }
-        }
+        let selection = match self.visual? {
+            CopyModeVisualMode::Character => SignedSelection {
+                start: self.anchor,
+                end,
+                is_block: false,
+            },
+            CopyModeVisualMode::Line => SignedSelection {
+                start: (0, self.anchor.1.min(end.1)),
+                end: (cols.saturating_sub(1), self.anchor.1.max(end.1)),
+                is_block: false,
+            },
+            CopyModeVisualMode::Block => SignedSelection {
+                start: self.anchor,
+                end,
+                is_block: true,
+            },
+        };
+        selection.extract(emulator)
     }
 
     fn toggle_block(&mut self) {
@@ -348,15 +315,9 @@ impl CopyModeCursorMove {
         pty_writer: &PtyInputWriter,
         viewport: &mut ProcessViewport,
     ) -> (u16, u16) {
-        let scroll = CopyModeScrollOp {
-            cols: self.cols,
-            rows: self.rows,
-        };
-        let jump = CopyModeJumpOp {
-            cols: self.cols,
-            rows: self.rows,
-        };
         let (cols, rows) = (self.cols, self.rows);
+        let scroll = CopyModeScrollOp { cols, rows };
+        let jump = CopyModeJumpOp { cols, rows };
         match key {
             CopyModeKey::Left => (cur_col.saturating_sub(1), cur_row),
             CopyModeKey::Right => ((cur_col + 1).min(cols.saturating_sub(1)), cur_row),
@@ -389,7 +350,7 @@ impl CopyModeCursorMove {
             ),
             CopyModeKey::LineStart => (0, cur_row),
             CopyModeKey::LineEnd => (cols.saturating_sub(1), cur_row),
-            CopyModeKey::LastNonBlank => (emulator.last_non_blank_col(cur_row), cur_row),
+            CopyModeKey::LastNonBlank => (jump.last_non_blank_col(emulator, cur_row), cur_row),
             CopyModeKey::FirstNonBlank => (emulator.first_non_blank_col(cur_row), cur_row),
             CopyModeKey::WordForward => {
                 WordMotion::new(emulator, cols, rows).forward(cur_col, cur_row, false)
