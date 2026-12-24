@@ -7,7 +7,7 @@ pub struct LegacyRegistrations(Vec<PathBuf>);
 
 impl LegacyRegistrations {
     pub fn current() -> std::io::Result<Self> {
-        let Some(home) = std::env::var_os("HOME") else {
+        let Some(home) = vmux_path::UserHome::current() else {
             return Ok(Self(Vec::new()));
         };
         Self::in_directory(&PathBuf::from(home).join("Library/LaunchAgents"))

@@ -139,7 +139,7 @@ impl From<DirectoryPicker<'_>> for PathBuf {
             .ok()
             .filter(|path| path.is_dir())
             .or_else(|| {
-                std::env::var_os("HOME")
+                vmux_path::UserHome::current()
                     .map(PathBuf::from)
                     .filter(|path| path.is_dir())
             })

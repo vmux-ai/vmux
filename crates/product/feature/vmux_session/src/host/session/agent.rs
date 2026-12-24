@@ -140,7 +140,7 @@ fn start(
             }
             let cwd = explicit_cwd
                 .or_else(|| {
-                    std::env::var_os("HOME")
+                    vmux_path::UserHome::current()
                         .map(PathBuf::from)
                         .filter(|p| p.is_absolute())
                 })

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::Duration;
 
-use super::EditorPlatform;
+use super::{EditorEnvConfig, EditorPlatform};
 use crate::host::edit::command::{EditCommand, Motion};
 use crate::host::keymap::{KeyInput, Mods};
 
@@ -14,6 +14,12 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 pub(crate) struct Host;
 
 impl EditorPlatform for Host {
+    fn read_env_config() -> EditorEnvConfig {
+        EditorEnvConfig {
+            pathext: std::env::var("PATHEXT").ok(),
+        }
+    }
+
     fn apply_nonblock(_options: &mut OpenOptions) {}
 
     fn same_file_entry(
@@ -37,9 +43,13 @@ impl EditorPlatform for Host {
             .ok()
     }
 
-    fn prepare_lsp_command(program: &str, args: &[String], path_env: &OsStr) -> Command {
-        let pathext_raw =
-            std::env::var("PATHEXT").unwrap_or_else(|_| ".EXE;.CMD;.BAT;.COM".to_string());
+    fn prepare_lsp_command(
+        program: &str,
+        args: &[String],
+        path_env: &OsStr,
+        env: &EditorEnvConfig,
+    ) -> Command {
+        let pathext_raw = env.pathext.as_deref().unwrap_or(".EXE;.CMD;.BAT;.COM");
         let mut extensions: Vec<String> = pathext_raw
             .split(';')
             .map(str::trim)

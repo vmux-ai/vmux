@@ -15,7 +15,7 @@ use vmux_feature::manifest::{FeatureManifest, FeaturePlugin};
 use vmux_mcp::protocol::McpRequest;
 use vmux_tool::{CliResponder, CliToolRequest, CliToolSet, ToolCommandFallback};
 
-use crate::platform::{CliPlatform, Platform};
+use crate::platform::{CliEnvConfig, CliPlatform, Platform};
 
 #[cfg(test)]
 mod tests;
@@ -24,6 +24,9 @@ pub(super) struct RoutePlugin;
 
 impl Plugin for RoutePlugin {
     fn build(&self, app: &mut App) {
+        if !app.world().contains_resource::<CliEnvConfig>() {
+            app.insert_resource(Platform::read_env_config());
+        }
         app.configure_sets(
             Update,
             (
@@ -331,6 +334,7 @@ fn forward(
 fn configure_request(
     mut requests: Query<(Entity, &mut CliToolRequest), Added<CliToolRequest>>,
     invocations: Query<&CliInvocation>,
+    env_config: Res<CliEnvConfig>,
     mut router: DeclarativeRouter,
 ) {
     for (request_entity, mut request) in &mut requests {
@@ -387,7 +391,7 @@ fn configure_request(
                     run_block_timeout: Duration::from_secs(secs),
                     profile: request.profile.clone(),
                 },
-                HostShell(Platform::env_var("SHELL").unwrap_or_default()),
+                HostShell(env_config.shell.clone().unwrap_or_default()),
             ));
         }
         if route.command_fallback {

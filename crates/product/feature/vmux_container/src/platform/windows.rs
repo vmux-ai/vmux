@@ -6,10 +6,10 @@ use std::process::{Command, Stdio};
 
 use bevy_app::App;
 
-use super::ContainerPlatform;
 use super::runtime_discovery::{
     DiscoveredRuntime, RuntimeTransport, Win32PipePath, WindowsRuntimeCandidates, WindowsRuntimeEnv,
 };
+use super::{ContainerEnvConfig, ContainerPlatform};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
@@ -82,11 +82,11 @@ impl ContainerPlatform for Host {
         let _ = app;
     }
 
-    fn discover_runtime() -> Option<DiscoveredRuntime> {
+    fn discover_runtime(env_config: &ContainerEnvConfig) -> Option<DiscoveredRuntime> {
         let env = WindowsRuntimeEnv {
-            docker_host: std::env::var("DOCKER_HOST").ok(),
-            user_profile: std::env::var("USERPROFILE").ok(),
-            local_app_data: std::env::var("LOCALAPPDATA").ok(),
+            docker_host: env_config.docker_host.clone(),
+            user_profile: env_config.user_profile.clone(),
+            local_app_data: env_config.local_app_data.clone(),
         };
         for candidate in WindowsRuntimeCandidates::from(&env).0 {
             let reachable = match candidate.transport {

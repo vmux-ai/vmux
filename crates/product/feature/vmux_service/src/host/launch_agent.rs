@@ -34,7 +34,7 @@ impl LaunchAgent {
     }
 
     pub fn plist_path(&self) -> std::io::Result<PathBuf> {
-        let home = std::env::var_os("HOME").ok_or_else(|| {
+        let home = vmux_path::UserHome::current().ok_or_else(|| {
             std::io::Error::new(
                 std::io::ErrorKind::NotFound,
                 "HOME environment variable is not set",

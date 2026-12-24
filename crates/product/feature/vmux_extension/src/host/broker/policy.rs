@@ -2,10 +2,10 @@ use crate::protocol::{ApiRequest, ExtensionApiError};
 
 use super::super::bridge::BridgeAuthorization;
 use super::super::model::ExtensionModel;
+use super::CONFORMANCE_NAMESPACE;
 use super::caller::ValidatedCaller;
 use super::permissions::ApiPermissionCheck;
 use super::targets::TargetCollector;
-use super::{CONFORMANCE_NAMESPACE, ExtensionEnvironment};
 
 #[derive(Clone, Copy)]
 pub(super) struct AuthorizedRequest;
@@ -16,16 +16,18 @@ impl
         Option<&BridgeAuthorization>,
         &str,
         &ApiRequest,
+        bool,
     )> for AuthorizedRequest
 {
     type Error = ExtensionApiError;
 
     fn try_from(
-        (model, authorization, extension_id, request): (
+        (model, authorization, extension_id, request, conformance_enabled): (
             &ExtensionModel,
             Option<&BridgeAuthorization>,
             &str,
             &ApiRequest,
+            bool,
         ),
     ) -> Result<Self, Self::Error> {
         ValidatedCaller::try_from((model, extension_id, &request.caller_context))?;
@@ -42,7 +44,7 @@ impl
             )
         })?;
         if request.namespace == CONFORMANCE_NAMESPACE {
-            if ExtensionEnvironment::current().conformance && authorization.conformance {
+            if conformance_enabled && authorization.conformance {
                 return Ok(Self);
             }
             return Err(ExtensionApiError::new(

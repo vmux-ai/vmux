@@ -188,10 +188,11 @@ impl ServerCommand<'_> {
         diagnostics: LspDiagnosticsSender,
         inputs: ServerInputSender,
         wake: Option<std::task::Waker>,
+        env: &crate::platform::EditorEnvConfig,
     ) -> std::io::Result<ServerClient> {
         bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new);
         let path = PackageStore::at(ProfilePaths::current().lsp()).server_path_env();
-        let mut command = Host::prepare_lsp_command(&self.0.command, &self.0.args, &path);
+        let mut command = Host::prepare_lsp_command(&self.0.command, &self.0.args, &path, env);
         vmux_process::LoginShellEnvironment::apply_isolation(&mut command);
         let mut child = command
             .current_dir(root)
@@ -384,7 +385,8 @@ impl ServerClient {
         diagnostics: LspDiagnosticsSender,
         inputs: ServerInputSender,
     ) -> std::io::Result<Self> {
-        ServerCommand(spec).launch(root, diagnostics, inputs, None)
+        let env = Host::read_env_config();
+        ServerCommand(spec).launch(root, diagnostics, inputs, None, &env)
     }
 
     pub fn spawn_with_wake(
@@ -393,8 +395,9 @@ impl ServerClient {
         diagnostics: LspDiagnosticsSender,
         inputs: ServerInputSender,
         wake: Option<std::task::Waker>,
+        env: &crate::platform::EditorEnvConfig,
     ) -> std::io::Result<Self> {
-        ServerCommand(spec).launch(root, diagnostics, inputs, wake)
+        ServerCommand(spec).launch(root, diagnostics, inputs, wake, env)
     }
 
     pub fn provides(&self, method: &str) -> bool {

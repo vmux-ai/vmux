@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use bevy_app::App;
+use bevy_ecs::prelude::Resource;
 use vmux_path::{AtomicFile, BoundedFile};
 use vmux_profile::storage::STORAGE_CATALOG;
 use vmux_vm::{Container as DockerContainer, Settings, SettingsPaths};
@@ -35,6 +36,15 @@ struct SavedInventory {
     containers: Vec<DockerContainer>,
 }
 
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct ContainerEnvConfig {
+    pub docker_host: Option<String>,
+    pub xdg_runtime_dir: Option<String>,
+    pub home_dir: Option<PathBuf>,
+    pub user_profile: Option<String>,
+    pub local_app_data: Option<String>,
+}
+
 pub(crate) trait ContainerPlatform {
     const MAX_LOG_TAIL_BYTES: u64 = 65536;
     const MAX_CACHE_BYTES: u64 = 8 * 1024 * 1024;
@@ -47,7 +57,7 @@ pub(crate) trait ContainerPlatform {
 
     fn register_explorer_ui(app: &mut App);
 
-    fn discover_runtime() -> Option<DiscoveredRuntime>;
+    fn discover_runtime(env: &ContainerEnvConfig) -> Option<DiscoveredRuntime>;
 
     fn configure_runtime_command(command: &mut Command);
 

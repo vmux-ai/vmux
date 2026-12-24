@@ -469,6 +469,7 @@ fn broker_enforces_api_and_host_permissions() {
             server.authorizations.get(EXTENSION_ID),
             EXTENSION_ID,
             &request("storage.local", "get", serde_json::json!({})),
+            false,
         ))
         .is_ok()
     );
@@ -478,6 +479,7 @@ fn broker_enforces_api_and_host_permissions() {
             server.authorizations.get(EXTENSION_ID),
             EXTENSION_ID,
             &request("history", "search", serde_json::json!({})),
+            false,
         ))
         .err()
         .unwrap()
@@ -494,6 +496,7 @@ fn broker_enforces_api_and_host_permissions() {
                 "executeScript",
                 serde_json::json!({ "url": "https://login.example.com/form" })
             ),
+            false,
         ))
         .is_ok()
     );
@@ -507,6 +510,7 @@ fn broker_enforces_api_and_host_permissions() {
                 "executeScript",
                 serde_json::json!({ "url": "https://example.org/form" })
             ),
+            false,
         ))
         .err()
         .unwrap()
@@ -523,6 +527,7 @@ fn broker_enforces_api_and_host_permissions() {
                 "executeScript",
                 serde_json::json!({ "target": { "tabId": 42 } })
             ),
+            false,
         ))
         .err()
         .unwrap()
@@ -544,6 +549,7 @@ fn broker_enforces_api_and_host_permissions() {
             server.authorizations.get(EXTENSION_ID),
             EXTENSION_ID,
             &invalid_caller,
+            false,
         ))
         .err()
         .unwrap()

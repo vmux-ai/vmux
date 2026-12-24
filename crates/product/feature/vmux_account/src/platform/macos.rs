@@ -62,12 +62,21 @@ pub(crate) struct FeatureFlagsPlatformPlugin;
 #[cfg(feature = "feature-flags")]
 impl Plugin for FeatureFlagsPlatformPlugin {
     fn build(&self, app: &mut App) {
+        if !app
+            .world()
+            .contains_resource::<crate::flags::ReleaseFlagsEnvConfig>()
+        {
+            app.insert_resource(crate::flags::ReleaseFlagsEnvConfig::from(
+                crate::flags::ProcessReleaseFlagsEnv,
+            ));
+        }
         app.add_systems(Startup, configure_endpoints.after(crate::flags::Configured));
     }
 }
 
 #[cfg(feature = "feature-flags")]
 fn configure_endpoints(
+    env_config: Res<crate::flags::ReleaseFlagsEnvConfig>,
     mut commands: Commands,
     providers: Query<(Entity, &Name, Option<&Endpoint>), With<Provider>>,
 ) {
@@ -94,13 +103,15 @@ fn configure_endpoints(
     if !matches!(vmux_profile::BUILD_PROFILE, "dev" | "local") {
         return;
     }
-    let Ok(url) = std::env::var("VMUX_FEATURE_ADMIN_ENDPOINT") else {
+    let Some(url) = env_config.feature_admin_endpoint.as_deref() else {
         return;
     };
-    let credential = std::env::var("VMUX_FEATURE_ADMIN_TOKEN").ok();
-    let environment =
-        std::env::var("VMUX_FEATURE_ADMIN_ENVIRONMENT").unwrap_or_else(|_| "development".into());
-    let endpoint = match vmux_feature::registration::Endpoint::new(&url, &environment, credential)
+    let credential = env_config.feature_admin_token.clone();
+    let environment = env_config
+        .feature_admin_environment
+        .clone()
+        .unwrap_or_else(|| "development".into());
+    let endpoint = match vmux_feature::registration::Endpoint::new(url, &environment, credential)
         .and_then(vmux_feature::registration::Endpoint::loopback)
     {
         Ok(endpoint) if environment != "production" => endpoint,

@@ -55,11 +55,33 @@ impl Source {
 
     pub(crate) fn path(path: &str) -> PathBuf {
         if let Some(relative) = path.strip_prefix("~/")
-            && let Some(home) = std::env::var_os("HOME")
+            && let Some(home) = vmux_path::UserHome::current()
         {
             return PathBuf::from(home).join(relative);
         }
         PathBuf::from(path)
+    }
+
+    fn open_at(port: u16, path: &Path) -> io::Result<Self> {
+        let (file, size) = Host::open_regular_read(path)?;
+        let mime = vmux_api::media::MediaKind::mime(&path.to_string_lossy())
+            .filter(|mime| mime.starts_with("video/"))
+            .ok_or_else(|| io::Error::other("unsupported video source"))?;
+        let mime = if path
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("mov"))
+        {
+            "video/quicktime"
+        } else {
+            mime
+        };
+        Ok(Self(Arc::new(RegisteredFile {
+            port,
+            token: uuid::Uuid::new_v4().to_string(),
+            file,
+            size,
+            mime,
+        })))
     }
 }
 
@@ -126,25 +148,7 @@ impl TryFrom<VideoServerStart> for (VideoServerHandle, TokioTaskHandle) {
 
 impl VideoServerHandle {
     pub(crate) fn open(&self, path: &Path) -> io::Result<Source> {
-        let (file, size) = Host::open_regular_read(path)?;
-        let mime = vmux_api::media::MediaKind::mime(&path.to_string_lossy())
-            .filter(|mime| mime.starts_with("video/"))
-            .ok_or_else(|| io::Error::other("unsupported video source"))?;
-        let mime = if path
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("mov"))
-        {
-            "video/quicktime"
-        } else {
-            mime
-        };
-        let source = Source(Arc::new(RegisteredFile {
-            port: self.port,
-            token: uuid::Uuid::new_v4().to_string(),
-            file,
-            size,
-            mime,
-        }));
+        let source = Source::open_at(self.port, path)?;
         let mut files = self.files.lock().unwrap_or_else(|error| error.into_inner());
         files.retain(|_, file| file.strong_count() != 0);
         files.insert(source.0.token.clone(), Arc::downgrade(&source.0));

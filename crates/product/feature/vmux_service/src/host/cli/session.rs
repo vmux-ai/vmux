@@ -13,10 +13,31 @@ use super::attach::AttachSession;
 use super::daemon_client::{DaemonProcessMatcher, DaemonSessionClient, SessionListFormatter};
 use crate::platform::{Host, ServicePlatform};
 
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct ServiceCliEnvConfig {
+    pub shell: Option<String>,
+}
+
+struct ProcessServiceCliEnv;
+
+impl From<ProcessServiceCliEnv> for ServiceCliEnvConfig {
+    fn from(_: ProcessServiceCliEnv) -> Self {
+        Self {
+            shell: std::env::var("SHELL")
+                .ok()
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty()),
+        }
+    }
+}
+
 pub(super) struct SessionCliPlugin;
 
 impl Plugin for SessionCliPlugin {
     fn build(&self, app: &mut App) {
+        if !app.world().contains_resource::<ServiceCliEnvConfig>() {
+            app.insert_resource(ServiceCliEnvConfig::from(ProcessServiceCliEnv));
+        }
         app.add_systems(PreStartup, spawn_runtime).add_systems(
             Update,
             (list, create, attach, kill, check_exists, poll_tasks),
@@ -135,6 +156,7 @@ fn list(
 
 fn create(
     invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
+    env_config: Res<ServiceCliEnvConfig>,
     mut spawner: SessionCliSpawner,
 ) {
     for (entity, invocation) in &invocations {
@@ -162,10 +184,9 @@ fn create(
         let (program, args) = match command_args.split_first() {
             Some((first, rest)) => (first.clone(), rest.to_vec()),
             None => (
-                std::env::var("SHELL")
-                    .ok()
-                    .map(|v| v.trim().to_string())
-                    .filter(|v| !v.is_empty())
+                env_config
+                    .shell
+                    .clone()
                     .unwrap_or_else(|| "/bin/sh".to_string()),
                 Vec::new(),
             ),

@@ -20,16 +20,23 @@ impl PreparedPairing {
     }
 }
 
+struct RelayEnv(Option<String>);
+
+impl Default for RelayEnv {
+    fn default() -> Self {
+        Self(std::env::var("VMUX_REMOTE_RELAY_URL").ok())
+    }
+}
+
 impl Relay {
     pub fn from_env() -> Self {
-        Self::resolve(std::env::var("VMUX_REMOTE_RELAY_URL").ok().as_deref())
+        Self::resolve(RelayEnv::default().0.as_deref())
     }
 
     pub fn configured() -> Self {
-        let from_env = std::env::var("VMUX_REMOTE_RELAY_URL").ok();
         let path = RemotePaths::current().relay_url();
         let persisted = RemoteFs::read_to_string(&path).ok();
-        let relay = Self::configured_from(from_env.as_deref(), persisted.as_deref());
+        let relay = Self::configured_from(RelayEnv::default().0.as_deref(), persisted.as_deref());
 
         if let Some(recorded) = &persisted
             && !recorded.trim().is_empty()

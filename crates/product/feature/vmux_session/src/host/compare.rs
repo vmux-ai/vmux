@@ -76,7 +76,7 @@ impl ComparePlan {
                 }
                 path
             }
-            None => std::env::var_os("HOME")
+            None => vmux_path::UserHome::current()
                 .map(PathBuf::from)
                 .filter(|path| path.is_absolute())
                 .or_else(|| {

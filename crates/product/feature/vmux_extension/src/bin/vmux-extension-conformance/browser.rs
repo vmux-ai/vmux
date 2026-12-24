@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -8,6 +9,43 @@ use vmux_path::SecurePath;
 
 use super::CHROMIUM_MAJOR;
 use super::fixture;
+
+const FORWARDED_ENV_VARS: &[&str] = &[
+    "PATH",
+    "LANG",
+    "LC_ALL",
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+    "XDG_RUNTIME_DIR",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "XAUTHORITY",
+    "LD_LIBRARY_PATH",
+    "DYLD_LIBRARY_PATH",
+];
+
+#[derive(Default)]
+struct ConformanceProcessEnv {
+    forwarded: Vec<(OsString, OsString)>,
+    build_profile: Option<String>,
+}
+
+struct ProcessConformanceEnv;
+
+impl From<ProcessConformanceEnv> for ConformanceProcessEnv {
+    fn from(_: ProcessConformanceEnv) -> Self {
+        let mut env = Self::default();
+        for (key, value) in std::env::vars_os() {
+            if key == "VMUX_CONFORMANCE_BUILD_PROFILE" {
+                if let Ok(raw) = value.into_string() {
+                    env.build_profile = Some(raw);
+                }
+            } else if FORWARDED_ENV_VARS.iter().any(|name| key == *name) {
+                env.forwarded.push((key, value));
+            }
+        }
+        env
+    }
+}
 
 pub(super) fn build_browser_command(
     target: &str,
@@ -30,21 +68,8 @@ pub(super) fn build_browser_command(
         .env("TMPDIR", &child_tmp)
         .env("USER", "vmux-conformance")
         .env("LOGNAME", "vmux-conformance");
-    for name in [
-        "PATH",
-        "LANG",
-        "LC_ALL",
-        "DISPLAY",
-        "WAYLAND_DISPLAY",
-        "XDG_RUNTIME_DIR",
-        "DBUS_SESSION_BUS_ADDRESS",
-        "XAUTHORITY",
-        "LD_LIBRARY_PATH",
-        "DYLD_LIBRARY_PATH",
-    ] {
-        if let Some(value) = std::env::var_os(name) {
-            command.env(name, value);
-        }
+    for (name, value) in ConformanceProcessEnv::from(ProcessConformanceEnv).forwarded {
+        command.env(name, value);
     }
     let mut vmux_home = None;
     if target == "chrome" {
@@ -112,7 +137,9 @@ fn vmux_data_suffix() -> Result<PathBuf, String> {
 }
 
 fn vmux_build_profile() -> Result<String, String> {
-    let profile = std::env::var("VMUX_CONFORMANCE_BUILD_PROFILE").unwrap_or_else(|_| "dev".into());
+    let profile = ConformanceProcessEnv::from(ProcessConformanceEnv)
+        .build_profile
+        .unwrap_or_else(|| "dev".into());
     if profile.is_empty()
         || !profile
             .chars()

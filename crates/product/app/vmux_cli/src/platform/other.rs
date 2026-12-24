@@ -3,6 +3,8 @@ use std::fs::OpenOptions;
 #[cfg(feature = "runtime")]
 use std::io;
 
+#[cfg(feature = "runtime")]
+use super::CliEnvConfig;
 use super::CliPlatform;
 #[cfg(all(unix, feature = "runtime"))]
 use super::unix::UnixPlatform;
@@ -31,7 +33,7 @@ impl CliPlatform for Platform {
     }
 
     #[cfg(feature = "runtime")]
-    fn open_app() -> io::Result<()> {
+    fn open_app(_env: &CliEnvConfig) -> io::Result<()> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "launching the Vmux app is not supported on this platform yet",

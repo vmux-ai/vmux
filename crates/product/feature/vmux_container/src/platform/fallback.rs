@@ -5,8 +5,8 @@ use std::process::Command;
 
 use bevy_app::App;
 
-use super::ContainerPlatform;
 use super::runtime_discovery::DiscoveredRuntime;
+use super::{ContainerEnvConfig, ContainerPlatform};
 
 pub(crate) struct Host;
 
@@ -26,7 +26,7 @@ impl ContainerPlatform for Host {
 
     fn register_explorer_ui(_app: &mut App) {}
 
-    fn discover_runtime() -> Option<DiscoveredRuntime> {
+    fn discover_runtime(_env: &ContainerEnvConfig) -> Option<DiscoveredRuntime> {
         None
     }
 

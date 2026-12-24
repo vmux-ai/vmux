@@ -197,7 +197,7 @@ fn query(
 fn pick_files(trigger: On<vmux_ecs::UiEvent<ChatPickFiles>>, mut commands: Commands) {
     let webview = trigger.event().page;
     let mut request = FilePickRequest::default().multiple(true);
-    if let Some(home) = std::env::var_os("HOME") {
+    if let Some(home) = vmux_path::UserHome::current() {
         request = request.in_directory(PathBuf::from(home));
     }
     commands.spawn((
