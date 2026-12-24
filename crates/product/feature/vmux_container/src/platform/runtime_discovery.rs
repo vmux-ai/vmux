@@ -294,18 +294,18 @@ impl From<&LinuxRuntimeEnv> for LinuxRuntimeCandidates {
     }
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct MacosRuntimeEnv {
     pub(crate) docker_host: Option<String>,
     pub(crate) home: Option<String>,
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct MacosRuntimeCandidates(pub(crate) Vec<DiscoveredRuntime>);
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(target_os = "macos")]
 impl From<&MacosRuntimeEnv> for MacosRuntimeCandidates {
     fn from(env: &MacosRuntimeEnv) -> Self {
         let mut candidates = Vec::new();
