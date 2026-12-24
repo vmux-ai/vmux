@@ -1,8 +1,6 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use vmux_job::Job;
-
 use super::Native;
 use super::dependencies::TailwindInstaller;
 use crate::Result;
@@ -18,9 +16,8 @@ impl NativeTailwind {
         let path_env = self.0.env_get("PATH")?;
         for directory in std::env::split_paths(&path_env) {
             let candidate = directory.join(program);
-            if ReadMetadata(candidate.clone())
-                .run()
-                .is_ok_and(|metadata| metadata.is_file() && Host::is_executable(&metadata))
+            if ReadMetadata::try_from(candidate.clone())
+                .is_ok_and(|metadata| metadata.0.is_file() && Host::is_executable(&metadata.0))
             {
                 return Some(candidate);
             }
@@ -73,7 +70,7 @@ impl NativeTailwind {
             return Ok(Some(binary));
         }
         if let Some(parent) = plan.target.output.parent() {
-            CreateDirAll(parent.to_path_buf()).run()?;
+            CreateDirAll::try_from(parent.to_path_buf())?;
         }
         let mut command = self.0.command(&binary);
         command.current_dir(&plan.target.root).args(plan.args());

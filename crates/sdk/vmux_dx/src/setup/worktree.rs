@@ -2,8 +2,6 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use vmux_job::Job;
-use vmux_job::blocking::Lane;
 use vmux_path::GitCheckoutRoot;
 
 use crate::Result;
@@ -18,19 +16,19 @@ impl WorktreeInspector<'_> {
     pub(crate) fn inspect_context(&self) -> (bool, Option<String>, String, String) {
         let primary = GitCheckoutRoot::primary_for_checkout(self.root);
         let is_linked = self.root.join(".git").is_file() || primary != self.root;
-        let current_branch = GitStdoutJob {
-            root: self.root.to_path_buf(),
-            env: self.env.clone(),
-            args: &["symbolic-ref", "--quiet", "--short", "HEAD"],
-        }
-        .run()
+        let current_branch = GitStdout::from((
+            self.root,
+            self.env,
+            ["symbolic-ref", "--quiet", "--short", "HEAD"].as_slice(),
+        ))
+        .0
         .filter(|value| !value.is_empty());
-        let (owner, repo) = GitStdoutJob {
-            root: self.root.to_path_buf(),
-            env: self.env.clone(),
-            args: &["remote", "get-url", "origin"],
-        }
-        .run()
+        let (owner, repo) = GitStdout::from((
+            self.root,
+            self.env,
+            ["remote", "get-url", "origin"].as_slice(),
+        ))
+        .0
         .and_then(|url| RemoteSlug::try_from(url.as_str()).ok())
         .map(|slug| (slug.owner, slug.repo))
         .unwrap_or_else(|| {
@@ -47,75 +45,48 @@ impl WorktreeInspector<'_> {
     }
 
     pub(crate) fn list_worktrees(&self) -> Vec<(Option<String>, PathBuf)> {
-        ListWorktreesJob {
-            root: self.root.to_path_buf(),
-            env: self.env.clone(),
-        }
-        .run()
+        ListedWorktrees::from((self.root, self.env)).0
     }
 
     pub(crate) fn create(&self, destination: &Path, branch: &str) -> Result<PathBuf> {
-        CreateWorktreeJob {
-            root: self.root.to_path_buf(),
-            env: self.env.clone(),
-            destination: destination.to_path_buf(),
-            branch: branch.to_owned(),
-        }
-        .run()
+        Ok(CreatedWorktree::try_from((self.root, self.env, destination, branch))?.0)
     }
 }
 
-#[derive(Clone)]
-struct GitStdoutJob {
-    root: PathBuf,
-    env: Environment,
-    args: &'static [&'static str],
-}
+struct GitStdout(Option<String>);
 
-impl Job for GitStdoutJob {
-    type Output = Option<String>;
-
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run(self) -> Self::Output {
-        let mut command = self.env.command("git", &self.root);
-        command.args(self.args);
-        let output = command.output().ok()?;
-        if !output.status.success() {
-            return None;
-        }
-        String::from_utf8(output.stdout)
-            .ok()
-            .map(|text| text.trim().to_owned())
-    }
-}
-
-#[derive(Clone)]
-struct ListWorktreesJob {
-    root: PathBuf,
-    env: Environment,
-}
-
-impl Job for ListWorktreesJob {
-    type Output = Vec<(Option<String>, PathBuf)>;
-
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run(self) -> Self::Output {
-        let mut command = self.env.command("git", &self.root);
-        command.args(["worktree", "list", "--porcelain", "-z"]);
+impl From<(&Path, &Environment, &[&str])> for GitStdout {
+    fn from((root, env, args): (&Path, &Environment, &[&str])) -> Self {
+        let mut command = env.command("git", root);
+        command.args(args);
         let Ok(output) = command.output() else {
-            return Vec::new();
+            return Self(None);
         };
         if !output.status.success() {
-            return Vec::new();
+            return Self(None);
+        }
+        Self(
+            String::from_utf8(output.stdout)
+                .ok()
+                .map(|text| text.trim().to_owned()),
+        )
+    }
+}
+
+struct ListedWorktrees(Vec<(Option<String>, PathBuf)>);
+
+impl From<(&Path, &Environment)> for ListedWorktrees {
+    fn from((root, env): (&Path, &Environment)) -> Self {
+        let mut command = env.command("git", root);
+        command.args(["worktree", "list", "--porcelain", "-z"]);
+        let Ok(output) = command.output() else {
+            return Self(Vec::new());
+        };
+        if !output.status.success() {
+            return Self(Vec::new());
         }
         let Ok(text) = std::str::from_utf8(&output.stdout) else {
-            return Vec::new();
+            return Self(Vec::new());
         };
         let mut items = Vec::new();
         let mut path = None::<PathBuf>;
@@ -131,37 +102,28 @@ impl Job for ListWorktreesJob {
                 items.push((branch.take(), wt_path));
             }
         }
-        items
+        Self(items)
     }
 }
 
-#[derive(Clone)]
-struct CreateWorktreeJob {
-    root: PathBuf,
-    env: Environment,
-    destination: PathBuf,
-    branch: String,
-}
+struct CreatedWorktree(PathBuf);
 
-impl Job for CreateWorktreeJob {
-    type Output = Result<PathBuf>;
+impl TryFrom<(&Path, &Environment, &Path, &str)> for CreatedWorktree {
+    type Error = Box<dyn std::error::Error + Send + Sync>;
 
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run(self) -> Self::Output {
-        let parent = self
-            .destination
+    fn try_from(
+        (root, env, destination, branch): (&Path, &Environment, &Path, &str),
+    ) -> Result<Self> {
+        let parent = destination
             .parent()
             .ok_or("Worktree destination has no parent directory")?;
         fs::create_dir_all(parent)?;
-        let local_ref = format!("refs/heads/{}", self.branch);
-        let mut command = self.env.command("git", &self.root);
-        command.args(["worktree", "add"]).arg(&self.destination);
-        let mut check_local = self.env.command("git", &self.root);
+        let local_ref = format!("refs/heads/{branch}");
+        let mut command = env.command("git", root);
+        command.args(["worktree", "add"]).arg(destination);
+        let mut check_local = env.command("git", root);
         check_local.args(["show-ref", "--verify", "--quiet", &local_ref]);
-        let mut check_origin = self.env.command("git", &self.root);
+        let mut check_origin = env.command("git", root);
         check_origin.args([
             "show-ref",
             "--verify",
@@ -172,21 +134,21 @@ impl Job for CreateWorktreeJob {
             .output()
             .is_ok_and(|output| output.status.success())
         {
-            command.arg(&self.branch);
+            command.arg(branch);
         } else if check_origin
             .output()
             .is_ok_and(|output| output.status.success())
         {
-            command.args(["-b", &self.branch, "origin/main"]);
+            command.args(["-b", branch, "origin/main"]);
         } else {
-            command.args(["-b", &self.branch]);
+            command.args(["-b", branch]);
         }
         let output = command.output()?;
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
             return Err(format!("Failed to create worktree: {}", stderr.trim()).into());
         }
-        Ok(self.destination.canonicalize()?)
+        Ok(Self(destination.canonicalize()?))
     }
 }
 

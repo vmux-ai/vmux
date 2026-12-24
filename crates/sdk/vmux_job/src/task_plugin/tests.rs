@@ -614,3 +614,48 @@ fn blocking_task_plugin_requires_jobs_plugin_in_finish() {
     app.add_plugins(BlockingTaskPlugin::<Computed>::default());
     app.finish();
 }
+
+#[test]
+fn active_job_captures_tracks_in_flight_blocking_tasks() {
+    let mut app = test_app();
+    let (started_tx, started_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::sync_channel(1);
+    let release_rx = Arc::new(Mutex::new(release_rx));
+    let op = app
+        .world_mut()
+        .spawn(OperationBundle::named("capture.check"))
+        .id();
+    let rx = Arc::clone(&release_rx);
+    app.world_mut()
+        .run_system_once(move |mut submit: BlockingSubmit| {
+            let started = started_tx.clone();
+            let rx = Arc::clone(&rx);
+            assert!(submit.spawn(op, Lane::Short, move || {
+                started.send(()).unwrap();
+                rx.lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(3))
+                    .unwrap();
+                Computed(9)
+            }));
+        })
+        .unwrap();
+    app.update();
+    started_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+    let active = app
+        .world_mut()
+        .run_system_once(move |captures: crate::ActiveJobCaptures| {
+            (captures.contains(op), captures.count(), captures.is_empty())
+        })
+        .unwrap();
+    assert_eq!(active, (true, 1, false));
+    release_tx.send(()).unwrap();
+    wait_until(&mut app, |world| world.get::<Computed>(op).is_some());
+    let after = app
+        .world_mut()
+        .run_system_once(move |captures: crate::ActiveJobCaptures| {
+            (captures.contains(op), captures.count(), captures.is_empty())
+        })
+        .unwrap();
+    assert_eq!(after, (false, 0, true));
+}

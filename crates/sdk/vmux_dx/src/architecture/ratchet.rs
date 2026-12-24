@@ -1,11 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
-use vmux_job::Job;
-use vmux_job::blocking::Lane;
 use vmux_path::BoundedFile;
 
 use crate::fs_jobs::ReadSymlinkMetadata;
@@ -400,9 +398,8 @@ impl BaselineLoader<'_> {
     ) -> (Option<T>, Option<T>, Vec<RatchetViolation>) {
         let mut violations = Vec::new();
         let full_path = self.root.join(rel_path);
-        let head = if ReadSymlinkMetadata(full_path.clone())
-            .run()
-            .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
+        let head = if ReadSymlinkMetadata::try_from(full_path.clone())
+            .is_ok_and(|metadata| metadata.0.is_file() && !metadata.0.file_type().is_symlink())
         {
             match BoundedFile::read_regular_to_string(&full_path, 16 * 1024 * 1024) {
                 Ok(content) => match T::from_str(&content) {
@@ -423,13 +420,9 @@ impl BaselineLoader<'_> {
         } else {
             None
         };
-        let base = ShowBaseFileJob {
-            root: self.root.to_path_buf(),
-            base_ref: self.base_ref.map(str::to_owned),
-            rel_path: rel_path.to_owned(),
-        }
-        .run()
-        .and_then(|content| T::from_str(&content).ok());
+        let base = BaseFileContent::from((self.root, self.base_ref, rel_path))
+            .0
+            .and_then(|content| T::from_str(&content).ok());
         (head, base, violations)
     }
 
@@ -443,22 +436,11 @@ impl BaselineLoader<'_> {
     }
 }
 
-#[derive(Clone)]
-struct ShowBaseFileJob {
-    root: PathBuf,
-    base_ref: Option<String>,
-    rel_path: String,
-}
+struct BaseFileContent(Option<String>);
 
-impl Job for ShowBaseFileJob {
-    type Output = Option<String>;
-
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run(self) -> Self::Output {
-        let candidates: Vec<&str> = match self.base_ref.as_deref() {
+impl From<(&Path, Option<&str>, &str)> for BaseFileContent {
+    fn from((root, base_ref, rel_path): (&Path, Option<&str>, &str)) -> Self {
+        let candidates: Vec<&str> = match base_ref {
             Some(reference) => vec![reference],
             None => vec!["origin/main", "main"],
         };
@@ -468,7 +450,7 @@ impl Job for ShowBaseFileJob {
             vmux_job::process::GitEnv::scrub(&mut command);
             let output = command
                 .args(["merge-base", candidate, "HEAD"])
-                .current_dir(&self.root)
+                .current_dir(root)
                 .stdin(Stdio::null())
                 .stderr(Stdio::null())
                 .output()
@@ -483,19 +465,25 @@ impl Job for ShowBaseFileJob {
                 }
             }
         }
-        let target_ref = resolved.or_else(|| candidates.first().map(|item| (*item).to_string()))?;
+        let Some(target_ref) =
+            resolved.or_else(|| candidates.first().map(|item| (*item).to_string()))
+        else {
+            return Self(None);
+        };
         let mut command = Command::new("git");
         vmux_job::process::GitEnv::scrub(&mut command);
-        let output = command
-            .args(["show", &format!("{target_ref}:{}", self.rel_path)])
-            .current_dir(&self.root)
+        let Ok(output) = command
+            .args(["show", &format!("{target_ref}:{rel_path}")])
+            .current_dir(root)
             .stdin(Stdio::null())
             .stderr(Stdio::null())
             .output()
-            .ok()?;
+        else {
+            return Self(None);
+        };
         if output.status.success() {
-            return String::from_utf8(output.stdout).ok();
+            return Self(String::from_utf8(output.stdout).ok());
         }
-        None
+        Self(None)
     }
 }

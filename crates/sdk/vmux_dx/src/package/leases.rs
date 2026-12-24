@@ -1,3 +1,7 @@
+use std::process::Output;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
 use super::CleanupPhase;
 use super::DecideStep;
 use super::GuardIo;
@@ -15,12 +19,11 @@ use super::state::PurposeKind;
 use super::state::Received;
 use super::state::RecoveryFailure;
 use super::state::Submitted;
-use crate::debug::jobs::Task;
-use crate::debug::jobs::{Flight, PendingFlight};
+use crate::debug::jobs::{Flight, Guard, PendingFlight};
 use crate::execution::Failure;
 use crate::package::jobs::CleanupCapture;
-use crate::package::jobs::Scoped;
 use crate::platform::{DxPlatform, Host};
+use crate::storage_runtime::jobs::Payload;
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
@@ -28,42 +31,50 @@ use vmux_ecs::JobWake;
 use vmux_ecs::Operation;
 use vmux_ecs::OperationState;
 use vmux_ecs::Order;
-use vmux_job::JobOwner;
-use vmux_job::JobOwnership;
-use vmux_job::JobRequest;
-use vmux_job::JobResult;
+use vmux_job::{BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, Lane};
 
 pub(super) struct LeasesPlugin;
 
 impl bevy_app::Plugin for LeasesPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            (
-                collect_guards,
-                cleanup_guards,
-                submit_guards,
-                retire_guards,
-                forget_witnesses,
-            )
-                .chain()
-                .in_set(DecideStep::Leases),
-        );
+        app.add_plugins(BlockingTaskPlugin::<CleanupOutcome>::default())
+            .add_systems(
+                Update,
+                (
+                    collect_guards,
+                    cleanup_guards,
+                    submit_guards,
+                    retire_guards,
+                    forget_witnesses,
+                )
+                    .chain()
+                    .in_set(DecideStep::Leases),
+            );
     }
 }
 
+#[derive(Component)]
+struct GuardParent(Entity);
+
+#[derive(Component)]
+struct CleanupOutcome {
+    result: Result<Output, Failure>,
+    _guard: Arc<Guard>,
+}
+
 fn collect_guards(results: GuardReplies, mut commands: Commands) {
-    for (entity, guard, parent, owner, result) in &results {
-        if parent.parent() != guard.0 || !owner.accepts(Some(parent)) {
+    for (entity, guard, parent, submitted_parent, outcome, failed) in &results {
+        if parent.parent() != guard.0 || submitted_parent.0 != parent.parent() {
             continue;
         };
-        let result = match &result.0 {
-            Ok(report) => report.result.clone(),
-            Err(error) => Err(Failure::message(error.clone())),
+        let result = match (outcome, failed) {
+            (Some(outcome), _) => outcome.result.clone(),
+            (None, Some(failed)) => Err(Failure::message(failed.error.to_string())),
+            (None, None) => continue,
         };
         let failure = match result {
-            Ok(output) if output.0.status.success() => None,
-            Ok(output) => Some(Failure::status(output.0.status)),
+            Ok(output) if output.status.success() => None,
+            Ok(output) => Some(Failure::status(output.status)),
             Err(error) => Some(error),
         };
         if let Some(error) = failure {
@@ -72,7 +83,7 @@ fn collect_guards(results: GuardReplies, mut commands: Commands) {
         commands
             .entity(entity)
             .insert(Received)
-            .remove::<JobResult<Task<Scoped<CleanupCapture>>>>();
+            .try_remove::<(CleanupOutcome, BlockingTaskFailed<CleanupOutcome>)>();
     }
 }
 
@@ -178,14 +189,30 @@ fn cleanup_guards(
     }
 }
 
+type PendingGuards<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static GuardIo,
+        &'static ChildOf,
+        &'static CleanupCapture,
+    ),
+    (
+        Without<Submitted>,
+        Without<BlockingTaskRunning<CleanupOutcome>>,
+    ),
+>;
+
 fn submit_guards(
-    queued: Query<(Entity, &GuardIo, &CleanupCapture), Without<Submitted>>,
+    queued: PendingGuards,
     guards: Query<&KeychainScope>,
     temporary: Query<&SigningDirectory>,
     wake: Res<JobWake>,
+    mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
-    for (entity, guard, job) in &queued {
+    for (entity, guard, parent, job) in &queued {
         let Ok(scope) = guards.get(guard.0) else {
             continue;
         };
@@ -195,12 +222,22 @@ fn submit_guards(
             .map(|directory| directory.0.clone())
             .into_iter()
             .collect();
-        let (task, flight) = Task::new(
-            Scoped(job.clone()),
+        let complete = Arc::new(AtomicBool::new(false));
+        let flight = Flight(complete.clone());
+        let task_guard = Arc::new(Guard::new(
             scope.lease.clone(),
             temporary,
+            complete,
             wake.0.clone(),
-        );
+            None,
+        ));
+        let job = job.clone();
+        if !submit.spawn_with_cancel(entity, Lane::Process, move |cancel| CleanupOutcome {
+            result: Payload::<Output>::try_from((job, cancel)).map(|value| value.0),
+            _guard: task_guard,
+        }) {
+            continue;
+        }
         commands.spawn((
             Witness {
                 owner: scope.owner,
@@ -212,11 +249,10 @@ fn submit_guards(
         ));
         commands.entity(entity).insert((
             Submitted,
-            JobRequest(task),
+            GuardParent(parent.parent()),
             flight,
             OperationState::Running,
         ));
-        wake.0.wake_by_ref();
     }
 }
 
@@ -319,8 +355,15 @@ type GuardReplies<'w, 's> = Query<
         Entity,
         &'static GuardIo,
         &'static ChildOf,
-        &'static JobOwner<Task<Scoped<CleanupCapture>>>,
-        &'static JobResult<Task<Scoped<CleanupCapture>>>,
+        &'static GuardParent,
+        Option<&'static CleanupOutcome>,
+        Option<&'static BlockingTaskFailed<CleanupOutcome>>,
     ),
-    Without<Received>,
+    (
+        Or<(
+            With<CleanupOutcome>,
+            With<BlockingTaskFailed<CleanupOutcome>>,
+        )>,
+        Without<Received>,
+    ),
 >;

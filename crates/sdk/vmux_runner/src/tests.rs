@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::channel::{AsyncChannelPlugin, MessageSender};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use vmux_ecs::{IoTask, IoTaskPlugin, OperationBundle, ShutdownPhase, ShutdownRequest};
-use vmux_job::{Job, JobPlugin, JobRequest, JobResult};
+use vmux_job::{BlockingSubmit, BlockingTaskPlugin, Lane};
 
 use super::*;
 
@@ -163,16 +163,8 @@ struct TickTag;
 #[derive(Component)]
 struct LoadedValue(u32);
 
-#[derive(Clone)]
-struct ComputeJob(u32);
-
-impl Job for ComputeJob {
-    type Output = u32;
-
-    fn run(self) -> Self::Output {
-        self.0 * 2
-    }
-}
+#[derive(Component)]
+struct ComputedValue(u32);
 
 #[derive(Resource, Default)]
 struct IntegrationState {
@@ -187,14 +179,13 @@ fn on_ping(
     mut reader: MessageReader<Ping>,
     mut state: ResMut<IntegrationState>,
     mut commands: Commands,
+    mut submit: BlockingSubmit,
 ) {
     for ping in reader.read() {
         state.ping = Some(ping.0);
         commands.spawn(IoTask::<LoadedValue>::spawn(async { Ok(LoadedValue(42)) }));
-        commands.spawn((
-            OperationBundle::named("runner-job"),
-            JobRequest(ComputeJob(21)),
-        ));
+        let entity = commands.spawn(OperationBundle::named("runner-job")).id();
+        assert!(submit.spawn(entity, Lane::Short, || ComputedValue(21 * 2)));
     }
 }
 
@@ -204,7 +195,7 @@ fn on_deadline(_: On<DeadlineReached<TickTag>>, mut state: ResMut<IntegrationSta
 
 fn collect_io_and_jobs(
     io: Query<&LoadedValue>,
-    jobs: Query<&JobResult<ComputeJob>>,
+    jobs: Query<&ComputedValue>,
     mut state: ResMut<IntegrationState>,
     mut shutdown: MessageWriter<ShutdownRequest>,
 ) {
@@ -213,9 +204,7 @@ fn collect_io_and_jobs(
         state.io_value = Some(value.0);
     }
     for result in &jobs {
-        if let Ok(value) = result.0 {
-            state.job_value = Some(value);
-        }
+        state.job_value = Some(result.0);
     }
     if state.ping == Some(7)
         && state.deadline_fired
@@ -240,7 +229,7 @@ fn automatic_wake_wiring_drives_channels_deadlines_io_tasks_and_jobs() {
         DeadlinePlugin::<TickTag>::default(),
         IoTaskPlugin::<(LoadedValue,)>::default(),
         vmux_job::JobsPlugin,
-        JobPlugin::<ComputeJob>::default(),
+        BlockingTaskPlugin::<ComputedValue>::default(),
     ))
     .insert_resource(IntegrationState {
         updates: Arc::clone(&updates),

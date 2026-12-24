@@ -3,8 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 
 use bevy_ecs::prelude::*;
-use vmux_job::blocking::Lane;
-use vmux_job::{CancelToken, Job};
+use vmux_job::CancelToken;
 
 use crate::Result;
 use crate::environment::Environment;
@@ -104,7 +103,7 @@ impl TryFrom<(&Path, Option<&OsStr>, Option<&OsStr>)> for ConfiguredTarget {
         };
         let path = std::path::absolute(path)?;
         let parent = path.parent().ok_or("Missing target parent")?;
-        CreateDirAll(parent.to_path_buf()).run()?;
+        CreateDirAll::try_from(parent.to_path_buf())?;
         let path = parent
             .canonicalize()?
             .join(path.file_name().ok_or("Missing target name")?);
@@ -127,24 +126,22 @@ pub struct Read {
     pub arguments: Vec<&'static str>,
 }
 
-impl Job for Read {
-    type Output = std::result::Result<Output, String>;
+pub(crate) struct ReadOutput(pub(crate) Output);
 
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        let mut command = Environment::current().command("git", &self.root);
-        command.args(self.arguments);
+impl TryFrom<(Read, CancelToken)> for ReadOutput {
+    type Error = String;
+
+    fn try_from((job, cancel): (Read, CancelToken)) -> std::result::Result<Self, String> {
+        let mut command = Environment::current().command("git", &job.root);
+        command.args(job.arguments);
         let output = Execution::new(command)
-            .with_cancel(cancel)
+            .with_cancel(&cancel)
             .output_any(None)
             .map_err(|error| error.to_string())?;
         if output.stdout.len() > 1024 * 1024 || output.stderr.len() > 1024 * 1024 {
             return Err("Git repository metadata exceeds 1 MiB".into());
         }
-        Ok(output)
-    }
-
-    fn lane(&self) -> Lane {
-        Lane::Process
+        Ok(Self(output))
     }
 }
 

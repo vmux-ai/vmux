@@ -1,7 +1,5 @@
 use std::path::{Path, PathBuf};
 
-use vmux_job::Job;
-
 use crate::Result;
 
 use super::{
@@ -24,16 +22,14 @@ impl<'a> ProjectConfigLoader<'a> {
     }
 
     pub fn has_manifest(dir: &Path) -> bool {
-        ReadSymlinkMetadata(dir.join("vmux.toml"))
-            .run()
-            .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
+        ReadSymlinkMetadata::try_from(dir.join("vmux.toml"))
+            .is_ok_and(|metadata| metadata.0.is_file() && !metadata.0.file_type().is_symlink())
     }
 
     pub fn is_workspace_manifest(dir: &Path) -> bool {
         let path = dir.join("vmux.toml");
-        if !ReadSymlinkMetadata(path.clone())
-            .run()
-            .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
+        if !ReadSymlinkMetadata::try_from(path.clone())
+            .is_ok_and(|metadata| metadata.0.is_file() && !metadata.0.file_type().is_symlink())
         {
             return false;
         }
@@ -55,9 +51,8 @@ impl<'a> ProjectConfigLoader<'a> {
 
     fn load_manifest(&self) -> Result<DxProjectConfig> {
         let vmux_toml = self.root.join("vmux.toml");
-        if ReadSymlinkMetadata(vmux_toml.clone())
-            .run()
-            .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
+        if ReadSymlinkMetadata::try_from(vmux_toml.clone())
+            .is_ok_and(|metadata| metadata.0.is_file() && !metadata.0.file_type().is_symlink())
         {
             let source = vmux_path::BoundedFile::read_following_symlinks_to_string(
                 &vmux_toml,
@@ -75,9 +70,8 @@ struct CargoFallback<'a>(&'a Path);
 impl CargoFallback<'_> {
     fn load(&self) -> Result<DxProjectConfig> {
         let cargo_toml = self.0.join("Cargo.toml");
-        if !ReadSymlinkMetadata(cargo_toml.clone())
-            .run()
-            .is_ok_and(|metadata| metadata.is_file() && !metadata.file_type().is_symlink())
+        if !ReadSymlinkMetadata::try_from(cargo_toml.clone())
+            .is_ok_and(|metadata| metadata.0.is_file() && !metadata.0.file_type().is_symlink())
         {
             return Err(format!(
                 "Missing vmux.toml or Cargo.toml in {}; create a vmux.toml manifest or run inside a Vmux Framework project",

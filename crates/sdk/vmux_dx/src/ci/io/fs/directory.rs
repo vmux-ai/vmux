@@ -1,46 +1,38 @@
 use std::io::Write;
 
 use bevy_ecs::prelude::Component;
-use vmux_job::Job;
+use vmux_job::CancelToken;
 
-use super::super::IoJob;
-use super::{Location, Written};
+use super::super::Payload;
+use super::Location;
 
-#[derive(Clone)]
+#[derive(Component, Clone)]
 pub(crate) struct RemoveDirectory(pub Location);
 
-impl IoJob for RemoveDirectory {
-    type Data = Written;
-}
+impl TryFrom<(RemoveDirectory, CancelToken)> for Payload<()> {
+    type Error = String;
 
-impl Job for RemoveDirectory {
-    type Output = Result<Written, String>;
-
-    fn run(self) -> Self::Output {
-        let path = self.0.resolve()?;
+    fn try_from((job, _cancel): (RemoveDirectory, CancelToken)) -> Result<Self, String> {
+        let path = job.0.resolve()?;
         match std::fs::remove_dir_all(path) {
-            Ok(()) => Ok(Written),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Written),
+            Ok(()) => Ok(Self(())),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self(())),
             Err(error) => Err(error.to_string()),
         }
     }
 }
 
-#[derive(Clone)]
+#[derive(Component, Clone)]
 pub(crate) struct DirectoryProbe(pub Location);
 
-impl IoJob for DirectoryProbe {
-    type Data = DirectoryFact;
-}
+impl TryFrom<(DirectoryProbe, CancelToken)> for Payload<Option<bool>> {
+    type Error = String;
 
-impl Job for DirectoryProbe {
-    type Output = Result<DirectoryFact, String>;
-
-    fn run(self) -> Self::Output {
-        let path = self.0.resolve()?;
+    fn try_from((job, _cancel): (DirectoryProbe, CancelToken)) -> Result<Self, String> {
+        let path = job.0.resolve()?;
         match path.symlink_metadata() {
-            Ok(metadata) => Ok(DirectoryFact(Some(metadata.is_dir()))),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(DirectoryFact(None)),
+            Ok(metadata) => Ok(Self(Some(metadata.is_dir()))),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self(None)),
             Err(error) => Err(error.to_string()),
         }
     }
@@ -49,20 +41,22 @@ impl Job for DirectoryProbe {
 #[derive(Component, Clone)]
 pub(crate) struct DirectoryFact(pub Option<bool>);
 
-#[derive(Clone)]
-pub(crate) struct Print(pub Vec<u8>);
-
-impl IoJob for Print {
-    type Data = Written;
+impl From<Option<bool>> for DirectoryFact {
+    fn from(value: Option<bool>) -> Self {
+        Self(value)
+    }
 }
 
-impl Job for Print {
-    type Output = Result<Written, String>;
+#[derive(Component, Clone)]
+pub(crate) struct Print(pub Vec<u8>);
 
-    fn run(self) -> Self::Output {
+impl TryFrom<(Print, CancelToken)> for Payload<()> {
+    type Error = String;
+
+    fn try_from((job, _cancel): (Print, CancelToken)) -> Result<Self, String> {
         std::io::stdout()
-            .write_all(&self.0)
+            .write_all(&job.0)
             .map_err(|error| error.to_string())?;
-        Ok(Written)
+        Ok(Self(()))
     }
 }

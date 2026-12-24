@@ -6,8 +6,6 @@ use std::sync::{
 };
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use vmux_job::Job;
-
 use crate::Result;
 use crate::fs_jobs::CreateDir;
 use crate::platform::{DxPlatform, Host};
@@ -36,7 +34,7 @@ impl Temporary {
         let time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
         let seq = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let path = parent.join(format!("{name}-{}-{time}-{seq}", std::process::id()));
-        CreateDir(path.clone()).run()?;
+        CreateDir::try_from(path.clone())?;
         Host::set_permissions_mode(&path, 0o700)?;
         Ok(Self {
             guard: TemporaryGuard {

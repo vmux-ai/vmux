@@ -83,7 +83,7 @@ fn reuse_start(mut requests: ReuseStartRequests<'_, '_>, mut io: Io) {
         io.request(
             entity,
             &mut sequence,
-            ProbeRead(ReadFile {
+            ProbeRead::from(ReadFile {
                 location: crate::ci::io::fs::Location::new(
                     &context.root,
                     ".vmux/cli-cache/manifest.json",
@@ -95,7 +95,7 @@ fn reuse_start(mut requests: ReuseStartRequests<'_, '_>, mut io: Io) {
         io.request(
             entity,
             &mut sequence,
-            ProbeRead(ReadFile {
+            ProbeRead::from(ReadFile {
                 location: crate::ci::io::fs::Location::new(&context.root, ".vmux/cli-cache/vmux"),
                 limit: 256 * 1024 * 1024,
             }),

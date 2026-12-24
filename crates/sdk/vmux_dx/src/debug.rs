@@ -11,12 +11,7 @@ use vmux_ecs::{Operation, Order};
 use vmux_job::JobSet;
 
 use crate::execution::Failure;
-use jobs::{
-    AcquireTarget, CaptureOutput, CleanupQueue, CloneExecutable, CopyFile, CreateDirectory,
-    CreateTemporary, HashFile, HashInput, InspectPath, IoJob, LinkPath, ProbeProcess,
-    ReadDirectory, ReadFile, RemoveDirectory, RemoveFile, RenamePath, RunProcess, SpawnProcess,
-    WriteFile,
-};
+use jobs::CleanupQueue;
 use requests::Inheritance;
 use state::{After, Optional};
 
@@ -59,29 +54,7 @@ impl bevy_app::Plugin for DebugPlugin {
                     crate::compiler_lint::CompilerLintPlugin,
                     publish::PublishPlugin,
                     readiness::ReadinessPlugin,
-                    io::IoPlugin::<CaptureOutput>::default(),
-                    io::IoPlugin::<ProbeProcess>::default(),
-                    io::IoPlugin::<HashInput>::default(),
-                    io::IoPlugin::<RemoveDirectory>::default(),
-                    io::IoPlugin::<CloneExecutable>::default(),
-                    io::IoPlugin::<crate::compiler_lint::jobs::Prepare>::default(),
-                    io::IoPlugin::<crate::compiler_lint::jobs::Read>::default(),
-                    io::IoPlugin::<SpawnProcess>::default(),
-                    io::IoPlugin::<RunProcess>::default(),
-                    io::IoPlugin::<ReadFile>::default(),
-                ),
-                (
-                    io::IoPlugin::<HashFile>::default(),
-                    io::IoPlugin::<InspectPath>::default(),
-                    io::IoPlugin::<ReadDirectory>::default(),
-                    io::IoPlugin::<CreateDirectory>::default(),
-                    io::IoPlugin::<CopyFile>::default(),
-                    io::IoPlugin::<RemoveFile>::default(),
-                    io::IoPlugin::<LinkPath>::default(),
-                    io::IoPlugin::<WriteFile>::default(),
-                    io::IoPlugin::<RenamePath>::default(),
-                    io::IoPlugin::<CreateTemporary>::default(),
-                    io::IoPlugin::<AcquireTarget>::default(),
+                    io::DebugIoPlugin,
                 ),
                 (
                     lifecycle::LifecyclePlugin,
@@ -229,7 +202,7 @@ pub(crate) struct IoWriter<'w, 's> {
 }
 
 impl IoWriter<'_, '_> {
-    pub fn request<J: IoJob, R: bevy_ecs::bundle::Bundle>(
+    pub fn request<J: Component, R: bevy_ecs::bundle::Bundle>(
         &mut self,
         sequence: &mut Sequence,
         owner: Entity,

@@ -8,7 +8,6 @@ use syn::{Data, DeriveInput, Ident, Path, PathArguments, Token, Type};
 pub(crate) struct PluginPaths {
     pub(crate) app: Path,
     pub(crate) ecs: Path,
-    pub(crate) job: Path,
 }
 
 impl PluginPaths {
@@ -16,7 +15,6 @@ impl PluginPaths {
         Self {
             app: syn::parse_quote!(::bevy_app),
             ecs: syn::parse_quote!(::vmux_ecs),
-            job: syn::parse_quote!(::vmux_job),
         }
     }
 
@@ -24,7 +22,6 @@ impl PluginPaths {
         Self {
             app: syn::parse_quote!(::vmux_sdk::bevy::app),
             ecs: syn::parse_quote!(::vmux_sdk::ecs),
-            job: syn::parse_quote!(::vmux_sdk::job),
         }
     }
 }
@@ -85,7 +82,6 @@ impl Declaration {
 impl PluginPaths {
     fn build_statements(&self, args: &Arguments) -> Vec<TokenStream> {
         let ecs_crate = &self.ecs;
-        let job_crate = &self.job;
         let mut statements = Vec::new();
         for required in &args.requires {
             if has_generic_args(required) {
@@ -101,11 +97,6 @@ impl PluginPaths {
                     }
                 });
             }
-        }
-        for job in &args.jobs {
-            statements.push(quote! {
-                app.add_plugins(#job_crate::JobPlugin::<#job>::default());
-            });
         }
         for message in &args.messages {
             statements.push(quote! {
@@ -149,7 +140,6 @@ enum ConfigureTarget {
 #[derive(Default)]
 struct Arguments {
     requires: Vec<Type>,
-    jobs: Vec<Type>,
     messages: Vec<Type>,
     resources: Vec<Type>,
     types: Vec<Type>,
@@ -158,7 +148,6 @@ struct Arguments {
     configure: Option<ConfigureTarget>,
     non_unique: bool,
     seen_requires: bool,
-    seen_jobs: bool,
     seen_messages: bool,
     seen_resources: bool,
     seen_types: bool,
@@ -169,7 +158,6 @@ struct Arguments {
 impl Arguments {
     fn is_empty(&self) -> bool {
         self.requires.is_empty()
-            && self.jobs.is_empty()
             && self.messages.is_empty()
             && self.resources.is_empty()
             && self.types.is_empty()
@@ -207,7 +195,6 @@ impl Arguments {
             "requires" => {
                 Self::parse_list(input, &name, &mut self.seen_requires, &mut self.requires)
             }
-            "jobs" => Self::parse_list(input, &name, &mut self.seen_jobs, &mut self.jobs),
             "messages" => {
                 Self::parse_list(input, &name, &mut self.seen_messages, &mut self.messages)
             }
@@ -242,7 +229,7 @@ impl Arguments {
             }
             _ => Err(syn::Error::new_spanned(
                 name,
-                "expected `requires`, `jobs`, `messages`, `resources`, `types`, `ui_states`, `ui_events`, `configure`, or `non_unique`",
+                "expected `requires`, `messages`, `resources`, `types`, `ui_states`, `ui_events`, `configure`, or `non_unique`",
             )),
         }
     }
@@ -285,7 +272,6 @@ mod tests {
         };
         let args = quote! {
             requires(OperationPlugin, TogglePlugin<Pin>),
-            jobs(ReadFile, WriteFile),
             messages(LoadRequest, LoadCompleted),
             resources(StoreClock),
             types(Order, Active),
@@ -304,9 +290,6 @@ mod tests {
         );
         assert!(output.contains(
             "if ! app . is_plugin_added :: < TogglePlugin < Pin > > () { app . add_plugins (< TogglePlugin < Pin > as :: core :: default :: Default > :: default ()) ; }"
-        ));
-        assert!(output.contains(
-            "app . add_plugins (:: vmux_job :: JobPlugin :: < ReadFile > :: default ()) ;"
         ));
         assert!(output.contains("app . add_message :: < LoadRequest > () ;"));
         assert!(output.contains("app . init_resource :: < StoreClock > () ;"));

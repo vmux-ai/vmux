@@ -5,10 +5,6 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_job::JobSet;
 
-use crate::cli_package::jobs::CreateTemporary;
-use crate::storage_runtime::jobs::{Capture, Inspect, ReadDirectory, ReadFile};
-use crate::tooling::jobs::CreateDirectory;
-use jobs::{CleanupCapture, Copy, Hash, Write};
 use state::Phase;
 
 mod assemble;
@@ -34,18 +30,7 @@ pub(crate) struct PackagePlugin;
 impl bevy_app::Plugin for PackagePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            (
-                io::IoPlugin::<Capture>::default(),
-                io::IoPlugin::<Inspect>::default(),
-                io::IoPlugin::<ReadFile>::default(),
-                io::IoPlugin::<ReadDirectory>::default(),
-                io::IoPlugin::<Hash>::default(),
-                io::IoPlugin::<Copy>::default(),
-                io::IoPlugin::<Write>::default(),
-                io::IoPlugin::<CleanupCapture>::default(),
-                io::IoPlugin::<CreateDirectory>::default(),
-                io::IoPlugin::<CreateTemporary>::default(),
-            ),
+            io::PackageIoPlugin,
             (
                 lifecycle::LifecyclePlugin,
                 build_binaries::BuildBinariesPlugin,
@@ -407,6 +392,7 @@ mod tests {
     use super::state::*;
     use super::*;
     use crate::Settings;
+    use crate::storage_runtime::jobs::Capture;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
     use std::time::{Duration, Instant};

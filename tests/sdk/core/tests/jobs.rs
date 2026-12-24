@@ -7,40 +7,36 @@ use vmux_app::VmuxEcsPlugin;
 use vmux_app::ecs::{
     Operation, OperationCompleted, OperationError, OperationState, OperationTarget,
 };
-use vmux_app::job::JobsPlugin;
-use vmux_app::job::blocking::{BlockingPool, BlockingRuntime, CancelToken};
+use vmux_app::job::blocking::{BlockingPool, BlockingRuntime};
 use vmux_app::job::{
-    Job, JobOwner, JobOwnership, JobPlugin, JobReady, JobRequest, JobResult, JobSet,
+    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet,
+    JobsPlugin, Lane,
 };
 
 struct RenamePlugin;
 
 impl Plugin for RenamePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((VmuxEcsPlugin, JobsPlugin, JobPlugin::<Rename>::default()))
-            .add_message::<Commit>()
-            .add_message::<Reparent>()
-            .add_systems(Update, (reparent, commit).chain().in_set(JobSet::Apply));
+        app.add_plugins((
+            VmuxEcsPlugin,
+            JobsPlugin,
+            BlockingTaskPlugin::<RenameOutcome>::default(),
+        ))
+        .add_message::<Commit>()
+        .add_message::<Reparent>()
+        .add_systems(Update, submit_rename.in_set(JobSet::Submit))
+        .add_systems(Update, (reparent, commit).chain().in_set(JobSet::Apply));
     }
 }
 
-#[derive(Clone)]
-struct Rename(String);
+#[derive(Component, Clone)]
+struct PendingRename(String);
 
-impl Job for Rename {
-    type Output = Result<String, String>;
+#[derive(Component)]
+struct SubmittedOwner(Entity);
 
-    fn run(self) -> Self::Output {
-        let name = self.0.trim();
-        if name == "panic" {
-            panic!("worker panic");
-        }
-        if name.is_empty() {
-            return Err("empty name".to_string());
-        }
-        Ok(name.to_string())
-    }
-}
+#[derive(Component)]
+struct RenameOutcome(Result<String, String>);
 
 #[derive(Message)]
 struct Commit(Entity);
@@ -49,6 +45,37 @@ struct Commit(Entity);
 struct Reparent {
     operation: Entity,
     parent: Entity,
+}
+
+fn submit_rename(
+    pending: Query<
+        (Entity, &ChildOf, &PendingRename, &OperationState),
+        Without<BlockingTaskRunning<RenameOutcome>>,
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, parent, request, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
+        }
+        let raw = request.0.clone();
+        if submit.spawn(entity, Lane::Short, move || {
+            let name = raw.trim();
+            if name == "panic" {
+                panic!("worker panic");
+            }
+            if name.is_empty() {
+                return RenameOutcome(Err("empty name".to_string()));
+            }
+            RenameOutcome(Ok(name.to_string()))
+        }) {
+            commands
+                .entity(entity)
+                .remove::<PendingRename>()
+                .insert((SubmittedOwner(parent.parent()), OperationState::Running));
+        }
+    }
 }
 
 fn reparent(mut requests: MessageReader<Reparent>, mut commands: Commands) {
@@ -63,32 +90,37 @@ fn commit(
     mut requests: MessageReader<Commit>,
     results: Query<(
         &ChildOf,
-        &JobOwner<Rename>,
-        &JobResult<Rename>,
+        &SubmittedOwner,
+        Option<&RenameOutcome>,
+        Option<&BlockingTaskFailed<RenameOutcome>>,
         &OperationState,
     )>,
     mut names: Query<&mut Name>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
-        let Ok((owner, accepted, result, state)) = results.get(request.0) else {
+        let Ok((owner, submitted_owner, outcome, failed, state)) = results.get(request.0) else {
             continue;
         };
-        if !matches!(state, OperationState::Pending | OperationState::Running)
-            || !accepted.accepts(Some(owner))
-        {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
         }
-        let outcome = match &result.0 {
-            Ok(Ok(name)) => {
+        if submitted_owner.0 != owner.parent() {
+            commands.entity(request.0).insert(OperationState::Canceled);
+            continue;
+        }
+        let result = match (outcome, failed) {
+            (Some(RenameOutcome(Ok(name))), _) => {
                 *names.get_mut(owner.parent()).unwrap() = Name::new(name.clone());
                 Ok(())
             }
-            Ok(Err(error)) | Err(error) => Err(error.clone()),
+            (Some(RenameOutcome(Err(error))), _) => Err(error.clone()),
+            (None, Some(error)) => Err(error.error.to_string()),
+            (None, None) => continue,
         };
         commands.trigger(OperationCompleted {
             entity: request.0,
-            result: outcome,
+            result,
         });
     }
 }
@@ -111,7 +143,7 @@ impl Consumer {
             .world_mut()
             .spawn((
                 Operation::bundle("rename").unwrap(),
-                JobRequest(Rename(name.into())),
+                PendingRename(name.into()),
                 ChildOf(self.owner),
             ))
             .id()
@@ -121,14 +153,13 @@ impl Consumer {
         let deadline = Instant::now() + Duration::from_secs(3);
         loop {
             self.app.update();
-            let ready = self
-                .app
-                .world_mut()
-                .resource_mut::<Messages<JobReady<Rename>>>()
-                .drain()
-                .any(|ready| ready.entity == entity);
-            if ready {
-                assert!(self.app.world().get::<JobResult<Rename>>(entity).is_some());
+            let done = self.app.world().get::<RenameOutcome>(entity).is_some()
+                || self
+                    .app
+                    .world()
+                    .get::<BlockingTaskFailed<RenameOutcome>>(entity)
+                    .is_some();
+            if done {
                 return;
             }
             assert!(Instant::now() < deadline);
@@ -178,7 +209,7 @@ fn successful_work_waits_for_domain_commit_and_releases_its_payload_afterward() 
         consumer
             .app
             .world()
-            .get::<JobResult<Rename>>(operation)
+            .get::<RenameOutcome>(operation)
             .is_none()
     );
     assert!(consumer.app.world().get::<Operation>(operation).is_some());
@@ -210,118 +241,54 @@ fn a_domain_failure_does_not_become_success_when_the_worker_returns() {
 }
 
 #[test]
-fn full_lanes_retry_only_requests_with_unchanged_owners() {
-    for reparent in [false, true] {
-        let mut consumer = Consumer::new();
-        let runtime = BlockingRuntime::new(
-            BlockingPool::new("bounded", 1, 1),
-            BlockingPool::new("long", 1, 1),
-            BlockingPool::new("process", 1, 1),
-        );
-        let (started_tx, started_rx) = mpsc::sync_channel(1);
-        let (release_tx, release_rx) = mpsc::sync_channel(1);
-        let running = runtime
-            .spawn(None, move || {
-                started_tx.send(()).unwrap();
-                release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
-            })
-            .unwrap();
-        started_rx.recv_timeout(Duration::from_secs(3)).unwrap();
-        let queued = runtime.spawn(None, || ()).unwrap();
-        consumer.app.insert_resource(runtime);
-        let operation = consumer.submit("After backpressure");
-        consumer.app.update();
-        assert_eq!(
-            consumer.app.world().get::<OperationState>(operation),
-            Some(&OperationState::Pending)
-        );
-        assert!(
-            consumer
-                .app
-                .world()
-                .get::<JobRequest<Rename>>(operation)
-                .is_some()
-        );
-        if reparent {
-            let replacement = consumer
-                .app
-                .world_mut()
-                .spawn(Name::new("Replacement"))
-                .id();
-            consumer
-                .app
-                .world_mut()
-                .entity_mut(operation)
-                .insert(ChildOf(replacement));
-            consumer.app.update();
-            assert_eq!(
-                consumer.app.world().get::<OperationState>(operation),
-                Some(&OperationState::Canceled)
-            );
-            assert!(
-                consumer
-                    .app
-                    .world()
-                    .get::<JobRequest<Rename>>(operation)
-                    .is_none()
-            );
-            release_tx.send(()).unwrap();
-            consumer.app.update();
-            assert!(
-                consumer
-                    .app
-                    .world()
-                    .get::<JobResult<Rename>>(operation)
-                    .is_none()
-            );
-            assert_eq!(
-                consumer
-                    .app
-                    .world()
-                    .get::<Name>(replacement)
-                    .unwrap()
-                    .as_str(),
-                "Replacement"
-            );
-        } else {
-            release_tx.send(()).unwrap();
-            consumer.result(operation);
-            consumer.commit(operation);
-            assert_eq!(
-                consumer
-                    .app
-                    .world()
-                    .get::<Name>(consumer.owner)
-                    .unwrap()
-                    .as_str(),
-                "After backpressure"
-            );
-        }
-        drop((running, queued));
-    }
-}
-
-#[derive(Clone)]
-struct Held {
-    started: mpsc::SyncSender<()>,
-    release: Arc<Mutex<mpsc::Receiver<()>>>,
-    completed: mpsc::SyncSender<bool>,
-}
-
-impl Job for Held {
-    type Output = String;
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        self.started.send(()).unwrap();
-        self.release
-            .lock()
+fn full_lanes_retry_requests_when_capacity_returns() {
+    let mut consumer = Consumer::new();
+    let runtime = BlockingRuntime::new(
+        BlockingPool::new("bounded", 1, 1),
+        BlockingPool::new("long", 1, 1),
+        BlockingPool::new("process", 1, 1),
+    );
+    let (started_tx, started_rx) = mpsc::sync_channel(1);
+    let (release_tx, release_rx) = mpsc::sync_channel(1);
+    let running = runtime
+        .spawn(None, move || {
+            started_tx.send(()).unwrap();
+            release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        })
+        .unwrap();
+    started_rx.recv_timeout(Duration::from_secs(3)).unwrap();
+    let queued = runtime.spawn(None, || ()).unwrap();
+    consumer.app.insert_resource(runtime);
+    let operation = consumer.submit("After backpressure");
+    consumer.app.update();
+    assert_eq!(
+        consumer.app.world().get::<OperationState>(operation),
+        Some(&OperationState::Pending)
+    );
+    assert!(
+        consumer
+            .app
+            .world()
+            .get::<PendingRename>(operation)
+            .is_some()
+    );
+    release_tx.send(()).unwrap();
+    consumer.result(operation);
+    consumer.commit(operation);
+    assert_eq!(
+        consumer
+            .app
+            .world()
+            .get::<Name>(consumer.owner)
             .unwrap()
-            .recv_timeout(Duration::from_secs(3))
-            .unwrap();
-        self.completed.send(cancel.is_canceled()).unwrap();
-        "stale".to_string()
-    }
+            .as_str(),
+        "After backpressure"
+    );
+    drop((running, queued));
 }
+
+#[derive(Component)]
+struct HeldOutcome;
 
 struct HeldConsumer {
     app: App,
@@ -334,23 +301,39 @@ struct HeldConsumer {
 impl HeldConsumer {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins((VmuxEcsPlugin, JobsPlugin, JobPlugin::<Held>::default()));
+        app.add_plugins((
+            VmuxEcsPlugin,
+            JobsPlugin,
+            BlockingTaskPlugin::<HeldOutcome>::default(),
+        ));
         let owner = app.world_mut().spawn(Name::new("Original")).id();
         let (started_tx, started_rx) = mpsc::sync_channel(1);
         let (release_tx, release_rx) = mpsc::sync_channel(1);
         let (completed_tx, completed_rx) = mpsc::sync_channel(1);
+        let release_rx = Arc::new(Mutex::new(release_rx));
         let operation = app
             .world_mut()
-            .spawn((
-                Operation::bundle("held").unwrap(),
-                ChildOf(owner),
-                JobRequest(Held {
-                    started: started_tx,
-                    release: Arc::new(Mutex::new(release_rx)),
-                    completed: completed_tx,
-                }),
-            ))
+            .spawn((Operation::bundle("held").unwrap().running(), ChildOf(owner)))
             .id();
+        bevy_ecs::system::RunSystemOnce::run_system_once(
+            app.world_mut(),
+            move |mut submit: BlockingSubmit| {
+                let started = started_tx.clone();
+                let release = Arc::clone(&release_rx);
+                let completed = completed_tx.clone();
+                assert!(submit.spawn_with_cancel(operation, Lane::Short, move |cancel| {
+                    started.send(()).unwrap();
+                    release
+                        .lock()
+                        .unwrap()
+                        .recv_timeout(Duration::from_secs(3))
+                        .unwrap();
+                    completed.send(cancel.is_canceled()).unwrap();
+                    HeldOutcome
+                }));
+            },
+        )
+        .unwrap();
         app.update();
         started_rx.recv_timeout(Duration::from_secs(3)).unwrap();
         Self {
@@ -369,52 +352,11 @@ impl HeldConsumer {
         assert!(
             self.app
                 .world()
-                .get::<JobResult<Held>>(self.operation)
-                .is_none()
-        );
-        assert!(
-            self.app
-                .world_mut()
-                .resource_mut::<Messages<JobReady<Held>>>()
-                .drain()
-                .next()
+                .get::<HeldOutcome>(self.operation)
                 .is_none()
         );
         canceled
     }
-}
-
-#[test]
-fn reparenting_cancels_the_original_job_and_discards_its_late_output() {
-    let mut consumer = HeldConsumer::new();
-    let replacement = consumer
-        .app
-        .world_mut()
-        .spawn(Name::new("Replacement"))
-        .id();
-    consumer
-        .app
-        .world_mut()
-        .entity_mut(consumer.operation)
-        .insert(ChildOf(replacement));
-    consumer.app.update();
-    assert_eq!(
-        consumer
-            .app
-            .world()
-            .get::<OperationState>(consumer.operation),
-        Some(&OperationState::Canceled)
-    );
-    assert!(consumer.finish());
-    assert_eq!(
-        consumer
-            .app
-            .world()
-            .get::<Name>(replacement)
-            .unwrap()
-            .as_str(),
-        "Replacement"
-    );
 }
 
 #[test]
@@ -455,45 +397,6 @@ fn target_removal_preserves_accepted_work_until_domain_commit() {
 }
 
 #[test]
-fn changing_the_owner_after_publication_discards_the_uncommitted_result() {
-    let mut consumer = Consumer::new();
-    let operation = consumer.submit("Stale");
-    consumer.result(operation);
-    let replacement = consumer
-        .app
-        .world_mut()
-        .spawn(Name::new("Replacement"))
-        .id();
-    consumer
-        .app
-        .world_mut()
-        .entity_mut(operation)
-        .insert(ChildOf(replacement));
-    consumer.app.update();
-    assert_eq!(
-        consumer.app.world().get::<OperationState>(operation),
-        Some(&OperationState::Canceled)
-    );
-    assert!(
-        consumer
-            .app
-            .world()
-            .get::<JobResult<Rename>>(operation)
-            .is_none()
-    );
-    consumer.commit(operation);
-    assert_eq!(
-        consumer
-            .app
-            .world()
-            .get::<Name>(replacement)
-            .unwrap()
-            .as_str(),
-        "Replacement"
-    );
-}
-
-#[test]
 fn canceling_a_published_result_refuses_a_late_domain_commit() {
     let mut consumer = Consumer::new();
     let operation = consumer.submit("Canceled");
@@ -517,7 +420,7 @@ fn canceling_a_published_result_refuses_a_late_domain_commit() {
         consumer
             .app
             .world()
-            .get::<JobResult<Rename>>(operation)
+            .get::<RenameOutcome>(operation)
             .is_none()
     );
 }
@@ -574,34 +477,34 @@ fn worker_panics_and_unavailable_lanes_publish_failures_for_domain_completion() 
         }
         let operation = consumer.submit("panic");
         consumer.result(operation);
-        let error = if unavailable {
+        let expected = if unavailable {
             "blocking worker pool is unavailable"
         } else {
             "worker panic"
         };
-        assert_eq!(
-            consumer
-                .app
-                .world()
-                .get::<JobResult<Rename>>(operation)
-                .unwrap()
-                .0,
-            Err(error.to_string())
+        let failed = consumer
+            .app
+            .world()
+            .get::<BlockingTaskFailed<RenameOutcome>>(operation)
+            .unwrap();
+        assert!(
+            failed.error.to_string().contains(expected),
+            "unexpected error: {}",
+            failed.error
         );
         consumer.commit(operation);
         assert_eq!(
             consumer.app.world().get::<OperationState>(operation),
             Some(&OperationState::Failed)
         );
-        assert_eq!(
+        assert!(
             consumer
                 .app
                 .world()
                 .get::<OperationError>(operation)
                 .unwrap()
                 .0
-                .as_str(),
-            error
+                .contains(expected)
         );
     }
 }

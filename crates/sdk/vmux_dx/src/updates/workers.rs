@@ -1,10 +1,9 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_job::Job;
 
 use super::installer::{
-    CheckManifest, DownloadRelease, HandoffRelease, InspectInstall, PublishRelease, Published,
-    SavePreferences, Verified,
+    CheckedReleaseManifest, DownloadedRelease, HandedOffRelease, InspectedInstall, Published,
+    PublishedRelease, SavedPreferences, Verified,
 };
 use super::{
     ActiveInstallations, ActiveRunning, Attempt, CheckStep, CheckedManifest, DownloadStep,
@@ -68,11 +67,7 @@ fn start_inspect(
         commands
             .entity(entity)
             .insert(Running::spawn(attempt.0, lease, move || {
-                InspectInstall {
-                    root: installation.root,
-                    nonblocking,
-                }
-                .run()
+                Ok(InspectedInstall::try_from((installation.root, nonblocking))?.0)
             }));
         break;
     }
@@ -97,11 +92,8 @@ fn start_save(
         commands
             .entity(entity)
             .insert(Running::spawn(attempt.0, lease, move || {
-                SavePreferences {
-                    root: installation.root,
-                    preferences,
-                }
-                .run()
+                SavedPreferences::try_from((installation.root, preferences))?;
+                Ok(())
             }));
         break;
     }
@@ -126,11 +118,7 @@ fn start_check(
         commands
             .entity(entity)
             .insert(Running::spawn(attempt.0, lease, move || {
-                CheckManifest {
-                    installation,
-                    channel,
-                }
-                .run()
+                Ok(CheckedReleaseManifest::try_from((installation, channel))?.0)
             }));
         break;
     }
@@ -156,12 +144,7 @@ fn start_download(
         commands
             .entity(entity)
             .insert(Running::spawn(attempt.0, lease, move || {
-                DownloadRelease {
-                    installation,
-                    version,
-                    download,
-                }
-                .run()
+                Ok(DownloadedRelease::try_from((installation, version, download))?.0)
             }));
         break;
     }
@@ -186,11 +169,7 @@ fn start_publish(
         commands
             .entity(entity)
             .insert(Running::spawn(attempt.0, lease, move || {
-                PublishRelease {
-                    installation,
-                    verified,
-                }
-                .run()
+                Ok(PublishedRelease::try_from((installation, verified))?.0)
             }));
         break;
     }
@@ -215,11 +194,7 @@ fn start_handoff(
         commands
             .entity(entity)
             .insert(Running::spawn(attempt.0, lease, move || {
-                HandoffRelease {
-                    installation,
-                    published,
-                }
-                .run()
+                Ok(HandedOffRelease::try_from((installation, published))?.0)
             }));
         break;
     }

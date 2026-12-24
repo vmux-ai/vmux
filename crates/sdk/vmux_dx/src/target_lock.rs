@@ -6,8 +6,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use vmux_job::blocking::Lane;
-use vmux_job::{CancelToken, Job};
+use vmux_job::CancelToken;
 use vmux_path::{BoundedFile, FileLock};
 
 use crate::Result;
@@ -39,7 +38,7 @@ impl TargetLock {
         let file = Arc::new(Host::open_lock_nofollow(path)?);
         match FileLock::try_lock_exclusive(&file) {
             Ok(()) => {
-                WriteLockHolder(file.clone()).run();
+                let _ = WrittenLockHolder::from(file.as_ref());
                 Ok(Some(Self {
                     _guard: TargetLockGuard(file),
                 }))
@@ -77,7 +76,7 @@ impl TargetLock {
             }
             thread::sleep(Duration::from_millis(100));
         }
-        WriteLockHolder(file.clone()).run();
+        let _ = WrittenLockHolder::from(file.as_ref());
         ProgressFeed::global().set_lock_holder(None);
         Self::check(cancel)?;
         Ok(Self {
@@ -108,12 +107,8 @@ impl TargetLock {
 
     fn path(root: &Path, target: &Path) -> Result<PathBuf> {
         let resolved = PathBuf::from(vmux_path::PathIdentity::resolve(target));
-        let key = HashTargetJob {
-            root: root.to_path_buf(),
-            target: resolved,
-        }
-        .run()?;
-        let uid = CurrentUidJob.run()?;
+        let key = TargetHash::try_from((root, resolved.as_path()))?.0;
+        let uid = CurrentUid::try_from(())?.0;
         let lock_root = match std::env::var_os("VMUX_TARGET_LOCK_ROOT") {
             Some(path) if !path.is_empty() => PathBuf::from(path),
             _ => {
@@ -124,114 +119,88 @@ impl TargetLock {
                 temporary.join(format!("vmux-target-locks-{}", uid.trim()))
             }
         };
-        if ReadSymlinkMetadata(lock_root.clone())
-            .run()
-            .is_ok_and(|metadata| metadata.is_symlink())
+        if ReadSymlinkMetadata::try_from(lock_root.clone())
+            .is_ok_and(|metadata| metadata.0.is_symlink())
         {
             return Err("Unsafe target lock root".into());
         }
-        CreateDirAll(lock_root.clone()).run()?;
+        CreateDirAll::try_from(lock_root.clone())?;
         Host::set_permissions_mode(&lock_root, 0o700)?;
         Ok(lock_root.join(format!("{}.lock", key.trim())))
     }
 }
 
-#[derive(Clone)]
-struct WriteLockHolder(Arc<File>);
+struct WrittenLockHolder(());
 
-impl Job for WriteLockHolder {
-    type Output = ();
-
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run(self) -> Self::Output {
-        let mut file = &*self.0;
+impl From<&File> for WrittenLockHolder {
+    fn from(mut file: &File) -> Self {
         if file.set_len(0).is_ok() && file.seek(SeekFrom::Start(0)).is_ok() {
             let _ = writeln!(file, "{}", std::process::id());
         }
+        Self(())
     }
 }
 
-#[derive(Clone)]
-struct HashTargetJob {
-    root: PathBuf,
-    target: PathBuf,
-}
+struct TargetHash(String);
 
-impl Job for HashTargetJob {
-    type Output = Result<String>;
+impl TryFrom<(&Path, &Path)> for TargetHash {
+    type Error = Box<dyn std::error::Error + Send + Sync>;
 
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run(self) -> Self::Output {
+    fn try_from((root, target): (&Path, &Path)) -> Result<Self> {
         let mut git = Command::new("git")
             .arg("-C")
-            .arg(self.root)
+            .arg(root)
             .args(["hash-object", "--stdin"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()?;
         {
             let mut input = git.stdin.take().ok_or("Missing lock hash input")?;
-            input.write_all(self.target.as_os_str().as_encoded_bytes())?;
+            input.write_all(target.as_os_str().as_encoded_bytes())?;
             input.write_all(b"\n")?;
         }
         let output = git.wait_with_output()?;
         if !output.status.success() {
             return Err("Cannot compute target lock key".into());
         }
-        Ok(String::from_utf8(output.stdout)?)
+        Ok(Self(String::from_utf8(output.stdout)?))
     }
 }
 
-#[derive(Clone)]
-struct CurrentUidJob;
+struct CurrentUid(String);
 
-impl Job for CurrentUidJob {
-    type Output = Result<String>;
+impl TryFrom<()> for CurrentUid {
+    type Error = Box<dyn std::error::Error + Send + Sync>;
 
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run(self) -> Self::Output {
+    fn try_from((): ()) -> Result<Self> {
         let uid = Command::new("id").arg("-u").output()?;
         if !uid.status.success() {
             return Err("Cannot determine target lock owner".into());
         }
-        Ok(String::from_utf8(uid.stdout)?)
+        Ok(Self(String::from_utf8(uid.stdout)?))
     }
 }
 
-#[derive(Clone)]
-struct ProcessCommandJob(u32);
+struct ProcessCommand(Option<String>);
 
-impl Job for ProcessCommandJob {
-    type Output = Option<String>;
-
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run(self) -> Self::Output {
-        let output = Command::new("ps")
-            .args(["-p", &self.0.to_string(), "-o", "command="])
+impl From<u32> for ProcessCommand {
+    fn from(pid: u32) -> Self {
+        let Ok(output) = Command::new("ps")
+            .args(["-p", &pid.to_string(), "-o", "command="])
             .stdin(Stdio::null())
             .stderr(Stdio::null())
             .output()
-            .ok()?;
+        else {
+            return Self(None);
+        };
         let cmd = String::from_utf8_lossy(&output.stdout).trim().to_string();
         if cmd.is_empty() {
-            return None;
+            return Self(None);
         }
-        Some(match cmd.char_indices().nth(64) {
+        Self(Some(match cmd.char_indices().nth(64) {
             Some((idx, _)) => format!("{}…", cmd.get(..idx).unwrap_or(&cmd)),
             None => cmd,
-        })
+        }))
     }
 }
 
@@ -253,7 +222,7 @@ impl LockHolderProbe<'_> {
             return;
         }
         *last_pid = pid;
-        let holder = pid.map(|pid| match ProcessCommandJob(pid).run() {
+        let holder = pid.map(|pid| match ProcessCommand::from(pid).0 {
             Some(cmd) => format!("PID {pid}: {cmd}"),
             None => format!("PID {pid}"),
         });

@@ -3,14 +3,12 @@ use std::sync::Arc;
 
 use bevy_app::{App, PreUpdate, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Cwd, Operation, OperationState, Order, Ready};
+use vmux_ecs::{Cwd, JobWake, Operation, OperationState, Order, Ready};
 use vmux_job::JobSet;
 
 use crate::Attempt;
 use crate::execution::Failure;
 use crate::platform::{DxPlatform, Host};
-use crate::reset::jobs::Rename;
-use crate::storage_runtime::jobs::{Inspect, Remove, StorageJob};
 use crate::temporary::Temporary;
 
 mod io;
@@ -20,32 +18,30 @@ pub(crate) struct PublicationPlugin;
 
 impl bevy_app::Plugin for PublicationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            io::IoPlugin::<Inspect>::default(),
-            io::IoPlugin::<Rename>::default(),
-            io::IoPlugin::<Remove>::default(),
-            steps::StepsPlugin,
-        ))
-        .configure_sets(
-            Update,
-            (Stage::Collect, Stage::Decide, Stage::Submit, Stage::Finish)
-                .chain()
-                .in_set(JobSet::Apply)
-                .after(crate::Stage::Execute),
-        )
-        .configure_sets(
-            Update,
-            (DecideStep::Start, DecideStep::Apply, DecideStep::End)
-                .chain()
-                .in_set(Stage::Decide),
-        )
-        .add_systems(PreUpdate, cancel)
-        .add_systems(
-            Update,
-            (initialize, cancel).chain().in_set(DecideStep::Start),
-        )
-        .add_systems(Update, retire.in_set(DecideStep::End))
-        .add_systems(Update, finish.in_set(Stage::Finish));
+        app.add_plugins((io::PublicationIoPlugin, steps::StepsPlugin))
+            .configure_sets(
+                Update,
+                (
+                    Stage::Submit.in_set(JobSet::Submit),
+                    (Stage::Collect, Stage::Decide, Stage::Finish)
+                        .chain()
+                        .in_set(JobSet::Apply)
+                        .after(crate::Stage::Execute),
+                ),
+            )
+            .configure_sets(
+                Update,
+                (DecideStep::Start, DecideStep::Apply, DecideStep::End)
+                    .chain()
+                    .in_set(Stage::Decide),
+            )
+            .add_systems(PreUpdate, cancel)
+            .add_systems(
+                Update,
+                (initialize, cancel).chain().in_set(DecideStep::Start),
+            )
+            .add_systems(Update, retire.in_set(DecideStep::End))
+            .add_systems(Update, finish.in_set(Stage::Finish));
     }
 }
 
@@ -175,10 +171,11 @@ type Active<'w, 's> =
 #[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct Writer<'w, 's> {
     pub(super) commands: Commands<'w, 's>,
+    wake: Res<'w, JobWake>,
 }
 
 impl Writer<'_, '_> {
-    pub(super) fn request<J: StorageJob>(&mut self, root: Entity, purpose: Purpose, job: J) {
+    pub(super) fn request<J: Component>(&mut self, root: Entity, purpose: Purpose, job: J) {
         self.commands.spawn((
             Io,
             Owner(root),
@@ -187,6 +184,7 @@ impl Writer<'_, '_> {
             Operation::bundle("dx.publication.io").unwrap(),
             ChildOf(root),
         ));
+        self.wake.0.wake_by_ref();
     }
 }
 

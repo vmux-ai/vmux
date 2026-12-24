@@ -227,12 +227,12 @@ impl TryFrom<(&Context, &str)> for DependencyDirectories {
     }
 }
 
-pub(super) struct KeyPaths(pub(super) Vec<PathBuf>);
+pub(super) struct KeyPaths<'a>(pub(super) &'a Context, pub(super) Vec<PathBuf>);
 
-impl TryFrom<(&str, &str, &Context)> for KeyPaths {
+impl<'a> TryFrom<(&str, &str, &'a Context)> for KeyPaths<'a> {
     type Error = String;
 
-    fn try_from((listed, graph, context): (&str, &str, &Context)) -> Result<Self, Self::Error> {
+    fn try_from((listed, graph, context): (&str, &str, &'a Context)) -> Result<Self, Self::Error> {
         let deps = DependencyDirectories::try_from((context, graph))?;
         let mut paths = Vec::new();
         for name in listed.split('\0') {
@@ -262,7 +262,7 @@ impl TryFrom<(&str, &str, &Context)> for KeyPaths {
                 paths.push(PathBuf::from(name));
             }
         }
-        Ok(Self(paths))
+        Ok(Self(context, paths))
     }
 }
 

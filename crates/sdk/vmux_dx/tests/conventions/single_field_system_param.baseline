@@ -41,7 +41,6 @@ crates/sdk/vmux_dx/src/debug.rs::IoWriter
 crates/sdk/vmux_dx/src/lifecycle.rs::Replies
 crates/sdk/vmux_dx/src/package/queries.rs::Writer
 crates/sdk/vmux_dx/src/publication.rs::Drains
-crates/sdk/vmux_dx/src/publication.rs::Writer
 crates/sdk/vmux_dx/src/publication/steps.rs::Selection
 crates/sdk/vmux_dx/src/reset.rs::Writer
 crates/sdk/vmux_dx/src/routing.rs::Plans

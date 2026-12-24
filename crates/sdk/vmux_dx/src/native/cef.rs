@@ -4,7 +4,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
-use vmux_job::Job;
 use vmux_path::{AtomicFile, BoundedFile};
 
 use super::cache::SeedCache;
@@ -58,7 +57,7 @@ impl CefManifest {
 
     pub(crate) fn validate(&self, framework: &Path) -> Result<()> {
         let binary = framework.join("Chromium Embedded Framework");
-        if !Host::is_executable(&ReadMetadata(binary.clone()).run()?) {
+        if !Host::is_executable(&ReadMetadata::try_from(binary.clone())?.0) {
             return Err("CEF framework binary is not executable".into());
         }
         let version = self.value("cef_version")?;
@@ -121,7 +120,7 @@ impl MacosCefInstaller {
         let parent = destination
             .parent()
             .ok_or("Missing CEF destination parent")?;
-        CreateDirAll(parent.to_path_buf()).run()?;
+        CreateDirAll::try_from(parent.to_path_buf())?;
         let _lock = TargetLock::acquire(&self.0.checkout.root, parent)?;
         if manifest.validate(destination).is_ok() {
             return Ok(());
@@ -155,7 +154,7 @@ impl MacosCefInstaller {
             return Err("CEF archive checksum mismatch".into());
         }
         let extracted = temporary.path().join("extracted");
-        CreateDir(extracted.clone()).run()?;
+        CreateDir::try_from(extracted.clone())?;
         command.run(
             "tar",
             &[
@@ -239,7 +238,7 @@ impl CefHelper {
             "VMUX_CEF_HELPER_CACHE",
             Host::cef_helper_cache_dir(&home, xdg_cache.as_deref()),
         ));
-        CreateDirAll(cache.clone()).run()?;
+        CreateDirAll::try_from(cache.clone())?;
         let _lock = TargetLock::acquire(&self.0.checkout.root, &cache)?;
         let fingerprint = self.fingerprint(&cef.fingerprint_patches)?;
         let stamp = installed.with_file_name(format!(".vmux-{}.fingerprint", cef.helper_bin));
@@ -264,25 +263,17 @@ impl CefHelper {
             let built = crate::repository::CheckoutDirectory::from((&self.0.checkout, "debug"))
                 .0
                 .join(&cef.helper_bin);
-            if !Host::is_executable(&ReadMetadata(built.clone()).run()?) {
+            if !Host::is_executable(&ReadMetadata::try_from(built.clone())?.0) {
                 return Err("CEF helper build produced no executable".into());
             }
             let temporary = cached.with_extension("tmp");
             command.copy(&built, &temporary)?;
-            Rename {
-                from: temporary,
-                to: cached.clone(),
-            }
-            .run()?;
+            Rename::try_from((temporary, cached.clone()))?;
         }
         let temporary = installed.with_extension("tmp");
         command.copy(&cached, &temporary)?;
         Host::set_permissions_mode(&temporary, 0o755)?;
-        Rename {
-            from: temporary,
-            to: installed.clone(),
-        }
-        .run()?;
+        Rename::try_from((temporary, installed.clone()))?;
         AtomicFile::write(&stamp, format!("{fingerprint}\n").as_bytes())?;
         Ok(())
     }
@@ -331,35 +322,17 @@ impl FrameworkSwap<'_> {
             .destination
             .parent()
             .ok_or("Missing CEF destination parent")?;
-        if ReadSymlinkMetadata(self.destination.to_path_buf())
-            .run()
-            .is_err()
-        {
-            Rename {
-                from: self.staged.to_path_buf(),
-                to: self.destination.to_path_buf(),
-            }
-            .run()?;
+        if ReadSymlinkMetadata::try_from(self.destination.to_path_buf()).is_err() {
+            Rename::try_from((self.staged.to_path_buf(), self.destination.to_path_buf()))?;
             return Ok(());
         }
         let backup_root = Temporary::create(parent, ".vmux-cef-backup")?;
         let backup = backup_root.path().join("previous");
-        Rename {
-            from: self.destination.to_path_buf(),
-            to: backup.clone(),
-        }
-        .run()?;
-        if let Err(error) = (Rename {
-            from: self.staged.to_path_buf(),
-            to: self.destination.to_path_buf(),
-        })
-        .run()
+        Rename::try_from((self.destination.to_path_buf(), backup.clone()))?;
+        if let Err(error) =
+            Rename::try_from((self.staged.to_path_buf(), self.destination.to_path_buf()))
         {
-            let _ = Rename {
-                from: backup,
-                to: self.destination.to_path_buf(),
-            }
-            .run();
+            let _ = Rename::try_from((backup, self.destination.to_path_buf()));
             return Err(error.into());
         }
         Ok(())

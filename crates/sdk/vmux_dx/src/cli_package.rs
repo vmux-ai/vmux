@@ -8,10 +8,9 @@ use crate::debug::jobs::{Flight, PendingFlight};
 use crate::execution::Failure;
 use crate::platform::{DxPlatform, Host};
 use crate::publication;
-use crate::storage_runtime::jobs::{Capture, Done, FileBytes, ReadFile, StorageJob, ToolOutput};
-use crate::tooling::jobs::CreateDirectory;
+use crate::storage_runtime::jobs::{Done, FileBytes, ToolOutput};
 use crate::{Attempt, Completion};
-use jobs::{CreateTemporary, Directory, ReadArchive, WriteArchive};
+use jobs::Directory;
 
 mod bundle;
 mod io;
@@ -23,12 +22,7 @@ pub(crate) struct CliPackagePlugin;
 impl bevy_app::Plugin for CliPackagePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            io::IoPlugin::<Capture>::default(),
-            io::IoPlugin::<ReadFile>::default(),
-            io::IoPlugin::<CreateDirectory>::default(),
-            io::IoPlugin::<CreateTemporary>::default(),
-            io::IoPlugin::<WriteArchive>::default(),
-            io::IoPlugin::<ReadArchive>::default(),
+            io::CliPackageIoPlugin,
             stage::StagePlugin,
             bundle::BundlePlugin,
         ))
@@ -219,7 +213,7 @@ impl Writer<'_, '_> {
         self.commands.entity(entity).insert(Failed(failure));
     }
 
-    pub(super) fn request<J: StorageJob>(&mut self, root: Entity, purpose: Purpose, job: J) {
+    pub(super) fn request<J: Component>(&mut self, root: Entity, purpose: Purpose, job: J) {
         self.commands.spawn((
             Io { purpose },
             Owner(root),
@@ -457,6 +451,7 @@ mod tests {
 
     use crate::Settings;
     use crate::repository::Checkout;
+    use crate::storage_runtime::jobs::Capture;
 
     #[test]
     fn deleting_a_cli_compile_owner_waits_for_its_native_worker_to_exit() {

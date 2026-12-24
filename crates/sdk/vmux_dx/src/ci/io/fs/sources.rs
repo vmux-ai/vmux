@@ -4,42 +4,44 @@ use std::path::{Path, PathBuf};
 
 use bevy_ecs::prelude::Component;
 use sha2::{Digest, Sha256};
-use vmux_job::{CancelToken, Job};
+use vmux_job::CancelToken;
 
-use super::super::IoJob;
+use super::super::Payload;
 use super::Location;
 use crate::fs_jobs::{ReadDir, ReadSymlinkMetadata};
 use crate::platform::{DxPlatform, Host};
 
-#[derive(Clone)]
+#[derive(Component, Clone)]
 pub(crate) struct SourceFacts {
     pub(crate) root: PathBuf,
     pub(crate) paths: Vec<PathBuf>,
     pub(crate) target: Option<PathBuf>,
 }
 
-impl IoJob for SourceFacts {
-    type Data = CapturedSources;
+#[derive(Clone)]
+pub(crate) struct SourceSnapshot {
+    pub(crate) files: Vec<SourceFile>,
+    pub(crate) directories: BTreeMap<String, SourceDirectory>,
+    pub(crate) entries: Vec<SourceEntry>,
+    pub(crate) links: Vec<String>,
+    pub(crate) git_references: Vec<SourceFile>,
 }
 
-impl Job for SourceFacts {
-    type Output = Result<CapturedSources, String>;
+impl TryFrom<(SourceFacts, CancelToken)> for Payload<SourceSnapshot> {
+    type Error = String;
 
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        let root = self
-            .root
-            .canonicalize()
-            .map_err(|error| error.to_string())?;
+    fn try_from((job, cancel): (SourceFacts, CancelToken)) -> Result<Self, String> {
+        let root = job.root.canonicalize().map_err(|error| error.to_string())?;
         let file_capture = SourceFileCapture {
             root: root.clone(),
             cancel: cancel.clone(),
         };
         let tree_capture = SourceTreeCapture {
             root: root.clone(),
-            cancel: cancel.clone(),
+            cancel,
         };
         let git_capture = GitReferenceCapture { root: root.clone() };
-        let mut facts = CapturedSources {
+        let mut facts = SourceSnapshot {
             files: Vec::new(),
             directories: BTreeMap::new(),
             entries: Vec::new(),
@@ -47,7 +49,7 @@ impl Job for SourceFacts {
             git_references: Vec::new(),
         };
         let mut directories = BTreeSet::new();
-        for relative in &self.paths {
+        for relative in &job.paths {
             file_capture.check_canceled()?;
             match file_capture.capture(relative) {
                 Ok(Some(file)) => facts.files.push(file),
@@ -84,11 +86,11 @@ impl Job for SourceFacts {
                 tree_capture.directory(&relative)?,
             );
         }
-        if let Some(target) = &self.target {
+        if let Some(target) = &job.target {
             facts.entries = tree_capture.entries(target)?;
         }
         facts.git_references = git_capture.references(&file_capture)?;
-        Ok(facts)
+        Ok(Self(facts))
     }
 }
 
@@ -179,7 +181,10 @@ impl SourceTreeCapture {
         .resolve()?;
         let metadata = path.metadata().map_err(|error| error.to_string())?;
         let mut children = Vec::new();
-        for entry in ReadDir(path).run().map_err(|error| error.to_string())? {
+        for entry in ReadDir::try_from(path)
+            .map_err(|error| error.to_string())?
+            .0
+        {
             if self.cancel.is_canceled() {
                 return Err("CI source capture canceled".into());
             }
@@ -229,7 +234,10 @@ impl SourceTreeCapture {
                     .into(),
             }
             .resolve()?;
-            for entry in ReadDir(path).run().map_err(|error| error.to_string())? {
+            for entry in ReadDir::try_from(path)
+                .map_err(|error| error.to_string())?
+                .0
+            {
                 if self.cancel.is_canceled() {
                     return Err("CI source capture canceled".into());
                 }
@@ -270,9 +278,9 @@ impl GitReferenceCapture {
         let git_directory = self.root.join(".git");
         let mut references = Vec::new();
         if !git_directory.is_dir()
-            || ReadSymlinkMetadata(git_directory.clone())
-                .run()
+            || ReadSymlinkMetadata::try_from(git_directory.clone())
                 .map_err(|error| error.to_string())?
+                .0
                 .file_type()
                 .is_symlink()
         {
@@ -319,6 +327,18 @@ pub(crate) struct CapturedSources {
     pub(crate) entries: Vec<SourceEntry>,
     pub(crate) links: Vec<String>,
     pub(crate) git_references: Vec<SourceFile>,
+}
+
+impl From<SourceSnapshot> for CapturedSources {
+    fn from(snapshot: SourceSnapshot) -> Self {
+        Self {
+            files: snapshot.files,
+            directories: snapshot.directories,
+            entries: snapshot.entries,
+            links: snapshot.links,
+            git_references: snapshot.git_references,
+        }
+    }
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]

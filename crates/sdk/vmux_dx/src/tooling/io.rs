@@ -1,51 +1,102 @@
+use std::fs::Metadata;
+use std::marker::PhantomData;
+use std::process::Output;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationState};
-use vmux_job::{JobOwner, JobOwnership, JobPlugin, JobRequest, JobResult};
+use vmux_job::{
+    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, CancelToken, Lane,
+};
 
+use super::jobs::{Acquire, CreateDirectory, Fingerprint, Handoff, Lock, SourceKey};
 use super::{Bootstrap, Caller, Failed, Io, Owner, Received, Stage, Submitted};
-use crate::debug::jobs::Task;
+use crate::debug::jobs::{Flight, Guard};
 use crate::execution::Failure;
-use crate::storage_runtime::jobs::StorageJob;
+use crate::storage_runtime::jobs::{Capture, Done, Inspect, PathMetadata, Payload, ToolOutput};
 use crate::target_lock::TargetLock;
-use crate::tooling::jobs::{Lock, Scoped};
 
-pub(super) struct IoPlugin<J: StorageJob>(std::marker::PhantomData<fn() -> J>);
+pub(super) struct ToolingIoPlugin;
 
-impl<J: StorageJob> Default for IoPlugin<J> {
-    fn default() -> Self {
-        Self(std::marker::PhantomData)
-    }
-}
-
-impl<J: StorageJob> bevy_app::Plugin for IoPlugin<J> {
+impl bevy_app::Plugin for ToolingIoPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(JobPlugin::<Task<Scoped<J>>>::default())
-            .add_systems(Update, receive::<J>.in_set(Stage::Collect))
-            .add_systems(Update, submit::<J>.in_set(Stage::Submit));
+        app.add_plugins((
+            BlockingTaskPlugin::<Outcome<Inspect, Option<Metadata>>>::default(),
+            BlockingTaskPlugin::<Outcome<SourceKey, String>>::default(),
+            BlockingTaskPlugin::<Outcome<CreateDirectory, ()>>::default(),
+            BlockingTaskPlugin::<Outcome<Acquire, Arc<TargetLock>>>::default(),
+            BlockingTaskPlugin::<Outcome<Capture, Output>>::default(),
+            BlockingTaskPlugin::<Outcome<Handoff, ()>>::default(),
+        ))
+        .add_systems(
+            Update,
+            (
+                receive::<Inspect, Option<Metadata>, PathMetadata>,
+                receive::<SourceKey, String, Fingerprint>,
+                receive::<CreateDirectory, (), Done>,
+                receive::<Acquire, Arc<TargetLock>, Lock>,
+                receive::<Capture, Output, ToolOutput>,
+                receive::<Handoff, (), Done>,
+            )
+                .in_set(Stage::Collect),
+        )
+        .add_systems(
+            Update,
+            (
+                submit::<Inspect, Option<Metadata>>,
+                submit::<SourceKey, String>,
+                submit::<CreateDirectory, ()>,
+                submit::<Acquire, Arc<TargetLock>>,
+                submit::<Capture, Output>,
+                submit::<Handoff, ()>,
+            )
+                .in_set(Stage::Submit),
+        );
     }
 }
 
-type ReceiveResults<'w, 's, J> = Query<
+#[derive(Component)]
+struct SubmittedParent(Entity);
+
+#[derive(Component)]
+struct Outcome<J, V> {
+    result: Result<V, Failure>,
+    _guard: Arc<Guard>,
+    _job: PhantomData<fn() -> J>,
+}
+
+type ReceiveResults<'w, 's, J, V> = Query<
     'w,
     's,
     (
         Entity,
-        &'static JobResult<Task<Scoped<J>>>,
-        &'static JobOwner<Task<Scoped<J>>>,
+        Option<&'static Outcome<J, V>>,
+        Option<&'static BlockingTaskFailed<Outcome<J, V>>>,
+        &'static SubmittedParent,
         &'static Owner,
         &'static ChildOf,
     ),
-    Without<Received>,
+    (
+        Or<(With<Outcome<J, V>>, With<BlockingTaskFailed<Outcome<J, V>>>)>,
+        Without<Received>,
+    ),
 >;
 
 type ReceiveRequests<'w, 's> =
     Query<'w, 's, &'static OperationState, (With<Bootstrap>, Without<Failed>)>;
 
-type SubmitPending<'w, 's, J> =
-    Query<'w, 's, (Entity, &'static J, &'static Owner), (With<Io>, Without<Submitted>)>;
+type SubmitPending<'w, 's, J, V> = Query<
+    'w,
+    's,
+    (Entity, &'static J, &'static Owner, &'static ChildOf),
+    (
+        With<Io>,
+        Without<Submitted>,
+        Without<BlockingTaskRunning<Outcome<J, V>>>,
+    ),
+>;
 
 type SubmitRequests<'w, 's> = Query<
     'w,
@@ -54,36 +105,43 @@ type SubmitRequests<'w, 's> = Query<
     (With<Bootstrap>, Without<Failed>),
 >;
 
-fn receive<J: StorageJob>(
-    results: ReceiveResults<J>,
+fn receive<J, V, D>(
+    results: ReceiveResults<J, V>,
     requests: ReceiveRequests,
     callers: Query<(&Caller, Option<&ChildOf>)>,
     mut commands: Commands,
-) {
-    for (entity, result, job_owner, owner, parent) in &results {
+) where
+    J: Component,
+    V: Send + Sync + 'static + Clone,
+    D: Component + From<V>,
+{
+    for (entity, outcome, failed, submitted_parent, owner, parent) in &results {
         let valid = callers
             .get(owner.0)
             .is_ok_and(|(caller, parent)| parent.is_some_and(|parent| parent.parent() == caller.0))
             && parent.parent() == owner.0
-            && job_owner.accepts(Some(parent))
+            && submitted_parent.0 == parent.parent()
             && requests
                 .get(owner.0)
                 .is_ok_and(|state| *state == OperationState::Running);
         if !valid {
             commands
                 .entity(entity)
-                .remove::<JobResult<Task<Scoped<J>>>>();
+                .try_remove::<(Outcome<J, V>, BlockingTaskFailed<Outcome<J, V>>)>();
             continue;
         }
-        let result = match &result.0 {
-            Ok(report) => report.result.clone(),
-            Err(error) => Err(Failure::message(error.clone())),
+        let result = match (outcome, failed) {
+            (Some(outcome), _) => outcome.result.clone(),
+            (None, Some(failed)) => Err(Failure::message(failed.error.to_string())),
+            (None, None) => continue,
         };
         match result {
             Ok(value) => {
-                commands
-                    .entity(entity)
-                    .insert((value, Received, OperationState::Succeeded));
+                commands.entity(entity).insert((
+                    D::from(value),
+                    Received,
+                    OperationState::Succeeded,
+                ));
             }
             Err(error) => {
                 commands.entity(owner.0).insert(Failed(error));
@@ -91,18 +149,23 @@ fn receive<J: StorageJob>(
         }
         commands
             .entity(entity)
-            .remove::<JobResult<Task<Scoped<J>>>>();
+            .try_remove::<(Outcome<J, V>, BlockingTaskFailed<Outcome<J, V>>)>();
     }
 }
 
-fn submit<J: StorageJob>(
-    pending: SubmitPending<J>,
+fn submit<J, V>(
+    pending: SubmitPending<J, V>,
     requests: SubmitRequests,
     callers: Query<(&Caller, Option<&ChildOf>)>,
     wake: Res<JobWake>,
+    mut submit: BlockingSubmit,
     mut commands: Commands,
-) {
-    for (entity, job, owner) in &pending {
+) where
+    J: Component + Clone,
+    V: Send + Sync + 'static,
+    Payload<V>: TryFrom<(J, CancelToken), Error = Failure>,
+{
+    for (entity, job, owner, parent) in &pending {
         let Ok((lock, state)) = requests.get(owner.0) else {
             continue;
         };
@@ -114,13 +177,28 @@ fn submit<J: StorageJob>(
             continue;
         }
         let loan: Option<Arc<TargetLock>> = lock.map(|lock| lock.0.clone());
-        let (task, flight) = Task::new(Scoped(job.clone()), loan, Vec::new(), wake.0.clone());
-        commands.entity(entity).insert((
-            Submitted,
-            flight,
-            JobRequest(task),
-            OperationState::Running,
-        ));
-        wake.0.wake_by_ref();
+        let complete = Arc::new(AtomicBool::new(false));
+        let flight = Flight(complete.clone());
+        let guard = Arc::new(Guard::new(loan, Vec::new(), complete, wake.0.clone(), None));
+        let job = job.clone();
+        if submit.spawn_with_cancel(entity, Lane::Process, move |cancel| {
+            let result = if cancel.is_canceled() {
+                Err(Failure::message("CLI bootstrap canceled"))
+            } else {
+                Payload::<V>::try_from((job, cancel)).map(|value| value.0)
+            };
+            Outcome::<J, V> {
+                result,
+                _guard: guard,
+                _job: PhantomData,
+            }
+        }) {
+            commands.entity(entity).insert((
+                Submitted,
+                SubmittedParent(parent.parent()),
+                flight,
+                OperationState::Running,
+            ));
+        }
     }
 }

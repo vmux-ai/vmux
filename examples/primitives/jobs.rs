@@ -1,13 +1,13 @@
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::ecs::{Operation, OperationCompleted, OperationState};
-use vmux_app::job::{Job, JobPlugin, JobRequest, JobResult, JobSet, JobsPlugin};
+use vmux_app::job::{
+    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, JobSet, JobsPlugin, Lane,
+};
 use vmux_app::prelude::*;
 
-// Solves blocking CPU/IO work without stalling frame updates by offloading JobRequest<J>
-// to JobsPlugin and driving OperationState completion.
 fn main() {
-    let mut config = DesktopConfig::new("ECS Primitive: JobPlugin")
+    let mut config = DesktopConfig::new("ECS Primitive: BlockingTaskPlugin")
         .size(740, 520)
         .page(&JOBS_PAGE)
         .stylesheet(vmux_examples::STYLESHEET);
@@ -18,7 +18,7 @@ fn main() {
         .add_plugins((
             DefaultPlugins.set(DesktopPlugin::new(config)),
             JobsPlugin,
-            JobPlugin::<WordCount>::default(),
+            BlockingTaskPlugin::<WordCountOutcome>::default(),
             JobsExamplePlugin,
         ))
         .run();
@@ -51,9 +51,9 @@ fn JobsView() -> Element {
     rsx! {
         div { class: "min-h-screen bg-zinc-950 text-zinc-100 font-sans p-6 space-y-5",
             div { class: "space-y-1",
-                h1 { class: "text-xl font-semibold tracking-tight", "JobPlugin<WordCount>" }
+                h1 { class: "text-xl font-semibold tracking-tight", "BlockingTaskPlugin<WordCountOutcome>" }
                 p { class: "text-xs text-zinc-400",
-                    "Runs blocking WordCount jobs on the JobsPlugin thread pool and transitions each Operation entity to Succeeded in JobSet::Apply."
+                    "Runs blocking word-count tasks on the JobsPlugin thread pool via BlockingSubmit and transitions each Operation entity to Succeeded in JobSet::Apply."
                 }
             }
             div { class: "flex gap-2",
@@ -116,23 +116,33 @@ fn JobsView() -> Element {
     }
 }
 
-fn spawn_word_count(commands: &mut Commands, next_id: &mut NextJobId, text: String) {
+fn spawn_word_count(
+    commands: &mut Commands,
+    submit: &mut BlockingSubmit,
+    next_id: &mut NextJobId,
+    text: String,
+) {
     let id = next_id.0;
     next_id.0 += 1;
-    commands.spawn((
-        TrackedJob {
-            id,
-            text: text.clone(),
-            words: None,
-        },
-        Operation::bundle("text.word_count").unwrap(),
-        JobRequest(WordCount(text)),
-    ));
+    let entity = commands
+        .spawn((
+            TrackedJob {
+                id,
+                text: text.clone(),
+                words: None,
+            },
+            Operation::bundle("text.word_count").unwrap().running(),
+        ))
+        .id();
+    let _ = submit.spawn(entity, Lane::Short, move || {
+        WordCountOutcome(text.split_whitespace().count())
+    });
 }
 
-fn seed_job(mut next_id: ResMut<NextJobId>, mut commands: Commands) {
+fn seed_job(mut next_id: ResMut<NextJobId>, mut commands: Commands, mut submit: BlockingSubmit) {
     spawn_word_count(
         &mut commands,
+        &mut submit,
         &mut next_id,
         "vmux framework runs blocking jobs in ecs".into(),
     );
@@ -142,41 +152,52 @@ fn on_submit_job(
     trigger: On<UiEvent<SubmitJobEvent>>,
     mut next_id: ResMut<NextJobId>,
     mut commands: Commands,
+    mut submit: BlockingSubmit,
 ) {
     let text = trigger.event().text.trim();
     if !text.is_empty() {
-        spawn_word_count(&mut commands, &mut next_id, text.to_string());
+        spawn_word_count(&mut commands, &mut submit, &mut next_id, text.to_string());
     }
 }
 
-// Consumes finished JobResult components and triggers OperationCompleted.
 fn apply_results(
-    mut results: Query<(
-        Entity,
-        &mut TrackedJob,
-        &JobResult<WordCount>,
-        &OperationState,
-    )>,
+    mut results: Query<
+        (
+            Entity,
+            &mut TrackedJob,
+            Option<&WordCountOutcome>,
+            Option<&BlockingTaskFailed<WordCountOutcome>>,
+            &OperationState,
+        ),
+        Or<(
+            With<WordCountOutcome>,
+            With<BlockingTaskFailed<WordCountOutcome>>,
+        )>,
+    >,
     mut commands: Commands,
 ) {
-    for (entity, mut job, result, state) in &mut results {
+    for (entity, mut job, outcome, failed, state) in &mut results {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
         }
-        match &result.0 {
-            Ok(count) => {
-                job.words = Some(*count as u32);
+        commands
+            .entity(entity)
+            .remove::<(WordCountOutcome, BlockingTaskFailed<WordCountOutcome>)>();
+        match (outcome, failed) {
+            (Some(count), _) => {
+                job.words = Some(count.0 as u32);
                 commands.trigger(OperationCompleted {
                     entity,
                     result: Ok(()),
                 });
             }
-            Err(error) => {
+            (None, Some(error)) => {
                 commands.trigger(OperationCompleted {
                     entity,
-                    result: Err(error.clone()),
+                    result: Err(error.error.to_string()),
                 });
             }
+            (None, None) => {}
         }
     }
 }
@@ -199,16 +220,8 @@ fn publish_state(
     writer.sync_all(pages, &JobsUiState { jobs: rows });
 }
 
-#[derive(Clone)]
-struct WordCount(String);
-
-impl Job for WordCount {
-    type Output = usize;
-
-    fn run(self) -> Self::Output {
-        self.0.split_whitespace().count()
-    }
-}
+#[derive(Component)]
+struct WordCountOutcome(usize);
 
 #[derive(Component)]
 struct TrackedJob {

@@ -1,17 +1,13 @@
-use std::fs;
+use std::fs::{self, Metadata};
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use bevy_ecs::prelude::Component;
 use sha2::{Digest, Sha256};
-use vmux_job::blocking::Lane;
-use vmux_job::{CancelToken, Job};
+use vmux_job::CancelToken;
 
-use super::jobs::{
-    DirectoryEntries, Done, FileBytes, FileDigest, IoJob, PathMetadata, PendingValue,
-    TemporaryValue,
-};
+use super::jobs::{Guard, Payload};
 use crate::execution::Failure;
 use crate::platform::{DxPlatform, Host};
 use crate::temporary::Temporary;
@@ -21,18 +17,16 @@ use crate::temporary::Temporary;
 #[require(crate::debug::Io)]
 pub struct ReadFile(pub PathBuf);
 
-impl IoJob for ReadFile {
-    type Data = FileBytes;
-}
+impl TryFrom<(ReadFile, CancelToken, Arc<Guard>)> for Payload<Vec<u8>> {
+    type Error = Failure;
 
-impl Job for ReadFile {
-    type Output = Result<FileBytes, Failure>;
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from(
+        (job, cancel, _guard): (ReadFile, CancelToken, Arc<Guard>),
+    ) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
-        let file = Host::open_read_nofollow_nonblock(&self.0).map_err(|error| {
+        let file = Host::open_read_nofollow_nonblock(&job.0).map_err(|error| {
             if Host::is_symlink_loop_error(&error) {
                 Failure::message("Debug input must be a regular file")
             } else {
@@ -53,11 +47,7 @@ impl Job for ReadFile {
         if bytes.len() > 1024 * 1024 {
             return Err(Failure::message("Debug metadata exceeds 1 MiB"));
         }
-        Ok(FileBytes(bytes))
-    }
-
-    fn lane(&self) -> Lane {
-        Lane::Process
+        Ok(Self(bytes))
     }
 }
 
@@ -66,18 +56,16 @@ impl Job for ReadFile {
 #[require(crate::debug::Io)]
 pub struct HashFile(pub PathBuf);
 
-impl IoJob for HashFile {
-    type Data = FileDigest;
-}
+impl TryFrom<(HashFile, CancelToken, Arc<Guard>)> for Payload<String> {
+    type Error = Failure;
 
-impl Job for HashFile {
-    type Output = Result<FileDigest, Failure>;
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from(
+        (job, cancel, _guard): (HashFile, CancelToken, Arc<Guard>),
+    ) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
-        let mut file = Host::open_read_nofollow_nonblock(&self.0).map_err(|error| {
+        let mut file = Host::open_read_nofollow_nonblock(&job.0).map_err(|error| {
             if Host::is_symlink_loop_error(&error) {
                 Failure::message("Debug input must be a regular file")
             } else {
@@ -105,11 +93,7 @@ impl Job for HashFile {
             }
             hash.update(&bytes[..count]);
         }
-        Ok(FileDigest(format!("{:x}", hash.finalize())))
-    }
-
-    fn lane(&self) -> Lane {
-        Lane::Process
+        Ok(Self(format!("{:x}", hash.finalize())))
     }
 }
 
@@ -118,26 +102,20 @@ impl Job for HashFile {
 #[require(crate::debug::Io)]
 pub struct InspectPath(pub PathBuf);
 
-impl IoJob for InspectPath {
-    type Data = PathMetadata;
-}
+impl TryFrom<(InspectPath, CancelToken, Arc<Guard>)> for Payload<Option<Metadata>> {
+    type Error = Failure;
 
-impl Job for InspectPath {
-    type Output = Result<PathMetadata, Failure>;
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from(
+        (job, cancel, _guard): (InspectPath, CancelToken, Arc<Guard>),
+    ) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
-        match fs::symlink_metadata(self.0) {
-            Ok(metadata) => Ok(PathMetadata(Some(metadata))),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(PathMetadata(None)),
+        match fs::symlink_metadata(job.0) {
+            Ok(metadata) => Ok(Self(Some(metadata))),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self(None)),
             Err(error) => Err(Failure::message(error.to_string())),
         }
-    }
-
-    fn lane(&self) -> Lane {
-        Lane::Process
     }
 }
 
@@ -146,19 +124,17 @@ impl Job for InspectPath {
 #[require(crate::debug::Io)]
 pub struct ReadDirectory(pub PathBuf);
 
-impl IoJob for ReadDirectory {
-    type Data = DirectoryEntries;
-}
+impl TryFrom<(ReadDirectory, CancelToken, Arc<Guard>)> for Payload<Vec<(PathBuf, Metadata)>> {
+    type Error = Failure;
 
-impl Job for ReadDirectory {
-    type Output = Result<DirectoryEntries, Failure>;
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from(
+        (job, cancel, _guard): (ReadDirectory, CancelToken, Arc<Guard>),
+    ) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
         let mut entries = Vec::new();
-        for entry in fs::read_dir(self.0).map_err(|error| Failure::message(error.to_string()))? {
+        for entry in fs::read_dir(job.0).map_err(|error| Failure::message(error.to_string()))? {
             if entries.len() == 4096 {
                 return Err(Failure::message(
                     "Local artifact directory exceeds its metadata bounds",
@@ -169,11 +145,7 @@ impl Job for ReadDirectory {
                 .map_err(|error| Failure::message(error.to_string()))?;
             entries.push((entry.path(), metadata));
         }
-        Ok(DirectoryEntries(entries))
-    }
-
-    fn lane(&self) -> Lane {
-        Lane::Process
+        Ok(Self(entries))
     }
 }
 
@@ -182,23 +154,17 @@ impl Job for ReadDirectory {
 #[require(crate::debug::Io)]
 pub struct CreateDirectory(pub PathBuf);
 
-impl IoJob for CreateDirectory {
-    type Data = Done;
-}
+impl TryFrom<(CreateDirectory, CancelToken, Arc<Guard>)> for Payload<()> {
+    type Error = Failure;
 
-impl Job for CreateDirectory {
-    type Output = Result<Done, Failure>;
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from(
+        (job, cancel, _guard): (CreateDirectory, CancelToken, Arc<Guard>),
+    ) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
-        fs::create_dir_all(self.0).map_err(|error| Failure::message(error.to_string()))?;
-        Ok(Done)
-    }
-
-    fn lane(&self) -> Lane {
-        Lane::Process
+        fs::create_dir_all(job.0).map_err(|error| Failure::message(error.to_string()))?;
+        Ok(Self(()))
     }
 }
 
@@ -212,14 +178,12 @@ pub struct CopyFile(pub PathBuf, pub PathBuf);
 #[require(crate::debug::Io)]
 pub struct CloneExecutable(pub PathBuf, pub PathBuf);
 
-impl IoJob for CloneExecutable {
-    type Data = Done;
-}
+impl TryFrom<(CloneExecutable, CancelToken, Arc<Guard>)> for Payload<()> {
+    type Error = Failure;
 
-impl Job for CloneExecutable {
-    type Output = Result<Done, Failure>;
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from(
+        (job, cancel, _guard): (CloneExecutable, CancelToken, Arc<Guard>),
+    ) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Executable snapshot canceled"));
         }
@@ -227,7 +191,7 @@ impl Job for CloneExecutable {
         options.read(true);
         Host::apply_nonblock(&mut options);
         let mut source = options
-            .open(self.0)
+            .open(job.0)
             .map_err(|error| Failure::message(error.to_string()))?;
         let metadata = source
             .metadata()
@@ -240,7 +204,7 @@ impl Job for CloneExecutable {
                 "Workspace snapshot source must be a bounded regular executable",
             ));
         }
-        let parent = self
+        let parent = job
             .1
             .parent()
             .ok_or_else(|| Failure::message("Executable snapshot destination has no parent"))?;
@@ -256,61 +220,51 @@ impl Job for CloneExecutable {
         BoundedCopy {
             limit: 64 * 1024 * 1024,
         }
-        .copy(&mut source, &mut destination, cancel)?;
+        .copy(&mut source, &mut destination, &cancel)?;
         destination
             .set_permissions(metadata.permissions())
             .map_err(|error| Failure::message(error.to_string()))?;
         if cancel.is_canceled() {
             return Err(Failure::message("Executable snapshot canceled"));
         }
-        fs::hard_link(staging, self.1).map_err(|error| Failure::message(error.to_string()))?;
-        Ok(Done)
-    }
-
-    fn lane(&self) -> Lane {
-        Lane::Process
+        fs::hard_link(staging, job.1).map_err(|error| Failure::message(error.to_string()))?;
+        Ok(Self(()))
     }
 }
 
-impl IoJob for CopyFile {
-    type Data = Done;
-}
+impl TryFrom<(CopyFile, CancelToken, Arc<Guard>)> for Payload<()> {
+    type Error = Failure;
 
-impl Job for CopyFile {
-    type Output = Result<Done, Failure>;
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from(
+        (job, cancel, _guard): (CopyFile, CancelToken, Arc<Guard>),
+    ) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
-        if self.0 != self.1
-            && (!self.1.exists()
-                || self
+        if job.0 != job.1
+            && (!job.1.exists()
+                || job
                     .0
                     .canonicalize()
                     .map_err(|error| Failure::message(error.to_string()))?
-                    != self
+                    != job
                         .1
                         .canonicalize()
                         .map_err(|error| Failure::message(error.to_string()))?)
         {
-            let parent = self
+            let parent = job
                 .1
                 .parent()
                 .ok_or_else(|| Failure::message("Copy destination has no parent"))?;
             let temporary = Temporary::create(parent, ".vmux-copy").map_err(Failure::from_error)?;
             let staging = temporary.path().join("file");
-            fs::copy(self.0, &staging).map_err(|error| Failure::message(error.to_string()))?;
+            fs::copy(job.0, &staging).map_err(|error| Failure::message(error.to_string()))?;
             if cancel.is_canceled() {
                 return Err(Failure::message("Debug IO canceled"));
             }
-            fs::rename(staging, self.1).map_err(|error| Failure::message(error.to_string()))?;
+            fs::rename(staging, job.1).map_err(|error| Failure::message(error.to_string()))?;
         }
-        Ok(Done)
-    }
-
-    fn lane(&self) -> Lane {
-        Lane::Process
+        Ok(Self(()))
     }
 }
 
@@ -324,43 +278,31 @@ pub struct RemoveFile(pub PathBuf);
 #[require(crate::debug::Io)]
 pub struct RemoveDirectory(pub PathBuf);
 
-impl IoJob for RemoveDirectory {
-    type Data = Done;
-}
+impl TryFrom<(RemoveDirectory, CancelToken, Arc<Guard>)> for Payload<()> {
+    type Error = Failure;
 
-impl Job for RemoveDirectory {
-    type Output = Result<Done, Failure>;
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from(
+        (job, cancel, _guard): (RemoveDirectory, CancelToken, Arc<Guard>),
+    ) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
-        fs::remove_dir_all(self.0).map_err(|error| Failure::message(error.to_string()))?;
-        Ok(Done)
-    }
-
-    fn lane(&self) -> Lane {
-        Lane::Process
+        fs::remove_dir_all(job.0).map_err(|error| Failure::message(error.to_string()))?;
+        Ok(Self(()))
     }
 }
 
-impl IoJob for RemoveFile {
-    type Data = Done;
-}
+impl TryFrom<(RemoveFile, CancelToken, Arc<Guard>)> for Payload<()> {
+    type Error = Failure;
 
-impl Job for RemoveFile {
-    type Output = Result<Done, Failure>;
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from(
+        (job, cancel, _guard): (RemoveFile, CancelToken, Arc<Guard>),
+    ) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
-        fs::remove_file(self.0).map_err(|error| Failure::message(error.to_string()))?;
-        Ok(Done)
-    }
-
-    fn lane(&self) -> Lane {
-        Lane::Process
+        fs::remove_file(job.0).map_err(|error| Failure::message(error.to_string()))?;
+        Ok(Self(()))
     }
 }
 
@@ -369,24 +311,18 @@ impl Job for RemoveFile {
 #[require(crate::debug::Io)]
 pub struct LinkPath(pub PathBuf, pub PathBuf);
 
-impl IoJob for LinkPath {
-    type Data = Done;
-}
+impl TryFrom<(LinkPath, CancelToken, Arc<Guard>)> for Payload<()> {
+    type Error = Failure;
 
-impl Job for LinkPath {
-    type Output = Result<Done, Failure>;
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from(
+        (job, cancel, _guard): (LinkPath, CancelToken, Arc<Guard>),
+    ) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
-        Host::create_symlink(&self.0, &self.1)
+        Host::create_symlink(&job.0, &job.1)
             .map_err(|error| Failure::message(error.to_string()))?;
-        Ok(Done)
-    }
-
-    fn lane(&self) -> Lane {
-        Lane::Process
+        Ok(Self(()))
     }
 }
 
@@ -395,30 +331,24 @@ impl Job for LinkPath {
 #[require(crate::debug::Io)]
 pub struct WriteFile(pub PathBuf, pub Vec<u8>);
 
-impl IoJob for WriteFile {
-    type Data = PendingValue;
-}
+impl TryFrom<(WriteFile, CancelToken, Arc<Guard>)> for Payload<Arc<Pending>> {
+    type Error = Failure;
 
-impl Job for WriteFile {
-    type Output = Result<PendingValue, Failure>;
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from(
+        (job, cancel, _guard): (WriteFile, CancelToken, Arc<Guard>),
+    ) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
         let mut file = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(&self.0)
+            .open(&job.0)
             .map_err(|error| Failure::message(error.to_string()))?;
-        let pending = Arc::new(Pending(self.0));
-        file.write_all(&self.1)
+        let pending = Arc::new(Pending(job.0));
+        file.write_all(&job.1)
             .map_err(|error| Failure::message(error.to_string()))?;
-        Ok(PendingValue { _lease: pending })
-    }
-
-    fn lane(&self) -> Lane {
-        Lane::Process
+        Ok(Self(pending))
     }
 }
 
@@ -427,23 +357,17 @@ impl Job for WriteFile {
 #[require(crate::debug::Io)]
 pub struct RenamePath(pub PathBuf, pub PathBuf);
 
-impl IoJob for RenamePath {
-    type Data = Done;
-}
+impl TryFrom<(RenamePath, CancelToken, Arc<Guard>)> for Payload<()> {
+    type Error = Failure;
 
-impl Job for RenamePath {
-    type Output = Result<Done, Failure>;
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from(
+        (job, cancel, _guard): (RenamePath, CancelToken, Arc<Guard>),
+    ) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
-        fs::rename(self.0, self.1).map_err(|error| Failure::message(error.to_string()))?;
-        Ok(Done)
-    }
-
-    fn lane(&self) -> Lane {
-        Lane::Process
+        fs::rename(job.0, job.1).map_err(|error| Failure::message(error.to_string()))?;
+        Ok(Self(()))
     }
 }
 
@@ -452,24 +376,18 @@ impl Job for RenamePath {
 #[require(crate::debug::Io)]
 pub struct CreateTemporary;
 
-impl IoJob for CreateTemporary {
-    type Data = TemporaryValue;
-}
+impl TryFrom<(CreateTemporary, CancelToken, Arc<Guard>)> for Payload<Arc<Temporary>> {
+    type Error = Failure;
 
-impl Job for CreateTemporary {
-    type Output = Result<TemporaryValue, Failure>;
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from(
+        (_job, cancel, _guard): (CreateTemporary, CancelToken, Arc<Guard>),
+    ) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
         let directory = Temporary::create(&std::env::temp_dir(), "vmux-local-codesign")
             .map_err(|error| Failure::message(error.to_string()))?;
-        Ok(TemporaryValue(Arc::new(directory)))
-    }
-
-    fn lane(&self) -> Lane {
-        Lane::Process
+        Ok(Self(Arc::new(directory)))
     }
 }
 

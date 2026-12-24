@@ -2,7 +2,6 @@ use std::ffi::OsStr;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use vmux_job::Job;
 use vmux_path::AtomicFile;
 
 use super::super::cef::CefManifest;
@@ -47,7 +46,7 @@ impl CefDistribution {
         expected: &str,
     ) -> Result<()> {
         let mut archives = Vec::new();
-        for entry in ReadDir(cef.join("binary_distrib")).run()? {
+        for entry in ReadDir::try_from(cef.join("binary_distrib"))?.0 {
             let path = entry?.path();
             let name = path.file_name().unwrap().to_string_lossy();
             if name.starts_with("cef_binary_") && name.ends_with("_macosarm64_minimal.tar.bz2") {
@@ -70,7 +69,7 @@ impl CefDistribution {
             ],
         )?;
         let mut framework = None;
-        for entry in ReadDir(extracted.path().to_path_buf()).run()? {
+        for entry in ReadDir::try_from(extracted.path().to_path_buf())?.0 {
             let candidate = entry?
                 .path()
                 .join("Release/Chromium Embedded Framework.framework");
@@ -115,7 +114,7 @@ impl CefDistribution {
             &serde_json::to_vec_pretty(&metadata)?,
         )?;
         if let Some(path) = self.0.env_get("GITHUB_OUTPUT") {
-            let mut output = OpenAppend(PathBuf::from(path)).run()?;
+            let mut output = OpenAppend::try_from(PathBuf::from(path))?.0;
             writeln!(
                 output,
                 "artifact={}\nchecksum={}\nchecksum_file={}\nmetadata={}",

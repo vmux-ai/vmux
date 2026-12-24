@@ -1,11 +1,10 @@
 use std::path::PathBuf;
 
 use bevy_ecs::prelude::Component;
-use vmux_job::blocking::Lane;
-use vmux_job::{CancelToken, Job};
+use vmux_job::CancelToken;
 
 use crate::execution::Failure;
-use crate::storage_runtime::jobs::{Done, StorageJob};
+use crate::storage_runtime::jobs::Payload;
 
 #[derive(Component, Clone)]
 #[component(immutable)]
@@ -14,43 +13,15 @@ pub(crate) struct Rename {
     pub destination: PathBuf,
 }
 
-impl StorageJob for Rename {
-    type Data = Done;
-}
+impl TryFrom<(Rename, CancelToken)> for Payload<()> {
+    type Error = Failure;
 
-impl Job for Rename {
-    type Output = Result<Done, Failure>;
-
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
+    fn try_from((job, cancel): (Rename, CancelToken)) -> Result<Self, Failure> {
         if cancel.is_canceled() {
             return Err(Failure::message("Layout reset canceled"));
         }
-        std::fs::rename(self.source, self.destination)
-            .map(|()| Done)
+        std::fs::rename(job.source, job.destination)
+            .map(Self)
             .map_err(|error| Failure::message(error.to_string()))
-    }
-}
-
-pub(crate) struct Scoped<J: StorageJob>(pub J);
-
-impl<J: StorageJob> Clone for Scoped<J> {
-    fn clone(&self) -> Self {
-        Self(self.0.clone())
-    }
-}
-
-impl<J: StorageJob> Job for Scoped<J> {
-    type Output = Result<J::Data, Failure>;
-
-    fn lane(&self) -> Lane {
-        self.0.lane()
-    }
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        self.0.run_with_cancel(cancel)
     }
 }

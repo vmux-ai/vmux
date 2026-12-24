@@ -8,29 +8,23 @@ mod fs_jobs {
     use std::io;
     use std::path::PathBuf;
 
-    pub(crate) trait Job {
-        type Output;
+    pub(crate) struct ReadDir(pub Vec<io::Result<DirEntry>>);
 
-        fn run(self) -> Self::Output;
-    }
+    impl TryFrom<PathBuf> for ReadDir {
+        type Error = io::Error;
 
-    pub(crate) struct ReadDir(pub PathBuf);
-
-    impl Job for ReadDir {
-        type Output = io::Result<Vec<io::Result<DirEntry>>>;
-
-        fn run(self) -> Self::Output {
-            Ok(fs::read_dir(self.0)?.collect())
+        fn try_from(path: PathBuf) -> io::Result<Self> {
+            Ok(Self(fs::read_dir(path)?.collect()))
         }
     }
 
-    pub(crate) struct ReadSymlinkMetadata(pub PathBuf);
+    pub(crate) struct ReadSymlinkMetadata(pub Metadata);
 
-    impl Job for ReadSymlinkMetadata {
-        type Output = io::Result<Metadata>;
+    impl TryFrom<PathBuf> for ReadSymlinkMetadata {
+        type Error = io::Error;
 
-        fn run(self) -> Self::Output {
-            fs::symlink_metadata(self.0)
+        fn try_from(path: PathBuf) -> io::Result<Self> {
+            fs::symlink_metadata(path).map(Self)
         }
     }
 }

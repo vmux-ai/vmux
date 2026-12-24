@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use vmux_artifact::http::Get;
 use vmux_artifact::temporary::TemporaryDirectory;
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
-use vmux_job::JobRequest;
+use vmux_job::{BlockingSubmit, BlockingTaskPlugin, Lane};
 use vmux_tool::io::Execute;
 
 struct WakeChannel(mpsc::SyncSender<()>);
@@ -216,25 +216,8 @@ impl Fixture {
     }
 }
 
-#[derive(Clone)]
-struct Held {
-    staging: TemporaryDirectory,
-    started: mpsc::SyncSender<()>,
-    release: Arc<Mutex<mpsc::Receiver<()>>>,
-}
-
-impl vmux_job::Job for Held {
-    type Output = ();
-    fn run(self) {
-        let _staging = self.staging;
-        self.started.send(()).unwrap();
-        self.release
-            .lock()
-            .unwrap()
-            .recv_timeout(Duration::from_secs(10))
-            .unwrap();
-    }
-}
+#[derive(Component)]
+struct HeldOutcome;
 
 #[derive(Resource)]
 struct HoldInput {
@@ -246,7 +229,7 @@ struct HoldPlugin;
 
 impl Plugin for HoldPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_job::JobPlugin::<Held>::default())
+        app.add_plugins(BlockingTaskPlugin::<HeldOutcome>::default())
             .add_observer(hold);
     }
 }
@@ -256,18 +239,29 @@ fn hold(
     owners: Query<&TemporaryDirectory, With<Request>>,
     input: Res<HoldInput>,
     mut commands: Commands,
+    mut submit: BlockingSubmit,
 ) {
     if let Ok(staging) = owners.get(trigger.event_target()) {
-        commands.spawn((
-            Operation::bundle("lsp.held.fixture").unwrap().running(),
-            OperationRetained,
-            OperationTarget::new(trigger.event_target()),
-            JobRequest(Held {
-                staging: staging.clone(),
-                started: input.started.clone(),
-                release: input.release.clone(),
-            }),
-        ));
+        let staging = staging.clone();
+        let started = input.started.clone();
+        let release = input.release.clone();
+        let entity = commands
+            .spawn((
+                Operation::bundle("lsp.held.fixture").unwrap().running(),
+                OperationRetained,
+                OperationTarget::new(trigger.event_target()),
+            ))
+            .id();
+        let _ = submit.spawn(entity, Lane::Short, move || {
+            let _staging = staging;
+            started.send(()).unwrap();
+            release
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap();
+            HeldOutcome
+        });
     }
 }
 

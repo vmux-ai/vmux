@@ -2,6 +2,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy_app::App;
@@ -530,12 +531,15 @@ fn stop_uses_the_accepted_rustc_library_path_before_invoking_the_service() {
         .0
         .set("RUSTC", rustc.as_os_str());
     let other = fixture.app.world_mut().spawn(OperationState::Running).id();
-    let (held, flight) = Task::new(
-        ReadFile(fixture.root.join("held-input")),
+    let complete = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flight = crate::debug::jobs::Flight(complete.clone());
+    let held = Arc::new(crate::debug::jobs::Guard::new(
         None,
         Vec::new(),
+        complete,
         std::task::Waker::noop().clone(),
-    );
+        None,
+    ));
     fixture.app.world_mut().spawn((Root(other), flight.clone()));
     assert_eq!(fixture.run(Stop), 0);
     assert!(

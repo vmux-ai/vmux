@@ -1,42 +1,101 @@
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::process::Output;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::JobWake;
 use vmux_ecs::cli::CliResult;
 use vmux_ecs::{Cwd, Operation, OperationState};
-use vmux_job::{JobOwner, JobOwnership, JobRequest, JobResult};
+use vmux_job::{BlockingSubmit, BlockingTaskFailed, BlockingTaskRunning, JobSet, Lane};
 
 use super::{
     Common, CommonRead, Input, Listed, Missing, Normalized, Origin, Received, RootRead,
     RootSetting, Scan, Step, Worktree, WorktreesRead,
 };
 use crate::Completed;
-use crate::debug::jobs::Task;
+use crate::debug::jobs::{Flight, Guard};
 use crate::platform::{DxPlatform, Host};
 use crate::project_config::ProjectConfigLoader;
-use crate::repository::Read;
+use crate::repository::{Read, ReadOutput};
 
 pub(super) struct ScanPlugin;
 
 impl bevy_app::Plugin for ScanPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            (
-                collect,
-                collect_worktrees,
-                collect_common,
-                collect_root,
-                schedule,
-                normalize,
-                discover,
-            )
-                .chain()
-                .in_set(Step::Scan),
-        );
+        app.add_systems(Update, submit.in_set(JobSet::Submit))
+            .add_systems(
+                Update,
+                (
+                    collect,
+                    collect_worktrees,
+                    collect_common,
+                    collect_root,
+                    schedule,
+                    normalize,
+                    discover,
+                )
+                    .chain()
+                    .in_set(Step::Scan),
+            );
+    }
+}
+
+#[derive(Component)]
+pub(super) struct ReadOutcome {
+    result: Result<Output, String>,
+    _guard: Arc<Guard>,
+}
+
+#[derive(Component)]
+struct Submitted;
+
+#[derive(Component)]
+struct SubmittedParent(Entity);
+
+type PendingReads<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Read,
+        &'static ChildOf,
+        &'static OperationState,
+    ),
+    (
+        Without<Submitted>,
+        Without<BlockingTaskRunning<ReadOutcome>>,
+    ),
+>;
+
+fn submit(
+    pending: PendingReads,
+    wake: Res<JobWake>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, read, parent, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
+        }
+        let read = read.clone();
+        let complete = Arc::new(AtomicBool::new(false));
+        let flight = Flight(complete.clone());
+        let guard = Arc::new(Guard::new(None, Vec::new(), complete, wake.0.clone(), None));
+        if submit.spawn_with_cancel(entity, Lane::Process, move |cancel| ReadOutcome {
+            result: ReadOutput::try_from((read, cancel)).map(|output| output.0),
+            _guard: guard,
+        }) {
+            commands.entity(entity).insert((
+                Submitted,
+                SubmittedParent(parent.parent()),
+                flight,
+                OperationState::Running,
+            ));
+        }
     }
 }
 
@@ -85,11 +144,8 @@ fn schedule(
             root: cwd.0.clone(),
             arguments,
         };
-        let (task, flight) = Task::new(read.clone(), None, Vec::new(), wake.0.clone());
         let mut child = commands.spawn((
             Operation::bundle("dx.repository.read").unwrap(),
-            JobRequest(task),
-            flight,
             read,
             ChildOf(entity),
         ));
@@ -111,11 +167,15 @@ type Receipts<'w, 's> = Query<
     (
         Entity,
         Has<RootRead>,
-        &'static JobResult<Task<Read>>,
-        &'static JobOwner<Task<Read>>,
+        Option<&'static ReadOutcome>,
+        Option<&'static BlockingTaskFailed<ReadOutcome>>,
+        &'static SubmittedParent,
         &'static ChildOf,
     ),
-    Without<Completed>,
+    (
+        Or<(With<ReadOutcome>, With<BlockingTaskFailed<ReadOutcome>>)>,
+        Without<Completed>,
+    ),
 >;
 
 fn collect(
@@ -124,38 +184,42 @@ fn collect(
     requests: Query<Entity, (With<Input>, Without<CliResult>)>,
     mut commands: Commands,
 ) {
-    for (entity, root, result, owner, parent) in &receipts {
+    for (entity, root, outcome, failed, submitted_parent, parent) in &receipts {
         if Host::signal_pending().is_some() {
             commands
                 .entity(entity)
-                .insert((Completed, OperationState::Canceled));
+                .insert((Completed, OperationState::Canceled))
+                .try_remove::<(ReadOutcome, BlockingTaskFailed<ReadOutcome>)>();
             continue;
         }
         let Ok((scan, request)) = scans.get(parent.parent()) else {
             continue;
         };
-        if !owner.accepts(Some(parent))
+        if submitted_parent.0 != parent.parent()
             || request.parent() != scan.owner
             || !requests.contains(scan.owner)
         {
             commands
                 .entity(entity)
-                .insert((Completed, OperationState::Canceled));
+                .insert((Completed, OperationState::Canceled))
+                .try_remove::<(ReadOutcome, BlockingTaskFailed<ReadOutcome>)>();
             continue;
         }
-        let report = match &result.0 {
-            Ok(report) => report,
-            Err(error) => {
+        let result = match (outcome, failed) {
+            (Some(outcome), _) => &outcome.result,
+            (None, Some(failed)) => {
                 commands
                     .entity(scan.owner)
-                    .insert(CliResult(Err(error.clone())));
+                    .insert(CliResult(Err(failed.error.to_string())));
                 commands
                     .entity(entity)
-                    .insert((Completed, OperationState::Failed));
+                    .insert((Completed, OperationState::Failed))
+                    .try_remove::<(ReadOutcome, BlockingTaskFailed<ReadOutcome>)>();
                 continue;
             }
+            (None, None) => continue,
         };
-        let output = match &report.result {
+        let output = match result {
             Ok(output) => output,
             Err(error) => {
                 commands
@@ -163,7 +227,8 @@ fn collect(
                     .insert(CliResult(Err(error.clone())));
                 commands
                     .entity(entity)
-                    .insert((Completed, OperationState::Failed));
+                    .insert((Completed, OperationState::Failed))
+                    .try_remove::<(ReadOutcome, BlockingTaskFailed<ReadOutcome>)>();
                 continue;
             }
         };
@@ -176,7 +241,8 @@ fn collect(
             ))));
             commands
                 .entity(entity)
-                .insert((Completed, OperationState::Failed));
+                .insert((Completed, OperationState::Failed))
+                .try_remove::<(ReadOutcome, BlockingTaskFailed<ReadOutcome>)>();
             continue;
         }
         let text = match std::str::from_utf8(&output.stdout) {
@@ -187,14 +253,15 @@ fn collect(
                     .insert(CliResult(Err(error.to_string())));
                 commands
                     .entity(entity)
-                    .insert((Completed, OperationState::Failed));
+                    .insert((Completed, OperationState::Failed))
+                    .try_remove::<(ReadOutcome, BlockingTaskFailed<ReadOutcome>)>();
                 continue;
             }
         };
         let mut receipt = commands.entity(entity);
         receipt
             .insert(Received(text.to_owned()))
-            .remove::<JobResult<Task<Read>>>();
+            .try_remove::<(ReadOutcome, BlockingTaskFailed<ReadOutcome>)>();
         if missing {
             receipt.insert(Missing);
         }

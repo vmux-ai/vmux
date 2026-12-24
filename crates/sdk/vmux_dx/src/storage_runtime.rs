@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bevy_app::{App, Update};
@@ -9,10 +9,7 @@ use vmux_ecs::{Operation as WorkOperation, OperationPolicy, OperationTarget};
 use vmux_job::JobSet;
 
 use crate::execution::Failure;
-use jobs::{
-    Canonicalize, Capture, DirectoryCursor, Inspect, Open, ReadDirectoryBatch, ReadFile, Remove,
-    StorageJob,
-};
+use jobs::{DirectoryCursor, ReadDirectoryBatch};
 
 mod apply;
 mod cleanup;
@@ -21,7 +18,6 @@ mod discovery;
 mod io;
 pub(crate) mod jobs;
 mod measure;
-mod notices;
 mod prepare;
 mod queries;
 
@@ -33,15 +29,7 @@ impl bevy_app::Plugin for StorageRuntimePlugin {
             .add_message::<crate::tui::Notice>()
             .add_message::<crate::tui::CleanPreviewed>()
             .add_plugins((
-                (
-                    io::IoPlugin::<Inspect>::default(),
-                    io::IoPlugin::<Canonicalize>::default(),
-                    io::IoPlugin::<ReadDirectoryBatch>::default(),
-                    io::IoPlugin::<ReadFile>::default(),
-                    io::IoPlugin::<Open>::default(),
-                    io::IoPlugin::<Remove>::default(),
-                    io::IoPlugin::<Capture>::default(),
-                ),
+                io::StorageIoPlugin,
                 prepare::PreparePlugin,
                 discovery::DiscoveryPlugin,
                 measure::MeasurePlugin,
@@ -371,7 +359,7 @@ impl IoWriter<'_, '_> {
         self.commands.entity(entity).insert(Failed(failure));
     }
 
-    pub(super) fn request<J: StorageJob>(&mut self, job: J, root: Entity, purpose: Purpose) {
+    pub(super) fn request<J: Component>(&mut self, job: J, root: Entity, purpose: Purpose) {
         self.commands.spawn((
             WorkOperation::bundle("dx.storage.io").unwrap(),
             OperationTarget::new(root),
@@ -381,6 +369,37 @@ impl IoWriter<'_, '_> {
             Root(root),
             ChildOf(root),
         ));
+    }
+
+    pub(super) fn notice(&mut self, root: Entity, tone: crate::tui::NoticeTone, text: String) {
+        self.notices.write(crate::tui::Notice {
+            root: Some(root),
+            tone,
+            text,
+        });
+    }
+
+    pub(super) fn removal_notice(
+        &mut self,
+        root: Entity,
+        path: &Path,
+        apply: bool,
+        artifact: bool,
+        dep_file: bool,
+    ) {
+        let text = if !apply {
+            if dep_file {
+                return;
+            }
+            format!("Build storage: would remove {}", path.display())
+        } else if artifact {
+            format!("Build storage: removing old local app {}", path.display())
+        } else if !dep_file {
+            format!("Build storage: removing {}", path.display())
+        } else {
+            return;
+        };
+        self.notice(root, crate::tui::NoticeTone::Stdout, text);
     }
 
     pub(super) fn request_batch(

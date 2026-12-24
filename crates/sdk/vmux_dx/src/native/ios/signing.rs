@@ -1,7 +1,6 @@
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
-use vmux_job::Job;
 use vmux_path::AtomicFile;
 
 use super::super::keychain::{Keychain, KeychainSetup};
@@ -151,10 +150,10 @@ impl IosPackager {
     pub(super) fn archive_ipa(&self, app: &Path, stage: &Path, host_name: &str) -> Result<()> {
         let version = WorkspaceRelease(self.0.clone()).workspace_version()?;
         let out = app.parent().unwrap().join("ipa");
-        CreateDirAll(out.clone()).run()?;
+        CreateDirAll::try_from(out.clone())?;
         let ipa = out.join(format!("{host_name}_{version}_aarch64.ipa"));
         let payload = stage.join("Payload");
-        CreateDir(payload.clone()).run()?;
+        CreateDir::try_from(payload.clone())?;
         NativeCommand(self.0.clone()).run(
             "cp",
             &[OsStr::new("-R"), app.as_os_str(), payload.as_os_str()],

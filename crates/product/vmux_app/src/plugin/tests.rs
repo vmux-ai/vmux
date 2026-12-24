@@ -1,4 +1,9 @@
-#[cfg(any(feature = "layout", feature = "acp", feature = "desktop"))]
+#[cfg(any(
+    feature = "layout-runtime",
+    feature = "cli",
+    all(feature = "acp", feature = "tool"),
+    feature = "desktop"
+))]
 mod core_tests {
     use super::super::*;
     #[cfg(feature = "cli")]

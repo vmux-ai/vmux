@@ -48,13 +48,10 @@ crates/sdk/vmux_capture/src/platform.rs::CapturePlatform
 crates/sdk/vmux_demo/src/platform.rs::DemoPlatform
 crates/sdk/vmux_dialog/src/platform.rs::DialogPlatform
 crates/sdk/vmux_display/src/platform.rs::DisplayPlatform
-crates/sdk/vmux_dx/src/ci/io.rs::IoJob
-crates/sdk/vmux_dx/src/debug/jobs.rs::IoJob
 crates/sdk/vmux_dx/src/debug/jobs.rs::IoValue
 crates/sdk/vmux_dx/src/debug/jobs.rs::PendingFlight
 crates/sdk/vmux_dx/src/platform.rs::DxOsPlatform
 crates/sdk/vmux_dx/src/platform.rs::DxPlatform
-crates/sdk/vmux_dx/src/storage_runtime/jobs.rs::StorageJob
 crates/sdk/vmux_dx/src/updates.rs::InstallationStatus
 crates/sdk/vmux_ecs/src/agent/routing.rs::AgentRequestAppExt
 crates/sdk/vmux_ecs/src/page/route.rs::PageRoute
@@ -71,9 +68,6 @@ crates/sdk/vmux_feature/src/manifest.rs::FeatureManifestSource
 crates/sdk/vmux_git/src/platform.rs::GitPlatform
 crates/sdk/vmux_job/src/git.rs::GitEnv
 crates/sdk/vmux_job/src/handle.rs::Reaper
-crates/sdk/vmux_job/src/lib.rs::Job
-crates/sdk/vmux_job/src/lib.rs::JobOwnership
-crates/sdk/vmux_job/src/plugin.rs::JobList
 crates/sdk/vmux_mcp/src/platform.rs::McpPlatform
 crates/sdk/vmux_menu/src/action.rs::MenuAction
 crates/sdk/vmux_notify/src/platform.rs::NotifyPlatform

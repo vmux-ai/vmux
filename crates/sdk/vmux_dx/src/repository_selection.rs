@@ -6,10 +6,10 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::JobWake;
 use vmux_ecs::cli::{CliInvocation, CliResult, CliWake};
 use vmux_ecs::{Cwd, Operation, OperationState, Order};
-use vmux_job::{JobPlugin, JobSet};
+use vmux_job::{BlockingTaskPlugin, JobSet};
 
 use crate::Completed;
-use crate::debug::jobs::{Flight, PendingFlight, Task};
+use crate::debug::jobs::{Flight, PendingFlight};
 use crate::platform::{DxPlatform, Host};
 use crate::project_config::ProjectConfigLoader;
 use crate::project_kind::ProjectKind;
@@ -24,7 +24,7 @@ pub struct RepositorySelectionPlugin;
 impl bevy_app::Plugin for RepositorySelectionPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            JobPlugin::<Task<Read>>::default(),
+            BlockingTaskPlugin::<scan::ReadOutcome>::default(),
             scan::ScanPlugin,
             resolution::ResolutionPlugin,
         ))

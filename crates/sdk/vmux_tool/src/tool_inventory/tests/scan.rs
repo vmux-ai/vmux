@@ -12,36 +12,14 @@ use crate::storage::WriteRequest;
 #[derive(Component)]
 struct FixtureProvider;
 
-#[derive(Clone)]
-struct FixtureRead {
-    root: std::path::PathBuf,
-}
-
-impl vmux_job::Job for FixtureRead {
-    type Output = Result<(), String>;
-
-    fn run(self) -> Self::Output {
-        std::fs::write(self.root.join("started"), "").unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while self.root.join("hold").exists() {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "fixture observation timed out"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
-        if self.root.join("fail").exists() {
-            return Err("fixture provider failed".into());
-        }
-        Ok(())
-    }
-}
+#[derive(Component)]
+struct FixtureReadOutcome(Result<(), String>);
 
 struct FixtureObservationPlugin;
 
 impl Plugin for FixtureObservationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_job::JobPlugin::<FixtureRead>::default())
+        app.add_plugins(vmux_job::BlockingTaskPlugin::<FixtureReadOutcome>::default())
             .add_observer(observe_fixture)
             .add_systems(Update, receive_fixture.in_set(ToolTaskSet::Start));
     }
@@ -52,6 +30,7 @@ fn observe_fixture(
     providers: Query<(), With<FixtureProvider>>,
     observations: Query<&ChildOf, With<crate::observation::Observation>>,
     scans: Query<&ToolStore, With<Scan>>,
+    mut submit: vmux_job::BlockingSubmit,
     mut commands: Commands,
 ) {
     let request = trigger.event();
@@ -61,40 +40,55 @@ fn observe_fixture(
     let store = scans
         .get(observations.get(request.observation).unwrap().parent())
         .unwrap();
-    commands.entity(request.observation).insert((
-        crate::observation::Accepted,
-        vmux_job::JobRequest(FixtureRead {
-            root: store.paths.root(),
-        }),
-    ));
+    let root = store.paths.root();
+    commands
+        .entity(request.observation)
+        .insert(crate::observation::Accepted);
+    let _ = submit.spawn(request.observation, vmux_job::Lane::Short, move || {
+        std::fs::write(root.join("started"), "").unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while root.join("hold").exists() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "fixture observation timed out"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        if root.join("fail").exists() {
+            return FixtureReadOutcome(Err("fixture provider failed".into()));
+        }
+        FixtureReadOutcome(Ok(()))
+    });
 }
 
 fn receive_fixture(
     results: Query<(
         Entity,
         &ScanProvider,
-        &vmux_job::JobResult<FixtureRead>,
+        Option<&FixtureReadOutcome>,
+        Option<&vmux_job::BlockingTaskFailed<FixtureReadOutcome>>,
         &OperationState,
     )>,
     mut commands: Commands,
 ) {
-    for (entity, provider, result, state) in &results {
+    for (entity, provider, outcome, failed, state) in &results {
         if *state != OperationState::Running {
             continue;
         }
-        commands
-            .entity(entity)
-            .remove::<vmux_job::JobResult<FixtureRead>>();
-        match &result.0 {
-            Err(error) | Ok(Err(error)) => {
-                commands
-                    .entity(entity)
-                    .insert(crate::observation::Finished {
-                        error: Some(error.clone()),
-                    });
-                continue;
-            }
-            Ok(Ok(())) => {}
+        let result = match (outcome, failed) {
+            (Some(outcome), _) => outcome.0.clone(),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
+        };
+        commands.entity(entity).remove::<(
+            FixtureReadOutcome,
+            vmux_job::BlockingTaskFailed<FixtureReadOutcome>,
+        )>();
+        if let Err(error) = result {
+            commands
+                .entity(entity)
+                .insert(crate::observation::Finished { error: Some(error) });
+            continue;
         }
         let operations = match provider.id.id() {
             "dotfiles" => vec![ToolOperationKind::Link, ToolOperationKind::Unlink],

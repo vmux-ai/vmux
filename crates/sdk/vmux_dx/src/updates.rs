@@ -644,12 +644,11 @@ esac
     #[test]
     fn automatic_update_skips_a_busy_installation_without_network_or_binary_mutation() {
         let fixture = Fixture::new();
-        let _lease = vmux_job::Job::run(installer::AcquireUpdateLock {
-            root: fixture.installation.root.clone(),
-            nonblocking: false,
-        })
-        .unwrap()
-        .unwrap();
+        let _lease =
+            installer::AcquiredUpdateLock::try_from((fixture.installation.root.clone(), false))
+                .unwrap()
+                .0
+                .unwrap();
         let original = std::fs::read(&fixture.installation.executable).unwrap();
         assert!(fixture.run(Request::automatic()));
         assert_eq!(
@@ -738,10 +737,9 @@ esac
         assert!(requests.contains("/nightly/updates-preview.json"));
         assert!(fixture.run(Request::automatic()));
         assert_eq!(fixture.requests(), requests);
-        let preferences = vmux_job::Job::run(installer::LoadPreferences {
-            root: fixture.installation.root.clone(),
-        })
-        .unwrap();
+        let preferences = installer::LoadedPreferences::try_from(fixture.installation.root.clone())
+            .unwrap()
+            .0;
         assert!(preferences.channel == Channel::Preview);
         assert!(preferences.last_check.is_some());
 
@@ -757,11 +755,10 @@ esac
             binary
         );
         assert!(
-            vmux_job::Job::run(installer::LoadPreferences {
-                root: fixture.installation.root.clone(),
-            })
-            .unwrap()
-            .channel
+            installer::LoadedPreferences::try_from(fixture.installation.root.clone())
+                .unwrap()
+                .0
+                .channel
                 == Channel::Stable
         );
         assert!(fixture.requests().contains("https://vmux.ai/updates.json"));
@@ -778,17 +775,14 @@ esac
             .output()
             .unwrap();
         assert_eq!(output.stdout, b"vmux 9.0.0\n");
-        let mut disabled = vmux_job::Job::run(installer::LoadPreferences {
-            root: fixture.installation.root.clone(),
-        })
-        .unwrap();
+        let mut disabled =
+            installer::LoadedPreferences::try_from(fixture.installation.root.clone())
+                .unwrap()
+                .0;
         disabled.enabled = false;
         disabled.last_check = None;
-        vmux_job::Job::run(installer::SavePreferences {
-            root: fixture.installation.root.clone(),
-            preferences: disabled,
-        })
-        .unwrap();
+        installer::SavedPreferences::try_from((fixture.installation.root.clone(), disabled))
+            .unwrap();
         let requests = fixture.requests();
         assert!(fixture.run(Request::automatic()));
         assert_eq!(fixture.requests(), requests);

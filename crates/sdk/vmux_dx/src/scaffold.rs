@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
 
 use vmux_ecs::cli::CliInvocation;
-use vmux_job::Job;
 
 use crate::Result;
 use crate::fs_jobs::{CreateDirAll, ReadDir, ReadSymlinkMetadata};
@@ -385,11 +384,11 @@ impl ScaffoldPlan {
 
     pub fn write(&self) -> Result<()> {
         ScaffoldValidator(&self.root).validate_target()?;
-        CreateDirAll(self.root.clone()).run()?;
+        CreateDirAll::try_from(self.root.clone())?;
         for file in &self.files {
             let destination = self.root.join(&file.relative);
             if let Some(parent) = destination.parent() {
-                CreateDirAll(parent.to_path_buf()).run()?;
+                CreateDirAll::try_from(parent.to_path_buf())?;
             }
             vmux_path::AtomicFile::write(&destination, file.contents.as_bytes())?;
         }
@@ -447,7 +446,8 @@ impl ScaffoldValidator<'_> {
     }
 
     fn validate_target(&self) -> Result<()> {
-        let Ok(metadata) = ReadSymlinkMetadata(self.0.to_path_buf()).run() else {
+        let Ok(ReadSymlinkMetadata(metadata)) = ReadSymlinkMetadata::try_from(self.0.to_path_buf())
+        else {
             return Ok(());
         };
         if !metadata.is_dir() || metadata.file_type().is_symlink() {
@@ -457,7 +457,7 @@ impl ScaffoldValidator<'_> {
             )
             .into());
         }
-        if !ReadDir(self.0.to_path_buf()).run()?.is_empty() {
+        if !ReadDir::try_from(self.0.to_path_buf())?.0.is_empty() {
             return Err(format!(
                 "Target directory '{}' already exists and is not empty",
                 self.0.display()

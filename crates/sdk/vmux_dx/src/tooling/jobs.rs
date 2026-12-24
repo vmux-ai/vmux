@@ -6,32 +6,23 @@ use std::process::Command;
 use std::sync::Arc;
 
 use bevy_ecs::prelude::Component;
-use vmux_job::blocking::Lane;
-use vmux_job::{CancelToken, Job};
+use vmux_job::CancelToken;
 
 use crate::execution::Failure;
 use crate::platform::{DxPlatform, Host};
 use crate::source::Source;
-use crate::storage_runtime::jobs::{Done, StorageJob};
+use crate::storage_runtime::jobs::Payload;
 use crate::target_lock::TargetLock;
 
 #[derive(Component, Clone)]
 pub(crate) struct SourceKey(pub PathBuf);
 
-impl StorageJob for SourceKey {
-    type Data = Fingerprint;
-}
+impl TryFrom<(SourceKey, CancelToken)> for Payload<String> {
+    type Error = Failure;
 
-impl Job for SourceKey {
-    type Output = Result<Fingerprint, Failure>;
-
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        Source::key(&self.0, cancel.checker())
-            .map(Fingerprint)
+    fn try_from((job, cancel): (SourceKey, CancelToken)) -> Result<Self, Failure> {
+        Source::key(&job.0, cancel.checker())
+            .map(Self)
             .map_err(|error| Failure::message(error.to_string()))
     }
 }
@@ -39,23 +30,21 @@ impl Job for SourceKey {
 #[derive(Component, Clone)]
 pub(crate) struct Fingerprint(pub String);
 
+impl From<String> for Fingerprint {
+    fn from(value: String) -> Self {
+        Self(value)
+    }
+}
+
 #[derive(Component, Clone)]
 pub(crate) struct CreateDirectory(pub PathBuf);
 
-impl StorageJob for CreateDirectory {
-    type Data = Done;
-}
+impl TryFrom<(CreateDirectory, CancelToken)> for Payload<()> {
+    type Error = Failure;
 
-impl Job for CreateDirectory {
-    type Output = Result<Done, Failure>;
-
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run(self) -> Self::Output {
-        fs::create_dir_all(self.0)
-            .map(|()| Done)
+    fn try_from((job, _cancel): (CreateDirectory, CancelToken)) -> Result<Self, Failure> {
+        fs::create_dir_all(job.0)
+            .map(Self)
             .map_err(|error| Failure::message(error.to_string()))
     }
 }
@@ -66,26 +55,24 @@ pub(crate) struct Acquire {
     pub target: PathBuf,
 }
 
-impl StorageJob for Acquire {
-    type Data = Lock;
-}
+impl TryFrom<(Acquire, CancelToken)> for Payload<Arc<TargetLock>> {
+    type Error = Failure;
 
-impl Job for Acquire {
-    type Output = Result<Lock, Failure>;
-
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        TargetLock::acquire_cancellable(&self.root, &self.target, cancel)
-            .map(|lock| Lock(Arc::new(lock)))
+    fn try_from((job, cancel): (Acquire, CancelToken)) -> Result<Self, Failure> {
+        TargetLock::acquire_cancellable(&job.root, &job.target, &cancel)
+            .map(|lock| Self(Arc::new(lock)))
             .map_err(Failure::from_error)
     }
 }
 
 #[derive(Component, Clone)]
 pub(crate) struct Lock(pub Arc<TargetLock>);
+
+impl From<Arc<TargetLock>> for Lock {
+    fn from(value: Arc<TargetLock>) -> Self {
+        Self(value)
+    }
+}
 
 #[derive(Component, Clone)]
 pub(crate) struct Handoff {
@@ -95,55 +82,24 @@ pub(crate) struct Handoff {
     pub expanded: bool,
 }
 
-impl StorageJob for Handoff {
-    type Data = Done;
-}
+impl TryFrom<(Handoff, CancelToken)> for Payload<()> {
+    type Error = Failure;
 
-impl Job for Handoff {
-    type Output = Result<Done, Failure>;
-
-    fn lane(&self) -> Lane {
-        Lane::Process
-    }
-
-    fn run(self) -> Self::Output {
+    fn try_from((job, _cancel): (Handoff, CancelToken)) -> Result<Self, Failure> {
         if io::stderr().is_terminal() {
             let mut stderr = io::stderr().lock();
             let _ = stderr.write_all(b"\r\x1b[2K\x1b[?25h");
             let _ = stderr.flush();
         }
-        let mut command = Command::new(self.binary);
-        command.args(self.arguments).env("VMUX_DX_HANDOFF", "1");
-        if self.header_shown {
+        let mut command = Command::new(job.binary);
+        command.args(job.arguments).env("VMUX_DX_HANDOFF", "1");
+        if job.header_shown {
             command.env("VMUX_DX_HUD_HEADER", "1");
         }
-        if self.expanded {
+        if job.expanded {
             command.env("VMUX_DX_TUI_EXPANDED", "1");
         }
         let error = Host::exec_replace(&mut command);
         Err(Failure::message(error.to_string()))
-    }
-}
-
-pub(crate) struct Scoped<J: StorageJob>(pub J);
-
-impl<J: StorageJob> Clone for Scoped<J> {
-    fn clone(&self) -> Self {
-        Self(self.0.clone())
-    }
-}
-
-impl<J: StorageJob> Job for Scoped<J> {
-    type Output = Result<J::Data, Failure>;
-
-    fn lane(&self) -> Lane {
-        self.0.lane()
-    }
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        if cancel.is_canceled() {
-            return Err(Failure::message("CLI bootstrap canceled"));
-        }
-        self.0.run_with_cancel(cancel)
     }
 }
