@@ -1,12 +1,12 @@
 use bevy::prelude::*;
 use vmux_ecs::{OperationState, OperationTarget};
-use vmux_job::{JobRequest, JobResult};
+use vmux_job::BlockingTaskFailed;
 
 use super::{
     Activated, Activating, Before, Committed, ConfigurationPublished, CopiesComplete, Destination,
     Failure, ObservingStaged, Package, Receipt, Saving, Stage, StagedPath, Staging,
 };
-use vmux_tool::io::{FileIdentity, MovePath, ObservePath};
+use vmux_tool::io::{FileIdentity, MovePath, MovePathOutcome, ObservePath, ObservePathOutcome};
 use vmux_tool::storage::{ManifestOnly, ManifestReceipt, WriteRequest, WriteResult};
 
 pub(super) struct PublishPlugin;
@@ -49,28 +49,54 @@ fn observe_staged(
             commands.entity(entity).insert((
                 ObservingStaged,
                 StagedPath(path.clone()),
-                JobRequest(ObservePath { path }),
+                ObservePath { path },
             ));
         }
     }
 }
 
-fn staged_observed(
-    packages: Query<(Entity, &ChildOf, &JobResult<ObservePath>), With<ObservingStaged>>,
-    mut commands: Commands,
-) {
-    for (entity, owner, result) in &packages {
-        commands
-            .entity(entity)
-            .remove::<(ObservingStaged, JobResult<ObservePath>)>();
-        let metadata = match &result.0 {
-            Ok(Ok(facts)) => facts.metadata.as_ref().filter(|metadata| metadata.is_dir()),
-            Ok(Err(error)) | Err(error) => {
+type StagedObservedPackages<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        Option<&'static ObservePathOutcome>,
+        Option<&'static BlockingTaskFailed<ObservePathOutcome>>,
+    ),
+    (
+        With<ObservingStaged>,
+        Or<(
+            With<ObservePathOutcome>,
+            With<BlockingTaskFailed<ObservePathOutcome>>,
+        )>,
+    ),
+>;
+
+fn staged_observed(packages: StagedObservedPackages<'_, '_>, mut commands: Commands) {
+    for (entity, owner, outcome, failed) in &packages {
+        commands.entity(entity).remove::<(
+            ObservingStaged,
+            ObservePathOutcome,
+            BlockingTaskFailed<ObservePathOutcome>,
+        )>();
+        let metadata = match (outcome, failed) {
+            (Some(ObservePathOutcome(Ok(facts))), _) => {
+                facts.metadata.as_ref().filter(|metadata| metadata.is_dir())
+            }
+            (Some(ObservePathOutcome(Err(error))), _) => {
                 commands
                     .entity(owner.parent())
                     .insert(Failure(error.clone()));
                 continue;
             }
+            (None, Some(failed)) => {
+                commands
+                    .entity(owner.parent())
+                    .insert(Failure(failed.error.to_string()));
+                continue;
+            }
+            (None, None) => continue,
         };
         let Some(metadata) = metadata else {
             commands
@@ -136,48 +162,60 @@ fn activate(
         let (_, _, _, staged, target, identity, receipt, ..) = packages.get(entity).unwrap();
         commands.entity(entity).insert((
             Activating,
-            JobRequest(MovePath {
+            MovePath {
                 source: staged.0.clone(),
                 target: target.0.clone(),
-                expected: identity.clone(),
+                expected: *identity,
                 receipt: receipt.0.clone(),
-            }),
+            },
         ));
     }
 }
 
+type ActivatingPackages<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        &'static Receipt,
+        Option<&'static MovePathOutcome>,
+        Option<&'static BlockingTaskFailed<MovePathOutcome>>,
+        Has<MovePath>,
+    ),
+    With<Activating>,
+>;
+
 fn activated(
-    packages: Query<
-        (
-            Entity,
-            &ChildOf,
-            &Receipt,
-            Option<&JobResult<MovePath>>,
-            Has<JobRequest<MovePath>>,
-        ),
-        With<Activating>,
-    >,
+    packages: ActivatingPackages<'_, '_>,
     captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
     mut commands: Commands,
 ) {
-    for (entity, parent, receipt, result, requested) in &packages {
+    for (entity, parent, receipt, outcome, failed, requested) in &packages {
         if requested || captures.iter().any(|target| target.entity() == entity) {
             continue;
         }
-        commands
-            .entity(entity)
-            .remove::<(Activating, JobResult<MovePath>)>();
+        commands.entity(entity).remove::<(
+            Activating,
+            MovePathOutcome,
+            BlockingTaskFailed<MovePathOutcome>,
+        )>();
         if vmux_tool::io::PathReceiptOps(&receipt.0).changed() {
             commands.entity(entity).insert(Activated);
         }
-        match result.map(|result| &result.0) {
-            Some(Ok(Ok(_))) => {}
-            Some(Ok(Err(error))) | Some(Err(error)) => {
+        match (outcome, failed) {
+            (Some(MovePathOutcome(Ok(_))), _) => {}
+            (Some(MovePathOutcome(Err(error))), _) => {
                 commands
                     .entity(parent.parent())
                     .insert(Failure(error.clone()));
             }
-            None => {
+            (None, Some(failed)) => {
+                commands
+                    .entity(parent.parent())
+                    .insert(Failure(failed.error.to_string()));
+            }
+            (None, None) => {
                 commands
                     .entity(parent.parent())
                     .insert(Failure("package activation result is unavailable".into()));

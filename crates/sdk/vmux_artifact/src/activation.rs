@@ -3,10 +3,13 @@ use std::path::PathBuf;
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::OperationState;
-use vmux_job::{JobPlugin, JobRequest, JobResult};
+use vmux_job::BlockingTaskFailed;
 
 use crate::package_path::PackageName;
-use crate::storage::activation::{Activate, Backup, EnsurePackages, Restore};
+use crate::storage::activation::{
+    Activate, ActivateOutcome, ActivationIoPlugin, Backup, BackupOutcome, EnsurePackages,
+    EnsurePackagesOutcome, Restore, RestoreOutcome,
+};
 use crate::storage::store::PackageStore;
 use crate::storage::temporary::TemporaryDirectory as Staging;
 
@@ -17,24 +20,19 @@ pub struct ActivationSet;
 
 impl Plugin for PackageActivationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            JobPlugin::<EnsurePackages>::default(),
-            JobPlugin::<Backup>::default(),
-            JobPlugin::<Restore>::default(),
-            JobPlugin::<Activate>::default(),
-        ))
-        .add_message::<Retry>()
-        .add_observer(start)
-        .add_systems(
-            Update,
-            (
-                cancel, prepared, backed_up, committed, restored, retry, orphan,
+        app.add_plugins(ActivationIoPlugin)
+            .add_message::<Retry>()
+            .add_observer(start)
+            .add_systems(
+                Update,
+                (
+                    cancel, prepared, backed_up, committed, restored, retry, orphan,
+                )
+                    .chain()
+                    .in_set(ActivationSet)
+                    .before(vmux_job::JobSet::Submit),
             )
-                .chain()
-                .in_set(ActivationSet)
-                .before(vmux_job::JobSet::Submit),
-        )
-        .add_systems(PostUpdate, wake);
+            .add_systems(PostUpdate, wake);
     }
 }
 
@@ -48,9 +46,9 @@ fn start(trigger: On<Add<Request>>, requests: Query<&Request>, mut commands: Com
     if let Ok(request) = requests.get(entity) {
         commands.entity(entity).insert((
             PreparingActivation,
-            JobRequest(EnsurePackages {
+            EnsurePackages {
                 path: request.store.packages_dir(),
-            }),
+            },
         ));
     }
 }
@@ -112,38 +110,53 @@ type PreparedActivationActivations<'w, 's> = Query<
         Entity,
         &'static Request,
         &'static Staging,
-        &'static JobResult<EnsurePackages>,
+        Option<&'static EnsurePackagesOutcome>,
+        Option<&'static BlockingTaskFailed<EnsurePackagesOutcome>>,
         Has<ActivationCanceled>,
     ),
-    With<PreparingActivation>,
+    (
+        With<PreparingActivation>,
+        Or<(
+            With<EnsurePackagesOutcome>,
+            With<BlockingTaskFailed<EnsurePackagesOutcome>>,
+        )>,
+    ),
 >;
 
 fn prepared(activations: PreparedActivationActivations<'_, '_>, mut commands: Commands) {
-    for (entity, activation, staging, result, canceled) in &activations {
-        commands
-            .entity(entity)
-            .remove::<(PreparingActivation, JobResult<EnsurePackages>)>();
-        match &result.0 {
-            Ok(Ok(())) if !canceled => {
+    for (entity, activation, staging, outcome, failed, canceled) in &activations {
+        commands.entity(entity).remove::<(
+            PreparingActivation,
+            EnsurePackagesOutcome,
+            BlockingTaskFailed<EnsurePackagesOutcome>,
+        )>();
+        match (outcome, failed) {
+            (Some(EnsurePackagesOutcome(Ok(()))), _) if !canceled => {
                 commands.entity(entity).insert((
                     BackingUp,
-                    JobRequest(Backup {
+                    Backup {
                         source: activation.store.package_dir(&activation.name),
                         target: activation.backup.clone(),
                         staging: staging.clone(),
-                    }),
+                    },
                 ));
             }
-            Ok(Ok(())) => {
+            (Some(EnsurePackagesOutcome(Ok(()))), _) => {
                 commands
                     .entity(entity)
                     .insert(Completed(Err("package activation canceled".into())));
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(EnsurePackagesOutcome(Err(error))), _) => {
                 commands
                     .entity(entity)
                     .insert(Completed(Err(error.clone())));
             }
+            (None, Some(failed)) => {
+                commands
+                    .entity(entity)
+                    .insert(Completed(Err(failed.error.to_string())));
+            }
+            (None, None) => {}
         }
     }
 }
@@ -155,45 +168,56 @@ type BackedUpActivations<'w, 's> = Query<
         Entity,
         &'static Request,
         &'static Staging,
-        &'static JobResult<Backup>,
+        Option<&'static BackupOutcome>,
+        Option<&'static BlockingTaskFailed<BackupOutcome>>,
         Has<ActivationCanceled>,
     ),
-    With<BackingUp>,
+    (
+        With<BackingUp>,
+        Or<(With<BackupOutcome>, With<BlockingTaskFailed<BackupOutcome>>)>,
+    ),
 >;
 
 fn backed_up(activations: BackedUpActivations<'_, '_>, mut commands: Commands) {
-    for (entity, activation, staging, result, canceled) in &activations {
+    for (entity, activation, staging, outcome, failed, canceled) in &activations {
         commands
             .entity(entity)
-            .remove::<(BackingUp, JobResult<Backup>)>();
-        let moved = match &result.0 {
-            Ok(Ok(moved)) => moved.0,
-            Ok(Err(error)) | Err(error) => {
+            .remove::<(BackingUp, BackupOutcome, BlockingTaskFailed<BackupOutcome>)>();
+        let moved = match (outcome, failed) {
+            (Some(BackupOutcome(Ok(moved))), _) => moved.0,
+            (Some(BackupOutcome(Err(error))), _) => {
                 commands
                     .entity(entity)
                     .insert(Completed(Err(error.clone())));
                 continue;
             }
+            (None, Some(failed)) => {
+                commands
+                    .entity(entity)
+                    .insert(Completed(Err(failed.error.to_string())));
+                continue;
+            }
+            (None, None) => continue,
         };
         commands.entity(entity).insert(BackupMoved(moved));
         if !canceled {
             commands.entity(entity).insert((
                 CommittingActivation,
-                JobRequest(Activate {
+                Activate {
                     store: activation.store.clone(),
                     name: activation.name.clone(),
                     staging: staging.clone(),
-                }),
+                },
             ));
         } else if moved {
             commands.entity(entity).insert((
                 ActivationError("package activation canceled".into()),
                 RestoringActivation,
-                JobRequest(Restore {
+                Restore {
                     source: activation.backup.clone(),
                     target: activation.store.package_dir(&activation.name),
                     staging: staging.clone(),
-                }),
+                },
             ));
         } else {
             commands
@@ -211,32 +235,43 @@ type CommittedActivations<'w, 's> = Query<
         &'static Request,
         &'static Staging,
         &'static BackupMoved,
-        &'static JobResult<Activate>,
+        Option<&'static ActivateOutcome>,
+        Option<&'static BlockingTaskFailed<ActivateOutcome>>,
     ),
-    With<CommittingActivation>,
+    (
+        With<CommittingActivation>,
+        Or<(
+            With<ActivateOutcome>,
+            With<BlockingTaskFailed<ActivateOutcome>>,
+        )>,
+    ),
 >;
 
 fn committed(activations: CommittedActivations<'_, '_>, mut commands: Commands) {
-    for (entity, activation, staging, backup, result) in &activations {
-        commands
-            .entity(entity)
-            .remove::<(CommittingActivation, JobResult<Activate>)>();
-        let error = match &result.0 {
-            Ok(Ok(())) => {
+    for (entity, activation, staging, backup, outcome, failed) in &activations {
+        commands.entity(entity).remove::<(
+            CommittingActivation,
+            ActivateOutcome,
+            BlockingTaskFailed<ActivateOutcome>,
+        )>();
+        let error = match (outcome, failed) {
+            (Some(ActivateOutcome(Ok(()))), _) => {
                 commands.entity(entity).insert(Completed(Ok(())));
                 continue;
             }
-            Ok(Err(error)) | Err(error) => error.clone(),
+            (Some(ActivateOutcome(Err(error))), _) => error.clone(),
+            (None, Some(failed)) => failed.error.to_string(),
+            (None, None) => continue,
         };
         if backup.0 {
             commands.entity(entity).insert((
                 ActivationError(error),
                 RestoringActivation,
-                JobRequest(Restore {
+                Restore {
                     source: activation.backup.clone(),
                     target: activation.store.package_dir(&activation.name),
                     staging: staging.clone(),
-                }),
+                },
             ));
         } else {
             commands.entity(entity).insert(Completed(Err(error)));
@@ -244,28 +279,47 @@ fn committed(activations: CommittedActivations<'_, '_>, mut commands: Commands) 
     }
 }
 
-fn restored(
-    activations: Query<(Entity, &ActivationError, &JobResult<Restore>), With<RestoringActivation>>,
-    mut commands: Commands,
-) {
-    for (entity, original, result) in &activations {
-        commands
-            .entity(entity)
-            .remove::<(RestoringActivation, JobResult<Restore>)>();
-        match &result.0 {
-            Ok(Ok(())) => {
+type RestoredActivations<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ActivationError,
+        Option<&'static RestoreOutcome>,
+        Option<&'static BlockingTaskFailed<RestoreOutcome>>,
+    ),
+    (
+        With<RestoringActivation>,
+        Or<(
+            With<RestoreOutcome>,
+            With<BlockingTaskFailed<RestoreOutcome>>,
+        )>,
+    ),
+>;
+
+fn restored(activations: RestoredActivations<'_, '_>, mut commands: Commands) {
+    for (entity, original, outcome, failed) in &activations {
+        commands.entity(entity).remove::<(
+            RestoringActivation,
+            RestoreOutcome,
+            BlockingTaskFailed<RestoreOutcome>,
+        )>();
+        let error = match (outcome, failed) {
+            (Some(RestoreOutcome(Ok(()))), _) => {
                 commands
                     .entity(entity)
                     .insert(Completed(Err(original.0.clone())));
+                continue;
             }
-            Ok(Err(error)) | Err(error) => {
-                let failure = format!("{}; package backup restore failed: {error}", original.0);
-                commands.entity(entity).insert((
-                    RestoreFailed,
-                    vmux_ecs::OperationError::new(failure).unwrap(),
-                ));
-            }
-        }
+            (Some(RestoreOutcome(Err(error))), _) => error.clone(),
+            (None, Some(failed)) => failed.error.to_string(),
+            (None, None) => continue,
+        };
+        let failure = format!("{}; package backup restore failed: {error}", original.0);
+        commands.entity(entity).insert((
+            RestoreFailed,
+            vmux_ecs::OperationError::new(failure).unwrap(),
+        ));
     }
 }
 
@@ -283,11 +337,11 @@ fn retry(
             .remove::<(RestoreFailed, vmux_ecs::OperationError)>()
             .insert((
                 RestoringActivation,
-                JobRequest(Restore {
+                Restore {
                     source: activation.backup.clone(),
                     target: activation.store.package_dir(&activation.name),
                     staging: staging.clone(),
-                }),
+                },
             ));
     }
 }

@@ -2,23 +2,62 @@ use std::fmt;
 use std::io::Read;
 use std::sync::Arc;
 
-use bevy_app::{App, Plugin};
+use bevy_app::{App, Plugin, PostUpdate, Update};
+use bevy_ecs::lifecycle::HookContext;
+use bevy_ecs::prelude::*;
+use bevy_ecs::world::DeferredWorld;
+use vmux_ecs::{JobWake, OperationPolicy, OperationState};
 use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
 use vmux_http::{HeaderName, HeaderValue};
-use vmux_job::{CancelToken, Job, JobPlugin};
+use vmux_job::{BlockingSubmit, BlockingTaskPlugin, JobSet, Lane};
 use zeroize::Zeroizing;
+
+use crate::storage::{CleanupJob, PendingJob};
 
 #[cfg(test)]
 mod tests;
+
+#[derive(Resource)]
+struct RegisteredArtifactHttp;
 
 pub struct ArtifactHttpPlugin;
 
 impl Plugin for ArtifactHttpPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            JobPlugin::<Get>::default(),
-            JobPlugin::<LoopbackGet>::default(),
-        ));
+        if app.world().contains_resource::<RegisteredArtifactHttp>() {
+            return;
+        }
+        app.insert_resource(RegisteredArtifactHttp)
+            .add_plugins((
+                BlockingTaskPlugin::<GetOutcome>::default(),
+                BlockingTaskPlugin::<LoopbackGetOutcome>::default(),
+            ))
+            .add_systems(
+                Update,
+                (submit_get, submit_loopback_get).in_set(JobSet::Submit),
+            )
+            .add_systems(
+                PostUpdate,
+                (cleanup_request::<Get>, cleanup_request::<LoopbackGet>).in_set(JobSet::Cleanup),
+            );
+    }
+
+    fn is_unique(&self) -> bool {
+        false
+    }
+}
+
+fn wake_request(world: DeferredWorld, _context: HookContext) {
+    if let Some(wake) = world.get_resource::<JobWake>() {
+        wake.0.wake_by_ref();
+    }
+}
+
+fn cleanup_request<In: Component>(requests: CleanupJob<'_, '_, In>, mut commands: Commands) {
+    for (entity, state) in &requests {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<In>();
+        }
     }
 }
 
@@ -102,21 +141,27 @@ impl Authorization {
     }
 }
 
-#[derive(Clone)]
+#[derive(Component, Clone)]
+#[component(immutable, on_insert = wake_request)]
 pub struct Get {
     pub url: String,
     pub limit: usize,
     pub authorization: Option<Authorization>,
 }
 
-impl Get {
-    fn client_config(&self) -> Result<HttpClientConfig, String> {
-        let url = url::Url::parse(&self.url).map_err(|error| error.to_string())?;
-        let origin = self
+#[derive(Component)]
+pub struct GetOutcome(pub Result<HttpBytes, String>);
+
+impl TryFrom<&Get> for HttpClientConfig {
+    type Error = String;
+
+    fn try_from(input: &Get) -> Result<Self, Self::Error> {
+        let url = url::Url::parse(&input.url).map_err(|error| error.to_string())?;
+        let origin = input
             .authorization
             .as_ref()
             .map(|authorization| authorization.origin.clone());
-        Ok(HttpClientConfig {
+        Ok(Self {
             user_agent: Some("vmux".into()),
             timeout: std::time::Duration::from_secs(60),
             https_only: origin.is_some() || url.scheme() == "https",
@@ -135,11 +180,15 @@ impl Get {
             ..Default::default()
         })
     }
+}
 
-    fn request(&self) -> Result<HttpClientRequest, String> {
-        let url = url::Url::parse(&self.url).map_err(|error| error.to_string())?;
-        let request = HttpClientRequest::get(url.clone());
-        match &self.authorization {
+impl TryFrom<&Get> for HttpClientRequest {
+    type Error = String;
+
+    fn try_from(input: &Get) -> Result<Self, Self::Error> {
+        let url = url::Url::parse(&input.url).map_err(|error| error.to_string())?;
+        let request = Self::get(url.clone());
+        match &input.authorization {
             Some(authorization) => authorization
                 .apply(request, &url)
                 .map_err(|error| error.to_string()),
@@ -148,60 +197,83 @@ impl Get {
     }
 }
 
-impl Job for Get {
-    type Output = Result<HttpBytes, String>;
-
-    fn lane(&self) -> vmux_job::blocking::Lane {
-        vmux_job::blocking::Lane::Long
-    }
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        if cancel.is_canceled() {
-            return Err("HTTP request canceled".into());
+fn submit_get(
+    pending: PendingJob<Get, GetOutcome>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, job, state, policy, admitted) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<Get>();
+            continue;
         }
-        let client = HttpClient::new(self.client_config()?).map_err(|error| error.to_string())?;
-        let mut response = client
-            .send(self.request()?)
-            .map_err(|error| error.to_string())?
-            .error_for_status()
-            .map_err(|error| error.to_string())?;
-        let limit = self.limit.min(64 * 1024 * 1024);
-        if response
-            .content_length()
-            .is_some_and(|length| length > limit as u64)
-        {
-            return Err(format!("HTTP response exceeds {limit} bytes"));
+        if policy == Some(&OperationPolicy::SerializePerTarget) && !admitted {
+            continue;
         }
-        let mut bytes = Vec::new();
-        let mut buffer = [0; 65536];
-        loop {
-            if cancel.is_canceled() {
-                return Err("HTTP request canceled".into());
-            }
-            let read = response
-                .read(&mut buffer)
-                .map_err(|error| error.to_string())?;
-            if read == 0 {
-                break;
-            }
-            if bytes.len().saturating_add(read) > limit {
-                return Err(format!("HTTP response exceeds {limit} bytes"));
-            }
-            bytes.extend_from_slice(&buffer[..read]);
+        let job = job.clone();
+        if submit.spawn_with_cancel(entity, Lane::Long, move |cancel| {
+            let result = (|| {
+                if cancel.is_canceled() {
+                    return Err("HTTP request canceled".into());
+                }
+                let client = HttpClient::new(HttpClientConfig::try_from(&job)?)
+                    .map_err(|error| error.to_string())?;
+                let mut response = client
+                    .send(HttpClientRequest::try_from(&job)?)
+                    .map_err(|error| error.to_string())?
+                    .error_for_status()
+                    .map_err(|error| error.to_string())?;
+                let limit = job.limit.min(64 * 1024 * 1024);
+                if response
+                    .content_length()
+                    .is_some_and(|length| length > limit as u64)
+                {
+                    return Err(format!("HTTP response exceeds {limit} bytes"));
+                }
+                let mut bytes = Vec::new();
+                let mut buffer = [0; 65536];
+                loop {
+                    if cancel.is_canceled() {
+                        return Err("HTTP request canceled".into());
+                    }
+                    let read = response
+                        .read(&mut buffer)
+                        .map_err(|error| error.to_string())?;
+                    if read == 0 {
+                        break;
+                    }
+                    if bytes.len().saturating_add(read) > limit {
+                        return Err(format!("HTTP response exceeds {limit} bytes"));
+                    }
+                    bytes.extend_from_slice(&buffer[..read]);
+                }
+                Ok(HttpBytes(Some(bytes)))
+            })();
+            GetOutcome(result)
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<Get>()
+                .try_insert(OperationState::Running);
         }
-        Ok(HttpBytes(Some(bytes)))
     }
 }
 
-#[derive(Clone)]
+#[derive(Component, Clone)]
+#[component(immutable, on_insert = wake_request)]
 pub struct LoopbackGet {
     pub url: String,
     pub limit: usize,
 }
 
-impl LoopbackGet {
-    fn validate_url(&self) -> Result<url::Url, String> {
-        let url = url::Url::parse(&self.url).map_err(|error| error.to_string())?;
+#[derive(Component)]
+pub struct LoopbackGetOutcome(pub Result<HttpBytes, String>);
+
+impl TryFrom<&LoopbackGet> for url::Url {
+    type Error = String;
+
+    fn try_from(input: &LoopbackGet) -> Result<Self, Self::Error> {
+        let url = Self::parse(&input.url).map_err(|error| error.to_string())?;
         let loopback = matches!(url.scheme(), "http" | "https")
             && url.username().is_empty()
             && url.password().is_none()
@@ -218,54 +290,70 @@ impl LoopbackGet {
     }
 }
 
-impl Job for LoopbackGet {
-    type Output = Result<HttpBytes, String>;
-
-    fn lane(&self) -> vmux_job::blocking::Lane {
-        vmux_job::blocking::Lane::Short
-    }
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        if cancel.is_canceled() {
-            return Err("HTTP request canceled".into());
+fn submit_loopback_get(
+    pending: PendingJob<LoopbackGet, LoopbackGetOutcome>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, job, state, policy, admitted) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<LoopbackGet>();
+            continue;
         }
-        let url = self.validate_url()?;
-        let client = HttpClient::new(HttpClientConfig {
-            user_agent: Some("vmux".into()),
-            redirect: RedirectPolicy::None,
-            timeout: std::time::Duration::from_secs(3),
-            ..Default::default()
-        })
-        .map_err(|error| error.to_string())?;
-        let mut response = client
-            .send(HttpClientRequest::get(url))
-            .map_err(|error| error.to_string())?
-            .error_for_status()
-            .map_err(|error| error.to_string())?;
-        let limit = self.limit.min(64 * 1024 * 1024);
-        if response
-            .content_length()
-            .is_some_and(|length| length > limit as u64)
-        {
-            return Err(format!("HTTP response exceeds {limit} bytes"));
+        if policy == Some(&OperationPolicy::SerializePerTarget) && !admitted {
+            continue;
         }
-        let mut bytes = Vec::new();
-        let mut buffer = [0; 16384];
-        loop {
-            if cancel.is_canceled() {
-                return Err("HTTP request canceled".into());
-            }
-            let read = response
-                .read(&mut buffer)
+        let job = job.clone();
+        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
+            let result = (|| {
+                if cancel.is_canceled() {
+                    return Err("HTTP request canceled".into());
+                }
+                let url = url::Url::try_from(&job)?;
+                let client = HttpClient::new(HttpClientConfig {
+                    user_agent: Some("vmux".into()),
+                    redirect: RedirectPolicy::None,
+                    timeout: std::time::Duration::from_secs(3),
+                    ..Default::default()
+                })
                 .map_err(|error| error.to_string())?;
-            if read == 0 {
-                break;
-            }
-            if bytes.len().saturating_add(read) > limit {
-                return Err(format!("HTTP response exceeds {limit} bytes"));
-            }
-            bytes.extend_from_slice(&buffer[..read]);
+                let mut response = client
+                    .send(HttpClientRequest::get(url))
+                    .map_err(|error| error.to_string())?
+                    .error_for_status()
+                    .map_err(|error| error.to_string())?;
+                let limit = job.limit.min(64 * 1024 * 1024);
+                if response
+                    .content_length()
+                    .is_some_and(|length| length > limit as u64)
+                {
+                    return Err(format!("HTTP response exceeds {limit} bytes"));
+                }
+                let mut bytes = Vec::new();
+                let mut buffer = [0; 16384];
+                loop {
+                    if cancel.is_canceled() {
+                        return Err("HTTP request canceled".into());
+                    }
+                    let read = response
+                        .read(&mut buffer)
+                        .map_err(|error| error.to_string())?;
+                    if read == 0 {
+                        break;
+                    }
+                    if bytes.len().saturating_add(read) > limit {
+                        return Err(format!("HTTP response exceeds {limit} bytes"));
+                    }
+                    bytes.extend_from_slice(&buffer[..read]);
+                }
+                Ok(HttpBytes(Some(bytes)))
+            })();
+            LoopbackGetOutcome(result)
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<LoopbackGet>()
+                .try_insert(OperationState::Running);
         }
-        Ok(HttpBytes(Some(bytes)))
     }
 }

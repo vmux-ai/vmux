@@ -4,7 +4,7 @@ use std::time::Duration;
 use bevy::prelude::*;
 use bevy::tasks::IoTaskPool;
 use vmux_ecs::{OperationState, OperationTarget};
-use vmux_job::{JobRequest, JobResult};
+use vmux_job::BlockingTaskFailed;
 
 use super::{
     AdoptHome, AdoptRoot, Before, Changed, Changing, CleaningPaths, CleanupFailed, ConfigFailure,
@@ -13,7 +13,9 @@ use super::{
     Rollback, Saved, Saving, Source, Stage, Target, Unlinking, Work,
 };
 use crate::dotfiles::DotfileLinkState;
-use vmux_tool::io::{LinkPath, PathReceipt, PathReceiptOps, UnlinkPath};
+use vmux_tool::io::{
+    LinkPath, LinkPathOutcome, PathReceipt, PathReceiptOps, UnlinkPath, UnlinkPathOutcome,
+};
 use vmux_tool::storage::{ManifestOnly, ManifestReceipt, WriteRequest, WriteResult};
 use vmux_tool::{ToolOperationFailed, ToolOperationFinished};
 
@@ -27,10 +29,7 @@ impl Plugin for ApplyPlugin {
                 retry_cleanup,
                 cancel_files,
                 mutate,
-                (
-                    effects::<LinkPath, Linking>,
-                    effects::<UnlinkPath, Unlinking>,
-                ),
+                (link_effects, unlink_effects),
                 save,
                 saved,
             )
@@ -223,67 +222,138 @@ fn mutate(
         if removing {
             file.insert((
                 Unlinking,
-                JobRequest(UnlinkPath {
+                UnlinkPath {
                     source: source.0.clone(),
                     target: target.0.clone(),
                     boundary: paths.boundary.clone(),
                     receipt,
-                }),
+                },
             ));
         } else {
             file.insert((
                 Linking,
-                JobRequest(LinkPath {
+                LinkPath {
                     source: source.0.clone(),
                     source_may_be_missing: false,
                     target: target.0.clone(),
                     boundary: paths.boundary.clone(),
                     receipt,
-                }),
+                },
             ));
         }
     }
 }
 
-fn effects<J: vmux_job::Job<Output = Result<vmux_tool::io::PathChanged, String>>, M: Component>(
-    files: Query<
-        (
-            Entity,
-            &ChildOf,
-            &ForwardReceipt,
-            Option<&JobResult<J>>,
-            Has<JobRequest<J>>,
-        ),
-        (With<Changing>, With<M>),
-    >,
+type LinkingFiles<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        &'static ForwardReceipt,
+        Option<&'static LinkPathOutcome>,
+        Option<&'static BlockingTaskFailed<LinkPathOutcome>>,
+        Has<LinkPath>,
+    ),
+    (With<Changing>, With<Linking>),
+>;
+
+fn link_effects(
+    files: LinkingFiles<'_, '_>,
     work: Query<Has<Failure>, With<Work>>,
     captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
     mut commands: Commands,
 ) {
-    for (file, owner, receipt, result, requested) in &files {
+    for (file, owner, receipt, outcome, failed_task, requested) in &files {
         if captures.iter().any(|target| target.entity() == file) || requested {
             continue;
         }
         let failed = work.get(owner.parent()).unwrap_or(true);
-        match result {
-            Some(result) => match &result.0 {
-                Ok(Ok(_)) => {}
-                Ok(Err(error)) | Err(error) => {
-                    commands
-                        .entity(owner.parent())
-                        .insert(Failure(error.clone()));
-                }
-            },
-            None if !failed => {
+        match (outcome, failed_task) {
+            (Some(LinkPathOutcome(Ok(_))), _) => {}
+            (Some(LinkPathOutcome(Err(error))), _) => {
+                commands
+                    .entity(owner.parent())
+                    .insert(Failure(error.clone()));
+            }
+            (None, Some(error)) => {
+                commands
+                    .entity(owner.parent())
+                    .insert(Failure(error.error.to_string()));
+            }
+            (None, None) if !failed => {
                 commands
                     .entity(owner.parent())
                     .insert(Failure("dotfile mutation result is unavailable".into()));
             }
-            None => {}
+            (None, None) => {}
         }
         let mut file = commands.entity(file);
-        file.remove::<(Changing, JobResult<J>, M)>()
-            .insert(EffectDone);
+        file.remove::<(
+            Changing,
+            LinkPathOutcome,
+            BlockingTaskFailed<LinkPathOutcome>,
+            Linking,
+        )>()
+        .insert(EffectDone);
+        if PathReceiptOps(&receipt.0).changed() {
+            file.insert(Changed);
+        }
+    }
+}
+
+type UnlinkingFiles<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        &'static ForwardReceipt,
+        Option<&'static UnlinkPathOutcome>,
+        Option<&'static BlockingTaskFailed<UnlinkPathOutcome>>,
+        Has<UnlinkPath>,
+    ),
+    (With<Changing>, With<Unlinking>),
+>;
+
+fn unlink_effects(
+    files: UnlinkingFiles<'_, '_>,
+    work: Query<Has<Failure>, With<Work>>,
+    captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
+    mut commands: Commands,
+) {
+    for (file, owner, receipt, outcome, failed_task, requested) in &files {
+        if captures.iter().any(|target| target.entity() == file) || requested {
+            continue;
+        }
+        let failed = work.get(owner.parent()).unwrap_or(true);
+        match (outcome, failed_task) {
+            (Some(UnlinkPathOutcome(Ok(_))), _) => {}
+            (Some(UnlinkPathOutcome(Err(error))), _) => {
+                commands
+                    .entity(owner.parent())
+                    .insert(Failure(error.clone()));
+            }
+            (None, Some(error)) => {
+                commands
+                    .entity(owner.parent())
+                    .insert(Failure(error.error.to_string()));
+            }
+            (None, None) if !failed => {
+                commands
+                    .entity(owner.parent())
+                    .insert(Failure("dotfile mutation result is unavailable".into()));
+            }
+            (None, None) => {}
+        }
+        let mut file = commands.entity(file);
+        file.remove::<(
+            Changing,
+            UnlinkPathOutcome,
+            BlockingTaskFailed<UnlinkPathOutcome>,
+            Unlinking,
+        )>()
+        .insert(EffectDone);
         if PathReceiptOps(&receipt.0).changed() {
             file.insert(Changed);
         }

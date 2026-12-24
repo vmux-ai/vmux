@@ -1,28 +1,121 @@
-use bevy_ecs::prelude::Component;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use vmux_job::{CancelToken, Job};
 
-#[derive(Clone)]
-pub struct CreateTemporary {
-    pub root: PathBuf,
-    pub transfer: TemporaryTransfer,
+use bevy_app::{App, Plugin, PostUpdate, Update};
+use bevy_ecs::lifecycle::HookContext;
+use bevy_ecs::prelude::*;
+use bevy_ecs::world::DeferredWorld;
+use vmux_ecs::{JobWake, Operation, OperationAdmitted, OperationPolicy, OperationState};
+use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
+
+use super::{CleanupJob, PendingJob};
+
+#[derive(Resource)]
+struct RegisteredTemporaryIo;
+
+pub struct TemporaryIoPlugin;
+
+impl Plugin for TemporaryIoPlugin {
+    fn build(&self, app: &mut App) {
+        if app.world().contains_resource::<RegisteredTemporaryIo>() {
+            return;
+        }
+        app.insert_resource(RegisteredTemporaryIo)
+            .add_plugins((
+                BlockingTaskPlugin::<CreateTemporaryOutcome>::default(),
+                BlockingTaskPlugin::<CloseTemporaryOutcome>::default(),
+            ))
+            .add_systems(Update, (submit_create, submit_close).in_set(JobSet::Submit))
+            .add_systems(
+                PostUpdate,
+                (
+                    cleanup_request::<CreateTemporary>,
+                    cleanup_request::<CloseTemporary>,
+                )
+                    .in_set(JobSet::Cleanup),
+            );
+    }
+
+    fn is_unique(&self) -> bool {
+        false
+    }
 }
 
-impl Job for CreateTemporary {
-    type Output = Result<(), String>;
+fn wake_request(world: DeferredWorld, _context: HookContext) {
+    if let Some(wake) = world.get_resource::<JobWake>() {
+        wake.0.wake_by_ref();
+    }
+}
 
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        if cancel.is_canceled() {
-            return Err("temporary directory creation canceled".into());
+fn cleanup_request<In: Component>(requests: CleanupJob<'_, '_, In>, mut commands: Commands) {
+    for (entity, state) in &requests {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<In>();
         }
-        std::fs::create_dir_all(&self.root).map_err(|error| error.to_string())?;
-        let directory = tempfile::Builder::new()
-            .prefix("vmux-staging")
-            .tempdir_in(self.root)
-            .map_err(|error| error.to_string())?;
-        *self.transfer.0.lock().unwrap() = Some(TemporaryDirectory::from(directory));
-        Ok(())
+    }
+}
+
+#[derive(Component, Clone)]
+#[component(immutable, on_insert = wake_request)]
+pub struct CreateTemporary {
+    pub root: PathBuf,
+}
+
+#[derive(Component)]
+pub struct CreateTemporaryOutcome(pub Result<(), String>);
+
+type PendingCreate<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static CreateTemporary,
+        &'static TemporaryTransfer,
+        &'static OperationState,
+        Option<&'static OperationPolicy>,
+        Has<OperationAdmitted>,
+    ),
+    (
+        With<Operation>,
+        Without<BlockingTaskRunning<CreateTemporaryOutcome>>,
+    ),
+>;
+
+fn submit_create(
+    pending: PendingCreate<'_, '_>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, job, transfer, state, policy, admitted) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<CreateTemporary>();
+            continue;
+        }
+        if policy == Some(&OperationPolicy::SerializePerTarget) && !admitted {
+            continue;
+        }
+        let root = job.root.clone();
+        let transfer = transfer.clone();
+        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
+            let result = (|| {
+                if cancel.is_canceled() {
+                    return Err("temporary directory creation canceled".into());
+                }
+                std::fs::create_dir_all(&root).map_err(|error| error.to_string())?;
+                let directory = tempfile::Builder::new()
+                    .prefix("vmux-staging")
+                    .tempdir_in(root)
+                    .map_err(|error| error.to_string())?;
+                *transfer.0.lock().unwrap() = Some(TemporaryDirectory::from(directory));
+                Ok(())
+            })();
+            CreateTemporaryOutcome(result)
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<CreateTemporary>()
+                .try_insert(OperationState::Running);
+        }
     }
 }
 
@@ -82,19 +175,36 @@ impl Directory {
     }
 }
 
-#[derive(Clone)]
+#[derive(Component, Clone)]
+#[component(immutable, on_insert = wake_request)]
 pub struct CloseTemporary {
     pub staging: TemporaryDirectory,
 }
 
-impl Job for CloseTemporary {
-    type Output = Result<(), String>;
+#[derive(Component)]
+pub struct CloseTemporaryOutcome(pub Result<(), String>);
 
-    fn lane(&self) -> vmux_job::blocking::Lane {
-        vmux_job::blocking::Lane::Long
-    }
-
-    fn run(self) -> Self::Output {
-        self.staging.directory.close()
+fn submit_close(
+    pending: PendingJob<CloseTemporary, CloseTemporaryOutcome>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, job, state, policy, admitted) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<CloseTemporary>();
+            continue;
+        }
+        if policy == Some(&OperationPolicy::SerializePerTarget) && !admitted {
+            continue;
+        }
+        let staging = job.staging.clone();
+        if submit.spawn(entity, Lane::Long, move || {
+            CloseTemporaryOutcome(staging.directory.close())
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<CloseTemporary>()
+                .try_insert(OperationState::Running);
+        }
     }
 }

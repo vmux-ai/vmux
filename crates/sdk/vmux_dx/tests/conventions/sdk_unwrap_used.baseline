@@ -95,7 +95,7 @@ crates/sdk/vmux_mcp/src/dotfile_staging/recovery.rs|1
 crates/sdk/vmux_mcp/src/dotfile_staging/transfer.rs|2
 crates/sdk/vmux_mcp/src/mcp_inventory.rs|2
 crates/sdk/vmux_mcp/src/mcp_registry/mutate.rs|6
-crates/sdk/vmux_mcp/src/mcp_registry/resolve.rs|3
+crates/sdk/vmux_mcp/src/mcp_registry/resolve.rs|2
 crates/sdk/vmux_mcp/src/open.rs|1
 crates/sdk/vmux_tool/src/io/links.rs|7
 crates/sdk/vmux_tool/src/io/links/directory.rs|1

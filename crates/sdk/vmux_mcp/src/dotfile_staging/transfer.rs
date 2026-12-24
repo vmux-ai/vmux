@@ -2,14 +2,16 @@ use std::path::PathBuf;
 
 use bevy::prelude::*;
 use vmux_ecs::{EntityTarget, OperationState, OperationTarget};
-use vmux_job::{JobRequest, JobResult};
+use vmux_job::BlockingTaskFailed;
 
 use super::{
-    Copied, CopiesComplete, Copying, CreateDotfileTemp, CreatingDirectory, CreatingStaging,
-    Destination, Directory, Failure, File, Package, Preflight, Relative, Source, Stage, Staging,
+    Copied, CopiesComplete, Copying, CreatingDirectory, CreatingStaging, Destination, Directory,
+    Failure, File, Package, Preflight, Relative, Source, Stage, Staging,
 };
-use vmux_artifact::temporary::{CreateTemporary, TemporaryTransfer};
-use vmux_tool::io::{BytesCopied, CopyFile, CreateDirectory, FileIdentity};
+use vmux_artifact::temporary::{CreateTemporary, CreateTemporaryOutcome, TemporaryTransfer};
+use vmux_tool::io::{
+    BytesCopied, CopyFile, CopyFileOutcome, CreateDirectory, CreateDirectoryOutcome, FileIdentity,
+};
 
 pub(super) struct TransferPlugin;
 
@@ -43,47 +45,57 @@ fn create_staging(
         if *state != OperationState::Running {
             continue;
         }
-        let transfer = TemporaryTransfer::default();
         commands.entity(entity).insert((
             CreatingStaging,
-            transfer.clone(),
-            JobRequest(CreateDotfileTemp(CreateTemporary {
+            TemporaryTransfer::default(),
+            CreateTemporary {
                 root: destination.0.clone(),
-                transfer,
-            })),
+            },
         ));
     }
 }
 
+type CreatingStagingWork<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static TemporaryTransfer,
+        Option<&'static CreateTemporaryOutcome>,
+        Option<&'static BlockingTaskFailed<CreateTemporaryOutcome>>,
+        Has<CreateTemporary>,
+    ),
+    With<CreatingStaging>,
+>;
+
 fn staging_created(
-    work: Query<
-        (
-            Entity,
-            &TemporaryTransfer,
-            Option<&JobResult<CreateDotfileTemp>>,
-            Has<JobRequest<CreateDotfileTemp>>,
-        ),
-        With<CreatingStaging>,
-    >,
+    work: CreatingStagingWork<'_, '_>,
     captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
     mut commands: Commands,
 ) {
-    for (entity, transfer, result, requested) in &work {
+    for (entity, transfer, outcome, failed, requested) in &work {
         if requested || captures.iter().any(|target| target.entity() == entity) {
             continue;
         }
-        commands
-            .entity(entity)
-            .remove::<(CreatingStaging, JobResult<CreateDotfileTemp>)>();
+        commands.entity(entity).remove::<(
+            CreatingStaging,
+            CreateTemporaryOutcome,
+            BlockingTaskFailed<CreateTemporaryOutcome>,
+        )>();
         if let Some(staging) = transfer.0.lock().unwrap().take() {
             commands.entity(entity).insert(Staging(staging));
         }
-        match result.map(|result| &result.0) {
-            Some(Ok(Ok(()))) => {}
-            Some(Ok(Err(error))) | Some(Err(error)) => {
+        match (outcome, failed) {
+            (Some(CreateTemporaryOutcome(Ok(()))), _) => {}
+            (Some(CreateTemporaryOutcome(Err(error))), _) => {
                 commands.entity(entity).insert(Failure(error.clone()));
             }
-            None => {
+            (None, Some(failed)) => {
+                commands
+                    .entity(entity)
+                    .insert(Failure(failed.error.to_string()));
+            }
+            (None, None) => {
                 commands
                     .entity(entity)
                     .insert(Failure("staging creation did not complete".into()));
@@ -144,63 +156,108 @@ fn copy(
         };
         let target = staging.0.path.join(name.as_str()).join(&relative.0);
         if directory {
-            commands.entity(entry).insert((
-                CreatingDirectory,
-                JobRequest(CreateDirectory { path: target }),
-            ));
+            commands
+                .entity(entry)
+                .insert((CreatingDirectory, CreateDirectory { path: target }));
         } else if let Some(identity) = identity {
             commands.entity(entry).insert((
                 Copying,
-                JobRequest(CopyFile {
+                CopyFile {
                     source: source.0.clone(),
                     target,
-                    expected: identity.clone(),
-                }),
+                    expected: *identity,
+                },
             ));
         }
     }
 }
 
-fn directories_created(
-    entries: Query<(Entity, &ChildOf, &JobResult<CreateDirectory>), With<CreatingDirectory>>,
-    mut commands: Commands,
-) {
-    for (entity, owner, result) in &entries {
-        commands
-            .entity(entity)
-            .remove::<(CreatingDirectory, JobResult<CreateDirectory>)>();
-        match &result.0 {
-            Ok(Ok(created)) => {
-                commands.entity(entity).insert((Copied, created.clone()));
+type CreatedDirectoryEntries<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        Option<&'static CreateDirectoryOutcome>,
+        Option<&'static BlockingTaskFailed<CreateDirectoryOutcome>>,
+    ),
+    (
+        With<CreatingDirectory>,
+        Or<(
+            With<CreateDirectoryOutcome>,
+            With<BlockingTaskFailed<CreateDirectoryOutcome>>,
+        )>,
+    ),
+>;
+
+fn directories_created(entries: CreatedDirectoryEntries<'_, '_>, mut commands: Commands) {
+    for (entity, owner, outcome, failed) in &entries {
+        commands.entity(entity).remove::<(
+            CreatingDirectory,
+            CreateDirectoryOutcome,
+            BlockingTaskFailed<CreateDirectoryOutcome>,
+        )>();
+        match (outcome, failed) {
+            (Some(CreateDirectoryOutcome(Ok(_))), _) => {
+                commands.entity(entity).insert(Copied);
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(CreateDirectoryOutcome(Err(error))), _) => {
                 commands
                     .entity(owner.parent())
                     .insert(Failure(error.clone()));
             }
+            (None, Some(failed)) => {
+                commands
+                    .entity(owner.parent())
+                    .insert(Failure(failed.error.to_string()));
+            }
+            (None, None) => {}
         }
     }
 }
 
-fn files_copied(
-    entries: Query<(Entity, &ChildOf, &JobResult<CopyFile>), With<Copying>>,
-    mut commands: Commands,
-) {
-    for (entity, owner, result) in &entries {
-        commands
-            .entity(entity)
-            .remove::<(Copying, JobResult<CopyFile>)>();
-        match &result.0 {
-            Ok(Ok(bytes)) => {
+type CopiedFileEntries<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        Option<&'static CopyFileOutcome>,
+        Option<&'static BlockingTaskFailed<CopyFileOutcome>>,
+    ),
+    (
+        With<Copying>,
+        Or<(
+            With<CopyFileOutcome>,
+            With<BlockingTaskFailed<CopyFileOutcome>>,
+        )>,
+    ),
+>;
+
+fn files_copied(entries: CopiedFileEntries<'_, '_>, mut commands: Commands) {
+    for (entity, owner, outcome, failed) in &entries {
+        commands.entity(entity).remove::<(
+            Copying,
+            CopyFileOutcome,
+            BlockingTaskFailed<CopyFileOutcome>,
+        )>();
+        match (outcome, failed) {
+            (Some(CopyFileOutcome(Ok(bytes))), _) => {
                 commands
                     .entity(entity)
                     .insert((Copied, BytesCopied(bytes.0)));
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(CopyFileOutcome(Err(error))), _) => {
                 commands
                     .entity(owner.parent())
                     .insert(Failure(error.clone()));
             }
+            (None, Some(failed)) => {
+                commands
+                    .entity(owner.parent())
+                    .insert(Failure(failed.error.to_string()));
+            }
+            (None, None) => {}
         }
     }
 }

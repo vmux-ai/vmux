@@ -3,7 +3,6 @@ use std::marker::PhantomData;
 use bevy::prelude::*;
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
 
-use crate::io::Execute;
 use crate::state::{
     ToolAdoptRequest, ToolForgetRequest, ToolInstallRequest, ToolOperationKey, ToolOperationKind,
     ToolProvider, ToolUninstallRequest, ToolUpdateRequest,
@@ -67,7 +66,12 @@ struct Change {
 struct Accepted<R: Send + Sync + 'static>(PhantomData<R>);
 
 #[derive(Component)]
-struct Process(Execute);
+struct Process {
+    program: String,
+    arguments: Vec<String>,
+    environment: Vec<(String, String)>,
+    timeout: std::time::Duration,
+}
 
 #[derive(Component)]
 struct Started;
@@ -293,11 +297,11 @@ impl Process {
         }
         arguments.push("--".into());
         arguments.push(item.into());
-        Self(Execute {
+        Self {
             program: program.into(),
             arguments,
             environment: Vec::new(),
             timeout: std::time::Duration::from_secs(1200),
-        })
+        }
     }
 }

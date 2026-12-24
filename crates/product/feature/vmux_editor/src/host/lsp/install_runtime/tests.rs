@@ -34,26 +34,22 @@ struct MetadataFixturePlugin;
 
 impl Plugin for MetadataFixturePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_job::JobPlugin<Get>>() {
-            app.add_plugins(vmux_job::JobPlugin::<Get>::default());
-        }
-        app.add_observer(metadata_endpoint);
+        app.add_plugins(vmux_artifact::http::ArtifactHttpPlugin)
+            .add_observer(metadata_endpoint);
     }
 }
 
 fn metadata_endpoint(
-    trigger: On<Add<JobRequest<Get>>>,
-    requests: Query<&JobRequest<Get>, With<Resolving>>,
+    trigger: On<Add<Get>>,
+    requests: Query<&Get, With<Resolving>>,
     endpoint: Res<MetadataEndpoint>,
     mut commands: Commands,
 ) {
     if let Ok(request) = requests.get(trigger.event_target()) {
-        let mut request = request.0.clone();
+        let mut request = request.clone();
         request.url = endpoint.0.clone();
         request.authorization = None;
-        commands
-            .entity(trigger.event_target())
-            .insert(JobRequest(request));
+        commands.entity(trigger.event_target()).insert(request);
     }
 }
 
@@ -250,7 +246,7 @@ struct HoldPlugin;
 
 impl Plugin for HoldPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(JobPlugin::<Held>::default())
+        app.add_plugins(vmux_job::JobPlugin::<Held>::default())
             .add_observer(hold);
     }
 }
@@ -446,23 +442,21 @@ struct ToolchainFixturePlugin;
 
 impl Plugin for ToolchainFixturePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_job::JobPlugin<Execute>>() {
-            app.add_plugins(vmux_job::JobPlugin::<Execute>::default());
-        }
-        app.add_observer(toolchain_endpoint);
+        app.add_plugins(vmux_tool::io::ProcessIoPlugin)
+            .add_observer(toolchain_endpoint);
     }
 }
 
 fn toolchain_endpoint(
-    trigger: On<Add<JobRequest<Execute>>>,
-    requests: Query<&JobRequest<Execute>, With<Toolchain>>,
+    trigger: On<Add<Execute>>,
+    requests: Query<&Execute, With<Toolchain>>,
     endpoint: Res<ToolchainEndpoint>,
     mut commands: Commands,
 ) {
     let Ok(request) = requests.get(trigger.event_target()) else {
         return;
     };
-    let mut request = request.0.clone();
+    let mut request = request.clone();
     if matches!(request.program.as_str(), "npm" | "cargo" | "go" | "python3") {
         request.program = endpoint.program.to_string_lossy().into_owned();
     }
@@ -470,9 +464,7 @@ fn toolchain_endpoint(
         "VMUX_FIXTURE_RECORD".into(),
         endpoint.records.to_string_lossy().into_owned(),
     ));
-    commands
-        .entity(trigger.event_target())
-        .insert(JobRequest(request));
+    commands.entity(trigger.event_target()).insert(request);
 }
 
 impl Fixture {

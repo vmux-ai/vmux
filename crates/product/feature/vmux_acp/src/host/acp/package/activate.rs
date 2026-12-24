@@ -4,10 +4,10 @@ use vmux_artifact::activation::{
     self, Completed as ActivationComplete, Request as Activation, RestoreFailed,
 };
 use vmux_ecs::{Operation, OperationState};
-use vmux_job::{JobRequest, JobResult};
-use vmux_tool::io::WriteFile;
+use vmux_job::BlockingTaskFailed;
+use vmux_tool::io::{WriteFile, WriteFileOutcome};
 
-use super::jobs::WriteReceipt;
+use super::jobs::{WriteReceipt, WriteReceiptOutcome};
 use super::{
     Activating, AgentReceipt, AgentWriting, ArtifactReceipt, BinLink, Configuring, Downloading,
     Executables, Executing, Extracting, FileProbe, Lease, Node, NpmConfig, Plan, PreparationPhase,
@@ -132,6 +132,24 @@ fn orphan_activation(
     }
 }
 
+type ConfiguredCompletions<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Option<&'static WriteFileOutcome>,
+        Option<&'static BlockingTaskFailed<WriteFileOutcome>>,
+        &'static OperationState,
+    ),
+    (
+        With<Configuring>,
+        Or<(
+            With<WriteFileOutcome>,
+            With<BlockingTaskFailed<WriteFileOutcome>>,
+        )>,
+    ),
+>;
+
 fn configured(
     requests: Query<
         (Entity, Option<&NpmConfig>, &OperationState),
@@ -142,7 +160,7 @@ fn configured(
             Without<Prepared>,
         ),
     >,
-    completions: Query<(Entity, &JobResult<WriteFile>, &OperationState), With<Configuring>>,
+    completions: ConfiguredCompletions<'_, '_>,
     mut commands: Commands,
 ) {
     for (entity, config, state) in &requests {
@@ -152,32 +170,61 @@ fn configured(
         if let Some(config) = config {
             commands.entity(entity).insert((
                 Configuring,
-                JobRequest(WriteFile {
+                WriteFile {
                     path: config.0.clone(),
                     bytes: b"registry=https://registry.npmjs.org/\nignore-scripts=false\n".to_vec(),
-                }),
+                },
             ));
         } else {
             commands.entity(entity).insert(Publishing);
         }
     }
-    for (entity, result, state) in &completions {
+    for (entity, outcome, failed, state) in &completions {
         if *state != OperationState::Running {
             continue;
         }
-        commands.entity(entity).remove::<JobResult<WriteFile>>();
-        match &result.0 {
-            Ok(Ok(())) => {
+        commands
+            .entity(entity)
+            .remove::<(WriteFileOutcome, BlockingTaskFailed<WriteFileOutcome>)>();
+        match (outcome, failed) {
+            (Some(WriteFileOutcome(Ok(()))), _) => {
                 commands.entity(entity).insert(Publishing);
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(WriteFileOutcome(Err(error))), _) => {
                 commands
                     .entity(entity)
                     .insert((OperationState::Failed, Prepared(Err(error.clone()))));
             }
+            (None, Some(failed)) => {
+                commands.entity(entity).insert((
+                    OperationState::Failed,
+                    Prepared(Err(failed.error.to_string())),
+                ));
+            }
+            (None, None) => {}
         }
     }
 }
+
+type PublishedCompletions<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Plan,
+        Option<&'static WriteReceiptOutcome>,
+        Option<&'static BlockingTaskFailed<WriteReceiptOutcome>>,
+        &'static OperationState,
+    ),
+    (
+        With<AgentWriting>,
+        Without<ArtifactReceipt>,
+        Or<(
+            With<WriteReceiptOutcome>,
+            With<BlockingTaskFailed<WriteReceiptOutcome>>,
+        )>,
+    ),
+>;
 
 fn published(
     requests: Query<
@@ -190,10 +237,7 @@ fn published(
         ),
         (With<Publishing>, Without<AgentWriting>, Without<Prepared>),
     >,
-    completed: Query<
-        (Entity, &Plan, &JobResult<WriteReceipt>, &OperationState),
-        (With<AgentWriting>, Without<ArtifactReceipt>),
-    >,
+    completed: PublishedCompletions<'_, '_>,
     mut commands: Commands,
 ) {
     for (entity, request, plan, receipt, state) in &requests {
@@ -203,11 +247,11 @@ fn published(
         if let Some(receipt) = receipt {
             commands.entity(entity).insert((
                 AgentWriting,
-                JobRequest(WriteReceipt {
+                WriteReceipt {
                     directory: request.store.package_dir(&receipt.0.name),
                     receipt: receipt.0.clone(),
                     staging: None,
-                }),
+                },
             ));
         } else {
             commands
@@ -215,22 +259,31 @@ fn published(
                 .insert((OperationState::Succeeded, Prepared(Ok(plan.launch.clone()))));
         }
     }
-    for (entity, plan, result, state) in &completed {
+    for (entity, plan, outcome, failed, state) in &completed {
         if *state != OperationState::Running {
             continue;
         }
-        commands.entity(entity).remove::<JobResult<WriteReceipt>>();
-        match &result.0 {
-            Ok(Ok(())) => {
+        commands
+            .entity(entity)
+            .remove::<(WriteReceiptOutcome, BlockingTaskFailed<WriteReceiptOutcome>)>();
+        match (outcome, failed) {
+            (Some(WriteReceiptOutcome(Ok(()))), _) => {
                 commands
                     .entity(entity)
                     .insert((OperationState::Succeeded, Prepared(Ok(plan.launch.clone()))));
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(WriteReceiptOutcome(Err(error))), _) => {
                 commands
                     .entity(entity)
                     .insert((OperationState::Failed, Prepared(Err(error.clone()))));
             }
+            (None, Some(failed)) => {
+                commands.entity(entity).insert((
+                    OperationState::Failed,
+                    Prepared(Err(failed.error.to_string())),
+                ));
+            }
+            (None, None) => {}
         }
     }
 }

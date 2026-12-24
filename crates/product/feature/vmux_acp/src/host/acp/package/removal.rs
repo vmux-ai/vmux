@@ -2,10 +2,10 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_artifact::store::Receipt;
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
-use vmux_job::{JobRequest, JobResult};
-use vmux_tool::io::{InspectLink, ReadFile};
+use vmux_job::BlockingTaskFailed;
+use vmux_tool::io::{InspectLink, InspectLinkOutcome, ReadFile};
 
-use super::jobs::{Remove as RemovePackage, Unlink};
+use super::jobs::{Remove as RemovePackage, RemoveOutcome, Unlink, UnlinkOutcome};
 use super::{
     BinLink, Lease, LinksPlanned, Observed, PreparationPhase, ProbeFailure, ReceiptProbe,
     RemovalRequested, RemoveRequest, Removed, Removing, Unlinking,
@@ -45,13 +45,13 @@ fn remove(
             Operation::bundle("acp.package.removal.receipt")
                 .unwrap()
                 .running(),
-            JobRequest(ReadFile {
+            ReadFile {
                 path: request
                     .store
                     .package_dir(&request.name)
                     .join("vmux-receipt.json"),
                 limit: 1024 * 1024,
-            }),
+            },
         ));
     }
 }
@@ -114,28 +114,46 @@ fn links(
                         path: path.clone(),
                         expected: expected.clone(),
                     },
-                    JobRequest(InspectLink {
+                    InspectLink {
                         source: expected,
                         target: path,
-                    }),
+                    },
                 ));
             }
         }
     }
 }
 
-fn unlink(
-    links: Query<(Entity, &BinLink, &JobResult<InspectLink>, &OperationState), Without<Observed>>,
-    mut commands: Commands,
-) {
-    for (entity, link, result, state) in &links {
+type InspectedBinLinks<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static BinLink,
+        Option<&'static InspectLinkOutcome>,
+        Option<&'static BlockingTaskFailed<InspectLinkOutcome>>,
+        &'static OperationState,
+    ),
+    (
+        Without<Observed>,
+        Or<(
+            With<InspectLinkOutcome>,
+            With<BlockingTaskFailed<InspectLinkOutcome>>,
+        )>,
+    ),
+>;
+
+fn unlink(links: InspectedBinLinks<'_, '_>, mut commands: Commands) {
+    for (entity, link, outcome, failed, state) in &links {
         if *state != OperationState::Running {
             continue;
         }
-        commands.entity(entity).remove::<JobResult<InspectLink>>();
-        let facts = match &result.0 {
-            Ok(Ok(facts)) => facts,
-            Ok(Err(error)) | Err(error) => {
+        commands
+            .entity(entity)
+            .remove::<(InspectLinkOutcome, BlockingTaskFailed<InspectLinkOutcome>)>();
+        let facts = match (outcome, failed) {
+            (Some(InspectLinkOutcome(Ok(facts))), _) => facts,
+            (Some(InspectLinkOutcome(Err(error))), _) => {
                 commands.entity(entity).insert((
                     Observed,
                     ProbeFailure(error.clone()),
@@ -143,16 +161,25 @@ fn unlink(
                 ));
                 continue;
             }
+            (None, Some(failed)) => {
+                commands.entity(entity).insert((
+                    Observed,
+                    ProbeFailure(failed.error.to_string()),
+                    OperationState::Failed,
+                ));
+                continue;
+            }
+            (None, None) => continue,
         };
         if facts.target_type.is_some_and(|kind| kind.is_symlink())
             && facts.target.as_ref() == Some(&facts.source)
         {
             commands.entity(entity).insert((
                 Unlinking,
-                JobRequest(Unlink {
+                Unlink {
                     path: link.path.clone(),
                     expected: link.expected.clone(),
-                }),
+                },
             ));
         } else {
             commands
@@ -162,20 +189,36 @@ fn unlink(
     }
 }
 
-fn unlinked(
-    links: Query<(Entity, &JobResult<Unlink>, &OperationState), With<Unlinking>>,
-    mut commands: Commands,
-) {
-    for (entity, result, state) in &links {
+type UnlinkedBins<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Option<&'static UnlinkOutcome>,
+        Option<&'static BlockingTaskFailed<UnlinkOutcome>>,
+        &'static OperationState,
+    ),
+    (
+        With<Unlinking>,
+        Or<(With<UnlinkOutcome>, With<BlockingTaskFailed<UnlinkOutcome>>)>,
+    ),
+>;
+
+fn unlinked(links: UnlinkedBins<'_, '_>, mut commands: Commands) {
+    for (entity, outcome, failed, state) in &links {
         if *state != OperationState::Running {
             continue;
         }
-        if let Ok(Err(error)) | Err(error) = &result.0 {
+        if let Some(UnlinkOutcome(Err(error))) = outcome {
             commands.entity(entity).insert(ProbeFailure(error.clone()));
+        } else if let Some(failed) = failed {
+            commands
+                .entity(entity)
+                .insert(ProbeFailure(failed.error.to_string()));
         }
         commands
             .entity(entity)
-            .remove::<(Unlinking, JobResult<Unlink>)>()
+            .remove::<(Unlinking, UnlinkOutcome, BlockingTaskFailed<UnlinkOutcome>)>()
             .insert((Observed, OperationState::Succeeded));
     }
 }
@@ -213,34 +256,55 @@ fn delete_directory(
         }
         commands.entity(entity).insert((
             Removing,
-            JobRequest(RemovePackage {
+            RemovePackage {
                 store: request.store.clone(),
                 name: request.name.clone(),
-            }),
+            },
         ));
     }
 }
 
-fn removed(
-    requests: Query<(Entity, &JobResult<RemovePackage>, &OperationState), With<Removing>>,
-    mut commands: Commands,
-) {
-    for (entity, result, state) in &requests {
+type RemovedPackages<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Option<&'static RemoveOutcome>,
+        Option<&'static BlockingTaskFailed<RemoveOutcome>>,
+        &'static OperationState,
+    ),
+    (
+        With<Removing>,
+        Or<(With<RemoveOutcome>, With<BlockingTaskFailed<RemoveOutcome>>)>,
+    ),
+>;
+
+fn removed(requests: RemovedPackages<'_, '_>, mut commands: Commands) {
+    for (entity, outcome, failed, state) in &requests {
         if *state != OperationState::Running {
             continue;
         }
-        commands.entity(entity).remove::<JobResult<RemovePackage>>();
-        match &result.0 {
-            Ok(Ok(())) => {
+        commands
+            .entity(entity)
+            .remove::<(RemoveOutcome, BlockingTaskFailed<RemoveOutcome>)>();
+        match (outcome, failed) {
+            (Some(RemoveOutcome(Ok(()))), _) => {
                 commands
                     .entity(entity)
                     .insert((OperationState::Succeeded, Removed(Ok(()))));
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(RemoveOutcome(Err(error))), _) => {
                 commands
                     .entity(entity)
                     .insert((OperationState::Failed, Removed(Err(error.clone()))));
             }
+            (None, Some(failed)) => {
+                commands.entity(entity).insert((
+                    OperationState::Failed,
+                    Removed(Err(failed.error.to_string())),
+                ));
+            }
+            (None, None) => {}
         }
     }
 }

@@ -8,7 +8,6 @@ use std::time::Duration;
 use crossbeam_channel::{Sender, TrySendError};
 use serde_json::{Value, json};
 use url::Url;
-use vmux_job::Job;
 use vmux_job::process::{OwnedProcessGroup, OwnedProcessGroupIo};
 
 use crate::mcp_config::McpResolvedServer;
@@ -32,10 +31,8 @@ pub(crate) struct StdioRelay {
     pub(crate) runtime: tokio::runtime::Handle,
 }
 
-impl Job for StdioRelay {
-    type Output = Result<(), String>;
-
-    fn run(self) -> Self::Output {
+impl StdioRelay {
+    pub(crate) fn run(self) -> Result<(), String> {
         let mut cmd = Command::new(&self.command);
         cmd.args(&self.args)
             .envs(&self.env)

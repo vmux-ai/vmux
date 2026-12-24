@@ -3,9 +3,9 @@ use std::path::PathBuf;
 
 use bevy::prelude::*;
 use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState};
-use vmux_job::{JobRequest, JobResult};
+use vmux_job::BlockingTaskFailed;
 
-use vmux_tool::io::ReadFile;
+use vmux_tool::io::{ReadFile, ReadFileOutcome};
 use vmux_tool::observation::{
     Accepted, Diagnostics, Finished, Observation, ObserveProviderRequest, ObservedTool,
 };
@@ -84,10 +84,10 @@ fn observe(
         Source(global_path.clone()),
         SourceFile,
         GlobalConfigFile,
-        JobRequest(ReadFile {
+        ReadFile {
             path: global_path,
             limit: 1024 * 1024,
-        }),
+        },
     ));
     for path in [
         ".codex/config.toml",
@@ -105,47 +105,61 @@ fn observe(
             EntityTarget::<Observation>::new(request.observation),
             Source(path.clone()),
             SourceFile,
-            JobRequest(ReadFile {
+            ReadFile {
                 path,
                 limit: 1024 * 1024,
-            }),
+            },
         ));
     }
 }
 
-fn read(
-    sources: Query<
-        (
-            Entity,
-            &Source,
-            &ChildOf,
-            &OperationState,
-            &JobResult<ReadFile>,
-            Has<GlobalConfigFile>,
-        ),
+type ReadSources<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Source,
+        &'static ChildOf,
+        &'static OperationState,
+        Option<&'static ReadFileOutcome>,
+        Option<&'static BlockingTaskFailed<ReadFileOutcome>>,
+        Has<GlobalConfigFile>,
+    ),
+    (
         Without<SourceDone>,
-    >,
+        Or<(
+            With<ReadFileOutcome>,
+            With<BlockingTaskFailed<ReadFileOutcome>>,
+        )>,
+    ),
+>;
+
+fn read(
+    sources: ReadSources<'_, '_>,
     mut diagnostics: Query<&mut Diagnostics>,
     mut commands: Commands,
 ) {
-    for (entity, source, parent, state, result, is_global) in &sources {
+    for (entity, source, parent, state, outcome, failed, is_global) in &sources {
         if *state != OperationState::Running {
             continue;
         }
-        commands.entity(entity).remove::<JobResult<ReadFile>>();
+        commands
+            .entity(entity)
+            .remove::<(ReadFileOutcome, BlockingTaskFailed<ReadFileOutcome>)>();
+        let bytes = match (outcome, failed) {
+            (Some(ReadFileOutcome(Ok(bytes))), _) => Ok(bytes.0.as_deref()),
+            (Some(ReadFileOutcome(Err(error))), _) => Err(error.clone()),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
+        };
         if is_global {
-            let parsed = match &result.0 {
-                Ok(Ok(bytes)) => match &bytes.0 {
-                    Some(bytes) => std::str::from_utf8(bytes)
-                        .map_err(|error| error.to_string())
-                        .and_then(|text| {
-                            McpConfigFile::parse(text).map_err(|error| error.to_string())
-                        })
-                        .map(Some),
-                    None => Ok(None),
-                },
-                Ok(Err(error)) | Err(error) => Err(error.clone()),
-            };
+            let parsed = bytes.and_then(|bytes| match bytes {
+                Some(bytes) => std::str::from_utf8(bytes)
+                    .map_err(|error| error.to_string())
+                    .and_then(|text| McpConfigFile::parse(text).map_err(|error| error.to_string()))
+                    .map(Some),
+                None => Ok(None),
+            });
             commands
                 .entity(entity)
                 .insert((SourceDone, OperationState::Succeeded));
@@ -166,18 +180,13 @@ fn read(
             }
             continue;
         }
-        let result = match &result.0 {
-            Ok(Ok(bytes)) => match &bytes.0 {
-                Some(bytes) => std::str::from_utf8(bytes)
-                    .map_err(|error| error.to_string())
-                    .and_then(|text| {
-                        McpConfigDocument::parse(text).map_err(|error| error.to_string())
-                    })
-                    .map(Some),
-                None => Ok(None),
-            },
-            Ok(Err(error)) | Err(error) => Err(error.clone()),
-        };
+        let result = bytes.and_then(|bytes| match bytes {
+            Some(bytes) => std::str::from_utf8(bytes)
+                .map_err(|error| error.to_string())
+                .and_then(|text| McpConfigDocument::parse(text).map_err(|error| error.to_string()))
+                .map(Some),
+            None => Ok(None),
+        });
         match result {
             Ok(Some(document)) => {
                 commands.entity(entity).insert(ParsedDocument(document));

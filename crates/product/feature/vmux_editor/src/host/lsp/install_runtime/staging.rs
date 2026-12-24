@@ -1,16 +1,16 @@
 use super::{Activating, CleanupFailed, CleanupFor, Downloading, Released, RetriedCleanup};
 use crate::lsp::activation;
-use crate::lsp::install_io::{Download, Prepare};
+use crate::lsp::install_io::{Download, Prepare, PrepareOutcome};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::collections::HashSet;
-use vmux_artifact::http::{Authorization, Get};
+use vmux_artifact::http::{Authorization, Get, GetOutcome};
 use vmux_artifact::temporary::{
-    CloseTemporary, CreateTemporary, TemporaryDirectory, TemporaryTransfer,
+    CloseTemporary, CreateTemporary, CreateTemporaryOutcome, TemporaryDirectory, TemporaryTransfer,
 };
 use vmux_ecs::event::InstallPhase;
 use vmux_ecs::{OperationState, OperationTarget};
-use vmux_job::{JobRequest, JobResult};
+use vmux_job::BlockingTaskFailed;
 
 use super::{
     Creating, InstallStage, Lease, Outcome, Preparing, Progress, ReleaseMetadata, ReleaseUrl,
@@ -116,9 +116,9 @@ fn retry_pending(
             commands
                 .entity(child)
                 .remove::<CleanupFailed>()
-                .insert(JobRequest(CloseTemporary {
+                .insert(CloseTemporary {
                     staging: staging.clone(),
-                }));
+                });
             retried = true;
         }
         if retried {
@@ -200,43 +200,51 @@ fn begin(
             ));
             continue;
         }
-        let transfer = TemporaryTransfer::default();
         owner.insert((
             source,
             Creating,
             OperationState::Running,
-            transfer.clone(),
-            JobRequest(CreateTemporary {
+            TemporaryTransfer::default(),
+            CreateTemporary {
                 root: request.store.staging_dir(),
-                transfer,
-            }),
+            },
         ));
     }
 }
 
-fn created(
-    requests: Query<
-        (
-            Entity,
-            &TemporaryTransfer,
-            &JobResult<CreateTemporary>,
-            &OperationState,
-        ),
+type CreatedRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static TemporaryTransfer,
+        Option<&'static CreateTemporaryOutcome>,
+        Option<&'static BlockingTaskFailed<CreateTemporaryOutcome>>,
+        &'static OperationState,
+    ),
+    (
         With<Creating>,
-    >,
-    mut commands: Commands,
-) {
-    for (entity, transfer, result, state) in &requests {
-        commands
-            .entity(entity)
-            .remove::<(Creating, JobResult<CreateTemporary>)>();
+        Or<(
+            With<CreateTemporaryOutcome>,
+            With<BlockingTaskFailed<CreateTemporaryOutcome>>,
+        )>,
+    ),
+>;
+
+fn created(requests: CreatedRequests<'_, '_>, mut commands: Commands) {
+    for (entity, transfer, outcome, failed, state) in &requests {
+        commands.entity(entity).remove::<(
+            Creating,
+            CreateTemporaryOutcome,
+            BlockingTaskFailed<CreateTemporaryOutcome>,
+        )>();
         if let Some(staging) = transfer.0.lock().unwrap().take() {
             if *state == OperationState::Running {
                 commands.entity(entity).insert((
                     Preparing,
-                    JobRequest(Prepare {
+                    Prepare {
                         staging: staging.clone(),
-                    }),
+                    },
                 ));
             }
             commands.entity(entity).insert(staging);
@@ -245,10 +253,15 @@ fn created(
         if *state != OperationState::Running {
             continue;
         }
-        if let Ok(Err(error)) | Err(error) = &result.0 {
+        if let Some(CreateTemporaryOutcome(Err(error))) = outcome {
             commands
                 .entity(entity)
                 .insert((Outcome(Err(error.clone())), OperationState::Failed));
+        } else if let Some(failed) = failed {
+            commands.entity(entity).insert((
+                Outcome(Err(failed.error.to_string())),
+                OperationState::Failed,
+            ));
         }
     }
 }
@@ -259,25 +272,41 @@ type PreparedRequests<'w, 's> = Query<
     (
         Entity,
         &'static Source,
-        &'static JobResult<Prepare>,
+        Option<&'static PrepareOutcome>,
+        Option<&'static BlockingTaskFailed<PrepareOutcome>>,
         &'static OperationState,
         Has<Toolchain>,
     ),
-    With<Preparing>,
+    (
+        With<Preparing>,
+        Or<(
+            With<PrepareOutcome>,
+            With<BlockingTaskFailed<PrepareOutcome>>,
+        )>,
+    ),
 >;
 
 fn prepared(requests: PreparedRequests<'_, '_>, mut commands: Commands) {
-    for (entity, source, result, state, toolchain) in &requests {
-        commands
-            .entity(entity)
-            .remove::<(Preparing, JobResult<Prepare>)>();
+    for (entity, source, outcome, failed, state, toolchain) in &requests {
+        commands.entity(entity).remove::<(
+            Preparing,
+            PrepareOutcome,
+            BlockingTaskFailed<PrepareOutcome>,
+        )>();
         if *state != OperationState::Running {
             continue;
         }
-        if let Ok(Err(error)) | Err(error) = &result.0 {
+        if let Some(PrepareOutcome(Err(error))) = outcome {
             commands
                 .entity(entity)
                 .insert((Outcome(Err(error.clone())), OperationState::Failed));
+            continue;
+        }
+        if let Some(failed) = failed {
+            commands.entity(entity).insert((
+                Outcome(Err(failed.error.to_string())),
+                OperationState::Failed,
+            ));
             continue;
         }
         if toolchain {
@@ -297,32 +326,54 @@ fn prepared(requests: PreparedRequests<'_, '_>, mut commands: Commands) {
                 .expect("GitHub API origin is valid");
         commands.entity(entity).insert((
             Resolving,
-            JobRequest(Get {
+            Get {
                 url,
                 limit: 8 * 1024 * 1024,
                 authorization,
-            }),
+            },
         ));
     }
 }
 
-fn metadata(
-    requests: Query<(Entity, &JobResult<Get>, &OperationState), With<Resolving>>,
-    mut commands: Commands,
-) {
-    for (entity, result, state) in &requests {
-        commands.entity(entity).remove::<JobResult<Get>>();
+type MetadataRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Option<&'static GetOutcome>,
+        Option<&'static BlockingTaskFailed<GetOutcome>>,
+        &'static OperationState,
+    ),
+    (
+        With<Resolving>,
+        Or<(With<GetOutcome>, With<BlockingTaskFailed<GetOutcome>>)>,
+    ),
+>;
+
+fn metadata(requests: MetadataRequests<'_, '_>, mut commands: Commands) {
+    for (entity, outcome, failed, state) in &requests {
+        commands
+            .entity(entity)
+            .remove::<(GetOutcome, BlockingTaskFailed<GetOutcome>)>();
         if *state != OperationState::Running {
             continue;
         }
-        let bytes = match &result.0 {
-            Ok(Ok(bytes)) => &bytes.0,
-            Ok(Err(error)) | Err(error) => {
+        let bytes = match (outcome, failed) {
+            (Some(GetOutcome(Ok(bytes))), _) => &bytes.0,
+            (Some(GetOutcome(Err(error))), _) => {
                 commands
                     .entity(entity)
                     .insert((Outcome(Err(error.clone())), OperationState::Failed));
                 continue;
             }
+            (None, Some(failed)) => {
+                commands.entity(entity).insert((
+                    Outcome(Err(failed.error.to_string())),
+                    OperationState::Failed,
+                ));
+                continue;
+            }
+            (None, None) => continue,
         };
         let Some(bytes) = bytes else {
             commands.entity(entity).insert((
@@ -409,13 +460,13 @@ fn release(
         commands.entity(entity).insert((
             Progress::for_source(source, InstallPhase::Downloading, Some(0), &artifact.url),
             Downloading(updates),
-            JobRequest(Download {
+            Download {
                 artifact,
                 staging: staging.clone(),
                 relative: selected.asset.file.as_path().to_path_buf(),
                 progress,
                 wake: wake.as_ref().map(|wake| wake.0.clone()),
-            }),
+            },
         ));
     }
 }

@@ -3,11 +3,10 @@ use bevy_ecs::prelude::*;
 use vmux_artifact::store::Receipt;
 use vmux_ecs::{Operation, OperationState, OperationTarget};
 use vmux_job::{
-    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobRequest,
-    JobResult, JobSet, Lane,
+    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
 };
 use vmux_session::provider::Read as CatalogRead;
-use vmux_tool::io::WriteFile;
+use vmux_tool::io::{WriteFile, WriteFileOutcome};
 
 use super::AcpLaunch;
 use super::environment::AcpEnvironment;
@@ -184,10 +183,10 @@ fn start(
         if let Some(path) = &launch.npmrc {
             entity.insert((
                 Writing,
-                JobRequest(WriteFile {
+                WriteFile {
                     path: path.clone(),
                     bytes: b"registry=https://registry.npmjs.org/\nignore-scripts=false\n".to_vec(),
-                }),
+                },
             ));
         } else {
             entity.insert(Written);
@@ -195,26 +194,50 @@ fn start(
     }
 }
 
-fn written(
-    requests: Query<(Entity, &OperationState, &JobResult<WriteFile>), With<Writing>>,
-    mut commands: Commands,
-) {
-    for (entity, state, result) in &requests {
+type WrittenRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static OperationState,
+        Option<&'static WriteFileOutcome>,
+        Option<&'static BlockingTaskFailed<WriteFileOutcome>>,
+    ),
+    (
+        With<Writing>,
+        Or<(
+            With<WriteFileOutcome>,
+            With<BlockingTaskFailed<WriteFileOutcome>>,
+        )>,
+    ),
+>;
+
+fn written(requests: WrittenRequests<'_, '_>, mut commands: Commands) {
+    for (entity, state, outcome, failed) in &requests {
         if *state != OperationState::Running {
             continue;
         }
-        commands
-            .entity(entity)
-            .remove::<(Writing, JobResult<WriteFile>)>();
-        match &result.0 {
-            Ok(Ok(())) => {
+        commands.entity(entity).remove::<(
+            Writing,
+            WriteFileOutcome,
+            BlockingTaskFailed<WriteFileOutcome>,
+        )>();
+        match (outcome, failed) {
+            (Some(WriteFileOutcome(Ok(()))), _) => {
                 commands.entity(entity).insert(Written);
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(WriteFileOutcome(Err(error))), _) => {
                 commands
                     .entity(entity)
                     .insert((OperationState::Failed, Completed(Err(error.clone()))));
             }
+            (None, Some(failed)) => {
+                commands.entity(entity).insert((
+                    OperationState::Failed,
+                    Completed(Err(failed.error.to_string())),
+                ));
+            }
+            (None, None) => {}
         }
     }
 }

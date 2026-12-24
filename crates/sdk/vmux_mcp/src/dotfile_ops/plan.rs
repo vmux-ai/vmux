@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState};
-use vmux_job::{JobRequest, JobResult};
+use vmux_job::BlockingTaskFailed;
 
 use super::{
     Adopting, Before, CapturedKind, CapturedPackage, Directory, DirectoryDone, Disable, Discovery,
@@ -12,7 +12,7 @@ use crate::dotfiles::{
     DotfileLinkState, DotfilePlan, ImportAvailableDotfiles, LinkDotfilePackage, PlanDotfilePackage,
     UnlinkDotfilePackage,
 };
-use vmux_tool::io::{InspectLink, ReadDirectory};
+use vmux_tool::io::{InspectLink, InspectLinkOutcome, ReadDirectory, ReadDirectoryOutcome};
 
 pub(super) struct PlanPlugin;
 
@@ -45,17 +45,14 @@ impl Plugin for PlanPlugin {
     }
 }
 
-fn select_inspect(
-    work: Query<
-        (Entity, &CapturedPackage),
-        (
-            With<CapturedKind<PlanDotfilePackage>>,
-            With<Loaded>,
-            Without<Names>,
-        ),
-    >,
-    mut commands: Commands,
-) {
+type SelectPackage<'w, 's, K> = Query<
+    'w,
+    's,
+    (Entity, &'static CapturedPackage),
+    (With<CapturedKind<K>>, With<Loaded>, Without<Names>),
+>;
+
+fn select_inspect(work: SelectPackage<PlanDotfilePackage>, mut commands: Commands) {
     for (entity, request) in &work {
         commands
             .entity(entity)
@@ -63,17 +60,7 @@ fn select_inspect(
     }
 }
 
-fn select_link(
-    work: Query<
-        (Entity, &CapturedPackage),
-        (
-            With<CapturedKind<LinkDotfilePackage>>,
-            With<Loaded>,
-            Without<Names>,
-        ),
-    >,
-    mut commands: Commands,
-) {
+fn select_link(work: SelectPackage<LinkDotfilePackage>, mut commands: Commands) {
     for (entity, request) in &work {
         commands
             .entity(entity)
@@ -81,17 +68,7 @@ fn select_link(
     }
 }
 
-fn select_disable(
-    work: Query<
-        (Entity, &CapturedPackage),
-        (
-            With<CapturedKind<DisableDotfilePackage>>,
-            With<Loaded>,
-            Without<Names>,
-        ),
-    >,
-    mut commands: Commands,
-) {
+fn select_disable(work: SelectPackage<DisableDotfilePackage>, mut commands: Commands) {
     for (entity, request) in &work {
         commands.entity(entity).insert((
             Names(vec![request.0.clone()]),
@@ -102,17 +79,7 @@ fn select_disable(
     }
 }
 
-fn select_unlink(
-    work: Query<
-        (Entity, &CapturedPackage),
-        (
-            With<CapturedKind<UnlinkDotfilePackage>>,
-            With<Loaded>,
-            Without<Names>,
-        ),
-    >,
-    mut commands: Commands,
-) {
+fn select_unlink(work: SelectPackage<UnlinkDotfilePackage>, mut commands: Commands) {
     for (entity, request) in &work {
         commands
             .entity(entity)
@@ -179,10 +146,10 @@ fn inspect(
                 ChildOf(entity),
                 EntityTarget::<Package>::new(package),
                 Directory { depth: 0 },
-                JobRequest(ReadDirectory {
+                ReadDirectory {
                     path: root,
                     limit: 4096,
-                }),
+                },
             ));
         }
         commands.entity(entity).insert(Selected);
@@ -214,49 +181,62 @@ fn discover(
             commands.entity(entity).insert((
                 Selected,
                 Discovery,
-                JobRequest(ReadDirectory {
+                ReadDirectory {
                     path: paths.packages.clone(),
                     limit: if importing { 4096 } else { 100_000 },
-                }),
+                },
             ));
         }
     }
 }
 
+type OutcomeQuery<'w, 's, D, Out, F> = Query<
+    'w,
+    's,
+    (
+        D,
+        Option<&'static Out>,
+        Option<&'static BlockingTaskFailed<Out>>,
+    ),
+    (F, Or<(With<Out>, With<BlockingTaskFailed<Out>>)>),
+>;
+
 fn directories(
-    directories: Query<
-        (
-            Entity,
-            &ChildOf,
-            &EntityTarget<Package>,
-            &Directory,
-            &JobResult<ReadDirectory>,
-        ),
+    directories: OutcomeQuery<
+        (Entity, &ChildOf, &EntityTarget<Package>, &Directory),
+        ReadDirectoryOutcome,
         Without<DirectoryDone>,
     >,
     packages: Query<(&Name, &PackageRoot), With<Package>>,
     mut work: Query<(&NativePaths, &OperationState, &mut EntryCount, Has<Disable>)>,
     mut commands: Commands,
 ) {
-    for (entity, owner, package, directory, result) in &directories {
-        commands
-            .entity(entity)
-            .insert(DirectoryDone)
-            .remove::<JobResult<ReadDirectory>>();
+    for ((entity, owner, package, directory), outcome, failed) in &directories {
+        commands.entity(entity).insert(DirectoryDone).remove::<(
+            ReadDirectoryOutcome,
+            BlockingTaskFailed<ReadDirectoryOutcome>,
+        )>();
         let Ok((paths, state, mut count, disabling)) = work.get_mut(owner.parent()) else {
             continue;
         };
         if *state != OperationState::Running {
             continue;
         }
-        let entries = match &result.0 {
-            Ok(Ok(entries)) => entries,
-            Ok(Err(error)) | Err(error) => {
+        let entries = match (outcome, failed) {
+            (Some(ReadDirectoryOutcome(Ok(entries))), _) => entries,
+            (Some(ReadDirectoryOutcome(Err(error))), _) => {
                 commands
                     .entity(owner.parent())
                     .insert(Failure(error.clone()));
                 continue;
             }
+            (None, Some(failed)) => {
+                commands
+                    .entity(owner.parent())
+                    .insert(Failure(failed.error.to_string()));
+                continue;
+            }
+            (None, None) => continue,
         };
         let Ok((name, root)) = packages.get(vmux_ecs::EntityTargetOps(*package).entity()) else {
             continue;
@@ -279,7 +259,7 @@ fn directories(
                 ));
                 break;
             }
-            if entry.file_type.is_dir() {
+            if entry.file_type.is_dir {
                 commands.spawn((
                     Name::new("Inspect dotfile directory"),
                     Operation::bundle("tool.dotfile.directory")
@@ -291,12 +271,12 @@ fn directories(
                     Directory {
                         depth: directory.depth + 1,
                     },
-                    JobRequest(ReadDirectory {
+                    ReadDirectory {
                         path: entry.path.clone(),
                         limit: 4096,
-                    }),
+                    },
                 ));
-            } else if entry.file_type.is_file() {
+            } else if entry.file_type.is_file {
                 let Ok(relative) = entry.path.strip_prefix(&root.0) else {
                     continue;
                 };
@@ -312,10 +292,10 @@ fn directories(
                         .unwrap()
                         .running(),
                     OperationRetained,
-                    JobRequest(InspectLink {
+                    InspectLink {
                         source: entry.path.clone(),
                         target,
-                    }),
+                    },
                 ));
             }
         }
@@ -323,13 +303,15 @@ fn directories(
 }
 
 fn inspected(
-    files: Query<(Entity, &ChildOf, &JobResult<InspectLink>), (With<File>, Without<LinkState>)>,
+    files: OutcomeQuery<(Entity, &ChildOf), InspectLinkOutcome, (With<File>, Without<LinkState>)>,
     mut commands: Commands,
 ) {
-    for (entity, owner, result) in &files {
-        commands.entity(entity).remove::<JobResult<InspectLink>>();
-        let state = match &result.0 {
-            Ok(Ok(facts)) => {
+    for ((entity, owner), outcome, failed) in &files {
+        commands
+            .entity(entity)
+            .remove::<(InspectLinkOutcome, BlockingTaskFailed<InspectLinkOutcome>)>();
+        let state = match (outcome, failed) {
+            (Some(InspectLinkOutcome(Ok(facts))), _) => {
                 if facts.target_type.is_none() {
                     DotfileLinkState::Missing
                 } else if facts.target_type.is_some_and(|kind| kind.is_symlink())
@@ -340,12 +322,19 @@ fn inspected(
                     DotfileLinkState::Conflict
                 }
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(InspectLinkOutcome(Err(error))), _) => {
                 commands
                     .entity(owner.parent())
                     .insert(Failure(error.clone()));
                 continue;
             }
+            (None, Some(failed)) => {
+                commands
+                    .entity(owner.parent())
+                    .insert(Failure(failed.error.to_string()));
+                continue;
+            }
+            (None, None) => continue,
         };
         commands.entity(entity).insert(LinkState(state));
     }
@@ -422,16 +411,19 @@ fn finalize(
 }
 
 fn discovered(
-    work: Query<(Entity, &OperationState, &JobResult<ReadDirectory>), With<Discovery>>,
+    work: OutcomeQuery<(Entity, &OperationState), ReadDirectoryOutcome, With<Discovery>>,
     mut commands: Commands,
 ) {
-    for (entity, state, result) in &work {
-        commands.entity(entity).remove::<JobResult<ReadDirectory>>();
+    for ((entity, state), outcome, failed) in &work {
+        commands.entity(entity).remove::<(
+            ReadDirectoryOutcome,
+            BlockingTaskFailed<ReadDirectoryOutcome>,
+        )>();
         if *state != OperationState::Running {
             continue;
         }
-        match &result.0 {
-            Ok(Ok(entries)) => {
+        match (outcome, failed) {
+            (Some(ReadDirectoryOutcome(Ok(entries))), _) => {
                 if entries.exists && !entries.is_directory {
                     commands
                         .entity(entity)
@@ -440,7 +432,7 @@ fn discovered(
                 }
                 let mut names = Vec::new();
                 for entry in &entries.entries {
-                    if !entry.file_type.is_dir() {
+                    if !entry.file_type.is_dir {
                         continue;
                     }
                     if let Some(name) = entry.name.to_str()
@@ -458,9 +450,15 @@ fn discovered(
                     .entity(entity)
                     .insert((Ready, DiscoveryOutput(names)));
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(ReadDirectoryOutcome(Err(error))), _) => {
                 commands.entity(entity).insert(Failure(error.clone()));
             }
+            (None, Some(failed)) => {
+                commands
+                    .entity(entity)
+                    .insert(Failure(failed.error.to_string()));
+            }
+            (None, None) => {}
         }
     }
 }

@@ -4,46 +4,122 @@ use std::io::{ErrorKind, Read, Write};
 use std::path::PathBuf;
 use std::time::SystemTime;
 
-use bevy_ecs::prelude::Component;
-use vmux_job::{CancelToken, Job};
+use bevy_app::{App, Plugin, PostUpdate, Update};
+use bevy_ecs::lifecycle::HookContext;
+use bevy_ecs::prelude::*;
+use bevy_ecs::world::DeferredWorld;
+use vmux_ecs::{JobWake, OperationPolicy, OperationState};
+use vmux_job::{BlockingSubmit, BlockingTaskPlugin, JobSet, Lane};
 
 use super::links::{PathChanged, PathReceipt, PathReceiptOps};
+use super::{CleanupIo, PendingIo};
 use crate::platform::{Host, ToolPlatform};
 
-#[derive(Clone)]
-pub struct ObservePath {
-    pub path: PathBuf,
+pub(super) struct FilesIoPlugin;
+
+impl Plugin for FilesIoPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins((
+            BlockingTaskPlugin::<ObservePathOutcome>::default(),
+            BlockingTaskPlugin::<MovePathOutcome>::default(),
+            BlockingTaskPlugin::<CopyFileOutcome>::default(),
+            BlockingTaskPlugin::<CreateDirectoryOutcome>::default(),
+        ))
+        .add_systems(
+            Update,
+            (
+                submit_observe_path,
+                submit_move_path,
+                submit_copy,
+                submit_create_directory,
+            )
+                .in_set(JobSet::Submit),
+        )
+        .add_systems(
+            PostUpdate,
+            (
+                cleanup_request::<ObservePath>,
+                cleanup_request::<MovePath>,
+                cleanup_request::<CopyFile>,
+                cleanup_request::<CreateDirectory>,
+            )
+                .in_set(JobSet::Cleanup),
+        );
+    }
 }
 
-impl Job for ObservePath {
-    type Output = Result<PathFacts, String>;
+fn wake_request(world: DeferredWorld, _context: HookContext) {
+    if let Some(wake) = world.get_resource::<JobWake>() {
+        wake.0.wake_by_ref();
+    }
+}
 
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        if cancel.is_canceled() {
-            return Err("path observation canceled".into());
+fn cleanup_request<In: Component>(requests: CleanupIo<'_, '_, In>, mut commands: Commands) {
+    for (entity, state) in &requests {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<In>();
         }
-        let path = if self.path.is_absolute() {
-            self.path
-        } else {
-            std::env::current_dir()
-                .map_err(|error| error.to_string())?
-                .join(self.path)
-        };
-        let metadata = match path.symlink_metadata() {
-            Ok(metadata) => Some(metadata),
-            Err(error) if error.kind() == ErrorKind::NotFound => None,
-            Err(error) => return Err(error.to_string()),
-        };
-        Ok(PathFacts {
-            path: vmux_path::PathIdentity::resolve(path)
-                .as_path()
-                .to_path_buf(),
-            metadata,
-        })
     }
 }
 
 #[derive(Component, Clone)]
+#[component(immutable, on_insert = wake_request)]
+pub struct ObservePath {
+    pub path: PathBuf,
+}
+
+#[derive(Component)]
+pub struct ObservePathOutcome(pub Result<PathFacts, String>);
+
+fn submit_observe_path(
+    pending: PendingIo<ObservePath, ObservePathOutcome>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, job, state, policy, admitted) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<ObservePath>();
+            continue;
+        }
+        if policy == Some(&OperationPolicy::SerializePerTarget) && !admitted {
+            continue;
+        }
+        let job = job.clone();
+        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
+            let result = (|| {
+                if cancel.is_canceled() {
+                    return Err("path observation canceled".into());
+                }
+                let path = if job.path.is_absolute() {
+                    job.path
+                } else {
+                    std::env::current_dir()
+                        .map_err(|error| error.to_string())?
+                        .join(job.path)
+                };
+                let metadata = match path.symlink_metadata() {
+                    Ok(metadata) => Some(metadata),
+                    Err(error) if error.kind() == ErrorKind::NotFound => None,
+                    Err(error) => return Err(error.to_string()),
+                };
+                Ok(PathFacts {
+                    path: vmux_path::PathIdentity::resolve(path)
+                        .as_path()
+                        .to_path_buf(),
+                    metadata,
+                })
+            })();
+            ObservePathOutcome(result)
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<ObservePath>()
+                .try_insert(OperationState::Running);
+        }
+    }
+}
+
+#[derive(Clone)]
 pub struct PathFacts {
     pub path: PathBuf,
     pub metadata: Option<Metadata>,
@@ -65,7 +141,7 @@ impl fmt::Display for FileIdentityError {
 
 impl std::error::Error for FileIdentityError {}
 
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FileIdentity {
     device: u64,
     inode: u64,
@@ -94,7 +170,8 @@ impl FileIdentity {
     }
 }
 
-#[derive(Clone)]
+#[derive(Component, Clone)]
+#[component(immutable, on_insert = wake_request)]
 pub struct MovePath {
     pub source: PathBuf,
     pub target: PathBuf,
@@ -102,115 +179,160 @@ pub struct MovePath {
     pub receipt: PathReceipt,
 }
 
-impl Job for MovePath {
-    type Output = Result<PathChanged, String>;
+#[derive(Component)]
+pub struct MovePathOutcome(pub Result<PathChanged, String>);
 
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        if cancel.is_canceled() {
-            return Err("path move canceled".into());
+fn submit_move_path(
+    pending: PendingIo<MovePath, MovePathOutcome>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, job, state, policy, admitted) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<MovePath>();
+            continue;
         }
-        if !self.source.is_absolute() || !self.target.is_absolute() {
-            return Err("move paths must be absolute".into());
+        if policy == Some(&OperationPolicy::SerializePerTarget) && !admitted {
+            continue;
         }
-        let metadata = self
-            .source
-            .symlink_metadata()
-            .map_err(|error| error.to_string())?;
-        if !FileIdentity::from_metadata(&metadata).is_ok_and(|observed| observed == self.expected) {
-            return Err(format!("move source changed: {}", self.source.display()));
+        let job = job.clone();
+        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
+            let result = (|| {
+                if cancel.is_canceled() {
+                    return Err("path move canceled".into());
+                }
+                if !job.source.is_absolute() || !job.target.is_absolute() {
+                    return Err("move paths must be absolute".into());
+                }
+                let metadata = job
+                    .source
+                    .symlink_metadata()
+                    .map_err(|error| error.to_string())?;
+                if !FileIdentity::from_metadata(&metadata)
+                    .is_ok_and(|observed| observed == job.expected)
+                {
+                    return Err(format!("move source changed: {}", job.source.display()));
+                }
+                let parent = job.target.parent().ok_or("move target has no parent")?;
+                std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+                if cancel.is_canceled() {
+                    return Err("path move canceled".into());
+                }
+                Host::move_exclusive(&job.source, &job.target)?;
+                PathReceiptOps(&job.receipt).record();
+                Ok(PathChanged(true))
+            })();
+            MovePathOutcome(result)
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<MovePath>()
+                .try_insert(OperationState::Running);
         }
-        let parent = self.target.parent().ok_or("move target has no parent")?;
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        if cancel.is_canceled() {
-            return Err("path move canceled".into());
-        }
-        Host::move_exclusive(&self.source, &self.target)?;
-        PathReceiptOps(&self.receipt).record();
-        Ok(PathChanged(true))
     }
 }
 
-#[derive(Clone)]
+#[derive(Component, Clone)]
+#[component(immutable, on_insert = wake_request)]
 pub struct CopyFile {
     pub source: PathBuf,
     pub target: PathBuf,
     pub expected: FileIdentity,
 }
 
-impl Job for CopyFile {
-    type Output = Result<BytesCopied, String>;
+#[derive(Component)]
+pub struct CopyFileOutcome(pub Result<BytesCopied, String>);
 
-    fn lane(&self) -> vmux_job::blocking::Lane {
-        vmux_job::blocking::Lane::Long
-    }
-
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        if cancel.is_canceled() {
-            return Err("file copy canceled".into());
+fn submit_copy(
+    pending: PendingIo<CopyFile, CopyFileOutcome>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, job, state, policy, admitted) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<CopyFile>();
+            continue;
         }
-        if !self.source.is_absolute() || !self.target.is_absolute() {
-            return Err("copy paths must be absolute".into());
+        if policy == Some(&OperationPolicy::SerializePerTarget) && !admitted {
+            continue;
         }
-        let mut options = OpenOptions::new();
-        options.read(true);
-        Host::apply_nofollow_nonblock(&mut options);
-        let mut source = options
-            .open(&self.source)
-            .map_err(|error| error.to_string())?;
-        let metadata = source.metadata().map_err(|error| error.to_string())?;
-        if !metadata.is_file()
-            || !FileIdentity::from_metadata(&metadata)
-                .is_ok_and(|observed| observed == self.expected)
-        {
-            return Err("copy source is not the accepted regular file".into());
+        let job = job.clone();
+        if submit.spawn_with_cancel(entity, Lane::Long, move |cancel| {
+            let result = (|| {
+                if cancel.is_canceled() {
+                    return Err("file copy canceled".into());
+                }
+                if !job.source.is_absolute() || !job.target.is_absolute() {
+                    return Err("copy paths must be absolute".into());
+                }
+                let mut options = OpenOptions::new();
+                options.read(true);
+                Host::apply_nofollow_nonblock(&mut options);
+                let mut source = options
+                    .open(&job.source)
+                    .map_err(|error| error.to_string())?;
+                let metadata = source.metadata().map_err(|error| error.to_string())?;
+                if !metadata.is_file()
+                    || !FileIdentity::from_metadata(&metadata)
+                        .is_ok_and(|observed| observed == job.expected)
+                {
+                    return Err("copy source is not the accepted regular file".into());
+                }
+                if metadata.len() > 8 * 1024 * 1024 * 1024 {
+                    return Err("file copy exceeds 8589934592 bytes".into());
+                }
+                let parent = job.target.parent().ok_or("copy target has no parent")?;
+                std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+                let mut target = OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&job.target)
+                    .map_err(|error| error.to_string())?;
+                let mut partial = PartialTarget(Some(job.target.clone()));
+                let mut bytes = 0_u64;
+                let mut buffer = [0; 65536];
+                loop {
+                    if cancel.is_canceled() {
+                        drop(target);
+                        return Err("file copy canceled".into());
+                    }
+                    let count = source
+                        .read(&mut buffer)
+                        .map_err(|error| error.to_string())?;
+                    if count == 0 {
+                        break;
+                    }
+                    bytes += count as u64;
+                    if bytes > 8 * 1024 * 1024 * 1024 {
+                        drop(target);
+                        return Err("file copy exceeds 8589934592 bytes".into());
+                    }
+                    if let Err(error) = target.write_all(&buffer[..count]) {
+                        drop(target);
+                        return Err(error.to_string());
+                    }
+                }
+                let final_metadata = source.metadata().map_err(|error| error.to_string())?;
+                if !FileIdentity::from_metadata(&final_metadata)
+                    .is_ok_and(|observed| observed == job.expected)
+                {
+                    drop(target);
+                    return Err("copy source changed before drain".into());
+                }
+                if let Err(error) = target.set_permissions(metadata.permissions()) {
+                    drop(target);
+                    return Err(error.to_string());
+                }
+                partial.0 = None;
+                Ok(BytesCopied(bytes))
+            })();
+            CopyFileOutcome(result)
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<CopyFile>()
+                .try_insert(OperationState::Running);
         }
-        if metadata.len() > 8 * 1024 * 1024 * 1024 {
-            return Err("file copy exceeds 8589934592 bytes".into());
-        }
-        let parent = self.target.parent().ok_or("copy target has no parent")?;
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        let mut target = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&self.target)
-            .map_err(|error| error.to_string())?;
-        let mut partial = PartialTarget(Some(self.target.clone()));
-        let mut bytes = 0_u64;
-        let mut buffer = [0; 65536];
-        loop {
-            if cancel.is_canceled() {
-                drop(target);
-                return Err("file copy canceled".into());
-            }
-            let count = source
-                .read(&mut buffer)
-                .map_err(|error| error.to_string())?;
-            if count == 0 {
-                break;
-            }
-            bytes += count as u64;
-            if bytes > 8 * 1024 * 1024 * 1024 {
-                drop(target);
-                return Err("file copy exceeds 8589934592 bytes".into());
-            }
-            if let Err(error) = target.write_all(&buffer[..count]) {
-                drop(target);
-                return Err(error.to_string());
-            }
-        }
-        let final_metadata = source.metadata().map_err(|error| error.to_string())?;
-        if !FileIdentity::from_metadata(&final_metadata)
-            .is_ok_and(|observed| observed == self.expected)
-        {
-            drop(target);
-            return Err("copy source changed before drain".into());
-        }
-        if let Err(error) = target.set_permissions(metadata.permissions()) {
-            drop(target);
-            return Err(error.to_string());
-        }
-        partial.0 = None;
-        Ok(BytesCopied(bytes))
     }
 }
 
@@ -224,33 +346,56 @@ impl Drop for PartialTarget {
     }
 }
 
-#[derive(Component)]
+#[derive(Component, Clone, Copy)]
 pub struct BytesCopied(pub u64);
 
-#[derive(Clone)]
+#[derive(Component, Clone)]
+#[component(immutable, on_insert = wake_request)]
 pub struct CreateDirectory {
     pub path: PathBuf,
 }
 
-impl Job for CreateDirectory {
-    type Output = Result<DirectoryCreated, String>;
+#[derive(Component)]
+pub struct CreateDirectoryOutcome(pub Result<DirectoryCreated, String>);
 
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        if cancel.is_canceled() {
-            return Err("directory creation canceled".into());
+fn submit_create_directory(
+    pending: PendingIo<CreateDirectory, CreateDirectoryOutcome>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, job, state, policy, admitted) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<CreateDirectory>();
+            continue;
         }
-        std::fs::create_dir_all(&self.path).map_err(|error| error.to_string())?;
-        Ok(DirectoryCreated(self.path))
+        if policy == Some(&OperationPolicy::SerializePerTarget) && !admitted {
+            continue;
+        }
+        let path = job.path.clone();
+        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
+            let result = if cancel.is_canceled() {
+                Err("directory creation canceled".into())
+            } else {
+                std::fs::create_dir_all(&path)
+                    .map(|()| DirectoryCreated(path))
+                    .map_err(|error| error.to_string())
+            };
+            CreateDirectoryOutcome(result)
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<CreateDirectory>()
+                .try_insert(OperationState::Running);
+        }
     }
 }
 
-#[derive(Component, Clone)]
+#[derive(Clone)]
 pub struct DirectoryCreated(pub PathBuf);
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::prelude::*;
 
     struct Fixture {
         app: App,
@@ -271,7 +416,7 @@ mod tests {
             }
         }
 
-        fn run<J: Job>(&mut self, job: J) -> J::Output {
+        fn run<In: Component, Out: Component>(&mut self, job: In) -> Out {
             let entity = self
                 .app
                 .world_mut()
@@ -280,20 +425,15 @@ mod tests {
                         .unwrap()
                         .running(),
                     vmux_ecs::OperationRetained,
-                    vmux_job::JobRequest(job),
+                    job,
                 ))
                 .id();
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
             loop {
                 self.app.update();
-                if let Some(result) = self
-                    .app
-                    .world_mut()
-                    .entity_mut(entity)
-                    .take::<vmux_job::JobResult<J>>()
-                {
+                if let Some(result) = self.app.world_mut().entity_mut(entity).take::<Out>() {
                     self.app.world_mut().despawn(entity);
-                    return result.0.unwrap();
+                    return result;
                 }
                 assert!(
                     std::time::Instant::now() < deadline,
@@ -312,20 +452,22 @@ mod tests {
         std::fs::write(&source, [0, 1, 255, 13, 10]).unwrap();
         let identity = FileIdentity::from_metadata(&source.metadata().unwrap()).unwrap();
         fixture
-            .run(CopyFile {
+            .run::<CopyFile, CopyFileOutcome>(CopyFile {
                 source: source.clone(),
                 target: target.clone(),
-                expected: identity.clone(),
+                expected: identity,
             })
+            .0
             .unwrap();
         assert_eq!(std::fs::read(&target).unwrap(), [0, 1, 255, 13, 10]);
         assert!(
             fixture
-                .run(CopyFile {
+                .run::<CopyFile, CopyFileOutcome>(CopyFile {
                     source: source.clone(),
                     target: target.clone(),
-                    expected: identity.clone()
+                    expected: identity
                 })
+                .0
                 .is_err()
         );
         std::fs::rename(&source, fixture.directory.path().join("original")).unwrap();
@@ -333,11 +475,12 @@ mod tests {
         let refused = fixture.directory.path().join("refused");
         assert!(
             fixture
-                .run(CopyFile {
+                .run::<CopyFile, CopyFileOutcome>(CopyFile {
                     source,
                     target: refused.clone(),
                     expected: identity
                 })
+                .0
                 .is_err()
         );
         assert!(!refused.exists());
@@ -355,12 +498,13 @@ mod tests {
         let receipt = PathReceipt::default();
         assert!(
             fixture
-                .run(MovePath {
+                .run::<MovePath, MovePathOutcome>(MovePath {
                     source: source.clone(),
                     target: target.clone(),
-                    expected: identity.clone(),
+                    expected: identity,
                     receipt: receipt.clone()
                 })
+                .0
                 .is_err()
         );
         assert!(!PathReceiptOps(&receipt).changed());
@@ -370,12 +514,13 @@ mod tests {
         std::fs::write(&source, b"replacement").unwrap();
         assert!(
             fixture
-                .run(MovePath {
+                .run::<MovePath, MovePathOutcome>(MovePath {
                     source: source.clone(),
                     target: target.clone(),
                     expected: identity,
                     receipt
                 })
+                .0
                 .is_err()
         );
         assert_eq!(std::fs::read(source).unwrap(), b"replacement");

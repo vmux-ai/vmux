@@ -1,12 +1,16 @@
 use std::io::Write;
 use std::path::PathBuf;
 
+use bevy::ecs::lifecycle::HookContext;
+use bevy::ecs::world::DeferredWorld;
 use bevy::prelude::*;
 use vmux_ecs::{
-    Operation, OperationRetained, OperationState, OperationTarget, PageMetadata, PageOpenRequest,
-    PageOpenTarget, UiEvent,
+    JobWake, Operation, OperationPolicy, OperationRetained, OperationState, OperationTarget,
+    PageMetadata, PageOpenRequest, PageOpenTarget, UiEvent,
 };
-use vmux_job::{CancelToken, Job, JobPlugin, JobRequest, JobResult};
+use vmux_job::{
+    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
+};
 
 use crate::presentation::State;
 use crate::route::ToolRoute;
@@ -19,10 +23,21 @@ pub(crate) struct ToolOpenPlugin;
 
 impl Plugin for ToolOpenPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(JobPlugin::<CreateEmptyFile>::default())
+        app.add_plugins(BlockingTaskPlugin::<CreateEmptyFileOutcome>::default())
             .add_observer(accept)
             .add_systems(Update, cancel.in_set(vmux_tool::ToolOperationCancelSet))
-            .add_systems(PostUpdate, finish.after(vmux_job::JobSet::Cleanup));
+            .add_systems(Update, submit_create_empty_file.in_set(JobSet::Submit))
+            .add_systems(
+                PostUpdate,
+                cleanup_create_empty_file.in_set(JobSet::Cleanup),
+            )
+            .add_systems(PostUpdate, finish.after(JobSet::Cleanup));
+    }
+}
+
+fn wake_request(world: DeferredWorld, _context: HookContext) {
+    if let Some(wake) = world.get_resource::<JobWake>() {
+        wake.0.wake_by_ref();
     }
 }
 
@@ -85,7 +100,7 @@ fn accept(
             store: store.clone(),
             path: path.clone(),
         },
-        JobRequest(CreateEmptyFile { path, initial }),
+        CreateEmptyFile { path, initial },
     ));
 }
 
@@ -107,21 +122,28 @@ fn cancel(
     }
 }
 
-fn finish(
-    work: Query<(
+type OpenWork<'w, 's> = Query<
+    'w,
+    's,
+    (
         Entity,
-        &Work,
-        &OperationState,
-        Option<&JobResult<CreateEmptyFile>>,
-        Has<JobRequest<CreateEmptyFile>>,
-    )>,
+        &'static Work,
+        &'static OperationState,
+        Option<&'static CreateEmptyFileOutcome>,
+        Option<&'static BlockingTaskFailed<CreateEmptyFileOutcome>>,
+        Has<CreateEmptyFile>,
+    ),
+>;
+
+fn finish(
+    work: OpenWork<'_, '_>,
     captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
     pages: Query<(&State, &PageMetadata)>,
     stores: Query<&ToolStore, With<Registry>>,
     mut requests: MessageWriter<PageOpenRequest>,
     mut commands: Commands,
 ) {
-    for (entity, work, state, result, requested) in &work {
+    for (entity, work, state, outcome, failed, requested) in &work {
         if requested || captures.iter().any(|target| target.entity() == entity) {
             continue;
         }
@@ -131,11 +153,13 @@ fn finish(
                 && ToolRoute::parse(&metadata.url).is_some()
         }) && stores.get(work.registry).ok() == Some(&work.store);
         if *state == OperationState::Running && valid {
-            let Some(result) = result else {
+            if outcome.is_none() && failed.is_none() {
                 continue;
-            };
-            if let Ok(Err(error)) | Err(error) = &result.0 {
+            }
+            if let Some(CreateEmptyFileOutcome(Err(error))) = outcome {
                 bevy::log::warn!("could not create managed Brewfile: {error}");
+            } else if let Some(failed) = failed {
+                bevy::log::warn!("could not create managed Brewfile: {}", failed.error);
             }
             if let Ok(url) = url::Url::from_file_path(&work.path) {
                 requests.write(PageOpenRequest {
@@ -149,43 +173,94 @@ fn finish(
     }
 }
 
-#[derive(Clone)]
+#[derive(Component, Clone)]
+#[component(immutable, on_insert = wake_request)]
 struct CreateEmptyFile {
     path: PathBuf,
     initial: Vec<u8>,
 }
 
-impl Job for CreateEmptyFile {
-    type Output = Result<PathChanged, String>;
+#[derive(Component)]
+struct CreateEmptyFileOutcome(Result<PathChanged, String>);
 
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        if cancel.is_canceled() {
-            return Err("file creation canceled".into());
+type PendingCreateEmptyFile<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static CreateEmptyFile,
+        &'static OperationState,
+        Option<&'static OperationPolicy>,
+        Has<vmux_ecs::OperationAdmitted>,
+    ),
+    (
+        With<Operation>,
+        Without<BlockingTaskRunning<CreateEmptyFileOutcome>>,
+    ),
+>;
+
+fn submit_create_empty_file(
+    pending: PendingCreateEmptyFile<'_, '_>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, job, state, policy, admitted) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<CreateEmptyFile>();
+            continue;
         }
-        if !self.path.is_absolute() {
-            return Err("file creation requires an absolute path".into());
+        if policy == Some(&OperationPolicy::SerializePerTarget) && !admitted {
+            continue;
         }
-        let parent = self.path.parent().ok_or("file path has no parent")?;
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        if cancel.is_canceled() {
-            return Err("file creation canceled".into());
-        }
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(self.path)
-        {
-            Ok(mut file) => {
-                if !self.initial.is_empty() {
-                    file.write_all(&self.initial)
-                        .map_err(|error| error.to_string())?;
+        let job = job.clone();
+        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
+            let result = (|| {
+                if cancel.is_canceled() {
+                    return Err("file creation canceled".into());
                 }
-                Ok(PathChanged(true))
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                Ok(PathChanged(false))
-            }
-            Err(error) => Err(error.to_string()),
+                if !job.path.is_absolute() {
+                    return Err("file creation requires an absolute path".into());
+                }
+                let parent = job.path.parent().ok_or("file path has no parent")?;
+                std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+                if cancel.is_canceled() {
+                    return Err("file creation canceled".into());
+                }
+                match std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(job.path)
+                {
+                    Ok(mut file) => {
+                        if !job.initial.is_empty() {
+                            file.write_all(&job.initial)
+                                .map_err(|error| error.to_string())?;
+                        }
+                        Ok(PathChanged(true))
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                        Ok(PathChanged(false))
+                    }
+                    Err(error) => Err(error.to_string()),
+                }
+            })();
+            CreateEmptyFileOutcome(result)
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<CreateEmptyFile>()
+                .try_insert(OperationState::Running);
+        }
+    }
+}
+
+fn cleanup_create_empty_file(
+    requests: Query<(Entity, &OperationState), (With<Operation>, With<CreateEmptyFile>)>,
+    mut commands: Commands,
+) {
+    for (entity, state) in &requests {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<CreateEmptyFile>();
         }
     }
 }

@@ -1,10 +1,11 @@
 use std::os::unix::process::ExitStatusExt;
 
-use bevy::prelude::{App, Commands, Entity, Plugin, Query, Res, Resource, Update};
-use vmux_job::{JobRequest, JobResult};
+use bevy::prelude::{App, Commands, Entity, Query, Res, Resource, Update};
+use vmux_job::{BlockingSubmit, Lane};
 
 use super::*;
 use crate::ToolOperationSucceeded;
+use crate::io::{Execute, ExecuteOutcome};
 
 struct ForgetFixture {
     app: App,
@@ -192,78 +193,44 @@ impl std::task::Wake for DrainWake {
 #[derive(Resource)]
 struct ProbeDirectory(std::path::PathBuf);
 
-#[derive(Clone)]
-struct Probe {
-    root: std::path::PathBuf,
-    command: Execute,
-}
-
-impl vmux_job::Job for Probe {
-    type Output = <Execute as vmux_job::Job>::Output;
-
-    fn run(self) -> Self::Output {
-        let invocation =
-            serde_json::to_vec(&(self.command.program, self.command.arguments)).unwrap();
-        std::fs::write(self.root.join("invocation.json"), invocation).unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while self.root.join("hold").exists() {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "package probe was not released"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
-        let failed = self.root.join("fail").exists();
-        Ok(Some(crate::process::ProcessOutput(std::process::Output {
-            status: std::process::ExitStatus::from_raw(if failed { 256 } else { 0 }),
-            stdout: Vec::new(),
-            stderr: if failed {
-                b"package manager refused the operation".to_vec()
-            } else {
-                Vec::new()
-            },
-        })))
-    }
-}
-
-struct ProbePlugin;
-
-impl Plugin for ProbePlugin {
-    fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_job::JobPlugin::<Probe>::default())
-            .add_systems(
-                Update,
-                capture
-                    .after(ToolTaskSet::Start)
-                    .before(vmux_job::JobSet::Submit),
-            )
-            .add_systems(Update, receive.before(ToolTaskSet::Start));
-    }
-}
-
 fn capture(
-    operations: Query<(Entity, &JobRequest<Execute>)>,
+    operations: Query<(Entity, &Execute)>,
     root: Res<ProbeDirectory>,
+    mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
     for (entity, command) in &operations {
-        commands
-            .entity(entity)
-            .remove::<JobRequest<Execute>>()
-            .insert(JobRequest(Probe {
-                root: root.0.clone(),
-                command: command.0.clone(),
-            }));
-    }
-}
-
-fn receive(mut results: Query<(Entity, &mut JobResult<Probe>)>, mut commands: Commands) {
-    for (entity, mut result) in &mut results {
-        let result = std::mem::replace(&mut result.0, Err("consumed".into()));
-        commands
-            .entity(entity)
-            .remove::<JobResult<Probe>>()
-            .insert(JobResult::<Execute>(result));
+        let root = root.0.clone();
+        let command = command.clone();
+        if submit.spawn(entity, Lane::Short, move || {
+            let invocation = serde_json::to_vec(&(command.program, command.arguments)).unwrap();
+            std::fs::write(root.join("invocation.json"), invocation).unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while root.join("hold").exists() {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "package probe was not released"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            let failed = root.join("fail").exists();
+            ExecuteOutcome(Ok(Some(crate::process::ProcessOutput(
+                std::process::Output {
+                    status: std::process::ExitStatus::from_raw(if failed { 256 } else { 0 }),
+                    stdout: Vec::new(),
+                    stderr: if failed {
+                        b"package manager refused the operation".to_vec()
+                    } else {
+                        Vec::new()
+                    },
+                },
+            ))))
+        }) {
+            commands
+                .entity(entity)
+                .remove::<Execute>()
+                .insert(OperationState::Running);
+        }
     }
 }
 
@@ -290,8 +257,13 @@ impl Fixture {
             bevy::app::TaskPoolPlugin::default(),
             vmux_job::JobsPlugin,
             crate::ToolRuntimePlugin,
-            ProbePlugin,
         ))
+        .add_systems(
+            Update,
+            capture
+                .after(ToolTaskSet::Start)
+                .before(vmux_job::JobSet::Submit),
+        )
         .insert_resource(ProbeDirectory(directory.path().into()));
         let source = app
             .world_mut()

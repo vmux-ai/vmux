@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy::prelude::*;
 use vmux_ecs::{OperationState, OperationTarget};
-use vmux_job::{JobRequest, JobResult};
+use vmux_job::BlockingTaskFailed;
 
 use super::{
     Before, Changed, CleaningPaths, CleaningReversePaths, CleanupFailed, ConfigFailure,
@@ -10,7 +10,10 @@ use super::{
     MutationFinished, NativePaths, RemoveLinks, RestoringConfig, ReverseReceipt, Reverted,
     Reverting, Rollback, Saved, Source, Stage, Target, Unlinking,
 };
-use vmux_tool::io::{CleanupPath, LinkPath, PathReceipt, PathReceiptOps, UnlinkPath};
+use vmux_tool::io::{
+    CleanupPath, CleanupPathOutcome, LinkPath, LinkPathOutcome, PathReceipt, PathReceiptOps,
+    UnlinkPath, UnlinkPathOutcome,
+};
 use vmux_tool::storage::{ManifestOnly, ReadRequest, WriteRequest, WriteResult};
 
 pub(super) struct RecoverPlugin;
@@ -21,11 +24,7 @@ impl Plugin for RecoverPlugin {
             .add_systems(Update, restored_config.in_set(Stage::RestoreConfig))
             .add_systems(
                 Update,
-                (
-                    reverted::<LinkPath, Linking>,
-                    reverted::<UnlinkPath, Unlinking>,
-                )
-                    .in_set(Stage::RevertLinks),
+                (link_reverted, unlink_reverted).in_set(Stage::RevertLinks),
             )
             .add_systems(
                 Update,
@@ -136,23 +135,23 @@ fn rollback(
         if removing {
             file.insert((
                 Linking,
-                JobRequest(LinkPath {
+                LinkPath {
                     source: source.0.clone(),
                     source_may_be_missing: true,
                     target: target.0.clone(),
                     boundary: paths.boundary.clone(),
                     receipt,
-                }),
+                },
             ));
         } else {
             file.insert((
                 Unlinking,
-                JobRequest(UnlinkPath {
+                UnlinkPath {
                     source: source.0.clone(),
                     target: target.0.clone(),
                     boundary: paths.boundary.clone(),
                     receipt,
-                }),
+                },
             ));
         }
     }
@@ -177,23 +176,94 @@ fn restored_config(
     }
 }
 
-fn reverted<J: vmux_job::Job<Output = Result<vmux_tool::io::PathChanged, String>>, M: Component>(
-    files: Query<(Entity, &ChildOf, &JobResult<J>), (With<Reverting>, With<M>)>,
-    mut commands: Commands,
-) {
-    for (file, owner, result) in &files {
-        commands
-            .entity(file)
-            .remove::<(JobResult<J>, Reverting, M)>();
-        match &result.0 {
-            Ok(Ok(_)) => {
+type RevertedLinks<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        Option<&'static LinkPathOutcome>,
+        Option<&'static BlockingTaskFailed<LinkPathOutcome>>,
+    ),
+    (
+        With<Reverting>,
+        With<Linking>,
+        Or<(
+            With<LinkPathOutcome>,
+            With<BlockingTaskFailed<LinkPathOutcome>>,
+        )>,
+    ),
+>;
+
+fn link_reverted(files: RevertedLinks<'_, '_>, mut commands: Commands) {
+    for (file, owner, outcome, failed) in &files {
+        commands.entity(file).remove::<(
+            LinkPathOutcome,
+            BlockingTaskFailed<LinkPathOutcome>,
+            Reverting,
+            Linking,
+        )>();
+        match (outcome, failed) {
+            (Some(LinkPathOutcome(Ok(_))), _) => {
                 commands.entity(file).insert(Reverted);
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(LinkPathOutcome(Err(error))), _) => {
                 commands
                     .entity(owner.parent())
                     .insert(CleanupFailed(error.clone()));
             }
+            (None, Some(failed)) => {
+                commands
+                    .entity(owner.parent())
+                    .insert(CleanupFailed(failed.error.to_string()));
+            }
+            (None, None) => {}
+        }
+    }
+}
+
+type RevertedUnlinks<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        Option<&'static UnlinkPathOutcome>,
+        Option<&'static BlockingTaskFailed<UnlinkPathOutcome>>,
+    ),
+    (
+        With<Reverting>,
+        With<Unlinking>,
+        Or<(
+            With<UnlinkPathOutcome>,
+            With<BlockingTaskFailed<UnlinkPathOutcome>>,
+        )>,
+    ),
+>;
+
+fn unlink_reverted(files: RevertedUnlinks<'_, '_>, mut commands: Commands) {
+    for (file, owner, outcome, failed) in &files {
+        commands.entity(file).remove::<(
+            UnlinkPathOutcome,
+            BlockingTaskFailed<UnlinkPathOutcome>,
+            Reverting,
+            Unlinking,
+        )>();
+        match (outcome, failed) {
+            (Some(UnlinkPathOutcome(Ok(_))), _) => {
+                commands.entity(file).insert(Reverted);
+            }
+            (Some(UnlinkPathOutcome(Err(error))), _) => {
+                commands
+                    .entity(owner.parent())
+                    .insert(CleanupFailed(error.clone()));
+            }
+            (None, Some(failed)) => {
+                commands
+                    .entity(owner.parent())
+                    .insert(CleanupFailed(failed.error.to_string()));
+            }
+            (None, None) => {}
         }
     }
 }
@@ -238,9 +308,9 @@ fn paths(
                         CleaningPaths,
                         CleaningReversePaths,
                         OperationState::Running,
-                        JobRequest(CleanupPath {
+                        CleanupPath {
                             receipt: reverse.0.clone(),
-                        }),
+                        },
                     ));
                     continue;
                 }
@@ -255,51 +325,61 @@ fn paths(
             commands.entity(file).insert((
                 CleaningPaths,
                 OperationState::Running,
-                JobRequest(CleanupPath {
+                CleanupPath {
                     receipt: receipt.0.clone(),
-                }),
+                },
             ));
         }
     }
 }
 
+type CleaningFiles<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        Option<&'static CleanupPathOutcome>,
+        Option<&'static BlockingTaskFailed<CleanupPathOutcome>>,
+        Has<CleanupPath>,
+        Has<CleaningReversePaths>,
+    ),
+    With<CleaningPaths>,
+>;
+
 fn paths_done(
-    files: Query<
-        (
-            Entity,
-            &ChildOf,
-            Option<&JobResult<CleanupPath>>,
-            Has<JobRequest<CleanupPath>>,
-            Has<CleaningReversePaths>,
-        ),
-        With<CleaningPaths>,
-    >,
+    files: CleaningFiles<'_, '_>,
     captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
     mut commands: Commands,
 ) {
-    for (file, parent, result, requested, reverse) in &files {
+    for (file, parent, outcome, failed, requested, reverse) in &files {
         if requested || captures.iter().any(|capture| capture.entity() == file) {
             continue;
         }
-        commands
-            .entity(file)
-            .remove::<(CleaningPaths, CleaningReversePaths, JobResult<CleanupPath>)>();
-        let Some(result) = result else {
-            continue;
-        };
-        if let Ok(Ok(_)) = &result.0 {
-            if reverse {
-                commands.entity(file).remove::<ReverseReceipt>();
+        commands.entity(file).remove::<(
+            CleaningPaths,
+            CleaningReversePaths,
+            CleanupPathOutcome,
+            BlockingTaskFailed<CleanupPathOutcome>,
+        )>();
+        match (outcome, failed) {
+            (Some(CleanupPathOutcome(Ok(_))), _) => {
+                if reverse {
+                    commands.entity(file).remove::<ReverseReceipt>();
+                }
             }
-            continue;
+            (Some(CleanupPathOutcome(Err(error))), _) => {
+                commands
+                    .entity(parent.parent())
+                    .insert(CleanupFailed(error.clone()));
+            }
+            (None, Some(failed)) => {
+                commands
+                    .entity(parent.parent())
+                    .insert(CleanupFailed(failed.error.to_string()));
+            }
+            (None, None) => {}
         }
-        let error = match &result.0 {
-            Ok(Err(error)) | Err(error) => error.clone(),
-            _ => unreachable!(),
-        };
-        commands
-            .entity(parent.parent())
-            .insert(CleanupFailed(error));
     }
 }
 

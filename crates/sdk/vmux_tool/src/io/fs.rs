@@ -3,123 +3,229 @@ use std::fs::{FileType, OpenOptions};
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
-use bevy_ecs::prelude::Component;
-use vmux_job::{CancelToken, Job};
+use bevy_app::{App, Plugin, PostUpdate, Update};
+use bevy_ecs::lifecycle::HookContext;
+use bevy_ecs::prelude::*;
+use bevy_ecs::world::DeferredWorld;
+use vmux_ecs::{JobWake, OperationPolicy, OperationState};
+use vmux_job::{BlockingSubmit, BlockingTaskPlugin, JobSet, Lane};
 
+use super::{CleanupIo, PendingIo};
 use crate::platform::{Host, ToolPlatform};
 
-#[derive(Clone)]
+pub(super) struct FsIoPlugin;
+
+impl Plugin for FsIoPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins((
+            BlockingTaskPlugin::<ReadFileOutcome>::default(),
+            BlockingTaskPlugin::<ReadDirectoryOutcome>::default(),
+            BlockingTaskPlugin::<WriteFileOutcome>::default(),
+            BlockingTaskPlugin::<InspectLinkOutcome>::default(),
+            BlockingTaskPlugin::<FindExecutableOutcome>::default(),
+        ))
+        .add_systems(
+            Update,
+            (
+                submit_read_file,
+                submit_read_directory,
+                submit_write_file,
+                submit_inspect_link,
+                submit_find_executable,
+            )
+                .in_set(JobSet::Submit),
+        )
+        .add_systems(
+            PostUpdate,
+            (
+                cleanup_request::<ReadFile>,
+                cleanup_request::<ReadDirectory>,
+                cleanup_request::<WriteFile>,
+                cleanup_request::<InspectLink>,
+                cleanup_request::<FindExecutable>,
+            )
+                .in_set(JobSet::Cleanup),
+        );
+    }
+}
+
+fn wake_request(world: DeferredWorld, _context: HookContext) {
+    if let Some(wake) = world.get_resource::<JobWake>() {
+        wake.0.wake_by_ref();
+    }
+}
+
+fn cleanup_request<In: Component>(requests: CleanupIo<'_, '_, In>, mut commands: Commands) {
+    for (entity, state) in &requests {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<In>();
+        }
+    }
+}
+
+#[derive(Component, Clone)]
+#[component(immutable, on_insert = wake_request)]
 pub struct ReadFile {
     pub path: PathBuf,
     pub limit: usize,
 }
 
-impl Job for ReadFile {
-    type Output = Result<FileBytes, String>;
+#[derive(Component)]
+pub struct ReadFileOutcome(pub Result<FileBytes, String>);
 
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        if cancel.is_canceled() {
-            return Err("file read canceled".into());
+fn submit_read_file(
+    pending: PendingIo<ReadFile, ReadFileOutcome>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, job, state, policy, admitted) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<ReadFile>();
+            continue;
         }
-        let mut options = OpenOptions::new();
-        options.read(true);
-        Host::apply_nonblock(&mut options);
-        let mut file = match options.open(&self.path) {
-            Ok(file) => file,
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(FileBytes(None)),
-            Err(error) => return Err(error.to_string()),
-        };
-        let metadata = file.metadata().map_err(|error| error.to_string())?;
-        if !metadata.is_file() {
-            return Err(format!(
-                "file is not a regular file: {}",
-                self.path.display()
-            ));
+        if policy == Some(&OperationPolicy::SerializePerTarget) && !admitted {
+            continue;
         }
-        let limit = self.limit.min(64 * 1024 * 1024);
-        if metadata.len() > limit as u64 {
-            return Err(format!(
-                "file exceeds {limit} bytes: {}",
-                self.path.display()
-            ));
+        let job = job.clone();
+        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
+            let result = (|| {
+                if cancel.is_canceled() {
+                    return Err("file read canceled".into());
+                }
+                let mut options = OpenOptions::new();
+                options.read(true);
+                Host::apply_nonblock(&mut options);
+                let mut file = match options.open(&job.path) {
+                    Ok(file) => file,
+                    Err(error) if error.kind() == ErrorKind::NotFound => {
+                        return Ok(FileBytes(None));
+                    }
+                    Err(error) => return Err(error.to_string()),
+                };
+                let metadata = file.metadata().map_err(|error| error.to_string())?;
+                if !metadata.is_file() {
+                    return Err(format!(
+                        "file is not a regular file: {}",
+                        job.path.display()
+                    ));
+                }
+                let limit = job.limit.min(64 * 1024 * 1024);
+                if metadata.len() > limit as u64 {
+                    return Err(format!(
+                        "file exceeds {limit} bytes: {}",
+                        job.path.display()
+                    ));
+                }
+                let mut bytes = Vec::new();
+                let mut buffer = [0; 65536];
+                loop {
+                    if cancel.is_canceled() {
+                        return Err("file read canceled".into());
+                    }
+                    let read = file.read(&mut buffer).map_err(|error| error.to_string())?;
+                    if read == 0 {
+                        break;
+                    }
+                    if bytes.len().saturating_add(read) > limit {
+                        return Err(format!(
+                            "file exceeds {limit} bytes: {}",
+                            job.path.display()
+                        ));
+                    }
+                    bytes.extend_from_slice(&buffer[..read]);
+                }
+                Ok(FileBytes(Some(bytes)))
+            })();
+            ReadFileOutcome(result)
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<ReadFile>()
+                .try_insert(OperationState::Running);
         }
-        let mut bytes = Vec::new();
-        let mut buffer = [0; 65536];
-        loop {
-            if cancel.is_canceled() {
-                return Err("file read canceled".into());
-            }
-            let read = file.read(&mut buffer).map_err(|error| error.to_string())?;
-            if read == 0 {
-                break;
-            }
-            if bytes.len().saturating_add(read) > limit {
-                return Err(format!(
-                    "file exceeds {limit} bytes: {}",
-                    self.path.display()
-                ));
-            }
-            bytes.extend_from_slice(&buffer[..read]);
-        }
-        Ok(FileBytes(Some(bytes)))
     }
 }
 
-#[derive(Component)]
 pub struct FileBytes(pub Option<Vec<u8>>);
 
-#[derive(Clone)]
+#[derive(Component, Clone)]
+#[component(immutable, on_insert = wake_request)]
 pub struct ReadDirectory {
     pub path: PathBuf,
     pub limit: usize,
 }
 
-impl Job for ReadDirectory {
-    type Output = Result<DirectoryEntries, String>;
+#[derive(Component)]
+pub struct ReadDirectoryOutcome(pub Result<DirectoryEntries, String>);
 
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        let directory = match std::fs::read_dir(&self.path) {
-            Ok(directory) => directory,
-            Err(error) if error.kind() == ErrorKind::NotFound => {
-                return Ok(DirectoryEntries {
-                    exists: false,
-                    is_directory: false,
-                    entries: Vec::new(),
-                });
-            }
-            Err(error) if error.kind() == ErrorKind::NotADirectory => {
-                return Ok(DirectoryEntries {
-                    exists: true,
-                    is_directory: false,
-                    entries: Vec::new(),
-                });
-            }
-            Err(error) => return Err(error.to_string()),
-        };
-        let limit = self.limit.clamp(1, 100_000);
-        let mut entries = Vec::new();
-        for entry in directory {
-            if cancel.is_canceled() {
-                return Err("directory read canceled".into());
-            }
-            if entries.len() == limit {
-                return Err(format!(
-                    "directory exceeds {limit} entries: {}",
-                    self.path.display()
-                ));
-            }
-            let entry = entry.map_err(|error| error.to_string())?;
-            entries.push(DirectoryEntry {
-                path: entry.path(),
-                name: entry.file_name(),
-                file_type: entry.file_type().map_err(|error| error.to_string())?,
-            });
+fn submit_read_directory(
+    pending: PendingIo<ReadDirectory, ReadDirectoryOutcome>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, job, state, policy, admitted) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<ReadDirectory>();
+            continue;
         }
-        Ok(DirectoryEntries {
-            exists: true,
-            is_directory: true,
-            entries,
-        })
+        if policy == Some(&OperationPolicy::SerializePerTarget) && !admitted {
+            continue;
+        }
+        let job = job.clone();
+        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
+            let result = (|| {
+                let directory = match std::fs::read_dir(&job.path) {
+                    Ok(directory) => directory,
+                    Err(error) if error.kind() == ErrorKind::NotFound => {
+                        return Ok(DirectoryEntries {
+                            exists: false,
+                            is_directory: false,
+                            entries: Vec::new(),
+                        });
+                    }
+                    Err(error) if error.kind() == ErrorKind::NotADirectory => {
+                        return Ok(DirectoryEntries {
+                            exists: true,
+                            is_directory: false,
+                            entries: Vec::new(),
+                        });
+                    }
+                    Err(error) => return Err(error.to_string()),
+                };
+                let limit = job.limit.clamp(1, 100_000);
+                let mut entries = Vec::new();
+                for entry in directory {
+                    if cancel.is_canceled() {
+                        return Err("directory read canceled".into());
+                    }
+                    if entries.len() == limit {
+                        return Err(format!(
+                            "directory exceeds {limit} entries: {}",
+                            job.path.display()
+                        ));
+                    }
+                    let entry = entry.map_err(|error| error.to_string())?;
+                    entries.push(DirectoryEntry {
+                        path: entry.path(),
+                        name: entry.file_name(),
+                        file_type: DirectoryEntryType::from(
+                            entry.file_type().map_err(|error| error.to_string())?,
+                        ),
+                    });
+                }
+                Ok(DirectoryEntries {
+                    exists: true,
+                    is_directory: true,
+                    entries,
+                })
+            })();
+            ReadDirectoryOutcome(result)
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<ReadDirectory>()
+                .try_insert(OperationState::Running);
+        }
     }
 }
 
@@ -129,115 +235,203 @@ pub struct DirectoryEntries {
     pub entries: Vec<DirectoryEntry>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct DirectoryEntryType {
+    pub is_dir: bool,
+    pub is_file: bool,
+    pub is_symlink: bool,
+}
+
+impl From<FileType> for DirectoryEntryType {
+    fn from(value: FileType) -> Self {
+        Self {
+            is_dir: value.is_dir(),
+            is_file: value.is_file(),
+            is_symlink: value.is_symlink(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DirectoryEntry {
     pub path: PathBuf,
     pub name: OsString,
-    pub file_type: FileType,
+    pub file_type: DirectoryEntryType,
 }
 
-#[derive(Clone)]
+#[derive(Component, Clone)]
+#[component(immutable, on_insert = wake_request)]
 pub struct WriteFile {
     pub path: PathBuf,
     pub bytes: Vec<u8>,
 }
 
-impl Job for WriteFile {
-    type Output = Result<(), String>;
+#[derive(Component)]
+pub struct WriteFileOutcome(pub Result<(), String>);
 
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        if cancel.is_canceled() {
-            return Err("file write canceled".into());
+fn submit_write_file(
+    pending: PendingIo<WriteFile, WriteFileOutcome>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, job, state, policy, admitted) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<WriteFile>();
+            continue;
         }
-        if self.bytes.len() > 64 * 1024 * 1024 {
-            return Err("file write exceeds 67108864 bytes".into());
+        if policy == Some(&OperationPolicy::SerializePerTarget) && !admitted {
+            continue;
         }
-        if let Some(parent) = self.path.parent() {
-            std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        let job = job.clone();
+        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
+            let result = if cancel.is_canceled() {
+                Err("file write canceled".into())
+            } else if job.bytes.len() > 64 * 1024 * 1024 {
+                Err("file write exceeds 67108864 bytes".into())
+            } else if let Some(parent) = job.path.parent()
+                && let Err(error) = std::fs::create_dir_all(parent)
+            {
+                Err(error.to_string())
+            } else {
+                vmux_path::AtomicFile::write(&job.path, &job.bytes)
+                    .map_err(|error| error.to_string())
+            };
+            WriteFileOutcome(result)
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<WriteFile>()
+                .try_insert(OperationState::Running);
         }
-        vmux_path::AtomicFile::write(&self.path, &self.bytes).map_err(|error| error.to_string())
     }
 }
 
-#[derive(Clone)]
+#[derive(Component, Clone)]
+#[component(immutable, on_insert = wake_request)]
 pub struct InspectLink {
     pub source: PathBuf,
     pub target: PathBuf,
 }
 
-impl Job for InspectLink {
-    type Output = Result<LinkFacts, String>;
+#[derive(Component)]
+pub struct InspectLinkOutcome(pub Result<LinkFacts, String>);
 
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        if cancel.is_canceled() {
-            return Err("link inspection canceled".into());
+fn submit_inspect_link(
+    pending: PendingIo<InspectLink, InspectLinkOutcome>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, job, state, policy, admitted) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<InspectLink>();
+            continue;
         }
-        let source = vmux_path::PathIdentity::resolve(&self.source)
-            .as_path()
-            .to_path_buf();
-        let metadata = match self.target.symlink_metadata() {
-            Ok(metadata) => Some(metadata),
-            Err(error) if error.kind() == ErrorKind::NotFound => None,
-            Err(error) => return Err(error.to_string()),
-        };
-        let target_type = metadata.as_ref().map(|metadata| metadata.file_type());
-        let target = if target_type.is_some_and(|kind| kind.is_symlink()) {
-            match std::fs::read_link(&self.target) {
-                Ok(path) => {
-                    let path = if path.is_absolute() {
-                        path
-                    } else {
-                        self.target.parent().unwrap_or(Path::new("/")).join(path)
-                    };
-                    Some(
-                        vmux_path::PathIdentity::resolve(&path)
-                            .as_path()
-                            .to_path_buf(),
-                    )
+        if policy == Some(&OperationPolicy::SerializePerTarget) && !admitted {
+            continue;
+        }
+        let job = job.clone();
+        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
+            let result = (|| {
+                if cancel.is_canceled() {
+                    return Err("link inspection canceled".into());
                 }
-                Err(_) => None,
-            }
-        } else {
-            None
-        };
-        Ok(LinkFacts {
-            source,
-            target_type,
-            target,
-        })
+                let source = vmux_path::PathIdentity::resolve(&job.source)
+                    .as_path()
+                    .to_path_buf();
+                let metadata = match job.target.symlink_metadata() {
+                    Ok(metadata) => Some(metadata),
+                    Err(error) if error.kind() == ErrorKind::NotFound => None,
+                    Err(error) => return Err(error.to_string()),
+                };
+                let target_type = metadata.as_ref().map(|metadata| metadata.file_type());
+                let target = if target_type.is_some_and(|kind| kind.is_symlink()) {
+                    match std::fs::read_link(&job.target) {
+                        Ok(path) => {
+                            let path = if path.is_absolute() {
+                                path
+                            } else {
+                                job.target.parent().unwrap_or(Path::new("/")).join(path)
+                            };
+                            Some(
+                                vmux_path::PathIdentity::resolve(&path)
+                                    .as_path()
+                                    .to_path_buf(),
+                            )
+                        }
+                        Err(_) => None,
+                    }
+                } else {
+                    None
+                };
+                Ok(LinkFacts {
+                    source,
+                    target_type,
+                    target,
+                })
+            })();
+            InspectLinkOutcome(result)
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<InspectLink>()
+                .try_insert(OperationState::Running);
+        }
     }
 }
 
-#[derive(Component)]
 pub struct LinkFacts {
     pub source: PathBuf,
     pub target_type: Option<FileType>,
     pub target: Option<PathBuf>,
 }
 
-#[derive(Clone)]
+#[derive(Component, Clone)]
+#[component(immutable, on_insert = wake_request)]
 pub struct FindExecutable {
     pub command: String,
     pub explicit: Option<PathBuf>,
 }
 
-impl Job for FindExecutable {
-    type Output = Result<ExecutableFacts, String>;
+#[derive(Component)]
+pub struct FindExecutableOutcome(pub Result<ExecutableFacts, String>);
 
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        if cancel.is_canceled() {
-            return Err("executable lookup canceled".into());
+fn submit_find_executable(
+    pending: PendingIo<FindExecutable, FindExecutableOutcome>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, job, state, policy, admitted) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<FindExecutable>();
+            continue;
         }
-        let path = vmux_path::Executable::find(&self.command).map(vmux_path::Executable::into_path);
-        let explicit = self
-            .explicit
-            .as_ref()
-            .and_then(|path| path.symlink_metadata().ok())
-            .map(|metadata| metadata.file_type());
-        Ok(ExecutableFacts { path, explicit })
+        if policy == Some(&OperationPolicy::SerializePerTarget) && !admitted {
+            continue;
+        }
+        let job = job.clone();
+        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
+            let result = if cancel.is_canceled() {
+                Err("executable lookup canceled".into())
+            } else {
+                let path =
+                    vmux_path::Executable::find(&job.command).map(vmux_path::Executable::into_path);
+                let explicit = job
+                    .explicit
+                    .as_ref()
+                    .and_then(|path| path.symlink_metadata().ok())
+                    .map(|metadata| metadata.file_type());
+                Ok(ExecutableFacts { path, explicit })
+            };
+            FindExecutableOutcome(result)
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<FindExecutable>()
+                .try_insert(OperationState::Running);
+        }
     }
 }
 
-#[derive(Component)]
 pub struct ExecutableFacts {
     pub path: Option<PathBuf>,
     pub explicit: Option<FileType>,
@@ -247,7 +441,35 @@ pub struct ExecutableFacts {
 mod tests {
     use super::*;
     use std::os::unix::fs::OpenOptionsExt;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
+
+    fn run_read_file(input: ReadFile) -> Result<FileBytes, String> {
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::app::TaskPoolPlugin::default(),
+            vmux_job::JobsPlugin,
+            FsIoPlugin,
+        ));
+        let entity = app
+            .world_mut()
+            .spawn((
+                vmux_ecs::Operation::bundle("test.read.file")
+                    .unwrap()
+                    .running(),
+                vmux_ecs::OperationRetained,
+                input,
+            ))
+            .id();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            app.update();
+            if let Some(outcome) = app.world_mut().entity_mut(entity).take::<ReadFileOutcome>() {
+                return outcome.0;
+            }
+            assert!(Instant::now() < deadline, "file read did not finish");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
 
     #[test]
     fn regular_file_observation_preserves_bytes_links_absence_and_bounds() {
@@ -258,35 +480,31 @@ mod tests {
         let link = directory.path().join("linked.json");
         std::os::unix::fs::symlink(&path, &link).unwrap();
         for source in [path.clone(), link] {
-            let result = ReadFile {
+            let result = run_read_file(ReadFile {
                 path: source,
                 limit: bytes.len(),
-            }
-            .run()
+            })
             .unwrap();
             assert_eq!(result.0.as_deref(), Some(bytes.as_slice()));
         }
-        let result = ReadFile {
+        let result = run_read_file(ReadFile {
             path: directory.path().join("absent.json"),
             limit: 1024,
-        }
-        .run()
+        })
         .unwrap();
         assert!(result.0.is_none());
         assert!(
-            ReadFile {
+            run_read_file(ReadFile {
                 path,
                 limit: bytes.len() - 1
-            }
-            .run()
+            })
             .is_err()
         );
         assert!(
-            ReadFile {
+            run_read_file(ReadFile {
                 path: directory.path().into(),
                 limit: 1024
-            }
-            .run()
+            })
             .is_err()
         );
     }
@@ -305,7 +523,7 @@ mod tests {
         };
         let reader = std::thread::spawn(move || {
             started.send(()).unwrap();
-            completed.send(input.run()).unwrap();
+            completed.send(run_read_file(input)).unwrap();
         });
         starting.recv_timeout(Duration::from_secs(2)).unwrap();
         let early = completion.recv_timeout(Duration::from_secs(1));
@@ -313,7 +531,7 @@ mod tests {
         let result = match early {
             Ok(result) => result,
             Err(_) => {
-                let deadline = std::time::Instant::now() + Duration::from_secs(2);
+                let deadline = Instant::now() + Duration::from_secs(2);
                 loop {
                     match OpenOptions::new()
                         .write(true)
@@ -326,7 +544,7 @@ mod tests {
                         }
                         Err(error)
                             if error.raw_os_error() == Some(libc::ENXIO)
-                                && std::time::Instant::now() < deadline =>
+                                && Instant::now() < deadline =>
                         {
                             std::thread::sleep(Duration::from_millis(5));
                         }

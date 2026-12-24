@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState, OperationTarget};
-use vmux_job::{JobRequest, JobResult};
+use vmux_job::BlockingTaskFailed;
 
 use super::{
     AdoptHome, AdoptHomePath, AdoptInput, AdoptRoot, AdoptStorePath, Adopting, CapturedAdoptPath,
@@ -12,7 +12,8 @@ use super::{
 use crate::dotfiles::{AdoptDotfile, DotfileLinkState};
 use vmux_tool::ToolStore;
 use vmux_tool::io::{
-    CleanupPath, FileIdentity, LinkPath, MovePath, ObservePath, PathReceipt, UnlinkPath,
+    CleanupPath, FileIdentity, LinkPath, MovePath, MovePathOutcome, ObservePath,
+    ObservePathOutcome, PathReceipt, UnlinkPath,
 };
 use vmux_tool::storage::{ReadRequest, WriteRequest};
 
@@ -79,7 +80,7 @@ fn select(
             Mutation,
             Enable,
             Names(vec![package.0.clone()]),
-            JobRequest(ObservePath { path }),
+            ObservePath { path },
         ));
         commands.spawn((
             Name::new("Adopt home"),
@@ -87,9 +88,9 @@ fn select(
             OperationRetained,
             ChildOf(entity),
             AdoptHome,
-            JobRequest(ObservePath {
+            ObservePath {
                 path: store.paths.home().to_path_buf(),
-            }),
+            },
         ));
         commands.spawn((
             Name::new("Adopt root"),
@@ -97,79 +98,131 @@ fn select(
             OperationRetained,
             ChildOf(entity),
             AdoptRoot,
-            JobRequest(ObservePath {
+            ObservePath {
                 path: store.paths.dotfiles_dir(),
-            }),
+            },
         ));
     }
 }
 
-fn observed(
-    work: Query<
-        (Entity, &OperationState, &JobResult<ObservePath>),
-        (With<CapturedKind<AdoptDotfile>>, With<Adopting>),
-    >,
-    paths: Query<(
+type AdoptingWork<'w, 's> = Query<
+    'w,
+    's,
+    (
         Entity,
-        &ChildOf,
-        &JobResult<ObservePath>,
+        &'static OperationState,
+        Option<&'static ObservePathOutcome>,
+        Option<&'static BlockingTaskFailed<ObservePathOutcome>>,
+    ),
+    (
+        With<CapturedKind<AdoptDotfile>>,
+        With<Adopting>,
+        Or<(
+            With<ObservePathOutcome>,
+            With<BlockingTaskFailed<ObservePathOutcome>>,
+        )>,
+    ),
+>;
+
+type AdoptedChildPaths<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        Option<&'static ObservePathOutcome>,
+        Option<&'static BlockingTaskFailed<ObservePathOutcome>>,
         Has<AdoptHome>,
         Has<AdoptRoot>,
+    ),
+    Or<(
+        With<ObservePathOutcome>,
+        With<BlockingTaskFailed<ObservePathOutcome>>,
     )>,
-    mut commands: Commands,
-) {
-    for (entity, state, result) in &work {
+>;
+
+#[derive(Component)]
+struct ObservedPath(vmux_tool::io::PathFacts);
+
+fn observed(work: AdoptingWork<'_, '_>, paths: AdoptedChildPaths<'_, '_>, mut commands: Commands) {
+    for (entity, state, outcome, failed) in &work {
         let mut home = None;
         let mut root = None;
-        for (child, parent, facts, is_home, is_root) in &paths {
+        for (child, parent, child_outcome, child_failed, is_home, is_root) in &paths {
             if parent.parent() != entity {
                 continue;
             }
             if is_home {
-                home = Some((child, facts));
+                home = Some((child, child_outcome, child_failed));
             }
             if is_root {
-                root = Some((child, facts));
+                root = Some((child, child_outcome, child_failed));
             }
         }
-        let (Some((home_child, home_result)), Some((root_child, root_result))) = (home, root)
+        let (
+            Some((home_child, home_outcome, home_failed)),
+            Some((root_child, root_outcome, root_failed)),
+        ) = (home, root)
         else {
             continue;
         };
-        commands.entity(entity).remove::<JobResult<ObservePath>>();
+        commands
+            .entity(entity)
+            .remove::<(ObservePathOutcome, BlockingTaskFailed<ObservePathOutcome>)>();
         commands
             .entity(home_child)
-            .remove::<JobResult<ObservePath>>();
+            .remove::<(ObservePathOutcome, BlockingTaskFailed<ObservePathOutcome>)>();
         commands
             .entity(root_child)
-            .remove::<JobResult<ObservePath>>();
+            .remove::<(ObservePathOutcome, BlockingTaskFailed<ObservePathOutcome>)>();
         if *state != OperationState::Running {
             continue;
         }
-        let home = match &home_result.0 {
-            Ok(Ok(facts)) => &facts.path,
-            Ok(Err(error)) | Err(error) => {
+        let home = match (home_outcome, home_failed) {
+            (Some(ObservePathOutcome(Ok(facts))), _) => &facts.path,
+            (Some(ObservePathOutcome(Err(error))), _) => {
                 commands.entity(entity).insert(Failure(error.clone()));
                 continue;
             }
+            (None, Some(failed)) => {
+                commands
+                    .entity(entity)
+                    .insert(Failure(failed.error.to_string()));
+                continue;
+            }
+            (None, None) => continue,
         };
-        let root = match &root_result.0 {
-            Ok(Ok(facts)) => &facts.path,
-            Ok(Err(error)) | Err(error) => {
+        let root = match (root_outcome, root_failed) {
+            (Some(ObservePathOutcome(Ok(facts))), _) => &facts.path,
+            (Some(ObservePathOutcome(Err(error))), _) => {
                 commands.entity(entity).insert(Failure(error.clone()));
                 continue;
             }
+            (None, Some(failed)) => {
+                commands
+                    .entity(entity)
+                    .insert(Failure(failed.error.to_string()));
+                continue;
+            }
+            (None, None) => continue,
         };
-        let facts = match &result.0 {
-            Ok(Ok(facts)) => facts,
-            Ok(Err(error)) | Err(error) => {
+        let facts = match (outcome, failed) {
+            (Some(ObservePathOutcome(Ok(facts))), _) => facts,
+            (Some(ObservePathOutcome(Err(error))), _) => {
                 commands.entity(entity).insert(Failure(error.clone()));
                 continue;
             }
+            (None, Some(failed)) => {
+                commands
+                    .entity(entity)
+                    .insert(Failure(failed.error.to_string()));
+                continue;
+            }
+            (None, None) => continue,
         };
         commands.entity(entity).insert((
             AdoptInput,
-            facts.clone(),
+            ObservedPath(facts.clone()),
             AdoptHomePath(home.clone()),
             AdoptStorePath(root.clone()),
         ));
@@ -181,7 +234,7 @@ fn selected(
         (
             Entity,
             &CapturedPackage,
-            &vmux_tool::io::PathFacts,
+            &ObservedPath,
             &AdoptHomePath,
             &AdoptStorePath,
             &OperationState,
@@ -196,7 +249,8 @@ fn selected(
     files: Query<&ChildOf, With<MovingFile>>,
     mut commands: Commands,
 ) {
-    for (entity, package, facts, home, root, state) in &work {
+    for (entity, package, observed, home, root, state) in &work {
+        let facts = &observed.0;
         if *state != OperationState::Running || files.iter().any(|owner| owner.parent() == entity) {
             continue;
         }
@@ -253,54 +307,66 @@ fn selected(
             File,
             Source(destination.clone()),
             Target(facts.path.clone()),
-            identity.clone(),
+            identity,
             LinkState(DotfileLinkState::Missing),
             MovingFile,
             MovementReceipt(receipt.clone()),
-            JobRequest(MovePath {
+            MovePath {
                 source: facts.path.clone(),
                 target: destination,
                 expected: identity,
                 receipt,
-            }),
+            },
         ));
     }
 }
 
+type MovingFiles<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        &'static MovementReceipt,
+        Option<&'static MovePathOutcome>,
+        Option<&'static BlockingTaskFailed<MovePathOutcome>>,
+        Has<MovePath>,
+    ),
+    With<MovingFile>,
+>;
+
 fn relocated(
-    files: Query<
-        (
-            Entity,
-            &ChildOf,
-            &MovementReceipt,
-            Option<&JobResult<MovePath>>,
-            Has<JobRequest<MovePath>>,
-        ),
-        With<MovingFile>,
-    >,
+    files: MovingFiles<'_, '_>,
     captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
     mut commands: Commands,
 ) {
-    for (entity, owner, receipt, result, requested) in &files {
+    for (entity, owner, receipt, outcome, failed, requested) in &files {
         if requested || captures.iter().any(|target| target.entity() == entity) {
             continue;
         }
-        commands
-            .entity(entity)
-            .remove::<(MovingFile, JobResult<MovePath>)>();
+        commands.entity(entity).remove::<(
+            MovingFile,
+            MovePathOutcome,
+            BlockingTaskFailed<MovePathOutcome>,
+        )>();
         if vmux_tool::io::PathReceiptOps(&receipt.0).changed() {
             commands.entity(entity).insert(Relocated);
         }
-        match result.map(|result| &result.0) {
-            Some(Ok(Ok(_))) => {
+        match (outcome, failed) {
+            (Some(MovePathOutcome(Ok(_))), _) => {
                 commands.entity(owner.parent()).insert(Ready);
             }
-            Some(Ok(Err(error))) | Some(Err(error)) => {
+            (Some(MovePathOutcome(Err(error))), _) => {
                 commands
                     .entity(owner.parent())
                     .insert(Failure(error.clone()));
             }
-            None => {
+            (None, Some(failed)) => {
+                commands
+                    .entity(owner.parent())
+                    .insert(Failure(failed.error.to_string()));
+            }
+            (None, None) => {
                 commands
                     .entity(owner.parent())
                     .insert(Failure("native adopt move result is unavailable".into()));
@@ -345,9 +411,9 @@ fn return_file(
             Without<Changing>,
             Without<Reverting>,
             Without<CleaningPaths>,
-            Without<JobRequest<LinkPath>>,
-            Without<JobRequest<UnlinkPath>>,
-            Without<JobRequest<CleanupPath>>,
+            Without<LinkPath>,
+            Without<UnlinkPath>,
+            Without<CleanupPath>,
         ),
     >,
     captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
@@ -367,34 +433,57 @@ fn return_file(
             commands.entity(file).insert((
                 ReturningFile,
                 OperationState::Running,
-                JobRequest(MovePath {
+                MovePath {
                     source: source.0.clone(),
                     target: target.0.clone(),
-                    expected: identity.clone(),
+                    expected: *identity,
                     receipt: PathReceipt::default(),
-                }),
+                },
             ));
         }
     }
 }
 
-fn returned_file(
-    files: Query<(Entity, &ChildOf, &JobResult<MovePath>), With<ReturningFile>>,
-    mut commands: Commands,
-) {
-    for (entity, owner, result) in &files {
-        commands
-            .entity(entity)
-            .remove::<(ReturningFile, JobResult<MovePath>)>();
-        match &result.0 {
-            Ok(Ok(_)) => {
+type ReturningFiles<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        Option<&'static MovePathOutcome>,
+        Option<&'static BlockingTaskFailed<MovePathOutcome>>,
+    ),
+    (
+        With<ReturningFile>,
+        Or<(
+            With<MovePathOutcome>,
+            With<BlockingTaskFailed<MovePathOutcome>>,
+        )>,
+    ),
+>;
+
+fn returned_file(files: ReturningFiles<'_, '_>, mut commands: Commands) {
+    for (entity, owner, outcome, failed) in &files {
+        commands.entity(entity).remove::<(
+            ReturningFile,
+            MovePathOutcome,
+            BlockingTaskFailed<MovePathOutcome>,
+        )>();
+        match (outcome, failed) {
+            (Some(MovePathOutcome(Ok(_))), _) => {
                 commands.entity(entity).insert(ReturnedFile);
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(MovePathOutcome(Err(error))), _) => {
                 commands
                     .entity(owner.parent())
                     .insert(CleanupFailed(error.clone()));
             }
+            (None, Some(failed)) => {
+                commands
+                    .entity(owner.parent())
+                    .insert(CleanupFailed(failed.error.to_string()));
+            }
+            (None, None) => {}
         }
     }
 }

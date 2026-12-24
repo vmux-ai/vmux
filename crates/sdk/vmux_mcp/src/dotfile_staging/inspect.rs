@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy::prelude::*;
 use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState};
-use vmux_job::{JobRequest, JobResult};
+use vmux_job::BlockingTaskFailed;
 
 use super::{
     Before, Destination, Directory, EntryCount, Enumerated, Enumerating, Failure, File, InputRoot,
@@ -10,7 +10,12 @@ use super::{
     Walked, Work,
 };
 use vmux_tool::ToolStore;
-use vmux_tool::io::{FileIdentity, ObservePath, PathFacts, ReadDirectory};
+use vmux_tool::io::{
+    FileIdentity, ObservePath, ObservePathOutcome, ReadDirectory, ReadDirectoryOutcome,
+};
+
+#[derive(Component)]
+struct ObservedRoot(PathBuf);
 
 pub(super) struct InspectPlugin;
 
@@ -49,7 +54,7 @@ fn observe_roots(
             OperationRetained,
             ChildOf(entity),
             InputRoot,
-            JobRequest(ObservePath { path }),
+            ObservePath { path },
         ));
         commands.spawn((
             Name::new("Import destination"),
@@ -57,32 +62,54 @@ fn observe_roots(
             OperationRetained,
             ChildOf(entity),
             OutputRoot,
-            JobRequest(ObservePath {
+            ObservePath {
                 path: store.paths.dotfiles_dir(),
-            }),
+            },
         ));
         commands.entity(entity).insert(Observing);
     }
 }
 
+type OutcomeQuery<'w, 's, D, Out, F> = Query<
+    'w,
+    's,
+    (
+        D,
+        Option<&'static Out>,
+        Option<&'static BlockingTaskFailed<Out>>,
+    ),
+    (F, Or<(With<Out>, With<BlockingTaskFailed<Out>>)>),
+>;
+
 fn roots_observed(
-    paths: Query<
-        (Entity, &ChildOf, &JobResult<ObservePath>),
+    paths: OutcomeQuery<
+        (Entity, &ChildOf),
+        ObservePathOutcome,
         Or<(With<InputRoot>, With<OutputRoot>)>,
     >,
     mut commands: Commands,
 ) {
-    for (entity, parent, result) in &paths {
-        commands.entity(entity).remove::<JobResult<ObservePath>>();
-        match &result.0 {
-            Ok(Ok(facts)) => {
-                commands.entity(entity).insert(facts.clone());
+    for ((entity, parent), outcome, failed) in &paths {
+        commands
+            .entity(entity)
+            .remove::<(ObservePathOutcome, BlockingTaskFailed<ObservePathOutcome>)>();
+        match (outcome, failed) {
+            (Some(ObservePathOutcome(Ok(facts))), _) => {
+                commands
+                    .entity(entity)
+                    .insert(ObservedRoot(facts.path.clone()));
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(ObservePathOutcome(Err(error))), _) => {
                 commands
                     .entity(parent.parent())
                     .insert(Failure(error.clone()));
             }
+            (None, Some(failed)) => {
+                commands
+                    .entity(parent.parent())
+                    .insert(Failure(failed.error.to_string()));
+            }
+            (None, None) => {}
         }
     }
 }
@@ -97,7 +124,7 @@ fn enumerate(
             Without<Failure>,
         ),
     >,
-    roots: Query<(&ChildOf, &PathFacts, Has<InputRoot>, Has<OutputRoot>)>,
+    roots: Query<(&ChildOf, &ObservedRoot, Has<InputRoot>, Has<OutputRoot>)>,
     mut commands: Commands,
 ) {
     for (entity, state) in &work {
@@ -111,10 +138,10 @@ fn enumerate(
                 continue;
             }
             if input {
-                source = Some(&facts.path);
+                source = Some(&facts.0);
             }
             if output {
-                destination = Some(&facts.path);
+                destination = Some(&facts.0);
             }
         }
         let (Some(source), Some(destination)) = (source, destination) else {
@@ -130,52 +157,61 @@ fn enumerate(
             Source(source.clone()),
             Destination(destination.clone()),
             Enumerating,
-            JobRequest(ReadDirectory {
+            ReadDirectory {
                 path: source.clone(),
                 limit: 4096,
-            }),
+            },
         ));
     }
 }
 
 fn select_packages(
-    work: Query<
-        (
-            Entity,
-            &OperationState,
-            &Destination,
-            &JobResult<ReadDirectory>,
-        ),
+    work: OutcomeQuery<
+        (Entity, &OperationState, &Destination),
+        ReadDirectoryOutcome,
         (With<Enumerating>, Without<Enumerated>, Without<Failure>),
     >,
     mut commands: Commands,
 ) {
-    for (entity, state, destination, result) in &work {
+    for ((entity, state, destination), outcome, failed) in &work {
         if *state != OperationState::Running {
             continue;
         }
-        commands
-            .entity(entity)
-            .remove::<(JobResult<ReadDirectory>, Enumerating)>();
-        let entries = match &result.0 {
-            Ok(Ok(entries)) if entries.exists && entries.is_directory => entries,
-            Ok(Ok(_)) => {
+        commands.entity(entity).remove::<(
+            ReadDirectoryOutcome,
+            BlockingTaskFailed<ReadDirectoryOutcome>,
+            Enumerating,
+        )>();
+        let entries = match (outcome, failed) {
+            (Some(ReadDirectoryOutcome(Ok(entries))), _)
+                if entries.exists && entries.is_directory =>
+            {
+                entries
+            }
+            (Some(ReadDirectoryOutcome(Ok(_))), _) => {
                 commands
                     .entity(entity)
                     .insert(Failure("import source is no longer a directory".into()));
                 continue;
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(ReadDirectoryOutcome(Err(error))), _) => {
                 commands.entity(entity).insert(Failure(error.clone()));
                 continue;
             }
+            (None, Some(failed)) => {
+                commands
+                    .entity(entity)
+                    .insert(Failure(failed.error.to_string()));
+                continue;
+            }
+            (None, None) => continue,
         };
         let mut count = 0;
         for entry in &entries.entries {
             let Some(name) = entry.name.to_str() else {
                 continue;
             };
-            if !entry.file_type.is_dir()
+            if !entry.file_type.is_dir
                 || name.is_empty()
                 || name.starts_with('.')
                 || name.contains(['/', '\\'])
@@ -194,7 +230,7 @@ fn select_packages(
                     Source(entry.path.clone()),
                     Destination(target.clone()),
                     Receipt::default(),
-                    JobRequest(ObservePath { path: target }),
+                    ObservePath { path: target },
                 ))
                 .id();
             commands.spawn((
@@ -208,10 +244,10 @@ fn select_packages(
                 Directory(0),
                 Source(entry.path.clone()),
                 Relative(PathBuf::new()),
-                JobRequest(ReadDirectory {
+                ReadDirectory {
                     path: entry.path.clone(),
                     limit: 4096,
-                }),
+                },
             ));
         }
         if count == 0 {
@@ -224,52 +260,57 @@ fn select_packages(
 }
 
 fn target_observed(
-    packages: Query<
-        (Entity, &ChildOf, &JobResult<ObservePath>),
+    packages: OutcomeQuery<
+        (Entity, &ChildOf),
+        ObservePathOutcome,
         (With<Package>, Without<TargetChecked>),
     >,
     mut commands: Commands,
 ) {
-    for (entity, owner, result) in &packages {
+    for ((entity, owner), outcome, failed) in &packages {
         commands
             .entity(entity)
-            .remove::<JobResult<ObservePath>>()
+            .remove::<(ObservePathOutcome, BlockingTaskFailed<ObservePathOutcome>)>()
             .insert(TargetChecked);
-        match &result.0 {
-            Ok(Ok(facts)) if facts.metadata.is_none() => {}
-            Ok(Ok(_)) => {
+        match (outcome, failed) {
+            (Some(ObservePathOutcome(Ok(facts))), _) if facts.metadata.is_none() => {}
+            (Some(ObservePathOutcome(Ok(_))), _) => {
                 commands
                     .entity(owner.parent())
                     .insert(Failure("Tools dotfile package already exists".into()));
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(ObservePathOutcome(Err(error))), _) => {
                 commands
                     .entity(owner.parent())
                     .insert(Failure(error.clone()));
             }
+            (None, Some(failed)) => {
+                commands
+                    .entity(owner.parent())
+                    .insert(Failure(failed.error.to_string()));
+            }
+            (None, None) => {}
         }
     }
 }
 
 fn directory_read(
-    directories: Query<
-        (
-            Entity,
-            &ChildOf,
-            &EntityTarget<Package>,
-            &Directory,
-            &JobResult<ReadDirectory>,
-        ),
+    directories: OutcomeQuery<
+        (Entity, &ChildOf, &EntityTarget<Package>, &Directory),
+        ReadDirectoryOutcome,
         Without<Walked>,
     >,
     packages: Query<&Source, With<Package>>,
     mut work: Query<(&OperationState, &mut EntryCount)>,
     mut commands: Commands,
 ) {
-    for (entity, owner, package, depth, result) in &directories {
+    for ((entity, owner, package, depth), outcome, failed) in &directories {
         commands
             .entity(entity)
-            .remove::<JobResult<ReadDirectory>>()
+            .remove::<(
+                ReadDirectoryOutcome,
+                BlockingTaskFailed<ReadDirectoryOutcome>,
+            )>()
             .insert(Walked);
         let Ok((state, mut count)) = work.get_mut(owner.parent()) else {
             continue;
@@ -277,20 +318,31 @@ fn directory_read(
         if *state != OperationState::Running {
             continue;
         }
-        let entries = match &result.0 {
-            Ok(Ok(entries)) if entries.exists && entries.is_directory => entries,
-            Ok(Ok(_)) => {
+        let entries = match (outcome, failed) {
+            (Some(ReadDirectoryOutcome(Ok(entries))), _)
+                if entries.exists && entries.is_directory =>
+            {
+                entries
+            }
+            (Some(ReadDirectoryOutcome(Ok(_))), _) => {
                 commands
                     .entity(owner.parent())
                     .insert(Failure("import source directory disappeared".into()));
                 continue;
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(ReadDirectoryOutcome(Err(error))), _) => {
                 commands
                     .entity(owner.parent())
                     .insert(Failure(error.clone()));
                 continue;
             }
+            (None, Some(failed)) => {
+                commands
+                    .entity(owner.parent())
+                    .insert(Failure(failed.error.to_string()));
+                continue;
+            }
+            (None, None) => continue,
         };
         let Ok(source) = packages.get(vmux_ecs::EntityTargetOps(*package).entity()) else {
             continue;
@@ -306,7 +358,7 @@ fn directory_read(
             let Ok(relative) = entry.path.strip_prefix(&source.0) else {
                 continue;
             };
-            if entry.file_type.is_dir() {
+            if entry.file_type.is_dir {
                 commands.spawn((
                     Name::new("Read nested dotfile directory"),
                     Operation::bundle("tool.import.directory")
@@ -318,12 +370,12 @@ fn directory_read(
                     Directory(depth.0 + 1),
                     Source(entry.path.clone()),
                     Relative(relative.to_path_buf()),
-                    JobRequest(ReadDirectory {
+                    ReadDirectory {
                         path: entry.path.clone(),
                         limit: 4096,
-                    }),
+                    },
                 ));
-            } else if entry.file_type.is_file() {
+            } else if entry.file_type.is_file {
                 commands.spawn((
                     Name::new("Observe source file"),
                     Operation::bundle("tool.import.file").unwrap().running(),
@@ -333,9 +385,9 @@ fn directory_read(
                     File,
                     Source(entry.path.clone()),
                     Relative(relative.to_path_buf()),
-                    JobRequest(ObservePath {
+                    ObservePath {
                         path: entry.path.clone(),
-                    }),
+                    },
                 ));
             } else {
                 commands
@@ -348,22 +400,31 @@ fn directory_read(
 }
 
 fn file_observed(
-    files: Query<(Entity, &ChildOf, &JobResult<ObservePath>), With<File>>,
+    files: OutcomeQuery<(Entity, &ChildOf), ObservePathOutcome, With<File>>,
     mut commands: Commands,
 ) {
-    for (entity, parent, result) in &files {
-        commands.entity(entity).remove::<JobResult<ObservePath>>();
-        let metadata = match &result.0 {
-            Ok(Ok(facts)) => facts
+    for ((entity, parent), outcome, failed) in &files {
+        commands
+            .entity(entity)
+            .remove::<(ObservePathOutcome, BlockingTaskFailed<ObservePathOutcome>)>();
+        let metadata = match (outcome, failed) {
+            (Some(ObservePathOutcome(Ok(facts))), _) => facts
                 .metadata
                 .as_ref()
                 .filter(|metadata| metadata.is_file()),
-            Ok(Err(error)) | Err(error) => {
+            (Some(ObservePathOutcome(Err(error))), _) => {
                 commands
                     .entity(parent.parent())
                     .insert(Failure(error.clone()));
                 continue;
             }
+            (None, Some(failed)) => {
+                commands
+                    .entity(parent.parent())
+                    .insert(Failure(failed.error.to_string()));
+                continue;
+            }
+            (None, None) => continue,
         };
         let Some(metadata) = metadata else {
             commands

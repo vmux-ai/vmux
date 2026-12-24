@@ -1,13 +1,17 @@
 use super::{Creating, ExecutableFor, Files};
-use crate::host::lsp::install_io::{Link, MakeExecutable, WriteReceipt};
-use vmux_artifact::temporary::{CloseTemporary, TemporaryDirectory, TemporaryTransfer};
+use crate::host::lsp::install_io::{
+    Link, LinkOutcome, MakeExecutableOutcome, WriteReceipt, WriteReceiptOutcome,
+};
+use vmux_artifact::temporary::{
+    CloseTemporary, CloseTemporaryOutcome, TemporaryDirectory, TemporaryTransfer,
+};
 use vmux_ecs::{Operation, OperationTarget};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::event::InstallPhase;
 use vmux_ecs::{OperationRetained, OperationState};
-use vmux_job::{JobRequest, JobResult};
+use vmux_job::BlockingTaskFailed;
 
 use super::{
     Activating, CleanupFailed, CleanupFor, Completed, ConfigurationPending, Downloading,
@@ -54,9 +58,20 @@ type ReceiptRequests<'w, 's> = Query<
     ),
 >;
 
+type ExecutableProbes<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ExecutableFor,
+        Option<&'static MakeExecutableOutcome>,
+        Option<&'static BlockingTaskFailed<MakeExecutableOutcome>>,
+    ),
+>;
+
 fn receipt(
     requests: ReceiptRequests<'_, '_>,
-    probes: Query<(Entity, &ExecutableFor, Option<&JobResult<MakeExecutable>>)>,
+    probes: ExecutableProbes<'_, '_>,
     mut commands: Commands,
 ) {
     for (entity, receipt, staging, state) in &requests {
@@ -65,20 +80,21 @@ fn receipt(
         }
         let mut pending = false;
         let mut failure = None;
-        for (_, owner, result) in &probes {
+        for (_, owner, outcome, failed) in &probes {
             if owner.0 != entity {
                 continue;
             }
-            match result {
-                None => pending = true,
-                Some(JobResult(Ok(Ok(())))) => {}
-                Some(JobResult(Ok(Err(error)) | Err(error))) => failure = Some(error.clone()),
+            match (outcome, failed) {
+                (None, None) => pending = true,
+                (Some(MakeExecutableOutcome(Ok(()))), _) => {}
+                (Some(MakeExecutableOutcome(Err(error))), _) => failure = Some(error.clone()),
+                (None, Some(failed)) => failure = Some(failed.error.to_string()),
             }
         }
         if pending {
             continue;
         }
-        for (probe, owner, _) in &probes {
+        for (probe, owner, _, _) in &probes {
             if owner.0 == entity {
                 commands.entity(probe).despawn();
             }
@@ -91,11 +107,11 @@ fn receipt(
         }
         commands.entity(entity).remove::<Files>().insert((
             Writing,
-            JobRequest(WriteReceipt {
+            WriteReceipt {
                 directory: staging.path.join("package"),
                 receipt: receipt.clone(),
                 staging: Some(staging.clone()),
-            }),
+            },
         ));
     }
 }
@@ -108,22 +124,31 @@ type ReceiptedRequests<'w, 's> = Query<
         &'static Request,
         &'static Source,
         &'static TemporaryDirectory,
-        &'static JobResult<WriteReceipt>,
+        Option<&'static WriteReceiptOutcome>,
+        Option<&'static BlockingTaskFailed<WriteReceiptOutcome>>,
         &'static OperationState,
     ),
-    With<Writing>,
+    (
+        With<Writing>,
+        Or<(
+            With<WriteReceiptOutcome>,
+            With<BlockingTaskFailed<WriteReceiptOutcome>>,
+        )>,
+    ),
 >;
 
 fn receipted(requests: ReceiptedRequests<'_, '_>, mut commands: Commands) {
-    for (entity, request, source, staging, result, state) in &requests {
-        commands
-            .entity(entity)
-            .remove::<(Writing, JobResult<WriteReceipt>)>();
+    for (entity, request, source, staging, outcome, failed, state) in &requests {
+        commands.entity(entity).remove::<(
+            Writing,
+            WriteReceiptOutcome,
+            BlockingTaskFailed<WriteReceiptOutcome>,
+        )>();
         if *state != OperationState::Running {
             continue;
         }
-        match &result.0 {
-            Ok(Ok(())) => {
+        match (outcome, failed) {
+            (Some(WriteReceiptOutcome(Ok(()))), _) => {
                 let activation = commands
                     .spawn((
                         Operation::bundle("lsp.package.activation")
@@ -141,11 +166,18 @@ fn receipted(requests: ReceiptedRequests<'_, '_>, mut commands: Commands) {
                     .id();
                 commands.entity(entity).insert(Activating(activation));
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(WriteReceiptOutcome(Err(error))), _) => {
                 commands
                     .entity(entity)
                     .insert((Outcome(Err(error.clone())), OperationState::Failed));
             }
+            (None, Some(failed)) => {
+                commands.entity(entity).insert((
+                    Outcome(Err(failed.error.to_string())),
+                    OperationState::Failed,
+                ));
+            }
+            (None, None) => {}
         }
     }
 }
@@ -191,21 +223,32 @@ fn activated(
                 Operation::bundle("lsp.package.link").unwrap().running(),
                 OperationRetained,
                 OperationTarget::new(entity),
-                JobRequest(Link {
+                Link {
                     store: request.store.clone(),
                     package: receipt.name.clone(),
                     name: name.clone(),
                     file: file.clone(),
-                }),
+                },
             ));
         }
         commands.entity(entity).insert(Linking);
     }
 }
 
+type LinkProbes<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static LinkFor,
+        Option<&'static LinkOutcome>,
+        Option<&'static BlockingTaskFailed<LinkOutcome>>,
+    ),
+>;
+
 fn linked(
     requests: Query<(Entity, &Receipt, &OperationState), With<Linking>>,
-    links: Query<(Entity, &LinkFor, Option<&JobResult<Link>>)>,
+    links: LinkProbes<'_, '_>,
     mut commands: Commands,
 ) {
     for (entity, receipt, state) in &requests {
@@ -214,20 +257,21 @@ fn linked(
         }
         let mut pending = false;
         let mut failure = None;
-        for (_, owner, result) in &links {
+        for (_, owner, outcome, failed) in &links {
             if owner.0 != entity {
                 continue;
             }
-            match result {
-                None => pending = true,
-                Some(JobResult(Ok(Ok(())))) => {}
-                Some(JobResult(Ok(Err(error)) | Err(error))) => failure = Some(error.clone()),
+            match (outcome, failed) {
+                (None, None) => pending = true,
+                (Some(LinkOutcome(Ok(()))), _) => {}
+                (Some(LinkOutcome(Err(error))), _) => failure = Some(error.clone()),
+                (None, Some(failed)) => failure = Some(failed.error.to_string()),
             }
         }
         if pending {
             continue;
         }
-        for (link, owner, _) in &links {
+        for (link, owner, _, _) in &links {
             if owner.0 == entity {
                 commands.entity(link).despawn();
             }
@@ -281,9 +325,9 @@ fn retry(
                 commands
                     .entity(entity)
                     .remove::<CleanupFailed>()
-                    .insert(JobRequest(CloseTemporary {
+                    .insert(CloseTemporary {
                         staging: staging.clone(),
-                    }));
+                    });
             }
         }
     }
@@ -360,9 +404,9 @@ fn drain(
                 Operation::bundle("lsp.package.cleanup").unwrap().running(),
                 OperationRetained,
                 staging.clone(),
-                JobRequest(CloseTemporary {
+                CloseTemporary {
                     staging: staging.clone(),
-                }),
+                },
             ));
             commands.entity(entity).remove::<TemporaryDirectory>();
         } else {
@@ -381,7 +425,8 @@ type ClosedCleanup<'w, 's> = Query<
     (
         Entity,
         &'static CleanupFor,
-        Option<&'static JobResult<CloseTemporary>>,
+        Option<&'static CloseTemporaryOutcome>,
+        Option<&'static BlockingTaskFailed<CloseTemporaryOutcome>>,
         Has<CleanupFailed>,
     ),
 >;
@@ -391,15 +436,12 @@ fn closed(
     owners: Query<(Option<&Outcome>, Has<ConfigurationPending>), With<Request>>,
     mut commands: Commands,
 ) {
-    for (entity, owner, result, failed) in &cleanup {
+    for (entity, owner, outcome, failed_task, failed) in &cleanup {
         if failed {
             continue;
         }
-        let Some(result) = result else {
-            continue;
-        };
-        match &result.0 {
-            Ok(Ok(())) => {
+        match (outcome, failed_task) {
+            (Some(CloseTemporaryOutcome(Ok(()))), _) => {
                 let Ok((result, configuration)) = owners.get(owner.0) else {
                     commands.entity(entity).despawn();
                     continue;
@@ -415,15 +457,32 @@ fn closed(
                     .try_insert((Completed(outcome), Released));
                 commands.entity(entity).despawn();
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(CloseTemporaryOutcome(Err(error))), _) => {
                 commands
                     .entity(entity)
-                    .remove::<JobResult<CloseTemporary>>()
+                    .remove::<(
+                        CloseTemporaryOutcome,
+                        BlockingTaskFailed<CloseTemporaryOutcome>,
+                    )>()
                     .insert(CleanupFailed);
                 commands
                     .entity(owner.0)
                     .try_insert(Completed(Err(format!("LSP cleanup failed: {error}"))));
             }
+            (None, Some(error)) => {
+                commands
+                    .entity(entity)
+                    .remove::<(
+                        CloseTemporaryOutcome,
+                        BlockingTaskFailed<CloseTemporaryOutcome>,
+                    )>()
+                    .insert(CleanupFailed);
+                commands.entity(owner.0).try_insert(Completed(Err(format!(
+                    "LSP cleanup failed: {}",
+                    error.error
+                ))));
+            }
+            (None, None) => {}
         }
     }
 }

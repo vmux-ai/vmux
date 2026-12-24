@@ -5,9 +5,12 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::profile::{CurrentProfile, ProfilePaths};
 use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState, ToolOperationSet};
-use vmux_job::{JobRequest, JobResult};
+use vmux_job::BlockingTaskFailed;
 use vmux_tool::ToolProviderId;
-use vmux_tool::io::{FindExecutable, ReadDirectory, ReadFile};
+use vmux_tool::io::{
+    FindExecutable, FindExecutableOutcome, ReadDirectory, ReadDirectoryOutcome, ReadFile,
+    ReadFileOutcome,
+};
 use vmux_tool::observation::{
     Accepted, Finished, Observation, ObserveProviderRequest, ObservedPackage, ObservedTool,
 };
@@ -97,10 +100,10 @@ fn observe(
         Accepted,
         Listing,
         Paths(path.clone()),
-        JobRequest(ReadDirectory {
+        ReadDirectory {
             path: path.join("packages"),
             limit: 4096,
-        }),
+        },
     ));
     if request.refresh_catalogs {
         observation.insert(WaitingCatalog(catalog.revision));
@@ -108,26 +111,48 @@ fn observe(
     }
 }
 
+type OutcomeQuery<'w, 's, D, Out, F> = Query<
+    'w,
+    's,
+    (
+        D,
+        Option<&'static Out>,
+        Option<&'static BlockingTaskFailed<Out>>,
+    ),
+    (F, Or<(With<Out>, With<BlockingTaskFailed<Out>>)>),
+>;
+
 fn directories(
-    requests: Query<(Entity, &OperationState, &JobResult<ReadDirectory>), With<Listing>>,
+    requests: OutcomeQuery<(Entity, &OperationState), ReadDirectoryOutcome, With<Listing>>,
     mut commands: Commands,
 ) {
-    for (entity, state, result) in &requests {
+    for ((entity, state), outcome, failed) in &requests {
         if *state != OperationState::Running {
             continue;
         }
         commands
             .entity(entity)
-            .remove::<(Listing, JobResult<ReadDirectory>)>()
+            .remove::<(
+                Listing,
+                ReadDirectoryOutcome,
+                BlockingTaskFailed<ReadDirectoryOutcome>,
+            )>()
             .insert(Reading);
-        let entries = match &result.0 {
-            Ok(Ok(entries)) => entries,
-            Ok(Err(error)) | Err(error) => {
+        let entries = match (outcome, failed) {
+            (Some(ReadDirectoryOutcome(Ok(entries))), _) => entries,
+            (Some(ReadDirectoryOutcome(Err(error))), _) => {
                 commands.entity(entity).insert(Finished {
                     error: Some(error.clone()),
                 });
                 continue;
             }
+            (None, Some(failed)) => {
+                commands.entity(entity).insert(Finished {
+                    error: Some(failed.error.to_string()),
+                });
+                continue;
+            }
+            (None, None) => continue,
         };
         if entries.exists && !entries.is_directory {
             commands.entity(entity).insert(Finished {
@@ -136,7 +161,7 @@ fn directories(
             continue;
         }
         for entry in &entries.entries {
-            if !entry.file_type.is_dir() {
+            if !entry.file_type.is_dir {
                 continue;
             }
             let Some(name) = entry.name.to_str() else {
@@ -152,29 +177,33 @@ fn directories(
                 EntityTarget::<Observation>::new(entity),
                 OperationRetained,
                 Operation::bundle("lsp.receipt").unwrap().running(),
-                JobRequest(ReadFile {
+                ReadFile {
                     path: entry.path.join("vmux-receipt.json"),
                     limit: 1024 * 1024,
-                }),
+                },
             ));
         }
     }
 }
 
 fn receipts(
-    requests: Query<(Entity, &Expected, &OperationState, &JobResult<ReadFile>), Without<ReadDone>>,
+    requests: OutcomeQuery<
+        (Entity, &Expected, &OperationState),
+        ReadFileOutcome,
+        Without<ReadDone>,
+    >,
     mut commands: Commands,
 ) {
-    for (entity, expected, state, result) in &requests {
+    for ((entity, expected, state), outcome, _failed) in &requests {
         if *state != OperationState::Running {
             continue;
         }
         commands
             .entity(entity)
-            .remove::<JobResult<ReadFile>>()
+            .remove::<(ReadFileOutcome, BlockingTaskFailed<ReadFileOutcome>)>()
             .insert((ReadDone, OperationState::Succeeded));
-        let bytes = match &result.0 {
-            Ok(Ok(bytes)) => bytes.0.as_ref(),
+        let bytes = match outcome {
+            Some(ReadFileOutcome(Ok(bytes))) => bytes.0.as_ref(),
             _ => None,
         };
         if let Some(bytes) = bytes
@@ -245,10 +274,10 @@ fn candidates(
                     EntityTarget::<Observation>::new(entity),
                     OperationRetained,
                     Operation::bundle("lsp.executable").unwrap().running(),
-                    JobRequest(FindExecutable {
+                    FindExecutable {
                         command: command.as_str().to_string(),
                         explicit: Some(paths.0.join("bin").join(command.as_str())),
-                    }),
+                    },
                 ));
             }
             if let Some(source) = Purl::parse(&package.source_id)
@@ -262,10 +291,10 @@ fn candidates(
                     EntityTarget::<Observation>::new(entity),
                     OperationRetained,
                     Operation::bundle("lsp.toolchain").unwrap().running(),
-                    JobRequest(FindExecutable {
+                    FindExecutable {
                         command: command.to_string(),
                         explicit: None,
-                    }),
+                    },
                 ));
             }
         }
@@ -273,25 +302,20 @@ fn candidates(
     }
 }
 
-type ExecutableResults<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static OperationState,
-        &'static JobResult<FindExecutable>,
-        Has<Toolchain>,
-    ),
-    With<Lookup>,
->;
-
-fn executables(requests: ExecutableResults, mut commands: Commands) {
-    for (entity, state, result, toolchain) in &requests {
+fn executables(
+    requests: OutcomeQuery<
+        (Entity, &OperationState, Has<Toolchain>),
+        FindExecutableOutcome,
+        With<Lookup>,
+    >,
+    mut commands: Commands,
+) {
+    for ((entity, state, toolchain), outcome, _failed) in &requests {
         if *state != OperationState::Running {
             continue;
         }
-        let found = match &result.0 {
-            Ok(Ok(facts)) => {
+        let found = match outcome {
+            Some(FindExecutableOutcome(Ok(facts))) => {
                 facts.path.is_some()
                     && (toolchain
                         || !facts
@@ -302,7 +326,10 @@ fn executables(requests: ExecutableResults, mut commands: Commands) {
         };
         commands
             .entity(entity)
-            .remove::<JobResult<FindExecutable>>()
+            .remove::<(
+                FindExecutableOutcome,
+                BlockingTaskFailed<FindExecutableOutcome>,
+            )>()
             .insert((ExecutableFound(found), OperationState::Succeeded));
     }
 }
@@ -500,8 +527,8 @@ mod tests {
     }
 
     fn files(
-        trigger: On<Add<JobRequest<ReadFile>>>,
-        requests: Query<(Entity, &JobRequest<ReadFile>)>,
+        trigger: On<Add<ReadFile>>,
+        requests: Query<(Entity, &ReadFile)>,
         inputs: Res<NativeInputs>,
         mut commands: Commands,
     ) {
@@ -510,7 +537,6 @@ mod tests {
                 continue;
             }
             let bytes = if request
-                .0
                 .path
                 .file_name()
                 .is_some_and(|name| name == "registry.json")
@@ -524,7 +550,6 @@ mod tests {
             } else {
                 assert!(
                     request
-                        .0
                         .path
                         .file_name()
                         .is_some_and(|name| name == "vmux-receipt.json")
@@ -533,14 +558,14 @@ mod tests {
             };
             commands
                 .entity(entity)
-                .remove::<JobRequest<ReadFile>>()
-                .insert(JobResult::<ReadFile>(Ok(Ok(FileBytes(Some(bytes))))));
+                .remove::<ReadFile>()
+                .insert(ReadFileOutcome(Ok(FileBytes(Some(bytes)))));
         }
     }
 
     fn directories(
-        trigger: On<Add<JobRequest<ReadDirectory>>>,
-        requests: Query<Entity, With<JobRequest<ReadDirectory>>>,
+        trigger: On<Add<ReadDirectory>>,
+        requests: Query<Entity, With<ReadDirectory>>,
         inputs: Res<NativeInputs>,
         mut commands: Commands,
     ) {
@@ -551,22 +576,28 @@ mod tests {
             let entry = DirectoryEntry {
                 name: "installed-tool".into(),
                 path: inputs.directory.path().join("installed-tool"),
-                file_type: inputs.directory.path().metadata().unwrap().file_type(),
+                file_type: inputs
+                    .directory
+                    .path()
+                    .metadata()
+                    .unwrap()
+                    .file_type()
+                    .into(),
             };
             commands
                 .entity(entity)
-                .remove::<JobRequest<ReadDirectory>>()
-                .insert(JobResult::<ReadDirectory>(Ok(Ok(DirectoryEntries {
+                .remove::<ReadDirectory>()
+                .insert(ReadDirectoryOutcome(Ok(DirectoryEntries {
                     exists: true,
                     is_directory: inputs.directory.path().is_dir(),
                     entries: vec![entry],
-                }))));
+                })));
         }
     }
 
     fn paths(
-        trigger: On<Add<JobRequest<FindExecutable>>>,
-        requests: Query<(Entity, &JobRequest<FindExecutable>)>,
+        trigger: On<Add<FindExecutable>>,
+        requests: Query<(Entity, &FindExecutable)>,
         inputs: Res<NativeInputs>,
         mut commands: Commands,
     ) {
@@ -574,18 +605,18 @@ mod tests {
             if entity != trigger.event_target() {
                 continue;
             }
-            let path = if request.0.command == "npm" && inputs.npm {
+            let path = if request.command == "npm" && inputs.npm {
                 Some(inputs.directory.path().join("npm"))
             } else {
                 None
             };
             commands
                 .entity(entity)
-                .remove::<JobRequest<FindExecutable>>()
-                .insert(JobResult::<FindExecutable>(Ok(Ok(ExecutableFacts {
+                .remove::<FindExecutable>()
+                .insert(FindExecutableOutcome(Ok(ExecutableFacts {
                     path,
                     explicit: None,
-                }))));
+                })));
         }
     }
 
