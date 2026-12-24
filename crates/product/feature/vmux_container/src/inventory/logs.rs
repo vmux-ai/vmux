@@ -11,7 +11,7 @@ use vmux_vm::{DockerClient, Settings};
 use crate::event::ContainerInspectRequest;
 use crate::host::{EngineView, Observed, PageView};
 
-use super::{Catalog, Entries, InventorySet, Output};
+use super::{Catalog, Entry, EntryRow, InventorySet, Output};
 
 struct LogPollDeadline;
 
@@ -49,7 +49,7 @@ fn select(
     trigger: On<UiEvent<ContainerInspectRequest>>,
     pages: Query<Option<&Output>, With<PageView>>,
     engines: Query<Entity, With<EngineView>>,
-    entries: Entries,
+    entries: Query<EntryRow, With<Entry>>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
@@ -82,11 +82,8 @@ fn select(
     }
 }
 
-type LogPages<'w, 's> =
-    Query<'w, 's, (Entity, &'static Selection, Option<&'static LogTask>), With<PageView>>;
-
 fn begin(
-    pages: LogPages,
+    pages: Query<(Entity, &Selection, Option<&LogTask>), With<PageView>>,
     engines: Query<(&Settings, &Observed), With<EngineView>>,
     clock: Option<Res<Clock>>,
     wake: Option<Res<JobWake>>,

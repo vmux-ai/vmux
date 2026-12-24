@@ -189,20 +189,6 @@ impl Current<'_, '_> {
     }
 }
 
-type ReadyChannels<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Binding,
-        &'static mut Delivery,
-        Option<&'static Connected>,
-        Option<&'static Nonce>,
-        Option<&'static mut RetryAt>,
-    ),
-    (With<Channel>, Without<Pending>),
->;
-
 fn configure(target: Option<Res<ControlDeliveryTarget>>, mut commands: Commands) {
     if target.is_some() {
         return;

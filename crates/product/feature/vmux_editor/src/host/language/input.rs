@@ -344,25 +344,23 @@ fn on_flush_deadline(trigger: On<DeadlineReached<LspEditDirty>>, mut commands: C
     commands.entity(trigger.entity).try_insert(LspEditFlushDue);
 }
 
-type LspDirtyViews<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static FileView,
-        EditReadOnly,
-        &'static mut LspChangeElapsed,
-        Has<Deadline<LspEditDirty>>,
-        Has<LspEditFlushDue>,
-    ),
-    With<LspEditDirty>,
->;
-
 fn flush_lsp_changes(
     real_time: Option<Res<Time<Real>>>,
     virtual_time: Option<Res<Time>>,
     clock: Option<Res<Clock>>,
-    mut views: LspDirtyViews<'_, '_>,
+    mut views: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static FileView,
+            EditReadOnly,
+            &'static mut LspChangeElapsed,
+            Has<Deadline<LspEditDirty>>,
+            Has<LspEditFlushDue>,
+        ),
+        With<LspEditDirty>,
+    >,
     mut lsp_changes: Option<MessageWriter<vmux_lsp::ChangeDocument>>,
     mut commands: Commands,
 ) {

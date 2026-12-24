@@ -51,21 +51,6 @@ struct Shutdown(mpsc::Sender<()>);
 #[derive(Component)]
 pub(super) struct Client;
 
-type DaemonRuntimeState<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Executor,
-        &'static Wake,
-        &'static ProcessRuntimeHandle,
-        &'static Protocols,
-        &'static Shutdown,
-        &'static StartedAt,
-    ),
-    With<Daemon>,
->;
-
 type DaemonState<'w, 's> = Single<
     'w,
     's,
@@ -224,7 +209,18 @@ fn dispatch_clients(
         &mut PendingClient,
         Has<DesktopPeer>,
     )>,
-    runtimes: DaemonRuntimeState,
+    runtimes: Query<
+        (
+            Entity,
+            &Executor,
+            &Wake,
+            &ProcessRuntimeHandle,
+            &Protocols,
+            &Shutdown,
+            &StartedAt,
+        ),
+        With<Daemon>,
+    >,
     observations: Query<&crate::remote::server::ObservationSource>,
     mut commands: Commands,
 ) {

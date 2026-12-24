@@ -143,20 +143,6 @@ fn capture_projects(
     }
 }
 
-type Documents<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static AddressSource,
-        &'static FileView,
-        &'static FileDocumentRevision,
-        &'static PageMetadata,
-        Option<&'static AddressContribution>,
-        Option<&'static vmux_ecs::WorkspaceKind>,
-    ),
->;
-
 struct AddressHeaderDraft<'a> {
     owner: Entity,
     source: &'a AddressSource,
@@ -286,7 +272,18 @@ impl SymbolCrumbs<'_> {
     }
 }
 
-fn publish(sources: Documents, mut commands: Commands) {
+fn publish(
+    sources: Query<(
+        Entity,
+        &AddressSource,
+        &FileView,
+        &FileDocumentRevision,
+        &PageMetadata,
+        Option<&AddressContribution>,
+        Option<&vmux_ecs::WorkspaceKind>,
+    )>,
+    mut commands: Commands,
+) {
     for (entity, source, view, revision, metadata, current, workspace) in &sources {
         let absolute = view.path.to_string_lossy().into_owned();
         let is_dir = source.directory_abs_path.as_deref() == Some(absolute.as_str());

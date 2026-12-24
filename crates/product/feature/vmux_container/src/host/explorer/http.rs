@@ -68,35 +68,6 @@ pub(in crate::host) struct HttpExplorerTask {
     pub(in crate::host) request_id: u64,
 }
 
-type PendingHttpTasks<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PendingHttpExplorer,
-        &'static OperationState,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<HttpExplorerOutcome>>,
-    ),
->;
-
-type CompletedHttpTasks<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static HttpExplorerTask,
-        Option<&'static mut HttpExplorerOutcome>,
-        Option<&'static BlockingTaskFailed<HttpExplorerOutcome>>,
-    ),
-    Or<(
-        With<HttpExplorerOutcome>,
-        With<BlockingTaskFailed<HttpExplorerOutcome>>,
-    )>,
->;
-
 fn on_draft(
     trigger: On<UiEvent<HttpExplorerDraftRequest>>,
     mut states: Query<&mut HttpExplorerState>,
@@ -211,7 +182,17 @@ fn on_send(
     ));
 }
 
-fn submit_tasks(pending: PendingHttpTasks, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit_tasks(
+    pending: Query<
+        (Entity, &PendingHttpExplorer, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<HttpExplorerOutcome>>,
+        ),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, request, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
@@ -229,7 +210,18 @@ fn submit_tasks(pending: PendingHttpTasks, mut submit: BlockingSubmit, mut comma
 }
 
 fn poll_tasks(
-    mut tasks: CompletedHttpTasks,
+    mut tasks: Query<
+        (
+            Entity,
+            &HttpExplorerTask,
+            Option<&mut HttpExplorerOutcome>,
+            Option<&BlockingTaskFailed<HttpExplorerOutcome>>,
+        ),
+        Or<(
+            With<HttpExplorerOutcome>,
+            With<BlockingTaskFailed<HttpExplorerOutcome>>,
+        )>,
+    >,
     mut states: Query<&mut HttpExplorerState>,
     mut commands: Commands,
 ) {

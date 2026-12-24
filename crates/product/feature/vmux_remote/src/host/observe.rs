@@ -23,24 +23,20 @@ impl Plugin for RemoteObservePlugin {
 #[derive(Component, Default)]
 struct PublishedAssertion(Option<(uuid::Uuid, String)>);
 
-type ActiveAccountRoots<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, Option<&'static vmux_account::RelayAssertion>),
-    (With<vmux_account::Root>, With<Active>, With<Ready>),
->;
-
-type AccountBindings<'w, 's> = Query<
-    'w,
-    's,
-    (&'static ChildOf, Option<&'static vmux_account::Binding>),
-    With<vmux_account::Account>,
->;
-
 #[derive(SystemParam)]
 pub(super) struct AccountRelayAccess<'w, 's> {
-    roots: ActiveAccountRoots<'w, 's>,
-    accounts: AccountBindings<'w, 's>,
+    roots: Query<
+        'w,
+        's,
+        (Entity, Option<&'static vmux_account::RelayAssertion>),
+        (With<vmux_account::Root>, With<Active>, With<Ready>),
+    >,
+    accounts: Query<
+        'w,
+        's,
+        (&'static ChildOf, Option<&'static vmux_account::Binding>),
+        With<vmux_account::Account>,
+    >,
 }
 
 impl AccountRelayAccess<'_, '_> {

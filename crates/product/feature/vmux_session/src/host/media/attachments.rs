@@ -381,23 +381,19 @@ fn apply_hydrated(
     }
 }
 
-type CompletedAttachmentTasks<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut ChatAttachmentTask,
-        Option<&'static mut ChatAttachmentOutcome>,
-        Option<&'static BlockingTaskFailed<ChatAttachmentOutcome>>,
-    ),
-    Or<(
-        With<ChatAttachmentOutcome>,
-        With<BlockingTaskFailed<ChatAttachmentOutcome>>,
-    )>,
->;
-
 fn drain(
-    mut tasks: CompletedAttachmentTasks,
+    mut tasks: Query<
+        (
+            Entity,
+            &mut ChatAttachmentTask,
+            Option<&mut ChatAttachmentOutcome>,
+            Option<&BlockingTaskFailed<ChatAttachmentOutcome>>,
+        ),
+        Or<(
+            With<ChatAttachmentOutcome>,
+            With<BlockingTaskFailed<ChatAttachmentOutcome>>,
+        )>,
+    >,
     views: Query<(), With<SessionView>>,
     mut delivery: NonSessionAttachmentDelivery,
 ) {
@@ -446,22 +442,21 @@ fn drain(
     }
 }
 
-type ChangedMediaViews<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChatMediaProjection,
-        &'static ChatAttachmentProjection,
-        Option<&'static ChatComposerMediaProjection>,
-    ),
-    Or<(
-        Changed<ChatMediaProjection>,
-        Changed<ChatAttachmentProjection>,
-    )>,
->;
-
-fn project(views: ChangedMediaViews, mut commands: Commands) {
+fn project(
+    views: Query<
+        (
+            Entity,
+            &ChatMediaProjection,
+            &ChatAttachmentProjection,
+            Option<&ChatComposerMediaProjection>,
+        ),
+        Or<(
+            Changed<ChatMediaProjection>,
+            Changed<ChatAttachmentProjection>,
+        )>,
+    >,
+    mut commands: Commands,
+) {
     for (webview, media, attachments, current) in &views {
         let mut options = Vec::with_capacity(media.0.entries.len());
         for entry in &media.0.entries {

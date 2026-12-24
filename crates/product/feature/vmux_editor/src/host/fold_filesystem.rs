@@ -68,8 +68,6 @@ struct Loading(BlockingTask<Result<Snapshot, String>>);
 #[derive(Component)]
 struct Saving(BlockingTask<Result<(), String>>);
 
-type ActiveFiles<'w, 's> = Query<'w, 's, &'static FileId, Or<(With<Loading>, With<Saving>)>>;
-
 fn queue_loads(
     mut reads: MessageReader<LoadRequest>,
     roots: Query<(Entity, &Root, &Scope)>,
@@ -132,7 +130,7 @@ fn queue_saves(
 
 fn load(
     queued: Query<(Entity, &FileId, &Load, &OperationState), Without<Loading>>,
-    active: ActiveFiles,
+    active: Query<&FileId, Or<(With<Loading>, With<Saving>)>>,
     roots: Query<(&Root, &Scope)>,
     runtime: Res<BlockingRuntime>,
     wake: Option<Res<FileWake>>,
@@ -193,7 +191,7 @@ fn load(
 
 fn save(
     queued: Query<(Entity, &FileId, &Save, &OperationState), Without<Saving>>,
-    active: ActiveFiles,
+    active: Query<&FileId, Or<(With<Loading>, With<Saving>)>>,
     roots: Query<(&Root, &Scope)>,
     runtime: Res<BlockingRuntime>,
     wake: Option<Res<FileWake>>,

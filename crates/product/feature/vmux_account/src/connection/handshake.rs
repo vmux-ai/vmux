@@ -49,7 +49,18 @@ struct Reusing;
 struct PreparingKey;
 
 fn guard(
-    connections: Sessions,
+    connections: Query<
+        (
+            Entity,
+            &EntityTarget<Account>,
+            &Scope,
+            &Phase,
+            &Server,
+            &Revision,
+            Option<&RemoteAccount>,
+        ),
+        With<Connection>,
+    >,
     accounts: Query<(&vmux_ecs::Uuid, Option<&Binding>), With<Account>>,
     mut commands: Commands,
 ) {
@@ -76,7 +87,18 @@ fn guard(
     }
 }
 
-fn key(connected: KeyInputs, mut requests: MessageWriter<KeyRequest>, mut commands: Commands) {
+fn key(
+    connected: Query<
+        (Entity, &Scope, &Server, &Revision, &Location),
+        (
+            With<Connection>,
+            With<TransportReady>,
+            Without<PreparingKey>,
+        ),
+    >,
+    mut requests: MessageWriter<KeyRequest>,
+    mut commands: Commands,
+) {
     for (entity, scope, server, generation, location) in &connected {
         requests.write(KeyRequest {
             entity,
@@ -87,7 +109,11 @@ fn key(connected: KeyInputs, mut requests: MessageWriter<KeyRequest>, mut comman
     }
 }
 
-fn prepare(mut ready: PreparedKeys, mut send: MessageWriter<SendRequest>, mut commands: Commands) {
+fn prepare(
+    mut ready: Query<(Entity, &mut KeyPrepared), (With<Connection>, With<TransportReady>)>,
+    mut send: MessageWriter<SendRequest>,
+    mut commands: Commands,
+) {
     for (entity, mut prepared) in &mut ready {
         let Some(result) = prepared.0.take() else {
             continue;
@@ -175,7 +201,14 @@ fn authorize(
 }
 
 fn poll(
-    mut pending: PendingPoll,
+    mut pending: Query<(
+        Entity,
+        &Phase,
+        &mut Grant,
+        Has<Waiting>,
+        Has<Slowed>,
+        Has<PollReady>,
+    )>,
     clock: Option<Res<vmux_ecs::time::Clock>>,
     mut polls: MessageWriter<PollRequest>,
     mut send: MessageWriter<SendRequest>,
@@ -330,7 +363,15 @@ fn lookup(
 }
 
 fn bind(
-    ready: Accounts,
+    ready: Query<(
+        Entity,
+        &ChildOf,
+        &Scope,
+        &Server,
+        &Revision,
+        &Phase,
+        &RemoteAccount,
+    )>,
     catalog: Catalog,
     mut links: MessageWriter<LinkRequest>,
     mut commands: Commands,
@@ -366,7 +407,11 @@ fn bind(
     }
 }
 
-fn reject(rejected: Rejections, mut send: MessageWriter<SendRequest>, mut commands: Commands) {
+fn reject(
+    rejected: Query<(Entity, &ChildOf, &Phase, &Rejected, Has<Reusing>), With<Connection>>,
+    mut send: MessageWriter<SendRequest>,
+    mut commands: Commands,
+) {
     for (entity, owner, phase, rejected, reusing) in &rejected {
         if reusing
             && matches!(phase, Phase::Challenging | Phase::Verifying)
@@ -389,78 +434,3 @@ fn reject(rejected: Rejections, mut send: MessageWriter<SendRequest>, mut comman
         }
     }
 }
-
-type KeyInputs<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Scope,
-        &'static Server,
-        &'static Revision,
-        &'static Location,
-    ),
-    (
-        With<Connection>,
-        With<TransportReady>,
-        Without<PreparingKey>,
-    ),
->;
-
-type Sessions<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static EntityTarget<Account>,
-        &'static Scope,
-        &'static Phase,
-        &'static Server,
-        &'static Revision,
-        Option<&'static RemoteAccount>,
-    ),
-    With<Connection>,
->;
-
-type PreparedKeys<'w, 's> =
-    Query<'w, 's, (Entity, &'static mut KeyPrepared), (With<Connection>, With<TransportReady>)>;
-
-type PendingPoll<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Phase,
-        &'static mut Grant,
-        Has<Waiting>,
-        Has<Slowed>,
-        Has<PollReady>,
-    ),
->;
-
-type Accounts<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static Scope,
-        &'static Server,
-        &'static Revision,
-        &'static Phase,
-        &'static RemoteAccount,
-    ),
->;
-
-type Rejections<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static Phase,
-        &'static Rejected,
-        Has<Reusing>,
-    ),
-    With<Connection>,
->;

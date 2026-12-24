@@ -98,20 +98,18 @@ struct NextAt(Instant);
 #[derive(bevy_ecs::system::SystemParam)]
 struct Current<'w, 's> {
     catalog: Catalog<'w, 's>,
-    roots: ConfiguredRoots<'w, 's>,
+    roots: Query<
+        'w,
+        's,
+        (
+            &'static Server,
+            &'static Location,
+            Option<&'static LocalCertificate>,
+        ),
+        (With<Root>, With<SecureCredentials>),
+    >,
     accounts: Query<'w, 's, &'static Binding, With<Account>>,
 }
-
-type ConfiguredRoots<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static Server,
-        &'static Location,
-        Option<&'static LocalCertificate>,
-    ),
-    (With<Root>, With<SecureCredentials>),
->;
 
 impl Current<'_, '_> {
     fn context(&self, root: Entity) -> Option<(Context, Server, Option<LocalCertificate>)> {
@@ -265,11 +263,8 @@ fn stored(
     }
 }
 
-type OpenedPeers<'w, 's> =
-    Query<'w, 's, (Entity, &'static Step, &'static DeviceKey), (With<Peer>, With<TransportReady>)>;
-
 fn open(
-    peers: OpenedPeers,
+    peers: Query<(Entity, &Step, &DeviceKey), (With<Peer>, With<TransportReady>)>,
     mut requests: MessageWriter<SendRequest>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -354,22 +349,8 @@ fn handshake(
     }
 }
 
-type AssertionReplies<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static Context,
-        &'static Step,
-        &'static ProvenDevice,
-        &'static mut Reply,
-    ),
-    With<Peer>,
->;
-
 fn receive(
-    mut peers: AssertionReplies,
+    mut peers: Query<(Entity, &ChildOf, &Context, &Step, &ProvenDevice, &mut Reply), With<Peer>>,
     clock: Option<Res<vmux_ecs::time::Clock>>,
     mut polls: MessageWriter<PollRequest>,
     wake: Option<Res<JobWake>>,
@@ -437,11 +418,8 @@ fn receive(
     }
 }
 
-type ReadyPeers<'w, 's> =
-    Query<'w, 's, (Entity, &'static Step, &'static NextAt), (With<Peer>, With<PollReady>)>;
-
 fn refresh(
-    peers: ReadyPeers,
+    peers: Query<(Entity, &Step, &NextAt), (With<Peer>, With<PollReady>)>,
     clock: Option<Res<vmux_ecs::time::Clock>>,
     mut requests: MessageWriter<SendRequest>,
     mut polls: MessageWriter<PollRequest>,

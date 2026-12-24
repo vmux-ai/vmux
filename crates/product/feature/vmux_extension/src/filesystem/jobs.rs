@@ -93,55 +93,19 @@ pub(super) struct MaterializeJob {
 #[derive(Component, Clone)]
 pub(super) struct MaterializeOutcome(pub(super) Result<ExtEntry, String>);
 
-type PendingReadQuery<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static ReadJob, &'static OperationState),
-    (
-        With<Operation>,
-        With<Executing>,
-        With<PendingSubmission>,
-        Without<BlockingTaskRunning<ReadOutcome>>,
-    ),
->;
-
-type PendingWriteQuery<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static WriteJob, &'static OperationState),
-    (
-        With<Operation>,
-        With<Executing>,
-        With<PendingSubmission>,
-        Without<BlockingTaskRunning<WriteOutcome>>,
-    ),
->;
-
-type PendingCleanupQuery<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static CleanupJob, &'static OperationState),
-    (
-        With<Operation>,
-        With<Executing>,
-        With<PendingSubmission>,
-        Without<BlockingTaskRunning<CleanupOutcome>>,
-    ),
->;
-
-type PendingMaterializeQuery<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static MaterializeJob, &'static OperationState),
-    (
-        With<Operation>,
-        With<Executing>,
-        With<PendingSubmission>,
-        Without<BlockingTaskRunning<MaterializeOutcome>>,
-    ),
->;
-
-fn submit_reads(pending: PendingReadQuery, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit_reads(
+    pending: Query<
+        (Entity, &ReadJob, &OperationState),
+        (
+            With<Operation>,
+            With<Executing>,
+            With<PendingSubmission>,
+            Without<BlockingTaskRunning<ReadOutcome>>,
+        ),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, job, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
@@ -158,7 +122,19 @@ fn submit_reads(pending: PendingReadQuery, mut submit: BlockingSubmit, mut comma
     }
 }
 
-fn submit_writes(pending: PendingWriteQuery, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit_writes(
+    pending: Query<
+        (Entity, &WriteJob, &OperationState),
+        (
+            With<Operation>,
+            With<Executing>,
+            With<PendingSubmission>,
+            Without<BlockingTaskRunning<WriteOutcome>>,
+        ),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, job, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
@@ -177,7 +153,15 @@ fn submit_writes(pending: PendingWriteQuery, mut submit: BlockingSubmit, mut com
 }
 
 fn submit_cleanups(
-    pending: PendingCleanupQuery,
+    pending: Query<
+        (Entity, &CleanupJob, &OperationState),
+        (
+            With<Operation>,
+            With<Executing>,
+            With<PendingSubmission>,
+            Without<BlockingTaskRunning<CleanupOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -199,7 +183,15 @@ fn submit_cleanups(
 }
 
 fn submit_materializations(
-    pending: PendingMaterializeQuery,
+    pending: Query<
+        (Entity, &MaterializeJob, &OperationState),
+        (
+            With<Operation>,
+            With<Executing>,
+            With<PendingSubmission>,
+            Without<BlockingTaskRunning<MaterializeOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

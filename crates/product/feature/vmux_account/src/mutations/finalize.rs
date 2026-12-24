@@ -48,28 +48,24 @@ impl bevy_app::Plugin for FinalizePlugin {
 #[derive(Component)]
 struct Committed(Commit);
 
-type Writes<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static ChildOf,
-        &'static Id,
-        &'static Target,
-        Option<&'static Name>,
-        Has<Creation>,
-        Has<Initializing>,
-        Option<&'static Binding>,
-        Option<&'static SyncEnabled>,
-    ),
-    With<Sent>,
->;
-
 fn collect(
     mut events: MessageMutator<WriteCompleted>,
-    active: Writes,
+    active: Query<
+        (
+            &ChildOf,
+            &Id,
+            &Target,
+            Option<&Name>,
+            Has<Creation>,
+            Has<Initializing>,
+            Option<&Binding>,
+            Option<&SyncEnabled>,
+        ),
+        With<Sent>,
+    >,
     catalog: Catalog,
     proposals: Query<(Entity, &ChildOf), With<Proposal>>,
-    mut generations: Generations,
+    mut generations: Query<&mut Revision, (With<Root>, Without<Profile>, Without<Account>)>,
     mut commands: Commands,
     mut replies: MessageWriter<MutationCompleted>,
 ) {
@@ -155,10 +151,11 @@ fn collect(
     }
 }
 
-type Initializations<'w, 's> =
-    Query<'w, 's, (Entity, &'static ChildOf, &'static Committed), (With<Sent>, With<Initializing>)>;
-
-fn initialize(pending: Initializations, catalog: Catalog, mut commands: Commands) {
+fn initialize(
+    pending: Query<(Entity, &ChildOf, &Committed), (With<Sent>, With<Initializing>)>,
+    catalog: Catalog,
+    mut commands: Commands,
+) {
     for (operation, parent, committed) in &pending {
         let root = parent.parent();
         let commit = &committed.0;
@@ -202,12 +199,21 @@ fn initialize(pending: Initializations, catalog: Catalog, mut commands: Commands
     }
 }
 
-type Applications<'w, 's> =
-    Query<'w, 's, (Entity, &'static Committed), (With<Sent>, Without<Initializing>)>;
-
 fn apply(
-    pending: Applications,
-    active: Writes,
+    pending: Query<(Entity, &Committed), (With<Sent>, Without<Initializing>)>,
+    active: Query<
+        (
+            &ChildOf,
+            &Id,
+            &Target,
+            Option<&Name>,
+            Has<Creation>,
+            Has<Initializing>,
+            Option<&Binding>,
+            Option<&SyncEnabled>,
+        ),
+        With<Sent>,
+    >,
     catalog: Catalog,
     proposals: Query<(Entity, &ChildOf), With<Proposal>>,
     mut commands: Commands,
@@ -322,7 +328,20 @@ fn replayed(
     }
 }
 
-fn reply(pending: AcceptedWrites, mut commands: Commands) -> Vec<MutationCompleted> {
+fn reply(
+    pending: Query<
+        (
+            Entity,
+            &ChildOf,
+            &Accepted,
+            Option<&ProfileId>,
+            Has<Creation>,
+            Has<Initializing>,
+        ),
+        Without<Confirmed>,
+    >,
+    mut commands: Commands,
+) -> Vec<MutationCompleted> {
     let mut completed = Vec::new();
     for (operation, parent, accepted, directory, creation, initializing) in &pending {
         if !initializing {
@@ -351,20 +370,3 @@ fn send_mutation_replies(
         replies.write(reply);
     }
 }
-
-type Generations<'w, 's> =
-    Query<'w, 's, &'static mut Revision, (With<Root>, Without<Profile>, Without<Account>)>;
-
-type AcceptedWrites<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static Accepted,
-        Option<&'static ProfileId>,
-        Has<Creation>,
-        Has<Initializing>,
-    ),
-    Without<Confirmed>,
->;

@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use super::access::{AuthorizationPollDeadline, AuthorizedDevices, PairingExpiryDeadline};
+use super::access::{AuthorizationPollDeadline, Authorized, PairingExpiryDeadline};
 use super::observe::{AccountRelayAccess, ServiceObservation};
 use super::{
     DisableRequest, EnableRequest, ObservedAvailability, PairingVisibility, RemotePairingInfo,
@@ -11,7 +11,7 @@ use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task};
 use vmux_api::remote::{Live, RemotePhase, RemoteRequest};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_ecs::{JobWake, TaskPoll, UiEvent};
+use vmux_ecs::{JobWake, Order, TaskPoll, UiEvent};
 use vmux_feature::flag::Decision;
 use vmux_service::pairing::PreparedPairing;
 use vmux_service::{RemoteAuthorizationStore, RemoteExposureIo};
@@ -314,7 +314,7 @@ fn poll_enable(
 }
 
 fn poll_registration(
-    devices: AuthorizedDevices,
+    devices: Query<(&Name, &ChildOf, &Order), With<Authorized>>,
     mut states: Query<(
         Entity,
         &mut RemoteState,

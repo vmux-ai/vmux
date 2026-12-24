@@ -47,57 +47,26 @@ struct Reading;
 #[derive(Component)]
 struct Incoming(Record);
 
-type MutationOwners<'w, 's> =
-    Query<'w, 's, (&'static ChildOf, &'static Target), (With<Operation>, Without<Outbound>)>;
-
-type EnumerateRoots<'w, 's> =
-    Query<'w, 's, (Entity, Option<&'static Enumerated>), (With<Root>, Without<DiscoveryDelayed>)>;
-
-type SeedRoots<'w, 's> = Query<
-    'w,
-    's,
-    Entity,
-    (
-        With<Root>,
-        With<Seed>,
-        Without<OutboxLoading>,
-        Without<Refresh>,
-    ),
->;
-
-type ReceiveListPending<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static Origin,
-        &'static SentOn,
-        &'static mut PageCursor,
-        &'static mut Reply,
-    ),
-    With<Reading>,
->;
-
-type ReconcilePending<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static Target,
-        &'static Origin,
-        &'static Id,
-        Has<Busy>,
-    ),
-    With<Outbound>,
->;
-
 fn seed(
-    roots: SeedRoots<'_, '_>,
+    roots: Query<
+        '_,
+        '_,
+        Entity,
+        (
+            With<Root>,
+            With<Seed>,
+            Without<OutboxLoading>,
+            Without<Refresh>,
+        ),
+    >,
     context: Context,
     pending: Query<(&ChildOf, &Target, &Origin), With<Outbound>>,
-    mutations: MutationOwners<'_, '_>,
+    mutations: Query<
+        '_,
+        '_,
+        (&'static ChildOf, &'static Target),
+        (With<Operation>, Without<Outbound>),
+    >,
     mut requests: MessageWriter<crate::SyncRequest>,
     mut commands: Commands,
     wake: Option<Res<JobWake>>,
@@ -143,7 +112,12 @@ fn seed(
 }
 
 fn enumerate(
-    roots: EnumerateRoots<'_, '_>,
+    roots: Query<
+        '_,
+        '_,
+        (Entity, Option<&'static Enumerated>),
+        (With<Root>, Without<DiscoveryDelayed>),
+    >,
     context: Context,
     mut requests: MessageWriter<ListRequest>,
     mut commands: Commands,
@@ -192,7 +166,19 @@ fn enumerate(
 }
 
 fn receive_list(
-    mut pending: ReceiveListPending<'_, '_>,
+    mut pending: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static ChildOf,
+            &'static Origin,
+            &'static SentOn,
+            &'static mut PageCursor,
+            &'static mut Reply,
+        ),
+        With<Reading>,
+    >,
     context: Context,
     remote: Query<(Entity, &Id, &ChildOf, &Origin, &Revision), With<RemoteProfile>>,
     mut requests: MessageWriter<ListRequest>,
@@ -295,8 +281,25 @@ fn receive_list(
 fn reconcile(
     incoming: Query<(Entity, &ChildOf, &Origin, &Incoming), With<RemoteProfile>>,
     context: Context,
-    mutations: MutationOwners<'_, '_>,
-    pending: ReconcilePending<'_, '_>,
+    mutations: Query<
+        '_,
+        '_,
+        (&'static ChildOf, &'static Target),
+        (With<Operation>, Without<Outbound>),
+    >,
+    pending: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static ChildOf,
+            &'static Target,
+            &'static Origin,
+            &'static Id,
+            Has<Busy>,
+        ),
+        With<Outbound>,
+    >,
     locations: Query<&Location, With<Root>>,
     mut requests: Adoption,
     mut commands: Commands,

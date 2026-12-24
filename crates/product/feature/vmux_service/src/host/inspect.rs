@@ -175,14 +175,10 @@ struct ProbeWriters<'w> {
     lists: MessageWriter<'w, InspectSnapshotsListRequest>,
 }
 
-type UnregisteredDaemons<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Wake, &'static mut Protocols),
-    (With<Daemon>, Without<InspectInbox>),
->;
-
-fn register(mut daemons: UnregisteredDaemons, mut commands: Commands) {
+fn register(
+    mut daemons: Query<(Entity, &Wake, &mut Protocols), (With<Daemon>, Without<InspectInbox>)>,
+    mut commands: Commands,
+) {
     for (entity, wake, mut protocols) in &mut daemons {
         let (driver, inbox) = InspectDriver::new(wake.0.clone());
         protocols

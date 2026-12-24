@@ -37,17 +37,6 @@ struct ResumePending;
 #[derive(Component)]
 struct ResumeMore(String, usize);
 
-type ResumeEntities<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static ChildOf),
-    Or<(
-        With<ResumeContribution>,
-        With<ResumePending>,
-        With<ResumeMore>,
-    )>,
->;
-
 fn query(
     trigger: On<CommandBarQueryChanged>,
     mut states: Query<&mut ResumeState>,
@@ -189,7 +178,16 @@ fn activate(
 
 #[derive(SystemParam)]
 struct ResumeResults<'w, 's> {
-    existing: ResumeEntities<'w, 's>,
+    existing: Query<
+        'w,
+        's,
+        (Entity, &'static ChildOf),
+        Or<(
+            With<ResumeContribution>,
+            With<ResumePending>,
+            With<ResumeMore>,
+        )>,
+    >,
     commands: Commands<'w, 's>,
 }
 

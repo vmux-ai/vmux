@@ -59,21 +59,18 @@ struct PendingData {
     selected: Has<Selected>,
 }
 
-type Pending<'w, 's> = Query<
-    'w,
-    's,
-    PendingData,
-    (
-        With<Operation>,
-        Without<Prepared>,
-        Without<Accepted>,
-        Without<AwaitReload>,
-        Or<(With<Creation>, With<Target>, With<Binding>)>,
-    ),
->;
+type PendingFilter = (
+    With<Operation>,
+    Without<Prepared>,
+    Without<Accepted>,
+    Without<AwaitReload>,
+    Or<(With<Creation>, With<Target>, With<Binding>)>,
+);
+
+type AvailableRootFilter = (With<Root>, With<Ready>, Without<Writing>, Without<Error>);
 
 fn validate_scope(
-    pending: Pending,
+    pending: Query<PendingData, PendingFilter>,
     catalog: Catalog,
     #[cfg(feature = "profile-sync")] context: crate::sync_runtime::Context,
     mut replies: MessageWriter<MutationCompleted>,
@@ -121,7 +118,7 @@ fn validate_scope(
 }
 
 fn validate_name(
-    pending: Pending,
+    pending: Query<PendingData, PendingFilter>,
     catalog: Catalog,
     consent: Query<&SyncEnabled, With<Profile>>,
     mut replies: MessageWriter<MutationCompleted>,
@@ -163,10 +160,10 @@ fn validate_name(
 }
 
 fn select(
-    pending: Pending,
+    pending: Query<PendingData, PendingFilter>,
     reserved: Query<&ChildOf, With<Selected>>,
     catalog: Catalog,
-    available: AvailableRoots,
+    available: Query<(), AvailableRootFilter>,
     mut replies: MessageWriter<MutationCompleted>,
     account_state: Query<(&Revision, Option<&Binding>), With<Account>>,
     mut commands: Commands,
@@ -230,9 +227,9 @@ fn select(
 }
 
 fn prepare_binding(
-    pending: Pending,
+    pending: Query<PendingData, PendingFilter>,
     catalog: Catalog,
-    available: AvailableRoots,
+    available: Query<(), AvailableRootFilter>,
     revisions: Query<&Revision, With<Account>>,
     mut replies: MessageWriter<MutationCompleted>,
     mut commands: Commands,
@@ -279,9 +276,9 @@ fn prepare_binding(
 }
 
 fn prepare(
-    pending: Pending,
+    pending: Query<PendingData, PendingFilter>,
     catalog: Catalog,
-    available: AvailableRoots,
+    available: Query<(), AvailableRootFilter>,
     mut replies: MessageWriter<MutationCompleted>,
     mut commands: Commands,
 ) {
@@ -372,6 +369,3 @@ fn prepare(
         ));
     }
 }
-
-type AvailableRoots<'w, 's> =
-    Query<'w, 's, (), (With<Root>, With<Ready>, Without<Writing>, Without<Error>)>;

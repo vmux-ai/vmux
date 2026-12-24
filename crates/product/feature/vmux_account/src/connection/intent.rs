@@ -47,7 +47,10 @@ struct PendingDisconnect(Uuid);
 fn cancel(
     mut requests: MessageReader<CancelConnectRequest>,
     catalog: Catalog,
-    connections: Cancelable,
+    connections: Query<
+        (Entity, &ChildOf, &vmux_ecs::Uuid),
+        (With<Connection>, Without<PendingBinding>),
+    >,
     mut commands: Commands,
 ) {
     for request in requests.read() {
@@ -68,7 +71,15 @@ fn cancel(
 fn connect(
     mut requests: MessageReader<ConnectRequest>,
     catalog: Catalog,
-    roots: Configured,
+    roots: Query<
+        (&Server, &Location),
+        (
+            With<Root>,
+            With<Ready>,
+            With<CloudAvailable>,
+            Without<Disconnecting>,
+        ),
+    >,
     account_state: Query<(&Revision, Option<&Binding>), With<Account>>,
     connections: Query<(Entity, &ChildOf), With<Connection>>,
     #[cfg(any(feature = "cloud", all(test, feature = "local")))] mut opens: MessageWriter<
@@ -163,7 +174,17 @@ fn disconnect(
 
 fn complete(
     mut results: MessageReader<MutationCompleted>,
-    connections: BindingReplies,
+    connections: Query<
+        (
+            Entity,
+            &ChildOf,
+            &PendingBinding,
+            &Server,
+            &Revision,
+            &RemoteAccount,
+        ),
+        With<Connection>,
+    >,
     disconnects: Query<(Entity, &PendingDisconnect), With<Root>>,
     catalog: Catalog,
     bindings: Query<&Binding, With<Account>>,
@@ -218,36 +239,3 @@ fn complete(
         }
     }
 }
-
-type Cancelable<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static ChildOf, &'static vmux_ecs::Uuid),
-    (With<Connection>, Without<PendingBinding>),
->;
-
-type Configured<'w, 's> = Query<
-    'w,
-    's,
-    (&'static Server, &'static Location),
-    (
-        With<Root>,
-        With<Ready>,
-        With<CloudAvailable>,
-        Without<Disconnecting>,
-    ),
->;
-
-type BindingReplies<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static PendingBinding,
-        &'static Server,
-        &'static Revision,
-        &'static RemoteAccount,
-    ),
-    With<Connection>,
->;

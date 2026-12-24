@@ -91,17 +91,6 @@ impl CommandBarOpenRequest {
     }
 }
 
-type LauncherLayouts<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Has<CommandBarPanelActive>,
-        Option<&'static HostWindow>,
-    ),
-    With<RendersLauncherPanel>,
->;
-
 type BrowserPageFilter = Or<(With<WebviewSource>, With<HostsPage>)>;
 
 #[derive(SystemParam)]
@@ -167,7 +156,16 @@ impl OpenRequests<'_, '_> {
 
 #[derive(SystemParam)]
 pub(super) struct OpenSources<'w, 's> {
-    layouts: LauncherLayouts<'w, 's>,
+    layouts: Query<
+        'w,
+        's,
+        (
+            Entity,
+            Has<CommandBarPanelActive>,
+            Option<&'static HostWindow>,
+        ),
+        With<RendersLauncherPanel>,
+    >,
     windows: Query<'w, 's, &'static Window>,
     children: Query<'w, 's, &'static Children>,
     metadata: Query<'w, 's, &'static PageMetadata, BrowserPageFilter>,

@@ -49,9 +49,6 @@ pub(super) struct AuthorizedSnapshot {
     pub(super) devices: Vec<vmux_service::AuthorizedDevice>,
 }
 
-pub(super) type AuthorizedDevices<'w, 's> =
-    Query<'w, 's, (&'static Name, &'static ChildOf, &'static Order), With<Authorized>>;
-
 fn copy(_trigger: On<UiEvent<RemoteCopyEvent>>, state: Query<(&RemoteState, &RemotePairingInfo)>) {
     let Ok((state, pairing)) = state.single() else {
         return;
@@ -190,7 +187,7 @@ fn poll_authorizations(
     )>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
-    devices_before: AuthorizedDevices,
+    devices_before: Query<(&Name, &ChildOf, &Order), With<Authorized>>,
 ) {
     let Ok((entity, mut state, authorizations, pairing, mut visibility, has_poll_deadline)) =
         states.single_mut()
@@ -305,22 +302,16 @@ fn expire_pairing(
     }
 }
 
-type HostSnapshots<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static RemoteState,
-        Option<&'static RemotePairingInfo>,
-        &'static PairingVisibility,
-        Option<&'static UiRemote>,
-    ),
->;
-
 fn project(
     mut commands: Commands,
-    states: HostSnapshots,
-    devices: AuthorizedDevices,
+    states: Query<(
+        Entity,
+        &RemoteState,
+        Option<&RemotePairingInfo>,
+        &PairingVisibility,
+        Option<&UiRemote>,
+    )>,
+    devices: Query<(&Name, &ChildOf, &Order), With<Authorized>>,
     decision: Query<&Decision<bool>, With<Live>>,
     account: AccountRelayAccess,
     clock: Option<Res<Clock>>,

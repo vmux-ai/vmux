@@ -249,22 +249,21 @@ fn paste(
     }
 }
 
-type CompletedClipboardTasks<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ClipboardImageTask,
-        Option<&'static ClipboardImageOutcome>,
-        Option<&'static BlockingTaskFailed<ClipboardImageOutcome>>,
-    ),
-    Or<(
-        With<ClipboardImageOutcome>,
-        With<BlockingTaskFailed<ClipboardImageOutcome>>,
-    )>,
->;
-
-fn drain_clipboard_tasks(tasks: CompletedClipboardTasks, mut attachments: AttachmentTasks) {
+fn drain_clipboard_tasks(
+    tasks: Query<
+        (
+            Entity,
+            &ClipboardImageTask,
+            Option<&ClipboardImageOutcome>,
+            Option<&BlockingTaskFailed<ClipboardImageOutcome>>,
+        ),
+        Or<(
+            With<ClipboardImageOutcome>,
+            With<BlockingTaskFailed<ClipboardImageOutcome>>,
+        )>,
+    >,
+    mut attachments: AttachmentTasks,
+) {
     for (entity, pending, outcome, _) in &tasks {
         if let Some(ClipboardImageOutcome(Some(path))) = outcome {
             attachments.selected(pending.webview, vec![path.clone()]);
@@ -273,23 +272,19 @@ fn drain_clipboard_tasks(tasks: CompletedClipboardTasks, mut attachments: Attach
     }
 }
 
-type CompletedListTasks<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChatMediaListTask,
-        Option<&'static ChatMediaListOutcome>,
-        Option<&'static BlockingTaskFailed<ChatMediaListOutcome>>,
-    ),
-    Or<(
-        With<ChatMediaListOutcome>,
-        With<BlockingTaskFailed<ChatMediaListOutcome>>,
-    )>,
->;
-
 fn drain_list_tasks(
-    tasks: CompletedListTasks,
+    tasks: Query<
+        (
+            Entity,
+            &ChatMediaListTask,
+            Option<&ChatMediaListOutcome>,
+            Option<&BlockingTaskFailed<ChatMediaListOutcome>>,
+        ),
+        Or<(
+            With<ChatMediaListOutcome>,
+            With<BlockingTaskFailed<ChatMediaListOutcome>>,
+        )>,
+    >,
     mut projections: Query<&mut ChatMediaProjection, With<SessionView>>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
@@ -338,23 +333,19 @@ fn drain_list_tasks(
     }
 }
 
-type CompletedPreviewTasks<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChatMediaPreviewTask,
-        Option<&'static ChatMediaPreviewOutcome>,
-        Option<&'static BlockingTaskFailed<ChatMediaPreviewOutcome>>,
-    ),
-    Or<(
-        With<ChatMediaPreviewOutcome>,
-        With<BlockingTaskFailed<ChatMediaPreviewOutcome>>,
-    )>,
->;
-
 fn drain_preview_tasks(
-    tasks: CompletedPreviewTasks,
+    tasks: Query<
+        (
+            Entity,
+            &ChatMediaPreviewTask,
+            Option<&ChatMediaPreviewOutcome>,
+            Option<&BlockingTaskFailed<ChatMediaPreviewOutcome>>,
+        ),
+        Or<(
+            With<ChatMediaPreviewOutcome>,
+            With<BlockingTaskFailed<ChatMediaPreviewOutcome>>,
+        )>,
+    >,
     mut projections: Query<&mut ChatMediaProjection, With<SessionView>>,
     mut commands: Commands,
 ) {

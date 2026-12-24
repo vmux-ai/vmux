@@ -197,21 +197,19 @@ fn download(
     }
 }
 
-type UnpackOperations<'w, 's> = Query<
-    'w,
-    's,
-    (
+fn unpack(
+    operations: Query<(
         Entity,
-        &'static ExtensionInstallRequest,
-        &'static InstallRequest,
-        &'static DownloadProgressChannel,
-        Option<&'static DownloadOutcome>,
-        Option<&'static BlockingTaskFailed<DownloadOutcome>>,
-        &'static OperationState,
-    ),
->;
-
-fn unpack(operations: UnpackOperations, wake: Option<Res<JobWake>>, mut commands: Commands) {
+        &ExtensionInstallRequest,
+        &InstallRequest,
+        &DownloadProgressChannel,
+        Option<&DownloadOutcome>,
+        Option<&BlockingTaskFailed<DownloadOutcome>>,
+        &OperationState,
+    )>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
     for (entity, request, install, progress, outcome, failed, state) in &operations {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
@@ -276,23 +274,19 @@ fn unpack(operations: UnpackOperations, wake: Option<Res<JobWake>>, mut commands
     }
 }
 
-type UnpackedInstalls<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static InstallRequest,
-        Option<&'static UnpackOutcome>,
-        Option<&'static BlockingTaskFailed<UnpackOutcome>>,
-    ),
-    (
-        With<InstallOwner>,
-        Or<(With<UnpackOutcome>, With<BlockingTaskFailed<UnpackOutcome>>)>,
-    ),
->;
-
 fn materialize(
-    unpacked: UnpackedInstalls,
+    unpacked: Query<
+        (
+            Entity,
+            &InstallRequest,
+            Option<&UnpackOutcome>,
+            Option<&BlockingTaskFailed<UnpackOutcome>>,
+        ),
+        (
+            With<InstallOwner>,
+            Or<(With<UnpackOutcome>, With<BlockingTaskFailed<UnpackOutcome>>)>,
+        ),
+    >,
     mut completed: MessageReader<MaterializeCompleted>,
     current: Query<&InstallRequest, With<InstallOwner>>,
     mut materialize: MessageWriter<MaterializeRequest>,

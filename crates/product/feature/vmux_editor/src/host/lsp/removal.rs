@@ -23,7 +23,9 @@ impl Plugin for RemovePlugin {
             )
             .add_systems(
                 PostUpdate,
-                (drain, wake).chain().after(vmux_job::JobSet::Cleanup),
+                (drain, ApplyDeferred, wake)
+                    .chain()
+                    .after(vmux_job::JobSet::Cleanup),
             );
     }
 }
@@ -63,14 +65,16 @@ fn cancel(
     }
 }
 
-type BeginRequests<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Request, &'static OperationState),
-    (Without<Lease>, Without<Completed>, Without<Released>),
->;
-
-fn begin(requests: BeginRequests<'_, '_>, leases: Query<&Lease>, mut commands: Commands) {
+fn begin(
+    requests: Query<
+        '_,
+        '_,
+        (Entity, &'static Request, &'static OperationState),
+        (Without<Lease>, Without<Completed>, Without<Released>),
+    >,
+    leases: Query<&Lease>,
+    mut commands: Commands,
+) {
     let mut busy = HashSet::new();
     for lease in &leases {
         busy.insert(lease.0.clone());
@@ -96,26 +100,27 @@ fn begin(requests: BeginRequests<'_, '_>, leases: Query<&Lease>, mut commands: C
     }
 }
 
-type ReadingRemovals<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Request,
-        Option<&'static ReadFileOutcome>,
-        Option<&'static BlockingTaskFailed<ReadFileOutcome>>,
-        &'static OperationState,
-    ),
-    (
-        With<Reading>,
-        Or<(
-            With<ReadFileOutcome>,
-            With<BlockingTaskFailed<ReadFileOutcome>>,
-        )>,
-    ),
->;
-
-fn read(requests: ReadingRemovals<'_, '_>, mut commands: Commands) {
+fn read(
+    requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Request,
+            Option<&'static ReadFileOutcome>,
+            Option<&'static BlockingTaskFailed<ReadFileOutcome>>,
+            &'static OperationState,
+        ),
+        (
+            With<Reading>,
+            Or<(
+                With<ReadFileOutcome>,
+                With<BlockingTaskFailed<ReadFileOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, request, outcome, failed, state) in &requests {
         commands.entity(entity).remove::<(
             Reading,
@@ -180,20 +185,18 @@ fn read(requests: ReadingRemovals<'_, '_>, mut commands: Commands) {
     }
 }
 
-type UnlinkProbes<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static UnlinkFor,
-        Option<&'static UnlinkOutcome>,
-        Option<&'static BlockingTaskFailed<UnlinkOutcome>>,
-    ),
->;
-
 fn unlinked(
     requests: Query<(Entity, &Request, &OperationState), With<Unlinking>>,
-    links: UnlinkProbes<'_, '_>,
+    links: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static UnlinkFor,
+            Option<&'static UnlinkOutcome>,
+            Option<&'static BlockingTaskFailed<UnlinkOutcome>>,
+        ),
+    >,
     mut commands: Commands,
 ) {
     for (entity, request, state) in &requests {
@@ -238,22 +241,23 @@ fn unlinked(
     }
 }
 
-type DeletingRemovals<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static RemoveOutcome>,
-        Option<&'static BlockingTaskFailed<RemoveOutcome>>,
-        &'static OperationState,
-    ),
-    (
-        With<Deleting>,
-        Or<(With<RemoveOutcome>, With<BlockingTaskFailed<RemoveOutcome>>)>,
-    ),
->;
-
-fn removed(requests: DeletingRemovals<'_, '_>, mut commands: Commands) {
+fn removed(
+    requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            Option<&'static RemoveOutcome>,
+            Option<&'static BlockingTaskFailed<RemoveOutcome>>,
+            &'static OperationState,
+        ),
+        (
+            With<Deleting>,
+            Or<(With<RemoveOutcome>, With<BlockingTaskFailed<RemoveOutcome>>)>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, outcome, failed, state) in &requests {
         commands
             .entity(entity)
@@ -283,20 +287,18 @@ fn removed(requests: DeletingRemovals<'_, '_>, mut commands: Commands) {
     }
 }
 
-type DrainRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static OperationState,
-        Has<Completed>,
-        Has<ConfigurationPending>,
-    ),
-    (With<Request>, Without<Released>),
->;
-
 fn drain(
-    requests: DrainRequests<'_, '_>,
+    requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static OperationState,
+            Has<Completed>,
+            Has<ConfigurationPending>,
+        ),
+        (With<Request>, Without<Released>),
+    >,
     captured: Query<&OperationTarget, With<vmux_job::JobCapture>>,
     links: Query<(Entity, &UnlinkFor)>,
     mut commands: Commands,
@@ -329,9 +331,10 @@ fn drain(
     }
 }
 
-type WakeReady<'w, 's> = Query<'w, 's, Entity, Or<(Added<Released>, Added<Completed>)>>;
-
-fn wake(ready: WakeReady<'_, '_>, wake: Option<Res<vmux_ecs::JobWake>>) {
+fn wake(
+    ready: Query<'_, '_, Entity, Or<(Added<Released>, Added<Completed>)>>,
+    wake: Option<Res<vmux_ecs::JobWake>>,
+) {
     if !ready.is_empty()
         && let Some(wake) = wake
     {

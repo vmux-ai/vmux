@@ -42,7 +42,19 @@ impl bevy_app::Plugin for ApplyPlugin {
     }
 }
 
-fn receive_open(mut results: OpenResults, mut commands: Commands) {
+fn receive_open(
+    mut results: Query<
+        (
+            Entity,
+            Option<&mut OpenOutcome>,
+            Option<&BlockingTaskFailed<OpenOutcome>>,
+            &OpenOwner,
+            Option<&ChildOf>,
+        ),
+        Or<(With<OpenOutcome>, With<BlockingTaskFailed<OpenOutcome>>)>,
+    >,
+    mut commands: Commands,
+) {
     for (entity, outcome, failed, owner, parent) in &mut results {
         commands.entity(entity).remove::<(
             OpenOutcome,
@@ -74,7 +86,22 @@ fn receive_open(mut results: OpenResults, mut commands: Commands) {
     }
 }
 
-fn receive(mut results: RoundTripResults, mut commands: Commands) {
+fn receive(
+    mut results: Query<
+        (
+            Entity,
+            Option<&mut RoundTripOutcome>,
+            Option<&BlockingTaskFailed<RoundTripOutcome>>,
+            &RoundTripOwner,
+            Option<&ChildOf>,
+        ),
+        Or<(
+            With<RoundTripOutcome>,
+            With<BlockingTaskFailed<RoundTripOutcome>>,
+        )>,
+    >,
+    mut commands: Commands,
+) {
     for (entity, outcome, failed, owner, parent) in &mut results {
         commands.entity(entity).remove::<(
             RoundTripOutcome,
@@ -220,35 +247,6 @@ fn closed(peers: Query<(Entity, &Transport), With<NativePeer>>, mut commands: Co
         }
     }
 }
-
-type OpenResults<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static mut OpenOutcome>,
-        Option<&'static BlockingTaskFailed<OpenOutcome>>,
-        &'static OpenOwner,
-        Option<&'static ChildOf>,
-    ),
-    Or<(With<OpenOutcome>, With<BlockingTaskFailed<OpenOutcome>>)>,
->;
-
-type RoundTripResults<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static mut RoundTripOutcome>,
-        Option<&'static BlockingTaskFailed<RoundTripOutcome>>,
-        &'static RoundTripOwner,
-        Option<&'static ChildOf>,
-    ),
-    Or<(
-        With<RoundTripOutcome>,
-        With<BlockingTaskFailed<RoundTripOutcome>>,
-    )>,
->;
 
 #[cfg(test)]
 mod tests {

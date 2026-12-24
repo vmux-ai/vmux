@@ -97,38 +97,14 @@ struct ReadStoredKeyOwner(Option<Entity>);
 #[derive(Component)]
 struct ReadStoredKeyOutcome(Option<Result<Option<KeyMaterial>, String>>);
 
-type PendingReadKey<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ReadKey,
-        Option<&'static ChildOf>,
-        &'static OperationState,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<ReadKeyOutcome>>,
-    ),
->;
-
-type PendingReadStoredKey<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ReadStoredKey,
-        Option<&'static ChildOf>,
-        &'static OperationState,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<ReadStoredKeyOutcome>>,
-    ),
->;
-
 fn submit_read_stored_key(
-    pending: PendingReadStoredKey,
+    pending: Query<
+        (Entity, &ReadStoredKey, Option<&ChildOf>, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<ReadStoredKeyOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -201,23 +177,22 @@ fn read_stored(
     }
 }
 
-type StoredResults<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static mut ReadStoredKeyOutcome>,
-        Option<&'static BlockingTaskFailed<ReadStoredKeyOutcome>>,
-        &'static ReadStoredKeyOwner,
-        Option<&'static ChildOf>,
-    ),
-    Or<(
-        With<ReadStoredKeyOutcome>,
-        With<BlockingTaskFailed<ReadStoredKeyOutcome>>,
-    )>,
->;
-
-fn receive_stored(mut results: StoredResults, mut commands: Commands) {
+fn receive_stored(
+    mut results: Query<
+        (
+            Entity,
+            Option<&mut ReadStoredKeyOutcome>,
+            Option<&BlockingTaskFailed<ReadStoredKeyOutcome>>,
+            &ReadStoredKeyOwner,
+            Option<&ChildOf>,
+        ),
+        Or<(
+            With<ReadStoredKeyOutcome>,
+            With<BlockingTaskFailed<ReadStoredKeyOutcome>>,
+        )>,
+    >,
+    mut commands: Commands,
+) {
     for (entity, outcome, failed, owner, parent) in &mut results {
         commands.entity(entity).remove::<(
             ReadStoredKeyOutcome,
@@ -242,7 +217,17 @@ fn receive_stored(mut results: StoredResults, mut commands: Commands) {
     }
 }
 
-fn submit_read_key(pending: PendingReadKey, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit_read_key(
+    pending: Query<
+        (Entity, &ReadKey, Option<&ChildOf>, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<ReadKeyOutcome>>,
+        ),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, job, parent, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(entity).try_remove::<ReadKey>();
@@ -309,7 +294,22 @@ fn read(
     }
 }
 
-fn receive(mut ready: Results, mut commands: Commands) {
+fn receive(
+    mut ready: Query<
+        (
+            Entity,
+            Option<&mut ReadKeyOutcome>,
+            Option<&BlockingTaskFailed<ReadKeyOutcome>>,
+            &ReadKeyOwner,
+            Option<&ChildOf>,
+        ),
+        Or<(
+            With<ReadKeyOutcome>,
+            With<BlockingTaskFailed<ReadKeyOutcome>>,
+        )>,
+    >,
+    mut commands: Commands,
+) {
     for (entity, outcome, failed, owner, parent) in &mut ready {
         commands.entity(entity).remove::<(
             ReadKeyOutcome,
@@ -337,19 +337,3 @@ fn receive(mut ready: Results, mut commands: Commands) {
         }
     }
 }
-
-type Results<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static mut ReadKeyOutcome>,
-        Option<&'static BlockingTaskFailed<ReadKeyOutcome>>,
-        &'static ReadKeyOwner,
-        Option<&'static ChildOf>,
-    ),
-    Or<(
-        With<ReadKeyOutcome>,
-        With<BlockingTaskFailed<ReadKeyOutcome>>,
-    )>,
->;

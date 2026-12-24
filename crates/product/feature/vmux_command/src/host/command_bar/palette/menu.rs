@@ -31,33 +31,3 @@ pub(super) struct BranchMenuOpen;
 
 #[derive(Component, Default)]
 pub(super) struct PaletteMenuCursor(pub(super) usize);
-
-type MenuCursorQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static PaletteOpen,
-        &'static PaletteSnapshot,
-        &'static mut PaletteMenuCursor,
-        Has<AgentMenuOpen>,
-        Has<ModelMenuOpen>,
-        Has<PermissionMenuOpen>,
-        Has<ProjectMenuOpen>,
-        Has<BranchMenuOpen>,
-    ),
->;
-
-type MenuActivationQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static PaletteOpen,
-        &'static mut PaletteDraftInput,
-        &'static PaletteSnapshot,
-        Has<AgentMenuOpen>,
-        Has<ModelMenuOpen>,
-        Has<PermissionMenuOpen>,
-        Has<ProjectMenuOpen>,
-        Has<BranchMenuOpen>,
-    ),
->;

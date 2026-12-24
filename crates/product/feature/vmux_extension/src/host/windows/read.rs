@@ -11,9 +11,9 @@ use super::super::bridge::BridgeAuthorization;
 use super::super::method::{
     ExtensionApiSet, ExtensionMethodAppExt, ExtensionRequest, ExtensionResponse,
 };
-use super::super::model::{ExtensionModel, ExtensionWindowSnapshot};
+use super::super::model::{ExtensionModel, ExtensionWindowId, ExtensionWindowSnapshot};
 use super::resolve::WindowLookup;
-use super::{VirtualWindowTabsQuery, WindowQueryOptions, WindowUrlMatch};
+use super::{VirtualExtensionWindow, VirtualWindowTabs, WindowQueryOptions, WindowUrlMatch};
 
 pub(super) struct ReadPlugin;
 
@@ -51,7 +51,16 @@ struct GetCurrentMethod(WindowQueryOptions);
 #[derive(SystemParam)]
 pub(super) struct WindowRead<'w, 's> {
     pub(super) lookup: WindowLookup<'w, 's>,
-    pub(super) tabs: VirtualWindowTabsQuery<'w, 's>,
+    pub(super) tabs: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static ExtensionWindowId,
+            &'static mut VirtualWindowTabs,
+        ),
+        With<VirtualExtensionWindow>,
+    >,
 }
 
 impl WindowRead<'_, '_> {

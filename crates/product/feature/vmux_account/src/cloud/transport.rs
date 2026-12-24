@@ -131,34 +131,14 @@ pub(super) struct RoundTripOwner(pub(super) Option<Entity>);
 #[derive(Component)]
 pub(super) struct RoundTripOutcome(pub(super) Option<Result<Response, String>>);
 
-type PendingOpen<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Open,
-        Option<&'static ChildOf>,
-        &'static OperationState,
-    ),
-    (With<Operation>, Without<BlockingTaskRunning<OpenOutcome>>),
->;
-
-type PendingRoundTrip<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static RoundTrip,
-        Option<&'static ChildOf>,
-        &'static OperationState,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<RoundTripOutcome>>,
-    ),
->;
-
-fn submit_open(pending: PendingOpen, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit_open(
+    pending: Query<
+        (Entity, &Open, Option<&ChildOf>, &OperationState),
+        (With<Operation>, Without<BlockingTaskRunning<OpenOutcome>>),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, job, parent, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(entity).try_remove::<Open>();
@@ -211,7 +191,13 @@ fn submit_open(pending: PendingOpen, mut submit: BlockingSubmit, mut commands: C
 }
 
 fn submit_round_trip(
-    pending: PendingRoundTrip,
+    pending: Query<
+        (Entity, &RoundTrip, Option<&ChildOf>, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<RoundTripOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

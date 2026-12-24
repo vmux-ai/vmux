@@ -20,7 +20,7 @@ use crate::settings::{SpaceConfigRead, SpaceConfigWrite};
 
 use super::super::identity::SpaceIdentity;
 use super::super::spaces::{SpaceSelection, Spaces, SpacesPageSnapshot};
-use super::{SpaceListQuery, SpaceWindow};
+use super::{SpaceListRow, SpaceWindow};
 use crate::event::{
     ProjectActivateRequest, ProjectForgetRequest, SpaceFormCloseRequest, SpaceFormInputRequest,
     SpaceFormOpenRequest, SpaceFormRegenerateRequest, SpaceFormState, SpaceRow, SpacesListEvent,
@@ -157,7 +157,7 @@ fn close_form(trigger: On<vmux_ecs::UiEvent<SpaceFormCloseRequest>>, mut command
 
 #[derive(SystemParam)]
 pub(super) struct SpaceRows<'w, 's> {
-    spaces: SpaceListQuery<'w, 's>,
+    spaces: Query<'w, 's, SpaceListRow, With<Space>>,
     tabs: Query<'w, 's, (), With<Tab>>,
     settings: SpaceConfigRead<'w>,
     profile: CurrentProfile<'w, 's>,
@@ -166,7 +166,16 @@ pub(super) struct SpaceRows<'w, 's> {
 impl SpaceRows<'_, '_> {
     pub(super) fn list(&self, main: Option<Entity>) -> Vec<SpaceRow> {
         let mut rows: Vec<(u32, SpaceRow)> = Vec::new();
-        for (_, sid, name, is_active, order, children, parent, offline_mode) in &self.spaces {
+        for row in &self.spaces {
+            let (sid, name, is_active, order, children, parent, offline_mode) = (
+                row.id,
+                row.name,
+                row.active,
+                row.order,
+                row.children,
+                row.parent,
+                row.offline_mode,
+            );
             let local = main.is_none_or(|main| parent.parent() == main);
             let local_tab_count = children
                 .map(|children| {

@@ -34,21 +34,6 @@ struct SettingsSyncState {
     known_ids: HashSet<String>,
 }
 
-type ExistingSpaceQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static SpaceId,
-        &'static Name,
-        Option<&'static Order>,
-        &'static Profile,
-        Has<Active>,
-        Option<&'static ChildOf>,
-    ),
-    With<Space>,
->;
-
 type ExistingSpaceRow = (Entity, String, String, u32, bool);
 type PublishedSpaceRow = (String, String, u32, String, bool);
 
@@ -57,7 +42,20 @@ struct ProfileScope<'w, 's> {
     profile: CurrentProfile<'w, 's>,
     restores: Query<'w, 's, &'static WorkspaceRestore>,
     mains: Query<'w, 's, Entity, With<Main>>,
-    spaces: ExistingSpaceQuery<'w, 's>,
+    spaces: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static SpaceId,
+            &'static Name,
+            Option<&'static Order>,
+            &'static Profile,
+            Has<Active>,
+            Option<&'static ChildOf>,
+        ),
+        With<Space>,
+    >,
 }
 
 impl ProfileScope<'_, '_> {

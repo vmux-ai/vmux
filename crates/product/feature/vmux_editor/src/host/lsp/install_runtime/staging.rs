@@ -72,15 +72,13 @@ fn retire(
     }
 }
 
-type RetryPendingRequests<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Request, &'static OperationState),
-    (Without<Lease>, Without<RetriedCleanup>, Without<Released>),
->;
-
 fn retry_pending(
-    requests: RetryPendingRequests<'_, '_>,
+    requests: Query<
+        '_,
+        '_,
+        (Entity, &'static Request, &'static OperationState),
+        (Without<Lease>, Without<RetriedCleanup>, Without<Released>),
+    >,
     leases: Query<(&Lease, Option<&Activating>)>,
     failed: Query<(), With<activation::RestoreFailed>>,
     cleanup: Query<(Entity, &CleanupFor, &TemporaryDirectory), With<CleanupFailed>>,
@@ -130,15 +128,13 @@ fn retry_pending(
     }
 }
 
-type BeginRequests<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Request, &'static OperationState),
-    (Without<Lease>, Without<Outcome>, Without<Released>),
->;
-
 fn begin(
-    requests: BeginRequests<'_, '_>,
+    requests: Query<
+        '_,
+        '_,
+        (Entity, &'static Request, &'static OperationState),
+        (Without<Lease>, Without<Outcome>, Without<Released>),
+    >,
     packages: Query<&Package>,
     leases: Query<&Lease>,
     mut commands: Commands,
@@ -212,26 +208,27 @@ fn begin(
     }
 }
 
-type CreatedRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static TemporaryTransfer,
-        Option<&'static CreateTemporaryOutcome>,
-        Option<&'static BlockingTaskFailed<CreateTemporaryOutcome>>,
-        &'static OperationState,
-    ),
-    (
-        With<Creating>,
-        Or<(
-            With<CreateTemporaryOutcome>,
-            With<BlockingTaskFailed<CreateTemporaryOutcome>>,
-        )>,
-    ),
->;
-
-fn created(requests: CreatedRequests<'_, '_>, mut commands: Commands) {
+fn created(
+    requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static TemporaryTransfer,
+            Option<&'static CreateTemporaryOutcome>,
+            Option<&'static BlockingTaskFailed<CreateTemporaryOutcome>>,
+            &'static OperationState,
+        ),
+        (
+            With<Creating>,
+            Or<(
+                With<CreateTemporaryOutcome>,
+                With<BlockingTaskFailed<CreateTemporaryOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, transfer, outcome, failed, state) in &requests {
         commands.entity(entity).remove::<(
             Creating,
@@ -266,27 +263,28 @@ fn created(requests: CreatedRequests<'_, '_>, mut commands: Commands) {
     }
 }
 
-type PreparedRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Source,
-        Option<&'static PrepareOutcome>,
-        Option<&'static BlockingTaskFailed<PrepareOutcome>>,
-        &'static OperationState,
-        Has<Toolchain>,
-    ),
-    (
-        With<Preparing>,
-        Or<(
-            With<PrepareOutcome>,
-            With<BlockingTaskFailed<PrepareOutcome>>,
-        )>,
-    ),
->;
-
-fn prepared(requests: PreparedRequests<'_, '_>, mut commands: Commands) {
+fn prepared(
+    requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Source,
+            Option<&'static PrepareOutcome>,
+            Option<&'static BlockingTaskFailed<PrepareOutcome>>,
+            &'static OperationState,
+            Has<Toolchain>,
+        ),
+        (
+            With<Preparing>,
+            Or<(
+                With<PrepareOutcome>,
+                With<BlockingTaskFailed<PrepareOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, source, outcome, failed, state, toolchain) in &requests {
         commands.entity(entity).remove::<(
             Preparing,
@@ -335,22 +333,23 @@ fn prepared(requests: PreparedRequests<'_, '_>, mut commands: Commands) {
     }
 }
 
-type MetadataRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static GetOutcome>,
-        Option<&'static BlockingTaskFailed<GetOutcome>>,
-        &'static OperationState,
-    ),
-    (
-        With<Resolving>,
-        Or<(With<GetOutcome>, With<BlockingTaskFailed<GetOutcome>>)>,
-    ),
->;
-
-fn metadata(requests: MetadataRequests<'_, '_>, mut commands: Commands) {
+fn metadata(
+    requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            Option<&'static GetOutcome>,
+            Option<&'static BlockingTaskFailed<GetOutcome>>,
+            &'static OperationState,
+        ),
+        (
+            With<Resolving>,
+            Or<(With<GetOutcome>, With<BlockingTaskFailed<GetOutcome>>)>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, outcome, failed, state) in &requests {
         commands
             .entity(entity)
@@ -395,22 +394,20 @@ fn metadata(requests: MetadataRequests<'_, '_>, mut commands: Commands) {
     }
 }
 
-type ReleaseRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Source,
-        &'static SelectedAsset,
-        &'static TemporaryDirectory,
-        &'static ReleaseMetadata,
-        &'static OperationState,
-    ),
-    With<Resolving>,
->;
-
 fn release(
-    requests: ReleaseRequests<'_, '_>,
+    requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Source,
+            &'static SelectedAsset,
+            &'static TemporaryDirectory,
+            &'static ReleaseMetadata,
+            &'static OperationState,
+        ),
+        With<Resolving>,
+    >,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {

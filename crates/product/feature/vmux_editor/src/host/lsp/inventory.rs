@@ -111,19 +111,17 @@ fn observe(
     }
 }
 
-type OutcomeQuery<'w, 's, D, Out, F> = Query<
-    'w,
-    's,
-    (
-        D,
-        Option<&'static Out>,
-        Option<&'static BlockingTaskFailed<Out>>,
-    ),
-    (F, Or<(With<Out>, With<BlockingTaskFailed<Out>>)>),
->;
+type OutcomeFilter<Out> = Or<(With<Out>, With<BlockingTaskFailed<Out>>)>;
 
 fn directories(
-    requests: OutcomeQuery<(Entity, &OperationState), ReadDirectoryOutcome, With<Listing>>,
+    requests: Query<
+        (
+            (Entity, &OperationState),
+            Option<&ReadDirectoryOutcome>,
+            Option<&BlockingTaskFailed<ReadDirectoryOutcome>>,
+        ),
+        (With<Listing>, OutcomeFilter<ReadDirectoryOutcome>),
+    >,
     mut commands: Commands,
 ) {
     for ((entity, state), outcome, failed) in &requests {
@@ -187,10 +185,13 @@ fn directories(
 }
 
 fn receipts(
-    requests: OutcomeQuery<
-        (Entity, &Expected, &OperationState),
-        ReadFileOutcome,
-        Without<ReadDone>,
+    requests: Query<
+        (
+            (Entity, &Expected, &OperationState),
+            Option<&ReadFileOutcome>,
+            Option<&BlockingTaskFailed<ReadFileOutcome>>,
+        ),
+        (Without<ReadDone>, OutcomeFilter<ReadFileOutcome>),
     >,
     mut commands: Commands,
 ) {
@@ -215,20 +216,11 @@ fn receipts(
     }
 }
 
-type PendingCandidates<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static OperationState,
-        &'static Paths,
-        Option<&'static WaitingCatalog>,
-    ),
-    (With<Reading>, Without<Candidates>, Without<Finished>),
->;
-
 fn candidates(
-    observations: PendingCandidates,
+    observations: Query<
+        (Entity, &OperationState, &Paths, Option<&WaitingCatalog>),
+        (With<Reading>, Without<Candidates>, Without<Finished>),
+    >,
     pending: Query<(&ChildOf, Has<ReadDone>), With<Expected>>,
     receipts: Query<(&Receipt, &ChildOf)>,
     catalogs: Query<&Catalog>,
@@ -303,10 +295,13 @@ fn candidates(
 }
 
 fn executables(
-    requests: OutcomeQuery<
-        (Entity, &OperationState, Has<Toolchain>),
-        FindExecutableOutcome,
-        With<Lookup>,
+    requests: Query<
+        (
+            (Entity, &OperationState, Has<Toolchain>),
+            Option<&FindExecutableOutcome>,
+            Option<&BlockingTaskFailed<FindExecutableOutcome>>,
+        ),
+        (With<Lookup>, OutcomeFilter<FindExecutableOutcome>),
     >,
     mut commands: Commands,
 ) {
@@ -337,19 +332,15 @@ fn executables(
 #[derive(Component)]
 struct ReceiptsPublished;
 
-type PendingReceipts<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static OperationState),
-    (
-        With<Candidates>,
-        Without<ReceiptsPublished>,
-        Without<Finished>,
-    ),
->;
-
 fn publish_receipts(
-    observations: PendingReceipts,
+    observations: Query<
+        (Entity, &OperationState),
+        (
+            With<Candidates>,
+            Without<ReceiptsPublished>,
+            Without<Finished>,
+        ),
+    >,
     receipts: Query<(&Receipt, &ChildOf)>,
     packages: Query<&Package>,
     mut commands: Commands,
@@ -396,37 +387,13 @@ fn publish_receipts(
     }
 }
 
-type PublishingObservations<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static OperationState),
-    (With<Candidates>, With<ReceiptsPublished>, Without<Finished>),
->;
-type PublishingCandidates<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        Option<&'static EntityTarget<Package>>,
-    ),
-    With<Candidate>,
->;
-type PublishingLookups<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static ChildOf,
-        Option<&'static ExecutableFound>,
-        Has<Toolchain>,
-    ),
-    With<Lookup>,
->;
-
 fn publish(
-    observations: PublishingObservations,
-    candidates: PublishingCandidates,
-    lookups: PublishingLookups,
+    observations: Query<
+        (Entity, &OperationState),
+        (With<Candidates>, With<ReceiptsPublished>, Without<Finished>),
+    >,
+    candidates: Query<(Entity, &ChildOf, Option<&EntityTarget<Package>>), With<Candidate>>,
+    lookups: Query<(&ChildOf, Option<&ExecutableFound>, Has<Toolchain>), With<Lookup>>,
     packages: Query<&Package>,
     mut commands: Commands,
 ) {

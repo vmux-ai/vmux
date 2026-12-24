@@ -32,25 +32,6 @@ impl Plugin for AcquirePlugin {
     }
 }
 
-type ToolchainRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Source,
-        &'static TemporaryDirectory,
-        &'static OperationState,
-        Has<Venv>,
-    ),
-    (
-        With<Toolchain>,
-        Without<Preparing>,
-        Without<Executing>,
-        Without<Files>,
-        Without<Outcome>,
-    ),
->;
-
 struct ToolchainPlan<'a> {
     purl: &'a crate::host::lsp::purl::Purl,
     package: &'a std::path::Path,
@@ -134,7 +115,27 @@ impl ToolchainPlan<'_> {
     }
 }
 
-fn toolchain(requests: ToolchainRequests<'_, '_>, mut commands: Commands) {
+fn toolchain(
+    requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Source,
+            &'static TemporaryDirectory,
+            &'static OperationState,
+            Has<Venv>,
+        ),
+        (
+            With<Toolchain>,
+            Without<Preparing>,
+            Without<Executing>,
+            Without<Files>,
+            Without<Outcome>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, source, staging, state, venv) in &requests {
         if *state != OperationState::Running {
             continue;
@@ -159,27 +160,28 @@ fn toolchain(requests: ToolchainRequests<'_, '_>, mut commands: Commands) {
     }
 }
 
-type ExecutedRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Source,
-        Option<&'static ExecuteOutcome>,
-        Option<&'static BlockingTaskFailed<ExecuteOutcome>>,
-        &'static OperationState,
-        Has<Venv>,
-    ),
-    (
-        With<Executing>,
-        Or<(
-            With<ExecuteOutcome>,
-            With<BlockingTaskFailed<ExecuteOutcome>>,
-        )>,
-    ),
->;
-
-fn executed(requests: ExecutedRequests<'_, '_>, mut commands: Commands) {
+fn executed(
+    requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Source,
+            Option<&'static ExecuteOutcome>,
+            Option<&'static BlockingTaskFailed<ExecuteOutcome>>,
+            &'static OperationState,
+            Has<Venv>,
+        ),
+        (
+            With<Executing>,
+            Or<(
+                With<ExecuteOutcome>,
+                With<BlockingTaskFailed<ExecuteOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, source, outcome, failed, state, venv) in &requests {
         commands.entity(entity).remove::<(
             Executing,
@@ -215,28 +217,29 @@ fn executed(requests: ExecutedRequests<'_, '_>, mut commands: Commands) {
     }
 }
 
-type DownloadedRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Source,
-        &'static SelectedAsset,
-        &'static TemporaryDirectory,
-        Option<&'static DownloadOutcome>,
-        Option<&'static BlockingTaskFailed<DownloadOutcome>>,
-        &'static OperationState,
-    ),
-    (
-        With<Downloading>,
-        Or<(
-            With<DownloadOutcome>,
-            With<BlockingTaskFailed<DownloadOutcome>>,
-        )>,
-    ),
->;
-
-fn downloaded(requests: DownloadedRequests<'_, '_>, mut commands: Commands) {
+fn downloaded(
+    requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Source,
+            &'static SelectedAsset,
+            &'static TemporaryDirectory,
+            Option<&'static DownloadOutcome>,
+            Option<&'static BlockingTaskFailed<DownloadOutcome>>,
+            &'static OperationState,
+        ),
+        (
+            With<Downloading>,
+            Or<(
+                With<DownloadOutcome>,
+                With<BlockingTaskFailed<DownloadOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, source, selected, staging, outcome, failed, state) in &requests {
         commands.entity(entity).remove::<(
             Downloading,
@@ -275,25 +278,26 @@ fn downloaded(requests: DownloadedRequests<'_, '_>, mut commands: Commands) {
     }
 }
 
-type ExtractedRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static ExtractOutcome>,
-        Option<&'static BlockingTaskFailed<ExtractOutcome>>,
-        &'static OperationState,
-    ),
-    (
-        With<Extracting>,
-        Or<(
-            With<ExtractOutcome>,
-            With<BlockingTaskFailed<ExtractOutcome>>,
-        )>,
-    ),
->;
-
-fn extracted(requests: ExtractedRequests<'_, '_>, mut commands: Commands) {
+fn extracted(
+    requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            Option<&'static ExtractOutcome>,
+            Option<&'static BlockingTaskFailed<ExtractOutcome>>,
+            &'static OperationState,
+        ),
+        (
+            With<Extracting>,
+            Or<(
+                With<ExtractOutcome>,
+                With<BlockingTaskFailed<ExtractOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, outcome, failed, state) in &requests {
         commands.entity(entity).remove::<(
             Extracting,
@@ -323,20 +327,21 @@ fn extracted(requests: ExtractedRequests<'_, '_>, mut commands: Commands) {
     }
 }
 
-type ExecutableRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Source,
-        &'static TemporaryDirectory,
-        Option<&'static SelectedAsset>,
-        &'static OperationState,
-    ),
-    (With<Files>, Without<Receipt>, Without<Outcome>),
->;
-
-fn executable(requests: ExecutableRequests<'_, '_>, mut commands: Commands) {
+fn executable(
+    requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Source,
+            &'static TemporaryDirectory,
+            Option<&'static SelectedAsset>,
+            &'static OperationState,
+        ),
+        (With<Files>, Without<Receipt>, Without<Outcome>),
+    >,
+    mut commands: Commands,
+) {
     for (entity, source, staging, asset, state) in &requests {
         if *state != OperationState::Running {
             continue;

@@ -24,19 +24,6 @@ impl bevy_app::Plugin for OperationPlugin {
     }
 }
 
-type OfferSources<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static ChildOf,
-        &'static Epoch,
-        &'static mut Revision,
-        Option<&'static Installed>,
-        Option<&'static Credential>,
-    ),
-    With<ControlSource>,
->;
-
 fn hello(
     mut inputs: Query<(Entity, &ChildOf, &mut HelloInput), Without<HelloReply>>,
     mut sources: Query<(&ChildOf, &mut Epoch), With<ControlSource>>,
@@ -89,7 +76,16 @@ fn hello(
 
 fn offer(
     mut inputs: Query<(Entity, &ChildOf, &mut OfferInput), Without<LeaseReply>>,
-    mut sources: OfferSources,
+    mut sources: Query<
+        (
+            &ChildOf,
+            &Epoch,
+            &mut Revision,
+            Option<&Installed>,
+            Option<&Credential>,
+        ),
+        With<ControlSource>,
+    >,
     now: Res<ControlTime>,
     current: Current,
     mut commands: Commands,

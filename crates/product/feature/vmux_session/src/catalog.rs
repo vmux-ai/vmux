@@ -32,89 +32,74 @@ mod summary;
 mod tests;
 
 #[cfg(all(host, feature = "app"))]
-type SessionCatalogQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static SessionId,
-        &'static Name,
-        &'static Description,
-        &'static Cwd,
-        &'static Stage,
-        &'static CreatedAt,
-        &'static LastActivatedAt,
-        &'static StageChangedAt,
-        Option<&'static ArchivedAt>,
-        Option<&'static AgentId>,
-        Option<&'static vmux_ecs::team::Profile>,
-        Option<&'static RunState>,
-        (
-            Option<&'static AgentConversationTitle>,
-            Option<&'static vmux_api::session::PlanSummary>,
-        ),
-    ),
-    (With<Session>, Without<SessionDuplicate>),
->;
-
-#[cfg(all(host, feature = "app"))]
-type LinkedSessions<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static ProviderKind, &'static ProviderSessionId),
-    (With<Session>, Without<SessionDuplicate>),
->;
-
-#[cfg(all(host, feature = "app"))]
-type StageCatalog<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static StageId,
-        &'static Name,
-        &'static Order,
-        Has<Terminal>,
-    ),
-    With<StageDefinition>,
->;
-
-#[cfg(all(host, feature = "app"))]
-type ProviderStages<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static ProviderKind,
-        &'static ProviderSessionId,
-        &'static Stage,
-        &'static StageChangedAt,
-        &'static SourceUpdatedAt,
-    ),
-    With<ProviderStage>,
->;
-
-#[cfg(all(host, feature = "app"))]
-type ProviderArchives<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static ProviderKind,
-        &'static ProviderSessionId,
-        &'static SourceUpdatedAt,
-        Option<&'static ArchivedAt>,
-    ),
-    With<ProviderArchive>,
->;
-
-#[cfg(all(host, feature = "app"))]
 #[derive(SystemParam)]
 pub(crate) struct CatalogSources<'w, 's> {
-    sessions: SessionCatalogQuery<'w, 's>,
-    linked_sessions: LinkedSessions<'w, 's>,
-    stages: StageCatalog<'w, 's>,
+    sessions: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static SessionId,
+            &'static Name,
+            &'static Description,
+            &'static Cwd,
+            &'static Stage,
+            &'static CreatedAt,
+            &'static LastActivatedAt,
+            &'static StageChangedAt,
+            Option<&'static ArchivedAt>,
+            Option<&'static AgentId>,
+            Option<&'static vmux_ecs::team::Profile>,
+            Option<&'static RunState>,
+            (
+                Option<&'static AgentConversationTitle>,
+                Option<&'static vmux_api::session::PlanSummary>,
+            ),
+        ),
+        (With<Session>, Without<SessionDuplicate>),
+    >,
+    linked_sessions: Query<
+        'w,
+        's,
+        (Entity, &'static ProviderKind, &'static ProviderSessionId),
+        (With<Session>, Without<SessionDuplicate>),
+    >,
+    stages: Query<
+        'w,
+        's,
+        (
+            &'static StageId,
+            &'static Name,
+            &'static Order,
+            Has<Terminal>,
+        ),
+        With<StageDefinition>,
+    >,
     providers: crate::provider::Entries<'w, 's>,
     operations: ArchiveWrites<'w, 's>,
-    provider_stages: ProviderStages<'w, 's>,
-    provider_archives: ProviderArchives<'w, 's>,
+    provider_stages: Query<
+        'w,
+        's,
+        (
+            &'static ProviderKind,
+            &'static ProviderSessionId,
+            &'static Stage,
+            &'static StageChangedAt,
+            &'static SourceUpdatedAt,
+        ),
+        With<ProviderStage>,
+    >,
+    provider_archives: Query<
+        'w,
+        's,
+        (
+            &'static ProviderKind,
+            &'static ProviderSessionId,
+            &'static SourceUpdatedAt,
+            Option<&'static ArchivedAt>,
+        ),
+        With<ProviderArchive>,
+    >,
     tombstones: ProviderSessionTombstones<'w, 's>,
     transcripts: Transcripts<'w, 's>,
 }

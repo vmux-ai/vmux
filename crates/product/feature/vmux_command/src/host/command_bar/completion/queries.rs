@@ -11,7 +11,7 @@ use vmux_ecs::{JobWake, TaskPoll, UiStateWrite};
 
 use super::{
     CompletionIndex, CompletionPhase, CompletionRanker, CompletionRoot, PathCompletionRequest,
-    PendingProjectCompletion, RootSnapshotQuery, RootWalkResult, RootWalkTask, Sources,
+    PendingProjectCompletion, RootWalkBuiltAt, RootWalkResult, RootWalkTask, Sources,
 };
 
 pub(super) struct QueriesPlugin;
@@ -59,7 +59,17 @@ impl CompletionSurface<'_, '_> {
 #[derive(SystemParam)]
 struct RequestIndex<'w, 's> {
     pending: Query<'w, 's, &'static PendingProjectCompletion>,
-    roots: RootSnapshotQuery<'w, 's>,
+    roots: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static CompletionRoot,
+            Option<&'static RootWalkResult>,
+            Option<&'static RootWalkBuiltAt>,
+            Has<RootWalkTask>,
+        ),
+    >,
 }
 
 fn request(
@@ -174,7 +184,13 @@ fn request(
 fn answer_index(
     sources: Sources,
     surface: CompletionSurface,
-    existing_roots: RootSnapshotQuery,
+    existing_roots: Query<(
+        Entity,
+        &CompletionRoot,
+        Option<&RootWalkResult>,
+        Option<&RootWalkBuiltAt>,
+        Has<RootWalkTask>,
+    )>,
     mut pending: Query<(Entity, &mut PendingProjectCompletion)>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,

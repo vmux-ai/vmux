@@ -11,20 +11,6 @@ use super::{
 };
 use crate::{Session, SessionId};
 
-pub(super) type PlanItemQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Name,
-        &'static Order,
-        &'static PlanItemStatus,
-        Option<&'static PlanItemPriority>,
-        Option<&'static PlanSourceItemId>,
-    ),
-    With<PlanItem>,
->;
-
 #[derive(SystemParam)]
 pub(super) struct PlanStore<'w, 's> {
     pub(super) sessions: Query<
@@ -50,7 +36,19 @@ pub(super) struct PlanStore<'w, 's> {
         ),
         With<Plan>,
     >,
-    pub(super) items: PlanItemQuery<'w, 's>,
+    pub(super) items: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static Name,
+            &'static Order,
+            &'static PlanItemStatus,
+            Option<&'static PlanItemPriority>,
+            Option<&'static PlanSourceItemId>,
+        ),
+        With<PlanItem>,
+    >,
 }
 
 impl PlanStore<'_, '_> {
@@ -85,7 +83,19 @@ impl PlanStore<'_, '_> {
     }
 
     pub(super) fn read_existing(
-        items: &PlanItemQuery<'_, '_>,
+        items: &Query<
+            '_,
+            '_,
+            (
+                Entity,
+                &'static Name,
+                &'static Order,
+                &'static PlanItemStatus,
+                Option<&'static PlanItemPriority>,
+                Option<&'static PlanSourceItemId>,
+            ),
+            With<PlanItem>,
+        >,
         plan_children: Option<&Children>,
     ) -> (Vec<Entity>, Vec<PlanEntryUpdate>) {
         let mut old = Vec::new();

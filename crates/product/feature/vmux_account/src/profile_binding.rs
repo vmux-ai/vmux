@@ -72,23 +72,10 @@ fn configure(
     ));
 }
 
-type BoundProfiles<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ProfileId,
-        &'static Name,
-        &'static Owner,
-        Has<Active>,
-    ),
-    With<Profile>,
->;
-
 fn bind(
-    roots: ReadyRoots,
+    roots: Query<Entity, (With<Root>, With<Active>, With<Ready>)>,
     accounts: Query<&ChildOf, With<Account>>,
-    profiles: BoundProfiles,
+    profiles: Query<(Entity, &ProfileId, &Name, &Owner, Has<Active>), With<Profile>>,
     mut active: Query<(&ActiveProfile, &mut Name), Without<Profile>>,
     mut commands: Commands,
 ) {
@@ -114,8 +101,6 @@ fn bind(
         }
     }
 }
-
-type ReadyRoots<'w, 's> = Query<'w, 's, Entity, (With<Root>, With<Active>, With<Ready>)>;
 
 #[cfg(test)]
 mod tests {

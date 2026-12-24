@@ -160,25 +160,22 @@ fn sync_installation_context(
 }
 
 #[cfg(feature = "cloud")]
-type ChangedBridgedFlags<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Name,
-        &'static vmux_feature::flag::Decision<vmux_feature::flag::Value>,
-        Has<BridgedCloud>,
-        Has<BridgedLocal>,
-    ),
-    (
-        With<BridgedFlag>,
-        Changed<vmux_feature::flag::Decision<vmux_feature::flag::Value>>,
-    ),
->;
-
-#[cfg(feature = "cloud")]
 fn bridge_release_flags(
-    changed: ChangedBridgedFlags<'_, '_>,
+    changed: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Name,
+            &'static vmux_feature::flag::Decision<vmux_feature::flag::Value>,
+            Has<BridgedCloud>,
+            Has<BridgedLocal>,
+        ),
+        (
+            With<BridgedFlag>,
+            Changed<vmux_feature::flag::Decision<vmux_feature::flag::Value>>,
+        ),
+    >,
     mut snapshot: ResMut<FlagCloudSnapshot>,
     mut set_local: MessageWriter<SetLocalFlagOverrideRequest>,
     mut clear_local: MessageWriter<ClearLocalFlagOverrideRequest>,
@@ -239,20 +236,17 @@ fn bridge_release_flags(
 }
 
 #[cfg(feature = "cloud")]
-type FailedBridgedFlags<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Name, Has<BridgedCloud>, Has<BridgedLocal>),
-    (
-        With<BridgedFlag>,
-        Without<vmux_feature::flag::Decision<vmux_feature::flag::Value>>,
-        Or<(With<BridgedCloud>, With<BridgedLocal>)>,
-    ),
->;
-
-#[cfg(feature = "cloud")]
 fn clear_failed_bridges(
-    cleared: FailedBridgedFlags<'_, '_>,
+    cleared: Query<
+        '_,
+        '_,
+        (Entity, &'static Name, Has<BridgedCloud>, Has<BridgedLocal>),
+        (
+            With<BridgedFlag>,
+            Without<vmux_feature::flag::Decision<vmux_feature::flag::Value>>,
+            Or<(With<BridgedCloud>, With<BridgedLocal>)>,
+        ),
+    >,
     mut snapshot: ResMut<FlagCloudSnapshot>,
     mut clear_local: MessageWriter<ClearLocalFlagOverrideRequest>,
     mut commands: Commands,

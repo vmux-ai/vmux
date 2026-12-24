@@ -11,7 +11,7 @@ use vmux_job::BlockingTaskFailed;
 use super::jobs::{Connect, ConnectOutcome, Hello, HelloOutcome};
 use super::{
     Binding, Channel, Connected, ControlDeliveryTarget, Current, Delivery, HelloPending, Nonce,
-    OwnerChannel, Pending, ReadyChannels, RetryAt, SessionApplySet, SessionSubmitSet,
+    OwnerChannel, Pending, RetryAt, SessionApplySet, SessionSubmitSet,
 };
 
 pub(super) struct SessionPlugin;
@@ -95,7 +95,17 @@ fn prepare(
 }
 
 fn connect(
-    mut channels: ReadyChannels,
+    mut channels: Query<
+        (
+            Entity,
+            &Binding,
+            &mut Delivery,
+            Option<&Connected>,
+            Option<&Nonce>,
+            Option<&mut RetryAt>,
+        ),
+        (With<Channel>, Without<Pending>),
+    >,
     current: Current,
     target: Option<Res<ControlDeliveryTarget>>,
     wake: Option<Res<JobWake>>,
@@ -132,37 +142,20 @@ fn connect(
     }
 }
 
-type ConnectResults<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static OwnerChannel,
-        Option<&'static mut ConnectOutcome>,
-        Option<&'static BlockingTaskFailed<ConnectOutcome>>,
-    ),
-    Or<(
-        With<ConnectOutcome>,
-        With<BlockingTaskFailed<ConnectOutcome>>,
-    )>,
->;
-
-type HelloResults<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static OwnerChannel,
-        Option<&'static mut HelloOutcome>,
-        Option<&'static BlockingTaskFailed<HelloOutcome>>,
-    ),
-    Or<(With<HelloOutcome>, With<BlockingTaskFailed<HelloOutcome>>)>,
->;
-
 fn connected(
-    mut results: ConnectResults,
+    mut results: Query<
+        (
+            Entity,
+            &ChildOf,
+            &OwnerChannel,
+            Option<&mut ConnectOutcome>,
+            Option<&BlockingTaskFailed<ConnectOutcome>>,
+        ),
+        Or<(
+            With<ConnectOutcome>,
+            With<BlockingTaskFailed<ConnectOutcome>>,
+        )>,
+    >,
     bindings: Query<(&Binding, &Pending), With<Channel>>,
     current: Current,
     wake: Option<Res<JobWake>>,
@@ -227,7 +220,16 @@ fn connected(
 }
 
 fn ready(
-    mut results: HelloResults,
+    mut results: Query<
+        (
+            Entity,
+            &ChildOf,
+            &OwnerChannel,
+            Option<&mut HelloOutcome>,
+            Option<&BlockingTaskFailed<HelloOutcome>>,
+        ),
+        Or<(With<HelloOutcome>, With<BlockingTaskFailed<HelloOutcome>>)>,
+    >,
     bindings: Query<(&Binding, &HelloPending, &Pending), With<Channel>>,
     current: Current,
     wake: Option<Res<JobWake>>,

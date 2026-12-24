@@ -29,18 +29,14 @@ pub(super) struct DecodeArchiveOutcome(pub(super) Result<RegistryBytes, String>)
 
 pub(super) struct RegistryBytes(pub(super) Vec<u8>);
 
-type PendingDecodeArchive<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static DecodeArchive, &'static OperationState),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<DecodeArchiveOutcome>>,
-    ),
->;
-
 fn submit_decode(
-    pending: PendingDecodeArchive,
+    pending: Query<
+        (Entity, &DecodeArchive, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<DecodeArchiveOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

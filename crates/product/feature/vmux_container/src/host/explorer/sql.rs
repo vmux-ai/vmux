@@ -62,31 +62,6 @@ pub(in crate::host) struct SqlExplorerTask {
     pub(in crate::host) request_id: u64,
 }
 
-type PendingSqlTasks<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static PendingSqlExplorer, &'static OperationState),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<SqlExplorerOutcome>>,
-    ),
->;
-
-type CompletedSqlTasks<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static SqlExplorerTask,
-        Option<&'static mut SqlExplorerOutcome>,
-        Option<&'static BlockingTaskFailed<SqlExplorerOutcome>>,
-    ),
-    Or<(
-        With<SqlExplorerOutcome>,
-        With<BlockingTaskFailed<SqlExplorerOutcome>>,
-    )>,
->;
-
 fn on_draft(
     trigger: On<UiEvent<SqlExplorerDraftRequest>>,
     mut states: Query<&mut SqlExplorerState>,
@@ -161,7 +136,17 @@ fn on_run(
     ));
 }
 
-fn submit_tasks(pending: PendingSqlTasks, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit_tasks(
+    pending: Query<
+        (Entity, &PendingSqlExplorer, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<SqlExplorerOutcome>>,
+        ),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, request, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
@@ -179,7 +164,18 @@ fn submit_tasks(pending: PendingSqlTasks, mut submit: BlockingSubmit, mut comman
 }
 
 fn poll_tasks(
-    mut tasks: CompletedSqlTasks,
+    mut tasks: Query<
+        (
+            Entity,
+            &SqlExplorerTask,
+            Option<&mut SqlExplorerOutcome>,
+            Option<&BlockingTaskFailed<SqlExplorerOutcome>>,
+        ),
+        Or<(
+            With<SqlExplorerOutcome>,
+            With<BlockingTaskFailed<SqlExplorerOutcome>>,
+        )>,
+    >,
     mut states: Query<&mut SqlExplorerState>,
     mut commands: Commands,
 ) {

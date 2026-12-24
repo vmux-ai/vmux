@@ -225,19 +225,6 @@ impl ProjectCollectionViews<'_, '_> {
     }
 }
 
-type ProjectPageRows<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static mut vmux_ecs::PageMetadata),
-    (
-        Or<(
-            Changed<vmux_ecs::PageMetadata>,
-            Without<ProjectPageRevision>,
-        )>,
-        Without<vmux_ecs::page::PrewarmedPage>,
-    ),
->;
-
 #[derive(Component, Clone, Default)]
 struct ProjectPageCatalog {
     entries: Vec<ProjectEntry>,
@@ -246,7 +233,18 @@ struct ProjectPageCatalog {
 
 #[derive(SystemParam)]
 struct ProjectPageQueries<'w, 's> {
-    pages: ProjectPageRows<'w, 's>,
+    pages: Query<
+        'w,
+        's,
+        (Entity, &'static mut vmux_ecs::PageMetadata),
+        (
+            Or<(
+                Changed<vmux_ecs::PageMetadata>,
+                Without<ProjectPageRevision>,
+            )>,
+            Without<vmux_ecs::page::PrewarmedPage>,
+        ),
+    >,
     choices: Query<'w, 's, &'static Choices>,
     catalogs: Query<'w, 's, &'static ProjectPageCatalog>,
     revisions: Query<'w, 's, &'static mut ProjectPageRevision>,

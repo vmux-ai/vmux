@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::Order;
 
@@ -127,10 +128,10 @@ fn remove_filter(event: On<vmux_ecs::UiEvent<ManagerFilterRemoved>>, mut filters
     let Some(entity) = Entity::try_from_bits(event.payload.id) else {
         return;
     };
-    let Ok((_, parent, ..)) = filters.records.get(entity) else {
+    let Ok(record) = filters.records.get(entity) else {
         return;
     };
-    if parent.parent() != event.page {
+    if record.parent.parent() != event.page {
         return;
     }
     filters.commands.entity(entity).despawn();
@@ -261,48 +262,42 @@ fn within(
     filters.commands.trigger(Project { entity: event.page });
 }
 
-pub(super) type FilterRecords<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static Order,
-        Has<CurrentFilter>,
-        Has<ArchivedFilter>,
-        Option<&'static StageFilter>,
-        Option<&'static AgentFilter>,
-        Option<&'static ProjectFilter>,
-        Option<&'static UpdatedFilter>,
-    ),
-    With<Filter>,
->;
+#[derive(QueryData)]
+pub(super) struct FilterRecord {
+    pub(super) entity: Entity,
+    pub(super) parent: &'static ChildOf,
+    pub(super) order: &'static Order,
+    pub(super) current: Has<CurrentFilter>,
+    pub(super) archived: Has<ArchivedFilter>,
+    pub(super) stage: Option<&'static StageFilter>,
+    pub(super) agent: Option<&'static AgentFilter>,
+    pub(super) project: Option<&'static ProjectFilter>,
+    pub(super) updated: Option<&'static UpdatedFilter>,
+}
 
 #[derive(SystemParam)]
 struct FilterStore<'w, 's> {
-    records: FilterRecords<'w, 's>,
+    records: Query<'w, 's, FilterRecord, With<Filter>>,
     commands: Commands<'w, 's>,
 }
 
 impl FilterStore<'_, '_> {
     fn matching(&self, owner: Entity, requested: &SessionFilter) -> Vec<(Entity, u32)> {
         let mut matched = Vec::new();
-        for (entity, parent, order, current, archived, stage, agent, project, updated) in
-            &self.records
-        {
-            if parent.parent() != owner {
+        for record in &self.records {
+            if record.parent.parent() != owner {
                 continue;
             }
             let same = match requested {
                 SessionFilter::Current | SessionFilter::Archived | SessionFilter::Stage(_) => {
-                    current || archived || stage.is_some()
+                    record.current || record.archived || record.stage.is_some()
                 }
-                SessionFilter::Agent(_) => agent.is_some(),
-                SessionFilter::Project(_) => project.is_some(),
-                SessionFilter::Updated(_) => updated.is_some(),
+                SessionFilter::Agent(_) => record.agent.is_some(),
+                SessionFilter::Project(_) => record.project.is_some(),
+                SessionFilter::Updated(_) => record.updated.is_some(),
             };
             if same {
-                matched.push((entity, order.0));
+                matched.push((record.entity, record.order.0));
             }
         }
         matched.sort_by_key(|(entity, order)| (*order, *entity));
@@ -311,9 +306,9 @@ impl FilterStore<'_, '_> {
 
     fn next_order(&self, owner: Entity) -> u32 {
         let mut order = 0;
-        for (_, parent, current, ..) in &self.records {
-            if parent.parent() == owner {
-                order = order.max(current.0.saturating_add(1));
+        for record in &self.records {
+            if record.parent.parent() == owner {
+                order = order.max(record.order.0.saturating_add(1));
             }
         }
         order

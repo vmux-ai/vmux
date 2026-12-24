@@ -47,22 +47,6 @@ impl Plugin for PageOpenPlugin {
 
 type PendingPageOpen = (Without<PageOpenHandled>, Without<PageOpenError>);
 
-type RecentVisits<'w, 's> =
-    Query<'w, 's, (&'static PageMetadata, &'static LastVisitedAt), (With<Url>, Without<FileView>)>;
-
-type ExistingViews<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static FileView,
-        &'static mut PageMetadata,
-        Option<&'static vmux_ecs::WorkspaceKind>,
-        Has<vmux_layout::hosted_page::SurfaceBlocked>,
-        Has<vmux_layout::hosted_page::SurfaceHandoff>,
-        Has<vmux_ecs::PageTransition>,
-    ),
->;
-
 #[derive(bevy_ecs::system::SystemParam)]
 struct FileOpenContext<'w, 's> {
     restored: Query<'w, 's, &'static super::explorer::ArchivedEditorState>,
@@ -71,9 +55,25 @@ struct FileOpenContext<'w, 's> {
     children: Query<'w, 's, &'static Children>,
     currents: Query<'w, 's, &'static vmux_layout::page_slot::Current>,
     transitions: Query<'w, 's, (), With<vmux_layout::page_slot::Transition>>,
-    views: ExistingViews<'w, 's>,
+    views: Query<
+        'w,
+        's,
+        (
+            &'static FileView,
+            &'static mut PageMetadata,
+            Option<&'static vmux_ecs::WorkspaceKind>,
+            Has<vmux_layout::hosted_page::SurfaceBlocked>,
+            Has<vmux_layout::hosted_page::SurfaceHandoff>,
+            Has<vmux_ecs::PageTransition>,
+        ),
+    >,
     stack_workspaces: Query<'w, 's, (Option<&'static vmux_ecs::WorkspaceKind>, Has<PageRestore>)>,
-    visits: RecentVisits<'w, 's>,
+    visits: Query<
+        'w,
+        's,
+        (&'static PageMetadata, &'static LastVisitedAt),
+        (With<Url>, Without<FileView>),
+    >,
     projects: Projects<'w, 's>,
     registrations: vmux_project::Registrations<'w, 's>,
     commands: Commands<'w, 's>,

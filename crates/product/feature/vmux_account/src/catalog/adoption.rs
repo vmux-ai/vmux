@@ -32,7 +32,7 @@ struct Validated;
 struct CaptureRequired;
 
 fn validate(
-    pending: Restores,
+    pending: Query<(Entity, &ChildOf, &Restored, &ReadGeneration, Has<Fresh>), With<Load>>,
     observations: Query<(&ChildOf, &ProfileId, Option<&Name>), With<Observed>>,
     catalog: Catalog,
     mut commands: Commands,
@@ -160,11 +160,11 @@ fn reconcile(
 }
 
 fn adopt(
-    pending: Restores,
+    pending: Query<(Entity, &ChildOf, &Restored, &ReadGeneration, Has<Fresh>), With<Load>>,
     validated: Query<(&EntityTarget<Account>, &Scope), With<Validated>>,
     required: Query<(), With<CaptureRequired>>,
     catalog: Catalog,
-    mut generations: Generations,
+    mut generations: Query<&mut Revision, (With<Root>, Without<Profile>, Without<Account>)>,
     mut commands: Commands,
 ) {
     for (operation, parent, restored, generation, fresh) in &pending {
@@ -235,19 +235,3 @@ fn adopt(
         }
     }
 }
-
-type Restores<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static Restored,
-        &'static ReadGeneration,
-        Has<Fresh>,
-    ),
-    With<Load>,
->;
-
-type Generations<'w, 's> =
-    Query<'w, 's, &'static mut Revision, (With<Root>, Without<Profile>, Without<Account>)>;

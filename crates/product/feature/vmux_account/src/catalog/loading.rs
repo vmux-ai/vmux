@@ -35,7 +35,11 @@ impl bevy_app::Plugin for LoadingPlugin {
     }
 }
 
-fn retry(mut requests: MessageReader<RetryRequest>, failed: FailedRoots, mut commands: Commands) {
+fn retry(
+    mut requests: MessageReader<RetryRequest>,
+    failed: Query<(), (With<Root>, With<Error>, Without<Writing>)>,
+    mut commands: Commands,
+) {
     for RetryRequest(root) in requests.read() {
         if failed.contains(*root) {
             commands
@@ -47,7 +51,11 @@ fn retry(mut requests: MessageReader<RetryRequest>, failed: FailedRoots, mut com
     }
 }
 
-fn load(roots: UnloadedRoots, mut requests: MessageWriter<ReadRequest>, mut commands: Commands) {
+fn load(
+    roots: Query<Entity, (With<Root>, Without<Ready>, Without<Loading>, Without<Error>)>,
+    mut requests: MessageWriter<ReadRequest>,
+    mut commands: Commands,
+) {
     for root in &roots {
         let entity = commands
             .spawn((
@@ -121,7 +129,15 @@ fn receive(
 }
 
 fn seed(
-    pending: Seeds,
+    pending: Query<
+        (Entity, &ChildOf),
+        (
+            With<Fresh>,
+            With<Load>,
+            Without<RestoreRequest>,
+            Without<Restored>,
+        ),
+    >,
     observations: Query<(&ChildOf, &ProfileId, Option<&Name>), With<Observed>>,
     selections: Query<&Selection, With<Root>>,
     mut commands: Commands,
@@ -179,20 +195,3 @@ fn seed(
         commands.entity(operation).insert(Restored(Ok(entities)));
     }
 }
-
-type FailedRoots<'w, 's> = Query<'w, 's, (), (With<Root>, With<Error>, Without<Writing>)>;
-
-type UnloadedRoots<'w, 's> =
-    Query<'w, 's, Entity, (With<Root>, Without<Ready>, Without<Loading>, Without<Error>)>;
-
-type Seeds<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static ChildOf),
-    (
-        With<Fresh>,
-        With<Load>,
-        Without<RestoreRequest>,
-        Without<Restored>,
-    ),
->;

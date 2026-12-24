@@ -105,10 +105,8 @@ fn directories(
     }
 }
 
-type RecentPageChanges<'w, 's> = Query<'w, 's, (), Or<(Added<Url>, Changed<LastVisitedAt>)>>;
-
 fn recent(
-    changed: RecentPageChanges,
+    changed: Query<(), Or<(Added<Url>, Changed<LastVisitedAt>)>>,
     urls: Query<(&PageMetadata, &VisitCount, &LastVisitedAt), With<Url>>,
     manifests: Query<Ref<FeatureManifest>>,
     state: Single<(&mut CommandBarWorkSnapshot, &mut RecentFilesState)>,

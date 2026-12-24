@@ -163,7 +163,20 @@ pub struct PendingCommandBarReveal {
 #[derive(SystemParam)]
 pub(super) struct CommandBarReveal<'w, 's> {
     clock: Option<Res<'w, Clock>>,
-    bars: RevealBars<'w, 's>,
+    bars: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static mut Visibility,
+            &'static mut PendingCommandBarReveal,
+            Option<&'static CommandBarRenderedOpen>,
+            Option<&'static CommandBarNativeSize>,
+            Has<WebviewWindowed>,
+            Has<WebviewNativeOverlay>,
+        ),
+        With<CommandBar>,
+    >,
 }
 
 impl CommandBarReveal<'_, '_> {
@@ -243,47 +256,6 @@ struct CommandBarPanelClose {
     layout: Entity,
 }
 
-type PrewarmBars<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut Node,
-        &'static mut Visibility,
-        Has<KeyboardOwner>,
-        Has<PendingCommandBarReveal>,
-        Has<WebviewNativeOverlay>,
-    ),
-    With<CommandBar>,
->;
-
-type RevealBars<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut Visibility,
-        &'static mut PendingCommandBarReveal,
-        Option<&'static CommandBarRenderedOpen>,
-        Option<&'static CommandBarNativeSize>,
-        Has<WebviewWindowed>,
-        Has<WebviewNativeOverlay>,
-    ),
-    With<CommandBar>,
->;
-
-pub(super) type CloseBars<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut Node,
-        &'static mut Visibility,
-        Has<WebviewNativeOverlay>,
-    ),
-    With<CommandBar>,
->;
-
 fn schedule_reveal_tick(
     pending: Query<(
         Entity,
@@ -311,7 +283,20 @@ fn schedule_reveal_tick(
     }
 }
 
-fn prewarm(mut commands: Commands, mut modal_q: PrewarmBars) {
+fn prewarm(
+    mut commands: Commands,
+    mut modal_q: Query<
+        (
+            Entity,
+            &mut Node,
+            &mut Visibility,
+            Has<KeyboardOwner>,
+            Has<PendingCommandBarReveal>,
+            Has<WebviewNativeOverlay>,
+        ),
+        With<CommandBar>,
+    >,
+) {
     let Ok((
         modal_e,
         mut modal_node,
@@ -426,7 +411,15 @@ fn close_panel(trigger: On<CommandBarPanelClose>, mut commands: Commands) {
 }
 
 fn dismiss_requested(
-    mut bars: CloseBars,
+    mut bars: Query<
+        (
+            Entity,
+            &mut Node,
+            &mut Visibility,
+            Has<WebviewNativeOverlay>,
+        ),
+        With<CommandBar>,
+    >,
     panel_q: Query<Entity, (With<RendersLauncherPanel>, With<CommandBarPanelActive>)>,
     mut commands: Commands,
 ) {

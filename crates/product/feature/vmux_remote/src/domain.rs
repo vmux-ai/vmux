@@ -62,19 +62,18 @@ fn define(
     ));
 }
 
-type Decisions<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static Decision<Value>>,
-        Option<&'static EvaluationFailure>,
-        Option<&'static Decision<bool>>,
-    ),
-    With<Live>,
->;
-
-fn publish(values: Decisions, mut commands: Commands) {
+fn publish(
+    values: Query<
+        (
+            Entity,
+            Option<&Decision<Value>>,
+            Option<&EvaluationFailure>,
+            Option<&Decision<bool>>,
+        ),
+        With<Live>,
+    >,
+    mut commands: Commands,
+) {
     for (entity, value, failure, existing) in &values {
         if failure.is_some() {
             commands.entity(entity).remove::<Decision<bool>>();

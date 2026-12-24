@@ -71,28 +71,24 @@ impl Accepted<'_, '_> {
     }
 }
 
-type PendingStage<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static StageOperation,
-        &'static OperationState,
-        &'static Uuid,
-        &'static EntityTarget<vmux_ecs::profile::ActiveProfile>,
-        &'static ProfileId,
-        &'static vmux_ecs::Order,
-        Option<&'static OperationTarget>,
-        Option<&'static SessionId>,
-        Option<&'static EntityTarget<crate::provider::Source>>,
-        Option<&'static ProviderKind>,
-        Option<&'static ProviderSessionId>,
-    ),
-    Without<Dispatched>,
->;
-
 fn stage(
-    operations: PendingStage,
+    operations: Query<
+        (
+            Entity,
+            &StageOperation,
+            &OperationState,
+            &Uuid,
+            &EntityTarget<vmux_ecs::profile::ActiveProfile>,
+            &ProfileId,
+            &vmux_ecs::Order,
+            Option<&OperationTarget>,
+            Option<&SessionId>,
+            Option<&EntityTarget<crate::provider::Source>>,
+            Option<&ProviderKind>,
+            Option<&ProviderSessionId>,
+        ),
+        Without<Dispatched>,
+    >,
     accepted: Accepted,
     mut local: MessageWriter<crate::mutation::Request>,
     mut providers: MessageWriter<ProviderStageChangeRequest>,
@@ -173,27 +169,23 @@ fn stage(
     }
 }
 
-type PendingArchive<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ArchiveOperation,
-        &'static Uuid,
-        &'static EntityTarget<vmux_ecs::profile::ActiveProfile>,
-        &'static ProfileId,
-        &'static vmux_ecs::Order,
-        Option<&'static OperationTarget>,
-        Option<&'static SessionId>,
-        Option<&'static EntityTarget<crate::provider::Source>>,
-        Option<&'static ProviderKind>,
-        Option<&'static ProviderSessionId>,
-    ),
-    Without<Dispatched>,
->;
-
 fn archive(
-    operations: PendingArchive,
+    operations: Query<
+        (
+            Entity,
+            &ArchiveOperation,
+            &Uuid,
+            &EntityTarget<vmux_ecs::profile::ActiveProfile>,
+            &ProfileId,
+            &vmux_ecs::Order,
+            Option<&OperationTarget>,
+            Option<&SessionId>,
+            Option<&EntityTarget<crate::provider::Source>>,
+            Option<&ProviderKind>,
+            Option<&ProviderSessionId>,
+        ),
+        Without<Dispatched>,
+    >,
     accepted: Accepted,
     mut local: MessageWriter<crate::mutation::Request>,
     mut providers: MessageWriter<ProviderArchiveRequest>,

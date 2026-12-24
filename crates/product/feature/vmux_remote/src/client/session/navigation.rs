@@ -161,21 +161,6 @@ fn admit_leave_screen(
     leaves.write(LeaveSession);
 }
 
-type SessionCatalogLookup<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static SessionId,
-        &'static Name,
-        &'static Cwd,
-        &'static CreatedAt,
-        &'static RemoteSessionDetails,
-    ),
-    With<RemoteSessionItem>,
->;
-
 fn open(
     mut requests: MessageReader<OpenSession>,
     mut roots: Query<
@@ -188,7 +173,18 @@ fn open(
         With<MobileRoot>,
     >,
     sources: Query<(Entity, &ActiveConnectionHandle), With<ConnectionSource>>,
-    catalog: SessionCatalogLookup,
+    catalog: Query<
+        (
+            Entity,
+            &ChildOf,
+            &SessionId,
+            &Name,
+            &Cwd,
+            &CreatedAt,
+            &RemoteSessionDetails,
+        ),
+        With<RemoteSessionItem>,
+    >,
     mut chats: Query<(Entity, &mut Conversation, &mut Log, &mut LiveTurn), With<ChatRuntime>>,
     mut opened: MessageWriter<SessionOpened>,
     mut commands: Commands,

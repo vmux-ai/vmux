@@ -165,11 +165,8 @@ fn stored(
     }
 }
 
-type OpenedPeers<'w, 's> =
-    Query<'w, 's, (Entity, &'static Step, &'static DeviceKey), (With<Peer>, With<TransportReady>)>;
-
 fn open(
-    peers: OpenedPeers,
+    peers: Query<(Entity, &Step, &DeviceKey), (With<Peer>, With<TransportReady>)>,
     mut requests: MessageWriter<SendRequest>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,

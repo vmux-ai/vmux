@@ -244,74 +244,19 @@ fn start(
     }
 }
 
-type CompletedReads<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ReadJob,
-        Option<&'static ReadOutcome>,
-        Option<&'static BlockingTaskFailed<ReadOutcome>>,
-    ),
-    (
-        With<Executing>,
-        Or<(With<ReadOutcome>, With<BlockingTaskFailed<ReadOutcome>>)>,
-    ),
->;
-
-type CompletedWrites<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static WriteJob,
-        Option<&'static WriteOutcome>,
-        Option<&'static BlockingTaskFailed<WriteOutcome>>,
-    ),
-    (
-        With<Executing>,
-        Or<(With<WriteOutcome>, With<BlockingTaskFailed<WriteOutcome>>)>,
-    ),
->;
-
-type CompletedCleanups<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CleanupJob,
-        Option<&'static CleanupOutcome>,
-        Option<&'static BlockingTaskFailed<CleanupOutcome>>,
-    ),
-    (
-        With<Executing>,
-        Or<(
-            With<CleanupOutcome>,
-            With<BlockingTaskFailed<CleanupOutcome>>,
-        )>,
-    ),
->;
-
-type CompletedMaterializations<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static MaterializeJob,
-        Option<&'static MaterializeOutcome>,
-        Option<&'static BlockingTaskFailed<MaterializeOutcome>>,
-    ),
-    (
-        With<Executing>,
-        Or<(
-            With<MaterializeOutcome>,
-            With<BlockingTaskFailed<MaterializeOutcome>>,
-        )>,
-    ),
->;
-
 fn finish_reads(
-    tasks: CompletedReads,
+    tasks: Query<
+        (
+            Entity,
+            &ReadJob,
+            Option<&ReadOutcome>,
+            Option<&BlockingTaskFailed<ReadOutcome>>,
+        ),
+        (
+            With<Executing>,
+            Or<(With<ReadOutcome>, With<BlockingTaskFailed<ReadOutcome>>)>,
+        ),
+    >,
     mut completed: MessageWriter<LoadCompleted>,
 ) -> Vec<(Entity, Result<(), String>)> {
     let mut outcomes = Vec::new();
@@ -335,7 +280,18 @@ fn finish_reads(
 }
 
 fn finish_writes(
-    tasks: CompletedWrites,
+    tasks: Query<
+        (
+            Entity,
+            &WriteJob,
+            Option<&WriteOutcome>,
+            Option<&BlockingTaskFailed<WriteOutcome>>,
+        ),
+        (
+            With<Executing>,
+            Or<(With<WriteOutcome>, With<BlockingTaskFailed<WriteOutcome>>)>,
+        ),
+    >,
     mut completed: MessageWriter<WriteCompleted>,
 ) -> Vec<(Entity, Result<(), String>)> {
     let mut outcomes = Vec::new();
@@ -361,7 +317,21 @@ fn finish_writes(
 }
 
 fn finish_cleanups(
-    tasks: CompletedCleanups,
+    tasks: Query<
+        (
+            Entity,
+            &CleanupJob,
+            Option<&CleanupOutcome>,
+            Option<&BlockingTaskFailed<CleanupOutcome>>,
+        ),
+        (
+            With<Executing>,
+            Or<(
+                With<CleanupOutcome>,
+                With<BlockingTaskFailed<CleanupOutcome>>,
+            )>,
+        ),
+    >,
     mut completed: MessageWriter<CleanupCompleted>,
 ) -> Vec<(Entity, Result<(), String>)> {
     let mut outcomes = Vec::new();
@@ -387,7 +357,21 @@ fn finish_cleanups(
 }
 
 fn finish_materializations(
-    tasks: CompletedMaterializations,
+    tasks: Query<
+        (
+            Entity,
+            &MaterializeJob,
+            Option<&MaterializeOutcome>,
+            Option<&BlockingTaskFailed<MaterializeOutcome>>,
+        ),
+        (
+            With<Executing>,
+            Or<(
+                With<MaterializeOutcome>,
+                With<BlockingTaskFailed<MaterializeOutcome>>,
+            )>,
+        ),
+    >,
     mut completed: MessageWriter<MaterializeCompleted>,
 ) -> Vec<(Entity, Result<(), String>)> {
     let mut outcomes = Vec::new();

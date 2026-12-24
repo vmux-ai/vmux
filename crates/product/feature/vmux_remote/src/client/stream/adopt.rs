@@ -40,17 +40,6 @@ struct AdoptedStreamEvent {
     event: RemoteEvent,
 }
 
-type ReadRootQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static SessionGeneration,
-        Option<&'static SelectedSession>,
-        &'static mut StreamConnected,
-    ),
-    With<MobileRoot>,
->;
-
 fn reset(
     ops: Query<(Entity, &StreamResetOp), With<ResetConnectionReceipt>>,
     streams: Query<&StreamSession>,
@@ -148,7 +137,14 @@ fn open(
 fn read(
     mut ops: Query<(Entity, &StreamReadOp, &mut ReadStreamEventReceipt)>,
     mut streams: Query<(&StreamSession, &StreamSource, &mut ActiveStreamHandle)>,
-    mut roots: ReadRootQuery,
+    mut roots: Query<
+        (
+            &SessionGeneration,
+            Option<&SelectedSession>,
+            &mut StreamConnected,
+        ),
+        With<MobileRoot>,
+    >,
     sources: Query<&SourceEpoch, With<ConnectionSource>>,
     clock: Res<Clock>,
     mut events: MessageWriter<AdoptedStreamEvent>,

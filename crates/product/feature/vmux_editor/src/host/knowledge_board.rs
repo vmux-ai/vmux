@@ -258,20 +258,16 @@ fn move_card(
     }
 }
 
-type ReadyBoardDirectories<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static FileView,
-        Ref<'static, FileDir>,
-        Option<&'static mut DirectoryBoardMode>,
-    ),
-    With<PageReady>,
->;
-
 fn publish_board(
-    mut directories: ReadyBoardDirectories,
+    mut directories: Query<
+        (
+            Entity,
+            &FileView,
+            Ref<'static, FileDir>,
+            Option<&mut DirectoryBoardMode>,
+        ),
+        With<PageReady>,
+    >,
     browsers: crate::host::delivery::Surface,
     mut commands: Commands,
 ) {

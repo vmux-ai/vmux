@@ -56,25 +56,14 @@ pub(super) struct PendingUnpack {
 #[derive(Component)]
 pub(super) struct UnpackOutcome(pub(super) Result<InstallOutput, String>);
 
-type PendingDownloadQuery<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static PendingDownload, &'static OperationState),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<DownloadOutcome>>,
-    ),
->;
-
-type PendingUnpackQuery<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static PendingUnpack, &'static OperationState),
-    (With<Operation>, Without<BlockingTaskRunning<UnpackOutcome>>),
->;
-
 fn submit_download(
-    pending: PendingDownloadQuery,
+    pending: Query<
+        (Entity, &PendingDownload, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<DownloadOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -108,7 +97,14 @@ fn submit_download(
     }
 }
 
-fn submit_unpack(pending: PendingUnpackQuery, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit_unpack(
+    pending: Query<
+        (Entity, &PendingUnpack, &OperationState),
+        (With<Operation>, Without<BlockingTaskRunning<UnpackOutcome>>),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, job, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(entity).try_remove::<PendingUnpack>();

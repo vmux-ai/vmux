@@ -107,17 +107,16 @@ struct CommandBarMediaChooseBinding;
 #[crate::command]
 struct CommandBarMediaDismissBinding;
 
-type NewMediaPages<'w, 's> = Query<
-    'w,
-    's,
-    Entity,
-    (
-        Or<(With<RendersLauncherPanel>, With<HostsLauncher>)>,
-        Without<PaletteMedia>,
-    ),
->;
-
-fn attach(pages: NewMediaPages, mut commands: Commands) {
+fn attach(
+    pages: Query<
+        Entity,
+        (
+            Or<(With<RendersLauncherPanel>, With<HostsLauncher>)>,
+            Without<PaletteMedia>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for page in &pages {
         commands.entity(page).insert(PaletteMedia::default());
     }

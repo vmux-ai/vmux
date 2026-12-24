@@ -33,45 +33,41 @@ impl Plugin for FinalizePlugin {
         )
         .add_systems(
             PostUpdate,
-            (drain, closed, wake)
+            (drain, closed, ApplyDeferred, wake)
                 .chain()
                 .after(vmux_job::JobSet::Cleanup),
         );
     }
 }
 
-type ReceiptRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Receipt,
-        &'static TemporaryDirectory,
-        &'static OperationState,
-    ),
-    (
-        With<Files>,
-        Without<Writing>,
-        Without<Activating>,
-        Without<Linking>,
-        Without<Outcome>,
-    ),
->;
-
-type ExecutableProbes<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ExecutableFor,
-        Option<&'static MakeExecutableOutcome>,
-        Option<&'static BlockingTaskFailed<MakeExecutableOutcome>>,
-    ),
->;
-
 fn receipt(
-    requests: ReceiptRequests<'_, '_>,
-    probes: ExecutableProbes<'_, '_>,
+    requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Receipt,
+            &'static TemporaryDirectory,
+            &'static OperationState,
+        ),
+        (
+            With<Files>,
+            Without<Writing>,
+            Without<Activating>,
+            Without<Linking>,
+            Without<Outcome>,
+        ),
+    >,
+    probes: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static ExecutableFor,
+            Option<&'static MakeExecutableOutcome>,
+            Option<&'static BlockingTaskFailed<MakeExecutableOutcome>>,
+        ),
+    >,
     mut commands: Commands,
 ) {
     for (entity, receipt, staging, state) in &requests {
@@ -116,28 +112,29 @@ fn receipt(
     }
 }
 
-type ReceiptedRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Request,
-        &'static Source,
-        &'static TemporaryDirectory,
-        Option<&'static WriteReceiptOutcome>,
-        Option<&'static BlockingTaskFailed<WriteReceiptOutcome>>,
-        &'static OperationState,
-    ),
-    (
-        With<Writing>,
-        Or<(
-            With<WriteReceiptOutcome>,
-            With<BlockingTaskFailed<WriteReceiptOutcome>>,
-        )>,
-    ),
->;
-
-fn receipted(requests: ReceiptedRequests<'_, '_>, mut commands: Commands) {
+fn receipted(
+    requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Request,
+            &'static Source,
+            &'static TemporaryDirectory,
+            Option<&'static WriteReceiptOutcome>,
+            Option<&'static BlockingTaskFailed<WriteReceiptOutcome>>,
+            &'static OperationState,
+        ),
+        (
+            With<Writing>,
+            Or<(
+                With<WriteReceiptOutcome>,
+                With<BlockingTaskFailed<WriteReceiptOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, request, source, staging, outcome, failed, state) in &requests {
         commands.entity(entity).remove::<(
             Writing,
@@ -235,20 +232,18 @@ fn activated(
     }
 }
 
-type LinkProbes<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static LinkFor,
-        Option<&'static LinkOutcome>,
-        Option<&'static BlockingTaskFailed<LinkOutcome>>,
-    ),
->;
-
 fn linked(
     requests: Query<(Entity, &Receipt, &OperationState), With<Linking>>,
-    links: LinkProbes<'_, '_>,
+    links: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static LinkFor,
+            Option<&'static LinkOutcome>,
+            Option<&'static BlockingTaskFailed<LinkOutcome>>,
+        ),
+    >,
     mut commands: Commands,
 ) {
     for (entity, receipt, state) in &requests {
@@ -333,22 +328,20 @@ fn retry(
     }
 }
 
-type DrainRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static OperationState,
-        Option<&'static Outcome>,
-        Option<&'static TemporaryDirectory>,
-        Option<&'static TemporaryTransfer>,
-        Has<ConfigurationPending>,
-    ),
-    (With<Request>, Without<Released>, Without<Activating>),
->;
-
 fn drain(
-    requests: DrainRequests<'_, '_>,
+    requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static OperationState,
+            Option<&'static Outcome>,
+            Option<&'static TemporaryDirectory>,
+            Option<&'static TemporaryTransfer>,
+            Has<ConfigurationPending>,
+        ),
+        (With<Request>, Without<Released>, Without<Activating>),
+    >,
     native: Query<&OperationTarget, With<vmux_job::JobCapture>>,
     probes: Query<(Entity, &ExecutableFor)>,
     links: Query<(Entity, &LinkFor)>,
@@ -419,20 +412,18 @@ fn drain(
     }
 }
 
-type ClosedCleanup<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CleanupFor,
-        Option<&'static CloseTemporaryOutcome>,
-        Option<&'static BlockingTaskFailed<CloseTemporaryOutcome>>,
-        Has<CleanupFailed>,
-    ),
->;
-
 fn closed(
-    cleanup: ClosedCleanup<'_, '_>,
+    cleanup: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static CleanupFor,
+            Option<&'static CloseTemporaryOutcome>,
+            Option<&'static BlockingTaskFailed<CloseTemporaryOutcome>>,
+            Has<CleanupFailed>,
+        ),
+    >,
     owners: Query<(Option<&Outcome>, Has<ConfigurationPending>), With<Request>>,
     mut commands: Commands,
 ) {
@@ -487,17 +478,10 @@ fn closed(
     }
 }
 
-type WakeProgress<'w, 's> =
-    Query<'w, 's, Entity, Or<(Changed<Progress>, Added<TemporaryDirectory>)>>;
-
-type WakeCleanup<'w, 's> = Query<'w, 's, Entity, Or<(Added<CleanupFor>, Changed<CleanupFailed>)>>;
-
-type WakeComplete<'w, 's> = Query<'w, 's, Entity, Or<(Added<Completed>, Added<Released>)>>;
-
 fn wake(
-    progress: WakeProgress<'_, '_>,
-    cleanup: WakeCleanup<'_, '_>,
-    complete: WakeComplete<'_, '_>,
+    progress: Query<'_, '_, Entity, Or<(Changed<Progress>, Added<TemporaryDirectory>)>>,
+    cleanup: Query<'_, '_, Entity, Or<(Added<CleanupFor>, Changed<CleanupFailed>)>>,
+    complete: Query<'_, '_, Entity, Or<(Added<Completed>, Added<Released>)>>,
     wake: Option<Res<vmux_ecs::JobWake>>,
 ) {
     if (!progress.is_empty() || !cleanup.is_empty() || !complete.is_empty())

@@ -57,9 +57,9 @@ pub(super) struct WrittenAt {
     pub(super) author: Option<Entity>,
 }
 
-pub(super) type WriteReceiptQuery<'w, 's> = Query<'w, 's, (&'static FileId, &'static WrittenAt)>;
-
-pub(super) struct WriteReceipts<'a, 'w, 's>(pub(super) &'a WriteReceiptQuery<'w, 's>);
+pub(super) struct WriteReceipts<'a, 'w, 's>(
+    pub(super) &'a Query<'w, 's, (&'static FileId, &'static WrittenAt)>,
+);
 
 impl WriteReceipts<'_, '_, '_> {
     pub(super) fn recent_for(&self, viewer: Entity, path: &Path) -> bool {

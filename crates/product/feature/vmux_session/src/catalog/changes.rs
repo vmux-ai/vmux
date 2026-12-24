@@ -9,51 +9,47 @@ use crate::{
     Stage, StageChangedAt, StageDefinition, StageId,
 };
 
-type ChangedSessions<'w, 's> = Query<
-    'w,
-    's,
-    (),
-    (
-        With<Session>,
-        Or<(
-            Changed<SessionId>,
-            Changed<Name>,
-            Changed<Description>,
-            Changed<Cwd>,
-            Changed<Stage>,
-            Changed<CreatedAt>,
-            Changed<LastActivatedAt>,
-            Changed<StageChangedAt>,
-            Changed<ArchivedAt>,
-            Changed<AgentId>,
-            Changed<vmux_ecs::team::Profile>,
-            Changed<RunState>,
-            Changed<AgentConversationTitle>,
-            Changed<ProviderKind>,
-            Changed<ProviderSessionId>,
-        )>,
-    ),
->;
-
-type ChangedStages<'w, 's> = Query<
-    'w,
-    's,
-    (),
-    (
-        With<StageDefinition>,
-        Or<(
-            Changed<StageId>,
-            Changed<Name>,
-            Changed<Order>,
-            Changed<Terminal>,
-        )>,
-    ),
->;
-
 #[derive(SystemParam)]
 pub(super) struct CatalogChanges<'w, 's> {
-    sessions: ChangedSessions<'w, 's>,
-    stages: ChangedStages<'w, 's>,
+    sessions: Query<
+        'w,
+        's,
+        (),
+        (
+            With<Session>,
+            Or<(
+                Changed<SessionId>,
+                Changed<Name>,
+                Changed<Description>,
+                Changed<Cwd>,
+                Changed<Stage>,
+                Changed<CreatedAt>,
+                Changed<LastActivatedAt>,
+                Changed<StageChangedAt>,
+                Changed<ArchivedAt>,
+                Changed<AgentId>,
+                Changed<vmux_ecs::team::Profile>,
+                Changed<RunState>,
+                Changed<AgentConversationTitle>,
+                Changed<ProviderKind>,
+                Changed<ProviderSessionId>,
+            )>,
+        ),
+    >,
+    stages: Query<
+        'w,
+        's,
+        (),
+        (
+            With<StageDefinition>,
+            Or<(
+                Changed<StageId>,
+                Changed<Name>,
+                Changed<Order>,
+                Changed<Terminal>,
+            )>,
+        ),
+    >,
     events: Query<
         'w,
         's,

@@ -9,7 +9,7 @@ use vmux_job::BlockingTaskFailed;
 use super::jobs::{Offer, OfferOutcome, Withdraw, WithdrawOutcome};
 use super::{
     Binding, Captured, Channel, Connected, Current, Delivery, LeaseApplySet, LeaseSubmitSet, Nonce,
-    OwnerChannel, Pending, ReadyChannels, RetryAt,
+    OwnerChannel, Pending, RetryAt,
 };
 
 pub(super) struct LeasePlugin;
@@ -21,22 +21,18 @@ impl bevy_app::Plugin for LeasePlugin {
     }
 }
 
-type ReplyResults<'w, 's, O> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static OwnerChannel,
-        &'static Captured,
-        Option<&'static mut O>,
-        Option<&'static BlockingTaskFailed<O>>,
-    ),
-    Or<(With<O>, With<BlockingTaskFailed<O>>)>,
->;
-
 fn offered(
-    mut results: ReplyResults<OfferOutcome>,
+    mut results: Query<
+        (
+            Entity,
+            &ChildOf,
+            &OwnerChannel,
+            &Captured,
+            Option<&mut OfferOutcome>,
+            Option<&BlockingTaskFailed<OfferOutcome>>,
+        ),
+        Or<(With<OfferOutcome>, With<BlockingTaskFailed<OfferOutcome>>)>,
+    >,
     mut channels: Query<(&Binding, &mut Delivery, &Pending, &Nonce), With<Channel>>,
     current: Current,
     wake: Option<Res<JobWake>>,
@@ -84,7 +80,20 @@ fn offered(
 }
 
 fn withdrawn(
-    mut results: ReplyResults<WithdrawOutcome>,
+    mut results: Query<
+        (
+            Entity,
+            &ChildOf,
+            &OwnerChannel,
+            &Captured,
+            Option<&mut WithdrawOutcome>,
+            Option<&BlockingTaskFailed<WithdrawOutcome>>,
+        ),
+        Or<(
+            With<WithdrawOutcome>,
+            With<BlockingTaskFailed<WithdrawOutcome>>,
+        )>,
+    >,
     mut channels: Query<(&Binding, &mut Delivery, &Pending, &Nonce), With<Channel>>,
     current: Current,
     wake: Option<Res<JobWake>>,
@@ -135,7 +144,21 @@ fn withdrawn(
     }
 }
 
-fn offer(mut channels: ReadyChannels, current: Current, mut commands: Commands) {
+fn offer(
+    mut channels: Query<
+        (
+            Entity,
+            &Binding,
+            &mut Delivery,
+            Option<&Connected>,
+            Option<&Nonce>,
+            Option<&mut RetryAt>,
+        ),
+        (With<Channel>, Without<Pending>),
+    >,
+    current: Current,
+    mut commands: Commands,
+) {
     for (entity, binding, mut delivery, connected, nonce, _) in &mut channels {
         if !current.valid(binding) {
             continue;
@@ -202,7 +225,21 @@ fn offer(mut channels: ReadyChannels, current: Current, mut commands: Commands) 
     }
 }
 
-fn withdraw(mut channels: ReadyChannels, current: Current, mut commands: Commands) {
+fn withdraw(
+    mut channels: Query<
+        (
+            Entity,
+            &Binding,
+            &mut Delivery,
+            Option<&Connected>,
+            Option<&Nonce>,
+            Option<&mut RetryAt>,
+        ),
+        (With<Channel>, Without<Pending>),
+    >,
+    current: Current,
+    mut commands: Commands,
+) {
     for (entity, binding, mut delivery, connected, nonce, _) in &mut channels {
         if !current.valid(binding) || current.source(binding).is_some() {
             continue;

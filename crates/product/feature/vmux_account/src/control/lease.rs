@@ -27,22 +27,8 @@ impl bevy_app::Plugin for LeasePlugin {
     }
 }
 
-type LeaseReplies<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static Context,
-        &'static Step,
-        &'static ProvenDevice,
-        &'static mut Reply,
-    ),
-    With<Peer>,
->;
-
 fn receive(
-    mut peers: LeaseReplies,
+    mut peers: Query<(Entity, &ChildOf, &Context, &Step, &ProvenDevice, &mut Reply), With<Peer>>,
     mut sources: Query<&mut Revision, With<ControlBroker>>,
     clock: Option<Res<vmux_ecs::time::Clock>>,
     mut polls: MessageWriter<PollRequest>,
@@ -148,15 +134,8 @@ fn receive(
     }
 }
 
-type ReadyPeers<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Context, &'static Step, &'static NextAt),
-    (With<Peer>, With<PollReady>),
->;
-
 fn refresh(
-    peers: ReadyPeers,
+    peers: Query<(Entity, &Context, &Step, &NextAt), (With<Peer>, With<PollReady>)>,
     clock: Option<Res<vmux_ecs::time::Clock>>,
     mut requests: MessageWriter<SendRequest>,
     mut polls: MessageWriter<PollRequest>,

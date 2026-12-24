@@ -221,28 +221,16 @@ impl PaletteDrafts<'_, '_> {
     }
 }
 
-type NewPalettePages<'w, 's> = Query<
-    'w,
-    's,
-    Entity,
-    (
-        Or<(With<RendersLauncherPanel>, With<HostsLauncher>)>,
-        Without<PaletteSnapshot>,
-    ),
->;
-
-type DetachedPalettePages<'w, 's> = Query<
-    'w,
-    's,
-    Entity,
-    (
-        With<PaletteSnapshot>,
-        Without<RendersLauncherPanel>,
-        Without<HostsLauncher>,
-    ),
->;
-
-fn attach(pages: NewPalettePages, mut commands: Commands) {
+fn attach(
+    pages: Query<
+        Entity,
+        (
+            Or<(With<RendersLauncherPanel>, With<HostsLauncher>)>,
+            Without<PaletteSnapshot>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for page in &pages {
         commands.entity(page).insert(PaletteSnapshot::default());
     }
@@ -272,7 +260,17 @@ fn attach_panel(
     commands.entity(entity).insert(PaletteSnapshot::default());
 }
 
-fn detach(pages: DetachedPalettePages, mut commands: Commands) {
+fn detach(
+    pages: Query<
+        Entity,
+        (
+            With<PaletteSnapshot>,
+            Without<RendersLauncherPanel>,
+            Without<HostsLauncher>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for page in &pages {
         let mut page = commands.entity(page);
         page.remove::<(
