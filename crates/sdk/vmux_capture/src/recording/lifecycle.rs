@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use bevy_app::{App, AppExit, Last, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
+use bevy_window::Window;
 use vmux_ecs::time::{Deadline, DeadlinePlugin, DeadlineReached, TimeWake};
 use vmux_ecs::{EntityTarget, JobWake};
 
