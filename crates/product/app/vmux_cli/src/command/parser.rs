@@ -155,6 +155,8 @@ impl<'a> CommandBuilder<'a> {
         }
         if manifest.subcommand_required {
             command = command.subcommand_required(true);
+        } else if !manifest.commands.is_empty() {
+            command = command.subcommand_negates_reqs(true);
         }
         command
     }
@@ -166,6 +168,7 @@ impl<'a> CommandBuilder<'a> {
         missing: &mut Vec<&'a CliArgumentManifest>,
     ) -> &'a CliCommandManifest {
         let command = self.manifest;
+        let has_subcommand = matches.subcommand().is_some();
         for manifest in &command.arguments {
             if manifest.flag {
                 if matches.get_flag(&manifest.id) {
@@ -184,7 +187,7 @@ impl<'a> CommandBuilder<'a> {
             };
             if let Some(values) = values {
                 arguments.insert(manifest.id.clone(), values);
-            } else if manifest.required && manifest.default.is_none() {
+            } else if !has_subcommand && manifest.required && manifest.default.is_none() {
                 missing.push(manifest);
             }
         }

@@ -92,10 +92,26 @@
                 (id: "no-build", long: "no-build", flag: true, help: "Fail if no completed artifact exists instead of building"),
                 (id: "forward", index: 2, trailing: true)
             ]),
-        (id: "dx.new", name: "new", about: "Create a new Vmux Framework project", arguments: [
+        (id: "dx.new", name: "new", about: "Create a new Vmux app, workspace crate, or ECS plugin", arguments: [
             (id: "name", index: 1, required: true, value_name: "NAME", help: "Project and crate name"),
             (id: "template", long: "template", short: 't', default: "desktop", values: ["desktop", "web", "tui", "mobile", "service", "react-vite"], help: "Application template"),
             (id: "path", long: "path", value_name: "DIR", help: "Parent directory for the new project (defaults to current directory)"),
+            (id: "json", long: "json", flag: true, global: true, help: "Emit machine-readable JSON output"),
+        ], commands: [
+            (id: "dx.new.app", name: "app", about: "Scaffold a standalone MIT/Apache-2.0 Vmux SDK application", arguments: [
+                (id: "name", index: 1, required: true, value_name: "NAME", help: "Application name (snake_case or kebab-case)"),
+                (id: "dir", long: "dir", value_name: "PATH", help: "Parent directory for the new app (defaults to current directory)"),
+            ]),
+            (id: "dx.new.crate", name: "crate", about: "Scaffold a 2-word workspace crate under crates/sdk/ or crates/product/feature/", arguments: [
+                (id: "name", index: 1, required: true, value_name: "NAME", help: "Two-word workspace crate name (vmux_<noun>)"),
+                (id: "sdk", long: "sdk", flag: true, help: "Scaffold an MIT/Apache-2.0 SDK crate under crates/sdk/<name>/"),
+                (id: "feature", long: "feature", flag: true, help: "Scaffold a GPL-3.0-or-later feature crate under crates/product/feature/<name>/"),
+                (id: "dir", long: "dir", value_name: "PATH", help: "Workspace root directory (defaults to current directory)"),
+            ]),
+            (id: "dx.new.plugin", name: "plugin", about: "Scaffold a Pure Data ECS plugin module (<name>.rs + <name>/tests.rs)", arguments: [
+                (id: "name", index: 1, required: true, value_name: "NAME", help: "Plugin module name (snake_case)"),
+                (id: "dir", long: "dir", value_name: "PATH", help: "Target crate directory or src/ directory (defaults to current directory)"),
+            ]),
         ]),
         (id: "dx.init", name: "init", about: "Initialize vmux.toml in an existing project or JS/TS frontend repository", arguments: [
             (id: "js", long: "js", flag: true, help: "Detect JS/TS package manager and scripts to generate [targets.frontend] and wire @vmux/sdk"),
