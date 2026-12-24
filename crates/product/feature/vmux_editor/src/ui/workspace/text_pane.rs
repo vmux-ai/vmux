@@ -81,7 +81,11 @@ pub(super) fn WorkspaceTextPane(
                     return;
                 }
                 if !editor_dragging()
-                    && PointerDrag::started(origin, (at.x as i32, at.y as i32))
+                    && (PointerDrag {
+                        origin,
+                        current: (at.x as i32, at.y as i32),
+                    })
+                    .started()
                 {
                     editor_dragging.set(true);
                 }
@@ -267,7 +271,7 @@ pub(super) fn WorkspaceTextPane(
                         onmounted: move |event: Event<MountedData>| {
                             ws.vp.dom.field_mounted(event.data());
                             if (ws.doc.file_view_mode)() != FileViewMode::Note || !(ws.doc.is_markdown)() {
-                                EditorFocus::file();
+                                EditorFocus::FILE.request();
                             }
                         },
                         class: "absolute z-10 min-w-[2ch] resize-none overflow-hidden whitespace-pre border-0 bg-transparent p-0 outline-none {field_caret}",
@@ -278,13 +282,13 @@ pub(super) fn WorkspaceTextPane(
                         oncompositionstart: move |_| ws.ime.start(),
                         oncompositionend: move |event: Event<CompositionData>| {
                             ws.ime.commit();
-                            EditorInput::commit(ws.typed, event.data().data(), document_revision);
+                            EditorInput(document_revision).commit(ws.typed, event.data().data());
                         },
                         oninput: move |event: Event<FormData>| {
                             if ws.ime.active() {
                                 return;
                             }
-                            EditorInput::commit(ws.typed, event.value(), document_revision);
+                            EditorInput(document_revision).commit(ws.typed, event.value());
                         },
                         onkeydown: move |e: Event<KeyboardData>| {
                             e.stop_propagation();
@@ -294,7 +298,7 @@ pub(super) fn WorkspaceTextPane(
                             if ws.keys.offer(&e) {
                                 return;
                             }
-                            let _ = EditorInput::forward_key(&e, (ws.cn.ed_mode)(), document_revision);
+                            let _ = EditorInput(document_revision).forward_key(&e, (ws.cn.ed_mode)());
                         },
                     }
                     {
@@ -323,7 +327,7 @@ pub(super) fn WorkspaceTextPane(
                                                 for line in b.lines.iter() {
                                                     div { key: "{line.line_no}",
                                                         for (si, s) in line.spans.iter().enumerate() {
-                                                            span { key: "{si}", style: "{StyledSpanStyle::of(s)}", "{s.text}" }
+                                                            span { key: "{si}", style: "{StyledSpanStyle(s).css()}", "{s.text}" }
                                                         }
                                                     }
                                                 }

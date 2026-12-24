@@ -3,10 +3,7 @@ use vmux_ecs::UiIpcEventPlugin;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::event::{
-    CompletionItem, FilePanelContent, FilePanelFocus, FilePanelFocusTarget, FilePanelPick,
-    FilePanelState, RefItem,
-};
+use vmux_ecs::event::{CompletionItem, FilePanelContent, FilePanelPick, FilePanelState, RefItem};
 
 use crate::lsp::manager::LspOrigin;
 
@@ -90,91 +87,6 @@ pub(super) struct FilePanel {
     source: FilePanelSource,
     completion: Option<CompletionSource>,
     state: FilePanelState,
-}
-
-#[derive(bevy_ecs::system::SystemParam)]
-struct PanelWriter<'w, 's> {
-    commands: Commands<'w, 's>,
-}
-
-impl PanelWriter<'_, '_> {
-    fn focus(panel: &mut FilePanel, target: FilePanelFocusTarget) {
-        panel.state.focus = FilePanelFocus {
-            revision: panel.state.focus.revision.wrapping_add(1).max(1),
-            target,
-        };
-    }
-
-    fn show_references(&mut self, entity: Entity, panel: &mut FilePanel, items: Vec<RefItem>) {
-        let returning_focus =
-            matches!(&panel.source, FilePanelSource::References) && panel.state.content.is_some();
-        panel.source = FilePanelSource::References;
-        panel.completion = None;
-        panel.state.content = (!items.is_empty()).then_some(FilePanelContent::References { items });
-        panel.state.selected = 0;
-        if panel.state.content.is_some() {
-            Self::focus(panel, FilePanelFocusTarget::References);
-        } else if returning_focus {
-            Self::focus(panel, FilePanelFocusTarget::Editor);
-        }
-        self.commands
-            .trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
-    }
-
-    fn show_completion(
-        &mut self,
-        entity: Entity,
-        panel: &mut FilePanel,
-        items: Vec<CompletionItem>,
-        replace_from_col: u32,
-        line: u32,
-        edit: &EditReadOnlyItem<'_, '_>,
-    ) {
-        let returning_focus =
-            matches!(&panel.source, FilePanelSource::References) && panel.state.content.is_some();
-        panel.source = FilePanelSource::Completion;
-        panel.completion = Some(CompletionSource {
-            items,
-            replace_from_col,
-            line,
-        });
-        panel.state.selected = 0;
-        Self::refresh_state(panel, edit);
-        if returning_focus {
-            Self::focus(panel, FilePanelFocusTarget::Editor);
-        }
-        self.commands
-            .trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
-    }
-
-    fn refresh_state(panel: &mut FilePanel, edit: &EditReadOnlyItem<'_, '_>) -> bool {
-        let FilePanelSource::Completion = &panel.source else {
-            return false;
-        };
-        let Some(source) = panel.completion.as_ref() else {
-            return false;
-        };
-        let content = source.content(edit);
-        let last_index = match content.as_ref() {
-            Some(FilePanelContent::References { items }) => items.len().saturating_sub(1) as u32,
-            Some(FilePanelContent::Completion { items, .. }) => {
-                items.len().saturating_sub(1) as u32
-            }
-            None => 0,
-        };
-        let selected = panel.state.selected.min(last_index);
-        if panel.state.content == content && panel.state.selected == selected {
-            return false;
-        }
-        panel.state.content = content;
-        panel.state.selected = selected;
-        true
-    }
-
-    fn emit(&mut self, entity: Entity, panel: &FilePanel) {
-        self.commands
-            .trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
-    }
 }
 
 #[derive(EntityEvent)]

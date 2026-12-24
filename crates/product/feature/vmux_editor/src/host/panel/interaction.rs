@@ -3,11 +3,11 @@ use vmux_ecs::UiEvent;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::event::{FilePanelContent, FilePanelFocusTarget, FilePanelPick};
+use vmux_ecs::event::{FilePanelContent, FilePanelFocus, FilePanelFocusTarget, FilePanelPick};
 
 use super::{
     FilePanel, FilePanelChooseRequest, FilePanelDismissRequest, FilePanelNextRequest,
-    FilePanelPreviousRequest, FilePanelSource, PanelWriter,
+    FilePanelPreviousRequest, FilePanelSource,
 };
 use crate::host::editor::Edit;
 use crate::lsp::manager::LspLine;
@@ -144,7 +144,10 @@ fn choose_item(
     panel.state.content = None;
     panel.state.selected = 0;
     if focused_references {
-        PanelWriter::focus(&mut panel, FilePanelFocusTarget::Editor);
+        panel.state.focus = FilePanelFocus {
+            revision: panel.state.focus.revision.wrapping_add(1).max(1),
+            target: FilePanelFocusTarget::Editor,
+        };
     }
     match choice {
         Ok(item) => {
@@ -190,7 +193,10 @@ fn dismiss(
     panel.state.content = None;
     panel.state.selected = 0;
     if focused_references {
-        PanelWriter::focus(&mut panel, FilePanelFocusTarget::Editor);
+        panel.state.focus = FilePanelFocus {
+            revision: panel.state.focus.revision.wrapping_add(1).max(1),
+            target: FilePanelFocusTarget::Editor,
+        };
     }
     commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
 }

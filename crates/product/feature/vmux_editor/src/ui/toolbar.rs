@@ -85,7 +85,7 @@ pub(super) fn FindBar(
                                 forward,
                             });
                             if vim {
-                                EditorFocus::file();
+                                EditorFocus::FILE.request();
                             }
                         }
                         Key::Escape => {
@@ -95,7 +95,7 @@ pub(super) fn FindBar(
                                 done: true,
                                 ..Default::default()
                             });
-                            EditorFocus::file();
+                            EditorFocus::FILE.request();
                         }
                         _ => {}
                     }
@@ -174,7 +174,7 @@ pub(super) fn FindBar(
                         done: true,
                         ..Default::default()
                     });
-                    EditorFocus::file();
+                    EditorFocus::FILE.request();
                 },
                 "✕"
             }

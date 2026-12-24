@@ -3,23 +3,19 @@ use serde::{Deserialize, Serialize};
 use vmux_feature::settings::SettingsSection;
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Resource)]
+#[serde(default)]
 pub struct LayoutSettings {
-    #[serde(default = "RadiusDefault::value")]
     pub radius: f32,
-    #[serde(default)]
     pub window: WindowSettings,
-    #[serde(default)]
     pub pane: PaneSettings,
-    #[serde(default)]
     pub side_sheet: SideSheetSettings,
-    #[serde(default)]
     pub focus_ring: FocusRingSettings,
 }
 
 impl Default for LayoutSettings {
     fn default() -> Self {
         Self {
-            radius: RadiusDefault::value(),
+            radius: 8.0,
             window: WindowSettings::default(),
             pane: PaneSettings::default(),
             side_sheet: SideSheetSettings::default(),
@@ -30,15 +26,6 @@ impl Default for LayoutSettings {
 
 impl SettingsSection for LayoutSettings {
     const KEY: Option<&'static str> = Some("layout");
-}
-
-#[derive(Clone, Copy)]
-struct RadiusDefault;
-
-impl RadiusDefault {
-    fn value() -> f32 {
-        8.0
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]

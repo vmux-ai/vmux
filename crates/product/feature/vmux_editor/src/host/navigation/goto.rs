@@ -4,9 +4,9 @@ use vmux_ecs::UiEvent;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::PageMetadata;
-use vmux_ecs::event::{FileErrorEvent, FileOpenEvent, KnowledgeLinkOpen};
+use vmux_ecs::event::{FileErrorEvent, FileOpenEvent, KnowledgeLinkOpen, RecordVisitRequest};
 
-use super::{FileVisitRecorder, GotoActions, Navigated, PendingGoto, Resume};
+use super::{FileVisit, GotoActions, Navigated, PendingGoto, Resume};
 use crate::edit::Selection;
 use crate::host::editor::{Edit, FileDocumentRevision, FileNavigateRequest, FileView};
 use crate::host::file_lifecycle::{FileBuffer, FileDir};
@@ -32,12 +32,14 @@ impl Plugin for GotoPlugin {
 
 fn file_open(
     trigger: On<UiEvent<FileOpenEvent>>,
-    mut visits: FileVisitRecorder,
+    mut visits: MessageWriter<RecordVisitRequest>,
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;
     let path = PathBuf::from(&trigger.event().payload.path);
-    visits.record(&path);
+    if let Some(visit) = FileVisit(&path).request() {
+        visits.write(visit);
+    }
     commands.trigger(FileNavigateRequest::new(entity, path, 0));
 }
 
@@ -164,7 +166,7 @@ fn resume(
 fn knowledge_link_open(
     trigger: On<UiEvent<KnowledgeLinkOpen>>,
     mut goto: MessageWriter<crate::lsp::manager::LspGoto>,
-    mut visits: FileVisitRecorder,
+    mut visits: MessageWriter<RecordVisitRequest>,
     browsers: crate::host::delivery::Surface,
     mut commands: Commands,
 ) {
@@ -236,7 +238,9 @@ fn knowledge_link_open(
     if let Some(line) = request.line {
         commands.entity(entity).insert(NoteRevealLine(line));
     }
-    visits.record(&path);
+    if let Some(visit) = FileVisit(&path).request() {
+        visits.write(visit);
+    }
     goto.write(crate::lsp::manager::LspGoto {
         entity,
         path,

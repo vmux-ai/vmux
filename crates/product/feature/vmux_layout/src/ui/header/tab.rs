@@ -59,7 +59,7 @@ pub(super) fn Tab(
         "bg-transparent hover:bg-foreground/[0.06] hover:text-foreground"
     };
 
-    let trunc = StackTitle::truncate_class(&display_title);
+    let trunc = StackTitle(&display_title).truncate_class();
     let (surface_style, surface_class, title_class, close_class) = if is_active {
         (
             "--tab-bg:var(--shell-surface);background-color:var(--shell-surface);border-bottom-width:0;"

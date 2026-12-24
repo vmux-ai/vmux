@@ -1,5 +1,6 @@
 use crate::event::{ActiveSession, LayoutOverlayEvent};
 use dioxus::prelude::*;
+use vmux_api::bookmark::BookmarkTextInputRequest;
 use vmux_ecs::event::space::{
     SpaceAttachRequest, SpaceDeleteRequest, SpaceFormCloseRequest, SpaceFormInputRequest,
     SpaceFormOpenRequest, SpaceFormRegenerateRequest, SpaceFormState, SpaceOfflineModeRequest,
@@ -17,7 +18,7 @@ use vmux_ui::icon::{LineIcon, LineIconView};
 
 use crate::ui::LayoutDropdown;
 use crate::ui::active_session::ActiveSessionPanel;
-use crate::ui::bookmark::{BookmarkInput, LayoutContextMenu};
+use crate::ui::bookmark::LayoutContextMenu;
 use crate::ui::state::LayoutUi;
 
 #[component]
@@ -278,7 +279,7 @@ fn SpaceRenameInput(form: SpaceFormState) -> Element {
         move |()| {
             if !finished() {
                 finished.set(true);
-                BookmarkInput::set_active(false);
+                let _ = send(&BookmarkTextInputRequest { active: false });
                 let _ = send(&SpaceFormCloseRequest);
             }
         },
@@ -291,7 +292,7 @@ fn SpaceRenameInput(form: SpaceFormState) -> Element {
         });
     });
     use_drop(move || {
-        BookmarkInput::set_active(false);
+        let _ = send(&BookmarkTextInputRequest { active: false });
         let _ = send(&LayoutOverlayEvent {
             id: "space-name-input".to_string(),
             active: false,
@@ -309,7 +310,9 @@ fn SpaceRenameInput(form: SpaceFormState) -> Element {
             autofocus: true,
             select_all: true,
             selection_key: form.suggestion,
-            onfocus: move |_| BookmarkInput::set_active(true),
+            onfocus: move |_| {
+                let _ = send(&BookmarkTextInputRequest { active: true });
+            },
             onclick: move |event: MouseEvent| event.stop_propagation(),
             oninput: move |event: FormEvent| {
                 let _ = send(&SpaceFormInputRequest { draft: event.value() });
@@ -318,19 +321,19 @@ fn SpaceRenameInput(form: SpaceFormState) -> Element {
                 Key::Enter if !finished() => {
                     event.prevent_default();
                     finished.set(true);
-                    BookmarkInput::set_active(false);
+                    let _ = send(&BookmarkTextInputRequest { active: false });
                     enter.submit();
                 }
                 Key::Escape if !finished() => {
                     event.prevent_default();
                     finished.set(true);
-                    BookmarkInput::set_active(false);
+                    let _ = send(&BookmarkTextInputRequest { active: false });
                     let _ = send(&SpaceFormCloseRequest);
                 }
                 _ => {}
             },
             onblur: move |_| {
-                BookmarkInput::set_active(false);
+                let _ = send(&BookmarkTextInputRequest { active: false });
                 if !finished() {
                     finished.set(true);
                     blur.submit();

@@ -66,7 +66,7 @@ fn use_focus_effects(ws: WorkspaceState) {
             if event.open {
                 spawn(async move {
                     Platform::sleep(0).await;
-                    EditorFocus::find();
+                    EditorFocus::FIND.request();
                 });
             }
         })
@@ -154,11 +154,12 @@ fn use_view_mode_effects(ws: WorkspaceState) {
             if event.revision <= *scroll_effect_revision.peek() {
                 return;
             }
-            let Some(line_height) = ScrolledLineHeight::resolve(
-                (ws.doc.file_view_mode)(),
-                (ws.doc.document_kind)(),
-                (ws.vp.cell_dims)().height,
-            ) else {
+            let Some(line_height) = ScrolledLineHeight {
+                mode: (ws.doc.file_view_mode)(),
+                kind: (ws.doc.document_kind)(),
+                cell_height: (ws.vp.cell_dims)().height,
+            }
+            .resolve() else {
                 return;
             };
             scroll_effect_revision.set(event.revision);
@@ -188,19 +189,19 @@ fn use_view_mode_effects(ws: WorkspaceState) {
                         ws.cn.note_cursor.activate_centered(index, line);
                     }
                     if ws.cn.note_cursor.editing() {
-                        EditorFocus::file();
+                        EditorFocus::FILE.request();
                     } else {
-                        EditorFocus::container();
+                        EditorFocus::CONTAINER.request();
                     }
                 }
                 FileViewMode::Editor => {
                     ws.vp
                         .dom
                         .center_row((ws.cn.cursor)().row, (ws.vp.cell_dims)().height);
-                    EditorFocus::file();
+                    EditorFocus::FILE.request();
                 }
                 FileViewMode::Note | FileViewMode::Form | FileViewMode::Diff => {
-                    EditorFocus::container()
+                    EditorFocus::CONTAINER.request()
                 }
             }
         })
@@ -231,9 +232,9 @@ fn use_note_effects(ws: WorkspaceState) {
                 && (ws.doc.is_markdown)()
                 && !ws.cn.note_cursor.editing()
             {
-                EditorFocus::container();
+                EditorFocus::CONTAINER.request();
             } else {
-                EditorFocus::file();
+                EditorFocus::FILE.request();
             }
         })
     });
@@ -301,7 +302,7 @@ fn use_surface_effects(ws: WorkspaceState) {
                     FilePanelFocusTarget::References => {
                         FocusClaim::new("refs-panel").request();
                     }
-                    FilePanelFocusTarget::Editor => EditorFocus::file(),
+                    FilePanelFocusTarget::Editor => EditorFocus::FILE.request(),
                 }
             });
         })

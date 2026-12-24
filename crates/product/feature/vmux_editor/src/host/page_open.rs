@@ -20,7 +20,7 @@ use crate::project::ProjectRoute;
 use super::editor::{FileNavigateRequest, FileView};
 use super::explorer::ExplorerState;
 use super::navigation::PendingGoto;
-use super::project_store::{Registrations, StoreSet};
+use super::project_store::{ProjectRegistrations, StoreSet};
 use super::viewport::FileViewport;
 use target::FilePageTarget;
 
@@ -75,67 +75,63 @@ struct FileOpenContext<'w, 's> {
     stack_workspaces: Query<'w, 's, (Option<&'static vmux_ecs::WorkspaceKind>, Has<PageRestore>)>,
     visits: RecentVisits<'w, 's>,
     projects: Projects<'w, 's>,
-    registrations: Registrations<'w, 's>,
+    registrations: vmux_project::Registrations<'w, 's>,
     commands: Commands<'w, 's>,
     record_writer: MessageWriter<'w, vmux_ecs::event::RecordVisitRequest>,
 }
 
 impl FileOpenContext<'_, '_> {
-    fn code_directory(&self, stack: Entity) -> Option<PathBuf> {
-        self.workspace.directory(stack)
-    }
-
     fn reusable_view(&self, stack: Entity) -> Option<Entity> {
         let stack = (!self.transitions.contains(stack)).then_some(stack)?;
+        let settled = |entity| {
+            self.views
+                .get(entity)
+                .is_ok_and(|(_, _, _, b, h, t)| !b && !h && !t)
+        };
         if let Ok(c) = self.currents.get(stack) {
-            return c.surface.filter(|s| self.settled_view(*s));
+            return c.surface.filter(|s| settled(*s));
         }
-        let children = self.children.get(stack).ok()?;
-        let mut reusable = children.iter().filter(|child| self.settled_view(*child));
+        let mut reusable = self
+            .children
+            .get(stack)
+            .ok()?
+            .iter()
+            .filter(|e| settled(*e));
         let view = reusable.next()?;
         reusable.next().is_none().then_some(view)
     }
 
-    fn settled_view(&self, entity: Entity) -> bool {
-        self.views
-            .get(entity)
-            .is_ok_and(|(_, _, _, blocked, handoff, transition)| {
-                !blocked && !handoff && !transition
-            })
-    }
     fn path(&self, task: &PageOpenTask, knowledge_root: &Path) -> Option<Result<PathBuf, String>> {
-        let knowledge_landing = if task.url.trim_end_matches('/')
-            == vmux_knowledge::KnowledgePlugin::url().trim_end_matches('/')
-        {
-            KnowledgeLanding::select(knowledge_root, self.visits.iter())
-        } else {
-            None
-        };
+        let knowledge_url = vmux_knowledge::KnowledgePlugin::url().trim_end_matches('/');
+        let knowledge_landing = (task.url.trim_end_matches('/') == knowledge_url)
+            .then(|| KnowledgeLanding(knowledge_root).select(self.visits.iter()))
+            .flatten();
         let restored_path = self
             .restored
             .get(task.stack)
             .ok()
-            .map(|state| PathBuf::from(&state.active));
-        let file_landing = CodeLanding::is_root(&task.url)
-            .then(|| self.code_directory(task.stack))
+            .map(|s| PathBuf::from(&s.active));
+        let landing = CodeLanding(&task.url);
+        let file_landing = landing
+            .is_root()
+            .then(|| self.workspace.directory(task.stack))
             .flatten()
-            .map(|directory| CodeLanding::select(&directory));
-        let project = if ProjectRoute::is_page(&task.url) {
+            .map(|dir| CodeDirectory(&dir).select());
+        let target = if ProjectRoute::is_page(&task.url) {
+            let registrations = ProjectRegistrations(&self.registrations);
             match self.projects.path() {
-                Ok(root) if matches!(self.registrations.ready(root), Ok(false)) => return None,
-                Ok(root) => self.registrations.resolve(&task.url, root),
-                Err(error) => Some(Err(error.to_string())),
-            }
-        } else {
-            None
-        };
-        let target = if let Some(project) = project {
-            match project {
-                Ok(path) => FilePageTarget {
-                    path: Some(path),
-                    error: String::new(),
+                Ok(root) if matches!(registrations.ready(root), Ok(false)) => return None,
+                Ok(root) => match registrations.resolve(&task.url, root)? {
+                    Ok(path) => FilePageTarget {
+                        path: Some(path),
+                        error: String::new(),
+                    },
+                    Err(error) => FilePageTarget { path: None, error },
                 },
-                Err(error) => FilePageTarget { path: None, error },
+                Err(error) => FilePageTarget {
+                    path: None,
+                    error: error.to_string(),
+                },
             }
         } else {
             FilePageTarget::resolve(
@@ -146,10 +142,11 @@ impl FileOpenContext<'_, '_> {
                 file_landing.as_deref(),
             )?
         };
-        let Some(path) = target.path else {
-            return Some(Err(target.error));
+        let path = match target.path {
+            Some(path) => path,
+            None => return Some(Err(target.error)),
         };
-        Some(Ok(if CodeLanding::requested(&task.url) {
+        Some(Ok(if landing.requested() {
             path
         } else {
             restored_path.unwrap_or(path)
@@ -163,7 +160,7 @@ impl FileOpenContext<'_, '_> {
         path: &Path,
         knowledge_root: &Path,
     ) -> (vmux_ecs::WorkspaceKind, String) {
-        let (persisted_workspace, stack_restoring) = self
+        let (persisted, stack_restoring) = self
             .stack_workspaces
             .get(task.stack)
             .unwrap_or((None, false));
@@ -172,10 +169,10 @@ impl FileOpenContext<'_, '_> {
         {
             vmux_ecs::WorkspaceKind::Knowledge
         } else if restoring || stack_restoring {
-            persisted_workspace.copied().unwrap_or_else(|| {
-                let knowledge_root = vmux_path::PathIdentity::resolve(knowledge_root);
-                let path = vmux_path::PathIdentity::resolve(path);
-                if path.as_path().starts_with(knowledge_root.as_path()) {
+            persisted.copied().unwrap_or_else(|| {
+                let root = vmux_path::PathIdentity::resolve(knowledge_root);
+                let resolved = vmux_path::PathIdentity::resolve(path);
+                if resolved.as_path().starts_with(root.as_path()) {
                     vmux_ecs::WorkspaceKind::Knowledge
                 } else {
                     vmux_ecs::WorkspaceKind::Editor
@@ -199,7 +196,7 @@ impl PageOpenUrl<'_> {
             None => (self.0, None),
         };
         let knowledge = vmux_knowledge::KnowledgePlugin::url().trim_end_matches('/');
-        if CodeLanding::is_root(clean) || restored || clean.trim_end_matches('/') == knowledge {
+        if CodeLanding(clean).is_root() || restored || clean.trim_end_matches('/') == knowledge {
             crate::host::editor::FileViewPath(path).url()
         } else if let Some(fragment) = fragment
             && url::Url::parse(clean)
@@ -269,16 +266,15 @@ impl FileViewBundle {
 }
 
 #[derive(bevy_ecs::system::SystemParam)]
-struct FileViewPreparer<'w> {
+struct FileViewPreparer<'w, 's> {
     time: Res<'w, Time>,
+    renderers: vmux_layout::warm_page::RendererPool<'w, 's>,
 }
 
-impl FileViewPreparer<'_> {
-    #[allow(clippy::too_many_arguments)]
+impl FileViewPreparer<'_, '_> {
     fn prepare(
-        &self,
+        &mut self,
         context: &mut FileOpenContext,
-        renderers: &mut vmux_layout::warm_page::RendererPool,
         entity: Entity,
         task: &PageOpenTask,
         path: PathBuf,
@@ -320,7 +316,7 @@ impl FileViewPreparer<'_> {
                 .try_insert(vmux_layout::hosted_page::SurfaceBlocked);
         }
         let renderer = (workspace == vmux_ecs::WorkspaceKind::Editor)
-            .then(|| renderers.take("file://", entity))
+            .then(|| self.renderers.take("file://", entity))
             .flatten();
         let bundle = (
             FileViewBundle(workspace).build(page_url, path),
@@ -349,8 +345,7 @@ impl FileViewPreparer<'_> {
 fn handle_file(
     tasks: Query<(Entity, &PageOpenTask, Has<PageRestore>), PendingPageOpen>,
     mut context: FileOpenContext,
-    preparer: FileViewPreparer,
-    mut renderers: vmux_layout::warm_page::RendererPool,
+    mut preparer: FileViewPreparer,
 ) {
     for (entity, task, restoring) in &tasks {
         if !context
@@ -386,15 +381,7 @@ fn handle_file(
                 });
         }
         let pending = PendingGoto::from_url(&task.url);
-        let view = preparer.prepare(
-            &mut context,
-            &mut renderers,
-            entity,
-            task,
-            path,
-            workspace,
-            &page_url,
-        );
+        let view = preparer.prepare(&mut context, entity, task, path, workspace, &page_url);
         let restored_stack = task.stack;
         context.commands.queue(super::explorer::RestoreEditors {
             stack: restored_stack,
@@ -407,21 +394,27 @@ fn handle_file(
     }
 }
 
-struct CodeLanding;
+#[derive(Clone, Copy)]
+struct CodeLanding<'a>(&'a str);
 
-impl CodeLanding {
-    fn is_root(value: &str) -> bool {
-        vmux_path::NavigationText::new(value).native_root() == Some("file://")
+impl CodeLanding<'_> {
+    fn is_root(self) -> bool {
+        vmux_path::NavigationText::new(self.0).native_root() == Some("file://")
     }
 
-    fn requested(value: &str) -> bool {
-        url::Url::parse(value).is_ok_and(|url| {
+    fn requested(self) -> bool {
+        url::Url::parse(self.0).is_ok_and(|url| {
             url.query_pairs()
                 .any(|(key, value)| key == "vmux-entry" && value == "1")
         })
     }
+}
 
-    fn select(directory: &Path) -> PathBuf {
+#[derive(Clone, Copy)]
+struct CodeDirectory<'a>(&'a Path);
+
+impl CodeDirectory<'_> {
+    fn select(self) -> PathBuf {
         for entry in [
             "README.md",
             "readme.md",
@@ -441,20 +434,21 @@ impl CodeLanding {
             "main.go",
             "index.html",
         ] {
-            let path = directory.join(entry);
+            let path = self.0.join(entry);
             if path.is_file() {
                 return path;
             }
         }
-        directory.to_path_buf()
+        self.0.to_path_buf()
     }
 }
 
-struct KnowledgeLanding;
+#[derive(Clone, Copy)]
+struct KnowledgeLanding<'a>(&'a Path);
 
-impl KnowledgeLanding {
+impl KnowledgeLanding<'_> {
     fn select<'a>(
-        root: &Path,
+        self,
         visits: impl Iterator<Item = (&'a PageMetadata, &'a LastVisitedAt)>,
     ) -> Option<PathBuf> {
         let mut recent = None;
@@ -463,7 +457,7 @@ impl KnowledgeLanding {
             else {
                 continue;
             };
-            if !path.starts_with(root) || !path.is_file() || !Self::is_note(&path) {
+            if !path.starts_with(self.0) || !path.is_file() || !Self::is_note(&path) {
                 continue;
             }
             if recent
@@ -476,11 +470,11 @@ impl KnowledgeLanding {
         if let Some((path, _)) = recent {
             return Some(path);
         }
-        let welcome = root.join("welcome.md");
+        let welcome = self.0.join("welcome.md");
         if welcome.is_file() {
             return Some(welcome);
         }
-        ignore::WalkBuilder::new(root)
+        ignore::WalkBuilder::new(self.0)
             .hidden(true)
             .build()
             .filter_map(Result::ok)

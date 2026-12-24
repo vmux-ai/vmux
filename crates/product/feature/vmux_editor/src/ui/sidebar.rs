@@ -39,8 +39,8 @@ impl ExplorerPane {
             return;
         }
         match mode() {
-            Mode::Text => EditorFocus::file(),
-            Mode::Dir | Mode::Media(_) => EditorFocus::container(),
+            Mode::Text => EditorFocus::FILE.request(),
+            Mode::Dir | Mode::Media(_) => EditorFocus::CONTAINER.request(),
         }
     }
 

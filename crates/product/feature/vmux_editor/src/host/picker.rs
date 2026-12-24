@@ -90,7 +90,7 @@ impl From<EditorPicks<'_>> for CommandBarOpenRequest {
         };
         let placeholder = if picker.is(EditorPicker::GOTO_LINE) {
             locale.translate("editor-status-goto-placeholder")
-        } else if EditorPicker::owns(&picker.0) {
+        } else if crate::picker::EditorPickerId(&picker.0).is_owned() {
             locale.translate("editor-status-pick-placeholder")
         } else {
             String::new()

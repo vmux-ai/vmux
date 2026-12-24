@@ -39,6 +39,10 @@ pub(super) struct NoteCursor {
 }
 
 impl NoteCursor {
+    fn is_current(self, revision: u64) -> bool {
+        self.revision.try_read().is_ok_and(|cur| *cur == revision)
+    }
+
     fn place_rendered(
         self,
         index: usize,
@@ -55,11 +59,7 @@ impl NoteCursor {
             else {
                 return;
             };
-            if !self
-                .revision
-                .try_read()
-                .is_ok_and(|current| *current == document_revision)
-            {
+            if !self.is_current(document_revision) {
                 return;
             }
             let (line, col) = NoteText::new(&source).rendered_position(start, offset);
@@ -71,7 +71,7 @@ impl NoteCursor {
                 extend,
                 add: false,
             });
-            EditorFocus::file();
+            EditorFocus::FILE.request();
         });
     }
 
@@ -215,7 +215,7 @@ impl NoteCursor {
         self.edit();
         spawn(async move {
             Platform::sleep(0).await;
-            EditorFocus::file();
+            EditorFocus::FILE.request();
             if center {
                 let anchors = Self::caret_anchors(block_index, line);
                 ScrollIntoView::first_rendered_centered(&anchors.each_ref().map(String::as_str));
@@ -251,7 +251,7 @@ impl NoteCursor {
 pub(super) fn NoteBlankLine(line: u32, col: u32, keymap: vmux_api::editor::KeymapKind) -> Element {
     let text = " ".repeat(col as usize);
     let chunks = NoteLineChunk::split(&text, Some(col), None);
-    let caret_width_class = CaretStyle::width(keymap);
+    let caret_width_class = CaretStyle(keymap).width();
     rsx! {
         div {
             id: "note-line-{line}",
@@ -297,7 +297,7 @@ impl NoteSourcePlacement {
                 extend,
                 add: false,
             });
-            EditorFocus::file();
+            EditorFocus::FILE.request();
         });
     }
 }
@@ -312,11 +312,7 @@ impl NoteCursor {
             else {
                 return;
             };
-            if !self
-                .revision
-                .try_read()
-                .is_ok_and(|current| *current == document_revision)
-            {
+            if !self.is_current(document_revision) {
                 return;
             }
             let (line, col) = NoteText::new(&source).rendered_position(line, offset);
@@ -327,7 +323,7 @@ impl NoteCursor {
                 extend: false,
                 add: false,
             });
-            EditorFocus::file();
+            EditorFocus::FILE.request();
         });
     }
 }
@@ -342,11 +338,7 @@ impl NoteCursor {
             else {
                 return;
             };
-            if !self
-                .revision
-                .try_read()
-                .is_ok_and(|current| *current == document_revision)
-            {
+            if !self.is_current(document_revision) {
                 return;
             }
             let (line, col) = NoteText::new(&source).cell_position(start_line, offset);
@@ -357,7 +349,7 @@ impl NoteCursor {
                 extend: false,
                 add: false,
             });
-            EditorFocus::file();
+            EditorFocus::FILE.request();
         });
     }
 }
@@ -393,7 +385,7 @@ impl NoteSourceChunk {
 
     fn note_edit_block_class(block: &NoteBlockKind) -> &'static str {
         match block {
-            NoteBlockKind::Heading { level, .. } => HeadingStyle::class(*level),
+            NoteBlockKind::Heading { level, .. } => HeadingStyle(*level).class(),
             NoteBlockKind::Paragraph { .. } => "my-3.5",
             NoteBlockKind::List { .. } => "my-3.5 pl-6",
             NoteBlockKind::CodeBlock { .. } => {

@@ -112,7 +112,7 @@ fn HeaderContent() -> Element {
                 revision: state.reload_revision,
             })
     });
-    let loading = LoadingFeedback::use_state(active_loading)();
+    let loading = use_loading_feedback(active_loading)();
     let stacks_state = stacks_state.unwrap_or_default();
     let projected_active = stacks_state
         .stacks
@@ -418,25 +418,21 @@ struct LoadingKey {
     revision: u64,
 }
 
-struct LoadingFeedback;
-
-impl LoadingFeedback {
-    fn use_state(active: Memo<Option<LoadingKey>>) -> Memo<bool> {
-        let feedback = use_resource(move || {
-            let key = active();
-            async move {
-                if key.is_some() {
-                    vmux_ui::platform::Platform::sleep(150).await;
-                }
-                key
+fn use_loading_feedback(active: Memo<Option<LoadingKey>>) -> Memo<bool> {
+    let feedback = use_resource(move || {
+        let key = active();
+        async move {
+            if key.is_some() {
+                vmux_ui::platform::Platform::sleep(150).await;
             }
-        });
-        use_memo(move || {
-            active().is_some()
-                && feedback.state()() == UseResourceState::Ready
-                && *feedback.read() == Some(active())
-        })
-    }
+            key
+        }
+    });
+    use_memo(move || {
+        active().is_some()
+            && feedback.state()() == UseResourceState::Ready
+            && *feedback.read() == Some(active())
+    })
 }
 
 #[cfg(test)]
@@ -457,7 +453,7 @@ mod tests {
                 revision: revision(),
             })
         });
-        let feedback = LoadingFeedback::use_state(active);
+        let feedback = use_loading_feedback(active);
         *probe.0.borrow_mut() = Some((revision, feedback));
         rsx! { span { "data-loading": feedback().to_string() } }
     }

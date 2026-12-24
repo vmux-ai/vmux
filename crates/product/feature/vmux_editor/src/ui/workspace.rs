@@ -7,8 +7,8 @@ use vmux_git::ui::DiffView;
 use vmux_ui::directory::DirectoryKeys;
 use vmux_ui::hooks::{send, use_theme, use_ui_state};
 use vmux_ui::i18n::translate;
+use vmux_ui::media::MediaElement;
 
-use super::directory::PreviewDom;
 use super::explorer::SidebarView;
 use super::input::{EditorFocus, EditorInput};
 use super::markdown_diff::MarkdownRevisionDiffView;
@@ -81,7 +81,7 @@ fn EditorWorkspace() -> Element {
             let _ = send(&FileDirectoryToggleHiddenRequest);
         }),
     };
-    let gw = GutterWidth::for_lines((ws.vp.total_lines)());
+    let gw = GutterWidth((ws.vp.total_lines)()).columns();
     let editor_tabs = ws
         .open_editors
         .read()
@@ -153,16 +153,16 @@ fn EditorWorkspace() -> Element {
                                 }
                                 if (ws.doc.file_view_mode)() == FileViewMode::Note && (ws.doc.is_markdown)() {
                                     if ws.cn.note_cursor.editing() {
-                                        EditorFocus::file();
+                                        EditorFocus::FILE.request();
                                     } else {
-                                        EditorFocus::container();
+                                        EditorFocus::CONTAINER.request();
                                     }
                                 } else {
-                                    EditorFocus::file();
+                                    EditorFocus::FILE.request();
                                 }
                             }
                             Mode::Dir => {}
-                            Mode::Media(_) => EditorFocus::container(),
+                            Mode::Media(_) => EditorFocus::CONTAINER.request(),
                         }
                     },
 
@@ -180,7 +180,7 @@ fn EditorWorkspace() -> Element {
                             && (ws.doc.is_markdown)()
                             && !ws.cn.note_cursor.editing()
                         {
-                            let _ = EditorInput::forward_key(&e, (ws.cn.ed_mode)(), document_revision);
+                            let _ = EditorInput(document_revision).forward_key(&e, (ws.cn.ed_mode)());
                             return;
                         }
                         let mods = e.modifiers();
@@ -196,7 +196,7 @@ fn EditorWorkspace() -> Element {
                                 }
                                 " " if plain_key => {
                                     e.prevent_default();
-                                    PreviewDom::toggle_video();
+                                    MediaElement::with_id("preview-video").toggle_playback();
                                 }
                                 _ => {
                                     ws.keys.offer(&e);
@@ -392,12 +392,16 @@ impl Mode {
     }
 }
 
-struct PointerDrag;
+#[derive(Clone, Copy)]
+struct PointerDrag {
+    origin: (i32, i32),
+    current: (i32, i32),
+}
 
 impl PointerDrag {
-    fn started(origin: (i32, i32), current: (i32, i32)) -> bool {
-        let dx = f64::from(current.0) - f64::from(origin.0);
-        let dy = f64::from(current.1) - f64::from(origin.1);
+    fn started(self) -> bool {
+        let dx = f64::from(self.current.0) - f64::from(self.origin.0);
+        let dy = f64::from(self.current.1) - f64::from(self.origin.1);
         dx * dx + dy * dy >= 16.0
     }
 }
@@ -508,9 +512,27 @@ mod tests {
 
     #[test]
     fn drag_requires_deliberate_pointer_movement() {
-        assert!(!PointerDrag::started((100, 100), (103, 102)));
-        assert!(PointerDrag::started((100, 100), (104, 100)));
-        assert!(PointerDrag::started((100, 100), (96, 96)));
+        assert!(
+            !PointerDrag {
+                origin: (100, 100),
+                current: (103, 102),
+            }
+            .started()
+        );
+        assert!(
+            PointerDrag {
+                origin: (100, 100),
+                current: (104, 100),
+            }
+            .started()
+        );
+        assert!(
+            PointerDrag {
+                origin: (100, 100),
+                current: (96, 96),
+            }
+            .started()
+        );
     }
 
     #[test]

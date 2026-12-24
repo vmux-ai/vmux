@@ -34,8 +34,9 @@ pub(in crate::ui) fn ProjectList(
         .map(|view| view.entries.clone())
         .unwrap_or_default();
     let pending = view.as_ref().is_some_and(|view| view.operation_pending);
-    let controls =
-        use_collection_controller::<ProjectFilter>(ViewPreference::manager(collection_view));
+    let controls = use_collection_controller::<ProjectFilter>(ManagerView::from(ViewPreference(
+        collection_view,
+    )));
     let filters = controls.filters();
     let presentation = ProjectPresentation::new(&entries, &controls.query(), &filters);
     rsx! {
@@ -104,7 +105,7 @@ fn ProjectManagerActions(
             translate("tools-view-grid"),
             move |view| {
                 controls.set_view(view);
-                let request: ProjectCollectionViewRequest = ViewPreference::request(view);
+                let request: ProjectCollectionViewRequest = ViewPreference::from(view).into();
                 let _ = send(&request);
             },
         ));

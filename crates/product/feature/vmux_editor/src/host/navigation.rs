@@ -190,24 +190,22 @@ impl GotoActions<'_, '_> {
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct FileVisitRecorder<'w> {
-    visits: MessageWriter<'w, RecordVisitRequest>,
-}
+struct FileVisit<'a>(&'a Path);
 
-impl FileVisitRecorder<'_> {
-    fn record(&mut self, path: &Path) {
-        if !path.is_file() {
-            return;
+impl FileVisit<'_> {
+    fn request(self) -> Option<RecordVisitRequest> {
+        if !self.0.is_file() {
+            return None;
         }
-        let title = path
+        let title = self
+            .0
             .file_name()
             .map(|name| name.to_string_lossy().to_string())
-            .unwrap_or_else(|| path.to_string_lossy().to_string());
-        self.visits.write(RecordVisitRequest {
-            url: vmux_path::FileUrl::from_path(path, None, None, None),
+            .unwrap_or_else(|| self.0.to_string_lossy().to_string());
+        Some(RecordVisitRequest {
+            url: vmux_path::FileUrl::from_path(self.0, None, None, None),
             title,
-        });
+        })
     }
 }
 

@@ -15,7 +15,7 @@ use super::{
 use crate::host::editor::FileView;
 use crate::host::file_lifecycle::{EditorFileLoadedSet, FileDir};
 use crate::host::media::FilePreviewLoad;
-use crate::host::preview::PreviewBuilder;
+use crate::host::preview::PreviewSource;
 use crate::host::status::FileInitialMetaSent;
 
 pub(super) struct ProjectionPlugin;
@@ -116,7 +116,7 @@ fn publish(
             });
         }
         for entry in &state.entries {
-            if entry.is_dir || !PreviewBuilder::is_image(Path::new(&entry.path)) {
+            if entry.is_dir || !PreviewSource(Path::new(&entry.path)).is_image() {
                 continue;
             }
             commands.trigger(FilePreviewLoad {

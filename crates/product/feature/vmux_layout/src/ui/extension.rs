@@ -64,7 +64,6 @@ pub(crate) fn ExtensionPopupModal(
     preferred_size: ExtensionPopupSizeEvent,
 ) -> Element {
     let current = popup;
-    let state = ExtensionPopupState;
     let toolbar = use_context::<ToolbarAnchor>();
     let mut anchor = use_signal(|| current.anchor);
     let popup_id = current.id.clone();
@@ -122,7 +121,15 @@ pub(crate) fn ExtensionPopupModal(
     });
 
     rsx! {
-        PopupLayer { on_close: move |_| state.close(),
+        PopupLayer {
+            on_close: move |_| {
+                let _ = send(&LayoutOverlayEvent {
+                    id: "extension-popup".to_string(),
+                    active: false,
+                    ..Default::default()
+                });
+                let _ = send(&ExtensionPopupCloseRequest);
+            },
             div {
                 key: "{current.id}",
                 class: "pointer-events-none absolute",
@@ -132,20 +139,6 @@ pub(crate) fn ExtensionPopupModal(
                 onresize: move |_: Event<ResizeData>| resized.publish(),
             }
         }
-    }
-}
-
-#[derive(Clone, Copy)]
-struct ExtensionPopupState;
-
-impl ExtensionPopupState {
-    fn close(self) {
-        let _ = send(&LayoutOverlayEvent {
-            id: "extension-popup".to_string(),
-            active: false,
-            ..Default::default()
-        });
-        let _ = send(&ExtensionPopupCloseRequest);
     }
 }
 

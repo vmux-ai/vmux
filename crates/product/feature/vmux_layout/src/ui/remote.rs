@@ -108,7 +108,9 @@ fn RemotePanel(remote: vmux_api::remote::UiRemote) -> Element {
         RemotePhase::Unentitled => Some(translate("live-subscription-required")),
     };
     let qr = if active && remote.pairing_visible && !remote.pairing_deep_link.is_empty() {
-        PairingCode::svg(&remote.pairing_deep_link)
+        PairingCode::try_from(remote.pairing_deep_link.as_str())
+            .ok()
+            .map(|code| code.0)
     } else {
         None
     };
@@ -280,17 +282,19 @@ fn RemotePanel(remote: vmux_api::remote::UiRemote) -> Element {
     }
 }
 
-struct PairingCode;
+struct PairingCode(String);
 
-impl PairingCode {
-    fn svg(value: &str) -> Option<String> {
-        let code = QrCode::new(value).ok()?;
-        Some(
+impl TryFrom<&str> for PairingCode {
+    type Error = ();
+
+    fn try_from(value: &str) -> Result<Self, Self::Error> {
+        let code = QrCode::new(value).map_err(|_| ())?;
+        Ok(Self(
             code.render::<svg::Color>()
                 .min_dimensions(148, 148)
                 .dark_color(svg::Color("#09090b"))
                 .light_color(svg::Color("#ffffff"))
                 .build(),
-        )
+        ))
     }
 }

@@ -11,7 +11,7 @@ use super::{
     Choices, Details, ProjectCatalogTask, ProjectPageCatalog, ProjectPageQueries,
     ProjectPageRevision, ProjectPostSet, ProjectUpdateSet,
 };
-use crate::host::project_store::{ProjectSaved, Registrations};
+use crate::host::project_store::{ProjectRegistrations, ProjectSaved};
 use crate::project::{ProjectRoute, ProjectUiState};
 
 pub(super) struct CatalogPlugin;
@@ -37,7 +37,7 @@ fn queue(
     mut queries: ProjectPageQueries,
     settings: Res<vmux_setting::AppearanceSettings>,
     projects: vmux_ecs::profile::Projects,
-    registrations: Registrations,
+    registrations: vmux_project::Registrations,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -62,7 +62,7 @@ fn queue(
             continue;
         }
         if let Ok(root) = projects.path() {
-            match registrations.ready(root) {
+            match ProjectRegistrations(&registrations).ready(root) {
                 Ok(false) => continue,
                 Ok(true) => {}
                 Err(error) => {
@@ -109,17 +109,17 @@ fn queue(
         ready.push((entity, url, root, revision, collection_view));
         let _ = &mut page;
     }
+    let registrations = ProjectRegistrations(&registrations);
     for (entity, url, root, revision, collection_view) in ready {
         if ProjectRoute::is_root(&url) {
-            queries.queue_root(
-                entity,
-                &root,
-                revision,
-                collection_view,
-                &registrations,
-                wake.as_deref(),
-                &mut commands,
-            );
+            if queries.queue_root(entity, collection_view, &mut commands) {
+                commands.entity(entity).insert(ProjectCatalogTask::spawn(
+                    root.clone(),
+                    revision,
+                    wake.as_deref().map(|w| w.0.clone()),
+                    registrations.snapshot(&root),
+                ));
+            }
         } else {
             queries.queue_detail(
                 entity,
@@ -128,7 +128,7 @@ fn queue(
                 revision,
                 collection_view,
                 &settings,
-                &registrations,
+                registrations,
                 wake.as_deref(),
                 &mut commands,
             );
@@ -193,7 +193,7 @@ fn finish_catalogs(
     mut tasks: CatalogReads,
     catalog: SessionCatalog,
     projects: vmux_ecs::profile::Projects,
-    registrations: Registrations,
+    registrations: vmux_project::Registrations,
     details: Details,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -201,6 +201,7 @@ fn finish_catalogs(
     let Ok(root) = projects.path() else {
         return;
     };
+    let registrations = ProjectRegistrations(&registrations);
     let archived = registrations.snapshot(root).archived;
     let poll = TaskPoll(wake.as_deref());
     for (entity, mut task, page, revision, id, epoch) in &mut tasks {
@@ -318,7 +319,10 @@ fn saved(
             if !ProjectRoute::is_page(&page.url)
                 || ProjectRoute::is_root(&page.url)
                 || *id != event.id
-                || details.registrations.canonical_id(root, &page.url).as_ref() != Some(id)
+                || ProjectRegistrations(&details.registrations)
+                    .canonical_id(root, &page.url)
+                    .as_ref()
+                    != Some(id)
             {
                 continue;
             }
@@ -339,7 +343,7 @@ fn saved(
 fn refresh(
     mut changed: MessageReader<vmux_project::ProjectChanged>,
     projects: vmux_ecs::profile::Projects,
-    registrations: Registrations,
+    registrations: vmux_project::Registrations,
     pages: Query<(Entity, &vmux_ecs::PageMetadata, &ProjectPageRevision)>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -350,6 +354,7 @@ fn refresh(
     if !changed.read().any(|change| change.root == root) {
         return;
     }
+    let registrations = ProjectRegistrations(&registrations);
     let snapshot = registrations.snapshot(root);
     for (entity, page, revision) in &pages {
         if !ProjectRoute::is_page(&page.url) {

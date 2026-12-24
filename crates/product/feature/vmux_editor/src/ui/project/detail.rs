@@ -186,7 +186,7 @@ fn ProjectGitPanel(root: String) -> Element {
     let result = state
         .repositories
         .iter()
-        .find(|result| ProjectPath::same(&result.root, &root));
+        .find(|result| ProjectPath(&result.root).same(&root));
     rsx! { ProjectGit {
         root,
         repository: result.and_then(|result| result.summary.clone()),

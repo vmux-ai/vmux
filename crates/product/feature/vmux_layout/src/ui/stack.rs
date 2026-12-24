@@ -41,12 +41,12 @@ pub(super) fn SideSheetStackRow(stack: StackNode, pane_id: u64) -> Element {
     let title_class = if is_active {
         format!(
             "min-w-0 flex-1 {} text-ui font-medium text-foreground",
-            StackTitle::truncate_class(&display_title)
+            StackTitle(&display_title).truncate_class()
         )
     } else {
         format!(
             "min-w-0 flex-1 {} text-ui",
-            StackTitle::truncate_class(&display_title)
+            StackTitle(&display_title).truncate_class()
         )
     };
 
@@ -193,11 +193,12 @@ pub(super) fn StackIcon(
     }
 }
 
-pub(super) struct StackTitle;
+#[derive(Clone, Copy)]
+pub(super) struct StackTitle<'a>(pub(super) &'a str);
 
-impl StackTitle {
-    pub(super) fn truncate_class(title: &str) -> &'static str {
-        if !title.contains(' ') && title.contains('/') {
+impl StackTitle<'_> {
+    pub(super) fn truncate_class(self) -> &'static str {
+        if !self.0.contains(' ') && self.0.contains('/') {
             "truncate-fade-start"
         } else {
             "truncate-fade"
@@ -256,17 +257,16 @@ mod tests {
     #[test]
     fn truncate_class_uses_start_fade_only_for_path_like_titles() {
         assert_eq!(
-            StackTitle::truncate_class("crates/product/feature/vmux_layout/src/ui/stack.rs"),
+            StackTitle("crates/product/feature/vmux_layout/src/ui/stack.rs").truncate_class(),
             "truncate-fade-start"
         );
         assert_eq!(
-            StackTitle::truncate_class(
-                "Inspect website/src/features.rs and summarize how the layout works"
-            ),
+            StackTitle("Inspect website/src/features.rs and summarize how the layout works")
+                .truncate_class(),
             "truncate-fade"
         );
         assert_eq!(
-            StackTitle::truncate_class("Layout showcase summary"),
+            StackTitle("Layout showcase summary").truncate_class(),
             "truncate-fade"
         );
     }
@@ -286,6 +286,6 @@ mod tests {
         };
         let resolved = StackDisplayTitle(&node).resolve();
         assert_eq!(resolved, "worktree-retry-policy");
-        assert_eq!(StackTitle::truncate_class(&resolved), "truncate-fade");
+        assert_eq!(StackTitle(&resolved).truncate_class(), "truncate-fade");
     }
 }

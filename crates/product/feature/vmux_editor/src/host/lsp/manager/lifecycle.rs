@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use crate::EditorSettings;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::event::EditorCapability;
 use vmux_ecs::{JobWake, OperationState};
 use vmux_job::JobSet;
@@ -221,28 +220,9 @@ fn refresh_bindings(
 type UnavailableServers<'w, 's> =
     Query<'w, 's, (&'static ServerKey, Has<Stopped>), Or<(With<ServerFailure>, With<Stopped>)>>;
 
-#[derive(SystemParam)]
-struct ServerAvailability<'w, 's> {
-    states: UnavailableServers<'w, 's>,
-}
-
-impl ServerAvailability<'_, '_> {
-    fn failed(&self, key: &ServerKey) -> bool {
-        self.states
-            .iter()
-            .any(|(candidate, stopped)| !stopped && candidate == key)
-    }
-
-    fn stopped(&self, key: &ServerKey) -> bool {
-        self.states
-            .iter()
-            .any(|(candidate, stopped)| stopped && candidate == key)
-    }
-}
-
 fn prepare_servers(
     q: Query<(Entity, &FileView, EditReadOnly), Without<LspOpened>>,
-    availability: ServerAvailability,
+    unavailable: UnavailableServers,
     registry: Single<&LspRegistry>,
     settings: Res<EditorSettings>,
     manager: LspManager,
@@ -284,11 +264,17 @@ fn prepare_servers(
         if let Some(server) = existing {
             commands.entity(entity).insert(ServerBinding::new(server));
         }
-        if availability.failed(&key) {
+        if unavailable
+            .iter()
+            .any(|(candidate, stopped)| !stopped && candidate == &key)
+        {
             commands.entity(entity).insert(LspOpened);
             continue;
         }
-        if availability.stopped(&key) {
+        if unavailable
+            .iter()
+            .any(|(candidate, stopped)| stopped && candidate == &key)
+        {
             continue;
         }
         if existing.is_some() {
@@ -357,7 +343,7 @@ fn open_documents(
         Without<LspOpened>,
     >,
     servers: Query<&ServerKey, With<Server>>,
-    availability: ServerAvailability,
+    unavailable: UnavailableServers,
     manager: LspManager,
     mut commands: Commands,
 ) {
@@ -365,7 +351,7 @@ fn open_documents(
         let Ok(key) = servers.get(binding.0) else {
             continue;
         };
-        if availability.failed(key) || availability.stopped(key) {
+        if unavailable.iter().any(|(candidate, _)| candidate == key) {
             continue;
         }
         if manager.client(key).is_none() || editor.core.buffer.path != view.path {

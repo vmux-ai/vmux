@@ -1,7 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_ecs::event::{FilePanelContent, FilePanelFocus, FilePanelFocusTarget};
 
-use super::{CompletionResult, FilePanel, FilePanelSource, PanelWriter, ReferencesResult};
+use super::{CompletionResult, CompletionSource, FilePanel, FilePanelSource, ReferencesResult};
 use crate::host::editor::{EditReadOnly, Editor, FileView};
 
 pub(super) struct UpdatesPlugin;
@@ -17,35 +18,64 @@ impl Plugin for UpdatesPlugin {
 fn receive_completion(
     trigger: On<CompletionResult>,
     mut panels: Query<(EditReadOnly, &mut FilePanel)>,
-    mut writer: PanelWriter,
+    mut commands: Commands,
 ) {
     let event = trigger.event();
     let entity = trigger.event_target();
     let Ok((edit, mut panel)) = panels.get_mut(entity) else {
         return;
     };
+    let returning_focus =
+        matches!(&panel.source, FilePanelSource::References) && panel.state.content.is_some();
+    let source = CompletionSource {
+        items: event.items.clone(),
+        replace_from_col: event.replace_from_col,
+        line: event.line,
+    };
+    let content = source.content(&edit);
     panel.origin = event.origin;
-    writer.show_completion(
-        entity,
-        &mut panel,
-        event.items.clone(),
-        event.replace_from_col,
-        event.line,
-        &edit,
-    );
+    panel.source = FilePanelSource::Completion;
+    panel.completion = Some(source);
+    panel.state.content = content;
+    panel.state.selected = 0;
+    if returning_focus {
+        panel.state.focus = FilePanelFocus {
+            revision: panel.state.focus.revision.wrapping_add(1).max(1),
+            target: FilePanelFocusTarget::Editor,
+        };
+    }
+    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
 }
 
 fn receive_references(
     trigger: On<ReferencesResult>,
     mut panels: Query<&mut FilePanel>,
-    mut writer: PanelWriter,
+    mut commands: Commands,
 ) {
     let entity = trigger.event_target();
     let Ok(mut panel) = panels.get_mut(entity) else {
         return;
     };
+    let returning_focus =
+        matches!(&panel.source, FilePanelSource::References) && panel.state.content.is_some();
+    let items = trigger.event().items.clone();
     panel.origin = trigger.event().origin;
-    writer.show_references(entity, &mut panel, trigger.event().items.clone());
+    panel.source = FilePanelSource::References;
+    panel.completion = None;
+    panel.state.content = (!items.is_empty()).then_some(FilePanelContent::References { items });
+    panel.state.selected = 0;
+    if panel.state.content.is_some() {
+        panel.state.focus = FilePanelFocus {
+            revision: panel.state.focus.revision.wrapping_add(1).max(1),
+            target: FilePanelFocusTarget::References,
+        };
+    } else if returning_focus {
+        panel.state.focus = FilePanelFocus {
+            revision: panel.state.focus.revision.wrapping_add(1).max(1),
+            target: FilePanelFocusTarget::Editor,
+        };
+    }
+    commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
 }
 
 type PanelChanges = Or<(
@@ -56,19 +86,36 @@ type PanelChanges = Or<(
 
 fn refresh_changed(
     mut panels: Query<(Entity, EditReadOnly, &mut FilePanel), PanelChanges>,
-    mut writer: PanelWriter,
+    mut commands: Commands,
 ) {
     for (entity, edit, mut panel) in &mut panels {
-        if !PanelWriter::refresh_state(&mut panel, &edit) {
+        let FilePanelSource::Completion = &panel.source else {
+            continue;
+        };
+        let Some(source) = panel.completion.as_ref() else {
+            continue;
+        };
+        let content = source.content(&edit);
+        let last_index = match content.as_ref() {
+            Some(FilePanelContent::References { items }) => items.len().saturating_sub(1) as u32,
+            Some(FilePanelContent::Completion { items, .. }) => {
+                items.len().saturating_sub(1) as u32
+            }
+            None => 0,
+        };
+        let selected = panel.state.selected.min(last_index);
+        if panel.state.content == content && panel.state.selected == selected {
             continue;
         }
-        writer.emit(entity, &panel);
+        panel.state.content = content;
+        panel.state.selected = selected;
+        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
     }
 }
 
 fn clear_navigated(
     mut panels: Query<(Entity, &mut FilePanel), Changed<FileView>>,
-    mut writer: PanelWriter,
+    mut commands: Commands,
 ) {
     for (entity, mut panel) in &mut panels {
         panel.origin = None;
@@ -79,6 +126,6 @@ fn clear_navigated(
         panel.completion = None;
         panel.state.content = None;
         panel.state.selected = 0;
-        writer.emit(entity, &panel);
+        commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &panel.state));
     }
 }

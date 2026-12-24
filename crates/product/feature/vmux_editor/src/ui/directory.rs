@@ -2,19 +2,10 @@ use dioxus::prelude::*;
 use vmux_ecs::event::{FilePreviewItem, PreviewKind};
 use vmux_ui::format::ByteSizeFormat;
 use vmux_ui::i18n::translate;
-use vmux_ui::media::MediaElement;
 
 use super::text_style::StyledSpanStyle;
 
-pub(super) struct PreviewDom;
-
-impl PreviewDom {
-    const VIDEO_HOST_ID: &str = "vmux-video-host";
-
-    pub(super) fn toggle_video() {
-        MediaElement::with_id("preview-video").toggle_playback();
-    }
-}
+const VIDEO_HOST_ID: &str = "vmux-video-host";
 
 #[component]
 pub(super) fn PreviewPane(preview: Option<FilePreviewItem>) -> Element {
@@ -34,7 +25,7 @@ pub(super) fn PreviewPane(preview: Option<FilePreviewItem>) -> Element {
                 rsx! {
                     div {
                         key: "{path}",
-                        id: PreviewDom::VIDEO_HOST_ID,
+                        id: VIDEO_HOST_ID,
                         class: "h-full w-full rounded-xl bg-background/70 ring-1 ring-primary/20",
                     }
                 }
@@ -55,7 +46,7 @@ pub(super) fn PreviewPane(preview: Option<FilePreviewItem>) -> Element {
                 for line in lines.iter() {
                     div { key: "{line.line_no}", class: "whitespace-pre",
                         for (index, span) in line.spans.iter().enumerate() {
-                            span { key: "{index}", style: "{StyledSpanStyle::of(span)}", "{span.text}" }
+                            span { key: "{index}", style: "{StyledSpanStyle(span).css()}", "{span.text}" }
                         }
                     }
                 }

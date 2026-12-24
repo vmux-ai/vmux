@@ -13,7 +13,7 @@ use vmux_session::{CatalogSnapshot, SessionSummaryProjection};
 use vmux_window::dialog::{NativeDialogPlugin, NativeDialogSet};
 
 use super::project_form::ProjectFormPlugin;
-use super::project_store::{ProjectSaved, ProjectStorePlugin, Registrations, StoreSet};
+use super::project_store::{ProjectRegistrations, ProjectSaved, ProjectStorePlugin, StoreSet};
 use crate::project::{
     ProjectArchiveRequest, ProjectCatalogView, ProjectCloneRequest, ProjectCollectionViewRequest,
     ProjectCreateRequest, ProjectDeleteRequest, ProjectDetailView, ProjectEntry, ProjectId,
@@ -89,7 +89,7 @@ struct Choices(Vec<ProjectEntry>);
 #[derive(SystemParam)]
 struct Details<'w, 's> {
     projects: vmux_ecs::profile::Projects<'w, 's>,
-    registrations: Registrations<'w, 's>,
+    registrations: vmux_project::Registrations<'w, 's>,
     choices: Query<'w, 's, &'static Choices>,
     pending: Query<'w, 's, (), With<ProjectCatalogTask>>,
     collections: ProjectCollectionViews<'w, 's>,
@@ -104,19 +104,20 @@ impl Details<'_, '_> {
         replacement: Option<Vec<ProjectEntry>>,
     ) -> Option<ProjectUiState> {
         let root = self.projects.path().ok()?;
-        let registered = self.registrations.get(root, &id.0);
+        let registrations = ProjectRegistrations(&self.registrations);
+        let registered = registrations.get(root, &id.0);
         let path = match registered {
             Some((_, cwd, _, _)) => cwd.0.clone(),
-            None => self.registrations.resolve(&id.0, root)?.ok()?,
+            None => registrations.resolve(&id.0, root)?.ok()?,
         };
         let complete = replacement.is_some();
         let mut choices = replacement.unwrap_or_else(|| {
             self.choices
                 .get(entity)
-                .map(|choices| choices.0.clone())
+                .map(|c| c.0.clone())
                 .unwrap_or_default()
         });
-        let archived = self.registrations.snapshot(root).archived;
+        let archived = registrations.snapshot(root).archived;
         for choice in &mut choices {
             choice.archived = archived.contains(&choice.url);
         }
@@ -125,11 +126,10 @@ impl Details<'_, '_> {
                 id: id.clone(),
                 identity: id.0.clone(),
                 name: registered
-                    .map(|(name, _, _, _)| name.as_str().to_string())
-                    .unwrap_or_else(|| page.title.clone()),
+                    .map_or_else(|| page.title.clone(), |(n, _, _, _)| n.as_str().to_string()),
                 path: path.to_string_lossy().into_owned(),
-                repository: registered.and_then(|(_, _, repository, _)| repository.0.clone()),
-                revision: registered.map_or(0, |(_, _, _, revision)| revision.0),
+                repository: registered.and_then(|(_, _, r, _)| r.0.clone()),
+                revision: registered.map_or(0, |(_, _, _, r)| r.0),
                 choices,
                 choices_pending: !complete && self.pending.contains(entity),
             }),
@@ -143,7 +143,7 @@ impl Details<'_, '_> {
             if registry.hidden.contains(url) {
                 continue;
             }
-            let entry = ProjectEntry {
+            entries.push(ProjectEntry {
                 id: ProjectId(url.clone()),
                 url: url.clone(),
                 name: record.name.clone(),
@@ -157,14 +157,13 @@ impl Details<'_, '_> {
                 archived: registry.archived.contains(url),
                 branch: branches.get(&record.directory).cloned().unwrap_or_default(),
                 ..Default::default()
-            };
-            entries.push(entry);
+            });
         }
-        entries.sort_by(|left, right| {
-            left.name
+        entries.sort_by(|l, r| {
+            l.name
                 .to_lowercase()
-                .cmp(&right.name.to_lowercase())
-                .then_with(|| left.path.cmp(&right.path))
+                .cmp(&r.name.to_lowercase())
+                .then_with(|| l.path.cmp(&r.path))
         });
         ProjectUiState {
             view: ProjectView::Catalog(ProjectCatalogView {
@@ -207,7 +206,7 @@ impl Details<'_, '_> {
 struct ProjectSources<'w, 's> {
     info: Query<'w, 's, &'static mut vmux_git::RepoInfoCache>,
     projects: vmux_ecs::profile::Projects<'w, 's>,
-    registrations: Registrations<'w, 's>,
+    registrations: vmux_project::Registrations<'w, 's>,
 }
 
 #[derive(SystemParam)]
@@ -291,7 +290,8 @@ impl ProjectImport<'_> {
         if !selected.join(".git").exists() {
             return Err(vmux_ui::i18n::translate("project-import-not-repository"));
         }
-        let url = ProjectRoute::attach(self.0, &selected).map_err(Registrations::localize_error)?;
+        let url = ProjectRoute::attach(self.0, &selected)
+            .map_err(ProjectRegistrations::localize_error)?;
         ProjectRoute::route_path(&url, self.0)
             .ok_or_else(|| vmux_ui::i18n::translate("project-name-invalid"))?
     }
@@ -314,7 +314,7 @@ impl ProjectPageQueries<'_, '_> {
         revision: u64,
         collection_view: vmux_ecs::CollectionView,
         settings: &vmux_setting::AppearanceSettings,
-        registrations: &Registrations,
+        registrations: ProjectRegistrations<'_, '_, '_>,
         wake: Option<&JobWake>,
         commands: &mut Commands,
     ) {
@@ -324,7 +324,7 @@ impl ProjectPageQueries<'_, '_> {
         let choices = self
             .choices
             .get(entity)
-            .map(|choices| choices.0.clone())
+            .map(|c| c.0.clone())
             .unwrap_or_default();
         let (state, cwd) = match registrations.resolve(url, root) {
             Some(Ok(path)) => {
@@ -345,14 +345,14 @@ impl ProjectPageQueries<'_, '_> {
                     ProjectUiState {
                         view: ProjectView::Detail(ProjectDetailView {
                             identity: String::new(),
-                            id: id.clone(),
+                            id,
                             name,
                             path: registration
-                                .map_or(&path, |record| &record.1.0)
+                                .map_or(&path, |r| &r.1.0)
                                 .to_string_lossy()
                                 .into_owned(),
-                            repository: registration.and_then(|record| record.2.0.clone()),
-                            revision: registration.map_or(0, |record| record.3.0),
+                            repository: registration.and_then(|r| r.2.0.clone()),
+                            revision: registration.map_or(0, |r| r.3.0),
                             choices_pending: choices.is_empty(),
                             choices,
                         }),
@@ -406,19 +406,14 @@ impl ProjectPageQueries<'_, '_> {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn queue_root(
         &mut self,
         entity: Entity,
-        root: &Path,
-        revision: u64,
         collection_view: vmux_ecs::CollectionView,
-        registrations: &Registrations,
-        wake: Option<&JobWake>,
         commands: &mut Commands,
-    ) {
+    ) -> bool {
         let Ok((_, mut page)) = self.pages.get_mut(entity) else {
-            return;
+            return false;
         };
         page.title = vmux_ui::i18n::translate("layout-projects");
         page.icon = vmux_api::PageIcon::Builtin(vmux_api::BuiltinIcon::Project);
@@ -435,11 +430,6 @@ impl ProjectPageQueries<'_, '_> {
                 },
             ));
         }
-        commands.entity(entity).insert(ProjectCatalogTask::spawn(
-            root.to_path_buf(),
-            revision,
-            wake.map(|w| w.0.clone()),
-            registrations.snapshot(root),
-        ));
+        true
     }
 }

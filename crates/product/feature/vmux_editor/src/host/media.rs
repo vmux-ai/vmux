@@ -17,7 +17,7 @@ use crate::host::directory::FileDirectoryNavigation;
 use crate::host::editor::FileView;
 use crate::host::file_lifecycle::{EditorFileLoadedSet, FileDir};
 use crate::host::highlight::HighlightScheme;
-use crate::host::preview::PreviewBuilder;
+use crate::host::preview::{PreviewImage, PreviewSource};
 use crate::host::status::FileInitialMetaSent;
 use crate::platform::{EditorPlatform, Host};
 
@@ -230,21 +230,19 @@ fn load_file_preview(
     if !MediaKind::requires_native_video(&path.to_string_lossy()) {
         browsers.detach_media_overlay(&entity);
     }
-    if request.thumb && PreviewBuilder::is_image(&path) {
+    if request.thumb && PreviewSource(&path).is_image() {
         let within_cap = std::fs::metadata(&path)
-            .map(|metadata| metadata.is_file() && metadata.len() <= PreviewBuilder::IMAGE_BYTES_CAP)
+            .map(|metadata| metadata.is_file() && metadata.len() <= PreviewImage::BYTES_CAP)
             .unwrap_or(false);
         if !within_cap {
             return;
         }
         let requested_path = request.path.clone();
         let task = IoTask::<ThumbOutput>::spawn(async move {
-            let bytes = Host::read_bounded_regular(&path, PreviewBuilder::IMAGE_BYTES_CAP)
+            let bytes = Host::read_bounded_regular(&path, PreviewImage::BYTES_CAP)
                 .map_err(|error| error.to_string())
                 .and_then(|bytes| bytes.ok_or_else(|| "image exceeds size limit".to_string()))
-                .and_then(|bytes| {
-                    PreviewBuilder::thumbnail(&bytes, PreviewBuilder::THUMB_MAX_EDGE)
-                })?;
+                .and_then(|bytes| PreviewImage(&bytes).thumbnail(PreviewImage::THUMB_MAX_EDGE))?;
             Ok(ThumbOutput {
                 path: requested_path,
                 bytes,
@@ -263,7 +261,7 @@ fn load_file_preview(
         return;
     }
     let dark = scheme.as_deref().is_none_or(|scheme| scheme.dark);
-    let mut kind = PreviewBuilder::build(&path, dark);
+    let mut kind = PreviewSource(&path).build(dark);
     if let PreviewKind::Dir(entries) = &mut kind
         && let Some(navigation) = selected_navigation
     {
@@ -311,7 +309,7 @@ fn drain_thumb_tasks(
                 path: output.path.clone(),
                 thumb: true,
                 kind: PreviewKind::Image {
-                    url: PreviewBuilder::image_url("image/png", &output.bytes),
+                    url: PreviewImage(&output.bytes).data_url("image/png"),
                 },
             });
         }

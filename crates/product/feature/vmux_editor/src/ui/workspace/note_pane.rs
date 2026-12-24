@@ -175,13 +175,13 @@ pub(super) fn WorkspaceNotePane(
                     oncompositionstart: move |_| ws.ime.start(),
                     oncompositionend: move |event: Event<CompositionData>| {
                         ws.ime.commit();
-                        EditorInput::commit(ws.typed, event.data().data(), document_revision);
+                        EditorInput(document_revision).commit(ws.typed, event.data().data());
                     },
                     oninput: move |event: Event<FormData>| {
                         if ws.ime.active() {
                             return;
                         }
-                        EditorInput::commit(ws.typed, event.value(), document_revision);
+                        EditorInput(document_revision).commit(ws.typed, event.value());
                     },
                     onkeydown: move |event: Event<KeyboardData>| {
                         event.stop_propagation();
@@ -200,13 +200,13 @@ pub(super) fn WorkspaceNotePane(
                                 let _ = send(&stroke);
                             }
                             if (ws.cn.keymap)() == KeymapKind::Vim {
-                                EditorFocus::file();
+                                EditorFocus::FILE.request();
                             } else {
-                                EditorFocus::container();
+                                EditorFocus::CONTAINER.request();
                             }
                             return;
                         }
-                        let _ = EditorInput::forward_key(&event, (ws.cn.ed_mode)(), document_revision);
+                        let _ = EditorInput(document_revision).forward_key(&event, (ws.cn.ed_mode)());
                     },
                 }
                 if !(ws.cn.note_references)().is_empty() {

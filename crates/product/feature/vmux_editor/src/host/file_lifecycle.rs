@@ -20,7 +20,7 @@ use super::explorer::{
 pub(super) use super::file_loading::FileLoadTask;
 use super::file_watch::EditorFileWatchPlugin;
 pub(super) use super::file_writes::SelfWrites;
-use super::file_writes::{FileWritesPlugin, WriteReceipts};
+use super::file_writes::{FileWritesPlugin, WriteReceiptQuery, WriteReceipts};
 use super::markdown::ParsedNote;
 use super::note::NoteSent;
 use super::status::{FileInitialMetaSent, FileKeymapSent, FileThemeSent, FileViewModeSent};
@@ -154,7 +154,7 @@ fn reset_sent(trigger: On<UiPageReady>, file_views: Query<&FileView>, mut comman
 fn drain_file_changes(
     mut observations: MessageReader<FileWatchEvent>,
     mut reconciled: MessageReader<FileWatchReconciled>,
-    self_writes: WriteReceipts,
+    self_writes: WriteReceiptQuery,
     views: Query<(Entity, &FileView, Has<MissingFileView>)>,
     mut explorer_dirs: MessageWriter<ExplorerDirsChanged>,
     mut commands: Commands,
@@ -178,7 +178,7 @@ fn drain_file_changes(
     }
     for (entity, file, missing) in &views {
         let path = PathBuf::from(vmux_path::PathIdentity::resolve(&file.path));
-        let self_written = self_writes.recent_for(entity, &path);
+        let self_written = WriteReceipts(&self_writes).recent_for(entity, &path);
         let ancestor_changed = missing
             && (changed.iter().any(|changed| path.starts_with(changed))
                 || reconciled_dirs

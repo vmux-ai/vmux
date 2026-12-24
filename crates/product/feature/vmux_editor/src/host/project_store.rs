@@ -4,7 +4,6 @@ use bevy_app::prelude::*;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Commands, Entity, Name, Query, Res};
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::profile::ProjectsRoot;
 use vmux_ecs::{Cwd, JobWake};
 use vmux_project::filesystem::{FileWake, FilesystemPlugin};
@@ -50,12 +49,12 @@ fn bind(
     }
 }
 
-#[derive(SystemParam)]
-pub(super) struct Registrations<'w, 's> {
-    inner: vmux_project::Registrations<'w, 's>,
-}
+#[derive(Clone, Copy)]
+pub(super) struct ProjectRegistrations<'a, 'w, 's>(
+    pub(super) &'a vmux_project::Registrations<'w, 's>,
+);
 
-impl Registrations<'_, '_> {
+impl ProjectRegistrations<'_, '_, '_> {
     pub(super) fn localize_error(error: vmux_project::Error) -> String {
         let key = match error {
             vmux_project::Error::Conflict => "project-edit-conflict",
@@ -68,13 +67,13 @@ impl Registrations<'_, '_> {
     }
 
     pub(super) fn ready(&self, root: &Path) -> Result<bool, String> {
-        self.inner
+        self.0
             .ready(vmux_path::PathIdentity::resolve(root).as_path())
             .map_err(Self::localize_error)
     }
 
     pub(super) fn snapshot(&self, root: &Path) -> Snapshot {
-        self.inner
+        self.0
             .snapshot(vmux_path::PathIdentity::resolve(root).as_path())
     }
 
@@ -83,7 +82,7 @@ impl Registrations<'_, '_> {
         root: &Path,
         url: &str,
     ) -> Option<(&Name, &Cwd, &vmux_project::Repository, &vmux_ecs::Revision)> {
-        self.inner
+        self.0
             .get(vmux_path::PathIdentity::resolve(root).as_path(), url)
     }
 
@@ -96,7 +95,7 @@ impl Registrations<'_, '_> {
         if let Err(error) = ProjectRoute::route_path(url, root)? {
             return Some(Err(error));
         }
-        let directory = match self.inner.directory(root, url) {
+        let directory = match self.0.directory(root, url) {
             Ok(directory) => directory,
             Err(error) => return Some(Err(Self::localize_error(error))),
         };
@@ -118,7 +117,7 @@ impl Registrations<'_, '_> {
     }
 
     pub(super) fn url_for_directory(&self, root: &Path, directory: &Path) -> Option<String> {
-        self.inner.url_for_directory(
+        self.0.url_for_directory(
             vmux_path::PathIdentity::resolve(root).as_path(),
             vmux_path::PathIdentity::resolve(directory).as_path(),
         )

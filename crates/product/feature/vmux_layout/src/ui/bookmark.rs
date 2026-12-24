@@ -283,7 +283,7 @@ fn BookmarkPageForm(
             onsubmit: move |event| {
                 event.prevent_default();
                 if let Some(page) = draft().page() {
-                    BookmarkInput::set_active(false);
+                    let _ = send(&BookmarkTextInputRequest { active: false });
                     onsubmit.call(page);
                 }
             },
@@ -293,7 +293,7 @@ fn BookmarkPageForm(
                 }
                 event.prevent_default();
                 event.stop_propagation();
-                BookmarkInput::set_active(false);
+                let _ = send(&BookmarkTextInputRequest { active: false });
                 oncancel.call(());
             },
             div { class: "flex h-8 min-w-0 items-center gap-2 rounded-md px-2 focus-within:bg-foreground/[0.055]",
@@ -313,8 +313,12 @@ fn BookmarkPageForm(
                     autofocus: true,
                     autocomplete: "off",
                     onmounted: move |_| DomCaret::select_all_in_next_frame(&mounted_id),
-                    onfocus: move |_| BookmarkInput::set_active(true),
-                    onblur: move |_| BookmarkInput::set_active(false),
+                    onfocus: move |_| {
+                        let _ = send(&BookmarkTextInputRequest { active: true });
+                    },
+                    onblur: move |_| {
+                        let _ = send(&BookmarkTextInputRequest { active: false });
+                    },
                     oninput: move |event: FormEvent| draft.write().title = event.value(),
                 }
             }
@@ -327,8 +331,12 @@ fn BookmarkPageForm(
                     placeholder: "URL",
                     aria_label: "URL",
                     autocomplete: "off",
-                    onfocus: move |_| BookmarkInput::set_active(true),
-                    onblur: move |_| BookmarkInput::set_active(false),
+                    onfocus: move |_| {
+                        let _ = send(&BookmarkTextInputRequest { active: true });
+                    },
+                    onblur: move |_| {
+                        let _ = send(&BookmarkTextInputRequest { active: false });
+                    },
                     oninput: move |event: FormEvent| draft.write().url = event.value(),
                 }
                 button {
@@ -339,22 +347,6 @@ fn BookmarkPageForm(
                 }
             }
         }
-    }
-}
-
-pub(super) struct BookmarkContext;
-
-impl BookmarkContext {
-    pub(super) fn set_active(active: bool) {
-        let _ = send(&BookmarkContextMenuRequest { active });
-    }
-}
-
-pub(super) struct BookmarkInput;
-
-impl BookmarkInput {
-    pub(super) fn set_active(active: bool) {
-        let _ = send(&BookmarkTextInputRequest { active });
     }
 }
 
@@ -375,7 +367,9 @@ fn BookmarkEditInput(
             aria_label,
             autofocus: true,
             autocomplete: "off",
-            onfocus: move |_| BookmarkInput::set_active(true),
+            onfocus: move |_| {
+                let _ = send(&BookmarkTextInputRequest { active: true });
+            },
             oninput: move |event: FormEvent| {
                 let _ = send(&BookmarkEditInputRequest {
                     draft: event.value(),
@@ -385,19 +379,19 @@ fn BookmarkEditInput(
                 Key::Enter if !finished() => {
                     event.prevent_default();
                     finished.set(true);
-                    BookmarkInput::set_active(false);
+                    let _ = send(&BookmarkTextInputRequest { active: false });
                     let _ = send(&BookmarkEditSubmitRequest);
                 }
                 Key::Escape if !finished() => {
                     event.prevent_default();
                     finished.set(true);
-                    BookmarkInput::set_active(false);
+                    let _ = send(&BookmarkTextInputRequest { active: false });
                     let _ = send(&BookmarkEditCloseRequest);
                 }
                 _ => {}
             },
             onblur: move |_| {
-                BookmarkInput::set_active(false);
+                let _ = send(&BookmarkTextInputRequest { active: false });
                 if !finished() {
                     finished.set(true);
                     let _ = send(&BookmarkEditSubmitRequest);
@@ -416,7 +410,9 @@ pub(super) fn LayoutContextMenu(children: Element) -> Element {
                     event.stop_propagation();
                 }),
             ],
-            on_open_change: BookmarkContext::set_active,
+            on_open_change: move |active| {
+                let _ = send(&BookmarkContextMenuRequest { active });
+            },
             {children}
         }
     }

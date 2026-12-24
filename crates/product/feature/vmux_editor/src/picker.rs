@@ -7,16 +7,21 @@ impl EditorPicker {
     pub(crate) const GOTO_LINE: &str = "browser_open_goto_line";
     pub(crate) const INDENT: &str = "browser_open_indentation";
     pub(crate) const LINE_ENDING: &str = "browser_open_line_ending";
+}
 
-    pub(crate) fn owns(id: &str) -> bool {
+#[derive(Clone, Copy)]
+pub(crate) struct EditorPickerId<'a>(pub(crate) &'a str);
+
+impl EditorPickerId<'_> {
+    pub(crate) fn is_owned(&self) -> bool {
         matches!(
-            id,
-            Self::ENCODING
-                | Self::ENCODING_REOPEN
-                | Self::ENCODING_SAVE
-                | Self::GOTO_LINE
-                | Self::INDENT
-                | Self::LINE_ENDING
+            self.0,
+            EditorPicker::ENCODING
+                | EditorPicker::ENCODING_REOPEN
+                | EditorPicker::ENCODING_SAVE
+                | EditorPicker::GOTO_LINE
+                | EditorPicker::INDENT
+                | EditorPicker::LINE_ENDING
         )
     }
 }

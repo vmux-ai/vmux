@@ -167,11 +167,12 @@ fn registered_removal_preserves_checkout_and_records_write_outcome() {
                     .is_some()
             );
             let mut registrations =
-                bevy_ecs::system::SystemState::<Registrations>::new(page.app.world_mut());
+                bevy_ecs::system::SystemState::<vmux_project::Registrations>::new(
+                    page.app.world_mut(),
+                );
+            let current = registrations.get(page.app.world()).unwrap();
             assert!(
-                registrations
-                    .get(page.app.world())
-                    .unwrap()
+                ProjectRegistrations(&current)
                     .get(root.path(), url)
                     .is_some()
             );

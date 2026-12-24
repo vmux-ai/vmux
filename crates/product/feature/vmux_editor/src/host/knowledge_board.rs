@@ -4,7 +4,6 @@ use vmux_ecs::{UiEvent, UiIpcEventPlugin, UiPageReady};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_api::knowledge::{
     KnowledgeBoardToggleRequest, KnowledgeKanbanCard, KnowledgeKanbanColumn,
     KnowledgeKanbanMoveRequest, KnowledgeKanbanState, KnowledgePropertyKind,
@@ -60,17 +59,18 @@ pub(crate) struct DirectoryBoardMode {
     pub(crate) dirty: bool,
 }
 
-#[derive(SystemParam)]
-struct KanbanProjector<'w, 's> {
-    browsers: crate::host::delivery::Surface<'w, 's>,
+struct KanbanBoard<'a> {
+    folder: &'a Path,
+    entries: &'a [FileDirEntry],
+    board_mode: bool,
 }
 
-impl KanbanProjector<'_, '_> {
-    fn build(folder: &Path, entries: &[FileDirEntry], board_mode: bool) -> KnowledgeKanbanState {
+impl KanbanBoard<'_> {
+    fn build(&self) -> KnowledgeKanbanState {
         let mut grouped: BTreeMap<String, (String, Vec<KnowledgeKanbanCard>)> = BTreeMap::new();
         let mut tagged_count = 0usize;
         let mut md_count = 0usize;
-        for entry in entries {
+        for entry in self.entries {
             if entry.is_dir {
                 continue;
             }
@@ -153,9 +153,9 @@ impl KanbanProjector<'_, '_> {
         });
         let available = md_count > 0 && tagged_count > 0;
         KnowledgeKanbanState {
-            folder: folder.to_string_lossy().into_owned(),
+            folder: self.folder.to_string_lossy().into_owned(),
             available,
-            board_mode: available && board_mode,
+            board_mode: available && self.board_mode,
             columns: columns
                 .into_iter()
                 .map(|(_, status, cards)| KnowledgeKanbanColumn { status, cards })
@@ -272,14 +272,14 @@ type ReadyBoardDirectories<'w, 's> = Query<
 
 fn publish_board(
     mut directories: ReadyBoardDirectories,
-    projector: KanbanProjector,
+    browsers: crate::host::delivery::Surface,
     mut commands: Commands,
 ) {
-    if !projector.browsers.available() {
+    if !browsers.available() {
         return;
     }
     for (entity, file, directory, mode) in &mut directories {
-        if !projector.browsers.can_emit_to(&entity) {
+        if !browsers.can_emit_to(&entity) {
             continue;
         }
         let dirty = mode
@@ -289,7 +289,12 @@ fn publish_board(
             continue;
         }
         let enabled = mode.as_ref().is_some_and(|mode| mode.enabled);
-        let state = KanbanProjector::build(&file.path, &directory.entries, enabled);
+        let state = KanbanBoard {
+            folder: &file.path,
+            entries: &directory.entries,
+            board_mode: enabled,
+        }
+        .build();
         commands.trigger(vmux_ecs::FileUiStateWrite::from_event(entity, &state));
         if let Some(mut mode) = mode {
             mode.folder.clone_from(&file.path);
@@ -332,7 +337,12 @@ mod tests {
         .unwrap();
 
         let entries = crate::host::directory::DirectoryPath(dir.path()).read();
-        let state = KanbanProjector::build(dir.path(), &entries, true);
+        let state = KanbanBoard {
+            folder: dir.path(),
+            entries: &entries,
+            board_mode: true,
+        }
+        .build();
 
         assert!(state.available);
         assert!(state.board_mode);
