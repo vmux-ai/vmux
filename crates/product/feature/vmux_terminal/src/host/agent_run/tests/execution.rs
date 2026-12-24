@@ -14,8 +14,7 @@ use vmux_layout::pane::{Pane, PaneSplit, SpawnCounter};
 use vmux_layout::placement::PlaceStackRequest;
 use vmux_space::WorkspaceCwd;
 
-use super::super::dispatch::PendingRunAppender;
-use super::super::dispatch::{AllocateRun, PreparedRun};
+use super::super::dispatch::{AllocateRun, PreparedRun, RunTargets};
 use super::super::targeting::{RunTerminalCandidate, RunTerminals};
 use super::super::{
     AgentRun, AgentRunPlugin, AgentRunShell, AgentRunWithPlacementOverride, PlacementMode,
@@ -556,7 +555,7 @@ fn pending_run_terminal_spawn_uses_selected_shell() {
         activate: false,
     }];
 
-    let picked = PendingRunAppender::append_pending_input(
+    let picked = RunTargets::append_pending_input(
         &mut terminal_spawns[0],
         &std::env::temp_dir(),
         "pwd",
@@ -592,12 +591,8 @@ fn pending_run_terminal_spawn_rejects_changed_cwd() {
         activate: false,
     }];
 
-    let picked = PendingRunAppender::append_pending_input(
-        &mut terminal_spawns[0],
-        &new_cwd,
-        "pwd",
-        Some("tok2"),
-    );
+    let picked =
+        RunTargets::append_pending_input(&mut terminal_spawns[0], &new_cwd, "pwd", Some("tok2"));
 
     let _ = std::fs::remove_dir_all(&old_cwd);
     let _ = std::fs::remove_dir_all(&new_cwd);

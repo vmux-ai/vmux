@@ -1,16 +1,16 @@
-use super::pipeline::ProjectionTargets;
 use super::{PaletteDraftInput, PaletteOpen, PaletteSnapshot};
+use crate::CommandPaletteSurface;
 use bevy_ecs::prelude::Component;
-use bevy_ecs::system::SystemParam;
-pub(super) use collect::PaletteRowCollector;
+use collect::PaletteRowRequest;
+pub(super) use collect::PaletteRowTargets;
 use files::PalettePages;
 use item_rows::PaletteComposerInput;
 use mode::PaletteOpenSpec;
 pub(crate) use mode::PaletteQuery;
 use prompts::PalettePromptInput;
 use vmux_api::command_bar::{
-    CommandBarPick, CommandBarResultItem, CommandPaletteComposer, CommandPaletteProjection,
-    PaletteMode, ProviderHealth,
+    CommandBarOpenEvent, CommandBarPick, CommandBarResultItem, CommandPaletteComposer,
+    CommandPaletteProjection, PaletteMode, ProviderHealth,
 };
 use vmux_api::{PageIcon, VmuxRoute};
 use vmux_ui::i18n::translate;
@@ -181,14 +181,17 @@ impl PaletteRowsSnapshot {
         let prompt_mode = matches!(mode, PaletteMode::Search) && PaletteQuery(query).is_prompt();
         let start_prompt_mode = is_start && prompt_mode;
 
-        let mut items = PaletteRowCollector::collect_items(
-            snapshot,
+        let mut items = Vec::<PaletteRow>::from(PaletteRowRequest {
             state,
+            completions: &snapshot.completions,
+            completions_partial: snapshot.completions_partial,
+            completions_total: snapshot.completions_total as usize,
+            history: &snapshot.history,
             query,
-            draft.surface,
-            &mode,
+            surface: draft.surface,
+            mode: &mode,
             start_prompt_mode,
-        );
+        });
         if start_prompt_mode {
             let visible_targets: Vec<_> = prompt_targets
                 .iter()
@@ -234,85 +237,83 @@ impl PaletteRowsSnapshot {
     }
 }
 
-#[derive(SystemParam)]
-pub(super) struct PaletteUiProjector<'w, 's> {
-    pub(super) palettes: ProjectionTargets<'w, 's>,
+pub(super) struct PaletteProjectionInput<'a> {
+    pub(super) items: &'a [PaletteRow],
+    pub(super) prompt_targets: &'a [PaletteRow],
+    pub(super) default_target: Option<&'a PaletteRow>,
+    pub(super) ghost: &'a str,
+    pub(super) start_prompt_mode: bool,
+    pub(super) numbered: bool,
+    pub(super) mode: &'a PaletteMode,
+    pub(super) state: &'a CommandBarOpenEvent,
+    pub(super) query: &'a str,
+    pub(super) selected: usize,
+    pub(super) navigating: bool,
+    pub(super) surface: CommandPaletteSurface,
 }
 
-impl PaletteUiProjector<'_, '_> {
-    pub(super) fn project_ui(
-        rows_snapshot: &PaletteRowsSnapshot,
-        opened: &PaletteOpen,
-        input: &PaletteDraftInput,
-    ) -> (CommandPaletteProjection, CommandPaletteComposer) {
-        let selected = input
-            .selected
-            .min(rows_snapshot.items.len().saturating_sub(1));
-        let active = rows_snapshot.items.get(selected);
+impl From<PaletteProjectionInput<'_>> for (CommandPaletteProjection, CommandPaletteComposer) {
+    fn from(input: PaletteProjectionInput<'_>) -> Self {
+        let selected = input.selected.min(input.items.len().saturating_sub(1));
+        let active = input.items.get(selected);
         let navigating = if input.navigating { active } else { None };
-        let effective_target = rows_snapshot
+        let effective_target = input
             .items
             .get(selected)
             .filter(|item| item.prompt_target_url().is_some())
-            .or(rows_snapshot.default_target.as_ref());
+            .or(input.default_target);
         let composer = CommandPaletteComposer::from(PaletteComposerInput {
-            state: &opened.0,
-            prompt_targets: rows_snapshot.prompt_targets.as_slice(),
+            state: input.state,
+            prompt_targets: input.prompt_targets,
             target: effective_target,
         });
-        let accent_agent = Self::accent_agent(&composer);
-        let row_text = if rows_snapshot.start_prompt_mode {
+        let accent_agent = if !composer.model_agent_key.is_empty() {
+            Some(composer.model_agent_key.clone())
+        } else if !composer.permission_agent_key.is_empty() {
+            Some(composer.permission_agent_key.clone())
+        } else {
+            VmuxRoute::parse(&composer.agent_url).and_then(|route| {
+                url::form_urlencoded::parse(route.query()?.as_bytes()).find_map(|(key, value)| {
+                    (key == "agent" && !value.is_empty()).then(|| value.into_owned())
+                })
+            })
+        };
+        let row_text = if input.start_prompt_mode {
             None
         } else {
-            navigating.and_then(|item| item.text_over(&input.query))
+            navigating.and_then(|item| item.text_over(input.query))
         };
-        let rows = rows_snapshot
+        let rows = input
             .items
             .iter()
             .map(|item| item.display.clone())
             .collect();
-        let prompt_targets = rows_snapshot
+        let prompt_targets = input
             .prompt_targets
             .iter()
             .map(|item| item.display.clone())
             .collect();
         let projection = CommandPaletteProjection {
-            query: input.query.clone(),
+            query: input.query.to_string(),
             rows,
             selected: selected as u32,
             navigating: input.navigating,
             row_text,
-            placeholder: PaletteOpenSpec(&opened.0).placeholder(&rows_snapshot.mode, input.surface),
-            glyph: PaletteRowKind::glyph(navigating, &rows_snapshot.mode, rows_snapshot.numbered),
-            numbered: rows_snapshot.numbered,
+            placeholder: PaletteOpenSpec(input.state).placeholder(input.mode, input.surface),
+            glyph: PaletteRowKind::glyph(navigating, input.mode, input.numbered),
+            numbered: input.numbered,
             numbered_count: 0,
-            context_label: opened.0.context_label.clone(),
+            context_label: input.state.context_label.clone(),
             accent_agent,
             composer: composer.clone(),
             prompt_targets,
-            default_target: rows_snapshot
-                .default_target
-                .as_ref()
-                .map(|row| row.display.clone()),
-            ghost: rows_snapshot.ghost.clone(),
-            start_prompt_mode: rows_snapshot.start_prompt_mode,
-            mode: rows_snapshot.mode.clone(),
-            mode_label: opened.0.picker_label.clone(),
+            default_target: input.default_target.map(|row| row.display.clone()),
+            ghost: input.ghost.to_string(),
+            start_prompt_mode: input.start_prompt_mode,
+            mode: input.mode.clone(),
+            mode_label: input.state.picker_label.clone(),
             ..Default::default()
         };
         (projection, composer)
-    }
-
-    fn accent_agent(composer: &CommandPaletteComposer) -> Option<String> {
-        if !composer.model_agent_key.is_empty() {
-            return Some(composer.model_agent_key.clone());
-        }
-        if !composer.permission_agent_key.is_empty() {
-            return Some(composer.permission_agent_key.clone());
-        }
-        let route = VmuxRoute::parse(&composer.agent_url)?;
-        url::form_urlencoded::parse(route.query()?.as_bytes()).find_map(|(key, value)| {
-            (key == "agent" && !value.is_empty()).then(|| value.into_owned())
-        })
     }
 }

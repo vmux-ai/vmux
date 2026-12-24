@@ -7,7 +7,7 @@ use vmux_ecs::{PipelinePlugin, PresentSet, SequenceCounter};
 
 use crate::protocol::{ApiEvent, BridgeServerMessage, ExtensionApiError};
 
-use super::super::bridge::Bridge;
+use super::super::bridge::ExtensionBridgeServer;
 use super::super::model::{ExtensionModel, ExtensionModelEvent};
 use super::super::project::ExtensionProjectionSet;
 use super::{
@@ -38,12 +38,15 @@ impl Plugin for OutboundPlugin {
     }
 }
 
-fn send_fatal(mut fatals: MessageReader<BridgeFatalReply>, bridge: Bridge) {
-    if !bridge.is_available() {
+fn send_fatal(
+    mut fatals: MessageReader<BridgeFatalReply>,
+    bridge: Option<Single<&ExtensionBridgeServer>>,
+) {
+    let Some(bridge) = bridge.as_deref() else {
         return;
-    }
+    };
     for fatal in fatals.read() {
-        if let Err(error) = bridge.send_to_session(
+        if let Err(error) = bridge.sessions.send_to_session(
             &fatal.extension_id,
             fatal.session_id,
             BridgeServerMessage::Fatal(fatal.error.clone()),
@@ -56,11 +59,11 @@ fn send_fatal(mut fatals: MessageReader<BridgeFatalReply>, bridge: Bridge) {
 fn resend_pending(
     mut requests: MessageReader<ResendPendingEvents>,
     pending: Query<(&crate::Id, &PendingBridgeEvent)>,
-    bridge: Bridge,
+    bridge: Option<Single<&ExtensionBridgeServer>>,
 ) {
-    if !bridge.is_available() {
+    let Some(bridge) = bridge.as_deref() else {
         return;
-    }
+    };
     for request in requests.read() {
         let mut events: Vec<_> = pending
             .iter()
@@ -68,7 +71,7 @@ fn resend_pending(
             .collect();
         events.sort_unstable_by_key(|event| event.sequence);
         for event in events {
-            if let Err(error) = bridge.send(
+            if let Err(error) = bridge.sessions.send(
                 &request.extension_id,
                 BridgeServerMessage::Event(ApiEvent::from(event)),
             ) {
@@ -81,7 +84,7 @@ fn resend_pending(
 
 #[derive(SystemParam)]
 struct PendingEventDispatch<'w, 's> {
-    bridge: Bridge<'w, 's>,
+    bridge: Option<Single<'w, 's, &'static ExtensionBridgeServer>>,
     sequence: Single<'w, 's, &'static mut SequenceCounter<BridgeEvent>>,
     pending: Query<'w, 's, &'static crate::Id, With<PendingBridgeEvent>>,
     commands: Commands<'w, 's>,
@@ -116,6 +119,9 @@ impl PendingEventDispatch<'_, '_> {
         arguments: serde_json::Value,
         queued: &mut HashMap<String, usize>,
     ) {
+        let Some(bridge) = self.bridge.as_deref() else {
+            return;
+        };
         let count = self
             .pending
             .iter()
@@ -124,7 +130,7 @@ impl PendingEventDispatch<'_, '_> {
             + queued.get(extension_id).copied().unwrap_or(0);
         if count >= MAX_PENDING_EVENTS {
             bevy::log::error!("extension bridge event queue overflow for extension {extension_id}");
-            if let Err(error) = self.bridge.send(
+            if let Err(error) = bridge.sessions.send(
                 extension_id,
                 BridgeServerMessage::Fatal(ExtensionApiError::new(
                     "event_queue_overflow",
@@ -158,8 +164,8 @@ impl PendingEventDispatch<'_, '_> {
             },
         ));
         *queued.entry(extension_id.to_owned()).or_insert(0) += 1;
-        if let Err(error) = self
-            .bridge
+        if let Err(error) = bridge
+            .sessions
             .send(extension_id, BridgeServerMessage::Event(event))
         {
             bevy::log::warn!("failed to send extension bridge event: {error}");
@@ -173,7 +179,7 @@ fn forward_model_events(
     subscriptions: Query<(&crate::Id, &BridgeSubscription)>,
     mut pending: PendingEventDispatch,
 ) {
-    if !pending.bridge.is_available() {
+    if pending.bridge.is_none() {
         return;
     }
     let mut queued = HashMap::new();
@@ -195,7 +201,12 @@ fn forward_model_events(
             if owner.is_some_and(|allowed| allowed != extension_id) {
                 continue;
             }
-            if pending.bridge.authorization(extension_id).is_none() {
+            if pending
+                .bridge
+                .as_deref()
+                .and_then(|bridge| bridge.authorizations.get(extension_id))
+                .is_none()
+            {
                 continue;
             }
             if subscription.namespace == CONFORMANCE_NAMESPACE
@@ -236,7 +247,7 @@ fn fire_conformance_wake_timer(
     model: Single<&ExtensionModel>,
     mut pending: PendingEventDispatch,
 ) {
-    if !pending.bridge.is_available() {
+    if pending.bridge.is_none() {
         return;
     }
     let now = Instant::now();

@@ -9,12 +9,12 @@ use vmux_api::command_bar::{
 use vmux_ecs::KeyboardOwner;
 use vmux_ecs::launcher::{RendersLauncherPanel, RestoreKeyboardToStack};
 use vmux_ecs::time::Clock;
-use vmux_flex::Visibility;
+use vmux_flex::{Display, Visibility};
 
 use super::{
-    CommandBarNativeSize, CommandBarOpenedOnce, CommandBarPanelClose, CommandBarReady,
-    CommandBarRecreating, CommandBarRenderedOpen, CommandBarReveal, CommandBarSurface,
-    ControllerSet, PendingCommandBarReveal,
+    CloseBars, CommandBarNativeSize, CommandBarOpenedOnce, CommandBarPanelClose, CommandBarReady,
+    CommandBarRecreating, CommandBarRenderedOpen, CommandBarReveal, ControllerSet,
+    PendingCommandBarReveal,
 };
 use crate::CommandBar;
 use crate::host::command_bar::CommandBarDismiss;
@@ -100,7 +100,7 @@ fn close(
     trigger: On<CommandBarDismiss>,
     panels: Query<(), With<RendersLauncherPanel>>,
     workspace: Single<&CommandBarWorkspaceSnapshot>,
-    mut surface: CommandBarSurface,
+    mut bars: CloseBars,
     mut restore_keyboard: MessageWriter<RestoreKeyboardToStack>,
     mut commands: Commands,
 ) {
@@ -108,7 +108,14 @@ fn close(
     if panels.contains(webview) {
         commands.trigger(CommandBarPanelClose { layout: webview });
     }
-    if let Some(modal_e) = surface.close() {
+    if let Ok((modal_e, mut node, mut visibility, native_overlay)) = bars.single_mut() {
+        if native_overlay {
+            node.display = Display::Flex;
+            *visibility = Visibility::Visible;
+        } else {
+            node.display = Display::None;
+            *visibility = Visibility::Hidden;
+        }
         commands
             .entity(modal_e)
             .remove::<KeyboardOwner>()

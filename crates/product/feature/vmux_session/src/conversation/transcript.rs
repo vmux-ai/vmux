@@ -92,24 +92,23 @@ impl Transcripts<'_, '_> {
     }
 }
 
-pub(super) type ChangedTranscriptEvents<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static ChildOf),
-    (
-        With<ConversationEvent>,
-        Or<(
-            Added<ConversationEvent>,
-            Changed<EventIdentity>,
-            Changed<MessageContent>,
-            Changed<CreatedAt>,
-            Changed<Order>,
-        )>,
-    ),
->;
-
 #[derive(SystemParam)]
-pub(super) struct TranscriptEvents<'w, 's> {
+pub(super) struct TranscriptUpdates<'w, 's> {
+    pub(super) changed: Query<
+        'w,
+        's,
+        (Entity, &'static ChildOf),
+        (
+            With<ConversationEvent>,
+            Or<(
+                Added<ConversationEvent>,
+                Changed<EventIdentity>,
+                Changed<MessageContent>,
+                Changed<CreatedAt>,
+                Changed<Order>,
+            )>,
+        ),
+    >,
     events: Query<
         'w,
         's,
@@ -123,7 +122,7 @@ pub(super) struct TranscriptEvents<'w, 's> {
     >,
 }
 
-impl TranscriptEvents<'_, '_> {
+impl TranscriptUpdates<'_, '_> {
     pub(super) fn rebuild(&self, cache: &mut TranscriptCache, children: &Children) {
         let mut items = children
             .iter()
@@ -161,7 +160,7 @@ impl TranscriptEvents<'_, '_> {
         }
     }
 
-    pub(super) fn membership(&self, cache: &TranscriptCache, children: &Children) -> bool {
+    pub(super) fn membership_matches(&self, cache: &TranscriptCache, children: &Children) -> bool {
         let mut count = 0;
         for entity in children.iter() {
             let Ok((identity, _, _, order)) = self.events.get(entity) else {

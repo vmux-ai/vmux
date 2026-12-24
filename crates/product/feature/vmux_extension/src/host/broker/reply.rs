@@ -4,7 +4,7 @@ use vmux_ecs::SequenceCounter;
 
 use crate::protocol::{ApiResponse, BridgeServerMessage, ExtensionApiError};
 
-use super::super::bridge::Bridge;
+use super::super::bridge::ExtensionBridgeServer;
 use super::super::method::{
     ExtensionApiSet, ExtensionMethodAppExt, ExtensionRequest, ExtensionResponse,
 };
@@ -71,14 +71,14 @@ fn apply_responses(
 
 fn reply(
     responses: Query<(Entity, &ExtensionRequest, &ExtensionResponse), Added<ExtensionResponse>>,
-    bridge: Bridge,
+    bridge: Option<Single<&ExtensionBridgeServer>>,
     mut order_sequence: Single<&mut SequenceCounter<BridgeOrder>>,
     cached: Query<(Entity, &crate::Id, &CachedBridgeResponse)>,
     mut commands: Commands,
 ) {
-    if !bridge.is_available() {
+    let Some(bridge) = bridge.as_deref() else {
         return;
-    }
+    };
     for (entity, pending, outcome) in &responses {
         if !pending.send_to_bridge {
             continue;
@@ -128,7 +128,9 @@ fn reply(
             ));
         }
         if let Err(error) =
-            bridge.send_to_session(&pending.extension_id, pending.session_id, response)
+            bridge
+                .sessions
+                .send_to_session(&pending.extension_id, pending.session_id, response)
         {
             bevy::log::warn!("failed to send extension bridge response: {error}");
         }

@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use bevy::prelude::*;
 
-use super::bridge::{BridgeAuthorization, BridgeMut};
+use super::bridge::{BridgeAuthorization, ExtensionBridgeServer};
 use super::load::PreparedExtensions;
 use super::{Binding, RuntimeBinding, RuntimeGeneration};
 use crate::{Catalog, ExtensionSet, ProfileId};
@@ -27,7 +27,7 @@ fn project(
     prepared: Query<&PreparedExtensions>,
     bindings: Query<(&crate::Id, &ChildOf), With<RuntimeBinding>>,
     catalog: Catalog,
-    mut bridges: BridgeMut,
+    mut servers: Query<&mut ExtensionBridgeServer>,
     mut revoked: MessageWriter<BridgeAuthorizationRevoked>,
 ) {
     let mut projected = HashMap::new();
@@ -92,8 +92,17 @@ fn project(
             );
         }
     }
-    for id in bridges.project_authorizations(&projected) {
-        revoked.write(BridgeAuthorizationRevoked(id));
+    for mut server in &mut servers {
+        let mut next = projected.clone();
+        for (id, authorization) in &mut next {
+            authorization.conformance = server.conformance.contains(id);
+        }
+        for (id, before) in &server.authorizations {
+            if next.get(id) != Some(before) {
+                revoked.write(BridgeAuthorizationRevoked(id.clone()));
+            }
+        }
+        server.authorizations = next;
     }
 }
 

@@ -10,7 +10,7 @@ use super::history_index::NativeBatch;
 use super::index::{EventIndex, SessionHistory};
 use super::materializer::EventMaterializer;
 use super::types::{
-    FileHistory, FileSources, NativeFinished, NativeItem, NativeReceived, Reconciliation,
+    FileHistory, FileSourcesQuery, NativeFinished, NativeItem, NativeReceived, Reconciliation,
 };
 use super::{NativeAlias, NativeFileAlias};
 use crate::history::{Applied, Boundary, Committed, Page, Read, Window};
@@ -44,7 +44,7 @@ struct NativeAdmit {
 fn begin(
     mut request: On<NativeReceived>,
     history: SessionHistory,
-    files: FileSources,
+    files: FileSourcesQuery,
     windows: Query<&Window>,
     mut committed: MessageWriter<Committed>,
     mut commands: Commands,
@@ -68,15 +68,47 @@ fn begin(
         return;
     }
     let file = if let Some(facts) = &request.file {
-        let Some(prepared) = files.prepare(session, &request.read, facts) else {
-            commands.entity(request.operation).insert(Applied);
-            committed.write(Committed {
-                operation: request.operation,
-                result: Err("history file generation exhausted".into()),
-            });
-            return;
+        let existing = files.iter().find(|(_, parent, kind, provider, _)| {
+            parent.parent() == session
+                && *kind == &request.read.source.kind
+                && *provider == &request.read.source.id
+        });
+        let (entity, generation, cursor) = match existing {
+            Some((entity, _, _, _, history)) => {
+                let retained = history.identity == facts.identity
+                    && facts.length >= history.length
+                    && facts.prefix.starts_with(&history.prefix);
+                let Some(generation) = (if retained {
+                    Some(history.generation)
+                } else {
+                    history.generation.checked_add(1)
+                }) else {
+                    commands.entity(request.operation).insert(Applied);
+                    committed.write(Committed {
+                        operation: request.operation,
+                        result: Err("history file generation exhausted".into()),
+                    });
+                    return;
+                };
+                let cursor = if retained {
+                    history.cursor.max(facts.cursor)
+                } else {
+                    facts.cursor
+                };
+                (Some(entity), generation, cursor)
+            }
+            None => (None, 1, facts.cursor),
         };
-        Some(prepared)
+        Some((
+            entity,
+            FileHistory {
+                identity: facts.identity.clone(),
+                prefix: facts.prefix.clone(),
+                length: facts.length,
+                cursor,
+                generation,
+            },
+        ))
     } else {
         None
     };

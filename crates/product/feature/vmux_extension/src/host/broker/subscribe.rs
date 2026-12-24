@@ -10,7 +10,7 @@ use vmux_ecs::JobWake;
 
 use crate::protocol::{EventSubscribe, ExtensionApiError, ExtensionCallerContext};
 
-use super::super::bridge::Bridge;
+use super::super::bridge::ExtensionBridgeServer;
 use super::super::method::ExtensionApiSet;
 use super::super::model::ExtensionModel;
 use super::caller::ValidatedCaller;
@@ -164,7 +164,7 @@ impl Drop for ConformanceWakeScheduler {
 #[allow(clippy::too_many_arguments)]
 fn subscribe(
     requests: Query<(Entity, &SubscribeRequest), Added<SubscribeRequest>>,
-    bridge: Bridge,
+    bridge: Option<Single<&ExtensionBridgeServer>>,
     model: Single<&ExtensionModel>,
     mut wake_scheduler: WakeScheduler,
     mut subscriptions: Query<(&crate::Id, &mut BridgeSubscription)>,
@@ -172,9 +172,9 @@ fn subscribe(
     mut resends: MessageWriter<ResendPendingEvents>,
     mut commands: Commands,
 ) {
-    if !bridge.is_available() {
+    let Some(bridge) = bridge.as_deref() else {
         return;
-    }
+    };
     for (entity, item) in &requests {
         commands.entity(entity).despawn();
         let extension_id = item.extension_id.as_str();
@@ -196,7 +196,8 @@ fn subscribe(
             && subscription.event == MODEL_CHANGED_EVENT
             && wake_scheduler.is_enabled()
             && bridge
-                .authorization(extension_id)
+                .authorizations
+                .get(extension_id)
                 .is_some_and(|authorization| authorization.conformance);
         let windows_subscription = subscription.namespace == "windows"
             && matches!(

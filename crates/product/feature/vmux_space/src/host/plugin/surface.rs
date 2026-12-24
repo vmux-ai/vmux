@@ -298,7 +298,6 @@ fn project_activate(
     scope: WindowScope,
     spaces: Query<&SpaceId, With<Space>>,
     mut settings: SpaceConfigWrite,
-    mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let webview = trigger.event().page;
     let pane_id = trigger.event().payload.pane_id;
@@ -320,7 +319,7 @@ fn project_activate(
         return;
     };
     if settings.activate_space_project(&space_id.0, trigger.event().payload.path.trim()) {
-        saves.write(SettingsSaveRequest);
+        settings.saves.write(SettingsSaveRequest);
     }
 }
 
@@ -330,7 +329,6 @@ fn project_forget(
     scope: WindowScope,
     spaces: Query<&SpaceId, With<Space>>,
     mut settings: SpaceConfigWrite,
-    mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let webview = trigger.event().page;
     let space = if webview == Entity::PLACEHOLDER {
@@ -342,7 +340,7 @@ fn project_forget(
         return;
     };
     if settings.forget_space_project(&space_id.0, trigger.event().payload.path.trim()) {
-        saves.write(SettingsSaveRequest);
+        settings.saves.write(SettingsSaveRequest);
     }
 }
 

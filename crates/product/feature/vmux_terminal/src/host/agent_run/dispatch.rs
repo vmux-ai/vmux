@@ -132,12 +132,21 @@ fn run_agent_commands(
 }
 
 #[derive(SystemParam)]
-struct ExplicitTargetResolver<'w, 's> {
+pub(super) struct RunTargets<'w, 's> {
     targets: LayoutTargets<'w, 's>,
+    pending: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static mut PendingAgentPlacement,
+            &'static OperationState,
+        ),
+    >,
 }
 
-impl ExplicitTargetResolver<'_, '_> {
-    fn resolve(&self, run: &AgentRun) -> Result<Option<ProcessId>, String> {
+impl RunTargets<'_, '_> {
+    fn resolve_explicit(&self, run: &AgentRun) -> Result<Option<ProcessId>, String> {
         let target = run
             .target
             .as_deref()
@@ -159,22 +168,7 @@ impl ExplicitTargetResolver<'_, '_> {
             .map(Some)
             .ok_or_else(|| format!("target '{raw}' has no terminal process"))
     }
-}
 
-#[derive(SystemParam)]
-pub(super) struct PendingRunAppender<'w, 's> {
-    pending: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static mut PendingAgentPlacement,
-            &'static OperationState,
-        ),
-    >,
-}
-
-impl PendingRunAppender<'_, '_> {
     pub(super) fn append_pending_input(
         request: &mut TerminalStackSpawnRequest,
         desired_cwd: &Path,
@@ -285,8 +279,7 @@ impl RunDispatcher<'_, '_> {
 fn prepare_run(
     event: On<PrepareRun>,
     requests: Query<(&ReceivedRun, Option<&BlockedRun>)>,
-    targets: ExplicitTargetResolver,
-    mut pending: PendingRunAppender,
+    mut targets: RunTargets,
     mut dispatcher: RunDispatcher,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
@@ -310,7 +303,7 @@ fn prepare_run(
         ) {
             break 'run AgentCommandResult::Error(error.into());
         }
-        let explicit_terminal = match targets.resolve(&run) {
+        let explicit_terminal = match targets.resolve_explicit(&run) {
             Ok(terminal) => terminal,
             Err(error) => break 'run AgentCommandResult::Error(error),
         };
@@ -350,7 +343,7 @@ fn prepare_run(
                 "agent terminal placement owner is unavailable".into(),
             );
         }
-        if let Some(placement) = pending.try_append(owner, &run, &cwd) {
+        if let Some(placement) = targets.try_append(owner, &run, &cwd) {
             dispatcher
                 .commands
                 .entity(operation)

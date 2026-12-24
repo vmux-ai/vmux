@@ -39,11 +39,12 @@ struct MouseClickRecord {
 }
 
 #[derive(SystemParam)]
-struct MouseSelection<'w> {
+struct MouseInput<'w> {
+    clock: Option<Res<'w, Clock>>,
     service_requests: MessageWriter<'w, ServiceRequest>,
 }
 
-impl MouseSelection<'_> {
+impl MouseInput<'_> {
     const MULTI_CLICK_WINDOW: Duration = Duration::from_millis(300);
     const MULTI_CLICK_CELL_TOLERANCE: i32 = 1;
 
@@ -53,8 +54,8 @@ impl MouseSelection<'_> {
         process_id: ProcessId,
         event: &TermMouseEvent,
         shift: bool,
-        now: Option<Instant>,
     ) {
+        let now = self.clock.as_deref().map(|clock| clock.now());
         let count = match (now, state.last_click) {
             (Some(now), Some(previous))
                 if now.duration_since(previous.when) <= Self::MULTI_CLICK_WINDOW
@@ -173,8 +174,7 @@ fn term(
         ),
         With<Terminal>,
     >,
-    clock: Option<Res<Clock>>,
-    mut mouse: MouseSelection,
+    mut mouse: MouseInput,
 ) {
     let entity = trigger.event_target();
     let event = &trigger.payload;
@@ -211,13 +211,11 @@ fn term(
         return;
     }
     if event.pressed && !event.moving {
-        let now = clock.as_deref().map(|clock| clock.now());
         mouse.press(
             &mut selection,
             process_id,
             event,
             shift && !mode.mouse_capture,
-            now,
         );
         return;
     }

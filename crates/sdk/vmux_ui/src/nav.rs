@@ -6,7 +6,6 @@ use std::marker::PhantomData;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 
 #[vmux_ecs::phantom_default]
 pub struct NavigationPlugin<R: Route>(PhantomData<fn() -> R>);
@@ -145,23 +144,9 @@ pub struct PresentRoute<R: Route> {
 #[derive(Message, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DismissModal(pub Option<Entity>);
 
-#[derive(SystemParam)]
-struct NavigationHosts<'w, 's, R: Route> {
-    hosts: Query<'w, 's, Entity, With<NavigationSnapshot<R>>>,
-}
-
-impl<R: Route> NavigationHosts<'_, '_, R> {
-    fn resolve(&self, requested: Option<Entity>) -> Option<Entity> {
-        match requested {
-            Some(entity) => self.hosts.contains(entity).then_some(entity),
-            None => self.hosts.single().ok(),
-        }
-    }
-}
-
 fn declare_tabs<R: Route>(
     mut requests: MessageReader<DeclareTab<R>>,
-    hosts: NavigationHosts<R>,
+    hosts: Query<Entity, With<NavigationSnapshot<R>>>,
     existing: Query<(&ChildOf, &NavTab, Option<&SelectedTab>)>,
     mut commands: Commands,
 ) {
@@ -174,7 +159,10 @@ fn declare_tabs<R: Route>(
         .map(|(parent, tab, _)| (parent.parent(), tab.id.clone()))
         .collect();
     for request in requests.read() {
-        let Some(host) = hosts.resolve(request.host) else {
+        let Some(host) = (match request.host {
+            Some(entity) => hosts.contains(entity).then_some(entity),
+            None => hosts.single().ok(),
+        }) else {
             continue;
         };
         if !known.insert((host, request.id.clone())) {
@@ -199,13 +187,16 @@ fn declare_tabs<R: Route>(
 
 fn select_tab<R: Route>(
     mut requests: MessageReader<SelectTab>,
-    hosts: NavigationHosts<R>,
+    hosts: Query<Entity, With<NavigationSnapshot<R>>>,
     tabs: Query<(Entity, &ChildOf, &NavTab, Option<&SelectedTab>)>,
     mut commands: Commands,
 ) {
     let mut targets = HashMap::<Entity, Entity>::new();
     for request in requests.read() {
-        let Some(host) = hosts.resolve(request.host) else {
+        let Some(host) = (match request.host {
+            Some(entity) => hosts.contains(entity).then_some(entity),
+            None => hosts.single().ok(),
+        }) else {
             continue;
         };
         for (entity, parent, tab, _) in &tabs {
@@ -232,14 +223,17 @@ fn select_tab<R: Route>(
 #[allow(clippy::type_complexity)]
 fn push_route<R: Route>(
     mut requests: MessageReader<PushRoute<R>>,
-    hosts: NavigationHosts<R>,
+    hosts: Query<Entity, With<NavigationSnapshot<R>>>,
     selected_tabs: Query<(Entity, &ChildOf), (With<NavTab>, With<SelectedTab>)>,
     screens: Query<(&ChildOf, &NavDepth), (With<Shows<R>>, Without<PresentedModal>)>,
     mut commands: Commands,
 ) {
     let mut max_depths = HashMap::<Entity, usize>::new();
     for request in requests.read() {
-        let Some(host) = hosts.resolve(request.host) else {
+        let Some(host) = (match request.host {
+            Some(entity) => hosts.contains(entity).then_some(entity),
+            None => hosts.single().ok(),
+        }) else {
             continue;
         };
         let Some((tab_entity, _)) = selected_tabs
@@ -279,14 +273,18 @@ fn push_route<R: Route>(
 #[allow(clippy::type_complexity)]
 fn go_back<R: Route>(
     mut requests: MessageReader<GoBack>,
-    hosts: NavigationHosts<R>,
+    hosts: Query<Entity, With<NavigationSnapshot<R>>>,
     selected_tabs: Query<(Entity, &ChildOf), (With<NavTab>, With<SelectedTab>)>,
     screens: Query<(Entity, &ChildOf, &NavDepth), (With<Shows<R>>, Without<PresentedModal>)>,
     mut commands: Commands,
 ) {
     let mut pops_by_host = HashMap::<Entity, usize>::new();
     for request in requests.read() {
-        if let Some(host) = hosts.resolve(request.0) {
+        let host = match request.0 {
+            Some(entity) => hosts.contains(entity).then_some(entity),
+            None => hosts.single().ok(),
+        };
+        if let Some(host) = host {
             *pops_by_host.entry(host).or_default() += 1;
         }
     }
@@ -313,14 +311,18 @@ fn go_back<R: Route>(
 #[allow(clippy::type_complexity)]
 fn pop_to_root<R: Route>(
     mut requests: MessageReader<PopToRoot>,
-    hosts: NavigationHosts<R>,
+    hosts: Query<Entity, With<NavigationSnapshot<R>>>,
     selected_tabs: Query<(Entity, &ChildOf), (With<NavTab>, With<SelectedTab>)>,
     screens: Query<(Entity, &ChildOf, &NavDepth), (With<Shows<R>>, Without<PresentedModal>)>,
     mut commands: Commands,
 ) {
     let mut target_hosts = HashSet::new();
     for request in requests.read() {
-        if let Some(host) = hosts.resolve(request.0) {
+        let host = match request.0 {
+            Some(entity) => hosts.contains(entity).then_some(entity),
+            None => hosts.single().ok(),
+        };
+        if let Some(host) = host {
             target_hosts.insert(host);
         }
     }
@@ -344,13 +346,16 @@ type PresentedModals<'w, 's, R> =
 
 fn present_route<R: Route>(
     mut requests: MessageReader<PresentRoute<R>>,
-    hosts: NavigationHosts<R>,
+    hosts: Query<Entity, With<NavigationSnapshot<R>>>,
     modals: PresentedModals<R>,
     mut commands: Commands,
 ) {
     let mut max_depths = HashMap::<Entity, usize>::new();
     for request in requests.read() {
-        let Some(host) = hosts.resolve(request.host) else {
+        let Some(host) = (match request.host {
+            Some(entity) => hosts.contains(entity).then_some(entity),
+            None => hosts.single().ok(),
+        }) else {
             continue;
         };
         let next_depth = match max_depths.get(&host).copied() {
@@ -386,13 +391,17 @@ fn present_route<R: Route>(
 #[allow(clippy::type_complexity)]
 fn dismiss_modal<R: Route>(
     mut requests: MessageReader<DismissModal>,
-    hosts: NavigationHosts<R>,
+    hosts: Query<Entity, With<NavigationSnapshot<R>>>,
     modals: Query<(Entity, &ChildOf, &NavDepth), (With<PresentedModal>, With<Shows<R>>)>,
     mut commands: Commands,
 ) {
     let mut pops_by_host = HashMap::<Entity, usize>::new();
     for request in requests.read() {
-        if let Some(host) = hosts.resolve(request.0) {
+        let host = match request.0 {
+            Some(entity) => hosts.contains(entity).then_some(entity),
+            None => hosts.single().ok(),
+        };
+        if let Some(host) = host {
             *pops_by_host.entry(host).or_default() += 1;
         }
     }

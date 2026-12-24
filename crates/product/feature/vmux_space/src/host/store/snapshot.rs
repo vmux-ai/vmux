@@ -22,9 +22,9 @@ use vmux_path::AtomicFile;
 
 use super::commit::SnapshotCaptured;
 use super::hydration::StoreFiles;
+use super::persistence::{Captured, DirectCompleted, Orphaned};
 #[cfg(test)]
-use super::persistence::WorkspacePersistencePlugin;
-use super::persistence::{AutoSnapshot, Captured, DirectCompleted, ImmediateSave, Orphaned};
+use super::persistence::{ImmediateSave, WorkspacePersistencePlugin};
 use super::schema::STORE_SCHEMA_VERSION;
 use crate::platform::{Host, SpacePlatform};
 
@@ -52,54 +52,6 @@ impl SpaceSaveEntities<'_, '_> {
                     .is_some_and(|window| window != primary_window)
             })
             .collect()
-    }
-}
-
-#[derive(SystemParam)]
-pub(super) struct SpaceSaver<'w, 's> {
-    commands: Commands<'w, 's>,
-}
-
-impl SpaceSaver<'_, '_> {
-    pub(super) fn save(
-        &mut self,
-        path: PathBuf,
-        excluded: impl IntoIterator<Item = Entity>,
-        components: WorldFilter,
-    ) {
-        let save = Self::snapshot(path.clone(), excluded, components);
-        self.commands.trigger(ImmediateSave {
-            request: WorkspaceSaveRequest { path },
-            save: Some(save),
-        });
-    }
-
-    pub(super) fn autosave(
-        &mut self,
-        entity: Entity,
-        path: PathBuf,
-        excluded: impl IntoIterator<Item = Entity>,
-        components: WorldFilter,
-        commit: bool,
-    ) {
-        let save = Self::snapshot(path.clone(), excluded, components);
-        self.commands.trigger(AutoSnapshot {
-            target: EntityTarget::new(entity),
-            path,
-            save: Some(save),
-            commit,
-        });
-    }
-
-    pub(super) fn snapshot(
-        path: PathBuf,
-        excluded: impl IntoIterator<Item = Entity>,
-        components: WorldFilter,
-    ) -> SaveWorld {
-        let mut save = SaveWorld::default_into_file(path);
-        save.entities = EntityFilter::block(excluded);
-        save.components = components;
-        save
     }
 }
 
@@ -145,6 +97,17 @@ pub(super) struct SnapshotWriter {
 }
 
 impl SnapshotWriter {
+    pub(super) fn snapshot(
+        path: PathBuf,
+        excluded: impl IntoIterator<Item = Entity>,
+        components: WorldFilter,
+    ) -> SaveWorld {
+        let mut save = SaveWorld::default_into_file(path);
+        save.entities = EntityFilter::block(excluded);
+        save.components = components;
+        save
+    }
+
     pub(super) fn poll_pending_write(write: &mut PendingWrite) -> Option<Result<(), String>> {
         let result = write.result.as_mut()?.get_mut().unwrap().try_recv();
         match result {
@@ -346,7 +309,7 @@ pub(super) fn save_space_to_path(app: &mut App, path: PathBuf) {
         .allow::<ChildOf>()
         .allow::<Children>()
         .allow::<Name>();
-    let save = SpaceSaver::snapshot(path.clone(), std::iter::empty(), components);
+    let save = SnapshotWriter::snapshot(path.clone(), std::iter::empty(), components);
     world.trigger(ImmediateSave {
         request: WorkspaceSaveRequest { path },
         save: Some(save),

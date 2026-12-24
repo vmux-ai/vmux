@@ -460,7 +460,21 @@ fn composer_projects_targeted_agent_models_modes_and_working_directory() {
     };
     let rows =
         PaletteRowsSnapshot::build(&opened, &draft, &PaletteSnapshot::default(), &draft.query);
-    let (projection, composer) = PaletteUiProjector::project_ui(&rows, &opened, &draft);
+    let (projection, composer) =
+        <(CommandPaletteProjection, CommandPaletteComposer)>::from(PaletteProjectionInput {
+            items: &rows.items,
+            prompt_targets: &rows.prompt_targets,
+            default_target: rows.default_target.as_ref(),
+            ghost: &rows.ghost,
+            start_prompt_mode: rows.start_prompt_mode,
+            numbered: rows.numbered,
+            mode: &rows.mode,
+            state: &opened.0,
+            query: &draft.query,
+            selected: draft.selected,
+            navigating: draft.navigating,
+            surface: draft.surface,
+        });
     assert_eq!(composer.model_name, "Big");
     assert_eq!(composer.permission_current_id, "agent");
     assert_eq!(composer.project, "/work/one");
@@ -525,7 +539,21 @@ fn offline_space_prefers_local_provider_and_projects_health_metadata() {
         ..Default::default()
     };
     let rows = PaletteRowsSnapshot::build(&opened, &draft, &PaletteSnapshot::default(), "");
-    let (_, composer) = PaletteUiProjector::project_ui(&rows, &opened, &draft);
+    let (_, composer) =
+        <(CommandPaletteProjection, CommandPaletteComposer)>::from(PaletteProjectionInput {
+            items: &rows.items,
+            prompt_targets: &rows.prompt_targets,
+            default_target: rows.default_target.as_ref(),
+            ghost: &rows.ghost,
+            start_prompt_mode: rows.start_prompt_mode,
+            numbered: rows.numbered,
+            mode: &rows.mode,
+            state: &opened.0,
+            query: &draft.query,
+            selected: draft.selected,
+            navigating: draft.navigating,
+            surface: draft.surface,
+        });
     assert!(composer.offline_only);
     assert_eq!(composer.space_id, "space-1");
     assert_eq!(composer.agent_url, "vmux://sessions/inbox?agent=ollama");

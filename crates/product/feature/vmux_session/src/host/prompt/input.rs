@@ -13,21 +13,6 @@ use crate::event::{
 
 pub(crate) struct ChatPromptInputPlugin;
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct SessionControl<'w> {
-    requests: MessageWriter<'w, ServiceRequest>,
-}
-
-impl SessionControl<'_> {
-    fn cancel(&mut self, session: &SessionId) {
-        self.requests.write(ServiceRequest(ClientMessage::Shared(
-            SharedMessage::AgentCancel {
-                sid: session.0.clone(),
-            },
-        )));
-    }
-}
-
 impl Plugin for ChatPromptInputPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<ServiceRequest>()
@@ -207,7 +192,7 @@ fn stop(
         Option<&crate::Authentication>,
     )>,
     mut queues: QueuedPrompts,
-    mut control: SessionControl,
+    mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
     let Some(session_entity) = targets.session(trigger.event().page) else {
@@ -230,7 +215,11 @@ fn stop(
         if queues.flush_pending(session_entity) {
             queues.cancel_flush(session_entity);
         }
-        control.cancel(session);
+        service_requests.write(ServiceRequest(ClientMessage::Shared(
+            SharedMessage::AgentCancel {
+                sid: session.0.clone(),
+            },
+        )));
         return;
     }
     if queues.request_flush(session_entity) && matches!(*state, RunState::Errored) {
@@ -240,7 +229,11 @@ fn stop(
             .remove::<vmux_session::RunError>();
     }
     if matches!(*state, RunState::Streaming | RunState::AwaitingApproval) {
-        control.cancel(session);
+        service_requests.write(ServiceRequest(ClientMessage::Shared(
+            SharedMessage::AgentCancel {
+                sid: session.0.clone(),
+            },
+        )));
     }
 }
 
@@ -253,7 +246,7 @@ fn cancel(
         Option<&crate::Authentication>,
     )>,
     mut queues: QueuedPrompts,
-    mut control: SessionControl,
+    mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
     let Some(session_entity) = targets.session(trigger.event().page) else {
@@ -274,7 +267,11 @@ fn cancel(
     if queues.flush_pending(session_entity) {
         queues.cancel_flush(session_entity);
     }
-    control.cancel(session);
+    service_requests.write(ServiceRequest(ClientMessage::Shared(
+        SharedMessage::AgentCancel {
+            sid: session.0.clone(),
+        },
+    )));
 }
 
 fn escape(
@@ -289,7 +286,7 @@ fn escape(
     )>,
     mut queues: QueuedPrompts,
     mut editor: ComposerEditor,
-    mut control: SessionControl,
+    mut service_requests: MessageWriter<ServiceRequest>,
 ) {
     let webview = trigger.event().page;
     let Some(session_entity) = targets.session(webview) else {
@@ -325,7 +322,11 @@ fn escape(
             .remove::<vmux_session::RunError>();
     }
     if running {
-        control.cancel(session);
+        service_requests.write(ServiceRequest(ClientMessage::Shared(
+            SharedMessage::AgentCancel {
+                sid: session.0.clone(),
+            },
+        )));
     }
     if !views.contains(webview) {
         return;

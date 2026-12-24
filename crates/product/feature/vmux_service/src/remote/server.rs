@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use tokio::sync::watch;
 use vmux_api::remote::{Live, Observation as RemoteObservation, RemotePhase};
 use vmux_ecs::channel::{ChannelDrain, ChannelReceived};
@@ -97,10 +96,7 @@ struct SessionId(usize);
 type StartingRemote<'a> = (Entity, &'a Remote, &'a Wake);
 type StartingRemoteFilter = (With<RemoteAuthorizations>, Without<RemoteLiveness>);
 
-#[derive(SystemParam)]
-struct StartingRemotes<'w, 's> {
-    values: Query<'w, 's, StartingRemote<'static>, StartingRemoteFilter>,
-}
+type StartingRemotes<'w, 's> = Query<'w, 's, StartingRemote<'static>, StartingRemoteFilter>;
 
 type RemoteRuntimes<'w, 's> = Query<
     'w,
@@ -200,7 +196,7 @@ fn retire(
 }
 
 fn start(servers: StartingRemotes, mut commands: Commands) {
-    for (entity, remote, wake) in &servers.values {
+    for (entity, remote, wake) in &servers {
         if remote.0.is_none() {
             continue;
         }

@@ -25,7 +25,7 @@ pub(crate) use host::{contract, launch, pid, plugin, process_monitor, snapshot, 
 #[cfg(feature = "host")]
 pub use settings::{TerminalSettings, TerminalSettingsPlugin, TerminalTheme};
 #[cfg(feature = "host")]
-pub use themes::{TerminalColorScheme, TerminalColorSchemes, TerminalPaletteLookup};
+pub use themes::{TerminalColorScheme, TerminalColorSchemes};
 
 #[cfg(feature = "host")]
 #[vmux_feature::manifest]

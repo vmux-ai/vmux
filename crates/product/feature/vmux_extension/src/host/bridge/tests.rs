@@ -133,15 +133,16 @@ fn authenticates_and_routes_bidirectionally() {
     let inbound = BridgeTest::recv_inbound(&server);
     assert_eq!(inbound.extension_id, BridgeTest::EXTENSION_ID);
     assert_eq!(inbound.message, BridgeClientMessage::ApiRequest(request));
-    Bridge::send_on(
-        &server,
-        BridgeTest::EXTENSION_ID,
-        BridgeServerMessage::Response(ApiResponse::success(
-            "r1",
-            serde_json::json!({ "ok": true }),
-        )),
-    )
-    .unwrap();
+    server
+        .sessions
+        .send(
+            BridgeTest::EXTENSION_ID,
+            BridgeServerMessage::Response(ApiResponse::success(
+                "r1",
+                serde_json::json!({ "ok": true }),
+            )),
+        )
+        .unwrap();
     let response: BridgeServerMessage = BridgeTest::read_json(&mut socket);
     assert_eq!(
         response,
@@ -306,13 +307,11 @@ fn replacement_session_cancels_old_inbound_route() {
     ));
     std::thread::sleep(Duration::from_millis(20));
     if let Ok(stale) = server.inbound_rx.try_recv() {
-        let is_current = server
-            .sessions
-            .lock()
-            .unwrap()
-            .get(&stale.extension_id)
-            .is_some_and(|session| session.session_id == stale.session_id);
-        assert!(!is_current);
+        assert!(
+            !server
+                .sessions
+                .is_current(&stale.extension_id, stale.session_id)
+        );
     }
 
     BridgeTest::send_json(

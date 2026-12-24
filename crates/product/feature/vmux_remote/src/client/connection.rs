@@ -3,12 +3,13 @@ use std::time::Duration;
 use bevy_app::{App, Plugin as BevyPlugin};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
+use bevy_ecs::event::Event;
 use bevy_ecs::message::Message;
+use bevy_ecs::observer::On;
 use bevy_ecs::schedule::SystemSet;
-use bevy_ecs::system::{Commands, SystemParam};
-use vmux_api::session::ClientOpId;
+use bevy_ecs::system::Commands;
 use vmux_ecs::time::{Deadline, DeadlinePlugin};
-use vmux_ecs::{Operation, OperationRetained, OperationState};
+use vmux_ecs::{Operation, OperationRetained};
 
 use crate::client::credentials::{Credentials, CredentialsPath};
 use crate::client::io::{
@@ -47,7 +48,11 @@ impl BevyPlugin for MobileConnectionPlugin {
         .add_message::<PairingFailure>()
         .add_message::<DisconnectRequest>()
         .add_message::<SourceUnauthorized>()
-        .add_message::<SourceInvalidated>();
+        .add_message::<SourceInvalidated>()
+        .add_observer(spawn_attempt)
+        .add_observer(spawn_post_connect_reads)
+        .add_observer(schedule_close)
+        .add_observer(schedule_remove_credentials);
     }
 }
 
@@ -130,7 +135,7 @@ impl ScanTicket {
 pub(crate) struct ActiveScan(pub(crate) Option<ScanTicket>);
 
 #[derive(Component, Default)]
-pub(crate) struct ClientOperationSequence(u64);
+pub(crate) struct ClientOperationSequence(pub(crate) u64);
 
 #[derive(Message)]
 pub struct PairLinkChanged(pub String);
@@ -229,102 +234,107 @@ struct CredentialRemoveOp {
 #[derive(Component)]
 struct ConnectionCloseOp;
 
-#[derive(SystemParam)]
-pub(crate) struct ConnectionOps<'w, 's> {
-    commands: Commands<'w, 's>,
+#[derive(Event)]
+pub(super) struct SpawnConnectionAttempt {
+    pub(super) source: Entity,
+    pub(super) epoch: u64,
+    pub(super) origin: ConnectionAttemptOrigin,
+    pub(super) credentials: Credentials,
 }
 
-impl ConnectionOps<'_, '_> {
-    pub(super) fn advance_epoch(epoch: &mut SourceEpoch) -> u64 {
-        epoch.0 = epoch.0.wrapping_add(1).max(1);
-        epoch.0
-    }
+#[derive(Event)]
+pub(super) struct SpawnPostConnectReads {
+    pub(super) source: Entity,
+    pub(super) epoch: u64,
+    pub(super) handle: ConnectionHandle,
+}
 
-    pub(super) fn advance_scan(generation: &mut ScanGeneration) -> u64 {
-        generation.0 = generation.0.wrapping_add(1).max(1);
-        generation.0
-    }
+#[derive(Event)]
+pub(super) struct CloseConnectionRequest(pub(super) ConnectionHandle);
 
-    pub(crate) fn next_op_id(sequence: &mut ClientOperationSequence) -> ClientOpId {
-        sequence.0 = sequence.0.wrapping_add(1).max(1);
-        let timestamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        ClientOpId::new(format!("mobile:{timestamp}:{}", sequence.0))
-    }
+#[derive(Event)]
+pub(super) struct RemoveCredentialsRequest {
+    pub(super) source: Entity,
+    pub(super) epoch: u64,
+    pub(super) path: CredentialsPath,
+}
 
-    fn spawn_attempt(
-        &mut self,
-        source: Entity,
-        epoch: u64,
-        origin: ConnectionAttemptOrigin,
-        credentials: Credentials,
-    ) {
-        self.commands.spawn((
-            Operation::bundle("mobile.connection.open")
-                .unwrap()
-                .running(),
-            OperationRetained,
-            ConnectionAttempt {
-                source,
-                epoch,
-                origin,
-                handle: None,
-            },
-            OpenConnectionJob { credentials },
-        ));
-    }
-
-    fn spawn_post_connect_reads(&mut self, source: Entity, epoch: u64, handle: ConnectionHandle) {
-        self.commands.spawn((
-            Operation::bundle("mobile.catalog.agents")
-                .unwrap()
-                .running(),
-            OperationRetained,
-            CatalogAgentsOp { source, epoch },
-            ReadAgentsJob {
-                handle: handle.clone(),
-            },
-        ));
-        self.commands.spawn((
-            Operation::bundle("mobile.credentials.upgrade")
-                .unwrap()
-                .running(),
-            OperationRetained,
-            CredentialUpgradeOp { source, epoch },
-            ReadUpgradedCredentialJob { handle },
-        ));
-    }
-
-    fn schedule_close(&mut self, handle: ConnectionHandle) {
-        handle.seal();
-        self.commands.spawn((
-            Operation::bundle("mobile.connection.close")
-                .unwrap()
-                .running(),
-            OperationRetained,
-            ConnectionCloseOp,
-            CloseConnectionJob { handle },
-        ));
-    }
-
-    fn schedule_remove_credentials(&mut self, source: Entity, epoch: u64, path: CredentialsPath) {
-        let bundle = Operation::bundle("mobile.credentials.remove")
+fn spawn_attempt(trigger: On<SpawnConnectionAttempt>, mut commands: Commands) {
+    let request = trigger.event();
+    commands.spawn((
+        Operation::bundle("mobile.connection.open")
             .unwrap()
-            .running();
-        self.commands.spawn((
-            bundle,
-            OperationRetained,
-            CredentialRemoveOp { source, epoch },
-            RemoveCredentialsJob { path: path.0 },
-        ));
-    }
+            .running(),
+        OperationRetained,
+        ConnectionAttempt {
+            source: request.source,
+            epoch: request.epoch,
+            origin: request.origin,
+            handle: None,
+        },
+        OpenConnectionJob {
+            credentials: request.credentials.clone(),
+        },
+    ));
+}
 
-    fn retire(&mut self, entity: Entity, state: OperationState) {
-        self.commands
-            .entity(entity)
-            .remove::<OperationRetained>()
-            .insert(state);
-    }
+fn spawn_post_connect_reads(trigger: On<SpawnPostConnectReads>, mut commands: Commands) {
+    let request = trigger.event();
+    commands.spawn((
+        Operation::bundle("mobile.catalog.agents")
+            .unwrap()
+            .running(),
+        OperationRetained,
+        CatalogAgentsOp {
+            source: request.source,
+            epoch: request.epoch,
+        },
+        ReadAgentsJob {
+            handle: request.handle.clone(),
+        },
+    ));
+    commands.spawn((
+        Operation::bundle("mobile.credentials.upgrade")
+            .unwrap()
+            .running(),
+        OperationRetained,
+        CredentialUpgradeOp {
+            source: request.source,
+            epoch: request.epoch,
+        },
+        ReadUpgradedCredentialJob {
+            handle: request.handle.clone(),
+        },
+    ));
+}
+
+fn schedule_close(trigger: On<CloseConnectionRequest>, mut commands: Commands) {
+    let handle = trigger.event().0.clone();
+    handle.seal();
+    commands.spawn((
+        Operation::bundle("mobile.connection.close")
+            .unwrap()
+            .running(),
+        OperationRetained,
+        ConnectionCloseOp,
+        CloseConnectionJob { handle },
+    ));
+}
+
+fn schedule_remove_credentials(trigger: On<RemoveCredentialsRequest>, mut commands: Commands) {
+    let request = trigger.event();
+    let bundle = Operation::bundle("mobile.credentials.remove")
+        .unwrap()
+        .running();
+    commands.spawn((
+        bundle,
+        OperationRetained,
+        CredentialRemoveOp {
+            source: request.source,
+            epoch: request.epoch,
+        },
+        RemoveCredentialsJob {
+            path: request.path.0.clone(),
+        },
+    ));
 }

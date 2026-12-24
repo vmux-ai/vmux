@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::Order;
 
 use super::super::catalog::SessionManagerView;
@@ -85,21 +86,22 @@ fn query(
 fn add_filter(
     event: On<vmux_ecs::UiEvent<ManagerFilterAdded>>,
     views: Query<(), With<SessionManagerView>>,
-    records: FilterReads,
-    mut commands: Commands,
+    mut filters: FilterStore,
 ) {
     if !views.contains(event.page) || matches!(event.payload.filter, SessionFilter::Updated(_)) {
         return;
     }
-    let previous = records.matching(event.page, &event.payload.filter);
+    let previous = filters.matching(event.page, &event.payload.filter);
     let order = previous
         .first()
         .map(|(_, order)| *order)
-        .unwrap_or_else(|| records.next_order(event.page));
+        .unwrap_or_else(|| filters.next_order(event.page));
     for (entity, _) in previous {
-        commands.entity(entity).despawn();
+        filters.commands.entity(entity).despawn();
     }
-    let mut filter = commands.spawn((Filter, ChildOf(event.page), Order(order)));
+    let mut filter = filters
+        .commands
+        .spawn((Filter, ChildOf(event.page), Order(order)));
     match &event.payload.filter {
         SessionFilter::Current => {
             filter.insert(CurrentFilter);
@@ -118,51 +120,48 @@ fn add_filter(
         }
         SessionFilter::Updated(_) => return,
     }
-    commands.trigger(Project { entity: event.page });
+    filters.commands.trigger(Project { entity: event.page });
 }
 
-fn remove_filter(
-    event: On<vmux_ecs::UiEvent<ManagerFilterRemoved>>,
-    records: FilterReads,
-    mut commands: Commands,
-) {
+fn remove_filter(event: On<vmux_ecs::UiEvent<ManagerFilterRemoved>>, mut filters: FilterStore) {
     let Some(entity) = Entity::try_from_bits(event.payload.id) else {
         return;
     };
-    let Ok((_, parent, ..)) = records.records.get(entity) else {
+    let Ok((_, parent, ..)) = filters.records.get(entity) else {
         return;
     };
     if parent.parent() != event.page {
         return;
     }
-    commands.entity(entity).despawn();
-    commands.trigger(Project { entity: event.page });
+    filters.commands.entity(entity).despawn();
+    filters.commands.trigger(Project { entity: event.page });
 }
 
 fn category(
     event: On<vmux_ecs::UiEvent<ManagerCategorySelected>>,
     mut queries: Query<&mut ManagerQuery, With<SessionManagerView>>,
-    records: FilterReads,
-    mut commands: Commands,
+    mut filters: FilterStore,
 ) {
     let Ok(mut query) = queries.get_mut(event.page) else {
         return;
     };
     query.0.clear();
-    for (entity, _) in records.matching(event.page, &SessionFilter::Current) {
-        commands.entity(entity).despawn();
+    for (entity, _) in filters.matching(event.page, &SessionFilter::Current) {
+        filters.commands.entity(entity).despawn();
     }
     if event.payload.archived {
-        commands.spawn((Filter, ChildOf(event.page), Order(0), ArchivedFilter));
+        filters
+            .commands
+            .spawn((Filter, ChildOf(event.page), Order(0), ArchivedFilter));
     } else if let Some(stage) = &event.payload.stage {
-        commands.spawn((
+        filters.commands.spawn((
             Filter,
             ChildOf(event.page),
             Order(0),
             StageFilter(crate::StageId(stage.clone())),
         ));
     }
-    commands.trigger(Project { entity: event.page });
+    filters.commands.trigger(Project { entity: event.page });
 }
 
 fn mode(
@@ -214,8 +213,7 @@ fn clear(
 fn date(
     event: On<vmux_ecs::UiEvent<ManagerDateFilterAdded>>,
     views: Query<(), With<SessionManagerView>>,
-    records: FilterReads,
-    mut commands: Commands,
+    mut filters: FilterStore,
 ) {
     if !views.contains(event.page) {
         return;
@@ -224,23 +222,24 @@ fn date(
     else {
         return;
     };
-    let previous = records.matching(event.page, &SessionFilter::Updated(filter.clone()));
+    let previous = filters.matching(event.page, &SessionFilter::Updated(filter.clone()));
     let order = previous
         .first()
         .map(|(_, order)| *order)
-        .unwrap_or_else(|| records.next_order(event.page));
+        .unwrap_or_else(|| filters.next_order(event.page));
     for (entity, _) in previous {
-        commands.entity(entity).despawn();
+        filters.commands.entity(entity).despawn();
     }
-    commands.spawn((Filter, ChildOf(event.page), Order(order), filter));
-    commands.trigger(Project { entity: event.page });
+    filters
+        .commands
+        .spawn((Filter, ChildOf(event.page), Order(order), filter));
+    filters.commands.trigger(Project { entity: event.page });
 }
 
 fn within(
     event: On<vmux_ecs::UiEvent<ManagerWithinFilterAdded>>,
     views: Query<(), With<SessionManagerView>>,
-    records: FilterReads,
-    mut commands: Commands,
+    mut filters: FilterStore,
 ) {
     if !views.contains(event.page) {
         return;
@@ -248,71 +247,44 @@ fn within(
     let Some(filter) = UpdatedFilter::within(event.payload.days) else {
         return;
     };
-    let previous = records.matching(event.page, &SessionFilter::Updated(filter.clone()));
+    let previous = filters.matching(event.page, &SessionFilter::Updated(filter.clone()));
     let order = previous
         .first()
         .map(|(_, order)| *order)
-        .unwrap_or_else(|| records.next_order(event.page));
+        .unwrap_or_else(|| filters.next_order(event.page));
     for (entity, _) in previous {
-        commands.entity(entity).despawn();
+        filters.commands.entity(entity).despawn();
     }
-    commands.spawn((Filter, ChildOf(event.page), Order(order), filter));
-    commands.trigger(Project { entity: event.page });
+    filters
+        .commands
+        .spawn((Filter, ChildOf(event.page), Order(order), filter));
+    filters.commands.trigger(Project { entity: event.page });
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-pub(super) struct FilterReads<'w, 's> {
-    pub(super) records: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static ChildOf,
-            &'static Order,
-            Has<CurrentFilter>,
-            Has<ArchivedFilter>,
-            Option<&'static StageFilter>,
-            Option<&'static AgentFilter>,
-            Option<&'static ProjectFilter>,
-            Option<&'static UpdatedFilter>,
-        ),
-        With<Filter>,
-    >,
+pub(super) type FilterRecords<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        &'static Order,
+        Has<CurrentFilter>,
+        Has<ArchivedFilter>,
+        Option<&'static StageFilter>,
+        Option<&'static AgentFilter>,
+        Option<&'static ProjectFilter>,
+        Option<&'static UpdatedFilter>,
+    ),
+    With<Filter>,
+>;
+
+#[derive(SystemParam)]
+struct FilterStore<'w, 's> {
+    records: FilterRecords<'w, 's>,
+    commands: Commands<'w, 's>,
 }
 
-impl FilterReads<'_, '_> {
-    pub(super) fn values(&self, owner: Entity) -> Vec<(Entity, SessionFilter)> {
-        let mut values = Vec::new();
-        for (entity, parent, order, current, archived, stage, agent, project, updated) in
-            &self.records
-        {
-            if parent.parent() != owner {
-                continue;
-            }
-            let value = if current {
-                SessionFilter::Current
-            } else if archived {
-                SessionFilter::Archived
-            } else if let Some(stage) = stage {
-                SessionFilter::Stage(stage.0.0.clone())
-            } else if let Some(agent) = agent {
-                SessionFilter::Agent(agent.0.clone())
-            } else if let Some(project) = project {
-                SessionFilter::Project(project.0.clone())
-            } else if let Some(updated) = updated {
-                SessionFilter::Updated(updated.clone())
-            } else {
-                continue;
-            };
-            values.push((order.0, entity, value));
-        }
-        values.sort_by_key(|(order, entity, _)| (*order, *entity));
-        values
-            .into_iter()
-            .map(|(_, entity, value)| (entity, value))
-            .collect()
-    }
-
+impl FilterStore<'_, '_> {
     fn matching(&self, owner: Entity, requested: &SessionFilter) -> Vec<(Entity, u32)> {
         let mut matched = Vec::new();
         for (entity, parent, order, current, archived, stage, agent, project, updated) in

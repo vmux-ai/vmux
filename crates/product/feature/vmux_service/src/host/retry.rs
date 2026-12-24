@@ -1,6 +1,7 @@
 use bevy_ecs::prelude::*;
 use bevy_time::{Timer, TimerMode};
 use vmux_ecs::JobWake;
+use vmux_ecs::service::ServiceUnavailable;
 
 #[derive(Component)]
 pub(super) struct ServiceConnectRetry {
@@ -24,12 +25,13 @@ impl Default for ServiceConnectRetry {
 }
 
 #[derive(bevy_ecs::system::SystemParam)]
-pub(super) struct RetryWake<'w> {
+pub(super) struct ServiceRetry<'w, 's> {
     job_wake: Option<Res<'w, JobWake>>,
+    pub(super) commands: Commands<'w, 's>,
 }
 
-impl RetryWake<'_> {
-    pub(super) fn failed(&self, retry: &mut ServiceConnectRetry) -> Option<&'static str> {
+impl ServiceRetry<'_, '_> {
+    pub(super) fn fail(&mut self, entity: Entity, retry: &mut ServiceConnectRetry) {
         retry.remaining_attempts = retry.remaining_attempts.saturating_sub(1);
         let message = if retry.remaining_attempts == 0 && !retry.reported_unavailable {
             retry.reported_unavailable = true;
@@ -42,7 +44,12 @@ impl RetryWake<'_> {
         retry.timer = Timer::new(delay, TimerMode::Once);
         retry.wake_timer = async_io::Timer::after(delay);
         self.poll(retry);
-        message
+        if let Some(message) = message {
+            tracing::error!(message);
+            self.commands
+                .entity(entity)
+                .insert(ServiceUnavailable(message.to_string()));
+        }
     }
 
     pub(super) fn poll(&self, retry: &mut ServiceConnectRetry) {

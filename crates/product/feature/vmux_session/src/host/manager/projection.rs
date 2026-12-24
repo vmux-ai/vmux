@@ -5,12 +5,12 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{Order, UiStateWrite};
 
 use super::super::catalog::SessionManagerView;
-use super::input::FilterReads;
+use super::input::FilterRecords;
 use super::{
     ManagerDisplayMode, ManagerFilterOps, ManagerFilters, ManagerQuery, Project, Publish, Selected,
 };
 use crate::event::{ProviderSessionTarget, SessionRepositories};
-use crate::manager::ManagerPresentation;
+use crate::manager::{ManagerPresentation, SessionFilter};
 use crate::state::ManagerUiState;
 use crate::{AgentFamily, ProviderKind, ProviderSessionId, SessionId};
 
@@ -112,104 +112,68 @@ impl ManagerFilterOps<'_> {
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct Members<'w, 's> {
-    records: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static ChildOf,
-            &'static Order,
-            &'static Membership,
-            Option<&'static ProviderKind>,
-            Option<&'static ProviderSessionId>,
-            Option<&'static SessionId>,
-            Has<Selected>,
-        ),
-        With<Membership>,
-    >,
-}
-
-impl Members<'_, '_> {
-    fn retained(&self, owner: Entity) -> HashSet<Entity> {
-        let mut retained = HashSet::new();
-        for (_, parent, _, member, ..) in &self.records {
-            if parent.parent() == owner {
-                retained.insert(member.target);
-            }
-        }
-        retained
-    }
-
-    fn positions(
-        &self,
-        owner: Entity,
-        sources: &crate::catalog::CatalogSources,
-    ) -> (HashMap<String, u32>, HashSet<String>) {
-        let mut positions = HashMap::new();
-        let mut selected = HashSet::new();
-        for (_, parent, order, member, _, _, _, is_selected) in &self.records {
-            if parent.parent() != owner {
-                continue;
-            }
-            if let Some(id) = sources.id(member.target) {
-                positions.insert(id.clone(), order.0);
-                if is_selected {
-                    selected.insert(id);
-                }
-            }
-        }
-        (positions, selected)
-    }
-
-    fn identity(
-        kind: Option<&ProviderKind>,
-        provider: Option<&ProviderSessionId>,
-        local: Option<&SessionId>,
-    ) -> String {
-        if let (Some(kind), Some(provider)) = (kind, provider) {
-            return format!(
-                "{:?}:{}",
-                AgentFamily::of(kind.0.trim_start_matches("acp:")),
-                provider.0
-            );
-        }
-        format!("local:{}", local.map_or("", |id| id.0.as_str()))
-    }
-}
+type MemberRecords<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        &'static Order,
+        &'static Membership,
+        Option<&'static ProviderKind>,
+        Option<&'static ProviderSessionId>,
+        Option<&'static SessionId>,
+        Has<Selected>,
+    ),
+    With<Membership>,
+>;
 
 fn reconcile(
     event: On<Project>,
     views: Query<(), With<SessionManagerView>>,
     sources: crate::catalog::CatalogSources,
-    members: Members,
+    members: MemberRecords,
     mut commands: Commands,
 ) {
     if !views.contains(event.entity) {
         return;
     }
-    let retained = members.retained(event.entity);
-    let snapshot = sources.view_snapshot(&retained);
+    let mut retained = HashSet::new();
     let mut existing = HashMap::new();
     let mut order = 0;
-    for (entity, parent, position, target, kind, provider, local, selected) in &members.records {
+    for (entity, parent, position, target, kind, provider, local, selected) in &members {
         if parent.parent() != event.entity {
             continue;
         }
+        retained.insert(target.target);
         order = order.max(position.0.saturating_add(1));
-        existing.insert(
-            Members::identity(kind, provider, local),
-            (entity, position.0, target.target, selected),
-        );
+        let identity = if let (Some(kind), Some(provider)) = (kind, provider) {
+            format!(
+                "{:?}:{}",
+                AgentFamily::of(kind.0.trim_start_matches("acp:")),
+                provider.0
+            )
+        } else {
+            format!("local:{}", local.map_or("", |id| id.0.as_str()))
+        };
+        existing.insert(identity, (entity, position.0, target.target, selected));
     }
+    let snapshot = sources.view_snapshot(&retained);
     for session in &snapshot.sessions {
         let kind = (!session.provider_kind.is_empty())
             .then(|| ProviderKind(session.provider_kind.clone()));
         let provider = (!session.provider_sid.is_empty())
             .then(|| ProviderSessionId(session.provider_sid.clone()));
         let local = SessionId(session.id.clone());
-        let identity = Members::identity(kind.as_ref(), provider.as_ref(), Some(&local));
+        let identity = if let (Some(kind), Some(provider)) = (&kind, &provider) {
+            format!(
+                "{:?}:{}",
+                AgentFamily::of(kind.0.trim_start_matches("acp:")),
+                provider.0
+            )
+        } else {
+            format!("local:{}", local.0)
+        };
         let Some(target) = sources.display_target(
             &session.id,
             existing.get(&identity).map(|(_, _, target, _)| *target),
@@ -247,8 +211,8 @@ fn reconcile(
 #[derive(bevy_ecs::system::SystemParam)]
 struct ProjectionReads<'w, 's> {
     repositories: super::super::catalog::RepositoryProjection<'w, 's>,
-    filters: FilterReads<'w, 's>,
-    members: Members<'w, 's>,
+    filters: FilterRecords<'w, 's>,
+    members: MemberRecords<'w, 's>,
     tombstones: Query<
         'w,
         's,
@@ -268,6 +232,69 @@ impl ProjectionReads<'_, '_> {
         }
         targets.sort_by(|a, b| (&a.kind, &a.sid).cmp(&(&b.kind, &b.sid)));
         targets
+    }
+
+    fn retained_members(&self, owner: Entity) -> HashSet<Entity> {
+        let mut retained = HashSet::new();
+        for (_, parent, _, member, ..) in &self.members {
+            if parent.parent() == owner {
+                retained.insert(member.target);
+            }
+        }
+        retained
+    }
+
+    fn member_positions(
+        &self,
+        owner: Entity,
+        sources: &crate::catalog::CatalogSources,
+    ) -> (HashMap<String, u32>, HashSet<String>) {
+        let mut positions = HashMap::new();
+        let mut selected = HashSet::new();
+        for (_, parent, order, member, _, _, _, is_selected) in &self.members {
+            if parent.parent() != owner {
+                continue;
+            }
+            if let Some(id) = sources.id(member.target) {
+                positions.insert(id.clone(), order.0);
+                if is_selected {
+                    selected.insert(id);
+                }
+            }
+        }
+        (positions, selected)
+    }
+
+    fn filter_values(&self, owner: Entity) -> Vec<(Entity, SessionFilter)> {
+        let mut values = Vec::new();
+        for (entity, parent, order, current, archived, stage, agent, project, updated) in
+            &self.filters
+        {
+            if parent.parent() != owner {
+                continue;
+            }
+            let value = if current {
+                SessionFilter::Current
+            } else if archived {
+                SessionFilter::Archived
+            } else if let Some(stage) = stage {
+                SessionFilter::Stage(stage.0.0.clone())
+            } else if let Some(agent) = agent {
+                SessionFilter::Agent(agent.0.clone())
+            } else if let Some(project) = project {
+                SessionFilter::Project(project.0.clone())
+            } else if let Some(updated) = updated {
+                SessionFilter::Updated(updated.clone())
+            } else {
+                continue;
+            };
+            values.push((order.0, entity, value));
+        }
+        values.sort_by_key(|(order, entity, _)| (*order, *entity));
+        values
+            .into_iter()
+            .map(|(_, entity, value)| (entity, value))
+            .collect()
     }
 }
 
@@ -308,7 +335,7 @@ fn project(
         ));
         return;
     }
-    let retained = projection.members.retained(event.entity);
+    let retained = projection.retained_members(event.entity);
     let mut snapshot = sources.view_snapshot(&retained);
     let mut leaving = HashSet::new();
     for row in &mut snapshot.sessions {
@@ -333,11 +360,11 @@ fn project(
             leaving.insert(row.id.clone());
         }
     }
-    let (positions, mut selected) = projection.members.positions(event.entity, &sources);
+    let (positions, mut selected) = projection.member_positions(event.entity, &sources);
     snapshot
         .sessions
         .sort_by_key(|row| positions.get(&row.id).copied().unwrap_or(u32::MAX));
-    let values = projection.filters.values(event.entity);
+    let values = projection.filter_values(event.entity);
     let filter_values = values
         .iter()
         .map(|(_, value)| value.clone())
@@ -346,7 +373,7 @@ fn project(
     let mut presentation =
         ManagerFilterOps(&filter_values).project(snapshot, repositories, query, mode.0, &leaving);
     presentation.loading = sources.loading() && presentation.snapshot.sessions.is_empty();
-    for (entity, parent, _, target, ..) in &projection.members.records {
+    for (entity, parent, _, target, ..) in &projection.members {
         if parent.parent() != event.entity {
             continue;
         }

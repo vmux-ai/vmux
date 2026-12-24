@@ -2,7 +2,7 @@ use super::menu::{
     AgentMenuOpen, BranchMenuOpen, ModelMenuOpen, PaletteMenuCursor, PermissionMenuOpen,
     ProjectMenuOpen,
 };
-use super::rows::{PaletteQuery, PaletteRowCollector, PaletteRowsSnapshot, PaletteUiProjector};
+use super::rows::{PaletteProjectionInput, PaletteQuery, PaletteRowTargets, PaletteRowsSnapshot};
 use super::{PaletteContext, PaletteDraftInput, PaletteDrafts, PaletteOpen, PaletteSnapshot};
 use crate::ResolvedLocale;
 use bevy_app::prelude::*;
@@ -231,8 +231,8 @@ fn queue_results(
     }
 }
 
-fn rows(mut collector: PaletteRowCollector) {
-    for (opened, input, snapshot, mut projected) in &mut collector.palettes {
+fn rows(mut palettes: PaletteRowTargets) {
+    for (opened, input, snapshot, mut projected) in &mut palettes {
         if !input.surface.is_start() && !opened.0.open_id.is_open() {
             continue;
         }
@@ -247,7 +247,7 @@ fn rows(mut collector: PaletteRowCollector) {
 }
 
 fn project(
-    mut projector: PaletteUiProjector,
+    mut palettes: ProjectionTargets,
     contributions: PaletteContributions,
     #[cfg(test)] mut builds: Option<ResMut<ProjectionBuilds>>,
 ) {
@@ -265,7 +265,7 @@ fn project(
         permission_menu,
         project_menu,
         branch_menu,
-    ) in &mut projector.palettes
+    ) in &mut palettes
     {
         if !input.surface.is_start() && !opened.0.open_id.is_open() {
             continue;
@@ -278,8 +278,23 @@ fn project(
         if input.open_id != opened.0.open_id || current.open_id != opened.0.open_id {
             continue;
         }
-        let (mut projection, composer) =
-            PaletteUiProjector::project_ui(projected_rows, opened, &input);
+        let (mut projection, composer) = <(
+            CommandPaletteProjection,
+            vmux_api::command_bar::CommandPaletteComposer,
+        )>::from(PaletteProjectionInput {
+            items: &projected_rows.items,
+            prompt_targets: &projected_rows.prompt_targets,
+            default_target: projected_rows.default_target.as_ref(),
+            ghost: &projected_rows.ghost,
+            start_prompt_mode: projected_rows.start_prompt_mode,
+            numbered: projected_rows.numbered,
+            mode: &projected_rows.mode,
+            state: &opened.0,
+            query: &input.query,
+            selected: input.selected,
+            navigating: input.navigating,
+            surface: input.surface,
+        });
         projection.history_recalling = input.history_cursor.is_some();
 
         let preferred = contributions.append_matching(

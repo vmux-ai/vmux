@@ -20,10 +20,10 @@ use vmux_layout::stack::Stack;
 use vmux_layout::{LayoutRestoreCommitted, LayoutRestoreRequest, LayoutStartupSet};
 
 use hydration::{RestoreFailure, WorkspaceHydrationPlugin};
-use persistence::{SaveAdmission, WorkspacePersistencePlugin};
+use persistence::{ImmediateSave, SaveAdmission, WorkspacePersistencePlugin};
 use recovery::{WorkspaceLoadRefused, WorkspaceRecoveryPlugin};
 use schema::{SchemaPlugin, SnapshotFilter};
-use snapshot::{CaptureSnapshot, PendingWrite, SpaceSaveEntities, SpaceSaver};
+use snapshot::{CaptureSnapshot, PendingWrite, SnapshotWriter, SpaceSaveEntities};
 
 mod commit;
 mod commit_validation;
@@ -194,7 +194,6 @@ fn write_autosave(
     admission: SaveAdmission,
     stores: Query<(&SnapshotFilter, Has<PendingWrite>), With<AutoSave<WorkspaceStore>>>,
     save_entities: SpaceSaveEntities,
-    mut saver: SpaceSaver,
     mut commands: Commands,
 ) {
     if !admission.accepts(&request.path) {
@@ -209,11 +208,17 @@ fn write_autosave(
         return;
     };
     if request.flush {
-        saver.save(
+        let save = SnapshotWriter::snapshot(
             request.path.clone(),
             save_entities.excluded(),
             filter.components.clone(),
         );
+        commands.trigger(ImmediateSave {
+            request: WorkspaceSaveRequest {
+                path: request.path.clone(),
+            },
+            save: Some(save),
+        });
         commands.trigger(StoreWriteResult::<WorkspaceStore>::ok(
             request.entity,
             request.revision,
@@ -228,7 +233,7 @@ fn write_autosave(
         ));
         return;
     }
-    let save = SpaceSaver::snapshot(
+    let save = SnapshotWriter::snapshot(
         request.path.clone(),
         save_entities.excluded(),
         filter.components.clone(),
@@ -247,14 +252,20 @@ fn handle_save_requests(
     mut requests: MessageReader<WorkspaceSaveRequest>,
     save_entities: SpaceSaveEntities,
     store: Single<&SnapshotFilter, With<AutoSave<WorkspaceStore>>>,
-    mut saver: SpaceSaver,
+    mut commands: Commands,
 ) {
     for request in requests.read() {
-        saver.save(
+        let save = SnapshotWriter::snapshot(
             request.path.clone(),
             save_entities.excluded(),
             store.components.clone(),
         );
+        commands.trigger(ImmediateSave {
+            request: WorkspaceSaveRequest {
+                path: request.path.clone(),
+            },
+            save: Some(save),
+        });
     }
 }
 

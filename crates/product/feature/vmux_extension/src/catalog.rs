@@ -59,44 +59,12 @@ pub struct OpenManagerRequest;
 
 #[derive(Component, Default)]
 pub(crate) struct ExtensionCatalog {
-    installing: Vec<ExtInstallProgress>,
-    revision: u64,
+    pub(crate) installing: Vec<ExtInstallProgress>,
+    pub(crate) revision: u64,
     root_revision: Option<Revision>,
     root_generation: Option<u64>,
     root_loaded: bool,
     profile: String,
-}
-
-#[derive(SystemParam)]
-pub(crate) struct CatalogProgress<'w, 's> {
-    catalog: Single<'w, 's, &'static mut ExtensionCatalog>,
-}
-
-impl CatalogProgress<'_, '_> {
-    fn mark_changed(&mut self) {
-        self.catalog.revision = self.catalog.revision.wrapping_add(1).max(1);
-    }
-
-    pub(crate) fn update(&mut self, progress: ExtInstallProgress) {
-        let current = self
-            .catalog
-            .installing
-            .iter()
-            .position(|item| item.key == progress.key);
-        if matches!(
-            progress.phase,
-            ExtInstallPhase::Done | ExtInstallPhase::Failed
-        ) {
-            if let Some(index) = current {
-                self.catalog.installing.remove(index);
-            }
-        } else if let Some(index) = current {
-            self.catalog.installing[index] = progress;
-        } else {
-            self.catalog.installing.push(progress);
-        }
-        self.mark_changed();
-    }
 }
 
 #[derive(Component, Default)]
@@ -221,7 +189,6 @@ fn finish(
         ),
         With<PendingCatalogOperation>,
     >,
-    mut catalog: CatalogProgress,
     mut commands: Commands,
 ) {
     for (entity, state, error, key) in &operations {
@@ -233,12 +200,12 @@ fn finish(
         {
             warn!("extension operation failed: {}", error.0.as_str());
             if let Some(key) = key {
-                catalog.update(ExtInstallProgress {
+                commands.trigger(crate::install::CatalogProgressUpdated(ExtInstallProgress {
                     key: key.0.clone(),
                     phase: ExtInstallPhase::Failed,
                     pct: None,
                     message: error.0.as_str().into(),
-                });
+                }));
             }
         }
         commands
@@ -251,7 +218,7 @@ fn project(
     roots: Query<(Entity, &Revision, Has<crate::Loaded>), With<Binding>>,
     source: Catalog,
     profile: vmux_ecs::profile::CurrentProfile,
-    mut progress: CatalogProgress,
+    mut catalog: Single<&mut ExtensionCatalog>,
 ) {
     let Some(profile) = profile.profile() else {
         return;
@@ -261,18 +228,18 @@ fn project(
         return;
     };
     let generation = source.ticket(root).map(|ticket| ticket.generation);
-    if progress.catalog.root_revision == Some(*revision)
-        && progress.catalog.root_generation == generation
-        && progress.catalog.root_loaded == loaded
-        && progress.catalog.profile == profile
+    if catalog.root_revision == Some(*revision)
+        && catalog.root_generation == generation
+        && catalog.root_loaded == loaded
+        && catalog.profile == profile
     {
         return;
     }
-    progress.catalog.root_revision = Some(*revision);
-    progress.catalog.root_generation = generation;
-    progress.catalog.root_loaded = loaded;
-    progress.catalog.profile = profile;
-    progress.mark_changed();
+    catalog.root_revision = Some(*revision);
+    catalog.root_generation = generation;
+    catalog.root_loaded = loaded;
+    catalog.profile = profile;
+    catalog.revision = catalog.revision.wrapping_add(1).max(1);
 }
 
 fn open_manager(
@@ -321,7 +288,7 @@ struct PublishSources<'w, 's> {
         ),
         With<Binding>,
     >,
-    prepared: crate::host::PreparedRuntimeState<'w, 's>,
+    prepared: Query<'w, 's, &'static crate::host::PreparedExtensions>,
     bindings:
         Query<'w, 's, (&'static crate::Id, &'static ChildOf), With<crate::host::RuntimeBinding>>,
     source: Catalog<'w, 's>,
@@ -346,7 +313,12 @@ impl PublishSources<'_, '_> {
         let generation = self.source.ticket(root).map(|ticket| ticket.generation);
         let mut snapshot = match self.source.snapshot(root) {
             Ok(index) => {
-                let mut snapshot = self.prepared.snapshot(&index, profile, &runtime.0);
+                let mut snapshot = ExtensionsUiState::from(crate::host::PreparedRuntimeSnapshot {
+                    runtimes: self.prepared.single().ok().map(|p| p.0.as_slice()),
+                    index: &index,
+                    profile,
+                    loaded: &runtime.0,
+                });
                 for entry in &index.entries {
                     if !entry.enabled_for(profile) {
                         continue;

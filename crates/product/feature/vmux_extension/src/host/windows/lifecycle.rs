@@ -11,10 +11,11 @@ use super::super::manager_page::popup;
 use super::super::model::{ExtensionModel, ExtensionTabId, ExtensionWindowId};
 use super::super::project::ExtensionProjectionSet;
 use super::super::{DrainBridgeSet, SyncWindowsSet};
+use super::read::WindowRead;
 use super::{
     CloseExtensionWindowRequest, ExtensionWindowSequence, LastFocusedExtensionWindow,
-    OpenExtensionWindowRequest, UpdateHostWindowRequest, VirtualExtensionWindow, VirtualPopupUrl,
-    VirtualWindowTabsAccess, VirtualWindowUrls, WindowRequestSet, WindowUrlMatch,
+    OpenExtensionWindowRequest, UpdateHostWindowRequest, VirtualExtensionWindow, WindowRequestSet,
+    WindowUrlMatch,
 };
 
 pub(super) struct LifecyclePlugin;
@@ -147,40 +148,24 @@ fn route_close(
     }
 }
 
-fn sync(
-    model: Single<Ref<ExtensionModel>>,
-    windows: Query<
-        (
-            Entity,
-            &ExtensionWindowId,
-            &VirtualWindowUrls,
-            Option<&VirtualPopupUrl>,
-        ),
-        With<VirtualExtensionWindow>,
-    >,
-    mut tabs: VirtualWindowTabsAccess,
-) {
+fn sync(model: Single<Ref<ExtensionModel>>, mut reader: WindowRead) {
     if !model.is_changed() {
         return;
     }
     let mut ordered = Vec::new();
-    for (entity, wid, ..) in &windows {
+    for (entity, wid, ..) in &reader.lookup.windows {
         ordered.push((wid.0, entity));
     }
     ordered.sort_unstable_by_key(|(id, _)| *id);
     let mut claimed = HashSet::new();
     for (_, entity) in ordered {
-        let Ok((_, wid, urls, popup_url)) = windows.get(entity) else {
+        let Ok((_, wid, _, urls, _, _, popup_url)) = reader.lookup.windows.get(entity) else {
             continue;
         };
-        tabs.refresh(
-            entity,
-            wid.0,
-            &urls.0,
-            popup_url.is_some(),
-            &model,
-            &mut claimed,
-        );
+        let window_id = wid.0;
+        let urls = urls.0.clone();
+        let has_popup = popup_url.is_some();
+        reader.refresh_tabs(entity, window_id, &urls, has_popup, &model, &mut claimed);
     }
 }
 

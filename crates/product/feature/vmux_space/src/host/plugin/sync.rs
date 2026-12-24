@@ -140,6 +140,7 @@ struct SpaceActivator<'w, 's> {
     tabs: Query<'w, 's, &'static ChildOf, With<Tab>>,
     startup_page: StartupPageUrl<'w, 's>,
     layout_requests: MessageWriter<'w, TabLayoutSpawnRequest>,
+    commands: Commands<'w, 's>,
 }
 
 impl SpaceActivator<'_, '_> {
@@ -150,7 +151,6 @@ impl SpaceActivator<'_, '_> {
         existing: &[ExistingSpaceRow],
         settings: &SpaceConfigRead,
         main: Entity,
-        commands: &mut Commands,
     ) {
         if existing
             .iter()
@@ -160,10 +160,10 @@ impl SpaceActivator<'_, '_> {
         }
         for (entity, _, _, _, active) in existing {
             if *active && *entity != target {
-                commands.entity(*entity).remove::<Active>();
+                self.commands.entity(*entity).remove::<Active>();
             }
         }
-        commands
+        self.commands
             .entity(target)
             .insert((Active, LastActivatedAt::now()));
         if !self.tabs.iter().any(|parent| parent.parent() == target)
@@ -188,14 +188,7 @@ impl SpaceActivator<'_, '_> {
             });
         }
     }
-}
 
-#[derive(SystemParam)]
-struct ReconcileTarget<'w, 's> {
-    commands: Commands<'w, 's>,
-}
-
-impl ReconcileTarget<'_, '_> {
     fn upsert(
         &mut self,
         entries: &[(&String, &SpaceOverrides)],
@@ -211,11 +204,12 @@ impl ReconcileTarget<'_, '_> {
             .collect();
         let mut desired_active = None;
         for (space_id, overrides) in entries {
+            let configured_name = overrides.name.as_deref().filter(|name| !name.is_empty());
             let entity = if let Some((entity, _, current_name, _, _)) = existing
                 .iter()
                 .find(|(_, id, _, _, _)| id.eq_ignore_ascii_case(space_id))
             {
-                if let Some(name) = overrides.name.as_deref().filter(|n| !n.is_empty())
+                if let Some(name) = configured_name
                     && current_name != name
                 {
                     self.commands
@@ -224,26 +218,20 @@ impl ReconcileTarget<'_, '_> {
                 }
                 *entity
             } else {
-                let display = overrides
-                    .name
-                    .as_deref()
-                    .filter(|n| !n.is_empty())
-                    .unwrap_or(space_id.as_str());
                 let order = overrides.order.unwrap_or(next_order);
                 next_order = next_order.max(order.saturating_add(1));
-                let dir = settings.startup_dir(space_id);
                 let spawned = self
                     .commands
                     .spawn((
                         Space::bundle(),
                         SpaceId((*space_id).clone()),
-                        Name::new(display.to_owned()),
+                        Name::new(configured_name.unwrap_or(space_id.as_str()).to_owned()),
                         Order(order),
                         LastActivatedAt(0),
                         Profile {
                             name: profile_label.to_owned(),
                         },
-                        EffectiveStartupDir(dir),
+                        EffectiveStartupDir(settings.startup_dir(space_id)),
                         ChildOf(main),
                     ))
                     .id();
@@ -270,7 +258,6 @@ fn reconcile(
     scope: ProfileScope,
     mut reloaded: Option<MessageReader<SettingsReloaded>>,
     mut states: Query<&mut SettingsSyncState>,
-    mut target: ReconcileTarget,
     mut activator: SpaceActivator,
 ) {
     let externally_reloaded = reloaded
@@ -306,7 +293,7 @@ fn reconcile(
     });
     let existing = scope.existing_rows(main);
     let (entities_by_id, mut desired_active) =
-        target.upsert(&entries, &existing, &settings, &profile_label, main);
+        activator.upsert(&entries, &existing, &settings, &profile_label, main);
     let settings_ids: HashSet<String> = config
         .spaces
         .keys()
@@ -319,7 +306,7 @@ fn reconcile(
         for (entity, id, _, _, active) in &existing {
             let lower = id.to_ascii_lowercase();
             if state.known_ids.contains(&lower) && !settings_ids.contains(&lower) && remaining > 1 {
-                target.commands.entity(*entity).despawn();
+                activator.commands.entity(*entity).despawn();
                 despawned.insert(*entity);
                 if *active {
                     active_despawned = true;
@@ -342,14 +329,7 @@ fn reconcile(
         desired_active = Some((fallback_id.clone(), *fallback_entity));
     }
     if let Some((active_id, active_entity)) = desired_active {
-        activator.activate(
-            &active_id,
-            active_entity,
-            &surviving,
-            &settings,
-            main,
-            &mut target.commands,
-        );
+        activator.activate(&active_id, active_entity, &surviving, &settings, main);
     }
     state.known_ids = entries
         .iter()

@@ -3,12 +3,14 @@ use std::time::Duration;
 use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::component::Component;
 use bevy_ecs::entity::Entity;
+use bevy_ecs::event::EntityEvent;
 use bevy_ecs::hierarchy::ChildOf;
 use bevy_ecs::message::{MessageReader, MessageWriter};
+use bevy_ecs::observer::On;
 use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
-use bevy_ecs::system::{Commands, Query, Res, SystemParam};
-use vmux_api::session::SessionId;
+use bevy_ecs::system::{Commands, Query, Res};
+use vmux_api::session::{ClientOpId, SessionId};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{Operation, OperationError, OperationRetained, OperationState};
 use vmux_ui::i18n::translate;
@@ -31,6 +33,7 @@ struct StartChatPoll;
 impl BevyPlugin for SessionLaunchPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(DeadlinePlugin::<StartChatPoll>::default())
+            .add_observer(finish_start_chat)
             .add_systems(
                 PreUpdate,
                 admit_start_chat.in_set(SessionAdmitPhase::Launch),
@@ -59,24 +62,26 @@ impl StartChatOperation {
     const POLL_INTERVAL: Duration = Duration::from_millis(250);
 }
 
-#[derive(SystemParam)]
-struct StartChatCommands<'w, 's> {
-    commands: Commands<'w, 's>,
+#[derive(EntityEvent)]
+struct FinishStartChat {
+    #[event_target]
+    entity: Entity,
+    state: OperationState,
+    error: Option<String>,
 }
 
-impl StartChatCommands<'_, '_> {
-    fn finish(&mut self, entity: Entity, state: OperationState, error: Option<String>) {
-        let mut entity_cmd = self.commands.entity(entity);
-        entity_cmd
-            .remove::<StartChatOperation>()
-            .remove::<Deadline<StartChatPoll>>()
-            .remove::<OperationRetained>()
-            .insert(state);
-        if let Some(message) = error
-            && let Ok(op_error) = OperationError::new(message)
-        {
-            entity_cmd.insert(op_error);
-        }
+fn finish_start_chat(trigger: On<FinishStartChat>, mut commands: Commands) {
+    let event = trigger.event();
+    let mut entity_cmd = commands.entity(event.entity);
+    entity_cmd
+        .remove::<StartChatOperation>()
+        .remove::<Deadline<StartChatPoll>>()
+        .remove::<OperationRetained>()
+        .insert(event.state);
+    if let Some(message) = event.error.clone()
+        && let Ok(op_error) = OperationError::new(message)
+    {
+        entity_cmd.insert(op_error);
     }
 }
 
@@ -100,7 +105,9 @@ fn admit_start_chat(
         if text.is_empty() {
             continue;
         }
-        let client_op_id = crate::client::connection::ConnectionOps::next_op_id(&mut sequence);
+        sequence.0 += 1;
+        let client_op_id =
+            ClientOpId::try_from(format!("mobile-op-{}", sequence.0)).expect("valid client op id");
         commands.spawn((
             Operation::bundle("mobile.session.create")
                 .unwrap()
@@ -129,19 +136,24 @@ fn adopt_create_chat(
     catalog: Query<(&ChildOf, &SessionId), With<RemoteSessionItem>>,
     mut openings: MessageWriter<OpenSession>,
     mut unauthorized: MessageWriter<SourceUnauthorized>,
-    mut ops_cmd: StartChatCommands,
+    mut commands: Commands,
 ) {
     for (entity, mut op, receipt) in &mut ops {
-        ops_cmd
-            .commands
-            .entity(entity)
-            .remove::<CreateChatReceipt>();
+        commands.entity(entity).remove::<CreateChatReceipt>();
         let Ok((epoch, mut notice)) = sources.get_mut(op.source) else {
-            ops_cmd.finish(entity, OperationState::Canceled, None);
+            commands.trigger(FinishStartChat {
+                entity,
+                state: OperationState::Canceled,
+                error: None,
+            });
             continue;
         };
         if epoch.0 != op.epoch {
-            ops_cmd.finish(entity, OperationState::Canceled, None);
+            commands.trigger(FinishStartChat {
+                entity,
+                state: OperationState::Canceled,
+                error: None,
+            });
             continue;
         }
         match &receipt.0 {
@@ -151,7 +163,11 @@ fn adopt_create_chat(
                     .any(|(parent, sid)| parent.parent() == op.source && sid == created_id);
                 if exists {
                     openings.write(OpenSession(created_id.clone()));
-                    ops_cmd.finish(entity, OperationState::Succeeded, None);
+                    commands.trigger(FinishStartChat {
+                        entity,
+                        state: OperationState::Succeeded,
+                        error: None,
+                    });
                 } else {
                     op.created_session_id = Some(created_id.clone());
                 }
@@ -161,12 +177,20 @@ fn adopt_create_chat(
                     source: op.source,
                     epoch: op.epoch,
                 });
-                ops_cmd.finish(entity, OperationState::Failed, None);
+                commands.trigger(FinishStartChat {
+                    entity,
+                    state: OperationState::Failed,
+                    error: None,
+                });
             }
             Err(error) => {
                 let message = error.to_string();
                 notice.0 = message.clone();
-                ops_cmd.finish(entity, OperationState::Failed, Some(message));
+                commands.trigger(FinishStartChat {
+                    entity,
+                    state: OperationState::Failed,
+                    error: Some(message),
+                });
             }
         }
     }
@@ -180,7 +204,7 @@ fn poll_created(
     )>,
     sources: Query<(&SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
     clock: Res<Clock>,
-    mut ops_cmd: StartChatCommands,
+    mut commands: Commands,
 ) {
     for (entity, mut op, deadline) in &mut ops {
         let Some(_) = op.created_session_id.as_ref() else {
@@ -190,28 +214,41 @@ fn poll_created(
             continue;
         }
         let Ok((epoch, active_handle)) = sources.get(op.source) else {
-            ops_cmd.finish(entity, OperationState::Canceled, None);
+            commands.trigger(FinishStartChat {
+                entity,
+                state: OperationState::Canceled,
+                error: None,
+            });
             continue;
         };
         if epoch.0 != op.epoch {
-            ops_cmd.finish(entity, OperationState::Canceled, None);
+            commands.trigger(FinishStartChat {
+                entity,
+                state: OperationState::Canceled,
+                error: None,
+            });
             continue;
         }
         let Some(handle) = active_handle.0.clone() else {
-            ops_cmd.finish(entity, OperationState::Canceled, None);
+            commands.trigger(FinishStartChat {
+                entity,
+                state: OperationState::Canceled,
+                error: None,
+            });
             continue;
         };
         if op.attempts_remaining == 0 {
             let message = translate("mobile-error-stack-missing");
-            ops_cmd.finish(entity, OperationState::Failed, Some(message));
+            commands.trigger(FinishStartChat {
+                entity,
+                state: OperationState::Failed,
+                error: Some(message),
+            });
             continue;
         }
         op.attempts_remaining -= 1;
         op.polling = true;
-        ops_cmd
-            .commands
-            .entity(entity)
-            .insert(ReadSessionsJob { handle });
+        commands.entity(entity).insert(ReadSessionsJob { handle });
     }
 }
 
@@ -222,24 +259,33 @@ fn adopt_start_chat_poll(
     mut reconcile: MessageWriter<ReconcileSessions>,
     mut openings: MessageWriter<OpenSession>,
     mut unauthorized: MessageWriter<SourceUnauthorized>,
-    mut ops_cmd: StartChatCommands,
+    mut commands: Commands,
 ) {
     for (entity, mut op, receipt) in &mut ops {
-        ops_cmd
-            .commands
-            .entity(entity)
-            .remove::<ReadSessionsReceipt>();
+        commands.entity(entity).remove::<ReadSessionsReceipt>();
         op.polling = false;
         let Ok((epoch, mut notice)) = sources.get_mut(op.source) else {
-            ops_cmd.finish(entity, OperationState::Canceled, None);
+            commands.trigger(FinishStartChat {
+                entity,
+                state: OperationState::Canceled,
+                error: None,
+            });
             continue;
         };
         if epoch.0 != op.epoch {
-            ops_cmd.finish(entity, OperationState::Canceled, None);
+            commands.trigger(FinishStartChat {
+                entity,
+                state: OperationState::Canceled,
+                error: None,
+            });
             continue;
         }
         let Some(target_id) = op.created_session_id.clone() else {
-            ops_cmd.finish(entity, OperationState::Canceled, None);
+            commands.trigger(FinishStartChat {
+                entity,
+                state: OperationState::Canceled,
+                error: None,
+            });
             continue;
         };
         match &receipt.0 {
@@ -252,14 +298,21 @@ fn adopt_start_chat_poll(
                 let found = sessions.iter().any(|candidate| candidate.id == target_id);
                 if found {
                     openings.write(OpenSession(target_id));
-                    ops_cmd.finish(entity, OperationState::Succeeded, None);
+                    commands.trigger(FinishStartChat {
+                        entity,
+                        state: OperationState::Succeeded,
+                        error: None,
+                    });
                 } else if op.attempts_remaining == 0 {
                     let message = translate("mobile-error-stack-missing");
                     notice.0 = message.clone();
-                    ops_cmd.finish(entity, OperationState::Failed, Some(message));
+                    commands.trigger(FinishStartChat {
+                        entity,
+                        state: OperationState::Failed,
+                        error: Some(message),
+                    });
                 } else {
-                    ops_cmd
-                        .commands
+                    commands
                         .entity(entity)
                         .insert(Deadline::<StartChatPoll>::at(
                             clock.deadline(StartChatOperation::POLL_INTERVAL),
@@ -271,16 +324,23 @@ fn adopt_start_chat_poll(
                     source: op.source,
                     epoch: op.epoch,
                 });
-                ops_cmd.finish(entity, OperationState::Failed, None);
+                commands.trigger(FinishStartChat {
+                    entity,
+                    state: OperationState::Failed,
+                    error: None,
+                });
             }
             Err(_) => {
                 if op.attempts_remaining == 0 {
                     let message = translate("mobile-error-stack-missing");
                     notice.0 = message.clone();
-                    ops_cmd.finish(entity, OperationState::Failed, Some(message));
+                    commands.trigger(FinishStartChat {
+                        entity,
+                        state: OperationState::Failed,
+                        error: Some(message),
+                    });
                 } else {
-                    ops_cmd
-                        .commands
+                    commands
                         .entity(entity)
                         .insert(Deadline::<StartChatPoll>::at(
                             clock.deadline(StartChatOperation::POLL_INTERVAL),

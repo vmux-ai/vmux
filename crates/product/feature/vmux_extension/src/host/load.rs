@@ -1,7 +1,6 @@
 use std::path::Path;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::{Component, Query};
+use bevy::prelude::Component;
 use vmux_path::BoundedFile;
 
 use crate::filesystem::FileStore;
@@ -39,35 +38,31 @@ impl From<(&PreparedRuntime, Option<&str>)> for BridgeRegistration {
     }
 }
 
-#[derive(SystemParam)]
-pub(crate) struct PreparedRuntimeState<'w, 's> {
-    prepared: Query<'w, 's, &'static PreparedExtensions>,
+pub(crate) struct PreparedRuntimeSnapshot<'a> {
+    pub(crate) runtimes: Option<&'a [PreparedRuntime]>,
+    pub(crate) index: &'a snapshot::Index,
+    pub(crate) profile: &'a str,
+    pub(crate) loaded: &'a [String],
 }
 
-impl PreparedRuntimeState<'_, '_> {
-    pub(crate) fn snapshot(
-        &self,
-        index: &snapshot::Index,
-        profile: &str,
-        loaded: &[String],
-    ) -> vmux_api::extension::ExtensionsUiState {
-        let mut state = Catalog::project_ui_state(index, profile, loaded);
-        let Ok(prepared) = self.prepared.single() else {
+impl From<PreparedRuntimeSnapshot<'_>> for vmux_api::extension::ExtensionsUiState {
+    fn from(input: PreparedRuntimeSnapshot<'_>) -> Self {
+        let mut state = Catalog::project_ui_state(input.index, input.profile, input.loaded);
+        let Some(runtimes) = input.runtimes else {
             return state;
         };
-        for entry in &index.entries {
-            if !entry.enabled_for(profile) {
+        for entry in &input.index.entries {
+            if !entry.enabled_for(input.profile) {
                 continue;
             }
-            let Some(runtime) = prepared
-                .0
+            let Some(runtime) = runtimes
                 .iter()
                 .find(|runtime| runtime.extension_id == entry.id)
             else {
                 state.pending = true;
                 continue;
             };
-            let grants = entry.grants_for(profile);
+            let grants = entry.grants_for(input.profile);
             if runtime.source_hash != entry.source_hash
                 || runtime.granted_permissions != grants.permissions
                 || runtime.granted_host_permissions != grants.host_permissions
@@ -260,22 +255,29 @@ mod tests {
                 "runtime-hash",
             )]))
             .id();
-        let mut state = SystemState::<PreparedRuntimeState>::new(&mut world);
         let loaded = vec![id.to_string()];
         assert!(
-            !state
-                .get(&world)
-                .unwrap()
-                .snapshot(&index, "personal", &loaded)
-                .pending
+            !vmux_api::extension::ExtensionsUiState::from(PreparedRuntimeSnapshot {
+                runtimes: world
+                    .get::<PreparedExtensions>(entity)
+                    .map(|prepared| prepared.0.as_slice()),
+                index: &index,
+                profile: "personal",
+                loaded: &loaded,
+            })
+            .pending
         );
         index.entries[0].source_hash = "updated-source-hash".into();
         assert!(
-            state
-                .get(&world)
-                .unwrap()
-                .snapshot(&index, "personal", &loaded)
-                .pending
+            vmux_api::extension::ExtensionsUiState::from(PreparedRuntimeSnapshot {
+                runtimes: world
+                    .get::<PreparedExtensions>(entity)
+                    .map(|prepared| prepared.0.as_slice()),
+                index: &index,
+                profile: "personal",
+                loaded: &loaded,
+            })
+            .pending
         );
         index.entries[0].source_hash = "source-hash".into();
         index.entries[0].approved_grants.insert(
@@ -286,11 +288,15 @@ mod tests {
             },
         );
         assert!(
-            state
-                .get(&world)
-                .unwrap()
-                .snapshot(&index, "personal", &loaded)
-                .pending
+            vmux_api::extension::ExtensionsUiState::from(PreparedRuntimeSnapshot {
+                runtimes: world
+                    .get::<PreparedExtensions>(entity)
+                    .map(|prepared| prepared.0.as_slice()),
+                index: &index,
+                profile: "personal",
+                loaded: &loaded,
+            })
+            .pending
         );
         let mut updated = PreparedRuntime::fixture(id, "runtime-hash");
         updated.granted_permissions = vec!["storage".into()];
@@ -298,11 +304,15 @@ mod tests {
             .entity_mut(entity)
             .insert(PreparedExtensions(vec![updated]));
         assert!(
-            !state
-                .get(&world)
-                .unwrap()
-                .snapshot(&index, "personal", &loaded)
-                .pending
+            !vmux_api::extension::ExtensionsUiState::from(PreparedRuntimeSnapshot {
+                runtimes: world
+                    .get::<PreparedExtensions>(entity)
+                    .map(|prepared| prepared.0.as_slice()),
+                index: &index,
+                profile: "personal",
+                loaded: &loaded,
+            })
+            .pending
         );
     }
 

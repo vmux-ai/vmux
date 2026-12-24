@@ -11,11 +11,9 @@ use vmux_ecs::{
 };
 
 use super::commit_validation::{CommitAdmission, CommitSchema};
-use super::persistence::WriteCompleted;
+use super::persistence::{AutoSnapshot, WriteCompleted};
 use super::schema::SnapshotFilter;
-use super::snapshot::{
-    PendingWrite, SnapshotWriter, SpaceSaveEntities, SpaceSaver, SubmitSnapshot,
-};
+use super::snapshot::{PendingWrite, SnapshotWriter, SpaceSaveEntities, SubmitSnapshot};
 use super::{DrainOrphansSet, DrainWritesSet};
 
 pub(super) struct WorkspaceCommitPlugin;
@@ -228,7 +226,7 @@ fn dispatch(
         (With<AutoSave<WorkspaceStore>>, Without<PendingWrite>),
     >,
     saved: SpaceSaveEntities,
-    mut saver: SpaceSaver,
+    mut commands: Commands,
 ) {
     for (entity, state, path, filter) in &sources {
         if state.phase != Phase::Ready || state.error.is_some() {
@@ -237,13 +235,14 @@ fn dispatch(
         if !commits.iter().any(|commit| commit.store == entity) {
             continue;
         }
-        saver.autosave(
-            entity,
-            path.0.clone(),
-            saved.excluded(),
-            filter.components.clone(),
-            true,
-        );
+        let save =
+            SnapshotWriter::snapshot(path.0.clone(), saved.excluded(), filter.components.clone());
+        commands.trigger(AutoSnapshot {
+            target: EntityTarget::new(entity),
+            path: path.0.clone(),
+            save: Some(save),
+            commit: true,
+        });
     }
 }
 
