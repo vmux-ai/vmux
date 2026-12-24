@@ -22,7 +22,7 @@ pub(super) use projection::{
     GitDiffProjectionState, GitDiffRevealRanges, GitRepositoryLoadRevision, GitRepositoryRevision,
 };
 use retention::RetentionPlugin;
-pub(super) use retention::{CachedGitPage, RetainedPages};
+pub(super) use retention::{CachedGitPage, RetainedPageEntry, RetainedPages};
 
 mod projection;
 mod retention;

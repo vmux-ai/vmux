@@ -62,10 +62,11 @@ fn drive(
                 .get(stack)
                 .is_ok_and(|current| vmux_ecs::PageNavigationOps(*current).matches(navigation))
         {
-            if let Some(response) = crate::host::PageOpenResponse::from_result(
-                Some(nav.request_id),
-                Err("navigation snapshot superseded by a newer page".to_string()),
-            ) {
+            if let Some(response) = crate::host::PageOpenResponse(Some(nav.request_id))
+                .service_request(Err(
+                    "navigation snapshot superseded by a newer page".to_string()
+                ))
+            {
                 service_requests.write(response);
             }
             commands.entity(entity).despawn();

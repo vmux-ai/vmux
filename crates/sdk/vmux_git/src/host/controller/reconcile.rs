@@ -2,7 +2,6 @@ use std::path::Path;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 
 use crate::state::{
     GitBranchCollection, GitOperationEligibility, GitPageControllerState, GitPanel,
@@ -74,19 +73,16 @@ type ChangedOperationPage = Or<(
     Changed<GitPageControllerState>,
 )>;
 
-#[derive(SystemParam)]
-struct OperationPages<'w, 's> {
-    values: Query<
-        'w,
-        's,
-        (
-            &'static GitState,
-            Ref<'static, GitRepositoryRevision>,
-            &'static mut GitPageControllerState,
-        ),
-        ChangedOperationPage,
-    >,
-}
+type OperationPages<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static GitState,
+        Ref<'static, GitRepositoryRevision>,
+        &'static mut GitPageControllerState,
+    ),
+    ChangedOperationPage,
+>;
 
 type Sources<'w, 's> = Query<
     'w,
@@ -217,7 +213,7 @@ fn settle_commit(
 }
 
 fn operations(mut pages: OperationPages) {
-    for (state, _, mut controller) in &mut pages.values {
+    for (state, _, mut controller) in &mut pages {
         if state.snapshot.loading {
             if controller.operations != GitOperationEligibility::default() {
                 controller.operations = GitOperationEligibility::default();

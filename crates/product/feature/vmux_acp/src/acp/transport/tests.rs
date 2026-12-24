@@ -28,7 +28,7 @@ use super::protocol::{
 };
 use super::terminal::{AcpTerminalExit, TerminalCleanupGuard};
 use super::*;
-use crate::acp::projection::AcpTranscripts;
+use crate::acp::projection::{AcpTranscriptQuery, AcpTranscripts};
 use crate::acp::workspace::WorkspaceLocation;
 
 mod session;
@@ -107,7 +107,9 @@ impl ProjectionHarness {
         let entity = self.entity;
         self.app
             .world_mut()
-            .run_system_once(move |transcripts: AcpTranscripts| transcripts.messages(entity))
+            .run_system_once(move |transcripts: AcpTranscriptQuery| {
+                AcpTranscripts(&transcripts).messages(entity)
+            })
             .unwrap()
     }
 

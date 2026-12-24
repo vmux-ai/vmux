@@ -20,14 +20,14 @@ const PLAIN_LIGHT_FG: [u8; 3] = [0x1f, 0x23, 0x28];
 #[cfg(not(feature = "syntaxes"))]
 const PLAIN_DARK_FG: [u8; 3] = [0xe6, 0xed, 0xf3];
 
-pub(crate) struct Highlighter;
+pub(crate) struct Highlighter<'a>(pub(crate) &'a Path);
 
-impl Highlighter {
+impl Highlighter<'_> {
     #[cfg(test)]
-    pub(crate) fn file(content: &str, path: &Path) -> Vec<Vec<StyledSpan>> {
+    pub(crate) fn file(&self, content: &str) -> Vec<Vec<StyledSpan>> {
         #[cfg(feature = "syntaxes")]
         {
-            let mut state = FileHighlightState::new(FileHighlightState::syntax(path));
+            let mut state = FileHighlightState::new(FileHighlightState::syntax(self.0));
             let mut lines = Vec::new();
             for line in LinesWithEndings::from(content) {
                 lines.push(state.highlight_line(line));
@@ -36,7 +36,7 @@ impl Highlighter {
         }
         #[cfg(not(feature = "syntaxes"))]
         {
-            let _ = path;
+            let _ = self.0;
             let mut lines = Vec::new();
             for line in content.split_inclusive('\n') {
                 lines.push(FileHighlight::plain_line(line));
@@ -45,15 +45,15 @@ impl Highlighter {
         }
     }
 
-    pub(crate) fn line(text: &str, path: &Path) -> Vec<StyledSpan> {
+    pub(crate) fn line(&self, text: &str) -> Vec<StyledSpan> {
         #[cfg(feature = "syntaxes")]
         {
-            let mut state = FileHighlightState::new(FileHighlightState::syntax(path));
+            let mut state = FileHighlightState::new(FileHighlightState::syntax(self.0));
             state.highlight_line(text)
         }
         #[cfg(not(feature = "syntaxes"))]
         {
-            let _ = path;
+            let _ = self.0;
             FileHighlight::plain_line(text)
         }
     }
@@ -231,7 +231,7 @@ mod tests {
     #[cfg(feature = "syntaxes")]
     #[test]
     fn highlights_with_github_colours() {
-        let lines = Highlighter::file("fn main() {}\n", Path::new("a.rs"));
+        let lines = Highlighter(Path::new("a.rs")).file("fn main() {}\n");
         assert_eq!(lines.len(), 1);
         let colors: std::collections::HashSet<_> =
             lines[0].iter().map(|span| span.dark_fg).collect();
@@ -246,7 +246,7 @@ mod tests {
     #[cfg(not(feature = "syntaxes"))]
     #[test]
     fn headless_fallback_emits_plain_uncolored_span() {
-        let lines = Highlighter::file("fn main() {}\n\n", Path::new("a.rs"));
+        let lines = Highlighter(Path::new("a.rs")).file("fn main() {}\n\n");
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0].len(), 1);
         assert_eq!(lines[0][0].text, "fn main() {}");
@@ -259,7 +259,7 @@ mod tests {
 
     #[test]
     fn single_line_independent() {
-        let spans = Highlighter::line("let x = 1;", Path::new("a.rs"));
+        let spans = Highlighter(Path::new("a.rs")).line("let x = 1;");
         let joined: String = spans.iter().map(|s| s.text.as_str()).collect();
         assert_eq!(joined, "let x = 1;");
     }
@@ -267,7 +267,7 @@ mod tests {
     #[test]
     fn incremental_file_highlighting_preserves_multiline_syntax_and_cached_prefixes() {
         let content = "fn main() {\n/*\nlet value = 42;\n*/\nlet answer = 7;\n}\n";
-        let expected = Highlighter::file(content, Path::new("main.rs"));
+        let expected = Highlighter(Path::new("main.rs")).file(content);
         let mut highlight = FileHighlight::new(content.to_string(), Path::new("main.rs"));
 
         assert_eq!(highlight.line(3).unwrap(), Some(expected[2].clone()));

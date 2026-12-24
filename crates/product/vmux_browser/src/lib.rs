@@ -5,7 +5,7 @@ use appearance::BrowserTheme;
 #[cfg(feature = "host")]
 use bevy::prelude::*;
 #[cfg(feature = "host")]
-use bevy_cef::core::prelude::{CefEmbeddedHosts, CefSchemeRoute};
+use bevy_cef::core::prelude::{CefEmbeddedHosts, CefSchemeRoute, CommandLineConfig};
 #[cfg(feature = "host")]
 use bevy_cef::prelude::*;
 #[cfg(feature = "host")]
@@ -173,12 +173,23 @@ pub struct BrowserPlugin;
 
 #[cfg(feature = "host")]
 impl BrowserPlugin {
-    fn scheme_routes(embedded_scheme: &str, manifests: &[PageManifest]) -> Vec<CefSchemeRoute> {
+    pub(crate) const CEF_SWITCH_VALUES: &[(&'static str, &'static str)] =
+        &[("disable-features", "BackForwardCache")];
+}
+
+#[cfg(feature = "host")]
+struct EmbeddedSchemeRoutes<'a>(&'a str, &'a [PageManifest]);
+
+#[cfg(feature = "host")]
+impl From<EmbeddedSchemeRoutes<'_>> for Vec<CefSchemeRoute> {
+    fn from(input: EmbeddedSchemeRoutes<'_>) -> Self {
         let mut routes = Vec::new();
-        for manifest in manifests {
-            let Some((scheme, _)) = manifest.url.split_once("://").filter(|(s, _)| {
-                !s.is_empty() && *s != embedded_scheme && !matches!(*s, "http" | "https")
-            }) else {
+        for manifest in input.1 {
+            let Some((scheme, _)) = manifest
+                .url
+                .split_once("://")
+                .filter(|(s, _)| !s.is_empty() && *s != input.0 && !matches!(*s, "http" | "https"))
+            else {
                 continue;
             };
             if routes.iter().any(|r: &CefSchemeRoute| r.scheme == scheme) {
@@ -196,6 +207,22 @@ impl BrowserPlugin {
             });
         }
         routes
+    }
+}
+
+#[cfg(feature = "host")]
+impl From<&EmbeddedSchemeRoutes<'_>> for CefEmbeddedHosts {
+    fn from(input: &EmbeddedSchemeRoutes<'_>) -> Self {
+        Self(
+            input
+                .1
+                .iter()
+                .map(|m| bevy_cef::core::prelude::CefEmbeddedHost {
+                    host: m.asset_host.to_string(),
+                    default_document: vmux_ecs::page::PageManifestDocument::from(m).0,
+                })
+                .collect(),
+        )
     }
 }
 
@@ -225,21 +252,14 @@ impl bevy::prelude::Plugin for BrowserPlugin {
         let embedded_scheme = compile_time_cef_embedded_scheme().to_string();
         let mut manifests = app.world_mut().query::<&PageManifest>();
         let page_manifests: Vec<PageManifest> = manifests.iter(app.world()).copied().collect();
-        let embedded_hosts = CefEmbeddedHosts(
-            page_manifests
-                .iter()
-                .map(|m| bevy_cef::core::prelude::CefEmbeddedHost {
-                    host: m.asset_host.to_string(),
-                    default_document: vmux_ecs::page::PageManifestDocument::from(m).0,
-                })
-                .collect(),
-        );
-        let scheme_routes = Self::scheme_routes(&embedded_scheme, &page_manifests);
+        let embedded = EmbeddedSchemeRoutes(&embedded_scheme, &page_manifests);
+        let embedded_hosts = CefEmbeddedHosts::from(&embedded);
+        let scheme_routes = Vec::from(embedded);
         let mut origins = app.world_mut().query::<&BridgeOrigin>();
-        let bridge_origins: Vec<String> = origins
-            .iter(app.world())
-            .map(|origin| origin.0.to_string())
-            .collect();
+        let bridge_origins: Vec<String> = origins.iter(app.world()).map(|o| o.0.into()).collect();
+        let switches = vmux_ecs::profile::Profile::current()
+            .cef_keychain_switches()
+            .to_vec();
         app.add_plugins(BrowserSchedulePlugin)
             .add_systems(Startup, sync_embedded_page_config)
             .add_message::<bevy_cef::core::prelude::WebviewCommittedNavigationEvent>()
@@ -247,8 +267,11 @@ impl bevy::prelude::Plugin for BrowserPlugin {
             .add_plugins(vmux_layout::LayoutContractPlugin)
             .add_plugins((
                 platform::Host::configure_cef_plugin(CefPlugin {
-                    command_line_config: host::CefStartup::command_line(),
-                    root_cache_path: host::CefStartup::root_cache_path(),
+                    command_line_config: CommandLineConfig {
+                        switches,
+                        switch_values: Self::CEF_SWITCH_VALUES.to_vec(),
+                    },
+                    root_cache_path: vmux_ecs::profile::ProfilePaths::current().cef_cache(),
                     locale: startup_locale.as_str().to_string(),
                     accept_language_list: startup_accept_language_list,
                     embedded_scheme,
@@ -310,16 +333,9 @@ fn sync_embedded_page_config(
 ) {
     let embedded_scheme = compile_time_cef_embedded_scheme().to_string();
     let page_manifests: Vec<PageManifest> = manifests.iter().copied().collect();
-    let embedded_hosts = CefEmbeddedHosts(
-        page_manifests
-            .iter()
-            .map(|m| bevy_cef::core::prelude::CefEmbeddedHost {
-                host: m.asset_host.to_string(),
-                default_document: vmux_ecs::page::PageManifestDocument::from(m).0,
-            })
-            .collect(),
-    );
-    let scheme_routes = BrowserPlugin::scheme_routes(&embedded_scheme, &page_manifests);
+    let embedded = EmbeddedSchemeRoutes(&embedded_scheme, &page_manifests);
+    let embedded_hosts = CefEmbeddedHosts::from(&embedded);
+    let scheme_routes = Vec::from(embedded);
     let mut bridge_origins = Vec::new();
     for origin in &origins {
         if !bridge_origins.iter().any(|existing| existing == origin.0) {

@@ -168,17 +168,17 @@ impl ParsedStatus {
     }
 }
 
-pub struct DiffParser;
+pub struct DiffParser<'a>(pub &'a str);
 
-impl DiffParser {
+impl DiffParser<'_> {
     const ADD: [u8; 3] = [80, 200, 120];
     const REM: [u8; 3] = [220, 80, 80];
     const CTX: [u8; 3] = [200, 200, 200];
     const HUNK: [u8; 3] = [120, 140, 170];
 
-    fn spans(text: &str, fg: [u8; 3]) -> Vec<StyledSpan> {
+    fn spans(&self, fg: [u8; 3]) -> Vec<StyledSpan> {
         vec![StyledSpan {
-            text: text.to_string(),
+            text: self.0.to_string(),
             light_fg: fg,
             dark_fg: fg,
             bold: false,
@@ -186,12 +186,12 @@ impl DiffParser {
         }]
     }
 
-    pub(crate) fn source_spans(text: &str) -> Vec<StyledSpan> {
-        Self::spans(text, [200, 200, 200])
+    pub(crate) fn source_spans(&self) -> Vec<StyledSpan> {
+        self.spans([200, 200, 200])
     }
 
-    pub(crate) fn hunk_start(line: &str) -> Option<(u32, u32)> {
-        let body = line.strip_prefix("@@ ")?;
+    pub(crate) fn hunk_start(&self) -> Option<(u32, u32)> {
+        let body = self.0.strip_prefix("@@ ")?;
         let (ranges, _) = body.split_once(" @@")?;
         let mut parts = ranges.split_whitespace();
         let old = parts.next()?.strip_prefix('-')?;
@@ -202,23 +202,27 @@ impl DiffParser {
     }
 
     #[cfg(test)]
-    pub fn parse(diff: &str) -> Vec<DiffLine> {
-        Self::parse_with_file_headers(diff, false)
+    pub fn parse(&self) -> Vec<DiffLine> {
+        self.parse_with_file_headers(false)
     }
 
-    pub fn parse_review(diff: &str) -> Vec<DiffLine> {
-        Self::parse_with_file_headers(diff, true)
+    pub fn parse_review(&self) -> Vec<DiffLine> {
+        self.parse_with_file_headers(true)
     }
 
-    fn parse_with_file_headers(diff: &str, include_single_file: bool) -> Vec<DiffLine> {
-        UnifiedDiffBody(diff).parse(include_single_file)
+    fn parse_with_file_headers(&self, include_single_file: bool) -> Vec<DiffLine> {
+        UnifiedDiffBody(self.0).parse(include_single_file)
     }
+}
 
-    pub fn window(lines: &[DiffLine], top_line: u32, rows: u32) -> (u32, Vec<DiffLine>) {
-        let total = lines.len() as u32;
+pub struct DiffWindow<'a>(pub &'a [DiffLine]);
+
+impl DiffWindow<'_> {
+    pub fn slice(&self, top_line: u32, rows: u32) -> (u32, Vec<DiffLine>) {
+        let total = self.0.len() as u32;
         let start = top_line.min(total) as usize;
         let end = (top_line.saturating_add(rows)).min(total) as usize;
-        (total, lines[start..end].to_vec())
+        (total, self.0[start..end].to_vec())
     }
 }
 
@@ -252,14 +256,14 @@ impl UnifiedDiffBody<'_> {
                         old_no: None,
                         new_no: None,
                         hunk: None,
-                        spans: DiffParser::spans(&parse_path.0, DiffParser::HUNK),
+                        spans: DiffParser(&parse_path.0).spans(DiffParser::HUNK),
                     });
                 }
                 continue;
             }
             if raw.starts_with("@@") {
                 saw_hunk = true;
-                if let Some((old, new)) = DiffParser::hunk_start(raw) {
+                if let Some((old, new)) = DiffParser(raw).hunk_start() {
                     old_no = old;
                     new_no = new;
                 }
@@ -268,7 +272,7 @@ impl UnifiedDiffBody<'_> {
                     old_no: None,
                     new_no: None,
                     hunk: None,
-                    spans: DiffParser::spans(raw, DiffParser::HUNK),
+                    spans: DiffParser(raw).spans(DiffParser::HUNK),
                 });
                 continue;
             }
@@ -281,7 +285,7 @@ impl UnifiedDiffBody<'_> {
                     old_no: None,
                     new_no: Some(new_no),
                     hunk: None,
-                    spans: DiffParser::spans(added, DiffParser::ADD),
+                    spans: DiffParser(added).spans(DiffParser::ADD),
                 });
                 new_no = new_no.saturating_add(1);
             } else if let Some(removed) = raw.strip_prefix('-') {
@@ -290,7 +294,7 @@ impl UnifiedDiffBody<'_> {
                     old_no: Some(old_no),
                     new_no: None,
                     hunk: None,
-                    spans: DiffParser::spans(removed, DiffParser::REM),
+                    spans: DiffParser(removed).spans(DiffParser::REM),
                 });
                 old_no = old_no.saturating_add(1);
             } else {
@@ -300,7 +304,7 @@ impl UnifiedDiffBody<'_> {
                     old_no: Some(old_no),
                     new_no: Some(new_no),
                     hunk: None,
-                    spans: DiffParser::spans(text, DiffParser::CTX),
+                    spans: DiffParser(text).spans(DiffParser::CTX),
                 });
                 old_no = old_no.saturating_add(1);
                 new_no = new_no.saturating_add(1);
@@ -571,7 +575,7 @@ mod diff_tests {
 
     #[test]
     fn skips_file_headers() {
-        let lines = DiffParser::parse(DIFF);
+        let lines = DiffParser(DIFF).parse();
         assert!(
             !lines
                 .iter()
@@ -582,7 +586,7 @@ mod diff_tests {
 
     #[test]
     fn classifies_kinds_and_numbers() {
-        let lines = DiffParser::parse(DIFF);
+        let lines = DiffParser(DIFF).parse();
         let hunk = &lines[0];
         assert!(matches!(hunk.kind, DiffKind::Hunk));
 
@@ -604,13 +608,13 @@ mod diff_tests {
 
     #[test]
     fn empty_diff_yields_no_lines() {
-        assert!(DiffParser::parse("").is_empty());
+        assert!(DiffParser("").parse().is_empty());
     }
 
     #[test]
     fn separates_multiple_files_without_rendering_git_headers_as_code() {
         let diff = format!("{DIFF}{}", DIFF.replace("f.rs", "g.rs"));
-        let lines = DiffParser::parse(&diff);
+        let lines = DiffParser(&diff).parse();
         let files = lines
             .iter()
             .filter(|line| matches!(line.kind, DiffKind::Hunk))
@@ -628,7 +632,7 @@ mod diff_tests {
 
     #[test]
     fn review_diff_identifies_its_only_file() {
-        let lines = DiffParser::parse_review(DIFF);
+        let lines = DiffParser(DIFF).parse_review();
         assert_eq!(lines[0].file_path(), Some("f.rs"));
     }
 }
@@ -771,7 +775,8 @@ mod window_tests {
 
     #[test]
     fn returns_total_and_slice() {
-        let (total, win) = DiffParser::window(&lines(10), 2, 3);
+        let sample = lines(10);
+        let (total, win) = DiffWindow(&sample).slice(2, 3);
         assert_eq!(total, 10);
         assert_eq!(win.len(), 3);
         assert_eq!(win[0].old_no, Some(2));
@@ -779,20 +784,22 @@ mod window_tests {
 
     #[test]
     fn clamps_at_bottom() {
-        let (total, win) = DiffParser::window(&lines(10), 8, 5);
+        let sample = lines(10);
+        let (total, win) = DiffWindow(&sample).slice(8, 5);
         assert_eq!(total, 10);
         assert_eq!(win.len(), 2);
     }
 
     #[test]
     fn top_past_end_is_empty() {
-        let (_, win) = DiffParser::window(&lines(3), 99, 5);
+        let sample = lines(3);
+        let (_, win) = DiffWindow(&sample).slice(99, 5);
         assert!(win.is_empty());
     }
 
     #[test]
     fn empty_input() {
-        let (total, win) = DiffParser::window(&[], 0, 5);
+        let (total, win) = DiffWindow(&[]).slice(0, 5);
         assert_eq!(total, 0);
         assert!(win.is_empty());
     }

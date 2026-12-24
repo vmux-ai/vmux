@@ -88,7 +88,7 @@ struct GitWatchRelevanceTask {
 #[derive(SystemParam)]
 struct GitWatchRefreshes<'w, 's> {
     states: GitStates<'w, 's>,
-    files: FileGitStates<'w, 's>,
+    files: Query<'w, 's, &'static mut FileGit>,
     presented: Query<'w, 's, (), With<PagePresented>>,
     transitioning: Query<'w, 's, (), With<vmux_ecs::PageTransition>>,
     wake: Option<Res<'w, vmux_ecs::JobWake>>,
@@ -113,19 +113,16 @@ impl GitWatchRefreshes<'_, '_> {
                     },
                 ));
             }
-        } else if let Some(refresh) = self
-            .files
-            .schedule_changed(entity, self.wake.as_deref().map(|wake| wake.0.clone()))
-        {
+        } else if let Ok(mut file) = self.files.get_mut(entity) {
+            let refresh = FileGitStates::refresh(
+                file.bypass_change_detection(),
+                FileGitStates::STATUS_DEBOUNCE,
+                self.wake.as_deref().map(|wake| wake.0.clone()),
+                true,
+            );
             commands.entity(entity).insert(refresh);
         }
     }
-}
-
-#[cfg(feature = "ui")]
-#[derive(SystemParam)]
-struct WatchRuntime<'w> {
-    watch: Option<NonSendMut<'w, GitWatch>>,
 }
 
 #[cfg(feature = "ui")]
@@ -165,7 +162,7 @@ fn page_subscriptions_changed(
 #[cfg(feature = "ui")]
 fn sync_page_subscriptions(
     mut repo_info: Option<Single<&mut RepoInfoCache>>,
-    runtime: WatchRuntime,
+    watch: Option<NonSendMut<GitWatch>>,
     mut pages: SubscriptionPages,
     files: Query<(), With<FileGit>>,
     repository_jobs: Query<&GitJob, With<RepositoryJob>>,
@@ -175,7 +172,7 @@ fn sync_page_subscriptions(
     if let Some(repo_info) = repo_info.as_mut() {
         repo_info.bypass_change_detection().store.maintenance_dirty = true;
     }
-    let Some(mut watch_handle) = runtime.watch else {
+    let Some(mut watch_handle) = watch else {
         return;
     };
     let mut active_pages = HashSet::new();

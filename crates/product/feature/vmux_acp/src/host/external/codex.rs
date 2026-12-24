@@ -61,18 +61,18 @@ impl ConversationDecoder for CodexConversationDecoder {
             return Vec::new();
         };
         decoded
-            .message(ConversationIdentity::of(line))
+            .message(String::from(ConversationIdentity(line)))
             .into_iter()
             .collect()
     }
 }
 
-struct ConversationIdentity;
+struct ConversationIdentity<'a>(&'a str);
 
-impl ConversationIdentity {
-    fn of(line: &str) -> String {
+impl From<ConversationIdentity<'_>> for String {
+    fn from(line: ConversationIdentity<'_>) -> Self {
         let mut hasher = DefaultHasher::new();
-        line.hash(&mut hasher);
+        line.0.hash(&mut hasher);
         format!("codex-history-{:016x}", hasher.finish())
     }
 }

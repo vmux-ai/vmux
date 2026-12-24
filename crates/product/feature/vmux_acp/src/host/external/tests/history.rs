@@ -162,7 +162,7 @@ fn conversation_watch_reads_appends_before_the_writer_closes_and_releases_unused
     let read = codex::Reader::at(fixture._directory.path())
         .conversation(
             "01a14fcc-f46a-7c12-b000-779be98d72ae",
-            Timestamp::parse("2026-10-18T16:16:34.454Z"),
+            Timestamp("2026-10-18T16:16:34.454Z").parse(),
             Some(cursor),
             None,
         )
@@ -531,7 +531,7 @@ impl FailedReadFixture {
                 ProviderKind("acp:codex-acp".into()),
                 ProviderSessionId("01a14fcc-f46a-7c12-b000-779be98d72ae".into()),
                 AcpSessionId("01a14fcc-f46a-7c12-b000-779be98d72ae".into()),
-                CreatedAt(Timestamp::parse("2026-10-18T16:16:34.454Z")),
+                CreatedAt(Timestamp("2026-10-18T16:16:34.454Z").parse()),
                 RunState::Errored,
                 vmux_session::RunError("thread_active_writer".into()),
             ))

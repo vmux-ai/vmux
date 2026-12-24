@@ -212,7 +212,7 @@ fn seed(
 fn reveal(
     trigger: On<UiEvent<GitDiffRevealRequest>>,
     mut states: Query<(&mut GitState, &mut GitDiffRevealRanges)>,
-    mut files: FileGitStates,
+    mut files: Query<&mut FileGit>,
 ) {
     let request = &trigger.event().payload;
     let entity = trigger.event().page;
@@ -227,7 +227,18 @@ fn reveal(
         }
         return;
     }
-    files.reveal_diff(entity, request);
+    let Ok(mut file) = files.get_mut(entity) else {
+        return;
+    };
+    if let Ok(next) = GitDiffRevealRanges::try_from((
+        &file.revealed_diff,
+        file.state.diff_viewport.as_ref(),
+        file.state.diff_rows.as_slice(),
+        request,
+    )) {
+        file.revealed_diff = next;
+        FileGitStates::project_diff(&mut file);
+    }
 }
 
 #[allow(clippy::type_complexity)]

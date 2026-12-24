@@ -4,7 +4,6 @@ use std::time::{Duration, Instant};
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::PagePresented;
 use vmux_ecs::time::Deadline;
 
@@ -166,24 +165,24 @@ fn poll_loads(mut repo_info: Single<&mut RepoInfoCache>) {
     }
 }
 
-#[derive(SystemParam)]
-struct RepoInfoDeadline<'w, 's> {
-    commands: Commands<'w, 's>,
+struct RepoInfoDeadlineUpdate {
+    cache_entity: Entity,
+    empty: bool,
+    next_gc: Instant,
 }
 
-impl RepoInfoDeadline<'_, '_> {
-    fn schedule(&mut self, cache_entity: Entity, repo_info: &RepoInfoCache) {
-        if repo_info.store.entries.is_empty() {
-            self.commands
-                .entity(cache_entity)
-                .try_remove::<Deadline<RepoInfoMaintenanceDeadline>>();
+impl Command for RepoInfoDeadlineUpdate {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let Ok(mut entity) = world.get_entity_mut(self.cache_entity) else {
+            return;
+        };
+        if self.empty {
+            entity.remove::<Deadline<RepoInfoMaintenanceDeadline>>();
             return;
         }
-        self.commands
-            .entity(cache_entity)
-            .try_insert(Deadline::<RepoInfoMaintenanceDeadline>::at(
-                repo_info.next_gc,
-            ));
+        entity.insert(Deadline::<RepoInfoMaintenanceDeadline>::at(self.next_gc));
     }
 }
 
@@ -192,7 +191,7 @@ fn sync_leases(
     mut repo_info: Single<(Entity, &mut RepoInfoCache)>,
     entities: Query<(), ()>,
     active_owners: Query<(), ActiveOwner>,
-    mut deadline: RepoInfoDeadline,
+    mut commands: Commands,
 ) {
     let (cache_entity, ref mut repo_info) = *repo_info;
     let repo_info = repo_info.bypass_change_detection();
@@ -275,7 +274,11 @@ fn sync_leases(
         repo_info.next_gc = repo_info.next_gc.min(now + Duration::from_millis(16));
     }
     repo_info.store.maintenance_dirty = false;
-    deadline.schedule(cache_entity, repo_info);
+    commands.queue(RepoInfoDeadlineUpdate {
+        cache_entity,
+        empty: repo_info.store.entries.is_empty(),
+        next_gc: repo_info.next_gc,
+    });
 }
 
 #[cfg(test)]

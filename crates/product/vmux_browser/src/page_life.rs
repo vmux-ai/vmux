@@ -120,7 +120,7 @@ fn spawn_popup_stacks(
             .get(ev.webview)
             .ok()
             .map(|meta| meta.url.as_str());
-        if !PageLifePlugin::allows_popup(source_url, &ev.target_url) {
+        if !PopupNavigation::new(source_url, &ev.target_url).is_allowed() {
             bevy::log::warn!(
                 webview = ?ev.webview,
                 target = %ev.target_url,
@@ -157,14 +157,24 @@ fn spawn_popup_stacks(
     }
 }
 
-impl PageLifePlugin {
-    fn allows_popup(source: Option<&str>, target: &str) -> bool {
-        let t = target.trim().to_ascii_lowercase();
+struct PopupNavigation<'a> {
+    source: Option<&'a str>,
+    target: &'a str,
+}
+
+impl<'a> PopupNavigation<'a> {
+    fn new(source: Option<&'a str>, target: &'a str) -> Self {
+        Self { source, target }
+    }
+
+    fn is_allowed(&self) -> bool {
+        let t = self.target.trim().to_ascii_lowercase();
         if t.starts_with("https://") || t.starts_with("http://") {
             return true;
         }
-        let internal =
-            source.is_some_and(|url| url.trim().to_ascii_lowercase().starts_with("vmux://"));
+        let internal = self
+            .source
+            .is_some_and(|url| url.trim().to_ascii_lowercase().starts_with("vmux://"));
         internal
             && (t.starts_with("vmux://")
                 || t.starts_with("file://")
@@ -288,33 +298,30 @@ mod apply_fallback_page_icons_tests {
 
     #[test]
     fn allows_popup_restricts_privileged_schemes_to_vmux_origins() {
-        assert!(PageLifePlugin::allows_popup(
-            Some("https://example.com"),
-            "https://example.org"
-        ));
-        assert!(PageLifePlugin::allows_popup(
-            Some("vmux://start/"),
-            "vmux://settings/"
-        ));
-        assert!(!PageLifePlugin::allows_popup(
-            Some("file:///tmp/evil.html"),
-            "vmux://settings/"
-        ));
-        assert!(!PageLifePlugin::allows_popup(
-            Some("file:///tmp/evil.html"),
-            "file:///etc/passwd"
-        ));
-        assert!(!PageLifePlugin::allows_popup(
-            Some("chrome-extension://abcd/index.html"),
-            "vmux://settings/"
-        ));
-        assert!(!PageLifePlugin::allows_popup(
-            Some("vmux://start/"),
-            "javascript:alert(1)"
-        ));
-        assert!(!PageLifePlugin::allows_popup(
-            Some("vmux://start/"),
-            "data:text/html,<script>alert(1)</script>"
-        ));
+        assert!(
+            PopupNavigation::new(Some("https://example.com"), "https://example.org").is_allowed()
+        );
+        assert!(PopupNavigation::new(Some("vmux://start/"), "vmux://settings/").is_allowed());
+        assert!(
+            !PopupNavigation::new(Some("file:///tmp/evil.html"), "vmux://settings/").is_allowed()
+        );
+        assert!(
+            !PopupNavigation::new(Some("file:///tmp/evil.html"), "file:///etc/passwd").is_allowed()
+        );
+        assert!(
+            !PopupNavigation::new(
+                Some("chrome-extension://abcd/index.html"),
+                "vmux://settings/"
+            )
+            .is_allowed()
+        );
+        assert!(!PopupNavigation::new(Some("vmux://start/"), "javascript:alert(1)").is_allowed());
+        assert!(
+            !PopupNavigation::new(
+                Some("vmux://start/"),
+                "data:text/html,<script>alert(1)</script>"
+            )
+            .is_allowed()
+        );
     }
 }

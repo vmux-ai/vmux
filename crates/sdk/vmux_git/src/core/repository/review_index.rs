@@ -46,7 +46,7 @@ impl ReviewDiffDocument {
         }
         if raw.starts_with("@@") {
             *saw_hunk = true;
-            if let Some((old, new)) = parse::DiffParser::hunk_start(raw) {
+            if let Some((old, new)) = parse::DiffParser(raw).hunk_start() {
                 *old_no = old;
                 *new_no = new;
             }

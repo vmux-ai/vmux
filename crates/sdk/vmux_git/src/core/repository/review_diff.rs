@@ -47,7 +47,7 @@ impl DiffFileContent {
             old_no: None,
             new_no: None,
             hunk: None,
-            spans: Highlighter::line(&text, file),
+            spans: Highlighter(file).line(&text),
         })
     }
 
@@ -100,7 +100,7 @@ impl DiffSource {
         rows: u32,
     ) -> Result<(u32, Vec<DiffLine>), GitError> {
         match self {
-            Self::ReadyLines(lines) => Ok(parse::DiffParser::window(lines, top_line, rows)),
+            Self::ReadyLines(lines) => Ok(parse::DiffWindow(lines).slice(top_line, rows)),
             #[cfg(all(feature = "ui", test))]
             Self::SourceLines(lines) => Ok(Self::highlight_diff_window(
                 &repository.0,
@@ -113,7 +113,7 @@ impl DiffSource {
     }
 
     pub(super) fn highlight_diff(root: &Path, stdout: &str) -> Vec<DiffLine> {
-        let mut lines = parse::DiffParser::parse_review(stdout);
+        let mut lines = parse::DiffParser(stdout).parse_review();
         let mut path = PathBuf::new();
         Self::highlight_diff_slice(root, &mut lines, &mut path);
         lines
@@ -132,7 +132,7 @@ impl DiffSource {
                 }
                 continue;
             }
-            line.spans = Highlighter::line(&text, path);
+            line.spans = Highlighter(path).line(&text);
         }
     }
 

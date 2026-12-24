@@ -74,7 +74,7 @@ impl BranchFiles<'_> {
                 &String::from_utf8_lossy(&output.stderr),
             ));
         }
-        let mut files = GitBranchFileEntries::parse(&output.stdout, prefix);
+        let mut files = GitBranchFileEntries(prefix).parse(&output.stdout);
         if current {
             let (untracked, stderr, ok) = GitCommand::read_bytes(
                 self.0,
@@ -90,12 +90,7 @@ impl BranchFiles<'_> {
                 .split(|byte| *byte == 0)
                 .filter(|path| !path.is_empty())
             {
-                files.push(GitBranchFileEntries::entry(
-                    prefix,
-                    path,
-                    None,
-                    GitPathChange::Added,
-                ));
+                files.push(GitBranchFileEntries(prefix).entry(path, None, GitPathChange::Added));
             }
             for (path, repository, branch) in submodules {
                 files.extend(BranchDiff(&repository.0).files(&branch, &prefix.join(path))?);

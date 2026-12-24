@@ -129,8 +129,11 @@ impl From<ToolCalls<'_>> for Vec<AssistantBlock> {
 
 pub(super) struct ChatDecoder;
 
-impl ChatDecoder {
-    pub(super) fn record(value: &serde_json::Value) -> Vec<Message> {
+pub(super) struct ChatJson<'a>(pub(super) &'a serde_json::Value);
+
+impl From<ChatJson<'_>> for Vec<Message> {
+    fn from(json: ChatJson<'_>) -> Self {
+        let value = json.0;
         if value.get("isMeta").and_then(serde_json::Value::as_bool) == Some(true)
             || value
                 .get("isSidechain")
@@ -201,9 +204,11 @@ impl ChatDecoder {
         messages.extend(results);
         messages
     }
+}
 
-    pub(super) fn history(value: &serde_json::Value) -> Received {
-        let Some(entries) = value.as_array() else {
+impl From<ChatJson<'_>> for Received {
+    fn from(json: ChatJson<'_>) -> Self {
+        let Some(entries) = json.0.as_array() else {
             return Received::messages(Vec::new(), false);
         };
         let mut history = Received::messages(Vec::new(), false);
@@ -211,19 +216,18 @@ impl ChatDecoder {
             let Some(id) = entry.get("id").and_then(serde_json::Value::as_str) else {
                 continue;
             };
-            let kind = entry
-                .get("type")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or_default();
-            match kind {
-                "message" => {
-                    for (index, message) in Self::record(entry).into_iter().enumerate() {
+            match entry.get("type").and_then(serde_json::Value::as_str) {
+                Some("message") => {
+                    for (index, message) in Vec::<Message>::from(ChatJson(entry))
+                        .into_iter()
+                        .enumerate()
+                    {
                         history
                             .entries
                             .push((Some(format!("{id}/message/{index}")), message));
                     }
                 }
-                "reasoning" => {
+                Some("reasoning") => {
                     let text = entry
                         .get("text")
                         .or_else(|| entry.get("summary"))
@@ -238,7 +242,7 @@ impl ChatDecoder {
                         ));
                     }
                 }
-                "effect" => {
+                Some("effect") => {
                     let empty = serde_json::Value::Null;
                     let detail = entry.get("detail").unwrap_or(&empty);
                     let state = entry.get("state").unwrap_or(&empty);
@@ -247,15 +251,11 @@ impl ChatDecoder {
                         .or_else(|| entry.get("title"))
                         .and_then(serde_json::Value::as_str)
                         .unwrap_or("tool");
-                    let tool_kind = match detail
-                        .get("kind")
-                        .and_then(serde_json::Value::as_str)
-                        .unwrap_or_default()
-                    {
-                        "shell" => Some(ToolKind::Execute),
-                        "file_read" => Some(ToolKind::Read),
-                        "file_search" => Some(ToolKind::Search),
-                        "file_edit" | "file_write" => Some(ToolKind::Edit),
+                    let tool_kind = match detail.get("kind").and_then(serde_json::Value::as_str) {
+                        Some("shell") => Some(ToolKind::Execute),
+                        Some("file_read") => Some(ToolKind::Read),
+                        Some("file_search") => Some(ToolKind::Search),
+                        Some("file_edit" | "file_write") => Some(ToolKind::Edit),
                         _ => None,
                     };
                     history.entries.push((
@@ -307,7 +307,7 @@ impl Decoder for ChatDecoder {
         let Ok(value) = serde_json::from_str(line) else {
             return Vec::new();
         };
-        Self::record(&value)
+        Vec::from(ChatJson(&value))
     }
 }
 

@@ -334,11 +334,11 @@ impl DiffLayout {
     }
 }
 
-pub(super) struct DiffRowHeight;
+pub(super) struct DiffRowHeight(pub(super) GitDiffRow);
 
 impl DiffRowHeight {
-    pub(super) fn of(row: GitDiffRow, hunk_control: bool) -> f64 {
-        match row {
+    pub(super) fn px(self, hunk_control: bool) -> f64 {
+        match self.0 {
             GitDiffRow::Line(_) => {
                 DiffRenderWindow::LINE_HEIGHT + if hunk_control { 36.0 } else { 0.0 }
             }

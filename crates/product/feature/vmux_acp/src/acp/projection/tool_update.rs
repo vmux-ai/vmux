@@ -19,7 +19,7 @@ impl TranscriptWriter<'_, '_> {
             session,
             &call_id,
             title,
-            &AcpToolInput::from_raw(update.fields.raw_input.as_ref()),
+            &String::from(AcpToolInput(update.fields.raw_input.as_ref())),
             update.fields.kind.map(Self::classify_tool_kind),
             &mut pending,
         );
@@ -35,7 +35,6 @@ impl TranscriptWriter<'_, '_> {
         } else {
             locations
         };
-        let order = self.next_order(session);
         let touched = touches.project(
             session,
             &call_id,
@@ -43,7 +42,7 @@ impl TranscriptWriter<'_, '_> {
             locations,
             update.fields.status,
             false,
-            order,
+            self.next_order(session),
         );
         let mut diffs = Vec::new();
         if let Some(content) = &update.fields.content {

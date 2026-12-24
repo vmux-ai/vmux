@@ -242,10 +242,10 @@ impl DiffSection {
     }
 
     pub(super) fn push(&mut self, row: GitDiffRow, hunk_control: bool) {
-        let offset = self.row_offsets.last().copied().unwrap_or_default();
+        let base = self.row_offsets.last().copied().unwrap_or_default();
         self.rows.push(row);
         self.row_offsets
-            .push(offset + DiffRowHeight::of(row, hunk_control));
+            .push(base + DiffRowHeight(row).px(hunk_control));
         self.source_end = self.source_end.max(row.end());
     }
 
@@ -270,8 +270,7 @@ impl DiffSection {
         let header = self
             .file_path
             .as_ref()
-            .map(|_| DiffRenderWindow::FILE_HEADER_HEIGHT)
-            .unwrap_or_default();
+            .map_or(0.0, |_| DiffRenderWindow::FILE_HEADER_HEIGHT);
         let rows = if self.collapsed(identity, collapsed) {
             0.0
         } else {

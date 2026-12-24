@@ -86,7 +86,7 @@ fn handle_open_requests(
             },
             Err(message) => {
                 if let Some(response) =
-                    PageOpenResponse::from_result(request.request_id, Err(message))
+                    PageOpenResponse(request.request_id).service_request(Err(message))
                 {
                     service_requests.write(response);
                 }
@@ -140,10 +140,9 @@ fn discard_superseded_opens(
                 .get(task.stack)
                 .is_ok_and(|navigation| vmux_ecs::PageNavigationOps(*navigation).matches(task.id));
         if superseded {
-            if let Some(response) = PageOpenResponse::from_result(
-                task.request_id,
-                Err("page open superseded by a newer request".to_string()),
-            ) {
+            if let Some(response) = PageOpenResponse(task.request_id)
+                .service_request(Err("page open superseded by a newer request".to_string()))
+            {
                 service_requests.write(response);
             }
             commands.entity(entity).despawn();

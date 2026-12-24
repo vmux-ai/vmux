@@ -31,19 +31,20 @@ impl Plugin for AcpProjectionPlugin {
 pub(crate) struct AcpProjectionOrder(u32);
 
 #[derive(Component)]
-pub(super) struct AcpTranscriptEntry;
+pub(crate) struct AcpTranscriptEntry;
 
 #[derive(Component)]
-pub(super) struct AcpMessage(pub(super) Message);
+pub(crate) struct AcpMessage(pub(super) Message);
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct AcpToolCallId(String);
 
-struct AcpToolInput;
+struct AcpToolInput<'a>(Option<&'a serde_json::Value>);
 
-impl AcpToolInput {
-    fn from_raw(raw: Option<&serde_json::Value>) -> String {
-        raw.map(serde_json::Value::to_string)
+impl From<AcpToolInput<'_>> for String {
+    fn from(raw: AcpToolInput<'_>) -> Self {
+        raw.0
+            .map(serde_json::Value::to_string)
             .unwrap_or_else(|| "{}".to_string())
     }
 }
@@ -108,20 +109,19 @@ pub(super) struct RecordUserMessage {
     pub(super) attachments: Vec<AgentAttachment>,
 }
 
-#[derive(SystemParam)]
-pub(crate) struct AcpTranscripts<'w, 's> {
-    entries: Query<
-        'w,
-        's,
-        (&'static ChildOf, &'static Order, &'static AcpMessage),
-        With<AcpTranscriptEntry>,
-    >,
-}
+pub(crate) type AcpTranscriptQuery<'w, 's> = Query<
+    'w,
+    's,
+    (&'static ChildOf, &'static Order, &'static AcpMessage),
+    With<AcpTranscriptEntry>,
+>;
 
-impl AcpTranscripts<'_, '_> {
+pub(crate) struct AcpTranscripts<'a, 'w, 's>(pub(crate) &'a AcpTranscriptQuery<'w, 's>);
+
+impl AcpTranscripts<'_, '_, '_> {
     pub(crate) fn messages(&self, session: Entity) -> Vec<Message> {
         let mut ordered = Vec::new();
-        for (parent, order, message) in &self.entries {
+        for (parent, order, message) in self.0 {
             if parent.parent() == session {
                 ordered.push((order.0, &message.0));
             }

@@ -3,7 +3,6 @@ use std::time::Instant;
 
 use bevy_app::{App, Plugin, PostUpdate};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_path::PathIdentity;
 
 use crate::state::{GitPageControllerState, GitPageSnapshot};
@@ -117,9 +116,9 @@ impl CachedGitPage {
 }
 
 #[derive(Component)]
-struct RetainedPageTouch(Instant);
+pub(in crate::host) struct RetainedPageTouch(Instant);
 
-type RetainedPageEntry<'w, 's> = Query<
+pub(in crate::host) type RetainedPageEntry<'w, 's> = Query<
     'w,
     's,
     (
@@ -132,12 +131,11 @@ type RetainedPageEntry<'w, 's> = Query<
     ),
 >;
 
-#[derive(SystemParam)]
-pub(in crate::host) struct RetainedPages<'w, 's> {
-    entries: RetainedPageEntry<'w, 's>,
-}
+pub(in crate::host) struct RetainedPages<'a, 'w, 's>(
+    pub(in crate::host) &'a mut RetainedPageEntry<'w, 's>,
+);
 
-impl RetainedPages<'_, '_> {
+impl RetainedPages<'_, '_, '_> {
     #[allow(clippy::type_complexity)]
     pub(in crate::host) fn restore(
         &mut self,
@@ -150,7 +148,7 @@ impl RetainedPages<'_, '_> {
         Option<GitBranchFilesQuery>,
     )> {
         let requested = PathBuf::from(PathIdentity::lexical(path));
-        for (entity, mut cached, mut touched, source, diff, branch_files) in &mut self.entries {
+        for (entity, mut cached, mut touched, source, diff, branch_files) in &mut *self.0 {
             let matches = source.is_none_or(|source| SourceMatch::from((source, path)).0)
                 && cached
                     .aliases

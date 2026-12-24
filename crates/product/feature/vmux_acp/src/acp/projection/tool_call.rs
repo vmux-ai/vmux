@@ -25,7 +25,7 @@ impl TranscriptWriter<'_, '_> {
             session,
             &call_id,
             &tc.title,
-            &AcpToolInput::from_raw(tc.raw_input.as_ref()),
+            &String::from(AcpToolInput(tc.raw_input.as_ref())),
             Some(Self::classify_tool_kind(tc.kind)),
             &mut pending,
         );
@@ -34,7 +34,6 @@ impl TranscriptWriter<'_, '_> {
             .is_empty()
             .then(|| Self::diff_locations(&tc.content));
         let locations = diff_locs.as_deref().unwrap_or(&tc.locations);
-        let order = self.next_order(session);
         let touched = touches.project(
             session,
             &call_id,
@@ -42,7 +41,7 @@ impl TranscriptWriter<'_, '_> {
             Some(locations),
             Some(tc.status),
             true,
-            order,
+            self.next_order(session),
         );
         let failed = matches!(tc.status, ToolCallStatus::Failed);
         let has_raw = tc.raw_output.as_ref().is_some_and(|v| !v.is_null());

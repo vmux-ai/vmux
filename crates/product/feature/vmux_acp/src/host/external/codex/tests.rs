@@ -275,7 +275,7 @@ fn codex_reader_loads_visible_conversation_without_starting_the_agent() {
     let messages = Reader::at(fixture.path())
         .conversation(
             sid,
-            Timestamp::parse("2026-10-18T16:16:34.454Z"),
+            Timestamp("2026-10-18T16:16:34.454Z").parse(),
             None,
             None,
         )
@@ -306,7 +306,7 @@ fn codex_reader_restores_native_tool_activity() {
     let messages = lines
         .into_iter()
         .filter_map(|line| {
-            let fallback_id = ConversationIdentity::of(line);
+            let fallback_id = String::from(ConversationIdentity(line));
             serde_json::from_str::<CodexConversationLine>(line)
                 .unwrap()
                 .message(fallback_id)
@@ -408,7 +408,7 @@ fn codex_reader_ignores_internal_user_envelopes() {
     ];
 
     for line in lines {
-        let fallback_id = ConversationIdentity::of(line);
+        let fallback_id = String::from(ConversationIdentity(line));
         let line = serde_json::from_str::<CodexConversationLine>(line).unwrap();
         assert!(line.message(fallback_id).is_none());
     }
@@ -588,7 +588,7 @@ fn codex_reader_uses_rollout_activity_after_the_index_timestamp() {
     let sessions = Reader::at(fixture.path()).read().unwrap();
 
     assert_eq!(sessions.len(), 1);
-    assert!(sessions[0].updated_at > Timestamp::parse("1970-01-01T00:00:01Z"));
+    assert!(sessions[0].updated_at > Timestamp("1970-01-01T00:00:01Z").parse());
 }
 
 #[test]
@@ -606,7 +606,7 @@ fn codex_reader_uses_lookup_hints_when_rollout_still_exists() {
     let previous = ProviderSession {
         sid: "01a14fcc-f46a-7c12-b000-779be98d72ae".into(),
         cwd: "/work/vmux".into(),
-        created_at: Timestamp::parse("2026-10-21T02:59:50Z"),
+        created_at: Timestamp("2026-10-21T02:59:50Z").parse(),
         ..Default::default()
     };
 
@@ -630,7 +630,7 @@ fn codex_reader_drops_cached_metadata_after_rollout_removal() {
     let previous = ProviderSession {
         sid: "01a14fcc-f46a-7c12-b000-779be98d72ae".into(),
         cwd: "/work/vmux".into(),
-        created_at: Timestamp::parse("2026-10-21T02:59:50Z"),
+        created_at: Timestamp("2026-10-21T02:59:50Z").parse(),
         ..Default::default()
     };
 
@@ -659,7 +659,7 @@ fn codex_reader_rejects_a_symlinked_cached_rollout_directory() {
     let previous = ProviderSession {
         sid: "01a14fcc-f46a-7c12-b000-779be98d72ae".into(),
         cwd: "/work/vmux".into(),
-        created_at: Timestamp::parse("2026-10-21T02:59:50Z"),
+        created_at: Timestamp("2026-10-21T02:59:50Z").parse(),
         ..Default::default()
     };
 

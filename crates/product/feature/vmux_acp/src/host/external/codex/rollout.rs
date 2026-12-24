@@ -221,9 +221,9 @@ impl SessionIndex {
             if entry.id.trim().is_empty() {
                 continue;
             }
-            let updated_at = Timestamp::parse(&entry.updated_at);
+            let updated_at = Timestamp(&entry.updated_at).parse();
             let candidate = CodexIndexed {
-                title: PromptText::compact(&entry.thread_name),
+                title: PromptText(&entry.thread_name).compact(),
                 updated_at,
             };
             match indexed.get(&entry.id) {
@@ -345,7 +345,7 @@ impl RolloutMetaReader<'_> {
             activity.sid().to_string(),
             CodexMeta {
                 cwd: envelope.payload.cwd,
-                created_at: Timestamp::parse(&envelope.payload.timestamp),
+                created_at: Timestamp(&envelope.payload.timestamp).parse(),
                 updated_at: activity.updated_at().0,
             },
         ))

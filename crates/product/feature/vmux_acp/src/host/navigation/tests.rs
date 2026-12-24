@@ -318,8 +318,8 @@ fn runtime_cleanup_removes_every_transient_component() {
         .id();
 
     world
-        .run_system_once(move |mut runtime: SessionRuntime| {
-            runtime.cleanup(session);
+        .run_system_once(move |mut commands: Commands| {
+            SessionCommands(&mut commands).cleanup(session);
         })
         .unwrap();
     world.flush();
@@ -378,8 +378,8 @@ fn runtime_detach_preserves_queued_prompts() {
         })
         .unwrap();
     world
-        .run_system_once(move |mut runtime: SessionRuntime| {
-            runtime.detach(session);
+        .run_system_once(move |mut commands: Commands| {
+            SessionCommands(&mut commands).detach(session);
         })
         .unwrap();
     world.flush();
@@ -433,12 +433,8 @@ fn setup_route_does_not_prepare_a_work_conversation() {
 #[derive(Resource)]
 struct CaptureTarget(Entity);
 
-fn capture_transition(
-    target: Res<CaptureTarget>,
-    projection: TransitionProjection,
-    mut commands: Commands,
-) {
-    projection.capture(target.0, &mut commands);
+fn capture_transition(target: Res<CaptureTarget>, mut projection: TransitionProjection) {
+    projection.capture(target.0);
 }
 
 #[test]
@@ -760,11 +756,9 @@ fn stale_inline_transition_on_existing_session_view_preserves_page_ready() {
     };
 
     app.world_mut()
-        .run_system_once(
-            move |projection: TransitionProjection, mut commands: Commands| {
-                projection.start_transition(&route, &task, view, None, &mut commands);
-            },
-        )
+        .run_system_once(move |mut projection: TransitionProjection| {
+            projection.start_transition(&route, &task, view, None);
+        })
         .unwrap();
     app.world_mut().flush();
 

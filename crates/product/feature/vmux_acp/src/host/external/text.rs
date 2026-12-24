@@ -75,21 +75,21 @@ impl<R: BufRead> Iterator for BoundedLines<R> {
     }
 }
 
-pub(crate) struct Timestamp;
+pub(crate) struct Timestamp<'a>(pub(crate) &'a str);
 
-impl Timestamp {
-    pub(crate) fn parse(value: &str) -> i64 {
-        chrono::DateTime::parse_from_rfc3339(value)
+impl Timestamp<'_> {
+    pub(crate) fn parse(&self) -> i64 {
+        chrono::DateTime::parse_from_rfc3339(self.0)
             .map(|timestamp| timestamp.timestamp_millis())
             .unwrap_or_default()
     }
 }
 
-pub(crate) struct PromptText;
+pub(crate) struct PromptText<'a>(pub(crate) &'a str);
 
-impl PromptText {
-    pub(crate) fn compact(value: &str) -> String {
-        let normalized = value.split_whitespace().collect::<Vec<_>>().join(" ");
+impl PromptText<'_> {
+    pub(crate) fn compact(&self) -> String {
+        let normalized = self.0.split_whitespace().collect::<Vec<_>>().join(" ");
         if normalized.chars().count() <= 160 {
             return normalized;
         }

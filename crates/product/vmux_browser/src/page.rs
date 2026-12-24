@@ -200,8 +200,7 @@ fn apply_pending_navigation(
     for update in updates.read() {
         if let Some((entity, displaced)) = pending.remove(&update.webview) {
             commands.entity(entity).despawn();
-            if let Some(response) = PageOpenResponse::from_result(
-                Some(displaced.request_id),
+            if let Some(response) = PageOpenResponse(Some(displaced.request_id)).service_request(
                 Err("navigation snapshot superseded by a newer request".to_string()),
             ) {
                 service_requests.write(response);
@@ -261,10 +260,9 @@ fn respond_open_tasks(
             vmux_ecs::PageNavigationOps(*navigation).matches(task.id)
         });
         if !current {
-            if let Some(response) = PageOpenResponse::from_result(
-                task.request_id,
-                Err("page open superseded by a newer request".to_string()),
-            ) {
+            if let Some(response) = PageOpenResponse(task.request_id)
+                .service_request(Err("page open superseded by a newer request".to_string()))
+            {
                 service_requests.write(response);
             }
             commands.entity(entity).despawn();
@@ -273,7 +271,7 @@ fn respond_open_tasks(
         commands.entity(task.stack).remove::<PageRestore>();
         if let Some(error) = error {
             if let Some(response) =
-                PageOpenResponse::from_result(task.request_id, Err(error.message.clone()))
+                PageOpenResponse(task.request_id).service_request(Err(error.message.clone()))
             {
                 service_requests.write(response);
             }
@@ -281,7 +279,7 @@ fn respond_open_tasks(
             continue;
         }
         let Some(await_snapshot) = await_snapshot else {
-            if let Some(response) = PageOpenResponse::from_result(task.request_id, Ok(())) {
+            if let Some(response) = PageOpenResponse(task.request_id).service_request(Ok(())) {
                 service_requests.write(response);
             }
             commands.entity(entity).despawn();
@@ -309,7 +307,7 @@ fn respond_open_tasks(
             } else {
                 Err("page opened without a snapshot-capable webview".to_string())
             };
-            if let Some(response) = PageOpenResponse::from_result(task.request_id, outcome) {
+            if let Some(response) = PageOpenResponse(task.request_id).service_request(outcome) {
                 service_requests.write(response);
             }
             commands.entity(entity).despawn();
