@@ -238,7 +238,10 @@ fn checkpoint_capture(
                     continue;
                 }
             };
-            let configuration = checkpoint.configuration.as_ref().unwrap();
+            let Some(configuration) = checkpoint.configuration.as_ref() else {
+                io.fail(entity, "Missing checkpoint configuration");
+                continue;
+            };
             io.request(
                 entity,
                 &mut sequence,
@@ -270,7 +273,10 @@ fn checkpoint_write(mut requests: CheckpointWriteRequests<'_, '_>, mut io: Io, r
             io.fail(entity, "Missing source cache restore receipt");
             continue;
         };
-        let configuration = checkpoint.configuration.as_ref().unwrap();
+        let Some(configuration) = checkpoint.configuration.as_ref() else {
+            io.fail(entity, "Missing checkpoint configuration");
+            continue;
+        };
         let scope = Context {
             root: checkpoint.scope_root.clone(),
         };
@@ -324,7 +330,10 @@ fn checkpoint_finish(mut requests: CheckpointFinishRequests<'_, '_>, mut io: Io,
                 .0
                 .is_some()
         {
-            let configuration = checkpoint.configuration.as_ref().unwrap();
+            let Some(configuration) = checkpoint.configuration.as_ref() else {
+                io.fail(entity, "Missing checkpoint configuration");
+                continue;
+            };
             let scope = Context {
                 root: checkpoint.scope_root.clone(),
             };

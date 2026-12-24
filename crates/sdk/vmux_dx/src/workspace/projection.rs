@@ -176,12 +176,16 @@ fn project(providers: Query<Entity, With<Validated>>, catalog: Catalog, mut comm
         }
         roots.sort_by_key(|(_, _, _, order, _)| order.0);
         let mut feature = FeatureManifest::parse("()");
-        let mut cli: CliManifest = ron::Options::default()
+        let Ok(mut cli) = ron::Options::default()
             .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
-            .from_str("(commands: [])")
-            .unwrap();
+            .from_str::<CliManifest>("(commands: [])")
+        else {
+            continue;
+        };
         for (root, _, _, _, _) in roots {
-            cli.commands.push(catalog.command(root));
+            if let Some(command) = catalog.command(root) {
+                cli.commands.push(command);
+            }
         }
         feature.cli = Some(cli);
         commands.entity(provider).insert(feature);
@@ -218,8 +222,7 @@ fn route(
         let provider = declaration.provider;
         let mut path = vec![selected];
         let mut current = selected;
-        loop {
-            let (_, _, _, _, parent) = catalog.commands.get(current).unwrap();
+        while let Ok((_, _, _, _, parent)) = catalog.commands.get(current) {
             if parent.parent() == provider {
                 break;
             }
@@ -231,7 +234,9 @@ fn route(
         let mut trailing = Vec::new();
         let mut known = BTreeSet::new();
         for command in path {
-            let (_, _, name, _, _) = catalog.commands.get(command).unwrap();
+            let Ok((_, _, name, _, _)) = catalog.commands.get(command) else {
+                continue;
+            };
             arguments.push(OsString::from(name.as_str()));
             let mut declarations = Vec::new();
             if let Ok(children) = catalog.children.get(command) {

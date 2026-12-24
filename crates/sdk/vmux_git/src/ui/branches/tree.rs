@@ -275,7 +275,9 @@ impl BranchDirectoryBuilder {
 
     fn node(mut self, mut path: String, mut label: String) -> BranchDirectoryNode {
         while self.files.is_empty() && self.directories.len() == 1 {
-            let (name, next) = self.directories.pop_first().unwrap();
+            let Some((name, next)) = self.directories.pop_first() else {
+                break;
+            };
             path.push('/');
             path.push_str(&name);
             label.push('/');

@@ -82,8 +82,11 @@ fn create_keychain(
                             mode: 0o600,
                         },
                     );
+                    let key_entity = keys
+                        .entity(entity)
+                        .ok_or("Missing signing keychain entity")?;
                     io.commands
-                        .entity(keys.entity(entity).unwrap())
+                        .entity(key_entity)
                         .insert(Keychain(path.clone()));
                     *phase = Phase::KeychainConfigure;
                     Ok(vec![

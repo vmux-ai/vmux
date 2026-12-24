@@ -7,7 +7,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliResult};
-use vmux_ecs::{Operation, OperationState, Order};
+use vmux_ecs::{OperationBundle, OperationState, Order};
 use vmux_job::{BlockingSubmit, JobWake, Lane};
 use vmux_tui_dom::{ThemePreset, ThemeStore};
 
@@ -112,7 +112,7 @@ fn start(
         let job = InspectCockpit { root };
         let child = commands
             .spawn((
-                Operation::bundle("dx.tui.inspect").unwrap().running(),
+                OperationBundle::named("dx.tui.inspect").running(),
                 InspectParent(entity),
                 flight,
                 job.clone(),

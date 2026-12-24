@@ -265,7 +265,9 @@ fn bundle_directories(
         let _debug = crate::repository::CheckoutDirectory::from((checkout, "debug")).0;
         let mut previous = None;
 
-        let (layout, _, _) = layouts.get(entity).unwrap();
+        let Some((layout, _, _)) = layouts.get(entity) else {
+            continue;
+        };
         let contents = layout.app.join("Contents");
         let service_contents = layout.service.join("Contents");
         let plist = &layout.plist;
@@ -331,9 +333,28 @@ fn configure_app(
         let _debug = crate::repository::CheckoutDirectory::from((checkout, "debug")).0;
         let mut previous = None;
 
-        let (layout, name, version) = layouts.get(entity).unwrap();
+        let Some((layout, name, version)) = layouts.get(entity) else {
+            continue;
+        };
         let plist = &layout.plist;
-        let title = serde_json::to_string(name.as_str()).unwrap();
+        let title = match serde_json::to_string(name.as_str()) {
+            Ok(title) => title,
+            Err(error) => {
+                io.commands
+                    .entity(entity)
+                    .insert(Failed(Failure::message(error.to_string())));
+                continue;
+            }
+        };
+        let usage = match serde_json::to_string(product.value("VMUX_HOST_USAGE_DESCRIPTIONS")) {
+            Ok(usage) => usage,
+            Err(error) => {
+                io.commands
+                    .entity(entity)
+                    .insert(Failed(Failure::message(error.to_string())));
+                continue;
+            }
+        };
         let version = &version.0;
         let mut updates = vec![
             format!(
@@ -342,10 +363,7 @@ fn configure_app(
             ),
             format!("Set :CFBundleDisplayName {title}"),
             format!("Set :CFBundleName {title}"),
-            format!(
-                "Merge {}",
-                serde_json::to_string(product.value("VMUX_HOST_USAGE_DESCRIPTIONS")).unwrap()
-            ),
+            format!("Merge {usage}"),
             format!("Set :CFBundleShortVersionString {version}"),
             format!("Set :CFBundleVersion {version}"),
         ];

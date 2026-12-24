@@ -27,7 +27,7 @@ use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
 use vmux_ecs::JobWake;
-use vmux_ecs::Operation;
+use vmux_ecs::OperationBundle;
 use vmux_ecs::OperationState;
 use vmux_ecs::Order;
 use vmux_job::{BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, Lane};
@@ -174,7 +174,7 @@ fn cleanup_guards(
         };
         if let Some((purpose, arguments)) = arguments {
             commands.spawn((
-                Operation::bundle("dx.keychain.cleanup").unwrap(),
+                OperationBundle::named("dx.keychain.cleanup"),
                 GuardIo(entity),
                 purpose,
                 CleanupCapture {

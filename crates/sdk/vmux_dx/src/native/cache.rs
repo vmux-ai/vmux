@@ -234,11 +234,10 @@ impl TargetRelocator {
             }
             let text =
                 BoundedFile::read_following_symlinks_to_string(path, MAX_RELOCATE_FILE_BYTES)?;
-            let suffix = path
-                .parent()
-                .unwrap()
-                .strip_prefix(&self.staging)?
-                .to_string_lossy();
+            let Some(parent) = path.parent() else {
+                continue;
+            };
+            let suffix = parent.strip_prefix(&self.staging)?.to_string_lossy();
             for line in text.lines() {
                 if let Some(directory) = line.strip_prefix("CMAKE_CACHEFILE_DIR:INTERNAL=")
                     && let Some(prefix) = directory.strip_suffix(&format!("/{suffix}"))

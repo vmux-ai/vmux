@@ -179,18 +179,21 @@ pub(super) fn refuse_modules(inputs: &CompilerInputs, paths: &[PathBuf]) -> Resu
         }
         let source = regular(path)?;
         let file = syn::parse_file(&source).map_err(|error| error.to_string())?;
-        let directory = path.parent().unwrap().to_path_buf();
+        let directory = path
+            .parent()
+            .ok_or("Rust source has no directory")?
+            .to_path_buf();
+        let module_base = match path.file_stem().and_then(|name| name.to_str()) {
+            Some("lib" | "main" | "mod") => directory.clone(),
+            _ => match path.file_stem() {
+                Some(stem) => directory.join(stem),
+                None => return Err("Rust source has no file stem".into()),
+            },
+        };
         let mut references = CompilerInputs {
             file_base: directory.clone(),
-            attribute_base: directory.clone(),
-            module_base: if matches!(
-                path.file_stem().and_then(|name| name.to_str()),
-                Some("lib" | "main" | "mod")
-            ) {
-                directory
-            } else {
-                directory.join(path.file_stem().unwrap())
-            },
+            attribute_base: directory,
+            module_base,
             ..CompilerInputs::default()
         };
         references.visit_file(&file);

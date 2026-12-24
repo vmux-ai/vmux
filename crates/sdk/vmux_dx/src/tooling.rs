@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::JobWake;
 use vmux_ecs::cli::CliResult;
-use vmux_ecs::{Operation, OperationState};
+use vmux_ecs::{OperationBundle, OperationState};
 use vmux_job::JobSet;
 
 use crate::debug::jobs::{Flight, FlightPending};
@@ -211,7 +211,7 @@ fn accept(event: On<Requested>, existing: Query<(), With<Waiting>>, mut commands
             Caller(event.entity),
             Phase::Manifest,
             Arguments(std::env::args_os().skip(1).collect()),
-            Operation::bundle("dx.bootstrap").unwrap().running(),
+            OperationBundle::named("dx.bootstrap").running(),
             Settings(event.environment.clone()),
             Storage::new(policy),
             checkout.clone(),
@@ -222,7 +222,7 @@ fn accept(event: On<Requested>, existing: Query<(), With<Waiting>>, mut commands
         Io,
         Owner(root),
         Inspect(checkout.root.join(dx_dir).join("Cargo.toml")),
-        Operation::bundle("dx.bootstrap.io").unwrap(),
+        OperationBundle::named("dx.bootstrap.io"),
         ChildOf(root),
     ));
     commands.entity(event.entity).insert(Waiting);

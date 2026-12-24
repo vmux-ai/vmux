@@ -141,8 +141,8 @@ pub(super) struct Catalog<'w, 's> {
 }
 
 impl Catalog<'_, '_> {
-    pub(super) fn command(&self, entity: Entity) -> CliCommandManifest {
-        let (_, command, name, _, _) = self.commands.get(entity).unwrap();
+    pub(super) fn command(&self, entity: Entity) -> Option<CliCommandManifest> {
+        let (_, command, name, _, _) = self.commands.get(entity).ok()?;
         let mut children = Vec::new();
         let mut declarations = Vec::new();
         if let Ok(owned) = self.children.get(entity) {
@@ -163,9 +163,11 @@ impl Catalog<'_, '_> {
         }
         let mut commands = Vec::new();
         for (child, _, _, _, _) in children {
-            commands.push(self.command(child));
+            if let Some(child_manifest) = self.command(child) {
+                commands.push(child_manifest);
+            }
         }
-        CliCommandManifest {
+        Some(CliCommandManifest {
             id: command.id.clone(),
             name: name.as_str().into(),
             about: command.about.clone(),
@@ -176,7 +178,7 @@ impl Catalog<'_, '_> {
             command_fallback: false,
             arguments,
             commands,
-        }
+        })
     }
 }
 

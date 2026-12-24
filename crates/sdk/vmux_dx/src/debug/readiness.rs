@@ -110,7 +110,10 @@ impl ReadinessTarget {
             }
         }
         for path in &executables {
-            if !unique.insert(path.to_str().unwrap()) {
+            let Some(path_str) = path.to_str() else {
+                return Err(Failure::message("Invalid readiness path"));
+            };
+            if !unique.insert(path_str) {
                 return Err(Failure::message("Duplicate expected readiness path"));
             }
         }
@@ -145,11 +148,13 @@ impl TryFrom<(&ReadinessTarget, &str, &Path)> for ParsedStamp {
         if recorded_head.is_some() {
             lines.next();
         }
-        let mut remaining: BTreeMap<&str, &Path> = target
-            .executables
-            .iter()
-            .map(|path| (path.to_str().unwrap(), path.as_path()))
-            .collect();
+        let mut remaining = BTreeMap::new();
+        for path in &target.executables {
+            let Some(path_str) = path.to_str() else {
+                return Err(Failure::message("Invalid readiness path"));
+            };
+            remaining.insert(path_str, path.as_path());
+        }
         let expected: BTreeSet<&str> = remaining.keys().copied().collect();
         let mut rows = Vec::with_capacity(target.executables.len());
         for line in lines {

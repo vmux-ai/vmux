@@ -248,24 +248,31 @@ fn key_encode(mut requests: KeyEncodeRequests<'_, '_>, mut io: Io, results: Resu
             )),
             (Err(error), _, _) | (_, Err(error), _) | (_, _, Err(error)) => Err(error),
         };
-        key.identity = match identity {
-            Ok(value) => Some(value),
+        let identity = match identity {
+            Ok(value) => value,
             Err(error) => {
                 io.fail(entity, error);
                 continue;
             }
         };
-        let identity = key.identity.as_ref().unwrap();
+        let bytes = match serde_json::to_vec(&identity) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                io.fail(entity, error.to_string());
+                continue;
+            }
+        };
         let output = format!(
             "key=vmux-cli-v2-{}-{}-{}\n",
             identity.os, identity.arch, identity.input
         );
+        key.identity = Some(identity);
         io.request(
             entity,
             &mut sequence,
             Publish {
                 location: crate::ci::io::fs::Location::new(&context.root, ".vmux/cli-inputs.json"),
-                bytes: serde_json::to_vec(identity).unwrap(),
+                bytes,
                 executable: false,
             },
             KeyWriteSlot,

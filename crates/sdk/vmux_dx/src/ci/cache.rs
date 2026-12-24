@@ -36,7 +36,10 @@ impl TryFrom<(&Transfer, &CapturedSources)> for TransferFiles {
     type Error = String;
 
     fn try_from((transfer, facts): (&Transfer, &CapturedSources)) -> Result<Self, Self::Error> {
-        let configuration = transfer.configuration.as_ref().unwrap();
+        let configuration = transfer
+            .configuration
+            .as_ref()
+            .ok_or("Missing cache configuration")?;
         let mut files = Vec::new();
         if transfer.restore {
             for entry in &facts.entries {
@@ -255,7 +258,10 @@ fn transfer(
                 continue;
             }
         };
-        let configuration = transfer.configuration.as_ref().unwrap();
+        let Some(configuration) = transfer.configuration.as_ref() else {
+            io.fail(entity, "Missing cache configuration");
+            continue;
+        };
         let staging = crate::ci::io::fs::Location::new(&context.root, &configuration.paths);
         if transfer.restore {
             io.request(

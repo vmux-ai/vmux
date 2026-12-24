@@ -84,10 +84,12 @@ fn onboard(mut requests: SetupCandidates, mode: Option<Res<TerminalMode>>, mut c
         if dispatch.is_some() || !(invocation.command == "dx.setup") {
             continue;
         }
-        let interactive = terminal_mode.is_some_and(|mode| mode.interactive)
-            && !vmux_ecs::cli::CliFlag::from((invocation, "non-interactive")).0
-            && !vmux_ecs::cli::CliFlag::from((invocation, "yes")).0;
-        if !interactive {
+        let interactive_mode = terminal_mode.filter(|mode| {
+            mode.interactive
+                && !vmux_ecs::cli::CliFlag::from((invocation, "non-interactive")).0
+                && !vmux_ecs::cli::CliFlag::from((invocation, "yes")).0
+        });
+        let Some(terminal_mode) = interactive_mode else {
             commands.entity(entity).insert(SetupOnboarding {
                 interactive: false,
                 worktree: checkout.root.clone(),
@@ -98,12 +100,12 @@ fn onboard(mut requests: SetupCandidates, mode: Option<Res<TerminalMode>>, mut c
                 switched_worktree: false,
             });
             continue;
-        }
+        };
         let outcome = match (OnboardingPrompt {
             root: &checkout.root,
             env: &settings.0,
             requested_branch: vmux_ecs::cli::CliArgValue::from((invocation, "branch")).0,
-            mode: terminal_mode.unwrap(),
+            mode: terminal_mode,
         }
         .run_terminal())
         {

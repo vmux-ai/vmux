@@ -5,7 +5,7 @@ use std::sync::Arc;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::{Operation as WorkOperation, OperationPolicy, OperationTarget};
+use vmux_ecs::{OperationBundle, OperationPolicy, OperationTarget};
 use vmux_job::JobSet;
 
 use crate::execution::Failure;
@@ -361,7 +361,7 @@ impl IoWriter<'_, '_> {
 
     pub(super) fn request<J: Component>(&mut self, job: J, root: Entity, purpose: Purpose) {
         self.commands.spawn((
-            WorkOperation::bundle("dx.storage.io").unwrap(),
+            OperationBundle::named("dx.storage.io"),
             OperationTarget::new(root),
             OperationPolicy::SerializePerTarget,
             job,

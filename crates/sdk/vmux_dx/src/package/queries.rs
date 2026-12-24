@@ -52,7 +52,7 @@ use bevy_ecs::prelude::*;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use vmux_ecs::Cwd;
-use vmux_ecs::Operation;
+use vmux_ecs::OperationBundle;
 use vmux_ecs::OperationState;
 use vmux_ecs::Order;
 use vmux_job::BlockingTaskFailed;
@@ -350,7 +350,7 @@ impl Writer<'_, '_> {
                 Owner(root),
                 purpose,
                 job,
-                Operation::bundle("dx.package.io").unwrap(),
+                OperationBundle::named("dx.package.io"),
                 ChildOf(root),
             ))
             .id();

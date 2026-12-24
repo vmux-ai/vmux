@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Cwd, Operation, Ready};
+use vmux_ecs::{Cwd, OperationBundle, Ready};
 
 use super::{Failed, Opened, Owner, Phase, Pid, Read, Requests, Results, Step, User};
 use crate::Settings;
@@ -172,20 +172,17 @@ fn parse_opened(
                             if pid == std::process::id() {
                                 continue;
                             }
-                            process = by_pid.get(&pid).copied();
-                            if process.is_none() {
-                                process = Some(
-                                    commands
-                                        .spawn((
-                                            Pid(pid),
-                                            Name::new("Opened artifact owner"),
-                                            Owner(entity),
-                                            ChildOf(entity),
-                                        ))
-                                        .id(),
-                                );
-                                by_pid.insert(pid, process.unwrap());
-                            }
+                            let spawned = *by_pid.entry(pid).or_insert_with(|| {
+                                commands
+                                    .spawn((
+                                        Pid(pid),
+                                        Name::new("Opened artifact owner"),
+                                        Owner(entity),
+                                        ChildOf(entity),
+                                    ))
+                                    .id()
+                            });
+                            process = Some(spawned);
                         } else if let Some(path) = line.strip_prefix('n')
                             && let Some(process) = process
                         {
@@ -255,7 +252,7 @@ fn inspect(
         commands.spawn((
             Owner(entity),
             ChildOf(entity),
-            Operation::bundle("dx.processes.io").unwrap(),
+            OperationBundle::named("dx.processes.io"),
             Read {
                 environment: settings.0.clone(),
                 directory: checkout.root.clone(),

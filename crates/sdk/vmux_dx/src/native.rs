@@ -44,50 +44,69 @@ impl Native {
     pub(crate) fn env_get(&self, name: &str) -> Option<OsString> {
         self.environment
             .lock()
-            .unwrap()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .get(name)
             .map(OsStr::to_os_string)
     }
 
     pub(crate) fn env_eq(&self, name: &str, expected: &str) -> bool {
-        self.environment.lock().unwrap().get(name) == Some(OsStr::new(expected))
+        self.environment
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(name)
+            == Some(OsStr::new(expected))
     }
 
     pub(crate) fn env_set(&self, name: &str, value: impl Into<OsString>) {
-        self.environment.lock().unwrap().set(name, value);
+        self.environment
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .set(name, value);
     }
 
     pub(crate) fn env_remove(&self, name: &str) {
-        self.environment.lock().unwrap().remove(name);
+        self.environment
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(name);
     }
 
     pub(crate) fn env_present(&self, name: &str) -> bool {
-        self.environment.lock().unwrap().present(name)
+        self.environment
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .present(name)
     }
 
     pub(crate) fn env_required(&self, name: &str) -> Result<OsString> {
         Ok(self
             .environment
             .lock()
-            .unwrap()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .required(name)?
             .to_os_string())
     }
 
     pub(crate) fn env_command(&self, program: impl AsRef<OsStr>, dir: &Path) -> Command {
-        self.environment.lock().unwrap().command(program, dir)
+        self.environment
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .command(program, dir)
     }
 
     pub(crate) fn env_incremental(&self, subcommand: Option<&OsStr>) -> OsString {
         self.environment
             .lock()
-            .unwrap()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .incremental(subcommand)
             .to_os_string()
     }
 
     pub(crate) fn env_snapshot(&self) -> Environment {
-        self.environment.lock().unwrap().clone()
+        self.environment
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
     }
 
     pub(crate) fn product(&self) -> Result<ProductMetadata> {

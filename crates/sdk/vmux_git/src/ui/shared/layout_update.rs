@@ -44,11 +44,10 @@ impl DiffLayout {
         affected.sort_unstable();
         for index in affected.into_iter().rev() {
             changed_from = changed_from.min(index);
-            let path = self.sections[index].file_path.clone();
-            if path.as_ref().is_some_and(|path| expected.contains(path)) {
-                self.sections[index] = DiffSection::placeholder(path.unwrap());
-            } else {
-                self.sections.remove(index);
+            let kept = self.sections[index].file_path.take();
+            match kept.filter(|path| expected.contains(path)) {
+                Some(path) => self.sections[index] = DiffSection::placeholder(path),
+                None => drop(self.sections.remove(index)),
             }
         }
         let first = rows.partition_point(|row| row.end() <= rebuild_source);

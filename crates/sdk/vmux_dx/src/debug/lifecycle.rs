@@ -225,12 +225,10 @@ fn cancel(
             }
         }
         if failure.is_none() {
-            let failure = match parent_failure {
-                Some(failure) => failure.clone(),
-                None if crate::platform::SignalPending::from(()).0.is_some() => Failed(
-                    Failure::interrupted(crate::platform::SignalPending::from(()).0.unwrap()),
-                ),
-                None => Failed(Failure::message("Debug request owner is no longer active")),
+            let failure = match (parent_failure, crate::platform::SignalPending::from(()).0) {
+                (Some(failure), _) => failure.clone(),
+                (None, Some(signal)) => Failed(Failure::interrupted(signal)),
+                (None, None) => Failed(Failure::message("Debug request owner is no longer active")),
             };
             commands.entity(entity).insert(failure);
         }

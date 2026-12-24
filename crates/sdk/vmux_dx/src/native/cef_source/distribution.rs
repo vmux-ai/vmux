@@ -48,7 +48,10 @@ impl CefDistribution {
         let mut archives = Vec::new();
         for entry in ReadDir::try_from(cef.join("binary_distrib"))?.0 {
             let path = entry?.path();
-            let name = path.file_name().unwrap().to_string_lossy();
+            let Some(file_name) = path.file_name() else {
+                continue;
+            };
+            let name = file_name.to_string_lossy();
             if name.starts_with("cef_binary_") && name.ends_with("_macosarm64_minimal.tar.bz2") {
                 archives.push(path);
             }

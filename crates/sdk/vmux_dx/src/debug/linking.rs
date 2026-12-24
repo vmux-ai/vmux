@@ -169,8 +169,10 @@ fn signature_libraries(
         let Some(libraries) = facts.text::<LibrariesSlot>(entity) else {
             continue;
         };
-        let (_, _, linking) = spec.preparation.get(entity).unwrap();
-        let directory = &linking.unwrap().0;
+        let Ok((_, _, Some(linking))) = spec.preparation.get(entity) else {
+            continue;
+        };
+        let directory = &linking.0;
         let mut order = 0;
         for line in libraries.lines() {
             if !line.contains("libbevy_dylib") {

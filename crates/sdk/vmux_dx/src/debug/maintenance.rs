@@ -324,6 +324,9 @@ fn sign(
                         continue;
                     }
                 };
+            let Ok(root) = roots.get(entity) else {
+                continue;
+            };
             for (path, identifier, entitlements) in items {
                 let signature = commands
                     .spawn((
@@ -336,7 +339,7 @@ fn sign(
                         },
                         checkout.clone(),
                         settings.clone(),
-                        Root(roots.get(entity).unwrap().0),
+                        Root(root.0),
                         SignaturePhase::Start,
                         Sequence(0),
                         Sources,

@@ -131,7 +131,9 @@ impl TryFrom<(ReadDirectoryBatch, CancelToken)> for Payload<DirectoryBatchValue>
         let mut observed = Vec::with_capacity(target.min(DEFAULT_DIRECTORY_BATCH));
         let mut eof = false;
         {
-            let mut guard = cursor.lock().unwrap();
+            let mut guard = cursor
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             let Some(reader) = guard.as_mut() else {
                 return Ok(Self(DirectoryBatchValue {
                     path: job.path,

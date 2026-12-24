@@ -169,7 +169,11 @@ impl ReapRequest {
 
 impl Drop for ReapRequest {
     fn drop(&mut self) {
-        let data = self.data.lock().unwrap().take();
+        let data = self
+            .data
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
         drop(data);
         while !self.flight.load(Ordering::Acquire) {
             std::thread::park_timeout(std::time::Duration::from_millis(10));

@@ -117,6 +117,11 @@ fn inputs_start(mut requests: InputsStartRequests<'_, '_>, mut io: Io) {
             crate::ci::io::process::Capture::git(&scope.root, &settings.0, &["ls-files", "-z"]),
             ListedSlot,
         );
+        let manifest_path = manifest_scope.root.join("Cargo.toml");
+        let Some(manifest_path) = manifest_path.to_str() else {
+            io.fail(entity, "Cargo manifest path must be UTF-8");
+            continue;
+        };
         io.request(
             entity,
             &mut sequence,
@@ -130,7 +135,7 @@ fn inputs_start(mut requests: InputsStartRequests<'_, '_>, mut io: Io) {
                     "--no-deps",
                     "--format-version=1",
                     "--manifest-path",
-                    manifest_scope.root.join("Cargo.toml").to_str().unwrap(),
+                    manifest_path,
                 ],
             ),
             MetadataSlot,
