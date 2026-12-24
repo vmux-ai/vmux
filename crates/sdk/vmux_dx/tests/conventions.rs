@@ -9,6 +9,8 @@ use syn::{Attribute, Expr};
 
 #[path = "conventions/app_facade.rs"]
 mod app_facade;
+#[path = "conventions/blocking_io.rs"]
+mod blocking_io;
 #[path = "conventions/browser_boundaries.rs"]
 mod browser_boundaries;
 #[path = "conventions/cargo_capability_gates.rs"]
