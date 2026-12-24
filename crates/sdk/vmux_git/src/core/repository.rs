@@ -6,7 +6,9 @@ use bevy_ecs::prelude::Component;
 pub(crate) use crate::core::command::GitCommand;
 use crate::core::parse;
 use crate::core::worktree::CheckoutInfo;
-use crate::event::{FileGitBranch, FileStatus, GitBranchFileEntry, GitFileStatus, GitPathChange};
+use crate::event::{FileGitBranch, FileStatus, GitFileStatus};
+#[cfg(any(feature = "ui", test))]
+use crate::event::{GitBranchFileEntry, GitPathChange};
 use crate::platform::{GitPlatform, Host};
 
 #[cfg(any(feature = "ui", test))]
@@ -29,10 +31,12 @@ pub use snapshot::RepositorySnapshot;
 pub(crate) use snapshot::RequestPath;
 
 mod branch_diff;
+#[cfg(any(feature = "ui", test))]
 mod branch_files;
 pub(crate) mod branch_highlight;
 mod branch_paths;
 mod branch_spool;
+#[cfg(any(feature = "ui", test))]
 mod branch_untracked;
 mod catalog;
 mod diff_spool;
@@ -187,6 +191,7 @@ impl GitRepositoryCmd<'_> {
         Ok(value)
     }
 
+    #[cfg(any(feature = "ui", test))]
     fn operation(self, args: &[&str]) -> Result<String, GitError> {
         let (stdout, stderr, ok) =
             GitCommand::run_with_timeout(self.0, args, GitCommand::OPERATION_TIMEOUT)?;
@@ -264,8 +269,10 @@ impl GitRepositoryCmd<'_> {
     }
 }
 
+#[cfg(any(feature = "ui", test))]
 struct GitBranchFileEntries;
 
+#[cfg(any(feature = "ui", test))]
 impl GitBranchFileEntries {
     fn parse(output: &[u8], prefix: &Path) -> Vec<GitBranchFileEntry> {
         let fields = output

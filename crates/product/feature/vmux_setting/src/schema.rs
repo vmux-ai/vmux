@@ -5,7 +5,6 @@ use serde_json::{Map, Value};
 
 use crate::state::SettingsSelectOption;
 
-#[cfg_attr(not(feature = "host"), allow(dead_code))]
 #[derive(Component, Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SettingsSchema {
@@ -86,10 +85,8 @@ pub(super) enum SettingsOptionsSource {
     Locale,
 }
 
-#[cfg_attr(not(feature = "host"), allow(dead_code))]
 pub(crate) struct SettingsPath(String);
 
-#[cfg_attr(not(feature = "host"), allow(dead_code))]
 impl SettingsPath {
     pub(crate) fn find_in<'a>(&self, fields: &'a [FieldSpec]) -> Option<&'a FieldSpec> {
         if let Some(field) = fields.iter().find(|field| field.path == self.0) {

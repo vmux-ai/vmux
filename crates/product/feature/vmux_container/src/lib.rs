@@ -38,8 +38,5 @@ mod host;
 mod inventory;
 #[cfg(feature = "host")]
 mod platform;
-#[cfg(feature = "host")]
-#[allow(dead_code)]
-mod runtime_discovery;
 #[cfg(feature = "ui")]
 pub mod ui;

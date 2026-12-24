@@ -2,8 +2,8 @@ use bevy::prelude::{App, IntoScheduleConfigs, MessageReader, Plugin, Update};
 use vmux_api::input::KeyModifiers;
 
 use super::InputPlatform;
+use super::codec::{DEFAULT_DOUBLE_CLICK_MS, InputKeyboardLayout};
 use crate::keyboard::{KeyboardEffect, KeyboardRouteSet};
-use crate::platform_codec::{DEFAULT_DOUBLE_CLICK_MS, InputKeyboardLayout};
 
 pub(crate) struct Host;
 

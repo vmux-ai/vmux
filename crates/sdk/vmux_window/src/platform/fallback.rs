@@ -12,13 +12,13 @@ use vmux_ecs::channel::MessageSender;
 #[cfg(feature = "notify")]
 use vmux_ecs::notify::OsNotify;
 
+use super::WindowPlatform;
 #[cfg(all(unix, feature = "relaunch"))]
 use super::unix::UnixRelaunch;
 #[cfg(all(unix, feature = "shutdown-signal"))]
 use super::unix::UnixShutdownSignal;
 #[cfg(feature = "native")]
-use super::{BackdropOutcome, WindowBackdropConfig};
-use super::{SystemAppearance, WindowPlatform};
+use crate::backdrop::{BackdropOutcome, SystemAppearance, WindowBackdropConfig};
 #[cfg(feature = "shutdown-signal")]
 use crate::shutdown_signal::ShutdownRequested;
 
@@ -96,6 +96,7 @@ impl WindowPlatform for Platform {
         None
     }
 
+    #[cfg(feature = "native")]
     fn detect_system_appearance() -> SystemAppearance {
         SystemAppearance::Unknown
     }

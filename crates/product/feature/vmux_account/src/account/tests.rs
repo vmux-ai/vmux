@@ -1,8 +1,10 @@
 use super::*;
+#[cfg(feature = "profile-sync")]
+use crate::connection::DeviceKey;
 use crate::connection::{
-    Authorization, Authorized, Challenge, DeviceKey, Grant, KeyMaterial, KeyPrepared, KeyRequest,
-    OpenRequest, PollReady, PollRequest, Registered, RemoteAccount, SendRequest, SessionToken,
-    TransportReady, Verified, Waiting,
+    Authorization, Authorized, Challenge, Grant, KeyMaterial, KeyPrepared, KeyRequest, OpenRequest,
+    PollReady, PollRequest, Registered, RemoteAccount, SendRequest, SessionToken, TransportReady,
+    Verified, Waiting,
 };
 use crate::wire::Request;
 use crate::{
@@ -583,6 +585,7 @@ fn open(
     mut commands: Commands,
 ) {
     for request in requests.read() {
+        assert!(!request.server.host.is_empty());
         if active.get(request.entity).is_ok_and(|parent| {
             gateways
                 .iter()
@@ -604,6 +607,8 @@ fn key(
     mut commands: Commands,
 ) {
     for request in requests.read() {
+        assert!(!request.data.as_os_str().is_empty());
+        assert!(!request.scope.is_empty());
         #[cfg(feature = "profile-sync")]
         if let Ok(parent) = connections.get(request.entity)
             && let Some((_, key)) = identities
@@ -715,6 +720,7 @@ fn delay(
     mut commands: Commands,
 ) {
     for request in requests.read() {
+        assert!(request.seconds > 0);
         if active.get(request.entity).is_ok_and(|parent| {
             gateways
                 .iter()

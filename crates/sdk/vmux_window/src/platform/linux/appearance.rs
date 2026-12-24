@@ -1,7 +1,6 @@
-use super::super::SystemAppearance;
 use super::backdrop::LinuxEnvSnapshot;
+use crate::backdrop::SystemAppearance;
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ThemeNameHint<'a>(pub &'a str);
 
@@ -34,7 +33,6 @@ impl From<ThemeNameHint<'_>> for SystemAppearance {
     }
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ColorFgBgHint<'a>(pub &'a str);
 
@@ -54,7 +52,6 @@ impl From<ColorFgBgHint<'_>> for SystemAppearance {
     }
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct GtkSettingsIni<'a>(pub &'a str);
 
@@ -104,7 +101,6 @@ impl From<GtkSettingsIni<'_>> for SystemAppearance {
     }
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct KdeGlobalsIni<'a>(pub &'a str);
 

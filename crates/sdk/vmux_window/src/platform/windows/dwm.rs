@@ -2,18 +2,15 @@ use std::ffi::c_void;
 use std::mem;
 use std::ptr;
 
-#[cfg(feature = "native")]
 use bevy_ecs::entity::Entity;
-#[cfg(feature = "native")]
 use bevy_winit::WINIT_WINDOWS;
-#[cfg(feature = "native")]
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-use super::super::{BackdropOutcome, SystemAppearance};
 use super::backdrop::{
     AppsUseLightTheme, ColorRef, DWMWA_CAPTION_COLOR, DwmAttributeCall, DwmBackdropPlan,
     DwmMargins, WindowsBuild,
 };
+use crate::backdrop::{BackdropOutcome, SystemAppearance};
 
 const SWP_NOSIZE: u32 = 0x0001;
 const SWP_NOMOVE: u32 = 0x0002;
@@ -71,26 +68,24 @@ unsafe extern "system" {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-#[allow(dead_code)]
 pub(super) struct OsVersionInfoW {
-    dw_os_version_info_size: u32,
-    dw_major_version: u32,
-    dw_minor_version: u32,
+    _dw_os_version_info_size: u32,
+    _dw_major_version: u32,
+    _dw_minor_version: u32,
     dw_build_number: u32,
-    dw_platform_id: u32,
-    sz_csd_version: [u16; 128],
+    _dw_platform_id: u32,
+    _sz_csd_version: [u16; 128],
 }
 
-#[allow(dead_code)]
 impl OsVersionInfoW {
     pub(super) fn current_build() -> WindowsBuild {
         let mut info = Self {
-            dw_os_version_info_size: mem::size_of::<Self>() as u32,
-            dw_major_version: 0,
-            dw_minor_version: 0,
+            _dw_os_version_info_size: mem::size_of::<Self>() as u32,
+            _dw_major_version: 0,
+            _dw_minor_version: 0,
             dw_build_number: 0,
-            dw_platform_id: 0,
-            sz_csd_version: [0; 128],
+            _dw_platform_id: 0,
+            _sz_csd_version: [0; 128],
         };
         let status = unsafe { RtlGetVersion(&mut info) };
         if status == 0 {
@@ -102,10 +97,8 @@ impl OsVersionInfoW {
 }
 
 #[derive(Clone, Copy)]
-#[allow(dead_code)]
 pub(super) struct PersonalizeRegistry(isize);
 
-#[allow(dead_code)]
 impl PersonalizeRegistry {
     pub(super) const fn current_user() -> Self {
         Self(HKEY_CURRENT_USER)
@@ -136,12 +129,9 @@ impl PersonalizeRegistry {
 }
 
 #[derive(Clone, Copy)]
-#[allow(dead_code)]
 pub(super) struct Win32Window(isize);
 
-#[allow(dead_code)]
 impl Win32Window {
-    #[cfg(feature = "native")]
     pub(super) fn from_entity(window_entity: Entity) -> Option<Self> {
         WINIT_WINDOWS.with_borrow(|windows| {
             let window = windows.get_window(window_entity)?;
@@ -153,6 +143,7 @@ impl Win32Window {
         })
     }
 
+    #[cfg(feature = "menu-native")]
     pub(super) const fn raw_hwnd(self) -> isize {
         self.0
     }

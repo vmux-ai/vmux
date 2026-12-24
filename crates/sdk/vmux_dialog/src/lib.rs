@@ -10,12 +10,8 @@ pub use model::{
 
 mod admit;
 mod execute;
-#[allow(dead_code)]
-mod linux_codec;
 mod model;
 mod platform;
-#[allow(dead_code)]
-mod win32_codec;
 
 pub struct DialogPlugin;
 

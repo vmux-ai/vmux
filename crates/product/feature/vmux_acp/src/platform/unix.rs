@@ -6,6 +6,8 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 #[cfg(feature = "app")]
 use std::path::Path;
+#[cfg(all(feature = "service", not(target_os = "macos")))]
+use std::path::PathBuf;
 #[cfg(feature = "service")]
 use std::process::Command;
 #[cfg(feature = "app")]
@@ -14,7 +16,7 @@ use std::time::UNIX_EPOCH;
 #[cfg(not(target_os = "macos"))]
 use super::AcpPlatform;
 #[cfg(all(feature = "service", not(target_os = "macos")))]
-use crate::acp::transport::sandbox::{SandboxFailure, SandboxWrapped, TerminalSandbox};
+use crate::acp::transport::sandbox::{SandboxFailure, SandboxWrapped};
 
 pub(super) struct UnixHost;
 
@@ -61,7 +63,7 @@ impl AcpPlatform for Host {
 
     #[cfg(feature = "service")]
     fn wrap_terminal_sandbox(
-        _sandbox: &TerminalSandbox,
+        _writable_roots: &[PathBuf],
         command: String,
         args: Vec<String>,
     ) -> Result<SandboxWrapped, SandboxFailure> {

@@ -6,7 +6,7 @@ use std::process::Command;
 use bevy_app::App;
 
 use super::ContainerPlatform;
-use crate::runtime_discovery::DiscoveredRuntime;
+use super::runtime_discovery::DiscoveredRuntime;
 
 pub(crate) struct Host;
 

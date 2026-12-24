@@ -1,13 +1,12 @@
-#[allow(unused_imports)]
-pub(crate) use cli::{
+pub(super) use cli::{
     LinuxAlertExit, LinuxAlertTool, LinuxKdialogAlertCommand, LinuxKdialogOpenCommand,
     LinuxKdialogSaveCommand, LinuxZenityAlertCommand, LinuxZenityOpenCommand,
     LinuxZenitySaveCommand,
 };
-#[allow(unused_imports)]
-pub(crate) use portal::{
-    LinuxCommandSpec, LinuxPortalHandlePath, LinuxPortalOpenCommand, LinuxPortalResponse,
-    LinuxPortalSaveCommand, LinuxUriList,
+#[cfg(target_os = "linux")]
+pub(super) use portal::{LinuxCommandSpec, LinuxUriList};
+pub(super) use portal::{
+    LinuxPortalHandlePath, LinuxPortalOpenCommand, LinuxPortalResponse, LinuxPortalSaveCommand,
 };
 
 mod cli;

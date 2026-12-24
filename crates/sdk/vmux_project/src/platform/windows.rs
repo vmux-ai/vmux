@@ -10,16 +10,16 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::Commands as WorldCommands;
 use vmux_ecs::Cwd;
 
+use super::windows_path::{
+    CREATE_NO_WINDOW, ERROR_PRIVILEGE_NOT_HELD, FILE_FLAG_OPEN_REPARSE_POINT, WindowsJunctionArgs,
+    WindowsNormalizedPath, WindowsReparseAttributes, WindowsReparseStatus, WindowsRootMatch,
+    WindowsRootStrip,
+};
 use super::{
     CanonicalRoot, DirectorySymlink, MAX_STORE_BYTES, PathSymlinkStatus, ProjectStoreFile,
     RelativeRootPath, RootMatch,
 };
 use crate::filesystem::{FileSet, FileWake, QueuedAliases, QueuedRead, QueuedWrite};
-use crate::windows_path::{
-    CREATE_NO_WINDOW, ERROR_PRIVILEGE_NOT_HELD, FILE_FLAG_OPEN_REPARSE_POINT, WindowsJunctionArgs,
-    WindowsNormalizedPath, WindowsReparseAttributes, WindowsReparseStatus, WindowsRootMatch,
-    WindowsRootStrip,
-};
 use crate::{AliasRequest, Error, LoadCompleted, LoadRequest, Root, StoreSet, WriteTaskRequest};
 
 pub(crate) struct WindowsProjectPlatformPlugin;

@@ -31,8 +31,6 @@ pub(crate) struct RemoteAuthorizations {
     authenticate_device: SpawnSender<AuthenticateDevice>,
     pair_device: SpawnSender<PairDevice>,
     revalidate: SpawnSender<RevalidateAuthorization>,
-    revoke: SpawnSender<RevokeAuthorization>,
-    reset: SpawnSender<ResetAuthorization>,
 }
 
 pub(crate) struct RemoteAuthorizationClient<'a>(pub(crate) &'a RemoteAuthorizations);
@@ -108,51 +106,6 @@ impl RemoteAuthorizationClient<'_> {
             )
         })?
     }
-
-    #[allow(dead_code)]
-    pub(crate) async fn revoke(&self, client_id: DeviceId) -> std::io::Result<bool> {
-        let (response, receiver) = oneshot::channel();
-        self.0
-            .revoke
-            .send(RevokeAuthorization {
-                client_id,
-                response: Some(response),
-            })
-            .map_err(|_| {
-                std::io::Error::new(
-                    std::io::ErrorKind::BrokenPipe,
-                    "remote authorization runtime unavailable",
-                )
-            })?;
-        receiver.await.map_err(|_| {
-            std::io::Error::new(
-                std::io::ErrorKind::BrokenPipe,
-                "remote authorization runtime unavailable",
-            )
-        })?
-    }
-
-    #[allow(dead_code)]
-    pub(crate) async fn reset(&self) -> std::io::Result<()> {
-        let (response, receiver) = oneshot::channel();
-        self.0
-            .reset
-            .send(ResetAuthorization {
-                response: Some(response),
-            })
-            .map_err(|_| {
-                std::io::Error::new(
-                    std::io::ErrorKind::BrokenPipe,
-                    "remote authorization runtime unavailable",
-                )
-            })?;
-        receiver.await.map_err(|_| {
-            std::io::Error::new(
-                std::io::ErrorKind::BrokenPipe,
-                "remote authorization runtime unavailable",
-            )
-        })?
-    }
 }
 
 #[derive(Component)]
@@ -174,17 +127,6 @@ pub(crate) struct RevalidateAuthorization {
     pub(crate) client_id: DeviceId,
     pub(crate) device_token: String,
     pub(crate) response: Option<oneshot::Sender<std::io::Result<bool>>>,
-}
-
-#[derive(Component)]
-pub(crate) struct RevokeAuthorization {
-    pub(crate) client_id: DeviceId,
-    pub(crate) response: Option<oneshot::Sender<std::io::Result<bool>>>,
-}
-
-#[derive(Component)]
-pub(crate) struct ResetAuthorization {
-    pub(crate) response: Option<oneshot::Sender<std::io::Result<()>>>,
 }
 
 #[derive(Clone, Component, Debug)]

@@ -54,15 +54,11 @@ impl SandboxFailure {
 }
 
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 pub(crate) struct TerminalSandbox {
-    writable_roots: Vec<PathBuf>,
+    pub(crate) writable_roots: Vec<PathBuf>,
 }
 
-#[allow(dead_code)]
 impl TerminalSandbox {
-    pub(crate) const BINARY: &'static str = "/usr/bin/sandbox-exec";
-
     pub(super) fn from_env(session_cwd: &Path) -> Self {
         let tmpdir = std::env::var_os("TMPDIR")
             .filter(|value| !value.is_empty())
@@ -82,53 +78,11 @@ impl TerminalSandbox {
         Self { writable_roots }
     }
 
-    pub(super) fn policy(&self) -> String {
-        let mut policy = String::from(
-            "(version 1)\n\
-             (deny default)\n\
-             (allow process-exec*)\n\
-             (allow process-fork)\n\
-             (allow signal (target same-sandbox))\n\
-             (allow sysctl-read)\n\
-             (allow mach-lookup)\n\
-             (allow ipc-posix-shm-read-data)\n\
-             (allow file-read*)\n\
-             (allow file-ioctl)\n\
-             (allow file-write*\n\
-             \x20   (literal \"/dev/null\")\n\
-             \x20   (literal \"/dev/zero\")\n\
-             \x20   (literal \"/dev/tty\")\n\
-             \x20   (literal \"/dev/dtracehelper\")\n\
-             \x20   (regex #\"^/dev/ttys[0-9]+$\")",
-        );
-        for index in 0..self.writable_roots.len() {
-            policy.push_str(&format!(
-                "\n    (subpath (param \"WRITABLE_ROOT_{index}\"))"
-            ));
-        }
-        policy.push_str(")\n");
-        policy
-    }
-
-    pub(crate) fn seatbelt_args(&self, command: String, args: Vec<String>) -> Vec<String> {
-        let mut wrapped = Vec::with_capacity(self.writable_roots.len() * 2 + args.len() + 4);
-        wrapped.push("-p".to_string());
-        wrapped.push(self.policy());
-        for (index, root) in self.writable_roots.iter().enumerate() {
-            wrapped.push("-D".to_string());
-            wrapped.push(format!("WRITABLE_ROOT_{index}={}", root.to_string_lossy()));
-        }
-        wrapped.push("--".to_string());
-        wrapped.push(command);
-        wrapped.extend(args);
-        wrapped
-    }
-
     pub(super) fn wrap(
         &self,
         command: String,
         args: Vec<String>,
     ) -> Result<SandboxWrapped, SandboxFailure> {
-        Host::wrap_terminal_sandbox(self, command, args)
+        Host::wrap_terminal_sandbox(&self.writable_roots, command, args)
     }
 }

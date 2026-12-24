@@ -44,6 +44,7 @@ mod mutations;
 #[cfg(any(feature = "local", feature = "cloud", feature = "feature-flags"))]
 mod platform;
 mod profile;
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 mod wire;
 
 #[cfg(feature = "local")]

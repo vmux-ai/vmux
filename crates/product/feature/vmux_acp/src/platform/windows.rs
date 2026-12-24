@@ -5,13 +5,15 @@ use std::os::windows::process::CommandExt;
 #[cfg(feature = "app")]
 use std::path::Path;
 #[cfg(feature = "service")]
+use std::path::PathBuf;
+#[cfg(feature = "service")]
 use std::process::Command;
 #[cfg(feature = "app")]
 use std::time::UNIX_EPOCH;
 
 use super::AcpPlatform;
 #[cfg(feature = "service")]
-use crate::acp::transport::sandbox::{SandboxFailure, SandboxWrapped, TerminalSandbox};
+use crate::acp::transport::sandbox::{SandboxFailure, SandboxWrapped};
 #[cfg(feature = "service")]
 use crate::executable::{
     PathExtList, WindowsCommandSpec, WindowsExecutableLookup, WindowsInvocation,
@@ -83,7 +85,7 @@ impl AcpPlatform for Host {
 
     #[cfg(feature = "service")]
     fn wrap_terminal_sandbox(
-        _sandbox: &TerminalSandbox,
+        _writable_roots: &[PathBuf],
         command: String,
         args: Vec<String>,
     ) -> Result<SandboxWrapped, SandboxFailure> {

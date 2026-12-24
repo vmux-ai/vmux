@@ -1,5 +1,3 @@
-#![cfg_attr(not(feature = "ui"), allow(dead_code))]
-
 use sha2::Digest;
 
 #[cfg(feature = "host")]

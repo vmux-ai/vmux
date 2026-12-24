@@ -13,7 +13,7 @@ pub use native_key::{
     NativeKeyInputSet, PassesNativeKey,
 };
 #[cfg(feature = "host")]
-pub use platform_codec::{InputDisplayBackend, InputKeyboardLayout};
+pub use platform::{InputDisplayBackend, InputKeyboardLayout};
 #[cfg(feature = "host")]
 pub use pointer::{
     PointerCapture, PointerClaim, PointerInbox, PointerInput, PointerMailbox, PointerPlugin,
@@ -36,9 +36,6 @@ mod keyboard;
 mod native_key;
 #[cfg(feature = "host")]
 mod platform;
-#[cfg(feature = "host")]
-#[allow(dead_code)]
-mod platform_codec;
 #[cfg(feature = "host")]
 mod pointer;
 #[cfg(feature = "host")]

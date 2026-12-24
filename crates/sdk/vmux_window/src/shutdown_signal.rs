@@ -27,7 +27,9 @@ impl Plugin for ShutdownSignalPlugin {
 pub(crate) struct ShutdownRequested;
 
 #[derive(Resource)]
-struct ShutdownSignal(#[allow(dead_code)] TokioTask);
+struct ShutdownSignal {
+    _task: TokioTask,
+}
 
 fn install(
     mut commands: Commands,
@@ -52,7 +54,7 @@ fn install(
         })
         .await;
     });
-    commands.insert_resource(ShutdownSignal(task));
+    commands.insert_resource(ShutdownSignal { _task: task });
 }
 
 fn receive(mut requests: MessageReader<ShutdownRequested>, mut exits: MessageWriter<AppExit>) {

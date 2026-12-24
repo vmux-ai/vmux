@@ -5,7 +5,7 @@ use bevy::ecs::system::NonSendMarker;
 use bevy::input::mouse::MouseWheel;
 use bevy::prelude::*;
 
-use crate::win32_codec::{
+use super::super::win32_codec::{
     WIN32_WHEEL_DELTA, Win32ClientPoint, Win32DeviceScaleFactor, Win32DipPoint,
     Win32NormalizedWheel, Win32WheelInput, Win32WindowDpi, WindowsCefEnvironment,
     WindowsPresentationPolicy,

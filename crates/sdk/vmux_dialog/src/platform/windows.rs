@@ -3,13 +3,13 @@ use std::mem::size_of;
 use std::ptr::{from_mut, null, null_mut};
 
 use super::DialogPlatform;
+use super::win32_codec::{
+    Win32AlertPlan, Win32AlertResult, Win32BufferSeed, Win32FileSelection, Win32FilterBuffer,
+    Win32OpenFlags, Win32SinglePath, Win32WideString,
+};
 use crate::model::{
     AlertDialogOutcome, AlertDialogRequest, DialogError, FileDialogOutcome, OpenFileDialogRequest,
     SaveFileDialogRequest,
-};
-use crate::win32_codec::{
-    Win32AlertPlan, Win32AlertResult, Win32BufferSeed, Win32FileSelection, Win32FilterBuffer,
-    Win32OpenFlags, Win32SinglePath, Win32WideString,
 };
 
 const BIF_RETURNONLYFSDIRS: u32 = 0x0000_0001;

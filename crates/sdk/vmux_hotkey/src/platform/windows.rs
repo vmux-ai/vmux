@@ -1,8 +1,8 @@
 use std::ffi::c_void;
 use std::ptr::null_mut;
 
+use super::win32_codec::{Win32HotkeyId, Win32HotkeySpec};
 use crate::model::HotkeyChord;
-use crate::win32_codec::{Win32HotkeyId, Win32HotkeySpec};
 
 pub(crate) const PRIMARY_MODIFIER_IS_SUPER: bool = false;
 

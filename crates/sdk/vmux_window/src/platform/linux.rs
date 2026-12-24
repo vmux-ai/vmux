@@ -1,39 +1,21 @@
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "native"))]
 use std::env;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "native"))]
 use std::fs::OpenOptions;
 #[cfg(all(target_os = "linux", feature = "shutdown-signal"))]
 use std::future::Future;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "native"))]
 use std::io::Read;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "native"))]
 use std::os::unix::fs::OpenOptionsExt;
-#[cfg(target_os = "linux")]
-use std::path::{Path, PathBuf};
+#[cfg(all(target_os = "linux", any(feature = "native", feature = "relaunch")))]
+use std::path::Path;
+#[cfg(all(target_os = "linux", feature = "native"))]
+use std::path::PathBuf;
 
-#[cfg(all(
-    target_os = "linux",
-    feature = "native",
-    any(
-        feature = "notify",
-        feature = "relaunch",
-        feature = "shutdown-signal",
-        feature = "tray",
-        feature = "menu-native",
-    )
-))]
+#[cfg(all(target_os = "linux", feature = "native"))]
 use bevy_ecs::entity::Entity;
-#[cfg(all(
-    target_os = "linux",
-    feature = "native",
-    any(
-        feature = "notify",
-        feature = "relaunch",
-        feature = "shutdown-signal",
-        feature = "tray",
-        feature = "menu-native",
-    )
-))]
+#[cfg(all(target_os = "linux", feature = "native"))]
 use bevy_winit::WINIT_WINDOWS;
 #[cfg(all(target_os = "linux", feature = "tray"))]
 use tray_icon::{Icon, TrayIcon};
@@ -42,16 +24,14 @@ use vmux_ecs::channel::MessageSender;
 #[cfg(all(target_os = "linux", feature = "notify"))]
 use vmux_ecs::notify::OsNotify;
 
-#[cfg(target_os = "linux")]
-use super::SystemAppearance;
 #[cfg(all(
     target_os = "linux",
     any(
+        feature = "native",
         feature = "notify",
         feature = "relaunch",
         feature = "shutdown-signal",
         feature = "tray",
-        all(feature = "native", feature = "menu-native"),
     )
 ))]
 use super::WindowPlatform;
@@ -59,54 +39,38 @@ use super::WindowPlatform;
 use super::unix::UnixRelaunch;
 #[cfg(all(target_os = "linux", feature = "shutdown-signal"))]
 use super::unix::UnixShutdownSignal;
-#[cfg(all(
-    target_os = "linux",
-    feature = "native",
-    any(
-        feature = "notify",
-        feature = "relaunch",
-        feature = "shutdown-signal",
-        feature = "tray",
-        feature = "menu-native",
-    )
-))]
-use super::{BackdropOutcome, WindowBackdropConfig};
+#[cfg(all(target_os = "linux", feature = "native"))]
+use crate::backdrop::{BackdropOutcome, SystemAppearance, WindowBackdropConfig};
 #[cfg(all(target_os = "linux", feature = "shutdown-signal"))]
 use crate::shutdown_signal::ShutdownRequested;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", feature = "native"))]
 use appearance::{GtkSettingsIni, KdeGlobalsIni};
-#[cfg(target_os = "linux")]
-use backdrop::LinuxEnvSnapshot;
+#[cfg(all(target_os = "linux", feature = "native"))]
+use backdrop::{LinuxBackdropInput, LinuxBackdropPlan, LinuxEnvSnapshot};
+
+#[cfg(any(all(target_os = "linux", feature = "native"), test))]
+pub(crate) mod appearance;
+#[cfg(any(all(target_os = "linux", feature = "native"), test))]
+pub(crate) mod backdrop;
+
+#[cfg(all(target_os = "linux", feature = "native"))]
+const CONFIG_READ_LIMIT: u64 = 64 * 1024;
+#[cfg(all(target_os = "linux", feature = "native"))]
+const LINUX_O_NONBLOCK: i32 = 0o000_4000;
 #[cfg(all(
     target_os = "linux",
     feature = "native",
-    any(
-        feature = "notify",
-        feature = "relaunch",
-        feature = "shutdown-signal",
-        feature = "tray",
-        feature = "menu-native",
-    )
+    any(target_arch = "aarch64", target_arch = "arm")
 ))]
-use backdrop::{LinuxBackdropInput, LinuxBackdropPlan};
-
-pub(crate) mod appearance;
-pub(crate) mod backdrop;
-
-#[cfg(target_os = "linux")]
-const CONFIG_READ_LIMIT: u64 = 64 * 1024;
-#[cfg(target_os = "linux")]
-const LINUX_O_NONBLOCK: i32 = 0o000_4000;
-#[cfg(all(target_os = "linux", any(target_arch = "aarch64", target_arch = "arm")))]
 const LINUX_O_NOFOLLOW: i32 = 0o010_0000;
 #[cfg(all(
     target_os = "linux",
+    feature = "native",
     not(any(target_arch = "aarch64", target_arch = "arm"))
 ))]
 const LINUX_O_NOFOLLOW: i32 = 0o040_0000;
 
-#[cfg(target_os = "linux")]
-#[allow(dead_code)]
+#[cfg(all(target_os = "linux", feature = "native"))]
 struct LinuxProcessEnv {
     wayland_display: Option<String>,
     display: Option<String>,
@@ -122,8 +86,7 @@ struct LinuxProcessEnv {
     config_appearance: SystemAppearance,
 }
 
-#[cfg(target_os = "linux")]
-#[allow(dead_code)]
+#[cfg(all(target_os = "linux", feature = "native"))]
 impl LinuxProcessEnv {
     fn read_bounded_config(path: &Path) -> Option<String> {
         let file = OpenOptions::new()
@@ -205,11 +168,11 @@ impl LinuxProcessEnv {
 #[cfg(all(
     target_os = "linux",
     any(
+        feature = "native",
         feature = "notify",
         feature = "relaunch",
         feature = "shutdown-signal",
         feature = "tray",
-        all(feature = "native", feature = "menu-native"),
     )
 ))]
 pub(crate) struct Platform;
@@ -217,11 +180,11 @@ pub(crate) struct Platform;
 #[cfg(all(
     target_os = "linux",
     any(
+        feature = "native",
         feature = "notify",
         feature = "relaunch",
         feature = "shutdown-signal",
         feature = "tray",
-        all(feature = "native", feature = "menu-native"),
     )
 ))]
 impl WindowPlatform for Platform {
@@ -286,6 +249,7 @@ impl WindowPlatform for Platform {
         None
     }
 
+    #[cfg(feature = "native")]
     fn detect_system_appearance() -> SystemAppearance {
         let process_env = LinuxProcessEnv::read();
         let snapshot = process_env.snapshot();

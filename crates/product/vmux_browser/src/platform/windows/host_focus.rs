@@ -1,10 +1,10 @@
 use bevy::ecs::system::NonSendMarker;
 use bevy::prelude::*;
 
+use super::super::win32_codec::{Win32FocusDecision, Win32FocusSnapshot, Win32FocusTransition};
 use crate::PopupWebview;
 use crate::host_focus::{HostFocusIntent, HostFocusTarget};
 use crate::popup::PopupPresented;
-use crate::win32_codec::{Win32FocusDecision, Win32FocusSnapshot, Win32FocusTransition};
 
 use super::{GetActiveWindow, GetFocus, GetForegroundWindow, IsWindow, SetFocus};
 

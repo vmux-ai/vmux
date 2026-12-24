@@ -8,8 +8,8 @@ use vmux_ecs::{Generation, GenerationPlugin};
 use vmux_transport::DeviceId;
 
 use crate::storage::authorization::{
-    AuthenticateDevice, AuthorizationFile, PairDevice, ResetAuthorization, RevalidateAuthorization,
-    RevokeAuthorization, StoredAuthorizations, StoredDevice, Token, TokenHash,
+    AuthenticateDevice, AuthorizationFile, PairDevice, RevalidateAuthorization,
+    StoredAuthorizations, StoredDevice, Token, TokenHash,
 };
 pub use crate::storage::authorization::{
     AuthorizationOutcome, AuthorizedDevice, RemoteAuthorizationStore, RemoteAuthorizationStoreIo,
@@ -33,7 +33,6 @@ impl Plugin for RemoteAuthorizationPlugin {
                     process_pairings,
                     ApplyDeferred,
                     process_revalidations,
-                    process_mutations,
                 )
                     .chain(),
             );
@@ -160,70 +159,6 @@ impl AuthorizedDevices<'_, '_> {
             ));
         }
     }
-
-    fn revoke(
-        &mut self,
-        authority_entity: Entity,
-        authority: &mut AuthorizationAuthority,
-        generation: &mut Generation<AuthorizationAuthority>,
-        pairing: &PairingCredential,
-        client_id: &DeviceId,
-    ) -> std::io::Result<bool> {
-        let outcome = AuthorizationFile::with_lock(&authority.path, || {
-            let Some((_, mut stored)) = AuthorizationFile::read_or_migrate_locked(&authority.path)?
-            else {
-                return Ok(None);
-            };
-            let before = stored.devices.len();
-            stored.devices.retain(|device| device.id != *client_id);
-            if stored.devices.len() == before {
-                return Ok(None);
-            }
-            stored.devices.sort_by(|left, right| left.id.cmp(&right.id));
-            if stored.pairing_token.is_empty() {
-                stored.pairing_token = pairing.0.clone();
-            }
-            let fingerprint = AuthorizationFile::write(&authority.path, &stored)?;
-            Ok(Some((fingerprint, stored)))
-        })?;
-        let Some((fingerprint, stored)) = outcome else {
-            return Ok(false);
-        };
-        self.reconcile(authority_entity, stored.devices);
-        authority.disk_fingerprint = Some(fingerprint);
-        {
-            let g = generation;
-            g.value = g.value.saturating_add(1);
-            g.value
-        };
-        Ok(true)
-    }
-
-    fn reset(
-        &mut self,
-        authority_entity: Entity,
-        authority: &mut AuthorizationAuthority,
-        generation: &mut Generation<AuthorizationAuthority>,
-        pairing: &mut PairingCredential,
-    ) -> std::io::Result<()> {
-        AuthorizationFile::with_lock(&authority.path, || {
-            AuthorizationFile::remove(&authority.path)
-        })?;
-        for (entity, parent, _, _, _) in &self.devices {
-            if parent.parent() == authority_entity {
-                self.commands.entity(entity).despawn();
-            }
-        }
-        pairing.0.clear();
-        authority.disk_fingerprint = None;
-        authority.initialized = false;
-        {
-            let g = generation;
-            g.value = g.value.saturating_add(1);
-            g.value
-        };
-        Ok(())
-    }
 }
 
 fn sync_authority(
@@ -237,14 +172,9 @@ fn sync_authority(
     pending_auth: Query<(), With<AuthenticateDevice>>,
     pending_pair: Query<(), With<PairDevice>>,
     pending_reval: Query<(), With<RevalidateAuthorization>>,
-    pending_revoke: Query<(), With<RevokeAuthorization>>,
-    pending_reset: Query<(), With<ResetAuthorization>>,
 ) {
-    let has_pending = !pending_auth.is_empty()
-        || !pending_pair.is_empty()
-        || !pending_reval.is_empty()
-        || !pending_revoke.is_empty()
-        || !pending_reset.is_empty();
+    let has_pending =
+        !pending_auth.is_empty() || !pending_pair.is_empty() || !pending_reval.is_empty();
     for (authority_entity, mut authority, mut generation, mut pairing) in &mut authorities {
         if authority.initialized && !has_pending {
             continue;
@@ -407,45 +337,6 @@ fn process_revalidations(
     }
 }
 
-fn process_mutations(
-    mut authorities: Single<(
-        Entity,
-        &mut AuthorizationAuthority,
-        &mut Generation<AuthorizationAuthority>,
-        &mut PairingCredential,
-    )>,
-    mut devices: AuthorizedDevices,
-    mut revokes: Query<(Entity, &mut RevokeAuthorization)>,
-    mut resets: Query<(Entity, &mut ResetAuthorization)>,
-    mut commands: Commands,
-) {
-    let (authority_entity, authority, generation, pairing) = &mut *authorities;
-    for (request_entity, mut request) in &mut revokes {
-        let outcome = if let Some(error) = &authority.last_sync_error {
-            Err(std::io::Error::other(error.clone()))
-        } else {
-            devices.revoke(
-                *authority_entity,
-                authority,
-                generation,
-                pairing,
-                &request.client_id,
-            )
-        };
-        if let Some(response) = request.response.take() {
-            let _ = response.send(outcome);
-        }
-        commands.entity(request_entity).despawn();
-    }
-    for (request_entity, mut request) in &mut resets {
-        let outcome = devices.reset(*authority_entity, authority, generation, pairing);
-        if let Some(response) = request.response.take() {
-            let _ = response.send(outcome);
-        }
-        commands.entity(request_entity).despawn();
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use tokio::sync::{mpsc, oneshot};
@@ -541,13 +432,7 @@ mod tests {
         }
 
         fn revoke(&mut self, client_id: DeviceId) -> std::io::Result<bool> {
-            let (response, mut receiver) = oneshot::channel();
-            self.app.world_mut().spawn(RevokeAuthorization {
-                client_id,
-                response: Some(response),
-            });
-            self.app.update();
-            receiver.try_recv().unwrap()
+            RemoteAuthorizationStoreIo(&self.store).revoke(&client_id)
         }
     }
 

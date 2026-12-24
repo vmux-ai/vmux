@@ -2,6 +2,7 @@ use std::path::Path;
 
 use crate::core::command::GitCommand;
 use crate::core::parse;
+#[cfg(any(feature = "ui", test))]
 use crate::core::worktree::CheckoutInfo;
 
 use super::diff_spool::DiffSpool;
@@ -73,14 +74,18 @@ impl WorkingTreeOperations<'_> {
     }
 }
 
+#[cfg(any(feature = "ui", test))]
 #[derive(Clone, Copy)]
 pub(crate) struct GitRepositoryActions<'a>(pub(crate) &'a Path);
 
+#[cfg(any(feature = "ui", test))]
 impl GitRepositoryActions<'_> {
+    #[cfg(feature = "ui")]
     pub(crate) fn amend(&self) -> Result<String, GitError> {
         GitRepositoryCmd(self.0).operation(&["commit", "--amend", "--no-edit"])
     }
 
+    #[cfg(feature = "ui")]
     pub(crate) fn checkout_commit(&self, commit: &str) -> Result<String, GitError> {
         let commit = GitRepositoryCmd(self.0).revision(commit)?;
         GitRepositoryCmd(self.0).operation(&["switch", "--detach", "--", commit])

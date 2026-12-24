@@ -1,7 +1,7 @@
-#[cfg(host)]
+#[cfg(all(host, feature = "app"))]
 use vmux_api::session::{AssistantBlock, Message};
 
-#[cfg(host)]
+#[cfg(all(host, feature = "app"))]
 use crate::AgentConversationTitle;
 
 #[vmux_api::contract(Default, Eq)]
@@ -186,7 +186,7 @@ impl SessionSummaryProjection {
     }
 }
 
-#[cfg(host)]
+#[cfg(all(host, feature = "app"))]
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct ConversationPreview {
     pub(super) title: String,
@@ -194,7 +194,7 @@ pub(super) struct ConversationPreview {
     pub(super) last_message: String,
 }
 
-#[cfg(host)]
+#[cfg(all(host, feature = "app"))]
 impl ConversationPreview {
     pub(super) fn from(title: Option<&AgentConversationTitle>, messages: &[Message]) -> Self {
         let title = title

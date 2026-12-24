@@ -13,13 +13,13 @@ use vmux_ecs::UnixMillis;
 use vmux_ecs::time::Clock;
 
 use super::InputPlatform;
+use super::codec::{
+    ClampedDoubleClickMs, InputKeyboardLayout, LinuxDoubleClickEnv, LinuxInputEnv,
+    LinuxModifierMask,
+};
 use crate::keyboard::{
     KeyboardEffect, KeyboardInitializeSet, KeyboardPress, KeyboardPublishSet, KeyboardRouteSet,
     KeyboardStream, KeyboardSuppression,
-};
-use crate::platform_codec::{
-    ClampedDoubleClickMs, InputKeyboardLayout, LinuxDoubleClickEnv, LinuxInputEnv,
-    LinuxModifierMask,
 };
 use crate::{NativeKey, NativeKeyInput};
 

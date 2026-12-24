@@ -1,19 +1,22 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+#[cfg(any(feature = "ui", test))]
 use std::sync::Arc;
 
 use crate::core::command::GitCommand;
 use crate::core::parse;
 use crate::core::worktree::{BranchChange, CheckoutInfo};
-#[cfg(test)]
+#[cfg(any(feature = "ui", test))]
+use crate::event::GitBranchFileEntry;
+#[cfg(all(feature = "ui", test))]
 use crate::event::GitPathChange;
-use crate::event::{
-    GitBranchEntry, GitBranchFileEntry, GitCatalog, GitCommitEntry, GitFileStatus,
-    GitRepositorySnapshot, GitStashEntry, GitTagEntry,
-};
+use crate::event::{GitBranchEntry, GitFileStatus, GitRepositorySnapshot};
+#[cfg(feature = "ui")]
+use crate::event::{GitCatalog, GitCommitEntry, GitStashEntry, GitTagEntry};
 
 use super::{GitError, RepoRelativePath};
 
+#[cfg(any(feature = "ui", test))]
 pub(crate) struct BranchFilesPage {
     pub(crate) files: Vec<GitBranchFileEntry>,
     pub(crate) total: u32,
@@ -23,19 +26,25 @@ pub(crate) struct BranchFilesPage {
 #[derive(Clone)]
 pub(crate) struct RepositorySummary {
     pub(crate) snapshot: GitRepositorySnapshot,
-    #[cfg(feature = "host")]
+    #[cfg(feature = "ui")]
     pub(crate) watch: crate::host::watch::GitWatchSubscription,
 }
 
 pub(crate) enum GitCatalogPage {
+    #[cfg(feature = "ui")]
     LocalBranches(Vec<GitBranchEntry>, bool),
+    #[cfg(feature = "ui")]
     RemoteBranches(Vec<GitBranchEntry>, bool),
+    #[cfg(feature = "ui")]
     Tags(Vec<GitTagEntry>, bool),
+    #[cfg(feature = "ui")]
     Commits(Vec<GitCommitEntry>, bool),
+    #[cfg(feature = "ui")]
     Stashes(Vec<GitStashEntry>, bool),
 }
 
 impl GitCatalogPage {
+    #[cfg(feature = "ui")]
     pub(crate) fn load(
         path: &Path,
         catalog: GitCatalog,
@@ -106,6 +115,7 @@ impl GitCatalogPage {
     }
 }
 
+#[cfg(feature = "ui")]
 #[derive(Clone)]
 pub(crate) enum GitCatalogSnapshot {
     LocalBranches(Vec<GitBranchEntry>),
@@ -114,6 +124,7 @@ pub(crate) enum GitCatalogSnapshot {
     Stashes(Vec<GitStashEntry>),
 }
 
+#[cfg(feature = "ui")]
 impl GitCatalogSnapshot {
     pub(crate) fn load(
         path: &Path,
@@ -158,9 +169,11 @@ impl GitCatalogSnapshot {
 
 pub(super) struct CatalogPage<T> {
     pub(super) entries: Vec<T>,
+    #[cfg(feature = "ui")]
     pub(super) has_more: bool,
 }
 
+#[cfg(feature = "ui")]
 impl<T> CatalogPage<T> {
     pub(super) fn from_all(entries: Vec<T>, offset: usize, limit: usize) -> Self {
         let has_more = offset.saturating_add(limit) < entries.len();
@@ -180,17 +193,23 @@ impl<T> CatalogPage<T> {
     }
 }
 
+#[cfg(any(feature = "ui", test))]
 #[derive(Clone, Default)]
 pub(crate) struct BranchFilesCatalog(pub(super) Arc<BranchFilesCatalogData>);
 
+#[cfg(any(feature = "ui", test))]
 #[derive(Default)]
 pub(super) struct BranchFilesCatalogData {
     pub(super) files: Vec<GitBranchFileEntry>,
+    #[cfg(feature = "ui")]
     pub(super) source: PathBuf,
+    #[cfg(feature = "ui")]
     pub(super) base_ref: String,
+    #[cfg(feature = "ui")]
     pub(super) merge_base: String,
 }
 
+#[cfg(any(feature = "ui", test))]
 impl BranchFilesCatalog {
     pub(crate) fn page(&self, offset: usize, limit: usize) -> BranchFilesPage {
         let end = offset.saturating_add(limit).min(self.0.files.len());
@@ -201,10 +220,12 @@ impl BranchFilesCatalog {
         }
     }
 
+    #[cfg(feature = "ui")]
     pub(crate) fn len(&self) -> usize {
         self.0.files.len()
     }
 
+    #[cfg(feature = "ui")]
     pub(crate) fn path(&self, index: usize) -> Option<&[u8]> {
         self.0
             .files
@@ -212,10 +233,12 @@ impl BranchFilesCatalog {
             .map(|entry| entry.path_bytes.as_slice())
     }
 
+    #[cfg(feature = "ui")]
     pub(crate) fn contains(&self, path: &[u8]) -> bool {
         self.position(path).is_some()
     }
 
+    #[cfg(feature = "ui")]
     pub(crate) fn position(&self, path: &[u8]) -> Option<usize> {
         for (index, entry) in self.0.files.iter().enumerate() {
             if entry.path_bytes == path {
@@ -225,6 +248,7 @@ impl BranchFilesCatalog {
         None
     }
 
+    #[cfg(feature = "ui")]
     pub(crate) fn path_labels(&self) -> Vec<String> {
         self.0
             .files
@@ -233,19 +257,22 @@ impl BranchFilesCatalog {
             .collect()
     }
 
+    #[cfg(feature = "ui")]
     pub(crate) fn source(&self) -> &Path {
         &self.0.source
     }
 
+    #[cfg(feature = "ui")]
     pub(crate) fn merge_base(&self) -> &str {
         &self.0.merge_base
     }
 
+    #[cfg(feature = "ui")]
     pub(crate) fn base_ref(&self) -> &str {
         &self.0.base_ref
     }
 
-    #[cfg(test)]
+    #[cfg(all(feature = "ui", test))]
     pub(crate) fn for_paths(paths: Vec<Vec<u8>>) -> Self {
         Self(Arc::new(BranchFilesCatalogData {
             files: paths

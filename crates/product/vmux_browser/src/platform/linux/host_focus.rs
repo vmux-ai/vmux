@@ -1,8 +1,8 @@
 use bevy::prelude::*;
 
+use super::super::linux_codec::{LinuxFocusDecision, LinuxFocusSnapshot, LinuxFocusTransition};
 use crate::PopupWebview;
 use crate::host_focus::{HostFocusIntent, HostFocusTarget};
-use crate::linux_codec::{LinuxFocusDecision, LinuxFocusSnapshot, LinuxFocusTransition};
 use crate::popup::PopupPresented;
 
 pub(super) struct HostFocusPlatformPlugin;

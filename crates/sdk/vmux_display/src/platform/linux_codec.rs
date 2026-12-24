@@ -1,10 +1,10 @@
 use serde::{Deserialize, Serialize};
 
+use super::linux_json::JsonValue;
 use crate::backend::DisplaySnapshot;
 use crate::components::{
     DisplayBounds, DisplayId, DisplayName, DisplayRefreshRate, DisplayScaleFactor, DisplayWorkArea,
 };
-use crate::linux_json::JsonValue;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct WlrRandrOutput(pub(crate) Vec<DisplaySnapshot>);

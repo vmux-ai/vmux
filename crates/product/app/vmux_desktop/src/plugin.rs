@@ -5,7 +5,6 @@ pub struct DesktopPluginGroup;
 
 impl PluginGroup for DesktopPluginGroup {
     fn build(self) -> PluginGroupBuilder {
-        #[allow(unused_mut)]
         let mut builder = PluginGroupBuilder::start::<Self>()
             .add(vmux_runner::TokioRuntimePlugin::default())
             .add(crate::window::WindowPlugin)

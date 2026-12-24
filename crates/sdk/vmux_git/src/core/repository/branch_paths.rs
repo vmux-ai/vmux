@@ -1,23 +1,40 @@
+#[cfg(any(feature = "ui", test))]
 use std::collections::HashSet;
 use std::fs::File;
+#[cfg(feature = "ui")]
 use std::io::{Seek, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(any(feature = "ui", test))]
+use std::path::PathBuf;
+#[cfg(feature = "ui")]
 use std::sync::Arc;
 
+#[cfg(any(feature = "ui", test))]
 use crate::core::command::GitCommand;
 use crate::platform::{GitPlatform, Host};
 
 use super::GitError;
+#[cfg(any(feature = "ui", test))]
 use super::branch_diff::BranchDiff;
+#[cfg(any(feature = "ui", test))]
 use super::branch_highlight::BranchCheckout;
+#[cfg(any(feature = "ui", test))]
 use super::branch_spool::BranchSpool;
+#[cfg(any(feature = "ui", test))]
 use super::branch_untracked::BranchUntracked;
-use super::review_diff::{DiffSource, ReviewDiffDocument};
+#[cfg(any(feature = "ui", test))]
+use super::review_diff::DiffSource;
+#[cfg(feature = "ui")]
+use super::review_diff::ReviewDiffDocument;
 
 #[derive(Clone, Copy)]
-pub(crate) struct BranchPaths<'a>(pub(crate) &'a Path);
+pub(crate) struct BranchPaths<'a>(
+    #[cfg(any(feature = "ui", test))] pub(crate) &'a Path,
+    #[cfg(not(any(feature = "ui", test)))] std::marker::PhantomData<&'a Path>,
+);
 
 impl BranchPaths<'_> {
+    #[cfg(any(feature = "ui", test))]
     pub(crate) fn diff_source(
         self,
         reference: &str,
@@ -30,6 +47,7 @@ impl BranchPaths<'_> {
         BranchSpool(self.0).diff_source_at(reference, Path::new(""), &paths)
     }
 
+    #[cfg(feature = "ui")]
     pub(crate) fn diff_source_against(
         self,
         reference: &str,
@@ -57,6 +75,7 @@ impl BranchPaths<'_> {
         )?)))
     }
 
+    #[cfg(any(feature = "ui", test))]
     pub(super) fn spool_at(
         self,
         reference: &str,
@@ -81,6 +100,7 @@ impl BranchPaths<'_> {
         Host::separate_diff_spool(output)
     }
 
+    #[cfg(any(feature = "ui", test))]
     pub(super) fn untracked(self, paths: &[PathBuf]) -> Result<HashSet<Vec<u8>>, GitError> {
         if paths.is_empty() {
             return Ok(HashSet::new());

@@ -434,6 +434,7 @@ pub struct RepositorySummaryRequest {
     pub roots: Vec<String>,
 }
 
+#[cfg(any(feature = "ui", test))]
 impl GitRepositorySnapshot {
     pub(crate) fn loading(request: &GitRepositoryRequest) -> Self {
         let repo_name = if request.label.trim().is_empty() {
@@ -463,6 +464,7 @@ impl GitRepositorySnapshot {
         }
     }
 
+    #[cfg(feature = "ui")]
     pub(crate) fn catalog_len(&self, catalog: GitCatalog) -> usize {
         match catalog {
             GitCatalog::LocalBranches => self.branches.len(),

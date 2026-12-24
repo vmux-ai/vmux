@@ -271,7 +271,7 @@ impl AnsiCursor<'_> {
         let mut chars = output.chars().peekable();
         while let Some(ch) = chars.next() {
             if ch == '\x1b' {
-                if let Some((params, cmd)) = AnsiEscape::consume(&mut chars) {
+                if let Some((params, cmd)) = AnsiEscape::from(&mut chars).0 {
                     self.apply_csi(&params, cmd);
                 }
                 continue;
@@ -353,22 +353,21 @@ impl AnsiCursor<'_> {
     }
 }
 
-#[derive(Clone, Copy)]
-struct AnsiEscape(#[allow(dead_code)] char);
+struct AnsiEscape(Option<(String, char)>);
 
-impl AnsiEscape {
-    fn consume(chars: &mut Peekable<Chars<'_>>) -> Option<(String, char)> {
+impl From<&mut Peekable<Chars<'_>>> for AnsiEscape {
+    fn from(chars: &mut Peekable<Chars<'_>>) -> Self {
         match chars.peek().copied() {
             Some('[') => {
                 chars.next();
                 let mut params = String::new();
                 for next in chars.by_ref() {
                     if ('\x40'..='\x7e').contains(&next) {
-                        return Some((params, next));
+                        return Self(Some((params, next)));
                     }
                     params.push(next);
                 }
-                None
+                Self(None)
             }
             Some(']') => {
                 chars.next();
@@ -381,9 +380,9 @@ impl AnsiEscape {
                         break;
                     }
                 }
-                None
+                Self(None)
             }
-            _ => None,
+            _ => Self(None),
         }
     }
 }

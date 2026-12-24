@@ -37,6 +37,7 @@ pub struct GitRepositoryPatch {
     pub message: String,
 }
 
+#[cfg(feature = "ui")]
 impl GitRepositoryPatch {
     pub(crate) fn from_snapshot(snapshot: &GitPageSnapshot) -> Self {
         Self {

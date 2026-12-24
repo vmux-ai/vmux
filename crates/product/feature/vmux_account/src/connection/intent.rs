@@ -4,10 +4,11 @@ use uuid::Uuid;
 use vmux_ecs::record::Scope;
 use vmux_ecs::{EntityTarget, Operation, Ready, Revision};
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
+use super::OpenRequest;
 use super::{
     CancelConnectRequest, CloudAvailable, ConnectRequest, Connection, ConnectionError,
-    DisconnectRequest, Disconnecting, Flow, OpenRequest, PendingBinding, Phase, RemoteAccount,
-    Server,
+    DisconnectRequest, Disconnecting, Flow, PendingBinding, Phase, RemoteAccount, Server,
 };
 use crate::catalog::Catalog;
 use crate::{Account, Binding, Failure, LinkRequest, Location, MutationCompleted, Root, Set};
@@ -70,7 +71,9 @@ fn connect(
     roots: Configured,
     account_state: Query<(&Revision, Option<&Binding>), With<Account>>,
     connections: Query<(Entity, &ChildOf), With<Connection>>,
-    mut opens: MessageWriter<OpenRequest>,
+    #[cfg(any(feature = "cloud", all(test, feature = "local")))] mut opens: MessageWriter<
+        OpenRequest,
+    >,
     mut commands: Commands,
 ) {
     let mut started = std::collections::HashSet::new();
@@ -115,10 +118,13 @@ fn connect(
             ))
             .id();
         commands.entity(request.root).remove::<ConnectionError>();
+        #[cfg(any(feature = "cloud", all(test, feature = "local")))]
         opens.write(OpenRequest {
             entity,
             server: server.clone(),
         });
+        #[cfg(not(any(feature = "cloud", all(test, feature = "local"))))]
+        let _ = entity;
     }
 }
 

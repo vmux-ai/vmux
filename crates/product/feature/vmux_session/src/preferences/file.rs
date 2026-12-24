@@ -28,6 +28,7 @@ pub(crate) struct FileJob {
 
 impl FileJob {
     const LOCK_TIMEOUT: Duration = Duration::from_secs(2);
+    #[cfg(any(feature = "app", test))]
     const INTERACTIVE_LOCK_TIMEOUT: Duration = Duration::from_millis(50);
     const ONBOARDING_MAX_BYTES: u64 = 256 * 1024;
 
@@ -87,6 +88,7 @@ impl FileJob {
         Ok(Content::from_store(self.kind, store))
     }
 
+    #[cfg(any(feature = "app", test))]
     pub(crate) fn load_onboarding(path: &Path) -> Result<StoredOnboarding, String> {
         if path.parent().is_none() {
             return Ok(StoredOnboarding::default());
@@ -101,6 +103,7 @@ impl FileJob {
         Ok(store.onboarding)
     }
 
+    #[cfg(any(feature = "app", test))]
     pub(crate) fn save_onboarding(
         path: &Path,
         onboarding: &StoredOnboarding,

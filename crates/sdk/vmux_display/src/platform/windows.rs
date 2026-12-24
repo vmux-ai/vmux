@@ -2,9 +2,9 @@ use std::ffi::c_void;
 use std::mem::{size_of, zeroed};
 use std::ptr::{from_mut, null, null_mut};
 
+use super::win32_codec::{Win32DeviceName, Win32DisplayRecord, Win32Rect};
 use crate::backend::DisplaySnapshot;
 use crate::platform::DisplayPlatform;
-use crate::win32_codec::{Win32DeviceName, Win32DisplayRecord, Win32Rect};
 
 const MONITORINFOF_PRIMARY: u32 = 0x0000_0001;
 const ENUM_CURRENT_SETTINGS: u32 = 0xFFFF_FFFF;

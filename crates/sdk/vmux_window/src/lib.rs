@@ -15,6 +15,12 @@ use vmux_page::{
     AttachHostedPage, HostedPage, Page, PageAppearance, PageHostPlugin, PageRoot, PageStylesheet,
 };
 
+#[cfg(feature = "native")]
+pub use backdrop::WindowBackdropPlugin;
+pub use backdrop::{
+    BackdropOutcome, DetectedSystemAppearance, SurfaceRgb, SystemAppearance, WindowBackdropConfig,
+    WindowBackdropState, WindowCornerStyle, WindowGlassStyle,
+};
 #[cfg(feature = "diagnostics")]
 pub use diagnostics::{DiagnosticsConfig, DiagnosticsPlugin};
 pub use display::DisplayRelocationPlugin;
@@ -42,6 +48,7 @@ pub use wake::{ReactiveWakeMode, ReactiveWakePolicy, ReactiveWakeRequest};
 #[cfg(all(feature = "native", feature = "menu-native"))]
 use platform::{Host, WindowPlatform};
 
+pub mod backdrop;
 #[cfg(feature = "diagnostics")]
 pub mod diagnostics;
 #[cfg(feature = "dialog")]
@@ -57,11 +64,12 @@ pub mod persistence;
     feature = "diagnostics",
     feature = "dialog",
     feature = "macos-glass",
+    feature = "native",
     feature = "notify",
     feature = "relaunch",
     feature = "shutdown-signal",
     feature = "tray",
-    all(feature = "native", feature = "menu-native"),
+    test,
 ))]
 mod platform;
 #[cfg(feature = "relaunch")]

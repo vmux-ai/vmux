@@ -1,16 +1,22 @@
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 use std::fmt::Write;
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 use std::time::Instant;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 use ring::signature::KeyPair;
 use uuid::Uuid;
 use vmux_job::JobSet;
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 use zeroize::Zeroizing;
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 use crate::wire::Request;
 use crate::{Failure, Set};
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 mod handshake;
 mod intent;
 
@@ -24,7 +30,9 @@ impl bevy_app::Plugin for ConnectionPlugin {
         app.add_message::<ConnectRequest>()
             .add_message::<CancelConnectRequest>()
             .add_message::<DisconnectRequest>()
-            .add_message::<OpenRequest>()
+            .add_plugins(intent::IntentPlugin);
+        #[cfg(any(feature = "cloud", all(test, feature = "local")))]
+        app.add_message::<OpenRequest>()
             .add_message::<KeyRequest>()
             .add_message::<SendRequest>()
             .add_message::<PollRequest>()
@@ -35,13 +43,19 @@ impl bevy_app::Plugin for ConnectionPlugin {
                     .after(JobSet::Apply)
                     .before(Set::Receive),
             )
-            .add_plugins((intent::IntentPlugin, handshake::HandshakePlugin));
+            .add_plugins(handshake::HandshakePlugin);
+        #[cfg(not(any(feature = "cloud", all(test, feature = "local"))))]
+        app.configure_sets(
+            Update,
+            Flow::Intent.after(JobSet::Apply).before(Set::Receive),
+        );
     }
 }
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Flow {
     Intent,
+    #[cfg(any(feature = "cloud", all(test, feature = "local")))]
     Progress,
 }
 
@@ -115,47 +129,50 @@ pub struct Disconnecting;
 #[derive(Component)]
 pub struct CloudAvailable;
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 #[derive(Message)]
-#[cfg_attr(not(feature = "cloud"), allow(dead_code))]
 pub(crate) struct OpenRequest {
     pub entity: Entity,
     pub server: Server,
 }
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 #[derive(Message)]
-#[cfg_attr(not(feature = "cloud"), allow(dead_code))]
 pub(crate) struct KeyRequest {
     pub entity: Entity,
     pub data: std::path::PathBuf,
     pub scope: String,
 }
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 #[derive(Message)]
-#[cfg_attr(not(feature = "cloud"), allow(dead_code))]
 pub(crate) struct SendRequest {
     pub entity: Entity,
     pub request: Request,
 }
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 #[derive(Message)]
-#[cfg_attr(not(feature = "cloud"), allow(dead_code))]
 pub(crate) struct PollRequest {
     pub entity: Entity,
     pub seconds: u64,
 }
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 pub(crate) struct KeyMaterial {
     pub id: Uuid,
     pub seed: Zeroizing<[u8; 32]>,
     pub reused: bool,
 }
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 #[derive(Component)]
 pub(crate) struct DeviceKey {
     pub id: Uuid,
     pub seed: Zeroizing<[u8; 32]>,
 }
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 impl From<KeyMaterial> for DeviceKey {
     fn from(key: KeyMaterial) -> Self {
         Self {
@@ -165,8 +182,10 @@ impl From<KeyMaterial> for DeviceKey {
     }
 }
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 pub(crate) struct PublicKeyHex(pub(crate) String);
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 impl TryFrom<&DeviceKey> for PublicKeyHex {
     type Error = String;
 
@@ -177,8 +196,10 @@ impl TryFrom<&DeviceKey> for PublicKeyHex {
     }
 }
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 pub(crate) struct ChallengeSignature(pub(crate) String);
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 impl TryFrom<(&DeviceKey, &str)> for ChallengeSignature {
     type Error = String;
 
@@ -190,8 +211,10 @@ impl TryFrom<(&DeviceKey, &str)> for ChallengeSignature {
     }
 }
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 struct HexText(String);
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 impl From<&[u8]> for HexText {
     fn from(bytes: &[u8]) -> Self {
         let mut text = String::with_capacity(bytes.len() * 2);
@@ -202,8 +225,10 @@ impl From<&[u8]> for HexText {
     }
 }
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 struct ChallengeNonce([u8; 32]);
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 impl TryFrom<&str> for ChallengeNonce {
     type Error = String;
 
@@ -221,12 +246,15 @@ impl TryFrom<&str> for ChallengeNonce {
     }
 }
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 #[derive(Component)]
 pub(crate) struct KeyPrepared(pub Option<Result<KeyMaterial, String>>);
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 #[derive(Component)]
 pub(crate) struct TransportReady;
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 #[derive(Component)]
 pub(crate) struct Grant {
     pub code: String,
@@ -234,33 +262,42 @@ pub(crate) struct Grant {
     pub interval: u64,
 }
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 #[derive(Component)]
 pub(crate) struct Authorized;
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 #[derive(Component)]
 pub(crate) struct Waiting;
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 #[derive(Component)]
 pub(crate) struct Slowed;
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 #[derive(Component)]
 pub(crate) struct PollReady;
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 #[derive(Component)]
 pub(crate) struct SessionToken(pub String);
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 #[derive(Component)]
 pub(crate) struct Registered;
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 #[derive(Component)]
 pub(crate) struct Challenge(pub String);
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 #[derive(Component)]
 pub(crate) struct Verified;
 
 #[derive(Component)]
 pub(crate) struct RemoteAccount(pub Uuid);
 
+#[cfg(any(feature = "cloud", all(test, feature = "local")))]
 #[derive(Component)]
 pub(crate) struct Rejected(pub Failure);
 

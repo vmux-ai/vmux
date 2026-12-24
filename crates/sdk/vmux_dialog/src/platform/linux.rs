@@ -3,7 +3,7 @@ use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio, id};
 
 use super::DialogPlatform;
-use crate::linux_codec::{
+use super::linux_codec::{
     LinuxAlertExit, LinuxAlertTool, LinuxCommandSpec, LinuxKdialogAlertCommand,
     LinuxKdialogOpenCommand, LinuxKdialogSaveCommand, LinuxPortalHandlePath,
     LinuxPortalOpenCommand, LinuxPortalResponse, LinuxPortalSaveCommand, LinuxUriList,

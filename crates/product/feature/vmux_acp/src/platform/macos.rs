@@ -3,12 +3,16 @@ use std::fs::{Metadata, OpenOptions};
 #[cfg(any(feature = "app", feature = "service"))]
 use std::path::Path;
 #[cfg(feature = "service")]
+use std::path::PathBuf;
+#[cfg(feature = "service")]
 use std::process::Command;
 
 use super::AcpPlatform;
+#[cfg(feature = "service")]
+use super::seatbelt::SeatbeltProfile;
 use super::unix::UnixHost;
 #[cfg(feature = "service")]
-use crate::acp::transport::sandbox::{SandboxFailure, SandboxWrapped, TerminalSandbox};
+use crate::acp::transport::sandbox::{SandboxFailure, SandboxWrapped};
 
 pub(crate) struct Host;
 
@@ -24,19 +28,19 @@ impl AcpPlatform for Host {
 
     #[cfg(feature = "service")]
     fn wrap_terminal_sandbox(
-        sandbox: &TerminalSandbox,
+        writable_roots: &[PathBuf],
         command: String,
         args: Vec<String>,
     ) -> Result<SandboxWrapped, SandboxFailure> {
-        if !Path::new(TerminalSandbox::BINARY).is_file() {
+        if !Path::new(SeatbeltProfile::BINARY).is_file() {
             return Err(SandboxFailure::ApplyFailed(format!(
                 "{} not found",
-                TerminalSandbox::BINARY
+                SeatbeltProfile::BINARY
             )));
         }
         Ok(SandboxWrapped {
-            command: TerminalSandbox::BINARY.to_string(),
-            args: sandbox.seatbelt_args(command, args),
+            command: SeatbeltProfile::BINARY.to_string(),
+            args: SeatbeltProfile(writable_roots).args(command, args),
         })
     }
 

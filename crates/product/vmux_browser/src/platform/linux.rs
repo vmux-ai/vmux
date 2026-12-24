@@ -7,11 +7,11 @@ use std::process::Command;
 use bevy::prelude::*;
 use bevy_cef::prelude::{Browsers, CefPlugin};
 
-use crate::linux_codec::{
+use super::BrowserPlatform;
+use super::linux_codec::{
     LinuxCefEnvironment, LinuxCefSwitches, LinuxPasswordStoreProbe, LinuxPresentationPolicy,
     LinuxSandboxProbe, LinuxSysctlBool,
 };
-use crate::platform::BrowserPlatform;
 
 mod host_focus;
 mod wake;

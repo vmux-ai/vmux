@@ -1,53 +1,32 @@
 use vmux_page::PageAppearance;
 
-use super::super::{
+use crate::backdrop::{
     BackdropOutcome, SurfaceRgb, SystemAppearance, WindowBackdropConfig, WindowCornerStyle,
     WindowGlassStyle,
 };
 
-#[allow(dead_code)]
 pub(crate) const DWMWA_USE_IMMERSIVE_DARK_MODE_PRE_20H1: u32 = 19;
-#[allow(dead_code)]
 pub(crate) const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
-#[allow(dead_code)]
 pub(crate) const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
-#[allow(dead_code)]
 pub(crate) const DWMWA_CAPTION_COLOR: u32 = 35;
-#[allow(dead_code)]
 pub(crate) const DWMWA_SYSTEMBACKDROP_TYPE: u32 = 38;
-#[allow(dead_code)]
 pub(crate) const DWMWA_MICA_EFFECT_LEGACY: u32 = 1029;
 
-#[allow(dead_code)]
-pub(crate) const DWMSBT_AUTO: u32 = 0;
-#[allow(dead_code)]
 pub(crate) const DWMSBT_NONE: u32 = 1;
-#[allow(dead_code)]
 pub(crate) const DWMSBT_MAINWINDOW: u32 = 2;
-#[allow(dead_code)]
 pub(crate) const DWMSBT_TRANSIENTWINDOW: u32 = 3;
-#[allow(dead_code)]
 pub(crate) const DWMSBT_TABBEDWINDOW: u32 = 4;
 
-#[allow(dead_code)]
 pub(crate) const DWMWCP_DEFAULT: u32 = 0;
-#[allow(dead_code)]
 pub(crate) const DWMWCP_DONOTROUND: u32 = 1;
-#[allow(dead_code)]
 pub(crate) const DWMWCP_ROUND: u32 = 2;
-#[allow(dead_code)]
 pub(crate) const DWMWCP_ROUNDSMALL: u32 = 3;
 
-#[allow(dead_code)]
 pub(crate) const WIN10_DARK_MODE_PRE_20H1_BUILD: u32 = 17_763;
-#[allow(dead_code)]
 pub(crate) const WIN10_DARK_MODE_BUILD: u32 = 19_041;
-#[allow(dead_code)]
 pub(crate) const WIN11_INITIAL_BUILD: u32 = 22_000;
-#[allow(dead_code)]
 pub(crate) const WIN11_22H2_BUILD: u32 = 22_621;
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ColorRef(pub u32);
 
@@ -63,7 +42,6 @@ impl From<[f32; 3]> for ColorRef {
     }
 }
 
-#[allow(dead_code)]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct DwmMargins {
@@ -73,7 +51,6 @@ pub(crate) struct DwmMargins {
     pub cy_bottom_height: i32,
 }
 
-#[allow(dead_code)]
 impl DwmMargins {
     pub(crate) const SHEET_OF_GLASS: Self = Self {
         cx_left_width: -1,
@@ -89,11 +66,9 @@ impl DwmMargins {
     };
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct WindowsBuild(pub u32);
 
-#[allow(dead_code)]
 impl WindowsBuild {
     pub(crate) const fn supports_dark_mode_legacy(self) -> bool {
         self.0 >= WIN10_DARK_MODE_PRE_20H1_BUILD
@@ -112,7 +87,6 @@ impl WindowsBuild {
     }
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct AppsUseLightTheme(pub u32);
 
@@ -126,14 +100,12 @@ impl From<AppsUseLightTheme> for SystemAppearance {
     }
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct DwmAttributeCall {
     pub attribute: u32,
     pub value: u32,
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct WindowsBackdropInput {
     pub config: WindowBackdropConfig,
@@ -141,7 +113,6 @@ pub(crate) struct WindowsBackdropInput {
     pub system_appearance: SystemAppearance,
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct DwmBackdropPlan {
     pub dark_mode: Option<DwmAttributeCall>,
@@ -149,6 +120,7 @@ pub(crate) struct DwmBackdropPlan {
     pub caption_color: Option<DwmAttributeCall>,
     pub system_backdrop: Option<DwmAttributeCall>,
     pub frame_margins: DwmMargins,
+    #[cfg(test)]
     pub fallback_color: Option<ColorRef>,
     pub outcome: BackdropOutcome,
 }
@@ -250,6 +222,8 @@ impl From<WindowsBackdropInput> for DwmBackdropPlan {
     fn from(input: WindowsBackdropInput) -> Self {
         let solid = ColorRef::from(input.config.fallback_background);
         let (system_backdrop, fallback_color, outcome) = input.backdrop_choice(solid);
+        #[cfg(not(test))]
+        let _ = fallback_color;
         let frame_margins = if input.config.frameless || outcome == BackdropOutcome::Applied {
             DwmMargins::SHEET_OF_GLASS
         } else {
@@ -261,6 +235,7 @@ impl From<WindowsBackdropInput> for DwmBackdropPlan {
             caption_color: input.caption_call(solid, outcome),
             system_backdrop,
             frame_margins,
+            #[cfg(test)]
             fallback_color,
             outcome,
         }

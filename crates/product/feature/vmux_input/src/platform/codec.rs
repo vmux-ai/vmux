@@ -1,21 +1,36 @@
+#[cfg(test)]
 use bevy::input::keyboard::KeyCode;
 use serde::{Deserialize, Serialize};
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 use vmux_api::input::KeyModifiers;
 
+#[cfg(any(not(target_os = "linux"), test))]
 pub(crate) const DEFAULT_DOUBLE_CLICK_MS: u32 = 500;
+#[cfg(any(target_os = "linux", test))]
 pub(crate) const LINUX_DEFAULT_DOUBLE_CLICK_MS: u32 = 400;
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", test))]
 pub(crate) const MIN_DOUBLE_CLICK_MS: u32 = 100;
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", test))]
 pub(crate) const MAX_DOUBLE_CLICK_MS: u32 = 2000;
 
+#[cfg(target_os = "windows")]
 pub(crate) const WIN32_VK_SHIFT: i32 = 0x10;
+#[cfg(target_os = "windows")]
 pub(crate) const WIN32_VK_CONTROL: i32 = 0x11;
+#[cfg(target_os = "windows")]
 pub(crate) const WIN32_VK_MENU: i32 = 0x12;
+#[cfg(target_os = "windows")]
 pub(crate) const WIN32_VK_LWIN: i32 = 0x5B;
+#[cfg(target_os = "windows")]
 pub(crate) const WIN32_VK_RWIN: i32 = 0x5C;
 
+#[cfg(any(target_os = "linux", test))]
 pub(crate) const X11_SHIFT_MASK: u32 = 1 << 0;
+#[cfg(any(target_os = "linux", test))]
 pub(crate) const X11_CONTROL_MASK: u32 = 1 << 2;
+#[cfg(any(target_os = "linux", test))]
 pub(crate) const X11_MOD1_MASK: u32 = 1 << 3;
+#[cfg(any(target_os = "linux", test))]
 pub(crate) const X11_MOD4_MASK: u32 = 1 << 6;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -37,9 +52,11 @@ pub struct InputKeyboardLayout {
     pub backend: InputDisplayBackend,
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", test))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct ClampedDoubleClickMs(pub(crate) u32);
 
+#[cfg(any(target_os = "windows", test))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Win32KeyStateSample {
     pub(crate) ctrl: i16,
@@ -49,6 +66,7 @@ pub(crate) struct Win32KeyStateSample {
     pub(crate) rwin: i16,
 }
 
+#[cfg(any(target_os = "windows", test))]
 impl From<Win32KeyStateSample> for KeyModifiers {
     fn from(sample: Win32KeyStateSample) -> Self {
         Self {
@@ -60,9 +78,11 @@ impl From<Win32KeyStateSample> for KeyModifiers {
     }
 }
 
+#[cfg(any(target_os = "windows", test))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Win32KeyboardLayoutHandle(pub(crate) usize);
 
+#[cfg(any(target_os = "windows", test))]
 impl From<Win32KeyboardLayoutHandle> for InputKeyboardLayout {
     fn from(handle: Win32KeyboardLayoutHandle) -> Self {
         let lang_id = (handle.0 & 0xFFFF) as u16;
@@ -92,9 +112,11 @@ impl From<Win32KeyboardLayoutHandle> for InputKeyboardLayout {
     }
 }
 
+#[cfg(any(target_os = "windows", test))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Win32DoubleClickTime(pub(crate) u32);
 
+#[cfg(any(target_os = "windows", test))]
 impl From<Win32DoubleClickTime> for ClampedDoubleClickMs {
     fn from(raw: Win32DoubleClickTime) -> Self {
         if raw.0 == 0 {
@@ -104,9 +126,11 @@ impl From<Win32DoubleClickTime> for ClampedDoubleClickMs {
     }
 }
 
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Win32VirtualKeyCode(pub(crate) u16);
 
+#[cfg(test)]
 impl From<Win32VirtualKeyCode> for Option<KeyCode> {
     fn from(code: Win32VirtualKeyCode) -> Self {
         Some(match code.0 {
@@ -189,6 +213,7 @@ impl From<Win32VirtualKeyCode> for Option<KeyCode> {
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct LinuxInputEnv {
     pub(crate) wayland_display: Option<String>,
@@ -203,6 +228,7 @@ pub(crate) struct LinuxInputEnv {
     pub(crate) lang: Option<String>,
 }
 
+#[cfg(any(target_os = "linux", test))]
 impl From<&LinuxInputEnv> for InputKeyboardLayout {
     fn from(env: &LinuxInputEnv) -> Self {
         let session = env
@@ -297,12 +323,14 @@ impl From<&LinuxInputEnv> for InputKeyboardLayout {
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct LinuxModifierMask {
     pub(crate) raw_state: u32,
     pub(crate) xkb_options: Vec<String>,
 }
 
+#[cfg(any(target_os = "linux", test))]
 impl From<&LinuxModifierMask> for KeyModifiers {
     fn from(mask: &LinuxModifierMask) -> Self {
         let mut alt = (mask.raw_state & X11_MOD1_MASK) != 0;
@@ -323,9 +351,11 @@ impl From<&LinuxModifierMask> for KeyModifiers {
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct LinuxDoubleClickEnv(pub(crate) Option<String>);
 
+#[cfg(any(target_os = "linux", test))]
 impl From<&LinuxDoubleClickEnv> for ClampedDoubleClickMs {
     fn from(env: &LinuxDoubleClickEnv) -> Self {
         let Some(raw) = env.0.as_deref().map(str::trim) else {
@@ -341,9 +371,11 @@ impl From<&LinuxDoubleClickEnv> for ClampedDoubleClickMs {
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct MacosDoubleClickSeconds(pub(crate) f64);
 
+#[cfg(any(target_os = "macos", test))]
 impl From<MacosDoubleClickSeconds> for ClampedDoubleClickMs {
     fn from(seconds: MacosDoubleClickSeconds) -> Self {
         if !seconds.0.is_finite() || seconds.0 <= 0.0 {

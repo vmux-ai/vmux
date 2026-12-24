@@ -73,10 +73,8 @@ impl<'de> Deserialize<'de> for OptionalRawRon {
 #[derive(Component, Clone, Debug, Default, Deserialize)]
 pub(crate) struct SettingsManifest {
     #[serde(default)]
-    #[cfg_attr(not(feature = "host"), allow(dead_code))]
     pub sections: Vec<SectionSpec>,
     #[serde(default)]
-    #[cfg_attr(not(feature = "host"), allow(dead_code))]
     pub fields: Vec<FieldSpec>,
     #[serde(default)]
     pub(super) defaults: OptionalRawRon,
