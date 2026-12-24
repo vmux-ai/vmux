@@ -30,6 +30,15 @@ mod parity;
 mod primitives;
 mod storybook;
 
+const CODE_QUICKSTART_CARGO: &str = "[dependencies]\ndioxus = \"0.7\"\nvmux_ui = \"0.0.35\"";
+
+const CODE_QUICKSTART_VMUX: &str = "[[assets.tailwind]]\ndir = \".\"\ninput = \"assets/tailwind.css\"\noutput = \"assets/tailwind.out.css\"";
+
+const CODE_QUICKSTART_CSS: &str =
+    "@import \"vmux_ui/assets/theme.css\";\n@import \"tailwindcss\";\n@source \"./src/**/*.rs\";";
+
+const CODE_STORY_RON: &str = "#![enable(implicit_some)]\n(\n    id: \"button\",\n    title: \"Button\",\n    category: \"gallery-category-primitives\",\n    components: [\"Button\", \"IconButton\"],\n    controls: [\"disabled\", \"text\", \"button_variant\", \"button_size\"],\n    defaults: (),\n    presets: [\n        (name: \"Default\", args: ()),\n        (name: \"Disabled\", args: (disabled: true)),\n    ],\n)";
+
 const CODE_THEME_RUST: &str = r#"use dioxus::prelude::*;
 use vmux_ui::hooks::use_theme;
 
@@ -288,19 +297,19 @@ fn GettingStartedSections() -> Element {
                 CodeBlock {
                     lang: "toml".to_string(),
                     label: "Cargo.toml".to_string(),
-                    code: "[dependencies]\ndioxus = \"0.7\"\nvmux_ui = \"0.0.35\"".to_string(),
+                    code: CODE_QUICKSTART_CARGO.to_string(),
                     toast: t("toast-code-copied").to_string(),
                 }
                 CodeBlock {
                     lang: "toml".to_string(),
                     label: "vmux.toml".to_string(),
-                    code: "[[assets.tailwind]]\ndir = \".\"\ninput = \"assets/tailwind.css\"\noutput = \"assets/tailwind.out.css\"".to_string(),
+                    code: CODE_QUICKSTART_VMUX.to_string(),
                     toast: t("toast-code-copied").to_string(),
                 }
                 CodeBlock {
                     lang: "css".to_string(),
                     label: "assets/tailwind.css".to_string(),
-                    code: "@import \"vmux_ui/assets/theme.css\";\n@import \"tailwindcss\";\n@source \"./src/**/*.rs\";".to_string(),
+                    code: CODE_QUICKSTART_CSS.to_string(),
                     toast: t("toast-code-copied").to_string(),
                 }
             }
@@ -431,7 +440,7 @@ fn GettingStartedSections() -> Element {
                 CodeBlock {
                     lang: "ron".to_string(),
                     label: "crates/sdk/vmux_ui/src/components/button.stories.ron".to_string(),
-                    code: "#![enable(implicit_some)]\n(\n    id: \"button\",\n    title: \"Button\",\n    category: \"gallery-category-primitives\",\n    components: [\"Button\", \"IconButton\"],\n    controls: [\"disabled\", \"text\", \"button_variant\", \"button_size\"],\n    defaults: (),\n    presets: [\n        (name: \"Default\", args: ()),\n        (name: \"Disabled\", args: (disabled: true)),\n    ],\n)".to_string(),
+                    code: CODE_STORY_RON.to_string(),
                     toast: t("toast-code-copied").to_string(),
                 }
             }

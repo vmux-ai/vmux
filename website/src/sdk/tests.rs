@@ -261,3 +261,62 @@ fn every_sdk_rust_example_matches_compiled_sdk_docs_source() {
         );
     }
 }
+
+#[test]
+fn sdk_js_ts_curated_example_renders_real_tsx_with_prehighlighted_tokens() {
+    let js_example = sections::CURATED_EXAMPLES
+        .iter()
+        .find(|example| example.target == "JS/TS")
+        .expect("missing JS/TS curated example");
+    assert_eq!(js_example.lang, "tsx");
+    assert_eq!(
+        js_example.source_path,
+        "packages/vmux-js/examples/react-vite/src/App.tsx"
+    );
+    assert!(js_example.code.contains("useUiState"));
+    assert!(js_example.code.contains("useSendUiEvent"));
+    assert!(!js_example.code.contains("fn main"));
+
+    let prehighlighted =
+        crate::markdown::lookup_prehighlighted(js_example.lang, js_example.code.trim_end())
+            .expect("JS/TS App.tsx must be pre-highlighted at build time");
+    assert!(
+        prehighlighted.contains("syn-keyword")
+            || prehighlighted.contains("syn-storage")
+            || prehighlighted.contains("syn-string"),
+        "App.tsx must contain syntax-colored spans: {prehighlighted}"
+    );
+
+    let html = render_with_locale(Locale::EnUs, || rsx! { super::ExamplesGrid {} });
+    assert!(html.contains("packages/vmux-js/examples/react-vite/src/App.tsx"));
+    assert!(html.contains("useUiState"));
+    assert!(!html.contains("examples/apps/desktop/js_todo.rs"));
+}
+
+#[test]
+fn every_sdk_static_code_block_is_prehighlighted_at_build_time() {
+    assert!(
+        crate::markdown::lookup_prehighlighted("rust", sections::SHARED_EXAMPLE_CORE.trim_end())
+            .is_some(),
+        "SHARED_EXAMPLE_CORE must be pre-highlighted"
+    );
+    for example in sections::CURATED_EXAMPLES {
+        assert!(
+            crate::markdown::lookup_prehighlighted(example.lang, example.code.trim_end()).is_some(),
+            "curated example {} ({}) must be pre-highlighted",
+            example.name,
+            example.lang
+        );
+    }
+    for section in SDK_DOCS.iter() {
+        for block in &section.doc.blocks {
+            if let MdxBlock::CodeFence { lang, code, .. } = block {
+                assert!(
+                    crate::markdown::lookup_prehighlighted(lang, code).is_some(),
+                    "sdk/{} code fence ({lang}) must be pre-highlighted",
+                    section.slug
+                );
+            }
+        }
+    }
+}

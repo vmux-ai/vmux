@@ -2,10 +2,17 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+mod build_highlight;
+
 fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
 
+    generate_catalog(&manifest_dir, &out_dir);
+    build_highlight::generate_highlights(&manifest_dir, &out_dir);
+}
+
+fn generate_catalog(manifest_dir: &Path, out_dir: &Path) {
     let features_dir = manifest_dir.join("content/features");
     let use_cases_dir = manifest_dir.join("content/use-cases");
     let crates_dir = manifest_dir.join("../crates");
