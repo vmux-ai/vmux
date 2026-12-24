@@ -1,5 +1,4 @@
 use std::collections::{HashMap, HashSet};
-use std::net::TcpListener;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -300,12 +299,12 @@ impl ExtensionBridgeServer {
             .into_iter()
             .map(|registration| (registration.extension_id, registration.authorization))
             .collect::<HashMap<_, _>>();
-        let (listener, endpoint) = TcpListener::bind_loopback()?;
+        let (listener, endpoint) = BridgeListener::bind_loopback()?;
         let accept_poller = Arc::new(Poller::new().map_err(|error| error.to_string())?);
         unsafe {
             accept_poller
                 .add(
-                    &listener,
+                    &listener.0,
                     Event::readable(ExtensionBridgeServer::SOCKET_EVENT_KEY),
                 )
                 .map_err(|error| error.to_string())?;

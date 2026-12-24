@@ -227,7 +227,7 @@ fn automatic_wake_wiring_drives_channels_deadlines_io_tasks_and_jobs() {
         ShutdownPlugin,
         AsyncChannelPlugin::message::<Ping>(),
         DeadlinePlugin::<TickTag>::default(),
-        IoTaskPlugin::<(LoadedValue,)>::default(),
+        IoTaskPlugin::<LoadedValue>::default(),
         vmux_job::JobsPlugin,
         BlockingTaskPlugin::<ComputedValue>::default(),
     ))

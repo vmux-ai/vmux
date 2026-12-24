@@ -7,7 +7,6 @@ use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use super::VaultStorage;
-use super::keys::KeyStore;
 use super::repository::VaultRepositoryPath;
 use super::snapshot::{Hex, HexBytes, KEY_LEN, LocalEntry, RemoteManifest, VaultCrypto};
 
@@ -106,7 +105,10 @@ impl VaultRecovery {
         recovery_key: GeneratedRecoveryKey,
         keys: &crate::host::key::KeyPort,
     ) -> Result<RecoveryKeyCreation, String> {
-        self.create_with(keys, recovery_key.as_bytes())
+        self.create_with(
+            |vault_id| super::keys::port::KeyPortIo(keys).load(vault_id),
+            recovery_key.as_bytes(),
+        )
     }
 
     pub(crate) fn decrypt_for_unlock(
@@ -137,9 +139,9 @@ impl VaultRecovery {
         }
     }
 
-    pub(super) fn create_with<K: KeyStore>(
+    pub(super) fn create_with(
         &self,
-        keys: &K,
+        load_key: impl Fn(&str) -> Result<Zeroizing<Vec<u8>>, String>,
         recovery_key: &[u8],
     ) -> Result<RecoveryKeyCreation, String> {
         let vault = VaultRepositoryPath::at(&self.repository);
@@ -149,7 +151,7 @@ impl VaultRecovery {
         }
         let mut manifest = vault.manifest()?;
         let previous_manifest = manifest.clone();
-        let key = RepositoryKey::new(&self.repository, keys).load(&manifest.vault_id)?;
+        let key = RepositoryKey::new(&self.repository, load_key).load(&manifest.vault_id)?;
         let envelope = RecoveryEnvelope::seal(&manifest.vault_id, recovery_key, &key)?;
         let directory = self.repository.join(RECOVERY_DIR);
         envelope.write(&directory)?;
@@ -262,18 +264,21 @@ impl RecoveryEnvelope {
     }
 }
 
-pub(super) struct RepositoryKey<'a, K> {
+pub(super) struct RepositoryKey<'a, F> {
     repository: &'a Path,
-    keys: &'a K,
+    load_key: F,
 }
 
-impl<'a, K: KeyStore> RepositoryKey<'a, K> {
-    pub(super) fn new(repository: &'a Path, keys: &'a K) -> Self {
-        Self { repository, keys }
+impl<'a, F: Fn(&str) -> Result<Zeroizing<Vec<u8>>, String>> RepositoryKey<'a, F> {
+    pub(super) fn new(repository: &'a Path, load_key: F) -> Self {
+        Self {
+            repository,
+            load_key,
+        }
     }
 
     pub(super) fn load(&self, vault_id: &str) -> Result<Zeroizing<Vec<u8>>, String> {
-        self.keys.load(vault_id).map_err(|error| {
+        (self.load_key)(vault_id).map_err(|error| {
             let has_recovery = RecoveryEnvelope::read(self.repository)
                 .is_ok_and(|envelope| envelope.is_some());
             if !has_recovery {

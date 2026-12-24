@@ -11,7 +11,7 @@ use super::{
 };
 use crate::remote::{Live, Response, Waiting};
 use crate::service::runtime::AcpService;
-use crate::service::task::{Accepted, Joined, JoinedOutput, Loan, Output};
+use crate::service::task::{Accepted, Joined, JoinedResult, Loan, Output};
 
 pub(super) struct SessionPlugin;
 
@@ -144,7 +144,7 @@ fn collect_sessions(
     mut commands: Commands,
 ) {
     for (entity, mut output, joined, accepted, target) in &mut tasks {
-        let result = output.take_joined(joined);
+        let result = JoinedResult::from((&mut *output, joined)).0;
         if let Some(target) = live.accepts(entity, accepted, target) {
             let response = match result {
                 Ok(sessions) => SharedResponse::Sessions(sessions),
@@ -180,7 +180,7 @@ fn collect_lookup(
     mut commands: Commands,
 ) {
     for (entity, mut output, joined, accepted, target) in &mut tasks {
-        let found = matches!(output.take_joined(joined), Ok(Some(_)));
+        let found = matches!(JoinedResult::from((&mut *output, joined)).0, Ok(Some(_)));
         if let Some(target) = live.accepts(entity, accepted, target) {
             commands.entity(target).remove::<Waiting>();
             if !found {
@@ -223,7 +223,7 @@ fn collect_input(
     mut commands: Commands,
 ) {
     for (entity, mut output, joined, accepted, target) in &mut tasks {
-        let response = match output.take_joined(joined) {
+        let response = match JoinedResult::from((&mut *output, joined)).0 {
             Ok(true) => SharedResponse::Ok,
             Ok(false) => SharedResponse::Failed(SharedFailure::NotFound),
             Err(_) => SharedResponse::Failed(SharedFailure::Internal),
@@ -298,7 +298,7 @@ fn collect_home(
     mut commands: Commands,
 ) {
     for (entity, mut output, joined, accepted, target) in &mut tasks {
-        let result = output.take_joined(joined);
+        let result = JoinedResult::from((&mut *output, joined)).0;
         if let Some(target) = live.accepts(entity, accepted, target) {
             commands.entity(target).remove::<Waiting>();
             if let Ok(Ok(home)) = result {

@@ -4,7 +4,6 @@ use super::VaultStorage;
 #[cfg(feature = "host")]
 use super::connect::GitHubAccountQuery;
 use super::connect::VaultRepository;
-use super::keys::KeyStore;
 use super::recovery::RecoveryEnvelope;
 use super::repository::VaultRepositoryPath;
 use super::sync::VaultLocalState;
@@ -33,17 +32,11 @@ pub struct VaultStatus {
     pub error: String,
 }
 
-struct LockedKeyStore;
-
-impl KeyStore for LockedKeyStore {
-    fn load(&self, _vault_id: &str) -> Result<zeroize::Zeroizing<Vec<u8>>, String> {
-        Err(super::keys::LOCKED.into())
-    }
-}
-
 impl VaultStatus {
     pub fn inspect(storage: &VaultStorage) -> Self {
-        Self::at(storage.root(), storage.repository(), &LockedKeyStore)
+        Self::at(storage.root(), storage.repository(), |_| {
+            Err(super::keys::LOCKED.into())
+        })
     }
 
     #[cfg(feature = "host")]
@@ -51,7 +44,9 @@ impl VaultStatus {
         storage: &VaultStorage,
         keys: &super::keys::port::KeyObservation<'_>,
     ) -> Self {
-        Self::at(storage.root(), storage.repository(), keys)
+        Self::at(storage.root(), storage.repository(), |vault_id| {
+            super::keys::port::KeyPortIo(keys.0).observe(vault_id)
+        })
     }
 
     #[cfg(feature = "host")]
@@ -73,7 +68,11 @@ impl VaultStatus {
         status
     }
 
-    pub(super) fn at<K: KeyStore>(root: &Path, repository: &Path, keys: &K) -> Self {
+    pub(super) fn at(
+        root: &Path,
+        repository: &Path,
+        load_key: impl Fn(&str) -> Result<zeroize::Zeroizing<Vec<u8>>, String>,
+    ) -> Self {
         let vault = VaultRepositoryPath::at(repository);
         let git = vault.git();
         let initialized = repository.join(".git").is_dir();
@@ -83,7 +82,7 @@ impl VaultStatus {
             .ok()
             .flatten();
         let unlocked = manifest.as_ref().is_some_and(|manifest| {
-            vault.state_path().is_file() && keys.load(&manifest.vault_id).is_ok()
+            vault.state_path().is_file() && load_key(&manifest.vault_id).is_ok()
         });
         let mut status = Self {
             root: root.to_path_buf(),
@@ -134,7 +133,9 @@ impl VaultStatus {
         let provider = if !connected {
             None
         } else {
-            remote.as_deref().map(Self::provider)
+            remote
+                .as_deref()
+                .map(|raw| VaultProvider::from(RemoteUrl(raw)))
         };
         VaultStatusSnapshot {
             root: self.root.to_string_lossy().into_owned(),
@@ -175,39 +176,38 @@ impl VaultStatus {
     pub(crate) fn sanitized_remote(&self) -> Option<String> {
         Self::sanitize_remote_url(&self.remote)
     }
+}
 
-    fn provider(remote: &str) -> VaultProvider {
+struct RemoteUrl<'a>(&'a str);
+
+impl From<RemoteUrl<'_>> for VaultProvider {
+    fn from(remote: RemoteUrl<'_>) -> Self {
+        let remote = remote.0;
         if Path::new(remote).is_absolute() {
-            return VaultProvider::CloudFolder;
+            return Self::CloudFolder;
         }
-        if Self::is_github_remote(remote) {
-            return VaultProvider::Github;
-        }
-        VaultProvider::Git
-    }
-
-    fn is_github_remote(remote: &str) -> bool {
-        if let Ok(remote) = url::Url::parse(remote) {
-            return remote
+        if let Ok(parsed) = url::Url::parse(remote) {
+            if parsed
                 .host_str()
-                .is_some_and(|host| host.eq_ignore_ascii_case("github.com"));
+                .is_some_and(|host| host.eq_ignore_ascii_case("github.com"))
+            {
+                return Self::Github;
+            }
+            return Self::Git;
         }
-        if remote.contains("://") {
-            return false;
-        }
-        let Some((authority, path)) = remote.split_once(':') else {
-            return false;
-        };
-        if authority.is_empty()
-            || path.is_empty()
-            || authority.contains('/')
-            || authority.contains('\\')
+        if !remote.contains("://")
+            && let Some((authority, path)) = remote.split_once(':')
+            && !authority.is_empty()
+            && !path.is_empty()
+            && !authority.contains('/')
+            && !authority.contains('\\')
+            && authority
+                .rsplit_once('@')
+                .map_or(authority, |(_, host)| host)
+                .eq_ignore_ascii_case("github.com")
         {
-            return false;
+            return Self::Github;
         }
-        let host = authority
-            .rsplit_once('@')
-            .map_or(authority, |(_, host)| host);
-        host.eq_ignore_ascii_case("github.com")
+        Self::Git
     }
 }

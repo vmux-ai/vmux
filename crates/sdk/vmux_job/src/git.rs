@@ -25,16 +25,14 @@ pub const GIT_ISOLATED_ENV_VARS: &[&str] = &[
     "SSH_ASKPASS",
 ];
 
-pub trait GitEnv {
-    fn scrub(&mut self);
-}
+pub struct GitEnv(pub Command);
 
-impl GitEnv for Command {
-    fn scrub(&mut self) {
+impl GitEnv {
+    pub fn scrub(command: &mut Command) {
         for variable in GIT_ISOLATED_ENV_VARS {
-            self.env_remove(variable);
+            command.env_remove(variable);
         }
-        self.env("GIT_TERMINAL_PROMPT", "0");
+        command.env("GIT_TERMINAL_PROMPT", "0");
     }
 }
 

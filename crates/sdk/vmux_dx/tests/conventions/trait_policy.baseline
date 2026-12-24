@@ -2,18 +2,10 @@ crates/product/app/vmux_cli/src/platform.rs::CliPlatform
 crates/product/app/vmux_desktop/src/platform.rs::DesktopEntry
 crates/product/app/vmux_desktop/src/platform.rs::DesktopPlatform
 crates/product/feature/vmux_account/src/platform.rs::AccountPlatform
-crates/product/feature/vmux_acp/src/host/external/conversation/process.rs::Decoder
-crates/product/feature/vmux_acp/src/host/external/text.rs::Reader
 crates/product/feature/vmux_acp/src/platform.rs::AcpPlatform
-crates/product/feature/vmux_acp/src/service/task.rs::JoinedOutput
 crates/product/feature/vmux_command/src/core/definition.rs::CommandBinding
 crates/product/feature/vmux_container/src/platform.rs::ContainerPlatform
-crates/product/feature/vmux_editor/src/host/editing/input/syntax.rs::SyntaxInput
-crates/product/feature/vmux_editor/src/host/keymap.rs::Keymap
 crates/product/feature/vmux_editor/src/platform.rs::EditorPlatform
-crates/product/feature/vmux_extension/src/filesystem/fs.rs::ExtensionPath
-crates/product/feature/vmux_extension/src/host/bridge/socket.rs::BridgeListener
-crates/product/feature/vmux_extension/src/host/bridge/socket.rs::BridgeStream
 crates/product/feature/vmux_extension/src/host/method.rs::ExtensionMethodAppExt
 crates/product/feature/vmux_extension/src/platform.rs::ConformancePlatform
 crates/product/feature/vmux_extension/src/platform.rs::ExtensionPlatform
@@ -23,7 +15,6 @@ crates/product/feature/vmux_knowledge/src/platform.rs::KnowledgePlatform
 crates/product/feature/vmux_layout/src/platform.rs::LayoutPlatform
 crates/product/feature/vmux_service/src/platform.rs::ServicePlatform
 crates/product/feature/vmux_session/src/platform.rs::SessionPlatform
-crates/product/feature/vmux_session/src/preferences/file.rs::PreferenceStorageIo
 crates/product/feature/vmux_simulator/src/platform.rs::SimulatorPlatform
 crates/product/feature/vmux_simulator/src/platform/hid.rs::HidBrokerPlatform
 crates/product/feature/vmux_space/src/platform.rs::SpacePlatform
@@ -31,7 +22,6 @@ crates/product/feature/vmux_tasks/src/platform.rs::TasksPlatform
 crates/product/feature/vmux_terminal/src/platform.rs::TerminalPlatform
 crates/product/feature/vmux_vault/src/platform.rs::VaultKeyPlatform
 crates/product/feature/vmux_vault/src/platform.rs::VaultPlatform
-crates/product/feature/vmux_vault/src/storage/keys.rs::KeyStore
 crates/product/feature/vmux_workflow/src/platform.rs::WorkflowPlatform
 crates/product/vmux_browser/src/platform.rs::BrowserPlatform
 crates/product/vmux_tui/src/platform.rs::TuiHostOs
@@ -60,8 +50,6 @@ crates/sdk/vmux_feature/src/cli.rs::CliCommandAppExt
 crates/sdk/vmux_feature/src/cli.rs::CliCommandInput
 crates/sdk/vmux_feature/src/manifest.rs::FeatureManifestSource
 crates/sdk/vmux_git/src/platform.rs::GitPlatform
-crates/sdk/vmux_job/src/git.rs::GitEnv
-crates/sdk/vmux_job/src/handle.rs::Reaper
 crates/sdk/vmux_mcp/src/platform.rs::McpPlatform
 crates/sdk/vmux_menu/src/action.rs::MenuAction
 crates/sdk/vmux_notify/src/platform.rs::NotifyPlatform
@@ -77,7 +65,6 @@ crates/sdk/vmux_process/src/platform.rs::ProcessPlatform
 crates/sdk/vmux_profile/src/platform.rs::McpCredentialPlatform
 crates/sdk/vmux_profile/src/platform.rs::ProfilePlatform
 crates/sdk/vmux_store/src/track.rs::StoreAppExt
-crates/sdk/vmux_task/src/io.rs::IoTaskList
 crates/sdk/vmux_test/src/lib.rs::TestAppExt
 crates/sdk/vmux_tool/src/platform.rs::ToolPlatform
 crates/sdk/vmux_tool/src/query.rs::ToolQueryAppExt

@@ -273,7 +273,7 @@ impl PagingFixture {
                 None,
                 None,
                 conversation::FileConversation::TAIL_BYTES,
-                conversation::ChatDecoder,
+                |line| Vec::from(conversation::ChatLine(line)),
             )
             .unwrap()
             .history;

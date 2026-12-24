@@ -10,7 +10,7 @@ use vmux_ecs::{EntityTarget, OperationTarget, Uuid};
 
 use super::remote::{Live, RemoteSet, Response, Waiting};
 use super::service::runtime::AcpService;
-use super::service::task::{Accepted, Joined, JoinedOutput, Loan, Output};
+use super::service::task::{Accepted, Joined, JoinedResult, Loan, Output};
 
 pub(super) struct RemoteBrokerPlugin;
 
@@ -215,7 +215,7 @@ fn collect_claims(
     mut commands: Commands,
 ) {
     for (entity, mut output, joined, accepted, target, lease, store, loan) in &mut native {
-        let claimed = match output.take_joined(joined) {
+        let claimed = match JoinedResult::from((&mut *output, joined)).0 {
             Ok(claimed) => claimed,
             Err(_) => {
                 if let Some(target) = live.matching(entity, accepted, target) {
@@ -286,7 +286,7 @@ fn collect_broker(
     mut commands: Commands,
 ) {
     for (entity, mut output, joined, accepted, target, lease, store, loan) in &mut native {
-        let response = match output.take_joined(joined) {
+        let response = match JoinedResult::from((&mut *output, joined)).0 {
             Ok(Ok(AgentCommandResult::Text(json))) => SharedResponse::BrokerJson(json),
             Ok(Ok(AgentCommandResult::Ok)) => SharedResponse::Ok,
             Ok(Ok(AgentCommandResult::Error(message))) => {
@@ -396,7 +396,7 @@ fn collect_release(
     mut commands: Commands,
 ) {
     for (entity, mut output, joined, accepted, target) in &mut native {
-        let result = output.take_joined(joined);
+        let result = JoinedResult::from((&mut *output, joined)).0;
         if let Some(target) = live.matching(entity, accepted, target) {
             let mut target = commands.entity(target);
             target.remove::<Waiting>();

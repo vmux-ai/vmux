@@ -25,15 +25,13 @@ pub struct StoragePlugin;
 impl Plugin for StoragePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            IoTaskPlugin::<(
-                StoreLease,
-                io::Migrated,
-                io::ManifestBytes,
-                io::Brewfile,
-                io::ManifestWritten,
-                io::BrewfileWritten,
-                file::FileBytes,
-            )>::default(),
+            IoTaskPlugin::<StoreLease>::default(),
+            IoTaskPlugin::<io::Migrated>::default(),
+            IoTaskPlugin::<io::ManifestBytes>::default(),
+            IoTaskPlugin::<io::Brewfile>::default(),
+            IoTaskPlugin::<io::ManifestWritten>::default(),
+            IoTaskPlugin::<io::BrewfileWritten>::default(),
+            IoTaskPlugin::<file::FileBytes>::default(),
             file::FileReadPlugin,
             migration::MigrationPlugin,
             read::ReadPlugin,

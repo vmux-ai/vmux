@@ -32,7 +32,9 @@ impl Plugin for UpdatePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             DeadlinePlugin::<UpdatePollDeadline>::default(),
-            IoTaskPlugin::<(ManifestOutcome, DownloadOutcome, InstallOutcome)>::default(),
+            IoTaskPlugin::<ManifestOutcome>::default(),
+            IoTaskPlugin::<DownloadOutcome>::default(),
+            IoTaskPlugin::<InstallOutcome>::default(),
         ))
         .insert_resource(self.config.clone())
         .init_resource::<UpdatePolicy>()

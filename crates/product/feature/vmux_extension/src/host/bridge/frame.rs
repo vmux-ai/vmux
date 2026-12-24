@@ -36,8 +36,7 @@ impl InboundReader<'_> {
         &self,
         socket: &mut WebSocket<TcpStream>,
     ) -> Result<ReadDrain, String> {
-        socket
-            .get_ref()
+        BridgeStream(socket.get_ref())
             .set_bridge_read_timeout(Some(ExtensionBridgeServer::READ_DRAIN_TIMEOUT))?;
         let mut frames = 0usize;
         let result = loop {
@@ -97,8 +96,7 @@ impl InboundReader<'_> {
             }
             frames += 1;
         };
-        socket
-            .get_ref()
+        BridgeStream(socket.get_ref())
             .set_bridge_read_timeout(Some(ExtensionBridgeServer::IO_TIMEOUT))?;
         result
     }

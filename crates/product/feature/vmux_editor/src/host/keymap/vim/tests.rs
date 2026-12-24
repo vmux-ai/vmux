@@ -98,8 +98,16 @@ impl Fixture {
                 parser: &mut parser,
                 mode,
             };
-            let commands = input.handle(key);
-            (commands, input.mode())
+            let commands = if input.parser.replaying {
+                input.dispatch(key)
+            } else if !input.parser.mappings.is_empty()
+                && let Some(cmds) = input.route_through_mappings(key)
+            {
+                cmds
+            } else {
+                input.record_and_dispatch(key)
+            };
+            (commands, input.mode)
         };
         self.world
             .get_mut::<crate::edit::document::Mode>(self.entity)
@@ -109,24 +117,25 @@ impl Fixture {
     }
 
     pub(crate) fn record_text(&mut self, text: &str) {
-        let mode = self.mode();
         let mut parser = self.world.get_mut::<VimKeymap>(self.entity).unwrap();
-        super::VimInput {
-            parser: &mut parser,
-            mode,
+        if parser.replaying {
+            return;
         }
-        .record_text(text);
+        if let Some((_, body)) = parser.macro_record.as_mut() {
+            body.push(Recorded::text(text.to_string()));
+        }
+        if parser.block_insert.is_some() {
+            parser.block_text.push_str(text);
+        }
+        parser.pending_change.push(Recorded::text(text.to_string()));
+        parser.in_change = true;
     }
 
     pub(crate) fn pointer_selection_mode(&mut self, extend: bool) -> Option<EditCommand> {
-        let mode = self.mode();
-        let command = {
-            let mut parser = self.world.get_mut::<VimKeymap>(self.entity).unwrap();
-            super::VimInput {
-                parser: &mut parser,
-                mode,
-            }
-            .pointer_selection_mode(extend)
+        let command = match (extend, self.mode()) {
+            (true, EditMode::Normal) => Some(EditCommand::SetMode(EditMode::Visual)),
+            (false, mode) if mode.is_visual() => Some(EditCommand::SetMode(EditMode::Normal)),
+            _ => None,
         };
         if let Some(EditCommand::SetMode(next)) = command.as_ref() {
             self.world

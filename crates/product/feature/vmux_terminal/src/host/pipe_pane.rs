@@ -21,7 +21,7 @@ pub(super) struct PipePanePlugin;
 
 impl Plugin for PipePanePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((PipelinePlugin, IoTaskPlugin::<(PipePaneDone,)>::default()))
+        app.add_plugins((PipelinePlugin, IoTaskPlugin::<PipePaneDone>::default()))
             .add_message::<PipePaneRequest>()
             .add_message::<OsNotify>()
             .add_systems(Update, toggle.in_set(DomainSet::Domain))

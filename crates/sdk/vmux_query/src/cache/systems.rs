@@ -45,7 +45,7 @@ where
             PhantomData,
         ))
         .add_plugins((
-            IoTaskPlugin::<(V,), E>::default(),
+            IoTaskPlugin::<V, E>::default(),
             QueryCacheSubscriptionPlugin::<K, V, E>::default(),
             QueryCacheCollectPlugin::<K, V, E>::default(),
         ))

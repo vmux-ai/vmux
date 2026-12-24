@@ -1,5 +1,4 @@
 use super::connect::*;
-use super::keys::KeyStore;
 use super::recovery::*;
 use super::repository::*;
 use super::snapshot::*;
@@ -131,7 +130,11 @@ impl FixedKeyStore {
     }
 
     fn status(&self, root: &Path, repository: &Path) -> VaultStatus {
-        VaultStatus::at(root, repository, self)
+        VaultStatus::at(root, repository, |vault_id| self.load(vault_id))
+    }
+
+    fn load(&self, _vault_id: &str) -> Result<Zeroizing<Vec<u8>>, String> {
+        Ok(Zeroizing::new(self.key.clone()))
     }
 
     fn repository(root: &Path) -> PathBuf {
@@ -154,12 +157,6 @@ impl FixedKeyStore {
     }
 }
 
-impl KeyStore for FixedKeyStore {
-    fn load(&self, _vault_id: &str) -> Result<Zeroizing<Vec<u8>>, String> {
-        Ok(Zeroizing::new(self.key.clone()))
-    }
-}
-
 #[derive(Default)]
 struct MemoryKeyStore {
     key: Mutex<Option<Vec<u8>>>,
@@ -167,11 +164,9 @@ struct MemoryKeyStore {
 
 impl MemoryKeyStore {
     fn status(&self, root: &Path, repository: &Path) -> VaultStatus {
-        VaultStatus::at(root, repository, self)
+        VaultStatus::at(root, repository, |vault_id| self.load(vault_id))
     }
-}
 
-impl KeyStore for MemoryKeyStore {
     fn load(&self, _vault_id: &str) -> Result<Zeroizing<Vec<u8>>, String> {
         self.key
             .lock()
@@ -188,7 +183,7 @@ fn missing_vault_key_distinguishes_registered_recovery_methods() {
     let keys = MemoryKeyStore::default();
 
     assert_eq!(
-        RepositoryKey::new(repository.path(), &keys)
+        RepositoryKey::new(repository.path(), |vault_id| keys.load(vault_id))
             .load("vault")
             .unwrap_err(),
         "This Vault is locked on this device. No recovery method is registered. Open it on a device that can already unlock it, then add a Recovery Key."
@@ -207,7 +202,7 @@ fn missing_vault_key_distinguishes_registered_recovery_methods() {
     .unwrap();
 
     assert_eq!(
-        RepositoryKey::new(repository.path(), &keys)
+        RepositoryKey::new(repository.path(), |vault_id| keys.load(vault_id))
             .load("vault")
             .unwrap_err(),
         "key unavailable",
@@ -430,7 +425,7 @@ fn recovery_key_creation_survives_remote_upload_failure() {
     let recovery_key_bytes = [46; KEY_LEN];
     let recovery_key = GeneratedRecoveryKey::format(&recovery_key_bytes);
     let recovery = VaultRecovery::at(root.path(), &repository)
-        .create_with(&keys, &recovery_key_bytes)
+        .create_with(|vault_id| keys.load(vault_id), &recovery_key_bytes)
         .unwrap();
 
     assert!(recovery.pending_upload);

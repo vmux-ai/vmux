@@ -2,7 +2,7 @@ use super::*;
 use crate::keymap::mapping::MatchResult;
 
 impl VimInput<'_> {
-    pub(super) fn route_through_mappings(&mut self, k: &KeyInput) -> Option<Vec<EditCommand>> {
+    pub(crate) fn route_through_mappings(&mut self, k: &KeyInput) -> Option<Vec<EditCommand>> {
         let mut pending = std::mem::take(&mut self.parser.map_pending);
         pending.push(k.clone());
         match self.parser.mappings.match_keys(self.mode, &pending) {

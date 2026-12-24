@@ -2,7 +2,7 @@ use super::*;
 use crate::platform::{EditorPlatform, Host};
 
 impl VimInput<'_> {
-    pub(super) fn dispatch(&mut self, k: &KeyInput) -> Vec<EditCommand> {
+    pub(crate) fn dispatch(&mut self, k: &KeyInput) -> Vec<EditCommand> {
         let armed = self.parser.insert_after_next;
         let mut cmds = self.dispatch_inner(k);
         if armed && self.mode == EditMode::Normal && self.is_idle() && !cmds.is_empty() {

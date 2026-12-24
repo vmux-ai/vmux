@@ -20,33 +20,36 @@ pub struct WindowStatePlugin;
 
 impl Plugin for WindowStatePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(IoTaskPlugin::<(SaveStateOutcome, LoadStateOutcome)>::default())
-            .init_resource::<WindowStateStore>()
-            .add_message::<RecordWindowGeometryRequest>()
-            .add_message::<SaveWindowStatesRequest>()
-            .add_message::<LoadWindowStatesRequest>()
-            .add_message::<WindowStatesLoaded>()
-            .add_message::<WindowStatesSaved>()
-            .add_message::<WindowStateIoFailed>()
-            .configure_sets(
-                Update,
-                (
-                    WindowStateSet::Finish,
-                    WindowStateSet::Record,
-                    WindowStateSet::Dispatch,
-                )
-                    .chain()
-                    .after(IoTaskSet::all()),
+        app.add_plugins((
+            IoTaskPlugin::<SaveStateOutcome>::default(),
+            IoTaskPlugin::<LoadStateOutcome>::default(),
+        ))
+        .init_resource::<WindowStateStore>()
+        .add_message::<RecordWindowGeometryRequest>()
+        .add_message::<SaveWindowStatesRequest>()
+        .add_message::<LoadWindowStatesRequest>()
+        .add_message::<WindowStatesLoaded>()
+        .add_message::<WindowStatesSaved>()
+        .add_message::<WindowStateIoFailed>()
+        .configure_sets(
+            Update,
+            (
+                WindowStateSet::Finish,
+                WindowStateSet::Record,
+                WindowStateSet::Dispatch,
             )
-            .add_systems(
-                Update,
-                (finish_load, finish_save).in_set(WindowStateSet::Finish),
-            )
-            .add_systems(Update, record.in_set(WindowStateSet::Record))
-            .add_systems(
-                Update,
-                (dispatch_load, dispatch_save).in_set(WindowStateSet::Dispatch),
-            );
+                .chain()
+                .after(IoTaskSet::all()),
+        )
+        .add_systems(
+            Update,
+            (finish_load, finish_save).in_set(WindowStateSet::Finish),
+        )
+        .add_systems(Update, record.in_set(WindowStateSet::Record))
+        .add_systems(
+            Update,
+            (dispatch_load, dispatch_save).in_set(WindowStateSet::Dispatch),
+        );
     }
 }
 

@@ -4,6 +4,7 @@ use std::process::{Child, ChildStdin};
 
 use bevy_tasks::{IoTaskPool, TaskPool};
 use crossbeam_channel::{Receiver, unbounded};
+#[cfg(test)]
 use vmux_api::session::Message;
 use vmux_path::BoundedFile;
 use vmux_session::history::Received;
@@ -27,10 +28,6 @@ impl ReadResult {
         }
         messages
     }
-}
-
-pub(crate) trait Decoder {
-    fn messages(&mut self, line: &str) -> Vec<Message>;
 }
 
 pub(crate) struct SessionFiles<'a>(pub(crate) &'a Path);

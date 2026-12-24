@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use vmux_session::ProviderSession;
 
-use super::{BoundedLines, PromptText, Reader as ProviderReader};
+use super::{BoundedLines, PromptText};
 use crate::platform::{AcpPlatform, Host};
 
 pub(super) struct Reader {
@@ -20,12 +20,14 @@ impl Reader {
     }
 }
 
-impl ProviderReader for Reader {
-    fn read(&self) -> Result<Vec<ProviderSession>, String> {
+impl TryFrom<&Reader> for Vec<ProviderSession> {
+    type Error = String;
+
+    fn try_from(reader: &Reader) -> Result<Self, Self::Error> {
         let mut options = std::fs::OpenOptions::new();
         options.read(true);
         Host::apply_regular_readonly_flags(&mut options);
-        let file = match options.open(&self.history) {
+        let file = match options.open(&reader.history) {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(error.to_string()),
@@ -154,7 +156,7 @@ mod tests {
             ),
         );
 
-        let sessions = Reader::at(fixture.path()).read().unwrap();
+        let sessions = Vec::<ProviderSession>::try_from(&Reader::at(fixture.path())).unwrap();
 
         assert_eq!(sessions.len(), 1);
         assert_eq!(sessions[0].name, "First prompt");

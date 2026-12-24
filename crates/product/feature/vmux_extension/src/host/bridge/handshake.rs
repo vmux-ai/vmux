@@ -28,7 +28,7 @@ impl BridgeHandshake<'_> {
             .max_message_size(Some(BRIDGE_MAX_MESSAGE_SIZE));
         let state = Arc::new((Mutex::new(false), Condvar::new()));
         let watchdog_state = Arc::clone(&state);
-        let watchdog_stream = stream.clone_stream()?;
+        let watchdog_stream = BridgeStream(&stream).clone_stream()?;
         let handle = std::thread::Builder::new()
             .name("extension-bridge-handshake-timeout".into())
             .spawn(move || {
@@ -37,7 +37,7 @@ impl BridgeHandshake<'_> {
                 while !*completed {
                     let remaining = deadline.saturating_duration_since(Instant::now());
                     if remaining.is_zero() {
-                        watchdog_stream.shutdown_both();
+                        BridgeStream(&watchdog_stream).shutdown_both();
                         return;
                     }
                     let (guard, result) = cvar
@@ -45,7 +45,7 @@ impl BridgeHandshake<'_> {
                         .unwrap_or_else(|poison| poison.into_inner());
                     completed = guard;
                     if result.timed_out() && !*completed {
-                        watchdog_stream.shutdown_both();
+                        BridgeStream(&watchdog_stream).shutdown_both();
                         return;
                     }
                 }

@@ -22,7 +22,9 @@ use vmux_command::{KeyCombo, KeyContext, Keymap};
 use vmux_ecs::event::*;
 use vmux_ecs::{DomainSet, PipelinePlugin, UiEvent, UiIpcEventPlugin};
 
-use crate::edit::{EditCommand, Motion, Selection};
+#[cfg(test)]
+use crate::edit::EditCommand;
+use crate::edit::{Motion, Selection};
 use crate::host::explorer::{OpenEditorsDirty, OutlineDirty};
 use crate::host::file_lifecycle::SelfWrites;
 use crate::host::keymap::{EditorKeymap, KeymapConfig};
@@ -248,30 +250,14 @@ impl EditRequest {
     }
 
     fn accelerated_navigation(mut self, repeat: bool) -> Self {
-        let input = input::KeyInputRequest {
-            entity: self.entity,
-            document: uuid::Uuid::nil(),
-            input: KeyInput {
-                key: String::new(),
-                mods: Mods::default(),
-                repeat,
-            },
-        };
-        self.commands = input::SyntaxInput::accelerated(&input, self.commands);
+        self.commands = input::CommandBatch(self.commands).accelerate(repeat).0;
         self
     }
 
     fn remapped_for_note(mut self, blocks: &[NoteBlock], start_line: u32) -> Self {
-        let input = input::KeyInputRequest {
-            entity: self.entity,
-            document: uuid::Uuid::nil(),
-            input: KeyInput {
-                key: String::new(),
-                mods: Mods::default(),
-                repeat: false,
-            },
-        };
-        self.commands = input::SyntaxInput::remapped(&input, self.commands, blocks, start_line);
+        self.commands = input::CommandBatch(self.commands)
+            .remap_for_note(blocks, start_line)
+            .0;
         self
     }
 }
@@ -507,14 +493,13 @@ fn file_pointer(
     mut q: Query<(
         Edit,
         &EditorKeymap,
-        &mut crate::keymap::vim::VimKeymap,
         &crate::host::editor::FileDocumentRevision,
     )>,
     mut commands: Commands,
 ) {
     let entity = trigger.event_target();
     let p = trigger.event().payload;
-    let Ok((mut edit, keymap, mut parser, revision)) = q.get_mut(entity) else {
+    let Ok((mut edit, keymap, revision)) = q.get_mut(entity) else {
         return;
     };
     if revision.0 != p.revision {
@@ -535,15 +520,12 @@ fn file_pointer(
         edit.core.collapse_carets();
         edit.core.set_caret(at);
     }
-    if let Some(EditCommand::SetMode(mode)) = match keymap.0 {
-        KeymapKind::Vim => crate::keymap::Keymap::pointer_selection_mode(
-            &mut crate::keymap::vim::VimInput {
-                parser: &mut parser,
-                mode: edit.core.mode.value,
-            },
-            p.extend,
-        ),
-        KeymapKind::Vscode => None,
+    if let Some(mode) = match (keymap.0, p.extend, edit.core.mode.value) {
+        (KeymapKind::Vim, true, crate::edit::EditMode::Normal) => {
+            Some(crate::edit::EditMode::Visual)
+        }
+        (KeymapKind::Vim, false, mode) if mode.is_visual() => Some(crate::edit::EditMode::Normal),
+        _ => None,
     } {
         edit.core.set_mode(mode);
     }

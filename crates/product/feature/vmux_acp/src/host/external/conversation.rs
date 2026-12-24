@@ -2,7 +2,7 @@ use vmux_api::session::{AssistantBlock, Message, ToolKind};
 use vmux_session::history::Received;
 
 pub(super) use self::file::FileConversation;
-pub(super) use self::process::{Decoder, ProcessReader, ReadResult, SessionFileId, SessionFiles};
+pub(super) use self::process::{ProcessReader, ReadResult, SessionFileId, SessionFiles};
 
 mod file;
 mod process;
@@ -127,7 +127,7 @@ impl From<ToolCalls<'_>> for Vec<AssistantBlock> {
     }
 }
 
-pub(super) struct ChatDecoder;
+pub(super) struct ChatLine<'a>(pub(super) &'a str);
 
 pub(super) struct ChatJson<'a>(pub(super) &'a serde_json::Value);
 
@@ -302,9 +302,9 @@ impl From<ChatJson<'_>> for Received {
     }
 }
 
-impl Decoder for ChatDecoder {
-    fn messages(&mut self, line: &str) -> Vec<Message> {
-        let Ok(value) = serde_json::from_str(line) else {
+impl From<ChatLine<'_>> for Vec<Message> {
+    fn from(line: ChatLine<'_>) -> Self {
+        let Ok(value) = serde_json::from_str(line.0) else {
             return Vec::new();
         };
         Vec::from(ChatJson(&value))
@@ -360,12 +360,14 @@ mod tests {
             .repeat(FileConversation::TAIL_BYTES as usize - prompt.len() - head.len() - end.len());
         std::fs::write(&path, format!("{{}}\n{prompt}{head}{filler}{end}{answer}")).unwrap();
         let mut read = FileConversation::new(&path)
-            .read(None, None, FileConversation::TAIL_BYTES, ChatDecoder)
+            .read(None, None, FileConversation::TAIL_BYTES, |line| {
+                Vec::from(ChatLine(line))
+            })
             .unwrap();
         let mut found = read.messages();
         while let Some(boundary) = read.history.file.as_ref().and_then(|file| file.before) {
             read = FileConversation::new(&path)
-                .before(boundary, None, ChatDecoder)
+                .before(boundary, None, |line| Vec::from(ChatLine(line)))
                 .unwrap();
             found.extend(read.messages());
         }
@@ -378,7 +380,9 @@ mod tests {
         let path = directory.path().join("history.jsonl");
         std::fs::write(&path, "{\"role\":\"user\",\"content\":\"Original\"}\n").unwrap();
         let original = FileConversation::new(&path)
-            .read(None, None, FileConversation::TAIL_BYTES, ChatDecoder)
+            .read(None, None, FileConversation::TAIL_BYTES, |line| {
+                Vec::from(ChatLine(line))
+            })
             .unwrap();
         let expected = "A normal message crossing the bounded read window".repeat(8);
         let record = format!(
@@ -404,7 +408,7 @@ mod tests {
                     Some(read.cursor),
                     read.history.file.as_ref(),
                     FileConversation::TAIL_BYTES,
-                    ChatDecoder,
+                    |line| Vec::from(ChatLine(line)),
                 )
                 .unwrap();
             messages.extend(next.messages());
@@ -433,7 +437,9 @@ mod tests {
         let path = directory.path().join("history.jsonl");
         std::fs::write(&path, "{\"role\":\"user\",\"content\":\"Original\"}\n").unwrap();
         let original = FileConversation::new(&path)
-            .read(None, None, FileConversation::TAIL_BYTES, ChatDecoder)
+            .read(None, None, FileConversation::TAIL_BYTES, |line| {
+                Vec::from(ChatLine(line))
+            })
             .unwrap();
         let mut file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
         let length = original.cursor + PROVIDER_READ_LIMIT as u64 + 1024;
@@ -448,7 +454,7 @@ mod tests {
                 Some(original.cursor),
                 original.history.file.as_ref(),
                 FileConversation::TAIL_BYTES,
-                ChatDecoder,
+                |line| Vec::from(ChatLine(line)),
             )
             .unwrap();
         assert!(!read.history.tail);

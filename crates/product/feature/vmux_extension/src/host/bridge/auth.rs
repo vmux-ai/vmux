@@ -29,9 +29,7 @@ impl BridgeAuth<'_> {
             if shutdown.load(Ordering::Acquire) || now >= deadline {
                 return Ok(None);
             }
-            self.0
-                .get_ref()
-                .set_bridge_read_timeout(Some(deadline - now))?;
+            BridgeStream(self.0.get_ref()).set_bridge_read_timeout(Some(deadline - now))?;
             match self.0.read() {
                 Ok(Message::Text(text)) => {
                     let Ok(BridgeClientMessage::Hello(hello)) = serde_json::from_str(&text) else {

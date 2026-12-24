@@ -1,8 +1,8 @@
 use bevy_app::prelude::*;
 
-pub(super) use syntax::{ExInputRequest, KeyInputRequest};
 #[cfg(test)]
-pub(super) use syntax::{ParsedFixtureRequest, SyntaxInput};
+pub(super) use syntax::{CommandBatch, ParsedFixtureRequest};
+pub(super) use syntax::{ExInputRequest, KeyInputRequest};
 
 mod dispatch;
 mod syntax;

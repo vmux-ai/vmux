@@ -8,7 +8,7 @@ use super::files::{FileFacts, Home};
 use super::{CollectPhase, InputIo, Prompt, PromptFileIo, PromptPhase, SubmitPhase};
 use crate::remote::{Live, Response, Waiting};
 use crate::service::runtime::AcpService;
-use crate::service::task::{Accepted, Joined, JoinedOutput, Loan, Output};
+use crate::service::task::{Accepted, Joined, JoinedResult, Loan, Output};
 
 pub(super) struct PromptPlugin;
 
@@ -98,7 +98,7 @@ fn collect_file(
     for (entity, mut output, joined, accepted, target) in &mut tasks {
         if let Some(target) = live.accepts(entity, accepted, target) {
             commands.entity(target).remove::<Waiting>();
-            let result = output.take_joined(joined);
+            let result = JoinedResult::from((&mut *output, joined)).0;
             let mut valid = false;
             if let Ok(facts) = result
                 && let (Some(path), Some(metadata)) = (facts.canonical, facts.metadata)

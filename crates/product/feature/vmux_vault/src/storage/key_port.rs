@@ -4,8 +4,6 @@ use bevy_ecs::prelude::*;
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};
 use zeroize::Zeroizing;
 
-use super::keys::KeyStore;
-
 #[derive(Component, Clone)]
 pub(crate) struct KeyPort {
     pub(crate) origin: KeyOrigin,
@@ -104,15 +102,3 @@ pub(crate) struct ObserveKeyRequest {
 }
 
 pub(crate) struct KeyObservation<'a>(pub(crate) &'a KeyPort);
-
-impl KeyStore for KeyObservation<'_> {
-    fn load(&self, vault_id: &str) -> Result<Zeroizing<Vec<u8>>, String> {
-        KeyPortIo(self.0).observe(vault_id)
-    }
-}
-
-impl KeyStore for KeyPort {
-    fn load(&self, vault_id: &str) -> Result<Zeroizing<Vec<u8>>, String> {
-        KeyPortIo(self).load(vault_id)
-    }
-}

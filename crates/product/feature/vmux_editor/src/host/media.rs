@@ -26,7 +26,7 @@ pub(crate) struct MediaPlugin;
 impl Plugin for MediaPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            IoTaskPlugin::<(ThumbOutput,)>::default(),
+            IoTaskPlugin::<ThumbOutput>::default(),
             UiIpcEventPlugin::<(FilePreviewRequest, FileOpenExternalRequest, FileVideoRect)>::default(
             ),
         ))

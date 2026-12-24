@@ -1,13 +1,7 @@
 use std::io::{BufRead, Read};
 
-use vmux_session::ProviderSession;
-
 pub(crate) const PROVIDER_READ_LIMIT: usize = 256 * 1024 * 1024;
 pub(crate) const PROVIDER_LINE_LIMIT: usize = 2 * 1024 * 1024;
-
-pub(crate) trait Reader: Send + Sync {
-    fn read(&self) -> Result<Vec<ProviderSession>, String>;
-}
 
 pub(crate) struct BoundedLines<R> {
     reader: R,

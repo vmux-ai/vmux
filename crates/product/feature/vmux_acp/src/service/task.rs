@@ -80,16 +80,15 @@ impl<T: Send + Sync + 'static> Output<T> {
     }
 }
 
-pub(crate) trait JoinedOutput<T> {
-    fn take_joined(&mut self, joined: &Joined) -> Result<T, String>;
-}
+pub(crate) struct JoinedResult<T>(pub(crate) Result<T, String>);
 
-impl<T: Send + Sync + 'static> JoinedOutput<T> for Output<T> {
-    fn take_joined(&mut self, joined: &Joined) -> Result<T, String> {
-        if let Err(error) = &joined.0 {
-            return Err(error.clone());
-        }
-        self.0.try_recv().map_err(|error| error.to_string())
+impl<T: Send + Sync + 'static> From<(&mut Output<T>, &Joined)> for JoinedResult<T> {
+    fn from((output, joined): (&mut Output<T>, &Joined)) -> Self {
+        let result = match &joined.0 {
+            Err(error) => Err(error.clone()),
+            Ok(()) => output.0.try_recv().map_err(|error| error.to_string()),
+        };
+        Self(result)
     }
 }
 
