@@ -11,7 +11,7 @@ use bevy_ecs::system::{Commands, Query, Res};
 use serde::Serialize;
 use tokio::task::JoinHandle;
 use vmux_ecs::{JobWake, OperationRetained, OperationState, TokioRuntime};
-use vmux_path::{AtomicFile, BoundedFile, FileLock};
+use vmux_path::{AtomicFile, BoundedFile, FileCodecError, FileLock};
 
 use super::quic::QuicSession;
 use super::rpc::ApiError;
@@ -72,17 +72,16 @@ impl CredentialsLock {
 
     fn write_ron<T: Serialize>(&self, path: &Path, value: &T) -> Result<(), String> {
         let _ = &self.0;
-        let body = format!(
-            "{}\n",
+        AtomicFile::write_encoded_private(path, value, |value| {
             ron::ser::to_string_pretty(
                 value,
                 ron::ser::PrettyConfig::new()
                     .struct_names(false)
                     .separate_tuple_members(true),
             )
-            .map_err(|error| error.to_string())?
-        );
-        AtomicFile::write_private(path, body.as_bytes()).map_err(|error| error.to_string())
+            .map(|body| format!("{body}\n"))
+        })
+        .map_err(|error| error.to_string())
     }
 }
 
@@ -165,36 +164,36 @@ fn submit_load_credentials(
             let Some(path) = path.as_deref() else {
                 return Ok(None);
             };
-            if let Some(raw) =
-                BoundedFile::read_optional_regular_to_string(path, MAX_CREDENTIALS_BYTES)
-                    .map_err(|error| error.to_string())?
+            if let Some(parsed) =
+                BoundedFile::read_optional_decoded_str(path, MAX_CREDENTIALS_BYTES, |raw| {
+                    ron::from_str::<Credentials>(raw)
+                })
+                .map_err(|error| error.to_string())?
             {
-                return ron::from_str(&raw)
-                    .map(Some)
-                    .map_err(|error| error.to_string());
+                return Ok(Some(parsed));
             }
             if path.extension().and_then(|ext| ext.to_str()) != Some("ron") {
                 return Ok(None);
             }
             let lock = CredentialsLock::acquire(path)?;
-            if let Some(raw) =
-                BoundedFile::read_optional_regular_to_string(path, MAX_CREDENTIALS_BYTES)
-                    .map_err(|error| error.to_string())?
+            if let Some(parsed) =
+                BoundedFile::read_optional_decoded_str(path, MAX_CREDENTIALS_BYTES, |raw| {
+                    ron::from_str::<Credentials>(raw)
+                })
+                .map_err(|error| error.to_string())?
             {
-                return ron::from_str(&raw)
-                    .map(Some)
-                    .map_err(|error| error.to_string());
+                return Ok(Some(parsed));
             }
             let legacy = path.with_extension("json");
-            let Some(raw) =
-                BoundedFile::read_optional_regular_to_string(&legacy, MAX_CREDENTIALS_BYTES)
-                    .map_err(|error| error.to_string())?
-            else {
-                return Ok(None);
-            };
-            let parsed = match serde_json::from_str::<Credentials>(&raw) {
-                Ok(parsed) => parsed,
-                Err(error) => {
+            let parsed = match BoundedFile::read_optional_decoded_str(
+                &legacy,
+                MAX_CREDENTIALS_BYTES,
+                |raw| serde_json::from_str::<Credentials>(raw),
+            ) {
+                Ok(Some(parsed)) => parsed,
+                Ok(None) => return Ok(None),
+                Err(FileCodecError::Io(error)) => return Err(error.to_string()),
+                Err(FileCodecError::Decode(error) | FileCodecError::Encode(error)) => {
                     tracing::warn!(
                         "failed to migrate legacy pairing file {}: {error}; leaving untouched",
                         legacy.display()

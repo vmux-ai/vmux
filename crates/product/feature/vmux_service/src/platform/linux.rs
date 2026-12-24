@@ -21,7 +21,7 @@ use vmux_profile::{ServicePaths, SessionEnvironment};
 #[cfg(target_os = "linux")]
 use super::ServicePlatform;
 #[cfg(target_os = "linux")]
-use super::unix::{AuthFileLock, RawStdinGuard, UnixPath, UnixProcess, UnixRawStdin};
+use super::unix::{AuthFileLock, RawStdinGuard, UnixPath, UnixRawStdin};
 #[cfg(target_os = "linux")]
 use crate::DaemonBinary;
 #[cfg(target_os = "linux")]
@@ -86,18 +86,6 @@ impl ServicePlatform for Host {
 
     fn effective_uid() -> u32 {
         unsafe { libc::geteuid() }
-    }
-
-    fn process_is_alive(pid: i32) -> bool {
-        UnixProcess(pid).is_alive()
-    }
-
-    fn terminate_process(pid: i32) -> io::Result<()> {
-        UnixProcess(pid).terminate()
-    }
-
-    fn kill_process(pid: i32) -> io::Result<()> {
-        UnixProcess(pid).kill()
     }
 
     fn stdin_is_tty() -> bool {
@@ -229,7 +217,7 @@ impl ServicePlatform for Host {
 
     #[cfg(test)]
     fn test_process_alive(pid: u32, identity: &Option<String>) -> bool {
-        if !UnixProcess(pid as i32).is_alive() {
+        if !vmux_process::ProcessSignal::is_alive(pid) {
             return false;
         }
         let stat = test_proc::ProcStat(pid);

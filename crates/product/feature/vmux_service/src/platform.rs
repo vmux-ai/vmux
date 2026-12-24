@@ -62,11 +62,44 @@ pub(crate) trait ServicePlatform {
 
     fn effective_uid() -> u32;
 
-    fn process_is_alive(pid: i32) -> bool;
+    fn process_is_alive(pid: i32) -> bool {
+        u32::try_from(pid).is_ok_and(vmux_process::ProcessSignal::is_alive)
+    }
 
-    fn terminate_process(pid: i32) -> io::Result<()>;
+    fn terminate_process(pid: i32) -> io::Result<()> {
+        Self::send_process_signal(pid, vmux_process::ProcessSignal::terminate)
+    }
 
-    fn kill_process(pid: i32) -> io::Result<()>;
+    fn kill_process(pid: i32) -> io::Result<()> {
+        Self::send_process_signal(pid, vmux_process::ProcessSignal::kill)
+    }
+
+    fn send_process_signal(
+        pid: i32,
+        send: fn(u32) -> Result<vmux_process::SignalDelivery, vmux_process::ProcessSignalError>,
+    ) -> io::Result<()> {
+        let Ok(raw_pid) = u32::try_from(pid) else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "refusing to signal non-process pid",
+            ));
+        };
+        match send(raw_pid) {
+            Ok(_) => Ok(()),
+            Err(vmux_process::ProcessSignalError::InvalidPid(_)) => Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "refusing to signal non-process pid",
+            )),
+            Err(
+                vmux_process::ProcessSignalError::PermissionDenied { source, .. }
+                | vmux_process::ProcessSignalError::Failed { source, .. },
+            ) => Err(source),
+            Err(vmux_process::ProcessSignalError::Unsupported { .. }) => Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "process signaling is not supported on this platform",
+            )),
+        }
+    }
 
     fn stdin_is_tty() -> bool;
 

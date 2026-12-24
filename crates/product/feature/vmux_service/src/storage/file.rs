@@ -17,19 +17,6 @@ pub(crate) struct RemoteFs(std::path::PathBuf);
 impl RemoteFs {
     pub(crate) const MAX_READ_BYTES: u64 = 1024 * 1024;
 
-    pub(crate) fn read_bounded(
-        path: &std::path::Path,
-        max_bytes: u64,
-        follow_symlinks: bool,
-    ) -> std::io::Result<Vec<u8>> {
-        let target = Self(path.to_path_buf());
-        if follow_symlinks {
-            BoundedFile::read_following_symlinks(&target.0, max_bytes)
-        } else {
-            BoundedFile::read_regular(&target.0, max_bytes)
-        }
-    }
-
     pub(crate) fn read_bounded_utf8(
         path: &std::path::Path,
         max_bytes: u64,

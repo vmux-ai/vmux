@@ -32,10 +32,6 @@ pub trait ConformancePlatform {
 
     fn link_debug_cef_framework(home: &Path) -> Result<(), String>;
 
-    fn secure_directory(path: &Path) -> Result<(), String>;
-
-    fn secure_file(path: &Path) -> Result<(), String>;
-
     fn supports_process_signals() -> bool;
 
     fn terminate_process(pid: i32) -> Result<(), String>;

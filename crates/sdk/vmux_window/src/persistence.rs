@@ -9,7 +9,7 @@ use bevy_ecs::prelude::{
 };
 use serde::{Deserialize, Serialize};
 use vmux_ecs::{IoTask, IoTaskPlugin, IoTaskSet, TaskError};
-use vmux_path::{AtomicFile, BoundedFile};
+use vmux_path::{AtomicFile, BoundedFile, FileCodecError};
 
 const DEFAULT_MIN_WIDTH: u32 = 320;
 const DEFAULT_MIN_HEIGHT: u32 = 240;
@@ -314,10 +314,14 @@ fn dispatch_save(
         Name::new("Window state save"),
         SaveStateTask,
         IoTask::<SaveStateOutcome, String>::spawn(async move {
-            let bytes = serde_json::to_vec_pretty(&entries)
-                .map_err(|error| format!("serialize window state failed: {error}"))?;
-            AtomicFile::write(&path, &bytes)
-                .map_err(|error| format!("write window state failed: {error}"))?;
+            AtomicFile::write_encoded(&path, &entries, serde_json::to_vec_pretty).map_err(
+                |error| match error {
+                    FileCodecError::Encode(error) | FileCodecError::Decode(error) => {
+                        format!("serialize window state failed: {error}")
+                    }
+                    FileCodecError::Io(error) => format!("write window state failed: {error}"),
+                },
+            )?;
             Ok(SaveStateOutcome { count })
         }),
     ));
@@ -371,15 +375,16 @@ fn dispatch_load(
         Name::new("Window state load"),
         LoadStateTask,
         IoTask::<LoadStateOutcome, String>::spawn(async move {
-            let Some(raw) = BoundedFile::read_optional_regular_to_string(&path, MAX_STATE_BYTES)
-                .map_err(|error| format!("read window state failed: {error}"))?
-            else {
-                return Ok(LoadStateOutcome {
-                    entries: BTreeMap::new(),
-                });
-            };
-            let entries: BTreeMap<String, PersistedWindowGeometry> = serde_json::from_str(&raw)
-                .map_err(|error| format!("parse window state failed: {error}"))?;
+            let entries = BoundedFile::read_optional_decoded_str(&path, MAX_STATE_BYTES, |raw| {
+                serde_json::from_str::<BTreeMap<String, PersistedWindowGeometry>>(raw)
+            })
+            .map_err(|error| match error {
+                FileCodecError::Io(error) => format!("read window state failed: {error}"),
+                FileCodecError::Decode(error) | FileCodecError::Encode(error) => {
+                    format!("parse window state failed: {error}")
+                }
+            })?
+            .unwrap_or_default();
             Ok(LoadStateOutcome { entries })
         }),
     ));

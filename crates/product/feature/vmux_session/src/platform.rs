@@ -43,9 +43,6 @@ pub(crate) trait SessionPlatform {
     }
 
     #[cfg(all(host, feature = "app"))]
-    fn restrict_directory(path: &Path) -> io::Result<()>;
-
-    #[cfg(all(host, feature = "app"))]
     fn read_file_at(file: &File, buf: &mut [u8], offset: u64) -> io::Result<usize>;
 
     #[cfg(all(host, feature = "app"))]

@@ -7,6 +7,7 @@ use ring::digest::{SHA256, digest};
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 use vmux_ecs::channel::SpawnSender;
+use vmux_path::{BoundedFile, FileCodecError};
 use vmux_transport::{ClientCredential, DeviceId};
 
 use super::file::{PrivateFile, RemoteFs};
@@ -215,16 +216,18 @@ impl AuthorizationFile {
 
     pub(crate) fn read(path: &Path) -> std::io::Result<Option<(u64, StoredAuthorizations)>> {
         let target = Self(path.to_path_buf());
-        let bytes = match RemoteFs::read_bounded(&target.0, RemoteFs::MAX_READ_BYTES, false) {
-            Ok(bytes) => bytes,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error),
-        };
-        let text = std::str::from_utf8(&bytes)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-        let parsed = ron::from_str(text)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-        Ok(Some((Self::fingerprint(&bytes), parsed)))
+        BoundedFile::read_optional_decoded(&target.0, RemoteFs::MAX_READ_BYTES, |bytes| {
+            let text = std::str::from_utf8(bytes)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+            let parsed = ron::from_str(text)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+            Ok((Self::fingerprint(bytes), parsed))
+        })
+        .map_err(|error| match error {
+            FileCodecError::Io(error)
+            | FileCodecError::Decode(error)
+            | FileCodecError::Encode(error) => error,
+        })
     }
 
     pub(crate) fn read_or_migrate_locked(
@@ -238,13 +241,19 @@ impl AuthorizationFile {
             return Ok(None);
         }
         for legacy in [target.0.with_extension(""), target.0.with_extension("json")] {
-            let bytes = match RemoteFs::read_bounded(&legacy, RemoteFs::MAX_READ_BYTES, false) {
-                Ok(bytes) => bytes,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(error) => return Err(error),
+            let Some(parsed) =
+                BoundedFile::read_optional_decoded(&legacy, RemoteFs::MAX_READ_BYTES, |bytes| {
+                    serde_json::from_slice::<StoredAuthorizations>(bytes)
+                })
+                .map_err(|error| match error {
+                    FileCodecError::Io(error) => error,
+                    FileCodecError::Decode(error) | FileCodecError::Encode(error) => {
+                        std::io::Error::new(std::io::ErrorKind::InvalidData, error)
+                    }
+                })?
+            else {
+                continue;
             };
-            let parsed: StoredAuthorizations = serde_json::from_slice(&bytes)
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
             let fingerprint = Self::write(&target.0, &parsed)?;
             let mut backup = legacy.as_os_str().to_os_string();
             backup.push(".migrated");

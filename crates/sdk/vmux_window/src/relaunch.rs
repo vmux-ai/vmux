@@ -142,9 +142,6 @@ fn spawn(
 
 #[cfg(test)]
 mod tests {
-    #[cfg(unix)]
-    use std::os::unix::fs::PermissionsExt;
-
     use super::*;
 
     fn plan(
@@ -218,7 +215,7 @@ mod tests {
             "#!/bin/sh\nprintf '%s\\0' \"$@\" > \"$VMUX_RELAUNCH_CAPTURE\"\n",
         )
         .unwrap();
-        std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o755)).unwrap();
+        vmux_path::SecurePath::set_mode(&launcher, 0o755).unwrap();
         let capture = directory.path().join("arguments");
         for profile in [None, Some("work")] {
             let args = plan(

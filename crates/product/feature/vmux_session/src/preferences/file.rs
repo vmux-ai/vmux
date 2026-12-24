@@ -8,7 +8,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::time::Clock;
 use vmux_ecs::{Operation, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
-use vmux_path::{AtomicFile, BoundedFile, FileLock};
+use vmux_path::{AtomicFile, BoundedFile, FileCodecError, FileLock};
 
 use super::codec::{
     SectionUpdate, StoredMode, StoredModel, StoredOnboarding, StoredSessionPreferences,
@@ -80,8 +80,8 @@ impl FileJob {
                 SectionUpdate::Models(models) => store.models = models.clone(),
                 SectionUpdate::Modes(modes) => store.modes = modes.clone(),
             }
-            let bytes = Vec::<u8>::try_from(&store)?;
-            AtomicFile::write(&self.path, &bytes).map_err(|error| error.to_string())?;
+            AtomicFile::write_encoded(&self.path, &store, |store| Vec::<u8>::try_from(store))
+                .map_err(|error| error.to_string())?;
             return Ok(Content::Written);
         }
         let (store, _) = self.load_or_migrate_unlocked(&self.path, Some(self.kind))?;
@@ -125,8 +125,8 @@ impl FileJob {
             );
         }
         store.onboarding = onboarding.clone();
-        let bytes = Vec::<u8>::try_from(&store)?;
-        AtomicFile::write(path, &bytes).map_err(|error| error.to_string())
+        AtomicFile::write_encoded(path, &store, |store| Vec::<u8>::try_from(store))
+            .map_err(|error| error.to_string())
     }
 
     #[cfg(test)]
@@ -254,10 +254,13 @@ impl PreferenceStorageIo for FileJob {
         path: &Path,
         strict_kind: Option<Kind>,
     ) -> Result<(StoredSessionPreferences, bool), String> {
-        if let Some(bytes) = BoundedFile::read_optional_regular(path, Content::MAX_BYTES as u64)
+        if let Some(store) =
+            BoundedFile::read_optional_decoded(path, Content::MAX_BYTES as u64, |bytes| {
+                StoredSessionPreferences::try_from(bytes)
+            })
             .map_err(|error| error.to_string())?
         {
-            return StoredSessionPreferences::try_from(bytes.as_slice()).map(|store| (store, true));
+            return Ok((store, true));
         }
         let Some(parent) = path.parent() else {
             return Ok((StoredSessionPreferences::default(), true));
@@ -271,28 +274,21 @@ impl PreferenceStorageIo for FileJob {
         max_bytes: u64,
         strict: bool,
     ) -> Result<Option<Option<T>>, String> {
-        let bytes = match BoundedFile::read_optional_regular(path, max_bytes) {
-            Ok(Some(bytes)) => bytes,
-            Ok(None) => return Ok(None),
+        match BoundedFile::read_optional_decoded(path, max_bytes, |bytes| {
+            serde_json::from_slice::<T>(bytes)
+        }) {
+            Ok(Some(value)) => Ok(Some(Some(value))),
+            Ok(None) => Ok(None),
             Err(error) => {
                 if strict {
                     return Err(error.to_string());
                 }
+                let action = match error {
+                    FileCodecError::Io(_) => "read",
+                    FileCodecError::Encode(_) | FileCodecError::Decode(_) => "migrate",
+                };
                 tracing::warn!(
-                    "failed to read {}: {error}; leaving untouched",
-                    path.display()
-                );
-                return Ok(Some(None));
-            }
-        };
-        match serde_json::from_slice::<T>(&bytes) {
-            Ok(value) => Ok(Some(Some(value))),
-            Err(error) => {
-                if strict {
-                    return Err(error.to_string());
-                }
-                tracing::warn!(
-                    "failed to migrate {}: {error}; leaving untouched",
+                    "failed to {action} {}: {error}; leaving untouched",
                     path.display()
                 );
                 Ok(Some(None))
@@ -359,8 +355,8 @@ impl PreferenceStorageIo for FileJob {
             None => {}
         }
         if complete && !migrated_paths.is_empty() {
-            let bytes = Vec::<u8>::try_from(&store)?;
-            AtomicFile::write(canonical, &bytes).map_err(|error| error.to_string())?;
+            AtomicFile::write_encoded(canonical, &store, |store| Vec::<u8>::try_from(store))
+                .map_err(|error| error.to_string())?;
             for legacy in migrated_paths {
                 let mut backup = legacy.as_os_str().to_os_string();
                 backup.push(".migrated");

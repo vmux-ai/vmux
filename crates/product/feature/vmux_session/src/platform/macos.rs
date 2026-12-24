@@ -8,10 +8,10 @@ use std::io;
 use std::path::Path;
 
 use super::SessionPlatform;
+#[cfg(all(host, feature = "app"))]
+use super::unix::UnixReadAt;
 #[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
 use super::unix::UnixRegularReadFlags;
-#[cfg(all(host, feature = "app"))]
-use super::unix::{UnixDirectory, UnixReadAt};
 
 pub(crate) struct Host;
 
@@ -19,11 +19,6 @@ impl SessionPlatform for Host {
     #[cfg(all(host, any(feature = "app", feature = "thumbnail")))]
     fn prepare_regular_read(_path: &Path, options: &mut OpenOptions) -> io::Result<()> {
         UnixRegularReadFlags::NOFOLLOW_NONBLOCK.apply(options)
-    }
-
-    #[cfg(all(host, feature = "app"))]
-    fn restrict_directory(path: &Path) -> io::Result<()> {
-        UnixDirectory(path).restrict()
     }
 
     #[cfg(all(host, feature = "app"))]

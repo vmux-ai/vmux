@@ -57,9 +57,11 @@ pub(crate) struct WorkerLoader<'a>(pub(crate) &'a Path);
 impl WorkerLoader<'_> {
     pub(crate) fn install(&self, runtime_file: &str) -> Result<String, String> {
         let manifest_path = self.0.join("manifest.json");
-        let raw = BoundedFile::read_regular_to_string(&manifest_path, 4 * 1024 * 1024)
+        let mut manifest: Value =
+            BoundedFile::read_decoded_str(&manifest_path, 4 * 1024 * 1024, |raw| {
+                serde_json::from_str(raw)
+            })
             .map_err(|e| e.to_string())?;
-        let mut manifest: Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
         let background = manifest
             .get_mut("background")
             .and_then(Value::as_object_mut)

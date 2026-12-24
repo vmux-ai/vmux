@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use vmux_extension::ChromeExtensionId;
 use vmux_extension::platform::{ConformancePlatform, Host};
+use vmux_path::SecurePath;
 
 use super::CHROMIUM_MAJOR;
 use super::fixture;
@@ -83,8 +84,7 @@ pub(super) fn persist_diagnostics(
     if destination.exists() {
         std::fs::remove_dir_all(&destination).map_err(|error| error.to_string())?;
     }
-    std::fs::create_dir_all(&destination).map_err(|error| error.to_string())?;
-    Host::secure_directory(&destination)?;
+    SecurePath::ensure_private_dir(&destination).map_err(|error| error.to_string())?;
     copy_diagnostic_file(stderr_path, &destination.join("stderr.log"))?;
     if let Some(home) = vmux_home {
         let data = vmux_data_dir(home)?;
@@ -201,11 +201,10 @@ fn copy_diagnostic_directory(source: &Path, destination: &Path) -> Result<(), St
 
 fn copy_diagnostic_file(source: &Path, destination: &Path) -> Result<(), String> {
     if let Some(parent) = destination.parent() {
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        Host::secure_directory(parent)?;
+        SecurePath::ensure_private_dir(parent).map_err(|error| error.to_string())?;
     }
     match std::fs::copy(source, destination) {
-        Ok(_) => Host::secure_file(destination),
+        Ok(_) => SecurePath::restrict_file(destination).map_err(|error| error.to_string()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error.to_string()),
     }

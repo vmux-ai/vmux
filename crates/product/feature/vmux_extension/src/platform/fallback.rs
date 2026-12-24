@@ -31,30 +31,6 @@ impl ConformancePlatform for Host {
         Ok(())
     }
 
-    fn secure_directory(path: &Path) -> Result<(), String> {
-        #[cfg(unix)]
-        {
-            unix::UnixPath(path).secure_directory()
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = path;
-            Ok(())
-        }
-    }
-
-    fn secure_file(path: &Path) -> Result<(), String> {
-        #[cfg(unix)]
-        {
-            unix::UnixPath(path).secure_file()
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = path;
-            Ok(())
-        }
-    }
-
     fn supports_process_signals() -> bool {
         cfg!(unix)
     }

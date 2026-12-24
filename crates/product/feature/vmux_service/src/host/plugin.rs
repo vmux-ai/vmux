@@ -478,16 +478,18 @@ mod tests {
                 rkyv::from_bytes::<ClientMessage, rkyv::rancor::Error>(&payload).unwrap(),
                 ClientMessage::Shutdown
             ));
-            assert_eq!(unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) }, 0);
+            assert_eq!(
+                vmux_process::ProcessSignal::terminate(pid).unwrap(),
+                vmux_process::SignalDelivery::Delivered
+            );
         });
         app.world_mut().write_message(AppExit::Success);
         app.world_mut().run_schedule(Last);
         server.join().unwrap();
         assert!(app.world().resource::<Lifetime>().child.is_none());
-        assert_eq!(unsafe { libc::kill(pid as libc::pid_t, 0) }, -1);
         assert_eq!(
-            std::io::Error::last_os_error().raw_os_error(),
-            Some(libc::ESRCH)
+            vmux_process::ProcessSignal::liveness(pid),
+            vmux_process::ProcessLiveness::NotFound
         );
     }
 

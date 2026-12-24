@@ -8,7 +8,6 @@ use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, 
 use super::hydration::AttachmentMedia;
 use super::search::ComposerFileQuery;
 use crate::event::{ChatMediaEntries, ChatMediaEntry};
-use crate::platform::{Host, SessionPlatform};
 
 pub(super) struct MediaJobsPlugin;
 
@@ -361,7 +360,7 @@ fn submit_clipboard_image(
                 if meta.file_type().is_symlink() || !meta.is_dir() {
                     return None;
                 }
-                Host::restrict_directory(&directory).ok()?;
+                vmux_path::SecurePath::restrict_dir(&directory).ok()?;
                 let path = directory.join(format!("clipboard-{}.png", uuid::Uuid::new_v4()));
                 vmux_path::AtomicFile::write_private(&path, &png).ok()?;
                 Some(path)

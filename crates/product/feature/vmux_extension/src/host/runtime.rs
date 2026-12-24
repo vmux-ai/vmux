@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use vmux_path::{AtomicFile, BoundedFile};
 
@@ -12,6 +13,8 @@ use crate::{ExtensionManifest, snapshot};
 
 use super::shim::ExtensionShim;
 use super::template::Template;
+
+const MAX_MANIFEST_BYTES: u64 = 4 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PreparedRuntime {
@@ -158,22 +161,20 @@ impl PreparedRuntime {
 
     fn install_content_script(dir: &Path) -> Result<(), String> {
         let manifest_path = dir.join("manifest.json");
-        let raw = BoundedFile::read_regular_to_string(&manifest_path, 4 * 1024 * 1024)
+        let mut manifest: Value =
+            BoundedFile::read_decoded_str(&manifest_path, MAX_MANIFEST_BYTES, |s| {
+                serde_json::from_str(s)
+            })
             .map_err(|error| error.to_string())?;
-        let mut manifest: serde_json::Value =
-            serde_json::from_str(&raw).map_err(|error| error.to_string())?;
         let Some(content_scripts) = manifest
             .get_mut("content_scripts")
-            .and_then(serde_json::Value::as_array_mut)
+            .and_then(Value::as_array_mut)
         else {
             return Ok(());
         };
         let mut installed = false;
         for content_script in content_scripts {
-            let Some(scripts) = content_script
-                .get_mut("js")
-                .and_then(serde_json::Value::as_array_mut)
-            else {
+            let Some(scripts) = content_script.get_mut("js").and_then(Value::as_array_mut) else {
                 continue;
             };
             if scripts
@@ -182,10 +183,7 @@ impl PreparedRuntime {
             {
                 continue;
             }
-            scripts.insert(
-                0,
-                serde_json::Value::String(Self::CONTENT_SCRIPT_FILE.to_string()),
-            );
+            scripts.insert(0, Value::String(Self::CONTENT_SCRIPT_FILE.to_string()));
             installed = true;
         }
         if !installed {
@@ -196,8 +194,8 @@ impl PreparedRuntime {
             Self::CONTENT_SCRIPT.as_bytes(),
         )
         .map_err(|error| error.to_string())?;
-        let encoded = serde_json::to_vec_pretty(&manifest).map_err(|error| error.to_string())?;
-        AtomicFile::write(manifest_path, &encoded).map_err(|error| error.to_string())
+        AtomicFile::write_encoded(manifest_path, &manifest, serde_json::to_vec_pretty)
+            .map_err(|error| error.to_string())
     }
 
     fn runtime_hash(source_hash: &str, worker_source: &str) -> Result<String, String> {
@@ -231,10 +229,11 @@ impl PreparedRuntime {
     }
 
     fn validate(dir: &Path, loader: &str) -> Result<(), String> {
-        let raw = BoundedFile::read_regular_to_string(dir.join("manifest.json"), 4 * 1024 * 1024)
+        let manifest: Value =
+            BoundedFile::read_decoded_str(dir.join("manifest.json"), MAX_MANIFEST_BYTES, |s| {
+                serde_json::from_str(s)
+            })
             .map_err(|error| error.to_string())?;
-        let manifest: serde_json::Value =
-            serde_json::from_str(&raw).map_err(|error| error.to_string())?;
         if !manifest.is_object() {
             return Err("runtime manifest is not an object".into());
         }
@@ -243,12 +242,12 @@ impl PreparedRuntime {
         }
         let has_content_scripts = manifest
             .get("content_scripts")
-            .and_then(serde_json::Value::as_array)
+            .and_then(Value::as_array)
             .is_some_and(|content_scripts| {
                 content_scripts.iter().any(|content_script| {
                     content_script
                         .get("js")
-                        .and_then(serde_json::Value::as_array)
+                        .and_then(Value::as_array)
                         .is_some_and(|scripts| !scripts.is_empty())
                 })
             });
@@ -355,7 +354,7 @@ mod tests {
             std::fs::read_to_string(source.join("manifest.json")).unwrap(),
             original_manifest
         );
-        let generated: serde_json::Value = serde_json::from_str(
+        let generated: Value = serde_json::from_str(
             &std::fs::read_to_string(prepared.dir.join("manifest.json")).unwrap(),
         )
         .unwrap();
@@ -453,7 +452,7 @@ mod tests {
         let prepared =
             PreparedRuntime::prepare(root.path(), root.path(), "personal", &entry).unwrap();
 
-        let generated: serde_json::Value = serde_json::from_str(
+        let generated: Value = serde_json::from_str(
             &std::fs::read_to_string(prepared.dir.join("manifest.json")).unwrap(),
         )
         .unwrap();
@@ -508,7 +507,7 @@ mod tests {
         let prepared =
             PreparedRuntime::prepare(root.path(), root.path(), "personal", &entry).unwrap();
 
-        let generated: serde_json::Value = serde_json::from_str(
+        let generated: Value = serde_json::from_str(
             &std::fs::read_to_string(prepared.dir.join("manifest.json")).unwrap(),
         )
         .unwrap();
