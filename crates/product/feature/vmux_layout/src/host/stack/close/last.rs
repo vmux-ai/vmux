@@ -1,7 +1,7 @@
 use bevy::ecs::relationship::Relationship;
 use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
-use vmux_ecs::page::StartupPageUrl;
+use vmux_ecs::page::{PageManifest, ResolvedStartupPageUrl, StartupPage};
 use vmux_ecs::{
     ActivateRequest, EffectiveStartupUrl, LastActivatedAt, PageOpenRequest, PageOpenTarget,
 };
@@ -25,19 +25,20 @@ pub(super) struct LastStackTarget {
 #[derive(SystemParam)]
 struct LeafStackReplacer<'w, 's> {
     startup_urls: Query<'w, 's, &'static EffectiveStartupUrl, With<Space>>,
-    startup_page: StartupPageUrl<'w, 's>,
+    startup_pages: Query<'w, 's, &'static PageManifest, With<StartupPage>>,
     page_open_requests: MessageWriter<'w, PageOpenRequest>,
 }
 
 impl LeafStackReplacer<'_, '_> {
     fn startup_url(&self, entity: Entity, closer: &StackCloser) -> String {
         let mut current = entity;
+        let startup = self.startup_pages.single().ok();
         loop {
             if let Ok(url) = self.startup_urls.get(current) {
-                return self.startup_page.resolve(Some(&url.0));
+                return ResolvedStartupPageUrl::from((startup, Some(url.0.as_str()))).0;
             }
             let Ok(parent) = closer.child_of.get(current) else {
-                return self.startup_page.resolve(None);
+                return ResolvedStartupPageUrl::from((startup, None)).0;
             };
             current = parent.parent();
         }

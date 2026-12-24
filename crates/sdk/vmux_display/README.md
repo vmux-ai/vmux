@@ -8,7 +8,7 @@ Part of the [Vmux Framework](https://vmux.ai/docs/framework) pure-Rust Bevy ECS 
 
 - Reconciles display entities (`DisplayId`, `DisplayName`, `DisplayBounds`, `DisplayWorkArea`, `DisplayScaleFactor`, `DisplayRefreshRate`, `PrimaryDisplay`) from a configurable `DisplayBackend` resource (`Native` or `Scripted`).
 - Emits concrete lifecycle messages (`DisplayConnected`, `DisplayChanged`, `DisplayDisconnected`) on initial discovery and `RefreshDisplaysRequest`.
-- Provides read-only `Displays<'w, 's>` (`SystemParam`) lookups (`primary`, `by_id`, `display_at`, `all`) across multi-monitor coordinate spaces, including negative coordinates.
+- Provides `DisplayQuery` (`QueryData`), `DisplayInfo`, `DisplayPointHit`, and `SortedDisplays` for querying displays across multi-monitor coordinate spaces, including negative coordinates.
 
 ## License
 

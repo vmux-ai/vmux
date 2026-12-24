@@ -13,7 +13,7 @@ use crate::host::media::hydration::AttachmentHydrator;
 use crate::host::projection::ChatActivityCounts;
 use crate::host::{
     ChatAttachmentHydrationRequest, ChatHistoryQuery, ChatHistoryResult, ChatSnapshotProjection,
-    ChatTranscriptProjection, HandoffMessages, SessionView, TranscriptPage,
+    ChatTranscriptProjection, HandoffEvent, SessionHandoffMessages, SessionView, TranscriptPage,
 };
 
 pub(super) struct HistoryPlugin;
@@ -156,12 +156,13 @@ fn resolve_queries(
     queries: Query<(Entity, &ChatHistoryQuery)>,
     sessions: Query<(&RunState, Option<&AgentTurnMeta>)>,
     transcripts: Transcripts,
-    handoffs: HandoffMessages,
+    handoffs: Query<(&ChildOf, &vmux_ecs::Order, &crate::MessageContent), With<HandoffEvent>>,
     mut commands: Commands,
 ) {
     for (entity, query) in &queries {
         let page = sessions.get(query.session).ok().map(|(state, turn_meta)| {
-            let imported_messages = handoffs.messages(query.session);
+            let imported_messages =
+                SessionHandoffMessages::from((query.session, handoffs.iter())).0;
             let durations = turn_meta
                 .map(|meta| meta.durations.as_slice())
                 .unwrap_or(&[]);

@@ -15,7 +15,7 @@ pub use manifest::*;
 #[cfg(feature = "host")]
 pub use npm::*;
 #[cfg(feature = "host")]
-pub use package::{Published as ToolPackagePublished, ToolPackageDrain};
+pub use package::{Published as ToolPackagePublished, ToolPackageRequester};
 pub use provider::*;
 #[cfg(feature = "host")]
 pub use query::*;

@@ -72,7 +72,7 @@ pub use operation::{
 };
 pub use order::{Order, OrderPlugin, OrderPosition, OrderSet, ReorderRequest, Reordered};
 #[cfg(all(host, feature = "host"))]
-pub use overlay::{FixedWindowOverlay, Overlay, OverlayShownInline, OverlayState, WindowOverlay};
+pub use overlay::{FixedWindowOverlay, OverlayShownInline, OverlayState, WindowOverlay};
 #[cfg(feature = "contracts")]
 pub use page_metadata::{PageIdentity, PageMetadata};
 #[cfg(all(host, feature = "headless-host"))]
@@ -208,9 +208,9 @@ pub mod store {
         FileLoadRequest, FileLoadResult, FileSaveRequest, FileSaveResult, FileStoreCodec,
         FileStoreError, FileStorePlugin, FileStoreSet, Phase, ReflectStoreValidator,
         RestoreValidationError, RestoreValidator, RestoreValidatorKind, RestoreValidatorOps, Save,
-        Schema, SchemaFilter, SchemaPlugin, State, StoreDomain, StorePath, StoreScope, StoreTicket,
-        StoreTicketClock, StoreTicketIssuer, StoreValidator, StoreValidators, StoreWriteRequest,
-        StoreWriteResult, TypeRegistry, Types, With, WorldFilter,
+        Schema, SchemaPlugin, State, StoreDomain, StorePath, StoreScope, StoreTicket,
+        StoreTicketClock, StoreValidator, StoreValidators, StoreWriteRequest, StoreWriteResult,
+        TypeRegistry, Types, With, WorldFilter,
     };
 }
 #[cfg(feature = "contracts")]

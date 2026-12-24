@@ -114,12 +114,12 @@ fn page_ready(
 
 fn toggle(
     trigger: On<UiEvent<ExtToggleRequest>>,
-    profile: vmux_ecs::profile::CurrentProfile,
+    profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
     root: Single<Entity, With<Binding>>,
     catalog: Catalog,
     mut commands: Commands,
 ) {
-    let Some(profile) = profile.profile() else {
+    let Ok(current) = profiles.single() else {
         return;
     };
     let Some(ticket) = catalog.ticket(*root) else {
@@ -128,7 +128,7 @@ fn toggle(
     commands.spawn((
         Toggle::bundle(
             ticket.clone(),
-            profile.id().to_string(),
+            current.profile.0.id().to_string(),
             trigger.event().payload.clone(),
         ),
         PendingCatalogOperation,
@@ -137,12 +137,12 @@ fn toggle(
 
 fn uninstall(
     trigger: On<UiEvent<ExtUninstallRequest>>,
-    profile: vmux_ecs::profile::CurrentProfile,
+    profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
     root: Single<Entity, With<Binding>>,
     catalog: Catalog,
     mut commands: Commands,
 ) {
-    let Some(profile) = profile.profile() else {
+    let Ok(current) = profiles.single() else {
         return;
     };
     let Some(ticket) = catalog.ticket(*root) else {
@@ -151,7 +151,7 @@ fn uninstall(
     commands.spawn((
         crate::UninstallBundle::from((
             ticket.clone(),
-            profile.id().to_string(),
+            current.profile.0.id().to_string(),
             trigger.event().payload.clone(),
         )),
         PendingCatalogOperation,
@@ -160,12 +160,12 @@ fn uninstall(
 
 fn pin(
     trigger: On<UiEvent<ExtPinRequest>>,
-    profile: vmux_ecs::profile::CurrentProfile,
+    profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
     root: Single<Entity, With<Binding>>,
     catalog: Catalog,
     mut commands: Commands,
 ) {
-    let Some(profile) = profile.profile() else {
+    let Ok(current) = profiles.single() else {
         return;
     };
     let Some(ticket) = catalog.ticket(*root) else {
@@ -173,7 +173,11 @@ fn pin(
     };
     let request = trigger.event().payload.clone();
     commands.spawn((
-        Pin::bundle(ticket.clone(), profile.id().to_string(), request.clone()),
+        Pin::bundle(
+            ticket.clone(),
+            current.profile.0.id().to_string(),
+            request.clone(),
+        ),
         PendingCatalogOperation,
         ExtensionCatalogKey(request.id),
     ));
@@ -217,13 +221,13 @@ fn finish(
 fn project(
     roots: Query<(Entity, &Revision, Has<crate::Loaded>), With<Binding>>,
     source: Catalog,
-    profile: vmux_ecs::profile::CurrentProfile,
+    profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
     mut catalog: Single<&mut ExtensionCatalog>,
 ) {
-    let Some(profile) = profile.profile() else {
+    let Ok(current) = profiles.single() else {
         return;
     };
-    let profile = profile.id().to_string();
+    let profile = current.profile.0.id().to_string();
     let Ok((root, revision, loaded)) = roots.single() else {
         return;
     };
@@ -292,18 +296,18 @@ struct PublishSources<'w, 's> {
     bindings:
         Query<'w, 's, (&'static crate::Id, &'static ChildOf), With<crate::host::RuntimeBinding>>,
     source: Catalog<'w, 's>,
-    profile: vmux_ecs::profile::CurrentProfile<'w, 's>,
+    profiles: Query<'w, 's, vmux_ecs::profile::ActiveProfileQuery>,
 }
 
 impl PublishSources<'_, '_> {
     fn snapshot(&self, catalog: &ExtensionCatalog) -> ExtensionsUiState {
-        let Some(profile) = self.profile.profile() else {
+        let Ok(current) = self.profiles.single() else {
             return ExtensionsUiState {
                 installing: catalog.installing.clone(),
                 ..Default::default()
             };
         };
-        let profile = profile.id();
+        let profile = current.profile.0.id();
         let Ok((root, runtime, runtime_generation)) = self.roots.single() else {
             return ExtensionsUiState {
                 installing: catalog.installing.clone(),

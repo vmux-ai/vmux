@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_artifact::package_path::PackageName;
 use vmux_artifact::store::{PackageStore, Receipt};
-use vmux_ecs::profile::CurrentProfile;
+use vmux_ecs::profile::ActiveProfileQuery;
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
 use vmux_job::BlockingTaskFailed;
 use vmux_tool::ToolInventoryChanged;
@@ -119,15 +119,16 @@ struct Finished;
 
 #[derive(SystemParam)]
 struct Context<'w, 's> {
-    profile: CurrentProfile<'w, 's>,
+    profiles: Query<'w, 's, ActiveProfileQuery>,
     catalogs: Query<'w, 's, (Entity, &'static Catalog, &'static CatalogSource)>,
     policy: Query<'w, 's, &'static crate::policy::AcpRegistryPolicy>,
 }
 
 impl Context<'_, '_> {
     fn source(&self) -> Option<Checked> {
-        let profile = self.profile.entity()?;
-        let paths = self.profile.paths()?;
+        let current = self.profiles.single().ok()?;
+        let profile = current.entity;
+        let paths = &current.directories.0;
         let (catalog, state, source) = self.catalogs.single().ok()?;
         let policy = self.policy.single().ok()?;
         if !state.ready

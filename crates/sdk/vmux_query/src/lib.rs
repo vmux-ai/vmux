@@ -14,8 +14,8 @@ pub use infinite::{
     InfiniteQuerySubscription,
 };
 pub use mutation::{
-    MutationClient, MutationCompleted, MutationFailed, MutationPhase, MutationPlugin,
-    MutationRecord, MutationRequest,
+    MutationCompleted, MutationFailed, MutationPhase, MutationPlugin, MutationRecord,
+    MutationRequest,
 };
 pub use query::{
     QueryCancelRequest, QueryClient, QueryFetchRequest, QueryGcDeadline, QueryInFlight,

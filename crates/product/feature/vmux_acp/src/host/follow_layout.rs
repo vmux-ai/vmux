@@ -3,7 +3,7 @@ use bevy_ecs::relationship::Relationship;
 use vmux_api::protocol::ProcessId;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::event::FILE_PAGE_URL;
-use vmux_ecs::page::PagePlacementCatalog;
+use vmux_ecs::page::{PageManifest, PagePlacement};
 use vmux_git::GitDiffSource;
 use vmux_layout::pane::Pane;
 use vmux_layout::stack::Stack;
@@ -29,7 +29,7 @@ pub(super) struct AgentFileLayout<'w, 's> {
     pane_children: Query<'w, 's, &'static Children, With<Pane>>,
     stack_q: Query<'w, 's, Entity, With<Stack>>,
     tabs: Query<'w, 's, (), With<Tab>>,
-    placements: PagePlacementCatalog<'w, 's>,
+    manifests: Query<'w, 's, &'static PageManifest>,
 }
 
 #[derive(Clone, Copy)]
@@ -41,11 +41,11 @@ pub(super) struct FilePageTarget {
 
 impl AgentFileLayout<'_, '_> {
     fn is_file(&self, url: &str) -> bool {
-        self.placements.same_group(url, FILE_PAGE_URL)
+        PagePlacement::same_group(self.manifests.iter(), url, FILE_PAGE_URL)
     }
 
     pub(super) fn reuses(&self, request_url: &str, existing_url: &str) -> bool {
-        self.placements.reuses(request_url, existing_url)
+        PagePlacement::reuses_urls(self.manifests.iter(), request_url, existing_url)
     }
 
     pub(super) fn agent_pane(&self, anchor: ProcessId) -> Option<Entity> {
@@ -53,7 +53,7 @@ impl AgentFileLayout<'_, '_> {
             .agent_terms
             .iter()
             .find(|(_, pid, _)| **pid == anchor)?;
-        self.child_of.get(term_co.get()).ok().map(|co| co.get())
+        self.child_of.get(term_co.get()).ok().map(Relationship::get)
     }
 
     pub(super) fn ancestor_tab(&self, entity: Entity) -> Option<Entity> {
@@ -77,10 +77,7 @@ impl AgentFileLayout<'_, '_> {
             return false;
         };
         let mut found = false;
-        for stack in children
-            .iter()
-            .filter(|stack| self.stack_q.contains(*stack))
-        {
+        for stack in children.iter().filter(|s| self.stack_q.contains(*s)) {
             found = true;
             if !self.stack_has_file_page(stack) {
                 return false;

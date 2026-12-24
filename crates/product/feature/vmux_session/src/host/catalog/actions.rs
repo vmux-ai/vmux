@@ -261,7 +261,7 @@ fn scope_projection(
     trigger: On<ScopeProjectionRequest>,
     owners: Query<(Has<SessionManagerView>, Has<SessionView>)>,
     sources: crate::catalog::CatalogSources,
-    profile: vmux_ecs::profile::CurrentProfile,
+    profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
     mut commands: Commands,
 ) {
     let target = trigger.event().webview;
@@ -277,12 +277,13 @@ fn scope_projection(
         }
         return;
     };
+    let current = profiles.single().ok();
     commands.entity(target).insert((
         SessionScopeView(cwd.clone()),
         crate::provider::NativeContext::capture(
-            profile.entity(),
-            profile.profile(),
-            profile.paths(),
+            current.as_ref().map(|profile| profile.entity),
+            current.as_ref().map(|profile| &profile.profile.0),
+            current.as_ref().map(|profile| &profile.directories.0),
         ),
     ));
     let state = super::publish::ScopeProjection(cwd).project(&sources.snapshot());

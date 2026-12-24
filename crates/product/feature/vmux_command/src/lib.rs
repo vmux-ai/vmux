@@ -2,21 +2,21 @@
 
 pub use core::{
     BindCommands, Binding, ChordLookup, ChordMatch, CommandBinding, CommandBindingRegistration,
-    CommandCatalog, CommandDefinition, CommandDispatch, CommandInvocation, CommandMcp,
-    CommandMessage, CommandMessageBinding, CommandRuntimePlugin, CommandShortcut,
-    DispatchCommandInvocations, KeyCombo, KeyContext, Keymap, KeymapTable, KeymapView, Modifiers,
+    CommandDefinition, CommandDispatch, CommandInvocation, CommandMcp, CommandMessage,
+    CommandMessageBinding, CommandRuntimePlugin, CommandShortcut, DispatchCommandInvocations,
+    KeyCombo, KeyContext, Keymap, KeymapTable, KeymapView, LocalizedCommandName, Modifiers,
     ReadCommandRequests, ResolvedKey, ResolvedLocale, Shortcut, Source, When,
     WriteCommandBarSnapshots, WriteCommandRequests,
 };
 #[cfg(feature = "host")]
 pub use host::{
-    AgentInvokeCommand, ClaimedUrl, ClaimedUrls, CommandBar, CommandBarContextSnapshot,
-    CommandBarDismiss, CommandBarNativeSize, CommandBarOpenProjection, CommandBarOpenRequest,
-    CommandBarPagesSnapshot, CommandBarPanelActive, CommandBarPlugin, CommandBarProjectRoots,
-    CommandBarProjector, CommandBarState, CommandBarWorkDirectory, CommandBarWorkSnapshot,
-    CommandBarWorkspaceSnapshot, CommandPlugin, CommandToolPlugin, ContributedAgentModels,
-    ContributedAgentModes, ContributedCommand, ContributedPage, ContributedPages,
-    PendingCommandBarReveal, RegisteredPage, WriteCommandBarRequests,
+    AgentInvokeCommand, ClaimedUrl, CommandBar, CommandBarContextSnapshot, CommandBarDismiss,
+    CommandBarNativeSize, CommandBarOpenProjection, CommandBarOpenRequest, CommandBarPagesSnapshot,
+    CommandBarPanelActive, CommandBarPlugin, CommandBarProjectRoots, CommandBarProjector,
+    CommandBarState, CommandBarWorkDirectory, CommandBarWorkSnapshot, CommandBarWorkspaceSnapshot,
+    CommandPlugin, CommandToolPlugin, ContributedAgentModels, ContributedAgentModes,
+    ContributedCommand, ContributedPage, ContributedPromptUrl, PendingCommandBarReveal,
+    RegisteredPage, WriteCommandBarRequests,
 };
 pub use palette_surface::CommandPaletteSurface;
 #[cfg(feature = "ui")]

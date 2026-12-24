@@ -109,13 +109,14 @@ fn start(
     mut requests: MessageReader<ExtensionInstallRequest>,
     root: Single<Entity, With<Binding>>,
     source: Catalog,
-    profile: vmux_ecs::profile::CurrentProfile,
+    profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let Some(profile) = profile.profile() else {
+    let Ok(current) = profiles.single() else {
         return;
     };
+    let profile = &current.profile.0;
     let Some(ticket) = source.ticket(*root).filter(|ticket| source.ready(ticket)) else {
         return;
     };

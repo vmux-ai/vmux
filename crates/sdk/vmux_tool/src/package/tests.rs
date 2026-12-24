@@ -82,9 +82,9 @@ impl ForgetFixture {
             let pending = self
                 .app
                 .world_mut()
-                .query::<&Change>()
+                .query::<&ToolPackageRequester>()
                 .iter(self.app.world())
-                .any(|change| change.requester == requester);
+                .any(|active| active.0 == requester);
             let finished = self.app.world().get_entity(requester).is_err()
                 || self
                     .app
@@ -319,8 +319,10 @@ impl Fixture {
 
     fn drained(&mut self, requester: Entity) -> bool {
         let world = self.app.world_mut();
-        let mut drain = bevy::ecs::system::SystemState::<ToolPackageDrain>::new(world);
-        drain.get(world).unwrap().is_drained(requester)
+        !world
+            .query::<&ToolPackageRequester>()
+            .iter(world)
+            .any(|active| active.0 == requester)
     }
 
     fn wait_started(&mut self, requester: Entity) -> Entity {

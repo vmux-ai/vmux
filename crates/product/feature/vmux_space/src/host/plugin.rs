@@ -7,8 +7,8 @@ use vmux_ecs::LastActivatedAt;
 use vmux_ecs::UiIpcEventPlugin;
 use vmux_ecs::event::ProjectNavigation;
 use vmux_ecs::page::HostedUiPlugin;
-use vmux_ecs::page::{SpacesPageSpawnRequest, StartupPageUrl};
-use vmux_ecs::profile::CurrentProfile;
+use vmux_ecs::page::{PageManifest, SpacesPageSpawnRequest, StartupPage};
+use vmux_ecs::profile::ActiveProfileQuery;
 use vmux_ecs::store::WorkspaceRestore;
 use vmux_ecs::{
     Active, DomainSet, EffectiveStartupUrl, LayoutSet, LayoutStartupSet, Order, OrderPlugin,
@@ -156,17 +156,21 @@ fn ensure_bootstrap(
     mains: Query<Entity, With<Main>>,
     restore: Query<&WorkspaceRestore>,
     settings: Option<Res<SpaceConfig>>,
-    profile: CurrentProfile,
+    profiles: Query<ActiveProfileQuery>,
     mut layout: MessageWriter<LayoutRestoreRequest>,
     mut commands: Commands,
 ) {
     if !spaces.is_empty() || restore.single().is_ok_and(|restore| restore.store_present) {
         return;
     }
-    let profile_label = profile.label().unwrap_or("Personal").to_string();
-    let profile_id = profile
-        .profile()
-        .map(|current| current.id())
+    let current = profiles.single().ok();
+    let profile_label = current
+        .as_ref()
+        .map_or("Personal", |current| current.name.as_str())
+        .to_string();
+    let profile_id = current
+        .as_ref()
+        .map(|current| current.profile.0.id())
         .unwrap_or("personal");
     let main = mains.single().ok();
     let mut initial = Vec::new();
@@ -264,7 +268,7 @@ pub(super) struct ToggleOfflineRequest;
 
 fn update_effective_startup(
     settings: SpaceConfigRead,
-    startup_page: StartupPageUrl,
+    startup_pages: Query<&PageManifest, With<StartupPage>>,
     mut spaces: Query<
         (
             Ref<SpaceId>,
@@ -276,8 +280,9 @@ fn update_effective_startup(
     >,
 ) {
     let settings_changed = settings.is_changed();
+    let default_startup = startup_pages.single().ok().map_or("", |page| page.url);
     for (id, mut effective_url, mut effective_dir, mut offline_mode) in &mut spaces {
-        let next_url = settings.startup_url(&id.0, startup_page.get().unwrap_or_default());
+        let next_url = settings.startup_url(&id.0, default_startup);
         if effective_url.0 != next_url {
             effective_url.0 = next_url;
         }

@@ -125,7 +125,8 @@ pub struct EffectiveStartupSet;
 
 #[derive(bevy::ecs::system::SystemParam)]
 pub struct FocusedSpace<'w, 's> {
-    startup_page: vmux_ecs::page::StartupPageUrl<'w, 's>,
+    startup_pages:
+        Query<'w, 's, &'static vmux_ecs::page::PageManifest, With<vmux_ecs::page::StartupPage>>,
     focused_window: crate::window::FocusedWindow<'w, 's>,
     hierarchy: crate::window::WindowHierarchy<'w, 's>,
     offline_modes: Query<'w, 's, &'static SpaceOfflineMode, With<Space>>,
@@ -225,7 +226,11 @@ impl FocusedSpace<'_, '_> {
     }
 
     pub fn resolved_startup_url(&self) -> String {
-        self.startup_page.resolve(self.startup_url())
+        vmux_ecs::page::ResolvedStartupPageUrl::from((
+            self.startup_pages.single().ok(),
+            self.startup_url(),
+        ))
+        .0
     }
 
     pub fn offline_only(&self) -> bool {

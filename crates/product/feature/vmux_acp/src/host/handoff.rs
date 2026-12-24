@@ -11,7 +11,9 @@ use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
 };
 use vmux_path::BoundedFile;
-use vmux_session::host::{HandoffMessages, ImportedConversation};
+use vmux_session::host::{
+    HandoffEvent, HandoffEventBatch, ImportedConversation, SessionHandoffMessages,
+};
 
 use crate::AcpSessionId;
 
@@ -294,7 +296,7 @@ fn apply_load(
                 truncated: record.truncated,
                 first_prompt: record.first_prompt.clone(),
             });
-            for event in HandoffMessages::build_events(load.session, record.messages.clone()) {
+            for event in HandoffEventBatch::from((load.session, record.messages.clone())).0 {
                 commands.spawn(event);
             }
         }
@@ -315,7 +317,10 @@ fn request_save(
         ),
         Without<HandoffSaved>,
     >,
-    handoffs: HandoffMessages,
+    handoffs: Query<
+        (&ChildOf, &vmux_ecs::Order, &vmux_session::MessageContent),
+        With<HandoffEvent>,
+    >,
     mut commands: Commands,
 ) {
     let created_events: Vec<(String, String)> = created
@@ -342,7 +347,7 @@ fn request_save(
         let record = HandoffRecord {
             source_agent: imported.source_agent.clone(),
             source_sid: imported.source_sid.clone(),
-            messages: handoffs.messages(session),
+            messages: SessionHandoffMessages::from((session, handoffs.iter())).0,
             truncated: imported.truncated,
             first_prompt: imported.first_prompt.clone(),
         };
@@ -449,7 +454,7 @@ mod tests {
                     imported,
                 ))
                 .id();
-            for event in HandoffMessages::build_events(session, messages) {
+            for event in HandoffEventBatch::from((session, messages)).0 {
                 self.app.world_mut().spawn(event);
             }
             self.app
@@ -506,9 +511,14 @@ mod tests {
                     let messages = self
                         .app
                         .world_mut()
-                        .run_system_once(move |handoffs: HandoffMessages| {
-                            handoffs.messages(session)
-                        })
+                        .run_system_once(
+                            move |handoffs: Query<
+                                (&ChildOf, &vmux_ecs::Order, &vmux_session::MessageContent),
+                                With<HandoffEvent>,
+                            >| {
+                                SessionHandoffMessages::from((session, handoffs.iter())).0
+                            },
+                        )
                         .unwrap();
                     return (imported, messages);
                 }

@@ -8,8 +8,8 @@ use vmux_api::command_bar::{
 };
 use vmux_api::open_target::{OpenTarget, PaneDirection};
 use vmux_command::{
-    ClaimedUrls, CommandBarDismiss, CommandBarWorkspaceSnapshot, CommandInvocation,
-    ContributedCommand, ContributedPages, ResolvedLocale,
+    ClaimedUrl, CommandBarDismiss, CommandBarWorkspaceSnapshot, CommandInvocation,
+    ContributedCommand, ContributedPage, ResolvedLocale,
 };
 use vmux_ecs::launcher::{HostsLauncher, InlineTransitionRequested};
 use vmux_ecs::terminal::{TerminalSpawnRequest, TerminalSpawnTarget};
@@ -229,7 +229,7 @@ fn open(
     trigger: On<vmux_ecs::UiEvent<CommandBarPageOpenRequest>>,
     search_engines: SearchEngines,
     launcher_stacks: Query<&ChildOf, With<HostsLauncher>>,
-    claimed_urls: ClaimedUrls,
+    claimed_urls: Query<&ClaimedUrl>,
     workspace: Single<&CommandBarWorkspaceSnapshot>,
     mut chosen_writer: MessageWriter<vmux_ecs::ContributedCommandChosen>,
     mut open_targets: MessageWriter<OpenPageTarget>,
@@ -268,7 +268,16 @@ fn open(
         } else {
             false
         };
-        if !inline_transitioned && claimed_urls.contains(&url) {
+        let claimed = {
+            let candidate = VmuxRoute::canonical(&url);
+            claimed_urls.iter().any(|claimed| {
+                match (VmuxRoute::canonical(&claimed.0), candidate.as_ref()) {
+                    (Some(claimed), Some(candidate)) => &claimed == candidate,
+                    _ => claimed.0 == url,
+                }
+            })
+        };
+        if !inline_transitioned && claimed {
             if let Some(pane) = focus.pane {
                 chosen_writer.write(vmux_ecs::ContributedCommandChosen {
                     id: url,
@@ -290,7 +299,7 @@ fn open(
 
 fn invoke(
     trigger: On<vmux_ecs::UiEvent<InvokeRequest>>,
-    contributed_pages: ContributedPages,
+    contributed_pages: Query<&ContributedPage>,
     contributed_commands: Query<&ContributedCommand>,
     workspace: Single<&CommandBarWorkspaceSnapshot>,
     mut chosen: MessageWriter<vmux_ecs::ContributedCommandChosen>,
@@ -312,7 +321,11 @@ fn invoke(
             });
             custom_keyboard_restore = true;
         }
-    } else if let Some(url) = contributed_pages.page_url(&request.id) {
+    } else if let Some(url) = contributed_pages
+        .iter()
+        .find(|entry| entry.id == request.id)
+        .map(|entry| entry.page.url.clone())
+    {
         open_targets.write(OpenPageTarget {
             caller: webview,
             target: request.open,

@@ -10,7 +10,7 @@ use types::{
 };
 pub use types::{
     FileLoadRequest, FileLoadResult, FileSaveRequest, FileSaveResult, FileStoreCodec,
-    FileStoreError, FileStoreSet, StoreScope, StoreTicket, StoreTicketClock, StoreTicketIssuer,
+    FileStoreError, FileStoreSet, StoreScope, StoreTicket, StoreTicketClock,
 };
 
 mod queue;

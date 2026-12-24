@@ -5,7 +5,7 @@ use vmux_tool::{ToolProviderTarget, ToolStoreTarget};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::profile::CurrentProfile;
+use vmux_ecs::profile::ActiveProfileQuery;
 use vmux_tool::{ToolProviderId, ToolStore};
 
 use super::catalog::Package;
@@ -62,7 +62,7 @@ struct Done;
 
 #[derive(SystemParam)]
 struct Context<'w, 's> {
-    profile: CurrentProfile<'w, 's>,
+    profiles: Query<'w, 's, ActiveProfileQuery>,
     stores: Query<'w, 's, &'static ToolStore>,
     providers: Query<'w, 's, &'static ToolProviderId>,
     catalogs: Query<'w, 's, (Entity, &'static Catalog, &'static CatalogSource)>,
@@ -71,8 +71,9 @@ struct Context<'w, 's> {
 
 impl Context<'_, '_> {
     fn catalog(&self) -> Option<(Entity, PathBuf, Entity, &Catalog)> {
-        let profile = self.profile.entity()?;
-        let packages = self.profile.paths()?.lsp();
+        let current = self.profiles.single().ok()?;
+        let profile = current.entity;
+        let packages = current.directories.0.lsp();
         let (entity, catalog, source) = self.catalogs.single().ok()?;
         if !catalog.ready
             || catalog.loading
@@ -90,6 +91,7 @@ impl Context<'_, '_> {
         store: Option<&ToolStoreTarget>,
         provider: Option<&ToolProviderTarget>,
     ) -> bool {
+        let current = self.profiles.single().ok();
         if store.is_none_or(|store| {
             vmux_ecs::EntityTargetOps(*store).entity() != selection.store_entity
         }) || provider.is_none_or(|provider| {
@@ -99,11 +101,10 @@ impl Context<'_, '_> {
                 .providers
                 .get(selection.provider)
                 .is_ok_and(|provider| provider.0.id() == "lsp")
-            || self.profile.entity() != Some(selection.profile)
-            || self
-                .profile
-                .paths()
-                .is_none_or(|paths| paths.lsp() != selection.packages)
+            || current.as_ref().map(|p| p.entity) != Some(selection.profile)
+            || current
+                .as_ref()
+                .is_none_or(|p| p.directories.0.lsp() != selection.packages)
         {
             return false;
         }

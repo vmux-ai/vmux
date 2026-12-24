@@ -179,11 +179,14 @@ fn configured(
         With<ToolOperationFinished>,
     >,
     context: Context,
-    drain: vmux_tool::ToolPackageDrain,
+    package_changes: Query<&vmux_tool::ToolPackageRequester>,
     mut commands: Commands,
 ) {
     for (entity, selection, configuration, state, store, provider) in &operations {
-        if !drain.is_drained(configuration.0) {
+        if package_changes
+            .iter()
+            .any(|requester| requester.0 == configuration.0)
+        {
             continue;
         }
         let Ok((success, failure)) = configured.get(configuration.0) else {
@@ -250,11 +253,15 @@ fn release<R: Send + Sync + 'static>(
 fn orphaned(
     configurations: Query<(Entity, &ConfigurationFor), With<ToolOperationFinished>>,
     owners: Query<(), With<Selection>>,
-    drain: vmux_tool::ToolPackageDrain,
+    package_changes: Query<&vmux_tool::ToolPackageRequester>,
     mut commands: Commands,
 ) {
     for (entity, owner) in &configurations {
-        if !owners.contains(owner.0) && drain.is_drained(entity) {
+        if !owners.contains(owner.0)
+            && !package_changes
+                .iter()
+                .any(|requester| requester.0 == entity)
+        {
             commands.entity(entity).despawn();
         }
     }

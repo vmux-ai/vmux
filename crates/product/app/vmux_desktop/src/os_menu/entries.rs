@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use bevy::prelude::*;
-use vmux_command::{BindCommands, CommandCatalog, CommandDefinition, ResolvedLocale};
+use vmux_command::{BindCommands, CommandDefinition, LocalizedCommandName, ResolvedLocale};
 use vmux_i18n::{DEFAULT_LOCALE, Locale, TranslationValue};
 use vmux_menu::{About, Entry, MenuBar, Predefined, Separator, Submenu};
 use vmux_setting::SettingsLoadSet;
@@ -36,7 +36,7 @@ impl MenuLabels<'_> {
     }
 
     fn command_leaf(&self, definition: &CommandDefinition) -> String {
-        let name = CommandCatalog::localized_name(definition, self.0.as_str());
+        let name = LocalizedCommandName::from((definition, self.0.as_str())).0;
         name.rsplit(" > ").next().unwrap_or(&name).to_string()
     }
 }

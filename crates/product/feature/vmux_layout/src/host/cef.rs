@@ -4,7 +4,7 @@ use bevy_cef::prelude::*;
 use vmux_api::PageIcon;
 use vmux_api::VmuxRoute;
 use vmux_ecs::launcher::RendersLauncherPanel;
-use vmux_ecs::page::{HostsPage, PagePlacementCatalog};
+use vmux_ecs::page::{HostsPage, PageManifest, PagePlacement};
 use vmux_ecs::{PageMetadata, Url};
 use vmux_flex::prelude::*;
 
@@ -130,13 +130,13 @@ fn mirror_metadata_to_url(
 fn apply_state_from_webview(
     cef_rx: Res<WebviewCefStateReceiver>,
     mut browser_meta: Query<&mut PageMetadata>,
-    pages: PagePlacementCatalog,
+    manifests: Query<&PageManifest>,
 ) {
     while let Ok(ev) = cef_rx.0.try_recv() {
         let Ok(mut meta) = browser_meta.get_mut(ev.webview) else {
             continue;
         };
-        let reports_title = pages.reports_title(&meta.url);
+        let reports_title = PagePlacement::reports_title(manifests.iter(), &meta.url);
         CefMetadataUpdate { reports_title }.apply(&mut meta, ev);
     }
 }

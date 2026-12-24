@@ -132,9 +132,10 @@ fn save_then_load_round_trips_bookmarks_and_excludes_save_entities() {
     let p = path.clone();
     save_app.add_systems(
         Update,
-        move |mut c: Commands, filter: SchemaFilter<BookmarkStore>| {
+        move |mut c: Commands, types: Res<Types<BookmarkStore>>| {
             let mut s = SaveWorld::<BookmarkFilter>::into_file(p.clone());
-            filter.apply(&mut s);
+            s.components = types.filter.clone();
+            s.resources = types.filter.clone();
             c.trigger_save(s);
         },
     );
@@ -461,9 +462,10 @@ fn existing_bookmark_store_receives_missing_defaults() {
     let save_path = path.clone();
     save_app.add_systems(
         Update,
-        move |mut commands: Commands, filter: SchemaFilter<BookmarkStore>| {
+        move |mut commands: Commands, types: Res<Types<BookmarkStore>>| {
             let mut save = SaveWorld::<BookmarkFilter>::into_file(save_path.clone());
-            filter.apply(&mut save);
+            save.components = types.filter.clone();
+            save.resources = types.filter.clone();
             commands.trigger_save(save);
         },
     );

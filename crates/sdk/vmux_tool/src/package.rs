@@ -52,7 +52,6 @@ enum Stage {
 
 #[derive(Component)]
 struct Change {
-    requester: Entity,
     release_requester: bool,
     store: Entity,
     provider: Entity,
@@ -61,6 +60,9 @@ struct Change {
     enabled: bool,
     message: String,
 }
+
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ToolPackageRequester(pub Entity);
 
 #[derive(Component)]
 struct Accepted<R: Send + Sync + 'static>(PhantomData<R>);
@@ -79,22 +81,6 @@ struct Started;
 #[derive(Component)]
 struct Waiting {
     work: Entity,
-}
-
-#[derive(bevy::ecs::system::SystemParam)]
-pub struct ToolPackageDrain<'w, 's> {
-    operations: Query<'w, 's, &'static Change>,
-}
-
-impl ToolPackageDrain<'_, '_> {
-    pub fn is_drained(&self, entity: Entity) -> bool {
-        for operation in &self.operations {
-            if operation.requester == entity {
-                return false;
-            }
-        }
-        true
-    }
 }
 
 #[derive(Component)]
@@ -246,8 +232,8 @@ fn route<R: Clone + Send + Sync + 'static>(
                 OperationTarget::new(vmux_ecs::EntityTargetOps(*store).entity()),
                 captured.clone(),
                 Accepted::<R>(PhantomData),
+                ToolPackageRequester(entity),
                 Change {
-                    requester: entity,
                     release_requester: !retained,
                     store: vmux_ecs::EntityTargetOps(*store).entity(),
                     provider: vmux_ecs::EntityTargetOps(*provider).entity(),

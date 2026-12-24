@@ -1,7 +1,6 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
-use bevy_ecs::system::SystemParam;
 
 use vmux_ecs::Order;
 
@@ -34,37 +33,6 @@ impl Plugin for DialogStackPlugin {
 #[vmux_ecs::system_set]
 pub enum DialogStackSet {
     Apply,
-}
-
-#[derive(SystemParam)]
-pub struct DialogStack<'w, 's> {
-    open_layers: Query<
-        'w,
-        's,
-        (Entity, &'static DialogLayer, Option<&'static Order>),
-        With<DialogLayerOpen>,
-    >,
-}
-
-impl DialogStack<'_, '_> {
-    pub fn order(&self) -> Vec<String> {
-        let mut entries: Vec<(u32, Entity, &str)> = self
-            .open_layers
-            .iter()
-            .map(|(entity, layer, order)| {
-                (order.map_or(0, |order| order.0), entity, layer.id.as_str())
-            })
-            .collect();
-        entries.sort_by_key(|(order, entity, _)| (*order, *entity));
-        entries
-            .into_iter()
-            .map(|(_, _, id)| id.to_string())
-            .collect()
-    }
-
-    pub fn scroll_locked(&self) -> bool {
-        self.open_layers.iter().any(|(_, layer, _)| layer.modal)
-    }
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq, Hash)]
@@ -181,7 +149,26 @@ mod tests {
 
     fn read_stack(app: &mut App) -> (Vec<String>, bool) {
         app.world_mut()
-            .run_system_once(|stack: DialogStack| (stack.order(), stack.scroll_locked()))
+            .run_system_once(
+                |open_layers: Query<
+                    (Entity, &DialogLayer, Option<&Order>),
+                    With<DialogLayerOpen>,
+                >| {
+                    let mut entries: Vec<(u32, Entity, &str)> = open_layers
+                        .iter()
+                        .map(|(entity, layer, order)| {
+                            (order.map_or(0, |order| order.0), entity, layer.id.as_str())
+                        })
+                        .collect();
+                    entries.sort_by_key(|(order, entity, _)| (*order, *entity));
+                    let order = entries
+                        .into_iter()
+                        .map(|(_, _, id)| id.to_string())
+                        .collect();
+                    let scroll_locked = open_layers.iter().any(|(_, layer, _)| layer.modal);
+                    (order, scroll_locked)
+                },
+            )
             .unwrap()
     }
 

@@ -283,38 +283,29 @@ impl<M: Send + Sync + 'static, R: Clone + Send + Sync + 'static, E: Clone + Send
     }
 }
 
-#[derive(SystemParam)]
-pub struct MutationClient<
-    'w,
-    M: Send + Sync + 'static,
-    I: Clone + Send + Sync + 'static,
-    R: Clone + Send + Sync + 'static = (),
-> {
-    writer: MessageWriter<'w, MutationRequest<M, I, R>>,
-}
-
-impl<M, I, R> MutationClient<'_, M, I, R>
-where
-    M: Send + Sync + 'static,
-    I: Clone + Send + Sync + 'static,
-    R: Clone + Send + Sync + 'static,
+impl<M: Send + Sync + 'static, I: Clone + Send + Sync + 'static, R: Clone + Send + Sync + 'static>
+    From<I> for MutationRequest<M, I, R>
 {
-    pub fn trigger(&mut self, input: I) {
-        self.writer.write(MutationRequest {
+    fn from(input: I) -> Self {
+        Self {
             input,
             rollback: None,
             invalidate_tags: Vec::new(),
             marker: PhantomData,
-        });
+        }
     }
+}
 
-    pub fn trigger_optimistic(&mut self, input: I, rollback: R, invalidate_tags: Vec<String>) {
-        self.writer.write(MutationRequest {
+impl<M: Send + Sync + 'static, I: Clone + Send + Sync + 'static, R: Clone + Send + Sync + 'static>
+    From<(I, R, Vec<String>)> for MutationRequest<M, I, R>
+{
+    fn from((input, rollback, invalidate_tags): (I, R, Vec<String>)) -> Self {
+        Self {
             input,
             rollback: Some(rollback),
             invalidate_tags,
             marker: PhantomData,
-        });
+        }
     }
 }
 

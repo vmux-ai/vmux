@@ -3,8 +3,8 @@ use vmux_acl::AclPlugin;
 use vmux_autostart::{AutostartConfig, AutostartPlugin};
 use vmux_crash::{CrashConfig, CrashPlugin, CrashSet};
 use vmux_dialog::DialogPlugin;
-use vmux_display::{DisplayPlugin, DisplaySet, Displays};
-use vmux_ecs::profile::CurrentProfile;
+use vmux_display::{DisplayPlugin, DisplaySet, DisplayWorkArea, PrimaryDisplay};
+use vmux_ecs::profile::ActiveProfileQuery;
 use vmux_flag::{CONTEXT_APP_VERSION, CONTEXT_BUILD_PROFILE, FlagContext, FlagPlugin};
 use vmux_hotkey::{HotkeyPlugin, HotkeySet, HotkeyTriggered};
 use vmux_inspect::{
@@ -127,40 +127,43 @@ fn seed_host_configs(
     }
 }
 
-fn configure_window_state_store(profile: CurrentProfile, mut store: ResMut<WindowStateStore>) {
+fn configure_window_state_store(
+    profiles: Query<ActiveProfileQuery>,
+    mut store: ResMut<WindowStateStore>,
+) {
     if !store.path.as_os_str().is_empty() {
         return;
     }
-    if let Some(paths) = profile.paths() {
-        store.path = paths.storage().window_state();
+    if let Ok(profile) = profiles.single() {
+        store.path = profile.directories.0.storage().window_state();
     }
 }
 
-fn configure_crash_report_dir(profile: CurrentProfile, mut crash: ResMut<CrashConfig>) {
+fn configure_crash_report_dir(profiles: Query<ActiveProfileQuery>, mut crash: ResMut<CrashConfig>) {
     if !crash.report_dir.as_os_str().is_empty() {
         return;
     }
-    if let Some(paths) = profile.paths() {
-        crash.report_dir = paths.profile().join("crash-reports");
+    if let Ok(profile) = profiles.single() {
+        crash.report_dir = profile.directories.0.profile().join("crash-reports");
     }
 }
 
 fn sync_primary_display_work_area(
-    displays: Displays,
+    primary: Query<&DisplayWorkArea, With<PrimaryDisplay>>,
     mut existing: Query<(Entity, &mut WindowDisplayWorkArea), With<DesktopDisplayWorkArea>>,
     mut commands: Commands,
 ) {
-    let Some(primary) = displays.primary() else {
+    let Ok(work_area) = primary.single() else {
         for (entity, _) in &existing {
             commands.entity(entity).despawn();
         }
         return;
     };
     let next = WindowDisplayWorkArea {
-        x: primary.work_area.x,
-        y: primary.work_area.y,
-        width: primary.work_area.width,
-        height: primary.work_area.height,
+        x: work_area.x,
+        y: work_area.y,
+        width: work_area.width,
+        height: work_area.height,
     };
     if let Ok((_, mut area)) = existing.single_mut() {
         if *area != next {

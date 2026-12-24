@@ -2,7 +2,9 @@ use bevy::prelude::*;
 use vmux_ecs::OperationState;
 use vmux_job::BlockingTaskFailed;
 
-use super::{Change, Executing, Manifest, Outcome, Process, Ready, Stage, Started};
+use super::{
+    Change, Executing, Manifest, Outcome, Process, Ready, Stage, Started, ToolPackageRequester,
+};
 use crate::ToolStore;
 use crate::io::{Execute, ExecuteOutcome};
 use crate::storage::{ReadRequest, ReadResult, StoreLease, WriteRequest, WriteResult};
@@ -21,11 +23,14 @@ impl Plugin for RunPlugin {
 }
 
 fn begin(
-    operations: Query<(Entity, &Change, &ToolStore, &OperationState), Without<Started>>,
+    operations: Query<
+        (Entity, &ToolPackageRequester, &ToolStore, &OperationState),
+        (With<Change>, Without<Started>),
+    >,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    for (entity, change, store, state) in &operations {
+    for (entity, package_requester, store, state) in &operations {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
         }
@@ -41,7 +46,7 @@ fn begin(
             ReadRequest { retain_lease: true },
             OperationState::Running,
         ));
-        if let Ok(mut requester) = commands.get_entity(change.requester) {
+        if let Ok(mut requester) = commands.get_entity(package_requester.0) {
             requester.insert(OperationState::Running);
         }
     }

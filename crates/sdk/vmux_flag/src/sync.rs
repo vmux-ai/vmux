@@ -91,14 +91,14 @@ impl Plugin for FlagOverrideSyncPlugin {
 
 #[cfg(feature = "profile")]
 fn bind_profile_override_store(
-    profile: vmux_ecs::profile::CurrentProfile,
+    profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
     mut store: ResMut<FlagOverrideStore>,
     mut state: ResMut<FlagOverrideSyncState>,
 ) {
-    let Some(paths) = profile.paths() else {
+    let Ok(profile) = profiles.single() else {
         return;
     };
-    let next = Some(paths.storage().flag_overrides());
+    let next = Some(profile.directories.0.storage().flag_overrides());
     if store.path.is_none() || store.path == state.bound_profile_path {
         if store.path != next {
             store.path = next.clone();

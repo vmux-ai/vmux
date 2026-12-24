@@ -93,7 +93,7 @@ pub(super) struct Publish {
 fn attach(
     event: On<Add<SessionManagerView>>,
     pages: Query<&PageMetadata>,
-    profile: vmux_ecs::profile::CurrentProfile,
+    profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
     mut commands: Commands,
 ) {
     let entity = event.event_target();
@@ -101,22 +101,23 @@ fn attach(
         .get(entity)
         .map(|page| ManagerFilterOps::route(&page.url))
         .unwrap_or_default();
+    let current = profiles.single().ok();
     let mut view = commands.entity(entity);
     view.insert((
         ManagerQuery::default(),
         ManagerFilters,
         ManagerDisplayMode::default(),
         crate::provider::NativeContext::capture(
-            profile.entity(),
-            profile.profile(),
-            profile.paths(),
+            current.as_ref().map(|profile| profile.entity),
+            current.as_ref().map(|profile| &profile.profile.0),
+            current.as_ref().map(|profile| &profile.directories.0),
         ),
         UiState::<ManagerUiState>::default(),
     ));
-    if let (Some(entity), Some(current)) = (profile.entity(), profile.profile()) {
+    if let Some(current) = current {
         view.insert((
-            EntityTarget::<vmux_ecs::profile::ActiveProfile>::new(entity),
-            vmux_ecs::ProfileId(current.id().to_string()),
+            EntityTarget::<vmux_ecs::profile::ActiveProfile>::new(current.entity),
+            vmux_ecs::ProfileId(current.profile.0.id().to_string()),
         ));
     }
     for filter in filters {

@@ -5,7 +5,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_capture::{CaptureSize, CaptureTarget, CropRect};
 use vmux_command::WriteCommandRequests;
-use vmux_ecs::profile::CurrentProfile;
+use vmux_ecs::profile::ActiveProfileQuery;
 use vmux_flex::prelude::ComputedNode;
 use vmux_input::RecordingSettings;
 use vmux_profile::Product;
@@ -82,7 +82,7 @@ impl Plugin for CapturePlugin {
 #[derive(SystemParam)]
 struct CaptureOutput<'w, 's> {
     settings: Res<'w, RecordingSettings>,
-    profile: CurrentProfile<'w, 's>,
+    profiles: Query<'w, 's, ActiveProfileQuery>,
 }
 
 impl CaptureOutput<'_, '_> {
@@ -93,8 +93,8 @@ impl CaptureOutput<'_, '_> {
                 return Ok(PathBuf::from(path));
             }
         }
-        let paths = self.profile.paths().ok_or(missing_error)?;
-        Ok(paths.recording())
+        let profile = self.profiles.single().map_err(|_| missing_error)?;
+        Ok(profile.directories.0.recording())
     }
 }
 
@@ -269,17 +269,14 @@ fn forward_recording_start_requests(
                 continue;
             }
         };
-        let (Some(owner), Some(identity), Some(paths)) = (
-            output.profile.entity(),
-            output.profile.profile(),
-            output.profile.paths(),
-        ) else {
+        let Ok(current) = output.profiles.single() else {
             responses.write(RecordStartResponse {
                 request_id: request.request_id,
                 result: Err("no active recording profile".into()),
             });
             continue;
         };
+        let (owner, identity, paths) = (current.entity, &current.profile.0, &current.directories.0);
         let output_dir = match output.directory("no active recording profile") {
             Ok(path) => path,
             Err(error) => {

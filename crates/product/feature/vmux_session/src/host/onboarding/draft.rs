@@ -1,6 +1,6 @@
 use bevy_app::{App, Plugin, PostUpdate, Startup};
 use bevy_ecs::prelude::*;
-use vmux_ecs::profile::CurrentProfile;
+use vmux_ecs::profile::ActiveProfileQuery;
 
 use super::OnboardingPhase;
 use crate::onboarding::{AgentOption, SetupReply};
@@ -119,10 +119,10 @@ impl From<&Draft> for StoredOnboarding {
     }
 }
 
-fn load(profile: CurrentProfile, mut commands: Commands) {
-    let draft = match profile.paths() {
-        Some(paths) => {
-            let path = paths.storage().session_preferences();
+fn load(profiles: Query<ActiveProfileQuery>, mut commands: Commands) {
+    let draft = match profiles.single() {
+        Ok(profile) => {
+            let path = profile.directories.0.storage().session_preferences();
             match FileJob::load_onboarding(&path) {
                 Ok(stored) => Draft::from(stored),
                 Err(error) => {
@@ -131,7 +131,7 @@ fn load(profile: CurrentProfile, mut commands: Commands) {
                 }
             }
         }
-        None => Draft::default(),
+        Err(_) => Draft::default(),
     };
     commands.spawn((
         Name::new("Agent setup"),
@@ -166,18 +166,21 @@ fn providers(mut updates: MessageReader<ProvidersChanged>, mut catalogs: Query<&
     }
 }
 
-fn save(profile: CurrentProfile, mut drafts: Query<&mut Draft>) {
+fn save(profiles: Query<ActiveProfileQuery>, mut drafts: Query<&mut Draft>) {
     let Ok(mut draft) = drafts.single_mut() else {
         return;
     };
     if !draft.dirty {
         return;
     }
-    let Some(paths) = profile.paths() else {
+    let Ok(profile) = profiles.single() else {
         return;
     };
     let stored = StoredOnboarding::from(&*draft);
-    let result = FileJob::save_onboarding(&paths.storage().session_preferences(), &stored);
+    let result = FileJob::save_onboarding(
+        &profile.directories.0.storage().session_preferences(),
+        &stored,
+    );
     match result {
         Ok(()) => draft.dirty = false,
         Err(error) => tracing::warn!("agent setup could not be saved: {error}"),

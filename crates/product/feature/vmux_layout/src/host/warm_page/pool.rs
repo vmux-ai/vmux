@@ -6,7 +6,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::time::Real;
 use bevy_cef::prelude::{CefSystems, HostWindow};
-use vmux_ecs::page::{PageMetadataCatalog, PageReady, PrewarmPage, PrewarmedPage};
+use vmux_ecs::page::{PageManifest, PageManifestMetadata, PageReady, PrewarmPage, PrewarmedPage};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{PageIdentity, PageNavigation, PageOpenSet, PageOpenTask};
 use vmux_flex::prelude::*;
@@ -172,7 +172,7 @@ impl WarmPagePoolChanges<'_, '_> {
 
 #[derive(SystemParam)]
 struct PagePoolReconciler<'w, 's> {
-    metadata: PageMetadataCatalog<'w, 's>,
+    manifests: Query<'w, 's, &'static PageManifest>,
     pool_nodes: Query<'w, 's, (Entity, &'static WarmPagePoolNode, &'static mut PoolRetry)>,
     spares: Query<
         'w,
@@ -256,7 +256,9 @@ impl PagePoolReconciler<'_, '_> {
             *remaining -= 1;
             retry.after = None;
             self.wake.cancel(&mut self.commands, node);
-            let page_metadata = self.metadata.metadata_for(page.url, &page.title);
+            let page_metadata =
+                PageManifestMetadata::from((self.manifests.iter(), page.url, page.title.as_str()))
+                    .0;
             let webview = self
                 .commands
                 .spawn(Browser::hosted_page_with_icon(

@@ -124,7 +124,7 @@ fn acknowledge_turn_ended(
 
 fn create_session(
     mut requests: MessageReader<AgentRequestReady>,
-    contributed_pages: vmux_command::ContributedPages,
+    contributed_pages: Query<&vmux_command::ContributedPage>,
     mut session_requests: MessageWriter<StartRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,
     mut commands: Commands,
@@ -135,9 +135,12 @@ fn create_session(
         else {
             continue;
         };
-        let result = match contributed_pages
-            .prompt_url(payload.agent_url.as_deref())
-            .and_then(|url| SessionRoute::requested_agent(&url).map(|agent| (url, agent)))
+        let result = match vmux_command::ContributedPromptUrl::from((
+            contributed_pages.iter(),
+            payload.agent_url.as_deref(),
+        ))
+        .0
+        .and_then(|url| SessionRoute::requested_agent(&url).map(|agent| (url, agent)))
         {
             Some((_, agent)) => {
                 let create = StartRequest::from_prompt(

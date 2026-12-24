@@ -14,9 +14,8 @@ pub use autosave::{
 pub use file_store::{
     FileLoadRequest, FileLoadResult, FileSaveRequest, FileSaveResult, FileStoreCodec,
     FileStoreError, FileStorePlugin, FileStoreSet, StoreScope, StoreTicket, StoreTicketClock,
-    StoreTicketIssuer,
 };
-pub use schema::{Schema, SchemaFilter, SchemaPlugin, StoreDomain, Types};
+pub use schema::{Schema, SchemaPlugin, StoreDomain, Types};
 pub use state::{Phase, State};
 pub use track::StoreAppExt;
 pub use validate::{

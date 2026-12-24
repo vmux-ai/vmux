@@ -14,7 +14,8 @@ use crate::event::{ChatAttachments, ChatViewport, ChatViewportState};
 use crate::host::media::hydration::AttachmentHydrator;
 use crate::host::{
     ChatAttachmentHydrationRequest, ChatSnapshotProjection, ChatSynced, ChatTranscriptProjection,
-    HandoffMessages, ImportedConversation, PendingAgentChoice, SessionView, TranscriptTail,
+    HandoffEvent, ImportedConversation, PendingAgentChoice, SessionHandoffMessages, SessionView,
+    TranscriptTail,
 };
 use crate::state::{ChatUiState, ChatUiStatePatch};
 
@@ -192,7 +193,16 @@ struct ReadyWorld<'w, 's> {
     authentication: Query<'w, 's, &'static crate::Authentication>,
     preparation: Query<'w, 's, &'static crate::Preparation>,
     transcripts: Transcripts<'w, 's>,
-    handoffs: HandoffMessages<'w, 's>,
+    handoffs: Query<
+        'w,
+        's,
+        (
+            &'static ChildOf,
+            &'static vmux_ecs::Order,
+            &'static crate::MessageContent,
+        ),
+        With<HandoffEvent>,
+    >,
     choices: Query<'w, 's, &'static PendingAgentChoice>,
     user_profiles: Query<'w, 's, &'static Profile, With<User>>,
     viewports: Query<'w, 's, &'static ChatViewport, With<Session>>,
@@ -221,7 +231,8 @@ impl ReadyWorld<'_, '_> {
         let viewport = self.viewports.get(session_entity).ok().copied();
         let approval = self.approvals.get(session_entity).ok();
         let error = self.errors.get(session_entity).ok();
-        let imported_messages = self.handoffs.messages(session_entity);
+        let imported_messages =
+            SessionHandoffMessages::from((session_entity, self.handoffs.iter())).0;
         let mut projection = self.transcripts.read(session_entity, |conversation| {
             ChatProjection::from(super::ChatProjectionInput {
                 agent_id,

@@ -4,7 +4,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_api::VmuxRoute;
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::page::{HostHistory, PageMetadataCatalog};
+use vmux_ecs::page::{HostHistory, PageManifest, PageManifestMetadata};
 use vmux_ecs::store::PageRestore;
 use vmux_ecs::{
     PageNavigation, PageOpenHandled, PageOpenId, PageOpenRequest, PageOpenSet, PageOpenTarget,
@@ -43,7 +43,7 @@ fn handle_open_requests(
     mut reader: MessageReader<PageOpenRequest>,
     target: PageOpenTargetResolver,
     mut split_columns: SplitColumnResolver,
-    metadata: PageMetadataCatalog,
+    manifests: Query<&PageManifest>,
     stack_flags: Query<(Has<Stack>, Has<PageRestore>, Has<HostHistory>)>,
     time: super::PageClock,
     mut service_requests: MessageWriter<vmux_ecs::service::ServiceRequest>,
@@ -76,7 +76,10 @@ fn handle_open_requests(
                 (None, Some(pane)) => {
                     let mut stack =
                         commands.spawn((Stack::bundle(), LastActivatedAt::now(), ChildOf(pane)));
-                    stack.insert(metadata.metadata_for(&url, &url));
+                    stack.insert(
+                        PageManifestMetadata::from((manifests.iter(), url.as_str(), url.as_str()))
+                            .0,
+                    );
                     if let Some(previous) = resolved.previous {
                         stack.insert(vmux_layout::presentation::Transition::retain(previous));
                     }
@@ -101,7 +104,7 @@ fn handle_open_requests(
         };
         commands.entity(stack).insert((
             PageNavigation::new(task.id),
-            metadata.metadata_for(&task.url, &task.url),
+            PageManifestMetadata::from((manifests.iter(), task.url.as_str(), task.url.as_str())).0,
         ));
         let (is_stack, has_restore, has_history) =
             stack_flags.get(stack).unwrap_or((false, false, false));

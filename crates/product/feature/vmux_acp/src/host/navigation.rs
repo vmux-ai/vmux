@@ -416,8 +416,7 @@ fn swap(
         ));
         if let Some((imported, messages, pending)) = imported {
             commands.entity(session_entity).insert((imported, pending));
-            for event in vmux_session::host::HandoffMessages::build_events(session_entity, messages)
-            {
+            for event in vmux_session::host::HandoffEventBatch::from((session_entity, messages)).0 {
                 commands.spawn(event);
             }
         }

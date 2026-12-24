@@ -8,7 +8,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::protocol::AcpProviderSession;
 use vmux_ecs::page::{Activity, PageReady};
-use vmux_ecs::profile::CurrentProfile;
+use vmux_ecs::profile::ActiveProfileQuery;
 use vmux_ecs::service::{ServiceConnected, ServiceMessageAppExt, ServiceRequest};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{EntityTarget, SessionSet};
@@ -118,17 +118,14 @@ pub(super) struct CatalogBinding {
 #[derive(SystemParam)]
 pub(super) struct CatalogWitness<'w, 's> {
     pub(super) installed: Query<'w, 's, &'static Checked, With<InstalledAgent>>,
-    pub(super) profile: CurrentProfile<'w, 's>,
+    pub(super) profiles: Query<'w, 's, ActiveProfileQuery>,
 }
 
 impl CatalogWitness<'_, '_> {
     pub(super) fn accepts(&self, binding: &CatalogBinding, source: &Checked) -> bool {
-        self.profile.entity() == Some(source.profile)
-            && self
-                .profile
-                .paths()
-                .is_some_and(|paths| paths.agents() == source.path)
-            && self.installed.get(binding.agent).ok() == Some(source)
+        self.profiles.single().ok().is_some_and(|profile| {
+            profile.entity == source.profile && profile.directories.0.agents() == source.path
+        }) && self.installed.get(binding.agent).ok() == Some(source)
     }
 }
 

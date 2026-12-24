@@ -1,8 +1,5 @@
-use bevy_ecs::prelude::{Component, Has, Message, Query, Resource, With};
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::prelude::{Component, Message, Resource};
 use vmux_flex::prelude::*;
-
-use crate::KeyboardOwner;
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindowOverlay;
@@ -80,31 +77,6 @@ impl OverlayState {
 
     pub fn is_revealing(self) -> bool {
         matches!(self, Self::Revealing)
-    }
-}
-
-#[derive(SystemParam)]
-pub struct Overlay<'w, 's> {
-    surfaces: Query<
-        'w,
-        's,
-        (
-            &'static Node,
-            &'static Visibility,
-            Has<KeyboardOwner>,
-            Has<OverlayShownInline>,
-        ),
-        With<WindowOverlay>,
-    >,
-}
-
-impl Overlay<'_, '_> {
-    pub fn state(&self) -> OverlayState {
-        OverlayState::from_surfaces(self.surfaces.iter())
-    }
-
-    pub fn owns_input(&self) -> bool {
-        self.state().owns_input()
     }
 }
 

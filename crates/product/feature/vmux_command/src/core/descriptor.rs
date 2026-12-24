@@ -1,5 +1,4 @@
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_api::JsonSchema;
 use vmux_api::json::JsonValue;
 use vmux_api::protocol::AgentCommandTool;
@@ -203,18 +202,16 @@ impl From<&CommandDefinition> for String {
     }
 }
 
-#[derive(SystemParam)]
-pub struct CommandCatalog<'w, 's> {
-    pub definitions: Query<'w, 's, &'static CommandDefinition>,
-}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LocalizedCommandName(pub String);
 
-impl CommandCatalog<'_, '_> {
-    pub fn localized_name(definition: &CommandDefinition, locale: &str) -> String {
+impl From<(&CommandDefinition, &str)> for LocalizedCommandName {
+    fn from((definition, locale): (&CommandDefinition, &str)) -> Self {
         let locale = Locale::from(locale);
         let message_id = format!("command-{}", definition.id.replace('_', "-"));
         let translated = locale.translate(&message_id);
         if translated == message_id {
-            return String::from(definition);
+            return Self(String::from(definition));
         }
         let mut segments = translated
             .split(" > ")
@@ -222,7 +219,7 @@ impl CommandCatalog<'_, '_> {
             .collect::<Vec<_>>();
         let group_count = definition.group.split(" > ").count();
         if segments.len() <= group_count {
-            return translated;
+            return Self(translated);
         }
         for (index, group) in definition.group.split(" > ").enumerate() {
             let prefix = if index == 0 { "menu" } else { "command-group" };
@@ -237,7 +234,7 @@ impl CommandCatalog<'_, '_> {
                 segments[index] = localized;
             }
         }
-        segments.join(" > ")
+        Self(segments.join(" > "))
     }
 }
 

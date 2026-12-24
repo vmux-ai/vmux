@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use bevy::prelude::*;
 use vmux_ecs::PageMetadata;
-use vmux_ecs::page::PagePlacementCatalog;
+use vmux_ecs::page::{PageManifest, PagePlacement};
 
 use crate::active_pane::ActiveStack;
 use crate::pane::{Pane, PaneSize, PaneSplit, PaneSplitDirection, Zoomed};
@@ -29,7 +29,7 @@ pub struct LayoutSnapshotQuery<'w, 's> {
     >,
     pane_sizes: Query<'w, 's, &'static PaneSize>,
     zoomed: Query<'w, 's, &'static Zoomed>,
-    pages: PagePlacementCatalog<'w, 's>,
+    manifests: Query<'w, 's, &'static PageManifest>,
     parents: Query<'w, 's, &'static ChildOf>,
     children: Query<'w, 's, &'static Children>,
 }
@@ -109,17 +109,10 @@ impl LayoutSnapshotQuery<'_, '_> {
         self_stack: Option<Entity>,
     ) -> LayoutNode {
         if let Ok((split_entity, split, children)) = self.splits.get(entity) {
-            let child_entities = children
-                .map(|children| children.iter().collect::<Vec<_>>())
-                .unwrap_or_default();
+            let child_entities: Vec<_> = children.into_iter().flatten().copied().collect();
             let flex_weights = child_entities
                 .iter()
-                .map(|child| {
-                    self.pane_sizes
-                        .get(*child)
-                        .map(|size| size.flex_grow)
-                        .unwrap_or(1.0)
-                })
+                .map(|c| self.pane_sizes.get(*c).map_or(1.0, |s| s.flex_grow))
                 .collect();
             let children = child_entities
                 .into_iter()
@@ -165,10 +158,11 @@ impl LayoutSnapshotQuery<'_, '_> {
         self_stack: Option<Entity>,
     ) -> StackDto {
         let url = page.map(|page| page.url.clone()).unwrap_or_default();
+        let kind = PagePlacement::from((self.manifests.iter(), url.as_str())).group;
         StackDto {
             id: Some(NodeKind::Stack.id(stack_entity.to_bits())),
             title: page.map(|page| page.title.clone()).unwrap_or_default(),
-            kind: self.pages.resolve(&url).group.to_string(),
+            kind: kind.to_string(),
             url,
             is_loading: false,
             icon: page.map(|page| page.icon.clone()).unwrap_or_default(),

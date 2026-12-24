@@ -219,6 +219,7 @@ struct FlagResetAllOutput {
 #[derive(SystemParam)]
 struct FlagCatalog<'w, 's> {
     manifests: Query<'w, 's, &'static FeatureManifest>,
+    env_config: Res<'w, CliEnvConfig>,
 }
 
 impl FlagCatalog<'_, '_> {
@@ -274,8 +275,8 @@ impl FlagCatalog<'_, '_> {
     }
 
     fn load_overrides(
+        &self,
         profile: Option<&str>,
-        env_config: &CliEnvConfig,
     ) -> Result<(PathBuf, FlagLocalOverrides, FlagEnvOverrides), String> {
         let paths = match profile {
             Some(name) => ProfilePaths::for_profile(Profile::named(name)),
@@ -284,7 +285,7 @@ impl FlagCatalog<'_, '_> {
         let path = paths.storage().flag_overrides();
         let local =
             FlagLocalOverrides::try_from(path.as_path()).map_err(|error| error.to_string())?;
-        let env = match env_config.flag_overrides_raw.as_deref() {
+        let env = match self.env_config.flag_overrides_raw.as_deref() {
             Some(raw) if !raw.trim().is_empty() => FlagEnvOverrides::try_from(raw)
                 .map_err(|error| format!("invalid {ENV_VAR}: {error}"))?,
             _ => FlagEnvOverrides::default(),
@@ -295,7 +296,6 @@ impl FlagCatalog<'_, '_> {
 
 fn list(
     invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
-    env_config: Res<CliEnvConfig>,
     catalog: FlagCatalog,
     mut commands: Commands,
 ) {
@@ -306,7 +306,7 @@ fn list(
         let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
         let outcome = (|| -> Result<u8, String> {
             let declarations = catalog.declarations(value("root"))?;
-            let (_, local, env) = FlagCatalog::load_overrides(value("profile"), &env_config)?;
+            let (_, local, env) = catalog.load_overrides(value("profile"))?;
             let rows = FlagCatalogSnapshot::from((&declarations, &local, &env)).rows;
             if vmux_ecs::cli::CliFlag::from((invocation, "json")).0 {
                 let rendered = serde_json::to_string_pretty(&rows)
@@ -344,7 +344,6 @@ fn list(
 
 fn set(
     invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
-    env_config: Res<CliEnvConfig>,
     catalog: FlagCatalog,
     mut commands: Commands,
 ) {
@@ -363,8 +362,7 @@ fn set(
                     .to_string()
             })?;
             let declarations = catalog.declarations(value("root"))?;
-            let (path, mut local, env) =
-                FlagCatalog::load_overrides(value("profile"), &env_config)?;
+            let (path, mut local, env) = catalog.load_overrides(value("profile"))?;
             if !declarations.is_empty()
                 && !declarations.contains_key(key)
                 && !(raw_value == "reset" && local.0.contains_key(key))
@@ -404,7 +402,6 @@ fn set(
 
 fn unset(
     invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
-    env_config: Res<CliEnvConfig>,
     catalog: FlagCatalog,
     mut commands: Commands,
 ) {
@@ -419,8 +416,7 @@ fn unset(
                 return Err(FlagError::InvalidKey(key.to_string()).to_string());
             }
             let declarations = catalog.declarations(value("root"))?;
-            let (path, mut local, env) =
-                FlagCatalog::load_overrides(value("profile"), &env_config)?;
+            let (path, mut local, env) = catalog.load_overrides(value("profile"))?;
             if !declarations.is_empty()
                 && !declarations.contains_key(key)
                 && !local.0.contains_key(key)
@@ -451,7 +447,6 @@ fn unset(
 
 fn reset(
     invocations: Query<(Entity, &CliInvocation), Added<CliInvocation>>,
-    env_config: Res<CliEnvConfig>,
     catalog: FlagCatalog,
     mut commands: Commands,
 ) {
@@ -462,8 +457,7 @@ fn reset(
         let value = |id: &str| vmux_ecs::cli::CliArgValue::from((invocation, id)).0;
         let outcome = (|| -> Result<u8, String> {
             let declarations = catalog.declarations(value("root"))?;
-            let (path, mut local, env) =
-                FlagCatalog::load_overrides(value("profile"), &env_config)?;
+            let (path, mut local, env) = catalog.load_overrides(value("profile"))?;
             let json = vmux_ecs::cli::CliFlag::from((invocation, "json")).0;
             if let Some(key) = value("key") {
                 if !FlagKey::from(key).is_valid() {

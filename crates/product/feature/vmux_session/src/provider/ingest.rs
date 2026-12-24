@@ -343,7 +343,7 @@ fn archive(
     mut entries: EntryWrites,
     mut commands: Commands,
     #[cfg(feature = "app")] contexts: Query<Option<&NativeContext>>,
-    #[cfg(feature = "app")] profile: vmux_ecs::profile::CurrentProfile,
+    #[cfg(feature = "app")] profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
 ) {
     let receipt = receipt.event_mut();
     let Ok((read, parent, mut state, started)) = operations.get_mut(receipt.operation) else {
@@ -362,11 +362,12 @@ fn archive(
         .ok()
         .flatten()
         .is_some_and(|context| {
+            let current = profiles.single().ok();
             !(*context
                 == super::types::NativeContext::capture(
-                    profile.entity(),
-                    profile.profile(),
-                    profile.paths(),
+                    current.as_ref().map(|profile| profile.entity),
+                    current.as_ref().map(|profile| &profile.profile.0),
+                    current.as_ref().map(|profile| &profile.directories.0),
                 ))
         })
     {
@@ -452,7 +453,7 @@ fn written(
     mut entries: EntryWrites,
     mut commands: Commands,
     #[cfg(feature = "app")] contexts: Query<Option<&NativeContext>>,
-    #[cfg(feature = "app")] profile: vmux_ecs::profile::CurrentProfile,
+    #[cfg(feature = "app")] profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
 ) {
     let Ok((_, parent, mut state, Some(kind), Some(id))) = operations.get_mut(receipt.operation)
     else {
@@ -467,11 +468,12 @@ fn written(
         .ok()
         .flatten()
         .is_some_and(|context| {
+            let current = profiles.single().ok();
             !(*context
                 == super::types::NativeContext::capture(
-                    profile.entity(),
-                    profile.profile(),
-                    profile.paths(),
+                    current.as_ref().map(|profile| profile.entity),
+                    current.as_ref().map(|profile| &profile.profile.0),
+                    current.as_ref().map(|profile| &profile.directories.0),
                 ))
         })
     {

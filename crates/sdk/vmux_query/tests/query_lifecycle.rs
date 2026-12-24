@@ -10,8 +10,8 @@ use vmux_ecs::Active;
 use vmux_job::JobsPlugin;
 use vmux_query::{
     InfinitePageOutput, InfinitePages, InfiniteQueryClient, InfiniteQueryKey, InfiniteQueryPlugin,
-    InfiniteQuerySubscription, MutationClient, MutationCompleted, MutationFailed, MutationPhase,
-    MutationPlugin, MutationRecord, QueryClient, QueryInFlight, QueryInvalidateTag, QueryKey,
+    InfiniteQuerySubscription, MutationCompleted, MutationFailed, MutationPhase, MutationPlugin,
+    MutationRecord, MutationRequest, QueryClient, QueryInFlight, QueryInvalidateTag, QueryKey,
     QueryPhase, QueryPlugin, QueryPolicy, QueryRuntimePlugin, QuerySnapshot, QuerySubscription,
 };
 use vmux_time::{Clock, TimePlugin};
@@ -468,8 +468,10 @@ fn mutation_invalidates_matching_queries_on_success_and_emits_rollback_on_failur
 
     app.world_mut()
         .run_system_once(
-            |mut client: MutationClient<RenameMutation, (u32, String), String>| {
-                client.trigger((5, "updated".to_string()));
+            |mut requests: MessageWriter<
+                MutationRequest<RenameMutation, (u32, String), String>,
+            >| {
+                requests.write(MutationRequest::from((5, "updated".to_string())));
             },
         )
         .unwrap();
@@ -493,12 +495,14 @@ fn mutation_invalidates_matching_queries_on_success_and_emits_rollback_on_failur
 
     app.world_mut()
         .run_system_once(
-            |mut client: MutationClient<RenameMutation, (u32, String), String>| {
-                client.trigger_optimistic(
+            |mut requests: MessageWriter<
+                MutationRequest<RenameMutation, (u32, String), String>,
+            >| {
+                requests.write(MutationRequest::from((
                     (5, String::new()),
                     "previous-label".to_string(),
                     Vec::new(),
-                );
+                )));
             },
         )
         .unwrap();

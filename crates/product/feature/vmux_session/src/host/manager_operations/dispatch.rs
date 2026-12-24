@@ -25,7 +25,7 @@ impl Plugin for DispatchPlugin {
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct Accepted<'w, 's> {
-    profile: vmux_ecs::profile::CurrentProfile<'w, 's>,
+    profiles: Query<'w, 's, vmux_ecs::profile::ActiveProfileQuery>,
     contexts: Query<'w, 's, &'static crate::provider::NativeContext>,
     sessions: Query<'w, 's, &'static SessionId, With<Session>>,
     providers: crate::provider::Entries<'w, 's>,
@@ -38,18 +38,18 @@ impl Accepted<'_, '_> {
         target: &EntityTarget<vmux_ecs::profile::ActiveProfile>,
         id: &ProfileId,
     ) -> bool {
+        let current = self.profiles.single().ok();
         self.contexts.get(entity).is_ok_and(|context| {
             *context
                 == crate::provider::NativeContext::capture(
-                    self.profile.entity(),
-                    self.profile.profile(),
-                    self.profile.paths(),
+                    current.as_ref().map(|profile| profile.entity),
+                    current.as_ref().map(|profile| &profile.profile.0),
+                    current.as_ref().map(|profile| &profile.directories.0),
                 )
-        }) && self.profile.entity() == Some(vmux_ecs::EntityTargetOps(*target).entity())
-            && self
-                .profile
-                .profile()
-                .is_some_and(|profile| profile.id() == id.0)
+        }) && current.as_ref().is_some_and(|profile| {
+            profile.entity == vmux_ecs::EntityTargetOps(*target).entity()
+                && profile.profile.0.id() == id.0
+        })
     }
     fn session(&self, target: &OperationTarget, id: &SessionId) -> bool {
         self.sessions.get(target.entity()) == Ok(id)

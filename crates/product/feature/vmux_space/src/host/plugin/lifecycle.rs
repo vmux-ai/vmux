@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::page::StartupPageUrl;
+use vmux_ecs::page::{PageManifest, StartupPage};
 use vmux_ecs::{
     ActivateRequest, Active, DomainSet, EffectiveStartupUrl, LastActivatedAt, Order, PageMetadata,
     PageOpenRequest, PageOpenTarget, PipelinePlugin, RenameRequest, UiEvent,
@@ -310,12 +310,12 @@ fn rehome_deleted_mains(
     space_window: SpaceWindow,
     mut layout_requests: MessageWriter<TabLayoutSpawnRequest>,
     settings: SpaceConfigRead,
-    startup_page: StartupPageUrl,
+    startup_pages: Query<&PageManifest, With<StartupPage>>,
     mut commands: Commands,
 ) {
     let deleted = trigger.event();
     let id = deleted.space_id.as_str();
-    let startup_page = startup_page.get().unwrap_or_default();
+    let startup_page = startup_pages.single().ok().map_or("", |page| page.url);
     for &affected_main in &deleted.affected_mains {
         graph.deactivate_in_main(affected_main, Some(id), &mut commands);
         if let Some((target_entity, target_id, _, _, _)) = graph
@@ -364,12 +364,13 @@ fn attach(
     space_window: SpaceWindow,
     mut layout_requests: MessageWriter<TabLayoutSpawnRequest>,
     settings: SpaceConfigRead,
-    startup_page: StartupPageUrl,
+    startup_pages: Query<&PageManifest, With<StartupPage>>,
     mut commands: Commands,
 ) {
     let Some((window, main)) = space_window.for_webview(trigger.event().page) else {
         return;
     };
+    let default_startup = startup_pages.single().ok().map_or("", |page| page.url);
     let id = trigger.event().payload.space_id.as_str();
     let local = graph
         .spaces
@@ -386,7 +387,7 @@ fn attach(
             space,
             window,
             &settings,
-            startup_page.get().unwrap_or_default(),
+            default_startup,
         ));
         return;
     };
@@ -403,7 +404,7 @@ fn attach(
             entity,
             window,
             &settings,
-            startup_page.get().unwrap_or_default(),
+            default_startup,
         ));
     }
 }
@@ -458,10 +459,11 @@ fn handle_open_in_new(
     graph: SpaceGraph,
     space_window: SpaceWindow,
     settings: SpaceConfigRead,
-    startup_page: StartupPageUrl,
+    startup_pages: Query<&PageManifest, With<StartupPage>>,
     mut layout_requests: MessageWriter<TabLayoutSpawnRequest>,
     mut commands: Commands,
 ) {
+    let default_startup = startup_pages.single().ok().map_or("", |page| page.url);
     for request in reader.read() {
         let Some((window, main)) = space_window.focused() else {
             continue;
@@ -482,7 +484,7 @@ fn handle_open_in_new(
             ))
             .id();
         let startup_dir = settings.startup_dir(&id);
-        let startup_url = settings.startup_url(&id, startup_page.get().unwrap_or_default());
+        let startup_url = settings.startup_url(&id, default_startup);
         commands.entity(space).insert((
             EffectiveStartupDir(startup_dir.clone()),
             EffectiveStartupUrl(startup_url.clone()),

@@ -322,15 +322,15 @@ fn reload_settings_on_change(world: &mut World) {
 
 fn sync_resolved_locale(
     appearance: Res<AppearanceSettings>,
-    profile: vmux_ecs::profile::CurrentProfile,
+    profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
     mut resolved_locale: ResMut<ResolvedLocale>,
 ) {
     let next = vmux_ui::i18n::Locale::requested(Some(&appearance.locale));
     if resolved_locale.0 == next {
         return;
     }
-    if let Some(paths) = profile.paths() {
-        next.load_overrides(&paths.config().join("locales"));
+    if let Ok(profile) = profiles.single() {
+        next.load_overrides(&profile.directories.0.config().join("locales"));
     }
     next.make_current();
     resolved_locale.0 = next;

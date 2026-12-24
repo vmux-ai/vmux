@@ -1,10 +1,11 @@
 use bevy_app::{App, Update};
-use bevy_ecs::prelude::{Entity, IntoScheduleConfigs, MessageReader, ResMut, Resource};
+use bevy_ecs::prelude::{Entity, IntoScheduleConfigs, MessageReader, Query, ResMut, Resource};
 use bevy_ecs::system::RunSystemOnce;
 use vmux_display::{
     DisplayBackend, DisplayBounds, DisplayChanged, DisplayConnected, DisplayDisconnected,
-    DisplayId, DisplayName, DisplayPlugin, DisplayRefreshRate, DisplayScaleFactor, DisplaySet,
-    DisplaySnapshot, DisplayWorkArea, Displays, PrimaryDisplay, RefreshDisplaysRequest,
+    DisplayId, DisplayInfo, DisplayName, DisplayPlugin, DisplayPointHit, DisplayQuery,
+    DisplayRefreshRate, DisplayScaleFactor, DisplaySet, DisplaySnapshot, DisplayWorkArea,
+    PrimaryDisplay, RefreshDisplaysRequest, SortedDisplays,
 };
 
 #[derive(Resource, Default)]
@@ -114,13 +115,20 @@ fn spawns_initial_displays_and_emits_connected_events() {
 
     let summary = app
         .world_mut()
-        .run_system_once(|displays: Displays| {
-            let primary_info = displays.primary().expect("primary display");
+        .run_system_once(|displays: Query<DisplayQuery>| {
+            let primary_info = displays
+                .iter()
+                .find(|item| item.is_primary)
+                .map(DisplayInfo::from)
+                .expect("primary display");
+            let target_id = DisplayId("disp-2".to_string());
             let by_id = displays
-                .by_id(&DisplayId("disp-2".to_string()))
+                .iter()
+                .find(|item| item.id == &target_id)
+                .map(DisplayInfo::from)
                 .expect("secondary display");
-            let all_ids: Vec<String> = displays
-                .all()
+            let all_ids: Vec<String> = SortedDisplays::from(&displays)
+                .0
                 .into_iter()
                 .map(|info| info.id.0.clone())
                 .collect();
@@ -228,7 +236,12 @@ fn switches_primary_display_and_updates_components() {
 
     let primary_id = app
         .world_mut()
-        .run_system_once(|displays: Displays| displays.primary().map(|info| info.id.clone()))
+        .run_system_once(|displays: Query<DisplayQuery>| {
+            displays
+                .iter()
+                .find(|item| item.is_primary)
+                .map(|item| item.id.clone())
+        })
         .expect("query primary");
     assert_eq!(primary_id, Some(DisplayId("b".to_string())));
 
@@ -291,10 +304,12 @@ fn disconnects_removed_displays_and_connects_hotplugged_displays() {
 
     let remaining = app
         .world_mut()
-        .run_system_once(|displays: Displays| {
-            let missing = displays.by_id(&DisplayId("d2".to_string())).is_none();
-            let found_d3 = displays.by_id(&DisplayId("d3".to_string())).is_some();
-            let count = displays.all().len();
+        .run_system_once(|displays: Query<DisplayQuery>| {
+            let d2 = DisplayId("d2".to_string());
+            let d3 = DisplayId("d3".to_string());
+            let missing = !displays.iter().any(|item| item.id == &d2);
+            let found_d3 = displays.iter().any(|item| item.id == &d3);
+            let count = SortedDisplays::from(&displays).0.len();
             (missing, found_d3, count)
         })
         .expect("query remaining");
@@ -333,8 +348,13 @@ fn resolves_display_at_across_multi_monitor_and_negative_coordinates() {
 
     let results = app
         .world_mut()
-        .run_system_once(|displays: Displays| {
-            let lookup = |x: i32, y: i32| displays.display_at(x, y).map(|info| info.id.0.clone());
+        .run_system_once(|displays: Query<DisplayQuery>| {
+            let lookup = |x: i32, y: i32| {
+                displays
+                    .iter()
+                    .find(|item| DisplayPointHit::from((*item.bounds, x, y)).0)
+                    .map(|item| item.id.0.clone())
+            };
             vec![
                 lookup(-1920, 0),
                 lookup(-1, 1079),
@@ -378,7 +398,7 @@ fn native_backend_runs_without_panicking() {
 
     let count = app
         .world_mut()
-        .run_system_once(|displays: Displays| displays.all().len())
+        .run_system_once(|displays: Query<DisplayQuery>| SortedDisplays::from(&displays).0.len())
         .expect("query native displays");
     assert!(count < 64);
 }

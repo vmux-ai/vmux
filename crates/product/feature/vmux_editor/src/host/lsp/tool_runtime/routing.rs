@@ -199,13 +199,11 @@ fn uninstall(
                 continue;
             }
         };
-        let Some(profile) = context.profile.entity() else {
+        let Ok(current_profile) = context.profiles.single() else {
             continue;
         };
-        let Some(paths) = context.profile.paths() else {
-            continue;
-        };
-        let packages = paths.lsp();
+        let profile = current_profile.entity;
+        let packages = current_profile.directories.0.lsp();
         let Ok(current) = context
             .stores
             .get(vmux_ecs::EntityTargetOps(*store).entity())
@@ -287,7 +285,7 @@ fn orphaned(
         (Entity, &'static OperationTarget, Has<package::Released>),
         Or<(With<package::Request>, With<removal::Request>)>,
     >,
-    drain: vmux_tool::ToolPackageDrain,
+    package_changes: Query<&vmux_tool::ToolPackageRequester>,
     mut commands: Commands,
 ) {
     for (entity, owner, released) in &native {
@@ -301,7 +299,11 @@ fn orphaned(
         }
     }
     for (entity, owner) in &configurations {
-        if !owners.contains(owner.0) && drain.is_drained(entity) {
+        if !owners.contains(owner.0)
+            && !package_changes
+                .iter()
+                .any(|requester| requester.0 == entity)
+        {
             commands.entity(entity).despawn();
         }
     }

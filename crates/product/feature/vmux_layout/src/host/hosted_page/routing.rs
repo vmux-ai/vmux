@@ -8,7 +8,7 @@ use bevy_cef::prelude::BinIpcBlocked;
 use vmux_api::VmuxRoute;
 use vmux_ecs::page::{
     HostHistory, HostHistoryObserve, HostHistorySet, HostHistoryTraversed, HostedPage, HostsPage,
-    PageMetadataCatalog, PagePlacementCatalog, PagePlugin,
+    PageManifest, PageManifestMetadata, PagePlacement, PagePlugin,
 };
 use vmux_ecs::{
     PageIdentity, PageMetadata, PageNavigation, PageOpenError, PageOpenHandled, PageOpenRequest,
@@ -199,8 +199,7 @@ impl HostedPageWriter<'_, '_> {
 
 fn open(
     surfaces: HostedSurfaces,
-    metadata: PageMetadataCatalog,
-    placements: PagePlacementCatalog,
+    manifests: Query<&PageManifest>,
     tasks: Query<(Entity, &PageOpenTask), PendingPageOpen>,
     navigations: Query<&PageNavigation>,
     histories: Query<(), With<HostHistory>>,
@@ -222,7 +221,7 @@ fn open(
         if !opened.insert(task.stack) {
             continue;
         }
-        let next = metadata.metadata_for(&task.url, page.title);
+        let next = PageManifestMetadata::from((manifests.iter(), task.url.as_str(), page.title)).0;
         if !histories.contains(task.stack) {
             writer
                 .commands
@@ -238,7 +237,7 @@ fn open(
                         let (surface, pending) = hosted_browsers.get(child).ok()?;
                         (vmux_api::RoutePattern::new(page.url, page.owns_subtree)
                             .matches(&surface.0)
-                            || placements.reuses(&task.url, &surface.0))
+                            || PagePlacement::reuses_urls(manifests.iter(), &task.url, &surface.0))
                         .then_some((child, pending))
                     })
                     .max_by_key(|(_, pending)| *pending)

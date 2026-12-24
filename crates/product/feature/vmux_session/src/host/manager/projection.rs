@@ -318,7 +318,7 @@ fn project(
         ),
         With<SessionManagerView>,
     >,
-    profile: vmux_ecs::profile::CurrentProfile,
+    profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
     sources: crate::catalog::CatalogSources,
     effects: super::super::manager_operations::MutationViews,
     mut projection: ProjectionReads,
@@ -327,11 +327,12 @@ fn project(
     let Ok((query, _filters, mode, context)) = views.get(event.entity) else {
         return;
     };
+    let current = profiles.single().ok();
     if !(*context
         == crate::provider::NativeContext::capture(
-            profile.entity(),
-            profile.profile(),
-            profile.paths(),
+            current.as_ref().map(|profile| profile.entity),
+            current.as_ref().map(|profile| &profile.profile.0),
+            current.as_ref().map(|profile| &profile.directories.0),
         ))
     {
         commands.trigger(UiStateWrite::<ManagerUiState>::from_event(

@@ -68,7 +68,7 @@ fn project_schema(
     appearance: Res<AppearanceSettings>,
     manifests: Query<&SettingsManifest, Without<Settings>>,
     changed_manifests: Query<(), Changed<SettingsManifest>>,
-    profile: vmux_ecs::profile::CurrentProfile,
+    profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
     mut views: Query<&mut SettingsSchema, With<Settings>>,
 ) {
     let added = views.iter_mut().any(|schema| schema.is_added());
@@ -82,7 +82,11 @@ fn project_schema(
         schema.fields.extend(manifest.fields.iter().cloned());
     }
     schema.sections.sort_by_key(|section| section.order);
-    if let Some(directory) = profile.paths().map(|paths| paths.config().join("locales")) {
+    if let Some(directory) = profiles
+        .single()
+        .ok()
+        .map(|profile| profile.directories.0.config().join("locales"))
+    {
         locale.load_overrides(&directory);
     }
     for section in &mut schema.sections {

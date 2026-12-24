@@ -135,7 +135,7 @@ impl CanonicalBindings<'_, '_> {
         for definition in &self.definitions {
             labels.insert(
                 definition.id.clone(),
-                vmux_command::CommandCatalog::localized_name(&definition, locale.as_str()),
+                vmux_command::LocalizedCommandName::from((&*definition, locale.as_str())).0,
             );
         }
 

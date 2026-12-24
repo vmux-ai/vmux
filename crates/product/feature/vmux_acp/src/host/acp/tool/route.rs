@@ -183,13 +183,11 @@ fn uninstall(
                 continue;
             }
         };
-        let Some(profile) = context.profile.entity() else {
+        let Ok(current_profile) = context.profiles.single() else {
             continue;
         };
-        let Some(paths) = context.profile.paths() else {
-            continue;
-        };
-        let agents = paths.agents();
+        let profile = current_profile.entity;
+        let agents = current_profile.directories.0.agents();
         let Ok(current) = context
             .stores
             .get(vmux_ecs::EntityTargetOps(*store).entity())
