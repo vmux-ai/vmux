@@ -2,7 +2,6 @@ use std::path::{Path, PathBuf};
 
 use bevy_app::{App, AppExit, Last, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use bevy_window::Window;
 use vmux_ecs::time::{Deadline, DeadlinePlugin, DeadlineReached, TimeWake};
 use vmux_ecs::{EntityTarget, JobWake};
@@ -129,18 +128,6 @@ impl Source {
             crop: capture.crop,
             scale: capture.scale,
         }
-    }
-}
-
-#[derive(SystemParam)]
-struct Scope<'w, 's> {
-    windows: Query<'w, 's, (), With<Window>>,
-}
-
-impl Scope<'_, '_> {
-    fn valid(&self, source: &Source) -> bool {
-        self.windows
-            .contains(vmux_ecs::EntityTargetOps(source.window).entity())
     }
 }
 

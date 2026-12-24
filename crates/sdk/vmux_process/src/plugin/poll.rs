@@ -15,7 +15,8 @@ use crate::pty::{NativePty, ProcessPty};
 use crate::selection::{ProcessCopyMode, ProcessSelection};
 use crate::shell_events::ShellEvent;
 use crate::viewport::{
-    ProcessCommandLifecycle, ProcessMode, ProcessTerminalMode, ProcessUpdate, ViewportSync,
+    ProcessCommandLifecycle, ProcessMode, ProcessTerminalMode, ProcessUpdate, ProcessViewport,
+    ViewportFrame,
 };
 
 #[derive(QueryData)]
@@ -38,7 +39,7 @@ pub(super) struct PollProcess {
 }
 
 #[derive(SystemParam)]
-pub(super) struct PtyDrain<'w, 's> {
+pub(super) struct ProcessOutput<'w, 's> {
     pub(super) meta: Query<
         'w,
         's,
@@ -49,9 +50,10 @@ pub(super) struct PtyDrain<'w, 's> {
             &'static mut ProcessRunCompletion,
         ),
     >,
+    pub(super) viewports: Query<'w, 's, &'static mut ProcessViewport>,
 }
 
-impl PtyDrain<'_, '_> {
+impl ProcessOutput<'_, '_> {
     const MAX_PTY_CHUNKS_PER_POLL: usize = 64;
 
     fn drain_chunks(
@@ -137,8 +139,7 @@ impl PtyDrain<'_, '_> {
 #[derive(SystemParam)]
 pub(super) struct ProcessPoll<'w, 's> {
     pub(super) processes: Query<'w, 's, PollProcess>,
-    pub(super) pty_drain: PtyDrain<'w, 's>,
-    pub(super) viewport: ViewportSync<'w, 's>,
+    pub(super) output: ProcessOutput<'w, 's>,
 }
 
 impl ProcessPoll<'_, '_> {
@@ -151,7 +152,7 @@ impl ProcessPoll<'_, '_> {
         };
         let pty = process.pty.0.get();
         let emulator = process.emulator.0.get();
-        let (got_data, pty_closed) = self.pty_drain.drain_chunks(
+        let (got_data, pty_closed) = self.output.drain_chunks(
             entity,
             (process.input, process.updates),
             pty,
@@ -163,7 +164,7 @@ impl ProcessPoll<'_, '_> {
             if !in_copy_mode {
                 process.selection.0 = None;
             }
-            if let Ok(mut viewport) = self.viewport.viewports.get_mut(entity) {
+            if let Ok(mut viewport) = self.output.viewports.get_mut(entity) {
                 viewport.output_dirty = true;
             }
             process.exit.drain_quiet_since = None;
@@ -175,17 +176,23 @@ impl ProcessPoll<'_, '_> {
             pty.exited = true;
             process.exit.code = Some(status.exit_code() as i32);
         }
-        let output_delay = self.viewport.maybe_sync_output(
-            entity,
-            process.size.rows,
-            pty_closed || process.exit.code.is_some(),
-            got_data,
-            &process.input.0,
-            emulator,
-            &mut process.selection,
-            process.copy_mode,
-            &process.updates.0,
-        );
+        let flush = pty_closed || process.exit.code.is_some();
+        let output_delay = self
+            .output
+            .viewports
+            .get_mut(entity)
+            .ok()
+            .and_then(|mut viewport| {
+                ViewportFrame::maybe_sync(
+                    &mut viewport,
+                    (process.size.rows, flush, got_data),
+                    &process.input.0,
+                    emulator,
+                    &mut process.selection,
+                    process.copy_mode,
+                    &process.updates.0,
+                )
+            });
         ProcessMode::from((emulator.mode(), in_copy_mode))
             .broadcast(&mut process.terminal_mode, &process.updates.0);
         let exit_delay =

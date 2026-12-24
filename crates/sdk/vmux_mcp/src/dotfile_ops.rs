@@ -71,21 +71,10 @@ enum Stage {
 }
 
 #[derive(Component)]
-struct Work {
-    requester: Entity,
+pub(crate) struct Work {
+    pub(crate) requester: Entity,
     store: Option<Entity>,
     retained: bool,
-}
-
-#[derive(bevy::ecs::system::SystemParam)]
-pub(crate) struct DotfileDrain<'w, 's> {
-    work: Query<'w, 's, &'static Work>,
-}
-
-impl DotfileDrain<'_, '_> {
-    pub(crate) fn is_drained(&self, requester: Entity) -> bool {
-        !self.work.iter().any(|work| work.requester == requester)
-    }
 }
 
 #[derive(Component, Clone)]

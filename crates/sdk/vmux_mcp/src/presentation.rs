@@ -73,6 +73,7 @@ impl State {
 #[derive(SystemParam)]
 pub(crate) struct PageStates<'w, 's> {
     pub(crate) states: Query<'w, 's, &'static mut State>,
+    pub(crate) commands: Commands<'w, 's>,
 }
 
 impl PageStates<'_, '_> {

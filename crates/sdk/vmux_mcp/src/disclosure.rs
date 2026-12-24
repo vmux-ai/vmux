@@ -2,7 +2,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use vmux_api::JsonSchema;
@@ -59,25 +58,24 @@ impl ToolDisclosureMode {
     }
 }
 
-#[derive(SystemParam)]
-pub(crate) struct DisclosureCatalog<'w, 's> {
-    configs: Query<'w, 's, &'static McpConfig>,
-}
+#[derive(Clone, Copy)]
+pub(crate) struct DisclosureCatalog<'a>(pub(crate) &'a [ToolDefinition]);
 
-impl DisclosureCatalog<'_, '_> {
-    pub(crate) fn compact_tools(definitions: &[ToolDefinition]) -> Vec<ToolDefinition> {
+impl DisclosureCatalog<'_> {
+    pub(crate) fn compact_tools(self) -> Vec<ToolDefinition> {
         let mut tools = Vec::new();
-        for definition in definitions {
+        for definition in self.0 {
             if definition.disclosure == ToolDisclosure::Eager && definition.group != "meta" {
                 tools.push(definition.clone());
             }
         }
-        tools.extend(Self::meta_tools(definitions));
+        tools.extend(self.meta_tools());
         tools
     }
 
-    pub(crate) fn meta_tools(definitions: &[ToolDefinition]) -> Vec<ToolDefinition> {
-        let groups: BTreeSet<&str> = definitions
+    pub(crate) fn meta_tools(self) -> Vec<ToolDefinition> {
+        let groups: BTreeSet<&str> = self
+            .0
             .iter()
             .map(|definition| definition.group.trim())
             .filter(|group| !group.is_empty() && *group != "meta")
@@ -253,7 +251,7 @@ struct DescribeToolsRenderer {
 
 impl DescribeToolsRenderer {
     fn render(&self) -> Result<Value, String> {
-        let meta = DisclosureCatalog::meta_tools(&self.definitions);
+        let meta = DisclosureCatalog(&self.definitions).meta_tools();
         let mut seen = BTreeSet::new();
         let mut found = Vec::new();
         let mut missing = Vec::new();
@@ -390,13 +388,13 @@ impl ExternalCatalog<'_> {
 fn start_discovery_list(
     mut commands: Commands,
     executor: ToolExecutor,
-    catalog_ctx: DisclosureCatalog,
+    configs: Query<&McpConfig>,
     requests: Query<
         (Entity, &ToolCatalog, &ListToolsQuery),
         (Added<ToolCatalog>, With<McpRequestId>),
     >,
 ) {
-    let config = catalog_ctx.configs.single().ok().cloned();
+    let config = configs.single().ok().cloned();
     for (entity, catalog, query) in &requests {
         let definitions = catalog.0.clone();
         let query = query.clone();

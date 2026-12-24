@@ -62,6 +62,7 @@ impl Default for Profile {
 #[derive(SystemParam)]
 struct Features<'w, 's> {
     manifests: Query<'w, 's, &'static FeatureManifest>,
+    profiles: Query<'w, 's, &'static Profile>,
 }
 
 impl Features<'_, '_> {
@@ -170,8 +171,9 @@ impl Features<'_, '_> {
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
 struct ValidationSchedule;
 
-fn validate(features: Features, profiles: Query<&Profile>) {
-    let profile = profiles
+fn validate(features: Features) {
+    let profile = features
+        .profiles
         .single()
         .expect("one application composition profile is required");
     Metadata::identifier(&profile.target)

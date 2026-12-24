@@ -168,10 +168,10 @@ fn complete_physical(
         With<WaitingPhysical>,
     >,
     mut commands: Commands,
-    drain: crate::dotfile_staging::ImportDrain,
+    work: Query<&crate::dotfile_staging::Work>,
 ) {
     for (entity, imported, failure, state, finished) in &requests {
-        if !drain.is_drained(entity) {
+        if work.iter().any(|item| item.requester == entity) {
             continue;
         }
         let result = if state == Some(&OperationState::Canceled) {
@@ -220,10 +220,10 @@ fn complete_adoption(
         With<WaitingAdoption>,
     >,
     mut commands: Commands,
-    drain: crate::dotfile_ops::DotfileDrain,
+    work: Query<&crate::dotfile_ops::Work>,
 ) {
     for (entity, adopted, failure, state, finished) in &requests {
-        if !drain.is_drained(entity) {
+        if work.iter().any(|item| item.requester == entity) {
             continue;
         }
         let result = if state == Some(&OperationState::Canceled) {
@@ -273,10 +273,10 @@ fn complete_dotfiles(
         With<WaitingDotfiles>,
     >,
     mut commands: Commands,
-    drain: crate::dotfile_ops::DotfileDrain,
+    work: Query<&crate::dotfile_ops::Work>,
 ) {
     for (entity, applied, disabled, failure, state, finished) in &requests {
-        if !drain.is_drained(entity) {
+        if work.iter().any(|item| item.requester == entity) {
             continue;
         }
         let result = if state == Some(&OperationState::Canceled) {
@@ -315,10 +315,10 @@ fn complete_available(
         With<WaitingAvailable>,
     >,
     mut commands: Commands,
-    drain: crate::dotfile_ops::DotfileDrain,
+    work: Query<&crate::dotfile_ops::Work>,
 ) {
     for (entity, imported, failure, state, finished) in &requests {
-        if !drain.is_drained(entity) {
+        if work.iter().any(|item| item.requester == entity) {
             continue;
         }
         let result = if state == Some(&OperationState::Canceled) {

@@ -152,7 +152,6 @@ crates/sdk/vmux_git/src/host/state/retention.rs|1
 crates/sdk/vmux_git/src/ui/shared.rs|1
 crates/sdk/vmux_git/src/ui/shared/section.rs|1
 crates/sdk/vmux_git/src/ui/shared/section_header.rs|1
-crates/sdk/vmux_http/src/ui_bridge.rs|2
 crates/sdk/vmux_http/src/ui_bridge/ops.rs|2
 crates/sdk/vmux_lsp/src/lib.rs|1
 crates/sdk/vmux_mcp/src/connection/snapshot.rs|1
@@ -166,7 +165,6 @@ crates/sdk/vmux_process/src/plugin/inspect.rs|4
 crates/sdk/vmux_process/src/plugin/interact.rs|4
 crates/sdk/vmux_process/src/pty.rs|1
 crates/sdk/vmux_process/src/selection.rs|2
-crates/sdk/vmux_process/src/viewport.rs|1
 crates/sdk/vmux_project/src/registration.rs|5
 crates/sdk/vmux_project/src/registration/write.rs|1
 crates/sdk/vmux_query/src/infinite/invalidate.rs|1

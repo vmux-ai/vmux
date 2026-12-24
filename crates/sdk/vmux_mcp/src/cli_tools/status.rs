@@ -140,14 +140,14 @@ fn discovered(
         ),
         Without<CliResult>,
     >,
-    drain: crate::dotfile_ops::DotfileDrain,
+    work: Query<&crate::dotfile_ops::Work>,
     mut commands: Commands,
 ) {
     for (entity, parent, packages, error, _) in &discovery {
         let Ok((source, snapshot, lease, cancelled)) = status.get(parent.parent()) else {
             continue;
         };
-        if cancelled && drain.is_drained(entity) {
+        if cancelled && !work.iter().any(|item| item.requester == entity) {
             commands
                 .entity(parent.parent())
                 .insert(CliResult(Err("tool status source changed".into())))
@@ -225,7 +225,7 @@ fn reported(
         With<StatusPlan>,
     >,
     discovery: Query<&ChildOf, With<StatusDiscovery>>,
-    drain: crate::dotfile_ops::DotfileDrain,
+    work: Query<&crate::dotfile_ops::Work>,
     mut commands: Commands,
 ) {
     for (entity, snapshot, cancelled) in &status {
@@ -244,7 +244,7 @@ fn reported(
             let Ok((_, _, name, _, output, error, _, _)) = plans.get_mut(plan) else {
                 continue;
             };
-            if cancelled && drain.is_drained(plan) {
+            if cancelled && !work.iter().any(|item| item.requester == plan) {
             } else if let Some(output) = output {
                 println!(
                     "  {}{} · {} linked · {} missing · {} conflicts",

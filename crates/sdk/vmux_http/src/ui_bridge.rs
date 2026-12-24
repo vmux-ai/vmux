@@ -77,6 +77,7 @@ impl Plugin for WebSessionPlugin {
 #[derive(SystemParam)]
 struct BridgeResponder<'w, 's> {
     responders: Query<'w, 's, &'static mut HttpResponder>,
+    commands: Commands<'w, 's>,
 }
 
 impl BridgeResponder<'_, '_> {
@@ -135,18 +136,16 @@ impl BridgeResponder<'_, '_> {
         self.reply(entity, origin, body);
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn handle_poll(
         &mut self,
         entity: Entity,
-        bridge_entity: Entity,
+        bridge: (Entity, &WebSessionOutbox),
         origin: Option<String>,
         request: &HttpRequest,
-        outbox: &WebSessionOutbox,
         clock: &Clock,
         active_polls: &mut HashMap<Entity, usize>,
-        commands: &mut Commands,
     ) {
+        let (bridge_entity, outbox) = bridge;
         let since = PollPayload::parse_since(&request.uri);
         let wait_ms = PollPayload::parse_wait_ms(&request.uri);
         if wait_ms > 0 && !PollPayload(outbox).has_pending(since) {
@@ -159,7 +158,7 @@ impl BridgeResponder<'_, '_> {
                 );
             } else {
                 *count += 1;
-                commands.entity(entity).insert((
+                self.commands.entity(entity).insert((
                     PendingUiPoll {
                         bridge: bridge_entity,
                         since,
@@ -179,7 +178,6 @@ fn capture_emit(
     mut bridges: Query<(Entity, &WebSession, &mut WebSessionOutbox)>,
     polls: Query<(Entity, &PendingUiPoll)>,
     mut responder: BridgeResponder,
-    mut commands: Commands,
 ) {
     let event = trigger.event();
     let mut delivered = false;
@@ -206,7 +204,8 @@ fn capture_emit(
                     poll.since,
                     &outbox,
                 );
-                commands
+                responder
+                    .commands
                     .entity(poll_entity)
                     .remove::<(PendingUiPoll, Deadline<PollTimeout>)>();
             }
@@ -228,7 +227,6 @@ type PendingBridgeRequests<'w, 's> = Query<
     ),
 >;
 
-#[allow(clippy::too_many_arguments)]
 fn serve(
     requests: PendingBridgeRequests,
     pending_polls: Query<&PendingUiPoll>,
@@ -237,7 +235,6 @@ fn serve(
     clock: Res<Clock>,
     mut incoming: MessageWriter<UiReceiveRaw>,
     mut responder: BridgeResponder,
-    mut commands: Commands,
 ) {
     let mut active_polls: HashMap<Entity, usize> = HashMap::new();
     for poll in &pending_polls {
@@ -321,13 +318,11 @@ fn serve(
             (Method::GET, "/__vmux/ui/poll") => {
                 responder.handle_poll(
                     entity,
-                    bridge_entity,
+                    (bridge_entity, outbox),
                     origin,
                     request,
-                    outbox,
                     &clock,
                     &mut active_polls,
-                    &mut commands,
                 );
             }
             _ => {
@@ -341,25 +336,27 @@ fn flush_pending_polls(
     polls: Query<(Entity, &PendingUiPoll)>,
     bridges: Query<&WebSessionOutbox, With<WebSession>>,
     mut responder: BridgeResponder,
-    mut commands: Commands,
 ) {
     for (entity, poll) in &polls {
         if !responder.is_pending(entity) {
-            commands
+            responder
+                .commands
                 .entity(entity)
                 .try_remove::<(PendingUiPoll, Deadline<PollTimeout>)>();
             continue;
         }
         let Ok(outbox) = bridges.get(poll.bridge) else {
             responder.reply(entity, poll.origin.as_deref(), HttpResponse::not_found());
-            commands
+            responder
+                .commands
                 .entity(entity)
                 .try_remove::<(PendingUiPoll, Deadline<PollTimeout>)>();
             continue;
         };
         if PollPayload(outbox).has_pending(poll.since) {
             responder.reply_poll_since(entity, poll.origin.as_deref(), poll.since, outbox);
-            commands
+            responder
+                .commands
                 .entity(entity)
                 .try_remove::<(PendingUiPoll, Deadline<PollTimeout>)>();
         }
@@ -370,7 +367,6 @@ fn drain_pending_polls(
     polls: Query<(Entity, &PendingUiPoll)>,
     bridges: Query<&WebSessionOutbox, With<WebSession>>,
     mut responder: BridgeResponder,
-    mut commands: Commands,
 ) {
     for (entity, poll) in &polls {
         if responder.is_pending(entity) {
@@ -384,7 +380,8 @@ fn drain_pending_polls(
                 );
             }
         }
-        commands
+        responder
+            .commands
             .entity(entity)
             .try_remove::<(PendingUiPoll, Deadline<PollTimeout>)>();
     }
@@ -395,7 +392,6 @@ fn on_poll_timeout(
     polls: Query<&PendingUiPoll>,
     bridges: Query<&WebSessionOutbox, With<WebSession>>,
     mut responder: BridgeResponder,
-    mut commands: Commands,
 ) {
     let entity = trigger.event().entity;
     let Ok(poll) = polls.get(entity) else {
@@ -406,7 +402,8 @@ fn on_poll_timeout(
     } else {
         responder.reply(entity, poll.origin.as_deref(), HttpResponse::not_found());
     }
-    commands
+    responder
+        .commands
         .entity(entity)
         .try_remove::<(PendingUiPoll, Deadline<PollTimeout>)>();
 }

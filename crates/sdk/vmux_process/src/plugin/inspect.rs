@@ -16,7 +16,7 @@ use crate::emulator::{ProcessEmulator, SignedSelection, TermRowRef};
 use crate::pty::ProcessPty;
 use crate::runtime::{self, ProcessRuntimeError, RuntimeInbox};
 use crate::selection::{CopyModeKeyApply, CopyModeState, ProcessCopyMode, ProcessSelection};
-use crate::viewport::{ProcessMode, ProcessTerminalMode, ViewportSync};
+use crate::viewport::{ProcessMode, ProcessTerminalMode, ProcessViewport, ViewportFrame};
 
 pub(super) struct InspectPlugin;
 
@@ -61,7 +61,7 @@ fn enter_copy_mode(
         &mut ProcessCopyMode,
         &mut ProcessTerminalMode,
     )>,
-    mut viewport_sync: ViewportSync,
+    mut viewports: Query<&mut ProcessViewport>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
         let found = processes
@@ -84,7 +84,9 @@ fn enter_copy_mode(
                 selection.0 = None;
                 ProcessMode::from((emulator.mode(), copy_mode.state.is_some()))
                     .broadcast(&mut terminal_mode, &updates.0);
-                viewport_sync.sync(entity, emulator, &mut selection, &copy_mode, &updates.0);
+                if let Ok(mut vp) = viewports.get_mut(entity) {
+                    ViewportFrame::apply(&mut vp, emulator, &mut selection, &copy_mode, &updates.0);
+                }
                 Ok(())
             }
         };
@@ -104,7 +106,7 @@ fn exit_copy_mode(
         &mut ProcessCopyMode,
         &mut ProcessTerminalMode,
     )>,
-    mut viewport_sync: ViewportSync,
+    mut viewports: Query<&mut ProcessViewport>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
         let found = processes
@@ -125,7 +127,9 @@ fn exit_copy_mode(
                 copy_mode.state = None;
                 ProcessMode::from((emulator.mode(), copy_mode.state.is_some()))
                     .broadcast(&mut terminal_mode, &updates.0);
-                viewport_sync.sync(entity, emulator, &mut selection, &copy_mode, &updates.0);
+                if let Ok(mut vp) = viewports.get_mut(entity) {
+                    ViewportFrame::apply(&mut vp, emulator, &mut selection, &copy_mode, &updates.0);
+                }
                 Ok(())
             }
         };
@@ -149,7 +153,7 @@ fn copy_mode_key(
         &mut ProcessCopyMode,
         &mut ProcessTerminalMode,
     )>,
-    mut viewport_sync: ViewportSync,
+    mut viewports: Query<&mut ProcessViewport>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
         let found = processes
@@ -166,7 +170,7 @@ fn copy_mode_key(
             )) => {
                 let emulator = emulator.0.get();
                 let was_active = copy_mode.state.is_some();
-                let (mode_changed, copied) = match viewport_sync.viewports.get_mut(entity) {
+                let (mode_changed, copied) = match viewports.get_mut(entity) {
                     Ok(mut viewport) => CopyModeKeyApply {
                         cols: size.cols,
                         rows: size.rows,
@@ -186,7 +190,15 @@ fn copy_mode_key(
                         ProcessMode::from((emulator.mode(), copy_mode.state.is_some()))
                             .broadcast(&mut terminal_mode, &updates.0);
                     }
-                    viewport_sync.sync(entity, emulator, &mut selection, &copy_mode, &updates.0);
+                    if let Ok(mut vp) = viewports.get_mut(entity) {
+                        ViewportFrame::apply(
+                            &mut vp,
+                            emulator,
+                            &mut selection,
+                            &copy_mode,
+                            &updates.0,
+                        );
+                    }
                 }
                 Ok(copied)
             }
@@ -355,7 +367,7 @@ fn feed_output(
         &ProcessCopyMode,
         &mut ProcessTerminalMode,
     )>,
-    mut viewport_sync: ViewportSync,
+    mut viewports: Query<&mut ProcessViewport>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
         let found = processes
@@ -378,7 +390,9 @@ fn feed_output(
                 if !in_copy_mode {
                     selection.0 = None;
                 }
-                viewport_sync.sync(entity, emulator, &mut selection, copy_mode, &updates.0);
+                if let Ok(mut vp) = viewports.get_mut(entity) {
+                    ViewportFrame::apply(&mut vp, emulator, &mut selection, copy_mode, &updates.0);
+                }
                 ProcessMode::from((emulator.mode(), in_copy_mode))
                     .broadcast(&mut terminal_mode, &updates.0);
                 Ok(())

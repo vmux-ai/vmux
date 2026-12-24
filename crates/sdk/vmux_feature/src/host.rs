@@ -205,11 +205,6 @@ struct ReadRequested {
 #[derive(Component)]
 struct PublicationAttempt(crate::administration::Publish);
 
-#[derive(SystemParam)]
-struct Requested<'w, 's> {
-    requests: RequestData<'w, 's>,
-}
-
 type RequestData<'w, 's> = Query<
     'w,
     's,
@@ -238,54 +233,6 @@ type Completions<'w, 's, O> = Query<
 
 type OwnedPageValues<'w, 's> =
     Query<'w, 's, (Entity, &'static ChildOf), Or<(With<Flag>, With<Draft>, With<History>)>>;
-
-impl Requested<'_, '_> {
-    fn matches(&self, operation: Entity, snapshot: &Snapshot) -> bool {
-        let Ok((save, review, publish, discard, rollback)) = self.requests.get(operation) else {
-            return false;
-        };
-        if let Some(request) = save {
-            return snapshot.revision == request.base_revision
-                && snapshot.draft.as_ref().is_some_and(|draft| {
-                    draft.id == request.draft_id
-                        && draft.base_revision == request.base_revision
-                        && draft.revision == request.expected_revision.saturating_add(1)
-                        && request
-                            .changes
-                            .iter()
-                            .all(|(key, value)| draft.flags.get(key) == Some(value))
-                });
-        }
-        if let Some(request) = review {
-            return snapshot.revision == request.base_revision
-                && snapshot.draft.as_ref().is_some_and(|draft| {
-                    draft.id == request.draft_id
-                        && draft.base_revision == request.base_revision
-                        && draft.revision == request.expected_revision
-                        && draft.reviewed_revision == Some(request.expected_revision)
-                });
-        }
-        if let Some(request) = publish {
-            return snapshot.history.iter().any(|publication| {
-                publication.operation_id == request.operation_id
-                    && publication.draft_id == request.draft_id
-                    && publication.draft_revision == request.expected_revision
-                    && publication.revision == request.base_revision.saturating_add(1)
-            });
-        }
-        if discard.is_some() {
-            return snapshot.draft.is_none();
-        }
-        if let Some(request) = rollback {
-            return snapshot.revision == request.base_revision.saturating_add(1)
-                && snapshot.history.iter().any(|entry| {
-                    entry.operation_id == request.operation_id
-                        && entry.revision == snapshot.revision
-                });
-        }
-        false
-    }
-}
 
 #[derive(Message)]
 struct Received {

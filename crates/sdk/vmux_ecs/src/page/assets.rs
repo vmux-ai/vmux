@@ -3,28 +3,21 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use bevy_asset::io::embedded::EmbeddedAssetRegistry;
-use bevy_ecs::prelude::ResMut;
+use bevy_ecs::prelude::{Query, ResMut};
 use bevy_ecs::system::SystemParam;
 
 use crate::page::PageManifest;
 use crate::platform::{EcsPlatform, Host};
 
 #[derive(SystemParam)]
-pub(super) struct PageAssetEmbedder<'w> {
+pub(super) struct PageAssetEmbedder<'w, 's> {
+    pub(super) manifests: Query<'w, 's, &'static PageManifest>,
     pub(super) registry: Option<ResMut<'w, EmbeddedAssetRegistry>>,
 }
 
-impl PageAssetEmbedder<'_> {
+impl PageAssetEmbedder<'_, '_> {
     const MAX_EMBED_DEPTH: usize = 32;
     const MAX_EMBED_ASSET_BYTES: u64 = 32 * 1024 * 1024;
-
-    pub(super) fn default_document(host: &str, index: &str) -> String {
-        let host = host.trim().trim_matches('/');
-        if host.is_empty() {
-            return index.to_string();
-        }
-        format!("{host}/{index}")
-    }
 
     pub(super) fn resources_from_exe(exe: &Path) -> Option<PathBuf> {
         let macos = exe

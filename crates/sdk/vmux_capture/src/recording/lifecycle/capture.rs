@@ -3,6 +3,7 @@ use std::time::Duration;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::NonSendMarker;
+use bevy_window::Window;
 use tracing::warn;
 use vmux_ecs::time::{Clock, Deadline};
 use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState};
@@ -11,8 +12,8 @@ use super::control::RecordingControlPlugin;
 use super::{
     Attempt, CaptureStage, CaptureTimeout, CleanupFailure, CurrentAttempt, EncodedDuration,
     ExitRequested, Failure, FinishSubmitted, OpenSubmitted, Phase, RecordingPhase,
-    ReservedTemporaryDirectory, Scope, Source, StartResponded, StopIntent, StopReceipt,
-    TemporaryOutputs, TerminalResult, TimedOut,
+    ReservedTemporaryDirectory, Source, StartResponded, StopIntent, StopReceipt, TemporaryOutputs,
+    TerminalResult, TimedOut,
 };
 use crate::platform::{CapturePlatform, Host};
 use crate::recording::ports::{CaptureHandle, CapturePorts, OpenRequest};
@@ -125,7 +126,7 @@ fn open(
         (Entity, &Attempt, &Source, &TemporaryOutputs),
         (Without<OpenSubmitted>, Without<StartResponded>),
     >,
-    scope: Scope,
+    windows: Query<(), With<Window>>,
     mut responses: MessageWriter<CaptureRecordingStartResponse>,
     mut commands: Commands,
 ) {
@@ -133,7 +134,7 @@ fn open(
         return;
     };
     for (entity, attempt, source, paths) in &requests {
-        if !scope.valid(source) {
+        if !windows.contains(vmux_ecs::EntityTargetOps(source.window).entity()) {
             let error = "recording source was retired".to_string();
             responses.write(CaptureRecordingStartResponse {
                 request_id: attempt.0.request_id,
@@ -344,7 +345,7 @@ fn expire(
         &OperationState,
     )>,
     clock: Res<Clock>,
-    scope: Scope,
+    windows: Query<(), With<Window>>,
     mut responses: MessageWriter<CaptureRecordingStartResponse>,
     mut commands: Commands,
 ) {
@@ -354,7 +355,7 @@ fn expire(
         if matches!(*phase, Phase::Complete | Phase::Failed) {
             continue;
         }
-        let owner = scope.valid(source);
+        let owner = windows.contains(vmux_ecs::EntityTargetOps(source.window).entity());
         let expired = timed_out || deadline.is_some_and(|deadline| clock.now() >= deadline.at);
         if !owner || *operation == OperationState::Canceled || expired && *phase == Phase::Preparing
         {

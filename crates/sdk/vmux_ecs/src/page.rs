@@ -164,14 +164,14 @@ fn mark_webview_ready(trigger: On<UiPageReady>, mut commands: Commands) {
     commands.entity(trigger.event().page).insert(PageReady {});
 }
 
-fn embed_static_assets(manifests: Query<&PageManifest>, mut embedder: assets::PageAssetEmbedder) {
+fn embed_static_assets(mut embedder: assets::PageAssetEmbedder) {
     let Some(mut reg) = embedder.registry.take() else {
         return;
     };
     let resources_dir = std::env::current_exe()
         .ok()
         .and_then(|exe| assets::PageAssetEmbedder::resources_from_exe(&exe));
-    for manifest in &manifests {
+    for manifest in &embedder.manifests {
         let bundle_root = assets::PageAssetEmbedder::page_root(manifest, resources_dir.as_deref());
         if !bundle_root.is_dir() {
             tracing::warn!("PagePlugin: skip {:?}: not a directory", bundle_root);

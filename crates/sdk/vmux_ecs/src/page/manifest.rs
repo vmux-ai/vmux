@@ -2,8 +2,6 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::{Component, Query, With};
 use bevy_ecs::system::SystemParam;
 
-use super::assets::PageAssetEmbedder as PageAssets;
-
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PageManifest {
     pub route: &'static str,
@@ -70,10 +68,13 @@ pub struct PageManifestDocument(pub String);
 
 impl From<&PageManifest> for PageManifestDocument {
     fn from(manifest: &PageManifest) -> Self {
-        Self(PageAssets::default_document(
-            manifest.asset_host,
-            "index.html",
-        ))
+        let host = manifest.asset_host.trim().trim_matches('/');
+        let document = if host.is_empty() {
+            "index.html".to_string()
+        } else {
+            format!("{host}/index.html")
+        };
+        Self(document)
     }
 }
 
