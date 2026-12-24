@@ -3,7 +3,7 @@ use std::net::SocketAddr;
 use bevy_ecs::prelude::*;
 use vmux_sdk::ecs::{UiEvent, UiIpcReady, UiIpcSet, UiPlugin, UiStateWriter};
 use vmux_sdk::http::{
-    HeaderName, HeaderValue, HttpReply, HttpRequest, HttpResponse, HttpServerBound, Method,
+    HeaderName, HeaderValue, HttpRequest, HttpResponder, HttpResponse, HttpServerBound, Method,
     StatusCode, WebSession, WebSessionOps, WebSet,
 };
 use vmux_sdk::prelude::*;
@@ -240,20 +240,21 @@ fn publish_state(
 
 fn serve_assets(
     bridges: Query<&WebSession>,
-    requests: Query<(Entity, &HttpRequest)>,
-    mut reply: HttpReply,
+    mut requests: Query<(&HttpRequest, &mut HttpResponder)>,
 ) {
     let bridge = bridges.iter().next();
     let token = bridge
         .map(|bridge| bridge.token.as_str())
         .unwrap_or_default();
-    for (entity, request) in &requests {
+    for (request, mut responder) in &mut requests {
         if request.uri.path().starts_with("/__vmux/ui/") {
             continue;
         }
+        let Some(tx) = responder.tx.take() else {
+            continue;
+        };
         if bridge.is_some_and(|bridge| !WebSessionOps(bridge).is_allowed_host(request)) {
-            reply.respond(
-                entity,
+            let _ = tx.send(
                 HttpResponse::text(StatusCode::FORBIDDEN, "forbidden host").with_header(
                     HeaderName::from_static("x-content-type-options"),
                     HeaderValue::from_static("nosniff"),
@@ -303,7 +304,7 @@ fn serve_assets(
             HeaderName::from_static("x-content-type-options"),
             HeaderValue::from_static("nosniff"),
         );
-        reply.respond(entity, response);
+        let _ = tx.send(response);
     }
 }
 
