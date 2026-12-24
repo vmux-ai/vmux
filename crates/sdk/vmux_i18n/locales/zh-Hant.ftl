@@ -1845,3 +1845,16 @@ editor-config-parse-error = 請在編輯器檢視中修復語法錯誤以恢復�
 editor-config-add-item = 新增項目
 editor-config-empty = 此檔案中找不到可編輯欄位。
 editor-config-open-code = 在編輯器中開啟
+
+settings-flags-title = 實驗室與功能旗標
+settings-flags-description = 檢視並在本機覆寫已註冊的功能旗標。環境變數覆寫具有最高優先權且為唯讀。
+settings-flags-search-placeholder = 篩選功能旗標…
+settings-flags-empty = 沒有符合的功能旗標。
+settings-flags-source-env = 環境變數
+settings-flags-source-local = 本機
+settings-flags-source-cloud = 雲端
+settings-flags-source-default = 預設
+settings-flags-owner = 負責人：{ $owner }
+settings-flags-requires = 相依旗標：{ $requires }
+settings-flags-env-locked = 已由 VMUX_FLAG 環境變數鎖定
+settings-flags-reset = 重設

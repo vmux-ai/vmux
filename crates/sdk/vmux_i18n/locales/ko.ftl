@@ -1845,3 +1845,16 @@ editor-config-parse-error = 에디터 보기에서 구문 오류를 수정하면
 editor-config-add-item = 항목 추가
 editor-config-empty = 이 파일에서 편집 가능한 필드를 찾을 수 없습니다.
 editor-config-open-code = 에디터에서 열기
+
+settings-flags-title = 실험실 및 기능 플래그
+settings-flags-description = 등록된 기능 플래그를 확인하고 로컬에서 재정의합니다. 환경 변수 재정의가 우선 적용되며 읽기 전용입니다.
+settings-flags-search-placeholder = 기능 플래그 필터링…
+settings-flags-empty = 일치하는 기능 플래그가 없습니다.
+settings-flags-source-env = 환경 변수
+settings-flags-source-local = 로컬
+settings-flags-source-cloud = 클라우드
+settings-flags-source-default = 기본값
+settings-flags-owner = 담당자: { $owner }
+settings-flags-requires = 필수 플래그: { $requires }
+settings-flags-env-locked = VMUX_FLAG 환경 변수로 잠겨 있습니다
+settings-flags-reset = 초기화

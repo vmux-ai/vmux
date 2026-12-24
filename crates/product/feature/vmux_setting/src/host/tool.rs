@@ -21,33 +21,36 @@ pub struct SettingToolPlugin;
 
 impl Plugin for SettingToolPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default())
-            .add_tool_query::<AgentGetSettings>()
-            .add_systems(
-                Update,
-                (
-                    get_settings
-                        .pipe(apply_queries)
-                        .run_if(any_with_component::<GetSettingsTool>),
-                    update_settings
-                        .pipe(apply_invocations)
-                        .run_if(any_with_component::<UpdateSettingsTool>),
-                )
-                    .in_set(ToolCallSet::Dispatch),
+        app.add_plugins((
+            FeaturePlugin::<crate::Feature>::default(),
+            super::flag_tool::FlagToolPlugin,
+        ))
+        .add_tool_query::<AgentGetSettings>()
+        .add_systems(
+            Update,
+            (
+                get_settings
+                    .pipe(apply_queries)
+                    .run_if(any_with_component::<GetSettingsTool>),
+                update_settings
+                    .pipe(apply_invocations)
+                    .run_if(any_with_component::<UpdateSettingsTool>),
             )
-            .add_systems(
-                PostUpdate,
-                answer_settings_queries
-                    .pipe(send_query_results)
-                    .run_if(on_message::<ToolQueryMessage<AgentGetSettings>>),
-            )
-            .add_systems(
-                Update,
-                format_get
-                    .pipe(apply_rendered_outputs)
-                    .in_set(CliToolSet::Format)
-                    .run_if(any_with_component::<CliToolCompleted>),
-            );
+                .in_set(ToolCallSet::Dispatch),
+        )
+        .add_systems(
+            PostUpdate,
+            answer_settings_queries
+                .pipe(send_query_results)
+                .run_if(on_message::<ToolQueryMessage<AgentGetSettings>>),
+        )
+        .add_systems(
+            Update,
+            format_get
+                .pipe(apply_rendered_outputs)
+                .in_set(CliToolSet::Format)
+                .run_if(any_with_component::<CliToolCompleted>),
+        );
     }
 }
 

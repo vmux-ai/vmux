@@ -1848,3 +1848,16 @@ editor-config-parse-error = Исправьте синтаксис в редак�
 editor-config-add-item = Добавить элемент
 editor-config-empty = В этом файле не найдено редактируемых полей.
 editor-config-open-code = Открыть в редакторе
+
+settings-flags-title = Эксперименты и флаги функций
+settings-flags-description = Просматривайте и локально переопределяйте зарегистрированные флаги функций. Переменные окружения имеют приоритет и доступны только для чтения.
+settings-flags-search-placeholder = Фильтр флагов функций…
+settings-flags-empty = Подходящие флаги функций не найдены.
+settings-flags-source-env = Окружение
+settings-flags-source-local = Локально
+settings-flags-source-cloud = Облако
+settings-flags-source-default = По умолчанию
+settings-flags-owner = Владелец: { $owner }
+settings-flags-requires = Требует: { $requires }
+settings-flags-env-locked = Заблокировано переменной окружения VMUX_FLAG
+settings-flags-reset = Сбросить

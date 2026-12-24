@@ -1848,3 +1848,16 @@ editor-config-parse-error = Correggi la sintassi nell’editor per riprendere la
 editor-config-add-item = Aggiungi elemento
 editor-config-empty = Nessun campo modificabile trovato in questo file.
 editor-config-open-code = Apri nell’editor
+
+settings-flags-title = Labs e flag di funzionalità
+settings-flags-description = Ispeziona e sostituisci localmente i flag di funzionalità registrati. Le variabili di ambiente hanno la precedenza e sono di sola lettura.
+settings-flags-search-placeholder = Filtra flag di funzionalità…
+settings-flags-empty = Nessun flag di funzionalità corrispondente.
+settings-flags-source-env = Ambiente
+settings-flags-source-local = Locale
+settings-flags-source-cloud = Cloud
+settings-flags-source-default = Predefinito
+settings-flags-owner = Responsabile: { $owner }
+settings-flags-requires = Richiede: { $requires }
+settings-flags-env-locked = Bloccato dalla variabile di ambiente VMUX_FLAG
+settings-flags-reset = Ripristina
