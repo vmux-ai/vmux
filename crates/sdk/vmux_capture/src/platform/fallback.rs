@@ -56,7 +56,23 @@ impl CapturePlatform for Host {
     }
 
     #[cfg(feature = "recording")]
-    fn open_recording(_request: OpenRequest, _completion: Completion) -> Result<(), String> {
+    fn open_recording(request: OpenRequest, _completion: Completion) -> Result<(), String> {
+        tracing::debug!(
+            attempt = ?request.attempt,
+            window = ?request.window,
+            width = request.width,
+            height = request.height,
+            crop = ?request.crop,
+            scale = request.scale,
+            bitrate = request.bitrate,
+            frame_rate = request.frame_rate,
+            show_cursor = request.show_cursor,
+            gif_fps = request.gif_fps,
+            gif_max_edge = request.gif_max_edge,
+            temp_mp4 = %request.temp_mp4.display(),
+            temp_gif = ?request.temp_gif,
+            "recording is only supported on macOS",
+        );
         Err("recording is only supported on macOS".into())
     }
 }

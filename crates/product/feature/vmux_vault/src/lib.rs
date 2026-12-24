@@ -1,5 +1,4 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
-#![cfg_attr(not(feature = "host"), allow(dead_code))]
 
 #[cfg(feature = "host")]
 pub use host::VaultPlugin;

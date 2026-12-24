@@ -11,7 +11,7 @@ use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 
 use super::ArtifactPlatform;
-use crate::win32_spec::{
+use crate::platform::win32_spec::{
     ATOMIC_REPLACE_FLAGS, ByHandleFileInformation, ERROR_PRIVILEGE_NOT_HELD,
     FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, Win32ArchiveMode,
     Win32FileIdentity,

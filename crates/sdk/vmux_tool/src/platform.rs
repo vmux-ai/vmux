@@ -23,6 +23,8 @@ mod linux;
 mod macos;
 #[cfg(unix)]
 mod unix;
+#[cfg(any(target_os = "windows", test))]
+mod win32_spec;
 #[cfg(target_os = "windows")]
 mod windows;
 

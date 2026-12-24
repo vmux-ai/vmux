@@ -6,46 +6,51 @@ pub(crate) const ISOLATED_CREATION_FLAGS: u32 = CREATE_NO_WINDOW | CREATE_NEW_PR
 pub(crate) const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 pub(crate) const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
 pub(crate) const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x0000_0010;
+#[cfg(target_os = "windows")]
 pub(crate) const PROCESS_TERMINATE: u32 = 0x0001;
+#[cfg(target_os = "windows")]
 pub(crate) const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+#[cfg(target_os = "windows")]
 pub(crate) const STILL_ACTIVE: u32 = 259;
+#[cfg(target_os = "windows")]
 pub(crate) const CTRL_BREAK_EVENT: u32 = 1;
+#[cfg(target_os = "windows")]
 pub(crate) const JOB_TERMINATION_EXIT_CODE: u32 = 1;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct JobObjectBasicLimitInformation {
-    pub(crate) per_process_user_time_limit: i64,
-    pub(crate) per_job_user_time_limit: i64,
+    pub(crate) _per_process_user_time_limit: i64,
+    pub(crate) _per_job_user_time_limit: i64,
     pub(crate) limit_flags: u32,
-    pub(crate) minimum_working_set_size: usize,
-    pub(crate) maximum_working_set_size: usize,
-    pub(crate) active_process_limit: u32,
-    pub(crate) affinity: usize,
-    pub(crate) priority_class: u32,
-    pub(crate) scheduling_class: u32,
+    pub(crate) _minimum_working_set_size: usize,
+    pub(crate) _maximum_working_set_size: usize,
+    pub(crate) _active_process_limit: u32,
+    pub(crate) _affinity: usize,
+    pub(crate) _priority_class: u32,
+    pub(crate) _scheduling_class: u32,
 }
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct IoCounters {
-    pub(crate) read_operation_count: u64,
-    pub(crate) write_operation_count: u64,
-    pub(crate) other_operation_count: u64,
-    pub(crate) read_transfer_count: u64,
-    pub(crate) write_transfer_count: u64,
-    pub(crate) other_transfer_count: u64,
+    pub(crate) _read_operation_count: u64,
+    pub(crate) _write_operation_count: u64,
+    pub(crate) _other_operation_count: u64,
+    pub(crate) _read_transfer_count: u64,
+    pub(crate) _write_transfer_count: u64,
+    pub(crate) _other_transfer_count: u64,
 }
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct JobObjectExtendedLimitInformation {
     pub(crate) basic_limit_information: JobObjectBasicLimitInformation,
-    pub(crate) io_info: IoCounters,
-    pub(crate) process_memory_limit: usize,
-    pub(crate) job_memory_limit: usize,
-    pub(crate) peak_process_memory_used: usize,
-    pub(crate) peak_job_memory_used: usize,
+    pub(crate) _io_info: IoCounters,
+    pub(crate) _process_memory_limit: usize,
+    pub(crate) _job_memory_limit: usize,
+    pub(crate) _peak_process_memory_used: usize,
+    pub(crate) _peak_job_memory_used: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,7 +170,7 @@ mod tests {
             kill_on_close.basic_limit_information.limit_flags,
             JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
         );
-        assert_eq!(kill_on_close.job_memory_limit, 0);
+        assert_eq!(kill_on_close._job_memory_limit, 0);
 
         let unlimited = JobObjectExtendedLimitInformation::from(Win32JobLimits {
             kill_on_job_close: false,

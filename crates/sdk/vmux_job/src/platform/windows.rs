@@ -8,7 +8,7 @@ use bounded::{BoundedFileReader, BoundedRunner};
 pub use process_group::{JobObjectGuard, ProcessGroup};
 
 use crate::handle::{BoundedProcessOptions, ProcessError};
-use crate::win32_spec::{
+use crate::platform::win32_spec::{
     ISOLATED_CREATION_FLAGS, JOB_TERMINATION_EXIT_CODE, Win32BoundedReadSpec, Win32CommandFlags,
     Win32JobLimits,
 };

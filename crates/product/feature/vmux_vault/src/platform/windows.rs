@@ -16,27 +16,25 @@ const CRED_PERSIST_LOCAL_MACHINE: u32 = 2;
 const ERROR_NOT_FOUND: i32 = 1168;
 
 #[repr(C)]
-#[allow(dead_code)]
 struct FileTime {
-    dw_low_date_time: u32,
-    dw_high_date_time: u32,
+    _dw_low_date_time: u32,
+    _dw_high_date_time: u32,
 }
 
 #[repr(C)]
-#[allow(dead_code)]
 struct CredentialW {
-    flags: u32,
-    kind: u32,
-    target_name: *mut u16,
-    comment: *mut u16,
-    last_written: FileTime,
+    _flags: u32,
+    _kind: u32,
+    _target_name: *mut u16,
+    _comment: *mut u16,
+    _last_written: FileTime,
     credential_blob_size: u32,
     credential_blob: *mut u8,
-    persist: u32,
-    attribute_count: u32,
-    attributes: *mut c_void,
-    target_alias: *mut u16,
-    user_name: *mut u16,
+    _persist: u32,
+    _attribute_count: u32,
+    _attributes: *mut c_void,
+    _target_alias: *mut u16,
+    _user_name: *mut u16,
 }
 
 #[link(name = "advapi32")]
@@ -137,21 +135,21 @@ impl WindowsCredentialStore {
             .map_err(|_| "Vault credential blob exceeds u32 length".to_string())?;
         let mut payload = Zeroizing::new(blob.to_vec());
         let credential = CredentialW {
-            flags: 0,
-            kind: CRED_TYPE_GENERIC,
-            target_name: self.target.as_mut_ptr(),
-            comment: ptr::null_mut(),
-            last_written: FileTime {
-                dw_low_date_time: 0,
-                dw_high_date_time: 0,
+            _flags: 0,
+            _kind: CRED_TYPE_GENERIC,
+            _target_name: self.target.as_mut_ptr(),
+            _comment: ptr::null_mut(),
+            _last_written: FileTime {
+                _dw_low_date_time: 0,
+                _dw_high_date_time: 0,
             },
             credential_blob_size: blob_len,
             credential_blob: payload.as_mut_ptr(),
-            persist: CRED_PERSIST_LOCAL_MACHINE,
-            attribute_count: 0,
-            attributes: ptr::null_mut(),
-            target_alias: ptr::null_mut(),
-            user_name: self.user.as_mut_ptr(),
+            _persist: CRED_PERSIST_LOCAL_MACHINE,
+            _attribute_count: 0,
+            _attributes: ptr::null_mut(),
+            _target_alias: ptr::null_mut(),
+            _user_name: self.user.as_mut_ptr(),
         };
         let ok = unsafe { CredWriteW(&credential, 0) };
         if ok == 0 {

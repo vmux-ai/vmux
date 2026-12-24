@@ -1,3 +1,4 @@
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 use std::path::Path;
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
@@ -64,6 +65,7 @@ impl Clipboard {
         Host::image_file_path()
     }
 
+    #[cfg(any(target_os = "macos", target_os = "linux", test))]
     pub(crate) fn is_image_path(path: &Path) -> bool {
         const IMAGE_EXTS: &[&str] = &[
             "png", "jpg", "jpeg", "gif", "webp", "tiff", "tif", "bmp", "heic",
@@ -89,11 +91,6 @@ pub(crate) trait ClipboardPlatform {
     fn read_image_tiff() -> Option<Vec<u8>>;
 
     fn image_file_path() -> Option<String>;
-
-    #[allow(dead_code)]
-    fn is_image_path(path: &Path) -> bool {
-        Clipboard::is_image_path(path)
-    }
 }
 
 #[cfg(test)]
@@ -102,10 +99,10 @@ mod tests {
 
     #[test]
     fn image_extensions_detected_case_insensitively() {
-        assert!(Host::is_image_path(Path::new("/tmp/Screenshot.png")));
-        assert!(Host::is_image_path(Path::new("/tmp/a.JPG")));
-        assert!(Host::is_image_path(Path::new("/tmp/a.jpeg")));
-        assert!(!Host::is_image_path(Path::new("/tmp/notes.txt")));
-        assert!(!Host::is_image_path(Path::new("/tmp/noext")));
+        assert!(Clipboard::is_image_path(Path::new("/tmp/Screenshot.png")));
+        assert!(Clipboard::is_image_path(Path::new("/tmp/a.JPG")));
+        assert!(Clipboard::is_image_path(Path::new("/tmp/a.jpeg")));
+        assert!(!Clipboard::is_image_path(Path::new("/tmp/notes.txt")));
+        assert!(!Clipboard::is_image_path(Path::new("/tmp/noext")));
     }
 }

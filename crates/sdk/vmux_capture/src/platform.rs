@@ -1,6 +1,6 @@
 #[cfg(feature = "recording")]
 use std::io;
-#[cfg(feature = "screenshots")]
+#[cfg(all(feature = "screenshots", any(target_os = "macos", test)))]
 use std::io::Cursor;
 #[cfg(feature = "recording")]
 use std::path::Path;
@@ -8,18 +8,24 @@ use std::path::Path;
 use std::path::PathBuf;
 #[cfg(feature = "recording")]
 use std::sync::atomic::{AtomicU64, Ordering};
+#[cfg(feature = "recording")]
+use std::sync::{Arc, Mutex};
+#[cfg(feature = "recording")]
+use std::task::Waker;
 
 #[cfg(feature = "screenshots")]
 use bevy_ecs::prelude::Entity;
-#[cfg(feature = "screenshots")]
+#[cfg(any(feature = "screenshots", feature = "recording"))]
 use crossbeam_channel::Sender;
 
+#[cfg(all(feature = "screenshots", any(target_os = "macos", test)))]
+use crate::CaptureSize;
 #[cfg(feature = "recording")]
-use crate::recording::ports::{Completion, OpenRequest};
+use crate::recording::ports::{Encoded, OpenRequest, Opened};
 #[cfg(feature = "screenshots")]
 use crate::screenshots::CaptureScreenshotResponse;
 #[cfg(feature = "screenshots")]
-use crate::{CaptureSize, CropRect, WakeFn};
+use crate::{CropRect, WakeFn};
 
 #[cfg(not(target_os = "macos"))]
 pub(crate) use fallback::Host;
@@ -32,8 +38,76 @@ pub(crate) use macos::RecordingHandle;
 
 #[cfg(not(target_os = "macos"))]
 mod fallback;
+#[cfg(all(feature = "recording", any(target_os = "macos", test)))]
+pub(crate) mod gif_encode;
 #[cfg(target_os = "macos")]
 mod macos;
+
+#[cfg(feature = "recording")]
+#[derive(Clone)]
+pub(crate) struct Completion {
+    #[cfg(any(target_os = "macos", test))]
+    opened: Sender<Opened>,
+    #[cfg(any(target_os = "macos", test))]
+    encoded: Sender<Encoded>,
+    wake: Arc<Mutex<Option<Waker>>>,
+}
+
+#[cfg(feature = "recording")]
+impl From<(Sender<Opened>, Sender<Encoded>, Option<Waker>)> for Completion {
+    fn from((_opened, _encoded, wake): (Sender<Opened>, Sender<Encoded>, Option<Waker>)) -> Self {
+        Self {
+            #[cfg(any(target_os = "macos", test))]
+            opened: _opened,
+            #[cfg(any(target_os = "macos", test))]
+            encoded: _encoded,
+            wake: Arc::new(Mutex::new(wake)),
+        }
+    }
+}
+
+#[cfg(feature = "recording")]
+impl Completion {
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn opened(&self, receipt: Opened) {
+        if let Err(error) = self.opened.send(receipt)
+            && let Some(handle) = error.0.handle
+        {
+            handle.0.finish();
+        }
+        self.wake();
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn encoded(&self, receipt: Encoded) {
+        let _ = self.encoded.send(receipt);
+        self.wake();
+    }
+
+    pub(crate) fn set_waker(&self, waker: &Waker) {
+        let mut slot = self
+            .wake
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if slot
+            .as_ref()
+            .is_none_or(|current| !current.will_wake(waker))
+        {
+            *slot = Some(waker.clone());
+        }
+    }
+
+    pub(crate) fn wake(&self) {
+        let waker = self
+            .wake
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        if let Some(waker) = waker {
+            waker.wake_by_ref();
+        }
+    }
+}
 
 #[cfg(feature = "recording")]
 static RENAME_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -75,8 +149,7 @@ pub(crate) trait CapturePlatform {
         }
     }
 
-    #[cfg(feature = "screenshots")]
-    #[allow(dead_code)]
+    #[cfg(all(feature = "screenshots", any(target_os = "macos", test)))]
     fn downscale_png(img: &image::RgbaImage, max_edge: u32) -> Result<(Vec<u8>, u32, u32), String> {
         let size = CaptureSize::new(img.width(), img.height()).downscaled(max_edge);
         let dynimg = image::DynamicImage::ImageRgba8(img.clone());
