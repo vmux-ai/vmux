@@ -1,10 +1,22 @@
 use bevy_ecs::prelude::{Entity, Has, Query};
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::query::QueryData;
 
 use crate::components::{
     DisplayBounds, DisplayId, DisplayName, DisplayRefreshRate, DisplayScaleFactor, DisplayWorkArea,
     PrimaryDisplay,
 };
+
+#[derive(QueryData)]
+pub struct DisplayQuery {
+    pub entity: Entity,
+    pub id: &'static DisplayId,
+    pub name: &'static DisplayName,
+    pub bounds: &'static DisplayBounds,
+    pub work_area: &'static DisplayWorkArea,
+    pub scale_factor: &'static DisplayScaleFactor,
+    pub refresh_rate: &'static DisplayRefreshRate,
+    pub is_primary: Has<PrimaryDisplay>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DisplayInfo<'a> {
@@ -18,82 +30,48 @@ pub struct DisplayInfo<'a> {
     pub is_primary: bool,
 }
 
-type DisplayQueryItem<'a> = (
-    Entity,
-    &'a DisplayId,
-    &'a DisplayName,
-    &'a DisplayBounds,
-    &'a DisplayWorkArea,
-    &'a DisplayScaleFactor,
-    &'a DisplayRefreshRate,
-    bool,
-);
-
-type DisplayReadQuery = (
-    Entity,
-    &'static DisplayId,
-    &'static DisplayName,
-    &'static DisplayBounds,
-    &'static DisplayWorkArea,
-    &'static DisplayScaleFactor,
-    &'static DisplayRefreshRate,
-    Has<PrimaryDisplay>,
-);
-
-#[derive(SystemParam)]
-pub struct Displays<'w, 's> {
-    query: Query<'w, 's, DisplayReadQuery>,
+impl<'a> From<DisplayQueryItem<'a, '_>> for DisplayInfo<'a> {
+    fn from(item: DisplayQueryItem<'a, '_>) -> Self {
+        Self {
+            entity: item.entity,
+            id: item.id,
+            name: item.name,
+            bounds: *item.bounds,
+            work_area: *item.work_area,
+            scale_factor: *item.scale_factor,
+            refresh_rate: *item.refresh_rate,
+            is_primary: item.is_primary,
+        }
+    }
 }
 
-impl Displays<'_, '_> {
-    pub fn primary(&self) -> Option<DisplayInfo<'_>> {
-        self.query.iter().find(|item| item.7).map(Self::into_info)
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DisplayPointHit(pub bool);
 
-    pub fn by_id(&self, id: &DisplayId) -> Option<DisplayInfo<'_>> {
-        self.query
-            .iter()
-            .find(|item| item.1 == id)
-            .map(Self::into_info)
-    }
-
-    pub fn display_at(&self, x: i32, y: i32) -> Option<DisplayInfo<'_>> {
+impl From<(DisplayBounds, i32, i32)> for DisplayPointHit {
+    fn from((bounds, x, y): (DisplayBounds, i32, i32)) -> Self {
         let px = i64::from(x);
         let py = i64::from(y);
-        self.query
-            .iter()
-            .find(|item| {
-                let bounds = item.3;
-                let left = i64::from(bounds.x);
-                let top = i64::from(bounds.y);
-                let right = left + i64::from(bounds.width);
-                let bottom = top + i64::from(bounds.height);
-                px >= left && px < right && py >= top && py < bottom
-            })
-            .map(Self::into_info)
+        let left = i64::from(bounds.x);
+        let top = i64::from(bounds.y);
+        let right = left + i64::from(bounds.width);
+        let bottom = top + i64::from(bounds.height);
+        Self(px >= left && px < right && py >= top && py < bottom)
     }
+}
 
-    pub fn all(&self) -> Vec<DisplayInfo<'_>> {
-        let mut items: Vec<DisplayInfo<'_>> = self.query.iter().map(Self::into_info).collect();
+#[derive(Clone, Debug, PartialEq)]
+pub struct SortedDisplays<'a>(pub Vec<DisplayInfo<'a>>);
+
+impl<'a, 'w, 's> From<&'a Query<'w, 's, DisplayQuery>> for SortedDisplays<'a> {
+    fn from(query: &'a Query<'w, 's, DisplayQuery>) -> Self {
+        let mut items: Vec<DisplayInfo<'a>> = query.iter().map(DisplayInfo::from).collect();
         items.sort_by(|left, right| {
             right
                 .is_primary
                 .cmp(&left.is_primary)
                 .then_with(|| left.id.cmp(right.id))
         });
-        items
-    }
-
-    fn into_info(item: DisplayQueryItem<'_>) -> DisplayInfo<'_> {
-        DisplayInfo {
-            entity: item.0,
-            id: item.1,
-            name: item.2,
-            bounds: *item.3,
-            work_area: *item.4,
-            scale_factor: *item.5,
-            refresh_rate: *item.6,
-            is_primary: item.7,
-        }
+        Self(items)
     }
 }

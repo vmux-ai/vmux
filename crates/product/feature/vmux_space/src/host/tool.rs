@@ -52,7 +52,7 @@ impl Plugin for SpaceToolPlugin {
 fn answer_queries(
     mut queries: MessageReader<ToolQueryRequest>,
     spaces: Query<(Entity, &SpaceId, &Name, Has<Active>, Option<&Order>), With<Space>>,
-    profile: vmux_ecs::profile::CurrentProfile,
+    profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
     focused_window: FocusedWindow,
     hierarchy: WindowHierarchy,
     mut handled: MessageWriter<ToolQueryHandled>,
@@ -72,7 +72,10 @@ fn answer_queries(
                 continue;
             }
         };
-        let profile = profile.label().unwrap_or("Personal");
+        let profile = profiles
+            .single()
+            .ok()
+            .map_or("Personal", |current| current.name.as_str());
         let mut rows: Vec<(u32, AgentSpace)> = Vec::new();
         for (entity, id, name, is_active, order) in &spaces {
             let local = focused_window

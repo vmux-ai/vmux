@@ -9,8 +9,8 @@ use vmux_api::bookmark::{BookmarkFolderSettings, SmartBookmarkFolder};
 use vmux_ecs::LayoutStartupSet;
 use vmux_ecs::profile::SessionEnvironment;
 use vmux_ecs::store::{
-    AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, SchemaFilter, SchemaPlugin, State,
-    StorePath, StoreWriteRequest, StoreWriteResult,
+    AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, SchemaPlugin, State, StorePath,
+    StoreWriteRequest, StoreWriteResult, Types,
 };
 use vmux_ecs::time::BackoffPolicy;
 use vmux_ecs::{
@@ -105,11 +105,11 @@ impl BookmarkFile<'_> {
     }
 }
 
-fn spawn(profile: vmux_ecs::profile::CurrentProfile, mut commands: Commands) {
-    let Some(paths) = profile.paths() else {
+fn spawn(profiles: Query<vmux_ecs::profile::ActiveProfileQuery>, mut commands: Commands) {
+    let Ok(profile) = profiles.single() else {
         return;
     };
-    let path = paths.profile().join("bookmarks.ron");
+    let path = profile.directories.0.profile().join("bookmarks.ron");
     let mut store = commands.spawn((
         Name::new("Bookmark store"),
         AutoSave::<BookmarkStore>::default(),
@@ -226,7 +226,7 @@ pub(super) struct OfferedBookmarkDefaults {
 
 fn write_snapshot(
     request: On<StoreWriteRequest<BookmarkStore>>,
-    filter: SchemaFilter<BookmarkStore>,
+    types: Res<Types<BookmarkStore>>,
     mut commands: Commands,
 ) {
     if SessionEnvironment::is_test() {
@@ -249,7 +249,8 @@ fn write_snapshot(
         }
     };
     let mut save = SaveWorld::<BookmarkFilter>::into_file(temp.clone());
-    filter.apply(&mut save);
+    save.components = types.filter.clone();
+    save.resources = types.filter.clone();
     commands.queue(WriteSnapshot {
         store: request.entity,
         revision: request.revision,

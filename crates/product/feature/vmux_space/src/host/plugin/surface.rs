@@ -5,7 +5,7 @@ use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::page::PageReady;
-use vmux_ecs::profile::CurrentProfile;
+use vmux_ecs::profile::ActiveProfileQuery;
 use vmux_ecs::ui::UiIpcReady;
 use vmux_ecs::{UiState, UiStateWrite};
 use vmux_layout::projection::SpacesProjection;
@@ -160,7 +160,7 @@ pub(super) struct SpaceRows<'w, 's> {
     spaces: Query<'w, 's, SpaceListRow, With<Space>>,
     tabs: Query<'w, 's, (), With<Tab>>,
     settings: SpaceConfigRead<'w>,
-    profile: CurrentProfile<'w, 's>,
+    profiles: Query<'w, 's, ActiveProfileQuery>,
 }
 
 impl SpaceRows<'_, '_> {
@@ -212,7 +212,12 @@ impl SpaceRows<'_, '_> {
                 SpaceRow {
                     id: sid.0.clone(),
                     name: name.to_string(),
-                    profile: self.profile.label().unwrap_or("Personal").to_string(),
+                    profile: self
+                        .profiles
+                        .single()
+                        .ok()
+                        .map_or("Personal", |current| current.name.as_str())
+                        .to_string(),
                     is_active: local && is_active,
                     tab_count: if local { local_tab_count } else { 0 },
                     startup_dir,

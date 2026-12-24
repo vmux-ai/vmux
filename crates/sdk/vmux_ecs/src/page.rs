@@ -21,9 +21,9 @@ pub use history::{
 pub use hosted_ui::HostedUiPlugin;
 pub use manifest::{
     BindsEditingChords, HostedPage, HostsPage, PageManifest, PageManifestDocument,
-    PageManifestMetadata, PageManifestPlugin, PageMetadataCatalog, PagePlacement,
-    PagePlacementCatalog, PageReuse, PageRouteSpecificity, PageSplitAxis, PageSplitPreference,
-    PrewarmMatch, PrewarmPage, StartupPage, StartupPageUrl,
+    PageManifestMetadata, PageManifestPlugin, PagePlacement, PageReuse, PageRouteSpecificity,
+    PageSplitAxis, PageSplitPreference, PrewarmMatch, PrewarmPage, ResolvedStartupPageUrl,
+    StartupPage,
 };
 pub use route::{PageRoute, PageRoutePlugin};
 

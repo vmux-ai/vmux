@@ -2,7 +2,9 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::command_bar::PromptRequest;
-use vmux_command::{CommandBarDismiss, CommandBarWorkspaceSnapshot, ContributedPages};
+use vmux_command::{
+    CommandBarDismiss, CommandBarWorkspaceSnapshot, ContributedPage, ContributedPromptUrl,
+};
 use vmux_ecs::launcher::{HostsLauncher, InlineTransitionRequested};
 use vmux_ecs::{
     EntityTarget, PageOpenRequest, PageOpenTarget, PendingPrompt, PendingPromptAttachments,
@@ -417,9 +419,11 @@ impl PromptSubmission<'_, '_> {
         let mut opened = false;
         if (!prompt.is_empty() || !attachments.is_empty())
             && let Some(stack) = inline_stack.or(target.workspace.stack)
-            && let Some(url) = target
-                .contributed_pages
-                .prompt_url(request.target_url.as_deref())
+            && let Some(url) = ContributedPromptUrl::from((
+                target.contributed_pages.iter(),
+                request.target_url.as_deref(),
+            ))
+            .0
         {
             let mut created = false;
             if let Some(agent) = Route::requested_agent(&url) {
@@ -472,7 +476,7 @@ impl PromptSubmission<'_, '_> {
 pub(super) struct PromptTarget<'w, 's> {
     launcher_hosts: Query<'w, 's, (), With<HostsLauncher>>,
     child_of: Query<'w, 's, &'static ChildOf>,
-    contributed_pages: ContributedPages<'w, 's>,
+    contributed_pages: Query<'w, 's, &'static ContributedPage>,
     selection_states: Query<'w, 's, &'static vmux_ecs::launcher::WorkspaceSelectionState>,
     work_directories: Query<'w, 's, &'static vmux_command::CommandBarWorkDirectory>,
     workspace: Single<'w, 's, &'static CommandBarWorkspaceSnapshot>,

@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::profile::CurrentProfile;
+use vmux_ecs::profile::ActiveProfileQuery;
 
 pub(super) use vmux_session::preferences::{
     AgentPreferences, Kind, ProfileRequested, RememberMode, RememberModel, RememberModels,
@@ -30,13 +30,14 @@ fn counter(existing: Query<(), With<AcpSessionConfigRequestCounter>>, mut comman
 }
 
 fn profile(
-    current: CurrentProfile,
+    profiles: Query<ActiveProfileQuery>,
     preferences: AgentPreferences,
     mut requests: MessageWriter<ProfileRequested>,
 ) {
-    let Some(paths) = current.paths() else {
+    let Ok(current) = profiles.single() else {
         return;
     };
+    let paths = &current.directories.0;
     if preferences.profile_matches(&paths.profile()) {
         return;
     }

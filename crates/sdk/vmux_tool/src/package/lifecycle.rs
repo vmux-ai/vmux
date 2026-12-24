@@ -2,7 +2,8 @@ use bevy::prelude::*;
 use vmux_ecs::{OperationRetained, OperationState, OperationTarget};
 
 use super::{
-    Accepted, Change, Manifest, Notifications, Outcome, Published, Sources, Stage, Started, Waiting,
+    Accepted, Change, Manifest, Notifications, Outcome, Published, Sources, Stage, Started,
+    ToolPackageRequester, Waiting,
 };
 use crate::state::{
     ToolAdoptRequest, ToolForgetRequest, ToolInstallRequest, ToolOperationKey,
@@ -50,6 +51,7 @@ fn retire<R: Clone + Send + Sync + 'static>(
         (
             Entity,
             &Change,
+            &ToolPackageRequester,
             &ToolStore,
             Option<&OperationTarget>,
             &mut OperationState,
@@ -71,11 +73,11 @@ fn retire<R: Clone + Send + Sync + 'static>(
 ) where
     ToolOperationKey: From<R>,
 {
-    for (work, change, captured, target, mut state) in &mut operations {
+    for (work, change, requester, captured, target, mut state) in &mut operations {
         if !matches!(*state, OperationState::Pending | OperationState::Running) {
             continue;
         }
-        let valid = match requests.get(change.requester) {
+        let valid = match requests.get(requester.0) {
             Ok((waiting, state, request, store, provider, finished)) => {
                 waiting.work == work
                     && !finished
@@ -100,6 +102,7 @@ fn finish<R: Clone + Send + Sync + 'static>(
         (
             Entity,
             &Change,
+            &ToolPackageRequester,
             &ToolStore,
             &OperationState,
             Option<&Manifest>,
@@ -132,7 +135,19 @@ fn finish<R: Clone + Send + Sync + 'static>(
 ) where
     ToolOperationKey: From<R>,
 {
-    for (work, change, store, state, manifest, outcome, reading, writing, started) in &operations {
+    for (
+        work,
+        change,
+        package_requester,
+        store,
+        state,
+        manifest,
+        outcome,
+        reading,
+        writing,
+        started,
+    ) in &operations
+    {
         if reading || writing || native.iter().any(|target| target.entity() == work) {
             continue;
         }
@@ -140,7 +155,7 @@ fn finish<R: Clone + Send + Sync + 'static>(
             continue;
         }
         let requester = requests
-            .get(change.requester)
+            .get(package_requester.0)
             .ok()
             .filter(|(waiting, _, _, _, _)| waiting.work == work);
         let valid = *state == OperationState::Running
@@ -166,7 +181,7 @@ fn finish<R: Clone + Send + Sync + 'static>(
             }
         }
         if let Some((_, state, _, _, _)) = requester {
-            let mut requester = commands.entity(change.requester);
+            let mut requester = commands.entity(package_requester.0);
             requester.remove::<Waiting>();
             if change.release_requester {
                 requester.remove::<OperationRetained>();

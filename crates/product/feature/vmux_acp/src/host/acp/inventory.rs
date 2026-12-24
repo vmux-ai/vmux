@@ -4,7 +4,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_artifact::package_path::PackageName;
 use vmux_artifact::store::Receipt;
-use vmux_ecs::profile::{CurrentProfile, ProfilePaths};
+use vmux_ecs::profile::{ActiveProfileQuery, ProfilePaths};
 use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState};
 use vmux_job::BlockingTaskFailed;
 use vmux_tool::ToolProviderId;
@@ -57,7 +57,7 @@ fn observe(
     providers: Query<&ToolProviderId>,
     observations: Query<&OperationState, With<Observation>>,
     catalogs: Query<&Catalog>,
-    profile: CurrentProfile,
+    profiles: Query<ActiveProfileQuery>,
     mut refresh: MessageWriter<RefreshRequest>,
     mut commands: Commands,
 ) {
@@ -78,9 +78,10 @@ fn observe(
         ));
         return;
     };
-    let path = profile
-        .paths()
-        .map(|paths| paths.agents())
+    let path = profiles
+        .single()
+        .ok()
+        .map(|current| current.directories.0.agents())
         .unwrap_or_else(|| ProfilePaths::current().agents())
         .join("packages");
     let mut observation = commands.entity(request.observation);

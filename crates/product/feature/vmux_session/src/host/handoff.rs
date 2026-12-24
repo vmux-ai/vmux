@@ -1,5 +1,4 @@
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_api::session::Message;
 use vmux_ecs::Order;
 
@@ -16,21 +15,10 @@ pub struct ImportedConversation {
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HandoffEvent;
 
-#[derive(SystemParam)]
-pub struct HandoffMessages<'w, 's> {
-    events: Query<
-        'w,
-        's,
-        (&'static ChildOf, &'static Order, &'static MessageContent),
-        With<HandoffEvent>,
-    >,
-}
+pub struct HandoffEventBatch(pub Vec<(HandoffEvent, Order, MessageContent, ChildOf)>);
 
-impl HandoffMessages<'_, '_> {
-    pub fn build_events(
-        session: Entity,
-        messages: Vec<Message>,
-    ) -> Vec<(HandoffEvent, Order, MessageContent, ChildOf)> {
+impl From<(Entity, Vec<Message>)> for HandoffEventBatch {
+    fn from((session, messages): (Entity, Vec<Message>)) -> Self {
         let mut events = Vec::with_capacity(messages.len());
         for (index, message) in messages.into_iter().enumerate() {
             let order = u32::try_from(index).unwrap_or(u32::MAX);
@@ -41,12 +29,19 @@ impl HandoffMessages<'_, '_> {
                 ChildOf(session),
             ));
         }
-        events
+        Self(events)
     }
+}
 
-    pub fn messages(&self, session: Entity) -> Vec<Message> {
+pub struct SessionHandoffMessages(pub Vec<Message>);
+
+impl<'a, I> From<(Entity, I)> for SessionHandoffMessages
+where
+    I: IntoIterator<Item = (&'a ChildOf, &'a Order, &'a MessageContent)>,
+{
+    fn from((session, events): (Entity, I)) -> Self {
         let mut ordered = Vec::new();
-        for (parent, order, content) in &self.events {
+        for (parent, order, content) in events {
             if parent.parent() == session {
                 ordered.push((order.0, &content.0));
             }
@@ -56,6 +51,6 @@ impl HandoffMessages<'_, '_> {
         for (_, message) in ordered {
             messages.push(message.clone());
         }
-        messages
+        Self(messages)
     }
 }

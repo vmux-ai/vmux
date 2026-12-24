@@ -237,10 +237,11 @@ fn retire_contexts(
         Has<NativeDrained>,
     )>,
     sources: Query<(), With<Source>>,
-    profile: vmux_ecs::profile::CurrentProfile,
+    profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
     mut completed: MessageWriter<ProviderArchiveCompleted>,
     mut commands: Commands,
 ) {
+    let current = profiles.single().ok();
     for (entity, source, request, kind, id, state, context, running, retry, drained) in &operations
     {
         if !matches!(
@@ -253,9 +254,9 @@ fn retire_contexts(
             && context.is_none_or(|context| {
                 *context
                     == vmux_session::provider::NativeContext::capture(
-                        profile.entity(),
-                        profile.profile(),
-                        profile.paths(),
+                        current.as_ref().map(|profile| profile.entity),
+                        current.as_ref().map(|profile| &profile.profile.0),
+                        current.as_ref().map(|profile| &profile.directories.0),
                     )
             })
         {

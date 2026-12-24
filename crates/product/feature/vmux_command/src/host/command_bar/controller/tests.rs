@@ -4,7 +4,7 @@ use crate::host::snapshot::{
     CommandBarWorkSnapshot,
 };
 use crate::{
-    CommandBarProjector, CommandCatalog, CommandDefinition, CommandInvocation, CommandPlugin,
+    CommandBarProjector, CommandDefinition, CommandInvocation, CommandPlugin, LocalizedCommandName,
     ReadCommandRequests,
 };
 use bevy_ecs::schedule::{NodeId, Schedules, SystemSet};
@@ -112,11 +112,11 @@ fn command_names_localize_every_hierarchy_segment() {
     let browser = CommandDefinition::new("browser_prev_page", "Back", "Browser > Navigation");
     let pane = CommandDefinition::new("close_pane", "Close Pane", "Layout > Pane");
     assert_eq!(
-        CommandCatalog::localized_name(&browser, "ja"),
+        LocalizedCommandName::from((&browser, "ja")).0,
         "ブラウザ > ナビゲーション > 戻る"
     );
     assert_eq!(
-        CommandCatalog::localized_name(&pane, "ja"),
+        LocalizedCommandName::from((&pane, "ja")).0,
         "レイアウト > ペイン > ペインを閉じる"
     );
 }

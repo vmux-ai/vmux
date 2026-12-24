@@ -67,7 +67,7 @@ struct WebStoreInjection<'w, 's> {
     browsers: NonSend<'w, Browsers>,
     entities: Query<'w, 's, ()>,
     injectors: Query<'w, 's, &'static WebStoreInjector>,
-    profile: vmux_ecs::profile::CurrentProfile<'w, 's>,
+    profiles: Query<'w, 's, vmux_ecs::profile::ActiveProfileQuery>,
     roots: Query<'w, 's, Entity, With<crate::host::Binding>>,
     catalog: crate::Catalog<'w, 's>,
     commands: Commands<'w, 's>,
@@ -108,10 +108,10 @@ impl WebStoreInjection<'_, '_> {
         if !has_extension {
             return;
         }
-        let Some(profile) = self.profile.profile() else {
+        let Ok(current) = self.profiles.single() else {
             return;
         };
-        let profile = profile.id();
+        let profile = current.profile.0.id();
         let Ok(root) = self.roots.single() else {
             return;
         };

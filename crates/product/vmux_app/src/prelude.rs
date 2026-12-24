@@ -54,9 +54,9 @@ pub use vmux_flex::{ComputedNode, FlexPlugin, FlexViewport, LayoutContext, Node,
 pub use vmux_git::GitPlugin;
 #[cfg(feature = "jobs")]
 pub use vmux_job::{
-    ActiveJobCaptures, BlockingSubmit, BlockingTaskError, BlockingTaskFailed, BlockingTaskPlugin,
-    BlockingTaskRunning, CancelBlockingGroup, CancelToken, CancellationGroup, JobCapture, JobSet,
-    JobWake, JobsPlugin, Lane,
+    BlockingSubmit, BlockingTaskError, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning,
+    CancelBlockingGroup, CancelToken, CancellationGroup, JobCapture, JobSet, JobWake, JobsPlugin,
+    Lane,
 };
 #[cfg(feature = "layout")]
 pub use vmux_layout::{

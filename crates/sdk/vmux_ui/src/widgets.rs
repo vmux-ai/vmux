@@ -17,7 +17,7 @@ pub use date_picker::{
 };
 pub use dialog_stack::{
     DialogCloseRequest, DialogDismissAllRequest, DialogEscapeRequest, DialogLayer, DialogLayerOpen,
-    DialogOpenRequest, DialogStack, DialogStackPlugin, DialogStackSet,
+    DialogOpenRequest, DialogStackPlugin, DialogStackSet,
 };
 pub use form::{
     FormBlurFieldRequest, FormChangeFieldRequest, FormCompleteSubmitRequest, FormFieldDirty,

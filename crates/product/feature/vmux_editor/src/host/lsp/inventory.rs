@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::profile::{CurrentProfile, ProfilePaths};
+use vmux_ecs::profile::{ActiveProfileQuery, ProfilePaths};
 use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState, ToolOperationSet};
 use vmux_job::BlockingTaskFailed;
 use vmux_tool::ToolProviderId;
@@ -70,7 +70,7 @@ fn observe(
     providers: Query<&ToolProviderId>,
     observations: Query<&OperationState, With<Observation>>,
     catalogs: Query<&Catalog>,
-    profile: CurrentProfile,
+    profiles: Query<ActiveProfileQuery>,
     mut refresh: MessageWriter<RefreshRequest>,
     mut commands: Commands,
 ) {
@@ -91,9 +91,10 @@ fn observe(
         ));
         return;
     };
-    let path = profile
-        .paths()
-        .map(|paths| paths.lsp())
+    let path = profiles
+        .single()
+        .ok()
+        .map(|profile| profile.directories.0.lsp())
         .unwrap_or_else(|| ProfilePaths::current().lsp());
     let mut observation = commands.entity(request.observation);
     observation.insert((

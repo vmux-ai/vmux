@@ -38,10 +38,12 @@ fn queue_only_updates_publish_without_mutating_the_current_transcript() {
             },
         ))
         .id();
-    for event in crate::host::handoff::HandoffMessages::build_events(
+    for event in crate::host::handoff::HandoffEventBatch::from((
         session,
         vec![vmux_api::session::Message::user("retained history")],
-    ) {
+    ))
+    .0
+    {
         app.world_mut().spawn(event);
     }
     app.world_mut()
@@ -289,12 +291,14 @@ fn first_snapshot_restores_the_history_window_before_page_ready() {
             },
         ))
         .id();
-    for event in crate::host::handoff::HandoffMessages::build_events(
+    for event in crate::host::handoff::HandoffEventBatch::from((
         session,
         (0..40)
             .map(|index| vmux_api::session::Message::user(format!("message {index}")))
             .collect(),
-    ) {
+    ))
+    .0
+    {
         app.world_mut().spawn(event);
     }
     app.world_mut().spawn(ChildOf(session));
@@ -346,7 +350,7 @@ fn retained_history_pages_load_without_a_runtime_stack_binding() {
             },
         ))
         .id();
-    for event in crate::host::handoff::HandoffMessages::build_events(session, messages) {
+    for event in crate::host::handoff::HandoffEventBatch::from((session, messages)).0 {
         app.world_mut().spawn(event);
     }
     let stack = app.world_mut().spawn_empty().id();
@@ -517,12 +521,14 @@ fn viewport_is_session_scoped_and_restores_the_loaded_history_window_on_revisit(
             },
         ))
         .id();
-    for event in crate::host::handoff::HandoffMessages::build_events(
+    for event in crate::host::handoff::HandoffEventBatch::from((
         session,
         (0..40)
             .map(|index| vmux_api::session::Message::user(format!("message {index}")))
             .collect(),
-    ) {
+    ))
+    .0
+    {
         app.world_mut().spawn(event);
     }
     app.world_mut().spawn(ChildOf(session));

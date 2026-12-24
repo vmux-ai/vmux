@@ -205,7 +205,7 @@ pub(super) struct AgentPanes<'w, 's> {
     stacks: Query<'w, 's, (), With<Stack>>,
     metadata: Query<'w, 's, &'static PageMetadata, With<Stack>>,
     sequences: Query<'w, 's, &'static SpawnSeq>,
-    placements: vmux_ecs::page::PagePlacementCatalog<'w, 's>,
+    manifests: Query<'w, 's, &'static vmux_ecs::page::PageManifest>,
 }
 
 impl AgentPanes<'_, '_> {
@@ -247,10 +247,11 @@ impl AgentPanes<'_, '_> {
             let Ok(page) = self.metadata.get(*stack) else {
                 return false;
             };
-            if !self
-                .placements
-                .same_group(&page.url, crate::TerminalPlugin::url())
-            {
+            if !vmux_ecs::page::PagePlacement::same_group(
+                self.manifests.iter(),
+                &page.url,
+                crate::TerminalPlugin::url(),
+            ) {
                 return false;
             }
         }

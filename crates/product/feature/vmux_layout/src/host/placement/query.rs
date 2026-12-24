@@ -4,7 +4,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::Window;
 use bevy_cef::prelude::HostWindow;
-use vmux_ecs::page::{PagePlacement, PagePlacementCatalog, PageSplitAxis};
+use vmux_ecs::page::{PageManifest, PagePlacement, PageSplitAxis};
 use vmux_ecs::{EntityTarget, PageMetadata, PageOpenTask};
 use vmux_flex::ComputedNode;
 
@@ -50,7 +50,7 @@ pub(crate) struct PlacementQuery<'w, 's> {
     sequences: Query<'w, 's, &'static SpawnSeq>,
     nodes: Query<'w, 's, &'static ComputedNode>,
     weights: Query<'w, 's, &'static PaneSize>,
-    placements: PagePlacementCatalog<'w, 's>,
+    manifests: Query<'w, 's, &'static PageManifest>,
 }
 
 impl PlacementQuery<'_, '_> {
@@ -112,12 +112,14 @@ impl PlacementQuery<'_, '_> {
     }
 
     pub(super) fn placement(&self, url: &str) -> PagePlacement {
-        self.placements.resolve(url)
+        PagePlacement::from((self.manifests.iter(), url))
     }
 
     pub(super) fn navigation(&self, stack: Entity) -> Option<vmux_ecs::PageOpenId> {
-        let nav = self.navigations.get(stack).ok()?;
-        Some(vmux_ecs::PageNavigationOps(*nav).id())
+        self.navigations
+            .get(stack)
+            .ok()
+            .map(|nav| vmux_ecs::PageNavigationOps(*nav).id())
     }
 
     pub(super) fn stack_url(&self, stack: Entity) -> Option<&str> {
@@ -135,9 +137,9 @@ impl PlacementQuery<'_, '_> {
     }
 
     pub(super) fn fresh(&self, stack: Entity) -> bool {
-        self.routed.iter().any(|(target, _, created)| {
-            created && vmux_ecs::EntityTargetOps(*target).entity() == stack
-        })
+        self.routed
+            .iter()
+            .any(|(t, _, c)| c && vmux_ecs::EntityTargetOps(*t).entity() == stack)
     }
 
     pub(super) fn stacks(&self, pane: Entity) -> Vec<Entity> {
@@ -146,7 +148,7 @@ impl PlacementQuery<'_, '_> {
             .into_iter()
             .flatten()
             .copied()
-            .filter(|child| self.stacks.contains(*child) && !self.unplaced.contains(*child))
+            .filter(|c| self.stacks.contains(*c) && !self.unplaced.contains(*c))
             .collect()
     }
 
@@ -173,13 +175,11 @@ impl PlacementQuery<'_, '_> {
     }
 
     fn groups(&self, pane: Entity) -> BTreeSet<&'static str> {
-        let mut groups = BTreeSet::new();
-        for stack in self.stacks(pane) {
-            if let Some(url) = self.stack_url(stack) {
-                groups.insert(self.placements.resolve(url).group);
-            }
-        }
-        groups
+        self.stacks(pane)
+            .into_iter()
+            .filter_map(|stack| self.stack_url(stack))
+            .map(|url| PagePlacement::from((self.manifests.iter(), url)).group)
+            .collect()
     }
 
     pub(super) fn reuse(&self, anchor: Entity, url: &str, include_pending: bool) -> Option<Entity> {
@@ -194,9 +194,9 @@ impl PlacementQuery<'_, '_> {
             if self.stacks.contains(entity)
                 && !self.unplaced.contains(entity)
                 && (include_pending || !self.fresh(entity))
-                && self
-                    .stack_url(entity)
-                    .is_some_and(|current| self.placements.reuses(url, current))
+                && self.stack_url(entity).is_some_and(|current| {
+                    PagePlacement::reuses_urls(self.manifests.iter(), url, current)
+                })
             {
                 return Some(entity);
             }
@@ -208,30 +208,19 @@ impl PlacementQuery<'_, '_> {
     }
 
     fn auxiliary(&self, pane: Entity) -> bool {
-        for stack in self.stacks(pane) {
-            if let Some(url) = self.stack_url(stack)
-                && self.placement(url).auxiliary
-            {
-                return true;
-            }
-        }
-        false
+        self.stacks(pane)
+            .into_iter()
+            .filter_map(|stack| self.stack_url(stack))
+            .any(|url| self.placement(url).auxiliary)
     }
 
     pub(crate) fn primary(&self, anchor: Entity) -> Entity {
         let leaves = self.leaves(anchor);
-        let mut newest = None;
-        for &pane in &leaves {
-            if self.auxiliary(pane) {
-                continue;
-            }
-            let sequence = self.sequences.get(pane).map_or(0, |sequence| sequence.0);
-            if newest.is_none_or(|(_, old)| sequence > old) {
-                newest = Some((pane, sequence));
-            }
-        }
-        newest
-            .map(|(pane, _)| pane)
+        leaves
+            .iter()
+            .copied()
+            .filter(|&pane| !self.auxiliary(pane))
+            .max_by_key(|&pane| self.sequences.get(pane).map_or(0, |s| s.0))
             .or_else(|| leaves.first().copied())
             .unwrap_or(anchor)
     }

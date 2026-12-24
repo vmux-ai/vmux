@@ -1,7 +1,6 @@
 use bevy_app::{App, PostUpdate, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
-use vmux_ecs::{OperationPlugin, OperationSet, OperationTarget};
+use vmux_ecs::{OperationPlugin, OperationSet};
 
 pub use blocking::{
     BlockingPool, BlockingPools, BlockingRuntime, BlockingTask, CancelToken, Lane, SpawnError,
@@ -46,24 +45,3 @@ pub enum JobSet {
 
 #[derive(Component)]
 pub struct JobCapture;
-
-#[derive(SystemParam)]
-pub struct ActiveJobCaptures<'w, 's> {
-    captures: Query<'w, 's, &'static OperationTarget, With<JobCapture>>,
-}
-
-impl ActiveJobCaptures<'_, '_> {
-    pub fn contains(&self, operation: Entity) -> bool {
-        self.captures
-            .iter()
-            .any(|target| target.entity() == operation)
-    }
-
-    pub fn count(&self) -> usize {
-        self.captures.iter().count()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.captures.is_empty()
-    }
-}

@@ -60,12 +60,13 @@ impl Plugin for ProjectionPlugin {
 }
 
 fn sync_user_profile_name(
-    current: vmux_ecs::profile::CurrentProfile,
+    profiles: Query<vmux_ecs::profile::ActiveProfileQuery>,
     mut user: Query<&mut Profile, With<User>>,
 ) {
-    let Some(name) = current.label() else {
+    let Ok(current) = profiles.single() else {
         return;
     };
+    let name = current.name.as_str();
     let Ok(mut profile) = user.single_mut() else {
         return;
     };

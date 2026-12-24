@@ -12,7 +12,7 @@ pub use components::{
     DisplayRefreshRate, DisplayScaleFactor, DisplayWorkArea, PrimaryDisplay,
     RefreshDisplaysRequest,
 };
-pub use query::{DisplayInfo, Displays};
+pub use query::{DisplayInfo, DisplayPointHit, DisplayQuery, SortedDisplays};
 
 use crate::platform::{DisplayPlatform, Host};
 

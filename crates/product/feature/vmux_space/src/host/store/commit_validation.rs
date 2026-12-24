@@ -8,7 +8,7 @@ use bevy_ecs::system::SystemParam;
 use bevy_world_serialization::WorldFilter;
 use moonshine_save::prelude::Save;
 use vmux_ecs::EntityTarget;
-use vmux_ecs::profile::{ActiveProfile, CurrentProfile};
+use vmux_ecs::profile::{ActiveProfile, ActiveProfileQuery};
 use vmux_ecs::store::{
     AutoSave, Phase, State, StorePath, WorkspaceCommitRequest, WorkspaceRestore, WorkspaceStore,
     WorkspaceStored,
@@ -58,17 +58,16 @@ pub(super) struct CommitAdmission<'w, 's> {
             >,
         ),
     >,
-    profile: CurrentProfile<'w, 's>,
+    profiles: Query<'w, 's, ActiveProfileQuery>,
 }
 
 impl CommitAdmission<'_, '_> {
     pub(super) fn source(&mut self, request: &WorkspaceCommitRequest) -> Result<Entity, String> {
-        if self.profile.entity() != Some(request.profile)
-            || self
-                .profile
-                .paths()
-                .is_none_or(|paths| paths.store().join("store.ron") != request.path)
-        {
+        let current = self.profiles.single().ok();
+        if !current.is_some_and(|profile| {
+            profile.entity == request.profile
+                && profile.directories.0.store().join("store.ron") == request.path
+        }) {
             return Err("Workspace commit profile is not current".into());
         }
         if !self.state.p0().accepts(&request.path) {

@@ -4,7 +4,7 @@ use bevy_ecs::prelude::{
     With, Without,
 };
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::profile::{CurrentProfile, ProfilePaths};
+use vmux_ecs::profile::{ActiveProfileQuery, ProfilePaths};
 use vmux_ecs::service::{ServiceConnected, ServiceRequest};
 use vmux_ecs::{Cwd, ProcessAnchor};
 use vmux_session::{AgentId, RunState, Session, SessionId, SessionMcpScope};
@@ -35,14 +35,17 @@ impl Plugin for DeliveryPlugin {
 
 #[derive(SystemParam)]
 struct McpResolution<'w, 's> {
-    profile: CurrentProfile<'w, 's>,
+    profiles: Query<'w, 's, ActiveProfileQuery>,
     registry: Option<Res<'w, vmux_tool::McpRegistryInstalled>>,
 }
 
 impl McpResolution<'_, '_> {
     fn paths(&self) -> Option<&ProfilePaths> {
         self.registry.as_ref()?;
-        self.profile.paths()
+        self.profiles
+            .single()
+            .ok()
+            .map(|current| &current.directories.0)
     }
 
     fn enabled(&self) -> bool {

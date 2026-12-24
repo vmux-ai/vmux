@@ -143,8 +143,9 @@ fn metadata_catalog_preserves_the_registered_page_icon() {
     });
 
     let metadata = world
-        .run_system_once(|catalog: PageMetadataCatalog| {
-            catalog.metadata_for("vmux://simulator/ios/27.0", "Fallback")
+        .run_system_once(|manifests: Query<&PageManifest>| {
+            PageManifestMetadata::from((manifests.iter(), "vmux://simulator/ios/27.0", "Fallback"))
+                .0
         })
         .unwrap();
 
@@ -175,8 +176,9 @@ fn metadata_catalog_resolves_a_route_with_a_different_manifest_url() {
     });
 
     let metadata = world
-        .run_system_once(|catalog: PageMetadataCatalog| {
-            catalog.metadata_for("git://Users/me/repository", "Fallback")
+        .run_system_once(|manifests: Query<&PageManifest>| {
+            PageManifestMetadata::from((manifests.iter(), "git://Users/me/repository", "Fallback"))
+                .0
         })
         .unwrap();
 

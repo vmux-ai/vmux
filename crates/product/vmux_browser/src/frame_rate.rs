@@ -11,8 +11,7 @@ use bevy_cef::core::prelude::MessageLoopWakePolicy;
 use bevy_cef::prelude::*;
 use vmux_api::BinEvent;
 use vmux_api::command_bar::CommandBarUiState;
-use vmux_ecs::overlay::Overlay;
-use vmux_ecs::overlay::WindowOverlay;
+use vmux_ecs::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_layout::Browser;
 use vmux_layout::{Header, LayoutCef, side_sheet::SideSheet, state::LayoutUiState};
@@ -106,7 +105,15 @@ fn refresh_active_windowed_hover(
     mut effects: MessageWriter<PointerDispatch>,
     pointers: Query<(&PointerState, &PointerCapture)>,
     focused_window: vmux_layout::window::FocusedWindow,
-    overlay: Overlay,
+    overlay_surfaces: Query<
+        (
+            &Node,
+            &Visibility,
+            Has<KeyboardOwner>,
+            Has<OverlayShownInline>,
+        ),
+        With<WindowOverlay>,
+    >,
     mut active_q: Query<
         (
             Entity,
@@ -136,7 +143,7 @@ fn refresh_active_windowed_hover(
             continue;
         };
         let rect = vmux_flex::NodeRect::from(frame);
-        if overlay.owns_input()
+        if OverlayState::from_surfaces(overlay_surfaces.iter()).owns_input()
             || capture.claim.owner.is_some_and(|owner| owner != entity)
             || transform.scale.x <= 1.0e-3
             || rect.is_empty()

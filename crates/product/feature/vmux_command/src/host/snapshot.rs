@@ -49,52 +49,41 @@ pub struct CommandBarProjectRoots {
     pub active: Option<String>,
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-pub struct ContributedPages<'w, 's> {
-    pages: Query<'w, 's, &'static ContributedPage>,
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SortedContributedPages(pub Vec<CommandBarPage>);
+
+impl<'a, I> From<I> for SortedContributedPages
+where
+    I: IntoIterator<Item = &'a ContributedPage>,
+{
+    fn from(pages: I) -> Self {
+        let mut collected: Vec<&ContributedPage> = pages.into_iter().collect();
+        collected.sort_by(|a, b| a.rank.cmp(&b.rank).then_with(|| a.id.cmp(&b.id)));
+        Self(
+            collected
+                .into_iter()
+                .map(|entry| entry.page.clone())
+                .collect(),
+        )
+    }
 }
 
-impl ContributedPages<'_, '_> {
-    pub fn sorted(&self) -> Vec<ContributedPage> {
-        let mut pages: Vec<ContributedPage> = self.pages.iter().cloned().collect();
-        pages.sort_by(|a, b| a.rank.cmp(&b.rank).then_with(|| a.id.cmp(&b.id)));
-        pages
-    }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContributedPromptUrl(pub Option<String>);
 
-    pub fn prompt_url(&self, requested: Option<&str>) -> Option<String> {
+impl<'a, I> From<(I, Option<&str>)> for ContributedPromptUrl
+where
+    I: IntoIterator<Item = &'a ContributedPage>,
+{
+    fn from((pages, requested): (I, Option<&str>)) -> Self {
+        let mut collected: Vec<&ContributedPage> = pages.into_iter().collect();
         if let Some(requested) = requested
-            && self.pages.iter().any(|entry| entry.page.url == requested)
+            && collected.iter().any(|entry| entry.page.url == requested)
         {
-            return Some(requested.to_string());
+            return Self(Some(requested.to_string()));
         }
-        let pages = self.sorted();
-        let first = pages.first()?;
-        Some(first.page.url.clone())
-    }
-
-    pub fn page_url(&self, id: &str) -> Option<String> {
-        let entry = self.pages.iter().find(|entry| entry.id == id)?;
-        Some(entry.page.url.clone())
-    }
-}
-
-#[derive(bevy_ecs::system::SystemParam)]
-pub struct ClaimedUrls<'w, 's> {
-    urls: Query<'w, 's, &'static ClaimedUrl>,
-}
-
-impl ClaimedUrls<'_, '_> {
-    pub fn contains(&self, url: &str) -> bool {
-        let candidate = vmux_api::VmuxRoute::canonical(url);
-        self.urls.iter().any(|claimed| {
-            match (
-                vmux_api::VmuxRoute::canonical(&claimed.0),
-                candidate.as_ref(),
-            ) {
-                (Some(claimed), Some(candidate)) => &claimed == candidate,
-                _ => claimed.0 == url,
-            }
-        })
+        collected.sort_by(|a, b| a.rank.cmp(&b.rank).then_with(|| a.id.cmp(&b.id)));
+        Self(collected.first().map(|entry| entry.page.url.clone()))
     }
 }
 
@@ -253,8 +242,8 @@ mod tests {
             }
             let requested = requested.map(str::to_string);
             world
-                .run_system_once(move |pages: ContributedPages| {
-                    pages.prompt_url(requested.as_deref())
+                .run_system_once(move |pages: Query<&ContributedPage>| {
+                    ContributedPromptUrl::from((pages.iter(), requested.as_deref())).0
                 })
                 .expect("prompt_url system runs")
         }

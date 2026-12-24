@@ -2,7 +2,7 @@ use bevy::ecs::relationship::Relationship;
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use bevy_cef::prelude::{Browsers, HostWindow, WebviewWindowed};
-use vmux_ecs::overlay::{Overlay, OverlayState, WindowOverlay};
+use vmux_ecs::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
 use vmux_ecs::terminal::Terminal;
 use vmux_ecs::{IngressSet, KeyboardOwner, PipelinePlugin};
 use vmux_input::KeyboardContext;
@@ -47,10 +47,18 @@ fn spawn(mut commands: Commands) {
 
 fn sync_keyboard_context(
     terminal_focus_q: Query<(), (With<Terminal>, With<KeyboardOwner>)>,
-    overlay: Overlay,
+    overlay_surfaces: Query<
+        (
+            &Node,
+            &Visibility,
+            Has<KeyboardOwner>,
+            Has<OverlayShownInline>,
+        ),
+        With<WindowOverlay>,
+    >,
     mut context: Single<&mut KeyboardContext>,
 ) {
-    let overlay_owns_input = overlay.owns_input();
+    let overlay_owns_input = OverlayState::from_surfaces(overlay_surfaces.iter()).owns_input();
     **context = KeyboardContext {
         page_owns_escape: !terminal_focus_q.is_empty() || overlay_owns_input,
         text_entry_owns_keys: overlay_owns_input,
@@ -130,7 +138,7 @@ fn compute_intent(
             Option<&Visibility>,
             Has<KeyboardOwner>,
             Has<WebviewWindowed>,
-            Has<vmux_ecs::overlay::OverlayShownInline>,
+            Has<OverlayShownInline>,
             Option<&HostWindow>,
         ),
         With<WindowOverlay>,

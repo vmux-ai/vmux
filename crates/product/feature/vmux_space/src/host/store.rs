@@ -7,7 +7,7 @@ use bevy_ecs::schedule::ApplyDeferred;
 use moonshine_save::prelude::*;
 #[cfg(test)]
 use vmux_ecs::profile::ProfilePaths;
-use vmux_ecs::profile::{ActiveProfile, CurrentProfile, SessionEnvironment};
+use vmux_ecs::profile::{ActiveProfile, ActiveProfileQuery, SessionEnvironment};
 use vmux_ecs::store::{
     AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, Dirty, StoreDirty,
     StorePath, StoreWriteRequest, StoreWriteResult, WorkspaceRestore, WorkspaceSaveRequest,
@@ -117,14 +117,19 @@ fn scope_pages(
     }
 }
 
-fn spawn(registry: Res<AppTypeRegistry>, profile: CurrentProfile, mut commands: Commands) {
+fn spawn(
+    registry: Res<AppTypeRegistry>,
+    profiles: Query<ActiveProfileQuery>,
+    mut commands: Commands,
+) {
     let components = WorkspaceStored::filter(&registry.read())
         .allow::<Save>()
         .allow::<ChildOf>()
         .allow::<Children>()
         .allow::<Name>();
-    let path = match profile.paths() {
-        Some(paths) => paths.store().join("store.ron"),
+    let current = profiles.single().ok();
+    let path = match current.as_ref() {
+        Some(profile) => profile.directories.0.store().join("store.ron"),
         None => {
             #[cfg(test)]
             {
@@ -151,7 +156,7 @@ fn spawn(registry: Res<AppTypeRegistry>, profile: CurrentProfile, mut commands: 
     if SessionEnvironment::is_test() {
         store.insert(AutoSavePaused);
     }
-    if let Some(profile) = profile.entity() {
+    if let Some(profile) = current.map(|current| current.entity) {
         store.insert(EntityTarget::<ActiveProfile>::new(profile));
     }
 }

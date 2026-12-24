@@ -6,7 +6,7 @@ pub use definition::{
     CommandShortcut, DispatchCommandInvocations, ReadCommandRequests, WriteCommandBarSnapshots,
     WriteCommandRequests,
 };
-pub use descriptor::CommandCatalog;
+pub use descriptor::LocalizedCommandName;
 pub use settings::ResolvedLocale;
 pub use shortcut::{
     Binding, ChordLookup, ChordMatch, KeyCombo, KeyContext, Keymap, KeymapTable, KeymapView,

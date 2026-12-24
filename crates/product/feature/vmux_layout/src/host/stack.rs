@@ -3,7 +3,7 @@ use bevy::prelude::*;
 use bevy::window::{ClosingWindow, PrimaryWindow};
 use moonshine_save::prelude::*;
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::page::{PageMetadataCatalog, PagePlacementCatalog};
+use vmux_ecs::page::{PageManifest, PageManifestMetadata, PagePlacement};
 use vmux_ecs::store::StoreAppExt;
 pub use vmux_ecs::workspace::{ComputeFocusSet, StackCommandSet};
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
@@ -153,7 +153,6 @@ fn open(
     focus: LayoutFocus,
     focused_space: crate::space::FocusedSpace,
     target: StackOpenTarget,
-    metadata: PageMetadataCatalog,
     mut page_open_requests: MessageWriter<PageOpenRequest>,
     mut commands: Commands,
 ) {
@@ -210,9 +209,9 @@ fn open(
             }
             stack
         });
-        commands
-            .entity(stack)
-            .insert(metadata.metadata_for(&url, &url));
+        commands.entity(stack).insert(
+            PageManifestMetadata::from((target.manifests.iter(), url.as_str(), url.as_str())).0,
+        );
         page_open_requests.write(PageOpenRequest {
             target: PageOpenTarget::Stack(stack),
             url: url.clone(),
@@ -226,7 +225,7 @@ fn open(
 struct StackOpenTarget<'w, 's> {
     metadata: Query<'w, 's, &'static PageMetadata, (With<Stack>, Without<Retiring>)>,
     currents: Query<'w, 's, &'static crate::page_slot::Current, (With<Stack>, Without<Retiring>)>,
-    placements: PagePlacementCatalog<'w, 's>,
+    manifests: Query<'w, 's, &'static PageManifest>,
     presentation: Projection<'w, 's>,
     parents: Query<'w, 's, &'static ChildOf>,
 }
@@ -247,12 +246,16 @@ impl StackOpenTarget<'_, '_> {
                 .or_else(|| pending.iter().find(|(u, _)| exact(u)).map(|(_, s)| *s)),
             OpenPolicy::FocusReusable => self
                 .find(focus, tab, exact)
-                .or_else(|| self.find(focus, tab, |u| self.placements.reuses(url, u)))
+                .or_else(|| {
+                    self.find(focus, tab, |u| {
+                        PagePlacement::reuses_urls(self.manifests.iter(), url, u)
+                    })
+                })
                 .or_else(|| pending.iter().find(|(u, _)| exact(u)).map(|(_, s)| *s))
                 .or_else(|| {
                     pending
                         .iter()
-                        .find(|(u, _)| self.placements.reuses(url, u))
+                        .find(|(u, _)| PagePlacement::reuses_urls(self.manifests.iter(), url, u))
                         .map(|(_, s)| *s)
                 }),
             OpenPolicy::NewStack | OpenPolicy::ReplaceStartup => None,
@@ -283,7 +286,8 @@ impl StackOpenTarget<'_, '_> {
             return true;
         };
         !(Self::same_url(url, existing)
-            || self.placements.group_entrypoint(url) && self.placements.same_group(url, existing))
+            || PagePlacement::group_entrypoint(self.manifests.iter(), url)
+                && PagePlacement::same_group(self.manifests.iter(), url, existing))
     }
 
     fn same_url(left: &str, right: &str) -> bool {

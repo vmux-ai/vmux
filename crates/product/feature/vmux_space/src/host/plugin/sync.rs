@@ -4,8 +4,8 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::page::StartupPageUrl;
-use vmux_ecs::profile::CurrentProfile;
+use vmux_ecs::page::{PageManifest, StartupPage};
+use vmux_ecs::profile::ActiveProfileQuery;
 use vmux_ecs::store::WorkspaceRestore;
 use vmux_ecs::{Active, Order};
 use vmux_layout::profile::Profile;
@@ -39,7 +39,7 @@ type PublishedSpaceRow = (String, String, u32, String, bool);
 
 #[derive(SystemParam)]
 struct ProfileScope<'w, 's> {
-    profile: CurrentProfile<'w, 's>,
+    profiles: Query<'w, 's, ActiveProfileQuery>,
     restores: Query<'w, 's, &'static WorkspaceRestore>,
     mains: Query<'w, 's, Entity, With<Main>>,
     spaces: Query<
@@ -67,11 +67,14 @@ impl ProfileScope<'_, '_> {
     }
 
     fn identity(&self) -> (String, String) {
-        let label = self.profile.label().unwrap_or("Personal").to_string();
-        let id = self
-            .profile
-            .profile()
-            .map(|current| current.id().to_string())
+        let current = self.profiles.single().ok();
+        let label = current
+            .as_ref()
+            .map_or("Personal", |current| current.name.as_str())
+            .to_string();
+        let id = current
+            .as_ref()
+            .map(|current| current.profile.0.id().to_string())
             .unwrap_or_else(|| "personal".to_string());
         (label, id)
     }
@@ -136,7 +139,7 @@ impl ProfileScope<'_, '_> {
 struct SpaceActivator<'w, 's> {
     space_window: SpaceWindow<'w, 's>,
     tabs: Query<'w, 's, &'static ChildOf, With<Tab>>,
-    startup_page: StartupPageUrl<'w, 's>,
+    startup_pages: Query<'w, 's, &'static PageManifest, With<StartupPage>>,
     layout_requests: MessageWriter<'w, TabLayoutSpawnRequest>,
     commands: Commands<'w, 's>,
 }
@@ -156,9 +159,9 @@ impl SpaceActivator<'_, '_> {
         {
             return;
         }
-        for (entity, _, _, _, active) in existing {
-            if *active && *entity != target {
-                self.commands.entity(*entity).remove::<Active>();
+        for &(entity, _, _, _, active) in existing {
+            if active && entity != target {
+                self.commands.entity(entity).remove::<Active>();
             }
         }
         self.commands
@@ -167,8 +170,8 @@ impl SpaceActivator<'_, '_> {
         if !self.tabs.iter().any(|parent| parent.parent() == target)
             && let Some(window) = self.space_window.window_of(main)
         {
-            let startup_dir = settings.startup_dir(active_id);
-            let url = settings.startup_url(active_id, self.startup_page.get().unwrap_or_default());
+            let fallback = self.startup_pages.single().ok().map_or("", |page| page.url);
+            let url = settings.startup_url(active_id, fallback);
             let content = if url.is_empty() {
                 TabLayoutSpawnContent::startup_url_or_prompt()
             } else {
@@ -178,7 +181,7 @@ impl SpaceActivator<'_, '_> {
                 space: target,
                 primary_window: window,
                 name: None,
-                startup_dir,
+                startup_dir: settings.startup_dir(active_id),
                 content,
                 clear_pending_stack: true,
                 focus: true,

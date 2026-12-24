@@ -132,7 +132,7 @@ pub struct ScopeProjectionRequest {
 
 #[derive(SystemParam)]
 pub(crate) struct CatalogViews<'w, 's> {
-    profile: vmux_ecs::profile::CurrentProfile<'w, 's>,
+    profiles: Query<'w, 's, vmux_ecs::profile::ActiveProfileQuery>,
     contexts: Query<'w, 's, &'static crate::provider::NativeContext>,
     bindings: Query<
         'w,
@@ -151,15 +151,14 @@ impl CatalogViews<'_, '_> {
     pub(crate) fn context(
         &self,
     ) -> Option<(Entity, vmux_ecs::ProfileId, crate::provider::NativeContext)> {
-        let entity = self.profile.entity()?;
-        let profile = self.profile.profile()?;
+        let current = self.profiles.single().ok()?;
         Some((
-            entity,
-            vmux_ecs::ProfileId(profile.id().to_string()),
+            current.entity,
+            vmux_ecs::ProfileId(current.profile.0.id().to_string()),
             crate::provider::NativeContext::capture(
-                self.profile.entity(),
-                self.profile.profile(),
-                self.profile.paths(),
+                Some(current.entity),
+                Some(&current.profile.0),
+                Some(&current.directories.0),
             ),
         ))
     }
@@ -174,23 +173,22 @@ impl CatalogViews<'_, '_> {
         session: Option<&SessionId>,
         cwd: &Path,
     ) -> bool {
+        let current = self.profiles.single().ok();
         if self.contexts.get(entity).is_ok_and(|context| {
             !(*context
                 == crate::provider::NativeContext::capture(
-                    self.profile.entity(),
-                    self.profile.profile(),
-                    self.profile.paths(),
+                    current.as_ref().map(|profile| profile.entity),
+                    current.as_ref().map(|profile| &profile.profile.0),
+                    current.as_ref().map(|profile| &profile.directories.0),
                 ))
         }) {
             return false;
         }
         if let Ok((target, id)) = self.bindings.get(entity) {
-            if self.profile.entity() != Some(vmux_ecs::EntityTargetOps(*target).entity())
-                || self
-                    .profile
-                    .profile()
-                    .is_none_or(|profile| profile.id() != id.0)
-            {
+            if !current.as_ref().is_some_and(|profile| {
+                profile.entity == vmux_ecs::EntityTargetOps(*target).entity()
+                    && profile.profile.0.id() == id.0
+            }) {
                 return false;
             }
         } else if self.manager_contains(entity) {

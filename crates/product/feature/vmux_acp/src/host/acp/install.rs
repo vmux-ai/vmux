@@ -3,7 +3,7 @@ use crate::host::acp::registry::{Catalog, CatalogSource};
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{Commands, Entity, On, Query, Remove, Res, SystemSet, With, Without};
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::profile::CurrentProfile;
+use vmux_ecs::profile::ActiveProfileQuery;
 
 mod delivery;
 mod setup;
@@ -46,15 +46,16 @@ enum InstallPhase {
 
 #[derive(SystemParam)]
 struct InstallContext<'w, 's> {
-    profile: CurrentProfile<'w, 's>,
+    profiles: Query<'w, 's, ActiveProfileQuery>,
     catalogs: Query<'w, 's, (Entity, &'static Catalog, &'static CatalogSource)>,
     policies: Query<'w, 's, &'static crate::policy::AcpRegistryPolicy>,
 }
 
 impl InstallContext<'_, '_> {
     fn current(&self) -> Option<(Entity, &vmux_ecs::profile::ProfilePaths, Entity, &Catalog)> {
-        let profile = self.profile.entity()?;
-        let paths = self.profile.paths()?;
+        let current = self.profiles.single().ok()?;
+        let profile = current.entity;
+        let paths = &current.directories.0;
         let (entity, catalog, source) = self.catalogs.single().ok()?;
         let policy = self.policies.single().ok()?;
         if !catalog.ready

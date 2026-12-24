@@ -11,7 +11,7 @@ use super::{Binding, PushState};
 use crate::event::ChatViewport;
 use crate::host::{
     ChatAttachmentProjection, ChatSnapshotProjection, ChatSynced, ChatTranscriptProjection,
-    HandoffEvent, HandoffMessages, ImportedConversation, PendingAgentChoice, SessionView,
+    HandoffEvent, ImportedConversation, PendingAgentChoice, SessionView,
 };
 
 pub(super) type SessionRow<'a> = (
@@ -82,7 +82,16 @@ pub(super) struct PushWorld<'w, 's> {
     pub(super) synced: Query<'w, 's, (), (With<SessionView>, With<ChatSynced>)>,
     pub(super) user_profiles: Query<'w, 's, Ref<'static, Profile>, With<User>>,
     pub(super) transcripts: Transcripts<'w, 's>,
-    pub(super) handoffs: HandoffMessages<'w, 's>,
+    pub(super) handoffs: Query<
+        'w,
+        's,
+        (
+            &'static ChildOf,
+            &'static vmux_ecs::Order,
+            &'static MessageContent,
+        ),
+        With<HandoffEvent>,
+    >,
     pub(super) changed_events: Query<
         'w,
         's,

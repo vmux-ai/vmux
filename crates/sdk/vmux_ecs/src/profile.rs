@@ -40,42 +40,12 @@ pub struct McpCredentials {
     pub storage: McpCredentialStorage,
 }
 
-#[derive(SystemParam)]
-pub struct CurrentProfile<'w, 's> {
-    active: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static ActiveProfile,
-            &'static Name,
-            &'static ProfileDirectories,
-        ),
-    >,
-}
-
-impl CurrentProfile<'_, '_> {
-    pub fn entity(&self) -> Option<Entity> {
-        self.active.single().ok().map(|(entity, _, _, _)| entity)
-    }
-
-    pub fn profile(&self) -> Option<&Profile> {
-        self.active
-            .single()
-            .ok()
-            .map(|(_, profile, _, _)| &profile.0)
-    }
-
-    pub fn label(&self) -> Option<&str> {
-        self.active
-            .single()
-            .ok()
-            .map(|(_, _, name, _)| name.as_str())
-    }
-
-    pub fn paths(&self) -> Option<&ProfilePaths> {
-        self.active.single().ok().map(|(_, _, _, paths)| &paths.0)
-    }
+#[derive(bevy_ecs::query::QueryData)]
+pub struct ActiveProfileQuery {
+    pub entity: Entity,
+    pub profile: &'static ActiveProfile,
+    pub name: &'static Name,
+    pub directories: &'static ProfileDirectories,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

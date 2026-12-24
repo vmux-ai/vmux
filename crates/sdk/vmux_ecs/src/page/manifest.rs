@@ -1,6 +1,5 @@
 use bevy_app::{App, Plugin};
-use bevy_ecs::prelude::{Component, Query, With};
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::prelude::Component;
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PageManifest {
@@ -63,6 +62,31 @@ impl From<(&PageManifest, String)> for PageManifestMetadata {
     }
 }
 
+impl<'a, I> From<(I, &str, &str)> for PageManifestMetadata
+where
+    I: IntoIterator<Item = &'a PageManifest>,
+{
+    fn from((pages, url, fallback_title): (I, &str, &str)) -> Self {
+        let manifest = pages
+            .into_iter()
+            .filter_map(|page| {
+                PageRouteSpecificity::from((page, url))
+                    .0
+                    .map(|spec| (spec, page))
+            })
+            .max_by_key(|(spec, _)| *spec)
+            .map(|(_, page)| page);
+        match manifest {
+            Some(manifest) => Self::from((manifest, url)),
+            None => Self(crate::PageMetadata {
+                title: fallback_title.to_string(),
+                url: url.to_string(),
+                ..Default::default()
+            }),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PageManifestDocument(pub String);
 
@@ -119,6 +143,92 @@ impl PagePlacement {
             }
         }
     }
+
+    fn resolve_pair<'a>(
+        pages: impl IntoIterator<Item = &'a PageManifest>,
+        left: &str,
+        right: &str,
+    ) -> (Self, Self) {
+        let mut best_left: Option<((bool, usize), Self)> = None;
+        let mut best_right: Option<((bool, usize), Self)> = None;
+        for page in pages {
+            if let Some(spec) = PageRouteSpecificity::from((page, left)).0
+                && best_left.is_none_or(|(best, _)| spec >= best)
+            {
+                best_left = Some((spec, page.placement));
+            }
+            if let Some(spec) = PageRouteSpecificity::from((page, right)).0
+                && best_right.is_none_or(|(best, _)| spec >= best)
+            {
+                best_right = Some((spec, page.placement));
+            }
+        }
+        (
+            best_left
+                .map(|(_, placement)| placement)
+                .unwrap_or_default(),
+            best_right
+                .map(|(_, placement)| placement)
+                .unwrap_or_default(),
+        )
+    }
+
+    pub fn reuses_urls<'a>(
+        pages: impl IntoIterator<Item = &'a PageManifest>,
+        request_url: &str,
+        existing_url: &str,
+    ) -> bool {
+        let (request, existing) = Self::resolve_pair(pages, request_url, existing_url);
+        request.reuses(request_url, existing, existing_url)
+    }
+
+    pub fn same_group<'a>(
+        pages: impl IntoIterator<Item = &'a PageManifest>,
+        left: &str,
+        right: &str,
+    ) -> bool {
+        let (left, right) = Self::resolve_pair(pages, left, right);
+        left.group == right.group
+    }
+
+    pub fn group_entrypoint<'a>(
+        pages: impl IntoIterator<Item = &'a PageManifest>,
+        url: &str,
+    ) -> bool {
+        pages
+            .into_iter()
+            .any(|page| page.url == url && page.placement.reuse == PageReuse::Group)
+    }
+
+    pub fn reports_title<'a>(pages: impl IntoIterator<Item = &'a PageManifest>, url: &str) -> bool {
+        pages
+            .into_iter()
+            .filter_map(|page| {
+                PageRouteSpecificity::from((page, url))
+                    .0
+                    .map(|spec| (spec, page))
+            })
+            .max_by_key(|(spec, _)| *spec)
+            .is_some_and(|(_, page)| page.reports_title)
+    }
+}
+
+impl<'a, I> From<(I, &str)> for PagePlacement
+where
+    I: IntoIterator<Item = &'a PageManifest>,
+{
+    fn from((pages, url): (I, &str)) -> Self {
+        pages
+            .into_iter()
+            .filter_map(|page| {
+                PageRouteSpecificity::from((page, url))
+                    .0
+                    .map(|spec| (spec, page))
+            })
+            .max_by_key(|(spec, _)| *spec)
+            .map(|(_, page)| page.placement)
+            .unwrap_or_default()
+    }
 }
 
 impl Default for PagePlacement {
@@ -149,110 +259,25 @@ pub enum PageSplitAxis {
     Column,
 }
 
-#[derive(SystemParam)]
-pub struct PagePlacementCatalog<'w, 's> {
-    pages: Query<'w, 's, &'static PageManifest>,
-}
-
-impl PagePlacementCatalog<'_, '_> {
-    pub fn registered(&self, url: &str) -> bool {
-        self.pages
-            .iter()
-            .any(|page| PageRouteSpecificity::from((page, url)).0.is_some())
-    }
-
-    pub fn resolve(&self, url: &str) -> PagePlacement {
-        self.pages
-            .iter()
-            .filter_map(|page| {
-                PageRouteSpecificity::from((page, url))
-                    .0
-                    .map(|spec| (spec, page))
-            })
-            .max_by_key(|(spec, _)| *spec)
-            .map(|(_, page)| page.placement)
-            .unwrap_or_default()
-    }
-
-    pub fn reuses(&self, request_url: &str, existing_url: &str) -> bool {
-        self.resolve(request_url)
-            .reuses(request_url, self.resolve(existing_url), existing_url)
-    }
-
-    pub fn same_group(&self, left: &str, right: &str) -> bool {
-        self.resolve(left).group == self.resolve(right).group
-    }
-
-    pub fn group_entrypoint(&self, url: &str) -> bool {
-        self.pages
-            .iter()
-            .any(|page| page.url == url && page.placement.reuse == PageReuse::Group)
-    }
-
-    pub fn reports_title(&self, url: &str) -> bool {
-        self.pages
-            .iter()
-            .filter_map(|page| {
-                PageRouteSpecificity::from((page, url))
-                    .0
-                    .map(|spec| (spec, page))
-            })
-            .max_by_key(|(spec, _)| *spec)
-            .is_some_and(|(_, page)| page.reports_title)
-    }
-}
-
-#[derive(SystemParam)]
-pub struct PageMetadataCatalog<'w, 's> {
-    pages: Query<'w, 's, &'static PageManifest>,
-}
-
-impl PageMetadataCatalog<'_, '_> {
-    pub fn metadata_for(&self, url: &str, fallback_title: &str) -> crate::PageMetadata {
-        let manifest = self
-            .pages
-            .iter()
-            .filter_map(|page| {
-                PageRouteSpecificity::from((page, url))
-                    .0
-                    .map(|spec| (spec, page))
-            })
-            .max_by_key(|(spec, _)| *spec)
-            .map(|(_, page)| page);
-        match manifest {
-            Some(manifest) => PageManifestMetadata::from((manifest, url)).0,
-            None => crate::PageMetadata {
-                title: fallback_title.to_string(),
-                url: url.to_string(),
-                ..Default::default()
-            },
-        }
-    }
-}
-
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HostsPage;
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StartupPage;
 
-#[derive(SystemParam)]
-pub struct StartupPageUrl<'w, 's> {
-    pages: Query<'w, 's, &'static PageManifest, With<StartupPage>>,
-}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResolvedStartupPageUrl(pub String);
 
-impl StartupPageUrl<'_, '_> {
-    pub fn get(&self) -> Option<&'static str> {
-        self.pages.single().ok().map(|page| page.url)
-    }
-
-    pub fn resolve(&self, candidate: Option<&str>) -> String {
-        candidate
-            .map(str::trim)
-            .filter(|url| !url.is_empty())
-            .or_else(|| self.get())
-            .unwrap_or_default()
-            .to_string()
+impl From<(Option<&PageManifest>, Option<&str>)> for ResolvedStartupPageUrl {
+    fn from((startup, candidate): (Option<&PageManifest>, Option<&str>)) -> Self {
+        Self(
+            candidate
+                .map(str::trim)
+                .filter(|url| !url.is_empty())
+                .or_else(|| startup.map(|page| page.url))
+                .unwrap_or_default()
+                .to_string(),
+        )
     }
 }
 

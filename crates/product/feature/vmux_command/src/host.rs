@@ -7,10 +7,10 @@ pub use command_bar::{
 pub use payload::{CommandBarOpenProjection, CommandBarProjector};
 pub use plugin::CommandPlugin;
 pub use snapshot::{
-    ClaimedUrl, ClaimedUrls, CommandBarContextSnapshot, CommandBarPagesSnapshot,
-    CommandBarProjectRoots, CommandBarState, CommandBarWorkDirectory, CommandBarWorkSnapshot,
-    CommandBarWorkspaceSnapshot, ContributedAgentModels, ContributedAgentModes, ContributedCommand,
-    ContributedPage, ContributedPages, RegisteredPage,
+    ClaimedUrl, CommandBarContextSnapshot, CommandBarPagesSnapshot, CommandBarProjectRoots,
+    CommandBarState, CommandBarWorkDirectory, CommandBarWorkSnapshot, CommandBarWorkspaceSnapshot,
+    ContributedAgentModels, ContributedAgentModes, ContributedCommand, ContributedPage,
+    ContributedPromptUrl, RegisteredPage,
 };
 pub use tool::AgentInvokeCommand;
 pub use tool::CommandToolPlugin;

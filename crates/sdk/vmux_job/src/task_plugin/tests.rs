@@ -644,18 +644,30 @@ fn active_job_captures_tracks_in_flight_blocking_tasks() {
     started_rx.recv_timeout(Duration::from_secs(3)).unwrap();
     let active = app
         .world_mut()
-        .run_system_once(move |captures: crate::ActiveJobCaptures| {
-            (captures.contains(op), captures.count(), captures.is_empty())
-        })
+        .run_system_once(
+            move |captures: Query<&OperationTarget, With<crate::JobCapture>>| {
+                (
+                    captures.iter().any(|target| target.entity() == op),
+                    captures.iter().count(),
+                    captures.is_empty(),
+                )
+            },
+        )
         .unwrap();
     assert_eq!(active, (true, 1, false));
     release_tx.send(()).unwrap();
     wait_until(&mut app, |world| world.get::<Computed>(op).is_some());
     let after = app
         .world_mut()
-        .run_system_once(move |captures: crate::ActiveJobCaptures| {
-            (captures.contains(op), captures.count(), captures.is_empty())
-        })
+        .run_system_once(
+            move |captures: Query<&OperationTarget, With<crate::JobCapture>>| {
+                (
+                    captures.iter().any(|target| target.entity() == op),
+                    captures.iter().count(),
+                    captures.is_empty(),
+                )
+            },
+        )
         .unwrap();
     assert_eq!(after, (false, 0, true));
 }

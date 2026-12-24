@@ -5,7 +5,7 @@ use vmux_session::{AgentConversationTitle, AgentTurnMeta};
 
 use super::push::{PushWorld, SessionRow};
 use super::{ChatProjection, ChatProjectionInput};
-use crate::host::{ImportedConversation, PendingAgentChoice};
+use crate::host::{ImportedConversation, PendingAgentChoice, SessionHandoffMessages};
 
 impl PushWorld<'_, '_> {
     pub(super) fn project_session(
@@ -33,17 +33,15 @@ impl PushWorld<'_, '_> {
         let viewport = (!initialized)
             .then(|| self.viewports.get(session).ok())
             .flatten();
-        let imported_messages = self.handoffs.messages(session);
-        let approval = self.approvals.get(session).ok();
-        let error = self.errors.get(session).ok();
+        let imported_messages = SessionHandoffMessages::from((session, self.handoffs.iter())).0;
         let mut projection = self.transcripts.read(session, |conversation| {
             ChatProjection::from(ChatProjectionInput {
                 agent_id,
                 messages: &conversation.messages,
                 message_times: &conversation.created_at,
                 state,
-                run_approval: approval.as_deref(),
-                run_error: error.as_deref(),
+                run_approval: self.approvals.get(session).ok().as_deref(),
+                run_error: self.errors.get(session).ok().as_deref(),
                 turn_meta: turn_meta.as_deref(),
                 profile: profile.as_deref(),
                 user_profile,

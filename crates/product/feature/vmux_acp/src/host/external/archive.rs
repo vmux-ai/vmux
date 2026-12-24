@@ -30,7 +30,7 @@ struct StorageReads<'w, 's> {
     paths: Option<Single<'w, 's, &'static SourcePaths>>,
     env: Option<Res<'w, AcpEnvConfig>>,
     sources: Query<'w, 's, (Entity, &'static SourceKind), With<Source>>,
-    profile: vmux_ecs::profile::CurrentProfile<'w, 's>,
+    profiles: Query<'w, 's, vmux_ecs::profile::ActiveProfileQuery>,
 }
 
 impl StorageReads<'_, '_> {
@@ -55,10 +55,11 @@ impl StorageReads<'_, '_> {
     }
 
     fn context(&self) -> vmux_session::provider::NativeContext {
+        let current = self.profiles.single().ok();
         vmux_session::provider::NativeContext::capture(
-            self.profile.entity(),
-            self.profile.profile(),
-            self.profile.paths(),
+            current.as_ref().map(|profile| profile.entity),
+            current.as_ref().map(|profile| &profile.profile.0),
+            current.as_ref().map(|profile| &profile.directories.0),
         )
     }
 }
@@ -67,11 +68,12 @@ impl StorageReads<'_, '_> {
 struct ContextReads<'w, 's> {
     sources: Query<'w, 's, (), With<Source>>,
     contexts: Query<'w, 's, Option<&'static vmux_session::provider::NativeContext>>,
-    profile: vmux_ecs::profile::CurrentProfile<'w, 's>,
+    profiles: Query<'w, 's, vmux_ecs::profile::ActiveProfileQuery>,
 }
 
 impl ContextReads<'_, '_> {
     fn matches(&self, operation: Entity, source: Entity) -> bool {
+        let current = self.profiles.single().ok();
         self.sources.contains(source)
             && self
                 .contexts
@@ -81,9 +83,9 @@ impl ContextReads<'_, '_> {
                 .is_none_or(|context| {
                     *context
                         == vmux_session::provider::NativeContext::capture(
-                            self.profile.entity(),
-                            self.profile.profile(),
-                            self.profile.paths(),
+                            current.as_ref().map(|profile| profile.entity),
+                            current.as_ref().map(|profile| &profile.profile.0),
+                            current.as_ref().map(|profile| &profile.directories.0),
                         )
                 })
     }

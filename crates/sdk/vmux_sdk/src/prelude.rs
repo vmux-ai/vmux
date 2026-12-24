@@ -76,8 +76,9 @@ pub use vmux_dialog::{
 #[cfg(feature = "display")]
 pub use vmux_display::{
     DisplayBackend, DisplayBounds, DisplayChanged, DisplayConnected, DisplayDisconnected,
-    DisplayId, DisplayInfo, DisplayName, DisplayPlugin, DisplayRefreshRate, DisplayScaleFactor,
-    DisplaySet, DisplaySnapshot, DisplayWorkArea, Displays, PrimaryDisplay, RefreshDisplaysRequest,
+    DisplayId, DisplayInfo, DisplayName, DisplayPlugin, DisplayPointHit, DisplayQuery,
+    DisplayRefreshRate, DisplayScaleFactor, DisplaySet, DisplaySnapshot, DisplayWorkArea,
+    PrimaryDisplay, RefreshDisplaysRequest, SortedDisplays,
 };
 #[cfg(feature = "ecs")]
 pub use vmux_ecs::{
@@ -168,12 +169,12 @@ pub use vmux_power::{
 pub use vmux_query::{
     FetchNextPage, FetchPreviousPage, InfiniteFetchRequest, InfinitePageDirection,
     InfinitePageOutput, InfinitePages, InfiniteQueryClient, InfiniteQueryKey, InfiniteQueryPlugin,
-    InfiniteQuerySubscription, MutationClient, MutationCompleted, MutationFailed, MutationPhase,
-    MutationPlugin, MutationRecord, MutationRequest, QueryCacheCancel, QueryCacheClient,
-    QueryCacheFetch, QueryCacheInvalidate, QueryCacheMeta, QueryCachePlugin,
-    QueryCacheSubscription, QueryCancelRequest, QueryClient, QueryFetchPending, QueryFetchRequest,
-    QueryInvalidate, QueryInvalidateTag, QueryKey, QueryPhase, QueryPlugin, QueryPolicy, QuerySet,
-    QuerySnapshot, QuerySubscription, QueryTags,
+    InfiniteQuerySubscription, MutationCompleted, MutationFailed, MutationPhase, MutationPlugin,
+    MutationRecord, MutationRequest, QueryCacheCancel, QueryCacheClient, QueryCacheFetch,
+    QueryCacheInvalidate, QueryCacheMeta, QueryCachePlugin, QueryCacheSubscription,
+    QueryCancelRequest, QueryClient, QueryFetchPending, QueryFetchRequest, QueryInvalidate,
+    QueryInvalidateTag, QueryKey, QueryPhase, QueryPlugin, QueryPolicy, QuerySet, QuerySnapshot,
+    QuerySubscription, QueryTags,
 };
 #[cfg(feature = "runner")]
 pub use vmux_runner::{HeadlessRunnerPlugin, TokioRuntime};

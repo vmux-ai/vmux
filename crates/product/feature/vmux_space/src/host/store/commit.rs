@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
-use vmux_ecs::profile::{ActiveProfile, CurrentProfile};
+use vmux_ecs::profile::{ActiveProfile, ActiveProfileQuery};
 use vmux_ecs::store::{
     AutoSave, Phase, State, StorePath, WorkspaceCommitCompleted, WorkspaceCommitRequest,
     WorkspaceRestore, WorkspaceStore,
@@ -178,9 +178,10 @@ fn retire(
         With<AutoSave<WorkspaceStore>>,
     >,
     requesters: Query<Option<&OperationState>>,
-    profile: CurrentProfile,
+    profiles: Query<ActiveProfileQuery>,
     mut commands: Commands,
 ) {
+    let active_profile = profiles.single().ok();
     for (entity, commit, flight) in &commits {
         let current = sources
             .get(commit.store)
@@ -190,10 +191,10 @@ fn retire(
                     && state.phase == Phase::Ready
                     && restore.complete
             })
-            && profile.entity() == Some(commit.request.profile)
-            && profile
-                .paths()
-                .is_some_and(|paths| paths.store().join("store.ron") == commit.request.path);
+            && active_profile.as_ref().is_some_and(|profile| {
+                profile.entity == commit.request.profile
+                    && profile.directories.0.store().join("store.ron") == commit.request.path
+            });
         let requester = requesters.get(commit.request.requester).is_ok_and(|state| {
             !matches!(
                 state,
@@ -257,7 +258,7 @@ fn capture(
         ),
     >,
     schema: CommitSchema,
-    profile: CurrentProfile,
+    profiles: Query<ActiveProfileQuery>,
     requesters: Query<Option<&OperationState>>,
     mut stores: Query<&mut State, With<AutoSave<WorkspaceStore>>>,
     restores: Query<&WorkspaceRestore, With<AutoSave<WorkspaceStore>>>,
@@ -266,6 +267,7 @@ fn capture(
     let Some(writer) = captured.writer.take() else {
         return;
     };
+    let active_profile = profiles.single().ok();
     let ready = stores
         .get_mut(vmux_ecs::EntityTargetOps(captured.target).entity())
         .is_ok_and(|state| state.phase == Phase::Ready && state.saving == Some(captured.revision))
@@ -286,10 +288,10 @@ fn capture(
                 Some(OperationState::Canceled | OperationState::Failed)
             )
         });
-        let source = profile.entity() == Some(commit.request.profile)
-            && profile
-                .paths()
-                .is_some_and(|paths| paths.store().join("store.ron") == writer.path);
+        let source = active_profile.as_ref().is_some_and(|profile| {
+            profile.entity == commit.request.profile
+                && profile.directories.0.store().join("store.ron") == writer.path
+        });
         if !ready || !requester || !source || !schema.captured(commit.request.required, &writer) {
             commands.entity(entity).insert(CommitOutcome(Err(
                 "Required workspace data was not captured".into(),
@@ -350,7 +352,7 @@ fn settle(
         (Entity, &Commit, &CommitOutcome),
         (Without<CommitFlight>, Without<CommitFinished>),
     >,
-    profile: CurrentProfile,
+    profiles: Query<ActiveProfileQuery>,
     requesters: Query<Option<&OperationState>>,
     sources: Query<
         (
@@ -364,6 +366,7 @@ fn settle(
     mut replies: MessageWriter<WorkspaceCommitCompleted>,
     mut commands: Commands,
 ) {
+    let active_profile = profiles.single().ok();
     for (entity, commit, outcome) in &commits {
         let mut result = outcome.0.clone();
         let requester = requesters.get(commit.request.requester).is_ok_and(|state| {
@@ -380,13 +383,11 @@ fn settle(
                     && state.phase == Phase::Ready
                     && restore.complete
             });
-        if profile.entity() != Some(commit.request.profile)
-            || !requester
-            || !source
-            || profile
-                .paths()
-                .is_none_or(|paths| paths.store().join("store.ron") != commit.request.path)
-        {
+        let profile_matches = active_profile.as_ref().is_some_and(|profile| {
+            profile.entity == commit.request.profile
+                && profile.directories.0.store().join("store.ron") == commit.request.path
+        });
+        if !profile_matches || !requester || !source {
             result = Err("Workspace commit delivery owner retired".into());
         }
         replies.write(WorkspaceCommitCompleted {

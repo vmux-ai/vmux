@@ -9,7 +9,7 @@ use vmux_ecs::event::{
 use crate::lsp::catalog::{CatalogReady, Package};
 use crate::lsp::registry::{LspRegistry, ResolvedPackage};
 use crate::lsp::{install_runtime, store};
-use vmux_ecs::profile::CurrentProfile;
+use vmux_ecs::profile::ActiveProfileQuery;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use vmux_ecs::{Operation, OperationRetained, OperationState};
 
@@ -165,7 +165,7 @@ fn start_install_jobs(
     catalogs: Query<(), With<CatalogReady>>,
     packages: Query<(Entity, &Package)>,
     install_jobs: Query<&PackageInstallJob>,
-    profile: CurrentProfile,
+    profiles: Query<ActiveProfileQuery>,
     mut retries: MessageWriter<install_runtime::Retry>,
     mut commands: Commands,
 ) {
@@ -204,9 +204,9 @@ fn start_install_jobs(
             continue;
         };
         let name = request.name.clone();
-        let store = match profile.paths() {
-            Some(paths) => store::PackageStore::at(paths.lsp()),
-            None => store::PackageStore::at(vmux_ecs::profile::ProfilePaths::current().lsp()),
+        let store = match profiles.single() {
+            Ok(profile) => store::PackageStore::at(profile.directories.0.lsp()),
+            Err(_) => store::PackageStore::at(vmux_ecs::profile::ProfilePaths::current().lsp()),
         };
         let work = commands
             .spawn((
@@ -251,12 +251,12 @@ fn poll_install_jobs(
     completed: Query<&install_runtime::Completed>,
     released: Query<(), With<install_runtime::Released>>,
     views: Query<(), With<crate::host::editor::FileView>>,
-    profile: CurrentProfile,
+    profiles: Query<ActiveProfileQuery>,
     mut commands: Commands,
 ) {
-    let store = match profile.paths() {
-        Some(paths) => store::PackageStore::at(paths.lsp()),
-        None => store::PackageStore::at(vmux_ecs::profile::ProfilePaths::current().lsp()),
+    let store = match profiles.single() {
+        Ok(profile) => store::PackageStore::at(profile.directories.0.lsp()),
+        Err(_) => store::PackageStore::at(vmux_ecs::profile::ProfilePaths::current().lsp()),
     };
     for (entity, mut job) in &mut jobs {
         let current = views.contains(job.target) && store == job.store;

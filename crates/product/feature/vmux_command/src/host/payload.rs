@@ -1,9 +1,9 @@
-use crate::core::{Binding, CommandCatalog};
+use crate::core::{Binding, LocalizedCommandName};
 use crate::host::definition::CommandDefinition;
 use crate::host::snapshot::{
     CommandBarContextSnapshot, CommandBarPagesSnapshot, CommandBarProjectRoots,
     CommandBarWorkSnapshot, ContributedAgentModels, ContributedAgentModes, ContributedCommand,
-    ContributedPages,
+    ContributedPage, SortedContributedPages,
 };
 use bevy_ecs::prelude::Query;
 use bevy_ecs::system::SystemParam;
@@ -16,7 +16,7 @@ use vmux_ui::i18n::{Locale, TranslationValue};
 
 #[derive(SystemParam)]
 pub struct CommandBarProjector<'w, 's> {
-    pages: ContributedPages<'w, 's>,
+    pages: Query<'w, 's, &'static ContributedPage>,
     commands: Query<'w, 's, &'static ContributedCommand>,
     definitions: Query<'w, 's, &'static CommandDefinition>,
     agent_models: Query<'w, 's, &'static ContributedAgentModels>,
@@ -49,7 +49,7 @@ impl CommandBarProjector<'_, '_> {
             }
             entries.push(CommandBarCommandEntry {
                 id: definition.id.clone(),
-                name: CommandCatalog::localized_name(definition, locale.as_str()),
+                name: LocalizedCommandName::from((definition, locale.as_str())).0,
                 shortcut: Binding::shortcut_label(definition),
             });
         }
@@ -82,7 +82,7 @@ impl CommandBarProjector<'_, '_> {
             let Some(toolbar) = definition.toolbar else {
                 continue;
             };
-            let title = CommandCatalog::localized_name(definition, locale.as_str());
+            let title = LocalizedCommandName::from((definition, locale.as_str())).0;
             let label = title.rsplit(" > ").next().unwrap_or(&title).to_string();
             let shortcut = Binding::shortcut_label(definition);
             let title = if shortcut.is_empty() {
@@ -90,15 +90,13 @@ impl CommandBarProjector<'_, '_> {
             } else {
                 format!("{title} ({shortcut})")
             };
-            controls.push((
-                toolbar.rank,
-                CommandBarControl {
-                    id: definition.id.clone(),
-                    label,
-                    title,
-                    icon: toolbar.icon,
-                },
-            ));
+            let control = CommandBarControl {
+                id: definition.id.clone(),
+                label,
+                title,
+                icon: toolbar.icon,
+            };
+            controls.push((toolbar.rank, control));
         }
         controls.sort_by(|(lr, l), (rr, r)| lr.cmp(rr).then_with(|| l.id.cmp(&r.id)));
         controls.into_iter().map(|(_, control)| control).collect()
@@ -126,9 +124,7 @@ impl CommandBarProjector<'_, '_> {
             }
             pages.push(page);
         }
-        pages.extend(self.pages.sorted().into_iter().map(|entry| entry.page));
-        let commands = self.entries(&projection.locale, &superseded);
-        let controls = self.controls(&projection.locale);
+        pages.extend(SortedContributedPages::from(self.pages.iter()).0);
         let (agent_models, agent_modes) = self.agent_catalogs();
 
         CommandBarOpenEvent {
@@ -138,8 +134,8 @@ impl CommandBarProjector<'_, '_> {
             url: projection.url,
             context_label: projection.context.label,
             tabs: projection.tabs,
-            commands,
-            controls,
+            commands: self.entries(&projection.locale, &superseded),
+            controls: self.controls(&projection.locale),
             pages,
             work_dirs: projection.work.work_dirs,
             recent_files: projection.work.recent_files,

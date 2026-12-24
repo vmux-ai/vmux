@@ -11,9 +11,9 @@ use bevy::{
     prelude::*,
 };
 use bevy_cef::prelude::*;
-use vmux_ecs::PointerSet;
-use vmux_ecs::overlay::Overlay;
-use vmux_flex::prelude::{ComputedNode, Visibility};
+use vmux_ecs::overlay::{OverlayShownInline, OverlayState, WindowOverlay};
+use vmux_ecs::{KeyboardOwner, PointerSet};
+use vmux_flex::prelude::{ComputedNode, Node, Visibility};
 use vmux_input::{PointerCapture, PointerState, PointerUpdated};
 use vmux_layout::overlay::{LayoutOverlayActive, LayoutOverlayDismissRevision};
 use vmux_layout::{Browser, LayoutCef};
@@ -299,8 +299,19 @@ fn project(
     }
 }
 
-fn log_command_bar_keyboard(mut events: MessageReader<KeyboardInput>, overlay: Overlay) {
-    if !overlay.owns_input() {
+fn log_command_bar_keyboard(
+    mut events: MessageReader<KeyboardInput>,
+    overlay_surfaces: Query<
+        (
+            &Node,
+            &Visibility,
+            Has<KeyboardOwner>,
+            Has<OverlayShownInline>,
+        ),
+        With<WindowOverlay>,
+    >,
+) {
+    if !OverlayState::from_surfaces(overlay_surfaces.iter()).owns_input() {
         return;
     }
     for event in events.read() {

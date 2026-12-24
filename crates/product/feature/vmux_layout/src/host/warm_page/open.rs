@@ -4,7 +4,9 @@ use std::time::Duration;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy_cef::prelude::BinIpcBlocked;
-use vmux_ecs::page::{HostHistory, HostsPage, PageMetadataCatalog, PrewarmPage, PrewarmedPage};
+use vmux_ecs::page::{
+    HostHistory, HostsPage, PageManifest, PageManifestMetadata, PrewarmPage, PrewarmedPage,
+};
 use vmux_ecs::{
     KeyboardOwner, PageIdentity, PageMetadata, PageNavigation, PageOpenError, PageOpenHandled,
     PageOpenSet, PageOpenTask,
@@ -162,7 +164,7 @@ impl WarmPageOpener<'_, '_> {
 
 fn open(
     pages: Query<&PrewarmPage>,
-    metadata: PageMetadataCatalog,
+    manifests: Query<&PageManifest>,
     tasks: Query<(Entity, &PageOpenTask), PendingPageOpen>,
     navigations: Query<&PageNavigation>,
     histories: Query<(), With<HostHistory>>,
@@ -190,7 +192,12 @@ fn open(
             continue;
         };
         if handled_stacks.insert((task.stack, page.url)) {
-            let next = metadata.metadata_for(&task.url, &page.title);
+            let next = PageManifestMetadata::from((
+                manifests.iter(),
+                task.url.as_str(),
+                page.title.as_str(),
+            ))
+            .0;
             let existing = {
                 let hosted_browsers = opener.hosted_pages.p0();
                 opener.children.get(task.stack).ok().and_then(|children| {

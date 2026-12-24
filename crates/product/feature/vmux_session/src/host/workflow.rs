@@ -7,7 +7,9 @@ use vmux_api::protocol::{ClientMessage, SharedMessage};
 use vmux_api::workflow::{
     ActiveWorkflowRunRow, CancelWorkflowRunRequest, OpenWorkflowSessionRequest, RunWorkflowRequest,
 };
-use vmux_command::{CommandBarWorkspaceSnapshot, ContributedCommand, ContributedPages};
+use vmux_command::{
+    CommandBarWorkspaceSnapshot, ContributedCommand, ContributedPage, ContributedPromptUrl,
+};
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{
     ActiveWorkflowRun, ContributedCommandChosen, OperationState, PageOpenRequest, PageOpenTarget,
@@ -178,7 +180,7 @@ impl<'a> WorkflowPrompt<'a> {
 fn run(
     trigger: On<vmux_ecs::UiEvent<RunWorkflowRequest>>,
     manifests: Query<&FeatureManifest>,
-    contributed_pages: ContributedPages,
+    contributed_pages: Query<&ContributedPage>,
     workspace: Option<Single<&CommandBarWorkspaceSnapshot>>,
     mut active_runs: Query<&mut ActiveWorkflowRun>,
     mut starts: MessageWriter<StartRequest>,
@@ -225,8 +227,8 @@ fn run(
     let Some((workflow_id, title, execution, prompt)) = resolved else {
         return;
     };
-    let agent = contributed_pages
-        .prompt_url(None)
+    let agent = ContributedPromptUrl::from((contributed_pages.iter(), None))
+        .0
         .and_then(|url| Route::requested_agent(&url))
         .unwrap_or_else(|| AgentId("claude".to_string()));
     let cwd = workspace

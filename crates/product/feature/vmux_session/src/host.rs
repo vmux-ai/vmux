@@ -24,7 +24,7 @@ pub use conversation::{
     Agents, Conversation, LiveTurn, Log, LogSession, Reported, SessionConversationLogs, Submitted,
 };
 #[cfg(host)]
-pub use handoff::{HandoffEvent, HandoffMessages, ImportedConversation};
+pub use handoff::{HandoffEvent, HandoffEventBatch, ImportedConversation, SessionHandoffMessages};
 #[cfg(host)]
 pub use media::ChatAttachmentHydrationRequest;
 pub use model::{ChatModeStateChanged, ChatModelStateChanged, Models};
