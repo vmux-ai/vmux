@@ -67,57 +67,6 @@ pub(super) struct ActiveSave<S: FileStoreCodec> {
     marker: PhantomData<fn() -> S>,
 }
 
-type QueuedLoads<'w, 's, S> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CanonicalStorePath,
-        &'static QueuedOrder,
-        &'static QueuedLoad<S>,
-    ),
->;
-
-type QueuedSaves<'w, 's, S> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CanonicalStorePath,
-        &'static QueuedOrder,
-        &'static QueuedSave<S>,
-    ),
->;
-
-type CompletedLoads<'w, 's, S> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CanonicalStorePath,
-        &'static ActiveLoad<S>,
-        Option<&'static LoadedSnapshot<S>>,
-        Option<&'static TaskError<LoadedSnapshot<S>>>,
-    ),
-    Or<(
-        Added<LoadedSnapshot<S>>,
-        Added<TaskError<LoadedSnapshot<S>>>,
-    )>,
->;
-
-type CompletedSaves<'w, 's, S> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CanonicalStorePath,
-        &'static ActiveSave<S>,
-        Option<&'static SavedSnapshot<S>>,
-        Option<&'static TaskError<SavedSnapshot<S>>>,
-    ),
-    Or<(Added<SavedSnapshot<S>>, Added<TaskError<SavedSnapshot<S>>>)>,
->;
-
 fn release_scope<S: FileStoreCodec>(
     trigger: On<Remove<StoreScope>>,
     scopes: Query<&StoreScope>,
@@ -248,8 +197,8 @@ fn admit_saves<S: FileStoreCodec>(
 }
 
 fn dispatch<S: FileStoreCodec>(
-    loads: QueuedLoads<S>,
-    saves: QueuedSaves<S>,
+    loads: Query<(Entity, &CanonicalStorePath, &QueuedOrder, &QueuedLoad<S>)>,
+    saves: Query<(Entity, &CanonicalStorePath, &QueuedOrder, &QueuedSave<S>)>,
     mut commands: Commands,
 ) {
     let mut entries: Vec<(u64, Entity, bool)> = Vec::new();
@@ -403,7 +352,19 @@ impl<S: FileStoreCodec> Command for DispatchQueuedSave<S> {
 }
 
 fn collect_loads<S: FileStoreCodec>(
-    completed: CompletedLoads<S>,
+    completed: Query<
+        (
+            Entity,
+            &CanonicalStorePath,
+            &ActiveLoad<S>,
+            Option<&LoadedSnapshot<S>>,
+            Option<&TaskError<LoadedSnapshot<S>>>,
+        ),
+        Or<(
+            Added<LoadedSnapshot<S>>,
+            Added<TaskError<LoadedSnapshot<S>>>,
+        )>,
+    >,
     mut active: ResMut<ActiveStorePaths>,
     wake: Option<Res<TaskWake>>,
     mut results: MessageWriter<FileLoadResult<S>>,
@@ -430,7 +391,16 @@ fn collect_loads<S: FileStoreCodec>(
 }
 
 fn collect_saves<S: FileStoreCodec>(
-    completed: CompletedSaves<S>,
+    completed: Query<
+        (
+            Entity,
+            &CanonicalStorePath,
+            &ActiveSave<S>,
+            Option<&SavedSnapshot<S>>,
+            Option<&TaskError<SavedSnapshot<S>>>,
+        ),
+        Or<(Added<SavedSnapshot<S>>, Added<TaskError<SavedSnapshot<S>>>)>,
+    >,
     mut active: ResMut<ActiveStorePaths>,
     wake: Option<Res<TaskWake>>,
     mut results: MessageWriter<FileSaveResult<S>>,

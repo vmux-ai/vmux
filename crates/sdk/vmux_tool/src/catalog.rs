@@ -69,36 +69,31 @@ struct Managed;
 #[derive(Component)]
 pub struct Operations(pub Vec<ToolOperationKind>);
 
-type Items<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ToolProviderId,
-        &'static Id,
-        &'static Name,
-        &'static RegistrationOrder,
-        &'static Version,
-        &'static Icon,
-        &'static Detail,
-        &'static Status,
-        &'static Operations,
-        Has<Managed>,
-        &'static ChildOf,
-    ),
-    With<Item>,
->;
+type ItemData = (
+    Entity,
+    &'static ToolProviderId,
+    &'static Id,
+    &'static Name,
+    &'static RegistrationOrder,
+    &'static Version,
+    &'static Icon,
+    &'static Detail,
+    &'static Status,
+    &'static Operations,
+    Has<Managed>,
+    &'static ChildOf,
+);
 
 #[derive(SystemParam)]
 pub struct Inventory<'w, 's> {
     catalogs: Query<'w, 's, &'static Catalog>,
-    items: Items<'w, 's>,
+    items: Query<'w, 's, ItemData, With<Item>>,
 }
 
 #[derive(SystemParam)]
 pub struct InventoryView<'w, 's> {
     catalogs: Query<'w, 's, &'static Catalog>,
-    items: Items<'w, 's>,
+    items: Query<'w, 's, ItemData, With<Item>>,
 }
 
 impl InventoryView<'_, '_> {

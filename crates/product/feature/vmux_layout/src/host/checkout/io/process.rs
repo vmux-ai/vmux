@@ -15,7 +15,7 @@ use vmux_job::{BlockingSubmit, BlockingTaskPlugin, JobSet, Lane};
 
 use crate::platform::{Host, LayoutPlatform};
 
-use super::PendingIo;
+use super::{PendingIoData, PendingIoFilter};
 
 fn wake_request(world: DeferredWorld, _context: HookContext) {
     if let Some(wake) = world.get_resource::<JobWake>() {
@@ -119,7 +119,7 @@ pub(in crate::host::checkout) struct RemoveJournal(pub PathBuf);
 pub(in crate::host::checkout) struct RemoveJournalOutcome(pub Result<(), String>);
 
 fn submit_references(
-    pending: PendingIo<References, ReferencesOutcome>,
+    pending: Query<PendingIoData<References>, PendingIoFilter<ReferencesOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -154,7 +154,7 @@ fn submit_references(
 }
 
 fn submit_identify(
-    pending: PendingIo<Identify, IdentifyOutcome>,
+    pending: Query<PendingIoData<Identify>, PendingIoFilter<IdentifyOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -175,7 +175,7 @@ fn submit_identify(
 }
 
 fn submit_run_command(
-    pending: PendingIo<RunCommand, RunCommandOutcome>,
+    pending: Query<PendingIoData<RunCommand>, PendingIoFilter<RunCommandOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -196,7 +196,7 @@ fn submit_run_command(
 }
 
 fn submit_create(
-    pending: PendingIo<Create, CreateOutcome>,
+    pending: Query<PendingIoData<Create>, PendingIoFilter<CreateOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -225,7 +225,7 @@ fn submit_create(
 }
 
 fn submit_acquire(
-    pending: PendingIo<Acquire, AcquireOutcome>,
+    pending: Query<PendingIoData<Acquire>, PendingIoFilter<AcquireOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -260,7 +260,7 @@ fn submit_acquire(
 }
 
 fn submit_write_journal(
-    pending: PendingIo<WriteJournal, WriteJournalOutcome>,
+    pending: Query<PendingIoData<WriteJournal>, PendingIoFilter<WriteJournalOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -312,7 +312,7 @@ fn submit_write_journal(
 }
 
 fn submit_remove_journal(
-    pending: PendingIo<RemoveJournal, RemoveJournalOutcome>,
+    pending: Query<PendingIoData<RemoveJournal>, PendingIoFilter<RemoveJournalOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

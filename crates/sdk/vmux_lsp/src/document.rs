@@ -105,20 +105,20 @@ fn close(
     }
 }
 
-type Unowned<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static DocumentPath,
-        &'static ChildOf,
-        &'static DocumentConnection,
-        Option<&'static DocumentViews>,
-    ),
-    (With<Document>, Without<Closed>),
->;
-
-fn cleanup(documents: Unowned, transports: Query<&Transport>, mut commands: Commands) {
+fn cleanup(
+    documents: Query<
+        (
+            Entity,
+            &DocumentPath,
+            &ChildOf,
+            &DocumentConnection,
+            Option<&DocumentViews>,
+        ),
+        (With<Document>, Without<Closed>),
+    >,
+    transports: Query<&Transport>,
+    mut commands: Commands,
+) {
     for (entity, path, parent, connection, views) in &documents {
         if views.is_some_and(|views| !views.0.is_empty()) {
             continue;
@@ -136,35 +136,21 @@ fn cleanup(documents: Unowned, transports: Query<&Transport>, mut commands: Comm
     }
 }
 
-type Servers<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Option<&'static Transport>,
-        &'static ServerKey,
-        Has<Stopped>,
-        Has<ServerFailure>,
-    ),
-    With<Server>,
->;
-
-type Existing<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static DocumentPath,
-        &'static mut Document,
-        &'static ChildOf,
-        &'static DocumentConnection,
-        Has<Closed>,
-        Option<&'static Contents>,
-    ),
->;
-
 #[derive(SystemParam)]
 struct DocumentOpener<'w, 's> {
-    documents: Existing<'w, 's>,
+    documents: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static DocumentPath,
+            &'static mut Document,
+            &'static ChildOf,
+            &'static DocumentConnection,
+            Has<Closed>,
+            Option<&'static Contents>,
+        ),
+    >,
     commands: Commands<'w, 's>,
 }
 
@@ -296,7 +282,15 @@ impl PendingDocuments<'_> {
 
 fn open(
     requests: Query<(Entity, &OpenDocument, Option<&DocumentBinding>)>,
-    servers: Servers,
+    servers: Query<
+        (
+            Option<&Transport>,
+            &ServerKey,
+            Has<Stopped>,
+            Has<ServerFailure>,
+        ),
+        With<Server>,
+    >,
     mut opener: DocumentOpener,
 ) {
     let mut pending = Vec::<(Entity, PathBuf, Entity, i32, String, String)>::new();
@@ -355,23 +349,19 @@ fn open(
     }
 }
 
-type Editable<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static DocumentPath,
-        &'static mut Document,
-        &'static ChildOf,
-        &'static DocumentConnection,
-        Option<&'static mut Contents>,
-    ),
-    Without<Closed>,
->;
-
 fn change(
     mut requests: MessageReader<ChangeDocument>,
     bindings: Query<&DocumentBinding>,
-    mut documents: Editable,
+    mut documents: Query<
+        (
+            &DocumentPath,
+            &mut Document,
+            &ChildOf,
+            &DocumentConnection,
+            Option<&mut Contents>,
+        ),
+        Without<Closed>,
+    >,
     transports: Query<&Transport>,
     mut commands: Commands,
 ) {

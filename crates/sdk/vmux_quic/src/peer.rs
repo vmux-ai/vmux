@@ -246,15 +246,10 @@ pub(crate) struct PeerClosed {
     pub(crate) reason: String,
 }
 
-pub(crate) type PeerSlots<'w, 's> = Query<
-    'w,
-    's,
-    &'static ChildOf,
-    (
-        Or<(With<QuicPeer>, With<PendingHandshake>)>,
-        Without<PeerClosing>,
-    ),
->;
+pub(crate) type PeerSlotFilter = (
+    Or<(With<QuicPeer>, With<PendingHandshake>)>,
+    Without<PeerClosing>,
+);
 
 fn notify_disconnections(
     mut closed: MessageReader<PeerClosed>,
@@ -312,7 +307,7 @@ fn begin_shutdown(
 
 fn sync_shutdown_barriers(
     servers: Query<(Entity, &ServerRuntime), With<ShutdownBarrier>>,
-    slots: PeerSlots,
+    slots: Query<&ChildOf, PeerSlotFilter>,
     mut commands: Commands,
 ) {
     for (entity, runtime) in &servers {

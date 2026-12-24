@@ -5,8 +5,8 @@ use vmux_ecs::Cwd;
 use vmux_git::worktree::WorktreeCommand;
 
 use crate::host::checkout::{
-    BlockingResult, Canonicalize, CanonicalizeOutcome, Identify, IdentifyOutcome, RunCommand,
-    RunCommandOutcome,
+    BlockingResultData, BlockingResultFilter, Canonicalize, CanonicalizeOutcome, Identify,
+    IdentifyOutcome, RunCommand, RunCommandOutcome,
 };
 
 use super::ActivationStep;
@@ -43,7 +43,7 @@ fn source_info(
         &ResolutionProgress,
         Option<&ResolutionWork>,
     )>,
-    completed: BlockingResult<IdentifyOutcome>,
+    completed: Query<BlockingResultData<IdentifyOutcome>, BlockingResultFilter<IdentifyOutcome>>,
     mut effects: ResolutionEffects,
 ) {
     for (operation, directory, checkout, progress, job) in &operations {
@@ -101,7 +101,10 @@ fn head(
         &ResolutionProgress,
         Option<&ResolutionWork>,
     )>,
-    completed: BlockingResult<RunCommandOutcome>,
+    completed: Query<
+        BlockingResultData<RunCommandOutcome>,
+        BlockingResultFilter<RunCommandOutcome>,
+    >,
     mut effects: ResolutionEffects,
 ) {
     for (operation, checkout, request, progress, job) in &operations {
@@ -174,7 +177,10 @@ fn git_directory(
         &ResolutionProgress,
         Option<&ResolutionWork>,
     )>,
-    completed: BlockingResult<RunCommandOutcome>,
+    completed: Query<
+        BlockingResultData<RunCommandOutcome>,
+        BlockingResultFilter<RunCommandOutcome>,
+    >,
     mut effects: ResolutionEffects,
 ) {
     for (operation, checkout, progress, job) in &operations {
@@ -228,7 +234,10 @@ fn project_root(
         &ResolutionProgress,
         Option<&ResolutionWork>,
     )>,
-    completed: BlockingResult<RunCommandOutcome>,
+    completed: Query<
+        BlockingResultData<RunCommandOutcome>,
+        BlockingResultFilter<RunCommandOutcome>,
+    >,
     mut effects: ResolutionEffects,
 ) {
     for (operation, checkout, progress, job) in &operations {
@@ -301,7 +310,10 @@ fn configured_project_root(
         &ResolutionProgress,
         Option<&ResolutionWork>,
     )>,
-    completed: BlockingResult<CanonicalizeOutcome>,
+    completed: Query<
+        BlockingResultData<CanonicalizeOutcome>,
+        BlockingResultFilter<CanonicalizeOutcome>,
+    >,
     mut effects: ResolutionEffects,
 ) {
     for (operation, root, checkout, progress, job) in &operations {
@@ -336,7 +348,10 @@ fn canonical_project_root(
         &ResolutionProgress,
         Option<&ResolutionWork>,
     )>,
-    completed: BlockingResult<CanonicalizeOutcome>,
+    completed: Query<
+        BlockingResultData<CanonicalizeOutcome>,
+        BlockingResultFilter<CanonicalizeOutcome>,
+    >,
     mut effects: ResolutionEffects,
 ) {
     for (operation, root, relative, progress, job) in &operations {

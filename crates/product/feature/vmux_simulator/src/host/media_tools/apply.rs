@@ -42,68 +42,19 @@ impl Plugin for MediaToolsApplyPlugin {
     }
 }
 
-type CompletedToolStops<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ToolStopRecording,
-        Option<&'static StopRecordingOutcome>,
-        Option<&'static BlockingTaskFailed<StopRecordingOutcome>>,
-    ),
-    Or<(
-        With<StopRecordingOutcome>,
-        With<BlockingTaskFailed<StopRecordingOutcome>>,
-    )>,
->;
-
-type CompletedToolDiffs<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ToolVisualDiff,
-        Option<&'static VisualDiffTaskOutcome>,
-        Option<&'static BlockingTaskFailed<VisualDiffTaskOutcome>>,
-    ),
-    Or<(
-        With<VisualDiffTaskOutcome>,
-        With<BlockingTaskFailed<VisualDiffTaskOutcome>>,
-    )>,
->;
-
-type CompletedToolLogs<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ToolConsoleLogs,
-        Option<&'static BoundedCommandOutcome>,
-        Option<&'static BlockingTaskFailed<BoundedCommandOutcome>>,
-    ),
-    Or<(
-        With<BoundedCommandOutcome>,
-        With<BlockingTaskFailed<BoundedCommandOutcome>>,
-    )>,
->;
-
-type CompletedToolUiConfigs<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut ToolUiConfig,
-        Option<&'static BoundedCommandOutcome>,
-        Option<&'static BlockingTaskFailed<BoundedCommandOutcome>>,
-    ),
-    Or<(
-        With<BoundedCommandOutcome>,
-        With<BlockingTaskFailed<BoundedCommandOutcome>>,
-    )>,
->;
-
 fn stop_recording(
-    tasks: CompletedToolStops,
+    tasks: Query<
+        (
+            Entity,
+            &ToolStopRecording,
+            Option<&StopRecordingOutcome>,
+            Option<&BlockingTaskFailed<StopRecordingOutcome>>,
+        ),
+        Or<(
+            With<StopRecordingOutcome>,
+            With<BlockingTaskFailed<StopRecordingOutcome>>,
+        )>,
+    >,
     mut commands: Commands,
 ) -> Vec<SimulatorControlResponse> {
     let mut responses = Vec::new();
@@ -125,7 +76,21 @@ fn stop_recording(
     responses
 }
 
-fn visual_diff(tasks: CompletedToolDiffs, mut commands: Commands) -> Vec<SimulatorControlResponse> {
+fn visual_diff(
+    tasks: Query<
+        (
+            Entity,
+            &ToolVisualDiff,
+            Option<&VisualDiffTaskOutcome>,
+            Option<&BlockingTaskFailed<VisualDiffTaskOutcome>>,
+        ),
+        Or<(
+            With<VisualDiffTaskOutcome>,
+            With<BlockingTaskFailed<VisualDiffTaskOutcome>>,
+        )>,
+    >,
+    mut commands: Commands,
+) -> Vec<SimulatorControlResponse> {
     let mut responses = Vec::new();
     for (entity, tool, outcome, failed) in &tasks {
         commands.entity(entity).despawn();
@@ -151,7 +116,21 @@ fn visual_diff(tasks: CompletedToolDiffs, mut commands: Commands) -> Vec<Simulat
     responses
 }
 
-fn console_logs(tasks: CompletedToolLogs, mut commands: Commands) -> Vec<SimulatorControlResponse> {
+fn console_logs(
+    tasks: Query<
+        (
+            Entity,
+            &ToolConsoleLogs,
+            Option<&BoundedCommandOutcome>,
+            Option<&BlockingTaskFailed<BoundedCommandOutcome>>,
+        ),
+        Or<(
+            With<BoundedCommandOutcome>,
+            With<BlockingTaskFailed<BoundedCommandOutcome>>,
+        )>,
+    >,
+    mut commands: Commands,
+) -> Vec<SimulatorControlResponse> {
     let mut responses = Vec::new();
     for (entity, tool, outcome, failed) in &tasks {
         commands.entity(entity).despawn();
@@ -199,7 +178,18 @@ fn console_logs(tasks: CompletedToolLogs, mut commands: Commands) -> Vec<Simulat
 }
 
 fn ui_config(
-    mut tasks: CompletedToolUiConfigs,
+    mut tasks: Query<
+        (
+            Entity,
+            &mut ToolUiConfig,
+            Option<&BoundedCommandOutcome>,
+            Option<&BlockingTaskFailed<BoundedCommandOutcome>>,
+        ),
+        Or<(
+            With<BoundedCommandOutcome>,
+            With<BlockingTaskFailed<BoundedCommandOutcome>>,
+        )>,
+    >,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) -> Vec<SimulatorControlResponse> {

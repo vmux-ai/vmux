@@ -97,20 +97,10 @@ pub struct StylesheetReloaded {
     pub reload_count: u64,
 }
 
-type PendingWatchQuery<'w, 's> =
-    Query<'w, 's, (Entity, &'static FilePath), (With<HotReloadStylesheet>, Without<AttachedWatch>)>;
-
-type TrackedStylesheetsQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static ChildOf,
-        &'static FilePath,
-        &'static mut HotReloadStylesheet,
-    ),
->;
-
-fn attach_watchers(pending: PendingWatchQuery, mut commands: Commands) {
+fn attach_watchers(
+    pending: Query<(Entity, &FilePath), (With<HotReloadStylesheet>, Without<AttachedWatch>)>,
+    mut commands: Commands,
+) {
     for (entity, path) in &pending {
         let Some(directory) = StylesheetFileIo(path).watch_directory() else {
             continue;
@@ -123,7 +113,7 @@ fn attach_watchers(pending: PendingWatchQuery, mut commands: Commands) {
 fn apply_changes(
     mut events: MessageReader<FileWatchEvent>,
     ready_pages: Query<(), (With<HostedPage>, With<UiIpcReady>)>,
-    mut sheets: TrackedStylesheetsQuery,
+    mut sheets: Query<(&ChildOf, &FilePath, &mut HotReloadStylesheet)>,
     mut commands: Commands,
 ) {
     let mut changed_paths = Vec::new();

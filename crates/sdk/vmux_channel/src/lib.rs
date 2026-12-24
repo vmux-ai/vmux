@@ -280,10 +280,10 @@ fn bind_entity_wake<T: Send + Sync + 'static>(
     }
 }
 
-type EntityChannels<'w, 's, T> =
-    Query<'w, 's, (Entity, &'static AsyncChannel<T>, Has<ChannelClosed<T>>)>;
-
-fn drain_entities<T: Send + Sync + 'static>(channels: EntityChannels<T>, mut commands: Commands) {
+fn drain_entities<T: Send + Sync + 'static>(
+    channels: Query<(Entity, &AsyncChannel<T>, Has<ChannelClosed<T>>)>,
+    mut commands: Commands,
+) {
     for (entity, channel, closed) in &channels {
         let (items, disconnected) = channel.0.receiver.drain_all();
         let identity = channel.0.receiver.downgrade();

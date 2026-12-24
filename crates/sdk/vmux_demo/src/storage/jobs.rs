@@ -112,70 +112,14 @@ pub(crate) struct PendingDemoFinalizeManifest {
 #[derive(Component, Clone, Debug)]
 pub(crate) struct DemoFinalizeManifestOutcome(pub(crate) std::result::Result<(), String>);
 
-type PendingUtilityQuery<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static PendingDemoUtility, &'static OperationState),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<DemoUtilityOutcome>>,
-    ),
->;
-
-type PendingLoadQuery<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static PendingDemoLoad, &'static OperationState),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<DemoLoadOutcome>>,
-    ),
->;
-
-type PendingShotQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PendingDemoCaptureShot,
-        &'static OperationState,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<DemoCaptureShotOutcome>>,
-    ),
->;
-
-type PendingVideoQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PendingDemoRecordVideo,
-        &'static OperationState,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<DemoRecordVideoOutcome>>,
-    ),
->;
-
-type PendingFinalizeQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PendingDemoFinalizeManifest,
-        &'static OperationState,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<DemoFinalizeManifestOutcome>>,
-    ),
->;
-
 fn submit_utility(
-    pending: PendingUtilityQuery,
+    pending: Query<
+        (Entity, &PendingDemoUtility, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<DemoUtilityOutcome>>,
+        ),
+    >,
     env_config: Res<DemoEnvConfig>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
@@ -200,7 +144,17 @@ fn submit_utility(
     }
 }
 
-fn submit_load(pending: PendingLoadQuery, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit_load(
+    pending: Query<
+        (Entity, &PendingDemoLoad, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<DemoLoadOutcome>>,
+        ),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, job, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
@@ -282,7 +236,13 @@ fn submit_load(pending: PendingLoadQuery, mut submit: BlockingSubmit, mut comman
 }
 
 fn submit_capture_shot(
-    pending: PendingShotQuery,
+    pending: Query<
+        (Entity, &PendingDemoCaptureShot, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<DemoCaptureShotOutcome>>,
+        ),
+    >,
     env_config: Res<DemoEnvConfig>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
@@ -328,7 +288,13 @@ fn submit_capture_shot(
 }
 
 fn submit_record_video(
-    pending: PendingVideoQuery,
+    pending: Query<
+        (Entity, &PendingDemoRecordVideo, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<DemoRecordVideoOutcome>>,
+        ),
+    >,
     env_config: Res<DemoEnvConfig>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
@@ -403,7 +369,13 @@ fn submit_record_video(
 }
 
 fn submit_finalize_manifest(
-    pending: PendingFinalizeQuery,
+    pending: Query<
+        (Entity, &PendingDemoFinalizeManifest, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<DemoFinalizeManifestOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

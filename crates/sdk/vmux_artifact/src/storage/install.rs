@@ -14,7 +14,7 @@ use super::archive::ArchiveKind;
 use super::download::{self, RemoteArtifact};
 use super::store::{PackageStore, Receipt, ReceiptFile};
 use super::temporary::TemporaryDirectory;
-use super::{CleanupJob, PendingJob};
+use super::{CleanupJobData, CleanupJobFilter, PendingJobData, PendingJobFilter};
 
 #[derive(Resource)]
 struct RegisteredInstallIo;
@@ -78,7 +78,10 @@ fn wake_request(world: DeferredWorld, _context: HookContext) {
     }
 }
 
-fn cleanup_request<In: Component>(requests: CleanupJob<'_, '_, In>, mut commands: Commands) {
+fn cleanup_request<In: Component>(
+    requests: Query<CleanupJobData, CleanupJobFilter<In>>,
+    mut commands: Commands,
+) {
     for (entity, state) in &requests {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(entity).try_remove::<In>();
@@ -96,7 +99,7 @@ pub struct Prepare {
 pub struct PrepareOutcome(pub Result<(), String>);
 
 fn submit_prepare(
-    pending: PendingJob<Prepare, PrepareOutcome>,
+    pending: Query<PendingJobData<Prepare>, PendingJobFilter<PrepareOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -145,7 +148,7 @@ pub struct Transferred {
 }
 
 fn submit_download(
-    pending: PendingJob<Download, DownloadOutcome>,
+    pending: Query<PendingJobData<Download>, PendingJobFilter<DownloadOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -203,7 +206,7 @@ pub struct Extract {
 pub struct ExtractOutcome(pub Result<(), String>);
 
 fn submit_extract(
-    pending: PendingJob<Extract, ExtractOutcome>,
+    pending: Query<PendingJobData<Extract>, PendingJobFilter<ExtractOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -249,7 +252,7 @@ pub struct MakeExecutable {
 pub struct MakeExecutableOutcome(pub Result<(), String>);
 
 fn submit_make_executable(
-    pending: PendingJob<MakeExecutable, MakeExecutableOutcome>,
+    pending: Query<PendingJobData<MakeExecutable>, PendingJobFilter<MakeExecutableOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -312,7 +315,7 @@ pub struct WriteReceipt {
 pub struct WriteReceiptOutcome(pub Result<(), String>);
 
 fn submit_write_receipt(
-    pending: PendingJob<WriteReceipt, WriteReceiptOutcome>,
+    pending: Query<PendingJobData<WriteReceipt>, PendingJobFilter<WriteReceiptOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -361,7 +364,7 @@ pub struct Link {
 pub struct LinkOutcome(pub Result<(), String>);
 
 fn submit_link(
-    pending: PendingJob<Link, LinkOutcome>,
+    pending: Query<PendingJobData<Link>, PendingJobFilter<LinkOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -403,7 +406,7 @@ pub struct Remove {
 pub struct RemoveOutcome(pub Result<(), String>);
 
 fn submit_remove(
-    pending: PendingJob<Remove, RemoveOutcome>,
+    pending: Query<PendingJobData<Remove>, PendingJobFilter<RemoveOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -445,7 +448,7 @@ pub struct Unlink {
 pub struct UnlinkOutcome(pub Result<(), String>);
 
 fn submit_unlink(
-    pending: PendingJob<Unlink, UnlinkOutcome>,
+    pending: Query<PendingJobData<Unlink>, PendingJobFilter<UnlinkOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

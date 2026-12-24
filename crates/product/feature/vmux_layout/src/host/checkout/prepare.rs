@@ -6,10 +6,11 @@ use vmux_ecs::{Cwd, Operation, OperationTarget};
 use vmux_git::worktree::WorktreeCommand;
 
 use super::{
-    AbortRequested, BaseRef, BlockingResult, BranchSelected, BranchValidated, Canonicalize,
-    CanonicalizeOutcome, Effects, Identify, IdentifyOutcome, Job, Phase, PrepareSet, Progress,
-    RelativeDirectory, RepositoryGuard, RepositoryIdentity, RequestedBranch, Restored, RunCommand,
-    RunCommandOutcome, SourceBranch, SourceDirectory, SourceRepository, io, lease,
+    AbortRequested, BaseRef, BlockingResultData, BlockingResultFilter, BranchSelected,
+    BranchValidated, Canonicalize, CanonicalizeOutcome, Effects, Identify, IdentifyOutcome, Job,
+    Phase, PrepareSet, Progress, RelativeDirectory, RepositoryGuard, RepositoryIdentity,
+    RequestedBranch, Restored, RunCommand, RunCommandOutcome, SourceBranch, SourceDirectory,
+    SourceRepository, io, lease,
 };
 
 pub(super) struct PreparePlugin;
@@ -36,7 +37,10 @@ impl Plugin for PreparePlugin {
 
 fn input(
     operations: Query<(Entity, &Cwd, &Progress, Option<&Job>), With<Operation>>,
-    completed: BlockingResult<CanonicalizeOutcome>,
+    completed: Query<
+        BlockingResultData<CanonicalizeOutcome>,
+        BlockingResultFilter<CanonicalizeOutcome>,
+    >,
     targets: Query<&OperationTarget>,
     mut effects: Effects,
 ) {
@@ -80,7 +84,7 @@ fn input(
 
 fn identity(
     operations: Query<(Entity, &Cwd, &Progress, Option<&Job>), With<Operation>>,
-    completed: BlockingResult<IdentifyOutcome>,
+    completed: Query<BlockingResultData<IdentifyOutcome>, BlockingResultFilter<IdentifyOutcome>>,
     mut effects: Effects,
 ) {
     for (operation, directory, progress, job) in &operations {
@@ -164,7 +168,10 @@ fn repository(
 
 fn lock(
     operations: Query<(Entity, &RepositoryIdentity, &Progress, Option<&Job>), With<Operation>>,
-    completed: BlockingResult<io::AcquireOutcome>,
+    completed: Query<
+        BlockingResultData<io::AcquireOutcome>,
+        BlockingResultFilter<io::AcquireOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, repository, progress, job) in &operations {
@@ -215,7 +222,10 @@ fn validate_branch(
         ),
         Without<BranchValidated>,
     >,
-    completed: BlockingResult<RunCommandOutcome>,
+    completed: Query<
+        BlockingResultData<RunCommandOutcome>,
+        BlockingResultFilter<RunCommandOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, repository, guard, branch, progress, job) in &operations {
@@ -274,7 +284,10 @@ fn head(
         Has<BranchSelected>,
         Has<Restored>,
     )>,
-    completed: BlockingResult<RunCommandOutcome>,
+    completed: Query<
+        BlockingResultData<RunCommandOutcome>,
+        BlockingResultFilter<RunCommandOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, repository, guard, progress, job, selected, restored) in &operations {
@@ -337,7 +350,10 @@ fn initial_commit(
         &Progress,
         Option<&Job>,
     )>,
-    completed: BlockingResult<RunCommandOutcome>,
+    completed: Query<
+        BlockingResultData<RunCommandOutcome>,
+        BlockingResultFilter<RunCommandOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, repository, guard, progress, job) in &operations {
@@ -394,7 +410,10 @@ fn read_head(
         Has<Restored>,
         Has<BranchSelected>,
     )>,
-    completed: BlockingResult<RunCommandOutcome>,
+    completed: Query<
+        BlockingResultData<RunCommandOutcome>,
+        BlockingResultFilter<RunCommandOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, repository, guard, progress, job, restored, selected) in &operations {

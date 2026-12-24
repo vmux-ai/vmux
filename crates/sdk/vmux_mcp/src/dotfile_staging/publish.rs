@@ -55,25 +55,24 @@ fn observe_staged(
     }
 }
 
-type StagedObservedPackages<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        Option<&'static ObservePathOutcome>,
-        Option<&'static BlockingTaskFailed<ObservePathOutcome>>,
-    ),
-    (
-        With<ObservingStaged>,
-        Or<(
-            With<ObservePathOutcome>,
-            With<BlockingTaskFailed<ObservePathOutcome>>,
-        )>,
-    ),
->;
-
-fn staged_observed(packages: StagedObservedPackages<'_, '_>, mut commands: Commands) {
+fn staged_observed(
+    packages: Query<
+        (
+            Entity,
+            &ChildOf,
+            Option<&ObservePathOutcome>,
+            Option<&BlockingTaskFailed<ObservePathOutcome>>,
+        ),
+        (
+            With<ObservingStaged>,
+            Or<(
+                With<ObservePathOutcome>,
+                With<BlockingTaskFailed<ObservePathOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, owner, outcome, failed) in &packages {
         commands.entity(entity).remove::<(
             ObservingStaged,
@@ -177,22 +176,18 @@ fn activate(
     }
 }
 
-type ActivatingPackages<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static Receipt,
-        Option<&'static MovePathOutcome>,
-        Option<&'static BlockingTaskFailed<MovePathOutcome>>,
-        Has<MovePath>,
-    ),
-    With<Activating>,
->;
-
 fn activated(
-    packages: ActivatingPackages<'_, '_>,
+    packages: Query<
+        (
+            Entity,
+            &ChildOf,
+            &Receipt,
+            Option<&MovePathOutcome>,
+            Option<&BlockingTaskFailed<MovePathOutcome>>,
+            Has<MovePath>,
+        ),
+        With<Activating>,
+    >,
     captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
     mut commands: Commands,
 ) {

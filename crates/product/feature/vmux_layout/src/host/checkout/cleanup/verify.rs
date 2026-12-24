@@ -32,7 +32,10 @@ fn registration(
         &Progress,
         Option<&Job>,
     )>,
-    completed: io::BlockingResult<io::RunCommandOutcome>,
+    completed: Query<
+        io::BlockingResultData<io::RunCommandOutcome>,
+        io::BlockingResultFilter<io::RunCommandOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, repository, guard, destination, expected, progress, job) in &operations {
@@ -112,7 +115,10 @@ fn identity(
         Option<&Job>,
     )>,
     identities: Query<(&lease::Identity, Has<lease::DirectoryGuard>)>,
-    completed: io::BlockingResult<io::InspectOutcome>,
+    completed: Query<
+        io::BlockingResultData<io::InspectOutcome>,
+        io::BlockingResultFilter<io::InspectOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, destination, checkout, progress, job) in &operations {
@@ -166,7 +172,10 @@ fn head(
         &Progress,
         Option<&Job>,
     )>,
-    completed: io::BlockingResult<io::RunCommandOutcome>,
+    completed: Query<
+        io::BlockingResultData<io::RunCommandOutcome>,
+        io::BlockingResultFilter<io::RunCommandOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, destination, guard, expected, progress, job) in &operations {
@@ -225,7 +234,10 @@ fn revision(
         Option<&Job>,
     )>,
     revisions: Query<&lease::InitialRevision>,
-    completed: io::BlockingResult<io::RunCommandOutcome>,
+    completed: Query<
+        io::BlockingResultData<io::RunCommandOutcome>,
+        io::BlockingResultFilter<io::RunCommandOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, destination, guard, checkout, progress, job) in &operations {
@@ -287,7 +299,10 @@ fn status(
         Has<custody::Moved>,
         Has<custody::Inspected>,
     )>,
-    completed: io::BlockingResult<io::RunCommandOutcome>,
+    completed: Query<
+        io::BlockingResultData<io::RunCommandOutcome>,
+        io::BlockingResultFilter<io::RunCommandOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, destination, guard, progress, job, moved, inspected) in &operations {

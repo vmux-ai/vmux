@@ -10,7 +10,7 @@ use vmux_job::process::{BoundedProcess, BoundedProcessOptions};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, JobSet, Lane};
 use vmux_path::Executable;
 
-use crate::io::{CleanupIo, PendingIo};
+use crate::io::{CleanupIoData, CleanupIoFilter, PendingIoData, PendingIoFilter};
 use crate::platform::{Host, ToolPlatform};
 
 #[derive(Resource)]
@@ -43,7 +43,10 @@ fn wake_request(world: DeferredWorld, _context: HookContext) {
     }
 }
 
-fn cleanup_request<In: Component>(requests: CleanupIo<'_, '_, In>, mut commands: Commands) {
+fn cleanup_request<In: Component>(
+    requests: Query<CleanupIoData, CleanupIoFilter<In>>,
+    mut commands: Commands,
+) {
     for (entity, state) in &requests {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(entity).try_remove::<In>();
@@ -64,7 +67,7 @@ pub struct Execute {
 pub struct ExecuteOutcome(pub Result<Option<ProcessOutput>, String>);
 
 fn submit_execute(
-    pending: PendingIo<Execute, ExecuteOutcome>,
+    pending: Query<PendingIoData<Execute>, PendingIoFilter<ExecuteOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

@@ -66,52 +66,6 @@ struct PendingSocketGeneration {
     generation: u64,
 }
 
-type CompletedSocketDiscovery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static SocketDiscoveryOutcome>,
-        Option<&'static BlockingTaskFailed<SocketDiscoveryOutcome>>,
-    ),
-    Or<(
-        With<SocketDiscoveryOutcome>,
-        With<BlockingTaskFailed<SocketDiscoveryOutcome>>,
-    )>,
->;
-
-type CompletedLoadSnapshot<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static OperationTarget,
-        &'static PendingSocketGeneration,
-        Option<&'static LoadSnapshotFileOutcome>,
-        Option<&'static BlockingTaskFailed<LoadSnapshotFileOutcome>>,
-    ),
-    Or<(
-        With<LoadSnapshotFileOutcome>,
-        With<BlockingTaskFailed<LoadSnapshotFileOutcome>>,
-    )>,
->;
-
-type CompletedSocketQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static OperationTarget,
-        &'static PendingSocketGeneration,
-        Option<&'static SocketQueryOutcome>,
-        Option<&'static BlockingTaskFailed<SocketQueryOutcome>>,
-    ),
-    Or<(
-        With<SocketQueryOutcome>,
-        With<BlockingTaskFailed<SocketQueryOutcome>>,
-    )>,
->;
-
 fn discover_local_sockets(
     watchers: Res<InspectWatchers>,
     mut config: ResMut<SocketDiscoveryConfig>,
@@ -135,7 +89,17 @@ fn discover_local_sockets(
 }
 
 fn apply_socket_discovery(
-    jobs: CompletedSocketDiscovery,
+    jobs: Query<
+        (
+            Entity,
+            Option<&SocketDiscoveryOutcome>,
+            Option<&BlockingTaskFailed<SocketDiscoveryOutcome>>,
+        ),
+        Or<(
+            With<SocketDiscoveryOutcome>,
+            With<BlockingTaskFailed<SocketDiscoveryOutcome>>,
+        )>,
+    >,
     mut existing: Query<(Entity, &mut RuntimeTarget, &mut OnlineSocket)>,
     mut sessions: Query<&mut InspectorSession>,
     mut commands: Commands,
@@ -203,7 +167,19 @@ fn on_load_snapshot_file(
 }
 
 fn apply_load_snapshot_file(
-    jobs: CompletedLoadSnapshot,
+    jobs: Query<
+        (
+            Entity,
+            &OperationTarget,
+            &PendingSocketGeneration,
+            Option<&LoadSnapshotFileOutcome>,
+            Option<&BlockingTaskFailed<LoadSnapshotFileOutcome>>,
+        ),
+        Or<(
+            With<LoadSnapshotFileOutcome>,
+            With<BlockingTaskFailed<LoadSnapshotFileOutcome>>,
+        )>,
+    >,
     mut config: ResMut<SocketDiscoveryConfig>,
     mut sessions: Query<&mut InspectorSession>,
     mut commands: Commands,
@@ -318,7 +294,19 @@ fn sync_external_sessions(
 }
 
 fn apply_socket_query(
-    jobs: CompletedSocketQuery,
+    jobs: Query<
+        (
+            Entity,
+            &OperationTarget,
+            &PendingSocketGeneration,
+            Option<&SocketQueryOutcome>,
+            Option<&BlockingTaskFailed<SocketQueryOutcome>>,
+        ),
+        Or<(
+            With<SocketQueryOutcome>,
+            With<BlockingTaskFailed<SocketQueryOutcome>>,
+        )>,
+    >,
     mut sessions: Query<&mut InspectorSession>,
     mut commands: Commands,
 ) {

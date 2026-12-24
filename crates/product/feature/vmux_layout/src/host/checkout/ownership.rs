@@ -6,12 +6,12 @@ use vmux_git::state::CheckedOutBranch;
 use vmux_git::worktree::WorktreeCommand;
 
 use super::{
-    AbortRequested, BaseRef, BlockingResult, BranchCreated, BranchSelected, CleanupFinished,
-    CleanupHold, CreationRevision, Destination, Effects, Existing, Failure, Generated,
-    IdentityObserved, Inspect, InspectOutcome, Job, JournalPath, JournalWritten, LeaseCheckout,
-    MutationAttempted, MutationMade, OwnershipSet, Phase, Progress, RepositoryGuard,
-    RepositoryIdentity, RequestedBranch, RestoreMissing, Restored, RunCommand, RunCommandOutcome,
-    SourceRepository, lease,
+    AbortRequested, BaseRef, BlockingResultData, BlockingResultFilter, BranchCreated,
+    BranchSelected, CleanupFinished, CleanupHold, CreationRevision, Destination, Effects, Existing,
+    Failure, Generated, IdentityObserved, Inspect, InspectOutcome, Job, JournalPath,
+    JournalWritten, LeaseCheckout, MutationAttempted, MutationMade, OwnershipSet, Phase, Progress,
+    RepositoryGuard, RepositoryIdentity, RequestedBranch, RestoreMissing, Restored, RunCommand,
+    RunCommandOutcome, SourceRepository, lease,
 };
 
 pub(super) struct OwnershipPlugin;
@@ -216,7 +216,7 @@ fn adopt(
         Option<&Job>,
     )>,
     identities: Query<&lease::Identity>,
-    completed: BlockingResult<InspectOutcome>,
+    completed: Query<BlockingResultData<InspectOutcome>, BlockingResultFilter<InspectOutcome>>,
     leases: lease::Leases,
     mut effects: Effects,
 ) {
@@ -286,7 +286,10 @@ fn resolve_base(
         Has<Generated>,
         Has<BranchCreated>,
     )>,
-    completed: BlockingResult<RunCommandOutcome>,
+    completed: Query<
+        BlockingResultData<RunCommandOutcome>,
+        BlockingResultFilter<RunCommandOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, repository, guard, base, branch, checkout, progress, job, generated, created) in

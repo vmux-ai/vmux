@@ -105,46 +105,42 @@ fn select(
     }
 }
 
-type AdoptingWork<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static OperationState,
-        Option<&'static ObservePathOutcome>,
-        Option<&'static BlockingTaskFailed<ObservePathOutcome>>,
-    ),
-    (
-        With<CapturedKind<AdoptDotfile>>,
-        With<Adopting>,
+#[derive(Component)]
+struct ObservedPath(vmux_tool::io::PathFacts);
+
+fn observed(
+    work: Query<
+        (
+            Entity,
+            &OperationState,
+            Option<&ObservePathOutcome>,
+            Option<&BlockingTaskFailed<ObservePathOutcome>>,
+        ),
+        (
+            With<CapturedKind<AdoptDotfile>>,
+            With<Adopting>,
+            Or<(
+                With<ObservePathOutcome>,
+                With<BlockingTaskFailed<ObservePathOutcome>>,
+            )>,
+        ),
+    >,
+    paths: Query<
+        (
+            Entity,
+            &ChildOf,
+            Option<&ObservePathOutcome>,
+            Option<&BlockingTaskFailed<ObservePathOutcome>>,
+            Has<AdoptHome>,
+            Has<AdoptRoot>,
+        ),
         Or<(
             With<ObservePathOutcome>,
             With<BlockingTaskFailed<ObservePathOutcome>>,
         )>,
-    ),
->;
-
-type AdoptedChildPaths<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        Option<&'static ObservePathOutcome>,
-        Option<&'static BlockingTaskFailed<ObservePathOutcome>>,
-        Has<AdoptHome>,
-        Has<AdoptRoot>,
-    ),
-    Or<(
-        With<ObservePathOutcome>,
-        With<BlockingTaskFailed<ObservePathOutcome>>,
-    )>,
->;
-
-#[derive(Component)]
-struct ObservedPath(vmux_tool::io::PathFacts);
-
-fn observed(work: AdoptingWork<'_, '_>, paths: AdoptedChildPaths<'_, '_>, mut commands: Commands) {
+    >,
+    mut commands: Commands,
+) {
     for (entity, state, outcome, failed) in &work {
         let mut home = None;
         let mut root = None;
@@ -321,22 +317,18 @@ fn selected(
     }
 }
 
-type MovingFiles<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static MovementReceipt,
-        Option<&'static MovePathOutcome>,
-        Option<&'static BlockingTaskFailed<MovePathOutcome>>,
-        Has<MovePath>,
-    ),
-    With<MovingFile>,
->;
-
 fn relocated(
-    files: MovingFiles<'_, '_>,
+    files: Query<
+        (
+            Entity,
+            &ChildOf,
+            &MovementReceipt,
+            Option<&MovePathOutcome>,
+            Option<&BlockingTaskFailed<MovePathOutcome>>,
+            Has<MovePath>,
+        ),
+        With<MovingFile>,
+    >,
     captures: Query<&OperationTarget, With<vmux_job::JobCapture>>,
     mut commands: Commands,
 ) {
@@ -444,25 +436,24 @@ fn return_file(
     }
 }
 
-type ReturningFiles<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        Option<&'static MovePathOutcome>,
-        Option<&'static BlockingTaskFailed<MovePathOutcome>>,
-    ),
-    (
-        With<ReturningFile>,
-        Or<(
-            With<MovePathOutcome>,
-            With<BlockingTaskFailed<MovePathOutcome>>,
-        )>,
-    ),
->;
-
-fn returned_file(files: ReturningFiles<'_, '_>, mut commands: Commands) {
+fn returned_file(
+    files: Query<
+        (
+            Entity,
+            &ChildOf,
+            Option<&MovePathOutcome>,
+            Option<&BlockingTaskFailed<MovePathOutcome>>,
+        ),
+        (
+            With<ReturningFile>,
+            Or<(
+                With<MovePathOutcome>,
+                With<BlockingTaskFailed<MovePathOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, owner, outcome, failed) in &files {
         commands.entity(entity).remove::<(
             ReturningFile,

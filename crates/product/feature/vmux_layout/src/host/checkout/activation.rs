@@ -4,11 +4,11 @@ use bevy::prelude::*;
 use vmux_git::worktree::WorktreeCommand;
 
 use super::{
-    ActivationMetadata, ActivationSet, AddedCheckout, BaseRef, BlockingResult, Canonicalize,
-    CanonicalizeOutcome, CheckoutPrepared, Destination, Effects, Identify, IdentifyOutcome,
-    Inspect, InspectOutcome, Job, LeaseCheckout, Phase, PreparedCheckout, Progress,
-    RelativeDirectory, RepositoryGuard, RepositoryIdentity, RequestedBranch, Restored, RunCommand,
-    RunCommandOutcome, SourceDirectory, lease,
+    ActivationMetadata, ActivationSet, AddedCheckout, BaseRef, BlockingResultData,
+    BlockingResultFilter, Canonicalize, CanonicalizeOutcome, CheckoutPrepared, Destination,
+    Effects, Identify, IdentifyOutcome, Inspect, InspectOutcome, Job, LeaseCheckout, Phase,
+    PreparedCheckout, Progress, RelativeDirectory, RepositoryGuard, RepositoryIdentity,
+    RequestedBranch, Restored, RunCommand, RunCommandOutcome, SourceDirectory, lease,
 };
 use crate::tab::TabWorktree;
 use crate::worktree::{TabWorktreeActivation, TabWorktreeReady};
@@ -38,7 +38,7 @@ fn inspect(
         Option<&Job>,
         Has<Restored>,
     )>,
-    completed: BlockingResult<IdentifyOutcome>,
+    completed: Query<BlockingResultData<IdentifyOutcome>, BlockingResultFilter<IdentifyOutcome>>,
     mut effects: Effects,
 ) {
     for (operation, repository, destination, _source, branch, base, progress, job, restored) in
@@ -95,7 +95,7 @@ fn inspect(
 
 fn verify_link(
     operations: Query<(Entity, &Destination, &Progress, Option<&Job>)>,
-    completed: BlockingResult<InspectOutcome>,
+    completed: Query<BlockingResultData<InspectOutcome>, BlockingResultFilter<InspectOutcome>>,
     mut effects: Effects,
 ) {
     for (operation, destination, progress, job) in &operations {
@@ -138,7 +138,10 @@ fn verify_branch(
         &Progress,
         Option<&Job>,
     )>,
-    completed: BlockingResult<RunCommandOutcome>,
+    completed: Query<
+        BlockingResultData<RunCommandOutcome>,
+        BlockingResultFilter<RunCommandOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, destination, guard, expected, progress, job) in &operations {
@@ -197,7 +200,10 @@ fn execution(
         Option<&Job>,
         Option<&LeaseCheckout>,
     )>,
-    completed: BlockingResult<CanonicalizeOutcome>,
+    completed: Query<
+        BlockingResultData<CanonicalizeOutcome>,
+        BlockingResultFilter<CanonicalizeOutcome>,
+    >,
     mut prepared: MessageWriter<CheckoutPrepared>,
     leases: lease::Leases,
     mut effects: Effects,

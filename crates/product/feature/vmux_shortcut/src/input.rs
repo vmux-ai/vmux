@@ -300,16 +300,6 @@ fn sync_prefix_deadline(
     }
 }
 
-type NativeKeyClaims<'w, 's> = Query<
-    'w,
-    's,
-    &'static vmux_input::NativeKey,
-    Or<(
-        With<vmux_input::ConsumesNativeKey>,
-        With<vmux_input::PassesNativeKey>,
-    )>,
->;
-
 #[derive(SystemParam)]
 struct PrefixDispatch<'w, 's> {
     bindings: Single<'w, 's, (Ref<'static, Keymap>, &'static mut PendingPrefix)>,
@@ -421,7 +411,13 @@ fn dispatch(
     clock: Option<Res<Clock>>,
     user: Query<Entity, With<vmux_ecs::team::User>>,
     capture: Query<(), With<NativeKeyCapture>>,
-    claims: NativeKeyClaims,
+    claims: Query<
+        &vmux_input::NativeKey,
+        Or<(
+            With<vmux_input::ConsumesNativeKey>,
+            With<vmux_input::PassesNativeKey>,
+        )>,
+    >,
 ) {
     if windows
         .iter()

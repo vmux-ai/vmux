@@ -3,10 +3,10 @@ use vmux_ecs::Cwd;
 use vmux_git::state::CheckedOutBranch;
 
 use super::{
-    BlockingResult, BranchCreated, Canonicalize, CanonicalizeOutcome, Destination, Effects,
-    Existing, Failure, Generated, Inspect, InspectOutcome, Job, LocalBranch, PathAttempt, Phase,
-    Progress, PrunedRegistration, RecoveryRegistration, Registration, RequestedBranch,
-    RestoreMissing, Restored, StorageDirectory, TargetPathSet, io, lease,
+    BlockingResultData, BlockingResultFilter, BranchCreated, Canonicalize, CanonicalizeOutcome,
+    Destination, Effects, Existing, Failure, Generated, Inspect, InspectOutcome, Job, LocalBranch,
+    PathAttempt, Phase, Progress, PrunedRegistration, RecoveryRegistration, Registration,
+    RequestedBranch, RestoreMissing, Restored, StorageDirectory, TargetPathSet, io, lease,
 };
 use crate::worktree::WorktreeName;
 
@@ -105,7 +105,7 @@ fn inspect_destination(
         Has<BranchCreated>,
         Has<PrunedRegistration>,
     )>,
-    completed: BlockingResult<InspectOutcome>,
+    completed: Query<BlockingResultData<InspectOutcome>, BlockingResultFilter<InspectOutcome>>,
     mut effects: Effects,
 ) {
     for (operation, destination, progress, job, attempt, existing, restored, created, pruned) in
@@ -166,7 +166,10 @@ fn inspect_destination(
 
 fn canonical_destination(
     operations: Query<(Entity, &Destination, &Progress, Option<&Job>)>,
-    completed: BlockingResult<CanonicalizeOutcome>,
+    completed: Query<
+        BlockingResultData<CanonicalizeOutcome>,
+        BlockingResultFilter<CanonicalizeOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, destination, progress, job) in &operations {
@@ -213,7 +216,10 @@ fn normalize_recovery(
         Option<&RecoveryRegistration>,
     )>,
     registrations: Query<(&Cwd, Option<&CheckedOutBranch>, &ChildOf), With<Registration>>,
-    completed: BlockingResult<io::CanonicalParentOutcome>,
+    completed: Query<
+        BlockingResultData<io::CanonicalParentOutcome>,
+        BlockingResultFilter<io::CanonicalParentOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, destination, storage, expected, progress, job, pruned, authorized) in

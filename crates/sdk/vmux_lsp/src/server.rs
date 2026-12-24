@@ -176,21 +176,17 @@ fn stop(
     }
 }
 
-type PendingServers<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ServerKey,
-        &'static ChildOf,
-        Option<&'static Transport>,
-        Has<Starting>,
-    ),
-    (With<Server>, With<StartServer>),
->;
-
 fn accept(
-    servers: PendingServers,
+    servers: Query<
+        (
+            Entity,
+            &ServerKey,
+            &ChildOf,
+            Option<&Transport>,
+            Has<Starting>,
+        ),
+        (With<Server>, With<StartServer>),
+    >,
     roots: Query<&Cwd, With<Root>>,
     mut launches: MessageWriter<LaunchServer>,
     mut commands: Commands,

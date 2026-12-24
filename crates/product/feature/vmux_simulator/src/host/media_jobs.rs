@@ -95,56 +95,14 @@ pub(super) struct PendingBoundedCommand {
 #[derive(Component, Clone)]
 pub(super) struct BoundedCommandOutcome(pub(super) Result<(Vec<u8>, Vec<u8>, bool), String>);
 
-type PendingStopQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PendingStopRecording,
-        &'static OperationState,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<StopRecordingOutcome>>,
-    ),
->;
-
-type PendingShotQuery<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static PendingScreenshot, &'static OperationState),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<ScreenshotOutcome>>,
-    ),
->;
-
-type PendingDiffQuery<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static PendingVisualDiff, &'static OperationState),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<VisualDiffTaskOutcome>>,
-    ),
->;
-
-type PendingCommandQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PendingBoundedCommand,
-        &'static OperationState,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<BoundedCommandOutcome>>,
-    ),
->;
-
 fn submit_stop_recording(
-    pending: PendingStopQuery,
+    pending: Query<
+        (Entity, &PendingStopRecording, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<StopRecordingOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -216,7 +174,13 @@ fn submit_stop_recording(
 }
 
 fn submit_screenshot(
-    pending: PendingShotQuery,
+    pending: Query<
+        (Entity, &PendingScreenshot, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<ScreenshotOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -255,7 +219,13 @@ fn submit_screenshot(
 }
 
 fn submit_visual_diff(
-    pending: PendingDiffQuery,
+    pending: Query<
+        (Entity, &PendingVisualDiff, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<VisualDiffTaskOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -334,7 +304,13 @@ fn submit_visual_diff(
 }
 
 fn submit_bounded_command(
-    pending: PendingCommandQuery,
+    pending: Query<
+        (Entity, &PendingBoundedCommand, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<BoundedCommandOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

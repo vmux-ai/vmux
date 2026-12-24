@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::lifecycle::HookContext;
-use bevy_ecs::prelude::{Commands, Component as EcsComponent, IntoScheduleConfigs};
+use bevy_ecs::prelude::{Commands, Component as EcsComponent, IntoScheduleConfigs, Query};
 use bevy_ecs::world::DeferredWorld;
 use directory::{
     DisplacedEntry, NativeDirectory, OwnedDirectory, PrivateCleanup, UnverifiedDirectory,
@@ -13,7 +13,7 @@ use paths::{LinkMatch, LinkPaths, RelativeLink};
 use vmux_ecs::{JobWake, OperationPolicy, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, JobSet, Lane};
 
-use super::{CleanupIo, PendingIo};
+use super::{CleanupIoData, CleanupIoFilter, PendingIoData, PendingIoFilter};
 
 mod directory;
 mod paths;
@@ -51,7 +51,10 @@ fn wake_request(world: DeferredWorld, _context: HookContext) {
     }
 }
 
-fn cleanup_request<In: EcsComponent>(requests: CleanupIo<'_, '_, In>, mut commands: Commands) {
+fn cleanup_request<In: EcsComponent>(
+    requests: Query<CleanupIoData, CleanupIoFilter<In>>,
+    mut commands: Commands,
+) {
     for (entity, state) in &requests {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(entity).try_remove::<In>();
@@ -256,7 +259,7 @@ pub struct CleanupPath {
 pub struct CleanupPathOutcome(pub Result<PathChanged, String>);
 
 fn submit_cleanup(
-    pending: PendingIo<CleanupPath, CleanupPathOutcome>,
+    pending: Query<PendingIoData<CleanupPath>, PendingIoFilter<CleanupPathOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -298,7 +301,7 @@ pub struct LinkPath {
 pub struct LinkPathOutcome(pub Result<PathChanged, String>);
 
 fn submit_create(
-    pending: PendingIo<LinkPath, LinkPathOutcome>,
+    pending: Query<PendingIoData<LinkPath>, PendingIoFilter<LinkPathOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -402,7 +405,7 @@ pub struct UnlinkPath {
 pub struct UnlinkPathOutcome(pub Result<PathChanged, String>);
 
 fn submit_remove(
-    pending: PendingIo<UnlinkPath, UnlinkPathOutcome>,
+    pending: Query<PendingIoData<UnlinkPath>, PendingIoFilter<UnlinkPathOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

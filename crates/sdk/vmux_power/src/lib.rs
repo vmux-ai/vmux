@@ -176,16 +176,12 @@ fn drain_lifecycle(
     }
 }
 
-type PendingBlockers<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static SleepBlocker),
-    Or<(Without<SleepAssertionGuard>, Changed<SleepBlocker>)>,
->;
-
 fn acquire_blockers(
     mut commands: Commands,
-    blockers: PendingBlockers<'_, '_>,
+    blockers: Query<
+        (Entity, &SleepBlocker),
+        Or<(Without<SleepAssertionGuard>, Changed<SleepBlocker>)>,
+    >,
     mut mock: Option<ResMut<MockPowerBackend>>,
 ) {
     for (entity, blocker) in &blockers {

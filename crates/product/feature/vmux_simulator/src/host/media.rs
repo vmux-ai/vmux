@@ -305,55 +305,20 @@ fn on_visual_diff_ui(
     }
 }
 
-type CompletedStopRecordingUi<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static MediaUiTarget,
-        &'static MediaUiSavedPath,
-        Option<&'static StopRecordingOutcome>,
-        Option<&'static BlockingTaskFailed<StopRecordingOutcome>>,
-    ),
-    Or<(
-        With<StopRecordingOutcome>,
-        With<BlockingTaskFailed<StopRecordingOutcome>>,
-    )>,
->;
-
-type CompletedSaveBaselineUi<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static MediaUiTarget,
-        &'static MediaUiSavedPath,
-        Option<&'static ScreenshotOutcome>,
-        Option<&'static BlockingTaskFailed<ScreenshotOutcome>>,
-    ),
-    Or<(
-        With<ScreenshotOutcome>,
-        With<BlockingTaskFailed<ScreenshotOutcome>>,
-    )>,
->;
-
-type CompletedVisualDiffUi<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static MediaUiTarget,
-        Option<&'static VisualDiffTaskOutcome>,
-        Option<&'static BlockingTaskFailed<VisualDiffTaskOutcome>>,
-    ),
-    Or<(
-        With<VisualDiffTaskOutcome>,
-        With<BlockingTaskFailed<VisualDiffTaskOutcome>>,
-    )>,
->;
-
 fn apply_stop_recording_ui(
-    tasks: CompletedStopRecordingUi,
+    tasks: Query<
+        (
+            Entity,
+            &MediaUiTarget,
+            &MediaUiSavedPath,
+            Option<&StopRecordingOutcome>,
+            Option<&BlockingTaskFailed<StopRecordingOutcome>>,
+        ),
+        Or<(
+            With<StopRecordingOutcome>,
+            With<BlockingTaskFailed<StopRecordingOutcome>>,
+        )>,
+    >,
     devices: Query<&SimulatorDevice>,
     mut diffs: Query<&mut SimulatorVisualDiffState>,
     mut commands: Commands,
@@ -393,7 +358,19 @@ fn apply_stop_recording_ui(
 }
 
 fn apply_save_baseline_ui(
-    tasks: CompletedSaveBaselineUi,
+    tasks: Query<
+        (
+            Entity,
+            &MediaUiTarget,
+            &MediaUiSavedPath,
+            Option<&ScreenshotOutcome>,
+            Option<&BlockingTaskFailed<ScreenshotOutcome>>,
+        ),
+        Or<(
+            With<ScreenshotOutcome>,
+            With<BlockingTaskFailed<ScreenshotOutcome>>,
+        )>,
+    >,
     devices: Query<&SimulatorDevice>,
     mut diffs: Query<&mut SimulatorVisualDiffState>,
     mut commands: Commands,
@@ -441,7 +418,18 @@ fn apply_save_baseline_ui(
 }
 
 fn apply_visual_diff_ui(
-    tasks: CompletedVisualDiffUi,
+    tasks: Query<
+        (
+            Entity,
+            &MediaUiTarget,
+            Option<&VisualDiffTaskOutcome>,
+            Option<&BlockingTaskFailed<VisualDiffTaskOutcome>>,
+        ),
+        Or<(
+            With<VisualDiffTaskOutcome>,
+            With<BlockingTaskFailed<VisualDiffTaskOutcome>>,
+        )>,
+    >,
     devices: Query<&SimulatorDevice>,
     mut diffs: Query<&mut SimulatorVisualDiffState>,
     mut commands: Commands,

@@ -220,34 +220,6 @@ struct LoadStateOutcome {
     entries: BTreeMap<String, PersistedWindowGeometry>,
 }
 
-type ReadySaves<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static SaveStateOutcome>,
-        Option<&'static TaskError<SaveStateOutcome>>,
-    ),
-    (
-        With<SaveStateTask>,
-        Or<(Added<SaveStateOutcome>, Added<TaskError<SaveStateOutcome>>)>,
-    ),
->;
-
-type ReadyLoads<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static LoadStateOutcome>,
-        Option<&'static TaskError<LoadStateOutcome>>,
-    ),
-    (
-        With<LoadStateTask>,
-        Or<(Added<LoadStateOutcome>, Added<TaskError<LoadStateOutcome>>)>,
-    ),
->;
-
 fn record(
     mut requests: MessageReader<RecordWindowGeometryRequest>,
     mut store: ResMut<WindowStateStore>,
@@ -328,7 +300,17 @@ fn dispatch_save(
 }
 
 fn finish_save(
-    ready: ReadySaves,
+    ready: Query<
+        (
+            Entity,
+            Option<&SaveStateOutcome>,
+            Option<&TaskError<SaveStateOutcome>>,
+        ),
+        (
+            With<SaveStateTask>,
+            Or<(Added<SaveStateOutcome>, Added<TaskError<SaveStateOutcome>>)>,
+        ),
+    >,
     mut store: ResMut<WindowStateStore>,
     mut saved: MessageWriter<WindowStatesSaved>,
     mut failed: MessageWriter<WindowStateIoFailed>,
@@ -391,7 +373,17 @@ fn dispatch_load(
 }
 
 fn finish_load(
-    ready: ReadyLoads,
+    ready: Query<
+        (
+            Entity,
+            Option<&LoadStateOutcome>,
+            Option<&TaskError<LoadStateOutcome>>,
+        ),
+        (
+            With<LoadStateTask>,
+            Or<(Added<LoadStateOutcome>, Added<TaskError<LoadStateOutcome>>)>,
+        ),
+    >,
     mut store: ResMut<WindowStateStore>,
     work_areas: Query<&DisplayWorkArea>,
     keyed_windows: Query<(Entity, &WindowPersistenceKey)>,

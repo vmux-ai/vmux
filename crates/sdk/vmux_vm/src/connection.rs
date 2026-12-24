@@ -86,10 +86,10 @@ struct StopWindow {
 #[derive(Component)]
 struct StopTask(Task<io::Result<()>>);
 
-type NewConnections<'w, 's> =
-    Query<'w, 's, (Entity, &'static Phase), (With<Engine>, Without<Connection>)>;
-
-fn initialize(engines: NewConnections, mut commands: Commands) {
+fn initialize(
+    engines: Query<(Entity, &Phase), (With<Engine>, Without<Connection>)>,
+    mut commands: Commands,
+) {
     for (entity, phase) in &engines {
         if matches!(*phase, Phase::DockerStarting | Phase::Ready) {
             commands.entity(entity).insert(Connection::default());
@@ -116,20 +116,19 @@ fn expire(
     }
 }
 
-type TransportConnections<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Settings,
-        &'static Phase,
-        &'static mut Connection,
-        Option<&'static mut TransportTask>,
-    ),
-    With<Engine>,
->;
-
-fn transport(mut engines: TransportConnections, mut commands: Commands) {
+fn transport(
+    mut engines: Query<
+        (
+            Entity,
+            &Settings,
+            &Phase,
+            &mut Connection,
+            Option<&mut TransportTask>,
+        ),
+        With<Engine>,
+    >,
+    mut commands: Commands,
+) {
     for (entity, settings, phase, mut connection, task) in &mut engines {
         if !matches!(*phase, Phase::DockerStarting | Phase::Ready)
             || !matches!(connection.stage, Stage::Transport)
@@ -160,20 +159,19 @@ fn transport(mut engines: TransportConnections, mut commands: Commands) {
     }
 }
 
-type ForwardingConnections<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Settings,
-        &'static Phase,
-        &'static mut Connection,
-        Option<&'static mut ForwardingTask>,
-    ),
-    With<Engine>,
->;
-
-fn forward(mut engines: ForwardingConnections, mut commands: Commands) {
+fn forward(
+    mut engines: Query<
+        (
+            Entity,
+            &Settings,
+            &Phase,
+            &mut Connection,
+            Option<&mut ForwardingTask>,
+        ),
+        With<Engine>,
+    >,
+    mut commands: Commands,
+) {
     for (entity, settings, phase, mut connection, task) in &mut engines {
         if !matches!(*phase, Phase::DockerStarting | Phase::Ready)
             || !matches!(connection.stage, Stage::Forwarding)
@@ -207,20 +205,19 @@ fn forward(mut engines: ForwardingConnections, mut commands: Commands) {
     }
 }
 
-type DockerConnections<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Settings,
-        &'static mut Phase,
-        &'static mut Connection,
-        Option<&'static mut DockerTask>,
-    ),
-    With<Engine>,
->;
-
-fn docker(mut engines: DockerConnections, mut commands: Commands) {
+fn docker(
+    mut engines: Query<
+        (
+            Entity,
+            &Settings,
+            &mut Phase,
+            &mut Connection,
+            Option<&mut DockerTask>,
+        ),
+        With<Engine>,
+    >,
+    mut commands: Commands,
+) {
     for (entity, settings, mut phase, mut connection, task) in &mut engines {
         if !matches!(*phase, Phase::DockerStarting | Phase::Ready)
             || !matches!(connection.stage, Stage::Docker)
@@ -255,20 +252,19 @@ fn docker(mut engines: DockerConnections, mut commands: Commands) {
     }
 }
 
-type PortConnections<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Settings,
-        &'static Phase,
-        &'static mut Connection,
-        Option<&'static mut PortsTask>,
-    ),
-    With<Engine>,
->;
-
-fn ports(mut engines: PortConnections, mut commands: Commands) {
+fn ports(
+    mut engines: Query<
+        (
+            Entity,
+            &Settings,
+            &Phase,
+            &mut Connection,
+            Option<&mut PortsTask>,
+        ),
+        With<Engine>,
+    >,
+    mut commands: Commands,
+) {
     for (entity, settings, phase, mut connection, task) in &mut engines {
         if !matches!(*phase, Phase::DockerStarting | Phase::Ready)
             || !matches!(connection.stage, Stage::Ports)
@@ -324,21 +320,17 @@ fn ports(mut engines: PortConnections, mut commands: Commands) {
     }
 }
 
-type StoppingEngines<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Settings,
-        &'static Phase,
-        Option<&'static mut StopWindow>,
-        Option<&'static mut StopTask>,
-    ),
-    With<Engine>,
->;
-
 fn shutdown(
-    mut engines: StoppingEngines,
+    mut engines: Query<
+        (
+            Entity,
+            &Settings,
+            &Phase,
+            Option<&mut StopWindow>,
+            Option<&mut StopTask>,
+        ),
+        With<Engine>,
+    >,
     machines: Query<&ChildOf, (With<Machine>, With<Process>)>,
     mut commands: Commands,
 ) {

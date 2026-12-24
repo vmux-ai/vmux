@@ -274,43 +274,14 @@ impl<Out: Component> Plugin for BlockingTaskPlugin<Out> {
     }
 }
 
-type CancelableTasks<'w, 's, Out> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut BlockingTaskRunning<Out>,
-        Option<&'static CancellationGroup>,
-        Option<&'static OperationState>,
-    ),
->;
-
-type ActiveBlockingTasks<'w, 's, Out> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut BlockingTaskRunning<Out>,
-        Option<&'static OperationState>,
-    ),
->;
-
-type TerminalBlockingTasks<'w, 's, Out> = Query<
-    'w,
-    's,
-    (Entity, &'static OperationState),
-    (
-        With<Operation>,
-        Or<(With<Out>, With<BlockingTaskFailed<Out>>)>,
-    ),
->;
-
-type ReadyBlockingTasks<'w, 's, Out> =
-    Query<'w, 's, Entity, Or<(Added<Out>, Added<BlockingTaskFailed<Out>>)>>;
-
 fn cancel<Out: Component>(
     mut requests: MessageReader<CancelBlockingGroup>,
-    mut tasks: CancelableTasks<Out>,
+    mut tasks: Query<(
+        Entity,
+        &mut BlockingTaskRunning<Out>,
+        Option<&CancellationGroup>,
+        Option<&OperationState>,
+    )>,
     mut commands: Commands,
 ) {
     let groups: Vec<CancellationGroup> = requests.read().map(|request| request.0).collect();
@@ -337,7 +308,14 @@ fn cancel<Out: Component>(
     }
 }
 
-fn collect<Out: Component>(mut tasks: ActiveBlockingTasks<Out>, mut commands: Commands) {
+fn collect<Out: Component>(
+    mut tasks: Query<(
+        Entity,
+        &mut BlockingTaskRunning<Out>,
+        Option<&OperationState>,
+    )>,
+    mut commands: Commands,
+) {
     for (entity, mut running, state) in &mut tasks {
         if state.is_some_and(|s| !matches!(s, OperationState::Pending | OperationState::Running)) {
             running.task.cancel();
@@ -377,7 +355,16 @@ fn collect<Out: Component>(mut tasks: ActiveBlockingTasks<Out>, mut commands: Co
     }
 }
 
-fn cleanup<Out: Component>(tasks: TerminalBlockingTasks<Out>, mut commands: Commands) {
+fn cleanup<Out: Component>(
+    tasks: Query<
+        (Entity, &OperationState),
+        (
+            With<Operation>,
+            Or<(With<Out>, With<BlockingTaskFailed<Out>>)>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, state) in &tasks {
         if matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
@@ -389,7 +376,7 @@ fn cleanup<Out: Component>(tasks: TerminalBlockingTasks<Out>, mut commands: Comm
 }
 
 fn wake<Out: Component>(
-    ready: ReadyBlockingTasks<Out>,
+    ready: Query<Entity, Or<(Added<Out>, Added<BlockingTaskFailed<Out>>)>>,
     mut finished: RemovedComponents<BlockingTaskRunning<Out>>,
     wake: Option<Res<JobWake>>,
 ) {

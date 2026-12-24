@@ -196,43 +196,23 @@ impl From<(DialogButtons, RfdMessageDialogResult)> for MessageDialogResult {
     }
 }
 
-type PendingDialog<'w, 's, R, T> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static R,
-        &'static mut OperationState,
-        Option<&'static OperationTarget>,
-    ),
-    (
-        With<Operation>,
-        Without<IoTask<T>>,
-        Without<T>,
-        Without<TaskError<T>>,
-    ),
->;
+type PendingDialogData<R> = (
+    Entity,
+    &'static R,
+    &'static mut OperationState,
+    Option<&'static OperationTarget>,
+);
 
-type ActiveTargets<'w, 's, T> =
-    Query<'w, 's, (&'static OperationTarget, &'static OperationState), With<IoTask<T>>>;
-
-type CanceledDialogs<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static OperationState),
-    Or<(
-        With<IoTask<FolderPickResult>>,
-        With<IoTask<FilePickResult>>,
-        With<IoTask<MessageDialogResult>>,
-    )>,
->;
-
-type FailedDialogs<'w, 's, T> =
-    Query<'w, 's, (Entity, &'static OperationState, &'static TaskError<T>), Added<TaskError<T>>>;
+type PendingDialogFilter<T> = (
+    With<Operation>,
+    Without<IoTask<T>>,
+    Without<T>,
+    Without<TaskError<T>>,
+);
 
 fn dispatch_folders(
-    mut pending: PendingDialog<FolderPickRequest, FolderPickResult>,
-    active: ActiveTargets<FolderPickResult>,
+    mut pending: Query<PendingDialogData<FolderPickRequest>, PendingDialogFilter<FolderPickResult>>,
+    active: Query<(&OperationTarget, &OperationState), With<IoTask<FolderPickResult>>>,
     mut commands: Commands,
 ) {
     let mut busy: HashSet<Entity> = active
@@ -281,8 +261,8 @@ fn dispatch_folders(
 }
 
 fn dispatch_files(
-    mut pending: PendingDialog<FilePickRequest, FilePickResult>,
-    active: ActiveTargets<FilePickResult>,
+    mut pending: Query<PendingDialogData<FilePickRequest>, PendingDialogFilter<FilePickResult>>,
+    active: Query<(&OperationTarget, &OperationState), With<IoTask<FilePickResult>>>,
     mut commands: Commands,
 ) {
     let mut busy: HashSet<Entity> = active
@@ -342,8 +322,11 @@ fn dispatch_files(
 }
 
 fn dispatch_messages(
-    mut pending: PendingDialog<MessageDialogRequest, MessageDialogResult>,
-    active: ActiveTargets<MessageDialogResult>,
+    mut pending: Query<
+        PendingDialogData<MessageDialogRequest>,
+        PendingDialogFilter<MessageDialogResult>,
+    >,
+    active: Query<(&OperationTarget, &OperationState), With<IoTask<MessageDialogResult>>>,
     mut commands: Commands,
 ) {
     let mut busy: HashSet<Entity> = active
@@ -385,7 +368,17 @@ fn dispatch_messages(
     }
 }
 
-fn cancel_tasks(tasks: CanceledDialogs, mut commands: Commands) {
+fn cancel_tasks(
+    tasks: Query<
+        (Entity, &OperationState),
+        Or<(
+            With<IoTask<FolderPickResult>>,
+            With<IoTask<FilePickResult>>,
+            With<IoTask<MessageDialogResult>>,
+        )>,
+    >,
+    mut commands: Commands,
+) {
     for (entity, state) in &tasks {
         if matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
@@ -403,7 +396,10 @@ fn cancel_tasks(tasks: CanceledDialogs, mut commands: Commands) {
 
 fn collect_folders(
     succeeded: Query<(Entity, &OperationState), Added<FolderPickResult>>,
-    failed: FailedDialogs<FolderPickResult>,
+    failed: Query<
+        (Entity, &OperationState, &TaskError<FolderPickResult>),
+        Added<TaskError<FolderPickResult>>,
+    >,
     mut commands: Commands,
 ) {
     for (entity, state) in &succeeded {
@@ -428,7 +424,10 @@ fn collect_folders(
 
 fn collect_files(
     succeeded: Query<(Entity, &OperationState), Added<FilePickResult>>,
-    failed: FailedDialogs<FilePickResult>,
+    failed: Query<
+        (Entity, &OperationState, &TaskError<FilePickResult>),
+        Added<TaskError<FilePickResult>>,
+    >,
     mut commands: Commands,
 ) {
     for (entity, state) in &succeeded {
@@ -453,7 +452,10 @@ fn collect_files(
 
 fn collect_messages(
     succeeded: Query<(Entity, &OperationState), Added<MessageDialogResult>>,
-    failed: FailedDialogs<MessageDialogResult>,
+    failed: Query<
+        (Entity, &OperationState, &TaskError<MessageDialogResult>),
+        Added<TaskError<MessageDialogResult>>,
+    >,
     mut commands: Commands,
 ) {
     for (entity, state) in &succeeded {

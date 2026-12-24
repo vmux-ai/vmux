@@ -16,10 +16,10 @@ impl Plugin for FormatPlugin {
     }
 }
 
-type CompletedRequests<'w, 's> =
-    Query<'w, 's, (Entity, &'static CliToolRequest, &'static CliToolCompleted), CompletedCliTool>;
-
-fn image(requests: CompletedRequests, mut commands: Commands) {
+fn image(
+    requests: Query<(Entity, &CliToolRequest, &CliToolCompleted), CompletedCliTool>,
+    mut commands: Commands,
+) {
     for (entity, request, completed) in &requests {
         let Some(image) = &completed.image else {
             continue;
@@ -48,7 +48,10 @@ fn image(requests: CompletedRequests, mut commands: Commands) {
     }
 }
 
-fn command_ok(requests: CompletedRequests, mut commands: Commands) {
+fn command_ok(
+    requests: Query<(Entity, &CliToolRequest, &CliToolCompleted), CompletedCliTool>,
+    mut commands: Commands,
+) {
     for (entity, request, completed) in &requests {
         if completed.image.is_some() || !completed.command_ok {
             continue;
@@ -64,7 +67,10 @@ fn command_ok(requests: CompletedRequests, mut commands: Commands) {
     }
 }
 
-fn plain(requests: CompletedRequests, mut commands: Commands) {
+fn plain(
+    requests: Query<(Entity, &CliToolRequest, &CliToolCompleted), CompletedCliTool>,
+    mut commands: Commands,
+) {
     for (entity, request, completed) in &requests {
         if completed.image.is_some() || completed.command_ok {
             continue;

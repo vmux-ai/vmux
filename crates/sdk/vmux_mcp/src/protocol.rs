@@ -145,18 +145,6 @@ pub struct McpServer {
     next_request_sequence: u64,
 }
 
-type PendingRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static McpMethod,
-        &'static McpParams,
-        &'static McpRequestSequence,
-    ),
-    (With<ToolExecutionContext>, Without<McpRouted>),
->;
-
 fn receive_requests(
     mut input: MessageReader<McpInput>,
     mut servers: Query<(&mut McpServer, &McpConfig)>,
@@ -193,7 +181,10 @@ fn receive_requests(
 
 fn route_request(
     mut router: RequestRouter,
-    requests: PendingRequests,
+    requests: Query<
+        (Entity, &McpMethod, &McpParams, &McpRequestSequence),
+        (With<ToolExecutionContext>, Without<McpRouted>),
+    >,
     wake: Option<Res<vmux_ecs::cli::CliWake>>,
 ) {
     let Ok(config) = router.configs.single().cloned() else {

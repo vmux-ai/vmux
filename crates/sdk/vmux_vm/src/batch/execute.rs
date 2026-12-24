@@ -5,8 +5,8 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
 use super::{
-    BatchSet, Cancellation, Completion, Effect, Effects, Failure, Finished, Observation, Poll,
-    ReadError, RetryAt, Roots, Rows, Scope, Stage,
+    BatchSet, Cancellation, Completion, Effect, Failure, Finished, Identifier, Observation, Poll,
+    ReadError, RetryAt, RootData, Rows, Scope, Stage,
 };
 
 pub(super) struct ExecutePlugin;
@@ -23,7 +23,7 @@ impl Plugin for ExecutePlugin {
 }
 
 fn inspect(
-    roots: Roots,
+    roots: Query<RootData, With<Scope>>,
     rows: Rows,
     cancellations: Query<&Cancellation, With<Scope>>,
     mut commands: Commands,
@@ -83,7 +83,7 @@ fn inspect(
     }
 }
 
-fn advance(roots: Roots, rows: Rows, mut commands: Commands) {
+fn advance(roots: Query<RootData, With<Scope>>, rows: Rows, mut commands: Commands) {
     let Ok((root, stage, _, _, deadline, _)) = roots.single() else {
         return;
     };
@@ -146,8 +146,8 @@ fn advance(roots: Roots, rows: Rows, mut commands: Commands) {
 }
 
 fn apply(
-    roots: Roots,
-    effects: Effects,
+    roots: Query<RootData, With<Scope>>,
+    effects: Query<(Entity, &Identifier, &ChildOf, Option<&RetryAt>), With<Effect>>,
     cancellations: Query<&Cancellation, With<Scope>>,
     mut commands: Commands,
 ) {
@@ -192,7 +192,7 @@ fn apply(
     }
 }
 
-fn finish(mut roots: Roots, rows: Rows, mut commands: Commands) {
+fn finish(mut roots: Query<RootData, With<Scope>>, rows: Rows, mut commands: Commands) {
     let Ok((root, mut stage, _, _, _, _)) = roots.single_mut() else {
         return;
     };

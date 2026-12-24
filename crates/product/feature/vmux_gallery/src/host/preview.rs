@@ -131,14 +131,13 @@ fn sync(mut previews: Query<(&PageMetadata, &mut Preview), Changed<PageMetadata>
     }
 }
 
-type ChangedViews<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Preview, Option<&'static PageMetadata>),
-    Or<(Changed<Preview>, Changed<PageMetadata>)>,
->;
-
-fn publish(previews: ChangedViews, mut commands: Commands) {
+fn publish(
+    previews: Query<
+        (Entity, &Preview, Option<&PageMetadata>),
+        Or<(Changed<Preview>, Changed<PageMetadata>)>,
+    >,
+    mut commands: Commands,
+) {
     for (entity, preview, metadata) in &previews {
         let url = metadata.map_or_else(|| preview.story.url(), |metadata| metadata.url.clone());
         let state = GalleryUiState::from((preview, url.as_str()));

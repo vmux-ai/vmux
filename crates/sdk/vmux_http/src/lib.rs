@@ -217,14 +217,13 @@ fn clear_server_state(mut world: DeferredWorld, context: HookContext) {
     )>();
 }
 
-type PendingServers<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static mut HttpServer),
-    (Without<ServerRuntime>, Without<HttpServerError>),
->;
-
-fn start_servers(mut pending: PendingServers, mut launcher: ServerLauncher) {
+fn start_servers(
+    mut pending: Query<
+        (Entity, &mut HttpServer),
+        (Without<ServerRuntime>, Without<HttpServerError>),
+    >,
+    mut launcher: ServerLauncher,
+) {
     if launcher.is_draining() {
         return;
     }

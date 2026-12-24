@@ -111,23 +111,22 @@ fn start_save(
     }
 }
 
-type SaveReadResults<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static SaveReadJob,
-        Option<&'static ReadFileOutcome>,
-        Option<&'static BlockingTaskFailed<ReadFileOutcome>>,
-    ),
-    Or<(
-        With<ReadFileOutcome>,
-        With<BlockingTaskFailed<ReadFileOutcome>>,
-    )>,
->;
-
-fn apply_save(jobs: SaveReadResults<'_, '_>, mut commands: Commands) {
+fn apply_save(
+    jobs: Query<
+        (
+            Entity,
+            &ChildOf,
+            &SaveReadJob,
+            Option<&ReadFileOutcome>,
+            Option<&BlockingTaskFailed<ReadFileOutcome>>,
+        ),
+        Or<(
+            With<ReadFileOutcome>,
+            With<BlockingTaskFailed<ReadFileOutcome>>,
+        )>,
+    >,
+    mut commands: Commands,
+) {
     for (job, parent, save, outcome, failed) in &jobs {
         commands.entity(job).despawn();
         let owner = parent.parent();
@@ -246,23 +245,22 @@ fn start_delete(
     }
 }
 
-type DeleteReadResults<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static DeleteReadJob,
-        Option<&'static ReadFileOutcome>,
-        Option<&'static BlockingTaskFailed<ReadFileOutcome>>,
-    ),
-    Or<(
-        With<ReadFileOutcome>,
-        With<BlockingTaskFailed<ReadFileOutcome>>,
-    )>,
->;
-
-fn apply_delete(jobs: DeleteReadResults<'_, '_>, mut commands: Commands) {
+fn apply_delete(
+    jobs: Query<
+        (
+            Entity,
+            &ChildOf,
+            &DeleteReadJob,
+            Option<&ReadFileOutcome>,
+            Option<&BlockingTaskFailed<ReadFileOutcome>>,
+        ),
+        Or<(
+            With<ReadFileOutcome>,
+            With<BlockingTaskFailed<ReadFileOutcome>>,
+        )>,
+    >,
+    mut commands: Commands,
+) {
     for (job, parent, delete, outcome, failed) in &jobs {
         commands.entity(job).despawn();
         let owner = parent.parent();
@@ -379,23 +377,22 @@ fn start_trust(
     }
 }
 
-type TrustReadResults<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static TrustReadJob,
-        Option<&'static ReadFileOutcome>,
-        Option<&'static BlockingTaskFailed<ReadFileOutcome>>,
-    ),
-    Or<(
-        With<ReadFileOutcome>,
-        With<BlockingTaskFailed<ReadFileOutcome>>,
-    )>,
->;
-
-fn apply_trust(jobs: TrustReadResults<'_, '_>, mut commands: Commands) {
+fn apply_trust(
+    jobs: Query<
+        (
+            Entity,
+            &ChildOf,
+            &TrustReadJob,
+            Option<&ReadFileOutcome>,
+            Option<&BlockingTaskFailed<ReadFileOutcome>>,
+        ),
+        Or<(
+            With<ReadFileOutcome>,
+            With<BlockingTaskFailed<ReadFileOutcome>>,
+        )>,
+    >,
+    mut commands: Commands,
+) {
     for (job, parent, trust, outcome, failed) in &jobs {
         commands.entity(job).despawn();
         let owner = parent.parent();
@@ -462,24 +459,20 @@ fn apply_trust(jobs: TrustReadResults<'_, '_>, mut commands: Commands) {
     }
 }
 
-type WriteResults<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static PendingWrite,
-        Option<&'static WriteFileOutcome>,
-        Option<&'static BlockingTaskFailed<WriteFileOutcome>>,
-    ),
-    Or<(
-        With<WriteFileOutcome>,
-        With<BlockingTaskFailed<WriteFileOutcome>>,
-    )>,
->;
-
 fn finish_write(
-    jobs: WriteResults<'_, '_>,
+    jobs: Query<
+        (
+            Entity,
+            &ChildOf,
+            &PendingWrite,
+            Option<&WriteFileOutcome>,
+            Option<&BlockingTaskFailed<WriteFileOutcome>>,
+        ),
+        Or<(
+            With<WriteFileOutcome>,
+            With<BlockingTaskFailed<WriteFileOutcome>>,
+        )>,
+    >,
     mut changed: MessageWriter<ToolInventoryChanged>,
     mut commands: Commands,
 ) {

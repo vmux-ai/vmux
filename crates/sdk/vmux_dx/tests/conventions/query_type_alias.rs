@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use syn::parse::Parser;
 use syn::punctuated::Punctuated;
@@ -16,33 +15,27 @@ use super::Workspace;
 const BASELINE_REL_PATH: &str = "crates/sdk/vmux_dx/tests/conventions/query_type_alias.baseline";
 
 #[test]
-fn production_sources_do_not_add_or_retain_stale_query_type_aliases() {
+fn production_sources_have_zero_query_type_aliases() {
     let root = Workspace::current().0;
-    let baseline = read_baseline(&root, BASELINE_REL_PATH);
+    let baseline_path = root.join(BASELINE_REL_PATH);
+    assert!(
+        !baseline_path.exists(),
+        "{} must remain deleted; production sources are permanently locked at 0 `type ... = Query<...>` aliases (VMX-1025)",
+        baseline_path.display()
+    );
     let current = collect_workspace_query_type_aliases(&root);
-    let violations = evaluate_source_ratchet(&current, &baseline, BASELINE_REL_PATH);
+    let violations: Vec<String> = current
+        .iter()
+        .map(|(rel, count)| {
+            format!("{rel}: found {count} production `type ... = Query<...>` alias(es)")
+        })
+        .collect();
 
     assert!(
-        violations.is_empty(),
-        "production sources in crates/**/src/ must not add new `type ... = Query<...>` aliases or retain stale entries in {BASELINE_REL_PATH} (VMX-1025); use inline `Query<...>` or `#[derive(QueryData)]` / `#[derive(QueryFilter)]` instead:\n{}",
+        current.is_empty(),
+        "production sources in crates/**/src/ are permanently locked at 0 `type ... = Query<...>` aliases (VMX-1025); use inline `Query<...>` or `#[derive(QueryData)]` / `#[derive(QueryFilter)]` instead:\n{}",
         violations.join("\n")
     );
-}
-
-#[test]
-fn query_type_alias_baseline_is_sorted_valid_and_does_not_grow() {
-    let root = Workspace::current().0;
-    let current = read_baseline(&root, BASELINE_REL_PATH);
-    if let Some(base_text) = load_base_file(&root, BASELINE_REL_PATH) {
-        let base = parse_baseline(&base_text)
-            .unwrap_or_else(|error| panic!("valid base {BASELINE_REL_PATH}: {error}"));
-        let added = evaluate_baseline_growth(&current, &base);
-        assert!(
-            added.is_empty(),
-            "do not add or increase entries in {BASELINE_REL_PATH}; this baseline is shrink-only:\n{}",
-            added.join("\n")
-        );
-    }
 }
 
 #[test]
@@ -87,92 +80,6 @@ fn query_type_alias_detector_catches_query_aliases_and_ignores_tests_and_other_a
         syn::parse_file("#![cfg(test)]\ntype TestFileQuery<'w, 's> = Query<'w, 's, &'static A>;\n")
             .expect("parse test-only file");
     assert_eq!(count_file_query_type_aliases(&test_only), 0);
-}
-
-#[test]
-fn query_type_alias_ratchet_rejects_new_stale_and_baseline_growth_and_allows_shrink() {
-    let baseline = parse_baseline(
-        "# header comment\n\
-         \n\
-         crates/product/vmux_a/src/f.rs|2\n\
-         crates/sdk/vmux_b/src/g.rs|1\n",
-    )
-    .expect("valid baseline");
-
-    assert!(evaluate_source_ratchet(&baseline, &baseline, "b").is_empty());
-
-    let grown = BTreeMap::from([
-        ("crates/product/vmux_a/src/f.rs".to_string(), 3),
-        ("crates/sdk/vmux_b/src/g.rs".to_string(), 1),
-        ("crates/sdk/vmux_c/src/h.rs".to_string(), 1),
-    ]);
-    let grown_violations = evaluate_source_ratchet(&grown, &baseline, "b");
-    assert_eq!(grown_violations.len(), 2);
-    assert!(
-        grown_violations
-            .iter()
-            .any(|v| v.contains("crates/product/vmux_a/src/f.rs") && v.contains("3"))
-    );
-    assert!(
-        grown_violations
-            .iter()
-            .any(|v| v.contains("crates/sdk/vmux_c/src/h.rs") && v.contains("baseline allows 0"))
-    );
-
-    let shrunk_source = BTreeMap::from([("crates/product/vmux_a/src/f.rs".to_string(), 1)]);
-    let stale_violations = evaluate_source_ratchet(&shrunk_source, &baseline, "b");
-    assert_eq!(stale_violations.len(), 2);
-    assert!(
-        stale_violations
-            .iter()
-            .any(|v| v.contains("crates/product/vmux_a/src/f.rs") && v.contains("stale"))
-    );
-    assert!(
-        stale_violations
-            .iter()
-            .any(|v| v.contains("crates/sdk/vmux_b/src/g.rs") && v.contains("stale"))
-    );
-
-    let shrunk_baseline =
-        parse_baseline("crates/product/vmux_a/src/f.rs|1\n").expect("valid shrunk baseline");
-    assert!(evaluate_source_ratchet(&shrunk_source, &shrunk_baseline, "b").is_empty());
-    assert!(evaluate_baseline_growth(&shrunk_baseline, &baseline).is_empty());
-
-    let promoted_baseline = parse_baseline(
-        "crates/sdk/vmux_a/src/f.rs|2\n\
-         crates/sdk/vmux_b/src/g.rs|1\n",
-    )
-    .expect("valid promoted baseline");
-    assert!(evaluate_baseline_growth(&promoted_baseline, &baseline).is_empty());
-
-    let grown_baseline = parse_baseline(
-        "crates/product/vmux_a/src/f.rs|3\n\
-         crates/sdk/vmux_b/src/g.rs|1\n\
-         crates/sdk/vmux_c/src/h.rs|1\n",
-    )
-    .expect("valid grown baseline");
-    assert_eq!(
-        evaluate_baseline_growth(&grown_baseline, &baseline).len(),
-        2
-    );
-
-    assert!(
-        parse_baseline("crates/sdk/vmux_b/src/a.rs|1\ncrates/sdk/vmux_a/src/a.rs|1\n").is_err()
-    );
-    assert!(
-        parse_baseline("crates/sdk/vmux_a/src/a.rs|1\ncrates/sdk/vmux_a/src/a.rs|1\n").is_err()
-    );
-    assert!(parse_baseline("crates/sdk/vmux_a/src/a.rs|0\n").is_err());
-    assert!(parse_baseline("patches/foo/src/a.rs|1\n").is_err());
-    assert!(parse_baseline("crates/sdk/vmux_a/tests/a.rs|1\n").is_err());
-    assert!(parse_baseline("crates/sdk/vmux_a/src/a.rs\n").is_err());
-}
-
-fn read_baseline(root: &Path, rel_path: &str) -> BTreeMap<String, usize> {
-    let path = root.join(rel_path);
-    let text = fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("failed to read {}: {error}", path.display()));
-    parse_baseline(&text).unwrap_or_else(|error| panic!("valid {rel_path}: {error}"))
 }
 
 fn collect_workspace_query_type_aliases(root: &Path) -> BTreeMap<String, usize> {
@@ -279,146 +186,6 @@ fn is_query_type(ty: &Type) -> bool {
         }
         _ => false,
     }
-}
-
-fn evaluate_source_ratchet(
-    current: &BTreeMap<String, usize>,
-    baseline: &BTreeMap<String, usize>,
-    baseline_rel_path: &str,
-) -> Vec<String> {
-    let mut violations = Vec::new();
-    for (rel, &count) in current {
-        let allowed = baseline.get(rel).copied().unwrap_or(0);
-        if count > allowed {
-            violations.push(format!(
-                "{rel}: found {count} production `type ... = Query<...>` alias(es), baseline allows {allowed}"
-            ));
-        }
-    }
-    for (rel, &allowed) in baseline {
-        let actual = current.get(rel).copied().unwrap_or(0);
-        if actual < allowed {
-            if actual == 0 {
-                violations.push(format!(
-                    "{rel}: stale baseline entry (baseline allows {allowed}, source has 0); remove from {baseline_rel_path}"
-                ));
-            } else {
-                violations.push(format!(
-                    "{rel}: stale baseline count (baseline allows {allowed}, source has {actual}); ratchet down to {actual} in {baseline_rel_path}"
-                ));
-            }
-        }
-    }
-    violations
-}
-
-fn evaluate_baseline_growth(
-    current: &BTreeMap<String, usize>,
-    base: &BTreeMap<String, usize>,
-) -> Vec<String> {
-    let mut violations = Vec::new();
-    for (rel, &count) in current {
-        match lookup_base_entry(rel, current, base) {
-            None => violations.push(format!("{rel}: new baseline entry (count {count})")),
-            Some(base_count) if count > base_count => violations.push(format!(
-                "{rel}: baseline count increased from {base_count} to {count}"
-            )),
-            Some(_) => {}
-        }
-    }
-    violations
-}
-
-fn lookup_base_entry(
-    rel: &str,
-    current: &BTreeMap<String, usize>,
-    base: &BTreeMap<String, usize>,
-) -> Option<usize> {
-    if let Some(&count) = base.get(rel) {
-        return Some(count);
-    }
-    let rest = rel.strip_prefix("crates/sdk/")?;
-    for old_prefix in ["crates/product/", "crates/product/feature/"] {
-        let old_key = format!("{old_prefix}{rest}");
-        if !current.contains_key(&old_key)
-            && let Some(&count) = base.get(&old_key)
-        {
-            return Some(count);
-        }
-    }
-    None
-}
-
-fn parse_baseline(content: &str) -> Result<BTreeMap<String, usize>, String> {
-    let mut entries = BTreeMap::new();
-    let mut previous: Option<&str> = None;
-    for (index, raw_line) in content.lines().enumerate() {
-        let line = raw_line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let line_no = index + 1;
-        let Some((path, count_str)) = line.split_once('|') else {
-            return Err(format!(
-                "line {line_no}: invalid baseline entry `{line}` (expected `<path>|<count>`)"
-            ));
-        };
-        if path.is_empty()
-            || !path.starts_with("crates/")
-            || !path.contains("/src/")
-            || !path.ends_with(".rs")
-            || count_str.contains('|')
-        {
-            return Err(format!(
-                "line {line_no}: invalid baseline entry `{line}` (expected `<crates/.../src/.../*.rs>|<count>`)"
-            ));
-        }
-        let count: usize = count_str
-            .parse()
-            .map_err(|_| format!("line {line_no}: invalid count `{count_str}` in `{line}`"))?;
-        if count == 0 {
-            return Err(format!(
-                "line {line_no}: baseline count must be > 0 for `{path}`"
-            ));
-        }
-        if let Some(prev) = previous
-            && path <= prev
-        {
-            return Err(format!(
-                "line {line_no}: baseline must be strictly sorted and deduplicated (`{path}` after `{prev}`)"
-            ));
-        }
-        previous = Some(path);
-        entries.insert(path.to_string(), count);
-    }
-    Ok(entries)
-}
-
-fn load_base_file(root: &Path, rel: &str) -> Option<String> {
-    let base_ref = resolve_base_ref(root);
-    let output = Command::new("git")
-        .args(["show", &format!("{base_ref}:{rel}")])
-        .current_dir(root)
-        .output()
-        .ok()?;
-    output
-        .status
-        .success()
-        .then(|| String::from_utf8(output.stdout).ok())
-        .flatten()
-}
-
-fn resolve_base_ref(root: &Path) -> String {
-    Command::new("git")
-        .args(["merge-base", "origin/main", "HEAD"])
-        .current_dir(root)
-        .output()
-        .ok()
-        .filter(|out| out.status.success())
-        .and_then(|out| String::from_utf8(out.stdout).ok())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| String::from("origin/main"))
 }
 
 fn item_attrs(item: &Item) -> &[Attribute] {

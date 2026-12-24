@@ -153,20 +153,6 @@ fn spawn(mut commands: Commands) {
     ));
 }
 
-type BusyVaultWork<'w, 's> = Query<
-    'w,
-    's,
-    (),
-    Or<(
-        With<VaultScanTask>,
-        With<VaultScanRequest>,
-        With<VaultOperationTask>,
-        With<ActiveVaultOperation>,
-        With<ReadyVaultOperation>,
-        With<PendingVaultOperation>,
-    )>,
->;
-
 fn start_scan(
     mut registries: Query<
         (
@@ -178,7 +164,17 @@ fn start_scan(
         With<super::key::KeyNamespace>,
     >,
     mut ports: super::key::KeyPortAllocator,
-    busy: BusyVaultWork,
+    busy: Query<
+        (),
+        Or<(
+            With<VaultScanTask>,
+            With<VaultScanRequest>,
+            With<VaultOperationTask>,
+            With<ActiveVaultOperation>,
+            With<ReadyVaultOperation>,
+            With<PendingVaultOperation>,
+        )>,
+    >,
     mut commands: Commands,
 ) {
     let Ok((namespace, mut state, namespace_generation, storage)) = registries.single_mut() else {

@@ -4,9 +4,9 @@ use bevy::prelude::*;
 use vmux_git::worktree::WorktreeCommand;
 
 use super::{
-    BaseAttempt, BaseRef, BaseRefSet, BlockingResult, ConfiguredBase, DefaultBase, Effects, Job,
-    Phase, Progress, RepositoryGuard, RepositoryIdentity, RunCommand, RunCommandOutcome,
-    SourceBranch,
+    BaseAttempt, BaseRef, BaseRefSet, BlockingResultData, BlockingResultFilter, ConfiguredBase,
+    DefaultBase, Effects, Job, Phase, Progress, RepositoryGuard, RepositoryIdentity, RunCommand,
+    RunCommandOutcome, SourceBranch,
 };
 
 pub(super) struct BaseRefPlugin;
@@ -35,7 +35,10 @@ fn base_remote(
         &Progress,
         Option<&Job>,
     )>,
-    completed: BlockingResult<RunCommandOutcome>,
+    completed: Query<
+        BlockingResultData<RunCommandOutcome>,
+        BlockingResultFilter<RunCommandOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, repository, guard, progress, job) in &operations {
@@ -85,7 +88,10 @@ fn base_candidates(
         &Progress,
         Option<&Job>,
     )>,
-    completed: BlockingResult<RunCommandOutcome>,
+    completed: Query<
+        BlockingResultData<RunCommandOutcome>,
+        BlockingResultFilter<RunCommandOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, repository, guard, attempt, progress, job) in &operations {
@@ -157,7 +163,10 @@ fn base_configuration(
         &Progress,
         Option<&Job>,
     )>,
-    completed: BlockingResult<RunCommandOutcome>,
+    completed: Query<
+        BlockingResultData<RunCommandOutcome>,
+        BlockingResultFilter<RunCommandOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, repository, guard, default, branch, progress, job) in &operations {
@@ -222,7 +231,10 @@ fn verify_base(
         &Progress,
         Option<&Job>,
     )>,
-    completed: BlockingResult<RunCommandOutcome>,
+    completed: Query<
+        BlockingResultData<RunCommandOutcome>,
+        BlockingResultFilter<RunCommandOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, repository, guard, default, configured, progress, job) in &operations {

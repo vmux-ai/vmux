@@ -230,23 +230,19 @@ fn on_logs_clear(
     }
 }
 
-type CompletedLogsUi<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PendingLogsUi,
-        Option<&'static BoundedCommandOutcome>,
-        Option<&'static BlockingTaskFailed<BoundedCommandOutcome>>,
-    ),
-    Or<(
-        With<BoundedCommandOutcome>,
-        With<BlockingTaskFailed<BoundedCommandOutcome>>,
-    )>,
->;
-
 fn apply_logs_ui_tasks(
-    tasks: CompletedLogsUi,
+    tasks: Query<
+        (
+            Entity,
+            &PendingLogsUi,
+            Option<&BoundedCommandOutcome>,
+            Option<&BlockingTaskFailed<BoundedCommandOutcome>>,
+        ),
+        Or<(
+            With<BoundedCommandOutcome>,
+            With<BlockingTaskFailed<BoundedCommandOutcome>>,
+        )>,
+    >,
     devices: Query<&SimulatorDevice>,
     mut logs: Query<&mut SimulatorConsoleLogsState>,
     mut commands: Commands,

@@ -30,21 +30,17 @@ impl Plugin for AttachmentProvisionPlugin {
     }
 }
 
-type LocateRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Phase,
-        &'static OperationState,
-        &'static mut Candidates,
-        Option<&'static Probe>,
-    ),
-    Attaching,
->;
-
 fn probe(
-    mut requests: LocateRequests,
+    mut requests: Query<
+        (
+            Entity,
+            &Phase,
+            &OperationState,
+            &mut Candidates,
+            Option<&Probe>,
+        ),
+        Attaching,
+    >,
     wake: Option<Res<JobWake>>,
     paths: Res<NativePaths>,
     mut commands: Commands,
@@ -106,21 +102,20 @@ fn probe(
     }
 }
 
-type SelectionRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Phase,
-        &'static OperationState,
-        &'static AttachedRoute,
-        Option<&'static Booted>,
-        Option<&'static Available>,
-    ),
-    Attaching,
->;
-
-fn materialize(requests: SelectionRequests, mut commands: Commands) {
+fn materialize(
+    requests: Query<
+        (
+            Entity,
+            &Phase,
+            &OperationState,
+            &AttachedRoute,
+            Option<&Booted>,
+            Option<&Available>,
+        ),
+        Attaching,
+    >,
+    mut commands: Commands,
+) {
     for (entity, phase, state, _, booted, available) in &requests {
         if !matches!(phase, Phase::Booted | Phase::Available)
             || !matches!(state, OperationState::Pending | OperationState::Running)
@@ -201,25 +196,16 @@ fn materialize(requests: SelectionRequests, mut commands: Commands) {
     }
 }
 
-type SelectingRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Phase,
-        &'static OperationState,
-        &'static AttachedRoute,
-    ),
-    (
-        With<Attempt>,
-        With<Selecting>,
-        Without<Busy>,
-        Without<Failure>,
-    ),
->;
-
 fn select(
-    requests: SelectingRequests,
+    requests: Query<
+        (Entity, &Phase, &OperationState, &AttachedRoute),
+        (
+            With<Attempt>,
+            With<Selecting>,
+            Without<Busy>,
+            Without<Failure>,
+        ),
+    >,
     candidates: Query<(Entity, &AttemptDevice, &Reported, &Order, &ChildOf)>,
     paths: Res<NativePaths>,
     wake: Option<Res<JobWake>>,

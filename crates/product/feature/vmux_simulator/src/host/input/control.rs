@@ -46,20 +46,15 @@ pub struct DeviceCoordinates {
     pixels: (u32, u32),
 }
 
-type ControlAttachments<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static SimulatorDevice,
-        &'static Axe,
-        Option<&'static DevicePoints>,
-        Option<&'static DevicePixels>,
-        Option<&'static HidBroker>,
-        Option<&'static SimulatorKeyboard>,
-    ),
-    Without<Attempt>,
->;
+type ControlAttachmentData = (
+    Entity,
+    &'static SimulatorDevice,
+    &'static Axe,
+    Option<&'static DevicePoints>,
+    Option<&'static DevicePixels>,
+    Option<&'static HidBroker>,
+    Option<&'static SimulatorKeyboard>,
+);
 
 impl DeviceCoordinates {
     pub fn new(points: (f32, f32), pixels: (u32, u32)) -> Option<Self> {
@@ -94,7 +89,7 @@ impl DeviceCoordinates {
 fn handle_tap_requests(
     mut requests: MessageReader<SimulatorTapRequest>,
     active: Query<Entity, With<ActiveSimulatorView>>,
-    attachments: ControlAttachments,
+    attachments: Query<ControlAttachmentData, Without<Attempt>>,
 ) -> Vec<SimulatorControlResponse> {
     let active = active.iter().next();
     let mut responses = Vec::new();
@@ -138,7 +133,7 @@ fn handle_tap_requests(
 fn handle_swipe_requests(
     mut requests: MessageReader<SimulatorSwipeRequest>,
     active: Query<Entity, With<ActiveSimulatorView>>,
-    attachments: ControlAttachments,
+    attachments: Query<ControlAttachmentData, Without<Attempt>>,
 ) -> Vec<SimulatorControlResponse> {
     let active = active.iter().next();
     let mut responses = Vec::new();
@@ -185,7 +180,7 @@ fn handle_type_text_requests(
     mut requests: MessageReader<SimulatorTypeTextRequest>,
     mut inputs: MessageWriter<SimulatorInputRequest>,
     active: Query<Entity, With<ActiveSimulatorView>>,
-    attachments: ControlAttachments,
+    attachments: Query<ControlAttachmentData, Without<Attempt>>,
 ) -> Vec<SimulatorControlResponse> {
     let active = active.iter().next();
     let mut responses = Vec::new();
@@ -224,7 +219,7 @@ fn handle_key_press_requests(
     mut requests: MessageReader<SimulatorKeyPressRequest>,
     mut inputs: MessageWriter<SimulatorInputRequest>,
     active: Query<Entity, With<ActiveSimulatorView>>,
-    attachments: ControlAttachments,
+    attachments: Query<ControlAttachmentData, Without<Attempt>>,
 ) -> Vec<SimulatorControlResponse> {
     let active = active.iter().next();
     let mut responses = Vec::new();
@@ -263,7 +258,7 @@ fn handle_button_press_requests(
     mut requests: MessageReader<SimulatorButtonPressRequest>,
     mut inputs: MessageWriter<SimulatorInputRequest>,
     active: Query<Entity, With<ActiveSimulatorView>>,
-    attachments: ControlAttachments,
+    attachments: Query<ControlAttachmentData, Without<Attempt>>,
 ) -> Vec<SimulatorControlResponse> {
     let active = active.iter().next();
     let mut responses = Vec::new();

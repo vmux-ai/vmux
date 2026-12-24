@@ -44,17 +44,6 @@ struct SimulatorClipboardKey(SimulatorClipboardOperation);
 #[derive(Component)]
 struct SimulatorSoftwareKeyboardKey;
 
-type SimulatorNativeKeyBindings<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Option<&'static SimulatorHardwareKey>,
-        Option<&'static SimulatorClipboardKey>,
-        Has<SimulatorSoftwareKeyboardKey>,
-    ),
-    With<Active>,
->;
-
 fn spawn_native_key_bindings(mut commands: Commands) {
     let command = KeyModifiers {
         super_key: true,
@@ -170,7 +159,14 @@ fn sync_native_key_bindings(
 
 fn handle_native_key(
     mut inputs: MessageReader<NativeKeyInput>,
-    bindings: SimulatorNativeKeyBindings,
+    bindings: Query<
+        (
+            Option<&SimulatorHardwareKey>,
+            Option<&SimulatorClipboardKey>,
+            Has<SimulatorSoftwareKeyboardKey>,
+        ),
+        With<Active>,
+    >,
     mut buttons: MessageWriter<HardwareButtonRequest>,
     mut clipboard: MessageWriter<SimulatorClipboardRequest>,
     mut keyboard: MessageWriter<SimulatorSoftwareKeyboardRequest>,

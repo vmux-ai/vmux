@@ -10,7 +10,7 @@ use vmux_job::{BlockingSubmit, BlockingTaskPlugin, JobSet, Lane};
 
 use crate::platform::{Host, LayoutPlatform};
 
-use super::PendingIo;
+use super::{PendingIoData, PendingIoFilter};
 
 fn wake_request(world: DeferredWorld, _context: HookContext) {
     if let Some(wake) = world.get_resource::<JobWake>() {
@@ -93,7 +93,7 @@ pub(in crate::host::checkout) struct ReadFile {
 pub(in crate::host::checkout) struct ReadFileOutcome(pub Result<Vec<u8>, String>);
 
 fn submit_canonicalize(
-    pending: PendingIo<Canonicalize, CanonicalizeOutcome>,
+    pending: Query<PendingIoData<Canonicalize>, PendingIoFilter<CanonicalizeOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -114,7 +114,7 @@ fn submit_canonicalize(
 }
 
 fn submit_inspect(
-    pending: PendingIo<Inspect, InspectOutcome>,
+    pending: Query<PendingIoData<Inspect>, PendingIoFilter<InspectOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -144,7 +144,7 @@ fn submit_inspect(
 }
 
 fn submit_canonical_parent(
-    pending: PendingIo<CanonicalParent, CanonicalParentOutcome>,
+    pending: Query<PendingIoData<CanonicalParent>, PendingIoFilter<CanonicalParentOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -175,7 +175,7 @@ fn submit_canonical_parent(
 }
 
 fn submit_create_directory(
-    pending: PendingIo<CreateDirectory, CreateDirectoryOutcome>,
+    pending: Query<PendingIoData<CreateDirectory>, PendingIoFilter<CreateDirectoryOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -196,7 +196,7 @@ fn submit_create_directory(
 }
 
 fn submit_directory_paths(
-    pending: PendingIo<DirectoryPaths, DirectoryPathsOutcome>,
+    pending: Query<PendingIoData<DirectoryPaths>, PendingIoFilter<DirectoryPathsOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -236,7 +236,7 @@ fn submit_directory_paths(
 }
 
 fn submit_read_file(
-    pending: PendingIo<ReadFile, ReadFileOutcome>,
+    pending: Query<PendingIoData<ReadFile>, PendingIoFilter<ReadFileOutcome>>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

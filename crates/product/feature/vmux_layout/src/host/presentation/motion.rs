@@ -133,23 +133,19 @@ impl MotionContext<'_, '_> {
     }
 }
 
-type AnimatedStacks<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ComputedNode,
-        &'static ChildOf,
-        Option<&'static StackRect>,
-        Option<&'static RectMotion>,
-    ),
-    With<Stack>,
->;
-
 fn animate_frames(
     time: Res<Time>,
     clock: Res<Clock>,
-    stacks: AnimatedStacks,
+    stacks: Query<
+        (
+            Entity,
+            &ComputedNode,
+            &ChildOf,
+            Option<&StackRect>,
+            Option<&RectMotion>,
+        ),
+        With<Stack>,
+    >,
     panes: Query<(&ComputedNode, Option<&SplitEntrance>), With<Pane>>,
     mut context: MotionContext,
     mut commands: Commands,

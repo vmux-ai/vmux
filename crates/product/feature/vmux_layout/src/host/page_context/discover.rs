@@ -4,8 +4,8 @@ use bevy::prelude::*;
 use vmux_ecs::{Cwd, Operation, OperationTarget, OperationTargetRevision};
 
 use crate::host::checkout::{
-    BlockingResult, Canonicalize, CanonicalizeOutcome, Identify, IdentifyOutcome, Inspect,
-    InspectOutcome,
+    BlockingResultData, BlockingResultFilter, Canonicalize, CanonicalizeOutcome, Identify,
+    IdentifyOutcome, Inspect, InspectOutcome,
 };
 use crate::presentation::Retiring;
 use crate::tab::Tab;
@@ -78,7 +78,10 @@ fn retire(
 
 fn canonical_project(
     operations: Query<(Entity, &Cwd, Option<&ResolutionWork>)>,
-    completed: BlockingResult<CanonicalizeOutcome>,
+    completed: Query<
+        BlockingResultData<CanonicalizeOutcome>,
+        BlockingResultFilter<CanonicalizeOutcome>,
+    >,
     mut effects: ResolutionEffects,
 ) {
     for (operation, cwd, job) in &operations {
@@ -112,7 +115,7 @@ fn canonical_project(
 
 fn validate_project(
     operations: Query<(Entity, &Cwd, &ResolutionProgress, Option<&ResolutionWork>)>,
-    completed: BlockingResult<InspectOutcome>,
+    completed: Query<BlockingResultData<InspectOutcome>, BlockingResultFilter<InspectOutcome>>,
     mut effects: ResolutionEffects,
 ) {
     for (operation, cwd, progress, job) in &operations {
@@ -158,7 +161,7 @@ fn choose_checkout(
         &ResolutionProgress,
         Option<&ResolutionWork>,
     )>,
-    completed: BlockingResult<InspectOutcome>,
+    completed: Query<BlockingResultData<InspectOutcome>, BlockingResultFilter<InspectOutcome>>,
     root: Res<ManagedWorktreeRoot>,
     mut requests: MessageWriter<SelectBranchCheckout>,
     mut effects: ResolutionEffects,
@@ -231,7 +234,10 @@ fn canonical_checkout(
         &ResolutionProgress,
         Option<&ResolutionWork>,
     )>,
-    completed: BlockingResult<CanonicalizeOutcome>,
+    completed: Query<
+        BlockingResultData<CanonicalizeOutcome>,
+        BlockingResultFilter<CanonicalizeOutcome>,
+    >,
     mut effects: ResolutionEffects,
 ) {
     for (operation, directory, progress, job) in &operations {
@@ -274,7 +280,7 @@ fn checkout_info(
         &ResolutionProgress,
         Option<&ResolutionWork>,
     )>,
-    completed: BlockingResult<IdentifyOutcome>,
+    completed: Query<BlockingResultData<IdentifyOutcome>, BlockingResultFilter<IdentifyOutcome>>,
     mut effects: ResolutionEffects,
 ) {
     for (operation, directory, request, progress, job) in &operations {

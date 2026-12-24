@@ -134,7 +134,10 @@ fn abort(
 
 fn cleanup_journal(
     operations: Query<(Entity, &JournalPath, &Progress, Option<&Job>)>,
-    completed: io::BlockingResult<io::RemoveJournalOutcome>,
+    completed: Query<
+        io::BlockingResultData<io::RemoveJournalOutcome>,
+        io::BlockingResultFilter<io::RemoveJournalOutcome>,
+    >,
     mut effects: Effects,
 ) {
     for (operation, path, progress, job) in &operations {

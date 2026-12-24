@@ -223,23 +223,18 @@ pub struct ToolDefinition {
     pub group: String,
 }
 
-type RegisteredTools<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Name,
-        &'static ToolAliases,
-        &'static ToolDescription,
-        &'static ToolInputSchema,
-        &'static ToolAccess,
-        &'static ToolDisclosurePolicy,
-        &'static ToolGroup,
-        &'static RegistrationOrder,
-        Option<&'static ShellAware>,
-    ),
-    With<RegisteredTool>,
->;
+type RegisteredToolData = (
+    Entity,
+    &'static Name,
+    &'static ToolAliases,
+    &'static ToolDescription,
+    &'static ToolInputSchema,
+    &'static ToolAccess,
+    &'static ToolDisclosurePolicy,
+    &'static ToolGroup,
+    &'static RegistrationOrder,
+    Option<&'static ShellAware>,
+);
 
 #[derive(Component, Clone, Copy)]
 pub struct ToolCatalogRequest;
@@ -272,7 +267,7 @@ fn catalogs(
         ),
         Added<ToolCatalogRequest>,
     >,
-    tools: RegisteredTools,
+    tools: Query<RegisteredToolData, With<RegisteredTool>>,
     mut commands: Commands,
 ) {
     for (request_entity, shell, acp_session, acp_terminals) in &requests {
@@ -349,7 +344,7 @@ fn invocations(
         ),
         Added<ToolInvocation>,
     >,
-    tools: RegisteredTools,
+    tools: Query<RegisteredToolData, With<RegisteredTool>>,
     mut commands: Commands,
 ) {
     for (request_entity, requested_name, _, acp_session, acp_terminals, command_fallback) in

@@ -74,22 +74,18 @@ pub struct RecordedEmit {
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TestPageReject;
 
-type TestPageTargets<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static UiIpcGeneration,
-        &'static UiIpcNavigationRevision,
-        &'static UiIpcEpoch,
-        &'static PageMetadata,
-        &'static mut TestPageSequence,
-    ),
-    (With<TestPage>, With<UiIpcReady>),
->;
-
 fn capture_emit(
     trigger: On<UiEmitEvent>,
-    mut pages: TestPageTargets,
+    mut pages: Query<
+        (
+            &UiIpcGeneration,
+            &UiIpcNavigationRevision,
+            &UiIpcEpoch,
+            &PageMetadata,
+            &mut TestPageSequence,
+        ),
+        (With<TestPage>, With<UiIpcReady>),
+    >,
     blocked: Query<(), With<UiIpcBlocked>>,
     rejected: Query<(), With<TestPageReject>>,
     permissions: Query<&UiEventPermissions>,
