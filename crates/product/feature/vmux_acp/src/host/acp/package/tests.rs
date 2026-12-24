@@ -2,14 +2,16 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 
 use bevy_app::prelude::{App, Plugin};
-use bevy_ecs::prelude::{Add, Commands, Entity, Name, On, Query, Res, ResMut, Resource, With};
+use bevy_ecs::prelude::{
+    Add, Commands, Component, Entity, Name, On, Query, Res, ResMut, Resource, With,
+};
 use vmux_artifact::activation::{Request as Activation, RestoreFailed};
 use vmux_artifact::activation_io::{
     Activate, ActivateOutcome, ActivationIoPlugin, BackupOutcome, Restore,
 };
 use vmux_artifact::http::{ArtifactHttpPlugin, Get, GetOutcome};
 use vmux_ecs::{Operation, OperationRetained};
-use vmux_job::JobRequest;
+use vmux_job::{BlockingSubmit, BlockingTaskPlugin, Lane};
 
 use super::super::registry::{BinaryTarget, Distribution, PackageDist};
 use super::jobs::{Staging, StagingTransfer};
@@ -18,26 +20,8 @@ use super::*;
 mod activation;
 mod preparation;
 
-#[derive(Clone)]
-struct Held {
-    started: std::sync::mpsc::Sender<()>,
-    release: std::sync::Arc<std::sync::Mutex<std::sync::mpsc::Receiver<()>>>,
-    staging: Staging,
-}
-
-impl vmux_job::Job for Held {
-    type Output = ();
-
-    fn run(self) -> Self::Output {
-        let _staging = self.staging;
-        self.started.send(()).unwrap();
-        self.release
-            .lock()
-            .unwrap()
-            .recv_timeout(std::time::Duration::from_secs(10))
-            .unwrap();
-    }
-}
+#[derive(Component)]
+struct HeldOutcome;
 
 struct Fixture {
     app: App,

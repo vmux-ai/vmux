@@ -7,7 +7,6 @@ use vmux_app::git::worktree::{CheckoutInfo, RepoInfo};
 use vmux_app::prelude::*;
 
 fn main() {
-    // Initialize a temporary git repo with one dirty file and inspect it via background jobs.
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("demo-git");
     std::fs::create_dir_all(&root).unwrap();
@@ -46,14 +45,13 @@ static GIT_PAGE: Page = Page::pane("app://feature-git/", GitInspectorPageView)
     .titled("Git")
     .with_permissions(&[GitInspectorUiState::PERMISSION, RefreshGitEvent::PERMISSION]);
 
-// Runs blocking git inspection on JobPlugin and projects snapshots to the UI.
 struct GitDemoPlugin;
 
 impl Plugin for GitDemoPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             JobsPlugin,
-            JobPlugin::<InspectGitJob>::default(),
+            BlockingTaskPlugin::<InspectGitOutcome>::default(),
             UiPlugin::<GitInspectorUiState, RefreshGitEvent>::default(),
         ))
         .add_systems(Startup, request_initial_refresh)
@@ -102,42 +100,54 @@ fn GitInspectorPageView() -> Element {
     }
 }
 
-fn request_initial_refresh(mut repo: ResMut<GitDemoRepo>, mut commands: Commands) {
+fn spawn_inspect(repo: &mut GitDemoRepo, submit: &mut BlockingSubmit, commands: &mut Commands) {
     repo.next_sequence += 1;
     let sequence = repo.next_sequence;
-    commands.spawn((
-        Operation::bundle("git.inspect").expect("valid operation kind"),
-        JobRequest(InspectGitJob {
-            root: repo.root.clone(),
-            sequence,
-        }),
-    ));
+    let root = repo.root.clone();
+    let entity = commands
+        .spawn(
+            Operation::bundle("git.inspect")
+                .expect("valid operation kind")
+                .running(),
+        )
+        .id();
+    let _ = submit.spawn(entity, Lane::Short, move || inspect_git(root, sequence));
+}
+
+fn request_initial_refresh(
+    mut repo: ResMut<GitDemoRepo>,
+    mut commands: Commands,
+    mut submit: BlockingSubmit,
+) {
+    spawn_inspect(&mut repo, &mut submit, &mut commands);
 }
 
 fn handle_refresh(
     _trigger: On<UiEvent<RefreshGitEvent>>,
     mut repo: ResMut<GitDemoRepo>,
     mut commands: Commands,
+    mut submit: BlockingSubmit,
 ) {
-    repo.next_sequence += 1;
-    let sequence = repo.next_sequence;
-    commands.spawn((
-        Operation::bundle("git.inspect").expect("valid operation kind"),
-        JobRequest(InspectGitJob {
-            root: repo.root.clone(),
-            sequence,
-        }),
-    ));
+    spawn_inspect(&mut repo, &mut submit, &mut commands);
 }
 
-// Applies only newer snapshots so stale background completions cannot regress UI state.
 fn apply_snapshot(
-    finished: Query<(Entity, &JobResult<InspectGitJob>)>,
+    finished: Query<
+        (
+            Entity,
+            Option<&InspectGitOutcome>,
+            Option<&BlockingTaskFailed<InspectGitOutcome>>,
+        ),
+        Or<(
+            With<InspectGitOutcome>,
+            With<BlockingTaskFailed<InspectGitOutcome>>,
+        )>,
+    >,
     mut repo: ResMut<GitDemoRepo>,
     mut commands: Commands,
 ) {
-    for (entity, result) in &finished {
-        if let Ok(outcome) = &result.0
+    for (entity, outcome, _failed) in &finished {
+        if let Some(outcome) = outcome
             && outcome.sequence > repo.applied_sequence
         {
             repo.applied_sequence = outcome.sequence;
@@ -184,12 +194,6 @@ struct GitInspectorUiState {
 #[ui_event(Eq)]
 struct RefreshGitEvent;
 
-#[derive(Clone)]
-struct InspectGitJob {
-    root: PathBuf,
-    sequence: u64,
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct GitSnapshot {
     repo_name: String,
@@ -200,49 +204,43 @@ struct GitSnapshot {
     status: String,
 }
 
+#[derive(Component)]
 struct InspectGitOutcome {
     sequence: u64,
     snapshot: std::result::Result<GitSnapshot, String>,
 }
 
-impl Job for InspectGitJob {
-    type Output = InspectGitOutcome;
-
-    fn run(self) -> Self::Output {
-        let snapshot = (|| -> std::result::Result<GitSnapshot, String> {
-            let checkout = CheckoutInfo::try_from(self.root.as_path())
-                .map_err(|error| format!("Not a git repository: {}", error.0))?;
-            let repo = GitRepository::at(self.root.clone());
-            let repo_name = RepoInfo::name_at(&self.root);
-            let head_ref = checkout.head_ref().map_err(|error| error.0)?;
-            let mut branches = checkout.local_branches().map_err(|error| error.0)?;
-            branches.sort();
-            let mut dirty_paths: Vec<String> = repo
-                .dirty_paths()
-                .map_err(|error| error.0)?
-                .into_iter()
-                .collect();
-            dirty_paths.sort();
-            let worktrees: Vec<String> = checkout
-                .worktrees()
-                .map_err(|error| error.0)?
-                .into_iter()
-                .map(|path| path.display().to_string())
-                .collect();
-            Ok(GitSnapshot {
-                repo_name,
-                head_ref,
-                branches,
-                dirty_paths,
-                worktrees,
-                status: String::from("Snapshot refreshed via JobPlugin"),
-            })
-        })();
-        InspectGitOutcome {
-            sequence: self.sequence,
-            snapshot,
-        }
-    }
+fn inspect_git(root: PathBuf, sequence: u64) -> InspectGitOutcome {
+    let snapshot = (|| -> std::result::Result<GitSnapshot, String> {
+        let checkout = CheckoutInfo::try_from(root.as_path())
+            .map_err(|error| format!("Not a git repository: {}", error.0))?;
+        let repo = GitRepository::at(root.clone());
+        let repo_name = RepoInfo::name_at(&root);
+        let head_ref = checkout.head_ref().map_err(|error| error.0)?;
+        let mut branches = checkout.local_branches().map_err(|error| error.0)?;
+        branches.sort();
+        let mut dirty_paths: Vec<String> = repo
+            .dirty_paths()
+            .map_err(|error| error.0)?
+            .into_iter()
+            .collect();
+        dirty_paths.sort();
+        let worktrees: Vec<String> = checkout
+            .worktrees()
+            .map_err(|error| error.0)?
+            .into_iter()
+            .map(|path| path.display().to_string())
+            .collect();
+        Ok(GitSnapshot {
+            repo_name,
+            head_ref,
+            branches,
+            dirty_paths,
+            worktrees,
+            status: String::from("Snapshot refreshed via BlockingTaskPlugin"),
+        })
+    })();
+    InspectGitOutcome { sequence, snapshot }
 }
 
 #[derive(Resource)]

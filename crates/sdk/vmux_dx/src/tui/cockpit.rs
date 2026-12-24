@@ -49,8 +49,8 @@ fn start(
     mut hud: ResMut<Hud>,
     mut output: LiveOutput,
     wake: Res<JobWake>,
-    mut submit: BlockingSubmit,
     mut commands: Commands,
+    mut submit: BlockingSubmit,
 ) {
     if cfg!(feature = "runtime-cli") {
         return;

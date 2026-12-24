@@ -438,22 +438,34 @@ fn canceled_download_keeps_its_staging_and_lease_until_native_io_drains() {
         let (native_started, native_entered) = std::sync::mpsc::channel();
         fixture
             .app
-            .add_plugins(vmux_job::JobPlugin::<Held>::default());
+            .add_plugins(BlockingTaskPlugin::<HeldOutcome>::default());
         let lease = fixture
             .app
             .world()
             .get::<Staging>(fixture.operation)
             .unwrap()
             .clone();
-        fixture
-            .app
-            .world_mut()
-            .entity_mut(fixture.operation)
-            .insert(JobRequest(Held {
-                started: native_started,
-                release: std::sync::Arc::new(std::sync::Mutex::new(native_wait)),
-                staging: lease,
-            }));
+        let op = fixture.operation;
+        let hold_rx = std::sync::Arc::new(std::sync::Mutex::new(native_wait));
+        bevy_ecs::system::RunSystemOnce::run_system_once(
+            fixture.app.world_mut(),
+            move |mut submit: BlockingSubmit| {
+                let lease = lease.clone();
+                let started = native_started.clone();
+                let hold_rx = std::sync::Arc::clone(&hold_rx);
+                assert!(submit.spawn(op, Lane::Short, move || {
+                    let _staging = lease;
+                    started.send(()).unwrap();
+                    hold_rx
+                        .lock()
+                        .unwrap()
+                        .recv_timeout(std::time::Duration::from_secs(10))
+                        .unwrap();
+                    HeldOutcome
+                }));
+            },
+        )
+        .unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
             fixture.app.update();

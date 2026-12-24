@@ -36,6 +36,10 @@ fn job_trait_baseline_is_sorted_valid_and_does_not_grow() {
     let current_text = fs::read_to_string(&baseline_path)
         .unwrap_or_else(|error| panic!("failed to read {}: {error}", baseline_path.display()));
     let current = parse_baseline(&current_text).expect("valid job_trait.baseline");
+    assert!(
+        current.is_empty(),
+        "{BASELINE_REL_PATH} is permanently locked at 0 entries (VMX-997)"
+    );
 
     if let Some(base_text) = load_base_file(&root, BASELINE_REL_PATH) {
         let base = parse_baseline(&base_text).expect("valid base job_trait.baseline");
