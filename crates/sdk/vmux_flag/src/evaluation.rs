@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use crate::FlagSet;
 use crate::model::{
     CONTEXT_ACCOUNT_ID, CONTEXT_INSTALLATION_ID, FlagContext, FlagDefinition, FlagEnvOverrides,
-    FlagEvaluated, FlagLocalOverrides, FlagSource, FlagState, FlagValue,
+    FlagEvaluated, FlagLocalOverrides, FlagSource, FlagState, FlagType, FlagValue,
 };
 use crate::query::Flags;
 use crate::requests::{FlagChanged, FlagExposure, RecordFlagExposureRequest};
@@ -45,7 +45,9 @@ impl FlagEvaluator<'_> {
         let key = definition.key.0.as_str();
         let (value, source, variant) = if let Some(value) = self.env.0.get(key) {
             (value.clone(), FlagSource::Env, None)
-        } else if let Some(value) = self.local.0.get(key) {
+        } else if let Some(value) = self.local.0.get(key)
+            && FlagType::from(value) == FlagType::from(&definition.default)
+        {
             (value.clone(), FlagSource::Local, None)
         } else if let Some(rule) = self.cloud.rules.get(key)
             && let Some((value, variant)) = self.evaluate_cloud(key, rule)
@@ -71,7 +73,7 @@ impl FlagEvaluator<'_> {
             if !targeting
                 .conditions
                 .iter()
-                .all(|condition| self.condition_matches(condition))
+                .all(|c| self.condition_matches(c))
             {
                 continue;
             }
@@ -98,40 +100,36 @@ impl FlagEvaluator<'_> {
     }
 
     fn condition_matches(&self, condition: &AttributeCondition) -> bool {
-        let actual = self.context.attributes.get(&condition.attribute);
+        let a = self.context.attributes.get(&condition.attribute);
+        let vs = &condition.values;
         match condition.operator {
-            MatchOperator::Equals => actual.is_some_and(|v| condition.values.first() == Some(v)),
-            MatchOperator::NotEquals => actual.is_none_or(|v| condition.values.first() != Some(v)),
-            MatchOperator::In => actual.is_some_and(|v| condition.values.iter().any(|x| x == v)),
-            MatchOperator::NotIn => actual.is_none_or(|v| condition.values.iter().all(|x| x != v)),
-            MatchOperator::Contains => {
-                actual.is_some_and(|v| condition.values.iter().any(|x| v.contains(x.as_str())))
-            }
+            MatchOperator::Equals => a.is_some_and(|v| vs.first() == Some(v)),
+            MatchOperator::NotEquals => a.is_none_or(|v| vs.first() != Some(v)),
+            MatchOperator::In => a.is_some_and(|v| vs.iter().any(|x| x == v)),
+            MatchOperator::NotIn => a.is_none_or(|v| vs.iter().all(|x| x != v)),
+            MatchOperator::Contains => a.is_some_and(|v| vs.iter().any(|x| v.contains(x.as_str()))),
             MatchOperator::StartsWith => {
-                actual.is_some_and(|v| condition.values.iter().any(|x| v.starts_with(x.as_str())))
+                a.is_some_and(|v| vs.iter().any(|x| v.starts_with(x.as_str())))
             }
             MatchOperator::EndsWith => {
-                actual.is_some_and(|v| condition.values.iter().any(|x| v.ends_with(x.as_str())))
+                a.is_some_and(|v| vs.iter().any(|x| v.ends_with(x.as_str())))
             }
         }
     }
 
     fn rollout_matches(&self, key: &str, rollout: &RolloutRule) -> bool {
-        if rollout.percentage == 0 {
-            return false;
+        if rollout.percentage == 0 || rollout.percentage >= 100 {
+            return rollout.percentage >= 100;
         }
-        if rollout.percentage >= 100 {
-            return true;
-        }
+        let attrs = &self.context.attributes;
         let subject = if !rollout.bucket_by.is_empty() {
-            self.context.attributes.get(&rollout.bucket_by)
+            attrs.get(&rollout.bucket_by)
         } else {
-            self.context
-                .attributes
+            attrs
                 .get(CONTEXT_ACCOUNT_ID)
-                .or_else(|| self.context.attributes.get(CONTEXT_INSTALLATION_ID))
+                .or_else(|| attrs.get(CONTEXT_INSTALLATION_ID))
         };
-        let Some(subject) = subject.filter(|value| !value.is_empty()) else {
+        let Some(subject) = subject.filter(|v| !v.is_empty()) else {
             return false;
         };
         let digest = Sha256::digest(format!("{}:{key}:{subject}", rollout.salt));

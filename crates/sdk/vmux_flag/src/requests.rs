@@ -1,6 +1,6 @@
 use bevy_ecs::prelude::*;
 
-use crate::model::{FlagDefinition, FlagKey, FlagSource, FlagValue};
+use crate::model::{FlagDefinition, FlagError, FlagKey, FlagSource, FlagValue};
 use crate::rules::FlagCloudSnapshot;
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
@@ -54,4 +54,9 @@ pub struct FlagExposure {
     pub key: FlagKey,
     pub variant: Option<String>,
     pub source: FlagSource,
+}
+
+#[derive(Message, Event, Clone, Debug, PartialEq, Eq)]
+pub struct FlagOverrideFailed {
+    pub error: FlagError,
 }

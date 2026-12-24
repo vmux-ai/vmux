@@ -14,5 +14,7 @@ impl Plugin for VmuxRuntimePlugin {
         ));
         #[cfg(feature = "menu")]
         app.add_plugins(vmux_runner::MenuWakePlugin);
+        #[cfg(feature = "feature-flags")]
+        app.add_plugins(vmux_flag::FlagOverrideSyncPlugin);
     }
 }

@@ -11,15 +11,23 @@ keywords = ["bevy", "ecs", "feature-flags", "rollout", "vmux"]
 categories = ["config", "data-structures"]
 
 [features]
-default = ["ecs"]
+default = ["ecs", "sync"]
 ecs = ["dep:bevy_app", "dep:bevy_ecs", "dep:vmux_ecs"]
+sync = ["ecs", "dep:serde_json", "dep:tracing", "dep:vmux_path", "vmux_ecs/watch"]
+profile = ["sync", "vmux_ecs/headless-host"]
 
 [dependencies]
 bevy_app = { workspace = true, optional = true }
 bevy_ecs = { workspace = true, optional = true }
 serde = { workspace = true }
+serde_json = { workspace = true, optional = true }
 sha2 = "0.10"
+tracing = { version = "0.1", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", optional = true }
+vmux_path = { version = "=0.0.35", path = "../vmux_path", optional = true }
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints]
 workspace = true

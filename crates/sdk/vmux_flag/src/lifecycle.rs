@@ -2,10 +2,13 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
 use crate::FlagSet;
-use crate::model::{FlagIndex, FlagLocalOverrides, FlagSource, FlagState};
+use crate::model::{
+    FlagDefinition, FlagError, FlagIndex, FlagLocalOverrides, FlagSource, FlagState, FlagType,
+    LocalOverrideDirty,
+};
 use crate::requests::{
-    ApplyFlagSnapshotRequest, ClearLocalFlagOverrideRequest, RegisterFlagRequest,
-    SetLocalFlagOverrideRequest,
+    ApplyFlagSnapshotRequest, ClearLocalFlagOverrideRequest, FlagOverrideFailed,
+    RegisterFlagRequest, SetLocalFlagOverrideRequest,
 };
 use crate::rules::FlagCloudSnapshot;
 
@@ -17,10 +20,12 @@ impl Plugin for FlagLifecyclePlugin {
             Update,
             (
                 register,
+                ApplyDeferred,
                 apply_local_overrides,
                 clear_local_overrides,
                 apply_snapshot,
             )
+                .chain()
                 .in_set(FlagSet::Register),
         );
     }
@@ -52,19 +57,73 @@ fn register(
 
 fn apply_local_overrides(
     mut requests: MessageReader<SetLocalFlagOverrideRequest>,
+    index: Res<FlagIndex>,
+    definitions: Query<&FlagDefinition>,
     mut local: ResMut<FlagLocalOverrides>,
+    mut dirty: ResMut<LocalOverrideDirty>,
+    mut failed: MessageWriter<FlagOverrideFailed>,
+    mut commands: Commands,
 ) {
     for request in requests.read() {
-        local.0.insert(request.key.0.clone(), request.value.clone());
+        if !request.key.is_valid() {
+            let failure = FlagOverrideFailed {
+                error: FlagError::InvalidKey(request.key.0.clone()),
+            };
+            failed.write(failure.clone());
+            commands.trigger(failure);
+            continue;
+        }
+        if let Some(&entity) = index.0.get(&request.key.0) {
+            if let Ok(definition) = definitions.get(entity) {
+                let expected = FlagType::from(&definition.default);
+                let actual = FlagType::from(&request.value);
+                if expected != actual {
+                    let failure = FlagOverrideFailed {
+                        error: FlagError::TypeMismatch {
+                            key: request.key.0.clone(),
+                            expected,
+                            actual,
+                        },
+                    };
+                    failed.write(failure.clone());
+                    commands.trigger(failure);
+                    continue;
+                }
+            }
+        } else if !index.0.is_empty() {
+            let failure = FlagOverrideFailed {
+                error: FlagError::UnknownFlag(request.key.0.clone()),
+            };
+            failed.write(failure.clone());
+            commands.trigger(failure);
+            continue;
+        }
+        if local.0.get(&request.key.0) != Some(&request.value) {
+            local.0.insert(request.key.0.clone(), request.value.clone());
+            dirty.0 = true;
+        }
     }
 }
 
 fn clear_local_overrides(
     mut requests: MessageReader<ClearLocalFlagOverrideRequest>,
     mut local: ResMut<FlagLocalOverrides>,
+    mut dirty: ResMut<LocalOverrideDirty>,
+    mut failed: MessageWriter<FlagOverrideFailed>,
+    mut commands: Commands,
 ) {
     for request in requests.read() {
-        local.0.remove(&request.key.0);
+        if !request.key.is_valid() {
+            let failure = FlagOverrideFailed {
+                error: FlagError::InvalidKey(request.key.0.clone()),
+            };
+            failed.write(failure.clone());
+            commands.trigger(failure);
+            continue;
+        }
+        if local.0.remove(&request.key.0).is_some() {
+            dirty.0 = true;
+        }
     }
 }
 
