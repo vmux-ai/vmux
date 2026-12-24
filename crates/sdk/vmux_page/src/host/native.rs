@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
+use std::task::Waker;
 
 use bevy_ecs::prelude::{Entity, NonSendMut, Res};
 use bevy_ecs::system::SystemParam;
@@ -10,14 +11,12 @@ use bevy_winit::{EventLoopProxy, WINIT_WINDOWS, WinitUserEvent};
 use crossbeam_channel::{Receiver, Sender};
 use tracing::error;
 use vmux_ecs::{UiReceiveRaw, UiWireFormat};
-use vmux_ui::hooks::EventListenerError;
 
 use crate::host::{PageAppearance, PageBounds};
 use crate::platform::{Host, PagePlatform};
 use crate::{
-    Appearance, AssetReply, Assets as RendererAssets, Embedding, Instance, LifecycleSink,
-    LifecycleUpdate, Outbox as RendererOutbox, Page, Wake as RendererWake, WryWebViewBuilder,
-    WryWebViewState, WryWebViews,
+    Appearance, Assets, Embedding, Instance, LifecycleSink, LifecycleUpdate, Outbox, Page,
+    WryWebViewBuilder, WryWebViewState, WryWebViews,
 };
 
 pub(super) struct NativeEvent {
@@ -107,26 +106,27 @@ impl NativePages<'_> {
         let page_url = Arc::new(Mutex::new(mount.page.url.to_string()));
         let navigation_revision = Rc::new(Cell::new(1));
         let ipc_epoch = Rc::new(Cell::new(1));
-        let waker: Rc<dyn RendererWake> = Rc::new(WinitPageWake { proxy: mount.proxy });
+        let waker = vmux_runner::WinitWake::optional_waker(mount.proxy)
+            .unwrap_or_else(|| Waker::noop().clone());
         let embed = Embedding {
-            outbox: Rc::new(ChannelOutbox {
+            outbox: Outbox::from(ChannelOutbox {
                 page: mount.entity,
                 generation: mount.generation,
                 page_url,
                 sender: self.renderer.sender.clone(),
-                waker: Rc::clone(&waker),
+                waker: waker.clone(),
             }),
-            assets: Rc::new(StaticAssets {
+            assets: Assets::from(StaticAssets {
                 default_css: mount.stylesheet,
                 directory: mount.asset_directory,
             }),
-            waker: Rc::clone(&waker),
-            lifecycle: Rc::new(ChannelLifecycle {
+            lifecycle: LifecycleSink::from(ChannelLifecycle {
                 page: mount.entity,
                 generation: mount.generation,
                 sender: self.renderer.sender.clone(),
-                waker,
+                waker: waker.clone(),
             }),
+            waker,
             navigation_revision,
             ipc_epoch,
         };
@@ -190,23 +190,6 @@ impl NativePages<'_> {
                 .set_bounds(wry::Rect::from(bounds))
                 .inspect_err(|e| error!("vmux_page: set_bounds failed: {e}"));
         }
-    }
-}
-
-struct WinitPageWake {
-    proxy: Option<EventLoopProxy<WinitUserEvent>>,
-}
-
-impl RendererWake for WinitPageWake {
-    fn wake(&self) {
-        if let Some(proxy) = &self.proxy {
-            let _ = proxy.send_event(WinitUserEvent::WakeUp);
-        }
-    }
-
-    fn task_waker(&self) -> std::task::Waker {
-        vmux_runner::WinitWake::optional_waker(self.proxy.clone())
-            .unwrap_or_else(|| std::task::Waker::noop().clone())
     }
 }
 
@@ -315,12 +298,34 @@ impl StaticAssets {
     }
 }
 
-impl RendererAssets for StaticAssets {
-    fn fetch(&self, url: &str, reply: AssetReply) {
-        match self.resolve(url) {
+impl From<StaticAssets> for Assets {
+    fn from(assets: StaticAssets) -> Self {
+        Self::new(move |url, reply| match assets.resolve(url) {
             Some((mime, bytes)) => reply.respond(200, &mime, bytes),
             None => reply.respond(404, "text/plain", Vec::new()),
-        }
+        })
+    }
+}
+
+struct ChannelLifecycle {
+    page: Entity,
+    generation: u64,
+    sender: Sender<NativeEvent>,
+    waker: Waker,
+}
+
+impl From<ChannelLifecycle> for LifecycleSink {
+    fn from(lifecycle: ChannelLifecycle) -> Self {
+        Self::new(move |update| {
+            let _ = lifecycle.sender.send(NativeEvent {
+                page: lifecycle.page,
+                update: NativeUpdate::Lifecycle {
+                    generation: lifecycle.generation,
+                    update,
+                },
+            });
+            lifecycle.waker.wake_by_ref();
+        })
     }
 }
 
@@ -329,70 +334,46 @@ struct ChannelOutbox {
     generation: u64,
     page_url: Arc<Mutex<String>>,
     sender: Sender<NativeEvent>,
-    waker: Rc<dyn RendererWake>,
+    waker: Waker,
 }
 
-impl RendererOutbox for ChannelOutbox {
-    fn send(
-        &self,
-        id: &str,
-        bytes: &[u8],
-        navigation_revision: u64,
-        ipc_epoch: u64,
-    ) -> Result<(), EventListenerError> {
-        let page_url = self
-            .page_url
-            .lock()
-            .map(|url| url.clone())
-            .unwrap_or_default();
-        let raw = UiReceiveRaw {
-            page: self.page,
-            id: id.to_string(),
-            payload: bytes.to_vec(),
-            format: UiWireFormat::Binary,
-            page_url,
-            generation: self.generation,
-            navigation_revision,
-            ipc_epoch,
-        };
-        if self
-            .sender
-            .send(NativeEvent {
-                page: self.page,
-                update: NativeUpdate::UiEvent(raw),
-            })
-            .is_err()
-        {
-            error!("vmux_page: native outbox receiver dropped");
-        }
-        self.waker.wake();
-        Ok(())
-    }
-
-    fn set_page(&self, url: &str) {
-        if let Ok(mut current) = self.page_url.lock() {
-            *current = url.to_string();
-        }
-    }
-}
-
-struct ChannelLifecycle {
-    page: Entity,
-    generation: u64,
-    sender: Sender<NativeEvent>,
-    waker: Rc<dyn RendererWake>,
-}
-
-impl LifecycleSink for ChannelLifecycle {
-    fn update(&self, update: LifecycleUpdate) {
-        let _ = self.sender.send(NativeEvent {
-            page: self.page,
-            update: NativeUpdate::Lifecycle {
-                generation: self.generation,
-                update,
-            },
-        });
-        self.waker.wake();
+impl From<ChannelOutbox> for Outbox {
+    fn from(outbox: ChannelOutbox) -> Self {
+        let send_url = Arc::clone(&outbox.page_url);
+        let page = outbox.page;
+        let generation = outbox.generation;
+        let sender = outbox.sender;
+        let waker = outbox.waker;
+        let page_url = outbox.page_url;
+        Self::new(move |id, bytes, navigation_revision, ipc_epoch| {
+            let current_url = send_url.lock().map(|url| url.clone()).unwrap_or_default();
+            let raw = UiReceiveRaw {
+                page,
+                id: id.to_string(),
+                payload: bytes.to_vec(),
+                format: UiWireFormat::Binary,
+                page_url: current_url,
+                generation,
+                navigation_revision,
+                ipc_epoch,
+            };
+            if sender
+                .send(NativeEvent {
+                    page,
+                    update: NativeUpdate::UiEvent(raw),
+                })
+                .is_err()
+            {
+                error!("vmux_page: native outbox receiver dropped");
+            }
+            waker.wake_by_ref();
+            Ok(())
+        })
+        .with_page(move |url| {
+            if let Ok(mut current) = page_url.lock() {
+                *current = url.to_string();
+            }
+        })
     }
 }
 

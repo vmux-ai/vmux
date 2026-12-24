@@ -5,44 +5,46 @@ use bevy_ecs::prelude::*;
 
 use super::{About, ForwardEventsSet, MenuPlugin, MenuSet, Selection};
 
-pub trait MenuAction: Component + Copy + Send + Sync + 'static {
-    fn id(self) -> &'static str;
-
-    fn spawn(commands: &mut Commands, about: Option<About>) -> Entity;
-}
-
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Selected<A: MenuAction>(pub A);
+pub struct Selected<A: Component + Copy>(pub A);
 
-pub struct MenuActionPlugin<A: MenuAction> {
-    auto_spawn: bool,
+pub struct MenuActionPlugin<A: Component + Copy> {
+    spawn: Option<fn(&mut Commands, Option<About>) -> Entity>,
     about: Option<About>,
     marker: PhantomData<fn() -> A>,
 }
 
-impl<A: MenuAction> Default for MenuActionPlugin<A> {
+impl<A: Component + Copy> Default for MenuActionPlugin<A> {
     fn default() -> Self {
         Self {
-            auto_spawn: true,
+            spawn: None,
             about: None,
             marker: PhantomData,
         }
     }
 }
 
-impl<A: MenuAction> MenuActionPlugin<A> {
+impl<A: Component + Copy> MenuActionPlugin<A> {
+    pub const fn new(spawn: fn(&mut Commands, Option<About>) -> Entity) -> Self {
+        Self {
+            spawn: Some(spawn),
+            about: None,
+            marker: PhantomData,
+        }
+    }
+
     pub fn with_about(mut self, about: About) -> Self {
         self.about = Some(about);
         self
     }
 
     pub fn manual_spawn(mut self) -> Self {
-        self.auto_spawn = false;
+        self.spawn = None;
         self
     }
 }
 
-impl<A: MenuAction> Plugin for MenuActionPlugin<A> {
+impl<A: Component + Copy> Plugin for MenuActionPlugin<A> {
     fn build(&self, app: &mut App) {
         app.add_message::<Selected<A>>().add_systems(
             Update,
@@ -50,12 +52,23 @@ impl<A: MenuAction> Plugin for MenuActionPlugin<A> {
                 .in_set(MenuSet::Forward)
                 .after(ForwardEventsSet),
         );
-        if self.auto_spawn {
+        if let Some(spawn_fn) = self.spawn {
             if let Some(about) = &self.about {
                 app.world_mut()
-                    .spawn((ActionAbout::<A>::default(), about.clone()));
+                    .spawn((ActionAbout::<A>(PhantomData), about.clone()));
             }
-            app.add_systems(Startup, spawn::<A>);
+            app.add_systems(
+                Startup,
+                move |mut commands: Commands,
+                      abouts: Query<(Entity, &About), With<ActionAbout<A>>>| {
+                    let mut about = None;
+                    for (entity, metadata) in &abouts {
+                        about = Some(metadata.clone());
+                        commands.entity(entity).despawn();
+                    }
+                    spawn_fn(&mut commands, about);
+                },
+            );
         }
     }
 
@@ -68,27 +81,9 @@ impl<A: MenuAction> Plugin for MenuActionPlugin<A> {
 }
 
 #[derive(Component)]
-struct ActionAbout<A: MenuAction>(PhantomData<fn() -> A>);
+struct ActionAbout<A: Component + Copy>(PhantomData<fn() -> A>);
 
-impl<A: MenuAction> Default for ActionAbout<A> {
-    fn default() -> Self {
-        Self(PhantomData)
-    }
-}
-
-fn spawn<A: MenuAction>(
-    mut commands: Commands,
-    abouts: Query<(Entity, &About), With<ActionAbout<A>>>,
-) {
-    let mut about = None;
-    for (entity, metadata) in &abouts {
-        about = Some(metadata.clone());
-        commands.entity(entity).despawn();
-    }
-    A::spawn(&mut commands, about);
-}
-
-fn forward<A: MenuAction>(
+fn forward<A: Component + Copy>(
     mut selections: MessageReader<Selection>,
     actions: Query<&A>,
     mut selected: MessageWriter<Selected<A>>,

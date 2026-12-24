@@ -48,12 +48,12 @@ pub enum MobileScreenRoute {
     Team,
 }
 
-impl vmux_ui::nav::Route for MobileScreenRoute {
-    fn title(&self) -> String {
+impl std::fmt::Display for MobileScreenRoute {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Start => "Start".to_string(),
-            Self::Session => "Session".to_string(),
-            Self::Team => "Team".to_string(),
+            Self::Start => f.write_str("Start"),
+            Self::Session => f.write_str("Session"),
+            Self::Team => f.write_str("Team"),
         }
     }
 }

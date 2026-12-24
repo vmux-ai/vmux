@@ -1,11 +1,12 @@
 use std::cell::Cell;
 use std::rc::Rc;
+use std::task::Waker;
 
 use tracing::{error, info, warn};
 
 use crate::HistoryDirection;
 use crate::page::Page;
-use crate::webview::embed::{LifecycleSink, LifecycleUpdate, Outbox, Wake};
+use crate::webview::embed::{LifecycleSink, LifecycleUpdate, Outbox};
 use crate::webview::measurement::{Measured, PendingReads};
 use crate::webview::route::PageRoutes;
 
@@ -117,39 +118,17 @@ impl PageReport<'_> {
 }
 
 pub(crate) struct PageMessage {
-    outbox: Rc<dyn Outbox>,
-    page: Rc<Cell<&'static Page>>,
-    navigation_revision: Rc<Cell<u64>>,
-    ipc_epoch: Rc<Cell<u64>>,
-    blocked: Rc<Cell<bool>>,
-    reads: PendingReads,
-    waker: Rc<dyn Wake>,
-    lifecycle: Rc<dyn LifecycleSink>,
+    pub(crate) outbox: Outbox,
+    pub(crate) page: Rc<Cell<&'static Page>>,
+    pub(crate) navigation_revision: Rc<Cell<u64>>,
+    pub(crate) ipc_epoch: Rc<Cell<u64>>,
+    pub(crate) blocked: Rc<Cell<bool>>,
+    pub(crate) reads: PendingReads,
+    pub(crate) waker: Waker,
+    pub(crate) lifecycle: LifecycleSink,
 }
 
 impl PageMessage {
-    pub(crate) fn new(
-        page: Rc<Cell<&'static Page>>,
-        outbox: Rc<dyn Outbox>,
-        navigation_revision: Rc<Cell<u64>>,
-        ipc_epoch: Rc<Cell<u64>>,
-        blocked: Rc<Cell<bool>>,
-        reads: PendingReads,
-        waker: Rc<dyn Wake>,
-        lifecycle: Rc<dyn LifecycleSink>,
-    ) -> Self {
-        Self {
-            outbox,
-            page,
-            navigation_revision,
-            ipc_epoch,
-            blocked,
-            reads,
-            waker,
-            lifecycle,
-        }
-    }
-
     pub(crate) fn receive(&self, source: &str, body: &str) {
         if !PageRoutes::serves_document(source, self.page.get()) {
             return;
@@ -177,13 +156,13 @@ impl PageMessage {
             PageReport::Console { level, text } => self.log(level, text),
             PageReport::Measured { token, measured } => {
                 self.reads.answer(token, measured);
-                self.waker.wake();
+                self.waker.wake_by_ref();
             }
             PageReport::Presented(revision) => {
                 if revision == self.navigation_revision.get() {
                     self.lifecycle
                         .update(LifecycleUpdate::FramePainted(revision));
-                    self.waker.wake();
+                    self.waker.wake_by_ref();
                 }
             }
             PageReport::Link(href) => {
@@ -259,48 +238,25 @@ mod tests {
         favicons: RefCell<Vec<String>>,
     }
 
-    impl Outbox for RecordedOutbox {
-        fn send(
-            &self,
-            id: &str,
-            _bytes: &[u8],
-            _navigation_revision: u64,
-            _ipc_epoch: u64,
-        ) -> Result<(), vmux_ui::hooks::EventListenerError> {
-            self.events.borrow_mut().push(id.to_string());
+    fn recorded_outbox() -> (Outbox, Rc<RecordedOutbox>) {
+        let recorded = Rc::new(RecordedOutbox::default());
+        let for_send = recorded.clone();
+        let for_title = recorded.clone();
+        let for_favicon = recorded.clone();
+        let outbox = Outbox::new(move |id, _, _, _| {
+            for_send.events.borrow_mut().push(id.to_string());
             Ok(())
-        }
-
-        fn set_title(&self, title: &str) {
-            self.titles.borrow_mut().push(title.to_string());
-        }
-
-        fn set_favicon(&self, url: &str) {
-            self.favicons.borrow_mut().push(url.to_string());
-        }
+        })
+        .with_title(move |title| for_title.titles.borrow_mut().push(title.to_string()))
+        .with_favicon(move |url| for_favicon.favicons.borrow_mut().push(url.to_string()));
+        (outbox, recorded)
     }
 
-    struct TestWake;
-
-    impl Wake for TestWake {
-        fn wake(&self) {}
-    }
-
-    struct TestLifecycle;
-
-    impl LifecycleSink for TestLifecycle {
-        fn update(&self, _update: LifecycleUpdate) {}
-    }
-
-    #[derive(Default)]
-    struct HistoryProbe {
-        updates: RefCell<Vec<LifecycleUpdate>>,
-    }
-
-    impl LifecycleSink for HistoryProbe {
-        fn update(&self, update: LifecycleUpdate) {
-            self.updates.borrow_mut().push(update);
-        }
+    fn history_probe() -> (LifecycleSink, Rc<RefCell<Vec<LifecycleUpdate>>>) {
+        let updates = Rc::new(RefCell::new(Vec::new()));
+        let sink_updates = updates.clone();
+        let sink = LifecycleSink::new(move |update| sink_updates.borrow_mut().push(update));
+        (sink, updates)
     }
 
     #[component]
@@ -382,18 +338,19 @@ mod tests {
 
     #[test]
     fn a_history_gesture_requires_the_current_document_and_interaction_epoch() {
-        let lifecycle = Rc::new(HistoryProbe::default());
+        let (lifecycle, updates) = history_probe();
+        let (outbox, _) = recorded_outbox();
         let blocked = Rc::new(Cell::new(false));
-        let message = PageMessage::new(
-            Rc::new(Cell::new(&TEST_PAGE)),
-            Rc::new(RecordedOutbox::default()),
-            Rc::new(Cell::new(7)),
-            Rc::new(Cell::new(3)),
-            blocked.clone(),
-            PendingReads::new(lifecycle.clone()),
-            Rc::new(TestWake),
-            lifecycle.clone(),
-        );
+        let message = PageMessage {
+            page: Rc::new(Cell::new(&TEST_PAGE)),
+            outbox,
+            navigation_revision: Rc::new(Cell::new(7)),
+            ipc_epoch: Rc::new(Cell::new(3)),
+            blocked: blocked.clone(),
+            reads: PendingReads::new(lifecycle.clone()),
+            waker: Waker::noop().clone(),
+            lifecycle,
+        };
         message.receive("https://example.com/", "3:7:history:back");
         message.receive("vmux://test/", "3:6:history:back");
         message.receive("vmux://test/", "2:7:history:back");
@@ -404,7 +361,7 @@ mod tests {
         blocked.set(false);
         message.receive("vmux://test/", "3:7:history:forward");
         assert_eq!(
-            *lifecycle.updates.borrow(),
+            *updates.borrow(),
             [
                 LifecycleUpdate::HistoryRequested(HistoryDirection::Back),
                 LifecycleUpdate::HistoryRequested(HistoryDirection::Forward),
@@ -414,42 +371,42 @@ mod tests {
 
     #[test]
     fn a_shared_document_cannot_replace_the_sessions_host_metadata() {
-        let outbox = Rc::new(RecordedOutbox::default());
-        let lifecycle = Rc::new(TestLifecycle);
-        let message = PageMessage::new(
-            Rc::new(Cell::new(&SESSION_PAGE)),
-            outbox.clone(),
-            Rc::new(Cell::new(1)),
-            Rc::new(Cell::new(1)),
-            Rc::new(Cell::new(false)),
-            PendingReads::new(lifecycle.clone()),
-            Rc::new(TestWake),
+        let (outbox, recorded) = recorded_outbox();
+        let lifecycle = LifecycleSink::default();
+        let message = PageMessage {
+            page: Rc::new(Cell::new(&SESSION_PAGE)),
+            outbox,
+            navigation_revision: Rc::new(Cell::new(1)),
+            ipc_epoch: Rc::new(Cell::new(1)),
+            blocked: Rc::new(Cell::new(false)),
+            reads: PendingReads::new(lifecycle.clone()),
+            waker: Waker::noop().clone(),
             lifecycle,
-        );
+        };
         message.receive("vmux://start/", "1:1:title:Start");
         message.receive("vmux://start/", "1:1:favicon:vmux://start/favicon.svg");
-        assert!(outbox.titles.borrow().is_empty());
-        assert!(outbox.favicons.borrow().is_empty());
+        assert!(recorded.titles.borrow().is_empty());
+        assert!(recorded.favicons.borrow().is_empty());
     }
 
     #[test]
     fn blocked_page_keeps_its_ready_handshake_and_rejects_other_events() {
-        let outbox = Rc::new(RecordedOutbox::default());
+        let (outbox, recorded) = recorded_outbox();
         let blocked = Rc::new(Cell::new(true));
-        let lifecycle = Rc::new(TestLifecycle);
+        let lifecycle = LifecycleSink::default();
         let reads = PendingReads::new(lifecycle.clone());
         let mut measurement = reads.ask();
         let token = measurement.token;
-        let message = PageMessage::new(
-            Rc::new(Cell::new(&TEST_PAGE)),
-            outbox.clone(),
-            Rc::new(Cell::new(1)),
-            Rc::new(Cell::new(1)),
-            blocked.clone(),
+        let message = PageMessage {
+            page: Rc::new(Cell::new(&TEST_PAGE)),
+            outbox,
+            navigation_revision: Rc::new(Cell::new(1)),
+            ipc_epoch: Rc::new(Cell::new(1)),
+            blocked: blocked.clone(),
             reads,
-            Rc::new(TestWake),
+            waker: Waker::noop().clone(),
             lifecycle,
-        );
+        };
 
         message.receive("vmux://test/", &emitted("action@1"));
         message.receive("vmux://test/", &emitted(vmux_api::PageReady::id()));
@@ -460,15 +417,15 @@ mod tests {
         message.receive("vmux://test/", &emitted("action@1"));
 
         assert_eq!(
-            outbox.events.borrow().as_slice(),
+            recorded.events.borrow().as_slice(),
             [
                 vmux_api::PageReady::id().to_string(),
                 "action@1".to_string()
             ]
         );
-        assert_eq!(outbox.titles.borrow().as_slice(), ["Current session"]);
+        assert_eq!(recorded.titles.borrow().as_slice(), ["Current session"]);
         assert_eq!(
-            outbox.favicons.borrow().as_slice(),
+            recorded.favicons.borrow().as_slice(),
             ["vmux://test/favicon.svg"]
         );
         assert!(matches!(
@@ -479,22 +436,22 @@ mod tests {
 
     #[test]
     fn reports_from_another_document_or_epoch_are_rejected() {
-        let outbox = Rc::new(RecordedOutbox::default());
-        let lifecycle = Rc::new(TestLifecycle);
-        let message = PageMessage::new(
-            Rc::new(Cell::new(&TEST_PAGE)),
-            outbox.clone(),
-            Rc::new(Cell::new(1)),
-            Rc::new(Cell::new(2)),
-            Rc::new(Cell::new(false)),
-            PendingReads::new(lifecycle.clone()),
-            Rc::new(TestWake),
+        let (outbox, recorded) = recorded_outbox();
+        let lifecycle = LifecycleSink::default();
+        let message = PageMessage {
+            page: Rc::new(Cell::new(&TEST_PAGE)),
+            outbox,
+            navigation_revision: Rc::new(Cell::new(1)),
+            ipc_epoch: Rc::new(Cell::new(2)),
+            blocked: Rc::new(Cell::new(false)),
+            reads: PendingReads::new(lifecycle.clone()),
+            waker: Waker::noop().clone(),
             lifecycle,
-        );
+        };
 
         message.receive("https://example.com/", &emitted("action@1"));
         message.receive("vmux://test/", &emitted("action@1"));
 
-        assert!(outbox.events.borrow().is_empty());
+        assert!(recorded.events.borrow().is_empty());
     }
 }

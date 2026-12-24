@@ -10,7 +10,7 @@ pub(crate) struct PageRoutes {
     page: Rc<Cell<&'static Page>>,
     appearance: Rc<Cell<Appearance>>,
     dom: Dom,
-    assets: Rc<dyn Assets>,
+    assets: Assets,
 }
 
 impl PageRoutes {
@@ -39,7 +39,7 @@ impl PageRoutes {
         page: Rc<Cell<&'static Page>>,
         appearance: Rc<Cell<Appearance>>,
         dom: Dom,
-        assets: Rc<dyn Assets>,
+        assets: Assets,
     ) -> Self {
         Self {
             page,

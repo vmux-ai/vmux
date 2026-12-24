@@ -85,7 +85,7 @@ fn add_todo_event_spawns_item_and_emits_ui_state_headlessly() {
             FlexPlugin,
             DesktopPlugin::new(
                 DesktopConfig::new("Todo")
-                    .page_of::<TodoPageView>()
+                    .page(TodoPageView::PAGE)
                     .headless(),
             ),
             TodoPlugin,

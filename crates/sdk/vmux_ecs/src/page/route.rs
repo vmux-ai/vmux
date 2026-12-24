@@ -6,56 +6,63 @@ use bevy_ecs::prelude::{Changed, Commands, Component, Entity, On, Query, With, W
 use crate::PageMetadata;
 use crate::ui::UiPageReady;
 
-pub trait PageRoute: Component + Default + Send + Sync + 'static {
-    fn matches(url: &str) -> bool;
+pub struct PageRoutePlugin<S: Component + Default> {
+    matches: fn(&str) -> bool,
+    marker: PhantomData<fn() -> S>,
 }
 
-#[crate::phantom_default]
-pub struct PageRoutePlugin<S: PageRoute>(PhantomData<fn() -> S>);
+impl<S: Component + Default> PageRoutePlugin<S> {
+    pub const fn new(matches: fn(&str) -> bool) -> Self {
+        Self {
+            matches,
+            marker: PhantomData,
+        }
+    }
+}
 
-impl<S: PageRoute> Plugin for PageRoutePlugin<S> {
+impl<S: Component + Default> Plugin for PageRoutePlugin<S> {
     fn build(&self, app: &mut App) {
-        app.add_observer(attach_on_ready::<S>)
-            .add_systems(PreUpdate, (attach::<S>, retire::<S>));
+        let matches = self.matches;
+        app.add_observer(
+            move |trigger: On<UiPageReady>,
+                  pages: Query<&PageMetadata, Without<S>>,
+                  mut commands: Commands| {
+                let entity = trigger.event().page;
+                if let Ok(page) = pages.get(entity)
+                    && matches(&page.url)
+                {
+                    commands.entity(entity).insert(S::default());
+                }
+            },
+        )
+        .add_systems(
+            PreUpdate,
+            (
+                move |pages: Query<
+                    (Entity, &PageMetadata),
+                    (Without<S>, Changed<PageMetadata>),
+                >,
+                      mut commands: Commands| {
+                    for (entity, page) in &pages {
+                        if matches(&page.url) {
+                            commands.entity(entity).insert(S::default());
+                        }
+                    }
+                },
+                move |pages: Query<(Entity, &PageMetadata), (With<S>, Changed<PageMetadata>)>,
+                      mut commands: Commands| {
+                    for (entity, page) in &pages {
+                        if !matches(&page.url) {
+                            commands.entity(entity).remove::<S>();
+                        }
+                    }
+                },
+            ),
+        );
     }
 
     fn is_unique(&self) -> bool {
         false
-    }
-}
-
-fn attach_on_ready<S: PageRoute>(
-    trigger: On<UiPageReady>,
-    pages: Query<&PageMetadata, Without<S>>,
-    mut commands: Commands,
-) {
-    let entity = trigger.event().page;
-    if let Ok(page) = pages.get(entity)
-        && S::matches(&page.url)
-    {
-        commands.entity(entity).insert(S::default());
-    }
-}
-
-fn attach<S: PageRoute>(
-    pages: Query<(Entity, &PageMetadata), (Without<S>, Changed<PageMetadata>)>,
-    mut commands: Commands,
-) {
-    for (entity, page) in &pages {
-        if S::matches(&page.url) {
-            commands.entity(entity).insert(S::default());
-        }
-    }
-}
-
-fn retire<S: PageRoute>(
-    pages: Query<(Entity, &PageMetadata), (With<S>, Changed<PageMetadata>)>,
-    mut commands: Commands,
-) {
-    for (entity, page) in &pages {
-        if !S::matches(&page.url) {
-            commands.entity(entity).remove::<S>();
-        }
     }
 }
 
@@ -68,16 +75,14 @@ mod tests {
         limit: u32,
     }
 
-    impl PageRoute for DemoPageState {
-        fn matches(url: &str) -> bool {
-            url.starts_with("vmux://demo/")
-        }
+    fn demo_plugin() -> PageRoutePlugin<DemoPageState> {
+        PageRoutePlugin::new(|url| url.starts_with("vmux://demo/"))
     }
 
     #[test]
     fn page_route_plugin_attaches_on_match_and_retires_on_navigation() {
         let mut app = App::new();
-        app.add_plugins(PageRoutePlugin::<DemoPageState>::default());
+        app.add_plugins(demo_plugin());
 
         let page = app
             .world_mut()
@@ -117,7 +122,7 @@ mod tests {
     #[test]
     fn page_route_plugin_preserves_state_without_page_metadata() {
         let mut app = App::new();
-        app.add_plugins(PageRoutePlugin::<DemoPageState>::default());
+        app.add_plugins(demo_plugin());
 
         let page = app.world_mut().spawn(DemoPageState { limit: 7 }).id();
         app.update();

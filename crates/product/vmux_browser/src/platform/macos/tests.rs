@@ -454,7 +454,7 @@ fn tab_transition_keeps_the_retained_surface_in_front() {
 fn a_navigated_page_emits_from_its_new_url() {
     let (tx, rx) = async_channel::bounded(1);
     let metadata = PageMetadataMailbox::default();
-    let outbox = PageOutbox {
+    let outbox = vmux_page::Outbox::from(PageOutbox {
         bin_ipc: tx,
         webview: bevy::prelude::Entity::PLACEHOLDER,
         generation: 3,
@@ -466,10 +466,10 @@ fn a_navigated_page_emits_from_its_new_url() {
             vmux_webview::mailbox::PageConsoleMailbox::default(),
         ),
         waker: PageWaker::from_proxy(None),
-    };
+    });
 
-    vmux_page::Outbox::set_page(&outbox, "vmux://sessions/claude");
-    vmux_page::Outbox::send(&outbox, "event", &[1, 2, 3], 7, 9).unwrap();
+    outbox.set_page("vmux://sessions/claude");
+    outbox.send("event", &[1, 2, 3], 7, 9).unwrap();
 
     let emitted = rx.recv_blocking().unwrap();
     assert_eq!(emitted.page_url, "vmux://sessions/claude");
@@ -503,7 +503,7 @@ fn document_title_updates_an_internal_page_without_replacing_its_icon() {
             },
         ))
         .id();
-    let outbox = PageOutbox {
+    let outbox = vmux_page::Outbox::from(PageOutbox {
         bin_ipc: async_channel::unbounded().0,
         webview: page,
         generation: 4,
@@ -515,10 +515,10 @@ fn document_title_updates_an_internal_page_without_replacing_its_icon() {
             vmux_webview::mailbox::PageConsoleMailbox::default(),
         ),
         waker: PageWaker::from_proxy(None),
-    };
+    });
 
-    vmux_page::Outbox::set_title(&outbox, "History");
-    vmux_page::Outbox::set_favicon(&outbox, "vmux://history/assets/favicons/history.svg");
+    outbox.set_title("History");
+    outbox.set_favicon("vmux://history/assets/favicons/history.svg");
     app.update();
 
     let metadata = app.world().get::<vmux_ecs::PageMetadata>(page).unwrap();
@@ -622,9 +622,9 @@ fn page_waker_routes_dirty_entities_through_ecs_channel_with_dedup() {
     let waker_a = root_waker.for_entity(page_a);
     let waker_b = root_waker.for_entity(page_b);
 
-    vmux_page::Wake::wake(&waker_a);
-    vmux_page::Wake::wake(&waker_a);
-    vmux_page::Wake::wake(&waker_b);
+    waker_a.wake();
+    waker_a.wake();
+    waker_b.wake();
     app.update();
 
     let messages = app

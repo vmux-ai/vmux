@@ -1,6 +1,6 @@
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
-use vmux_app::menu::{About, EventSender, MenuAction, MenuActionPlugin, MenuSet, Selected};
+use vmux_app::menu::{About, EventSender, MenuSet, Selected};
 use vmux_app::prelude::*;
 
 // Solves declarative, typed application menus by deriving ECS menu entities and dispatching
@@ -34,7 +34,7 @@ struct MenuExamplePlugin;
 impl Plugin for MenuExamplePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            MenuActionPlugin::<AppMenu>::default().with_about(About {
+            AppMenu::PLUGIN.with_about(About {
                 name: Some("Studio".into()),
                 version: Some("1.0.0".into()),
                 ..Default::default()
@@ -127,7 +127,7 @@ fn handle_menu(
     for Selected(action) in actions.read() {
         log.events.push(format!(
             "Selected(AppMenu::{action:?}) — id={} (items={total})",
-            action.id()
+            <&str>::from(*action)
         ));
     }
 }

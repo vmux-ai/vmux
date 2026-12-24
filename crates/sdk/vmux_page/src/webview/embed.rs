@@ -1,50 +1,126 @@
 use std::cell::Cell;
 use std::rc::Rc;
+use std::task::Waker;
 
 pub use crate::LifecycleUpdate;
 use vmux_ui::hooks::EventListenerError;
 
 pub struct Embedding {
-    pub outbox: Rc<dyn Outbox>,
-    pub assets: Rc<dyn Assets>,
-    pub waker: Rc<dyn Wake>,
-    pub lifecycle: Rc<dyn LifecycleSink>,
+    pub outbox: Outbox,
+    pub assets: Assets,
+    pub waker: Waker,
+    pub lifecycle: LifecycleSink,
     pub navigation_revision: Rc<Cell<u64>>,
     pub ipc_epoch: Rc<Cell<u64>>,
 }
 
-pub trait LifecycleSink {
-    fn update(&self, update: LifecycleUpdate);
-}
+#[derive(Clone)]
+pub struct LifecycleSink(Rc<dyn Fn(LifecycleUpdate)>);
 
-pub trait Wake {
-    fn wake(&self);
-
-    fn task_waker(&self) -> std::task::Waker {
-        std::task::Waker::noop().clone()
+impl Default for LifecycleSink {
+    fn default() -> Self {
+        Self(Rc::new(|_| {}))
     }
 }
 
-pub trait Assets {
-    fn fetch(&self, url: &str, reply: AssetReply);
+impl LifecycleSink {
+    pub fn new(handler: impl Fn(LifecycleUpdate) + 'static) -> Self {
+        Self(Rc::new(handler))
+    }
+
+    pub fn update(&self, update: LifecycleUpdate) {
+        (self.0)(update);
+    }
 }
 
-pub trait Outbox {
-    fn send(
+#[derive(Clone)]
+pub struct Assets(Rc<dyn Fn(&str, AssetReply)>);
+
+impl Assets {
+    pub fn new(handler: impl Fn(&str, AssetReply) + 'static) -> Self {
+        Self(Rc::new(handler))
+    }
+
+    pub fn fetch(&self, url: &str, reply: AssetReply) {
+        (self.0)(url, reply);
+    }
+}
+
+#[derive(Clone)]
+pub struct Outbox {
+    send: Rc<dyn Fn(&str, &[u8], u64, u64) -> Result<(), EventListenerError>>,
+    on_page: Option<Rc<dyn Fn(&str)>>,
+    on_title: Option<Rc<dyn Fn(&str)>>,
+    on_favicon: Option<Rc<dyn Fn(&str)>>,
+    on_console: Option<Rc<dyn Fn(&str, &str)>>,
+}
+
+impl Outbox {
+    pub fn new(
+        send: impl Fn(&str, &[u8], u64, u64) -> Result<(), EventListenerError> + 'static,
+    ) -> Self {
+        Self {
+            send: Rc::new(send),
+            on_page: None,
+            on_title: None,
+            on_favicon: None,
+            on_console: None,
+        }
+    }
+
+    pub fn with_page(mut self, handler: impl Fn(&str) + 'static) -> Self {
+        self.on_page = Some(Rc::new(handler));
+        self
+    }
+
+    pub fn with_title(mut self, handler: impl Fn(&str) + 'static) -> Self {
+        self.on_title = Some(Rc::new(handler));
+        self
+    }
+
+    pub fn with_favicon(mut self, handler: impl Fn(&str) + 'static) -> Self {
+        self.on_favicon = Some(Rc::new(handler));
+        self
+    }
+
+    pub fn with_console(mut self, handler: impl Fn(&str, &str) + 'static) -> Self {
+        self.on_console = Some(Rc::new(handler));
+        self
+    }
+
+    pub fn send(
         &self,
         id: &str,
         bytes: &[u8],
         navigation_revision: u64,
         ipc_epoch: u64,
-    ) -> Result<(), EventListenerError>;
+    ) -> Result<(), EventListenerError> {
+        (self.send)(id, bytes, navigation_revision, ipc_epoch)
+    }
 
-    fn set_page(&self, _url: &str) {}
+    pub fn set_page(&self, url: &str) {
+        if let Some(handler) = &self.on_page {
+            handler(url);
+        }
+    }
 
-    fn set_title(&self, _title: &str) {}
+    pub fn set_title(&self, title: &str) {
+        if let Some(handler) = &self.on_title {
+            handler(title);
+        }
+    }
 
-    fn set_favicon(&self, _url: &str) {}
+    pub fn set_favicon(&self, url: &str) {
+        if let Some(handler) = &self.on_favicon {
+            handler(url);
+        }
+    }
 
-    fn on_console(&self, _level: &str, _text: &str) {}
+    pub fn on_console(&self, level: &str, text: &str) {
+        if let Some(handler) = &self.on_console {
+            handler(level, text);
+        }
+    }
 }
 
 pub struct AssetReply(wry::RequestAsyncResponder);

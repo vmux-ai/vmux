@@ -1,7 +1,3 @@
-pub trait StaticPage {
-    const PAGE: &'static Page;
-}
-
 pub struct Page {
     pub url: &'static str,
     pub document_url: Option<&'static str>,

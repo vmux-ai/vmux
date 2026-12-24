@@ -46,8 +46,8 @@ pub(crate) fn expand(
         #[allow(non_camel_case_types)]
         #vis enum #ident {}
 
-        impl #page_path::StaticPage for #ident {
-            const PAGE: &'static #page_path::Page = &#page_expr;
+        impl #ident {
+            pub const PAGE: &'static #page_path::Page = &#page_expr;
         }
     })
 }
@@ -154,7 +154,8 @@ mod tests {
         assert!(expanded.contains("allow (non_snake_case)"));
         assert!(!expanded.contains(":: dioxus :: prelude :: component"));
         assert!(expanded.contains("pub enum TodoPageView"));
-        assert!(expanded.contains("StaticPage for TodoPageView"));
+        assert!(expanded.contains("impl TodoPageView"));
+        assert!(expanded.contains("pub const PAGE : & 'static :: vmux_page :: Page"));
         assert!(expanded.contains("Page :: pane (\"app://todo/\" , TodoPageView)"));
         assert!(expanded.contains("titled (\"Todo\")"));
         assert!(expanded.contains("owning_subtree ()"));

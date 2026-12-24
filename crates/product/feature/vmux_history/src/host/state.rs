@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::page::{PageRoute, PageRoutePlugin};
+use vmux_ecs::page::PageRoutePlugin;
 
 use crate::state::HistoryUiState;
 
@@ -10,7 +10,9 @@ impl Plugin for StatePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             vmux_ecs::UiStatePlugin::<HistoryUiState>::default(),
-            PageRoutePlugin::<HistoryPageState>::default(),
+            PageRoutePlugin::<HistoryPageState>::new(|url| {
+                vmux_api::VmuxRoute::parse(url).is_some_and(|route| route.is_host("history"))
+            }),
         ));
     }
 }
@@ -22,12 +24,6 @@ pub(super) struct HistoryPageState {
     pub(super) limit: u32,
     pub(super) has_more: bool,
     pub(super) clear_confirm_open: bool,
-}
-
-impl PageRoute for HistoryPageState {
-    fn matches(url: &str) -> bool {
-        vmux_api::VmuxRoute::parse(url).is_some_and(|route| route.is_host("history"))
-    }
 }
 
 impl Default for HistoryPageState {

@@ -116,7 +116,7 @@ fn pure_sdk_consumer_bootstraps_and_expands_all_facade_macros_without_internal_d
     app.add_plugins((
         DefaultPlugins.set(DesktopPlugin::headless("Pure SDK")),
         CounterFeaturePlugin,
-        MenuActionPlugin::<AppMenu>::default(),
+        AppMenu::PLUGIN,
     ));
     let owner = app.world_mut().spawn(CounterValue(0)).id();
     let child = app.world_mut().spawn(CounterOf::new(owner)).id();

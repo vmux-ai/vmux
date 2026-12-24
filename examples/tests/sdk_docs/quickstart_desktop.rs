@@ -11,7 +11,7 @@ pub fn main() {
             DefaultPlugins.set(
                 DesktopPlugin::titled("Counter")
                     .size(480, 320)
-                    .page_of::<CounterPage>(),
+                    .page(CounterPage::PAGE),
             ),
             CounterPlugin,
         ))
