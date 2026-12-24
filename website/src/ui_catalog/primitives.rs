@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-use vmux_ui::components::avatar::Avatar;
+use vmux_ui::components::avatar::{AgentThumbnail, Avatar, Identicon, IdentityOrb};
 use vmux_ui::components::badge::{Badge, BadgeTone};
 use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant, IconButton, IconButtonSize};
 use vmux_ui::components::card::{Card, SectionCard};
@@ -28,12 +28,15 @@ fn ToolbarIcons() -> Element {
 }"#;
 
 const CODE_AVATAR: &str = r#"use dioxus::prelude::*;
-use vmux_ui::components::avatar::Avatar;
+use vmux_ui::components::avatar::{AgentThumbnail, Avatar, Identicon, IdentityOrb};
 
 #[component]
-fn ProfileAvatar() -> Element {
+fn IdentityAvatars() -> Element {
     rsx! {
         Avatar { src: None, seed: "gregor".into(), background: String::new(), alt: "Gregor".into(), class: "size-9".into() }
+        AgentThumbnail { src: None, seed: "mistral-vibe".into(), background: String::new(), alt: "Mistral Vibe".into(), class: "size-9".into() }
+        Identicon { seed: "vmux-core".into(), alt: "vmux-core".into(), class: "size-9".into() }
+        IdentityOrb { seed: "personal".into(), alt: "personal".into(), class: "size-9".into() }
     }
 }"#;
 
@@ -164,14 +167,83 @@ pub(super) fn PrimitivesSections() -> Element {
             slug: "avatar",
             category: "Primitives",
             title: "Avatar",
-            description: "Deterministic SVG identicon avatars seeded by profile, Space, or session name—no external image required.",
+            description: "Deterministic SVG profile `Avatar`, ACP `AgentThumbnail`, project `Identicon`, and circular `IdentityOrb` components—all seeded locally with zero external image requests.",
             code: CODE_AVATAR,
             preview: rsx! {
-                div { class: "flex flex-wrap items-center gap-5 rounded-2xl border border-border bg-surface/60 px-6 py-8",
-                    for (seed, size_cls) in [("gregor", "size-7"), ("product-release", "size-9"), ("research", "size-11"), ("pulse-api", "size-12")] {
-                        div { key: "{seed}", class: "flex flex-col items-center gap-2",
-                            Avatar { src: None, seed: seed.to_string(), background: String::new(), alt: seed.to_string(), class: size_cls.to_string() }
-                            span { class: "font-mono text-[11px] text-text-faint", "{seed}" }
+                div { class: "divide-y divide-border rounded-2xl border border-border bg-surface/60",
+                    div { class: "flex flex-col gap-3 px-6 py-5 sm:flex-row sm:items-center sm:gap-6",
+                        span { class: "w-32 shrink-0 font-mono text-[11px] font-medium text-text-muted", "Avatar" }
+                        div { class: "flex flex-wrap items-end gap-5",
+                            for (seed, size_cls) in [
+                                ("gregor", "size-7"),
+                                ("lumen", "size-8"),
+                                ("jade", "size-9"),
+                                ("nova", "size-11"),
+                                ("orion", "size-12"),
+                            ] {
+                                div { key: "avatar-{seed}", class: "flex flex-col items-center gap-2",
+                                    Avatar {
+                                        src: None,
+                                        seed: seed.to_string(),
+                                        background: String::new(),
+                                        alt: seed.to_string(),
+                                        class: size_cls.to_string(),
+                                    }
+                                    span { class: "font-mono text-[11px] text-text-faint", "{seed}" }
+                                }
+                            }
+                        }
+                    }
+                    div { class: "flex flex-col gap-3 px-6 py-5 sm:flex-row sm:items-center sm:gap-6",
+                        span { class: "w-32 shrink-0 font-mono text-[11px] font-medium text-text-muted", "AgentThumbnail" }
+                        div { class: "flex flex-wrap items-center gap-6",
+                            for (seed, label) in [
+                                ("mistral-vibe", "Mistral Vibe"),
+                                ("claude-acp", "Claude"),
+                                ("codex-acp", "Codex"),
+                                ("gemini-cli", "Gemini"),
+                            ] {
+                                div { key: "agent-{seed}", class: "flex flex-col items-center gap-2",
+                                    AgentThumbnail {
+                                        src: None,
+                                        seed: seed.to_string(),
+                                        background: String::new(),
+                                        alt: label.to_string(),
+                                        class: "size-9 bg-card".to_string(),
+                                    }
+                                    span { class: "font-mono text-[11px] text-text-faint", "{label}" }
+                                }
+                            }
+                        }
+                    }
+                    div { class: "flex flex-col gap-3 px-6 py-5 sm:flex-row sm:items-center sm:gap-6",
+                        span { class: "w-32 shrink-0 font-mono text-[11px] font-medium text-text-muted", "Identicon" }
+                        div { class: "flex flex-wrap items-center gap-6",
+                            for seed in ["vmux-core", "edge-relay", "pulse-api", "build-farm"] {
+                                div { key: "identicon-{seed}", class: "flex flex-col items-center gap-2",
+                                    Identicon {
+                                        seed: seed.to_string(),
+                                        alt: seed.to_string(),
+                                        class: "size-9".to_string(),
+                                    }
+                                    span { class: "font-mono text-[11px] text-text-faint", "{seed}" }
+                                }
+                            }
+                        }
+                    }
+                    div { class: "flex flex-col gap-3 px-6 py-5 sm:flex-row sm:items-center sm:gap-6",
+                        span { class: "w-32 shrink-0 font-mono text-[11px] font-medium text-text-muted", "IdentityOrb" }
+                        div { class: "flex flex-wrap items-center gap-6",
+                            for seed in ["personal", "ops-prod", "sandbox", "staging"] {
+                                div { key: "orb-{seed}", class: "flex flex-col items-center gap-2",
+                                    IdentityOrb {
+                                        seed: seed.to_string(),
+                                        alt: seed.to_string(),
+                                        class: "size-9".to_string(),
+                                    }
+                                    span { class: "font-mono text-[11px] text-text-faint", "{seed}" }
+                                }
+                            }
                         }
                     }
                 }

@@ -578,4 +578,58 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn avatar_showcase_renders_all_four_components_with_distinct_colors() {
+        let mut dom = VirtualDom::new(|| {
+            rsx! {
+                dioxus_primitives::toast::ToastProvider {
+                    PrimitivesSections {}
+                }
+            }
+        });
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        let (_, after_avatar) = html
+            .split_once("data-ui-section=\"avatar\"")
+            .expect("missing avatar section");
+        let (avatar_section, _) = after_avatar
+            .split_once("</section>")
+            .expect("unterminated avatar section");
+
+        for expected in [
+            "Avatar",
+            "AgentThumbnail",
+            "Identicon",
+            "IdentityOrb",
+            "Mistral Vibe",
+            "Claude",
+            "Codex",
+            "Gemini",
+        ] {
+            assert!(
+                avatar_section.contains(expected),
+                "avatar section missing {expected}"
+            );
+        }
+
+        let colors: Vec<&str> = avatar_section
+            .split("--avatar-background:")
+            .skip(1)
+            .map(|part| part.split(['"', ';']).next().unwrap_or_default())
+            .collect();
+        assert_eq!(colors.len(), 5, "expected 5 Avatar swatches: {colors:?}");
+        let unique: std::collections::HashSet<&str> = colors.iter().copied().collect();
+        assert_eq!(
+            unique.len(),
+            5,
+            "Avatar swatches must have 5 distinct colors: {colors:?}"
+        );
+
+        let identicon_count = avatar_section.matches("data:image/svg+xml;base64,").count();
+        assert_eq!(
+            identicon_count, 8,
+            "expected 4 Identicon + 4 IdentityOrb SVG data URIs"
+        );
+    }
 }
