@@ -1,7 +1,7 @@
 use std::marker::PhantomData;
 
 use bevy::prelude::*;
-use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
+use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 
 use crate::state::{
     ToolAdoptRequest, ToolForgetRequest, ToolInstallRequest, ToolOperationKey, ToolOperationKind,
@@ -241,7 +241,7 @@ fn route<R: Clone + Send + Sync + 'static>(
         let work = commands
             .spawn((
                 Name::new(format!("Change package {item}")),
-                Operation::bundle("tool.package.change").unwrap(),
+                OperationBundle::named("tool.package.change"),
                 OperationRetained,
                 OperationTarget::new(vmux_ecs::EntityTargetOps(*store).entity()),
                 captured.clone(),

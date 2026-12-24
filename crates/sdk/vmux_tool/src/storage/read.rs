@@ -360,9 +360,10 @@ fn finish(
     retained: Query<(), With<RetainedHere>>,
 ) {
     for (entity, request, manifest, failure, acquired) in &requests {
-        let result = match failure {
-            Some(failure) => Err(failure.0.clone()),
-            None => Ok(manifest.unwrap().0.clone()),
+        let result = match (failure, manifest) {
+            (Some(failure), _) => Err(failure.0.clone()),
+            (None, Some(manifest)) => Ok(manifest.0.clone()),
+            (None, None) => Err("tools manifest was not loaded".into()),
         };
         if acquired && !request.retain_lease {
             commands.entity(entity).remove::<StoreLease>();

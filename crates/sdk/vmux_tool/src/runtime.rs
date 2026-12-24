@@ -4,8 +4,8 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::Commands;
 use vmux_ecs::{
-    Operation, OperationCompleted, OperationState, OperationTarget, TaskApply, TaskPlugin,
-    TaskResult, TaskSet, TaskToken, ToolOperationSet,
+    Operation, OperationBundle, OperationCompleted, OperationState, OperationTarget, TaskApply,
+    TaskPlugin, TaskResult, TaskSet, TaskToken, ToolOperationSet,
 };
 
 use crate::state::{
@@ -218,7 +218,7 @@ fn accept<R: Clone + Send + Sync + 'static>(
     }
     let operation = state::ToolOperationKey::from(request.0.clone());
     let mut entity = commands.entity(entity);
-    entity.insert(Operation::bundle(operation.kind.operation_kind()).unwrap());
+    entity.insert(OperationBundle::named(operation.kind.operation_kind()));
     if let Some(target) = target {
         entity.insert(OperationTarget::new(
             vmux_ecs::EntityTargetOps(*target).entity(),

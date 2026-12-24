@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState, OperationTarget};
+use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState, OperationTarget};
 
 use super::{
     ImportOutcome, ImportRejected, ImportRequest, ImportSink, ImportWaiting, ImportWitness,
@@ -115,9 +115,7 @@ fn start(
         let scan = commands
             .spawn((
                 Name::new("Import installed tools"),
-                Operation::bundle("tool.inventory.import")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("tool.inventory.import").running(),
                 OperationRetained,
                 OperationTarget::new(store_entity),
                 store.clone(),
@@ -300,12 +298,11 @@ fn drain(
         let mut requester = commands.entity(sink.requester);
         requester.remove::<(ImportWaiting, ImportRequest, OperationRetained)>();
         if *request_state == OperationState::Running {
-            let result = if valid {
-                outcome.unwrap().0.clone()
-            } else {
-                Err(rejection
+            let result = match (valid, outcome) {
+                (true, Some(outcome)) => outcome.0.clone(),
+                _ => Err(rejection
                     .map(|error| error.0.clone())
-                    .unwrap_or_else(|| "tool import was canceled".into()))
+                    .unwrap_or_else(|| "tool import was canceled".into())),
             };
             match result {
                 Ok(message) => {

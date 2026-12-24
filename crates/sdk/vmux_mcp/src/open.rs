@@ -5,8 +5,8 @@ use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::world::DeferredWorld;
 use bevy::prelude::*;
 use vmux_ecs::{
-    JobWake, Operation, OperationPolicy, OperationRetained, OperationState, OperationTarget,
-    PageMetadata, PageOpenRequest, PageOpenTarget, UiEvent,
+    JobWake, Operation, OperationBundle, OperationPolicy, OperationRetained, OperationState,
+    OperationTarget, PageMetadata, PageOpenRequest, PageOpenTarget, UiEvent,
 };
 use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
@@ -91,7 +91,7 @@ fn accept(
         Vec::new()
     };
     commands.spawn((
-        Operation::bundle("tool.file.open").unwrap().running(),
+        OperationBundle::named("tool.file.open").running(),
         OperationRetained,
         Work {
             page,

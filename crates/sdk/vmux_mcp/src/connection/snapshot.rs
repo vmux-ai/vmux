@@ -9,7 +9,7 @@ use bevy::ecs::change_detection::Tick;
 use bevy::prelude::*;
 use bevy::tasks::Task;
 use vmux_ecs::profile::McpCredentials;
-use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
+use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 use vmux_profile::mcp_credentials::{
     McpCredentialStorage, McpCredentialTransaction, McpOauthCredentials,
 };
@@ -229,7 +229,7 @@ fn start(
             }
         };
         commands.spawn((
-            Operation::bundle("mcp.snapshot").unwrap().running(),
+            OperationBundle::named("mcp.snapshot").running(),
             OperationTarget::new(target),
             OperationRetained,
             SnapshotContext {

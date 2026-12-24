@@ -174,35 +174,38 @@ fn begin(
         if request.disconnect {
             continue;
         }
-        let current = credentials.single().ok();
-        let selected = servers
-            .get(vmux_ecs::EntityTargetOps(*server).entity())
-            .ok();
-        let error = if current.is_none_or(|(owner, _, _)| request.owner != owner) {
-            Some("MCP source Profile changed")
-        } else if selected.is_none() {
-            Some("MCP server is no longer available")
-        } else {
-            None
+        let resolved = match (
+            credentials
+                .single()
+                .ok()
+                .filter(|(owner, _, _)| request.owner == *owner),
+            servers
+                .get(vmux_ecs::EntityTargetOps(*server).entity())
+                .ok(),
+        ) {
+            (None, _) => Err("MCP source Profile changed"),
+            (_, None) => Err("MCP server is no longer available"),
+            (Some(current), Some(selected)) => Ok((current, selected)),
         };
-        if let Some(error) = error {
-            commands
-                .entity(entity)
-                .remove::<PendingMcpOperation>()
-                .insert(McpCompletion {
-                    id: request.id.clone(),
-                    disconnect: request.disconnect,
-                    success: false,
-                    message: error.into(),
+        let ((owner, credentials, directories), server) = match resolved {
+            Ok(resolved) => resolved,
+            Err(error) => {
+                commands
+                    .entity(entity)
+                    .remove::<PendingMcpOperation>()
+                    .insert(McpCompletion {
+                        id: request.id.clone(),
+                        disconnect: request.disconnect,
+                        success: false,
+                        message: error.into(),
+                    });
+                commands.trigger(OperationCompleted {
+                    entity,
+                    result: Err(error.into()),
                 });
-            commands.trigger(OperationCompleted {
-                entity,
-                result: Err(error.into()),
-            });
-            continue;
-        }
-        let (owner, credentials, directories) = current.unwrap();
-        let server = selected.unwrap();
+                continue;
+            }
+        };
         let store = match directories {
             Some(paths) => ToolStore::new(paths.0.config(), paths.0.home()),
             None => ToolStore::current(),

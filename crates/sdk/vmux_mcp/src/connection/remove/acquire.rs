@@ -200,19 +200,25 @@ fn prepare(
         if !matches!(phase.0, Phase::Prepare) {
             continue;
         }
-        let configured = manifest.0.as_ref().unwrap().servers.get(&source.id);
+        let configured = manifest
+            .0
+            .as_ref()
+            .and_then(|manifest| manifest.servers.get(&source.id));
         let error = if current.single().ok() != Some(source.owner) {
             Some("MCP source Profile changed".into())
-        } else if configured.is_none() {
-            Some(format!("MCP server is not configured: {}", source.id))
-        } else if !super::super::CatalogServerRule::from(server).owns_override(configured.unwrap())
-        {
-            Some(format!(
-                "MCP server ID is already managed by mcp.ron: {}",
-                source.id
-            ))
         } else {
-            None
+            match configured {
+                None => Some(format!("MCP server is not configured: {}", source.id)),
+                Some(configured)
+                    if !super::super::CatalogServerRule::from(server).owns_override(configured) =>
+                {
+                    Some(format!(
+                        "MCP server ID is already managed by mcp.ron: {}",
+                        source.id
+                    ))
+                }
+                Some(_) => None,
+            }
         };
         if let Some(error) = error {
             commands

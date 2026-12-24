@@ -122,27 +122,21 @@ fn open(
     ports: Query<&CapturePorts>,
     #[cfg(test)] test_backend: Option<Res<crate::recording::ports::TestOpenBackend>>,
     requests: Query<
-        (Entity, &Source, &TemporaryOutputs),
-        (
-            With<Attempt>,
-            Without<OpenSubmitted>,
-            Without<StartResponded>,
-        ),
+        (Entity, &Attempt, &Source, &TemporaryOutputs),
+        (Without<OpenSubmitted>, Without<StartResponded>),
     >,
     scope: Scope,
     mut responses: MessageWriter<CaptureRecordingStartResponse>,
-    attempts: Query<&Attempt>,
     mut commands: Commands,
 ) {
     let Ok(ports) = ports.single() else {
         return;
     };
-    for (entity, source, paths) in &requests {
+    for (entity, attempt, source, paths) in &requests {
         if !scope.valid(source) {
-            let request = attempts.get(entity).unwrap();
             let error = "recording source was retired".to_string();
             responses.write(CaptureRecordingStartResponse {
-                request_id: request.0.request_id,
+                request_id: attempt.0.request_id,
                 result: Err(error.clone()),
             });
             commands
@@ -159,9 +153,8 @@ fn open(
         if let Err(error) = std::fs::create_dir_all(&source.temporary_root)
             .and_then(|()| std::fs::create_dir(&paths.directory))
         {
-            let request = attempts.get(entity).unwrap();
             responses.write(CaptureRecordingStartResponse {
-                request_id: request.0.request_id,
+                request_id: attempt.0.request_id,
                 result: Err(error.to_string()),
             });
             commands
@@ -185,7 +178,7 @@ fn open(
             scale: source.scale,
             bitrate: RECORDING_BITRATE_BPS,
             frame_rate: 60,
-            show_cursor: attempts.get(entity).is_ok_and(|a| a.0.show_cursor),
+            show_cursor: attempt.0.show_cursor,
             gif_fps: GIF_FPS,
             gif_max_edge: GIF_MAX_EDGE,
             temp_mp4: paths.mp4.clone(),
@@ -203,9 +196,8 @@ fn open(
                 commands.entity(entity).insert(OpenSubmitted);
             }
             Err(error) => {
-                let request = attempts.get(entity).unwrap();
                 responses.write(CaptureRecordingStartResponse {
-                    request_id: request.0.request_id,
+                    request_id: attempt.0.request_id,
                     result: Err(error.clone()),
                 });
                 commands

@@ -136,9 +136,18 @@ fn activate(
         if *state != OperationState::Running {
             continue;
         }
-        let mut next = None;
+        let mut next: Option<(
+            Entity,
+            &Name,
+            &StagedPath,
+            &Destination,
+            &FileIdentity,
+            &Receipt,
+        )> = None;
         let mut pending = false;
-        for (entity, parent, name, _, _, _, _, activating, activated) in &packages {
+        for (entity, parent, name, staged, target, identity, receipt, activating, activated) in
+            &packages
+        {
             if parent.parent() != owner || activated {
                 continue;
             }
@@ -146,20 +155,16 @@ fn activate(
                 pending = true;
                 break;
             }
-            if next
-                .as_ref()
-                .is_none_or(|(_, old): &(Entity, String)| name.as_str() < old.as_str())
-            {
-                next = Some((entity, name.as_str().to_string()));
+            if next.is_none_or(|(_, old, ..)| name.as_str() < old.as_str()) {
+                next = Some((entity, name, staged, target, identity, receipt));
             }
         }
         if pending {
             continue;
         }
-        let Some((entity, _)) = next else {
+        let Some((entity, _, staged, target, identity, receipt)) = next else {
             continue;
         };
-        let (_, _, _, staged, target, identity, receipt, ..) = packages.get(entity).unwrap();
         commands.entity(entity).insert((
             Activating,
             MovePath {

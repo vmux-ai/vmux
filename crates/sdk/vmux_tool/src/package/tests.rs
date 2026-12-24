@@ -1,6 +1,7 @@
 use std::os::unix::process::ExitStatusExt;
 
 use bevy::prelude::{App, Commands, Entity, Query, Res, Resource, Update};
+use vmux_ecs::Operation;
 use vmux_job::{BlockingSubmit, Lane};
 
 use super::*;

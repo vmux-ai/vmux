@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState, OperationTarget};
+use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState, OperationTarget};
 use vmux_job::BlockingTaskFailed;
 
 use super::{
@@ -84,7 +84,7 @@ fn select(
         ));
         commands.spawn((
             Name::new("Adopt home"),
-            Operation::bundle("tool.dotfile.home").unwrap().running(),
+            OperationBundle::named("tool.dotfile.home").running(),
             OperationRetained,
             ChildOf(entity),
             AdoptHome,
@@ -94,7 +94,7 @@ fn select(
         ));
         commands.spawn((
             Name::new("Adopt root"),
-            Operation::bundle("tool.dotfile.root").unwrap().running(),
+            OperationBundle::named("tool.dotfile.root").running(),
             OperationRetained,
             ChildOf(entity),
             AdoptRoot,
@@ -300,7 +300,7 @@ fn selected(
         let receipt = PathReceipt::default();
         commands.spawn((
             Name::new("Adopted file"),
-            Operation::bundle("tool.dotfile.move").unwrap().running(),
+            OperationBundle::named("tool.dotfile.move").running(),
             OperationRetained,
             ChildOf(entity),
             EntityTarget::<Package>::new(package),

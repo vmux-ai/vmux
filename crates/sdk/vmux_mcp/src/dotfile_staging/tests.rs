@@ -1,6 +1,7 @@
 use super::*;
 use crate::dotfiles::ImportedDotfiles;
 use std::time::{Duration, Instant};
+use vmux_ecs::Operation;
 use vmux_ecs::cli::{CliInvocation, CliResult};
 use vmux_tool::ToolOperationSucceeded;
 

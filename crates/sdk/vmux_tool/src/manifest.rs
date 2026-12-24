@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::task::Waker;
 
 use async_lock::{Semaphore, SemaphoreGuardArc};
@@ -276,7 +276,7 @@ impl ToolStoreExecution {
 
     #[cfg(any(not(target_os = "ios"), test))]
     pub fn bind_waker(&self, waker: Waker) {
-        let mut current = self.0.waker.lock().unwrap();
+        let mut current = self.0.waker.lock().unwrap_or_else(PoisonError::into_inner);
         if current
             .as_ref()
             .is_some_and(|current| current.will_wake(&waker))
@@ -314,7 +314,12 @@ pub struct Lease {
 impl Drop for Lease {
     fn drop(&mut self) {
         self.guard.take();
-        let waker = self.execution.waker.lock().unwrap().clone();
+        let waker = self
+            .execution
+            .waker
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
         if let Some(waker) = waker {
             waker.wake();
         }
@@ -336,7 +341,10 @@ impl Execution {
         let root = vmux_path::PathIdentity::resolve(root)
             .as_path()
             .to_path_buf();
-        let mut executions = EXECUTIONS.get_or_init(Mutex::default).lock().unwrap();
+        let mut executions = EXECUTIONS
+            .get_or_init(Mutex::default)
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         executions.retain(|_, execution| execution.strong_count() > 0);
         if let Some(execution) = executions.get(&root).and_then(Weak::upgrade) {
             return execution;

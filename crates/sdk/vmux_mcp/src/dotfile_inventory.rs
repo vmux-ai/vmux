@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use bevy::prelude::*;
-use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState};
+use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState};
 use vmux_job::BlockingTaskFailed;
 
 use vmux_tool::io::{InspectLink, InspectLinkOutcome, ReadDirectory, ReadDirectoryOutcome};
@@ -189,9 +189,7 @@ fn packages(requests: ListedPackages<'_, '_>, manifests: Query<&Manifest>, mut c
                     ChildOf(entity),
                     EntityTarget::<Observation>::new(entity),
                     OperationRetained,
-                    Operation::bundle("tool.dotfiles.observe")
-                        .unwrap()
-                        .running(),
+                    OperationBundle::named("tool.dotfiles.observe").running(),
                 ))
                 .id();
             if discovered.contains(&name) {
@@ -303,9 +301,7 @@ fn directories(
                     ChildOf(directory.package),
                     EntityTarget::<Observation>::new(vmux_ecs::EntityTargetOps(*target).entity()),
                     OperationRetained,
-                    Operation::bundle("tool.dotfiles.directory")
-                        .unwrap()
-                        .running(),
+                    OperationBundle::named("tool.dotfiles.directory").running(),
                     Directory {
                         package: directory.package,
                         depth: directory.depth + 1,
@@ -325,7 +321,7 @@ fn directories(
                     ChildOf(directory.package),
                     EntityTarget::<Observation>::new(vmux_ecs::EntityTargetOps(*target).entity()),
                     OperationRetained,
-                    Operation::bundle("tool.dotfiles.link").unwrap().running(),
+                    OperationBundle::named("tool.dotfiles.link").running(),
                     InspectLink {
                         source: entry.path.clone(),
                         target: paths.home.join(relative),
@@ -427,7 +423,10 @@ fn publish_packages(
             if owner.parent() != entity {
                 continue;
             }
-            match status.unwrap().0 {
+            let Some(status) = status else {
+                continue;
+            };
+            match status.0 {
                 ToolStatus::Installed => linked += 1,
                 ToolStatus::Missing => missing += 1,
                 _ => conflicts += 1,

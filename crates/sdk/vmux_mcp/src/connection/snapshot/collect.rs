@@ -1,6 +1,8 @@
 use bevy::prelude::*;
 use bevy::tasks::IoTaskPool;
-use vmux_ecs::{EntityTarget, IoTask, JobWake, Operation, OperationRetained, TaskError, TaskPoll};
+use vmux_ecs::{
+    EntityTarget, IoTask, JobWake, OperationBundle, OperationRetained, TaskError, TaskPoll,
+};
 
 use super::super::{McpCatalogServer, auth};
 use super::{
@@ -169,7 +171,7 @@ fn schedule(
         }
         for (server_entity, server) in &catalog {
             commands.spawn((
-                Operation::bundle("mcp.credential.read").unwrap().running(),
+                OperationBundle::named("mcp.credential.read").running(),
                 OperationRetained,
                 EntityTarget::<SnapshotContext>::new(entity),
                 EntityTarget::<McpCatalogServer>::new(server_entity),

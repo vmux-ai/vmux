@@ -2,7 +2,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use super::paths::{LinkMatch, LinkPaths};
 use super::{PathChanged, PathReceipt, PathReceiptOps};
@@ -68,11 +68,14 @@ impl Drop for OwnedDirectory {
         if self.private
             && let Some(cleanup) = self.cleanup.upgrade()
         {
-            cleanup.lock().unwrap().push(PrivateCleanup {
-                parent: self.parent.clone(),
-                name: self.name.clone(),
-                directory: self.directory.clone(),
-            });
+            cleanup
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(PrivateCleanup {
+                    parent: self.parent.clone(),
+                    name: self.name.clone(),
+                    directory: self.directory.clone(),
+                });
         }
     }
 }

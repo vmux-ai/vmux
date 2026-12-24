@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use bevy::prelude::*;
-use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
+use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 
 use crate::dotfiles::ImportDotfiles;
 use vmux_artifact::temporary::{TemporaryDirectory, TemporaryIoPlugin};
@@ -208,7 +208,7 @@ fn accept(
         };
         commands.spawn((
             Name::new("Import dotfile packages"),
-            Operation::bundle("tool.dotfile.import").unwrap(),
+            OperationBundle::named("tool.dotfile.import"),
             OperationRetained,
             OperationTarget::new(entity),
             Work {

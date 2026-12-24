@@ -241,7 +241,13 @@ fn prepare(
             ));
             continue;
         }
-        let original = original.0.as_ref().unwrap();
+        let Some(original) = original.0.as_ref() else {
+            commands.entity(entity).insert((
+                PrimaryFailure("MCP configuration was not loaded".into()),
+                PhaseState(Phase::Complete),
+            ));
+            continue;
+        };
         if original
             .servers
             .get(&source.id)

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use bevy::prelude::*;
-use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState};
+use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState};
 use vmux_job::BlockingTaskFailed;
 
 use vmux_tool::io::{ReadFile, ReadFileOutcome};
@@ -77,7 +77,7 @@ fn observe(
     let global_path = store.paths.config_dir().join("mcp.ron");
     commands.spawn((
         Name::new("Vmux MCP configuration"),
-        Operation::bundle("tool.mcp.observe").unwrap().running(),
+        OperationBundle::named("tool.mcp.observe").running(),
         OperationRetained,
         ChildOf(request.observation),
         EntityTarget::<Observation>::new(request.observation),
@@ -99,7 +99,7 @@ fn observe(
         let path = store.paths.home().join(path);
         commands.spawn((
             Name::new("MCP configuration source"),
-            Operation::bundle("tool.mcp.observe").unwrap().running(),
+            OperationBundle::named("tool.mcp.observe").running(),
             OperationRetained,
             ChildOf(request.observation),
             EntityTarget::<Observation>::new(request.observation),

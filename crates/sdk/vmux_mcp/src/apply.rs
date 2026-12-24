@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget, Order};
+use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget, Order};
 
 use crate::dotfiles::{AppliedEnabledDotfiles, ApplyEnabledDotfiles};
 use vmux_tool::catalog::Inventory;
@@ -105,7 +105,7 @@ fn route(
                 }
                 commands.spawn((
                     Name::new(format!("Install {}", item.id)),
-                    Operation::bundle("tools.package.install").unwrap(),
+                    OperationBundle::named("tools.package.install"),
                     Install,
                     Order(order),
                     ChildOf(entity),
@@ -301,7 +301,7 @@ fn link(
             Link,
             ChildOf(entity),
             OperationRetained,
-            Operation::bundle("tools.dotfiles.apply").unwrap(),
+            OperationBundle::named("tools.dotfiles.apply"),
             ToolStoreTarget::new(apply.store),
             OperationTarget::new(apply.store),
             ApplyEnabledDotfiles,
@@ -554,7 +554,7 @@ mod tests {
             let operation = app
                 .world_mut()
                 .spawn((
-                    Operation::bundle("test.tools.apply").unwrap(),
+                    OperationBundle::named("test.tools.apply"),
                     ToolStoreTarget::new(store),
                     ToolOperationRequest(ToolApplyRequest { provider: npm }),
                 ))
