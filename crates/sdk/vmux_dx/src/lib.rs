@@ -95,6 +95,8 @@ mod manifest;
 #[cfg(feature = "development")]
 mod native;
 #[cfg(feature = "development")]
+pub mod new;
+#[cfg(feature = "development")]
 mod package;
 #[cfg(feature = "ci-runtime")]
 mod platform;
@@ -236,6 +238,7 @@ impl bevy_app::Plugin for DxPlugin {
             ts_codegen::TsCodegenPlugin,
             check::CheckPlugin,
             wt::WorktreePlugin,
+            new::ScaffoldPlugin,
             intake::IntakePlugin,
             routing::RoutingPlugin,
             workflow::WorkflowPlugin,

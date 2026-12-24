@@ -114,6 +114,7 @@ fn request(requests: Incoming, mut commands: Commands) {
             || invocation.command.starts_with("dx.check.")
             || invocation.command.starts_with("dx.wt.")
             || invocation.command.starts_with("dx.worktree.")
+            || invocation.command.starts_with("dx.new.")
         {
             continue;
         }
