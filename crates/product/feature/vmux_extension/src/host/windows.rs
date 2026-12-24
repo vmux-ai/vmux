@@ -7,7 +7,7 @@ use super::model::{ExtensionWindowSnapshot, VirtualWindowModelEvent};
 pub(super) use popup_windows::PopupWindows;
 use snapshot::VirtualWindowSnapshot;
 pub use urls::CloseExtensionWindowRequest;
-use urls::{VirtualWindowTabs, VirtualWindowTabsQuery, VirtualWindowUrls, WindowUrlMatch};
+use urls::{VirtualWindowTabs, VirtualWindowUrls, WindowUrlMatch};
 
 mod create;
 mod create_spec;

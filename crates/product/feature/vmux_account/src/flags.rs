@@ -185,21 +185,17 @@ impl CacheContext<'_, '_> {
     }
 }
 
-type CacheProviders<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Name,
-        Option<&'static Endpoint>,
-        Option<&'static vmux_feature::http::CredentialSource>,
-        Option<&'static vmux_feature::cache::Binding>,
-    ),
-    With<ReleaseProvider>,
->;
-
 fn bind_cache(
-    providers: CacheProviders,
+    providers: Query<
+        (
+            Entity,
+            &Name,
+            Option<&Endpoint>,
+            Option<&vmux_feature::http::CredentialSource>,
+            Option<&vmux_feature::cache::Binding>,
+        ),
+        With<ReleaseProvider>,
+    >,
     stores: Query<Entity, With<FlagCache>>,
     scopes: Query<(Entity, &vmux_feature::flag::Context), With<InstallationScope>>,
     identity: CacheContext,

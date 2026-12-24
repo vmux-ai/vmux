@@ -40,21 +40,17 @@ impl BevyPlugin for ConnectionSyncPlugin {
     }
 }
 
-type RefreshSourceQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static AuthStage,
-        &'static SourceEpoch,
-        Option<&'static RefreshDeadline>,
-        &'static ActiveConnectionHandle,
-    ),
-    With<ConnectionSource>,
->;
-
 fn schedule_refresh(
-    sources: RefreshSourceQuery,
+    sources: Query<
+        (
+            Entity,
+            &AuthStage,
+            &SourceEpoch,
+            Option<&RefreshDeadline>,
+            &ActiveConnectionHandle,
+        ),
+        With<ConnectionSource>,
+    >,
     refreshes: Query<&CatalogRefreshOp, With<OperationRetained>>,
     clock: Res<Clock>,
     mut commands: Commands,
@@ -87,22 +83,18 @@ fn schedule_refresh(
     ));
 }
 
-type RefreshAdoptSourceQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static SourceEpoch,
-        &'static mut ConnectionReachable,
-        &'static mut ConnectionNotice,
-        &'static ActiveConnectionHandle,
-        &'static mut PostConnectReadsSynced,
-    ),
-    With<ConnectionSource>,
->;
-
 fn adopt_refresh_sessions(
     mut ops: Query<(Entity, &CatalogRefreshOp, &ReadSessionsReceipt)>,
-    mut sources: RefreshAdoptSourceQuery,
+    mut sources: Query<
+        (
+            &SourceEpoch,
+            &mut ConnectionReachable,
+            &mut ConnectionNotice,
+            &ActiveConnectionHandle,
+            &mut PostConnectReadsSynced,
+        ),
+        With<ConnectionSource>,
+    >,
     clock: Res<Clock>,
     mut reconcile: MessageWriter<ReconcileSessions>,
     mut unauthorized: MessageWriter<SourceUnauthorized>,

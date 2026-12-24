@@ -168,21 +168,15 @@ fn sync_icons(
     }
 }
 
-type CatalogReads<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut ProjectCatalogTask,
-        &'static vmux_ecs::PageMetadata,
-        &'static ProjectPageRevision,
-        Option<&'static ProjectId>,
-        Option<&'static vmux_ecs::UiIpcEpoch>,
-    ),
->;
-
 fn finish_catalogs(
-    mut tasks: CatalogReads,
+    mut tasks: Query<(
+        Entity,
+        &mut ProjectCatalogTask,
+        &vmux_ecs::PageMetadata,
+        &ProjectPageRevision,
+        Option<&ProjectId>,
+        Option<&vmux_ecs::UiIpcEpoch>,
+    )>,
     catalog: SessionCatalog,
     projects: vmux_ecs::profile::Projects,
     registrations: vmux_project::Registrations,

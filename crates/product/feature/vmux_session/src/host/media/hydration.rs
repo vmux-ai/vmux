@@ -119,22 +119,14 @@ impl AttachmentTasks<'_, '_> {
     }
 }
 
-type PendingAttachmentQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PendingChatAttachment,
-        &'static OperationState,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<ChatAttachmentOutcome>>,
-    ),
->;
-
 fn submit_attachments(
-    pending: PendingAttachmentQuery,
+    pending: Query<
+        (Entity, &PendingChatAttachment, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<ChatAttachmentOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

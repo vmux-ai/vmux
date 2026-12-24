@@ -7,23 +7,21 @@ use super::{Busy, Conflict, Context, Outbound, RemoteProfile};
 use crate::mutations::Target;
 use crate::sync::Origin;
 
-type Activity<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static ChildOf,
-        &'static Target,
-        &'static Origin,
-        Has<Busy>,
-        Option<&'static Conflict>,
-        &'static Id,
-    ),
-    With<Outbound>,
->;
-
 #[derive(SystemParam)]
 pub struct SyncProjection<'w, 's> {
-    pending: Activity<'w, 's>,
+    pending: Query<
+        'w,
+        's,
+        (
+            &'static ChildOf,
+            &'static Target,
+            &'static Origin,
+            Has<Busy>,
+            Option<&'static Conflict>,
+            &'static Id,
+        ),
+        With<Outbound>,
+    >,
     context: Context<'w, 's>,
     remote: Query<'w, 's, (&'static ChildOf, &'static Id, &'static Origin), With<RemoteProfile>>,
 }

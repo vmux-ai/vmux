@@ -277,23 +277,21 @@ impl QueuedPrompts<'_, '_> {
     }
 }
 
-type PromptItemQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static QueuedPromptId,
-        &'static mut QueuedPrompt,
-        &'static Order,
-        &'static PendingPrompt,
-        &'static PendingPromptAttachments,
-    ),
->;
-
 struct PromptItems<'a, 'w, 's> {
     queues: &'a mut Query<'w, 's, &'static mut PromptQueue>,
-    items: &'a mut PromptItemQuery<'w, 's>,
+    items: &'a mut Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static ChildOf,
+            &'static QueuedPromptId,
+            &'static mut QueuedPrompt,
+            &'static Order,
+            &'static PendingPrompt,
+            &'static PendingPromptAttachments,
+        ),
+    >,
     commands: &'a mut Commands<'w, 's>,
 }
 

@@ -179,20 +179,16 @@ fn sync_baseline(
     }
 }
 
-type ReadyDiffFiles<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static FileView,
-        EditReadOnly,
-        &'static mut MarkdownRevisionBaseline,
-    ),
-    (With<Editor>, With<PageReady>),
->;
-
 fn publish_diff(
-    mut files: ReadyDiffFiles,
+    mut files: Query<
+        (
+            Entity,
+            &FileView,
+            EditReadOnly,
+            &mut MarkdownRevisionBaseline,
+        ),
+        (With<Editor>, With<PageReady>),
+    >,
     browsers: crate::host::delivery::Surface,
     mut commands: Commands,
 ) {

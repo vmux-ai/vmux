@@ -1,9 +1,7 @@
 use crate::host::editor::{Edit, EditItem};
 use bevy_app::prelude::*;
-use bevy_app::prelude::{App, Plugin};
 #[cfg(test)]
 use bevy_cef::prelude::Browsers;
-use bevy_ecs::prelude::Commands;
 use bevy_ecs::prelude::*;
 use vmux_ecs::event::{
     FileCursorEvent, FileFoldToggle, FileResizeEvent, FileScrollByEvent, FileScrollEvent,
@@ -492,12 +490,12 @@ fn file_fold_toggle(
     commands.entity(entity).insert(FoldsDirty);
 }
 
-type FoldViews<'w, 's> =
-    Query<'w, 's, (Edit, &'static FileView), (With<EditorKeymap>, With<FileViewport>)>;
-
 fn apply_lsp_folds(
     mut folds: MessageReader<crate::host::lsp::manager::LspFolds>,
-    mut view_params: ParamSet<(crate::lsp::manager::LspManager, FoldViews)>,
+    mut view_params: ParamSet<(
+        crate::lsp::manager::LspManager,
+        Query<(Edit, &FileView), (With<EditorKeymap>, With<FileViewport>)>,
+    )>,
     mut commands: Commands,
 ) {
     for fold in folds.read() {

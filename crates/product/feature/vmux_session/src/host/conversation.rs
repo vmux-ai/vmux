@@ -226,62 +226,16 @@ pub(crate) struct TranscriptSession(pub(crate) Entity);
 #[relationship_target(relationship = TranscriptSession)]
 pub(crate) struct SessionConversationTranscripts(Vec<Entity>);
 
-type ChatProjectionOutput<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Ref<'static, Snapshot>,
-        Ref<'static, ConversationTranscript>,
-        &'static mut ChatUiStateProjection,
-    ),
-    With<ChatRuntime>,
->;
-
-type ChangedTranscriptProjection<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Conversation,
-        &'static Log,
-        &'static LiveTurn,
-        &'static AttachmentPreviews,
-        &'static mut ConversationTranscript,
-        Option<&'static TranscriptSession>,
-    ),
-    (
-        With<ChatRuntime>,
-        Or<(
-            Changed<Conversation>,
-            Changed<Log>,
-            Changed<LiveTurn>,
-            Changed<AttachmentPreviews>,
-        )>,
-    ),
->;
-
-type ChangedSnapshotProjection<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static Conversation,
-        &'static Agents,
-        &'static ConversationTranscript,
-        &'static mut Snapshot,
-    ),
-    (
-        With<ChatRuntime>,
-        Or<(
-            Changed<Conversation>,
-            Changed<Agents>,
-            Changed<ConversationTranscript>,
-        )>,
-    ),
->;
-
 fn emit_snapshot(
     mut refreshes: MessageReader<RepublishChatUiState>,
-    mut runtimes: ChatProjectionOutput,
+    mut runtimes: Query<
+        (
+            Ref<'static, Snapshot>,
+            Ref<'static, ConversationTranscript>,
+            &mut ChatUiStateProjection,
+        ),
+        With<ChatRuntime>,
+    >,
 ) {
     let refresh = refreshes.read().count() > 0;
     let Ok((snapshot, transcript, mut projection)) = runtimes.single_mut() else {
@@ -295,7 +249,26 @@ fn emit_snapshot(
 }
 
 fn project_transcript(
-    mut runtimes: ChangedTranscriptProjection,
+    mut runtimes: Query<
+        (
+            Entity,
+            &Conversation,
+            &Log,
+            &LiveTurn,
+            &AttachmentPreviews,
+            &mut ConversationTranscript,
+            Option<&TranscriptSession>,
+        ),
+        (
+            With<ChatRuntime>,
+            Or<(
+                Changed<Conversation>,
+                Changed<Log>,
+                Changed<LiveTurn>,
+                Changed<AttachmentPreviews>,
+            )>,
+        ),
+    >,
     mut sessions: ConversationSessions,
 ) {
     let Ok((runtime, conversation, log, live, previews, mut transcript, transcript_session)) =
@@ -385,7 +358,24 @@ fn project_transcript(
     };
 }
 
-fn project_snapshot(mut runtimes: ChangedSnapshotProjection) {
+fn project_snapshot(
+    mut runtimes: Query<
+        (
+            &Conversation,
+            &Agents,
+            &ConversationTranscript,
+            &mut Snapshot,
+        ),
+        (
+            With<ChatRuntime>,
+            Or<(
+                Changed<Conversation>,
+                Changed<Agents>,
+                Changed<ConversationTranscript>,
+            )>,
+        ),
+    >,
+) {
     let Ok((conversation, agents, transcript, mut snapshot)) = runtimes.single_mut() else {
         return;
     };

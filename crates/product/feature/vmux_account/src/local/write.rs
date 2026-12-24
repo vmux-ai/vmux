@@ -223,19 +223,14 @@ impl AccountWriter {
     }
 }
 
-type PendingWrites<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static WriteJob,
-        Option<&'static ChildOf>,
-        &'static OperationState,
-    ),
-    (With<Operation>, Without<BlockingTaskRunning<WriteOutcome>>),
->;
-
-fn submit(pending: PendingWrites, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit(
+    pending: Query<
+        (Entity, &WriteJob, Option<&ChildOf>, &OperationState),
+        (With<Operation>, Without<BlockingTaskRunning<WriteOutcome>>),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, job, parent, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(entity).try_remove::<WriteJob>();

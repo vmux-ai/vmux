@@ -155,26 +155,22 @@ fn clear(
     }
 }
 
-type ExistingSessionsQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static SessionId,
-        &'static mut Name,
-        &'static mut Cwd,
-        &'static mut Order,
-        &'static mut CreatedAt,
-        &'static mut RemoteSessionDetails,
-    ),
-    With<RemoteSessionItem>,
->;
-
 fn reconcile_sessions(
     mut events: MessageReader<ReconcileSessions>,
     sources: Query<&SourceEpoch, With<ConnectionSource>>,
-    mut existing: ExistingSessionsQuery,
+    mut existing: Query<
+        (
+            Entity,
+            &ChildOf,
+            &SessionId,
+            &mut Name,
+            &mut Cwd,
+            &mut Order,
+            &mut CreatedAt,
+            &mut RemoteSessionDetails,
+        ),
+        With<RemoteSessionItem>,
+    >,
     mut commands: Commands,
 ) {
     for event in events.read() {
@@ -237,24 +233,20 @@ fn reconcile_sessions(
     }
 }
 
-type ExistingAgentsQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static RemoteAgentId,
-        &'static mut Name,
-        &'static mut Order,
-        &'static mut RemoteAgentDetails,
-    ),
-    With<RemoteAgentItem>,
->;
-
 fn reconcile_agents(
     mut events: MessageReader<ReconcileAgents>,
     sources: Query<&SourceEpoch, With<ConnectionSource>>,
-    mut existing: ExistingAgentsQuery,
+    mut existing: Query<
+        (
+            Entity,
+            &ChildOf,
+            &RemoteAgentId,
+            &mut Name,
+            &mut Order,
+            &mut RemoteAgentDetails,
+        ),
+        With<RemoteAgentItem>,
+    >,
     mut commands: Commands,
 ) {
     for event in events.read() {
@@ -313,7 +305,19 @@ fn reconcile_agents(
 fn update_session(
     mut events: MessageReader<UpdateSessionItem>,
     sources: Query<&SourceEpoch, With<ConnectionSource>>,
-    mut existing: ExistingSessionsQuery,
+    mut existing: Query<
+        (
+            Entity,
+            &ChildOf,
+            &SessionId,
+            &mut Name,
+            &mut Cwd,
+            &mut Order,
+            &mut CreatedAt,
+            &mut RemoteSessionDetails,
+        ),
+        With<RemoteSessionItem>,
+    >,
 ) {
     for event in events.read() {
         let Ok(epoch) = sources.get(event.source) else {
@@ -345,39 +349,25 @@ fn update_session(
     }
 }
 
-type ProjectSessionsQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static ChildOf,
-        &'static Order,
-        &'static SessionId,
-        &'static Name,
-        &'static Cwd,
-        &'static CreatedAt,
-        &'static RemoteSessionDetails,
-    ),
-    With<RemoteSessionItem>,
->;
-
-type ProjectAgentsQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static ChildOf,
-        &'static Order,
-        &'static RemoteAgentId,
-        &'static Name,
-        &'static RemoteAgentDetails,
-    ),
-    With<RemoteAgentItem>,
->;
-
 fn project(
     sources: Query<Entity, With<ConnectionSource>>,
     mut roots: Query<(Entity, Option<&mut CatalogProjectionState>), With<MobileRoot>>,
-    sessions_query: ProjectSessionsQuery,
-    agents_query: ProjectAgentsQuery,
+    sessions_query: Query<
+        (
+            &ChildOf,
+            &Order,
+            &SessionId,
+            &Name,
+            &Cwd,
+            &CreatedAt,
+            &RemoteSessionDetails,
+        ),
+        With<RemoteSessionItem>,
+    >,
+    agents_query: Query<
+        (&ChildOf, &Order, &RemoteAgentId, &Name, &RemoteAgentDetails),
+        With<RemoteAgentItem>,
+    >,
     mut rosters: MessageWriter<Roster>,
     mut agent_messages: MessageWriter<Agents>,
     mut commands: Commands,

@@ -15,7 +15,7 @@ use vmux_job::{
 use super::store::SyncDb;
 use super::{
     BaseRevision, Busy, Conflict, Context, Delayed, Outbound, Pause, Refresh, RemoteDeleted,
-    RemoteRevision, Seed, SyncPhase, SyncedRevision, TaskOwner, TaskResults,
+    RemoteRevision, Seed, SyncPhase, SyncedRevision, TaskOwner, TaskResultFilter,
 };
 use crate::mutations::{MutationCompleted, Target};
 use crate::sync::{Checkpoint, Origin, Pending};
@@ -104,23 +104,18 @@ pub(super) struct PendingLoad;
 #[derive(Component)]
 pub(super) struct LoadOutcome(pub(super) Option<Result<LoadedPage, String>>);
 
-type PendingLoads<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Load,
-        Option<&'static ChildOf>,
-        &'static OperationState,
-    ),
-    (
-        With<Operation>,
-        With<PendingLoad>,
-        Without<BlockingTaskRunning<LoadOutcome>>,
-    ),
->;
-
-fn submit_load(pending: PendingLoads, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit_load(
+    pending: Query<
+        (Entity, &Load, Option<&ChildOf>, &OperationState),
+        (
+            With<Operation>,
+            With<PendingLoad>,
+            Without<BlockingTaskRunning<LoadOutcome>>,
+        ),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, job, parent, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(entity).try_remove::<PendingLoad>();
@@ -221,36 +216,6 @@ fn wake<T: Component>(_input: On<Add<T>>, wake: Option<Res<JobWake>>) {
     }
 }
 
-type LoadRoots<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Location,
-        Option<&'static Origin>,
-        Has<Refresh>,
-        Option<&'static Inventory>,
-    ),
-    (With<Root>, Without<OutboxLoading>, Without<Delayed>),
->;
-
-type ReceiveLoadProfiles<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Id,
-        &'static Owner,
-        Option<&'static Origin>,
-        Option<&'static RemoteRevision>,
-        Option<&'static SyncedRevision>,
-    ),
-    With<Profile>,
->;
-
-type FinishLoadOutbound<'w, 's> =
-    Query<'w, 's, (Entity, &'static ChildOf, Has<Busy>, Option<&'static Seen>), With<Outbound>>;
-
 fn refresh(
     mut completions: MessageReader<MutationCompleted>,
     roots: Query<(), With<Root>>,
@@ -263,7 +228,22 @@ fn refresh(
     }
 }
 
-fn load(roots: LoadRoots<'_, '_>, context: Context, mut commands: Commands) {
+fn load(
+    roots: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Location,
+            Option<&'static Origin>,
+            Has<Refresh>,
+            Option<&'static Inventory>,
+        ),
+        (With<Root>, Without<OutboxLoading>, Without<Delayed>),
+    >,
+    context: Context,
+    mut commands: Commands,
+) {
     for (root, path, previous, refresh, inventory) in &roots {
         let Some((origin, _)) = context.origin(root) else {
             continue;
@@ -302,7 +282,16 @@ fn load(roots: LoadRoots<'_, '_>, context: Context, mut commands: Commands) {
 }
 
 fn receive_load(
-    mut results: TaskResults<LoadOutcome>,
+    mut results: Query<
+        (
+            Entity,
+            Option<&mut LoadOutcome>,
+            Option<&BlockingTaskFailed<LoadOutcome>>,
+            &TaskOwner<LoadOutcome>,
+            Option<&ChildOf>,
+        ),
+        TaskResultFilter<LoadOutcome>,
+    >,
     requests: Query<&Load>,
     context: Context,
     inventories: Query<&Inventory, With<Root>>,
@@ -408,7 +397,19 @@ fn restore_outbound(
 
 fn restore_checkpoints(
     pages: Query<(&Load, &Loaded, &ChildOf)>,
-    profiles: ReceiveLoadProfiles<'_, '_>,
+    profiles: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Id,
+            &'static Owner,
+            Option<&'static Origin>,
+            Option<&'static RemoteRevision>,
+            Option<&'static SyncedRevision>,
+        ),
+        With<Profile>,
+    >,
     accounts: Query<&ChildOf, With<Account>>,
     mut commands: Commands,
 ) {
@@ -448,7 +449,12 @@ fn restore_checkpoints(
 
 fn finish_load(
     pages: Query<(Entity, &Load, &Loaded, &ChildOf)>,
-    outbound: FinishLoadOutbound<'_, '_>,
+    outbound: Query<
+        '_,
+        '_,
+        (Entity, &'static ChildOf, Has<Busy>, Option<&'static Seen>),
+        With<Outbound>,
+    >,
     mut commands: Commands,
 ) {
     for (operation, request, page, parent) in &pages {

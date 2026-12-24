@@ -57,19 +57,6 @@ struct ExplorerDirLoadTask {
 
 type TreeDirtyReady = (With<ExplorerTreeDirty>, With<vmux_ecs::page::PageReady>);
 
-type DirectoryQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static ExplorerDirectory,
-        Has<ExplorerDirectoryExpanded>,
-        Option<&'static ExplorerDirectoryEntries>,
-        Option<&'static ExplorerDirectoryLoading>,
-    ),
->;
-
 #[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct ExplorerTreeLookup<'w, 's> {
     trees: Query<'w, 's, &'static ExplorerTree>,
@@ -122,7 +109,18 @@ impl ExplorerTreeLookup<'_, '_> {
 #[derive(bevy_ecs::system::SystemParam)]
 struct ExplorerTreeActions<'w, 's> {
     trees: Query<'w, 's, (Entity, &'static mut ExplorerTree)>,
-    directories: DirectoryQuery<'w, 's>,
+    directories: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static ChildOf,
+            &'static ExplorerDirectory,
+            Has<ExplorerDirectoryExpanded>,
+            Option<&'static ExplorerDirectoryEntries>,
+            Option<&'static ExplorerDirectoryLoading>,
+        ),
+    >,
     browsers: crate::host::delivery::Surface<'w, 's>,
     clock: Option<Res<'w, vmux_ecs::time::Clock>>,
     commands: Commands<'w, 's>,

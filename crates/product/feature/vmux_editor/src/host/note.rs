@@ -70,20 +70,6 @@ type ReadyNote = (
     With<FileInitialMetaSent>,
 );
 
-type ReadyNotes<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static FileView,
-        EditReadOnly,
-        Option<&'static NoteRevealLine>,
-        Option<&'static NoteEditing>,
-        Option<&'static NotePresentation>,
-    ),
-    With<vmux_ecs::page::PageReady>,
->;
-
 fn send(pending: Query<Entity, (ReadyNote, With<FileView>, With<Editor>)>, mut commands: Commands) {
     for entity in &pending {
         commands.trigger(RenderRequest::new(entity));
@@ -106,7 +92,17 @@ fn render(
     request: On<RenderRequest>,
     mode: Single<&SharedFileViewMode>,
     graph: vmux_knowledge::KnowledgeGraph,
-    notes: ReadyNotes,
+    notes: Query<
+        (
+            Entity,
+            &FileView,
+            EditReadOnly,
+            Option<&NoteRevealLine>,
+            Option<&NoteEditing>,
+            Option<&NotePresentation>,
+        ),
+        With<vmux_ecs::page::PageReady>,
+    >,
     browsers: NonSend<Browsers>,
     mut commands: Commands,
 ) {

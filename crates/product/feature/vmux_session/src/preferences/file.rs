@@ -152,22 +152,14 @@ pub(super) struct PendingPreferenceIo {
 #[derive(Component)]
 pub(super) struct PreferenceIoOutcome(pub(super) Option<Result<Content, String>>);
 
-type PendingPreferenceIoQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PendingPreferenceIo,
-        &'static OperationState,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<PreferenceIoOutcome>>,
-    ),
->;
-
 fn submit_preference_io(
-    pending: PendingPreferenceIoQuery,
+    pending: Query<
+        (Entity, &PendingPreferenceIo, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<PreferenceIoOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

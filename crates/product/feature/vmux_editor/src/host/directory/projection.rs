@@ -42,18 +42,6 @@ type ReadyDirectory = (
     With<vmux_ecs::page::PageReady>,
 );
 
-type DirectoryProjection<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static FileView,
-        Ref<'static, FileDir>,
-        Ref<'static, FileDirectoryNavigation>,
-    ),
-    With<vmux_ecs::page::PageReady>,
->;
-
 fn initialize(
     mut directories: Query<
         (
@@ -88,7 +76,15 @@ fn initialize(
 }
 
 fn publish(
-    directories: DirectoryProjection,
+    directories: Query<
+        (
+            Entity,
+            &FileView,
+            Ref<'static, FileDir>,
+            Ref<'static, FileDirectoryNavigation>,
+        ),
+        With<vmux_ecs::page::PageReady>,
+    >,
     browsers: crate::host::delivery::Surface,
     mut commands: Commands,
 ) {

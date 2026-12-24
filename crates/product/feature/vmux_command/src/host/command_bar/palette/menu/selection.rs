@@ -8,8 +8,8 @@ use vmux_api::command_bar::{
 use vmux_ecs::UiEvent;
 
 use super::{
-    AgentMenuOpen, BranchMenuOpen, MenuActivationQuery, MenuCursorQuery, ModelMenuOpen,
-    PaletteMenuCursor, PaletteOpen, PermissionMenuOpen, ProjectMenuOpen,
+    AgentMenuOpen, BranchMenuOpen, ModelMenuOpen, PaletteDraftInput, PaletteMenuCursor,
+    PaletteOpen, PaletteSnapshot, PermissionMenuOpen, ProjectMenuOpen,
 };
 use crate::CommandDispatch;
 
@@ -45,7 +45,19 @@ struct CommandBarMenuChooseBinding;
 #[crate::command]
 struct CommandBarMenuDismissBinding;
 
-fn navigate(trigger: On<UiEvent<CommandPaletteMenuMoveRequest>>, mut palettes: MenuCursorQuery) {
+fn navigate(
+    trigger: On<UiEvent<CommandPaletteMenuMoveRequest>>,
+    mut palettes: Query<(
+        &PaletteOpen,
+        &PaletteSnapshot,
+        &mut PaletteMenuCursor,
+        Has<AgentMenuOpen>,
+        Has<ModelMenuOpen>,
+        Has<PermissionMenuOpen>,
+        Has<ProjectMenuOpen>,
+        Has<BranchMenuOpen>,
+    )>,
+) {
     let Ok((opened, snapshot, mut cursor, agent, model, permission, project, branch)) =
         palettes.get_mut(trigger.event().page)
     else {
@@ -104,7 +116,16 @@ fn navigate(trigger: On<UiEvent<CommandPaletteMenuMoveRequest>>, mut palettes: M
 
 fn highlight(
     trigger: On<UiEvent<CommandPaletteMenuHighlightRequest>>,
-    mut palettes: MenuCursorQuery,
+    mut palettes: Query<(
+        &PaletteOpen,
+        &PaletteSnapshot,
+        &mut PaletteMenuCursor,
+        Has<AgentMenuOpen>,
+        Has<ModelMenuOpen>,
+        Has<PermissionMenuOpen>,
+        Has<ProjectMenuOpen>,
+        Has<BranchMenuOpen>,
+    )>,
 ) {
     let Ok((opened, snapshot, mut cursor, agent, model, permission, project, branch)) =
         palettes.get_mut(trigger.event().page)
@@ -142,7 +163,16 @@ fn highlight(
 
 fn activate(
     trigger: On<UiEvent<CommandPaletteMenuActivateRequest>>,
-    mut palettes: MenuActivationQuery,
+    mut palettes: Query<(
+        &PaletteOpen,
+        &mut PaletteDraftInput,
+        &PaletteSnapshot,
+        Has<AgentMenuOpen>,
+        Has<ModelMenuOpen>,
+        Has<PermissionMenuOpen>,
+        Has<ProjectMenuOpen>,
+        Has<BranchMenuOpen>,
+    )>,
     mut commands: Commands,
 ) {
     let target = trigger.event().page;

@@ -5,8 +5,8 @@ use std::time::Instant;
 use vmux_ecs::{JobWake, TaskPoll};
 
 use super::{
-    CompletionIndex, CompletionPhase, CompletionRoot, PendingProjectCompletion, RootSnapshotQuery,
-    RootWalkBuiltAt, RootWalkTask, Sources,
+    CompletionIndex, CompletionPhase, CompletionRoot, PendingProjectCompletion, RootWalkBuiltAt,
+    RootWalkResult, RootWalkTask, Sources,
 };
 
 pub(super) struct IndexPlugin;
@@ -33,7 +33,13 @@ fn spawn(mut commands: Commands) {
 fn sync_roots(
     sources: Sources,
     pending: Query<&PendingProjectCompletion>,
-    existing_roots: RootSnapshotQuery,
+    existing_roots: Query<(
+        Entity,
+        &CompletionRoot,
+        Option<&RootWalkResult>,
+        Option<&RootWalkBuiltAt>,
+        Has<RootWalkTask>,
+    )>,
     mut index: Single<&mut CompletionIndex>,
     clock: Option<Res<vmux_ecs::time::Clock>>,
     wake: Option<Res<JobWake>>,

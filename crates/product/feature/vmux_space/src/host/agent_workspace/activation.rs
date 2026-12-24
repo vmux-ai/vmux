@@ -166,45 +166,11 @@ fn retry_rebind(
 #[component(storage = "SparseSet")]
 struct ValidatedRebind;
 
-type FailedRebindRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ObservedRebind,
-        Option<&'static WaitingCheckout>,
-    ),
-    (With<WaitingRebind>, Without<ReturningRebind>),
->;
-
-type RebindRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static AgentRequestGate,
-        &'static WaitingRebind,
-        &'static ObservedRebind,
-        Option<&'static WaitingCheckout>,
-        Option<&'static PendingDirectory>,
-        Has<WorkspaceFailure>,
-    ),
-    Without<ReturningRebind>,
->;
-
-type ValidatedRebindRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static WaitingCheckout>,
-        Option<&'static PendingDirectory>,
-    ),
-    (With<ValidatedRebind>, Without<ReturningRebind>),
->;
-
 fn fail_observed_rebind(
-    requests: FailedRebindRequests,
+    requests: Query<
+        (Entity, &ObservedRebind, Option<&WaitingCheckout>),
+        (With<WaitingRebind>, Without<ReturningRebind>),
+    >,
     mut releases: MessageWriter<ReleaseCheckout>,
     mut commands: Commands,
 ) {
@@ -226,7 +192,18 @@ fn fail_observed_rebind(
 }
 
 fn validate_rebind(
-    requests: RebindRequests,
+    requests: Query<
+        (
+            Entity,
+            &AgentRequestGate,
+            &WaitingRebind,
+            &ObservedRebind,
+            Option<&WaitingCheckout>,
+            Option<&PendingDirectory>,
+            Has<WorkspaceFailure>,
+        ),
+        Without<ReturningRebind>,
+    >,
     revisions: Query<&CheckoutTargetRevision>,
     tabs: Query<&Tab>,
     actors: Actors,
@@ -268,7 +245,10 @@ fn validate_rebind(
 }
 
 fn commit_rebind(
-    requests: ValidatedRebindRequests,
+    requests: Query<
+        (Entity, Option<&WaitingCheckout>, Option<&PendingDirectory>),
+        (With<ValidatedRebind>, Without<ReturningRebind>),
+    >,
     resolved: Query<&PreparedCheckout>,
     mut workspace: AgentWorkspaceState,
     mut releases: MessageWriter<ReleaseCheckout>,

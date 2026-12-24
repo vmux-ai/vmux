@@ -11,30 +11,6 @@ use super::explorer::{
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 struct ExplorerQuerySource(String);
 
-type HttpExplorerPages<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PageMetadata,
-        Option<&'static HttpExplorerState>,
-        Option<&'static ExplorerQuerySource>,
-    ),
-    With<HostsPage>,
->;
-
-type SqlExplorerPages<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PageMetadata,
-        Option<&'static SqlExplorerState>,
-        Option<&'static ExplorerQuerySource>,
-    ),
-    With<HostsPage>,
->;
-
 pub(super) struct ExplorerQueryPlugin;
 
 impl Plugin for ExplorerQueryPlugin {
@@ -43,7 +19,18 @@ impl Plugin for ExplorerQueryPlugin {
     }
 }
 
-fn init_http_from_url(pages: HttpExplorerPages, mut commands: Commands) {
+fn init_http_from_url(
+    pages: Query<
+        (
+            Entity,
+            &PageMetadata,
+            Option<&HttpExplorerState>,
+            Option<&ExplorerQuerySource>,
+        ),
+        With<HostsPage>,
+    >,
+    mut commands: Commands,
+) {
     for (page, meta, existing, source) in &pages {
         if source.is_some_and(|seen| seen.0 == meta.url) {
             continue;
@@ -107,7 +94,18 @@ fn init_http_from_url(pages: HttpExplorerPages, mut commands: Commands) {
     }
 }
 
-fn init_sql_from_url(pages: SqlExplorerPages, mut commands: Commands) {
+fn init_sql_from_url(
+    pages: Query<
+        (
+            Entity,
+            &PageMetadata,
+            Option<&SqlExplorerState>,
+            Option<&ExplorerQuerySource>,
+        ),
+        With<HostsPage>,
+    >,
+    mut commands: Commands,
+) {
     for (page, meta, existing, source) in &pages {
         if source.is_some_and(|seen| seen.0 == meta.url) {
             continue;

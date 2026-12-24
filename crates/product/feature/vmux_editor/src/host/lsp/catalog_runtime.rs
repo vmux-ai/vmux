@@ -136,20 +136,14 @@ fn wake(changes: Query<Entity, Changed<Catalog>>, wake: Option<Res<vmux_ecs::Job
     }
 }
 
-type RetiringCatalogs<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut Catalog,
-        &'static Source,
-        &'static mut OperationState,
-        Has<BlockingTaskRunning<DecodeArchiveOutcome>>,
-    ),
->;
-
 fn retire(
-    mut catalogs: RetiringCatalogs,
+    mut catalogs: Query<(
+        Entity,
+        &mut Catalog,
+        &Source,
+        &mut OperationState,
+        Has<BlockingTaskRunning<DecodeArchiveOutcome>>,
+    )>,
     profiles: Query<(Entity, &ProfileDirectories), With<ActiveProfile>>,
     native: Query<&OperationTarget>,
     mut commands: Commands,
@@ -188,23 +182,19 @@ fn retire(
     }
 }
 
-type PendingCatalogs<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static mut Catalog),
-    (
-        Without<Restart>,
-        Without<Reading>,
-        Without<Release>,
-        Without<Archive>,
-        Without<Decoding>,
-        Without<Writing>,
-        Without<Received>,
-    ),
->;
-
 fn start(
-    mut catalogs: PendingCatalogs,
+    mut catalogs: Query<
+        (Entity, &mut Catalog),
+        (
+            Without<Restart>,
+            Without<Reading>,
+            Without<Release>,
+            Without<Archive>,
+            Without<Decoding>,
+            Without<Writing>,
+            Without<Received>,
+        ),
+    >,
     profiles: Query<(Entity, &ProfileDirectories), With<ActiveProfile>>,
     mut commands: Commands,
 ) {
@@ -252,11 +242,13 @@ fn start(
     }
 }
 
-type OutcomeQuery<'w, 's, D, Out, F> =
-    Query<'w, 's, (D, Option<&'static Out>), (F, Or<(With<Out>, With<BlockingTaskFailed<Out>>)>)>;
+type OutcomeFilter<Out> = Or<(With<Out>, With<BlockingTaskFailed<Out>>)>;
 
 fn cached(
-    requests: OutcomeQuery<(Entity, &Source, &OperationState), ReadFileOutcome, With<Reading>>,
+    requests: Query<
+        ((Entity, &Source, &OperationState), Option<&ReadFileOutcome>),
+        (With<Reading>, OutcomeFilter<ReadFileOutcome>),
+    >,
     mut commands: Commands,
 ) {
     for ((entity, source, state), outcome) in &requests {
@@ -296,7 +288,10 @@ fn cached(
 }
 
 fn release(
-    requests: OutcomeQuery<(Entity, &OperationState), GetOutcome, With<Release>>,
+    requests: Query<
+        ((Entity, &OperationState), Option<&GetOutcome>),
+        (With<Release>, OutcomeFilter<GetOutcome>),
+    >,
     mut commands: Commands,
 ) {
     for ((entity, state), outcome) in &requests {
@@ -364,7 +359,10 @@ fn release(
 }
 
 fn archive(
-    requests: OutcomeQuery<(Entity, &Archive, &OperationState), GetOutcome, Without<Release>>,
+    requests: Query<
+        ((Entity, &Archive, &OperationState), Option<&GetOutcome>),
+        (Without<Release>, OutcomeFilter<GetOutcome>),
+    >,
     mut commands: Commands,
 ) {
     for ((entity, archive, state), outcome) in &requests {
@@ -392,26 +390,25 @@ fn archive(
     }
 }
 
-type DecodedCatalogs<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Source,
-        &'static OperationState,
-        Option<&'static DecodeArchiveOutcome>,
-        Option<&'static BlockingTaskFailed<DecodeArchiveOutcome>>,
-    ),
-    (
-        With<Decoding>,
-        Or<(
-            With<DecodeArchiveOutcome>,
-            With<BlockingTaskFailed<DecodeArchiveOutcome>>,
-        )>,
-    ),
->;
-
-fn decoded(requests: DecodedCatalogs, mut commands: Commands) {
+fn decoded(
+    requests: Query<
+        (
+            Entity,
+            &Source,
+            &OperationState,
+            Option<&DecodeArchiveOutcome>,
+            Option<&BlockingTaskFailed<DecodeArchiveOutcome>>,
+        ),
+        (
+            With<Decoding>,
+            Or<(
+                With<DecodeArchiveOutcome>,
+                With<BlockingTaskFailed<DecodeArchiveOutcome>>,
+            )>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, source, state, outcome, failed) in &requests {
         if *state != OperationState::Running {
             continue;
@@ -446,7 +443,10 @@ fn decoded(requests: DecodedCatalogs, mut commands: Commands) {
 }
 
 fn written(
-    requests: OutcomeQuery<(Entity, &OperationState), WriteFileOutcome, With<Writing>>,
+    requests: Query<
+        ((Entity, &OperationState), Option<&WriteFileOutcome>),
+        (With<Writing>, OutcomeFilter<WriteFileOutcome>),
+    >,
     mut commands: Commands,
 ) {
     for ((entity, state), outcome) in &requests {
@@ -464,20 +464,11 @@ fn written(
     }
 }
 
-type PublishingCatalogs<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut Catalog,
-        &'static Received,
-        &'static OperationState,
-    ),
-    (Without<Writing>, Without<Reading>),
->;
-
 fn publish(
-    mut catalogs: PublishingCatalogs,
+    mut catalogs: Query<
+        (Entity, &mut Catalog, &Received, &OperationState),
+        (Without<Writing>, Without<Reading>),
+    >,
     packages: Query<(Entity, &Package, &ChildOf)>,
     mut commands: Commands,
 ) {

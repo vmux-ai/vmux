@@ -90,20 +90,18 @@ pub(crate) struct StoredKeyPrepared(pub Option<Result<Option<KeyMaterial>, Strin
 #[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct Current<'w, 's> {
     catalog: Catalog<'w, 's>,
-    roots: ConfiguredRoots<'w, 's>,
+    roots: Query<
+        'w,
+        's,
+        (
+            &'static Server,
+            &'static Location,
+            Option<&'static LocalCertificate>,
+        ),
+        (With<Root>, With<SecureCredentials>),
+    >,
     accounts: Query<'w, 's, &'static Binding, With<Account>>,
 }
-
-type ConfiguredRoots<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static Server,
-        &'static Location,
-        Option<&'static LocalCertificate>,
-    ),
-    (With<Root>, With<SecureCredentials>),
->;
 
 impl Current<'_, '_> {
     pub(super) fn context(

@@ -96,32 +96,6 @@ struct SessionId(usize);
 type StartingRemote<'a> = (Entity, &'a Remote, &'a Wake);
 type StartingRemoteFilter = (With<RemoteAuthorizations>, Without<RemoteLiveness>);
 
-type StartingRemotes<'w, 's> = Query<'w, 's, StartingRemote<'static>, StartingRemoteFilter>;
-
-type RemoteRuntimes<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static AccountRelayCredential,
-        &'static RemoteExposure,
-        Option<&'static UnentitledAssertion>,
-    ),
->;
-
-type OwnedDialers<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut TokioTask,
-        &'static ChildOf,
-        Option<&'static DialCredential>,
-        Has<Stopping>,
-    ),
-    With<Dialer>,
->;
-
 struct DialerWaker(tokio::sync::mpsc::UnboundedSender<()>);
 
 impl std::task::Wake for DialerWaker {
@@ -134,21 +108,24 @@ impl std::task::Wake for DialerWaker {
     }
 }
 
-type RetireRuntimes<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static RemoteExposure,
-        &'static RemoteLiveness,
-        &'static RemoteSessionPublisher,
-        Option<&'static AccountRelayCredential>,
-        Option<&'static Wake>,
-    ),
->;
-
 fn retire(
-    mut tasks: OwnedDialers,
-    runtimes: RetireRuntimes,
+    mut tasks: Query<
+        (
+            Entity,
+            &mut TokioTask,
+            &ChildOf,
+            Option<&DialCredential>,
+            Has<Stopping>,
+        ),
+        With<Dialer>,
+    >,
+    runtimes: Query<(
+        &RemoteExposure,
+        &RemoteLiveness,
+        &RemoteSessionPublisher,
+        Option<&AccountRelayCredential>,
+        Option<&Wake>,
+    )>,
     sessions: Query<&ChildOf, With<RemoteSession>>,
     mut commands: Commands,
 ) {
@@ -195,7 +172,7 @@ fn retire(
     }
 }
 
-fn start(servers: StartingRemotes, mut commands: Commands) {
+fn start(servers: Query<StartingRemote<'static>, StartingRemoteFilter>, mut commands: Commands) {
     for (entity, remote, wake) in &servers {
         if remote.0.is_none() {
             continue;
@@ -268,21 +245,15 @@ fn read(
     }
 }
 
-type RefreshRuntimes<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static RemoteLiveness,
-        &'static Requested,
-        Has<AccountRelayCredential>,
-        &'static RemoteSessionPublisher,
-        &'static mut RemoteExposure,
-    ),
->;
-
 fn refresh(
-    mut runtimes: RefreshRuntimes,
+    mut runtimes: Query<(
+        Entity,
+        &RemoteLiveness,
+        &Requested,
+        Has<AccountRelayCredential>,
+        &RemoteSessionPublisher,
+        &mut RemoteExposure,
+    )>,
     decision: Query<&Decision<bool>, With<Live>>,
     mut commands: Commands,
 ) {
@@ -303,7 +274,12 @@ fn refresh(
 }
 
 fn dial(
-    runtimes: RemoteRuntimes,
+    runtimes: Query<(
+        Entity,
+        &AccountRelayCredential,
+        &RemoteExposure,
+        Option<&UnentitledAssertion>,
+    )>,
     active: Query<&ChildOf, With<Dialer>>,
     sessions: Query<&ChildOf, With<RemoteSession>>,
     decision: Query<&Decision<bool>, With<Live>>,
@@ -340,22 +316,16 @@ fn dial(
     }
 }
 
-type DispatchRuntimes<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static Executor,
-        &'static RemoteAuthorizations,
-        &'static Remote,
-        &'static RemoteSessionPublisher,
-        &'static RemoteExposure,
-        Option<&'static AccountRelayCredential>,
-    ),
->;
-
 fn dispatch(
     requests: Query<(Entity, &ChildOf, &DialCredential, &DialLiveness), Without<TokioTask>>,
-    runtimes: DispatchRuntimes,
+    runtimes: Query<(
+        &Executor,
+        &RemoteAuthorizations,
+        &Remote,
+        &RemoteSessionPublisher,
+        &RemoteExposure,
+        Option<&AccountRelayCredential>,
+    )>,
     decision: Query<&Decision<bool>, With<Live>>,
     mut commands: Commands,
 ) {

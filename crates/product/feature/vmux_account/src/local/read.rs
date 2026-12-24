@@ -79,19 +79,14 @@ impl AccountReader {
     }
 }
 
-type PendingReads<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ReadJob,
-        Option<&'static ChildOf>,
-        &'static OperationState,
-    ),
-    (With<Operation>, Without<BlockingTaskRunning<ReadOutcome>>),
->;
-
-fn submit(pending: PendingReads, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit(
+    pending: Query<
+        (Entity, &ReadJob, Option<&ChildOf>, &OperationState),
+        (With<Operation>, Without<BlockingTaskRunning<ReadOutcome>>),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     const MAX_NAME: u64 = 8192;
     for (entity, job, parent, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {

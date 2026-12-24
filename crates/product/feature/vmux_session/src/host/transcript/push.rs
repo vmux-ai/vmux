@@ -28,41 +28,11 @@ pub(super) type ChangedSession = (
     Option<Ref<'static, Children>>,
 );
 
-pub(super) type ChangedConversationEvents<'w, 's> = Query<
-    'w,
-    's,
-    &'static ChildOf,
-    (
-        With<ConversationEvent>,
-        Or<(
-            Added<ConversationEvent>,
-            Changed<EventIdentity>,
-            Changed<MessageContent>,
-            Changed<CreatedAt>,
-            Changed<vmux_ecs::Order>,
-        )>,
-    ),
->;
-
 pub(super) type ProjectionView = (
     &'static mut ChatTranscriptProjection,
     &'static mut ChatSnapshotProjection,
     &'static ChatAttachmentProjection,
 );
-
-pub(super) type ChangedHandoffEvents<'w, 's> = Query<
-    'w,
-    's,
-    &'static ChildOf,
-    (
-        With<HandoffEvent>,
-        Or<(
-            Added<HandoffEvent>,
-            Changed<MessageContent>,
-            Changed<vmux_ecs::Order>,
-        )>,
-    ),
->;
 
 #[derive(SystemParam)]
 pub(super) struct PushWorld<'w, 's> {
@@ -90,8 +60,34 @@ pub(super) struct PushWorld<'w, 's> {
     pub(super) user_profiles: Query<'w, 's, Ref<'static, Profile>, With<User>>,
     pub(super) transcripts: Transcripts<'w, 's>,
     pub(super) handoffs: HandoffMessages<'w, 's>,
-    pub(super) changed_events: ChangedConversationEvents<'w, 's>,
-    pub(super) changed_handoffs: ChangedHandoffEvents<'w, 's>,
+    pub(super) changed_events: Query<
+        'w,
+        's,
+        &'static ChildOf,
+        (
+            With<ConversationEvent>,
+            Or<(
+                Added<ConversationEvent>,
+                Changed<EventIdentity>,
+                Changed<MessageContent>,
+                Changed<CreatedAt>,
+                Changed<vmux_ecs::Order>,
+            )>,
+        ),
+    >,
+    pub(super) changed_handoffs: Query<
+        'w,
+        's,
+        &'static ChildOf,
+        (
+            With<HandoffEvent>,
+            Or<(
+                Added<HandoffEvent>,
+                Changed<MessageContent>,
+                Changed<vmux_ecs::Order>,
+            )>,
+        ),
+    >,
     pub(super) loading_started: Query<'w, 's, Entity, Added<vmux_session::TranscriptLoading>>,
     pub(super) loading_finished: RemovedComponents<'w, 's, vmux_session::TranscriptLoading>,
     pub(super) approvals: Query<'w, 's, Ref<'static, crate::RunApproval>>,

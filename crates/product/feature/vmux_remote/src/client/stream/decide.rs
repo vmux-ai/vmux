@@ -82,22 +82,16 @@ fn ensure_active(
     }
 }
 
-type AdvanceStreamQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static StreamSession,
-        &'static StreamSource,
-        Has<StreamNeedsReset>,
-        &'static mut ActiveStreamHandle,
-        Option<&'static StreamReconnectDeadline>,
-        Option<&'static StreamTerminalRefusal>,
-    ),
->;
-
 fn advance(
-    mut streams: AdvanceStreamQuery,
+    mut streams: Query<(
+        Entity,
+        &StreamSession,
+        &StreamSource,
+        Has<StreamNeedsReset>,
+        &mut ActiveStreamHandle,
+        Option<&StreamReconnectDeadline>,
+        Option<&StreamTerminalRefusal>,
+    )>,
     sessions: Query<&SessionId, With<RemoteSessionItem>>,
     sources: Query<(&SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
     resets: Query<&StreamResetOp>,

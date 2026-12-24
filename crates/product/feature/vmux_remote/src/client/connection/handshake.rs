@@ -152,26 +152,22 @@ fn adopt_opened(
     }
 }
 
-type AttemptSourceQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static SourceEpoch,
-        &'static mut AuthStage,
-        &'static mut PairDraft,
-        &'static mut ConnectionNotice,
-        &'static mut ConnectionReachable,
-        &'static mut PostConnectReadsSynced,
-        &'static mut ConnectionPairing,
-        &'static mut ActiveConnectionHandle,
-        &'static CredentialsPath,
-    ),
-    With<ConnectionSource>,
->;
-
 fn adopt_attempt_success(
     mut ops: Query<(Entity, &mut ConnectionAttempt, &ReadSessionsReceipt)>,
-    mut sources: AttemptSourceQuery,
+    mut sources: Query<
+        (
+            &SourceEpoch,
+            &mut AuthStage,
+            &mut PairDraft,
+            &mut ConnectionNotice,
+            &mut ConnectionReachable,
+            &mut PostConnectReadsSynced,
+            &mut ConnectionPairing,
+            &mut ActiveConnectionHandle,
+            &CredentialsPath,
+        ),
+        With<ConnectionSource>,
+    >,
     clock: Res<Clock>,
     mut reconcile: MessageWriter<ReconcileSessions>,
     mut commands: Commands,
@@ -242,7 +238,20 @@ fn adopt_attempt_failure(
         &ReadSessionsReceipt,
         Option<&UpgradedPairCredentials>,
     )>,
-    mut sources: AttemptSourceQuery,
+    mut sources: Query<
+        (
+            &SourceEpoch,
+            &mut AuthStage,
+            &mut PairDraft,
+            &mut ConnectionNotice,
+            &mut ConnectionReachable,
+            &mut PostConnectReadsSynced,
+            &mut ConnectionPairing,
+            &mut ActiveConnectionHandle,
+            &CredentialsPath,
+        ),
+        With<ConnectionSource>,
+    >,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {

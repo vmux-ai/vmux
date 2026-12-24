@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
 use bevy_tasks::{IoTaskPool, Task};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{JobWake, Revision, TaskPoll, UiIpcEventPlugin};
@@ -106,32 +107,28 @@ pub(crate) struct Compose {
 #[derive(Component)]
 pub(crate) struct Ports(Vec<DockerPort>);
 
-pub(crate) type Entries<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static Id,
-        &'static Name,
-        &'static Image,
-        &'static State,
-        &'static Compose,
-        &'static Ports,
-        &'static ChildOf,
-    ),
-    With<Entry>,
->;
+#[derive(QueryData)]
+pub(crate) struct EntryRow {
+    id: &'static Id,
+    name: &'static Name,
+    image: &'static Image,
+    state: &'static State,
+    compose: &'static Compose,
+    ports: &'static Ports,
+    parent: &'static ChildOf,
+}
 
-pub(crate) struct Catalog<'a, 'w, 's>(pub(crate) &'a Entries<'w, 's>);
+pub(crate) struct Catalog<'a, 'w, 's>(pub(crate) &'a Query<'w, 's, EntryRow, With<Entry>>);
 
 impl Catalog<'_, '_, '_> {
     pub(crate) fn snapshot(&self, engine: Entity) -> Vec<ContainerEntry> {
         let mut rows = Vec::new();
-        for (id, name, image, state, compose, ports, parent) in self.0 {
-            if parent.parent() != engine {
+        for row in self.0 {
+            if row.parent.parent() != engine {
                 continue;
             }
             let mut bindings = Vec::new();
-            for port in &ports.0 {
+            for port in &row.ports.0 {
                 bindings.push(ContainerPort {
                     host: port.host,
                     guest: port.guest,
@@ -139,13 +136,13 @@ impl Catalog<'_, '_, '_> {
                 });
             }
             rows.push(ContainerEntry {
-                id: id.0.clone(),
-                name: name.as_str().to_string(),
-                image: image.0.clone(),
-                state: state.state.clone(),
-                status: state.status.clone(),
-                project: compose.project.clone(),
-                service: compose.service.clone(),
+                id: row.id.0.clone(),
+                name: row.name.as_str().to_string(),
+                image: row.image.0.clone(),
+                state: row.state.state.clone(),
+                status: row.state.status.clone(),
+                project: row.compose.project.clone(),
+                service: row.compose.service.clone(),
                 ports: bindings,
             });
         }
@@ -160,7 +157,7 @@ impl Catalog<'_, '_, '_> {
     pub(crate) fn contains(&self, engine: Entity, id: &str) -> bool {
         self.0
             .iter()
-            .any(|(entry, _, _, _, _, _, parent)| parent.parent() == engine && entry.0 == id)
+            .any(|row| row.parent.parent() == engine && row.id.0 == id)
     }
 }
 
@@ -172,23 +169,19 @@ pub(crate) struct Output {
     pub(crate) ready: bool,
 }
 
-type InspectedEngines<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Settings,
-        &'static Observed,
-        &'static Revision,
-        Option<&'static mut Inventory>,
-        Option<&'static mut NextPoll>,
-        Option<&'static SnapshotTask>,
-    ),
-    With<EngineView>,
->;
-
 fn begin(
-    mut engines: InspectedEngines,
+    mut engines: Query<
+        (
+            Entity,
+            &Settings,
+            &Observed,
+            &Revision,
+            Option<&mut Inventory>,
+            Option<&mut NextPoll>,
+            Option<&SnapshotTask>,
+        ),
+        With<EngineView>,
+    >,
     clock: Option<Res<Clock>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -355,14 +348,11 @@ fn poll(
     }
 }
 
-type PendingSaves<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Settings, &'static PendingSave),
-    (With<EngineView>, Without<SaveTask>),
->;
-
-fn begin_save(engines: PendingSaves, wake: Option<Res<JobWake>>, mut commands: Commands) {
+fn begin_save(
+    engines: Query<(Entity, &Settings, &PendingSave), (With<EngineView>, Without<SaveTask>)>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
     for (entity, settings, pending) in &engines {
         let settings = settings.clone();
         let containers = pending.0.clone();

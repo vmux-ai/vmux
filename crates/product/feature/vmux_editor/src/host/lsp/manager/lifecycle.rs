@@ -217,12 +217,9 @@ fn refresh_bindings(
     }
 }
 
-type UnavailableServers<'w, 's> =
-    Query<'w, 's, (&'static ServerKey, Has<Stopped>), Or<(With<ServerFailure>, With<Stopped>)>>;
-
 fn prepare_servers(
     q: Query<(Entity, &FileView, EditReadOnly), Without<LspOpened>>,
-    unavailable: UnavailableServers,
+    unavailable: Query<(&ServerKey, Has<Stopped>), Or<(With<ServerFailure>, With<Stopped>)>>,
     registry: Single<&LspRegistry>,
     settings: Res<EditorSettings>,
     manager: LspManager,
@@ -343,7 +340,7 @@ fn open_documents(
         Without<LspOpened>,
     >,
     servers: Query<&ServerKey, With<Server>>,
-    unavailable: UnavailableServers,
+    unavailable: Query<(&ServerKey, Has<Stopped>), Or<(With<ServerFailure>, With<Stopped>)>>,
     manager: LspManager,
     mut commands: Commands,
 ) {
@@ -422,15 +419,11 @@ type UninitializedViews = (
     Without<LspEditDirty>,
 );
 
-type SyncReadyViews<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static FileView, EditReadOnly, &'static LspSynced),
-    (With<DocumentBinding>, Without<LspEditDirty>),
->;
-
 fn sync_ready_buffers(
-    views: SyncReadyViews,
+    views: Query<
+        (Entity, &FileView, EditReadOnly, &LspSynced),
+        (With<DocumentBinding>, Without<LspEditDirty>),
+    >,
     focused: Query<(), With<vmux_ecs::KeyboardOwner>>,
     lookup: vmux_lsp::Lookup,
     mut requests: MessageWriter<LspDocumentChangeRequest>,

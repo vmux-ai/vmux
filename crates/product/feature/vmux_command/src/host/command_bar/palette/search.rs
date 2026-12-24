@@ -68,17 +68,16 @@ impl<'a> HistoryQuery<'a> {
     }
 }
 
-type NewSearchPages<'w, 's> = Query<
-    'w,
-    's,
-    Entity,
-    (
-        Or<(With<RendersLauncherPanel>, With<HostsLauncher>)>,
-        Without<PaletteSearch>,
-    ),
->;
-
-fn attach(pages: NewSearchPages, mut commands: Commands) {
+fn attach(
+    pages: Query<
+        Entity,
+        (
+            Or<(With<RendersLauncherPanel>, With<HostsLauncher>)>,
+            Without<PaletteSearch>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for page in &pages {
         commands.entity(page).insert((
             PaletteSearch::default(),

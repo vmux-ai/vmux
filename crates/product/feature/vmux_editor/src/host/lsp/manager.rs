@@ -245,18 +245,14 @@ struct PendingServerStart {
 #[derive(Component)]
 struct ServerStartOutcome(Option<Result<ServerClient, String>>);
 
-type PendingStarts<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static PendingServerStart, &'static OperationState),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<ServerStartOutcome>>,
-    ),
->;
-
 fn submit_server_starts(
-    pending: PendingStarts,
+    pending: Query<
+        (Entity, &PendingServerStart, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<ServerStartOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -285,22 +281,21 @@ fn submit_server_starts(
     }
 }
 
-type CompletedStarts<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static LspServerStartTask,
-        Option<&'static mut ServerStartOutcome>,
-        Option<&'static BlockingTaskFailed<ServerStartOutcome>>,
-    ),
-    Or<(
-        With<ServerStartOutcome>,
-        With<BlockingTaskFailed<ServerStartOutcome>>,
-    )>,
->;
-
-fn finish_server_starts(mut starts: CompletedStarts, mut commands: Commands) {
+fn finish_server_starts(
+    mut starts: Query<
+        (
+            Entity,
+            &LspServerStartTask,
+            Option<&mut ServerStartOutcome>,
+            Option<&BlockingTaskFailed<ServerStartOutcome>>,
+        ),
+        Or<(
+            With<ServerStartOutcome>,
+            With<BlockingTaskFailed<ServerStartOutcome>>,
+        )>,
+    >,
+    mut commands: Commands,
+) {
     for (entity, start, outcome, failed) in &mut starts {
         let value = match (outcome, failed) {
             (Some(mut outcome), _) => outcome

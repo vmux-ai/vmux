@@ -2,7 +2,6 @@ use super::{PaletteDraftInput, PaletteOpen, PaletteSnapshot};
 use crate::CommandPaletteSurface;
 use bevy_ecs::prelude::Component;
 use collect::PaletteRowRequest;
-pub(super) use collect::PaletteRowTargets;
 use files::PalettePages;
 use item_rows::PaletteComposerInput;
 use mode::PaletteOpenSpec;

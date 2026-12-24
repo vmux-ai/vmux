@@ -97,15 +97,8 @@ fn forward_dirty(_: On<StoreDirty>, mut commands: Commands) {
 #[derive(Component)]
 struct ScopedPage;
 
-type WorkspacePages<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, Option<&'static ChildOf>, Has<ScopedPage>, Has<Save>),
-    With<PageMetadata>,
->;
-
 fn scope_pages(
-    pages: WorkspacePages,
+    pages: Query<(Entity, Option<&ChildOf>, Has<ScopedPage>, Has<Save>), With<PageMetadata>>,
     retired: Query<Entity, (With<ScopedPage>, Without<PageMetadata>)>,
     stacks: Query<(), With<Stack>>,
     mut commands: Commands,

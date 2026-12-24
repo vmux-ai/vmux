@@ -212,29 +212,25 @@ fn admit_failure(
     }
 }
 
-type PairSourceQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut SourceEpoch,
-        &'static mut AuthStage,
-        &'static mut PairDraft,
-        &'static mut ConnectionNotice,
-        &'static mut ConnectionReachable,
-        &'static mut PostConnectReadsSynced,
-        &'static mut ConnectionPairing,
-        &'static mut CredentialPersistence,
-        &'static mut ActiveConnectionHandle,
-        &'static mut ScanGeneration,
-        &'static mut ActiveScan,
-    ),
-    With<ConnectionSource>,
->;
-
 fn admit_pair(
     mut requests: MessageReader<PairRequest>,
-    mut sources: PairSourceQuery,
+    mut sources: Query<
+        (
+            Entity,
+            &mut SourceEpoch,
+            &mut AuthStage,
+            &mut PairDraft,
+            &mut ConnectionNotice,
+            &mut ConnectionReachable,
+            &mut PostConnectReadsSynced,
+            &mut ConnectionPairing,
+            &mut CredentialPersistence,
+            &mut ActiveConnectionHandle,
+            &mut ScanGeneration,
+            &mut ActiveScan,
+        ),
+        With<ConnectionSource>,
+    >,
     mut leaves: MessageWriter<LeaveSession>,
     mut invalidated: MessageWriter<SourceInvalidated>,
     mut scan_canceled: MessageWriter<ScanCanceled>,
@@ -292,30 +288,26 @@ fn admit_pair(
     }
 }
 
-type DisconnectSourceQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut SourceEpoch,
-        &'static mut AuthStage,
-        &'static mut PairDraft,
-        &'static mut ConnectionNotice,
-        &'static mut ConnectionReachable,
-        &'static mut PostConnectReadsSynced,
-        &'static mut ConnectionPairing,
-        &'static mut CredentialPersistence,
-        &'static mut ActiveConnectionHandle,
-        &'static mut ScanGeneration,
-        &'static mut ActiveScan,
-        &'static CredentialsPath,
-    ),
-    With<ConnectionSource>,
->;
-
 fn admit_disconnect(
     mut requests: MessageReader<DisconnectRequest>,
-    mut sources: DisconnectSourceQuery,
+    mut sources: Query<
+        (
+            Entity,
+            &mut SourceEpoch,
+            &mut AuthStage,
+            &mut PairDraft,
+            &mut ConnectionNotice,
+            &mut ConnectionReachable,
+            &mut PostConnectReadsSynced,
+            &mut ConnectionPairing,
+            &mut CredentialPersistence,
+            &mut ActiveConnectionHandle,
+            &mut ScanGeneration,
+            &mut ActiveScan,
+            &CredentialsPath,
+        ),
+        With<ConnectionSource>,
+    >,
     mut leaves: MessageWriter<LeaveSession>,
     mut invalidated: MessageWriter<SourceInvalidated>,
     mut scan_canceled: MessageWriter<ScanCanceled>,
@@ -368,7 +360,24 @@ fn admit_disconnect(
 
 fn handle_unauthorized(
     mut unauthorized: MessageReader<SourceUnauthorized>,
-    mut sources: DisconnectSourceQuery,
+    mut sources: Query<
+        (
+            Entity,
+            &mut SourceEpoch,
+            &mut AuthStage,
+            &mut PairDraft,
+            &mut ConnectionNotice,
+            &mut ConnectionReachable,
+            &mut PostConnectReadsSynced,
+            &mut ConnectionPairing,
+            &mut CredentialPersistence,
+            &mut ActiveConnectionHandle,
+            &mut ScanGeneration,
+            &mut ActiveScan,
+            &CredentialsPath,
+        ),
+        With<ConnectionSource>,
+    >,
     mut leaves: MessageWriter<LeaveSession>,
     mut invalidated: MessageWriter<SourceInvalidated>,
     mut scan_canceled: MessageWriter<ScanCanceled>,

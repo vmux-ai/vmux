@@ -9,11 +9,10 @@ use vmux_ecs::{Order, UnixMillis};
 use super::history_index::NativeBatch;
 use super::index::{EventIndex, SessionHistory};
 use super::materializer::EventMaterializer;
-use super::types::{
-    FileHistory, FileSourcesQuery, NativeFinished, NativeItem, NativeReceived, Reconciliation,
-};
+use super::types::{FileHistory, NativeFinished, NativeItem, NativeReceived, Reconciliation};
 use super::{NativeAlias, NativeFileAlias};
 use crate::history::{Applied, Boundary, Committed, Page, Read, Window};
+use crate::{ProviderKind, ProviderSessionId};
 
 pub(super) struct NativePlugin;
 
@@ -44,7 +43,13 @@ struct NativeAdmit {
 fn begin(
     mut request: On<NativeReceived>,
     history: SessionHistory,
-    files: FileSourcesQuery,
+    files: Query<(
+        Entity,
+        &ChildOf,
+        &ProviderKind,
+        &ProviderSessionId,
+        &FileHistory,
+    )>,
     windows: Query<&Window>,
     mut committed: MessageWriter<Committed>,
     mut commands: Commands,

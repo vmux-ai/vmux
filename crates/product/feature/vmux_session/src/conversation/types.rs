@@ -10,8 +10,8 @@ use vmux_api::session::{
 };
 
 use super::index::EventIndex;
+use crate::SessionId;
 use crate::history::{FileFacts, Page, Read, Versions};
-use crate::{ProviderKind, ProviderSessionId, SessionId};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TranscriptReadySet;
@@ -219,18 +219,6 @@ impl From<&FileHistory> for FileFacts {
         }
     }
 }
-
-pub(super) type FileSourcesQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static ProviderKind,
-        &'static ProviderSessionId,
-        &'static FileHistory,
-    ),
->;
 
 #[derive(Component, Clone, Debug, Eq, PartialEq, Reflect, Serialize, Deserialize)]
 #[reflect(opaque)]

@@ -182,31 +182,27 @@ fn write(
     }
 }
 
-type FinishedPreferenceJobs<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static EntityTarget<File>,
-        &'static BaseRevision,
-        &'static Kind,
-        &'static ChildOf,
-        &'static ExpectedRoot,
-        Option<&'static mut PreferenceIoOutcome>,
-        Option<&'static BlockingTaskFailed<PreferenceIoOutcome>>,
-        &'static mut OperationState,
-    ),
-    (
-        Without<File>,
-        Or<(
-            With<PreferenceIoOutcome>,
-            With<BlockingTaskFailed<PreferenceIoOutcome>>,
-        )>,
-    ),
->;
-
 fn finish(
-    mut jobs: FinishedPreferenceJobs,
+    mut jobs: Query<
+        (
+            Entity,
+            &EntityTarget<File>,
+            &BaseRevision,
+            &Kind,
+            &ChildOf,
+            &ExpectedRoot,
+            Option<&mut PreferenceIoOutcome>,
+            Option<&BlockingTaskFailed<PreferenceIoOutcome>>,
+            &mut OperationState,
+        ),
+        (
+            Without<File>,
+            Or<(
+                With<PreferenceIoOutcome>,
+                With<BlockingTaskFailed<PreferenceIoOutcome>>,
+            )>,
+        ),
+    >,
     mut files: Query<(
         &ChildOf,
         &Kind,

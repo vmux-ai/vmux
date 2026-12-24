@@ -42,23 +42,19 @@ impl Plugin for LifecyclePlugin {
     }
 }
 
-type CancelOperations<'w, 's, R> = Query<
-    'w,
-    's,
-    (
-        &'static Selection,
-        Option<&'static ToolOperationRequest<R>>,
-        Option<&'static ToolStoreTarget>,
-        Option<&'static ToolProviderTarget>,
-        &'static mut OperationState,
-        Option<&'static Preparation>,
-        Option<&'static Removal>,
-    ),
-    With<Accepted<R>>,
->;
-
 fn cancel<R: Clone + Send + Sync + 'static>(
-    mut operations: CancelOperations<'_, '_, R>,
+    mut operations: Query<
+        (
+            &Selection,
+            Option<&ToolOperationRequest<R>>,
+            Option<&ToolStoreTarget>,
+            Option<&ToolProviderTarget>,
+            &mut OperationState,
+            Option<&Preparation>,
+            Option<&Removal>,
+        ),
+        With<Accepted<R>>,
+    >,
     context: Context,
     mut commands: Commands,
 ) where
@@ -105,21 +101,19 @@ fn cancel_configuration(
     }
 }
 
-type PreparedOperations<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Selection,
-        &'static Preparation,
-        &'static OperationState,
-        Option<&'static ToolStoreTarget>,
-        Option<&'static ToolProviderTarget>,
-    ),
->;
-
 fn prepared(
-    operations: PreparedOperations<'_, '_>,
+    operations: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Selection,
+            &'static Preparation,
+            &'static OperationState,
+            Option<&'static ToolStoreTarget>,
+            Option<&'static ToolProviderTarget>,
+        ),
+    >,
     native: Query<(
         &package::Completed,
         Option<&package::Lease>,
@@ -191,21 +185,19 @@ fn prepared(
     }
 }
 
-type RemovedOperations<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Selection,
-        &'static Removal,
-        &'static OperationState,
-        Option<&'static ToolStoreTarget>,
-        Option<&'static ToolProviderTarget>,
-    ),
->;
-
 fn removed(
-    operations: RemovedOperations<'_, '_>,
+    operations: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Selection,
+            &'static Removal,
+            &'static OperationState,
+            Option<&'static ToolStoreTarget>,
+            Option<&'static ToolProviderTarget>,
+        ),
+    >,
     native: Query<(&removal::Completed, Option<&package::Lease>), With<package::Released>>,
     context: Context,
     mut commands: Commands,
@@ -258,21 +250,19 @@ fn removed(
     }
 }
 
-type ConfiguredOperations<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Selection,
-        &'static Configuration,
-        &'static OperationState,
-        Option<&'static ToolStoreTarget>,
-        Option<&'static ToolProviderTarget>,
-    ),
->;
-
 fn configured(
-    operations: ConfiguredOperations<'_, '_>,
+    operations: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Selection,
+            &'static Configuration,
+            &'static OperationState,
+            Option<&'static ToolStoreTarget>,
+            Option<&'static ToolProviderTarget>,
+        ),
+    >,
     configured: Query<
         (
             Option<&ToolOperationSucceeded>,

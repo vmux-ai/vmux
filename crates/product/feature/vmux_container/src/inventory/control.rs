@@ -13,7 +13,7 @@ use crate::event::{
 };
 use crate::host::{EngineView, Observed, PageView};
 
-use super::{Catalog, Entries};
+use super::{Catalog, Entry, EntryRow};
 
 pub(super) struct InventoryControlPlugin;
 
@@ -30,7 +30,7 @@ impl Plugin for InventoryControlPlugin {
 struct ControlInputs<'w, 's> {
     pages: Query<'w, 's, (), With<PageView>>,
     engines: Query<'w, 's, (Entity, &'static Settings, &'static Observed), With<EngineView>>,
-    entries: Entries<'w, 's>,
+    entries: Query<'w, 's, EntryRow, With<Entry>>,
     commands: Commands<'w, 's>,
 }
 

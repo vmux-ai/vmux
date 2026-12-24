@@ -44,17 +44,16 @@ pub(super) struct PaletteBranch {
 #[derive(Component, Default)]
 struct BranchRevision(u64);
 
-type NewBranchPages<'w, 's> = Query<
-    'w,
-    's,
-    Entity,
-    (
-        Or<(With<RendersLauncherPanel>, With<HostsLauncher>)>,
-        Without<PaletteBranch>,
-    ),
->;
-
-fn attach(pages: NewBranchPages, mut commands: Commands) {
+fn attach(
+    pages: Query<
+        Entity,
+        (
+            Or<(With<RendersLauncherPanel>, With<HostsLauncher>)>,
+            Without<PaletteBranch>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for page in &pages {
         commands.entity(page).insert(PaletteBranch::default());
     }

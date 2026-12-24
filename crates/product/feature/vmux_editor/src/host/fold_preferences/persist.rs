@@ -173,21 +173,8 @@ fn finish(
     }
 }
 
-type SaveRoots<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Root,
-        &'static Scope,
-        &'static mut State,
-        Has<Retry>,
-    ),
-    With<Loaded>,
->;
-
 fn save(
-    mut roots: SaveRoots,
+    mut roots: Query<(Entity, &Root, &Scope, &mut State, Has<Retry>), With<Loaded>>,
     records: Query<(&FileId, &Collapsed, &ChildOf), With<Record>>,
     mut requests: MessageWriter<SaveRequest>,
     mut commands: Commands,

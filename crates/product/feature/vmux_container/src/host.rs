@@ -15,7 +15,7 @@ use crate::event::{
     ContainerLogsRequest, ContainerSettingsRequest, ContainerStartRequest, ContainerStopRequest,
     ContainerUiState,
 };
-use crate::inventory::{Catalog, Entries, Inventory, InventoryPlugin, Output};
+use crate::inventory::{Catalog, Entry, EntryRow, Inventory, InventoryPlugin, Output};
 use crate::platform::{ContainerPlatform, Host};
 
 use self::completion::HostCompletionPlugin;
@@ -191,40 +191,32 @@ fn spawn(source: Res<Source>, clock: Option<Res<vmux_ecs::time::Clock>>, mut com
     }
 }
 
-type ProjectedEngines<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Option<&'static Settings>,
-        &'static Observed,
-        &'static Logs,
-        &'static LastError,
-        Option<&'static Busy>,
-        Entity,
-        Option<&'static Inventory>,
-        &'static ConfigurationRevision,
-        &'static Revision,
-    ),
-    With<EngineView>,
->;
-
-type ProjectedPages<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static Output>,
-        &'static Revision,
-        &'static LastError,
-        Option<&'static vmux_ecs::UiState<ContainerUiState>>,
-    ),
-    With<PageView>,
->;
-
 fn project(
-    pages: ProjectedPages,
-    engines: ProjectedEngines,
-    entries: Entries,
+    pages: Query<
+        (
+            Entity,
+            Option<&Output>,
+            &Revision,
+            &LastError,
+            Option<&vmux_ecs::UiState<ContainerUiState>>,
+        ),
+        With<PageView>,
+    >,
+    engines: Query<
+        (
+            Option<&Settings>,
+            &Observed,
+            &Logs,
+            &LastError,
+            Option<&Busy>,
+            Entity,
+            Option<&Inventory>,
+            &ConfigurationRevision,
+            &Revision,
+        ),
+        With<EngineView>,
+    >,
+    entries: Query<EntryRow, With<Entry>>,
     mut commands: Commands,
 ) {
     let Ok((settings, observed, logs, error, busy, engine, inventory, revision, engine_revision)) =

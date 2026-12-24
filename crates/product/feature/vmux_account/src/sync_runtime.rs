@@ -175,17 +175,6 @@ struct Enumerated(Entity);
 #[derive(Component)]
 struct Busy;
 
-type AdmissionRoots<'w, 's> = Query<
-    'w,
-    's,
-    (),
-    (
-        With<Root>,
-        With<CloudAvailable>,
-        Without<crate::Disconnecting>,
-    ),
->;
-
 #[derive(SystemParam)]
 pub(crate) struct Context<'w, 's> {
     accounts: Query<
@@ -200,7 +189,16 @@ pub(crate) struct Context<'w, 's> {
         With<Account>,
     >,
     connections: Query<'w, 's, ConnectedContext, With<Connection>>,
-    roots: AdmissionRoots<'w, 's>,
+    roots: Query<
+        'w,
+        's,
+        (),
+        (
+            With<Root>,
+            With<CloudAvailable>,
+            Without<crate::Disconnecting>,
+        ),
+    >,
     flags: Flags<'w, 's>,
     profiles: Query<'w, 's, ProfileContext, (With<Profile>, Without<crate::mutations::Proposal>)>,
     dispatches: Query<'w, 's, DispatchContext, With<Outbound>>,
@@ -458,15 +456,4 @@ impl Adoption<'_> {
 #[derive(Component)]
 struct TaskOwner<Out: Component>(Option<Entity>, PhantomData<fn() -> Out>);
 
-type TaskResults<'w, 's, Out> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static mut Out>,
-        Option<&'static BlockingTaskFailed<Out>>,
-        &'static TaskOwner<Out>,
-        Option<&'static ChildOf>,
-    ),
-    Or<(With<Out>, With<BlockingTaskFailed<Out>>)>,
->;
+type TaskResultFilter<Out> = Or<(With<Out>, With<BlockingTaskFailed<Out>>)>;

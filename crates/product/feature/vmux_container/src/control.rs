@@ -303,20 +303,14 @@ impl Admission<'_, '_> {
     }
 }
 
-type RunningOperations<'w, 's, R> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static OperationTarget,
-        &'static Target,
-        Option<&'static Mutation>,
-        &'static mut ControlTask<R>,
-    ),
->;
-
 fn poll<R: Component + Clone>(
-    mut operations: RunningOperations<R>,
+    mut operations: Query<(
+        Entity,
+        &OperationTarget,
+        &Target,
+        Option<&Mutation>,
+        &mut ControlTask<R>,
+    )>,
     busy: Query<&Busy>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,

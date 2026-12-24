@@ -448,15 +448,3 @@ impl Sources<'_, '_> {
         opened
     }
 }
-
-type RootSnapshotQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CompletionRoot,
-        Option<&'static RootWalkResult>,
-        Option<&'static RootWalkBuiltAt>,
-        Has<RootWalkTask>,
-    ),
->;

@@ -51,34 +51,17 @@ pub(crate) struct Bytes {
 #[derive(Component)]
 pub(crate) struct BytesOutcome(pub io::Result<Vec<u8>>);
 
-type PendingInspect<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Inspect, &'static OperationState),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<InspectOutcome>>,
-    ),
->;
-
-type PendingDirectory<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Directory, &'static OperationState),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<DirectoryOutcome>>,
-    ),
->;
-
-type PendingBytes<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Bytes, &'static OperationState),
-    (With<Operation>, Without<BlockingTaskRunning<BytesOutcome>>),
->;
-
-fn submit_inspect(pending: PendingInspect, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit_inspect(
+    pending: Query<
+        (Entity, &Inspect, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<InspectOutcome>>,
+        ),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, request, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
@@ -95,7 +78,17 @@ fn submit_inspect(pending: PendingInspect, mut submit: BlockingSubmit, mut comma
     }
 }
 
-fn submit_directory(pending: PendingDirectory, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit_directory(
+    pending: Query<
+        (Entity, &Directory, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<DirectoryOutcome>>,
+        ),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, request, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
@@ -135,7 +128,14 @@ fn submit_directory(pending: PendingDirectory, mut submit: BlockingSubmit, mut c
     }
 }
 
-fn submit_bytes(pending: PendingBytes, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit_bytes(
+    pending: Query<
+        (Entity, &Bytes, &OperationState),
+        (With<Operation>, Without<BlockingTaskRunning<BytesOutcome>>),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, request, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;

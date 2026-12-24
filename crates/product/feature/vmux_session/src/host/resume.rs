@@ -41,24 +41,22 @@ impl BevyPlugin for ResumePlugin {
     }
 }
 
-type Sessions<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static SessionId,
-        &'static Name,
-        &'static Description,
-        &'static Cwd,
-        &'static LastActivatedAt,
-        Option<&'static AgentId>,
-        Option<&'static Profile>,
-    ),
-    (With<Session>, Without<SessionDuplicate>),
->;
-
 #[derive(SystemParam)]
 struct ResumeCatalog<'w, 's> {
-    sessions: Sessions<'w, 's>,
+    sessions: Query<
+        'w,
+        's,
+        (
+            &'static SessionId,
+            &'static Name,
+            &'static Description,
+            &'static Cwd,
+            &'static LastActivatedAt,
+            Option<&'static AgentId>,
+            Option<&'static Profile>,
+        ),
+        (With<Session>, Without<SessionDuplicate>),
+    >,
     providers: crate::provider::Entries<'w, 's>,
     tombstones: ProviderSessionTombstones<'w, 's>,
     cache: Option<Single<'w, 's, &'static mut RepoInfoCache>>,

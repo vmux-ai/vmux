@@ -14,7 +14,7 @@ use vmux_job::{
 use super::store::{SyncDb, SyncTx};
 use super::{
     Adoption, Busy, Conflict, Context, ImportRequest, KeepLocalRequest, Outbound, Refresh,
-    RemoteProfile, SyncPhase, TaskOwner, TaskResults, UseRemoteRequest,
+    RemoteProfile, SyncPhase, TaskOwner, TaskResultFilter, UseRemoteRequest,
 };
 use crate::mutations::{ImportProfileRequest, MutationCompleted, RemoteRenameRequest, Target};
 use crate::sync::{CheckpointChange, ExpectedScope, Origin, Pending};
@@ -66,22 +66,17 @@ struct Replace {
 #[derive(Component)]
 struct ReplaceOutcome(Option<Result<(), String>>);
 
-type PendingReplace<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Replace,
-        Option<&'static ChildOf>,
-        &'static OperationState,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<ReplaceOutcome>>,
-    ),
->;
-
-fn submit_replace(pending: PendingReplace, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit_replace(
+    pending: Query<
+        (Entity, &Replace, Option<&ChildOf>, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<ReplaceOutcome>>,
+        ),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, job, parent, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(entity).try_remove::<Replace>();
@@ -172,54 +167,24 @@ fn wake<T: Component>(_input: On<Add<T>>, wake: Option<Res<JobWake>>) {
     }
 }
 
-type ResolveLocalConflicts<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static Target,
-        &'static Origin,
-        &'static Conflict,
-        &'static Id,
-        Has<Busy>,
-    ),
-    With<Outbound>,
->;
-
-type ResolveRemoteConflicts<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static Target,
-        &'static Origin,
-        &'static Conflict,
-        &'static Id,
-        Has<Busy>,
-    ),
-    With<Outbound>,
->;
-
-type ImportRemoteRemote<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static ChildOf,
-        &'static Id,
-        &'static Name,
-        &'static Revision,
-        &'static Origin,
-    ),
-    (With<RemoteProfile>, Without<Deleted>),
->;
-
 fn resolve_local(
     mut requests: MessageReader<KeepLocalRequest>,
     context: Context,
     roots: Query<&Location, With<Root>>,
-    conflicts: ResolveLocalConflicts<'_, '_>,
+    conflicts: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static ChildOf,
+            &'static Target,
+            &'static Origin,
+            &'static Conflict,
+            &'static Id,
+            Has<Busy>,
+        ),
+        With<Outbound>,
+    >,
     profiles: Query<(&Id, &Name, &Revision, &Owner), With<Profile>>,
     accounts: Query<&ChildOf, With<Account>>,
     mut commands: Commands,
@@ -296,7 +261,20 @@ fn resolve_local(
 fn resolve_remote(
     mut requests: MessageReader<UseRemoteRequest>,
     context: Context,
-    conflicts: ResolveRemoteConflicts<'_, '_>,
+    conflicts: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static ChildOf,
+            &'static Target,
+            &'static Origin,
+            &'static Conflict,
+            &'static Id,
+            Has<Busy>,
+        ),
+        With<Outbound>,
+    >,
     profiles: Query<(&Id, &Name, &Revision, &Owner), With<Profile>>,
     accounts: Query<&ChildOf, With<Account>>,
     mut rename: Adoption,
@@ -369,7 +347,18 @@ fn resolve_remote(
 fn import_remote(
     mut requests: MessageReader<ImportRequest>,
     context: Context,
-    remote: ImportRemoteRemote<'_, '_>,
+    remote: Query<
+        '_,
+        '_,
+        (
+            &'static ChildOf,
+            &'static Id,
+            &'static Name,
+            &'static Revision,
+            &'static Origin,
+        ),
+        (With<RemoteProfile>, Without<Deleted>),
+    >,
     mut imports: MessageWriter<ImportProfileRequest>,
     wake: Option<Res<JobWake>>,
 ) {
@@ -410,7 +399,19 @@ fn import_remote(
     }
 }
 
-fn receive_resolution(mut replaced: TaskResults<ReplaceOutcome>, mut commands: Commands) {
+fn receive_resolution(
+    mut replaced: Query<
+        (
+            Entity,
+            Option<&mut ReplaceOutcome>,
+            Option<&BlockingTaskFailed<ReplaceOutcome>>,
+            &TaskOwner<ReplaceOutcome>,
+            Option<&ChildOf>,
+        ),
+        TaskResultFilter<ReplaceOutcome>,
+    >,
+    mut commands: Commands,
+) {
     for (entity, outcome, failed, owner, parent) in &mut replaced {
         if owner.0 != parent.map(ChildOf::parent) {
             commands.entity(entity).remove::<(

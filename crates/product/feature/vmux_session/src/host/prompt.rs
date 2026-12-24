@@ -47,9 +47,6 @@ impl Plugin for ChatPromptPlugin {
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct PromptProjection;
 
-type ChangedMediaPicker<'w, 's> =
-    Query<'w, 's, (&'static Browsed, &'static mut Media), (With<ChatRuntime>, Changed<Browsed>)>;
-
 fn receive_browsed(
     mut messages: MessageReader<Browsed>,
     mut runtimes: Query<&mut Browsed, With<ChatRuntime>>,
@@ -64,7 +61,9 @@ fn receive_browsed(
     }
 }
 
-fn project_media(mut runtimes: ChangedMediaPicker) {
+fn project_media(
+    mut runtimes: Query<(&Browsed, &mut Media), (With<ChatRuntime>, Changed<Browsed>)>,
+) {
     let Ok((browsed, mut media)) = runtimes.single_mut() else {
         return;
     };

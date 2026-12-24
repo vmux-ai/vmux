@@ -66,23 +66,19 @@ impl bevy_app::Plugin for OnboardingPlugin {
     }
 }
 
-type SetupSessions<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static crate::SessionId,
-        Option<&'static crate::AgentId>,
-        Option<&'static crate::RunState>,
-        Has<vmux_ecs::ProcessAnchor>,
-        Option<&'static vmux_ecs::LastActivatedAt>,
-    ),
-    With<crate::Session>,
->;
-
 fn begin(
     drafts: Query<(Entity, &Draft), Without<Entered>>,
-    sessions: SetupSessions,
+    sessions: Query<
+        (
+            Entity,
+            &crate::SessionId,
+            Option<&crate::AgentId>,
+            Option<&crate::RunState>,
+            Has<vmux_ecs::ProcessAnchor>,
+            Option<&vmux_ecs::LastActivatedAt>,
+        ),
+        With<crate::Session>,
+    >,
     pending: Query<(), With<crate::SetupPending>>,
     restore: Query<&vmux_ecs::store::WorkspaceRestore>,
     pages: Query<(&vmux_ecs::PageMetadata, &ChildOf), With<vmux_ecs::page::HostsPage>>,

@@ -134,21 +134,17 @@ fn admit_remove_attachment(
     }
 }
 
-type SubmitRootQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static SessionGeneration,
-        Option<&'static SelectedSession>,
-        &'static mut ComposerDraft,
-        &'static mut ComposerEffectRevision,
-    ),
-    With<MobileRoot>,
->;
-
 fn admit_submit(
     mut intents: MessageReader<SubmitPromptIntent>,
-    mut roots: SubmitRootQuery,
+    mut roots: Query<
+        (
+            &SessionGeneration,
+            Option<&SelectedSession>,
+            &mut ComposerDraft,
+            &mut ComposerEffectRevision,
+        ),
+        With<MobileRoot>,
+    >,
     sessions: Query<&SessionId, With<RemoteSessionItem>>,
     sources: Query<(Entity, &SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
     attachments_query: Query<&Attachments, With<ChatRuntime>>,

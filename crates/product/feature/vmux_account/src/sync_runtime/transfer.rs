@@ -17,7 +17,7 @@ use super::store::{SyncDb, SyncTx};
 use super::{
     Attempts, BaseRevision, Busy, Conflict, Context, Delayed, DiscoveryDelayed, DiscoveryPause,
     DiscoverySyncPause, Outbound, Pause, Refresh, SentOn, SyncPause, SyncPhase, TaskOwner,
-    TaskResults,
+    TaskResultFilter,
 };
 use crate::cloud::transport::Reply;
 use crate::mutations::Target;
@@ -75,19 +75,14 @@ pub(super) struct Seal {
 #[derive(Component)]
 pub(super) struct SealOutcome(pub(super) Option<Result<Pending, String>>);
 
-type PendingSeals<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Seal,
-        Option<&'static ChildOf>,
-        &'static OperationState,
-    ),
-    (With<Operation>, Without<BlockingTaskRunning<SealOutcome>>),
->;
-
-fn submit_seal(pending: PendingSeals, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit_seal(
+    pending: Query<
+        (Entity, &Seal, Option<&ChildOf>, &OperationState),
+        (With<Operation>, Without<BlockingTaskRunning<SealOutcome>>),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, job, parent, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(entity).try_remove::<Seal>();
@@ -145,58 +140,35 @@ fn wake<T: Component>(_input: On<Add<T>>, wake: Option<Res<JobWake>>) {
     }
 }
 
-type BusyOwners<'w, 's> =
-    Query<'w, 's, (&'static ChildOf, &'static Origin), (With<Outbound>, With<Busy>)>;
-
-type ConflictOwners<'w, 's> = Query<
-    'w,
-    's,
-    (&'static ChildOf, &'static Target, &'static Origin),
-    (With<Outbound>, With<Conflict>),
->;
-
-type SealPending<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static Id,
-        &'static Target,
-        &'static Origin,
-        &'static vmux_ecs::Order,
-    ),
-    (
-        With<Outbound>,
-        Without<Busy>,
-        Without<Conflict>,
-        Without<Delayed>,
-    ),
->;
-
-type ReceiveUploadPending<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static Id,
-        &'static Target,
-        &'static Origin,
-        &'static SentOn,
-        &'static BaseRevision,
-        &'static mut Reply,
-    ),
-    With<Sending>,
->;
-
 fn seal(
-    pending: SealPending<'_, '_>,
-    busy: BusyOwners<'_, '_>,
+    pending: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static ChildOf,
+            &'static Id,
+            &'static Target,
+            &'static Origin,
+            &'static vmux_ecs::Order,
+        ),
+        (
+            With<Outbound>,
+            Without<Busy>,
+            Without<Conflict>,
+            Without<Delayed>,
+        ),
+    >,
+    busy: Query<'_, '_, (&'static ChildOf, &'static Origin), (With<Outbound>, With<Busy>)>,
     context: Context,
     roots: Query<&Location, With<Root>>,
     mut commands: Commands,
-    conflicts: ConflictOwners<'_, '_>,
+    conflicts: Query<
+        '_,
+        '_,
+        (&'static ChildOf, &'static Target, &'static Origin),
+        (With<Outbound>, With<Conflict>),
+    >,
 ) {
     let mut ordered: Vec<_> = pending.iter().collect();
     ordered.sort_by_key(|item| item.5.0);
@@ -252,7 +224,16 @@ fn seal(
 }
 
 fn receive_seal(
-    mut results: TaskResults<SealOutcome>,
+    mut results: Query<
+        (
+            Entity,
+            Option<&mut SealOutcome>,
+            Option<&BlockingTaskFailed<SealOutcome>>,
+            &TaskOwner<SealOutcome>,
+            Option<&ChildOf>,
+        ),
+        TaskResultFilter<SealOutcome>,
+    >,
     context: Context,
     sent: Query<(&ChildOf, &SentOn, &Origin)>,
     mut requests: MessageWriter<UploadRequest>,
@@ -337,7 +318,21 @@ fn receive_seal(
 }
 
 fn receive_upload(
-    mut pending: ReceiveUploadPending<'_, '_>,
+    mut pending: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static ChildOf,
+            &'static Id,
+            &'static Target,
+            &'static Origin,
+            &'static SentOn,
+            &'static BaseRevision,
+            &'static mut Reply,
+        ),
+        With<Sending>,
+    >,
     context: Context,
     roots: Query<&Location, With<Root>>,
     mut commands: Commands,

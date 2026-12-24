@@ -59,59 +59,6 @@ pub(super) struct PendingClipboardImage;
 #[derive(Component)]
 pub(super) struct ClipboardImageOutcome(pub(super) Option<PathBuf>);
 
-type PendingListQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PendingChatMediaList,
-        &'static OperationState,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<ChatMediaListOutcome>>,
-    ),
->;
-
-type PendingComposerQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PendingComposerFileQuery,
-        &'static OperationState,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<ChatMediaListOutcome>>,
-    ),
->;
-
-type PendingPreviewQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PendingChatMediaPreview,
-        &'static OperationState,
-    ),
-    (
-        With<Operation>,
-        Without<BlockingTaskRunning<ChatMediaPreviewOutcome>>,
-    ),
->;
-
-type PendingClipboardQuery<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static OperationState),
-    (
-        With<Operation>,
-        With<PendingClipboardImage>,
-        Without<BlockingTaskRunning<ClipboardImageOutcome>>,
-    ),
->;
-
 struct MediaDirectoryFilter<'a>(&'a str);
 
 impl TryFrom<MediaDirectoryFilter<'_>> for (PathBuf, PathBuf, String) {
@@ -171,7 +118,17 @@ impl TryFrom<MediaDirectoryFilter<'_>> for (PathBuf, PathBuf, String) {
     }
 }
 
-fn submit_list(pending: PendingListQuery, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit_list(
+    pending: Query<
+        (Entity, &PendingChatMediaList, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<ChatMediaListOutcome>>,
+        ),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, request, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
@@ -262,7 +219,13 @@ fn submit_list(pending: PendingListQuery, mut submit: BlockingSubmit, mut comman
 }
 
 fn submit_composer_file_query(
-    pending: PendingComposerQuery,
+    pending: Query<
+        (Entity, &PendingComposerFileQuery, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<ChatMediaListOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -285,7 +248,13 @@ fn submit_composer_file_query(
 }
 
 fn submit_preview(
-    pending: PendingPreviewQuery,
+    pending: Query<
+        (Entity, &PendingChatMediaPreview, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<ChatMediaPreviewOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -328,7 +297,14 @@ fn submit_preview(
 }
 
 fn submit_clipboard_image(
-    pending: PendingClipboardQuery,
+    pending: Query<
+        (Entity, &OperationState),
+        (
+            With<Operation>,
+            With<PendingClipboardImage>,
+            Without<BlockingTaskRunning<ClipboardImageOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

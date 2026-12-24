@@ -26,31 +26,27 @@ impl Plugin for HostCompletionPlugin {
     }
 }
 
-type CompletedEngines<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static mut Observed,
-        &'static mut Logs,
-        &'static mut LastError,
-        &'static mut Settings,
-        &'static mut ConfigurationRevision,
-        &'static mut Revision,
-    ),
-    With<EngineView>,
->;
-
-type CompletedPages<'w, 's> = Query<
-    'w,
-    's,
-    (&'static mut Revision, &'static mut LastError),
-    (With<PageView>, Without<EngineView>),
->;
-
 #[derive(SystemParam)]
 struct Completion<'w, 's> {
-    engines: CompletedEngines<'w, 's>,
-    pages: CompletedPages<'w, 's>,
+    engines: Query<
+        'w,
+        's,
+        (
+            &'static mut Observed,
+            &'static mut Logs,
+            &'static mut LastError,
+            &'static mut Settings,
+            &'static mut ConfigurationRevision,
+            &'static mut Revision,
+        ),
+        With<EngineView>,
+    >,
+    pages: Query<
+        'w,
+        's,
+        (&'static mut Revision, &'static mut LastError),
+        (With<PageView>, Without<EngineView>),
+    >,
     clock: Option<Res<'w, vmux_ecs::time::Clock>>,
     commands: Commands<'w, 's>,
 }

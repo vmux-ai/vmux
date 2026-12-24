@@ -91,37 +91,33 @@ pub(super) struct Observed;
 #[derive(Component)]
 pub(super) struct ReadGeneration(pub(super) u64);
 
-type AccountRows<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Id,
-        &'static Scope,
-        Option<&'static ChildOf>,
-    ),
-    (With<Account>, Without<Root>),
->;
-
-type ProfileRows<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Id,
-        &'static ProfileId,
-        &'static Name,
-        &'static Owner,
-        &'static Revision,
-        &'static Scope,
-    ),
-    (With<Profile>, Without<Root>, Without<Proposal>),
->;
-
 #[derive(SystemParam)]
 pub(crate) struct Catalog<'w, 's> {
-    accounts: AccountRows<'w, 's>,
-    pub(crate) profiles: ProfileRows<'w, 's>,
+    accounts: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static Id,
+            &'static Scope,
+            Option<&'static ChildOf>,
+        ),
+        (With<Account>, Without<Root>),
+    >,
+    pub(crate) profiles: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static Id,
+            &'static ProfileId,
+            &'static Name,
+            &'static Owner,
+            &'static Revision,
+            &'static Scope,
+        ),
+        (With<Profile>, Without<Root>, Without<Proposal>),
+    >,
     pub(crate) selections: Query<'w, 's, &'static Selection, With<Root>>,
     bindings: Query<'w, 's, &'static Binding, With<Account>>,
     consent: Query<'w, 's, &'static SyncEnabled, With<Profile>>,

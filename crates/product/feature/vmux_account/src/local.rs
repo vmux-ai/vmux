@@ -111,33 +111,19 @@ fn write(
     }
 }
 
-type ReadResults<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static mut ReadOutcome>,
-        Option<&'static BlockingTaskFailed<ReadOutcome>>,
-        &'static ReadOwner,
-        Option<&'static ChildOf>,
-    ),
-    Or<(With<ReadOutcome>, With<BlockingTaskFailed<ReadOutcome>>)>,
->;
-
-type WriteResults<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static mut WriteOutcome>,
-        Option<&'static BlockingTaskFailed<WriteOutcome>>,
-        &'static WriteOwner,
-        Option<&'static ChildOf>,
-    ),
-    Or<(With<WriteOutcome>, With<BlockingTaskFailed<WriteOutcome>>)>,
->;
-
-fn receive_read(mut results: ReadResults, mut commands: Commands) -> Vec<ReadCompleted> {
+fn receive_read(
+    mut results: Query<
+        (
+            Entity,
+            Option<&mut ReadOutcome>,
+            Option<&BlockingTaskFailed<ReadOutcome>>,
+            &ReadOwner,
+            Option<&ChildOf>,
+        ),
+        Or<(With<ReadOutcome>, With<BlockingTaskFailed<ReadOutcome>>)>,
+    >,
+    mut commands: Commands,
+) -> Vec<ReadCompleted> {
     let mut completed = Vec::new();
     for (entity, outcome, failed, owner, parent) in &mut results {
         commands.entity(entity).remove::<(
@@ -174,7 +160,19 @@ fn emit_read_completed(
     }
 }
 
-fn receive_write(mut results: WriteResults, mut commands: Commands) -> Vec<WriteCompleted> {
+fn receive_write(
+    mut results: Query<
+        (
+            Entity,
+            Option<&mut WriteOutcome>,
+            Option<&BlockingTaskFailed<WriteOutcome>>,
+            &WriteOwner,
+            Option<&ChildOf>,
+        ),
+        Or<(With<WriteOutcome>, With<BlockingTaskFailed<WriteOutcome>>)>,
+    >,
+    mut commands: Commands,
+) -> Vec<WriteCompleted> {
     let mut completed = Vec::new();
     for (entity, outcome, failed, owner, parent) in &mut results {
         commands.entity(entity).remove::<(

@@ -69,9 +69,6 @@ impl ChatModeStateChanged {
     }
 }
 
-type ChangedModelPicker<'w, 's> =
-    Query<'w, 's, (&'static Models, &'static mut Picker), (With<ChatRuntime>, Changed<Models>)>;
-
 fn receive_models(
     mut messages: MessageReader<Models>,
     mut runtimes: Query<&mut Models, With<ChatRuntime>>,
@@ -86,7 +83,9 @@ fn receive_models(
     }
 }
 
-fn project_picker(mut runtimes: ChangedModelPicker) {
+fn project_picker(
+    mut runtimes: Query<(&Models, &mut Picker), (With<ChatRuntime>, Changed<Models>)>,
+) {
     let Ok((models, mut picker)) = runtimes.single_mut() else {
         return;
     };

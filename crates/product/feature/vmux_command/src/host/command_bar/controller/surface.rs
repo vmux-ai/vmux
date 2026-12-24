@@ -9,10 +9,10 @@ use vmux_api::command_bar::{
 use vmux_ecs::KeyboardOwner;
 use vmux_ecs::launcher::{RendersLauncherPanel, RestoreKeyboardToStack};
 use vmux_ecs::time::Clock;
-use vmux_flex::{Display, Visibility};
+use vmux_flex::{Display, Node, Visibility};
 
 use super::{
-    CloseBars, CommandBarNativeSize, CommandBarOpenedOnce, CommandBarPanelClose, CommandBarReady,
+    CommandBarNativeSize, CommandBarOpenedOnce, CommandBarPanelClose, CommandBarReady,
     CommandBarRecreating, CommandBarRenderedOpen, CommandBarReveal, ControllerSet,
     PendingCommandBarReveal,
 };
@@ -32,29 +32,6 @@ impl Plugin for SurfacePlugin {
             .add_systems(Update, retry.after(ControllerSet::Open));
     }
 }
-
-type ResizeBars<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static Visibility,
-        Option<&'static PendingCommandBarReveal>,
-        Option<&'static CommandBarNativeSize>,
-        Has<WebviewWindowed>,
-    ),
->;
-
-type RetryBars<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut PendingCommandBarReveal,
-        Option<&'static CommandBarRenderedOpen>,
-        Has<CommandBarRecreating>,
-    ),
-    With<CommandBar>,
->;
 
 #[derive(SystemParam)]
 struct CommandBarBrowsers<'w, 's> {
@@ -100,7 +77,15 @@ fn close(
     trigger: On<CommandBarDismiss>,
     panels: Query<(), With<RendersLauncherPanel>>,
     workspace: Single<&CommandBarWorkspaceSnapshot>,
-    mut bars: CloseBars,
+    mut bars: Query<
+        (
+            Entity,
+            &mut Node,
+            &mut Visibility,
+            Has<WebviewNativeOverlay>,
+        ),
+        With<CommandBar>,
+    >,
     mut restore_keyboard: MessageWriter<RestoreKeyboardToStack>,
     mut commands: Commands,
 ) {
@@ -168,7 +153,12 @@ fn rendered(
 fn resize(
     trigger: On<vmux_ecs::UiEvent<CommandBarSizeEvent>>,
     browsers: CommandBarBrowsers,
-    state: ResizeBars,
+    state: Query<(
+        &Visibility,
+        Option<&PendingCommandBarReveal>,
+        Option<&CommandBarNativeSize>,
+        Has<WebviewWindowed>,
+    )>,
     mut commands: Commands,
 ) {
     let webview = trigger.event().page;
@@ -215,7 +205,15 @@ fn retry(
     mut commands: Commands,
     browsers: CommandBarBrowsers,
     clock: Option<Res<Clock>>,
-    mut query: RetryBars,
+    mut query: Query<
+        (
+            Entity,
+            &mut PendingCommandBarReveal,
+            Option<&CommandBarRenderedOpen>,
+            Has<CommandBarRecreating>,
+        ),
+        With<CommandBar>,
+    >,
 ) {
     let now = clock
         .as_deref()

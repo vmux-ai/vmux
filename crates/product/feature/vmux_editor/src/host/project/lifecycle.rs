@@ -128,22 +128,18 @@ fn finish_removals(
     }
 }
 
-type Deletions<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PendingProjectOperation,
-        Option<&'static OperationTarget>,
-        &'static OperationTargetRevision,
-        &'static OperationState,
-        Option<&'static DeletionResult>,
-    ),
-    With<Deletion>,
->;
-
 fn finish_deletes(
-    pending: Deletions,
+    pending: Query<
+        (
+            Entity,
+            &PendingProjectOperation,
+            Option<&OperationTarget>,
+            &OperationTargetRevision,
+            &OperationState,
+            Option<&DeletionResult>,
+        ),
+        With<Deletion>,
+    >,
     pages: Query<(&vmux_ecs::PageMetadata, &ProjectPageRevision)>,
     wake: Option<Res<JobWake>>,
     registrations: vmux_project::Registrations,

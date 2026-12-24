@@ -54,22 +54,10 @@ fn page_ready(
     }
 }
 
-type ConfiguredEngines<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Settings,
-        &'static Observed,
-        Option<&'static Busy>,
-    ),
-    With<EngineView>,
->;
-
 fn start(
     trigger: On<UiEvent<ContainerStartRequest>>,
     pages: Query<(), With<PageView>>,
-    engines: ConfiguredEngines,
+    engines: Query<(Entity, &Settings, &Observed, Option<&Busy>), With<EngineView>>,
     mut commands: Commands,
 ) {
     let page = trigger.event_target();
@@ -93,7 +81,7 @@ fn start(
 fn configure(
     trigger: On<UiEvent<ContainerSettingsRequest>>,
     pages: Query<(), With<PageView>>,
-    engines: ConfiguredEngines,
+    engines: Query<(Entity, &Settings, &Observed, Option<&Busy>), With<EngineView>>,
     mut commands: Commands,
 ) {
     let page = trigger.event_target();

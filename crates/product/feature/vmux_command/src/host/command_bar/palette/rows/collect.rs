@@ -1,23 +1,10 @@
-use super::super::{PaletteDraftInput, PaletteOpen, PaletteSnapshot};
 use super::files::PaletteFileCompletions;
 use super::matching::PaletteSearchInput;
 use super::mode::PaletteQuery;
 use super::prompts::PalettePromptInput;
-use super::{PaletteRow, PaletteRowKind, PaletteRowsSnapshot};
+use super::{PaletteRow, PaletteRowKind};
 use crate::CommandPaletteSurface;
-use bevy_ecs::prelude::*;
 use vmux_api::command_bar::{CommandBarOpenEvent, HistoryEntry, PaletteMode, PathEntry};
-
-pub(in crate::host::command_bar::palette) type PaletteRowTargets<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static PaletteOpen,
-        &'static PaletteDraftInput,
-        &'static PaletteSnapshot,
-        &'static mut PaletteRowsSnapshot,
-    ),
->;
 
 pub(super) struct PaletteRowRequest<'a> {
     pub(super) state: &'a CommandBarOpenEvent,

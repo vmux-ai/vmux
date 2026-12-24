@@ -90,39 +90,18 @@ struct Candidate(String);
 #[derive(Component)]
 struct Retried;
 
-type PendingReads<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Read,
-        Option<&'static ChildOf>,
-        &'static OperationState,
-    ),
-    (
-        With<Operation>,
-        With<PendingRead>,
-        Without<BlockingTaskRunning<ReadOutcome>>,
-    ),
->;
-
-type PendingCreates<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Create,
-        Option<&'static ChildOf>,
-        &'static OperationState,
-    ),
-    (
-        With<Operation>,
-        With<PendingCreate>,
-        Without<BlockingTaskRunning<CreateOutcome>>,
-    ),
->;
-
-fn submit_read(pending: PendingReads, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit_read(
+    pending: Query<
+        (Entity, &Read, Option<&ChildOf>, &OperationState),
+        (
+            With<Operation>,
+            With<PendingRead>,
+            Without<BlockingTaskRunning<ReadOutcome>>,
+        ),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, job, parent, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(entity).try_remove::<PendingRead>();
@@ -156,7 +135,18 @@ fn submit_read(pending: PendingReads, mut submit: BlockingSubmit, mut commands: 
     }
 }
 
-fn submit_create(pending: PendingCreates, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit_create(
+    pending: Query<
+        (Entity, &Create, Option<&ChildOf>, &OperationState),
+        (
+            With<Operation>,
+            With<PendingCreate>,
+            Without<BlockingTaskRunning<CreateOutcome>>,
+        ),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, job, parent, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(entity).try_remove::<PendingCreate>();
@@ -214,23 +204,19 @@ fn start(
     }
 }
 
-type Reads<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static Read,
-        &'static ReadOwner,
-        Option<&'static mut ReadOutcome>,
-        Option<&'static BlockingTaskFailed<ReadOutcome>>,
-        Has<Retried>,
-    ),
-    Or<(With<ReadOutcome>, With<BlockingTaskFailed<ReadOutcome>>)>,
->;
-
 fn read(
-    mut results: Reads,
+    mut results: Query<
+        (
+            Entity,
+            &ChildOf,
+            &Read,
+            &ReadOwner,
+            Option<&mut ReadOutcome>,
+            Option<&BlockingTaskFailed<ReadOutcome>>,
+            Has<Retried>,
+        ),
+        Or<(With<ReadOutcome>, With<BlockingTaskFailed<ReadOutcome>>)>,
+    >,
     scopes: Query<(&Location, Option<&Context>), With<InstallationScope>>,
     mut commands: Commands,
 ) {
@@ -312,23 +298,19 @@ fn read(
     }
 }
 
-type Creates<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static Candidate,
-        &'static Create,
-        &'static CreateOwner,
-        Option<&'static mut CreateOutcome>,
-        Option<&'static BlockingTaskFailed<CreateOutcome>>,
-    ),
-    Or<(With<CreateOutcome>, With<BlockingTaskFailed<CreateOutcome>>)>,
->;
-
 fn created(
-    mut results: Creates,
+    mut results: Query<
+        (
+            Entity,
+            &ChildOf,
+            &Candidate,
+            &Create,
+            &CreateOwner,
+            Option<&mut CreateOutcome>,
+            Option<&BlockingTaskFailed<CreateOutcome>>,
+        ),
+        Or<(With<CreateOutcome>, With<BlockingTaskFailed<CreateOutcome>>)>,
+    >,
     scopes: Query<(&Location, Option<&Context>), With<InstallationScope>>,
     mut commands: Commands,
 ) {

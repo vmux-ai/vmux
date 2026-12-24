@@ -278,20 +278,16 @@ fn load_file_preview(
     });
 }
 
-type CompletedThumbs<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ThumbTarget,
-        Option<&'static ThumbOutput>,
-        Option<&'static TaskError<ThumbOutput>>,
-    ),
-    Or<(Added<ThumbOutput>, Added<TaskError<ThumbOutput>>)>,
->;
-
 fn drain_thumb_tasks(
-    tasks: CompletedThumbs,
+    tasks: Query<
+        (
+            Entity,
+            &ThumbTarget,
+            Option<&ThumbOutput>,
+            Option<&TaskError<ThumbOutput>>,
+        ),
+        Or<(Added<ThumbOutput>, Added<TaskError<ThumbOutput>>)>,
+    >,
     browsers: crate::host::delivery::Surface,
     mut commands: Commands,
 ) {

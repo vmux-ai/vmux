@@ -312,21 +312,17 @@ fn relay_requests<T: Message + Clone>(mut reader: MessageReader<T>, mut commands
     }
 }
 
-type SpaceListQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static SpaceId,
-        &'static Name,
-        Has<Active>,
-        Option<&'static Order>,
-        Option<&'static Children>,
-        &'static ChildOf,
-        Option<&'static SpaceOfflineMode>,
-    ),
-    With<Space>,
->;
+#[derive(bevy_ecs::query::QueryData)]
+pub(super) struct SpaceListRow {
+    pub(super) entity: Entity,
+    pub(super) id: &'static SpaceId,
+    pub(super) name: &'static Name,
+    pub(super) active: Has<Active>,
+    pub(super) order: Option<&'static Order>,
+    pub(super) children: Option<&'static Children>,
+    pub(super) parent: &'static ChildOf,
+    pub(super) offline_mode: Option<&'static SpaceOfflineMode>,
+}
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct SpaceWindow<'w, 's> {

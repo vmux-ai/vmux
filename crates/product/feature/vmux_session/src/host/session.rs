@@ -77,34 +77,19 @@ impl Plugin for ChatHostPlugin {
     }
 }
 
-type ChatSessions<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static AgentConversationTitle>,
-        &'static SessionId,
-    ),
-    With<Session>,
->;
-
-type ChangedChatSessions<'w, 's> = Query<
-    'w,
-    's,
-    Entity,
-    (
-        With<Session>,
-        Or<(
-            Changed<AgentConversationTitle>,
-            Changed<SessionId>,
-            Changed<Children>,
-        )>,
-    ),
->;
-
 fn report_tab_identity(
-    sessions: ChatSessions,
-    changed_sessions: ChangedChatSessions,
+    sessions: Query<(Entity, Option<&AgentConversationTitle>, &SessionId), With<Session>>,
+    changed_sessions: Query<
+        Entity,
+        (
+            With<Session>,
+            Or<(
+                Changed<AgentConversationTitle>,
+                Changed<SessionId>,
+                Changed<Children>,
+            )>,
+        ),
+    >,
     stacks: Query<(Ref<EntityTarget<Session>>, Ref<Children>)>,
     views: Query<(Option<&PageIdentity>, Ref<SessionView>)>,
     mut commands: Commands,

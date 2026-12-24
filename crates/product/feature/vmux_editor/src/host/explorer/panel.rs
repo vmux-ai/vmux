@@ -433,20 +433,16 @@ fn mark_document(views: Query<Entity, Changed<FileView>>, mut commands: Commands
     }
 }
 
-type ReflowViews<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static ChildOf>,
-        &'static mut ExplorerPanelViewport,
-        Option<&'static ExplorerPanelAutoShow>,
-    ),
-    With<ExplorerPanelReflow>,
->;
-
 fn reflow(
-    mut views: ReflowViews,
+    mut views: Query<
+        (
+            Entity,
+            Option<&ChildOf>,
+            &mut ExplorerPanelViewport,
+            Option<&ExplorerPanelAutoShow>,
+        ),
+        With<ExplorerPanelReflow>,
+    >,
     mut visibility: Query<&mut StackExplorerVisibility>,
     panel: Single<&ExplorerPanelDefaults>,
     mut commands: Commands,

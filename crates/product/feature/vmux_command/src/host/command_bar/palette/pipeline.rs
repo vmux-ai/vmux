@@ -2,7 +2,7 @@ use super::menu::{
     AgentMenuOpen, BranchMenuOpen, ModelMenuOpen, PaletteMenuCursor, PermissionMenuOpen,
     ProjectMenuOpen,
 };
-use super::rows::{PaletteProjectionInput, PaletteQuery, PaletteRowTargets, PaletteRowsSnapshot};
+use super::rows::{PaletteProjectionInput, PaletteQuery, PaletteRowsSnapshot};
 use super::{PaletteContext, PaletteDraftInput, PaletteDrafts, PaletteOpen, PaletteSnapshot};
 use crate::ResolvedLocale;
 use bevy_app::prelude::*;
@@ -157,26 +157,6 @@ impl PaletteContributions<'_, '_> {
 #[derive(Resource, Default)]
 pub(super) struct ProjectionBuilds(pub(super) u32);
 
-pub(super) type ProjectionTargets<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PaletteOpen,
-        &'static mut PaletteDraftInput,
-        Option<&'static PaletteMenuCursor>,
-        &'static mut PaletteContext,
-        &'static mut PaletteSnapshot,
-        &'static PaletteRowsSnapshot,
-        &'static mut PaletteContributionRows,
-        Has<AgentMenuOpen>,
-        Has<ModelMenuOpen>,
-        Has<PermissionMenuOpen>,
-        Has<ProjectMenuOpen>,
-        Has<BranchMenuOpen>,
-    ),
->;
-
 fn query(
     mut palettes: Query<(
         Entity,
@@ -231,7 +211,14 @@ fn queue_results(
     }
 }
 
-fn rows(mut palettes: PaletteRowTargets) {
+fn rows(
+    mut palettes: Query<(
+        &PaletteOpen,
+        &PaletteDraftInput,
+        &PaletteSnapshot,
+        &mut PaletteRowsSnapshot,
+    )>,
+) {
     for (opened, input, snapshot, mut projected) in &mut palettes {
         if !input.surface.is_start() && !opened.0.open_id.is_open() {
             continue;
@@ -247,7 +234,21 @@ fn rows(mut palettes: PaletteRowTargets) {
 }
 
 fn project(
-    mut palettes: ProjectionTargets,
+    mut palettes: Query<(
+        Entity,
+        &PaletteOpen,
+        &mut PaletteDraftInput,
+        Option<&PaletteMenuCursor>,
+        &mut PaletteContext,
+        &mut PaletteSnapshot,
+        &PaletteRowsSnapshot,
+        &mut PaletteContributionRows,
+        Has<AgentMenuOpen>,
+        Has<ModelMenuOpen>,
+        Has<PermissionMenuOpen>,
+        Has<ProjectMenuOpen>,
+        Has<BranchMenuOpen>,
+    )>,
     contributions: PaletteContributions,
     #[cfg(test)] mut builds: Option<ResMut<ProjectionBuilds>>,
 ) {

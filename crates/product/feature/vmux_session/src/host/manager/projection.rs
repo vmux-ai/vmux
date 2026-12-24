@@ -5,9 +5,10 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{Order, UiStateWrite};
 
 use super::super::catalog::SessionManagerView;
-use super::input::FilterRecords;
+use super::input::FilterRecord;
 use super::{
-    ManagerDisplayMode, ManagerFilterOps, ManagerFilters, ManagerQuery, Project, Publish, Selected,
+    Filter, ManagerDisplayMode, ManagerFilterOps, ManagerFilters, ManagerQuery, Project, Publish,
+    Selected,
 };
 use crate::event::{ProviderSessionTarget, SessionRepositories};
 use crate::manager::{ManagerPresentation, SessionFilter};
@@ -112,27 +113,23 @@ impl ManagerFilterOps<'_> {
     }
 }
 
-type MemberRecords<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static Order,
-        &'static Membership,
-        Option<&'static ProviderKind>,
-        Option<&'static ProviderSessionId>,
-        Option<&'static SessionId>,
-        Has<Selected>,
-    ),
-    With<Membership>,
->;
-
 fn reconcile(
     event: On<Project>,
     views: Query<(), With<SessionManagerView>>,
     sources: crate::catalog::CatalogSources,
-    members: MemberRecords,
+    members: Query<
+        (
+            Entity,
+            &ChildOf,
+            &Order,
+            &Membership,
+            Option<&ProviderKind>,
+            Option<&ProviderSessionId>,
+            Option<&SessionId>,
+            Has<Selected>,
+        ),
+        With<Membership>,
+    >,
     mut commands: Commands,
 ) {
     if !views.contains(event.entity) {
@@ -211,8 +208,22 @@ fn reconcile(
 #[derive(bevy_ecs::system::SystemParam)]
 struct ProjectionReads<'w, 's> {
     repositories: super::super::catalog::RepositoryProjection<'w, 's>,
-    filters: FilterRecords<'w, 's>,
-    members: MemberRecords<'w, 's>,
+    filters: Query<'w, 's, FilterRecord, With<Filter>>,
+    members: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static ChildOf,
+            &'static Order,
+            &'static Membership,
+            Option<&'static ProviderKind>,
+            Option<&'static ProviderSessionId>,
+            Option<&'static SessionId>,
+            Has<Selected>,
+        ),
+        With<Membership>,
+    >,
     tombstones: Query<
         'w,
         's,
@@ -267,28 +278,26 @@ impl ProjectionReads<'_, '_> {
 
     fn filter_values(&self, owner: Entity) -> Vec<(Entity, SessionFilter)> {
         let mut values = Vec::new();
-        for (entity, parent, order, current, archived, stage, agent, project, updated) in
-            &self.filters
-        {
-            if parent.parent() != owner {
+        for record in &self.filters {
+            if record.parent.parent() != owner {
                 continue;
             }
-            let value = if current {
+            let value = if record.current {
                 SessionFilter::Current
-            } else if archived {
+            } else if record.archived {
                 SessionFilter::Archived
-            } else if let Some(stage) = stage {
+            } else if let Some(stage) = record.stage {
                 SessionFilter::Stage(stage.0.0.clone())
-            } else if let Some(agent) = agent {
+            } else if let Some(agent) = record.agent {
                 SessionFilter::Agent(agent.0.clone())
-            } else if let Some(project) = project {
+            } else if let Some(project) = record.project {
                 SessionFilter::Project(project.0.clone())
-            } else if let Some(updated) = updated {
+            } else if let Some(updated) = record.updated {
                 SessionFilter::Updated(updated.clone())
             } else {
                 continue;
             };
-            values.push((order.0, entity, value));
+            values.push((record.order.0, record.entity, value));
         }
         values.sort_by_key(|(order, entity, _)| (*order, *entity));
         values

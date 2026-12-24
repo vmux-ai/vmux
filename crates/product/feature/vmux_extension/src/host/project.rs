@@ -47,34 +47,6 @@ impl Plugin for ExtensionProjectPlugin {
     }
 }
 
-type HierarchyQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Option<&'static Children>,
-        Option<&'static ChildOf>,
-        Option<&'static Order>,
-        Has<Tab>,
-        Has<Stack>,
-        Option<&'static HostWindow>,
-        Has<Loading>,
-    ),
->;
-
-type PageQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static PageMetadata,
-        &'static ExtensionTabId,
-        Option<&'static LastActivatedAt>,
-        Option<&'static vmux_ecs::PageIdentity>,
-        Has<ExtensionBridgeWebview>,
-        Has<Loading>,
-    ),
->;
-
 #[derive(SystemParam)]
 pub(super) struct ProjectionData<'w, 's> {
     pub(super) focused_window: vmux_layout::window::FocusedWindow<'w, 's>,
@@ -89,8 +61,32 @@ pub(super) struct ProjectionData<'w, 's> {
         ),
     >,
     spaces: Query<'w, 's, (Entity, Option<&'static Order>), With<Space>>,
-    hierarchy: HierarchyQuery<'w, 's>,
-    pages: PageQuery<'w, 's>,
+    hierarchy: Query<
+        'w,
+        's,
+        (
+            Option<&'static Children>,
+            Option<&'static ChildOf>,
+            Option<&'static Order>,
+            Has<Tab>,
+            Has<Stack>,
+            Option<&'static HostWindow>,
+            Has<Loading>,
+        ),
+    >,
+    pages: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static PageMetadata,
+            &'static ExtensionTabId,
+            Option<&'static LastActivatedAt>,
+            Option<&'static vmux_ecs::PageIdentity>,
+            Has<ExtensionBridgeWebview>,
+            Has<Loading>,
+        ),
+    >,
     popups: Query<
         'w,
         's,

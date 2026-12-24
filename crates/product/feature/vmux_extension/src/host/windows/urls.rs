@@ -5,9 +5,6 @@ use serde_json::Value;
 
 use crate::protocol::ExtensionApiError;
 
-use super::super::model::ExtensionWindowId;
-use super::VirtualExtensionWindow;
-
 #[derive(Component, Clone, Debug)]
 pub(super) struct VirtualWindowUrls(pub(super) Vec<String>);
 
@@ -40,17 +37,6 @@ impl WindowUrlMatch<'_> {
 
 #[derive(Component, Clone, Debug, Default)]
 pub(super) struct VirtualWindowTabs(pub(super) Vec<i32>, pub(super) HashSet<i32>);
-
-pub(super) type VirtualWindowTabsQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ExtensionWindowId,
-        &'static mut VirtualWindowTabs,
-    ),
-    With<VirtualExtensionWindow>,
->;
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct CloseExtensionWindowRequest {

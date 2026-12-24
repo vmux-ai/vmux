@@ -146,20 +146,8 @@ fn select_roots(facts: Query<(Entity, &RenameRootFacts, &OperationState)>, mut c
     }
 }
 
-type WaitingCaptures<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static VaultRenameRoot,
-        &'static Order,
-        &'static OperationState,
-    ),
-    With<CapturePending>,
->;
-
 fn start_snapshots(
-    pending: WaitingCaptures,
+    pending: Query<(Entity, &VaultRenameRoot, &Order, &OperationState), With<CapturePending>>,
     active: Query<&VaultRenameRoot, With<VaultRenameActive>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -235,14 +223,14 @@ fn drain_sources(
     }
 }
 
-type ReadyRenames<'w, 's> = Query<
-    'w,
-    's,
-    (&'static RenamePending, &'static OperationState),
-    (Without<ExplorerRenameTask>, Without<ExplorerRenameOutcome>),
->;
-
-fn prepare(trigger: On<KnowledgeReady>, pending: ReadyRenames, mut commands: Commands) {
+fn prepare(
+    trigger: On<KnowledgeReady>,
+    pending: Query<
+        (&RenamePending, &OperationState),
+        (Without<ExplorerRenameTask>, Without<ExplorerRenameOutcome>),
+    >,
+    mut commands: Commands,
+) {
     let Ok((pending, state)) = pending.get(trigger.entity) else {
         return;
     };
@@ -273,7 +261,10 @@ fn begin_prepared(trigger: On<KnowledgeRenamePrepared>, mut commands: Commands) 
 
 fn begin(
     trigger: On<BeginRename>,
-    pending: ReadyRenames,
+    pending: Query<
+        (&RenamePending, &OperationState),
+        (Without<ExplorerRenameTask>, Without<ExplorerRenameOutcome>),
+    >,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {

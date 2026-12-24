@@ -17,7 +17,7 @@ pub(super) use super::settlement_jobs::{run_acknowledge_for_test, run_save_confl
 use super::{
     Attempts, Busy, Context, Delayed, DiscoveryDelayed, DiscoverySyncPause, Enumerated, Outbound,
     Pause, ProfileSyncFlag, Refresh, RemoteDeleted, RemoteRevision, SyncPause, SyncPhase,
-    SyncedRevision, TaskOwner, TaskResults,
+    SyncedRevision, TaskOwner, TaskResultFilter,
 };
 use crate::mutations::{NoUpload, WriteRequest};
 use crate::sync::{Origin, Pending};
@@ -212,7 +212,16 @@ fn reset(
 }
 
 fn receive_ack(
-    mut results: TaskResults<AcknowledgeOutcome>,
+    mut results: Query<
+        (
+            Entity,
+            Option<&mut AcknowledgeOutcome>,
+            Option<&BlockingTaskFailed<AcknowledgeOutcome>>,
+            &TaskOwner<AcknowledgeOutcome>,
+            Option<&ChildOf>,
+        ),
+        TaskResultFilter<AcknowledgeOutcome>,
+    >,
     requests: Query<&Origin, With<Outbound>>,
     attempts: Query<&Attempts>,
     context: Context,
@@ -287,7 +296,16 @@ fn receive_ack(
 }
 
 fn receive_conflict(
-    mut results: TaskResults<SaveConflictOutcome>,
+    mut results: Query<
+        (
+            Entity,
+            Option<&mut SaveConflictOutcome>,
+            Option<&BlockingTaskFailed<SaveConflictOutcome>>,
+            &TaskOwner<SaveConflictOutcome>,
+            Option<&ChildOf>,
+        ),
+        TaskResultFilter<SaveConflictOutcome>,
+    >,
     attempts: Query<&Attempts>,
     mut commands: Commands,
 ) {
@@ -330,45 +348,47 @@ fn receive_conflict(
     }
 }
 
-fn retry_ack(pending: AckRetries<'_, '_>, mut commands: Commands) {
+fn retry_ack(
+    pending: Query<
+        '_,
+        '_,
+        Entity,
+        (
+            With<Acknowledge>,
+            With<Busy>,
+            Without<PendingAcknowledge>,
+            Without<BlockingTaskRunning<AcknowledgeOutcome>>,
+            Without<Delayed>,
+            Without<Pause>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for entity in &pending {
         commands.entity(entity).insert(PendingAcknowledge);
     }
 }
 
-type AckRetries<'w, 's> = Query<
-    'w,
-    's,
-    Entity,
-    (
-        With<Acknowledge>,
-        With<Busy>,
-        Without<PendingAcknowledge>,
-        Without<BlockingTaskRunning<AcknowledgeOutcome>>,
-        Without<Delayed>,
-        Without<Pause>,
-    ),
->;
-
-fn retry_conflict(pending: ConflictRetries<'_, '_>, mut commands: Commands) {
+fn retry_conflict(
+    pending: Query<
+        '_,
+        '_,
+        Entity,
+        (
+            With<SaveConflict>,
+            With<Busy>,
+            Without<PendingSaveConflict>,
+            Without<BlockingTaskRunning<SaveConflictOutcome>>,
+            Without<Delayed>,
+            Without<Pause>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for entity in &pending {
         commands.entity(entity).insert(PendingSaveConflict);
     }
 }
-
-type ConflictRetries<'w, 's> = Query<
-    'w,
-    's,
-    Entity,
-    (
-        With<SaveConflict>,
-        With<Busy>,
-        Without<PendingSaveConflict>,
-        Without<BlockingTaskRunning<SaveConflictOutcome>>,
-        Without<Delayed>,
-        Without<Pause>,
-    ),
->;
 
 #[cfg(test)]
 mod tests {

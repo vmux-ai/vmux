@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::event::FileEncoding;
 use vmux_ecs::{JobWake, Operation, OperationState, OperationTarget};
@@ -196,20 +197,16 @@ fn accept(
     }
 }
 
-type RunningFileJobs<'w, 's> = Query<
-    'w,
-    's,
-    &'static ChildOf,
-    Or<(
-        With<BlockingTaskRunning<InspectOutcome>>,
-        With<BlockingTaskRunning<DirectoryOutcome>>,
-        With<BlockingTaskRunning<BytesOutcome>>,
-    )>,
->;
-
 fn cancel(
     operations: Query<(Entity, &OperationState, Option<&OperationTarget>), With<Load>>,
-    running: RunningFileJobs,
+    running: Query<
+        &ChildOf,
+        Or<(
+            With<BlockingTaskRunning<InspectOutcome>>,
+            With<BlockingTaskRunning<DirectoryOutcome>>,
+            With<BlockingTaskRunning<BytesOutcome>>,
+        )>,
+    >,
     loads: Loads,
     mut commands: Commands,
 ) {
@@ -246,32 +243,34 @@ fn cancel(
     }
 }
 
-type BlockingOutcome<'w, 's, O> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static O>,
-        Option<&'static BlockingTaskFailed<O>>,
-        &'static ChildOf,
-    ),
-    Or<(With<O>, With<BlockingTaskFailed<O>>)>,
->;
+#[derive(QueryData)]
+struct OutcomeRow<O: Component> {
+    job: Entity,
+    outcome: Option<&'static O>,
+    failed: Option<&'static BlockingTaskFailed<O>>,
+    parent: &'static ChildOf,
+}
 
-fn inspected(jobs: BlockingOutcome<InspectOutcome>, loads: Loads, mut commands: Commands) {
-    for (job, outcome, failed, parent) in &jobs {
-        let operation = parent.parent();
-        commands.entity(job).despawn();
+type OutcomeFilter<O> = Or<(With<O>, With<BlockingTaskFailed<O>>)>;
+
+fn inspected(
+    jobs: Query<OutcomeRow<InspectOutcome>, OutcomeFilter<InspectOutcome>>,
+    loads: Loads,
+    mut commands: Commands,
+) {
+    for row in &jobs {
+        let operation = row.parent.parent();
+        commands.entity(row.job).despawn();
         if loads.current(operation).is_none() {
             continue;
         }
-        let metadata = match (outcome, failed) {
+        let metadata = match (row.outcome, row.failed) {
             (Some(outcome), _) => outcome.0.as_ref().cloned().map_err(|e| e.to_string()),
             (None, Some(failed)) => Err(failed.error.to_string()),
             (None, None) => continue,
         };
         commands.entity(operation).insert(Metadata(metadata));
-        if matches!(outcome, Some(InspectOutcome(Err(e))) if e.kind() == std::io::ErrorKind::NotFound)
+        if matches!(row.outcome, Some(InspectOutcome(Err(e))) if e.kind() == std::io::ErrorKind::NotFound)
         {
             commands.entity(operation).insert(Missing);
         }
@@ -383,18 +382,18 @@ fn prepare(
 }
 
 fn listed(
-    jobs: BlockingOutcome<DirectoryOutcome>,
+    jobs: Query<OutcomeRow<DirectoryOutcome>, OutcomeFilter<DirectoryOutcome>>,
     loads: Loads,
     mut failures: MessageWriter<Failed>,
     mut commands: Commands,
 ) {
-    for (job, outcome, failed, parent) in &jobs {
-        let operation = parent.parent();
-        commands.entity(job).despawn();
+    for row in &jobs {
+        let operation = row.parent.parent();
+        commands.entity(row.job).despawn();
         let Some((view, _, _)) = loads.current(operation) else {
             continue;
         };
-        let mut entries = match (outcome, failed) {
+        let mut entries = match (row.outcome, row.failed) {
             (Some(DirectoryOutcome(Ok(entries))), _) => entries.clone(),
             (Some(DirectoryOutcome(Err(_))), _) => Vec::new(),
             (None, Some(failed)) => {
@@ -423,18 +422,18 @@ fn listed(
 }
 
 fn read(
-    jobs: BlockingOutcome<BytesOutcome>,
+    jobs: Query<OutcomeRow<BytesOutcome>, OutcomeFilter<BytesOutcome>>,
     loads: Loads,
     mut failures: MessageWriter<Failed>,
     mut commands: Commands,
 ) {
-    for (job, outcome, failed, parent) in &jobs {
-        let operation = parent.parent();
-        commands.entity(job).despawn();
+    for row in &jobs {
+        let operation = row.parent.parent();
+        commands.entity(row.job).despawn();
         let Some((_, path, encoding)) = loads.current(operation) else {
             continue;
         };
-        let bytes = match (outcome, failed) {
+        let bytes = match (row.outcome, row.failed) {
             (Some(outcome), _) => outcome.0.as_ref().map_err(|error| error.to_string()),
             (None, Some(failed)) => Err(failed.error.to_string()),
             (None, None) => continue,
@@ -442,7 +441,7 @@ fn read(
         let bytes = match bytes {
             Ok(bytes) => bytes,
             Err(error) => {
-                let missing = matches!(outcome, Some(BytesOutcome(Err(error))) if error.kind() == std::io::ErrorKind::NotFound);
+                let missing = matches!(row.outcome, Some(BytesOutcome(Err(error))) if error.kind() == std::io::ErrorKind::NotFound);
                 failures.write(Failed {
                     operation,
                     reason: LoadFailure::Fatal,

@@ -110,15 +110,14 @@ pub(super) struct Withdraw {
 #[derive(Component)]
 pub(super) struct WithdrawOutcome(pub(super) Result<CredentialReply, String>);
 
-type PendingJob<'w, 's, In, Out> = Query<
-    'w,
-    's,
-    (Entity, &'static In, &'static OperationState),
-    (With<Operation>, Without<BlockingTaskRunning<Out>>),
->;
-
 fn submit_connect(
-    pending: PendingJob<Connect, ConnectOutcome>,
+    pending: Query<
+        (Entity, &Connect, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<ConnectOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -152,7 +151,10 @@ fn submit_connect(
 }
 
 fn submit_hello(
-    pending: PendingJob<Hello, HelloOutcome>,
+    pending: Query<
+        (Entity, &Hello, &OperationState),
+        (With<Operation>, Without<BlockingTaskRunning<HelloOutcome>>),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -181,7 +183,10 @@ fn submit_hello(
 }
 
 fn submit_offer(
-    pending: PendingJob<Offer, OfferOutcome>,
+    pending: Query<
+        (Entity, &Offer, &OperationState),
+        (With<Operation>, Without<BlockingTaskRunning<OfferOutcome>>),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -210,7 +215,13 @@ fn submit_offer(
 }
 
 fn submit_withdraw(
-    pending: PendingJob<Withdraw, WithdrawOutcome>,
+    pending: Query<
+        (Entity, &Withdraw, &OperationState),
+        (
+            With<Operation>,
+            Without<BlockingTaskRunning<WithdrawOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

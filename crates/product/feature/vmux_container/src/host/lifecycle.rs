@@ -28,22 +28,18 @@ impl Plugin for EngineLifecyclePlugin {
     }
 }
 
-type InspectedEngines<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Settings,
-        &'static mut Observed,
-        &'static mut NextInspection,
-        &'static Revision,
-        Option<&'static mut InspectTask>,
-    ),
-    With<EngineView>,
->;
-
 fn inspect(
-    mut engines: InspectedEngines,
+    mut engines: Query<
+        (
+            Entity,
+            &Settings,
+            &mut Observed,
+            &mut NextInspection,
+            &Revision,
+            Option<&mut InspectTask>,
+        ),
+        With<EngineView>,
+    >,
     clock: Option<Res<Clock>>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
@@ -91,21 +87,12 @@ fn inspect(
     }
 }
 
-type UnopenedEngines<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Settings,
-        &'static Observed,
-        Option<&'static Busy>,
-    ),
-    (With<EngineView>, With<Inspected>, Without<Opened>),
->;
-
 fn autostart(
     pages: Query<Entity, (With<PageView>, With<KeyboardOwner>)>,
-    engines: UnopenedEngines,
+    engines: Query<
+        (Entity, &Settings, &Observed, Option<&Busy>),
+        (With<EngineView>, With<Inspected>, Without<Opened>),
+    >,
     mut commands: Commands,
 ) {
     if !Host::supports_container_vm() {

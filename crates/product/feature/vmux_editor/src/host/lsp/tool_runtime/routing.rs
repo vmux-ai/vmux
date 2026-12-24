@@ -46,22 +46,18 @@ impl Plugin for RoutingPlugin {
     }
 }
 
-type InstallRequests<'w, 's, R> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ToolOperationRequest<R>,
-        &'static ToolStoreTarget,
-        &'static ToolProviderTarget,
-        &'static OperationState,
-        Has<OperationRetained>,
-    ),
-    (Without<Selection>, Without<ToolOperationFinished>),
->;
-
 fn install<R: Clone + Send + Sync + 'static>(
-    requests: InstallRequests<'_, '_, R>,
+    requests: Query<
+        (
+            Entity,
+            &ToolOperationRequest<R>,
+            &ToolStoreTarget,
+            &ToolProviderTarget,
+            &OperationState,
+            Has<OperationRetained>,
+        ),
+        (Without<Selection>, Without<ToolOperationFinished>),
+    >,
     context: Context,
     mut commands: Commands,
 ) where
@@ -155,21 +151,23 @@ fn install<R: Clone + Send + Sync + 'static>(
     }
 }
 
-type UninstallRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ToolOperationRequest<ToolUninstallRequest>,
-        &'static ToolStoreTarget,
-        &'static ToolProviderTarget,
-        &'static OperationState,
-        Has<OperationRetained>,
-    ),
-    (Without<Selection>, Without<ToolOperationFinished>),
->;
-
-fn uninstall(requests: UninstallRequests<'_, '_>, context: Context, mut commands: Commands) {
+fn uninstall(
+    requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static ToolOperationRequest<ToolUninstallRequest>,
+            &'static ToolStoreTarget,
+            &'static ToolProviderTarget,
+            &'static OperationState,
+            Has<OperationRetained>,
+        ),
+        (Without<Selection>, Without<ToolOperationFinished>),
+    >,
+    context: Context,
+    mut commands: Commands,
+) {
     for (entity, request, store, provider, state, retained) in &requests {
         if !matches!(state, OperationState::Pending | OperationState::Running)
             || !context
@@ -251,21 +249,17 @@ fn uninstall(requests: UninstallRequests<'_, '_>, context: Context, mut commands
     }
 }
 
-type ReleaseOperations<'w, 's, R> = Query<
-    'w,
-    's,
-    (Entity, &'static Selection, &'static OperationState),
-    (
-        With<Done>,
-        With<Accepted<R>>,
-        Without<Preparation>,
-        Without<Removal>,
-        Without<Configuration>,
-    ),
->;
-
 fn release<R: Send + Sync + 'static>(
-    operations: ReleaseOperations<'_, '_, R>,
+    operations: Query<
+        (Entity, &Selection, &OperationState),
+        (
+            With<Done>,
+            With<Accepted<R>>,
+            Without<Preparation>,
+            Without<Removal>,
+            Without<Configuration>,
+        ),
+    >,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
@@ -284,17 +278,15 @@ fn release<R: Send + Sync + 'static>(
     }
 }
 
-type OrphanedNative<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static OperationTarget, Has<package::Released>),
-    Or<(With<package::Request>, With<removal::Request>)>,
->;
-
 fn orphaned(
     configurations: Query<(Entity, &ConfigurationFor), With<ToolOperationFinished>>,
     owners: Query<(), With<Selection>>,
-    native: OrphanedNative<'_, '_>,
+    native: Query<
+        '_,
+        '_,
+        (Entity, &'static OperationTarget, Has<package::Released>),
+        Or<(With<package::Request>, With<removal::Request>)>,
+    >,
     drain: vmux_tool::ToolPackageDrain,
     mut commands: Commands,
 ) {
@@ -315,19 +307,20 @@ fn orphaned(
     }
 }
 
-type WakeReady<'w, 's> = Query<
-    'w,
-    's,
-    Entity,
-    Or<(
-        Added<Preparation>,
-        Added<Removal>,
-        Added<Configuration>,
-        Added<Done>,
-    )>,
->;
-
-fn wake(ready: WakeReady<'_, '_>, wake: Option<Res<vmux_ecs::JobWake>>) {
+fn wake(
+    ready: Query<
+        '_,
+        '_,
+        Entity,
+        Or<(
+            Added<Preparation>,
+            Added<Removal>,
+            Added<Configuration>,
+            Added<Done>,
+        )>,
+    >,
+    wake: Option<Res<vmux_ecs::JobWake>>,
+) {
     if !ready.is_empty()
         && let Some(wake) = wake
     {

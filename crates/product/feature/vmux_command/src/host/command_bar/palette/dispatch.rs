@@ -28,18 +28,6 @@ impl Plugin for PaletteDispatchPlugin {
     }
 }
 
-type SubmitPalettes<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static PaletteOpen,
-        &'static mut PaletteDraftInput,
-        &'static PaletteSnapshot,
-        &'static PaletteRowsSnapshot,
-        &'static PaletteContributionRows,
-    ),
->;
-
 #[derive(EntityEvent)]
 struct DispatchPaletteRow {
     #[event_target]
@@ -213,7 +201,13 @@ fn apply_row(trigger: On<DispatchPaletteRow>, mut commands: Commands) {
 
 fn submit_input(
     trigger: On<vmux_ecs::UiEvent<CommandPaletteSubmitRequest>>,
-    mut palettes: SubmitPalettes,
+    mut palettes: Query<(
+        &PaletteOpen,
+        &mut PaletteDraftInput,
+        &PaletteSnapshot,
+        &PaletteRowsSnapshot,
+        &PaletteContributionRows,
+    )>,
     mut dispatch: PaletteDispatch,
 ) {
     let target = trigger.event().page;
@@ -304,7 +298,13 @@ fn submit_input(
 
 fn activate(
     trigger: On<vmux_ecs::UiEvent<CommandPaletteActivateRequest>>,
-    mut palettes: SubmitPalettes,
+    mut palettes: Query<(
+        &PaletteOpen,
+        &mut PaletteDraftInput,
+        &PaletteSnapshot,
+        &PaletteRowsSnapshot,
+        &PaletteContributionRows,
+    )>,
     mut dispatch: PaletteDispatch,
 ) {
     let target = trigger.event().page;

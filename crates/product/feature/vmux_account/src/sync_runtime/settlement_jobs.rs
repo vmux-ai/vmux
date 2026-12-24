@@ -69,39 +69,18 @@ pub(super) struct PendingSaveConflict;
 #[derive(Component)]
 pub(super) struct SaveConflictOutcome(pub(super) Option<Result<(), String>>);
 
-type PendingAcks<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Acknowledge,
-        Option<&'static ChildOf>,
-        &'static OperationState,
-    ),
-    (
-        With<Operation>,
-        With<PendingAcknowledge>,
-        Without<BlockingTaskRunning<AcknowledgeOutcome>>,
-    ),
->;
-
-type PendingSaveConflicts<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static SaveConflict,
-        Option<&'static ChildOf>,
-        &'static OperationState,
-    ),
-    (
-        With<Operation>,
-        With<PendingSaveConflict>,
-        Without<BlockingTaskRunning<SaveConflictOutcome>>,
-    ),
->;
-
-fn submit_acknowledge(pending: PendingAcks, mut submit: BlockingSubmit, mut commands: Commands) {
+fn submit_acknowledge(
+    pending: Query<
+        (Entity, &Acknowledge, Option<&ChildOf>, &OperationState),
+        (
+            With<Operation>,
+            With<PendingAcknowledge>,
+            Without<BlockingTaskRunning<AcknowledgeOutcome>>,
+        ),
+    >,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
     for (entity, job, parent, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(entity).try_remove::<PendingAcknowledge>();
@@ -167,7 +146,14 @@ fn submit_acknowledge(pending: PendingAcks, mut submit: BlockingSubmit, mut comm
 }
 
 fn submit_save_conflict(
-    pending: PendingSaveConflicts,
+    pending: Query<
+        (Entity, &SaveConflict, Option<&ChildOf>, &OperationState),
+        (
+            With<Operation>,
+            With<PendingSaveConflict>,
+            Without<BlockingTaskRunning<SaveConflictOutcome>>,
+        ),
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

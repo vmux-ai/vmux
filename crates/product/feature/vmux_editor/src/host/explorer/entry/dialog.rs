@@ -168,22 +168,16 @@ fn update_draft(
     commands.entity(entity).insert(PromptDirty);
 }
 
-type Prompts<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static PromptTarget,
-        &'static PromptDraft,
-        Option<&'static CreateFilePrompt>,
-        Option<&'static CreateDirectoryPrompt>,
-        Option<&'static RenamePrompt>,
-        Option<&'static DeletePrompt>,
-    ),
->;
-
 fn submit_prompt(
     trigger: On<UiEvent<ExplorerPromptSubmitRequest>>,
-    prompts: Prompts,
+    prompts: Query<(
+        &PromptTarget,
+        &PromptDraft,
+        Option<&CreateFilePrompt>,
+        Option<&CreateDirectoryPrompt>,
+        Option<&RenamePrompt>,
+        Option<&DeletePrompt>,
+    )>,
     mut commands: Commands,
 ) {
     let entity = trigger.event().page;

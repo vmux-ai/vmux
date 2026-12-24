@@ -18,7 +18,7 @@ use crate::settings::{SpaceConfig, SpaceConfigRead};
 
 use super::super::identity::SpaceIdentity;
 use super::surface::OpenSpaceForm;
-use super::{OpenRequest, SpaceListQuery, SpacePlugin, SpaceWindow, ToggleOfflineRequest};
+use super::{OpenRequest, SpaceListRow, SpacePlugin, SpaceWindow, ToggleOfflineRequest};
 use crate::event::{
     SpaceAttachRequest, SpaceCreateRequest, SpaceDeleteRequest, SpaceOfflineModeRequest,
     SpaceOpenPageRequest, SpaceRenameRequest,
@@ -48,41 +48,36 @@ impl Plugin for SpaceLifecyclePlugin {
     }
 }
 
-type SpaceQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static SpaceId,
-        Has<Active>,
-        Option<&'static Order>,
-        &'static ChildOf,
-    ),
-    With<Space>,
->;
-
-type SpaceTabQuery<'w, 's> =
-    Query<'w, 's, (Entity, Option<&'static LastActivatedAt>, &'static ChildOf), With<Tab>>;
-
 #[derive(SystemParam)]
 struct SpaceGraph<'w, 's> {
-    spaces: SpaceQuery<'w, 's>,
-    rows: SpaceListQuery<'w, 's>,
-    tabs: SpaceTabQuery<'w, 's>,
+    spaces: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static SpaceId,
+            Has<Active>,
+            Option<&'static Order>,
+            &'static ChildOf,
+        ),
+        With<Space>,
+    >,
+    rows: Query<'w, 's, SpaceListRow, With<Space>>,
+    tabs: Query<'w, 's, (Entity, Option<&'static LastActivatedAt>, &'static ChildOf), With<Tab>>,
 }
 
 impl SpaceGraph<'_, '_> {
     fn view_template(&self, id: &str, matching: bool) -> Option<(String, String, u32)> {
         let mut selected: Option<(String, String, u32)> = None;
-        for (_, candidate, name, _, order, _, _, _) in &self.rows {
-            if (candidate.0 == id) != matching {
+        for row in &self.rows {
+            if (row.id.0 == id) != matching {
                 continue;
             }
-            let order = order.map(|order| order.0).unwrap_or(u32::MAX);
+            let order = row.order.map(|order| order.0).unwrap_or(u32::MAX);
             if selected.as_ref().is_some_and(|current| current.2 <= order) {
                 continue;
             }
-            selected = Some((candidate.0.clone(), name.to_string(), order));
+            selected = Some((row.id.0.clone(), row.name.to_string(), order));
         }
         selected
     }

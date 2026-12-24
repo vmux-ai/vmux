@@ -41,19 +41,8 @@ fn retry(
     }
 }
 
-type ResetRoots<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Ref<'static, Root>,
-        Option<&'static Scope>,
-        Has<Reload>,
-    ),
->;
-
 fn reset(
-    roots: ResetRoots,
+    roots: Query<(Entity, Ref<'static, Root>, Option<&Scope>, Has<Reload>)>,
     records: Query<(Entity, &ChildOf), With<Record>>,
     mut tickets: vmux_ecs::store::StoreTicketIssuer,
     mut loads: MessageWriter<LoadRequest>,

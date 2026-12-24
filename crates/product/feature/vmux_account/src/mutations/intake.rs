@@ -43,21 +43,18 @@ impl bevy_app::Plugin for IntakePlugin {
     }
 }
 
-#[cfg(feature = "profile-sync")]
-type LocalOperations<'w, 's> = Query<
-    'w,
-    's,
-    (&'static Id, &'static ChildOf),
-    (With<Operation>, Without<crate::sync_runtime::Outbound>),
->;
-
 #[derive(SystemParam)]
 struct Queue<'w, 's> {
-    roots: WritableRoots<'w, 's>,
+    roots: Query<'w, 's, &'static mut Order, (With<Root>, With<Ready>, Without<Error>)>,
     #[cfg(not(feature = "profile-sync"))]
     operations: Query<'w, 's, (&'static Id, &'static ChildOf), With<Operation>>,
     #[cfg(feature = "profile-sync")]
-    operations: LocalOperations<'w, 's>,
+    operations: Query<
+        'w,
+        's,
+        (&'static Id, &'static ChildOf),
+        (With<Operation>, Without<crate::sync_runtime::Outbound>),
+    >,
 }
 
 impl Queue<'_, '_> {
@@ -351,6 +348,3 @@ fn send_mutation_failures(
         replies.write(failure);
     }
 }
-
-type WritableRoots<'w, 's> =
-    Query<'w, 's, &'static mut Order, (With<Root>, With<Ready>, Without<Error>)>;
