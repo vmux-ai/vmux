@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::net::Shutdown;
@@ -27,6 +28,31 @@ struct HidBrokerHandshake {
 #[derive(Deserialize)]
 struct HidBrokerResponse {
     error: Option<String>,
+}
+
+pub(super) struct SimulatorEnvConfig {
+    pub(super) developer_dir: Option<OsString>,
+    #[cfg(target_os = "macos")]
+    pub(super) developer_dir_utf8: Option<String>,
+}
+
+pub(super) struct ProcessSimulatorEnv;
+
+impl From<ProcessSimulatorEnv> for SimulatorEnvConfig {
+    fn from(_: ProcessSimulatorEnv) -> Self {
+        let developer_dir = std::env::var_os("DEVELOPER_DIR");
+        #[cfg(target_os = "macos")]
+        let developer_dir_utf8 = developer_dir
+            .as_ref()
+            .and_then(|value| value.to_str())
+            .filter(|value| !value.trim().is_empty())
+            .map(ToOwned::to_owned);
+        Self {
+            developer_dir,
+            #[cfg(target_os = "macos")]
+            developer_dir_utf8,
+        }
+    }
 }
 
 pub(crate) trait HidBrokerPlatform {
@@ -193,7 +219,7 @@ pub(crate) trait HidBrokerPlatform {
     }
 
     fn developer_directory() -> io::Result<PathBuf> {
-        if let Some(path) = std::env::var_os("DEVELOPER_DIR") {
+        if let Some(path) = SimulatorEnvConfig::from(ProcessSimulatorEnv).developer_dir {
             return fs::canonicalize(path);
         }
         let output = Command::new("xcode-select").arg("-p").output()?;

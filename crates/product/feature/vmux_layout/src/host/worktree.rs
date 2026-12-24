@@ -58,7 +58,7 @@ pub struct ManagedWorktreeRoot(pub PathBuf);
 
 impl Default for ManagedWorktreeRoot {
     fn default() -> Self {
-        let home = std::env::var_os("HOME")
+        let home = vmux_path::UserHome::current()
             .map(PathBuf::from)
             .or_else(|| std::env::current_dir().ok())
             .unwrap_or_else(|| PathBuf::from("/"));

@@ -1,18 +1,22 @@
 use bevy::prelude::*;
 
 use crate::launch::{AppIdentityConfig, DesktopRuntimeConfig};
+use crate::platform::{DesktopEnvConfig, DesktopPlatform, Host};
 
 pub struct DesktopPlatformPlugin;
 
 impl Plugin for DesktopPlatformPlugin {
     fn build(&self, app: &mut App) {
+        if !app.world().contains_resource::<DesktopEnvConfig>() {
+            app.insert_resource(Host::read_env_config());
+        }
         app.add_systems(Startup, (configure, ApplyDeferred, log_runtime).chain());
     }
 }
 
-fn configure(mut commands: Commands) {
+fn configure(env: Res<DesktopEnvConfig>, mut commands: Commands) {
     let identity = AppIdentityConfig {
-        override_id: std::env::var("VMUX_APP_ID").ok(),
+        override_id: env.app_id.clone(),
         profile_id: None,
     };
     commands.insert_resource(DesktopRuntimeConfig {

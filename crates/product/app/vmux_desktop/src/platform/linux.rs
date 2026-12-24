@@ -6,8 +6,7 @@ use bevy_cef::prelude::early_exit_if_subprocess;
 use vmux_window::dialog::{DialogButtons, DialogLevel, MessageDialogRequest, MessageDialogResult};
 
 use crate::launch::{AppIdentityConfig, CefLayoutQuery, DesktopRuntimeConfig};
-use crate::platform::{DesktopEntry, DesktopPlatform};
-use crate::window::DesktopWindow;
+use crate::platform::{DesktopEntry, DesktopEnvConfig, DesktopPlatform, ProcessDesktopEnv};
 
 pub struct Host;
 
@@ -23,13 +22,13 @@ impl DesktopPlatform for Host {
     const MIN_FOREGROUND_CEF_WAKE_INTERVAL: Duration = Duration::from_nanos(33_333_333);
     const STARTS_HIDDEN_FOR_NATIVE_GLASS: bool = false;
 
-    fn background_enabled() -> bool {
-        DesktopWindow::background_enabled_for(std::env::var("VMUX_BACKGROUND").ok().as_deref())
+    fn read_env_config() -> DesktopEnvConfig {
+        DesktopEnvConfig::from(ProcessDesktopEnv(std::env::vars().collect()))
     }
 
     fn window_app_id() -> Option<String> {
         let identity = AppIdentityConfig {
-            override_id: std::env::var("VMUX_APP_ID").ok(),
+            override_id: Self::read_env_config().app_id,
             profile_id: None,
         };
         Some(identity.linux_app_id())
@@ -64,6 +63,9 @@ pub struct DesktopPlatformPlugin;
 
 impl Plugin for DesktopPlatformPlugin {
     fn build(&self, app: &mut App) {
+        if !app.world().contains_resource::<DesktopEnvConfig>() {
+            app.insert_resource(Host::read_env_config());
+        }
         app.add_message::<AppExit>()
             .add_systems(Startup, (configure, ApplyDeferred, log_runtime).chain())
             .add_systems(Update, sync_window_app_id)
@@ -71,17 +73,17 @@ impl Plugin for DesktopPlatformPlugin {
     }
 }
 
-fn configure(mut commands: Commands) {
+fn configure(env: Res<DesktopEnvConfig>, mut commands: Commands) {
     let identity = AppIdentityConfig {
-        override_id: std::env::var("VMUX_APP_ID").ok(),
+        override_id: env.app_id.clone(),
         profile_id: None,
     };
     let query = CefLayoutQuery {
         exe_path: std::env::current_exe().ok(),
-        cef_path_env: std::env::var("CEF_PATH").ok(),
-        ld_library_path: std::env::var("LD_LIBRARY_PATH").ok(),
-        xdg_data_home: std::env::var("XDG_DATA_HOME").ok(),
-        home: std::env::var("HOME").ok(),
+        cef_path_env: env.cef_path.clone(),
+        ld_library_path: env.ld_library_path.clone(),
+        xdg_data_home: env.xdg_data_home.clone(),
+        home: env.home_dir.clone(),
         arch: std::env::consts::ARCH.to_string(),
         ..Default::default()
     };

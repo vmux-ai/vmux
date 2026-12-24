@@ -20,11 +20,43 @@ impl PreparedPairing {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ServiceEnvConfig {
+    pub remote_relay_url: Option<String>,
+    pub shell: Option<String>,
+    pub xdg_config_home: Option<std::ffi::OsString>,
+}
+
+pub(crate) struct ProcessServiceEnv;
+
+impl From<ProcessServiceEnv> for ServiceEnvConfig {
+    fn from(_: ProcessServiceEnv) -> Self {
+        let mut config = Self::default();
+        for (key, value) in std::env::vars_os() {
+            if key == "VMUX_REMOTE_RELAY_URL" {
+                if let Ok(raw) = value.into_string() {
+                    config.remote_relay_url = Some(raw);
+                }
+            } else if key == "SHELL" {
+                if let Ok(raw) = value.into_string() {
+                    let trimmed = raw.trim();
+                    if !trimmed.is_empty() {
+                        config.shell = Some(trimmed.to_string());
+                    }
+                }
+            } else if key == "XDG_CONFIG_HOME" {
+                config.xdg_config_home = Some(value);
+            }
+        }
+        config
+    }
+}
+
 struct RelayEnv(Option<String>);
 
 impl Default for RelayEnv {
     fn default() -> Self {
-        Self(std::env::var("VMUX_REMOTE_RELAY_URL").ok())
+        Self(ServiceEnvConfig::from(ProcessServiceEnv).remote_relay_url)
     }
 }
 

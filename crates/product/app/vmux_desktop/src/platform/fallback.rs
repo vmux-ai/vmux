@@ -11,9 +11,7 @@ use bevy_cef::prelude::early_exit_if_subprocess;
 use vmux_window::dialog::{DialogButtons, DialogLevel, MessageDialogRequest, MessageDialogResult};
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-use crate::platform::{DesktopEntry, DesktopPlatform};
-#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-use crate::window::DesktopWindow;
+use crate::platform::{DesktopEntry, DesktopEnvConfig, DesktopPlatform, ProcessDesktopEnv};
 
 pub(crate) use deep_link::FallbackDeepLinkPlugin;
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
@@ -46,8 +44,8 @@ impl DesktopPlatform for Host {
     const MIN_FOREGROUND_CEF_WAKE_INTERVAL: Duration = Duration::from_nanos(33_333_333);
     const STARTS_HIDDEN_FOR_NATIVE_GLASS: bool = false;
 
-    fn background_enabled() -> bool {
-        DesktopWindow::background_enabled_for(std::env::var("VMUX_BACKGROUND").ok().as_deref())
+    fn read_env_config() -> DesktopEnvConfig {
+        DesktopEnvConfig::from(ProcessDesktopEnv(std::env::vars().collect()))
     }
 
     fn window_app_id() -> Option<String> {

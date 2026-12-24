@@ -1,5 +1,7 @@
 #[cfg(feature = "host")]
-pub(crate) use agent_config::AgentConfigPaths;
+pub use agent_config::KnowledgeEnvConfig;
+#[cfg(feature = "host")]
+pub(crate) use agent_config::{AgentConfigPaths, ProcessKnowledgeEnv};
 pub use snapshot::{RawNote, RawSnapshot};
 pub use vault::{KnowledgeVault, VaultIo};
 

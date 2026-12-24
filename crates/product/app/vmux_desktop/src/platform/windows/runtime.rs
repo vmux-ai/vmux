@@ -3,7 +3,7 @@ use bevy::window::PrimaryWindow;
 use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 
 use super::Host;
-use crate::platform::DesktopPlatform;
+use crate::platform::{DesktopEnvConfig, DesktopPlatform};
 
 pub(crate) struct WindowsRuntimePlugin;
 
@@ -15,8 +15,14 @@ impl Plugin for WindowsRuntimePlugin {
     }
 }
 
-fn activate_primary_window(primary: Query<(Entity, &Window), With<PrimaryWindow>>) {
-    if Host::background_enabled() {
+fn activate_primary_window(
+    env: Option<Res<DesktopEnvConfig>>,
+    primary: Query<(Entity, &Window), With<PrimaryWindow>>,
+) {
+    if env
+        .as_deref()
+        .map_or_else(Host::background_enabled, |env| env.background)
+    {
         return;
     }
     let Ok((window_entity, window)) = primary.single() else {

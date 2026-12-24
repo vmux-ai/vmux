@@ -8,6 +8,7 @@ use vmux_ecs::watch::{FileWatch, FileWatchEvent, FileWatchPlugin};
 use vmux_ecs::{JobWake, TaskPoll};
 use vmux_path::PathIdentity;
 
+use crate::storage::{KnowledgeEnvConfig, ProcessKnowledgeEnv};
 use crate::{
     KnowledgeGraphPlugin, KnowledgeIndex, KnowledgeVault, LiveKnowledge, MaterializeKnowledge,
     RawSnapshot,
@@ -17,6 +18,9 @@ pub(super) struct KnowledgeIndexPlugin;
 
 impl Plugin for KnowledgeIndexPlugin {
     fn build(&self, app: &mut App) {
+        if !app.world().contains_resource::<KnowledgeEnvConfig>() {
+            app.insert_resource(KnowledgeEnvConfig::from(ProcessKnowledgeEnv));
+        }
         app.add_plugins(FileWatchPlugin)
             .add_systems(Startup, initialize)
             .add_systems(
@@ -42,7 +46,7 @@ impl Plugin for KnowledgeIndexPlugin {
     }
 }
 
-fn initialize(mut commands: Commands) {
+fn initialize(env: Res<KnowledgeEnvConfig>, mut commands: Commands) {
     let vault = KnowledgeVault::user();
     let entity = commands
         .spawn((
@@ -61,7 +65,7 @@ fn initialize(mut commands: Commands) {
     if let Err(error) = crate::VaultIo::ensure_repository(&vault.root) {
         tracing::warn!("knowledge Git initialization failed: {error}");
     }
-    if let Err(error) = crate::storage::AgentConfigPaths::sync_vault(&vault) {
+    if let Err(error) = crate::storage::AgentConfigPaths::sync_vault(&vault, &env) {
         tracing::warn!("external agent Knowledge sync failed: {error}");
     }
     commands

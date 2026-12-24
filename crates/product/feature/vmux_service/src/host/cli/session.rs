@@ -23,10 +23,10 @@ struct ProcessServiceCliEnv;
 impl From<ProcessServiceCliEnv> for ServiceCliEnvConfig {
     fn from(_: ProcessServiceCliEnv) -> Self {
         Self {
-            shell: std::env::var("SHELL")
-                .ok()
-                .map(|value| value.trim().to_string())
-                .filter(|value| !value.is_empty()),
+            shell: crate::storage::pairing::ServiceEnvConfig::from(
+                crate::storage::pairing::ProcessServiceEnv,
+            )
+            .shell,
         }
     }
 }

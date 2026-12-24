@@ -9,6 +9,7 @@ use objc2::{msg_send, sel};
 use objc2_foundation::{NSArray, NSError, NSString, NSUUID};
 
 use super::SimulatorPlatform;
+use super::hid::{ProcessSimulatorEnv, SimulatorEnvConfig};
 use super::unix::{UnixChild, UnixExitStatus, UnixProcessGroup};
 
 pub(crate) struct Host;
@@ -119,9 +120,7 @@ impl CoreSimulatorDevice<'_> {
     }
 
     fn developer_directory() -> Result<String, String> {
-        if let Ok(path) = std::env::var("DEVELOPER_DIR")
-            && !path.trim().is_empty()
-        {
+        if let Some(path) = SimulatorEnvConfig::from(ProcessSimulatorEnv).developer_dir_utf8 {
             return Ok(path);
         }
         let output = Command::new("xcode-select")

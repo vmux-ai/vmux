@@ -1,12 +1,39 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use bevy_ecs::prelude::Resource;
+
 use super::vault::{KnowledgeVault, SkillsDir, VaultIo};
 
 mod links;
 #[cfg(test)]
 mod tests;
 mod toml;
+
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct KnowledgeEnvConfig {
+    pub claude_config_dir: Option<PathBuf>,
+    pub codex_home: Option<PathBuf>,
+    pub vibe_home: Option<PathBuf>,
+}
+
+pub(crate) struct ProcessKnowledgeEnv;
+
+impl From<ProcessKnowledgeEnv> for KnowledgeEnvConfig {
+    fn from(_: ProcessKnowledgeEnv) -> Self {
+        let mut config = Self::default();
+        for (key, value) in std::env::vars_os() {
+            if key == "CLAUDE_CONFIG_DIR" {
+                config.claude_config_dir = Some(PathBuf::from(value));
+            } else if key == "CODEX_HOME" {
+                config.codex_home = Some(PathBuf::from(value));
+            } else if key == "VIBE_HOME" {
+                config.vibe_home = Some(PathBuf::from(value));
+            }
+        }
+        config
+    }
+}
 
 pub(crate) struct AgentConfigPaths {
     claude_instructions: PathBuf,
@@ -28,26 +55,21 @@ impl AgentConfigPaths {
     const MIN_CODEX_PROJECT_DOC_BYTES: usize = 1024 * 1024;
     const CODEX_PROJECT_DOC_HEADROOM: usize = 256 * 1024;
 
-    pub(crate) fn sync_vault(vault: &KnowledgeVault) -> io::Result<()> {
-        VaultIo::memories(&vault.root).import_external()?;
+    pub(crate) fn sync_vault(vault: &KnowledgeVault, env: &KnowledgeEnvConfig) -> io::Result<()> {
+        VaultIo::memories(&vault.root).import_external_with(env)?;
         let skills = VaultIo::skills(&vault.root).into_path();
         let memories = VaultIo::memories(&vault.root).into_path();
         std::fs::create_dir_all(&skills)?;
         std::fs::create_dir_all(&memories)?;
         let canonical = vault.root.join("AGENTS.md");
-        Self::from_env().sync(&skills, &memories, &canonical)
+        Self::from_env(env).sync(&skills, &memories, &canonical)
     }
 
-    fn from_env() -> Self {
+    fn from_env(env: &KnowledgeEnvConfig) -> Self {
         let paths = vmux_ecs::profile::ProfilePaths::current();
-        let claude = paths.agent_config_directory(
-            std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from),
-            ".claude",
-        );
-        let codex = paths
-            .agent_config_directory(std::env::var_os("CODEX_HOME").map(PathBuf::from), ".codex");
-        let vibe =
-            paths.agent_config_directory(std::env::var_os("VIBE_HOME").map(PathBuf::from), ".vibe");
+        let claude = paths.agent_config_directory(env.claude_config_dir.clone(), ".claude");
+        let codex = paths.agent_config_directory(env.codex_home.clone(), ".codex");
+        let vibe = paths.agent_config_directory(env.vibe_home.clone(), ".vibe");
         Self {
             claude_instructions: claude.join("CLAUDE.md"),
             claude_settings: claude.join("settings.json"),
