@@ -164,12 +164,14 @@ fn scan_roots(
             }
             received = true;
             for (path, metadata) in &batch.entries {
-                if metadata.is_dir() {
+                if metadata.is_dir()
+                    && let Some(file_name) = path.file_name()
+                {
                     io.commands.spawn((
                         Search,
                         Root(entity),
                         Cwd(path.clone()),
-                        Name::new(path.file_name().unwrap().to_string_lossy().into_owned()),
+                        Name::new(file_name.to_string_lossy().into_owned()),
                         Metadata(metadata.clone()),
                         ChildOf(entity),
                     ));

@@ -111,11 +111,10 @@ fn jobs(
                 .insert(MatchedJob { attempt });
             matched = true;
         }
-        if matched {
+        if matched && let Some(current) = checks.current {
             let endpoint = format!(
-                "repos/{}/actions/runs/{}/artifacts?per_page=100",
-                checks.repository,
-                checks.current.unwrap()
+                "repos/{}/actions/runs/{current}/artifacts?per_page=100",
+                checks.repository
             );
             io.request(
                 entity,
@@ -191,11 +190,13 @@ fn artifacts(
                 continue;
             };
             let name = format!("{}-{}", evidence.claim, matched.attempt);
-            if artifacts.iter().any(|artifact| {
-                artifact["expired"].as_bool() == Some(false)
-                    && artifact["name"].as_str() == Some(&name)
-            }) {
-                evidence.reuse = checks.current.unwrap().to_string();
+            if let Some(current) = checks.current
+                && artifacts.iter().any(|artifact| {
+                    artifact["expired"].as_bool() == Some(false)
+                        && artifact["name"].as_str() == Some(&name)
+                })
+            {
+                evidence.reuse = current.to_string();
                 evidence.settled = true;
             }
             io.commands.entity(profile_entity).remove::<MatchedJob>();
@@ -223,9 +224,15 @@ fn emit(mut roots: EmitRoots<'_, '_>, profiles: EmitProfiles<'_, '_>, mut io: Io
                 evidence.claim, evidence.reuse
             ));
         }
+        let encoded_matrix = match serde_json::to_string(&matrix) {
+            Ok(encoded) => encoded,
+            Err(error) => {
+                io.fail(entity, error.to_string());
+                continue;
+            }
+        };
         output.push_str(&format!(
-            "tests={}\ntest_count={}\n",
-            serde_json::to_string(&matrix).unwrap(),
+            "tests={encoded_matrix}\ntest_count={}\n",
             matrix.include.len()
         ));
         io.emit(entity, &mut sequence, Print(output.into_bytes()), PrintSlot);

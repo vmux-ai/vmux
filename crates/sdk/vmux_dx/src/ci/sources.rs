@@ -189,12 +189,11 @@ impl Snapshot {
             );
             let mut parent = std::path::Path::new(&file.name).parent();
             while let Some(path) = parent {
-                if path.as_os_str().is_empty() {
+                let Some(name) = path.to_str().filter(|name| !name.is_empty()) else {
                     break;
-                }
-                let name = path.to_str().unwrap().to_owned();
+                };
                 directory_hashes
-                    .entry(name)
+                    .entry(name.to_owned())
                     .or_default()
                     .update(format!("{}\0{}\0{}\0", file.name, file.hash, file.mode));
                 parent = path.parent();

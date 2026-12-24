@@ -5,7 +5,7 @@ use bevy_app::{App, PreStartup, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::JobWake;
 use vmux_ecs::cli::{CliInvocation, CliResult, CliWake};
-use vmux_ecs::{Cwd, Operation, OperationState, Order};
+use vmux_ecs::{Cwd, OperationBundle, OperationState, Order};
 use vmux_job::{BlockingTaskPlugin, JobSet};
 
 use crate::Completed;
@@ -280,9 +280,11 @@ fn inspect(requests: Inspecting, directories: Query<(&Cwd, &Directory)>, mut com
             commands.entity(entity).insert((Scanned, Inspected));
             continue;
         }
-        let (cwd, directory) = directories.get(location.0).unwrap();
+        let Ok((cwd, directory)) = directories.get(location.0) else {
+            continue;
+        };
         commands.spawn((
-            Operation::bundle("dx.repository.scan").unwrap().running(),
+            OperationBundle::named("dx.repository.scan").running(),
             Cwd(cwd.0.clone()),
             Scan {
                 cloud: directory.cloud,

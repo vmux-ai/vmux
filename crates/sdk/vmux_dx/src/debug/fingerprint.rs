@@ -361,7 +361,10 @@ fn write_stamp(
         };
         let mut previous = None;
 
-        let value = &spec.expected.get(entity).unwrap().0;
+        let Ok(expected) = spec.expected.get(entity) else {
+            continue;
+        };
+        let value = &expected.0;
         let Some(checksum) = facts.text::<BinarySlot>(entity) else {
             continue;
         };
@@ -428,9 +431,10 @@ fn signature_cache(
         let Some(ToolOutput(output)) = facts.get::<_, SignatureSlot>(entity) else {
             continue;
         };
-        if actual == format!("{}\n{checksum}\n", spec.expected.get(entity).unwrap().0)
-            && output.status.success()
-        {
+        let Ok(expected) = spec.expected.get(entity) else {
+            continue;
+        };
+        if actual == format!("{}\n{checksum}\n", expected.0) && output.status.success() {
             io.commands.entity(entity).insert(Complete);
             continue;
         }

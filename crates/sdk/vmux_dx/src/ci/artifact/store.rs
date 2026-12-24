@@ -126,20 +126,22 @@ fn reuse_validate(mut requests: ReuseValidateRequests<'_, '_>, mut io: Io, resul
                 continue;
             }
         };
-        let valid = match (&manifest.0, &binary.0) {
+        let reused_binary = match (&manifest.0, &binary.0) {
             (Ok(manifest), Ok(binary)) => {
                 match serde_json::from_slice::<CachedManifest>(manifest) {
-                    Ok(manifest) => {
-                        manifest.identity == expected
-                            && Identity::checksum(binary).ok().as_deref() == Some(&manifest.sha256)
+                    Ok(manifest)
+                        if manifest.identity == expected
+                            && Identity::checksum(binary).ok().as_deref()
+                                == Some(manifest.sha256.as_str()) =>
+                    {
+                        Some(binary.clone())
                     }
-                    Err(_) => false,
+                    _ => None,
                 }
             }
-            _ => false,
+            _ => None,
         };
-        if valid {
-            let bytes = binary.0.as_ref().unwrap().clone();
+        if let Some(bytes) = reused_binary {
             io.request(
                 entity,
                 &mut sequence,
@@ -318,6 +320,13 @@ fn cache_publish_write(
             }
         };
         let manifest = CachedManifest { identity, sha256 };
+        let manifest_bytes = match serde_json::to_vec(&manifest) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                io.fail(entity, error.to_string());
+                continue;
+            }
+        };
         let bytes = binary.0.clone();
         io.request(
             entity,
@@ -337,7 +346,7 @@ fn cache_publish_write(
                     &context.root,
                     ".vmux/cli-cache/manifest.json",
                 ),
-                bytes: serde_json::to_vec(&manifest).unwrap(),
+                bytes: manifest_bytes,
                 executable: false,
             },
             ManifestWriteSlot,

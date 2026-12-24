@@ -49,17 +49,26 @@ impl bevy_app::Plugin for LifecyclePlugin {
 }
 
 fn receive(mailbox: Res<Mailbox>, mut messages: MessageWriter<Completion>, mut commands: Commands) {
-    let tool_paths = mailbox.tool_path_rx.lock().unwrap();
+    let tool_paths = mailbox
+        .tool_path_rx
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     while let Ok((entity, tool_path)) = tool_paths.try_recv() {
         commands.entity(entity).try_insert(tool_path);
     }
     drop(tool_paths);
-    let artifacts = mailbox.artifacts_rx.lock().unwrap();
+    let artifacts = mailbox
+        .artifacts_rx
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     while let Ok((entity, produced)) = artifacts.try_recv() {
         commands.entity(entity).try_insert(produced);
     }
     drop(artifacts);
-    let receiver = mailbox.receiver.lock().unwrap();
+    let receiver = mailbox
+        .receiver
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     while let Ok(completion) = receiver.try_recv() {
         messages.write(completion);
     }

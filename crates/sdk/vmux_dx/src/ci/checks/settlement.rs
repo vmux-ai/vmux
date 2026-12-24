@@ -161,12 +161,19 @@ fn record_write(mut requests: RecordWriteRequests<'_, '_>, mut io: Io, results: 
             }
         }
         let value = serde_json :: json ! ({ "version" : 2 , "name" : record . name , "run" : record . run , "attempt" : record . attempt , "tree" : record . tree });
+        let bytes = match serde_json::to_vec(&value) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                io.fail(entity, error.to_string());
+                continue;
+            }
+        };
         io.request(
             entity,
             &mut sequence,
             Publish {
                 location: crate::ci::io::fs::Location::new(&context.root, "ci-check-inputs.json"),
-                bytes: serde_json::to_vec(&value).unwrap(),
+                bytes,
                 executable: false,
             },
             RecordWriteSlot,

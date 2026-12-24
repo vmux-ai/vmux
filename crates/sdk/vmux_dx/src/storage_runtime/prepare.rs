@@ -31,7 +31,7 @@ use bevy_app::PreUpdate;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
 use vmux_ecs::Cwd;
-use vmux_ecs::Operation as WorkOperation;
+use vmux_ecs::OperationBundle;
 use vmux_ecs::OperationPolicy;
 use vmux_ecs::OperationState;
 use vmux_ecs::OperationTarget;
@@ -58,7 +58,7 @@ fn initialize(incoming: InitializeIncoming, facts: Facts, mut commands: Commands
             .entity(entity)
             .insert((Phase::Target, Cwd(checkout.target.clone())));
         commands.spawn((
-            WorkOperation::bundle("dx.storage.io").unwrap(),
+            OperationBundle::named("dx.storage.io"),
             OperationTarget::new(entity),
             OperationPolicy::SerializePerTarget,
             Inspect(checkout.target.clone()),

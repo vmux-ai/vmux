@@ -130,7 +130,10 @@ fn finish(requests: Finishing, folders: Query<&Cwd>, mut commands: Commands) {
         return;
     }
     for (entity, input, choice) in &requests {
-        let mut root = folders.get(choice.0).unwrap().0.clone();
+        let Ok(folder) = folders.get(choice.0) else {
+            continue;
+        };
+        let mut root = folder.0.clone();
         let is_cloud = root.join("dx/vmux.ron").is_file()
             || root.join("dx/feature.ron").is_file()
             || root.join("docker-compose.yml").is_file()

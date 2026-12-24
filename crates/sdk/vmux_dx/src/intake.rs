@@ -214,35 +214,33 @@ fn resolve(requests: Incoming, providers: Query<&workspace::Provider>, mut comma
             continue;
         }
         let resolved: Result<Checkout> = match provider {
-            Some(provider) => {
+            Some(provider) => (|| {
                 let target = provider
                     .root
                     .join(".vmux/providers")
                     .join(&provider.package);
                 let mut path = provider.root.clone();
-                let mut refused = false;
-                for component in target.strip_prefix(&provider.root).unwrap().components() {
+                let relative = target
+                    .strip_prefix(&provider.root)
+                    .map_err(|_| "Workspace provider cache path is outside repository root")?;
+                for component in relative.components() {
                     path.push(component);
                     if std::fs::symlink_metadata(&path)
                         .is_ok_and(|metadata| metadata.file_type().is_symlink())
                     {
-                        refused = true;
-                        break;
+                        return Err("Workspace provider cache cannot use symlinks".into());
                     }
                 }
-                if refused {
-                    Err("Workspace provider cache cannot use symlinks".into())
-                } else {
-                    match std::fs::create_dir_all(target.parent().unwrap()) {
-                        Ok(()) => Ok(Checkout {
-                            root: provider.root.clone(),
-                            target,
-                            build_target: Some(env!("VMUX_DX_HOST_TARGET").into()),
-                        }),
-                        Err(error) => Err(error.into()),
-                    }
-                }
-            }
+                let parent = target
+                    .parent()
+                    .ok_or("Workspace provider cache path has no parent directory")?;
+                std::fs::create_dir_all(parent)?;
+                Ok(Checkout {
+                    root: provider.root.clone(),
+                    target,
+                    build_target: Some(env!("VMUX_DX_HOST_TARGET").into()),
+                })
+            })(),
             None => match resolved_context {
                 Some(checkout) => Ok(checkout.clone()),
                 None => continue,
@@ -469,13 +467,19 @@ fn accept(
                 continue;
             }
         };
+        let Ok(operation) = Operation::bundle(&invocation.command) else {
+            commands
+                .entity(entity)
+                .insert(CliResult(Err("Invalid development command".into())));
+            continue;
+        };
         if !validated
             .get(entity)
             .is_ok_and(|validated| validated.0 == checkout.target)
         {
             commands.entity(entity).insert((
                 Admitting,
-                Operation::bundle(&invocation.command).unwrap().running(),
+                operation.running(),
                 checkout.clone(),
                 storage,
                 Settings(environment),
@@ -502,7 +506,7 @@ fn accept(
         }
         commands.entity(entity).insert((
             Accepted,
-            Operation::bundle(&invocation.command).unwrap().running(),
+            operation.running(),
             Name::new(invocation.command.clone()),
             CreatedAt::now(),
             Cwd(checkout.root.clone()),

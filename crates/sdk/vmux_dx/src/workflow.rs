@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::{CliInvocation, CliResult};
-use vmux_ecs::{CreatedAt, Cwd, Operation, OperationState};
+use vmux_ecs::{CreatedAt, Cwd, OperationBundle, OperationState};
 use vmux_path::BoundedFile;
 
 use crate::Result;
@@ -161,7 +161,7 @@ fn prepare_run(requests: Incoming, mut commands: Commands) {
             Accepted,
             Planned,
             Tail(last_entity),
-            Operation::bundle("dx.workflow.run").unwrap().running(),
+            OperationBundle::named("dx.workflow.run").running(),
             Name::new(wf_name),
             CreatedAt::now(),
             Cwd(root),

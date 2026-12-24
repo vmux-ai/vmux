@@ -95,7 +95,9 @@ fn copy_resources(
             .and_then(|pkg| pkg.tray_icon_name.as_deref())
             .unwrap_or("tray.png");
 
-        let (layout, _, _) = layouts.get(entity).unwrap();
+        let Some((layout, _, _)) = layouts.get(entity) else {
+            continue;
+        };
         let contents = layout.app.join("Contents");
         io.request(
             &mut sequence,
@@ -170,9 +172,20 @@ fn configure_service(
         let _debug = crate::repository::CheckoutDirectory::from((checkout, "debug")).0;
         let mut previous = None;
 
-        let (layout, _, _) = layouts.get(entity).unwrap();
+        let Some((layout, _, _)) = layouts.get(entity) else {
+            continue;
+        };
         let plist = &layout.plist;
         let service_plist = layout.service.join("Contents/Info.plist");
+        let service_name = match serde_json::to_string(product.value("VMUX_HOST_SERVICE_NAME")) {
+            Ok(name) => name,
+            Err(error) => {
+                io.commands
+                    .entity(entity)
+                    .insert(Failed(Failure::message(error.to_string())));
+                continue;
+            }
+        };
         io.request(
             &mut sequence,
             entity,
@@ -182,10 +195,7 @@ fn configure_service(
             false,
         );
         for key in ["CFBundleExecutable", "CFBundleName", "CFBundleDisplayName"] {
-            let update = format!(
-                "Set :{key} {}",
-                serde_json::to_string(product.value("VMUX_HOST_SERVICE_NAME")).unwrap()
-            );
+            let update = format!("Set :{key} {service_name}");
             io.request(
                 &mut sequence,
                 entity,
@@ -281,7 +291,12 @@ fn bundle_service(
             .unwrap_or("service");
         let debug = crate::repository::CheckoutDirectory::from((checkout, "debug")).0;
 
-        let (layout, _, _) = layouts.get(entity).unwrap();
+        let Some((layout, _, _)) = layouts.get(entity) else {
+            continue;
+        };
+        let Ok(root) = roots.get(entity) else {
+            continue;
+        };
         let signature = io
             .commands
             .spawn((
@@ -295,7 +310,7 @@ fn bundle_service(
                 CopyFrom(debug.join(service_bin)),
                 checkout.clone(),
                 settings.clone(),
-                Root(roots.get(entity).unwrap().0),
+                Root(root.0),
                 SignaturePhase::Start,
                 Sequence(0),
                 Sources,
@@ -440,7 +455,12 @@ fn bundle_desktop(
         let Some(stdlib) = facts.text::<StdlibSlot>(entity) else {
             continue;
         };
-        let (layout, _, _) = layouts.get(entity).unwrap();
+        let Some((layout, _, _)) = layouts.get(entity) else {
+            continue;
+        };
+        let Ok(root) = roots.get(entity) else {
+            continue;
+        };
         let binary = layout.app.join("Contents/MacOS").join(&desktop_bin);
         let signature = io
             .commands
@@ -456,7 +476,7 @@ fn bundle_desktop(
                 Linking(debug.join("deps")),
                 checkout.clone(),
                 settings.clone(),
-                Root(roots.get(entity).unwrap().0),
+                Root(root.0),
                 SignaturePhase::Start,
                 Sequence(0),
                 Sources,

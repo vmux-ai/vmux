@@ -213,18 +213,15 @@ fn restore_apply(mut requests: RestoreApplyRequests<'_, '_>, mut io: Io, results
         if *phase != RestorePhase::Facts {
             continue;
         }
-        let Some(facts) = LatestRead::from((&results.facts_slot_captured_sources, entity)).0 else {
-            continue;
-        };
-        let Some(saved) = LatestRead::from((&results.snapshot_slot_optional_bytes, entity)).0
-        else {
+        let (Some(facts), Some(saved)) = (
+            LatestRead::from((&results.facts_slot_captured_sources, entity)).0,
+            LatestRead::from((&results.snapshot_slot_optional_bytes, entity)).0,
+        ) else {
             continue;
         };
         let facts = facts.clone();
         let saved = Snapshot::read(saved.0.as_ref());
-        let scope = Context {
-            root: restore.scope_root.clone(),
-        };
+        let scope_root = &restore.scope_root;
         let changed = SourceTimestamp::now()
             .0
             .max(Snapshot::compiled(&facts) + 1_000_000_000);
@@ -236,12 +233,14 @@ fn restore_apply(mut requests: RestoreApplyRequests<'_, '_>, mut io: Io, results
                 }
                 _ => changed,
             };
-            restored.files.get_mut(&file.name).unwrap().mtime = time.to_string();
+            if let Some(entry) = restored.files.get_mut(&file.name) {
+                entry.mtime = time.to_string();
+            }
             io.request(
                 entity,
                 &mut sequence,
                 SetTimes {
-                    location: crate::ci::io::fs::Location::new(&scope.root, &file.name),
+                    location: crate::ci::io::fs::Location::new(scope_root, &file.name),
                     accessed: file.accessed,
                     modified: time,
                 },
@@ -256,12 +255,14 @@ fn restore_apply(mut requests: RestoreApplyRequests<'_, '_>, mut io: Io, results
                 }
                 _ => changed,
             };
-            restored.directories.get_mut(name).unwrap().mtime = time.to_string();
+            if let Some(entry) = restored.directories.get_mut(name) {
+                entry.mtime = time.to_string();
+            }
             io.request(
                 entity,
                 &mut sequence,
                 SetTimes {
-                    location: crate::ci::io::fs::Location::new(&scope.root, name),
+                    location: crate::ci::io::fs::Location::new(scope_root, name),
                     accessed: directory.accessed,
                     modified: time,
                 },
@@ -273,7 +274,7 @@ fn restore_apply(mut requests: RestoreApplyRequests<'_, '_>, mut io: Io, results
                 entity,
                 &mut sequence,
                 SetTimes {
-                    location: crate::ci::io::fs::Location::new(&scope.root, &reference.name),
+                    location: crate::ci::io::fs::Location::new(scope_root, &reference.name),
                     accessed: reference.accessed,
                     modified: changed,
                 },
@@ -292,7 +293,7 @@ fn restore_apply(mut requests: RestoreApplyRequests<'_, '_>, mut io: Io, results
                         entity,
                         &mut sequence,
                         RemoveDirectory(crate::ci::io::fs::Location::new(
-                            &scope.root,
+                            scope_root,
                             entry.name.clone(),
                         )),
                         TimestampSlot,
@@ -315,11 +316,19 @@ fn restore_record(mut requests: RestoreRecordRequests<'_, '_>, mut io: Io, resul
             continue;
         }
         if restore.save {
+            let Some(target) = restore.target.to_str() else {
+                io.fail(entity, "CI cache target must be UTF-8");
+                continue;
+            };
+            let Some(workspace) = restore.scope_root.to_str() else {
+                io.fail(entity, "CI workspace must be UTF-8");
+                continue;
+            };
             let receipt = Receipt {
                 version: 1,
                 snapshot: restore.snapshot.clone(),
-                target: restore.target.to_str().unwrap().into(),
-                workspace: restore.scope_root.to_str().unwrap().into(),
+                target: target.into(),
+                workspace: workspace.into(),
                 restored: restored.0.clone(),
             };
             let bytes = match serde_json::to_vec(&receipt) {

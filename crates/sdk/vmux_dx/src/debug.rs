@@ -7,7 +7,7 @@ pub use requests::{
     Acquire, Bundle, Capacity, Clear, Compile, IdentityRequest, Invoke, Run, Sign, Snapshot, Stop,
     Tool,
 };
-use vmux_ecs::{Operation, Order};
+use vmux_ecs::{OperationBundle, Order};
 use vmux_job::JobSet;
 
 use crate::execution::Failure;
@@ -213,7 +213,7 @@ impl IoWriter<'_, '_> {
         optional: bool,
     ) {
         let mut child = self.commands.spawn((
-            Operation::bundle("dx.debug.io").unwrap(),
+            OperationBundle::named("dx.debug.io"),
             Io,
             job,
             role,

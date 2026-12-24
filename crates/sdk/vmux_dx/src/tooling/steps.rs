@@ -2,7 +2,7 @@ use std::ffi::{OsStr, OsString};
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{JobWake, Operation, OperationState};
+use vmux_ecs::{JobWake, OperationBundle, OperationState};
 
 use super::{
     AdvanceRequests, AdvanceResults, Compiling, Complete, DecideStep, Failed, Guard, Io, Owner,
@@ -174,25 +174,37 @@ fn prepare_input(mut requests: AdvanceRequests, scope: Scope, mut commands: Comm
                     Io,
                     Owner(entity),
                     SourceKey(checkout.root.clone()),
-                    Operation::bundle("dx.bootstrap.io").unwrap(),
+                    OperationBundle::named("dx.bootstrap.io"),
                     ChildOf(entity),
                 ));
             }
             Phase::Cache => {
+                let Some(parent) = checkout.target.parent() else {
+                    commands.entity(entity).insert(Failed(Failure::message(
+                        "Development tool cache path has no parent directory",
+                    )));
+                    continue;
+                };
                 commands.spawn((
                     Io,
                     Owner(entity),
-                    Inspect(checkout.target.parent().unwrap().to_path_buf()),
-                    Operation::bundle("dx.bootstrap.io").unwrap(),
+                    Inspect(parent.to_path_buf()),
+                    OperationBundle::named("dx.bootstrap.io"),
                     ChildOf(entity),
                 ));
             }
             Phase::Create => {
+                let Some(parent) = checkout.target.parent() else {
+                    commands.entity(entity).insert(Failed(Failure::message(
+                        "Development tool cache path has no parent directory",
+                    )));
+                    continue;
+                };
                 commands.spawn((
                     Io,
                     Owner(entity),
-                    CreateDirectory(checkout.target.parent().unwrap().to_path_buf()),
-                    Operation::bundle("dx.bootstrap.io").unwrap(),
+                    CreateDirectory(parent.to_path_buf()),
+                    OperationBundle::named("dx.bootstrap.io"),
                     ChildOf(entity),
                 ));
             }
@@ -204,7 +216,7 @@ fn prepare_input(mut requests: AdvanceRequests, scope: Scope, mut commands: Comm
                         root: checkout.root.clone(),
                         target: checkout.target.clone(),
                     },
-                    Operation::bundle("dx.bootstrap.io").unwrap(),
+                    OperationBundle::named("dx.bootstrap.io"),
                     ChildOf(entity),
                 ));
             }
@@ -305,7 +317,7 @@ fn compile(mut requests: AdvanceRequests, scope: Scope, mut commands: Commands) 
                         program,
                         arguments: argv,
                     },
-                    Operation::bundle("dx.bootstrap.io").unwrap(),
+                    OperationBundle::named("dx.bootstrap.io"),
                     ChildOf(entity),
                 ));
             }
@@ -315,7 +327,7 @@ fn compile(mut requests: AdvanceRequests, scope: Scope, mut commands: Commands) 
                     Io,
                     Owner(entity),
                     Inspect(checkout.target.join("debug/vmux")),
-                    Operation::bundle("dx.bootstrap.io").unwrap(),
+                    OperationBundle::named("dx.bootstrap.io"),
                     ChildOf(entity),
                 ));
             }
@@ -369,7 +381,7 @@ fn handoff(
                         header_shown: !headers.is_empty(),
                         expanded,
                     },
-                    Operation::bundle("dx.bootstrap.io").unwrap(),
+                    OperationBundle::named("dx.bootstrap.io"),
                     ChildOf(entity),
                 ));
             }

@@ -204,12 +204,12 @@ impl ExportCefInstaller {
                 OsStr::new("--force"),
             ],
         )?;
+        let parent = destination
+            .parent()
+            .ok_or("Missing CEF destination parent")?;
         command.run(
             self.0.get("EXPORT_CEF_BIN", "export-cef-dir"),
-            &[
-                OsStr::new("--force"),
-                destination.parent().unwrap().as_os_str(),
-            ],
+            &[OsStr::new("--force"), parent.as_os_str()],
         )
     }
 }

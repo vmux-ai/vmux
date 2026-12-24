@@ -193,7 +193,9 @@ fn identity_lookup(
         let environment = &settings.0;
         let mut previous = None;
 
-        let identity = identities.get(entity).unwrap();
+        let Ok(identity) = identities.get(entity) else {
+            continue;
+        };
         let Some(found) = facts.text::<IdentitiesSlot>(entity) else {
             continue;
         };
@@ -243,7 +245,10 @@ fn create_certificate(
         let environment = &settings.0;
         let mut previous = None;
 
-        let identity = &identities.get(entity).unwrap().0;
+        let Ok(identity) = identities.get(entity) else {
+            continue;
+        };
+        let identity = &identity.0;
         let Some(TemporaryValue(temporary)) = facts.get::<_, TemporarySlot>(entity) else {
             continue;
         };
@@ -303,7 +308,10 @@ fn import_identity(
         let environment = &settings.0;
         let mut previous = None;
 
-        let keychain = &keychains.get(entity).unwrap().0;
+        let Ok(keychain) = keychains.get(entity) else {
+            continue;
+        };
+        let keychain = &keychain.0;
         let Some(TemporaryValue(temporary)) = facts.get::<_, TemporarySlot>(entity) else {
             continue;
         };
@@ -382,8 +390,14 @@ fn trust_identity(
         let environment = &settings.0;
         let mut previous = None;
 
-        let identity = &identities.get(entity).unwrap().0;
-        let keychain = &keychains.get(entity).unwrap().0;
+        let Ok(identity) = identities.get(entity) else {
+            continue;
+        };
+        let Ok(keychain) = keychains.get(entity) else {
+            continue;
+        };
+        let identity = &identity.0;
+        let keychain = &keychain.0;
         let Some(TemporaryValue(temporary)) = facts.get::<_, TemporarySlot>(entity) else {
             continue;
         };
@@ -459,7 +473,9 @@ fn identity_confirm(
         }
         let _environment = &settings.0;
 
-        let identity = identities.get(entity).unwrap();
+        let Ok(identity) = identities.get(entity) else {
+            continue;
+        };
         let Some(found) = facts.text::<IdentitiesSlot>(entity) else {
             continue;
         };

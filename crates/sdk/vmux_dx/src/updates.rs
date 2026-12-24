@@ -8,7 +8,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_ecs::cli::{CliInvocation, CliResult};
-use vmux_ecs::{CreatedAt, Operation, OperationState};
+use vmux_ecs::{CreatedAt, OperationBundle, OperationState};
 
 use crate::Result;
 use crate::environment::Environment;
@@ -348,7 +348,10 @@ pub(super) struct RunningOutcome<T>(pub(super) Option<std::result::Result<T, Fai
 
 impl<T: Send + 'static> From<&Running<T>> for RunningOutcome<T> {
     fn from(running: &Running<T>) -> Self {
-        let receiver = running.receiver.lock().unwrap();
+        let receiver = running
+            .receiver
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let outcome = match receiver.try_recv() {
             Ok(result) => Some(result),
             Err(mpsc::TryRecvError::Disconnected) => {
@@ -474,17 +477,14 @@ fn accept(
                         .required("HOME")
                         .map(|home| PathBuf::from(home).join(".vmux/cli")),
                 };
+                let default_key = option_env!("VMUX_UPDATE_PUBLIC_KEY").unwrap_or_default();
                 let key = if cfg!(any(test, debug_assertions)) {
-                    match environment.get("VMUX_UPDATE_PUBLIC_KEY") {
-                        Some(key) => key.to_string_lossy().into_owned(),
-                        None => option_env!("VMUX_UPDATE_PUBLIC_KEY")
-                            .unwrap_or_default()
-                            .to_string(),
-                    }
+                    environment
+                        .get("VMUX_UPDATE_PUBLIC_KEY")
+                        .map(|key| key.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| default_key.to_string())
                 } else {
-                    option_env!("VMUX_UPDATE_PUBLIC_KEY")
-                        .unwrap_or_default()
-                        .to_string()
+                    default_key.to_string()
                 };
                 let platform = match (std::env::consts::OS, std::env::consts::ARCH) {
                     ("macos", "aarch64") => "macos-aarch64",
@@ -538,7 +538,7 @@ fn accept(
         }
         commands.entity(entity).insert((
             Accepted,
-            Operation::bundle("dx.update").unwrap().running(),
+            OperationBundle::named("dx.update").running(),
             Name::new("CLI release update"),
             CreatedAt::now(),
             installation,

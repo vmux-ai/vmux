@@ -149,7 +149,10 @@ impl IosPackager {
 
     pub(super) fn archive_ipa(&self, app: &Path, stage: &Path, host_name: &str) -> Result<()> {
         let version = WorkspaceRelease(self.0.clone()).workspace_version()?;
-        let out = app.parent().unwrap().join("ipa");
+        let out = app
+            .parent()
+            .ok_or("Missing iOS app parent directory")?
+            .join("ipa");
         CreateDirAll::try_from(out.clone())?;
         let ipa = out.join(format!("{host_name}_{version}_aarch64.ipa"));
         let payload = stage.join("Payload");

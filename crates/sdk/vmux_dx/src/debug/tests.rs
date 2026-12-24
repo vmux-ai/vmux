@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use bevy_app::App;
 use sha2::{Digest, Sha256};
 use vmux_ecs::cli::CliResult;
-use vmux_ecs::{OperationState, Order};
+use vmux_ecs::{Operation, OperationState, Order};
 
 use super::requests::*;
 use super::state::*;

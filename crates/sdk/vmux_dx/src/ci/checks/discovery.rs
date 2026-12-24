@@ -136,7 +136,11 @@ fn fingerprint(
                 profile.name,
                 profile.scope
             ));
-            hash.update(serde_json::to_vec(&profile.paths).unwrap());
+            let Ok(encoded_paths) = serde_json::to_vec(&profile.paths) else {
+                io.fail(entity, "Failed to encode CI profile paths");
+                continue;
+            };
+            hash.update(encoded_paths);
             let mut eligible = true;
             let mut count = 0;
             for record in text.split('\0') {

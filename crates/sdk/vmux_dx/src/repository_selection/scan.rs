@@ -9,7 +9,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::JobWake;
 use vmux_ecs::cli::CliResult;
-use vmux_ecs::{Cwd, Operation, OperationState};
+use vmux_ecs::{Cwd, OperationBundle, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskFailed, BlockingTaskRunning, JobSet, Lane};
 
 use super::{
@@ -144,7 +144,7 @@ fn schedule(
             arguments,
         };
         let mut child = commands.spawn((
-            Operation::bundle("dx.repository.read").unwrap(),
+            OperationBundle::named("dx.repository.read"),
             read,
             ChildOf(entity),
         ));
@@ -440,7 +440,7 @@ fn discover(
                         continue;
                     }
                     commands.spawn((
-                        Operation::bundle("dx.repository.scan").unwrap().running(),
+                        OperationBundle::named("dx.repository.scan").running(),
                         Cwd(client),
                         Scan {
                             cloud: false,

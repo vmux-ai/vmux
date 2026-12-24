@@ -322,7 +322,10 @@ impl Profile {
             key: key.into(),
             name: name.into(),
             paths: ResolvedProfilePaths::from((settings, inputs, key)).0,
-            scope: format!("{};{scope}", serde_json::to_string(&execution).unwrap()),
+            scope: format!(
+                "{};{scope}",
+                serde_json::to_string(&execution).unwrap_or_else(|_| "{}".into())
+            ),
             enabled: key == "website"
                 || settings.0.get("VMUX_CODE_REQUIRED") == Some(OsStr::new("true"))
                     && settings.0.get(flag) == Some(OsStr::new("true")),

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use bevy_app::{App, PreUpdate, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::JobWake;
-use vmux_ecs::{Cwd, Operation, OperationState};
+use vmux_ecs::{Cwd, OperationBundle, OperationState};
 use vmux_job::JobSet;
 
 use crate::debug::jobs::{Flight, FlightPending};
@@ -189,7 +189,7 @@ pub(super) struct IoBundle<J: Component> {
     owner: Owner,
     purpose: Purpose,
     job: J,
-    operation: vmux_ecs::OperationBundle,
+    operation: OperationBundle,
     parent: ChildOf,
 }
 
@@ -200,7 +200,7 @@ impl<J: Component> From<(Entity, Purpose, J)> for IoBundle<J> {
             owner: Owner(owner),
             purpose,
             job,
-            operation: Operation::bundle("dx.reset.io").unwrap(),
+            operation: OperationBundle::named("dx.reset.io"),
             parent: ChildOf(owner),
         }
     }
@@ -469,7 +469,7 @@ mod tests {
                 .world_mut()
                 .spawn((
                     crate::Accepted,
-                    Operation::bundle("dx.reset.fixture").unwrap().running(),
+                    OperationBundle::named("dx.reset.fixture").running(),
                     Checkout {
                         root: root.clone(),
                         target: root.join("target"),

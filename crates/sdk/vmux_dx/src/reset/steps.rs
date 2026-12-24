@@ -224,14 +224,11 @@ fn stores(mut requests: Requests, layout: Layout, receipts: Receipts, mut comman
             if owner.0 != entity {
                 continue;
             }
-            let Some(file) = purpose
-                .entity
-                .as_ref()
-                .filter(|_| purpose.kind == PurposeKind::Store)
-            else {
+            if purpose.kind != PurposeKind::Store {
                 continue;
-            };
-            let Ok(path) = layout.paths.get(*file) else {
+            }
+            let Some(file) = purpose.entity else { continue };
+            let Ok(path) = layout.paths.get(file) else {
                 continue;
             };
             if metadata
@@ -239,22 +236,24 @@ fn stores(mut requests: Requests, layout: Layout, receipts: Receipts, mut comman
                 .as_ref()
                 .is_some_and(|value| value.is_file() || value.is_symlink())
             {
-                commands.entity(*file).insert(Submitted);
+                commands.entity(file).insert(Submitted);
                 if layout.development.contains(entity) {
                     commands.spawn(IoBundle::from((
                         entity,
-                        Purpose::targeted(PurposeKind::Store, *file),
+                        Purpose::targeted(PurposeKind::Store, file),
                         Remove {
                             path: path.0.clone(),
                             directory: false,
                             lock: None,
                         },
                     )));
-                } else if let Ok(suffix) = layout.suffixes.get(entity) {
-                    let name = path.0.file_name().unwrap().to_string_lossy();
+                } else if let Ok(suffix) = layout.suffixes.get(entity)
+                    && let Some(file_name) = path.0.file_name()
+                {
+                    let name = file_name.to_string_lossy();
                     commands.spawn(IoBundle::from((
                         entity,
-                        Purpose::targeted(PurposeKind::Store, *file),
+                        Purpose::targeted(PurposeKind::Store, file),
                         Rename {
                             source: path.0.clone(),
                             destination: path
@@ -264,20 +263,16 @@ fn stores(mut requests: Requests, layout: Layout, receipts: Receipts, mut comman
                     )));
                 }
             } else {
-                commands.entity(*file).despawn();
+                commands.entity(file).despawn();
             }
             commands.entity(receipt).despawn();
         }
         for (receipt, owner, purpose, _) in &receipts.done {
-            if owner.0 != entity {
-                continue;
-            }
-            if let Some(file) = purpose
-                .entity
-                .as_ref()
-                .filter(|_| purpose.kind == PurposeKind::Store)
+            if owner.0 == entity
+                && purpose.kind == PurposeKind::Store
+                && let Some(file) = purpose.entity
             {
-                commands.entity(*file).despawn();
+                commands.entity(file).despawn();
                 commands.entity(receipt).despawn();
             }
         }

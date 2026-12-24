@@ -160,20 +160,21 @@ impl DiffLayoutCache {
         {
             return self.revision();
         }
-        let append = self.has_viewport
-            && self.generation == viewport.generation
-            && self.first_line == viewport.first_line
-            && viewport.revision > self.revision
-            && self.expected_paths == expected_paths
-            && self.hunk_controls == hunk_controls
-            && rows_from.is_some();
-        self.changed_from = if append {
+        let append_rows_from = rows_from.filter(|_| {
+            self.has_viewport
+                && self.generation == viewport.generation
+                && self.first_line == viewport.first_line
+                && viewport.revision > self.revision
+                && self.expected_paths == expected_paths
+                && self.hunk_controls == hunk_controls
+        });
+        self.changed_from = if let Some(rows_from) = append_rows_from {
             self.layout.rebuild_from(
                 &viewport.lines,
                 rows,
                 expected_paths,
                 fingerprints,
-                rows_from.unwrap(),
+                rows_from,
                 hunk_controls,
             )
         } else {

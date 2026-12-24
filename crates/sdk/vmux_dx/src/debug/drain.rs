@@ -133,7 +133,10 @@ fn reap(
             vmux_job::blocking::Lane::Process,
             Some(wake.0.clone()),
             move || {
-                let data = state.lock().unwrap().take();
+                let data = state
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .take();
                 drop(data);
             },
         ) {

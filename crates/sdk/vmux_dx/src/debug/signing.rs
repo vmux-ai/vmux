@@ -65,7 +65,9 @@ fn prepare_signature(
             }
         };
 
-        let (copy, copied, _) = spec.preparation.get(entity).unwrap();
+        let Ok((copy, copied, _)) = spec.preparation.get(entity) else {
+            continue;
+        };
         *phase = if copy.is_some() && copied.is_none() {
             SignaturePhase::Copy
         } else if identifier.is_some() {
@@ -108,19 +110,23 @@ fn copy_binary(
         };
         let mut previous = None;
 
-        let (copy, _, linking) = spec.preparation.get(entity).unwrap();
+        let Ok((copy, _, linking)) = spec.preparation.get(entity) else {
+            continue;
+        };
         let Some(copy) = copy else {
             *phase = SignaturePhase::Prepare;
             continue;
         };
-        io.request(
-            &mut sequence,
-            entity,
-            &mut previous,
-            CreateDirectory(binary.parent().unwrap().to_owned()),
-            (),
-            false,
-        );
+        if let Some(parent) = binary.parent() {
+            io.request(
+                &mut sequence,
+                entity,
+                &mut previous,
+                CreateDirectory(parent.to_owned()),
+                (),
+                false,
+            );
+        }
         io.request(
             &mut sequence,
             entity,
@@ -360,9 +366,15 @@ fn signature_format(
         if let Some(keychain) = settings.0.get("CODESIGN_KEYCHAIN") {
             arguments.extend(["--keychain".into(), keychain.to_owned()]);
         }
+        let Some(identifier) = identifier.as_ref() else {
+            io.commands.entity(entity).insert(Failed(Failure::message(
+                "Missing signing identifier for development binary",
+            )));
+            continue;
+        };
         arguments.extend([
             "--identifier".into(),
-            identifier.as_ref().unwrap().as_str().into(),
+            identifier.as_str().into(),
             path.as_os_str().into(),
         ]);
         io.request(

@@ -1,7 +1,7 @@
 use bevy_app::{App, PreUpdate, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::JobWake;
-use vmux_ecs::{Operation, OperationState, Ready};
+use vmux_ecs::{OperationBundle, OperationState, Ready};
 use vmux_job::JobSet;
 
 use crate::debug::jobs::{Flight, FlightPending};
@@ -196,7 +196,7 @@ pub(super) struct IoBundle<J: Component> {
     io: Io,
     owner: Owner,
     job: J,
-    operation: vmux_ecs::OperationBundle,
+    operation: OperationBundle,
     parent: ChildOf,
 }
 
@@ -206,7 +206,7 @@ impl<J: Component> From<(Entity, Purpose, J)> for IoBundle<J> {
             io: Io { purpose },
             owner: Owner(root),
             job,
-            operation: Operation::bundle("dx.cli-package.io").unwrap(),
+            operation: OperationBundle::named("dx.cli-package.io"),
             parent: ChildOf(root),
         }
     }
@@ -466,7 +466,7 @@ mod tests {
             .world_mut()
             .spawn((
                 crate::Accepted,
-                Operation::bundle("dx.cli.fixture").unwrap().running(),
+                OperationBundle::named("dx.cli.fixture").running(),
                 Settings(environment.clone()),
                 Checkout {
                     root: root.clone(),
@@ -504,7 +504,7 @@ mod tests {
                 program: worker.into_os_string(),
                 arguments: Vec::new(),
             },
-            Operation::bundle("dx.cli-package.io").unwrap(),
+            OperationBundle::named("dx.cli-package.io"),
             ChildOf(step),
         ));
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -566,9 +566,7 @@ mod tests {
             .world_mut()
             .spawn((
                 crate::Accepted,
-                Operation::bundle("dx.cli-release.fixture")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("dx.cli-release.fixture").running(),
                 Checkout {
                     root,
                     target,

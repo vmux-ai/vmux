@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use bevy_app::{App, PreUpdate, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Cwd, JobWake, Operation, OperationState, Order, Ready};
+use vmux_ecs::{Cwd, JobWake, OperationBundle, OperationState, Order, Ready};
 use vmux_job::JobSet;
 
 use crate::Attempt;
@@ -180,7 +180,7 @@ impl Writer<'_, '_> {
             Owner(root),
             purpose,
             job,
-            Operation::bundle("dx.publication.io").unwrap(),
+            OperationBundle::named("dx.publication.io"),
             ChildOf(root),
         ));
         self.wake.0.wake_by_ref();
@@ -233,7 +233,7 @@ fn initialize(incoming: Incoming, plans: InitializePlans, mut commands: Commands
         }
         commands
             .entity(entity)
-            .insert(Operation::bundle("dx.publication").unwrap().running());
+            .insert(OperationBundle::named("dx.publication").running());
     }
 }
 
@@ -337,11 +337,7 @@ mod tests {
             app.add_plugins((vmux_ecs::OperationPlugin, crate::DxPlugin));
             let context = app
                 .world_mut()
-                .spawn(
-                    Operation::bundle("dx.publication.fixture")
-                        .unwrap()
-                        .running(),
-                )
+                .spawn(OperationBundle::named("dx.publication.fixture").running())
                 .id();
             let step = app.world_mut().spawn((ChildOf(context), Attempt(1))).id();
             let request = app

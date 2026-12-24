@@ -4,7 +4,7 @@ use std::sync::atomic::AtomicBool;
 
 use bevy_app::{App, PreUpdate, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{JobWake, Operation, OperationState};
+use vmux_ecs::{JobWake, OperationBundle, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskFailed, Lane};
 
 use super::{
@@ -40,7 +40,7 @@ fn initialize(incoming: Incoming, scope: Scope, mut commands: Commands) {
         }
         commands.entity(entity).insert((
             Phase::Processes,
-            Operation::bundle("dx.processes").unwrap().running(),
+            OperationBundle::named("dx.processes").running(),
         ));
     }
 }

@@ -158,7 +158,9 @@ fn run_verify(
             }
         };
 
-        let target = targets.get(entity).unwrap();
+        let Ok(target) = targets.get(entity) else {
+            continue;
+        };
         io.request(
             &mut sequence,
             entity,
@@ -230,7 +232,9 @@ fn run_execute(
                 continue;
             }
         };
-        let target = targets.get(entity).unwrap();
+        let Ok(target) = targets.get(entity) else {
+            continue;
+        };
         let mut environment = settings.0.clone();
         let (program, arguments) = if !config.targets.uses_macos_app_bundle() {
             environment.remove("CEF_PATH");

@@ -214,7 +214,9 @@ impl Io<'_, '_> {
                 ChildOf(root),
                 Order(sequence.0),
                 slot,
-                Operation::bundle("dx.ci.io").unwrap().running(),
+                Operation::bundle("dx.ci.io")
+                    .unwrap_or_else(|_| vmux_ecs::OperationBundle::named("dx.ci.io"))
+                    .running(),
             ))
             .id()
     }
@@ -295,6 +297,12 @@ fn admit(invocations: AdmitInvocations<'_, '_>, input: Res<Input>, mut commands:
             .0
             .map(PathBuf::from)
             .unwrap_or_else(|| input.root.clone());
+        let Ok(operation) = Operation::bundle(&invocation.command) else {
+            commands
+                .entity(entity)
+                .insert(CliResult(Err("Invalid CI operation".into())));
+            continue;
+        };
         commands.entity(entity).insert((
             Root,
             Context { root: root.clone() },
@@ -303,7 +311,7 @@ fn admit(invocations: AdmitInvocations<'_, '_>, input: Res<Input>, mut commands:
             Cwd(root),
             CreatedAt::now(),
             Name::new(invocation.command.clone()),
-            Operation::bundle(&invocation.command).unwrap().running(),
+            operation.running(),
         ));
     }
 }
