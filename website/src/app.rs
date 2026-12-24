@@ -32,10 +32,10 @@ pub fn App() -> Element {
     rsx! {
         document::Meta { charset: "UTF-8" }
         document::Meta { name: "viewport", content: "width=device-width, initial-scale=1" }
-        document::Link { rel: "icon", r#type: "image/svg+xml", href: "/favicon.svg" }
-        document::Link { rel: "icon", href: "/favicon.ico", sizes: "any" }
-        document::Link { rel: "icon", r#type: "image/png", sizes: "64x64", href: "/favicon.png" }
-        document::Link { rel: "apple-touch-icon", sizes: "180x180", href: "/apple-touch-icon.png" }
+        document::Link { rel: "icon", r#type: "image/svg+xml", href: "/favicon.svg?v=2" }
+        document::Link { rel: "icon", href: "/favicon.ico?v=2", sizes: "any" }
+        document::Link { rel: "icon", r#type: "image/png", sizes: "64x64", href: "/favicon.png?v=2" }
+        document::Link { rel: "apple-touch-icon", sizes: "180x180", href: "/apple-touch-icon.png?v=2" }
         document::Stylesheet { href: "/style.css" }
         ToastProvider {
             Router::<Route> {}
