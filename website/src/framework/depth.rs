@@ -6,11 +6,11 @@ use crate::site::run_prompt_deep_link;
 
 use super::sections::ArchitectureDiagram;
 
-const DEPTH_LEVELS: &[(&str, &str, &str, &str)] = &[
-    ("l1", "L1", "fw-depth-l1-tab", "fw-depth-l1-audience"),
-    ("l2", "L2", "fw-depth-l2-tab", "fw-depth-l2-audience"),
-    ("l3", "L3", "fw-depth-l3-tab", "fw-depth-l3-audience"),
-    ("l4", "L4", "fw-depth-l4-tab", "fw-depth-l4-audience"),
+const DEPTH_LEVELS: &[(&str, &str, &str)] = &[
+    ("l1", "L1", "fw-depth-l1-tab"),
+    ("l2", "L2", "fw-depth-l2-tab"),
+    ("l3", "L3", "fw-depth-l3-tab"),
+    ("l4", "L4", "fw-depth-l4-tab"),
 ];
 
 const SHIP_STAGES: &[(&str, &str, &str)] = &[
@@ -44,21 +44,13 @@ pub fn ArchitectureDepthSwitcher() -> Element {
 
     rsx! {
         div {
-            class: "mt-6 space-y-4",
+            class: "mt-7",
             "data-arch-depth-switcher": "",
-            div { class: "flex flex-wrap items-center justify-between gap-2",
-                p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint",
-                    "{t(\"fw-depth-label\")}"
-                }
-                p { class: "font-mono text-[11px] text-text-muted",
-                    "{t(DEPTH_LEVELS[current].3)}"
-                }
-            }
             div {
                 role: "tablist",
                 aria_label: "{t(\"fw-depth-label\")}",
-                class: "grid grid-cols-2 gap-1.5 rounded-2xl border border-border bg-surface/60 p-1.5 sm:grid-cols-4",
-                for (idx, (id, badge, tab_key, _)) in DEPTH_LEVELS.iter().enumerate() {
+                class: "flex items-center gap-x-6 overflow-x-auto border-b border-border",
+                for (idx, (id, badge, tab_key)) in DEPTH_LEVELS.iter().enumerate() {
                     button {
                         key: "{id}",
                         id: "arch-depth-tab-{id}",
@@ -69,9 +61,9 @@ pub fn ArchitectureDepthSwitcher() -> Element {
                         tabindex: if idx == current { "0" } else { "-1" },
                         "data-depth-tab": "{id}",
                         class: if idx == current {
-                            "flex cursor-pointer items-baseline gap-2 rounded-xl border border-border-strong bg-bg px-3 py-2 text-left text-xs font-medium text-text transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40"
+                            "-mb-px relative inline-flex shrink-0 cursor-pointer items-baseline gap-2 border-b-2 border-text pb-3 pt-1 text-left text-[13px] font-medium text-text transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40"
                         } else {
-                            "flex cursor-pointer items-baseline gap-2 rounded-xl border border-transparent px-3 py-2 text-left text-xs font-medium text-text-muted transition-colors hover:bg-bg/50 hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40"
+                            "-mb-px relative inline-flex shrink-0 cursor-pointer items-baseline gap-2 border-b-2 border-transparent pb-3 pt-1 text-left text-[13px] font-medium text-text-muted transition-colors hover:border-border-strong hover:text-text focus:outline-none focus-visible:ring-1 focus-visible:ring-text/40"
                         },
                         onclick: move |_| active.set(idx),
                         onkeydown: move |evt| {
@@ -79,8 +71,15 @@ pub fn ArchitectureDepthSwitcher() -> Element {
                                 active.set(next);
                             }
                         },
-                        span { class: "shrink-0 font-mono text-[10px] text-text-faint", "{badge}" }
-                        span { class: "truncate", "{t(tab_key)}" }
+                        span {
+                            class: if idx == current {
+                                "font-mono text-[11px] tabular-nums text-text-muted"
+                            } else {
+                                "font-mono text-[11px] tabular-nums text-text-faint"
+                            },
+                            "{badge}"
+                        }
+                        span { "{t(tab_key)}" }
                     }
                 }
             }
@@ -91,7 +90,7 @@ pub fn ArchitectureDepthSwitcher() -> Element {
                 aria_labelledby: "arch-depth-tab-l1",
                 "data-depth-panel": "l1",
                 class: if current == 0 {
-                    "animate-panel-reveal rounded-2xl border border-border bg-surface/55 p-5 sm:p-6"
+                    "animate-panel-reveal pt-8 pb-2"
                 } else {
                     "hidden"
                 },
@@ -104,7 +103,7 @@ pub fn ArchitectureDepthSwitcher() -> Element {
                 aria_labelledby: "arch-depth-tab-l2",
                 "data-depth-panel": "l2",
                 class: if current == 1 {
-                    "animate-panel-reveal rounded-2xl border border-border bg-surface/55 p-5 sm:p-6"
+                    "animate-panel-reveal pt-8 pb-2"
                 } else {
                     "hidden"
                 },
@@ -117,7 +116,7 @@ pub fn ArchitectureDepthSwitcher() -> Element {
                 aria_labelledby: "arch-depth-tab-l3",
                 "data-depth-panel": "l3",
                 class: if current == 2 {
-                    "animate-panel-reveal rounded-2xl border border-border bg-surface/55 p-5 sm:p-6"
+                    "animate-panel-reveal pt-8 pb-2"
                 } else {
                     "hidden"
                 },
@@ -130,7 +129,7 @@ pub fn ArchitectureDepthSwitcher() -> Element {
                 aria_labelledby: "arch-depth-tab-l4",
                 "data-depth-panel": "l4",
                 class: if current == 3 {
-                    "animate-panel-reveal rounded-2xl border border-border bg-surface/55 p-5 sm:p-6"
+                    "animate-panel-reveal pt-8 pb-2"
                 } else {
                     "hidden"
                 },
@@ -141,7 +140,11 @@ pub fn ArchitectureDepthSwitcher() -> Element {
 }
 
 #[component]
-fn DepthPanelHeader(audience_key: &'static str, title_key: &'static str, lead_key: &'static str) -> Element {
+fn DepthPanelHeader(
+    audience_key: &'static str,
+    title_key: &'static str,
+    lead_key: &'static str,
+) -> Element {
     rsx! {
         p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint",
             "{t(audience_key)}"
@@ -149,7 +152,7 @@ fn DepthPanelHeader(audience_key: &'static str, title_key: &'static str, lead_ke
         h3 { class: "mt-2 text-lg font-semibold tracking-[-0.02em] text-text sm:text-xl",
             InlineText { text: t(title_key).to_string() }
         }
-        p { class: "mt-2 max-w-3xl text-sm leading-relaxed text-text-muted",
+        p { class: "mt-2.5 max-w-3xl text-sm leading-relaxed text-text-muted",
             InlineText { text: t(lead_key).to_string() }
         }
     }
@@ -163,7 +166,7 @@ fn DepthLevelOne() -> Element {
             title_key: "fw-depth-l1-title",
             lead_key: "fw-depth-l1-lead",
         }
-        div { class: "mt-5 grid gap-3 sm:grid-cols-3",
+        div { class: "mt-8 grid gap-x-8 gap-y-6 sm:grid-cols-3",
             for (step, title_key, body_key) in [
                 ("01", "fw-depth-l1-box1-title", "fw-depth-l1-box1-body"),
                 ("02", "fw-depth-l1-box2-title", "fw-depth-l1-box2-body"),
@@ -171,25 +174,26 @@ fn DepthLevelOne() -> Element {
             ] {
                 div {
                     key: "{title_key}",
-                    class: "rounded-xl border border-border bg-bg p-4",
-                    p { class: "font-mono text-[11px] text-text-faint", "{step}" }
-                    p { class: "mt-1.5 text-sm font-semibold text-text",
+                    class: "border-t border-border pt-4",
+                    p { class: "font-mono text-[11px] tabular-nums text-text-faint", "{step}" }
+                    p { class: "mt-2 text-sm font-medium text-text",
                         InlineText { text: t(title_key).to_string() }
                     }
-                    p { class: "mt-1.5 text-xs leading-relaxed text-text-muted",
+                    p { class: "mt-1.5 text-[13px] leading-relaxed text-text-muted",
                         InlineText { text: t(body_key).to_string() }
                     }
                 }
             }
         }
-        div { class: "mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-bg px-4 py-3",
+        div { class: "mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-border pt-5",
             p { class: "text-xs leading-relaxed text-text-muted sm:text-sm",
                 InlineText { text: t("fw-depth-l1-ship-note").to_string() }
             }
             a {
-                class: "action-spring inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border-strong bg-surface px-3.5 py-1.5 text-xs font-medium text-text no-underline hover:border-text-muted",
+                class: "group inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-text no-underline transition-colors hover:text-text-muted sm:text-sm",
                 href: "#ship-workflow",
-                "{t(\"fw-depth-l1-ship-cta\")} →"
+                span { "{t(\"fw-depth-l1-ship-cta\")}" }
+                span { class: "transition-transform duration-150 group-hover:translate-x-0.5", "→" }
             }
         }
     }
@@ -203,33 +207,33 @@ fn DepthLevelTwo() -> Element {
             title_key: "fw-depth-l2-title",
             lead_key: "fw-depth-l2-lead",
         }
-        div { class: "mt-5 grid items-center gap-3 rounded-xl border border-border bg-bg p-4 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]",
-            div { class: "rounded-lg border border-border bg-surface/60 p-3.5",
-                p { class: "text-sm font-semibold text-text",
+        div { class: "mt-8 grid items-center gap-6 border-t border-border pt-6 pb-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]",
+            div {
+                p { class: "text-sm font-medium text-text",
                     "{t(\"fw-depth-l2-flow-host-title\")}"
                 }
-                p { class: "mt-1 text-xs text-text-muted",
+                p { class: "mt-1 text-[13px] leading-relaxed text-text-muted",
                     "{t(\"fw-depth-l2-flow-host-body\")}"
                 }
             }
-            div { class: "flex flex-row justify-center gap-2 sm:flex-col",
-                span { class: "rounded-full border border-border bg-surface px-3 py-1 text-center font-mono text-[11px] font-medium text-text",
+            div { class: "flex flex-row items-center justify-center gap-5 border-y border-border/70 py-2.5 sm:flex-col sm:gap-2 sm:border-x sm:border-y-0 sm:px-6 sm:py-1",
+                span { class: "font-mono text-xs font-medium text-text",
                     "{t(\"fw-depth-l2-flow-down\")}"
                 }
-                span { class: "rounded-full border border-border bg-surface px-3 py-1 text-center font-mono text-[11px] font-medium text-text-muted",
+                span { class: "font-mono text-xs font-medium text-text-muted",
                     "{t(\"fw-depth-l2-flow-up\")}"
                 }
             }
-            div { class: "rounded-lg border border-border bg-surface/60 p-3.5",
-                p { class: "text-sm font-semibold text-text",
+            div {
+                p { class: "text-sm font-medium text-text",
                     "{t(\"fw-depth-l2-flow-ui-title\")}"
                 }
-                p { class: "mt-1 text-xs text-text-muted",
+                p { class: "mt-1 text-[13px] leading-relaxed text-text-muted",
                     "{t(\"fw-depth-l2-flow-ui-body\")}"
                 }
             }
         }
-        div { class: "mt-4 grid gap-3 sm:grid-cols-3",
+        div { class: "mt-6 grid gap-x-8 gap-y-6 sm:grid-cols-3",
             for (title_key, body_key) in [
                 ("fw-depth-l2-p1-title", "fw-depth-l2-p1-body"),
                 ("fw-depth-l2-p2-title", "fw-depth-l2-p2-body"),
@@ -237,11 +241,11 @@ fn DepthLevelTwo() -> Element {
             ] {
                 div {
                     key: "{title_key}",
-                    class: "rounded-xl border border-border bg-bg p-4",
-                    p { class: "text-sm font-semibold text-text",
+                    class: "border-t border-border pt-4",
+                    p { class: "text-sm font-medium text-text",
                         InlineText { text: t(title_key).to_string() }
                     }
-                    p { class: "mt-1.5 text-xs leading-relaxed text-text-muted",
+                    p { class: "mt-1.5 text-[13px] leading-relaxed text-text-muted",
                         InlineText { text: t(body_key).to_string() }
                     }
                 }
@@ -258,14 +262,14 @@ fn DepthLevelThree() -> Element {
             title_key: "fw-depth-l3-title",
             lead_key: "fw-depth-l3-lead",
         }
-        div { class: "mt-5 overflow-x-auto rounded-xl border border-border bg-bg p-4",
+        div { class: "mt-8 overflow-x-auto border-t border-border pt-6",
             ArchitectureDiagram {}
         }
-        div { class: "mt-4 rounded-xl border border-border bg-bg p-4",
+        div { class: "mt-8 border-t border-border pt-6",
             p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint",
                 "{t(\"fw-depth-l3-dag-title\")}"
             }
-            div { class: "mt-3 grid gap-2.5 sm:grid-cols-3",
+            div { class: "mt-4 grid gap-x-8 gap-y-5 sm:grid-cols-3",
                 for (layer, desc_key) in [
                     ("crates/sdk/*", "fw-depth-l3-dag-sdk"),
                     ("crates/product/*", "fw-depth-l3-dag-product"),
@@ -273,27 +277,26 @@ fn DepthLevelThree() -> Element {
                 ] {
                     div {
                         key: "{layer}",
-                        class: "rounded-lg border border-border bg-surface/60 p-3",
                         code { class: "font-mono text-xs font-semibold text-text", "{layer}" }
-                        p { class: "mt-1 text-xs leading-relaxed text-text-muted",
+                        p { class: "mt-1.5 text-[13px] leading-relaxed text-text-muted",
                             InlineText { text: t(desc_key).to_string() }
                         }
                     }
                 }
             }
         }
-        div { class: "mt-4 grid gap-3 sm:grid-cols-2",
+        div { class: "mt-8 grid gap-x-8 gap-y-6 sm:grid-cols-2",
             for (title_key, body_key) in [
                 ("fw-depth-l3-p1-title", "fw-depth-l3-p1-body"),
                 ("fw-depth-l3-p2-title", "fw-depth-l3-p2-body"),
             ] {
                 div {
                     key: "{title_key}",
-                    class: "rounded-xl border border-border bg-bg p-4",
-                    p { class: "text-sm font-semibold text-text",
+                    class: "border-t border-border pt-4",
+                    p { class: "text-sm font-medium text-text",
                         InlineText { text: t(title_key).to_string() }
                     }
-                    p { class: "mt-1.5 text-xs leading-relaxed text-text-muted",
+                    p { class: "mt-1.5 text-[13px] leading-relaxed text-text-muted",
                         InlineText { text: t(body_key).to_string() }
                     }
                 }
@@ -310,7 +313,7 @@ fn DepthLevelFour() -> Element {
             title_key: "fw-depth-l4-title",
             lead_key: "fw-depth-l4-lead",
         }
-        div { class: "mt-5 grid gap-3 sm:grid-cols-2",
+        div { class: "mt-8 grid gap-x-8 gap-y-6 sm:grid-cols-2",
             for (title_key, body_key) in [
                 ("fw-depth-l4-g1-title", "fw-depth-l4-g1-body"),
                 ("fw-depth-l4-g2-title", "fw-depth-l4-g2-body"),
@@ -319,21 +322,22 @@ fn DepthLevelFour() -> Element {
             ] {
                 div {
                     key: "{title_key}",
-                    class: "rounded-xl border border-border bg-bg p-4",
+                    class: "border-t border-border pt-4",
                     p { class: "font-mono text-xs font-semibold text-text",
                         "{t(title_key)}"
                     }
-                    p { class: "mt-1.5 text-xs leading-relaxed text-text-muted",
+                    p { class: "mt-1.5 text-[13px] leading-relaxed text-text-muted",
                         InlineText { text: t(body_key).to_string() }
                     }
                 }
             }
         }
-        div { class: "mt-4 flex justify-end",
+        div { class: "mt-8 flex justify-end border-t border-border pt-5",
             a {
-                class: "action-spring inline-flex items-center gap-1.5 rounded-full border border-border-strong bg-bg px-3.5 py-1.5 text-xs font-medium text-text no-underline hover:border-text-muted",
+                class: "group inline-flex items-center gap-1.5 text-xs font-medium text-text no-underline transition-colors hover:text-text-muted sm:text-sm",
                 href: "#ship-workflow",
-                "{t(\"fw-depth-l4-ship-cta\")} →"
+                span { "{t(\"fw-depth-l4-ship-cta\")}" }
+                span { class: "transition-transform duration-150 group-hover:translate-x-0.5", "→" }
             }
         }
     }
@@ -345,27 +349,27 @@ pub fn ShipWorkflowDiagram() -> Element {
 
     rsx! {
         div {
-            class: "mt-6 space-y-5",
+            class: "mt-7",
             "data-ship-workflow-diagram": "",
-            div { class: "rounded-2xl border border-border bg-surface/55 p-5 sm:p-6",
+            div {
                 p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint",
                     "{t(\"fw-ship-stages-label\")}"
                 }
-                ol { class: "mt-4 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3",
+                ol { class: "mt-4 grid list-none gap-x-8 gap-y-6 p-0 sm:grid-cols-2 lg:grid-cols-3",
                     for (num, title_key, body_key) in SHIP_STAGES.iter() {
                         li {
                             key: "{title_key}",
                             "data-ship-stage": "{num}",
-                            class: "rounded-xl border border-border bg-bg p-4",
+                            class: "border-t border-border pt-4",
                             div { class: "flex items-baseline gap-2",
-                                span { class: "font-mono text-[11px] font-semibold text-text-faint",
+                                span { class: "font-mono text-[11px] tabular-nums text-text-faint",
                                     "{num}"
                                 }
-                                p { class: "text-sm font-semibold text-text",
+                                p { class: "text-sm font-medium text-text",
                                     InlineText { text: t(title_key).to_string() }
                                 }
                             }
-                            p { class: "mt-2 text-xs leading-relaxed text-text-muted",
+                            p { class: "mt-1.5 text-[13px] leading-relaxed text-text-muted",
                                 InlineText { text: t(body_key).to_string() }
                             }
                         }
@@ -373,11 +377,11 @@ pub fn ShipWorkflowDiagram() -> Element {
                 }
             }
 
-            div { class: "rounded-2xl border border-border bg-surface/55 p-5 sm:p-6",
+            div { class: "mt-10",
                 p { class: "font-mono text-[11px] uppercase tracking-[0.12em] text-text-faint",
                     "{t(\"fw-ship-ex-kicker\")}"
                 }
-                div { class: "mt-4 grid gap-3 sm:grid-cols-3",
+                div { class: "mt-4 grid gap-x-8 gap-y-6 sm:grid-cols-3",
                     for (label_key, body_key) in [
                         ("fw-ship-ex-step1-label", "fw-ship-ex-step1-body"),
                         ("fw-ship-ex-step2-label", "fw-ship-ex-step2-body"),
@@ -385,25 +389,27 @@ pub fn ShipWorkflowDiagram() -> Element {
                     ] {
                         div {
                             key: "{label_key}",
-                            class: "rounded-xl border border-border bg-bg p-4",
-                            p { class: "font-mono text-[11px] font-medium text-text",
+                            class: "border-t border-border pt-4",
+                            p { class: "font-mono text-xs font-medium text-text",
                                 "{t(label_key)}"
                             }
-                            p { class: "mt-2 text-xs leading-relaxed text-text-muted",
+                            p { class: "mt-1.5 text-[13px] leading-relaxed text-text-muted",
                                 InlineText { text: t(body_key).to_string() }
                             }
                         }
                     }
                 }
-                div { class: "mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-bg px-4 py-3",
-                    p { class: "text-xs leading-relaxed text-text-muted sm:text-sm",
-                        InlineText { text: t("fw-ship-try-label").to_string() }
-                    }
-                    a {
-                        class: "vmux-primary-action action-spring inline-flex shrink-0 items-center gap-1.5 rounded-full px-4 py-2 text-xs font-medium no-underline hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.97]",
-                        href: "{deep_link}",
-                        "{t(\"uc-try-in-vmux\")} →"
-                    }
+            }
+
+            div { class: "mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-border pt-5",
+                p { class: "text-xs leading-relaxed text-text-muted sm:text-sm",
+                    InlineText { text: t("fw-ship-try-label").to_string() }
+                }
+                a {
+                    class: "group inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-text no-underline transition-colors hover:text-text-muted sm:text-sm",
+                    href: "{deep_link}",
+                    span { "{t(\"uc-try-in-vmux\")}" }
+                    span { class: "transition-transform duration-150 group-hover:translate-x-0.5", "→" }
                 }
             }
         }
