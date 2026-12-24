@@ -320,8 +320,12 @@ impl From<(&CliInvocation, bool)> for HudCommandMeta {
                     | "dx.update"
                     | "dx.tui"
                     | "dx.workflow.list"
+                    | "dx.check"
             )
-            || invocation.command.starts_with("dx.ci.");
+            || invocation.command.starts_with("dx.ci.")
+            || invocation.command.starts_with("dx.check.")
+            || invocation.command.starts_with("dx.wt.")
+            || invocation.command.starts_with("dx.worktree.");
         let display = match invocation.command.as_str() {
             "dx.desktop" => "desktop".into(),
             "dx.run" => "run".into(),
