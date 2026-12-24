@@ -94,13 +94,18 @@ pub struct LinuxKeyringEnvironment {
 
 impl LinuxKeyringEnvironment {
     pub fn from_env() -> Self {
-        Self {
-            dbus_session_bus_address: std::env::var("DBUS_SESSION_BUS_ADDRESS").ok(),
-            display: std::env::var("DISPLAY").ok(),
-            wayland_display: std::env::var("WAYLAND_DISPLAY").ok(),
-            xdg_current_desktop: std::env::var("XDG_CURRENT_DESKTOP").ok(),
-            kde_full_session: std::env::var("KDE_FULL_SESSION").ok(),
+        let mut env = Self::default();
+        for (key, value) in std::env::vars() {
+            match key.as_str() {
+                "DBUS_SESSION_BUS_ADDRESS" => env.dbus_session_bus_address = Some(value),
+                "DISPLAY" => env.display = Some(value),
+                "WAYLAND_DISPLAY" => env.wayland_display = Some(value),
+                "XDG_CURRENT_DESKTOP" => env.xdg_current_desktop = Some(value),
+                "KDE_FULL_SESSION" => env.kde_full_session = Some(value),
+                _ => {}
+            }
         }
+        env
     }
 
     pub fn has_desktop_session(&self) -> bool {

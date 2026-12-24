@@ -5,10 +5,9 @@ use std::path::{Path, PathBuf};
 use std::ptr;
 
 use ring::rand::{SecureRandom, SystemRandom};
-use vmux_path::WindowsHomeEnv;
 use zeroize::Zeroizing;
 
-use super::{VaultKeyPlatform, VaultPlatform, WindowsCloudRoots};
+use super::{VaultEnvConfig, VaultKeyPlatform, VaultPlatform, WindowsCloudRoots};
 use crate::storage::keys::{KeyWriteReceipt, LOCKED, VaultCredentialTarget, VaultKeyBlob};
 
 const CRED_TYPE_GENERIC: u32 = 1;
@@ -162,6 +161,18 @@ impl WindowsCredentialStore {
     }
 }
 
+struct WindowsEnvVar(&'static str);
+
+impl WindowsEnvVar {
+    fn read_os(self) -> Option<std::ffi::OsString> {
+        std::env::var_os(self.0)
+    }
+
+    fn read_string(self) -> Option<String> {
+        self.read_os().and_then(|value| value.into_string().ok())
+    }
+}
+
 pub(crate) struct Platform;
 
 impl VaultPlatform for Platform {
@@ -199,30 +210,32 @@ impl VaultPlatform for Platform {
     }
 
     fn hostname() -> Option<String> {
-        std::env::var("COMPUTERNAME")
-            .or_else(|_| std::env::var("HOSTNAME"))
-            .ok()
+        WindowsEnvVar("COMPUTERNAME")
+            .read_string()
+            .or_else(|| WindowsEnvVar("HOSTNAME").read_string())
             .map(|device| device.trim().to_string())
             .filter(|device| !device.is_empty())
     }
 
-    fn cloud_storage_roots(provider: &str) -> Vec<PathBuf> {
-        let userprofile = std::env::var("USERPROFILE").ok();
-        let homedrive = std::env::var("HOMEDRIVE").ok();
-        let homepath = std::env::var("HOMEPATH").ok();
-        let home = std::env::var("HOME").ok();
-        let resolved_home = WindowsHomeEnv {
-            userprofile: userprofile.as_deref(),
-            homedrive: homedrive.as_deref(),
-            homepath: homepath.as_deref(),
-            home: home.as_deref(),
+    fn read_env_config() -> VaultEnvConfig {
+        VaultEnvConfig {
+            home_dir: vmux_path::UserHome::current().map(PathBuf::from),
+            onedrive: WindowsEnvVar("OneDrive").read_os().map(PathBuf::from),
+            onedrive_commercial: WindowsEnvVar("OneDriveCommercial")
+                .read_os()
+                .map(PathBuf::from),
+            onedrive_consumer: WindowsEnvVar("OneDriveConsumer")
+                .read_os()
+                .map(PathBuf::from),
         }
-        .resolve();
+    }
+
+    fn cloud_storage_roots(provider: &str, env: &VaultEnvConfig) -> Vec<PathBuf> {
         let roots = WindowsCloudRoots {
-            home: resolved_home,
-            onedrive: std::env::var_os("OneDrive").map(PathBuf::from),
-            onedrive_commercial: std::env::var_os("OneDriveCommercial").map(PathBuf::from),
-            onedrive_consumer: std::env::var_os("OneDriveConsumer").map(PathBuf::from),
+            home: env.home_dir.clone(),
+            onedrive: env.onedrive.clone(),
+            onedrive_commercial: env.onedrive_commercial.clone(),
+            onedrive_consumer: env.onedrive_consumer.clone(),
         };
         roots
             .candidates(provider)

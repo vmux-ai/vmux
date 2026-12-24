@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use super::media::{EncodeJob, MediaStore};
 use super::process::{IsolatedVmBoot, ProcessControl};
-use super::publish::{PublishStore, R2EnvDefaults};
+use super::publish::{DemoEnvConfig, PublishStore, R2EnvDefaults};
 use super::seed::{AgentHomeSeeder, WorkspaceSeeder};
 use crate::Result;
 use crate::demo::DemoOptions;
@@ -24,7 +24,11 @@ use crate::demo::telemetry::{ProcessSample, ResourceBudget, StepLatency};
 pub(crate) struct DemoRunner(pub(crate) PathBuf);
 
 impl DemoRunner {
-    pub(crate) fn execute_utility(&self, options: &DemoOptions) -> Result<()> {
+    pub(crate) fn execute_utility(
+        &self,
+        options: &DemoOptions,
+        env_config: &DemoEnvConfig,
+    ) -> Result<()> {
         let paths = DemoPaths(&self.0);
         let spec_path = paths.resolve(&options.spec);
         let demos_ron_path = paths.resolve(&options.demos_ron);
@@ -37,7 +41,12 @@ impl DemoRunner {
         );
         let hasher = WatchHasher(self.0.clone());
         if options.check_stale {
-            return hasher.run_stale_check(&catalog, &demos_ron_path, options.warn_only);
+            return hasher.run_stale_check(
+                &catalog,
+                &demos_ron_path,
+                options.warn_only,
+                env_config,
+            );
         }
         if let Some(manifest_path) = options.publish_manifest.as_deref() {
             let resolved = paths.resolve(manifest_path);
@@ -45,7 +54,7 @@ impl DemoRunner {
                 bucket: &catalog.defaults.r2_bucket,
                 media_base_url: &catalog.defaults.media_base_url,
             }
-            .load_credentials()?;
+            .load_credentials(env_config)?;
             let groups = Self::watch_groups(&catalog);
             let mut hashes = hasher.hash_watch_groups(&groups)?;
             let ui_hash = hashes.remove("").unwrap_or_default();
@@ -116,6 +125,7 @@ impl WatchHasher {
         catalog: &ScenarioCatalog,
         demos_ron_path: &Path,
         warn_only: bool,
+        env_config: &DemoEnvConfig,
     ) -> Result<()> {
         let manifest = if demos_ron_path.is_file() {
             ManifestSummary::parse_ron(&vmux_path::BoundedFile::read_regular_to_string(
@@ -143,12 +153,11 @@ impl WatchHasher {
                 item.current_fingerprint
             );
         }
-        if let Ok(summary_path) = std::env::var("GITHUB_STEP_SUMMARY")
-            && !summary_path.trim().is_empty()
+        if let Some(summary_path) = env_config.github_step_summary.as_deref()
             && let Ok(mut f) = fs::OpenOptions::new()
                 .create(true)
                 .append(true)
-                .open(&summary_path)
+                .open(summary_path)
         {
             let _ = f.write_all(report.format_markdown().as_bytes());
         }
@@ -263,7 +272,12 @@ impl BundleStager {
 pub(super) struct ConfigSeeder(pub(super) PathBuf);
 
 impl ConfigSeeder {
-    pub(super) fn seed(&self, catalog: &ScenarioCatalog, demo: Option<&DemoSpec>) -> Result<()> {
+    pub(super) fn seed(
+        &self,
+        catalog: &ScenarioCatalog,
+        demo: Option<&DemoSpec>,
+        env_config: &DemoEnvConfig,
+    ) -> Result<()> {
         let cfg_dir = self.0.join("test/config");
         fs::create_dir_all(&cfg_dir)?;
         let engine = demo.and_then(|item| item.search_engine.as_deref());
@@ -288,8 +302,7 @@ impl ConfigSeeder {
             b"$env.PROMPT_COMMAND = {|| \"$ \" }\n$env.PROMPT_COMMAND_RIGHT = {|| \"\" }\n",
             0o644,
         )?;
-        if let Some(home) = std::env::var_os("HOME") {
-            let home_dir = PathBuf::from(home);
+        if let Some(home_dir) = env_config.home_dir.clone() {
             let src_agents = home_dir.join("Library/Application Support/Vmux/agents");
             let dst_agents = self.0.join("test/agents");
             if src_agents.is_dir() && !dst_agents.exists() {
@@ -333,14 +346,19 @@ pub(super) struct RawDemoCapture {
 }
 
 impl RawDemoCapture {
-    pub(super) fn capture(&self, demo: &DemoSpec, catalog: &ScenarioCatalog) -> Result<EncodeJob> {
+    pub(super) fn capture(
+        &self,
+        demo: &DemoSpec,
+        catalog: &ScenarioCatalog,
+        env_config: &DemoEnvConfig,
+    ) -> Result<EncodeJob> {
         ProcessControl::ensure_display_unlocked()?;
         let data_dir = PathBuf::from(format!("/tmp/vmux-demo-run-{}", demo.slug));
         let _ = fs::remove_dir_all(&data_dir);
         fs::create_dir_all(&data_dir)?;
-        ConfigSeeder(data_dir.clone()).seed(catalog, Some(demo))?;
+        ConfigSeeder(data_dir.clone()).seed(catalog, Some(demo), env_config)?;
         let mut env_map =
-            DemoPaths(&data_dir).build_env(&catalog.defaults.profile, &self.wallpaper);
+            DemoPaths(&data_dir).build_env(&catalog.defaults.profile, &self.wallpaper, env_config);
         let macos_dir = self.demo_app.join("Contents/MacOS");
         let (cli_bin, app_bin) = (
             macos_dir.join(&catalog.defaults.cli_binary),
@@ -355,7 +373,7 @@ impl RawDemoCapture {
                     data_dir: data_dir.clone(),
                     repo_root: self.root.clone(),
                 }
-                .boot(&env_map)?
+                .boot(&env_map, env_config.home_dir.as_deref())?
                 .display()
                 .to_string();
                 env_map.insert("DOCKER_HOST".into(), format!("unix://{sock}"));

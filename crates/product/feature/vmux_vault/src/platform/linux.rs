@@ -11,7 +11,7 @@ use vmux_profile::linux_secrets::{
 use zeroize::Zeroizing;
 
 use super::unix::UnixPlatform;
-use super::{LinuxCloudRoots, VaultKeyPlatform, VaultPlatform};
+use super::{LinuxCloudRoots, VaultEnvConfig, VaultKeyPlatform, VaultPlatform};
 use crate::storage::keys::{KeyWriteReceipt, LOCKED, VaultCredentialTarget, VaultKeyBlob};
 
 #[derive(Clone)]
@@ -161,9 +161,9 @@ impl VaultPlatform for Platform {
         UnixPlatform::hostname()
     }
 
-    fn cloud_storage_roots(provider: &str) -> Vec<PathBuf> {
+    fn cloud_storage_roots(provider: &str, env: &VaultEnvConfig) -> Vec<PathBuf> {
         let roots = LinuxCloudRoots {
-            home: std::env::var_os("HOME").map(PathBuf::from),
+            home: env.home_dir.clone(),
         };
         roots
             .candidates(provider)

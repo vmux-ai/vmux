@@ -96,14 +96,10 @@ pub struct Authorization {
 }
 
 impl Authorization {
-    pub fn from_environment(
-        variable: &str,
+    pub fn from_token(
+        token: Zeroizing<String>,
         origin: &str,
     ) -> Result<Option<Self>, ArtifactHttpError> {
-        let token = match std::env::var(variable) {
-            Ok(token) => Zeroizing::new(token),
-            _ => return Ok(None),
-        };
         if token.trim().is_empty() {
             return Ok(None);
         }
@@ -113,6 +109,16 @@ impl Authorization {
                 .map_err(|error| ArtifactHttpError::InvalidUrl(error.to_string()))?,
         )
         .map(Some)
+    }
+
+    pub fn from_environment(
+        variable: &str,
+        origin: &str,
+    ) -> Result<Option<Self>, ArtifactHttpError> {
+        let Ok(token) = std::env::var(variable) else {
+            return Ok(None);
+        };
+        Self::from_token(Zeroizing::new(token), origin)
     }
 
     fn new(token: Zeroizing<String>, origin: url::Url) -> Result<Self, ArtifactHttpError> {

@@ -16,16 +16,16 @@ pub(super) struct UnixRelaunch<'a> {
     pub(super) exe: &'a Path,
     pub(super) profile: &'a str,
     pub(super) data_dir: Option<&'a str>,
+    pub(super) dyld_library_path: Option<&'a str>,
 }
 
 #[cfg(feature = "relaunch")]
 impl UnixRelaunch<'_> {
     pub(super) fn spawn(self) -> Result<(), String> {
-        let dyld = std::env::var("DYLD_LIBRARY_PATH").ok();
         let args = Vec::<OsString>::from(UnixRelaunchSpec {
             exe: self.exe,
             pid: std::process::id(),
-            dyld_library_path: dyld.as_deref(),
+            dyld_library_path: self.dyld_library_path,
             profile: Some(self.profile),
             data_dir: self.data_dir,
         });

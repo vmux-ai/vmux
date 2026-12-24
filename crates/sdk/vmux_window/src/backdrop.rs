@@ -1,7 +1,7 @@
 #[cfg(feature = "native")]
 use bevy_app::{App, Plugin, Startup, Update};
 #[cfg(feature = "native")]
-use bevy_ecs::prelude::{Changed, Commands, Entity, Query};
+use bevy_ecs::prelude::{Changed, Commands, Entity, Query, Res};
 use bevy_ecs::prelude::{Component, Resource};
 #[cfg(feature = "native")]
 use bevy_ecs::system::NonSendMarker;
@@ -81,6 +81,22 @@ pub struct WindowBackdropConfig {
     pub fallback_background: SurfaceRgb,
 }
 
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct BackdropEnvConfig {
+    pub wayland_display: Option<String>,
+    pub display: Option<String>,
+    pub xdg_session_type: Option<String>,
+    pub xdg_current_desktop: Option<String>,
+    pub desktop_session: Option<String>,
+    pub hyprland_instance_signature: Option<String>,
+    pub swaysock: Option<String>,
+    pub kde_full_session: Option<String>,
+    pub gtk_theme: Option<String>,
+    pub qt_style_override: Option<String>,
+    pub colorfgbg: Option<String>,
+    pub config_appearance: SystemAppearance,
+}
+
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DetectedSystemAppearance(pub SystemAppearance);
 
@@ -94,24 +110,30 @@ pub struct WindowBackdropPlugin;
 #[cfg(feature = "native")]
 impl Plugin for WindowBackdropPlugin {
     fn build(&self, app: &mut App) {
+        if !app.world().contains_resource::<BackdropEnvConfig>() {
+            app.insert_resource(Host::read_backdrop_env());
+        }
         app.add_systems(Startup, detect_appearance)
-            .add_systems(Update, apply_backdrop);
+            .add_systems(Update, apply);
     }
 }
 
 #[cfg(feature = "native")]
-fn detect_appearance(mut commands: Commands) {
-    commands.insert_resource(DetectedSystemAppearance(Host::detect_system_appearance()));
+fn detect_appearance(env: Res<BackdropEnvConfig>, mut commands: Commands) {
+    commands.insert_resource(DetectedSystemAppearance(Host::detect_system_appearance(
+        &env,
+    )));
 }
 
 #[cfg(feature = "native")]
-fn apply_backdrop(
+fn apply(
     _main_thread: NonSendMarker,
+    env: Res<BackdropEnvConfig>,
     windows: Query<(Entity, &WindowBackdropConfig), Changed<WindowBackdropConfig>>,
     mut commands: Commands,
 ) {
     for (entity, config) in &windows {
-        let outcome = Host::apply_window_backdrop(entity, *config);
+        let outcome = Host::apply_window_backdrop(entity, *config, &env);
         commands.entity(entity).insert(WindowBackdropState(outcome));
     }
 }

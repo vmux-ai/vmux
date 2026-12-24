@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::{AutostartConfig, AutostartError, AutostartState};
 
@@ -21,6 +21,8 @@ pub(crate) type Host = other::Platform;
 pub(crate) type Host = windows::Platform;
 
 pub(crate) trait AutostartPlatform {
+    fn default_root() -> Option<PathBuf>;
+
     fn enable(
         config: &AutostartConfig,
         root_override: Option<&Path>,

@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use std::ptr;
 use std::time::{Duration, Instant};
 
-use vmux_path::WindowsHomeEnv;
 use zeroize::{Zeroize, Zeroizing};
 
 use super::{McpCredentialPlatform, ProfilePlatform};
@@ -219,18 +218,7 @@ pub(crate) struct Platform;
 
 impl ProfilePlatform for Platform {
     fn native_home() -> PathBuf {
-        let userprofile = std::env::var("USERPROFILE").ok();
-        let homedrive = std::env::var("HOMEDRIVE").ok();
-        let homepath = std::env::var("HOMEPATH").ok();
-        let home = std::env::var("HOME").ok();
-        WindowsHomeEnv {
-            userprofile: userprofile.as_deref(),
-            homedrive: homedrive.as_deref(),
-            homepath: homepath.as_deref(),
-            home: home.as_deref(),
-        }
-        .resolve()
-        .unwrap_or_else(|| PathBuf::from(r"C:\"))
+        vmux_path::UserHome::current().map_or_else(|| PathBuf::from(r"C:\"), PathBuf::from)
     }
 
     fn data_base(home: PathBuf) -> PathBuf {
@@ -239,9 +227,7 @@ impl ProfilePlatform for Platform {
     }
 
     fn remote_app_data_base() -> Option<PathBuf> {
-        let home = Self::native_home();
-        let local = std::env::var("LOCALAPPDATA").ok();
-        Some(WindowsProfileLayout::data_base_for(local.as_deref(), &home))
+        Some(Self::data_base(Self::native_home()))
     }
 
     #[cfg(feature = "logging")]

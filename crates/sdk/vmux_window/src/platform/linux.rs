@@ -40,7 +40,7 @@ use super::unix::UnixRelaunch;
 #[cfg(all(target_os = "linux", feature = "shutdown-signal"))]
 use super::unix::UnixShutdownSignal;
 #[cfg(all(target_os = "linux", feature = "native"))]
-use crate::backdrop::{BackdropOutcome, SystemAppearance, WindowBackdropConfig};
+use crate::backdrop::{BackdropEnvConfig, BackdropOutcome, SystemAppearance, WindowBackdropConfig};
 #[cfg(all(target_os = "linux", feature = "shutdown-signal"))]
 use crate::shutdown_signal::ShutdownRequested;
 #[cfg(all(target_os = "linux", feature = "native"))]
@@ -71,28 +71,15 @@ const LINUX_O_NOFOLLOW: i32 = 0o010_0000;
 const LINUX_O_NOFOLLOW: i32 = 0o040_0000;
 
 #[cfg(all(target_os = "linux", feature = "native"))]
-struct LinuxProcessEnv {
-    wayland_display: Option<String>,
-    display: Option<String>,
-    xdg_session_type: Option<String>,
-    xdg_current_desktop: Option<String>,
-    desktop_session: Option<String>,
-    hyprland_instance_signature: Option<String>,
-    swaysock: Option<String>,
-    kde_full_session: Option<String>,
-    gtk_theme: Option<String>,
-    qt_style_override: Option<String>,
-    colorfgbg: Option<String>,
-    config_appearance: SystemAppearance,
-}
+struct LinuxConfigFile<'a>(&'a Path);
 
 #[cfg(all(target_os = "linux", feature = "native"))]
-impl LinuxProcessEnv {
-    fn read_bounded_config(path: &Path) -> Option<String> {
+impl LinuxConfigFile<'_> {
+    fn read_bounded(self) -> Option<String> {
         let file = OpenOptions::new()
             .read(true)
             .custom_flags(LINUX_O_NOFOLLOW | LINUX_O_NONBLOCK)
-            .open(path)
+            .open(self.0)
             .ok()?;
         let metadata = file.metadata().ok()?;
         if !metadata.is_file() {
@@ -104,61 +91,23 @@ impl LinuxProcessEnv {
             .ok()?;
         Some(contents)
     }
+}
 
-    fn read() -> Self {
-        let config_dir = env::var("XDG_CONFIG_HOME")
-            .ok()
-            .filter(|value| !value.trim().is_empty())
-            .map(PathBuf::from)
-            .or_else(|| {
-                env::var("HOME")
-                    .ok()
-                    .filter(|value| !value.trim().is_empty())
-                    .map(|home| PathBuf::from(home).join(".config"))
-            });
-        let config_appearance = config_dir.map_or(SystemAppearance::Unknown, |dir| {
-            let gtk_path = dir.join("gtk-3.0").join("settings.ini");
-            let gtk_appearance = Self::read_bounded_config(&gtk_path)
-                .map_or(SystemAppearance::Unknown, |contents| {
-                    SystemAppearance::from(GtkSettingsIni(&contents))
-                });
-            if gtk_appearance != SystemAppearance::Unknown {
-                return gtk_appearance;
-            }
-            let kde_path = dir.join("kdeglobals");
-            Self::read_bounded_config(&kde_path).map_or(SystemAppearance::Unknown, |contents| {
-                SystemAppearance::from(KdeGlobalsIni(&contents))
-            })
-        });
+#[cfg(all(target_os = "linux", feature = "native"))]
+impl<'a> From<&'a BackdropEnvConfig> for LinuxEnvSnapshot<'a> {
+    fn from(env: &'a BackdropEnvConfig) -> Self {
         Self {
-            wayland_display: env::var("WAYLAND_DISPLAY").ok(),
-            display: env::var("DISPLAY").ok(),
-            xdg_session_type: env::var("XDG_SESSION_TYPE").ok(),
-            xdg_current_desktop: env::var("XDG_CURRENT_DESKTOP").ok(),
-            desktop_session: env::var("DESKTOP_SESSION").ok(),
-            hyprland_instance_signature: env::var("HYPRLAND_INSTANCE_SIGNATURE").ok(),
-            swaysock: env::var("SWAYSOCK").ok(),
-            kde_full_session: env::var("KDE_FULL_SESSION").ok(),
-            gtk_theme: env::var("GTK_THEME").ok(),
-            qt_style_override: env::var("QT_STYLE_OVERRIDE").ok(),
-            colorfgbg: env::var("COLORFGBG").ok(),
-            config_appearance,
-        }
-    }
-
-    fn snapshot(&self) -> LinuxEnvSnapshot<'_> {
-        LinuxEnvSnapshot {
-            wayland_display: self.wayland_display.as_deref(),
-            display: self.display.as_deref(),
-            xdg_session_type: self.xdg_session_type.as_deref(),
-            xdg_current_desktop: self.xdg_current_desktop.as_deref(),
-            desktop_session: self.desktop_session.as_deref(),
-            hyprland_instance_signature: self.hyprland_instance_signature.as_deref(),
-            swaysock: self.swaysock.as_deref(),
-            kde_full_session: self.kde_full_session.as_deref(),
-            gtk_theme: self.gtk_theme.as_deref(),
-            qt_style_override: self.qt_style_override.as_deref(),
-            colorfgbg: self.colorfgbg.as_deref(),
+            wayland_display: env.wayland_display.as_deref(),
+            display: env.display.as_deref(),
+            xdg_session_type: env.xdg_session_type.as_deref(),
+            xdg_current_desktop: env.xdg_current_desktop.as_deref(),
+            desktop_session: env.desktop_session.as_deref(),
+            hyprland_instance_signature: env.hyprland_instance_signature.as_deref(),
+            swaysock: env.swaysock.as_deref(),
+            kde_full_session: env.kde_full_session.as_deref(),
+            gtk_theme: env.gtk_theme.as_deref(),
+            qt_style_override: env.qt_style_override.as_deref(),
+            colorfgbg: env.colorfgbg.as_deref(),
             advertised_ext_background_effect: false,
             advertised_kde_blur: false,
         }
@@ -222,11 +171,17 @@ impl WindowPlatform for Platform {
     }
 
     #[cfg(feature = "relaunch")]
-    fn spawn_relaunch(exe: &Path, profile: &str, data_dir: Option<&str>) -> Result<(), String> {
+    fn spawn_relaunch(
+        exe: &Path,
+        profile: &str,
+        data_dir: Option<&str>,
+        dyld_library_path: Option<&str>,
+    ) -> Result<(), String> {
         UnixRelaunch {
             exe,
             profile,
             data_dir,
+            dyld_library_path,
         }
         .spawn()
     }
@@ -250,14 +205,61 @@ impl WindowPlatform for Platform {
     }
 
     #[cfg(feature = "native")]
-    fn detect_system_appearance() -> SystemAppearance {
-        let process_env = LinuxProcessEnv::read();
-        let snapshot = process_env.snapshot();
+    fn read_backdrop_env() -> BackdropEnvConfig {
+        let mut config = BackdropEnvConfig::default();
+        let mut xdg_config_home = None;
+        for (key, value) in env::vars() {
+            match key.as_str() {
+                "XDG_CONFIG_HOME" if !value.trim().is_empty() => {
+                    xdg_config_home = Some(PathBuf::from(value));
+                }
+                "WAYLAND_DISPLAY" => config.wayland_display = Some(value),
+                "DISPLAY" => config.display = Some(value),
+                "XDG_SESSION_TYPE" => config.xdg_session_type = Some(value),
+                "XDG_CURRENT_DESKTOP" => config.xdg_current_desktop = Some(value),
+                "DESKTOP_SESSION" => config.desktop_session = Some(value),
+                "HYPRLAND_INSTANCE_SIGNATURE" => {
+                    config.hyprland_instance_signature = Some(value);
+                }
+                "SWAYSOCK" => config.swaysock = Some(value),
+                "KDE_FULL_SESSION" => config.kde_full_session = Some(value),
+                "GTK_THEME" => config.gtk_theme = Some(value),
+                "QT_STYLE_OVERRIDE" => config.qt_style_override = Some(value),
+                "COLORFGBG" => config.colorfgbg = Some(value),
+                _ => {}
+            }
+        }
+        let config_dir = xdg_config_home.or_else(|| {
+            vmux_path::UserHome::current().map(|home| PathBuf::from(home).join(".config"))
+        });
+        config.config_appearance = config_dir.map_or(SystemAppearance::Unknown, |dir| {
+            let gtk_path = dir.join("gtk-3.0").join("settings.ini");
+            let gtk_appearance = LinuxConfigFile(&gtk_path)
+                .read_bounded()
+                .map_or(SystemAppearance::Unknown, |contents| {
+                    SystemAppearance::from(GtkSettingsIni(&contents))
+                });
+            if gtk_appearance != SystemAppearance::Unknown {
+                return gtk_appearance;
+            }
+            let kde_path = dir.join("kdeglobals");
+            LinuxConfigFile(&kde_path)
+                .read_bounded()
+                .map_or(SystemAppearance::Unknown, |contents| {
+                    SystemAppearance::from(KdeGlobalsIni(&contents))
+                })
+        });
+        config
+    }
+
+    #[cfg(feature = "native")]
+    fn detect_system_appearance(env: &BackdropEnvConfig) -> SystemAppearance {
+        let snapshot = LinuxEnvSnapshot::from(env);
         let env_appearance = SystemAppearance::from(&snapshot);
         if env_appearance != SystemAppearance::Unknown {
             env_appearance
         } else {
-            process_env.config_appearance
+            env.config_appearance
         }
     }
 
@@ -265,12 +267,12 @@ impl WindowPlatform for Platform {
     fn apply_window_backdrop(
         window_entity: Entity,
         config: WindowBackdropConfig,
+        env: &BackdropEnvConfig,
     ) -> BackdropOutcome {
-        let process_env = LinuxProcessEnv::read();
         let plan = LinuxBackdropPlan::from(LinuxBackdropInput {
             config,
-            env: process_env.snapshot(),
-            config_appearance: process_env.config_appearance,
+            env: LinuxEnvSnapshot::from(env),
+            config_appearance: env.config_appearance,
         });
         WINIT_WINDOWS.with_borrow(|windows| {
             let Some(window) = windows.get_window(window_entity) else {

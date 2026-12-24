@@ -1,9 +1,8 @@
-use std::env;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use vmux_path::AtomicFile;
+use vmux_path::{AtomicFile, UserHome};
 
 use super::AutostartPlatform;
 use crate::{
@@ -13,19 +12,17 @@ use crate::{
 pub(crate) struct Platform;
 
 impl AutostartPlatform for Platform {
+    fn default_root() -> Option<PathBuf> {
+        UserHome::current().map(|home| PathBuf::from(home).join("Library/LaunchAgents"))
+    }
+
     fn enable(
         config: &AutostartConfig,
         root_override: Option<&Path>,
     ) -> Result<AutostartState, AutostartError> {
-        let dir = match root_override {
-            Some(root) => root.to_path_buf(),
-            None => env::var_os("HOME")
-                .filter(|value| !value.is_empty())
-                .map(|home| PathBuf::from(home).join("Library/LaunchAgents"))
-                .ok_or_else(|| AutostartError::MissingEnvironment {
-                    name: "HOME".to_string(),
-                })?,
-        };
+        let dir = root_override.ok_or_else(|| AutostartError::MissingEnvironment {
+            name: "HOME".to_string(),
+        })?;
         let file_name = LaunchAgentFileName::try_from(config)?;
         let plist = LaunchAgentPlist::try_from(config)?;
         let path = dir.join(file_name.0);
@@ -38,15 +35,9 @@ impl AutostartPlatform for Platform {
         config: &AutostartConfig,
         root_override: Option<&Path>,
     ) -> Result<AutostartState, AutostartError> {
-        let dir = match root_override {
-            Some(root) => root.to_path_buf(),
-            None => env::var_os("HOME")
-                .filter(|value| !value.is_empty())
-                .map(|home| PathBuf::from(home).join("Library/LaunchAgents"))
-                .ok_or_else(|| AutostartError::MissingEnvironment {
-                    name: "HOME".to_string(),
-                })?,
-        };
+        let dir = root_override.ok_or_else(|| AutostartError::MissingEnvironment {
+            name: "HOME".to_string(),
+        })?;
         let file_name = LaunchAgentFileName::try_from(config)?;
         let path = dir.join(file_name.0);
         match fs::remove_file(&path) {
@@ -60,15 +51,9 @@ impl AutostartPlatform for Platform {
         config: &AutostartConfig,
         root_override: Option<&Path>,
     ) -> Result<AutostartState, AutostartError> {
-        let dir = match root_override {
-            Some(root) => root.to_path_buf(),
-            None => env::var_os("HOME")
-                .filter(|value| !value.is_empty())
-                .map(|home| PathBuf::from(home).join("Library/LaunchAgents"))
-                .ok_or_else(|| AutostartError::MissingEnvironment {
-                    name: "HOME".to_string(),
-                })?,
-        };
+        let dir = root_override.ok_or_else(|| AutostartError::MissingEnvironment {
+            name: "HOME".to_string(),
+        })?;
         let file_name = LaunchAgentFileName::try_from(config)?;
         let path = dir.join(file_name.0);
         if path.is_file() {

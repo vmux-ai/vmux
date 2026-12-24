@@ -48,6 +48,38 @@ pub struct Profile {
     id: String,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProfileEnvironment {
+    pub test: bool,
+    pub profile_raw: Option<String>,
+    pub data_dir: Option<PathBuf>,
+    pub demo_agent_auth: bool,
+    pub cargo_test_env: bool,
+}
+
+impl ProfileEnvironment {
+    pub fn current() -> Self {
+        let mut env = Self::default();
+        for (key, value) in std::env::vars_os() {
+            if key == "VMUX_TEST" {
+                env.test = matches!(value.to_str(), Some("1") | Some("true") | Some("yes"));
+            } else if key == "VMUX_PROFILE" {
+                if let Ok(raw) = value.into_string() {
+                    env.profile_raw = Some(raw);
+                }
+            } else if key == "VMUX_DATA_DIR" && !value.is_empty() {
+                env.data_dir = Some(PathBuf::from(value));
+            } else if key == "VMUX_DEMO_AGENT_AUTH" {
+                env.demo_agent_auth = value == "1";
+            } else if (key == "CARGO_MANIFEST_DIR" || key == "NEXTEST_RUN_ID") && !value.is_empty()
+            {
+                env.cargo_test_env = true;
+            }
+        }
+        env
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SessionEnvironment {
     pub test: bool,
@@ -57,11 +89,11 @@ pub struct SessionEnvironment {
 
 impl SessionEnvironment {
     pub fn current() -> Self {
+        let env = ProfileEnvironment::current();
         Self {
-            test: Self::is_test(),
-            profile: Profile::current(),
-            data_dir_override: std::env::var_os("VMUX_DATA_DIR")
-                .is_some_and(|path| !path.is_empty()),
+            test: env.test,
+            profile: Profile::named(env.profile_raw.as_deref().unwrap_or_default()),
+            data_dir_override: env.data_dir.is_some(),
         }
     }
 
@@ -71,16 +103,18 @@ impl SessionEnvironment {
     }
 
     pub fn is_test() -> bool {
-        matches!(
-            std::env::var("VMUX_TEST").ok().as_deref(),
-            Some("1") | Some("true") | Some("yes")
-        )
+        ProfileEnvironment::current().test
     }
 }
 
 impl Profile {
     pub fn current() -> Self {
-        Self::named(&std::env::var("VMUX_PROFILE").unwrap_or_default())
+        Self::named(
+            ProfileEnvironment::current()
+                .profile_raw
+                .as_deref()
+                .unwrap_or_default(),
+        )
     }
 
     pub fn named(raw: &str) -> Self {
@@ -217,8 +251,8 @@ impl PlatformDataBase {
 impl ProfilePaths {
     pub fn at(profile: Profile, data: PathBuf) -> Self {
         assert!(data.is_absolute(), "profile data root must be absolute");
-        let isolated = std::env::var_os("VMUX_DATA_DIR").is_some_and(|value| !value.is_empty());
-        let (config, home) = Self::native_paths(&data, isolated);
+        let (config, home) =
+            Self::native_paths(&data, ProfileEnvironment::current().data_dir.is_some());
         Self {
             build: BUILD_PROFILE,
             profile,

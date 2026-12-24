@@ -154,23 +154,33 @@ impl LinuxKeyringClient {
     }
 }
 
+struct LinuxXdgDataHome(Option<String>);
+
+impl LinuxXdgDataHome {
+    fn read() -> Self {
+        Self(std::env::var("XDG_DATA_HOME").ok())
+    }
+}
+
 pub(crate) struct Platform;
 
 impl ProfilePlatform for Platform {
     fn native_home() -> PathBuf {
-        let home = std::env::var("HOME").ok();
+        let home = vmux_path::UserHome::current()
+            .and_then(|value| PathBuf::from(value).into_os_string().into_string().ok());
         LinuxProfileLayout::home_for(home.as_deref())
     }
 
     fn data_base(home: PathBuf) -> PathBuf {
-        let xdg_data_home = std::env::var("XDG_DATA_HOME").ok();
-        LinuxProfileLayout::data_base_for(xdg_data_home.as_deref(), &home)
+        let xdg_data_home = LinuxXdgDataHome::read();
+        LinuxProfileLayout::data_base_for(xdg_data_home.0.as_deref(), &home)
     }
 
     fn remote_app_data_base() -> Option<PathBuf> {
-        let xdg_data_home = std::env::var("XDG_DATA_HOME").ok();
-        let home = std::env::var("HOME").ok();
-        LinuxProfileLayout::remote_app_data_base_for(xdg_data_home.as_deref(), home.as_deref())
+        let xdg_data_home = LinuxXdgDataHome::read();
+        let home = vmux_path::UserHome::current()
+            .and_then(|value| PathBuf::from(value).into_os_string().into_string().ok());
+        LinuxProfileLayout::remote_app_data_base_for(xdg_data_home.0.as_deref(), home.as_deref())
     }
 
     #[cfg(feature = "logging")]

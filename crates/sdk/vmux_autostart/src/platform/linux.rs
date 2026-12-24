@@ -3,7 +3,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use vmux_path::AtomicFile;
+use vmux_path::{AtomicFile, UserHome};
 
 use super::AutostartPlatform;
 use crate::{AutostartConfig, AutostartError, AutostartState, DesktopEntry, DesktopFileName};
@@ -11,24 +11,22 @@ use crate::{AutostartConfig, AutostartError, AutostartState, DesktopEntry, Deskt
 pub(crate) struct Platform;
 
 impl AutostartPlatform for Platform {
+    fn default_root() -> Option<PathBuf> {
+        env::var_os("XDG_CONFIG_HOME")
+            .filter(|value| !value.is_empty())
+            .map(|xdg| PathBuf::from(xdg).join("autostart"))
+            .or_else(|| {
+                UserHome::current().map(|home| PathBuf::from(home).join(".config/autostart"))
+            })
+    }
+
     fn enable(
         config: &AutostartConfig,
         root_override: Option<&Path>,
     ) -> Result<AutostartState, AutostartError> {
-        let dir = match root_override {
-            Some(root) => root.to_path_buf(),
-            None => env::var_os("XDG_CONFIG_HOME")
-                .filter(|value| !value.is_empty())
-                .map(|xdg| PathBuf::from(xdg).join("autostart"))
-                .or_else(|| {
-                    env::var_os("HOME")
-                        .filter(|value| !value.is_empty())
-                        .map(|home| PathBuf::from(home).join(".config/autostart"))
-                })
-                .ok_or_else(|| AutostartError::MissingEnvironment {
-                    name: "XDG_CONFIG_HOME or HOME".to_string(),
-                })?,
-        };
+        let dir = root_override.ok_or_else(|| AutostartError::MissingEnvironment {
+            name: "XDG_CONFIG_HOME or HOME".to_string(),
+        })?;
         let file_name = DesktopFileName::try_from(config)?;
         let entry = DesktopEntry::try_from(config)?;
         let path = dir.join(file_name.0);
@@ -41,20 +39,9 @@ impl AutostartPlatform for Platform {
         config: &AutostartConfig,
         root_override: Option<&Path>,
     ) -> Result<AutostartState, AutostartError> {
-        let dir = match root_override {
-            Some(root) => root.to_path_buf(),
-            None => env::var_os("XDG_CONFIG_HOME")
-                .filter(|value| !value.is_empty())
-                .map(|xdg| PathBuf::from(xdg).join("autostart"))
-                .or_else(|| {
-                    env::var_os("HOME")
-                        .filter(|value| !value.is_empty())
-                        .map(|home| PathBuf::from(home).join(".config/autostart"))
-                })
-                .ok_or_else(|| AutostartError::MissingEnvironment {
-                    name: "XDG_CONFIG_HOME or HOME".to_string(),
-                })?,
-        };
+        let dir = root_override.ok_or_else(|| AutostartError::MissingEnvironment {
+            name: "XDG_CONFIG_HOME or HOME".to_string(),
+        })?;
         let file_name = DesktopFileName::try_from(config)?;
         let path = dir.join(file_name.0);
         match fs::remove_file(&path) {
@@ -68,20 +55,9 @@ impl AutostartPlatform for Platform {
         config: &AutostartConfig,
         root_override: Option<&Path>,
     ) -> Result<AutostartState, AutostartError> {
-        let dir = match root_override {
-            Some(root) => root.to_path_buf(),
-            None => env::var_os("XDG_CONFIG_HOME")
-                .filter(|value| !value.is_empty())
-                .map(|xdg| PathBuf::from(xdg).join("autostart"))
-                .or_else(|| {
-                    env::var_os("HOME")
-                        .filter(|value| !value.is_empty())
-                        .map(|home| PathBuf::from(home).join(".config/autostart"))
-                })
-                .ok_or_else(|| AutostartError::MissingEnvironment {
-                    name: "XDG_CONFIG_HOME or HOME".to_string(),
-                })?,
-        };
+        let dir = root_override.ok_or_else(|| AutostartError::MissingEnvironment {
+            name: "XDG_CONFIG_HOME or HOME".to_string(),
+        })?;
         let file_name = DesktopFileName::try_from(config)?;
         let path = dir.join(file_name.0);
         if path.is_file() {

@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::connection::{ConnectionIssue, ConnectionPlugin};
 use crate::control::ControlPlugin;
 use crate::platform::{Platform, VmPlatform};
-use crate::process::{Lease, Process};
+use crate::process::{Lease, Process, ProcessVmEnv, VmEnvConfig};
 use crate::storage::fs::ProcessFs;
 use crate::{Settings, SettingsIo, SettingsPaths};
 
@@ -20,6 +20,8 @@ pub struct EnginePlugin;
 
 impl Plugin for EnginePlugin {
     fn build(&self, app: &mut App) {
+        app.world_mut()
+            .get_resource_or_insert_with(|| VmEnvConfig::from(ProcessVmEnv));
         app.add_plugins((ConnectionPlugin, ControlPlugin))
             .configure_sets(
                 Update,
@@ -147,9 +149,10 @@ impl Runtime {
             ScheduleRunnerPlugin::run_loop(Duration::from_millis(50)),
             EnginePlugin,
         ));
+        let owner = app.world().resource::<VmEnvConfig>().engine_owner.clone();
         let mut engine = app.world_mut().spawn((self.bundle(), ResultSink(sender)));
-        if let Some(owner) = std::env::var_os("VMUX_ENGINE_OWNER") {
-            engine.insert(ApplicationOwner(PathBuf::from(owner)));
+        if let Some(owner) = owner {
+            engine.insert(ApplicationOwner(owner));
         }
         app.run();
         receiver.recv().map_err(io::Error::other)?

@@ -3,15 +3,42 @@ use std::ffi::OsString;
 use std::path::Path;
 
 use bevy_app::{App, Plugin, Update};
-use bevy_ecs::prelude::{IntoScheduleConfigs, Message, MessageReader, MessageWriter};
+use bevy_ecs::prelude::{
+    IntoScheduleConfigs, Message, MessageReader, MessageWriter, Res, Resource,
+};
 
 use crate::platform::{Host, WindowPlatform};
+
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct RelaunchEnvConfig {
+    pub data_dir: Option<String>,
+    pub dyld_library_path: Option<String>,
+}
+
+struct ProcessRelaunchEnv;
+
+impl From<ProcessRelaunchEnv> for RelaunchEnvConfig {
+    fn from(_: ProcessRelaunchEnv) -> Self {
+        let mut config = Self::default();
+        for (key, value) in env::vars() {
+            match key.as_str() {
+                "VMUX_DATA_DIR" => config.data_dir = Some(value),
+                "DYLD_LIBRARY_PATH" => config.dyld_library_path = Some(value),
+                _ => {}
+            }
+        }
+        config
+    }
+}
 
 #[derive(Default, Clone, Copy, Debug)]
 pub struct RelaunchPlugin;
 
 impl Plugin for RelaunchPlugin {
     fn build(&self, app: &mut App) {
+        if !app.world().contains_resource::<RelaunchEnvConfig>() {
+            app.insert_resource(RelaunchEnvConfig::from(ProcessRelaunchEnv));
+        }
         app.add_message::<RelaunchExeRequest>()
             .add_message::<RelaunchExeSpawned>()
             .add_systems(Update, spawn.in_set(RelaunchSet::Spawn));
@@ -120,6 +147,7 @@ impl From<UnixRelaunchSpec<'_>> for Vec<OsString> {
 
 fn spawn(
     mut requests: MessageReader<RelaunchExeRequest>,
+    env_config: Res<RelaunchEnvConfig>,
     mut spawned: MessageWriter<RelaunchExeSpawned>,
 ) {
     let Some(request) = requests.read().last().cloned() else {
@@ -129,8 +157,12 @@ fn spawn(
         tracing::error!("failed to spawn relauncher: current_exe() is unavailable");
         return;
     };
-    let data_dir = env::var("VMUX_DATA_DIR").ok();
-    if let Err(error) = Host::spawn_relaunch(&exe, &request.profile, data_dir.as_deref()) {
+    if let Err(error) = Host::spawn_relaunch(
+        &exe,
+        &request.profile,
+        env_config.data_dir.as_deref(),
+        env_config.dyld_library_path.as_deref(),
+    ) {
         tracing::error!(%error, profile = %request.profile, "failed to spawn relauncher");
         return;
     }
@@ -254,5 +286,17 @@ mod tests {
         );
         assert_eq!(args[3], "/Applications/Vmux.app");
         assert_eq!(args[4], "VMUX_PROFILE=client-work");
+    }
+
+    #[test]
+    fn relaunch_plugin_preserves_injected_env_config() {
+        let expected = RelaunchEnvConfig {
+            data_dir: Some("/tmp/injected-vmux-data".to_string()),
+            dyld_library_path: Some("/tmp/injected-libs".to_string()),
+        };
+        let mut app = App::new();
+        app.insert_resource(expected.clone())
+            .add_plugins(RelaunchPlugin);
+        assert_eq!(app.world().resource::<RelaunchEnvConfig>(), &expected);
     }
 }

@@ -24,7 +24,7 @@ use vmux_ecs::notify::OsNotify;
 ))]
 use super::WindowPlatform;
 #[cfg(all(target_os = "windows", feature = "native"))]
-use crate::backdrop::{BackdropOutcome, SystemAppearance, WindowBackdropConfig};
+use crate::backdrop::{BackdropEnvConfig, BackdropOutcome, SystemAppearance, WindowBackdropConfig};
 #[cfg(all(target_os = "windows", feature = "shutdown-signal"))]
 use crate::shutdown_signal::ShutdownRequested;
 #[cfg(all(target_os = "windows", feature = "native"))]
@@ -85,7 +85,12 @@ impl WindowPlatform for Platform {
     }
 
     #[cfg(feature = "relaunch")]
-    fn spawn_relaunch(exe: &Path, profile: &str, data_dir: Option<&str>) -> Result<(), String> {
+    fn spawn_relaunch(
+        exe: &Path,
+        profile: &str,
+        data_dir: Option<&str>,
+        _dyld_library_path: Option<&str>,
+    ) -> Result<(), String> {
         let mut command = std::process::Command::new("powershell.exe");
         command
             .args([
@@ -131,7 +136,12 @@ impl WindowPlatform for Platform {
     }
 
     #[cfg(feature = "native")]
-    fn detect_system_appearance() -> SystemAppearance {
+    fn read_backdrop_env() -> BackdropEnvConfig {
+        BackdropEnvConfig::default()
+    }
+
+    #[cfg(feature = "native")]
+    fn detect_system_appearance(_env: &BackdropEnvConfig) -> SystemAppearance {
         PersonalizeRegistry::current_user().read_appearance()
     }
 
@@ -139,6 +149,7 @@ impl WindowPlatform for Platform {
     fn apply_window_backdrop(
         window_entity: Entity,
         config: WindowBackdropConfig,
+        env: &BackdropEnvConfig,
     ) -> BackdropOutcome {
         let Some(window) = Win32Window::from_entity(window_entity) else {
             return BackdropOutcome::Unsupported;
@@ -146,7 +157,7 @@ impl WindowPlatform for Platform {
         let plan = DwmBackdropPlan::from(WindowsBackdropInput {
             config,
             build: OsVersionInfoW::current_build(),
-            system_appearance: Self::detect_system_appearance(),
+            system_appearance: Self::detect_system_appearance(env),
         });
         window.apply_backdrop(plan, ColorRef::from(config.fallback_background))
     }

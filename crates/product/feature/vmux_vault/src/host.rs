@@ -36,6 +36,14 @@ pub struct VaultPlugin;
 
 impl Plugin for VaultPlugin {
     fn build(&self, app: &mut App) {
+        if !app
+            .world()
+            .contains_resource::<crate::platform::VaultEnvConfig>()
+        {
+            app.insert_resource(
+                <crate::platform::Platform as crate::platform::VaultPlatform>::read_env_config(),
+            );
+        }
         #[cfg(feature = "ui")]
         app.add_plugins(crate::ui::VaultPage::plugin()).add_plugins(
             vmux_ecs::page::PageManifestPlugin::new(Self::manifest()).hosted(

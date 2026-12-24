@@ -17,17 +17,24 @@ use crate::mcp_credentials::{McpCredentialStorageError, McpOauthCredentials};
 use crate::safe_storage::{SafeStorageContext, SafeStorageError, SafeStorageName};
 use crate::storage::fs::ProfileFs;
 
+struct OtherXdgDataHome(Option<std::ffi::OsString>);
+
+impl OtherXdgDataHome {
+    fn read() -> Self {
+        Self(std::env::var_os("XDG_DATA_HOME"))
+    }
+}
+
 pub(crate) struct Platform;
 
 impl ProfilePlatform for Platform {
     fn native_home() -> PathBuf {
-        std::env::var_os("HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
-            .map_or_else(|| PathBuf::from("/"), PathBuf::from)
+        vmux_path::UserHome::current().map_or_else(|| PathBuf::from("/"), PathBuf::from)
     }
 
     fn data_base(home: PathBuf) -> PathBuf {
-        std::env::var_os("XDG_DATA_HOME")
+        OtherXdgDataHome::read()
+            .0
             .map(PathBuf::from)
             .filter(|path| path.is_absolute())
             .unwrap_or_else(|| home.join(".local/share"))
@@ -36,15 +43,17 @@ impl ProfilePlatform for Platform {
     fn remote_app_data_base() -> Option<PathBuf> {
         #[cfg(target_os = "ios")]
         {
-            Some(PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support"))
+            Some(PathBuf::from(vmux_path::UserHome::current()?).join("Library/Application Support"))
         }
         #[cfg(not(target_os = "ios"))]
         {
-            std::env::var_os("XDG_DATA_HOME")
+            OtherXdgDataHome::read()
+                .0
                 .filter(|value| !value.is_empty())
                 .map(PathBuf::from)
                 .or_else(|| {
-                    std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share"))
+                    vmux_path::UserHome::current()
+                        .map(|home| PathBuf::from(home).join(".local/share"))
                 })
         }
     }

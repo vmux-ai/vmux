@@ -14,6 +14,7 @@ use crate::demo::stale::{DemoScenarioHash, StaleAuditor};
 use crate::demo::sync::{ManifestSummary, RecordedDemo};
 
 use super::media::MediaStore;
+use super::publish::{DemoEnvConfig, ProcessDemoEnv};
 use super::runner::{BundleStager, DemoRunner, RawDemoCapture, WatchHasher};
 use super::screenshots::ScreenshotRunner;
 
@@ -21,6 +22,9 @@ pub(crate) struct DemoJobsPlugin;
 
 impl Plugin for DemoJobsPlugin {
     fn build(&self, app: &mut App) {
+        if !app.world().contains_resource::<DemoEnvConfig>() {
+            app.insert_resource(DemoEnvConfig::from(ProcessDemoEnv));
+        }
         app.add_plugins((
             BlockingTaskPlugin::<DemoUtilityOutcome>::default(),
             BlockingTaskPlugin::<DemoLoadOutcome>::default(),
@@ -172,6 +176,7 @@ type PendingFinalizeQuery<'w, 's> = Query<
 
 fn submit_utility(
     pending: PendingUtilityQuery,
+    env_config: Res<DemoEnvConfig>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -180,9 +185,10 @@ fn submit_utility(
             continue;
         }
         let job = job.clone();
+        let env_config = env_config.clone();
         if submit.spawn(entity, Lane::Process, move || {
             let result = DemoRunner(job.root)
-                .execute_utility(&job.options)
+                .execute_utility(&job.options, &env_config)
                 .map_err(|e| e.to_string());
             DemoUtilityOutcome(result)
         }) {
@@ -277,6 +283,7 @@ fn submit_load(pending: PendingLoadQuery, mut submit: BlockingSubmit, mut comman
 
 fn submit_capture_shot(
     pending: PendingShotQuery,
+    env_config: Res<DemoEnvConfig>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -285,6 +292,7 @@ fn submit_capture_shot(
             continue;
         }
         let job = job.clone();
+        let env_config = env_config.clone();
         if submit.spawn(entity, Lane::Process, move || {
             let demo_app = PathBuf::from(format!(
                 "/tmp/Vmux (demo-batch-{}-{}).app",
@@ -302,7 +310,7 @@ fn submit_capture_shot(
                         root: job.root.clone(),
                         wallpaper: job.wallpaper.clone(),
                     }
-                    .capture_batch(&job.batch_id, &job.shots, &job.catalog)
+                    .capture_batch(&job.batch_id, &job.shots, &job.catalog, &env_config)
                     .map_err(|e| e.to_string());
                     let _ = fs::remove_dir_all(&demo_app);
                     captured.map(|()| job.batch_id)
@@ -321,6 +329,7 @@ fn submit_capture_shot(
 
 fn submit_record_video(
     pending: PendingVideoQuery,
+    env_config: Res<DemoEnvConfig>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -329,6 +338,7 @@ fn submit_record_video(
             continue;
         }
         let job = job.clone();
+        let env_config = env_config.clone();
         if submit.spawn(entity, Lane::Process, move || {
             let result = (|| -> std::result::Result<RecordedDemo, String> {
                 let raw_dir = job.out_dir.join("raw");
@@ -357,7 +367,7 @@ fn submit_record_video(
                         wallpaper: job.wallpaper.clone(),
                         raw_dir,
                     }
-                    .capture(&job.demo, &job.catalog)?;
+                    .capture(&job.demo, &job.catalog, &env_config)?;
                     let mut meta = raw.render_and_audit(&job.out_dir)?;
                     let mut groups: Vec<(&str, &[String])> =
                         vec![("", job.catalog.defaults.watch_paths.as_slice())];

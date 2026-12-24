@@ -173,6 +173,7 @@ fn admit_folder(
         (Entity, &Generation<VaultNamespace>, &AcceptedStorage),
         (With<VaultRegistry>, With<KeyNamespace>),
     >,
+    env_config: Res<crate::platform::VaultEnvConfig>,
     mut ports: KeyPortAllocator,
     tasks: VaultTasks,
     mut commands: Commands,
@@ -186,11 +187,12 @@ fn admit_folder(
         let Some((keys, ingress)) = ports.open(namespace, generation.value, entity) else {
             continue;
         };
-        let initial_dir = std::env::var_os("HOME")
-            .map(PathBuf::from)
+        let initial_dir = env_config
+            .home_dir
+            .as_ref()
             .map(|home| home.join("Library/CloudStorage"))
             .filter(|path| path.is_dir())
-            .or_else(|| std::env::var_os("HOME").map(PathBuf::from));
+            .or_else(|| env_config.home_dir.clone());
         let mut dialog_request = FolderPickRequest::default();
         if let Some(initial_dir) = initial_dir {
             dialog_request = dialog_request.in_directory(initial_dir);

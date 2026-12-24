@@ -17,7 +17,7 @@ impl ProfilePaths {
     }
 
     pub fn isolates_agent_home(&self) -> bool {
-        self.isolated() && std::env::var("VMUX_DEMO_AGENT_AUTH").ok().as_deref() != Some("1")
+        self.isolated() && !crate::ProfileEnvironment::current().demo_agent_auth
     }
 
     pub fn agent_config_directory(&self, configured: Option<PathBuf>, name: &str) -> PathBuf {

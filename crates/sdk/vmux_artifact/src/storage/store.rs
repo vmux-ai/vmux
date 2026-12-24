@@ -131,11 +131,7 @@ impl PackageStore {
     }
 
     pub fn server_path_env(&self) -> std::ffi::OsString {
-        let mut parts = vec![self.bin_dir()];
-        if let Some(path) = std::env::var_os("PATH") {
-            parts.extend(std::env::split_paths(&path));
-        }
-        std::env::join_paths(parts).unwrap_or_default()
+        Executable::prepend_path_env(self.bin_dir())
     }
 
     pub fn resolve_command(&self, command: &str) -> Resolution {

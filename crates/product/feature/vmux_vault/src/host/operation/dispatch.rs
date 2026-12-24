@@ -292,6 +292,7 @@ fn connect_cloud(
         (Entity, &Generation<VaultNamespace>),
         (With<VaultRegistry>, With<KeyNamespace>),
     >,
+    env_config: Res<crate::platform::VaultEnvConfig>,
     mut commands: Commands,
 ) {
     let Ok((namespace, generation)) = namespaces.single() else {
@@ -299,7 +300,7 @@ fn connect_cloud(
     };
     for (entity, request) in &operations {
         let provider = request.0.provider.clone();
-        let roots = Platform::cloud_storage_roots(&provider);
+        let roots = Platform::cloud_storage_roots(&provider, &env_config);
         commands.entity(namespace).remove::<VaultStatusProjection>();
         commands.entity(entity).remove::<ReadyVaultOperation>();
         match roots.as_slice() {

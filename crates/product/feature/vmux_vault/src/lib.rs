@@ -1,6 +1,8 @@
 #[cfg(feature = "host")]
 pub use host::VaultPlugin;
 #[cfg(feature = "host")]
+pub use platform::VaultEnvConfig;
+#[cfg(feature = "host")]
 pub use tool::VaultToolPlugin;
 
 #[cfg(feature = "host")]

@@ -4,6 +4,8 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliInvocation;
 
+pub use crate::storage::publish::DemoEnvConfig;
+
 pub(crate) mod batch;
 pub(crate) mod browser_actions;
 pub(crate) mod knowledge_actions;

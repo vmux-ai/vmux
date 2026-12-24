@@ -12,9 +12,21 @@ impl Executable {
         Host::is_executable(&path).then_some(Self(path))
     }
 
+    pub fn system_path_env() -> Option<OsString> {
+        std::env::var_os("PATH")
+    }
+
+    pub fn prepend_path_env(dir: impl Into<PathBuf>) -> OsString {
+        let mut parts = vec![dir.into()];
+        if let Some(path) = Self::system_path_env() {
+            parts.extend(std::env::split_paths(&path));
+        }
+        std::env::join_paths(parts).unwrap_or_default()
+    }
+
     pub fn search_paths() -> Vec<PathBuf> {
         let mut paths = Vec::new();
-        if let Some(path) = std::env::var_os("PATH") {
+        if let Some(path) = Self::system_path_env() {
             for directory in std::env::split_paths(&path) {
                 if !directory.as_os_str().is_empty() && !paths.contains(&directory) {
                     paths.push(directory);
@@ -39,7 +51,7 @@ impl Executable {
 
     pub fn path_env() -> OsString {
         std::env::join_paths(Self::search_paths())
-            .unwrap_or_else(|_| std::env::var_os("PATH").unwrap_or_default())
+            .unwrap_or_else(|_| Self::system_path_env().unwrap_or_default())
     }
 
     pub fn find(command: &str) -> Option<Self> {
@@ -101,5 +113,13 @@ mod tests {
         );
         #[cfg(unix)]
         assert!(Executable::at(&plain).is_none());
+    }
+
+    #[test]
+    fn prepend_path_env_places_managed_directory_first() {
+        let dir = PathBuf::from("/tmp/vmux-managed-bin");
+        let joined = Executable::prepend_path_env(&dir);
+        let mut split = std::env::split_paths(&joined);
+        assert_eq!(split.next(), Some(dir));
     }
 }

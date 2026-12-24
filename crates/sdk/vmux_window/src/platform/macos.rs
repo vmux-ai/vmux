@@ -40,7 +40,9 @@ use super::unix::UnixRelaunch;
 #[cfg(feature = "shutdown-signal")]
 use super::unix::UnixShutdownSignal;
 #[cfg(feature = "native")]
-use crate::backdrop::{BackdropOutcome, SystemAppearance, WindowBackdropConfig, WindowGlassStyle};
+use crate::backdrop::{
+    BackdropEnvConfig, BackdropOutcome, SystemAppearance, WindowBackdropConfig, WindowGlassStyle,
+};
 #[cfg(feature = "shutdown-signal")]
 use crate::shutdown_signal::ShutdownRequested;
 
@@ -183,11 +185,17 @@ impl WindowPlatform for Platform {
     }
 
     #[cfg(feature = "relaunch")]
-    fn spawn_relaunch(exe: &Path, profile: &str, data_dir: Option<&str>) -> Result<(), String> {
+    fn spawn_relaunch(
+        exe: &Path,
+        profile: &str,
+        data_dir: Option<&str>,
+        dyld_library_path: Option<&str>,
+    ) -> Result<(), String> {
         UnixRelaunch {
             exe,
             profile,
             data_dir,
+            dyld_library_path,
         }
         .spawn()
     }
@@ -211,7 +219,12 @@ impl WindowPlatform for Platform {
     }
 
     #[cfg(feature = "native")]
-    fn detect_system_appearance() -> SystemAppearance {
+    fn read_backdrop_env() -> BackdropEnvConfig {
+        BackdropEnvConfig::default()
+    }
+
+    #[cfg(feature = "native")]
+    fn detect_system_appearance(_env: &BackdropEnvConfig) -> SystemAppearance {
         SystemAppearance::Unknown
     }
 
@@ -219,6 +232,7 @@ impl WindowPlatform for Platform {
     fn apply_window_backdrop(
         _window_entity: Entity,
         config: WindowBackdropConfig,
+        _env: &BackdropEnvConfig,
     ) -> BackdropOutcome {
         if config.style == WindowGlassStyle::None {
             BackdropOutcome::SolidFallback
