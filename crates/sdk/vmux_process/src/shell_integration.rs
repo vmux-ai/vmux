@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use vmux_path::{AtomicFile, BoundedFile};
 
+use crate::login_shell::{CurrentProcessEnv, ProcessEnvConfig};
 use crate::platform::{Platform, ProcessPlatform};
 use crate::runtime::ProcessRuntimeError;
 
@@ -94,13 +95,15 @@ impl ShellIntegration<'_> {
                         .or_else(|| env.iter().find(|(key, _)| key == "HOME"))
                         .map(|(_, value)| value.clone())
                         .or_else(|| {
-                            (!isolated)
-                                .then(|| {
-                                    std::env::var("ZDOTDIR")
-                                        .ok()
-                                        .or_else(|| std::env::var("HOME").ok())
-                                })
-                                .flatten()
+                            if isolated {
+                                return None;
+                            }
+                            let process_env = ProcessEnvConfig::from(CurrentProcessEnv);
+                            process_env.zdotdir.or_else(|| {
+                                process_env
+                                    .home
+                                    .map(|home| home.to_string_lossy().into_owned())
+                            })
                         })
                         .unwrap_or_default();
                     Self::set_env(env, "__VMUX_ZDOTDIR_ORIG", orig);
@@ -158,7 +161,8 @@ struct NuConfig<'a>(&'a [(String, String)]);
 impl NuConfig<'_> {
     fn dir(&self) -> Option<PathBuf> {
         let isolated = vmux_profile::ProfilePaths::current().isolated();
-        let lookup = |name: &str| {
+        let process_env = (!isolated).then(|| ProcessEnvConfig::from(CurrentProcessEnv));
+        let lookup = |name: &str, fallback: Option<&Path>| {
             self.0
                 .iter()
                 .rev()
@@ -166,23 +170,28 @@ impl NuConfig<'_> {
                 .map(|(_, value)| value.as_str())
                 .filter(|value| !value.is_empty())
                 .map(PathBuf::from)
-                .or_else(|| {
-                    (!isolated)
-                        .then(|| {
-                            std::env::var_os(name)
-                                .filter(|value| !value.is_empty())
-                                .map(PathBuf::from)
-                        })
-                        .flatten()
-                })
+                .or_else(|| fallback.map(Path::to_path_buf))
         };
-        if let Some(dir) = lookup("NU_CONFIG_DIR") {
+        if let Some(dir) = lookup(
+            "NU_CONFIG_DIR",
+            process_env
+                .as_ref()
+                .and_then(|env| env.nu_config_dir.as_deref()),
+        ) {
             return Some(dir);
         }
-        if let Some(xdg) = lookup("XDG_CONFIG_HOME") {
+        if let Some(xdg) = lookup(
+            "XDG_CONFIG_HOME",
+            process_env
+                .as_ref()
+                .and_then(|env| env.xdg_config_home.as_deref()),
+        ) {
             return Some(xdg.join("nushell"));
         }
-        let home = lookup("HOME")?;
+        let home = lookup(
+            "HOME",
+            process_env.as_ref().and_then(|env| env.home.as_deref()),
+        )?;
         Some(Platform::nu_default_config_base(&home).join("nushell"))
     }
 

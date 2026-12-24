@@ -21,8 +21,13 @@ struct LinuxDisplaySession {
 
 impl Default for LinuxDisplaySession {
     fn default() -> Self {
-        let active = env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
-            || env::var_os("DISPLAY").is_some_and(|v| !v.is_empty());
+        let mut active = false;
+        for (key, value) in env::vars_os() {
+            if (key == "WAYLAND_DISPLAY" || key == "DISPLAY") && !value.is_empty() {
+                active = true;
+                break;
+            }
+        }
         Self { active }
     }
 }

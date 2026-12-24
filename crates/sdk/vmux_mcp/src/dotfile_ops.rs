@@ -158,7 +158,9 @@ impl NativePaths {
         } else {
             cwd.join(store.paths.home())
         };
-        let isolated = std::env::var_os("VMUX_DATA_DIR").is_some_and(|value| !value.is_empty());
+        let isolated = vmux_profile::ProfileEnvironment::current()
+            .data_dir
+            .is_some();
         let boundary = isolated.then(|| vmux_profile::ProfilePaths::current().shared_data());
         Ok(Self {
             packages,

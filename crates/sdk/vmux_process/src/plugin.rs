@@ -11,6 +11,7 @@ use inspect::InspectPlugin;
 use interact::InteractPlugin;
 
 use crate::emulator::{ProcessEmulator, TerminalEmulator};
+use crate::login_shell::{CurrentProcessEnv, ProcessEnvConfig};
 use crate::platform::{Platform, ProcessPlatform};
 use crate::pty::{ProcessPty, PtyInputWriter, SpawnedPty};
 use crate::run_marker::RunMarker;
@@ -38,6 +39,8 @@ enum ProcessStepSet {
 
 impl Plugin for ProcessPlugin {
     fn build(&self, app: &mut App) {
+        app.world_mut()
+            .get_resource_or_insert_with(|| ProcessEnvConfig::from(CurrentProcessEnv));
         app.add_plugins((TokioRuntimePlugin::default(), InteractPlugin, InspectPlugin))
             .configure_sets(
                 Update,

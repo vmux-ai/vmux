@@ -10,6 +10,7 @@ use tokio::task::JoinHandle;
 use vmux_api::protocol::ProcessId;
 
 use super::ProcessPlatform;
+use crate::login_shell::{CurrentProcessEnv, ProcessEnvConfig};
 use crate::signal::{ProcessLiveness, ProcessSignalError, SignalDelivery, SignalKind};
 
 const CAPTURE_MAX_BYTES: usize = 1024 * 1024;
@@ -128,11 +129,12 @@ impl ProcessPlatform for Platform {
         let reader = pair.master.try_clone_reader().ok()?;
         let mut cmd = CommandBuilder::new(shell);
         cmd.args(args);
-        for (key, value) in std::env::vars() {
+        let env = ProcessEnvConfig::from(CurrentProcessEnv);
+        for (key, value) in env.vars {
             cmd.env(key, value);
         }
         cmd.env("TERM", "xterm-256color");
-        if let Some(home) = std::env::var_os("HOME") {
+        if let Some(home) = env.home {
             cmd.cwd(home);
         }
         let mut child = pair.slave.spawn_command(cmd).ok()?;

@@ -60,7 +60,7 @@ pub mod primitives;
 pub mod render;
 #[cfg(feature = "dom")]
 pub mod runner;
-#[cfg(feature = "theme")]
+#[cfg(any(feature = "dom", feature = "theme"))]
 mod storage;
 #[cfg(feature = "dom")]
 pub mod style;

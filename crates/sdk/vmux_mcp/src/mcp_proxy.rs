@@ -9,8 +9,8 @@ use crate::mcp_config::{McpResolvedServer, McpServerSpec};
 use crate::mcp_oauth::{McpOauthError, McpOauthFlow};
 use crate::proxy::{McpConfigLoader, StdioRelay};
 
-pub(crate) use relay::HttpRelay;
 use relay::ProxyHeaderBuilder;
+pub(crate) use relay::{HttpRelay, McpEnvConfig, ProcessMcpEnv};
 
 mod relay;
 mod stdio;

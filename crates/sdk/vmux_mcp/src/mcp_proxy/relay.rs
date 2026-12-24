@@ -11,14 +11,34 @@ use crate::mcp_config::McpAuthSpec;
 use crate::mcp_oauth::McpOauthFlow;
 use crate::proxy::{MAX_EVENT_BYTES, SseFramePump};
 
+#[derive(bevy_ecs::prelude::Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct McpEnvConfig {
+    pub(crate) vars: BTreeMap<String, String>,
+}
+
+pub(crate) struct ProcessMcpEnv;
+
+impl From<ProcessMcpEnv> for McpEnvConfig {
+    fn from(_: ProcessMcpEnv) -> Self {
+        Self {
+            vars: std::env::vars().collect(),
+        }
+    }
+}
+
 pub(crate) struct ProxyHeaderBuilder {
     server_id: String,
     oauth: Option<McpOauthFlow>,
+    env: McpEnvConfig,
 }
 
 impl ProxyHeaderBuilder {
     pub(super) fn new(server_id: String, oauth: Option<McpOauthFlow>) -> Self {
-        Self { server_id, oauth }
+        Self {
+            server_id,
+            oauth,
+            env: McpEnvConfig::from(ProcessMcpEnv),
+        }
     }
 
     pub(crate) fn build(
@@ -32,13 +52,13 @@ impl ProxyHeaderBuilder {
     ) -> Result<Vec<(String, String)>, String> {
         let mut resolved = headers.clone();
         for (name, variable) in header_env {
-            if let Ok(value) = std::env::var(variable) {
+            if let Some(value) = self.env.vars.get(variable) {
                 resolved.retain(|existing, _| !existing.eq_ignore_ascii_case(name));
-                resolved.insert(name.clone(), value);
+                resolved.insert(name.clone(), value.clone());
             }
         }
         if let Some(variable) = bearer_env
-            && let Ok(value) = std::env::var(variable)
+            && let Some(value) = self.env.vars.get(variable)
         {
             resolved.retain(|name, _| !name.eq_ignore_ascii_case("authorization"));
             resolved.insert("Authorization".to_string(), format!("Bearer {value}"));

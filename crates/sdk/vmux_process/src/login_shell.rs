@@ -14,6 +14,44 @@ use crate::platform::{Platform, ProcessPlatform};
 const ENV_BEGIN: &str = "__VMUX_LOGIN_ENV_BEGIN_7Qz9__";
 const ENV_END: &str = "__VMUX_LOGIN_ENV_END_7Qz9__";
 
+#[derive(bevy_ecs::prelude::Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ProcessEnvConfig {
+    pub(crate) vars: Vec<(String, String)>,
+    pub(crate) shell: Option<String>,
+    pub(crate) home: Option<PathBuf>,
+    pub(crate) zdotdir: Option<String>,
+    pub(crate) nu_config_dir: Option<PathBuf>,
+    pub(crate) xdg_config_home: Option<PathBuf>,
+}
+
+pub(crate) struct CurrentProcessEnv;
+
+impl From<CurrentProcessEnv> for ProcessEnvConfig {
+    fn from(_: CurrentProcessEnv) -> Self {
+        let mut config = Self::default();
+        for (key, value) in std::env::vars_os() {
+            if let Some(name) = key.to_str() {
+                match name {
+                    "SHELL" => config.shell = value.to_str().map(str::to_string),
+                    "HOME" if !value.is_empty() => config.home = Some(PathBuf::from(&value)),
+                    "ZDOTDIR" => config.zdotdir = value.to_str().map(str::to_string),
+                    "NU_CONFIG_DIR" if !value.is_empty() => {
+                        config.nu_config_dir = Some(PathBuf::from(&value));
+                    }
+                    "XDG_CONFIG_HOME" if !value.is_empty() => {
+                        config.xdg_config_home = Some(PathBuf::from(&value));
+                    }
+                    _ => {}
+                }
+            }
+            if let (Ok(k), Ok(v)) = (key.into_string(), value.into_string()) {
+                config.vars.push((k, v));
+            }
+        }
+        config
+    }
+}
+
 static CACHE: EnvironmentCache = EnvironmentCache::new();
 
 struct EnvironmentCache {
@@ -76,7 +114,8 @@ impl EnvironmentCache {
     fn capture_snapshot(shell: &str, cancel: &CancelToken) -> Option<Vec<(String, String)>> {
         let paths = vmux_profile::ProfilePaths::current();
         if paths.isolates_agent_home() {
-            return Some(IsolatedEnvironment(&paths.tool_home()).build(std::env::vars()));
+            let env = ProcessEnvConfig::from(CurrentProcessEnv);
+            return Some(IsolatedEnvironment(&paths.tool_home()).build(env.vars));
         }
         let args = Self::capture_args(shell, cancel);
         Platform::capture_via_pty(shell, &args, cancel)
@@ -158,7 +197,12 @@ struct IsolatedEnvironment<'a>(&'a Path);
 
 impl IsolatedEnvironment<'_> {
     fn build(self, inherited: impl IntoIterator<Item = (String, String)>) -> Vec<(String, String)> {
-        let keys = std::env::var("VMUX_TEST_ENV_KEYS").ok().as_deref() == Some("1");
+        let inherited: Vec<(String, String)> = inherited.into_iter().collect();
+        let keys = inherited
+            .iter()
+            .rev()
+            .find(|(key, _)| key == "VMUX_TEST_ENV_KEYS")
+            .is_some_and(|(_, value)| value == "1");
         let mut environment = Vec::new();
         let mut original_home = None;
         let mut rustup_home = None;
@@ -272,7 +316,9 @@ impl LoginShellEnvironment {
     }
 
     fn current() -> Self {
-        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
+        let shell = ProcessEnvConfig::from(CurrentProcessEnv)
+            .shell
+            .unwrap_or_else(|| "/bin/sh".into());
         Self::load(&shell)
     }
 

@@ -16,11 +16,14 @@ use vmux_tool::{McpResolveRequest, McpResolveResult};
 
 use super::{LayerKind, MCP_FILE_LIMIT, McpResolvedServers, Stage};
 use crate::mcp_config::{McpConfigFile, McpLayerInput, McpTrustStore, McpWorkspaceRoot};
+use crate::mcp_proxy::{McpEnvConfig, ProcessMcpEnv};
 
 pub(super) struct ResolvePlugin;
 
 impl Plugin for ResolvePlugin {
     fn build(&self, app: &mut App) {
+        app.world_mut()
+            .get_resource_or_insert_with(|| McpEnvConfig::from(ProcessMcpEnv));
         app.add_plugins(BlockingTaskPlugin::<WorkspaceRootOutcome>::default())
             .add_systems(Update, submit_workspace_root.in_set(JobSet::Submit))
             .add_systems(PostUpdate, cleanup_workspace_root.in_set(JobSet::Cleanup))
@@ -263,6 +266,7 @@ fn collect(
         ),
         Without<LayerReadDone>,
     >,
+    env: Res<McpEnvConfig>,
     mut commands: Commands,
 ) {
     for (entity, request, layers) in &requests {
@@ -343,7 +347,7 @@ fn collect(
                 env_map
                     .get(variable)
                     .map(|value| (*value).to_string())
-                    .or_else(|| std::env::var(variable).ok())
+                    .or_else(|| env.vars.get(variable).cloned())
             })
         } else {
             (input.resolve(), Vec::new())

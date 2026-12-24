@@ -1,35 +1,98 @@
+#[cfg(feature = "theme")]
+use std::ffi::OsString;
+#[cfg(feature = "theme")]
 use std::fs;
+#[cfg(feature = "theme")]
 use std::io::{self, Read, Write};
+#[cfg(feature = "theme")]
 use std::path::{Path, PathBuf};
+#[cfg(feature = "theme")]
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[cfg(feature = "theme")]
 use crate::platform::{Host, TuiDomPlatform};
+#[cfg(feature = "theme")]
 use crate::theme::preferences::StoredPreferences;
 
+#[cfg_attr(feature = "dom", derive(bevy_ecs::prelude::Resource))]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct TuiDomEnvConfig {
+    #[cfg(feature = "theme")]
+    pub(crate) home: Option<OsString>,
+    #[cfg(feature = "theme")]
+    pub(crate) cli_tui_config: Option<PathBuf>,
+    #[cfg(feature = "theme")]
+    pub(crate) settings_path: Option<PathBuf>,
+    #[cfg(feature = "theme")]
+    pub(crate) tui_bar: Option<String>,
+    #[cfg(feature = "theme")]
+    pub(crate) tui_theme: Option<String>,
+    #[cfg(feature = "dom")]
+    pub(crate) colorterm: Option<String>,
+    #[cfg(feature = "dom")]
+    pub(crate) term: Option<String>,
+}
+
+pub(crate) struct ProcessTuiDomEnv;
+
+impl From<ProcessTuiDomEnv> for TuiDomEnvConfig {
+    fn from(_: ProcessTuiDomEnv) -> Self {
+        let mut config = Self::default();
+        for (key, value) in std::env::vars_os() {
+            let Some(name) = key.to_str() else {
+                continue;
+            };
+            match name {
+                #[cfg(feature = "theme")]
+                "HOME" => config.home = Some(value),
+                #[cfg(feature = "theme")]
+                "VMUX_CLI_TUI_CONFIG" if !value.is_empty() => {
+                    config.cli_tui_config = Some(PathBuf::from(value));
+                }
+                #[cfg(feature = "theme")]
+                "VMUX_SETTINGS_PATH" if !value.is_empty() => {
+                    config.settings_path = Some(PathBuf::from(value));
+                }
+                #[cfg(feature = "theme")]
+                "VMUX_TUI_BAR" => config.tui_bar = value.into_string().ok(),
+                #[cfg(feature = "theme")]
+                "VMUX_TUI_THEME" => config.tui_theme = value.into_string().ok(),
+                #[cfg(feature = "dom")]
+                "COLORTERM" => config.colorterm = value.into_string().ok(),
+                #[cfg(feature = "dom")]
+                "TERM" => config.term = value.into_string().ok(),
+                _ => {}
+            }
+        }
+        config
+    }
+}
+
+#[cfg(feature = "theme")]
 pub(super) const MAX_CONFIG_BYTES: u64 = 64 * 1024;
+#[cfg(feature = "theme")]
 pub(super) const MAX_SHARED_SETTINGS_BYTES: u64 = 256 * 1024;
+#[cfg(feature = "theme")]
 static NEXT_TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
+#[cfg(feature = "theme")]
 pub(super) struct ThemeStorageFile(PathBuf);
 
+#[cfg(feature = "theme")]
 impl ThemeStorageFile {
-    pub(super) fn config() -> Option<Self> {
-        if let Some(path) = std::env::var_os("VMUX_CLI_TUI_CONFIG")
-            && !path.is_empty()
-        {
-            return Some(Self(PathBuf::from(path)));
+    pub(super) fn config(env: &TuiDomEnvConfig) -> Option<Self> {
+        if let Some(path) = &env.cli_tui_config {
+            return Some(Self(path.clone()));
         }
-        let home = std::env::var_os("HOME")?;
+        let home = env.home.as_ref()?;
         Some(Self(PathBuf::from(home).join(".vmux/cli/tui.ron")))
     }
 
-    pub(super) fn shared_settings() -> Option<Self> {
-        if let Some(path) = std::env::var_os("VMUX_SETTINGS_PATH")
-            && !path.is_empty()
-        {
-            return Some(Self(PathBuf::from(path)));
+    pub(super) fn shared_settings(env: &TuiDomEnvConfig) -> Option<Self> {
+        if let Some(path) = &env.settings_path {
+            return Some(Self(path.clone()));
         }
-        let home = std::env::var_os("HOME")?;
+        let home = env.home.as_ref()?;
         Some(Self(PathBuf::from(home).join(".vmux/settings.ron")))
     }
 
@@ -99,8 +162,10 @@ impl ThemeStorageFile {
     }
 }
 
+#[cfg(feature = "theme")]
 struct BoundedConfigFile<'a>(&'a Path);
 
+#[cfg(feature = "theme")]
 impl BoundedConfigFile<'_> {
     fn read_bounded(&self, max_bytes: u64) -> io::Result<Vec<u8>> {
         let meta = fs::symlink_metadata(self.0)?;

@@ -9,6 +9,7 @@ use vmux_feature::manifest::ToolDisclosure;
 use vmux_tool::{ToolCatalog, ToolCatalogRequest, ToolDefinition, ToolExecutor};
 
 use crate::bridge::AgentBridge;
+use crate::mcp_proxy::{McpEnvConfig, ProcessMcpEnv};
 use crate::protocol::{McpConfig, McpRequestId, McpSet};
 use crate::{ExternalListOutcome, McpGateway};
 
@@ -19,6 +20,8 @@ pub(crate) struct DisclosurePlugin;
 
 impl Plugin for DisclosurePlugin {
     fn build(&self, app: &mut App) {
+        app.world_mut()
+            .get_resource_or_insert_with(|| McpEnvConfig::from(ProcessMcpEnv));
         app.init_resource::<ToolDisclosureMode>().add_systems(
             Update,
             (start_discovery_list, start_discovery_describe).in_set(McpSet::PrepareTasks),
@@ -40,8 +43,11 @@ impl ToolDisclosureMode {
     pub const FULL_TOOLS_ENV: &'static str = "VMUX_MCP_FULL_TOOLS";
 
     pub fn from_flag(full_flag: bool) -> Self {
-        let env_value = std::env::var(Self::FULL_TOOLS_ENV).ok();
-        Self::from_env_and_flag(full_flag, env_value.as_deref())
+        let env = McpEnvConfig::from(ProcessMcpEnv);
+        Self::from_env_and_flag(
+            full_flag,
+            env.vars.get(Self::FULL_TOOLS_ENV).map(String::as_str),
+        )
     }
 
     pub fn from_env_and_flag(full_flag: bool, env_value: Option<&str>) -> Self {
