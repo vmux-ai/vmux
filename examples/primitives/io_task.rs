@@ -18,7 +18,7 @@ fn main() {
     App::new()
         .add_plugins((
             DefaultPlugins.set(DesktopPlugin::new(config)),
-            IoTaskPlugin::<(FetchedCount,)>::default(),
+            IoTaskPlugin::<FetchedCount>::default(),
             IoTaskExamplePlugin,
         ))
         .run();
@@ -52,7 +52,7 @@ fn IoTaskView() -> Element {
     rsx! {
         div { class: "min-h-screen bg-zinc-950 text-zinc-100 font-sans p-6 space-y-5",
             div { class: "space-y-1",
-                h1 { class: "text-xl font-semibold tracking-tight", "IoTaskPlugin<(FetchedCount,)>" }
+                h1 { class: "text-xl font-semibold tracking-tight", "IoTaskPlugin<FetchedCount>" }
                 p { class: "text-xs text-zinc-400",
                     "Materializes Ok(FetchedCount) as a component on the entity, or inserts TaskError<FetchedCount> when the async future fails."
                 }
