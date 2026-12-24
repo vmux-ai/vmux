@@ -138,6 +138,17 @@ fn architecture_depth_switcher_renders_four_distinct_levels_and_ship_link() {
             && l4_html.contains("policy")
             && l4_html.contains("demo-critic")
     );
+    let depth_label = Locale::EnUs.lookup("fw-depth-label");
+    assert!(
+        !html.contains(&format!(">{depth_label}<")),
+        "Technical depth must not be printed as a visible UI label"
+    );
+    let l1_audience = Locale::EnUs.lookup("fw-depth-l1-audience");
+    assert_eq!(
+        html.matches(l1_audience).count(),
+        1,
+        "L1 audience tag must appear once, not duplicated above and inside the panel"
+    );
 
     let ja_html = render_with_locale(Locale::Ja, || rsx! { ArchitectureDepthSwitcher {} });
     assert!(ja_html.contains(Locale::Ja.lookup("fw-depth-l1-title")));
