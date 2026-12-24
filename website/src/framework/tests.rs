@@ -1,6 +1,11 @@
+use dioxus::prelude::*;
+
+use crate::i18n::Locale;
 use crate::mdx::MdxBlock;
 
-use super::{FRAMEWORK_DOCS, sections, tracks};
+use super::{
+    ArchitectureDepthSwitcher, FRAMEWORK_DOCS, ShipWorkflowDiagram, depth, sections, tracks,
+};
 
 const COMPILED_MDX_EXAMPLES: &[(&str, &[&str])] = &[
     (
@@ -45,12 +50,12 @@ const COMPILED_MDX_EXAMPLES: &[(&str, &[&str])] = &[
 
 #[test]
 fn all_framework_mdx_sections_parse_and_render_blocks() {
-    assert_eq!(FRAMEWORK_DOCS.len(), 12);
+    assert_eq!(FRAMEWORK_DOCS.len(), 13);
     for section in FRAMEWORK_DOCS.iter() {
         assert!(!section.slug.is_empty());
         let nav_key = format!("fw-nav-{}", section.slug);
         assert!(
-            !crate::i18n::Locale::EnUs.lookup(&nav_key).is_empty(),
+            !Locale::EnUs.lookup(&nav_key).is_empty(),
             "missing sidebar/section heading key {nav_key}"
         );
         assert!(
@@ -58,6 +63,140 @@ fn all_framework_mdx_sections_parse_and_render_blocks() {
             "{} has empty MDX body",
             section.slug
         );
+    }
+    let extend_idx = FRAMEWORK_DOCS
+        .iter()
+        .position(|doc| doc.slug == "extend-vmux")
+        .expect("missing extend-vmux section");
+    let ship_idx = FRAMEWORK_DOCS
+        .iter()
+        .position(|doc| doc.slug == "ship-workflow")
+        .expect("missing ship-workflow section");
+    assert_eq!(ship_idx, extend_idx + 1);
+    assert!(
+        FRAMEWORK_DOCS[ship_idx]
+            .try_prompt
+            .as_deref()
+            .is_some_and(|prompt| prompt.contains("vmux-ship")),
+        "ship-workflow frontmatter must include a vmux-ship try_prompt"
+    );
+}
+
+#[component]
+fn LocaleHarness(locale: Locale, child: Element) -> Element {
+    use_context_provider(move || Signal::new(locale));
+    child
+}
+
+fn render_with_locale<F: Fn() -> Element + 'static>(locale: Locale, render: F) -> String {
+    let mut dom = VirtualDom::new_with_props(
+        LocaleHarness,
+        LocaleHarnessProps {
+            locale,
+            child: render(),
+        },
+    );
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom)
+}
+
+#[test]
+fn architecture_depth_switcher_renders_four_distinct_levels_and_ship_link() {
+    let html = render_with_locale(Locale::EnUs, || rsx! { ArchitectureDepthSwitcher {} });
+    assert!(html.contains("role=\"tablist\""));
+    assert!(html.contains("role=\"tab\""));
+    for level in ["l1", "l2", "l3", "l4"] {
+        assert!(
+            html.contains(&format!("data-depth-tab=\"{level}\"")),
+            "missing tab {level}"
+        );
+        assert!(
+            html.contains(&format!("data-depth-panel=\"{level}\"")),
+            "missing panel {level}"
+        );
+    }
+    let l1_start = html.find("data-depth-panel=\"l1\"").unwrap();
+    let l2_start = html.find("data-depth-panel=\"l2\"").unwrap();
+    let l3_start = html.find("data-depth-panel=\"l3\"").unwrap();
+    let l4_start = html.find("data-depth-panel=\"l4\"").unwrap();
+    let l1_html = &html[l1_start..l2_start];
+    let l2_html = &html[l2_start..l3_start];
+    let l3_html = &html[l3_start..l4_start];
+    let l4_html = &html[l4_start..];
+    assert!(
+        l1_html.contains("href=\"#ship-workflow\""),
+        "L1 overview must link directly to #ship-workflow"
+    );
+    assert!(l2_html.contains("UiState") && l2_html.contains("UiEvent"));
+    assert!(
+        l3_html.contains("Platform / Async Channels") && !l3_html.contains("External Drivers"),
+        "L3 must render refreshed Pure ECS ArchitectureDiagram without stale External Drivers wording"
+    );
+    assert!(
+        l4_html.contains("ecs-lint")
+            && l4_html.contains("conventions")
+            && l4_html.contains("policy")
+            && l4_html.contains("demo-critic")
+    );
+
+    let ja_html = render_with_locale(Locale::Ja, || rsx! { ArchitectureDepthSwitcher {} });
+    assert!(ja_html.contains(Locale::Ja.lookup("fw-depth-l1-title")));
+    assert_ne!(
+        Locale::Ja.lookup("fw-depth-l1-title"),
+        Locale::EnUs.lookup("fw-depth-l1-title")
+    );
+}
+
+#[test]
+fn ship_workflow_diagram_renders_six_stages_and_try_in_vmux_prompt_link() {
+    let html = render_with_locale(Locale::EnUs, || rsx! { ShipWorkflowDiagram {} });
+    for num in ["01", "02", "03", "04", "05", "06"] {
+        assert!(
+            html.contains(&format!("data-ship-stage=\"{num}\"")),
+            "missing ship stage {num}"
+        );
+    }
+    let expected_link = crate::site::run_prompt_deep_link(depth::SHIP_TRY_PROMPT);
+    assert!(
+        html.contains(&expected_link),
+        "ShipWorkflowDiagram must render vmux-ship Try in Vmux deep link"
+    );
+    assert!(html.contains(Locale::EnUs.lookup("uc-try-in-vmux")));
+}
+
+#[test]
+fn progressive_architecture_and_ship_keys_are_localized_in_all_15_locales() {
+    assert_eq!(Locale::ALL.len(), 15);
+    let required_keys = [
+        "fw-arch-body",
+        "fw-depth-label",
+        "fw-depth-l1-tab",
+        "fw-depth-l1-title",
+        "fw-depth-l1-ship-cta",
+        "fw-depth-l2-title",
+        "fw-depth-l3-title",
+        "fw-depth-l4-tab",
+        "fw-depth-l4-title",
+        "fw-nav-ship-workflow",
+        "fw-ship-title",
+        "fw-ship-body",
+        "fw-ship-s1-body",
+        "fw-ship-s6-body",
+        "fw-ship-try-label",
+    ];
+    for locale in Locale::ALL {
+        for key in required_keys {
+            let val = locale.lookup(key);
+            assert!(!val.is_empty(), "empty key {key} in {}", locale.code());
+            if *locale != Locale::EnUs && key != "fw-nav-ship-workflow" {
+                assert_ne!(
+                    val,
+                    Locale::EnUs.lookup(key),
+                    "key {key} in {} fell back to English",
+                    locale.code()
+                );
+            }
+        }
     }
 }
 
