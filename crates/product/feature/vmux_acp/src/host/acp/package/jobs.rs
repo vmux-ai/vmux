@@ -3,10 +3,12 @@ use std::path::PathBuf;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 pub(crate) use vmux_artifact::install_io::{
-    Download, Extract, MakeExecutable, Remove, Transferred, Unlink, WriteReceipt,
+    Download, DownloadOutcome, Extract, ExtractOutcome, MakeExecutable, MakeExecutableOutcome,
+    Remove, RemoveOutcome, Transferred, Unlink, UnlinkOutcome, WriteReceipt, WriteReceiptOutcome,
 };
 pub(crate) use vmux_artifact::temporary::{
-    CloseTemporary as CloseStaging, CreateTemporary as CreateStaging,
+    CloseTemporary as CloseStaging, CloseTemporaryOutcome as CloseStagingOutcome,
+    CreateTemporary as CreateStaging, CreateTemporaryOutcome as CreateStagingOutcome,
     TemporaryDirectory as Staging, TemporaryTransfer as StagingTransfer,
 };
 use vmux_ecs::{Operation, OperationState};

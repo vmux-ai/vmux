@@ -1,11 +1,13 @@
 use std::any::Any;
 use std::fmt;
 use std::marker::PhantomData;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::{JobWake, Operation, OperationState};
+use vmux_ecs::{JobWake, Operation, OperationState, OperationTarget};
 
 use crate::blocking::{BlockingRuntime, BlockingTask, CancelToken, Lane, SpawnError};
 use crate::{JobSet, JobsPlugin};
@@ -52,6 +54,7 @@ impl From<Box<dyn Any + Send>> for BlockingTaskError {
 #[derive(Component)]
 pub struct BlockingTaskRunning<Out: Component> {
     task: BlockingTask<Out>,
+    capture: Entity,
     pub lane: Lane,
     pub group: Option<CancellationGroup>,
 }
@@ -100,8 +103,17 @@ impl<Out: Component> std::error::Error for BlockingTaskFailed<Out> {
     }
 }
 
+#[derive(Component)]
+pub(crate) struct BlockingTaskInFlight {
+    canceled: Arc<AtomicBool>,
+    finished: Arc<AtomicBool>,
+}
+
 #[derive(Resource)]
 struct RegisteredBlockingTask<Out: Component>(PhantomData<fn() -> Out>);
+
+#[derive(Resource)]
+struct RegisteredInFlightTasks;
 
 #[derive(SystemParam)]
 pub struct BlockingSubmit<'w, 's> {
@@ -138,10 +150,24 @@ impl BlockingSubmit<'_, '_> {
     ) -> Result<(), SpawnError> {
         let wake = self.wake.as_deref().map(|wake| wake.0.clone());
         let task = self.runtime.try_spawn_with_cancel(lane, wake, run)?;
+        let (canceled, finished) = task.in_flight_flags();
+        let capture = self
+            .commands
+            .spawn((
+                OperationTarget::new(entity),
+                crate::JobCapture,
+                BlockingTaskInFlight { canceled, finished },
+            ))
+            .id();
         self.commands
             .entity(entity)
             .try_remove::<(Out, BlockingTaskFailed<Out>)>()
-            .try_insert(BlockingTaskRunning { task, lane, group });
+            .try_insert(BlockingTaskRunning {
+                task,
+                capture,
+                lane,
+                group,
+            });
         if let Some(wake) = &self.wake {
             wake.0.wake_by_ref();
         }
@@ -198,6 +224,21 @@ pub struct BlockingTaskPlugin<Out: Component>(PhantomData<fn() -> Out>);
 
 impl<Out: Component> Plugin for BlockingTaskPlugin<Out> {
     fn build(&self, app: &mut App) {
+        if !app.world().contains_resource::<RegisteredInFlightTasks>() {
+            app.insert_resource(RegisteredInFlightTasks)
+                .configure_sets(
+                    Update,
+                    (JobSet::Submit, JobSet::Collect, JobSet::Apply).chain(),
+                )
+                .add_systems(
+                    Update,
+                    retire_in_flight
+                        .after(JobSet::Collect)
+                        .before(JobSet::Apply),
+                )
+                .add_systems(PostUpdate, retire_in_flight.in_set(JobSet::Cleanup))
+                .add_systems(PostUpdate, wake_in_flight.after(JobSet::Cleanup));
+        }
         if app
             .world()
             .contains_resource::<RegisteredBlockingTask<Out>>()
@@ -309,11 +350,13 @@ fn collect<Out: Component>(mut tasks: ActiveBlockingTasks<Out>, mut commands: Co
             continue;
         }
         let Some(result) = running.task.poll() else {
+            commands.entity(running.capture).try_despawn();
             commands
                 .entity(entity)
                 .try_remove::<BlockingTaskRunning<Out>>();
             continue;
         };
+        commands.entity(running.capture).try_despawn();
         match result {
             Ok(output) => {
                 commands
@@ -355,6 +398,26 @@ fn wake<Out: Component>(
         drained = true;
     }
     if (!ready.is_empty() || drained)
+        && let Some(wake) = wake
+    {
+        wake.0.wake_by_ref();
+    }
+}
+
+fn retire_in_flight(tasks: Query<(Entity, &BlockingTaskInFlight)>, mut commands: Commands) {
+    for (entity, in_flight) in &tasks {
+        if in_flight.canceled.load(Ordering::Acquire) && in_flight.finished.load(Ordering::Acquire)
+        {
+            commands.entity(entity).try_despawn();
+        }
+    }
+}
+
+fn wake_in_flight(
+    mut retired: RemovedComponents<BlockingTaskInFlight>,
+    wake: Option<Res<JobWake>>,
+) {
+    if retired.read().next().is_some()
         && let Some(wake) = wake
     {
         wake.0.wake_by_ref();

@@ -4,15 +4,13 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_artifact::activation;
 use vmux_artifact::archive::ArchiveKind;
+use vmux_artifact::install_io::InstallIoPlugin;
 use vmux_artifact::package_path::{PackageName, PackagePath, Sha256Digest};
 use vmux_artifact::store::{PackageStore, Receipt};
+use vmux_artifact::temporary::TemporaryIoPlugin;
 use vmux_ecs::{OperationState, OperationTarget};
-use vmux_job::JobPlugin;
 
-use self::jobs::{
-    CloseStaging, CreateStaging, Download, Extract, MakeExecutable, PackageJobsPlugin,
-    Remove as RemovePackage, Transferred, Unlink, WriteReceipt,
-};
+use self::jobs::{PackageJobsPlugin, Transferred};
 use super::installer::ResolvedAgent;
 use super::registry::RegistryAgent;
 
@@ -30,14 +28,8 @@ impl Plugin for PackagePreparationPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<InspectRequest>()
             .add_plugins((
-                JobPlugin::<CreateStaging>::default(),
-                JobPlugin::<CloseStaging>::default(),
-                JobPlugin::<RemovePackage>::default(),
-                JobPlugin::<Unlink>::default(),
-                JobPlugin::<Download>::default(),
-                JobPlugin::<Extract>::default(),
-                JobPlugin::<MakeExecutable>::default(),
-                JobPlugin::<WriteReceipt>::default(),
+                TemporaryIoPlugin,
+                InstallIoPlugin,
                 PackageJobsPlugin,
                 plan::PlanPlugin,
                 removal::RemovalPlugin,

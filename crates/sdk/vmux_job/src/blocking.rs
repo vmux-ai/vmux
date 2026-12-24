@@ -346,6 +346,10 @@ impl<T> BlockingTask<T> {
         self.finished.load(Ordering::Acquire)
     }
 
+    pub(crate) fn in_flight_flags(&self) -> (Arc<AtomicBool>, Arc<AtomicBool>) {
+        (Arc::clone(&self.guard.canceled), Arc::clone(&self.finished))
+    }
+
     pub fn poll(&mut self) -> Option<std::thread::Result<T>> {
         self.guard.state.lock().ok()?.take()
     }

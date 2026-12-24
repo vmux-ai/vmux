@@ -1,12 +1,58 @@
 use std::process::Output;
 use std::time::Duration;
 
+use bevy_app::{App, Plugin, PostUpdate, Update};
+use bevy_ecs::lifecycle::HookContext;
+use bevy_ecs::prelude::*;
+use bevy_ecs::world::DeferredWorld;
+use vmux_ecs::{JobWake, OperationPolicy, OperationState};
 use vmux_job::process::{BoundedProcess, BoundedProcessOptions};
+use vmux_job::{BlockingSubmit, BlockingTaskPlugin, JobSet, Lane};
 use vmux_path::Executable;
 
+use crate::io::{CleanupIo, PendingIo};
 use crate::platform::{Host, ToolPlatform};
 
-#[derive(Clone)]
+#[derive(Resource)]
+struct RegisteredProcessIo;
+
+pub struct ProcessIoPlugin;
+
+impl Plugin for ProcessIoPlugin {
+    fn build(&self, app: &mut App) {
+        if app.world().contains_resource::<RegisteredProcessIo>() {
+            return;
+        }
+        app.insert_resource(RegisteredProcessIo)
+            .add_plugins(BlockingTaskPlugin::<ExecuteOutcome>::default())
+            .add_systems(Update, submit_execute.in_set(JobSet::Submit))
+            .add_systems(
+                PostUpdate,
+                cleanup_request::<Execute>.in_set(JobSet::Cleanup),
+            );
+    }
+
+    fn is_unique(&self) -> bool {
+        false
+    }
+}
+
+fn wake_request(world: DeferredWorld, _context: HookContext) {
+    if let Some(wake) = world.get_resource::<JobWake>() {
+        wake.0.wake_by_ref();
+    }
+}
+
+fn cleanup_request<In: Component>(requests: CleanupIo<'_, '_, In>, mut commands: Commands) {
+    for (entity, state) in &requests {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<In>();
+        }
+    }
+}
+
+#[derive(Component, Clone)]
+#[component(immutable, on_insert = wake_request)]
 pub struct Execute {
     pub program: String,
     pub arguments: Vec<String>,
@@ -14,42 +60,92 @@ pub struct Execute {
     pub timeout: Duration,
 }
 
-impl vmux_job::Job for Execute {
-    type Output = Result<Option<ProcessOutput>, String>;
+#[derive(Component)]
+pub struct ExecuteOutcome(pub Result<Option<ProcessOutput>, String>);
 
-    fn lane(&self) -> vmux_job::blocking::Lane {
-        vmux_job::blocking::Lane::Process
-    }
-
-    fn run_with_cancel(self, cancel: &vmux_job::CancelToken) -> Self::Output {
-        if cancel.is_canceled() {
-            return Err("process execution canceled".into());
+fn submit_execute(
+    pending: PendingIo<Execute, ExecuteOutcome>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, job, state, policy, admitted) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<Execute>();
+            continue;
         }
-        let Some(program) = Host::resolve_executable(&self.program) else {
-            return Ok(None);
-        };
-        let mut command = Host::prepare_command(&program, &self.arguments);
-        command
-            .envs(self.environment)
-            .env("PATH", Executable::path_env());
-        let options =
-            BoundedProcessOptions::new(self.timeout.min(Duration::from_secs(1200)), 1024 * 1024)
+        if policy == Some(&OperationPolicy::SerializePerTarget) && !admitted {
+            continue;
+        }
+        let job = job.clone();
+        if submit.spawn_with_cancel(entity, Lane::Process, move |cancel| {
+            let result = (|| {
+                if cancel.is_canceled() {
+                    return Err("process execution canceled".into());
+                }
+                let Some(program) = Host::resolve_executable(&job.program) else {
+                    return Ok(None);
+                };
+                let mut command = Host::prepare_command(&program, &job.arguments);
+                command
+                    .envs(job.environment)
+                    .env("PATH", Executable::path_env());
+                let options = BoundedProcessOptions::new(
+                    job.timeout.min(Duration::from_secs(1200)),
+                    1024 * 1024,
+                )
                 .with_grace(Duration::ZERO)
                 .with_drain_timeout(Duration::from_millis(250));
-        BoundedProcess::run(command, options, cancel.checker())
-            .map(Output::from)
-            .map(|output| Some(ProcessOutput(output)))
-            .map_err(|error| error.to_string())
+                BoundedProcess::run(command, options, cancel.checker())
+                    .map(Output::from)
+                    .map(|output| Some(ProcessOutput(output)))
+                    .map_err(|error| error.to_string())
+            })();
+            ExecuteOutcome(result)
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<Execute>()
+                .try_insert(OperationState::Running);
+        }
     }
 }
 
-#[derive(bevy_ecs::prelude::Component)]
 pub struct ProcessOutput(pub Output);
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_job::Job;
+
+    fn run_execute(input: Execute) -> Result<Option<ProcessOutput>, String> {
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::app::TaskPoolPlugin::default(),
+            vmux_job::JobsPlugin,
+            ProcessIoPlugin,
+        ));
+        let entity = app
+            .world_mut()
+            .spawn((
+                vmux_ecs::Operation::bundle("test.execute")
+                    .unwrap()
+                    .running(),
+                vmux_ecs::OperationRetained,
+                input,
+            ))
+            .id();
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            app.update();
+            if let Some(outcome) = app.world_mut().entity_mut(entity).take::<ExecuteOutcome>() {
+                return outcome.0;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "process execution did not finish"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
 
     struct EscapedPipe {
         directory: tempfile::TempDir,
@@ -123,7 +219,7 @@ if sys.argv[2] == 'wait':
         for waiting_parent in [false, true] {
             let fixture = EscapedPipe::new();
             let start = std::time::Instant::now();
-            let result = fixture.execute(waiting_parent).run();
+            let result = run_execute(fixture.execute(waiting_parent));
             assert!(
                 fixture.directory.path().join("started").exists(),
                 "fixture must exercise inherited open pipes"
@@ -141,7 +237,7 @@ if sys.argv[2] == 'wait':
 
     #[test]
     fn native_process_capture_drains_both_streams_and_refuses_oversized_output() {
-        let result = Execute {
+        let result = run_execute(Execute {
             program: "python3".into(),
             arguments: vec![
                 "-c".into(),
@@ -149,14 +245,13 @@ if sys.argv[2] == 'wait':
             ],
             environment: Vec::new(),
             timeout: Duration::from_secs(5),
-        }
-        .run()
+        })
         .unwrap()
         .expect("Python fixture executable is required");
         assert!(result.0.status.success());
         assert_eq!(result.0.stdout, b"stdout-end");
         assert_eq!(result.0.stderr, b"stderr-end");
-        let result = Execute {
+        let result = run_execute(Execute {
             program: "python3".into(),
             arguments: vec![
                 "-c".into(),
@@ -164,8 +259,7 @@ if sys.argv[2] == 'wait':
             ],
             environment: Vec::new(),
             timeout: Duration::from_secs(5),
-        }
-        .run();
+        });
         assert!(result.is_err());
     }
 
@@ -174,7 +268,7 @@ if sys.argv[2] == 'wait':
         let directory = tempfile::tempdir().unwrap();
         let inherited = std::env::var("GOBIN").unwrap_or_else(|_| "unconfigured".into());
         let destination = directory.path().join("installed-command");
-        let result = Execute {
+        let result = run_execute(Execute {
             program: "python3".into(),
             arguments: vec![
                 "-c".into(),
@@ -182,13 +276,12 @@ if sys.argv[2] == 'wait':
             ],
             environment: vec![("GOBIN".into(), destination.to_string_lossy().into_owned())],
             timeout: Duration::from_secs(5),
-        }
-        .run()
+        })
         .unwrap()
         .expect("Python fixture executable is required");
         assert!(result.0.status.success());
         assert_eq!(std::fs::read(destination).unwrap(), b"scoped-install");
-        let result = Execute {
+        let result = run_execute(Execute {
             program: "python3".into(),
             arguments: vec![
                 "-c".into(),
@@ -196,8 +289,7 @@ if sys.argv[2] == 'wait':
             ],
             environment: Vec::new(),
             timeout: Duration::from_secs(5),
-        }
-        .run()
+        })
         .unwrap()
         .expect("Python fixture executable is required");
         assert_eq!(result.0.stdout, inherited.as_bytes());

@@ -2,7 +2,6 @@ use std::time::{Duration, Instant};
 
 use vmux_ecs::cli::{CliInvocation, CliResult};
 use vmux_ecs::{Operation, OperationState};
-use vmux_job::JobRequest;
 
 use super::super::*;
 use super::Fixture;
@@ -410,7 +409,7 @@ fn queued_path_cleanup_survives_cancellation_and_suppressed_native_results() {
         let held = std::sync::Arc::new(std::sync::Mutex::new(None));
         let captured = held.clone();
         fixture.app.add_observer(
-            move |_: On<Add<JobRequest<CleanupPath>>>, runtime: Res<vmux_job::BlockingRuntime>| {
+            move |_: On<Add<CleanupPath>>, runtime: Res<vmux_job::BlockingRuntime>| {
                 let Some(receiver) = receiver.lock().unwrap().take() else {
                     return;
                 };

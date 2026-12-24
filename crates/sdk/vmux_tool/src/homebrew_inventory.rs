@@ -2,9 +2,9 @@ use std::collections::BTreeSet;
 
 use bevy::prelude::*;
 use vmux_ecs::{EntityTarget, OperationState};
-use vmux_job::{JobRequest, JobResult};
+use vmux_job::BlockingTaskFailed;
 
-use crate::io::Execute;
+use crate::io::{Execute, ExecuteOutcome};
 use crate::observation::{
     Accepted, Finished, Observation, ObserveProviderRequest, ObservedPackage, ObservedTool,
 };
@@ -64,12 +64,12 @@ fn observe(
     entity.insert((
         Accepted,
         Listing,
-        JobRequest(Execute {
+        Execute {
             program: "brew".into(),
             arguments: vec!["list".into(), kind.into(), "--versions".into()],
             environment: Vec::new(),
             timeout: std::time::Duration::from_secs(60),
-        }),
+        },
     ));
     if request.refresh_catalogs {
         entity.insert(Refresh);
@@ -80,31 +80,45 @@ fn list(
     requests: Query<
         (
             Entity,
-            &JobResult<Execute>,
+            Option<&ExecuteOutcome>,
+            Option<&BlockingTaskFailed<ExecuteOutcome>>,
             &OperationState,
             Has<Refresh>,
             &EntityTarget<ToolProviderId>,
         ),
-        With<Listing>,
+        (
+            With<Listing>,
+            Or<(
+                With<ExecuteOutcome>,
+                With<BlockingTaskFailed<ExecuteOutcome>>,
+            )>,
+        ),
     >,
     providers: Query<&ToolProviderId>,
     mut commands: Commands,
 ) {
-    for (entity, result, state, refresh, target) in &requests {
+    for (entity, outcome, failed, state, refresh, target) in &requests {
         if *state != OperationState::Running {
             continue;
         }
         commands
             .entity(entity)
-            .remove::<(Listing, JobResult<Execute>)>();
-        let output = match &result.0 {
-            Ok(Ok(output)) => output,
-            Ok(Err(error)) | Err(error) => {
+            .remove::<(Listing, ExecuteOutcome, BlockingTaskFailed<ExecuteOutcome>)>();
+        let output = match (outcome, failed) {
+            (Some(ExecuteOutcome(Ok(output))), _) => output,
+            (Some(ExecuteOutcome(Err(error))), _) => {
                 commands.entity(entity).insert(Finished {
                     error: Some(error.clone()),
                 });
                 continue;
             }
+            (None, Some(failed)) => {
+                commands.entity(entity).insert(Finished {
+                    error: Some(failed.error.to_string()),
+                });
+                continue;
+            }
+            (None, None) => continue,
         };
         let listed = match output {
             Some(output) if output.0.status.success() => {
@@ -136,12 +150,12 @@ fn list(
             };
             commands.entity(entity).insert((
                 Outdated,
-                JobRequest(Execute {
+                Execute {
                     program: "brew".into(),
                     arguments: vec!["outdated".into(), kind.into()],
                     environment: Vec::new(),
                     timeout: std::time::Duration::from_secs(60),
-                }),
+                },
             ));
         } else {
             commands.entity(entity).insert(Ready);
@@ -150,20 +164,36 @@ fn list(
 }
 
 fn outdated(
-    requests: Query<(Entity, &JobResult<Execute>, &OperationState), With<Outdated>>,
+    requests: Query<
+        (
+            Entity,
+            Option<&ExecuteOutcome>,
+            Option<&BlockingTaskFailed<ExecuteOutcome>>,
+            &OperationState,
+        ),
+        (
+            With<Outdated>,
+            Or<(
+                With<ExecuteOutcome>,
+                With<BlockingTaskFailed<ExecuteOutcome>>,
+            )>,
+        ),
+    >,
     mut commands: Commands,
 ) {
-    for (entity, result, state) in &requests {
+    for (entity, outcome, _failed, state) in &requests {
         if *state != OperationState::Running {
             continue;
         }
-        let names = match &result.0 {
-            Ok(Ok(Some(output))) => String::from_utf8_lossy(&output.0.stdout).into_owned(),
+        let names = match outcome {
+            Some(ExecuteOutcome(Ok(Some(output)))) => {
+                String::from_utf8_lossy(&output.0.stdout).into_owned()
+            }
             _ => String::new(),
         };
         commands
             .entity(entity)
-            .remove::<(Outdated, JobResult<Execute>)>()
+            .remove::<(Outdated, ExecuteOutcome, BlockingTaskFailed<ExecuteOutcome>)>()
             .insert((OutdatedNames(names), Ready));
     }
 }
@@ -247,10 +277,7 @@ mod tests {
 
     impl Plugin for ProcessFixturePlugin {
         fn build(&self, app: &mut App) {
-            if !app.is_plugin_added::<vmux_job::JobPlugin<Execute>>() {
-                app.add_plugins(vmux_job::JobPlugin::<Execute>::default());
-            }
-            app.add_systems(
+            app.add_plugins(crate::io::ProcessIoPlugin).add_systems(
                 Update,
                 output
                     .after(ToolTaskSet::Start)
@@ -259,18 +286,16 @@ mod tests {
         }
     }
 
-    fn output(requests: Query<(Entity, &JobRequest<Execute>)>, mut commands: Commands) {
+    fn output(requests: Query<(Entity, &Execute)>, mut commands: Commands) {
         for (entity, request) in &requests {
-            if request.0.program != "brew" {
+            if request.program != "brew" {
                 continue;
             }
             let cask = request
-                .0
                 .arguments
                 .iter()
                 .any(|argument| argument == "--cask");
             let outdated = request
-                .0
                 .arguments
                 .first()
                 .is_some_and(|argument| argument == "outdated");
@@ -282,13 +307,13 @@ mod tests {
             };
             commands
                 .entity(entity)
-                .remove::<JobRequest<Execute>>()
-                .insert(JobResult::<Execute>(Ok(Ok(Some(
-                    crate::process::ProcessOutput(std::process::Output {
+                .remove::<Execute>()
+                .insert(ExecuteOutcome(Ok(Some(crate::process::ProcessOutput(
+                    std::process::Output {
                         status: std::process::ExitStatus::from_raw(0),
                         stdout: source.as_bytes().to_vec(),
                         stderr: Vec::new(),
-                    }),
+                    },
                 )))));
         }
     }

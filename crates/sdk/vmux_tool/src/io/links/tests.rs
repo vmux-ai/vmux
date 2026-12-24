@@ -1,4 +1,46 @@
+use std::time::{Duration, Instant};
+
+use vmux_job::CancelToken;
+
 use super::*;
+
+fn run_job<In: EcsComponent, Out: EcsComponent>(input: In) -> Out {
+    let mut app = App::new();
+    app.add_plugins((
+        bevy::app::TaskPoolPlugin::default(),
+        vmux_job::JobsPlugin,
+        LinksIoPlugin,
+    ));
+    let entity = app
+        .world_mut()
+        .spawn((
+            vmux_ecs::Operation::bundle("test.link").unwrap().running(),
+            vmux_ecs::OperationRetained,
+            input,
+        ))
+        .id();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        app.update();
+        if let Some(outcome) = app.world_mut().entity_mut(entity).take::<Out>() {
+            return outcome;
+        }
+        assert!(Instant::now() < deadline, "link job did not finish");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+fn run_cleanup_path(input: CleanupPath) -> Result<PathChanged, String> {
+    run_job::<CleanupPath, CleanupPathOutcome>(input).0
+}
+
+fn run_link_path(input: LinkPath, _cancel: &CancelToken) -> Result<PathChanged, String> {
+    run_job::<LinkPath, LinkPathOutcome>(input).0
+}
+
+fn run_unlink_path(input: UnlinkPath, _cancel: &CancelToken) -> Result<PathChanged, String> {
+    run_job::<UnlinkPath, UnlinkPathOutcome>(input).0
+}
 
 #[test]
 fn isolated_link_sources_refuse_package_and_ancestor_symlinks_and_late_replacement() {
@@ -40,18 +82,23 @@ fn isolated_link_sources_refuse_package_and_ancestor_symlinks_and_late_replaceme
             std::fs::create_dir(&empty).unwrap();
             std::os::unix::fs::symlink(empty, &packages).unwrap();
         }
-        assert!(request.run().is_err(), "{kind}");
+        assert!(
+            run_link_path(request, &CancelToken::none()).is_err(),
+            "{kind}"
+        );
         assert!(target.symlink_metadata().is_err());
         assert_eq!(std::fs::read(live.join(".shell")).unwrap(), b"live content");
         let ordinary = directory.path().join("ordinary/.shell");
-        LinkPath {
-            source,
-            source_may_be_missing: false,
-            target: ordinary.clone(),
-            boundary: None,
-            receipt: PathReceipt::default(),
-        }
-        .run()
+        run_link_path(
+            LinkPath {
+                source,
+                source_may_be_missing: false,
+                target: ordinary.clone(),
+                boundary: None,
+                receipt: PathReceipt::default(),
+            },
+            &CancelToken::none(),
+        )
         .unwrap();
         if kind == "missing" {
             assert!(
@@ -77,39 +124,45 @@ fn isolated_unlink_and_restoration_keep_the_owned_link_when_its_source_vanished(
     std::fs::create_dir_all(&package).unwrap();
     std::fs::write(&source, b"copied").unwrap();
     let receipt = PathReceipt::default();
-    LinkPath {
-        source: source.clone(),
-        source_may_be_missing: false,
-        target: target.clone(),
-        boundary: Some(copied.clone()),
-        receipt: receipt.clone(),
-    }
-    .run()
+    run_link_path(
+        LinkPath {
+            source: source.clone(),
+            source_may_be_missing: false,
+            target: target.clone(),
+            boundary: Some(copied.clone()),
+            receipt: receipt.clone(),
+        },
+        &CancelToken::none(),
+    )
     .unwrap();
     std::fs::remove_file(&source).unwrap();
     std::fs::remove_dir(&package).unwrap();
     let removal = PathReceipt::default();
     assert!(
-        UnlinkPath {
-            source: source.clone(),
-            target: target.clone(),
-            boundary: Some(copied.clone()),
-            receipt: removal.clone()
-        }
-        .run()
+        run_unlink_path(
+            UnlinkPath {
+                source: source.clone(),
+                target: target.clone(),
+                boundary: Some(copied.clone()),
+                receipt: removal.clone()
+            },
+            &CancelToken::none(),
+        )
         .unwrap()
         .0
     );
-    CleanupPath { receipt: removal }.run().unwrap();
+    run_cleanup_path(CleanupPath { receipt: removal }).unwrap();
     let restore = PathReceipt::default();
-    LinkPath {
-        source: source.clone(),
-        source_may_be_missing: true,
-        target: target.clone(),
-        boundary: Some(copied.clone()),
-        receipt: restore.clone(),
-    }
-    .run()
+    run_link_path(
+        LinkPath {
+            source: source.clone(),
+            source_may_be_missing: true,
+            target: target.clone(),
+            boundary: Some(copied.clone()),
+            receipt: restore.clone(),
+        },
+        &CancelToken::none(),
+    )
     .unwrap();
     let relative = std::fs::read_link(&target).unwrap();
     assert_eq!(
@@ -122,14 +175,16 @@ fn isolated_unlink_and_restoration_keep_the_owned_link_when_its_source_vanished(
     std::fs::remove_dir(copied.join("packages")).unwrap();
     std::os::unix::fs::symlink(empty, copied.join("packages")).unwrap();
     assert!(
-        LinkPath {
-            source,
-            source_may_be_missing: true,
-            target: target.clone(),
-            boundary: Some(copied),
-            receipt: PathReceipt::default()
-        }
-        .run()
+        run_link_path(
+            LinkPath {
+                source,
+                source_may_be_missing: true,
+                target: target.clone(),
+                boundary: Some(copied),
+                receipt: PathReceipt::default()
+            },
+            &CancelToken::none(),
+        )
         .is_err()
     );
     assert!(target.symlink_metadata().is_err());
@@ -150,14 +205,16 @@ fn isolated_missing_source_restoration_resolves_dangling_symlink_destinations() 
         };
         std::os::unix::fs::symlink(&destination, &packages).unwrap();
         let target = copied.join("home/file");
-        let result = LinkPath {
-            source: packages.join("shell/file"),
-            source_may_be_missing: true,
-            target: target.clone(),
-            boundary: Some(copied),
-            receipt: PathReceipt::default(),
-        }
-        .run();
+        let result = run_link_path(
+            LinkPath {
+                source: packages.join("shell/file"),
+                source_may_be_missing: true,
+                target: target.clone(),
+                boundary: Some(copied),
+                receipt: PathReceipt::default(),
+            },
+            &CancelToken::none(),
+        );
         if kind == "internal" {
             result.unwrap();
             assert_eq!(
@@ -191,10 +248,9 @@ fn private_directory_drop_defers_native_removal_until_cleanup_acknowledges_it() 
     drop(slot);
     assert!(path.is_dir());
     assert!(PathReceiptOps(&receipt).pending());
-    CleanupPath {
+    run_cleanup_path(CleanupPath {
         receipt: receipt.clone(),
-    }
-    .run()
+    })
     .unwrap();
     assert!(!path.exists());
     assert!(!PathReceiptOps(&receipt).pending());
@@ -210,10 +266,9 @@ fn failed_private_cleanup_retains_foreign_content_and_recovers_without_losing_ow
     std::fs::write(path.join("sentinel"), b"foreign content").unwrap();
     drop(slot);
     assert!(
-        CleanupPath {
+        run_cleanup_path(CleanupPath {
             receipt: receipt.clone()
-        }
-        .run()
+        })
         .is_err()
     );
     assert!(PathReceiptOps(&receipt).pending());
@@ -222,10 +277,9 @@ fn failed_private_cleanup_retains_foreign_content_and_recovers_without_losing_ow
         b"foreign content"
     );
     std::fs::remove_file(path.join("sentinel")).unwrap();
-    CleanupPath {
+    run_cleanup_path(CleanupPath {
         receipt: receipt.clone(),
-    }
-    .run()
+    })
     .unwrap();
     assert!(!path.exists());
     assert!(!PathReceiptOps(&receipt).pending());
@@ -292,10 +346,9 @@ fn failed_private_directory_open_retains_an_unverified_remnant_and_preserves_rep
     std::fs::create_dir(&entries[0]).unwrap();
     std::fs::write(entries[0].join("sentinel"), b"foreign replacement").unwrap();
     assert!(
-        CleanupPath {
+        run_cleanup_path(CleanupPath {
             receipt: receipt.clone()
-        }
-        .run()
+        })
         .is_err()
     );
     assert_eq!(
@@ -306,10 +359,9 @@ fn failed_private_directory_open_retains_an_unverified_remnant_and_preserves_rep
     std::fs::remove_file(entries[0].join("sentinel")).unwrap();
     std::fs::remove_dir(&entries[0]).unwrap();
     assert!(
-        CleanupPath {
+        run_cleanup_path(CleanupPath {
             receipt: receipt.clone()
-        }
-        .run()
+        })
         .is_ok()
     );
     assert!(!PathReceiptOps(&receipt).pending());
@@ -360,14 +412,18 @@ fn rooted_link_is_idempotent_and_unlink_removes_only_the_owned_link() {
     let fixture = Fixture::new();
     let link = fixture.link();
     let receipt = link.receipt.clone();
-    assert!(link.run().unwrap().0);
+    assert!(run_link_path(link, &CancelToken::none()).unwrap().0);
     assert_eq!(std::fs::read(&fixture.target).unwrap(), b"managed input");
-    assert!(!fixture.link().run().unwrap().0);
+    assert!(
+        !run_link_path(fixture.link(), &CancelToken::none())
+            .unwrap()
+            .0
+    );
     let unlink = fixture.unlink();
     let removal = unlink.receipt.clone();
-    assert!(unlink.run().unwrap().0);
-    CleanupPath { receipt: removal }.run().unwrap();
-    CleanupPath { receipt }.run().unwrap();
+    assert!(run_unlink_path(unlink, &CancelToken::none()).unwrap().0);
+    run_cleanup_path(CleanupPath { receipt: removal }).unwrap();
+    run_cleanup_path(CleanupPath { receipt }).unwrap();
     assert!(!fixture.target.parent().unwrap().exists());
 }
 
@@ -381,10 +437,10 @@ fn copied_parent_symlink_cannot_redirect_link_or_unlink_to_live_files() {
         fixture.directory.path().join("home/.config"),
     )
     .unwrap();
-    assert!(fixture.link().run().is_err());
+    assert!(run_link_path(fixture.link(), &CancelToken::none()).is_err());
     assert!(!outside.path().join("editor").exists());
     std::os::unix::fs::symlink(&fixture.source, outside.path().join("editor")).unwrap();
-    assert!(fixture.unlink().run().is_err());
+    assert!(run_unlink_path(fixture.unlink(), &CancelToken::none()).is_err());
     assert_eq!(
         std::fs::read(outside.path().join("editor")).unwrap(),
         b"managed input"
@@ -396,7 +452,7 @@ fn replacement_between_identity_capture_and_native_take_is_restored_without_dele
     let fixture = Fixture::new();
     let link = fixture.link();
     let receipt = link.receipt.clone();
-    link.run().unwrap();
+    run_link_path(link, &CancelToken::none()).unwrap();
     PathReceiptOps(&receipt).commit();
     let unlink = fixture.unlink();
     let pair = LinkPaths::new(
@@ -413,10 +469,16 @@ fn replacement_between_identity_capture_and_native_take_is_restored_without_dele
     std::fs::remove_file(&fixture.target).unwrap();
     std::fs::write(&fixture.target, b"foreign replacement").unwrap();
     assert!(
-        !unlink
-            .remove(pair, parent, name, original, &CancelToken::none())
-            .unwrap()
-            .0
+        !DisplacedEntry::remove_verified(
+            &unlink.receipt,
+            &pair,
+            parent,
+            name,
+            original,
+            &CancelToken::none()
+        )
+        .unwrap()
+        .0
     );
     assert_eq!(
         std::fs::read(&fixture.target).unwrap(),
@@ -444,7 +506,7 @@ fn interrupted_parent_creation_cleans_owned_empty_directories_and_keeps_foreign_
             .unwrap();
         }
         drop(parent);
-        CleanupPath { receipt }.run().unwrap();
+        run_cleanup_path(CleanupPath { receipt }).unwrap();
         if populated {
             assert_eq!(
                 std::fs::read(fixture.target.parent().unwrap().join("foreign")).unwrap(),
@@ -484,17 +546,16 @@ fn blocked_foreign_restore_retains_both_entries_and_recovers_after_the_obstructi
     assert!(entry.restore().is_err());
     PathReceiptOps(&receipt).displaced(entry);
     assert!(
-        CleanupPath {
+        run_cleanup_path(CleanupPath {
             receipt: receipt.clone()
-        }
-        .run()
+        })
         .is_err()
     );
     assert_eq!(std::fs::read(&retained).unwrap(), b"first foreign");
     assert_eq!(std::fs::read(&fixture.target).unwrap(), b"second foreign");
     std::fs::remove_file(&fixture.target).unwrap();
     PathReceiptOps(&receipt).commit();
-    CleanupPath { receipt }.run().unwrap();
+    run_cleanup_path(CleanupPath { receipt }).unwrap();
     assert_eq!(std::fs::read(&fixture.target).unwrap(), b"first foreign");
     assert!(!retained.exists());
 }

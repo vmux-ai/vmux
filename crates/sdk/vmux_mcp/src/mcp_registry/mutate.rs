@@ -3,10 +3,10 @@ use std::path::PathBuf;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationRetained};
-use vmux_job::{JobRequest, JobResult};
+use vmux_job::BlockingTaskFailed;
 
 use vmux_tool::ToolInventoryChanged;
-use vmux_tool::io::{ReadFile, WriteFile};
+use vmux_tool::io::{ReadFile, ReadFileOutcome, WriteFile, WriteFileOutcome};
 use vmux_tool::state::ToolProvider;
 
 use super::{
@@ -103,26 +103,39 @@ fn start_save(
                 entry: request.entry.clone(),
                 summary: request.summary.clone(),
             },
-            JobRequest(ReadFile {
+            ReadFile {
                 path: request.path.clone(),
                 limit: MCP_FILE_LIMIT,
-            }),
+            },
         ));
     }
 }
 
-fn apply_save(
-    jobs: Query<(Entity, &ChildOf, &SaveReadJob, &JobResult<ReadFile>)>,
-    mut commands: Commands,
-) {
-    for (job, parent, save, result) in &jobs {
+type SaveReadResults<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        &'static SaveReadJob,
+        Option<&'static ReadFileOutcome>,
+        Option<&'static BlockingTaskFailed<ReadFileOutcome>>,
+    ),
+    Or<(
+        With<ReadFileOutcome>,
+        With<BlockingTaskFailed<ReadFileOutcome>>,
+    )>,
+>;
+
+fn apply_save(jobs: SaveReadResults<'_, '_>, mut commands: Commands) {
+    for (job, parent, save, outcome, failed) in &jobs {
         commands.entity(job).despawn();
         let owner = parent.parent();
         let Ok(mut owner_commands) = commands.get_entity(owner) else {
             continue;
         };
-        let mut config = match &result.0 {
-            Ok(Ok(file)) => match &file.0 {
+        let mut config = match (outcome, failed) {
+            (Some(ReadFileOutcome(Ok(file))), _) => match &file.0 {
                 Some(bytes) => match std::str::from_utf8(bytes)
                     .map_err(|error| error.to_string())
                     .and_then(|text| McpConfigFile::parse(text).map_err(|error| error.to_string()))
@@ -137,12 +150,19 @@ fn apply_save(
                 },
                 None => McpConfigFile::default(),
             },
-            Ok(Err(error)) | Err(error) => {
+            (Some(ReadFileOutcome(Err(error))), _) => {
                 owner_commands
                     .remove::<(McpSaveEntry, MutationStarted)>()
                     .insert(McpMutationResult(Err(error.clone())));
                 continue;
             }
+            (None, Some(failed)) => {
+                owner_commands
+                    .remove::<(McpSaveEntry, MutationStarted)>()
+                    .insert(McpMutationResult(Err(failed.error.to_string())));
+                continue;
+            }
+            (None, None) => continue,
         };
         match (&save.entry, config.servers.get_mut(&save.id)) {
             (
@@ -183,10 +203,10 @@ fn apply_save(
             PendingWrite {
                 summary: save.summary.clone(),
             },
-            JobRequest(WriteFile {
+            WriteFile {
                 path: save.path.clone(),
                 bytes: encoded.into_bytes(),
-            }),
+            },
         ));
     }
 }
@@ -218,26 +238,39 @@ fn start_delete(
                 summary: request.summary.clone(),
                 ignore_missing: request.ignore_missing,
             },
-            JobRequest(ReadFile {
+            ReadFile {
                 path: request.path.clone(),
                 limit: MCP_FILE_LIMIT,
-            }),
+            },
         ));
     }
 }
 
-fn apply_delete(
-    jobs: Query<(Entity, &ChildOf, &DeleteReadJob, &JobResult<ReadFile>)>,
-    mut commands: Commands,
-) {
-    for (job, parent, delete, result) in &jobs {
+type DeleteReadResults<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        &'static DeleteReadJob,
+        Option<&'static ReadFileOutcome>,
+        Option<&'static BlockingTaskFailed<ReadFileOutcome>>,
+    ),
+    Or<(
+        With<ReadFileOutcome>,
+        With<BlockingTaskFailed<ReadFileOutcome>>,
+    )>,
+>;
+
+fn apply_delete(jobs: DeleteReadResults<'_, '_>, mut commands: Commands) {
+    for (job, parent, delete, outcome, failed) in &jobs {
         commands.entity(job).despawn();
         let owner = parent.parent();
         let Ok(mut owner_commands) = commands.get_entity(owner) else {
             continue;
         };
-        let mut config = match &result.0 {
-            Ok(Ok(file)) => match &file.0 {
+        let mut config = match (outcome, failed) {
+            (Some(ReadFileOutcome(Ok(file))), _) => match &file.0 {
                 Some(bytes) => match std::str::from_utf8(bytes)
                     .map_err(|error| error.to_string())
                     .and_then(|text| McpConfigFile::parse(text).map_err(|error| error.to_string()))
@@ -252,12 +285,19 @@ fn apply_delete(
                 },
                 None => McpConfigFile::default(),
             },
-            Ok(Err(error)) | Err(error) => {
+            (Some(ReadFileOutcome(Err(error))), _) => {
                 owner_commands
                     .remove::<(McpDeleteEntry, MutationStarted)>()
                     .insert(McpMutationResult(Err(error.clone())));
                 continue;
             }
+            (None, Some(failed)) => {
+                owner_commands
+                    .remove::<(McpDeleteEntry, MutationStarted)>()
+                    .insert(McpMutationResult(Err(failed.error.to_string())));
+                continue;
+            }
+            (None, None) => continue,
         };
         if config.servers.remove(&delete.id).is_none() {
             let outcome = if delete.ignore_missing {
@@ -289,10 +329,10 @@ fn apply_delete(
             PendingWrite {
                 summary: delete.summary.clone(),
             },
-            JobRequest(WriteFile {
+            WriteFile {
                 path: delete.path.clone(),
                 bytes: encoded.into_bytes(),
-            }),
+            },
         ));
     }
 }
@@ -333,26 +373,39 @@ fn start_trust(
                 id,
                 digest: request.digest.clone(),
             },
-            JobRequest(ReadFile {
+            ReadFile {
                 path: request.trust_path.clone(),
                 limit: MCP_FILE_LIMIT,
-            }),
+            },
         ));
     }
 }
 
-fn apply_trust(
-    jobs: Query<(Entity, &ChildOf, &TrustReadJob, &JobResult<ReadFile>)>,
-    mut commands: Commands,
-) {
-    for (job, parent, trust, result) in &jobs {
+type TrustReadResults<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        &'static TrustReadJob,
+        Option<&'static ReadFileOutcome>,
+        Option<&'static BlockingTaskFailed<ReadFileOutcome>>,
+    ),
+    Or<(
+        With<ReadFileOutcome>,
+        With<BlockingTaskFailed<ReadFileOutcome>>,
+    )>,
+>;
+
+fn apply_trust(jobs: TrustReadResults<'_, '_>, mut commands: Commands) {
+    for (job, parent, trust, outcome, failed) in &jobs {
         commands.entity(job).despawn();
         let owner = parent.parent();
         let Ok(mut owner_commands) = commands.get_entity(owner) else {
             continue;
         };
-        let mut store = match &result.0 {
-            Ok(Ok(file)) => match &file.0 {
+        let mut store = match (outcome, failed) {
+            (Some(ReadFileOutcome(Ok(file))), _) => match &file.0 {
                 Some(bytes) => match std::str::from_utf8(bytes)
                     .map_err(|error| error.to_string())
                     .and_then(|text| McpTrustStore::parse(text).map_err(|error| error.to_string()))
@@ -367,12 +420,19 @@ fn apply_trust(
                 },
                 None => McpTrustStore::default(),
             },
-            Ok(Err(error)) | Err(error) => {
+            (Some(ReadFileOutcome(Err(error))), _) => {
                 owner_commands
                     .remove::<(McpApproveTrust, MutationStarted)>()
                     .insert(McpMutationResult(Err(error.clone())));
                 continue;
             }
+            (None, Some(failed)) => {
+                owner_commands
+                    .remove::<(McpApproveTrust, MutationStarted)>()
+                    .insert(McpMutationResult(Err(failed.error.to_string())));
+                continue;
+            }
+            (None, None) => continue,
         };
         store.trust(
             trust.repo_root.clone(),
@@ -396,28 +456,46 @@ fn apply_trust(
             PendingWrite {
                 summary: format!("{} trusted", trust.id),
             },
-            JobRequest(WriteFile {
+            WriteFile {
                 path: trust.path.clone(),
                 bytes: encoded.into_bytes(),
-            }),
+            },
         ));
     }
 }
 
+type WriteResults<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        &'static PendingWrite,
+        Option<&'static WriteFileOutcome>,
+        Option<&'static BlockingTaskFailed<WriteFileOutcome>>,
+    ),
+    Or<(
+        With<WriteFileOutcome>,
+        With<BlockingTaskFailed<WriteFileOutcome>>,
+    )>,
+>;
+
 fn finish_write(
-    jobs: Query<(Entity, &ChildOf, &PendingWrite, &JobResult<WriteFile>)>,
+    jobs: WriteResults<'_, '_>,
     mut changed: MessageWriter<ToolInventoryChanged>,
     mut commands: Commands,
 ) {
-    for (job, parent, write, result) in &jobs {
+    for (job, parent, write, outcome, failed) in &jobs {
         commands.entity(job).despawn();
         let owner = parent.parent();
-        let outcome = match &result.0 {
-            Ok(Ok(())) => {
+        let outcome = match (outcome, failed) {
+            (Some(WriteFileOutcome(Ok(()))), _) => {
                 changed.write(ToolInventoryChanged(ToolProvider::new("mcp")));
                 Ok(write.summary.clone())
             }
-            Ok(Err(error)) | Err(error) => Err(error.clone()),
+            (Some(WriteFileOutcome(Err(error))), _) => Err(error.clone()),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
         };
         if let Ok(mut owner_commands) = commands.get_entity(owner) {
             owner_commands

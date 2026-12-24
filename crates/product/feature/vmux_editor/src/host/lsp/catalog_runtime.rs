@@ -4,11 +4,11 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use serde_json::Value;
-use vmux_artifact::http::{Authorization, Get};
+use vmux_artifact::http::{Authorization, Get, GetOutcome};
 use vmux_ecs::profile::{ActiveProfile, ProfileDirectories, ProfilePaths};
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget, ToolOperationSet};
-use vmux_job::{BlockingTaskFailed, BlockingTaskRunning, JobRequest, JobResult};
-use vmux_tool::io::{ReadFile, WriteFile};
+use vmux_job::{BlockingTaskFailed, BlockingTaskRunning};
+use vmux_tool::io::{ReadFile, ReadFileOutcome, WriteFile, WriteFileOutcome};
 
 use super::catalog::{CatalogReady, Package};
 use super::catalog_archive::{
@@ -233,38 +233,43 @@ fn start(
         if catalog.refresh {
             commands.entity(entity).insert((
                 Release,
-                JobRequest(Get {
+                Get {
                     url: "https://api.github.com/repos/mason-org/mason-registry/releases/latest"
                         .into(),
                     limit: 4 * 1024 * 1024,
                     authorization: authorization.clone(),
-                }),
+                },
             ));
         } else {
             commands.entity(entity).insert((
                 Reading,
-                JobRequest(ReadFile {
+                ReadFile {
                     path: cache.clone(),
                     limit: 32 * 1024 * 1024,
-                }),
+                },
             ));
         }
     }
 }
 
+type OutcomeQuery<'w, 's, D, Out, F> =
+    Query<'w, 's, (D, Option<&'static Out>), (F, Or<(With<Out>, With<BlockingTaskFailed<Out>>)>)>;
+
 fn cached(
-    requests: Query<(Entity, &Source, &OperationState, &JobResult<ReadFile>), With<Reading>>,
+    requests: OutcomeQuery<(Entity, &Source, &OperationState), ReadFileOutcome, With<Reading>>,
     mut commands: Commands,
 ) {
-    for (entity, source, state, result) in &requests {
+    for ((entity, source, state), outcome) in &requests {
         if *state != OperationState::Running {
             continue;
         }
-        commands
-            .entity(entity)
-            .remove::<(Reading, JobResult<ReadFile>)>();
-        let bytes = match &result.0 {
-            Ok(Ok(bytes)) => bytes.0.as_ref(),
+        commands.entity(entity).remove::<(
+            Reading,
+            ReadFileOutcome,
+            BlockingTaskFailed<ReadFileOutcome>,
+        )>();
+        let bytes = match outcome {
+            Some(ReadFileOutcome(Ok(bytes))) => bytes.0.as_ref(),
             _ => None,
         };
         if let Some(bytes) = bytes
@@ -279,30 +284,30 @@ fn cached(
         } else {
             commands.entity(entity).insert((
                 Release,
-                JobRequest(Get {
+                Get {
                     url: "https://api.github.com/repos/mason-org/mason-registry/releases/latest"
                         .into(),
                     limit: 4 * 1024 * 1024,
                     authorization: source.authorization.clone(),
-                }),
+                },
             ));
         }
     }
 }
 
 fn release(
-    requests: Query<(Entity, &OperationState, &JobResult<Get>), With<Release>>,
+    requests: OutcomeQuery<(Entity, &OperationState), GetOutcome, With<Release>>,
     mut commands: Commands,
 ) {
-    for (entity, state, result) in &requests {
+    for ((entity, state), outcome) in &requests {
         if *state != OperationState::Running {
             continue;
         }
         commands
             .entity(entity)
-            .remove::<(Release, JobResult<Get>)>();
-        let document = match &result.0 {
-            Ok(Ok(bytes)) => match &bytes.0 {
+            .remove::<(Release, GetOutcome, BlockingTaskFailed<GetOutcome>)>();
+        let document = match outcome {
+            Some(GetOutcome(Ok(bytes))) => match &bytes.0 {
                 Some(bytes) => serde_json::from_slice::<Value>(bytes).ok(),
                 None => None,
             },
@@ -346,11 +351,11 @@ fn release(
         if let Some((url, sha256)) = parsed {
             commands.entity(entity).insert((
                 Archive { sha256 },
-                JobRequest(Get {
+                Get {
                     url,
                     limit: 32 * 1024 * 1024,
                     authorization: None,
-                }),
+                },
             ));
         } else {
             commands.entity(entity).insert(Received(None));
@@ -359,18 +364,18 @@ fn release(
 }
 
 fn archive(
-    requests: Query<(Entity, &Archive, &OperationState, &JobResult<Get>), Without<Release>>,
+    requests: OutcomeQuery<(Entity, &Archive, &OperationState), GetOutcome, Without<Release>>,
     mut commands: Commands,
 ) {
-    for (entity, archive, state, result) in &requests {
+    for ((entity, archive, state), outcome) in &requests {
         if *state != OperationState::Running {
             continue;
         }
         commands
             .entity(entity)
-            .remove::<(Archive, JobResult<Get>)>();
-        let bytes = match &result.0 {
-            Ok(Ok(bytes)) => bytes.0.as_ref(),
+            .remove::<(Archive, GetOutcome, BlockingTaskFailed<GetOutcome>)>();
+        let bytes = match outcome {
+            Some(GetOutcome(Ok(bytes))) => bytes.0.as_ref(),
             _ => None,
         };
         if let Some(bytes) = bytes {
@@ -429,10 +434,10 @@ fn decoded(requests: DecodedCatalogs, mut commands: Commands) {
             commands.entity(entity).insert((
                 Received(Some(bytes.clone())),
                 Writing,
-                JobRequest(WriteFile {
+                WriteFile {
                     path: source.cache.clone(),
                     bytes: bytes.clone(),
-                }),
+                },
             ));
         } else {
             commands.entity(entity).insert(Received(None));
@@ -441,19 +446,21 @@ fn decoded(requests: DecodedCatalogs, mut commands: Commands) {
 }
 
 fn written(
-    requests: Query<(Entity, &OperationState, &JobResult<WriteFile>), With<Writing>>,
+    requests: OutcomeQuery<(Entity, &OperationState), WriteFileOutcome, With<Writing>>,
     mut commands: Commands,
 ) {
-    for (entity, state, result) in &requests {
+    for ((entity, state), outcome) in &requests {
         if *state != OperationState::Running {
             continue;
         }
-        if !matches!(result.0, Ok(Ok(()))) {
+        if !matches!(outcome, Some(WriteFileOutcome(Ok(())))) {
             tracing::warn!("LSP registry cache write failed");
         }
-        commands
-            .entity(entity)
-            .remove::<(Writing, JobResult<WriteFile>)>();
+        commands.entity(entity).remove::<(
+            Writing,
+            WriteFileOutcome,
+            BlockingTaskFailed<WriteFileOutcome>,
+        )>();
     }
 }
 
@@ -526,20 +533,16 @@ mod tests {
 
     impl Plugin for OfflineFixturePlugin {
         fn build(&self, app: &mut App) {
-            if !app.is_plugin_added::<vmux_job::JobPlugin<Get>>() {
-                app.add_plugins(vmux_job::JobPlugin::<Get>::default());
-            }
-            app.add_observer(refuse_network);
+            app.add_plugins(vmux_artifact::http::ArtifactHttpPlugin)
+                .add_observer(refuse_network);
         }
     }
 
-    fn refuse_network(trigger: On<Add<JobRequest<Get>>>, mut commands: Commands) {
+    fn refuse_network(trigger: On<Add<Get>>, mut commands: Commands) {
         commands
             .entity(trigger.event_target())
-            .remove::<JobRequest<Get>>()
-            .insert(JobResult::<Get>(
-                Err("fixture transport unavailable".into()),
-            ));
+            .remove::<Get>()
+            .insert(GetOutcome(Err("fixture transport unavailable".into())));
     }
 
     struct Fixture {

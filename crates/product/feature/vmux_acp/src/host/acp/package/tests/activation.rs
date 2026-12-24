@@ -517,7 +517,6 @@ fn cancellation_before_staging_adoption_keeps_the_directory_until_cleanup() {
     long_entered
         .recv_timeout(std::time::Duration::from_secs(3))
         .unwrap();
-    let transfer = StagingTransfer::default();
     let operation = app
         .world_mut()
         .spawn((
@@ -525,11 +524,8 @@ fn cancellation_before_staging_adoption_keeps_the_directory_until_cleanup() {
                 .unwrap()
                 .running(),
             OperationRetained,
-            transfer.clone(),
-            JobRequest(CreateStaging {
-                root: root.clone(),
-                transfer,
-            }),
+            StagingTransfer::default(),
+            jobs::CreateStaging { root: root.clone() },
         ))
         .id();
     app.update();

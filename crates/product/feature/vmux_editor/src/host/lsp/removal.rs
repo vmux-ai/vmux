@@ -1,4 +1,4 @@
-use super::install_io::{Remove, Unlink};
+use super::install_io::{InstallIoPlugin, Remove, RemoveOutcome, Unlink, UnlinkOutcome};
 use super::install_runtime::{ConfigurationPending, Lease, Released};
 use super::package_path::PackageName;
 use super::store::{PackageStore, Receipt};
@@ -6,28 +6,25 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::collections::HashSet;
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
-use vmux_job::{JobPlugin, JobRequest, JobResult};
-use vmux_tool::io::ReadFile;
+use vmux_job::BlockingTaskFailed;
+use vmux_tool::io::{ReadFile, ReadFileOutcome};
 
 pub(super) struct RemovePlugin;
 
 impl Plugin for RemovePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            JobPlugin::<Unlink>::default(),
-            JobPlugin::<Remove>::default(),
-        ))
-        .add_systems(
-            Update,
-            (cancel, begin, read, unlinked, removed)
-                .chain()
-                .after(super::install_runtime::InstallSet)
-                .before(vmux_job::JobSet::Submit),
-        )
-        .add_systems(
-            PostUpdate,
-            (drain, wake).chain().after(vmux_job::JobSet::Cleanup),
-        );
+        app.add_plugins(InstallIoPlugin)
+            .add_systems(
+                Update,
+                (cancel, begin, read, unlinked, removed)
+                    .chain()
+                    .after(super::install_runtime::InstallSet)
+                    .before(vmux_job::JobSet::Submit),
+            )
+            .add_systems(
+                PostUpdate,
+                (drain, wake).chain().after(vmux_job::JobSet::Cleanup),
+            );
     }
 }
 
@@ -88,36 +85,62 @@ fn begin(requests: BeginRequests<'_, '_>, leases: Query<&Lease>, mut commands: C
             Lease(request.store.path().to_path_buf()),
             Reading,
             OperationState::Running,
-            JobRequest(ReadFile {
+            ReadFile {
                 path: request
                     .store
                     .package_dir(&request.name)
                     .join("vmux-receipt.json"),
                 limit: 1024 * 1024,
-            }),
+            },
         ));
     }
 }
 
-fn read(
-    requests: Query<(Entity, &Request, &JobResult<ReadFile>, &OperationState), With<Reading>>,
-    mut commands: Commands,
-) {
-    for (entity, request, result, state) in &requests {
-        commands
-            .entity(entity)
-            .remove::<(Reading, JobResult<ReadFile>)>();
+type ReadingRemovals<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Request,
+        Option<&'static ReadFileOutcome>,
+        Option<&'static BlockingTaskFailed<ReadFileOutcome>>,
+        &'static OperationState,
+    ),
+    (
+        With<Reading>,
+        Or<(
+            With<ReadFileOutcome>,
+            With<BlockingTaskFailed<ReadFileOutcome>>,
+        )>,
+    ),
+>;
+
+fn read(requests: ReadingRemovals<'_, '_>, mut commands: Commands) {
+    for (entity, request, outcome, failed, state) in &requests {
+        commands.entity(entity).remove::<(
+            Reading,
+            ReadFileOutcome,
+            BlockingTaskFailed<ReadFileOutcome>,
+        )>();
         if *state != OperationState::Running {
             continue;
         }
-        let bytes = match &result.0 {
-            Ok(Ok(bytes)) => &bytes.0,
-            Ok(Err(error)) | Err(error) => {
+        let bytes = match (outcome, failed) {
+            (Some(ReadFileOutcome(Ok(bytes))), _) => &bytes.0,
+            (Some(ReadFileOutcome(Err(error))), _) => {
                 commands
                     .entity(entity)
                     .insert((Completed(Err(error.clone())), OperationState::Failed));
                 continue;
             }
+            (None, Some(failed)) => {
+                commands.entity(entity).insert((
+                    Completed(Err(failed.error.to_string())),
+                    OperationState::Failed,
+                ));
+                continue;
+            }
+            (None, None) => continue,
         };
         if let Some(bytes) = bytes {
             let receipt = match serde_json::from_slice::<Receipt>(bytes) {
@@ -142,13 +165,13 @@ fn read(
                     Operation::bundle("lsp.package.unlink").unwrap().running(),
                     OperationRetained,
                     OperationTarget::new(entity),
-                    JobRequest(Unlink {
+                    Unlink {
                         path: request.store.bin_dir().join(name.as_str()),
                         expected: request
                             .store
                             .package_dir(&request.name)
                             .join(file.as_path()),
-                    }),
+                    },
                 ));
             }
             commands.entity(entity).insert(receipt);
@@ -157,9 +180,20 @@ fn read(
     }
 }
 
+type UnlinkProbes<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static UnlinkFor,
+        Option<&'static UnlinkOutcome>,
+        Option<&'static BlockingTaskFailed<UnlinkOutcome>>,
+    ),
+>;
+
 fn unlinked(
     requests: Query<(Entity, &Request, &OperationState), With<Unlinking>>,
-    links: Query<(Entity, &UnlinkFor, Option<&JobResult<Unlink>>)>,
+    links: UnlinkProbes<'_, '_>,
     mut commands: Commands,
 ) {
     for (entity, request, state) in &requests {
@@ -168,20 +202,21 @@ fn unlinked(
         }
         let mut pending = false;
         let mut failure = None;
-        for (_, owner, result) in &links {
+        for (_, owner, outcome, failed) in &links {
             if owner.0 != entity {
                 continue;
             }
-            match result {
-                None => pending = true,
-                Some(JobResult(Ok(Ok(())))) => {}
-                Some(JobResult(Ok(Err(error)) | Err(error))) => failure = Some(error.clone()),
+            match (outcome, failed) {
+                (None, None) => pending = true,
+                (Some(UnlinkOutcome(Ok(()))), _) => {}
+                (Some(UnlinkOutcome(Err(error))), _) => failure = Some(error.clone()),
+                (None, Some(failed)) => failure = Some(failed.error.to_string()),
             }
         }
         if pending {
             continue;
         }
-        for (link, owner, _) in &links {
+        for (link, owner, _, _) in &links {
             if owner.0 == entity {
                 commands.entity(link).despawn();
             }
@@ -194,37 +229,56 @@ fn unlinked(
         } else {
             commands.entity(entity).insert((
                 Deleting,
-                JobRequest(Remove {
+                Remove {
                     store: request.store.clone(),
                     name: request.name.clone(),
-                }),
+                },
             ));
         }
     }
 }
 
-fn removed(
-    requests: Query<(Entity, &JobResult<Remove>, &OperationState), With<Deleting>>,
-    mut commands: Commands,
-) {
-    for (entity, result, state) in &requests {
+type DeletingRemovals<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Option<&'static RemoveOutcome>,
+        Option<&'static BlockingTaskFailed<RemoveOutcome>>,
+        &'static OperationState,
+    ),
+    (
+        With<Deleting>,
+        Or<(With<RemoveOutcome>, With<BlockingTaskFailed<RemoveOutcome>>)>,
+    ),
+>;
+
+fn removed(requests: DeletingRemovals<'_, '_>, mut commands: Commands) {
+    for (entity, outcome, failed, state) in &requests {
         commands
             .entity(entity)
-            .remove::<(Deleting, JobResult<Remove>)>();
+            .remove::<(Deleting, RemoveOutcome, BlockingTaskFailed<RemoveOutcome>)>();
         if *state != OperationState::Running {
             continue;
         }
-        match &result.0 {
-            Ok(Ok(())) => {
+        match (outcome, failed) {
+            (Some(RemoveOutcome(Ok(()))), _) => {
                 commands
                     .entity(entity)
                     .insert((Completed(Ok(())), OperationState::Succeeded));
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(RemoveOutcome(Err(error))), _) => {
                 commands
                     .entity(entity)
                     .insert((Completed(Err(error.clone())), OperationState::Failed));
             }
+            (None, Some(failed)) => {
+                commands.entity(entity).insert((
+                    Completed(Err(failed.error.to_string())),
+                    OperationState::Failed,
+                ));
+            }
+            (None, None) => {}
         }
     }
 }

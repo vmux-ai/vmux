@@ -1,11 +1,11 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_artifact::http::Get;
+use vmux_artifact::http::{Get, GetOutcome};
 use vmux_artifact::package_path::{PackageName, Sha256Digest};
 use vmux_artifact::store::Receipt;
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
-use vmux_job::{BlockingTaskFailed, JobRequest, JobResult};
-use vmux_tool::io::ReadFile;
+use vmux_job::BlockingTaskFailed;
+use vmux_tool::io::{ReadFile, ReadFileOutcome};
 
 use super::jobs::{CreateStaging, Exists, FileExistsOutcome, StagingTransfer};
 use super::{
@@ -62,10 +62,10 @@ fn observe(
             Operation::bundle("acp.package.receipt.read")
                 .unwrap()
                 .running(),
-            JobRequest(ReadFile {
+            ReadFile {
                 path: request.store.package_dir(&agent).join("vmux-receipt.json"),
                 limit: 1024 * 1024,
-            }),
+            },
         ));
         for expected in &plan.expected {
             commands.spawn((
@@ -131,13 +131,32 @@ fn files(requests: CompletedFileProbes, mut commands: Commands) {
     }
 }
 
+type ReceiptProbeResults<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        Option<&'static ReadFileOutcome>,
+        Option<&'static BlockingTaskFailed<ReadFileOutcome>>,
+        &'static OperationState,
+    ),
+    (
+        With<ReceiptProbe>,
+        Or<(
+            With<ReadFileOutcome>,
+            With<BlockingTaskFailed<ReadFileOutcome>>,
+        )>,
+    ),
+>;
+
 fn receipts(
-    requests: Query<(Entity, &ChildOf, &JobResult<ReadFile>, &OperationState), With<ReceiptProbe>>,
+    requests: ReceiptProbeResults<'_, '_>,
     parents: Query<&Request>,
     removals: Query<&RemoveRequest>,
     mut commands: Commands,
 ) {
-    for (entity, parent, result, state) in &requests {
+    for (entity, parent, outcome, failed, state) in &requests {
         if *state != OperationState::Running {
             continue;
         }
@@ -148,10 +167,14 @@ fn receipts(
                 .ok()
                 .map(|request| request.name.as_str()),
         };
-        if let Ok(Err(error)) | Err(error) = &result.0 {
+        if let Some(ReadFileOutcome(Err(error))) = outcome {
             commands.entity(entity).insert(ProbeFailure(error.clone()));
+        } else if let Some(failed) = failed {
+            commands
+                .entity(entity)
+                .insert(ProbeFailure(failed.error.to_string()));
         }
-        if let Ok(Ok(bytes)) = &result.0
+        if let Some(ReadFileOutcome(Ok(bytes))) = outcome
             && let Some(bytes) = &bytes.0
             && let Ok(receipt) = serde_json::from_slice::<Receipt>(bytes)
             && Some(receipt.name.as_str()) == expected
@@ -160,7 +183,7 @@ fn receipts(
         }
         commands
             .entity(entity)
-            .remove::<JobResult<ReadFile>>()
+            .remove::<(ReadFileOutcome, BlockingTaskFailed<ReadFileOutcome>)>()
             .insert((Observed, OperationState::Succeeded));
     }
 }
@@ -236,21 +259,19 @@ fn inspect(
         if let Some(url) = &plan.checksum_url {
             commands.entity(entity).insert((
                 Checksumming,
-                JobRequest(Get {
+                Get {
                     url: url.clone(),
                     limit: 1024 * 1024,
                     authorization: None,
-                }),
+                },
             ));
         } else if plan.digest.is_some() {
-            let transfer = StagingTransfer::default();
             commands.entity(entity).insert((
-                transfer.clone(),
+                StagingTransfer::default(),
                 StagingRequested,
-                JobRequest(CreateStaging {
+                CreateStaging {
                     root: request.store.staging_dir(),
-                    transfer,
-                }),
+                },
             ));
         } else {
             commands.entity(entity).insert((
@@ -264,34 +285,47 @@ fn inspect(
     }
 }
 
-fn checksum(
-    mut requests: Query<
-        (
-            Entity,
-            &Request,
-            &mut Plan,
-            &JobResult<Get>,
-            &OperationState,
-        ),
+type ChecksumRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Request,
+        &'static mut Plan,
+        Option<&'static GetOutcome>,
+        Option<&'static BlockingTaskFailed<GetOutcome>>,
+        &'static OperationState,
+    ),
+    (
         With<Checksumming>,
-    >,
-    mut commands: Commands,
-) {
-    for (entity, request, mut plan, result, state) in &mut requests {
+        Or<(With<GetOutcome>, With<BlockingTaskFailed<GetOutcome>>)>,
+    ),
+>;
+
+fn checksum(mut requests: ChecksumRequests<'_, '_>, mut commands: Commands) {
+    for (entity, request, mut plan, outcome, failed, state) in &mut requests {
         if *state != OperationState::Running {
             continue;
         }
         commands
             .entity(entity)
-            .remove::<(Checksumming, JobResult<Get>)>();
-        let bytes = match &result.0 {
-            Ok(Ok(bytes)) => bytes.0.as_deref(),
-            Ok(Err(error)) | Err(error) => {
+            .remove::<(Checksumming, GetOutcome, BlockingTaskFailed<GetOutcome>)>();
+        let bytes = match (outcome, failed) {
+            (Some(GetOutcome(Ok(bytes))), _) => bytes.0.as_deref(),
+            (Some(GetOutcome(Err(error))), _) => {
                 commands
                     .entity(entity)
                     .insert((OperationState::Failed, Prepared(Err(error.clone()))));
                 continue;
             }
+            (None, Some(failed)) => {
+                commands.entity(entity).insert((
+                    OperationState::Failed,
+                    Prepared(Err(failed.error.to_string())),
+                ));
+                continue;
+            }
+            (None, None) => continue,
         };
         let text = bytes.and_then(|bytes| std::str::from_utf8(bytes).ok());
         let mut digest = None;
@@ -318,14 +352,12 @@ fn checksum(
             continue;
         };
         plan.digest = Some(digest);
-        let transfer = StagingTransfer::default();
         commands.entity(entity).insert((
-            transfer.clone(),
+            StagingTransfer::default(),
             StagingRequested,
-            JobRequest(CreateStaging {
+            CreateStaging {
                 root: request.store.staging_dir(),
-                transfer,
-            }),
+            },
         ));
     }
 }

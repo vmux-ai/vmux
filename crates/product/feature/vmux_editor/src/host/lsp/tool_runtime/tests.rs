@@ -11,7 +11,6 @@ use std::time::{Duration, Instant};
 use vmux_ecs::OperationState;
 use vmux_ecs::profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
 use vmux_ecs::{Operation, OperationRetained};
-use vmux_job::JobRequest;
 use vmux_tool::io::Execute;
 use vmux_tool::state::ToolProvider;
 use vmux_tool::state::{
@@ -68,22 +67,20 @@ fn defer_forget(
 }
 
 fn npm_endpoint(
-    trigger: On<Add<JobRequest<Execute>>>,
-    requests: Query<&JobRequest<Execute>>,
+    trigger: On<Add<Execute>>,
+    requests: Query<&Execute>,
     endpoint: Res<NpmEndpoint>,
     mut commands: Commands,
 ) {
     let Ok(request) = requests.get(trigger.event_target()) else {
         return;
     };
-    if request.0.program != "npm" {
+    if request.program != "npm" {
         return;
     }
-    let mut request = request.0.clone();
+    let mut request = request.clone();
     request.program = endpoint.0.to_string_lossy().into_owned();
-    commands
-        .entity(trigger.event_target())
-        .insert(JobRequest(request));
+    commands.entity(trigger.event_target()).insert(request);
 }
 
 struct Fixture {
@@ -508,15 +505,16 @@ fn a_pending_configuration_holds_the_package_scope_against_another_native_mutati
 struct Invalidation(Entity);
 
 fn invalidate_after_backup(
-    trigger: On<Add<vmux_job::JobResult<vmux_artifact::activation_io::Backup>>>,
-    receipts: Query<&vmux_job::JobResult<vmux_artifact::activation_io::Backup>>,
+    trigger: On<Add<vmux_artifact::activation_io::BackupOutcome>>,
+    receipts: Query<&vmux_artifact::activation_io::BackupOutcome>,
     mut catalogs: Query<&mut Catalog>,
     invalidation: Option<Res<Invalidation>>,
 ) {
     let Some(invalidation) = invalidation else {
         return;
     };
-    if let Ok(vmux_job::JobResult(Ok(Ok(backup)))) = receipts.get(trigger.event_target())
+    if let Ok(vmux_artifact::activation_io::BackupOutcome(Ok(backup))) =
+        receipts.get(trigger.event_target())
         && backup.0
     {
         catalogs.get_mut(invalidation.0).unwrap().revision += 1;

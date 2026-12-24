@@ -1,11 +1,15 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use bevy_app::{App, Plugin, Update};
+use bevy_app::{App, Plugin, PostUpdate, Update};
+use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Operation, OperationRetained};
-use vmux_job::{CancelToken, Job, JobPlugin, JobRequest, JobResult};
-use vmux_tool::io::ReadFile;
+use bevy_ecs::world::DeferredWorld;
+use vmux_ecs::{JobWake, Operation, OperationPolicy, OperationRetained, OperationState};
+use vmux_job::{
+    BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
+};
+use vmux_tool::io::{ReadFile, ReadFileOutcome};
 use vmux_tool::{McpResolveRequest, McpResolveResult};
 
 use super::{LayerKind, MCP_FILE_LIMIT, McpResolvedServers, Stage};
@@ -15,13 +19,21 @@ pub(super) struct ResolvePlugin;
 
 impl Plugin for ResolvePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(JobPlugin::<ResolveWorkspaceRoot>::default())
+        app.add_plugins(BlockingTaskPlugin::<WorkspaceRootOutcome>::default())
+            .add_systems(Update, submit_workspace_root.in_set(JobSet::Submit))
+            .add_systems(PostUpdate, cleanup_workspace_root.in_set(JobSet::Cleanup))
             .add_systems(
                 Update,
-                (start, workspace_resolved, spawn_layer_reads, collect)
+                (start, workspace_ready, spawn_layer_reads, collect)
                     .chain()
                     .in_set(Stage::Resolve),
             );
+    }
+}
+
+fn wake_request(world: DeferredWorld, _context: HookContext) {
+    if let Some(wake) = world.get_resource::<JobWake>() {
+        wake.0.wake_by_ref();
     }
 }
 
@@ -31,27 +43,77 @@ struct WorkspaceReady {
     diagnostic: Option<String>,
 }
 
-#[derive(Clone)]
+#[derive(Component, Clone)]
+#[component(immutable, on_insert = wake_request)]
 struct ResolveWorkspaceRoot {
     config_dir: PathBuf,
     cwd: Option<PathBuf>,
 }
 
-impl Job for ResolveWorkspaceRoot {
-    type Output = Result<(Option<McpWorkspaceRoot>, Option<String>), String>;
+#[derive(Component)]
+struct WorkspaceRootOutcome(Result<(Option<McpWorkspaceRoot>, Option<String>), String>);
 
-    fn run_with_cancel(self, cancel: &CancelToken) -> Self::Output {
-        if cancel.is_canceled() {
-            return Err("workspace root lookup canceled".into());
+type PendingWorkspaceRoots<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ResolveWorkspaceRoot,
+        &'static OperationState,
+        Option<&'static OperationPolicy>,
+        Has<vmux_ecs::OperationAdmitted>,
+    ),
+    (
+        With<Operation>,
+        Without<BlockingTaskRunning<WorkspaceRootOutcome>>,
+    ),
+>;
+
+fn submit_workspace_root(
+    pending: PendingWorkspaceRoots<'_, '_>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, job, state, policy, admitted) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<ResolveWorkspaceRoot>();
+            continue;
         }
-        let diagnostic =
-            vmux_tool::storage::LegacyToolsMigration::migrate_config_dir(&self.config_dir)
-                .err()
-                .map(|error| error.to_string());
-        Ok((
-            self.cwd.as_deref().and_then(McpWorkspaceRoot::resolve),
-            diagnostic,
-        ))
+        if policy == Some(&OperationPolicy::SerializePerTarget) && !admitted {
+            continue;
+        }
+        let job = job.clone();
+        if submit.spawn_with_cancel(entity, Lane::Short, move |cancel| {
+            let result = if cancel.is_canceled() {
+                Err("workspace root lookup canceled".into())
+            } else {
+                let diagnostic =
+                    vmux_tool::storage::LegacyToolsMigration::migrate_config_dir(&job.config_dir)
+                        .err()
+                        .map(|error| error.to_string());
+                Ok((
+                    job.cwd.as_deref().and_then(McpWorkspaceRoot::resolve),
+                    diagnostic,
+                ))
+            };
+            WorkspaceRootOutcome(result)
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<ResolveWorkspaceRoot>()
+                .try_insert(OperationState::Running);
+        }
+    }
+}
+
+fn cleanup_workspace_root(
+    requests: Query<(Entity, &OperationState), (With<Operation>, With<ResolveWorkspaceRoot>)>,
+    mut commands: Commands,
+) {
+    for (entity, state) in &requests {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<ResolveWorkspaceRoot>();
+        }
     }
 }
 
@@ -88,23 +150,42 @@ fn start(
             OperationRetained,
             ChildOf(entity),
             ResolveWorkspaceJob,
-            JobRequest(ResolveWorkspaceRoot {
+            ResolveWorkspaceRoot {
                 config_dir: request.config_dir.clone(),
                 cwd: request.cwd.clone(),
-            }),
+            },
         ));
     }
 }
 
-fn workspace_resolved(
-    jobs: Query<(Entity, &ChildOf, &JobResult<ResolveWorkspaceRoot>), With<ResolveWorkspaceJob>>,
-    mut commands: Commands,
-) {
-    for (job, parent, result) in &jobs {
+type CompletedWorkspaceJobs<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        Option<&'static WorkspaceRootOutcome>,
+        Option<&'static BlockingTaskFailed<WorkspaceRootOutcome>>,
+    ),
+    (
+        With<ResolveWorkspaceJob>,
+        Or<(
+            With<WorkspaceRootOutcome>,
+            With<BlockingTaskFailed<WorkspaceRootOutcome>>,
+        )>,
+    ),
+>;
+
+fn workspace_ready(jobs: CompletedWorkspaceJobs<'_, '_>, mut commands: Commands) {
+    for (job, parent, outcome, failed) in &jobs {
         commands.entity(job).despawn();
-        let (workspace, diagnostic) = match &result.0 {
-            Ok(Ok((root, diagnostic))) => (root.clone(), diagnostic.clone()),
-            Ok(Err(error)) | Err(error) => (None, Some(error.clone())),
+        let (workspace, diagnostic) = match (outcome, failed) {
+            (Some(WorkspaceRootOutcome(Ok((root, diagnostic)))), _) => {
+                (root.clone(), diagnostic.clone())
+            }
+            (Some(WorkspaceRootOutcome(Err(error))), _) => (None, Some(error.clone())),
+            (None, Some(failed)) => (None, Some(failed.error.to_string())),
+            (None, None) => continue,
         };
         if let Ok(mut owner) = commands.get_entity(parent.parent()) {
             owner.insert(WorkspaceReady {
@@ -164,35 +245,45 @@ fn spawn_layer_reads(
                     kind,
                     path: path.clone(),
                 },
-                JobRequest(ReadFile {
+                ReadFile {
                     path,
                     limit: MCP_FILE_LIMIT,
-                }),
+                },
             ));
         }
     }
 }
 
+type PendingLayerReads<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        &'static LayerRead,
+        Option<&'static ReadFileOutcome>,
+        Option<&'static BlockingTaskFailed<ReadFileOutcome>>,
+    ),
+    Without<LayerReadDone>,
+>;
+
 fn collect(
     requests: Query<(Entity, &McpResolveRequest, &ResolveLayers)>,
-    reads: Query<
-        (Entity, &ChildOf, &LayerRead, Option<&JobResult<ReadFile>>),
-        Without<LayerReadDone>,
-    >,
+    reads: PendingLayerReads<'_, '_>,
     mut commands: Commands,
 ) {
     for (entity, request, layers) in &requests {
         let mut children = Vec::new();
         let mut ready = true;
-        for (child, parent, read, result) in &reads {
+        for (child, parent, read, outcome, failed) in &reads {
             if parent.parent() != entity {
                 continue;
             }
-            if result.is_none() {
+            if outcome.is_none() && failed.is_none() {
                 ready = false;
                 break;
             }
-            children.push((child, read, result.unwrap()));
+            children.push((child, read, outcome, failed));
         }
         if !ready {
             continue;
@@ -202,15 +293,22 @@ fn collect(
             diagnostics: layers.diagnostics.clone(),
             ..Default::default()
         };
-        for (child, read, result) in children {
-            let bytes = match &result.0 {
-                Ok(Ok(file)) => file.0.as_deref(),
-                Ok(Err(error)) | Err(error) => {
+        for (child, read, outcome, failed) in children {
+            let bytes = match (outcome, failed) {
+                (Some(ReadFileOutcome(Ok(file))), _) => file.0.as_deref(),
+                (Some(ReadFileOutcome(Err(error))), _) => {
                     input
                         .diagnostics
                         .push(format!("{}: {error}", read.path.display()));
                     None
                 }
+                (None, Some(failed)) => {
+                    input
+                        .diagnostics
+                        .push(format!("{}: {}", read.path.display(), failed.error));
+                    None
+                }
+                (None, None) => None,
             };
             if let Some(bytes) = bytes {
                 match std::str::from_utf8(bytes) {

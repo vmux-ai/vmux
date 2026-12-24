@@ -7,14 +7,12 @@ use vmux_ecs::event::InstallPhase;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_artifact::temporary::{CloseTemporary, CreateTemporary};
+use vmux_artifact::install_io::InstallIoPlugin;
+use vmux_artifact::temporary::TemporaryIoPlugin;
 use vmux_ecs::event::LspInstallProgress;
-use vmux_job::JobPlugin;
 
 use super::activation;
-use super::install_io::{
-    Download, Extract, Link, MakeExecutable, Prepare, Transferred, WriteReceipt,
-};
+use super::install_io::Transferred;
 use super::purl::Purl;
 use super::store::{PackageStore, Receipt};
 
@@ -53,14 +51,8 @@ impl Plugin for InstallPlugin {
             )
             .add_plugins((
                 activation::PackageActivationPlugin,
-                JobPlugin::<CreateTemporary>::default(),
-                JobPlugin::<CloseTemporary>::default(),
-                JobPlugin::<Download>::default(),
-                JobPlugin::<Extract>::default(),
-                JobPlugin::<MakeExecutable>::default(),
-                JobPlugin::<WriteReceipt>::default(),
-                JobPlugin::<Prepare>::default(),
-                JobPlugin::<Link>::default(),
+                TemporaryIoPlugin,
+                InstallIoPlugin,
                 staging::StagingPlugin,
                 acquire::AcquirePlugin,
                 finalize::FinalizePlugin,

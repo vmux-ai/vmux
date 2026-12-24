@@ -4,10 +4,12 @@ use std::net::TcpListener;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{Add, Commands, Entity, Name, On, Query, Res, ResMut, Resource, With};
 use vmux_artifact::activation::{Request as Activation, RestoreFailed};
-use vmux_artifact::activation_io::{Activate, Backup, Restore};
-use vmux_artifact::http::Get;
+use vmux_artifact::activation_io::{
+    Activate, ActivateOutcome, ActivationIoPlugin, BackupOutcome, Restore,
+};
+use vmux_artifact::http::{ArtifactHttpPlugin, Get, GetOutcome};
 use vmux_ecs::{Operation, OperationRetained};
-use vmux_job::{JobRequest, JobResult};
+use vmux_job::JobRequest;
 
 use super::super::registry::{BinaryTarget, Distribution, PackageDist};
 use super::jobs::{Staging, StagingTransfer};
@@ -68,15 +70,15 @@ impl Plugin for ActivationFaultPlugin {
 }
 
 fn cancel_after_backup(
-    trigger: On<Add<JobResult<Backup>>>,
-    activations: Query<(&Activation, &JobResult<Backup>)>,
+    trigger: On<Add<BackupOutcome>>,
+    activations: Query<(&Activation, &BackupOutcome)>,
     fault: Res<ActivationFault>,
     mut commands: Commands,
 ) {
     if !fault.0 {
         return;
     }
-    let Ok((activation, JobResult(Ok(Ok(moved))))) = activations.get(trigger.event_target()) else {
+    let Ok((activation, BackupOutcome(Ok(moved)))) = activations.get(trigger.event_target()) else {
         return;
     };
     if moved.0 {
@@ -87,7 +89,7 @@ fn cancel_after_backup(
 }
 
 fn refuse_activation(
-    trigger: On<Add<JobRequest<Activate>>>,
+    trigger: On<Add<Activate>>,
     fault: Res<ActivationFault>,
     mut commands: Commands,
 ) {
@@ -96,10 +98,8 @@ fn refuse_activation(
     }
     commands
         .entity(trigger.event_target())
-        .remove::<JobRequest<Activate>>()
-        .insert(JobResult::<Activate>(Err(
-            "fixture activation refused".into()
-        )));
+        .remove::<Activate>()
+        .insert(ActivateOutcome(Err("fixture activation refused".into())));
 }
 
 #[derive(Resource)]
@@ -109,23 +109,21 @@ struct RestoreFaultPlugin;
 
 impl Plugin for RestoreFaultPlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_job::JobPlugin<Restore>>() {
-            app.add_plugins(vmux_job::JobPlugin::<Restore>::default());
-        }
-        app.add_observer(obstruct_restore);
+        app.add_plugins(ActivationIoPlugin)
+            .add_observer(obstruct_restore);
     }
 }
 
 fn obstruct_restore(
-    trigger: On<Add<JobRequest<Restore>>>,
-    requests: Query<&JobRequest<Restore>>,
+    trigger: On<Add<Restore>>,
+    requests: Query<&Restore>,
     mut fault: ResMut<RestoreObstruction>,
 ) {
     if !fault.0 {
         return;
     }
     let request = requests.get(trigger.event_target()).unwrap();
-    std::fs::write(&request.0.target, b"external replacement").unwrap();
+    std::fs::write(&request.target, b"external replacement").unwrap();
     fault.0 = false;
 }
 
@@ -192,20 +190,18 @@ impl Fixture {
     }
 }
 
-fn unexpected_checksum(trigger: On<Add<JobRequest<Get>>>, mut commands: Commands) {
+fn unexpected_checksum(trigger: On<Add<Get>>, mut commands: Commands) {
     commands
         .entity(trigger.event_target())
-        .remove::<JobRequest<Get>>()
-        .insert(JobResult::<Get>(Err("unexpected runtime download".into())));
+        .remove::<Get>()
+        .insert(GetOutcome(Err("unexpected runtime download".into())));
 }
 
 struct ChecksumFixturePlugin;
 
 impl Plugin for ChecksumFixturePlugin {
     fn build(&self, app: &mut App) {
-        if !app.is_plugin_added::<vmux_job::JobPlugin<Get>>() {
-            app.add_plugins(vmux_job::JobPlugin::<Get>::default());
-        }
-        app.add_observer(unexpected_checksum);
+        app.add_plugins(ArtifactHttpPlugin)
+            .add_observer(unexpected_checksum);
     }
 }

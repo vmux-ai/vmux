@@ -13,71 +13,76 @@ struct ImportProcess {
     root: std::path::PathBuf,
 }
 
-impl vmux_job::Job for ImportProcess {
-    type Output = Result<Option<crate::process::ProcessOutput>, String>;
-
-    fn run(self) -> Self::Output {
-        std::fs::write(self.root.join("started"), "").unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while self.root.join("hold").exists() {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "import fixture was not released"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
-        if self.root.join("fail").exists() {
-            return Err("fixture provider refused the scan".into());
-        }
-        let stdout = std::fs::read(self.root.join("output.json")).unwrap();
-        Ok(Some(crate::process::ProcessOutput(std::process::Output {
-            status: std::process::ExitStatus::from_raw(0),
-            stdout,
-            stderr: Vec::new(),
-        })))
-    }
-}
+#[derive(bevy::prelude::Component)]
+struct ImportProbe;
 
 struct ImportProcessPlugin;
 
 impl Plugin for ImportProcessPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_job::JobPlugin::<ImportProcess>::default())
-            .add_systems(
-                Update,
-                intercept_process
-                    .after(ToolTaskSet::Start)
-                    .before(vmux_job::JobSet::Submit),
-            )
-            .add_systems(Update, receive_process.before(ToolTaskSet::Start));
+        app.add_systems(
+            Update,
+            intercept_process
+                .after(ToolTaskSet::Start)
+                .before(vmux_job::JobSet::Submit),
+        )
+        .add_systems(Update, attach_diagnostic.before(ToolTaskSet::Start));
     }
 }
 
 fn intercept_process(
-    requests: Query<(Entity, &vmux_job::JobRequest<crate::io::Execute>)>,
+    requests: Query<(Entity, &crate::io::Execute)>,
     process: Res<ImportProcess>,
+    mut submit: vmux_job::BlockingSubmit,
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {
-        assert_eq!(request.0.program, "npm");
-        commands
-            .entity(entity)
-            .remove::<vmux_job::JobRequest<crate::io::Execute>>()
-            .insert(vmux_job::JobRequest(process.clone()));
+        assert_eq!(request.program, "npm");
+        let root = process.root.clone();
+        if submit.spawn(entity, vmux_job::Lane::Short, move || {
+            std::fs::write(root.join("started"), "").unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while root.join("hold").exists() {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "import fixture was not released"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            if root.join("fail").exists() {
+                return crate::io::ExecuteOutcome(Err("fixture provider refused the scan".into()));
+            }
+            let stdout = std::fs::read(root.join("output.json")).unwrap();
+            crate::io::ExecuteOutcome(Ok(Some(crate::process::ProcessOutput(
+                std::process::Output {
+                    status: std::process::ExitStatus::from_raw(0),
+                    stdout,
+                    stderr: Vec::new(),
+                },
+            ))))
+        }) {
+            commands
+                .entity(entity)
+                .remove::<crate::io::Execute>()
+                .insert((ImportProbe, OperationState::Running));
+        }
     }
 }
 
-fn receive_process(
-    mut results: Query<(Entity, &mut vmux_job::JobResult<ImportProcess>)>,
+fn attach_diagnostic(
+    results: Query<
+        Entity,
+        (
+            bevy::prelude::With<ImportProbe>,
+            bevy::prelude::With<crate::io::ExecuteOutcome>,
+        ),
+    >,
     process: Res<ImportProcess>,
     mut commands: Commands,
 ) {
-    for (entity, mut result) in &mut results {
-        let result = std::mem::replace(&mut result.0, Err("consumed".into()));
+    for entity in &results {
         let mut entity = commands.entity(entity);
-        entity
-            .remove::<vmux_job::JobResult<ImportProcess>>()
-            .insert(vmux_job::JobResult::<crate::io::Execute>(result));
+        entity.remove::<ImportProbe>();
         if process.root.join("diagnostic").exists() {
             entity.insert(crate::observation::Diagnostics(vec![
                 "fixture observation was incomplete".into(),

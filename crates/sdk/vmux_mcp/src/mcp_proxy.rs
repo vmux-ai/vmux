@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use vmux_http::client::{HttpClient as Client, HttpClientConfig, RedirectPolicy};
-use vmux_job::Job;
 use vmux_profile::{Profile, ProfilePaths};
 
 use crate::mcp_config::{McpResolvedServer, McpServerSpec};

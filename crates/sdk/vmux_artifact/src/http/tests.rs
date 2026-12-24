@@ -2,8 +2,7 @@ use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use vmux_http::client::{HttpClient, HttpClientRequest};
-use vmux_job::Job;
+use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest};
 use zeroize::Zeroizing;
 
 use super::{Authorization, Get, LoopbackGet};
@@ -134,12 +133,14 @@ impl Drop for TlsFixture {
 fn credential_redirects_preserve_the_accepted_https_origin() {
     let fixture = TlsFixture::new(None);
     let request = fixture.request();
-    let mut config = request.client_config().unwrap();
+    let mut config = HttpClientConfig::try_from(&request).unwrap();
     config
         .extra_root_certs_der
         .push(fixture.certificate_der.clone());
     let client = HttpClient::new(config).unwrap();
-    let response = client.send(request.request().unwrap()).unwrap();
+    let response = client
+        .send(HttpClientRequest::try_from(&request).unwrap())
+        .unwrap();
     let text = String::from_utf8(response.read_bounded(1024, "fixture").unwrap()).unwrap();
     assert_eq!(text, "fixture complete");
     let requests = fixture.requests.lock().unwrap();
@@ -162,12 +163,16 @@ fn credential_redirects_refuse_a_different_origin_before_connecting() {
         rejected.local_addr().unwrap()
     )));
     let request = fixture.request();
-    let mut config = request.client_config().unwrap();
+    let mut config = HttpClientConfig::try_from(&request).unwrap();
     config
         .extra_root_certs_der
         .push(fixture.certificate_der.clone());
     let client = HttpClient::new(config).unwrap();
-    assert!(client.send(request.request().unwrap()).is_err());
+    assert!(
+        client
+            .send(HttpClientRequest::try_from(&request).unwrap())
+            .is_err()
+    );
     assert_eq!(fixture.requests.lock().unwrap().len(), 1);
     assert_eq!(
         rejected.accept().unwrap_err().kind(),
@@ -179,12 +184,16 @@ fn credential_redirects_refuse_a_different_origin_before_connecting() {
 fn credential_redirects_refuse_plain_http_before_connecting() {
     let fixture = TlsFixture::new(Some("http://127.0.0.1:0/next".into()));
     let request = fixture.request();
-    let mut config = request.client_config().unwrap();
+    let mut config = HttpClientConfig::try_from(&request).unwrap();
     config
         .extra_root_certs_der
         .push(fixture.certificate_der.clone());
     let client = HttpClient::new(config).unwrap();
-    assert!(client.send(request.request().unwrap()).is_err());
+    assert!(
+        client
+            .send(HttpClientRequest::try_from(&request).unwrap())
+            .is_err()
+    );
     assert_eq!(fixture.connections.load(Ordering::Acquire), 1);
     assert_eq!(fixture.requests.lock().unwrap().len(), 1);
 }
@@ -194,12 +203,11 @@ fn authorization_is_origin_bound_and_sensitive_at_the_http_boundary() {
     let origin = url::Url::parse("https://api.github.com").unwrap();
     let authorization = Authorization::new(Zeroizing::new("test-secret".into()), origin).unwrap();
     let url = url::Url::parse("https://API.GITHUB.COM:443/repos/example/releases").unwrap();
-    let request = Get {
+    let request = HttpClientRequest::try_from(&Get {
         url: url.to_string(),
         limit: 1024,
         authorization: Some(authorization.clone()),
-    }
-    .request()
+    })
     .unwrap();
     let header = request.headers.get("authorization").unwrap();
     assert_eq!(header.to_str().unwrap(), "Bearer test-secret");
@@ -210,12 +218,11 @@ fn authorization_is_origin_bound_and_sensitive_at_the_http_boundary() {
         "https://api.github.com:8443/releases",
     ] {
         assert!(
-            Get {
+            HttpClientRequest::try_from(&Get {
                 url: rejected.into(),
                 limit: 1024,
                 authorization: Some(authorization.clone())
-            }
-            .request()
+            })
             .is_err()
         );
     }
@@ -242,12 +249,11 @@ fn invalid_credentials_do_not_enter_native_http_requests() {
         .is_err()
     );
     assert!(
-        !Get {
+        !HttpClientRequest::try_from(&Get {
             url: "https://example.com/archive.zip".into(),
             limit: 1024,
             authorization: None
-        }
-        .request()
+        })
         .unwrap()
         .headers
         .contains_key("authorization")
@@ -263,11 +269,10 @@ fn loopback_get_rejects_non_loopback_hosts() {
         "file:///etc/passwd",
     ] {
         assert!(
-            LoopbackGet {
+            url::Url::try_from(&LoopbackGet {
                 url: url.into(),
                 limit: 1024,
-            }
-            .run()
+            })
             .is_err(),
             "expected rejection for {url}"
         );

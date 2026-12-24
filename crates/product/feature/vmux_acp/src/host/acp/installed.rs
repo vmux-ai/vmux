@@ -7,9 +7,9 @@ use vmux_artifact::package_path::PackageName;
 use vmux_artifact::store::{PackageStore, Receipt};
 use vmux_ecs::profile::CurrentProfile;
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
-use vmux_job::{JobRequest, JobResult};
+use vmux_job::BlockingTaskFailed;
 use vmux_tool::ToolInventoryChanged;
-use vmux_tool::io::ReadFile;
+use vmux_tool::io::{ReadFile, ReadFileOutcome};
 
 use super::AcpPackageChanged;
 use super::installer::ResolvedAgent;
@@ -317,28 +317,46 @@ fn lease(
             Lease(probe.scopes.clone()),
             OperationState::Running,
             Reading,
-            JobRequest(ReadFile {
+            ReadFile {
                 path: store.package_dir(&name).join("vmux-receipt.json"),
                 limit: 1024 * 1024,
-            }),
+            },
         ));
     }
 }
 
-fn receipt(
-    probes: Query<(Entity, &Selected, &OperationState, &JobResult<ReadFile>), With<Reading>>,
-    mut commands: Commands,
-) {
-    for (entity, selected, state, result) in &probes {
+type ReadingProbes<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Selected,
+        &'static OperationState,
+        Option<&'static ReadFileOutcome>,
+        Option<&'static BlockingTaskFailed<ReadFileOutcome>>,
+    ),
+    (
+        With<Reading>,
+        Or<(
+            With<ReadFileOutcome>,
+            With<BlockingTaskFailed<ReadFileOutcome>>,
+        )>,
+    ),
+>;
+
+fn receipt(probes: ReadingProbes<'_, '_>, mut commands: Commands) {
+    for (entity, selected, state, outcome, _failed) in &probes {
         let agent = &selected.0;
         if *state != OperationState::Running {
             continue;
         }
-        commands
-            .entity(entity)
-            .remove::<(Reading, JobResult<ReadFile>)>();
-        let receipt = match &result.0 {
-            Ok(Ok(bytes)) => bytes
+        commands.entity(entity).remove::<(
+            Reading,
+            ReadFileOutcome,
+            BlockingTaskFailed<ReadFileOutcome>,
+        )>();
+        let receipt = match outcome {
+            Some(ReadFileOutcome(Ok(bytes))) => bytes
                 .0
                 .as_ref()
                 .and_then(|bytes| serde_json::from_slice::<Receipt>(bytes).ok()),

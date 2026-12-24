@@ -2,17 +2,17 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 use vmux_ecs::{JobWake, OperationRetained, OperationState, OperationTarget, TaskPoll};
-use vmux_job::{JobRequest, JobResult};
+use vmux_job::BlockingTaskFailed;
 
 use super::{
-    Activated, Before, CleanupFailed, CloseDotfileTemp, Closing, Committed, ConfigurationFailure,
+    Activated, Before, CleanupFailed, Closing, Committed, ConfigurationFailure,
     ConfigurationPublished, ConfigurationRestored, CreatingStaging, Destination, Done, Failure,
     Package, RefusedDelivery, RestoringConfiguration, RetryAlarm, RetryDelay, Returned, Returning,
     Rollback, Saving, Stage, StagedPath, Staging, Work,
 };
 use crate::dotfiles::ImportedDotfiles;
-use vmux_artifact::temporary::CloseTemporary;
-use vmux_tool::io::{FileIdentity, MovePath, PathReceipt};
+use vmux_artifact::temporary::{CloseTemporary, CloseTemporaryOutcome};
+use vmux_tool::io::{FileIdentity, MovePath, MovePathOutcome, PathReceipt};
 use vmux_tool::storage::{ManifestOnly, ReadRequest, WriteRequest, WriteResult};
 use vmux_tool::{ToolOperationFailed, ToolOperationFinished, ToolOperationSucceeded};
 
@@ -175,33 +175,56 @@ fn return_packages(
         commands.entity(entity).insert((
             Returning,
             OperationState::Running,
-            JobRequest(MovePath {
+            MovePath {
                 source: destination.0.clone(),
                 target: staged.0.clone(),
-                expected: identity.clone(),
+                expected: *identity,
                 receipt: PathReceipt::default(),
-            }),
+            },
         ));
     }
 }
 
-fn returned_packages(
-    packages: Query<(Entity, &ChildOf, &JobResult<MovePath>), With<Returning>>,
-    mut commands: Commands,
-) {
-    for (entity, parent, result) in &packages {
-        commands
-            .entity(entity)
-            .remove::<(Returning, JobResult<MovePath>)>();
-        match &result.0 {
-            Ok(Ok(_)) => {
+type ReturnedPackages<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        Option<&'static MovePathOutcome>,
+        Option<&'static BlockingTaskFailed<MovePathOutcome>>,
+    ),
+    (
+        With<Returning>,
+        Or<(
+            With<MovePathOutcome>,
+            With<BlockingTaskFailed<MovePathOutcome>>,
+        )>,
+    ),
+>;
+
+fn returned_packages(packages: ReturnedPackages<'_, '_>, mut commands: Commands) {
+    for (entity, parent, outcome, failed) in &packages {
+        commands.entity(entity).remove::<(
+            Returning,
+            MovePathOutcome,
+            BlockingTaskFailed<MovePathOutcome>,
+        )>();
+        match (outcome, failed) {
+            (Some(MovePathOutcome(Ok(_))), _) => {
                 commands.entity(entity).insert(Returned);
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(MovePathOutcome(Err(error))), _) => {
                 commands
                     .entity(parent.parent())
                     .insert(CleanupFailed(error.clone()));
             }
+            (None, Some(failed)) => {
+                commands
+                    .entity(parent.parent())
+                    .insert(CleanupFailed(failed.error.to_string()));
+            }
+            (None, None) => {}
         }
     }
 }
@@ -251,9 +274,9 @@ fn close_staging(
         if let Some(staging) = staging {
             commands.entity(entity).insert((
                 Closing,
-                JobRequest(CloseDotfileTemp(CloseTemporary {
+                CloseTemporary {
                     staging: staging.0.clone(),
-                })),
+                },
             ));
         } else {
             commands.entity(entity).insert(Done);
@@ -261,21 +284,43 @@ fn close_staging(
     }
 }
 
-fn staging_closed(
-    work: Query<(Entity, &JobResult<CloseDotfileTemp>), With<Closing>>,
-    mut commands: Commands,
-) {
-    for (entity, result) in &work {
-        commands
-            .entity(entity)
-            .remove::<(Closing, JobResult<CloseDotfileTemp>)>();
-        match &result.0 {
-            Ok(Ok(())) => {
+type ClosingStagingWork<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Option<&'static CloseTemporaryOutcome>,
+        Option<&'static BlockingTaskFailed<CloseTemporaryOutcome>>,
+    ),
+    (
+        With<Closing>,
+        Or<(
+            With<CloseTemporaryOutcome>,
+            With<BlockingTaskFailed<CloseTemporaryOutcome>>,
+        )>,
+    ),
+>;
+
+fn staging_closed(work: ClosingStagingWork<'_, '_>, mut commands: Commands) {
+    for (entity, outcome, failed) in &work {
+        commands.entity(entity).remove::<(
+            Closing,
+            CloseTemporaryOutcome,
+            BlockingTaskFailed<CloseTemporaryOutcome>,
+        )>();
+        match (outcome, failed) {
+            (Some(CloseTemporaryOutcome(Ok(()))), _) => {
                 commands.entity(entity).insert(Done);
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(CloseTemporaryOutcome(Err(error))), _) => {
                 commands.entity(entity).insert(CleanupFailed(error.clone()));
             }
+            (None, Some(failed)) => {
+                commands
+                    .entity(entity)
+                    .insert(CleanupFailed(failed.error.to_string()));
+            }
+            (None, None) => {}
         }
     }
 }

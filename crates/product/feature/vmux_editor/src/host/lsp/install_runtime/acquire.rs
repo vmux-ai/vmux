@@ -8,15 +8,15 @@ use bevy_ecs::prelude::*;
 use vmux_artifact::temporary::TemporaryDirectory;
 use vmux_ecs::OperationState;
 use vmux_ecs::event::InstallPhase;
-use vmux_job::{JobRequest, JobResult};
-use vmux_tool::io::Execute;
+use vmux_job::BlockingTaskFailed;
+use vmux_tool::io::{Execute, ExecuteOutcome};
 
 use super::{
     Downloading, ExecutableFor, Executing, Extracting, Files, InstallStage, Outcome, Progress,
     SelectedAsset, Source, Toolchain, Venv,
 };
 use crate::host::lsp::archive::ArchiveKind;
-use crate::host::lsp::install_io::{Download, Extract, MakeExecutable};
+use crate::host::lsp::install_io::{DownloadOutcome, Extract, ExtractOutcome, MakeExecutable};
 use crate::host::lsp::package_path::PackagePath;
 
 pub(super) struct AcquirePlugin;
@@ -149,12 +149,12 @@ fn toolchain(requests: ToolchainRequests<'_, '_>, mut commands: Commands) {
         commands.entity(entity).insert((
             Progress::for_source(source, InstallPhase::Downloading, None, &program),
             Executing,
-            JobRequest(Execute {
+            Execute {
                 program,
                 arguments,
                 environment,
                 timeout: std::time::Duration::from_secs(1200),
-            }),
+            },
         ));
     }
 }
@@ -165,30 +165,43 @@ type ExecutedRequests<'w, 's> = Query<
     (
         Entity,
         &'static Source,
-        &'static JobResult<Execute>,
+        Option<&'static ExecuteOutcome>,
+        Option<&'static BlockingTaskFailed<ExecuteOutcome>>,
         &'static OperationState,
         Has<Venv>,
     ),
-    With<Executing>,
+    (
+        With<Executing>,
+        Or<(
+            With<ExecuteOutcome>,
+            With<BlockingTaskFailed<ExecuteOutcome>>,
+        )>,
+    ),
 >;
 
 fn executed(requests: ExecutedRequests<'_, '_>, mut commands: Commands) {
-    for (entity, source, result, state, venv) in &requests {
-        commands
-            .entity(entity)
-            .remove::<(Executing, JobResult<Execute>)>();
+    for (entity, source, outcome, failed, state, venv) in &requests {
+        commands.entity(entity).remove::<(
+            Executing,
+            ExecuteOutcome,
+            BlockingTaskFailed<ExecuteOutcome>,
+        )>();
         if *state != OperationState::Running {
             continue;
         }
-        let error = match &result.0 {
-            Ok(Ok(Some(output))) if output.0.status.success() => None,
-            Ok(Ok(Some(output))) => Some(format!(
+        let error = match (outcome, failed) {
+            (Some(ExecuteOutcome(Ok(Some(output)))), _) if output.0.status.success() => None,
+            (Some(ExecuteOutcome(Ok(Some(output)))), _) => Some(format!(
                 "toolchain failed ({}): {}",
                 output.0.status,
                 String::from_utf8_lossy(&output.0.stderr)
             )),
-            Ok(Ok(None)) => Some(format!("requires {}", source.purl.toolchain().unwrap())),
-            Ok(Err(error)) | Err(error) => Some(error.clone()),
+            (Some(ExecuteOutcome(Ok(None))), _) => {
+                Some(format!("requires {}", source.purl.toolchain().unwrap()))
+            }
+            (Some(ExecuteOutcome(Err(error))), _) => Some(error.clone()),
+            (None, Some(failed)) => Some(failed.error.to_string()),
+            (None, None) => continue,
         };
         if let Some(error) = error {
             commands
@@ -210,62 +223,102 @@ type DownloadedRequests<'w, 's> = Query<
         &'static Source,
         &'static SelectedAsset,
         &'static TemporaryDirectory,
-        &'static JobResult<Download>,
+        Option<&'static DownloadOutcome>,
+        Option<&'static BlockingTaskFailed<DownloadOutcome>>,
         &'static OperationState,
     ),
-    With<Downloading>,
+    (
+        With<Downloading>,
+        Or<(
+            With<DownloadOutcome>,
+            With<BlockingTaskFailed<DownloadOutcome>>,
+        )>,
+    ),
 >;
 
 fn downloaded(requests: DownloadedRequests<'_, '_>, mut commands: Commands) {
-    for (entity, source, selected, staging, result, state) in &requests {
-        commands
-            .entity(entity)
-            .remove::<(Downloading, JobResult<Download>)>();
+    for (entity, source, selected, staging, outcome, failed, state) in &requests {
+        commands.entity(entity).remove::<(
+            Downloading,
+            DownloadOutcome,
+            BlockingTaskFailed<DownloadOutcome>,
+        )>();
         if *state != OperationState::Running {
             continue;
         }
-        match &result.0 {
-            Ok(Ok(())) => {
+        match (outcome, failed) {
+            (Some(DownloadOutcome(Ok(()))), _) => {
                 commands.entity(entity).insert((
                     Progress::for_source(source, InstallPhase::Extracting, None, "extracting"),
                     Extracting,
-                    JobRequest(Extract {
+                    Extract {
                         staging: staging.clone(),
                         relative: selected.asset.file.as_path().to_path_buf(),
                         kind: ArchiveKind::for_file(selected.asset.file.as_str()),
                         single_name: selected.binary.as_str().to_string(),
-                    }),
+                    },
                 ));
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(DownloadOutcome(Err(error))), _) => {
                 commands
                     .entity(entity)
                     .insert((Outcome(Err(error.clone())), OperationState::Failed));
             }
+            (None, Some(failed)) => {
+                commands.entity(entity).insert((
+                    Outcome(Err(failed.error.to_string())),
+                    OperationState::Failed,
+                ));
+            }
+            (None, None) => {}
         }
     }
 }
 
-fn extracted(
-    requests: Query<(Entity, &JobResult<Extract>, &OperationState), With<Extracting>>,
-    mut commands: Commands,
-) {
-    for (entity, result, state) in &requests {
-        commands
-            .entity(entity)
-            .remove::<(Extracting, JobResult<Extract>)>();
+type ExtractedRequests<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Option<&'static ExtractOutcome>,
+        Option<&'static BlockingTaskFailed<ExtractOutcome>>,
+        &'static OperationState,
+    ),
+    (
+        With<Extracting>,
+        Or<(
+            With<ExtractOutcome>,
+            With<BlockingTaskFailed<ExtractOutcome>>,
+        )>,
+    ),
+>;
+
+fn extracted(requests: ExtractedRequests<'_, '_>, mut commands: Commands) {
+    for (entity, outcome, failed, state) in &requests {
+        commands.entity(entity).remove::<(
+            Extracting,
+            ExtractOutcome,
+            BlockingTaskFailed<ExtractOutcome>,
+        )>();
         if *state != OperationState::Running {
             continue;
         }
-        match &result.0 {
-            Ok(Ok(())) => {
+        match (outcome, failed) {
+            (Some(ExtractOutcome(Ok(()))), _) => {
                 commands.entity(entity).insert(Files);
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(ExtractOutcome(Err(error))), _) => {
                 commands
                     .entity(entity)
                     .insert((Outcome(Err(error.clone())), OperationState::Failed));
             }
+            (None, Some(failed)) => {
+                commands.entity(entity).insert((
+                    Outcome(Err(failed.error.to_string())),
+                    OperationState::Failed,
+                ));
+            }
+            (None, None) => {}
         }
     }
 }
@@ -347,10 +400,10 @@ fn executable(requests: ExecutableRequests<'_, '_>, mut commands: Commands) {
                     .running(),
                 OperationRetained,
                 OperationTarget::new(entity),
-                JobRequest(MakeExecutable {
+                MakeExecutable {
                     staging: staging.clone(),
                     relative: file.as_path().to_path_buf(),
-                }),
+                },
             ));
         }
         commands.entity(entity).insert((

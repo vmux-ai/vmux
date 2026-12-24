@@ -3,9 +3,9 @@ use std::path::PathBuf;
 
 use bevy::prelude::*;
 use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState};
-use vmux_job::{JobRequest, JobResult};
+use vmux_job::BlockingTaskFailed;
 
-use vmux_tool::io::{InspectLink, ReadDirectory};
+use vmux_tool::io::{InspectLink, InspectLinkOutcome, ReadDirectory, ReadDirectoryOutcome};
 use vmux_tool::observation::{
     Accepted, Finished, Observation, ObserveProviderRequest, ObservedTool,
 };
@@ -98,42 +98,58 @@ fn observe(
             root: store.paths.dotfiles_dir(),
             home: store.paths.home().to_path_buf(),
         },
-        JobRequest(ReadDirectory {
+        ReadDirectory {
             path: store.paths.dotfiles_dir(),
             limit: 4096,
-        }),
+        },
     ));
 }
 
-fn packages(
-    requests: Query<
-        (
-            Entity,
-            &ChildOf,
-            &Paths,
-            &OperationState,
-            &JobResult<ReadDirectory>,
-        ),
+type ListedPackages<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        &'static Paths,
+        &'static OperationState,
+        Option<&'static ReadDirectoryOutcome>,
+        Option<&'static BlockingTaskFailed<ReadDirectoryOutcome>>,
+    ),
+    (
         With<Listing>,
-    >,
-    manifests: Query<&Manifest>,
-    mut commands: Commands,
-) {
-    for (entity, parent, paths, state, result) in &requests {
+        Or<(
+            With<ReadDirectoryOutcome>,
+            With<BlockingTaskFailed<ReadDirectoryOutcome>>,
+        )>,
+    ),
+>;
+
+fn packages(requests: ListedPackages<'_, '_>, manifests: Query<&Manifest>, mut commands: Commands) {
+    for (entity, parent, paths, state, outcome, failed) in &requests {
         if *state != OperationState::Running {
             continue;
         }
-        commands
-            .entity(entity)
-            .remove::<(Listing, JobResult<ReadDirectory>)>();
-        let entries = match &result.0 {
-            Ok(Ok(entries)) => entries,
-            Ok(Err(error)) | Err(error) => {
+        commands.entity(entity).remove::<(
+            Listing,
+            ReadDirectoryOutcome,
+            BlockingTaskFailed<ReadDirectoryOutcome>,
+        )>();
+        let entries = match (outcome, failed) {
+            (Some(ReadDirectoryOutcome(Ok(entries))), _) => entries,
+            (Some(ReadDirectoryOutcome(Err(error))), _) => {
                 commands.entity(entity).insert(Finished {
                     error: Some(error.clone()),
                 });
                 continue;
             }
+            (None, Some(failed)) => {
+                commands.entity(entity).insert(Finished {
+                    error: Some(failed.error.to_string()),
+                });
+                continue;
+            }
+            (None, None) => continue,
         };
         if entries.exists && !entries.is_directory {
             commands.entity(entity).insert(Finished {
@@ -149,7 +165,7 @@ fn packages(
             let Some(name) = entry.name.to_str() else {
                 continue;
             };
-            if entry.file_type.is_dir()
+            if entry.file_type.is_dir
                 && !name.is_empty()
                 && name != "."
                 && name != ".."
@@ -193,10 +209,10 @@ fn packages(
             } else {
                 commands.entity(package).insert((
                     Directory { package, depth: 0 },
-                    JobRequest(ReadDirectory {
+                    ReadDirectory {
                         path: root,
                         limit: 4096,
-                    }),
+                    },
                 ));
             }
         }
@@ -204,28 +220,42 @@ fn packages(
     }
 }
 
-fn directories(
-    requests: Query<
-        (
-            Entity,
-            &Directory,
-            &EntityTarget<Observation>,
-            &OperationState,
-            &JobResult<ReadDirectory>,
-        ),
+type ReadDirectories<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Directory,
+        &'static EntityTarget<Observation>,
+        &'static OperationState,
+        Option<&'static ReadDirectoryOutcome>,
+        Option<&'static BlockingTaskFailed<ReadDirectoryOutcome>>,
+    ),
+    (
         Without<DirectoryDone>,
-    >,
+        Or<(
+            With<ReadDirectoryOutcome>,
+            With<BlockingTaskFailed<ReadDirectoryOutcome>>,
+        )>,
+    ),
+>;
+
+fn directories(
+    requests: ReadDirectories<'_, '_>,
     paths: Query<&Paths>,
     mut packages: Query<(&PackageRoot, &mut EntryCount), With<Package>>,
     mut commands: Commands,
 ) {
-    for (entity, directory, target, state, result) in &requests {
+    for (entity, directory, target, state, outcome, failed) in &requests {
         if *state != OperationState::Running {
             continue;
         }
         commands
             .entity(entity)
-            .remove::<JobResult<ReadDirectory>>()
+            .remove::<(
+                ReadDirectoryOutcome,
+                BlockingTaskFailed<ReadDirectoryOutcome>,
+            )>()
             .insert((DirectoryDone, OperationState::Succeeded));
         let Ok((root, mut count)) = packages.get_mut(directory.package) else {
             continue;
@@ -233,20 +263,31 @@ fn directories(
         let Ok(paths) = paths.get(vmux_ecs::EntityTargetOps(*target).entity()) else {
             continue;
         };
-        let entries = match &result.0 {
-            Ok(Ok(entries)) if entries.exists && entries.is_directory => entries,
-            Ok(Ok(_)) => {
+        let entries = match (outcome, failed) {
+            (Some(ReadDirectoryOutcome(Ok(entries))), _)
+                if entries.exists && entries.is_directory =>
+            {
+                entries
+            }
+            (Some(ReadDirectoryOutcome(Ok(_))), _) => {
                 commands
                     .entity(directory.package)
                     .insert(PackageError("dotfile package does not exist".into()));
                 continue;
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(ReadDirectoryOutcome(Err(error))), _) => {
                 commands
                     .entity(directory.package)
                     .insert(PackageError(error.clone()));
                 continue;
             }
+            (None, Some(failed)) => {
+                commands
+                    .entity(directory.package)
+                    .insert(PackageError(failed.error.to_string()));
+                continue;
+            }
+            (None, None) => continue,
         };
         for entry in &entries.entries {
             count.0 += 1;
@@ -256,7 +297,7 @@ fn directories(
                 ));
                 break;
             }
-            if entry.file_type.is_dir() {
+            if entry.file_type.is_dir {
                 commands.spawn((
                     Name::new("Dotfile directory"),
                     ChildOf(directory.package),
@@ -269,12 +310,12 @@ fn directories(
                         package: directory.package,
                         depth: directory.depth + 1,
                     },
-                    JobRequest(ReadDirectory {
+                    ReadDirectory {
                         path: entry.path.clone(),
                         limit: 4096,
-                    }),
+                    },
                 ));
-            } else if entry.file_type.is_file() {
+            } else if entry.file_type.is_file {
                 let Ok(relative) = entry.path.strip_prefix(&root.0) else {
                     continue;
                 };
@@ -285,38 +326,55 @@ fn directories(
                     EntityTarget::<Observation>::new(vmux_ecs::EntityTargetOps(*target).entity()),
                     OperationRetained,
                     Operation::bundle("tool.dotfiles.link").unwrap().running(),
-                    JobRequest(InspectLink {
+                    InspectLink {
                         source: entry.path.clone(),
                         target: paths.home.join(relative),
-                    }),
+                    },
                 ));
             }
         }
     }
 }
 
-fn links(
-    requests: Query<(Entity, &OperationState, &JobResult<InspectLink>), With<Link>>,
-    mut commands: Commands,
-) {
-    for (entity, state, result) in &requests {
+type InspectedLinks<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static OperationState,
+        Option<&'static InspectLinkOutcome>,
+        Option<&'static BlockingTaskFailed<InspectLinkOutcome>>,
+    ),
+    (
+        With<Link>,
+        Or<(
+            With<InspectLinkOutcome>,
+            With<BlockingTaskFailed<InspectLinkOutcome>>,
+        )>,
+    ),
+>;
+
+fn links(requests: InspectedLinks<'_, '_>, mut commands: Commands) {
+    for (entity, state, outcome, _failed) in &requests {
         if *state != OperationState::Running {
             continue;
         }
-        let status = match &result.0 {
-            Ok(Ok(facts)) if facts.target_type.is_none() => ToolStatus::Missing,
-            Ok(Ok(facts))
+        let status = match outcome {
+            Some(InspectLinkOutcome(Ok(facts))) if facts.target_type.is_none() => {
+                ToolStatus::Missing
+            }
+            Some(InspectLinkOutcome(Ok(facts)))
                 if facts.target_type.is_some_and(|kind| kind.is_symlink())
                     && facts.target.as_ref() == Some(&facts.source) =>
             {
                 ToolStatus::Installed
             }
-            Ok(Ok(_)) => ToolStatus::Conflict,
+            Some(InspectLinkOutcome(Ok(_))) => ToolStatus::Conflict,
             _ => ToolStatus::Missing,
         };
         commands
             .entity(entity)
-            .remove::<JobResult<InspectLink>>()
+            .remove::<(InspectLinkOutcome, BlockingTaskFailed<InspectLinkOutcome>)>()
             .insert((
                 vmux_tool::observation::Status(status),
                 OperationState::Succeeded,

@@ -1,41 +1,12 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliResult;
-use vmux_job::Job;
 
 use super::{
     McpCliTarget, Stage, WaitingMcpAuth, WaitingMcpDoctor, WaitingMcpList, WaitingMcpMutation,
     WaitingMcpSync, WaitingMcpTrust,
 };
 use crate::platform::{McpPlatform, Platform};
-
-#[derive(Clone)]
-struct WriteSyncedConfig {
-    path: std::path::PathBuf,
-    bytes: Vec<u8>,
-}
-
-impl Job for WriteSyncedConfig {
-    type Output = Result<(), String>;
-
-    fn run(self) -> Self::Output {
-        if let Some(parent) = self.path.parent() {
-            std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        }
-        vmux_path::AtomicFile::write(&self.path, &self.bytes).map_err(|error| error.to_string())
-    }
-}
-
-#[derive(Clone)]
-struct OpenAuthUrl(String);
-
-impl Job for OpenAuthUrl {
-    type Output = ();
-
-    fn run(self) -> Self::Output {
-        let _ = Platform::open_external_url(&self.0);
-    }
-}
 
 pub(super) struct McpFinishPlugin;
 
@@ -159,7 +130,7 @@ fn complete_auth(
             .and_then(|flow| {
                 flow.authorize_resolved(&servers.0, &auth.id, |authorize_url| {
                     println!("Open to authenticate {}: {authorize_url}", auth.id);
-                    OpenAuthUrl(authorize_url.to_string()).run();
+                    let _ = Platform::open_external_url(authorize_url);
                     Ok(())
                 })
             })
@@ -246,11 +217,11 @@ fn complete_sync(
                     println!("{rendered}");
                     return Ok(0);
                 }
-                WriteSyncedConfig {
-                    path: target_path.clone(),
-                    bytes: rendered.into_bytes(),
+                if let Some(parent) = target_path.parent() {
+                    std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
                 }
-                .run()?;
+                vmux_path::AtomicFile::write(&target_path, rendered.as_bytes())
+                    .map_err(|error| error.to_string())?;
                 println!("synced MCP servers to {}", target_path.display());
                 Ok(0)
             });

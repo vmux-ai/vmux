@@ -3,13 +3,13 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_artifact::http::Get;
+use vmux_artifact::http::{Get, GetOutcome};
 use vmux_ecs::profile::{ActiveProfile, ProfileDirectories, ProfilePaths};
 use vmux_ecs::{
     DomainSet, Operation, OperationRetained, OperationState, OperationTarget, PipelinePlugin,
 };
-use vmux_job::{JobRequest, JobResult};
-use vmux_tool::io::{ReadFile, WriteFile};
+use vmux_job::BlockingTaskFailed;
+use vmux_tool::io::{ReadFile, ReadFileOutcome, WriteFile, WriteFileOutcome};
 
 use super::registry::{Registry, RegistryAgent};
 use crate::policy::{AcpRegistryPolicy, PolicyLoaded};
@@ -197,39 +197,52 @@ fn start(
                 OperationState::Running,
                 Reading,
                 source,
-                JobRequest(ReadFile {
+                ReadFile {
                     path: cache.clone(),
                     limit: 8 * 1024 * 1024,
-                }),
+                },
             ));
         } else {
             commands.entity(entity).insert((
                 OperationState::Running,
                 Downloading,
                 source,
-                JobRequest(Get {
+                Get {
                     url: policy.url.clone(),
                     limit: 8 * 1024 * 1024,
                     authorization: None,
-                }),
+                },
             ));
         }
     }
 }
 
-fn downloaded(
-    requests: Query<(Entity, &Source, &OperationState, &JobResult<Get>), With<Downloading>>,
-    mut commands: Commands,
-) {
-    for (entity, source, state, result) in &requests {
+type DownloadedCatalogs<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Source,
+        &'static OperationState,
+        Option<&'static GetOutcome>,
+        Option<&'static BlockingTaskFailed<GetOutcome>>,
+    ),
+    (
+        With<Downloading>,
+        Or<(With<GetOutcome>, With<BlockingTaskFailed<GetOutcome>>)>,
+    ),
+>;
+
+fn downloaded(requests: DownloadedCatalogs<'_, '_>, mut commands: Commands) {
+    for (entity, source, state, outcome, _failed) in &requests {
         if *state != OperationState::Running {
             continue;
         }
         commands
             .entity(entity)
-            .remove::<(Downloading, JobResult<Get>)>();
-        let bytes = match &result.0 {
-            Ok(Ok(bytes)) => bytes.0.as_ref(),
+            .remove::<(Downloading, GetOutcome, BlockingTaskFailed<GetOutcome>)>();
+        let bytes = match outcome {
+            Some(GetOutcome(Ok(bytes))) => bytes.0.as_ref(),
             _ => None,
         };
         if let Some(bytes) = bytes
@@ -241,33 +254,48 @@ fn downloaded(
             commands.entity(entity).insert((
                 Received(Some(bytes.clone())),
                 Writing,
-                JobRequest(WriteFile {
+                WriteFile {
                     path: source.cache.clone(),
                     bytes: bytes.clone(),
-                }),
+                },
             ));
         } else {
             commands.entity(entity).insert((
                 Reading,
-                JobRequest(ReadFile {
+                ReadFile {
                     path: source.cache.clone(),
                     limit: 8 * 1024 * 1024,
-                }),
+                },
             ));
         }
     }
 }
 
-fn cached(
-    requests: Query<(Entity, &OperationState, &JobResult<ReadFile>), With<Reading>>,
-    mut commands: Commands,
-) {
-    for (entity, state, result) in &requests {
+type CachedCatalogs<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static OperationState,
+        Option<&'static ReadFileOutcome>,
+        Option<&'static BlockingTaskFailed<ReadFileOutcome>>,
+    ),
+    (
+        With<Reading>,
+        Or<(
+            With<ReadFileOutcome>,
+            With<BlockingTaskFailed<ReadFileOutcome>>,
+        )>,
+    ),
+>;
+
+fn cached(requests: CachedCatalogs<'_, '_>, mut commands: Commands) {
+    for (entity, state, outcome, _failed) in &requests {
         if *state != OperationState::Running {
             continue;
         }
-        let bytes = match &result.0 {
-            Ok(Ok(bytes)) => bytes
+        let bytes = match outcome {
+            Some(ReadFileOutcome(Ok(bytes))) => bytes
                 .0
                 .as_ref()
                 .filter(|bytes| {
@@ -281,27 +309,48 @@ fn cached(
         };
         commands
             .entity(entity)
-            .remove::<(Reading, JobResult<ReadFile>)>()
+            .remove::<(
+                Reading,
+                ReadFileOutcome,
+                BlockingTaskFailed<ReadFileOutcome>,
+            )>()
             .insert(Received(bytes));
     }
 }
 
-fn written(
-    requests: Query<(Entity, &OperationState, &JobResult<WriteFile>), With<Writing>>,
-    mut commands: Commands,
-) {
-    for (entity, state, result) in &requests {
+type WrittenCatalogs<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static OperationState,
+        Option<&'static WriteFileOutcome>,
+        Option<&'static BlockingTaskFailed<WriteFileOutcome>>,
+    ),
+    (
+        With<Writing>,
+        Or<(
+            With<WriteFileOutcome>,
+            With<BlockingTaskFailed<WriteFileOutcome>>,
+        )>,
+    ),
+>;
+
+fn written(requests: WrittenCatalogs<'_, '_>, mut commands: Commands) {
+    for (entity, state, outcome, failed) in &requests {
         if *state != OperationState::Running {
             continue;
         }
-        if let Err(error) = &result.0 {
+        if let Some(WriteFileOutcome(Err(error))) = outcome {
             tracing::warn!("ACP registry cache write failed: {error}");
-        } else if let Ok(Err(error)) = &result.0 {
-            tracing::warn!("ACP registry cache write failed: {error}");
+        } else if let Some(failed) = failed {
+            tracing::warn!("ACP registry cache write failed: {}", failed.error);
         }
-        commands
-            .entity(entity)
-            .remove::<(Writing, JobResult<WriteFile>)>();
+        commands.entity(entity).remove::<(
+            Writing,
+            WriteFileOutcome,
+            BlockingTaskFailed<WriteFileOutcome>,
+        )>();
     }
 }
 

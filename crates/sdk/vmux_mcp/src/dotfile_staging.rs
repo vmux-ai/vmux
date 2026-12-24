@@ -5,8 +5,7 @@ use bevy::prelude::*;
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
 
 use crate::dotfiles::ImportDotfiles;
-use vmux_artifact::temporary::{CloseTemporary, CreateTemporary, TemporaryDirectory};
-use vmux_job::{Job, JobPlugin};
+use vmux_artifact::temporary::{TemporaryDirectory, TemporaryIoPlugin};
 use vmux_tool::io::PathReceipt;
 use vmux_tool::storage::{ReadRequest, ReadResult, StoreLease};
 use vmux_tool::{
@@ -21,35 +20,12 @@ mod recovery;
 mod tests;
 mod transfer;
 
-#[derive(Clone)]
-pub(super) struct CreateDotfileTemp(pub(super) CreateTemporary);
-
-impl Job for CreateDotfileTemp {
-    type Output = Result<(), String>;
-
-    fn run(self) -> Self::Output {
-        self.0.run()
-    }
-}
-
-#[derive(Clone)]
-pub(super) struct CloseDotfileTemp(pub(super) CloseTemporary);
-
-impl Job for CloseDotfileTemp {
-    type Output = Result<(), String>;
-
-    fn run(self) -> Self::Output {
-        self.0.run()
-    }
-}
-
 pub(crate) struct DotfileImportPlugin;
 
 impl Plugin for DotfileImportPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            JobPlugin::<CreateDotfileTemp>::default(),
-            JobPlugin::<CloseDotfileTemp>::default(),
+            TemporaryIoPlugin,
             inspect::InspectPlugin,
             transfer::TransferPlugin,
             publish::PublishPlugin,

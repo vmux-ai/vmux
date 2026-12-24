@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::command_bar::{AgentModels, CommandBarPage, ProviderHealth};
 use vmux_api::session::ModelOptionEntry;
-use vmux_artifact::http::LoopbackGet;
+use vmux_artifact::http::{LoopbackGet, LoopbackGetOutcome};
 use vmux_command::{ContributedAgentModels, ContributedPage};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{
@@ -14,7 +14,7 @@ use vmux_ecs::{
     PipelinePlugin,
 };
 use vmux_i18n::{TranslationValue, translate, translate_with};
-use vmux_job::{JobRequest, JobResult};
+use vmux_job::BlockingTaskFailed;
 use vmux_layout::space::{FocusedSpace, SpaceHierarchy};
 use vmux_session::{AgentId, Route as SessionRoute, Session};
 
@@ -325,29 +325,34 @@ fn schedule_probes(
             OperationRetained,
             OperationTarget::new(entity),
             LocalModelProbe,
-            JobRequest(LoopbackGet {
+            LoopbackGet {
                 url: endpoint.probe_url.clone(),
                 limit: PROBE_LIMIT_BYTES,
-            }),
+            },
         ));
     }
 }
 
+type ProbeOut = LoopbackGetOutcome;
+type ProbeFailed = BlockingTaskFailed<ProbeOut>;
+type ProbeRow = (
+    Entity,
+    &'static OperationTarget,
+    &'static OperationState,
+    Option<&'static ProbeOut>,
+);
+type ProbeFilter = (
+    With<LocalModelProbe>,
+    Or<(With<ProbeOut>, With<ProbeFailed>)>,
+);
+
 fn receive_probes(
-    probes: Query<
-        (
-            Entity,
-            &OperationTarget,
-            &OperationState,
-            &JobResult<LoopbackGet>,
-        ),
-        With<LocalModelProbe>,
-    >,
+    probes: Query<ProbeRow, ProbeFilter>,
     mut endpoints: Query<(&LocalProviderEndpoint, &mut LocalProviderStatus)>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
-    for (probe_entity, target, state, result) in &probes {
+    for (probe_entity, target, state, outcome) in &probes {
         if *state != OperationState::Running {
             continue;
         }
@@ -356,21 +361,13 @@ fn receive_probes(
             continue;
         };
         status.probing = false;
-        status.last_checked = Some(
-            clock
-                .as_deref()
-                .map_or_else(Instant::now, |clock| clock.now()),
-        );
+        status.last_checked = Some(clock.as_deref().map_or_else(Instant::now, |c| c.now()));
         if let Some(clock) = clock.as_deref() {
-            commands
-                .entity(target.entity())
-                .insert(Deadline::<LocalModelProbeDeadline>::after(
-                    clock,
-                    PROBE_INTERVAL,
-                ));
+            let deadline = Deadline::<LocalModelProbeDeadline>::after(clock, PROBE_INTERVAL);
+            commands.entity(target.entity()).insert(deadline);
         }
-        let parsed = match &result.0 {
-            Ok(Ok(bytes)) => bytes
+        let parsed = match outcome {
+            Some(LoopbackGetOutcome(Ok(bytes))) => bytes
                 .0
                 .as_deref()
                 .and_then(|raw| serde_json::from_slice::<serde_json::Value>(raw).ok())
@@ -609,7 +606,7 @@ mod tests {
             OperationTarget::new(endpoint),
             OperationState::Running,
             LocalModelProbe,
-            JobResult::<LoopbackGet>(Ok(Ok(HttpBytes(Some(body))))),
+            LoopbackGetOutcome(Ok(HttpBytes(Some(body)))),
         ));
 
         app.update();
@@ -651,7 +648,7 @@ mod tests {
             OperationTarget::new(endpoint),
             OperationState::Running,
             LocalModelProbe,
-            JobResult::<LoopbackGet>(Ok(Ok(HttpBytes(Some(body))))),
+            LoopbackGetOutcome(Ok(HttpBytes(Some(body)))),
         ));
         app.update();
         assert_eq!(
@@ -667,7 +664,7 @@ mod tests {
             OperationTarget::new(endpoint),
             OperationState::Running,
             LocalModelProbe,
-            JobResult::<LoopbackGet>(Ok(Err("connection refused".into()))),
+            LoopbackGetOutcome(Err("connection refused".into())),
         ));
         app.update();
 

@@ -6,9 +6,9 @@ use vmux_artifact::package_path::PackageName;
 use vmux_artifact::store::Receipt;
 use vmux_ecs::profile::{CurrentProfile, ProfilePaths};
 use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState};
-use vmux_job::{JobRequest, JobResult};
+use vmux_job::BlockingTaskFailed;
 use vmux_tool::ToolProviderId;
-use vmux_tool::io::{ReadDirectory, ReadFile};
+use vmux_tool::io::{ReadDirectory, ReadDirectoryOutcome, ReadFile, ReadFileOutcome};
 use vmux_tool::observation::{
     Accepted, Finished, Observation, ObserveProviderRequest, ObservedPackage, ObservedTool,
 };
@@ -84,37 +84,59 @@ fn observe(
         .unwrap_or_else(|| ProfilePaths::current().agents())
         .join("packages");
     let mut observation = commands.entity(request.observation);
-    observation.insert((
-        Accepted,
-        Listing,
-        JobRequest(ReadDirectory { path, limit: 4096 }),
-    ));
+    observation.insert((Accepted, Listing, ReadDirectory { path, limit: 4096 }));
     if request.refresh_catalogs {
         observation.insert(WaitingCatalog(catalog.revision));
         refresh.write(RefreshRequest);
     }
 }
 
-fn directories(
-    requests: Query<(Entity, &OperationState, &JobResult<ReadDirectory>), With<Listing>>,
-    mut commands: Commands,
-) {
-    for (entity, state, result) in &requests {
+type ListingDirectories<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static OperationState,
+        Option<&'static ReadDirectoryOutcome>,
+        Option<&'static BlockingTaskFailed<ReadDirectoryOutcome>>,
+    ),
+    (
+        With<Listing>,
+        Or<(
+            With<ReadDirectoryOutcome>,
+            With<BlockingTaskFailed<ReadDirectoryOutcome>>,
+        )>,
+    ),
+>;
+
+fn directories(requests: ListingDirectories<'_, '_>, mut commands: Commands) {
+    for (entity, state, outcome, failed) in &requests {
         if *state != OperationState::Running {
             continue;
         }
         commands
             .entity(entity)
-            .remove::<(Listing, JobResult<ReadDirectory>)>()
+            .remove::<(
+                Listing,
+                ReadDirectoryOutcome,
+                BlockingTaskFailed<ReadDirectoryOutcome>,
+            )>()
             .insert(Reading);
-        let entries = match &result.0 {
-            Ok(Ok(entries)) => entries,
-            Ok(Err(error)) | Err(error) => {
+        let entries = match (outcome, failed) {
+            (Some(ReadDirectoryOutcome(Ok(entries))), _) => entries,
+            (Some(ReadDirectoryOutcome(Err(error))), _) => {
                 commands.entity(entity).insert(Finished {
                     error: Some(error.clone()),
                 });
                 continue;
             }
+            (None, Some(failed)) => {
+                commands.entity(entity).insert(Finished {
+                    error: Some(failed.error.to_string()),
+                });
+                continue;
+            }
+            (None, None) => continue,
         };
         if entries.exists && !entries.is_directory {
             commands.entity(entity).insert(Finished {
@@ -123,7 +145,7 @@ fn directories(
             continue;
         }
         for entry in &entries.entries {
-            if !entry.file_type.is_dir() {
+            if !entry.file_type.is_dir {
                 continue;
             }
             let Some(name) = entry.name.to_str() else {
@@ -139,29 +161,45 @@ fn directories(
                 EntityTarget::<Observation>::new(entity),
                 OperationRetained,
                 Operation::bundle("acp.receipt").unwrap().running(),
-                JobRequest(ReadFile {
+                ReadFile {
                     path: entry.path.join("vmux-receipt.json"),
                     limit: 1024 * 1024,
-                }),
+                },
             ));
         }
     }
 }
 
-fn receipts(
-    requests: Query<(Entity, &Expected, &OperationState, &JobResult<ReadFile>), Without<ReadDone>>,
-    mut commands: Commands,
-) {
-    for (entity, expected, state, result) in &requests {
+type ReadReceipts<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Expected,
+        &'static OperationState,
+        Option<&'static ReadFileOutcome>,
+        Option<&'static BlockingTaskFailed<ReadFileOutcome>>,
+    ),
+    (
+        Without<ReadDone>,
+        Or<(
+            With<ReadFileOutcome>,
+            With<BlockingTaskFailed<ReadFileOutcome>>,
+        )>,
+    ),
+>;
+
+fn receipts(requests: ReadReceipts<'_, '_>, mut commands: Commands) {
+    for (entity, expected, state, outcome, _failed) in &requests {
         if *state != OperationState::Running {
             continue;
         }
         commands
             .entity(entity)
-            .remove::<JobResult<ReadFile>>()
+            .remove::<(ReadFileOutcome, BlockingTaskFailed<ReadFileOutcome>)>()
             .insert((ReadDone, OperationState::Succeeded));
-        let bytes = match &result.0 {
-            Ok(Ok(bytes)) => bytes.0.as_ref(),
+        let bytes = match outcome {
+            Some(ReadFileOutcome(Ok(bytes))) => bytes.0.as_ref(),
             _ => None,
         };
         if let Some(bytes) = bytes
@@ -326,8 +364,8 @@ mod tests {
     }
 
     fn fake_directories(
-        trigger: On<Add<JobRequest<ReadDirectory>>>,
-        requests: Query<Entity, With<JobRequest<ReadDirectory>>>,
+        trigger: On<Add<ReadDirectory>>,
+        requests: Query<Entity, With<ReadDirectory>>,
         inputs: Res<FixtureInputs>,
         mut commands: Commands,
     ) {
@@ -338,29 +376,30 @@ mod tests {
         let entry = DirectoryEntry {
             name: "gemini".into(),
             path: inputs.directory.path().join("gemini"),
-            file_type: inputs.directory.path().metadata().unwrap().file_type(),
+            file_type: inputs
+                .directory
+                .path()
+                .metadata()
+                .unwrap()
+                .file_type()
+                .into(),
         };
         commands
             .entity(entity)
-            .remove::<JobRequest<ReadDirectory>>()
-            .insert(JobResult::<ReadDirectory>(Ok(Ok(DirectoryEntries {
+            .remove::<ReadDirectory>()
+            .insert(ReadDirectoryOutcome(Ok(DirectoryEntries {
                 exists: true,
                 is_directory: true,
                 entries: vec![entry],
-            }))));
+            })));
     }
 
-    fn fake_files(
-        trigger: On<Add<JobRequest<ReadFile>>>,
-        requests: Query<&JobRequest<ReadFile>>,
-        mut commands: Commands,
-    ) {
+    fn fake_files(trigger: On<Add<ReadFile>>, requests: Query<&ReadFile>, mut commands: Commands) {
         let entity = trigger.event_target();
         let Ok(request) = requests.get(entity) else {
             return;
         };
         let bytes = request
-            .0
             .path
             .file_name()
             .is_some_and(|name| name == "vmux-receipt.json")
@@ -370,8 +409,8 @@ mod tests {
             });
         commands
             .entity(entity)
-            .remove::<JobRequest<ReadFile>>()
-            .insert(JobResult::<ReadFile>(Ok(Ok(FileBytes(bytes)))));
+            .remove::<ReadFile>()
+            .insert(ReadFileOutcome(Ok(FileBytes(bytes))));
     }
 
     #[test]

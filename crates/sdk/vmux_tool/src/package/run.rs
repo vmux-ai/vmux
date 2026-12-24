@@ -1,10 +1,10 @@
 use bevy::prelude::*;
 use vmux_ecs::OperationState;
-use vmux_job::{JobRequest, JobResult};
+use vmux_job::BlockingTaskFailed;
 
 use super::{Change, Executing, Manifest, Outcome, Process, Ready, Stage, Started};
 use crate::ToolStore;
-use crate::io::Execute;
+use crate::io::{Execute, ExecuteOutcome};
 use crate::storage::{ReadRequest, ReadResult, StoreLease, WriteRequest, WriteResult};
 
 pub(super) struct RunPlugin;
@@ -85,9 +85,15 @@ fn execute(
             continue;
         }
         if let Some(process) = process {
-            commands
-                .entity(entity)
-                .insert((Executing, JobRequest(process.0.clone())));
+            commands.entity(entity).insert((
+                Executing,
+                Execute {
+                    program: process.program.clone(),
+                    arguments: process.arguments.clone(),
+                    environment: process.environment.clone(),
+                    timeout: process.timeout,
+                },
+            ));
         } else {
             commands.entity(entity).insert(Ready);
         }
@@ -96,30 +102,51 @@ fn execute(
 
 fn received(
     operations: Query<
-        (Entity, &JobResult<Execute>, &OperationState),
-        (With<Change>, With<Executing>),
+        (
+            Entity,
+            Option<&ExecuteOutcome>,
+            Option<&BlockingTaskFailed<ExecuteOutcome>>,
+            &OperationState,
+        ),
+        (
+            With<Change>,
+            With<Executing>,
+            Or<(
+                With<ExecuteOutcome>,
+                With<BlockingTaskFailed<ExecuteOutcome>>,
+            )>,
+        ),
     >,
     mut commands: Commands,
 ) {
-    for (entity, result, state) in &operations {
-        commands
-            .entity(entity)
-            .remove::<(JobResult<Execute>, Executing)>();
+    for (entity, outcome, failed, state) in &operations {
+        commands.entity(entity).remove::<(
+            ExecuteOutcome,
+            BlockingTaskFailed<ExecuteOutcome>,
+            Executing,
+        )>();
         if *state != OperationState::Running {
             continue;
         }
-        let output = match &result.0 {
-            Ok(Ok(Some(output))) => &output.0,
-            Ok(Ok(None)) => {
+        let output = match (outcome, failed) {
+            (Some(ExecuteOutcome(Ok(Some(output)))), _) => &output.0,
+            (Some(ExecuteOutcome(Ok(None))), _) => {
                 commands
                     .entity(entity)
                     .insert(Outcome(Err("package manager is not installed".into())));
                 continue;
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(ExecuteOutcome(Err(error))), _) => {
                 commands.entity(entity).insert(Outcome(Err(error.clone())));
                 continue;
             }
+            (None, Some(failed)) => {
+                commands
+                    .entity(entity)
+                    .insert(Outcome(Err(failed.error.to_string())));
+                continue;
+            }
+            (None, None) => continue,
         };
         if output.status.success() {
             commands.entity(entity).insert(Ready);

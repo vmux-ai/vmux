@@ -11,7 +11,6 @@ use vmux_ecs::TokioTask;
 use vmux_ecs::time::Clock;
 use vmux_http::StatusCode;
 use vmux_http::client::AsyncHttpClient;
-use vmux_job::Job;
 use vmux_job::process::{OwnedProcessGroup, OwnedProcessGroupIo};
 use vmux_profile::{Profile, ProfilePaths};
 
@@ -50,73 +49,6 @@ impl ResponseWaiter {
     }
 }
 
-#[derive(Clone)]
-struct SpawnStdioMcp {
-    server_id: String,
-    command: String,
-    args: Vec<String>,
-    env: BTreeMap<String, String>,
-    cwd: Option<PathBuf>,
-    runtime: tokio::runtime::Handle,
-}
-
-impl Job for SpawnStdioMcp {
-    type Output = Result<StdioConnection, String>;
-
-    fn run(self) -> Self::Output {
-        let mut cmd = Command::new(&self.command);
-        cmd.args(&self.args)
-            .envs(&self.env)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        if let Some(dir) = self.cwd {
-            cmd.current_dir(dir);
-        }
-        let mut child = OwnedProcessGroup::spawn(&mut cmd)
-            .map_err(|error| format!("failed to spawn MCP server {}: {error}", self.server_id))?;
-        let stdin = OwnedProcessGroupIo::child_mut(&mut child)
-            .stdin
-            .take()
-            .ok_or("child stdin unavailable")?;
-        let child_stdout = OwnedProcessGroupIo::child_mut(&mut child)
-            .stdout
-            .take()
-            .ok_or("child stdout unavailable")?;
-        let (sender, receiver) = bounded::<Value>(CHANNEL_BOUND);
-        self.runtime.spawn_blocking(move || {
-            let io = JsonRpcIo {
-                max_bytes: MAX_EVENT_BYTES,
-            };
-            let mut reader = BufReader::new(child_stdout);
-            let mut line = String::new();
-            loop {
-                let Ok(read) = io.read_bounded_line(&mut reader, &mut line) else {
-                    return;
-                };
-                if read == 0 {
-                    return;
-                }
-                let trimmed = line.trim();
-                if trimmed.is_empty() {
-                    continue;
-                }
-                if let Ok(frame) = serde_json::from_str::<Value>(trimmed)
-                    && frame.get("id").is_some()
-                    && sender.send(frame).is_err()
-                {
-                    return;
-                }
-            }
-        });
-        Ok(StdioConnection {
-            _child: child,
-            stdin,
-            stdout: receiver,
-        })
-    }
-}
-
 pub(super) struct StdioConnection {
     _child: OwnedProcessGroup,
     stdin: ChildStdin,
@@ -141,15 +73,56 @@ impl StdioConnection {
                 (Some(root), false) => root.join(path),
                 _ => path,
             });
-        SpawnStdioMcp {
-            server_id: server_id.to_string(),
-            command: command.to_string(),
-            args: args.to_vec(),
-            env: env.clone(),
-            cwd: resolved_cwd,
-            runtime: runtime.clone(),
+        let mut cmd = Command::new(command);
+        cmd.args(args)
+            .envs(env)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        if let Some(dir) = resolved_cwd {
+            cmd.current_dir(dir);
         }
-        .run()
+        let mut child = OwnedProcessGroup::spawn(&mut cmd)
+            .map_err(|error| format!("failed to spawn MCP server {server_id}: {error}"))?;
+        let stdin = OwnedProcessGroupIo::child_mut(&mut child)
+            .stdin
+            .take()
+            .ok_or("child stdin unavailable")?;
+        let child_stdout = OwnedProcessGroupIo::child_mut(&mut child)
+            .stdout
+            .take()
+            .ok_or("child stdout unavailable")?;
+        let (sender, receiver) = bounded::<Value>(CHANNEL_BOUND);
+        runtime.spawn_blocking(move || {
+            let io = JsonRpcIo {
+                max_bytes: MAX_EVENT_BYTES,
+            };
+            let mut reader = BufReader::new(child_stdout);
+            let mut line = String::new();
+            loop {
+                let Ok(read) = io.read_bounded_line(&mut reader, &mut line) else {
+                    return;
+                };
+                if read == 0 {
+                    return;
+                }
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                if let Ok(frame) = serde_json::from_str::<Value>(trimmed)
+                    && frame.get("id").is_some()
+                    && sender.send(frame).is_err()
+                {
+                    return;
+                }
+            }
+        });
+        Ok(Self {
+            _child: child,
+            stdin,
+            stdout: receiver,
+        })
     }
 
     fn send_rpc(&mut self, id: u64, encoded: &str) -> Result<Value, String> {

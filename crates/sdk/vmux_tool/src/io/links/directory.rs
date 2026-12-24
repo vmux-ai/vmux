@@ -4,6 +4,8 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 
+use super::paths::{LinkMatch, LinkPaths};
+use super::{PathChanged, PathReceipt, PathReceiptOps};
 use crate::platform::{Host, ToolPlatform};
 
 pub(super) struct NativeDirectory {
@@ -87,6 +89,76 @@ impl DisplacedEntry {
         self.slot
             .directory
             .move_exclusive(&self.holder, &self.parent, &self.name)
+    }
+
+    pub(super) fn remove_verified(
+        receipt: &PathReceipt,
+        pair: &LinkPaths,
+        parent: Arc<NativeDirectory>,
+        name: OsString,
+        original: File,
+        cancel: &vmux_job::CancelToken,
+    ) -> Result<PathChanged, String> {
+        let slot = PathReceiptOps(receipt)
+            .private(parent.clone())
+            .map_err(|error| error.to_string())?;
+        let holder = OsString::from("entry");
+        match parent.move_exclusive(&name, &slot.directory, &holder) {
+            Ok(()) => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(PathChanged(false)),
+            Err(error) => return Err(error.to_string()),
+        }
+        let entry = Self {
+            parent: parent.clone(),
+            name,
+            slot,
+            holder,
+        };
+        let owned = (|| -> Result<bool, String> {
+            let moved = entry
+                .slot
+                .directory
+                .entry(&entry.holder)
+                .map_err(|error| error.to_string())?;
+            let same =
+                NativeDirectory::same(&original, &moved).map_err(|error| error.to_string())?;
+            Ok(same
+                && bool::try_from(LinkMatch {
+                    directory: &entry.slot.directory,
+                    name: &entry.holder,
+                    original_parent: &parent,
+                    source: &pair.source,
+                })?)
+        })();
+        if matches!(owned, Ok(true)) && !cancel.is_canceled() {
+            match entry.slot.directory.remove(&entry.holder, false) {
+                Ok(()) => {
+                    PathReceiptOps(receipt).record();
+                    return Ok(PathChanged(true));
+                }
+                Err(error) => {
+                    PathReceiptOps(receipt).displaced(entry);
+                    return Err(error.to_string());
+                }
+            }
+        }
+        if let Err(error) = entry.restore() {
+            let retained = entry
+                .slot
+                .directory
+                .location()
+                .unwrap_or_else(|_| pair.target.clone());
+            PathReceiptOps(receipt).displaced(entry);
+            return Err(format!(
+                "link replacement retained at {}: {error}",
+                retained.display()
+            ));
+        }
+        owned?;
+        if cancel.is_canceled() {
+            return Err("link removal canceled".into());
+        }
+        Ok(PathChanged(false))
     }
 }
 

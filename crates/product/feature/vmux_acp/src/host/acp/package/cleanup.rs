@@ -1,9 +1,9 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
-use vmux_job::{JobRequest, JobResult};
+use vmux_job::BlockingTaskFailed;
 
-use super::jobs::{CloseStaging, CreateStaging, Staging, StagingTransfer};
+use super::jobs::{CloseStaging, CloseStagingOutcome, CreateStaging, Staging, StagingTransfer};
 use super::{
     CleanupFailure, ClosingStaging, ConfigurationPending, InspectRequest, Lease, OwnerRetired,
     Prepared, Released, RemoveRequest, Removed, Request, RetiringStaging, Scopes, StagingFor,
@@ -24,7 +24,7 @@ impl Plugin for CleanupPlugin {
 }
 
 fn adopt(
-    transfers: Query<(Entity, &StagingTransfer, Has<JobRequest<CreateStaging>>)>,
+    transfers: Query<(Entity, &StagingTransfer, Has<CreateStaging>)>,
     captured: Query<&OperationTarget, With<vmux_job::JobCapture>>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
@@ -88,9 +88,9 @@ fn close_staging(
         if vmux_artifact::temporary::TemporaryDirectoryHandle(staging).exclusive() {
             commands.entity(entity).insert((
                 ClosingStaging,
-                JobRequest(CloseStaging {
+                CloseStaging {
                     staging: staging.clone(),
-                }),
+                },
             ));
             if let Some(wake) = &wake {
                 wake.0.wake_by_ref();
@@ -99,21 +99,43 @@ fn close_staging(
     }
 }
 
+type ClosedStaging<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static StagingFor,
+        Option<&'static CloseStagingOutcome>,
+        Option<&'static BlockingTaskFailed<CloseStagingOutcome>>,
+    ),
+    (
+        With<ClosingStaging>,
+        Or<(
+            With<CloseStagingOutcome>,
+            With<BlockingTaskFailed<CloseStagingOutcome>>,
+        )>,
+    ),
+>;
+
 fn closed(
-    staging: Query<(Entity, &StagingFor, &JobResult<CloseStaging>), With<ClosingStaging>>,
+    staging: ClosedStaging<'_, '_>,
     owners: Query<&OperationState>,
     wake: Option<Res<vmux_ecs::JobWake>>,
     mut commands: Commands,
 ) {
-    for (entity, owner, result) in &staging {
-        match &result.0 {
-            Ok(Ok(())) => {
+    for (entity, owner, outcome, failed) in &staging {
+        match (outcome, failed) {
+            (Some(CloseStagingOutcome(Ok(()))), _) => {
                 commands.entity(entity).despawn();
             }
-            Ok(Err(error)) | Err(error) => {
+            (Some(CloseStagingOutcome(Err(error))), _) => {
                 commands
                     .entity(entity)
-                    .remove::<(ClosingStaging, JobResult<CloseStaging>)>()
+                    .remove::<(
+                        ClosingStaging,
+                        CloseStagingOutcome,
+                        BlockingTaskFailed<CloseStagingOutcome>,
+                    )>()
                     .insert((
                         CleanupFailure,
                         OperationState::Failed,
@@ -133,6 +155,35 @@ fn closed(
                     }
                 }
             }
+            (None, Some(failed)) => {
+                let error = failed.error.to_string();
+                commands
+                    .entity(entity)
+                    .remove::<(
+                        ClosingStaging,
+                        CloseStagingOutcome,
+                        BlockingTaskFailed<CloseStagingOutcome>,
+                    )>()
+                    .insert((
+                        CleanupFailure,
+                        OperationState::Failed,
+                        vmux_ecs::OperationError::new(format!(
+                            "ACP staging cleanup failed: {error}"
+                        ))
+                        .unwrap(),
+                    ));
+                if let Ok(state) = owners.get(owner.0)
+                    && let Ok(mut parent) = commands.get_entity(owner.0)
+                {
+                    parent.insert(Prepared(Err(format!(
+                        "ACP staging cleanup failed: {error}"
+                    ))));
+                    if *state != OperationState::Canceled {
+                        parent.insert(OperationState::Failed);
+                    }
+                }
+            }
+            (None, None) => continue,
         }
         if let Some(wake) = &wake {
             wake.0.wake_by_ref();
