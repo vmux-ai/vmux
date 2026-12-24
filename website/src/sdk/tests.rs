@@ -3,7 +3,7 @@ use dioxus::prelude::*;
 use crate::i18n::Locale;
 use crate::mdx::MdxBlock;
 
-use super::{ArchitectureDepthSwitcher, SDK_DOCS, ShipWorkflowDiagram, depth, sections, tracks};
+use super::{ArchitectureGuide, SDK_DOCS, ShipWorkflowDiagram, depth, sections, tracks};
 
 const COMPILED_MDX_EXAMPLES: &[(&str, &[&str])] = &[
     (
@@ -99,56 +99,73 @@ fn render_with_locale<F: Fn() -> Element + 'static>(locale: Locale, render: F) -
 }
 
 #[test]
-fn architecture_depth_switcher_renders_four_distinct_levels_and_ship_link() {
-    let html = render_with_locale(Locale::EnUs, || rsx! { ArchitectureDepthSwitcher {} });
-    assert!(html.contains("role=\"tablist\""));
-    assert!(html.contains("role=\"tab\""));
-    for level in ["l1", "l2", "l3", "l4"] {
+fn architecture_guide_renders_linear_single_column_sections_and_anchors() {
+    let html = render_with_locale(Locale::EnUs, || rsx! { ArchitectureGuide {} });
+    assert!(html.contains("data-arch-guide"));
+    assert!(html.contains("data-arch-toc"));
+    assert!(
+        !html.contains("role=\"tablist\""),
+        "ArchitectureGuide must not hide sections behind horizontal tabs"
+    );
+    assert!(
+        !html.contains("role=\"tabpanel\""),
+        "ArchitectureGuide must render all sections linearly instead of tabpanels"
+    );
+    for (id, section) in [
+        ("arch-overview", "overview"),
+        ("arch-app-dev", "app-dev"),
+        ("arch-ecs-crates", "ecs-crates"),
+        ("arch-specs-checks", "specs-checks"),
+    ] {
         assert!(
-            html.contains(&format!("data-depth-tab=\"{level}\"")),
-            "missing tab {level}"
+            html.contains(&format!("href=\"#{id}\"")),
+            "missing jump link #{id}"
         );
         assert!(
-            html.contains(&format!("data-depth-panel=\"{level}\"")),
-            "missing panel {level}"
+            html.contains(&format!("id=\"{id}\"")),
+            "missing anchor id {id}"
+        );
+        assert!(
+            html.contains(&format!("data-arch-section=\"{section}\"")),
+            "missing linear section {section}"
         );
     }
-    let l1_start = html.find("data-depth-panel=\"l1\"").unwrap();
-    let l2_start = html.find("data-depth-panel=\"l2\"").unwrap();
-    let l3_start = html.find("data-depth-panel=\"l3\"").unwrap();
-    let l4_start = html.find("data-depth-panel=\"l4\"").unwrap();
-    let l1_html = &html[l1_start..l2_start];
-    let l2_html = &html[l2_start..l3_start];
-    let l3_html = &html[l3_start..l4_start];
-    let l4_html = &html[l4_start..];
+    let overview_start = html.find("id=\"arch-overview\"").unwrap();
+    let app_dev_start = html.find("id=\"arch-app-dev\"").unwrap();
+    let ecs_start = html.find("id=\"arch-ecs-crates\"").unwrap();
+    let specs_start = html.find("id=\"arch-specs-checks\"").unwrap();
+    assert!(overview_start < app_dev_start);
+    assert!(app_dev_start < ecs_start);
+    assert!(ecs_start < specs_start);
+    let overview_html = &html[overview_start..app_dev_start];
+    let app_dev_html = &html[app_dev_start..ecs_start];
+    let ecs_html = &html[ecs_start..specs_start];
+    let specs_html = &html[specs_start..];
     assert!(
-        l1_html.contains("href=\"#ship-workflow\""),
-        "L1 overview must link directly to #ship-workflow"
-    );
-    assert!(l2_html.contains("UiState") && l2_html.contains("UiEvent"));
-    assert!(
-        l3_html.contains("Platform / Async Channels") && !l3_html.contains("External Drivers"),
-        "L3 must render refreshed Pure ECS ArchitectureDiagram without stale External Drivers wording"
+        overview_html.contains("Platform / Async Channels")
+            && !overview_html.contains("External Drivers"),
+        "Overview must render ArchitectureDiagram with current Pure ECS wording"
     );
     assert!(
-        l4_html.contains("ecs-lint")
-            && l4_html.contains("conventions")
-            && l4_html.contains("policy")
-            && l4_html.contains("demo-critic")
+        overview_html.contains("href=\"#ship-workflow\""),
+        "Overview must link directly to #ship-workflow"
     );
-    let depth_label = Locale::EnUs.lookup("fw-depth-label");
+    assert!(app_dev_html.contains("UiState") && app_dev_html.contains("UiEvent"));
     assert!(
-        !html.contains(&format!(">{depth_label}<")),
-        "Technical depth must not be printed as a visible UI label"
+        ecs_html.contains("<table")
+            && ecs_html.contains("crates/sdk/*")
+            && ecs_html.contains("crates/product/*")
+            && ecs_html.contains("crates/product/app/*")
     );
-    let l1_audience = Locale::EnUs.lookup("fw-depth-l1-audience");
-    assert_eq!(
-        html.matches(l1_audience).count(),
-        1,
-        "L1 audience tag must appear once, not duplicated above and inside the panel"
+    assert!(
+        specs_html.contains("ecs-lint")
+            && specs_html.contains("conventions")
+            && specs_html.contains("policy")
+            && specs_html.contains("demo-critic")
     );
 
-    let ja_html = render_with_locale(Locale::Ja, || rsx! { ArchitectureDepthSwitcher {} });
+    let ja_html = render_with_locale(Locale::Ja, || rsx! { ArchitectureGuide {} });
+    assert!(ja_html.contains(Locale::Ja.lookup("fw-arch-toc-label")));
     assert!(ja_html.contains(Locale::Ja.lookup("fw-depth-l1-title")));
     assert_ne!(
         Locale::Ja.lookup("fw-depth-l1-title"),
@@ -157,12 +174,21 @@ fn architecture_depth_switcher_renders_four_distinct_levels_and_ship_link() {
 }
 
 #[test]
-fn ship_workflow_diagram_renders_six_stages_and_try_in_vmux_prompt_link() {
+fn ship_workflow_diagram_renders_linear_six_stages_and_try_in_vmux_prompt_link() {
     let html = render_with_locale(Locale::EnUs, || rsx! { ShipWorkflowDiagram {} });
-    for num in ["01", "02", "03", "04", "05", "06"] {
+    assert!(
+        !html.contains("lg:grid-cols-3"),
+        "ShipWorkflowDiagram must render linearly instead of a 3-column grid"
+    );
+    for (idx, num) in ["01", "02", "03", "04", "05", "06"].iter().enumerate() {
         assert!(
             html.contains(&format!("data-ship-stage=\"{num}\"")),
             "missing ship stage {num}"
+        );
+        assert!(
+            html.contains(&format!("{}.", idx + 1)),
+            "missing linear stage number {}.",
+            idx + 1
         );
     }
     let expected_link = crate::site::run_prompt_deep_link(depth::SHIP_TRY_PROMPT);
@@ -178,6 +204,8 @@ fn progressive_architecture_and_ship_keys_are_localized_in_all_15_locales() {
     assert_eq!(Locale::ALL.len(), 15);
     let required_keys = [
         "fw-arch-body",
+        "fw-arch-toc-label",
+        "fw-arch-col-layer",
         "fw-depth-label",
         "fw-depth-l1-tab",
         "fw-depth-l1-title",

@@ -12,7 +12,7 @@ use crate::site::{
     CopyButton, SectionAnchorButton, SiteFooter, SiteNav, TryInVmuxButton, run_prompt_deep_link,
 };
 
-pub use self::depth::{ArchitectureDepthSwitcher, ShipWorkflowDiagram};
+pub use self::depth::{ArchitectureGuide, ShipWorkflowDiagram};
 pub use self::sections::{
     ArchitectureDiagram, ClientSwitcherBar, ClientVariantStage, DebugCards, ExamplesGrid,
     ExtendWorkflowSteps, FooterLinks, HostDiagram, IpcFlowDiagram, LicenseCards,
