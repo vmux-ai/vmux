@@ -324,20 +324,8 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
-name = "vmux_flag"
-dir = "crates/sdk/vmux_flag"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
 name = "vmux_acl"
 dir = "crates/sdk/vmux_acl"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
-name = "vmux_autostart"
-dir = "crates/sdk/vmux_autostart"
 tier = "sdk"
 in_sdk_closure = true
 
@@ -384,12 +372,6 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
-name = "vmux_vm"
-dir = "crates/sdk/vmux_vm"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
 name = "vmux_runner"
 dir = "crates/sdk/vmux_runner"
 tier = "sdk"
@@ -402,26 +384,44 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
-name = "vmux_artifact"
-dir = "crates/sdk/vmux_artifact"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
 name = "vmux_quic"
 dir = "crates/sdk/vmux_quic"
 tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
-name = "vmux_lsp"
-dir = "crates/sdk/vmux_lsp"
+name = "vmux_test"
+dir = "crates/sdk/vmux_test"
 tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
-name = "vmux_test"
-dir = "crates/sdk/vmux_test"
+name = "vmux_flag"
+dir = "crates/sdk/vmux_flag"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_autostart"
+dir = "crates/sdk/vmux_autostart"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_vm"
+dir = "crates/sdk/vmux_vm"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_artifact"
+dir = "crates/sdk/vmux_artifact"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_lsp"
+dir = "crates/sdk/vmux_lsp"
 tier = "sdk"
 in_sdk_closure = true
 

@@ -28,5 +28,8 @@ vmux_job = { version = "=0.0.35", path = "../vmux_job" }
 [target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
 libloading = { workspace = true }
 
+[dev-dependencies]
+vmux_test = { version = "=0.0.35", path = "../vmux_test" }
+
 [lints]
 workspace = true

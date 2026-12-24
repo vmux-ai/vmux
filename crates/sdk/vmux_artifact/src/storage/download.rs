@@ -306,7 +306,7 @@ mod tests {
     #[test]
     fn downloads_and_hashes() {
         let url = RemoteArtifact::serve_once(b"hello vmux lsp");
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-artifact-download").unwrap();
         let dest = tmp.path().join("out.bin");
         let mut last = 0u64;
         let digest =
@@ -321,7 +321,7 @@ mod tests {
 
     #[test]
     fn oversized_and_mismatched_downloads_are_not_activated() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-artifact-download").unwrap();
         let dest = tmp.path().join("out.bin");
         let digest =
             Sha256Digest::parse("0000000000000000000000000000000000000000000000000000000000000000")
@@ -389,7 +389,7 @@ mod tests {
 
     #[test]
     fn unverified_fetch_enforces_https_bounds_and_cancellation() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-artifact-download").unwrap();
         let dest = tmp.path().join("ext.crx");
         assert!(
             RemoteArtifact::fetch_unverified_to(

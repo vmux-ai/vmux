@@ -160,7 +160,7 @@ mod tests {
 
     #[test]
     fn guest_leaf_links_are_replaced_without_modifying_host_targets() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = vmux_test::TestTempDir::new("vm").unwrap();
         let settings = Settings::new(directory.path().join("engine"), directory.path());
         let rootfs = crate::SettingsPaths::from(&settings).rootfs;
         std::fs::create_dir_all(rootfs.join("sbin")).unwrap();
@@ -180,7 +180,7 @@ mod tests {
     #[test]
     fn guest_parent_and_root_links_cannot_redirect_host_preparation() {
         for redirect_root in [false, true] {
-            let directory = tempfile::tempdir().unwrap();
+            let directory = vmux_test::TestTempDir::new("vm").unwrap();
             let settings = Settings::new(directory.path().join("engine"), directory.path());
             std::fs::create_dir_all(&settings.directory).unwrap();
             let outside = directory.path().join("outside");

@@ -396,13 +396,15 @@ fn shutdown(
 
 #[cfg(test)]
 mod tests {
+    use vmux_test::{TestAppExt, TestTempDir};
+
     use super::*;
     use crate::{EnginePlugin, SettingsIo};
 
     #[test]
     fn accepted_stop_retires_an_unresponsive_guest_after_the_shutdown_deadline() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut settings = Settings::new(directory.path().join("engine"), directory.path());
+        let directory = TestTempDir::new("vm").unwrap();
+        let mut settings = Settings::new(directory.join("engine"), directory.path());
         SettingsIo::validate(&mut settings).unwrap();
         let lease = crate::process::Lease::new(&settings.directory, "engine.lock").unwrap();
         let mut app = App::new();
@@ -421,31 +423,19 @@ mod tests {
         ));
         app.update();
         let client = std::thread::spawn(move || crate::EngineClient::new(settings).request_stop());
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while app.world().get::<Phase>(engine) != Some(&Phase::Stopping) {
-            assert!(
-                Instant::now() < deadline,
-                "stop request was not adopted by the supervisor"
-            );
-            app.update();
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        app.drive_until(Duration::from_secs(3), |world| {
+            world.get::<Phase>(engine) == Some(&Phase::Stopping)
+        })
+        .expect("stop request was not adopted by the supervisor");
         client.join().unwrap().unwrap();
         app.world_mut()
             .get_mut::<StopWindow>(engine)
             .unwrap()
             .deadline = Instant::now() - Duration::from_secs(1);
-        loop {
-            app.update();
-            if app.world().get::<crate::process::Lease>(engine).is_none() {
-                break;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "unresponsive guest retained its VM lease"
-            );
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        app.drive_until(Duration::from_secs(3), |world| {
+            world.get::<crate::process::Lease>(engine).is_none()
+        })
+        .expect("unresponsive guest retained its VM lease");
         assert_eq!(app.world().get::<Phase>(engine), Some(&Phase::Failed));
         assert!(
             app.world_mut()
@@ -466,7 +456,7 @@ mod tests {
             ),
             (io::ErrorKind::PermissionDenied, None, Some("read failed")),
         ] {
-            let directory = tempfile::tempdir().unwrap();
+            let directory = TestTempDir::new("vm").unwrap();
             let settings = Settings::new(directory.path(), directory.path());
             let paths = SettingsPaths::from(&settings);
             let ports = PortForwarder::new(&paths.socket, &paths.network_api);
@@ -494,12 +484,10 @@ mod tests {
                     .entity_mut(entity)
                     .insert(ConnectionIssue(previous.into()));
             }
-            let deadline = Instant::now() + Duration::from_secs(3);
-            while app.world().get::<PortsTask>(entity).is_some() {
-                assert!(Instant::now() < deadline);
-                app.update();
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            app.drive_until(Duration::from_secs(3), |world| {
+                world.get::<PortsTask>(entity).is_none()
+            })
+            .unwrap();
             assert_eq!(
                 app.world()
                     .get::<ConnectionIssue>(entity)

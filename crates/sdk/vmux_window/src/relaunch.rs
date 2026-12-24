@@ -240,15 +240,15 @@ mod tests {
     #[test]
     fn bundled_restart_preserves_the_copied_data_root_without_shell_evaluation() {
         let exe = Path::new("/Applications/Vmux.app/Contents/MacOS/vmux_desktop");
-        let directory = tempfile::tempdir().unwrap();
-        let launcher = directory.path().join("open");
-        std::fs::write(
-            &launcher,
-            "#!/bin/sh\nprintf '%s\\0' \"$@\" > \"$VMUX_RELAUNCH_CAPTURE\"\n",
-        )
-        .unwrap();
+        let directory = vmux_test::TestTempDir::new("vmux-relaunch").unwrap();
+        let launcher = directory
+            .write_file(
+                "open",
+                "#!/bin/sh\nprintf '%s\\0' \"$@\" > \"$VMUX_RELAUNCH_CAPTURE\"\n",
+            )
+            .unwrap();
         vmux_path::SecurePath::set_mode(&launcher, 0o755).unwrap();
-        let capture = directory.path().join("arguments");
+        let capture = directory.join("arguments");
         for profile in [None, Some("work")] {
             let args = plan(
                 exe,

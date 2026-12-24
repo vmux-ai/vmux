@@ -14,6 +14,7 @@ use vmux_flag::{
     RecordFlagExposureRequest, RegisterFlagRequest, RolloutRule, SetLocalFlagOverrideRequest,
     TargetingRule,
 };
+use vmux_test::TestAppExt;
 
 #[derive(Resource, Default)]
 struct ObservedChanges(Vec<FlagChanged>);
@@ -65,22 +66,6 @@ fn observe_change(trigger: On<FlagChanged>, mut log: ResMut<ObservedChanges>) {
 
 fn observe_exposure(trigger: On<FlagExposure>, mut log: ResMut<ObservedExposures>) {
     log.0.push(trigger.event().clone());
-}
-
-fn drain_change_messages(app: &mut App) -> Vec<FlagChanged> {
-    app.world_mut()
-        .run_system_once(|mut reader: MessageReader<FlagChanged>| {
-            reader.read().cloned().collect::<Vec<_>>()
-        })
-        .expect("read change messages")
-}
-
-fn drain_exposure_messages(app: &mut App) -> Vec<FlagExposure> {
-    app.world_mut()
-        .run_system_once(|mut reader: MessageReader<FlagExposure>| {
-            reader.read().cloned().collect::<Vec<_>>()
-        })
-        .expect("read exposure messages")
 }
 
 #[test]
@@ -474,7 +459,7 @@ fn run_condition_and_change_and_exposure_notifications_work_end_to_end() {
 
     assert_eq!(app.world().resource::<GatedCounter>().0, 0);
     assert!(app.world().resource::<ObservedChanges>().0.is_empty());
-    assert!(drain_change_messages(&mut app).is_empty());
+    assert!(app.drain_messages::<FlagChanged>().is_empty());
 
     app.world_mut().write_message(SetLocalFlagOverrideRequest {
         key: FlagKey::from("ui.frost"),
@@ -494,7 +479,7 @@ fn run_condition_and_change_and_exposure_notifications_work_end_to_end() {
         app.world().resource::<ObservedChanges>().0,
         vec![expected_change.clone()]
     );
-    assert_eq!(drain_change_messages(&mut app), vec![expected_change]);
+    assert_eq!(app.drain_messages::<FlagChanged>(), vec![expected_change]);
 
     app.world_mut().write_message(RecordFlagExposureRequest {
         key: FlagKey::from("ui.frost"),
@@ -512,7 +497,10 @@ fn run_condition_and_change_and_exposure_notifications_work_end_to_end() {
         app.world().resource::<ObservedExposures>().0,
         vec![expected_exposure.clone()]
     );
-    assert_eq!(drain_exposure_messages(&mut app), vec![expected_exposure]);
+    assert_eq!(
+        app.drain_messages::<FlagExposure>(),
+        vec![expected_exposure]
+    );
 
     app.world_mut()
         .write_message(ClearLocalFlagOverrideRequest {

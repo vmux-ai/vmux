@@ -224,7 +224,7 @@ mod tests {
     }
 
     struct Backend {
-        directory: tempfile::TempDir,
+        directory: vmux_test::TestTempDir,
         state: Arc<Mutex<BackendState>>,
         alive: Arc<AtomicBool>,
         threads: Vec<JoinHandle<()>>,
@@ -232,7 +232,7 @@ mod tests {
 
     impl Backend {
         fn new() -> Self {
-            let directory = tempfile::tempdir().unwrap();
+            let directory = vmux_test::TestTempDir::new("vm").unwrap();
             let state = Arc::new(Mutex::new(BackendState::default()));
             let alive = Arc::new(AtomicBool::new(true));
             let mut threads = Vec::new();

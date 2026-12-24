@@ -19,7 +19,7 @@ const MAX_MANIFEST_BYTES: u64 = 4 * 1024 * 1024;
 const CRITIC_RUBRIC: &[&str] = &[
     "1. Authentic User Flow (real step order and realistic Space/Tab/Stack granularity)",
     "2. Literal Feature Proof (muted first-time visitor test; zero idle panes)",
-    "3. Framing & Hygiene (1568:964 +/-2%, unclipped chrome, zero /tmp or personal leaks)",
+    "3. Framing & Hygiene (1568:964 +/-2%, unclipped shell, zero /tmp or personal leaks)",
     "4. Cross-Client 1:1 Parity (Desktop <-> TUI/CLI shared Space & workflow where applicable)",
     "5. Product UX Friction (surface real Vmux rough edges to file as VMX-* issues)",
 ];

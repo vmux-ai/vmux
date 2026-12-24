@@ -503,8 +503,9 @@ mod tests {
     use super::*;
     use bevy_ecs::message::Messages;
     use dioxus::prelude::*;
-    use vmux_ecs::{UiIpcPlugin, UiIpcReady};
+    use vmux_ecs::UiIpcReady;
     use vmux_page::PageBounds;
+    use vmux_test::{TestAppExt, TestCorePlugins};
 
     #[component]
     fn DemoView() -> Element {
@@ -517,8 +518,7 @@ mod tests {
     fn startup_page_mounts_as_child_of_primary_window_with_bounds() {
         let mut app = App::new();
         app.add_plugins((
-            ShutdownPlugin,
-            UiIpcPlugin,
+            TestCorePlugins,
             DesktopPlugin::new(
                 DesktopConfig::new("Demo App")
                     .size(1024, 720)
@@ -543,13 +543,12 @@ mod tests {
     #[test]
     fn open_close_and_hide_window_requests_manage_windows() {
         let mut app = App::new();
-        app.add_plugins((ShutdownPlugin, UiIpcPlugin, DesktopPlugin::headless("Main")));
+        app.add_plugins((TestCorePlugins, DesktopPlugin::headless("Main")));
         app.update();
 
         app.world_mut()
             .write_message(OpenWindowRequest::new("Secondary").with_page(&DEMO_PAGE));
-        app.update();
-        app.update();
+        app.update_n(2);
 
         let world = app.world_mut();
         assert_eq!(world.query::<&Window>().iter(world).count(), 2);
@@ -579,8 +578,7 @@ mod tests {
     fn open_applies_optional_dimensions_independently() {
         let mut app = App::new();
         app.add_plugins((
-            ShutdownPlugin,
-            UiIpcPlugin,
+            TestCorePlugins,
             DesktopPlugin::new(DesktopConfig::new("Main").size(1280, 800).headless()),
         ));
         app.update();
@@ -619,11 +617,7 @@ mod tests {
     #[test]
     fn duplicate_close_and_simultaneous_open_do_not_exit_prematurely() {
         let mut app = App::new();
-        app.add_plugins((
-            ShutdownPlugin,
-            UiIpcPlugin,
-            DesktopPlugin::headless("First"),
-        ));
+        app.add_plugins((TestCorePlugins, DesktopPlugin::headless("First")));
         app.update();
 
         let first = app

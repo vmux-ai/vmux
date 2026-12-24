@@ -6,10 +6,11 @@ use super::*;
 use crate::engine::{Phase, State};
 use crate::{Settings, SettingsIo, SettingsPaths};
 use vmux_job::process::ProcessGroup;
+use vmux_test::TestTempDir;
 
 #[test]
 fn stopping_before_the_first_start_is_idempotent() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = TestTempDir::new("vm").unwrap();
     let settings = Settings::new(directory.path().join("uninitialized"), directory.path());
     let client = EngineClient::new(settings);
     client.stop().unwrap();
@@ -18,7 +19,7 @@ fn stopping_before_the_first_start_is_idempotent() {
 
 #[test]
 fn stopping_owned_before_the_first_start_is_idempotent() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = TestTempDir::new("vm").unwrap();
     let engine_dir = directory.path().join("uninitialized");
     let settings = Settings::new(engine_dir.clone(), directory.path());
     let owner = Owner::new(directory.path().join("profile"));
@@ -30,7 +31,7 @@ fn stopping_owned_before_the_first_start_is_idempotent() {
 
 #[test]
 fn waiting_for_an_existing_supervisor_returns_when_it_has_stopped() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = TestTempDir::new("vm").unwrap();
     let mut settings = Settings::new(directory.path().join("engine"), directory.path());
     SettingsIo::validate(&mut settings).unwrap();
     let owner = Owner::new(directory.path().join("profile"));
@@ -49,7 +50,7 @@ fn waiting_for_an_existing_supervisor_returns_when_it_has_stopped() {
 
 #[test]
 fn cancelling_one_operation_preserves_its_profile_and_quit_cancels_later_operations() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = TestTempDir::new("vm").unwrap();
     let profile = Owner::new(directory.path().join("profile"));
     let first = profile.operation();
     first.cancel();
@@ -69,7 +70,7 @@ fn cancelling_one_operation_preserves_its_profile_and_quit_cancels_later_operati
 
 #[test]
 fn split_shutdown_acknowledgements_are_read_as_one_frame() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = TestTempDir::new("vm").unwrap();
     let mut settings = Settings::new(directory.path().join("engine"), directory.path());
     SettingsIo::validate(&mut settings).unwrap();
     let listener =
@@ -90,7 +91,7 @@ fn split_shutdown_acknowledgements_are_read_as_one_frame() {
 
 #[test]
 fn cancelling_preparation_kills_and_reaps_an_in_progress_child() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = TestTempDir::new("vm").unwrap();
     let pid_path = temp.path().join("child.pid");
     let owner = Owner::new(temp.path().join("profile"));
     let running = owner.clone();
@@ -122,7 +123,7 @@ fn cancelling_preparation_kills_and_reaps_an_in_progress_child() {
 
 #[test]
 fn independent_stop_cancels_preparation_before_waiting_for_the_start_lease() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = TestTempDir::new("vm").unwrap();
     let mut settings = Settings::new(temp.path().join("engine"), temp.path());
     SettingsIo::validate(&mut settings).unwrap();
     let client = EngineClient::new(settings.clone());
@@ -182,7 +183,7 @@ fn independent_stop_cancels_preparation_before_waiting_for_the_start_lease() {
 
 #[test]
 fn independent_stop_cancels_readiness_before_the_control_socket_is_published() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = TestTempDir::new("vm").unwrap();
     let mut settings = Settings::new(directory.path().join("engine"), directory.path());
     SettingsIo::validate(&mut settings).unwrap();
     let client = EngineClient::new(settings.clone());
@@ -220,7 +221,7 @@ fn independent_stop_cancels_readiness_before_the_control_socket_is_published() {
 
 #[test]
 fn cancelled_application_start_does_not_prepare_files_or_spawn_a_helper() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = TestTempDir::new("vm").unwrap();
     let settings = Settings::new(temp.path().join("engine"), temp.path());
     let owner = Owner::new(temp.path().join("profile"));
     owner.cancel();
@@ -233,7 +234,7 @@ fn cancelled_application_start_does_not_prepare_files_or_spawn_a_helper() {
 
 #[test]
 fn an_owner_created_before_its_profile_matches_after_a_symlinked_profile_is_created() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = TestTempDir::new("vm").unwrap();
     let alias = temp.path().join("alias");
     let real = temp.path().join("real");
     std::fs::create_dir(&real).unwrap();
@@ -247,7 +248,7 @@ fn an_owner_created_before_its_profile_matches_after_a_symlinked_profile_is_crea
 #[test]
 fn application_exit_does_not_stop_cli_or_another_profile_engine() {
     for existing in [None, Some("another-profile")] {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = TestTempDir::new("vm").unwrap();
         let mut settings = Settings::new(temp.path().join("engine"), temp.path());
         SettingsIo::validate(&mut settings).unwrap();
         let client = EngineClient::new(settings.clone());
@@ -279,7 +280,7 @@ fn application_exit_does_not_stop_cli_or_another_profile_engine() {
 #[test]
 fn application_exit_stops_only_its_owned_engine_and_waits_for_machine_retirement() {
     for supervisor_running in [false, true] {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = TestTempDir::new("vm").unwrap();
         let mut settings = Settings::new(temp.path().join("engine"), temp.path());
         SettingsIo::validate(&mut settings).unwrap();
         let client = EngineClient::new(settings.clone());
@@ -337,7 +338,7 @@ fn application_exit_stops_only_its_owned_engine_and_waits_for_machine_retirement
 
 #[test]
 fn orphaned_machine_lease_protects_guest_files_after_the_engine_exits() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = TestTempDir::new("vm").unwrap();
     let mut settings = Settings::new(temp.path().join("engine"), temp.path());
     SettingsIo::validate(&mut settings).unwrap();
     std::fs::create_dir(SettingsPaths::from(&settings).rootfs).unwrap();
@@ -354,7 +355,7 @@ fn orphaned_machine_lease_protects_guest_files_after_the_engine_exits() {
 
 #[test]
 fn configuring_a_running_engine_preserves_its_saved_resources() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = TestTempDir::new("vm").unwrap();
     let mut settings = Settings::new(temp.path().join("engine"), temp.path());
     SettingsIo::validate(&mut settings).unwrap();
     let path = SettingsIo::save(&settings).unwrap();
@@ -371,7 +372,7 @@ fn configuring_a_running_engine_preserves_its_saved_resources() {
 
 #[test]
 fn preparing_a_running_vm_does_not_change_its_guest_files() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = TestTempDir::new("vm").unwrap();
     let mut settings = Settings::new(temp.path().join("engine"), temp.path());
     SettingsIo::validate(&mut settings).unwrap();
     std::fs::create_dir(SettingsPaths::from(&settings).rootfs).unwrap();

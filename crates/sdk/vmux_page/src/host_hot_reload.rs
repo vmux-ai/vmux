@@ -209,13 +209,14 @@ fn apply_changes(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use bevy_ecs::prelude::{On, ResMut, Resource};
     use dioxus::prelude::*;
 
     use crate::Page;
     use crate::host::{PageHostPlugin, PageLifecycle};
+    use vmux_test::{TestAppExt, TestCorePlugins, TestTempDir};
 
     #[component]
     fn StyledView() -> Element {
@@ -233,13 +234,12 @@ mod tests {
 
     #[test]
     fn editing_watched_stylesheet_evaluates_hot_reload_script_and_emits_event() {
-        let dir = tempfile::tempdir().unwrap();
-        let css_path = dir.path().join("theme.css");
-        std::fs::write(&css_path, "body{color:white;}").unwrap();
+        let dir = TestTempDir::new("vmux-page-hot-reload").unwrap();
+        let css_path = dir.write_file("theme.css", "body{color:white;}").unwrap();
 
         let mut app = App::new();
         app.add_plugins((
-            vmux_ecs::UiIpcPlugin,
+            TestCorePlugins,
             vmux_flex::FlexPlugin,
             FileWatchPlugin,
             PageHostPlugin::headless(),
@@ -256,12 +256,10 @@ mod tests {
         app.update();
 
         std::fs::write(&css_path, "body{color:lime;}").unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while app.world().resource::<ReloadCount>().0 == 0 {
-            app.update();
-            assert!(Instant::now() < deadline, "hot reload timed out");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        app.drive_until(Duration::from_secs(5), |world| {
+            world.resource::<ReloadCount>().0 > 0
+        })
+        .unwrap();
 
         assert_eq!(app.world().resource::<ReloadCount>().0, 1);
         assert_eq!(

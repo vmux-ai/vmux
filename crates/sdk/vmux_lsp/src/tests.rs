@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64};
 use std::sync::{Arc, Mutex};
 
 use lsp_types::ServerCapabilities;
+use vmux_test::TestCorePlugins;
 
 use super::*;
 
@@ -160,11 +161,7 @@ impl Harness {
 
     pub(super) fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins((
-            vmux_ecs::time::TimePlugin,
-            vmux_ecs::OperationPlugin,
-            LspPlugin,
-        ));
+        app.add_plugins((TestCorePlugins, LspPlugin));
         let mut roots = Vec::new();
         let mut servers = Vec::new();
         let mut owners = Vec::new();

@@ -1,18 +1,20 @@
 #![cfg(feature = "sync")]
 
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::RunSystemOnce;
 use vmux_flag::{
     ApplyFlagSnapshotRequest, ClearLocalFlagOverrideRequest, CloudFlagRule, FlagChanged,
-    FlagCloudSnapshot, FlagDefinition, FlagEnvOverrides, FlagError, FlagKey, FlagKind,
+    FlagCloudSnapshot, FlagDefinition, FlagEnvOverrides, FlagError, FlagIndex, FlagKey, FlagKind,
     FlagLocalOverrides, FlagOverrideFailed, FlagOverrideStore, FlagOverrideSyncPlugin, FlagPlugin,
-    FlagSource, FlagType, FlagValue, Flags, RegisterFlagRequest, SetLocalFlagOverrideRequest,
+    FlagSource, FlagState, FlagType, FlagValue, Flags, RegisterFlagRequest,
+    SetLocalFlagOverrideRequest,
 };
 use vmux_path::AtomicFile;
+use vmux_test::{TestAppExt, TestTempDir};
 
 #[derive(Resource, Default)]
 struct ObservedChanges(Vec<FlagChanged>);
@@ -57,22 +59,15 @@ fn read_flag(app: &mut App, key: &str) -> SnapshotRead {
         .expect("read flag")
 }
 
-fn wait_until(app: &mut App, timeout: Duration, mut predicate: impl FnMut(&mut App) -> bool) {
-    let deadline = Instant::now() + timeout;
-    loop {
-        app.update();
-        if predicate(app) {
-            return;
-        }
-        assert!(Instant::now() < deadline, "timed out waiting for condition");
-        std::thread::sleep(Duration::from_millis(15));
-    }
+fn flag_state<'a>(world: &'a World, key: &str) -> Option<&'a FlagState> {
+    let entity = world.get_resource::<FlagIndex>()?.0.get(key).copied()?;
+    world.get::<FlagState>(entity)
 }
 
 #[test]
 fn local_override_watcher_reloads_live() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let override_path = dir.path().join("flag_overrides.json");
+    let dir = TestTempDir::new("vmux-flag-sync").expect("tempdir");
+    let override_path = dir.join("flag_overrides.json");
 
     let mut app = App::new();
     app.init_resource::<ObservedChanges>()
@@ -118,9 +113,10 @@ fn local_override_watcher_reloads_live() {
     })
     .expect("write external overrides");
 
-    wait_until(&mut app, Duration::from_secs(5), |app| {
-        read_flag(app, "feature.live").enabled
-    });
+    app.drive_until(Duration::from_secs(5), |world| {
+        flag_state(world, "feature.live").is_some_and(|state| state.enabled)
+    })
+    .unwrap();
 
     assert_eq!(
         read_flag(&mut app, "feature.live"),
@@ -173,9 +169,10 @@ fn local_override_watcher_reloads_live() {
     })
     .expect("write unset override");
 
-    wait_until(&mut app, Duration::from_secs(5), |app| {
-        !read_flag(app, "feature.live").enabled
-    });
+    app.drive_until(Duration::from_secs(5), |world| {
+        flag_state(world, "feature.live").is_some_and(|state| !state.enabled)
+    })
+    .unwrap();
 
     assert_eq!(
         read_flag(&mut app, "feature.live").source,
@@ -194,9 +191,10 @@ fn local_override_watcher_reloads_live() {
     );
 
     std::fs::remove_file(&override_path).expect("remove override file");
-    wait_until(&mut app, Duration::from_secs(5), |app| {
-        read_flag(app, "feature.limit").source == Some(FlagSource::Default)
-    });
+    app.drive_until(Duration::from_secs(5), |world| {
+        flag_state(world, "feature.limit").is_some_and(|state| state.source == FlagSource::Default)
+    })
+    .unwrap();
     assert_eq!(
         read_flag(&mut app, "feature.channel").value,
         Some(FlagValue::String("stable".into()))
@@ -206,8 +204,8 @@ fn local_override_watcher_reloads_live() {
 
 #[test]
 fn local_override_requests_persist_atomically_without_feedback_loop() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let override_path = dir.path().join("flag_overrides.json");
+    let dir = TestTempDir::new("vmux-flag-persist").expect("tempdir");
+    let override_path = dir.join("flag_overrides.json");
 
     let mut app = App::new();
     app.init_resource::<ObservedChanges>()
@@ -239,10 +237,12 @@ fn local_override_requests_persist_atomically_without_feedback_loop() {
     let raw = std::fs::read_to_string(&override_path).expect("read raw json");
     assert!(raw.contains("\"feature.persist\": true"));
 
-    for _ in 0..8 {
-        std::thread::sleep(Duration::from_millis(20));
-        app.update();
-    }
+    assert!(
+        app.drive_until(Duration::from_millis(160), |world| {
+            world.resource::<ObservedChanges>().0.len() > 1
+        })
+        .is_err()
+    );
     assert_eq!(app.world().resource::<ObservedChanges>().0.len(), 1);
 
     app.world_mut()
@@ -263,8 +263,8 @@ fn local_override_requests_persist_atomically_without_feedback_loop() {
 
 #[test]
 fn env_override_beats_local_override() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let override_path = dir.path().join("flag_overrides.json");
+    let dir = TestTempDir::new("vmux-flag-env").expect("tempdir");
+    let override_path = dir.join("flag_overrides.json");
 
     let mut app = App::new();
     app.init_resource::<ObservedChanges>()
@@ -339,9 +339,10 @@ fn env_override_beats_local_override() {
     })
     .expect("write external overrides");
 
-    wait_until(&mut app, Duration::from_secs(5), |app| {
-        read_flag(app, "feature.other").enabled
-    });
+    app.drive_until(Duration::from_secs(5), |world| {
+        flag_state(world, "feature.other").is_some_and(|state| state.enabled)
+    })
+    .unwrap();
 
     assert_eq!(
         read_flag(&mut app, "feature.cloud"),
@@ -392,8 +393,8 @@ fn env_override_beats_local_override() {
 
 #[test]
 fn invalid_requests_and_corrupt_override_files_fail_safely_without_losing_state() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let override_path = dir.path().join("flag_overrides.json");
+    let dir = TestTempDir::new("vmux-flag-corrupt").expect("tempdir");
+    let override_path = dir.join("flag_overrides.json");
 
     let mut app = App::new();
     app.init_resource::<ObservedChanges>()
@@ -445,9 +446,10 @@ fn invalid_requests_and_corrupt_override_files_fail_safely_without_losing_state(
 
     let baseline_failures = app.world().resource::<ObservedFailures>().0.len();
     AtomicFile::write_private(&override_path, b"{ corrupt json").expect("write corrupt json");
-    wait_until(&mut app, Duration::from_secs(5), |app| {
-        app.world().resource::<ObservedFailures>().0.len() > baseline_failures
-    });
+    app.drive_until(Duration::from_secs(5), |world| {
+        world.resource::<ObservedFailures>().0.len() > baseline_failures
+    })
+    .unwrap();
     assert!(matches!(
         app.world().resource::<ObservedFailures>().0.last(),
         Some(FlagError::ParseFailed { .. })
@@ -457,9 +459,10 @@ fn invalid_requests_and_corrupt_override_files_fail_safely_without_losing_state(
     let baseline_failures = app.world().resource::<ObservedFailures>().0.len();
     AtomicFile::write_private(&override_path, b"{\"Bad Key\": true}")
         .expect("write invalid key json");
-    wait_until(&mut app, Duration::from_secs(5), |app| {
-        app.world().resource::<ObservedFailures>().0.len() > baseline_failures
-    });
+    app.drive_until(Duration::from_secs(5), |world| {
+        world.resource::<ObservedFailures>().0.len() > baseline_failures
+    })
+    .unwrap();
     assert_eq!(
         app.world().resource::<ObservedFailures>().0.last(),
         Some(&FlagError::InvalidKey("Bad Key".into()))
@@ -469,9 +472,10 @@ fn invalid_requests_and_corrupt_override_files_fail_safely_without_losing_state(
     let baseline_failures = app.world().resource::<ObservedFailures>().0.len();
     AtomicFile::write_private(&override_path, b"{\"feature.bool\": 99}")
         .expect("write wrong type json");
-    wait_until(&mut app, Duration::from_secs(5), |app| {
-        app.world().resource::<ObservedFailures>().0.len() > baseline_failures
-    });
+    app.drive_until(Duration::from_secs(5), |world| {
+        world.resource::<ObservedFailures>().0.len() > baseline_failures
+    })
+    .unwrap();
     assert_eq!(
         app.world().resource::<ObservedFailures>().0.last(),
         Some(&FlagError::TypeMismatch {
@@ -484,9 +488,10 @@ fn invalid_requests_and_corrupt_override_files_fail_safely_without_losing_state(
 
     AtomicFile::write_private(&override_path, b"{\"feature.bool\": false}\n")
         .expect("write valid recovery json");
-    wait_until(&mut app, Duration::from_secs(5), |app| {
-        !read_flag(app, "feature.bool").enabled
-    });
+    app.drive_until(Duration::from_secs(5), |world| {
+        flag_state(world, "feature.bool").is_some_and(|state| !state.enabled)
+    })
+    .unwrap();
     assert_eq!(
         read_flag(&mut app, "feature.bool").source,
         Some(FlagSource::Local)

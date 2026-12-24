@@ -7,7 +7,7 @@ use std::time::Instant;
 struct Daemon {
     settings: crate::Settings,
     response: JoinHandle<Vec<String>>,
-    _directory: tempfile::TempDir,
+    _directory: vmux_test::TestTempDir,
 }
 
 enum Reply {
@@ -27,7 +27,7 @@ impl Reply {
 
 impl Daemon {
     fn new(replies: Vec<Reply>) -> Self {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = vmux_test::TestTempDir::new("vm").unwrap();
         let settings = crate::Settings::new(directory.path(), directory.path());
         let socket = crate::SettingsPaths::from(&settings).socket;
         let listener = UnixListener::bind(&socket).unwrap();
