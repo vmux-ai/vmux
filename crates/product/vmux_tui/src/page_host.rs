@@ -10,7 +10,7 @@ use vmux_ecs::{PagePresented, RegisteredUiPermissions, UiReceiveRaw, UiSurface};
 use vmux_feature::manifest::{FeatureManifest, Page as ManifestPage};
 use vmux_git::event::GitRepositoryRequest;
 use vmux_git::state::GitPanel;
-use vmux_git::{GitTuiPlugin, GitUrl};
+use vmux_git::{GitPageUrl, GitTuiPlugin, GitUrl};
 use vmux_tui_dom::{
     TerminalOptions, TuiDomStore, TuiPage, TuiPageComponent, TuiPageRegistration, TuiPlugin,
     TuiRunner,
@@ -92,7 +92,8 @@ impl PageLaunch {
             None if commit.is_some() => GitPanel::Commits,
             None => GitPanel::Files,
         };
-        let url = GitUrl::from_view(&path, panel, commit)
+        let url = GitPageUrl::from_view(&path, panel, commit)
+            .build()
             .ok_or_else(|| format!("cannot build git page URL for {}", path.display()))?;
         Ok(Self::open_url(
             url,
@@ -382,9 +383,9 @@ impl WorkspacePageInit<'_> {
             });
             self.emit_init(UiReceiveRaw::from_event(self.page, url, (1, 1, 1), &init));
         } else if self.dispatch_workspace(url, &cwd) {
-        } else if let Some(repo_path) = GitUrl::parse(url) {
+        } else if let Some(repo_path) = GitUrl(url).parse() {
             let mut request = GitRepositoryRequest::at(repo_path.to_string_lossy().into_owned());
-            if let Some(commit) = GitUrl::commit(url) {
+            if let Some(commit) = GitUrl(url).commit() {
                 request = request.with_commit(Some(commit));
             }
             self.emit_init(UiReceiveRaw::from_event(

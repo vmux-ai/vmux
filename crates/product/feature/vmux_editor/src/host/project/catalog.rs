@@ -45,7 +45,7 @@ fn queue(
     for (entity, mut page) in &mut queries.pages {
         let url = page.url.clone();
         let collection_view = queries.collection_views.get(entity);
-        if !ProjectRoute::is_page(&url) {
+        if !ProjectRoute(&url).is_page() {
             let Ok(mut revision) = queries.revisions.get_mut(entity) else {
                 continue;
             };
@@ -111,7 +111,7 @@ fn queue(
     }
     let registrations = ProjectRegistrations(&registrations);
     for (entity, url, root, revision, collection_view) in ready {
-        let should_spawn = if ProjectRoute::is_root(&url) {
+        let should_spawn = if ProjectRoute(&url).is_root() {
             queries.queue_root(entity, collection_view, &mut commands)
         } else {
             queries.queue_detail(entity, &url, &root, &settings, registrations, &mut commands)
@@ -141,7 +141,7 @@ fn sync_icons(
         return;
     }
     for (entity, mut page, state) in &mut pages {
-        if !ProjectRoute::is_page(&page.url) {
+        if !ProjectRoute(&page.url).is_page() {
             continue;
         }
         let Some(current) = state.retained.as_ref() else {
@@ -191,14 +191,14 @@ fn finish_catalogs(
     let archived = registrations.snapshot(root).archived;
     let poll = TaskPoll(wake.as_deref());
     for (entity, mut task, page, revision, id, epoch) in &mut tasks {
-        if !ProjectRoute::is_page(&page.url) || revision.value != task.revision {
+        if !ProjectRoute(&page.url).is_page() || revision.value != task.revision {
             commands.entity(entity).remove::<ProjectCatalogTask>();
             continue;
         }
         if epoch.is_some_and(|epoch| epoch.0 == 0) {
             continue;
         }
-        if !ProjectRoute::is_root(&page.url) {
+        if !ProjectRoute(&page.url).is_root() {
             let expected = registrations
                 .canonical_id(root, &page.url)
                 .unwrap_or_else(|| ProjectId(page.url.clone()));
@@ -211,7 +211,7 @@ fn finish_catalogs(
         };
         commands.entity(entity).remove::<ProjectCatalogTask>();
         let state = Details::catalog(&registrations.snapshot(root), &branches);
-        let mut state = if ProjectRoute::is_root(&page.url) {
+        let mut state = if ProjectRoute(&page.url).is_root() {
             Details::with_session_counts(state, &catalog.snapshot())
         } else {
             let Some(id) = id else {
@@ -267,7 +267,7 @@ fn sync_session_counts(
     }
     let snapshot = catalog.snapshot();
     for (entity, page, state) in &pages {
-        if !ProjectRoute::is_root(&page.url) {
+        if !ProjectRoute(&page.url).is_root() {
             continue;
         }
         let Some(current) = state.retained.as_ref() else {
@@ -302,8 +302,8 @@ fn saved(
             continue;
         }
         for (entity, mut page, _, id) in &mut pages {
-            if !ProjectRoute::is_page(&page.url)
-                || ProjectRoute::is_root(&page.url)
+            if !ProjectRoute(&page.url).is_page()
+                || ProjectRoute(&page.url).is_root()
                 || *id != event.id
                 || ProjectRegistrations(&details.registrations)
                     .canonical_id(root, &page.url)
@@ -343,10 +343,10 @@ fn refresh(
     let registrations = ProjectRegistrations(&registrations);
     let snapshot = registrations.snapshot(root);
     for (entity, page, revision) in &pages {
-        if !ProjectRoute::is_page(&page.url) {
+        if !ProjectRoute(&page.url).is_page() {
             continue;
         }
-        if !ProjectRoute::is_root(&page.url)
+        if !ProjectRoute(&page.url).is_root()
             && registrations.canonical_id(root, &page.url).is_none()
         {
             commands.entity(entity).remove::<ProjectCatalogTask>();

@@ -136,8 +136,9 @@ fn normalize(
     if !page.url.starts_with(crate::GitUrl::LEGACY_PAGE_URL) {
         return;
     }
-    let next = match crate::GitUrl::parse(&page.url) {
-        Some(path) => crate::GitUrl::from_path_preserving_commit(&path, &page.url)
+    let next = match crate::GitUrl(&page.url).parse() {
+        Some(path) => crate::GitPageUrl::from_path_preserving_commit(&path, &page.url)
+            .build()
             .map(|url| vmux_api::page_location::PageLocationUiState::from_url(&page.url).url(&url)),
         None => Some(crate::GIT_PAGE_URL.to_string()),
     };
@@ -351,7 +352,9 @@ mod tests {
         app.cleanup();
         app.update();
 
-        let page_url = crate::GitUrl::from_path(repo.path()).expect("git url");
+        let page_url = crate::GitPageUrl::from_path(repo.path())
+            .build()
+            .expect("git url");
         let mut surface = UiSurface::new(
             crate::GIT_PAGE_URL,
             "Git",

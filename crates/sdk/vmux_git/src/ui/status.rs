@@ -79,8 +79,10 @@ struct HeaderAddress<'a> {
 
 impl HeaderAddress<'_> {
     fn build(&self) -> PageAddress {
-        let git_url = crate::GitUrl::from_path(std::path::Path::new(&self.repository.repo_root))
-            .unwrap_or_else(|| crate::GIT_PAGE_URL.to_string());
+        let git_url =
+            crate::GitPageUrl::from_path(std::path::Path::new(&self.repository.repo_root))
+                .build()
+                .unwrap_or_else(|| crate::GIT_PAGE_URL.to_string());
         let current_page = AddressOption {
             label_key: "git-title".into(),
             icon: Some(vmux_api::BuiltinIcon::GitBranch),
@@ -110,6 +112,7 @@ impl HeaderAddress<'_> {
     }
 
     fn panel_crumb(&self) -> AddressCrumb {
+        let root = std::path::Path::new(&self.repository.repo_root);
         let panel_label = match self.focused_panel {
             GitPanel::Files => "git-changes",
             GitPanel::Branches => "git-branch-changes",
@@ -137,11 +140,7 @@ impl HeaderAddress<'_> {
                 GitPanel::Commits if !self.selected_commit.is_empty() => Some(self.selected_commit),
                 _ => None,
             };
-            if let Some(url) = crate::GitUrl::from_view(
-                std::path::Path::new(&self.repository.repo_root),
-                panel,
-                choice,
-            ) {
+            if let Some(url) = crate::GitPageUrl::from_view(root, panel, choice).build() {
                 views.push(AddressOption {
                     label_key: label.into(),
                     icon: Some(panel.icon()),
@@ -154,12 +153,9 @@ impl HeaderAddress<'_> {
             entry: AddressOption {
                 label_key: panel_label.into(),
                 icon: Some(self.focused_panel.icon()),
-                intent: crate::GitUrl::from_view(
-                    std::path::Path::new(&self.repository.repo_root),
-                    self.focused_panel,
-                    selection,
-                )
-                .map(|url| AddressIntent::Navigate { url }),
+                intent: crate::GitPageUrl::from_view(root, self.focused_panel, selection)
+                    .build()
+                    .map(|url| AddressIntent::Navigate { url }),
                 ..Default::default()
             },
             options: views,
@@ -171,6 +167,7 @@ impl HeaderAddress<'_> {
         if self.focused_panel != GitPanel::Commits {
             return None;
         }
+        let root = std::path::Path::new(&self.repository.repo_root);
         let mut commits = Vec::new();
         let mut selected = None;
         for commit in &self.repository.commits {
@@ -178,12 +175,9 @@ impl HeaderAddress<'_> {
                 label: commit.short_sha.clone(),
                 title: commit.summary.clone(),
                 identity: commit.sha.clone(),
-                intent: crate::GitUrl::from_view(
-                    std::path::Path::new(&self.repository.repo_root),
-                    GitPanel::Commits,
-                    Some(&commit.sha),
-                )
-                .map(|url| AddressIntent::Navigate { url }),
+                intent: crate::GitPageUrl::from_view(root, GitPanel::Commits, Some(&commit.sha))
+                    .build()
+                    .map(|url| AddressIntent::Navigate { url }),
                 ..Default::default()
             };
             if commit.sha == self.selected_commit {
@@ -196,11 +190,12 @@ impl HeaderAddress<'_> {
                 label: self.selected_commit.chars().take(7).collect(),
                 title: self.selected_commit.to_string(),
                 identity: self.selected_commit.to_string(),
-                intent: crate::GitUrl::from_view(
-                    std::path::Path::new(&self.repository.repo_root),
+                intent: crate::GitPageUrl::from_view(
+                    root,
                     GitPanel::Commits,
                     Some(self.selected_commit),
                 )
+                .build()
                 .map(|url| AddressIntent::Navigate { url }),
                 ..Default::default()
             };

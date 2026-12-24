@@ -46,7 +46,7 @@ pub fn Page() -> Element {
     let project_url = try_consume_context::<vmux_ecs::PageMetadata>()
         .map(|metadata| metadata.url)
         .unwrap_or_default();
-    if crate::project::ProjectRoute::is_page(&project_url) {
+    if crate::project::ProjectRoute(&project_url).is_page() {
         return rsx! { ProjectPage {} };
     }
     rsx! { EditorWorkspace {} }

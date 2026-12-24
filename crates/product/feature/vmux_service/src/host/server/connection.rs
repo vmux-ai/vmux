@@ -100,7 +100,7 @@ impl IntoFuture for Connection {
             let mut observation_task: Option<tokio::task::JoinHandle<()>> = None;
 
             let outcome = loop {
-                let message = match ServiceCodec::read_client(&mut reader).await {
+                let message = match ServiceCodec::default().read_client(&mut reader).await {
                     Ok(Some(message)) => message,
                     Ok(None) => break Ok(()),
                     Err(error) => {
@@ -133,7 +133,9 @@ impl IntoFuture for Connection {
                             processes: Vec::new(),
                         };
                         let mut writer = writer.lock().await;
-                        let response = ServiceCodec::write_service(&mut *writer, &response).await;
+                        let response = ServiceCodec::default()
+                            .write_service(&mut *writer, &response)
+                            .await;
                         shutdown_tx.send(()).await.ok();
                         break response;
                     }
@@ -147,8 +149,9 @@ impl IntoFuture for Connection {
                             process_count: processes.count().await.unwrap_or_default(),
                         };
                         let mut writer = writer.lock().await;
-                        if let Err(error) =
-                            ServiceCodec::write_service(&mut *writer, &response).await
+                        if let Err(error) = ServiceCodec::default()
+                            .write_service(&mut *writer, &response)
+                            .await
                         {
                             break Err(error);
                         }
@@ -211,7 +214,8 @@ impl ConnectionWriter {
         Self(tokio::spawn(async move {
             while let Some(message) = inbound.recv().await {
                 let mut writer = writer.lock().await;
-                if ServiceCodec::write_service(&mut *writer, &message)
+                if ServiceCodec::default()
+                    .write_service(&mut *writer, &message)
                     .await
                     .is_err()
                 {
@@ -279,14 +283,19 @@ mod tests {
             .admitted(true)
             .observations(Some(receiver));
         let task = tokio::spawn(Connection::new(stream, runtime).into_future());
-        ServiceCodec::write_client(&mut client, &ClientMessage::SubscribeRemoteObservations)
+        ServiceCodec::default()
+            .write_client(&mut client, &ClientMessage::SubscribeRemoteObservations)
             .await
             .unwrap();
         assert!(matches!(
-            ServiceCodec::read_service(&mut client).await.unwrap(),
+            ServiceCodec::default()
+                .read_service(&mut client)
+                .await
+                .unwrap(),
             Some(ServiceMessage::RemoteObserved(_))
         ));
-        ServiceCodec::write_client(&mut client, &ClientMessage::Status)
+        ServiceCodec::default()
+            .write_client(&mut client, &ClientMessage::Status)
             .await
             .unwrap();
         drop(client);
@@ -322,10 +331,12 @@ mod tests {
             .admitted(false)
             .observations(Some(receiver));
         let task = tokio::spawn(Connection::new(stream, runtime).into_future());
-        ServiceCodec::write_client(&mut client, &ClientMessage::SubscribeRemoteObservations)
+        ServiceCodec::default()
+            .write_client(&mut client, &ClientMessage::SubscribeRemoteObservations)
             .await
             .unwrap();
-        ServiceCodec::write_client(&mut client, &ClientMessage::Status)
+        ServiceCodec::default()
+            .write_client(&mut client, &ClientMessage::Status)
             .await
             .unwrap();
         let deadline = Instant::now() + std::time::Duration::from_secs(2);
@@ -333,7 +344,7 @@ mod tests {
             app.update();
             match tokio::time::timeout(
                 std::time::Duration::from_millis(20),
-                ServiceCodec::read_service(&mut client),
+                ServiceCodec::default().read_service(&mut client),
             )
             .await
             {

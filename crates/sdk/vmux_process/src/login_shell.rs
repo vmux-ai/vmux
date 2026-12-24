@@ -62,7 +62,7 @@ impl EnvironmentCache {
         } else {
             let args = Self::capture_args(shell, cancel);
             Platform::capture_via_pty(shell, &args, cancel)
-                .map(|bytes| LoginShellEnvironment::extract(&bytes))
+                .map(|bytes| CapturedEnvironment(&bytes).extract())
         }) else {
             return &[];
         };
@@ -80,7 +80,7 @@ impl EnvironmentCache {
         }
         let args = Self::capture_args(shell, cancel);
         Platform::capture_via_pty(shell, &args, cancel)
-            .map(|bytes| LoginShellEnvironment::extract(&bytes))
+            .map(|bytes| CapturedEnvironment(&bytes).extract())
     }
 
     fn capture_args(shell: &str, cancel: &CancelToken) -> Vec<String> {
@@ -220,15 +220,68 @@ impl IsolatedEnvironment<'_> {
     }
 }
 
-pub struct LoginShellEnvironment;
+struct CapturedEnvironment<'a>(&'a [u8]);
+
+impl CapturedEnvironment<'_> {
+    fn extract(&self) -> Vec<(String, String)> {
+        let text = String::from_utf8_lossy(self.0);
+        let mut started = false;
+        let mut body = String::new();
+        for line in text.lines() {
+            if !started {
+                if line.contains(ENV_BEGIN) {
+                    started = true;
+                }
+                continue;
+            }
+            if line.contains(ENV_END) {
+                break;
+            }
+            body.push_str(line);
+            body.push('\n');
+        }
+        CapturedEnvironment(body.as_bytes()).parse()
+    }
+
+    fn parse(&self) -> Vec<(String, String)> {
+        String::from_utf8_lossy(self.0)
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .filter(|(key, _)| !key.is_empty())
+            .map(|(key, value)| (key.to_string(), value.to_string()))
+            .collect()
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct LoginShellEnvironment {
+    entries: &'static [(String, String)],
+}
 
 impl LoginShellEnvironment {
+    pub fn load(shell: &str) -> Self {
+        Self {
+            entries: CACHE.get(shell, &CancelToken::none()),
+        }
+    }
+
+    pub fn load_cancellable(shell: &str, cancel: &CancelToken) -> Self {
+        Self {
+            entries: CACHE.get(shell, cancel),
+        }
+    }
+
+    fn current() -> Self {
+        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
+        Self::load(&shell)
+    }
+
     pub fn get(shell: &str) -> &'static [(String, String)] {
-        CACHE.get(shell, &CancelToken::none())
+        Self::load(shell).entries
     }
 
     pub fn get_cancellable(shell: &str, cancel: &CancelToken) -> &'static [(String, String)] {
-        CACHE.get(shell, cancel)
+        Self::load_cancellable(shell, cancel).entries
     }
 
     pub fn prewarm(shell: String) {
@@ -238,19 +291,19 @@ impl LoginShellEnvironment {
         let _ = std::thread::Builder::new()
             .name("login-shell-env-prewarm".to_string())
             .spawn(move || {
-                Self::get(&shell);
+                Self::load(&shell);
             });
     }
 
     pub fn merge(env: &mut Vec<(String, String)>, shell: &str) {
-        env.extend(Self::get(shell).iter().cloned());
-        Self::dedup(env);
+        Self::load(shell).merge_into(env);
     }
 
     pub fn apply_isolation(command: &mut Command) {
         if vmux_profile::ProfilePaths::current().isolates_agent_home() {
-            let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
-            command.env_clear().envs(Self::get(&shell).iter().cloned());
+            command
+                .env_clear()
+                .envs(Self::current().entries.iter().cloned());
         }
     }
 
@@ -258,15 +311,18 @@ impl LoginShellEnvironment {
         if !vmux_profile::ProfilePaths::current().isolates_agent_home() {
             return;
         }
-        let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
-        IsolatedCommand(command).protect(Self::get(&shell));
+        IsolatedCommand(command).protect(Self::current().entries);
     }
 
     pub fn apply_pty_isolation(command: &mut CommandBuilder) {
         if vmux_profile::ProfilePaths::current().isolated() {
-            let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
-            IsolatedPty(command).apply(Self::get(&shell));
+            IsolatedPty(command).apply(Self::current().entries);
         }
+    }
+
+    fn merge_into(&self, env: &mut Vec<(String, String)>) {
+        env.extend(self.entries.iter().cloned());
+        Self::dedup(env);
     }
 
     #[cfg(test)]
@@ -295,7 +351,8 @@ impl LoginShellEnvironment {
     #[cfg(test)]
     fn capture_via_pty(shell: &str, cancel: &CancelToken) -> Option<Vec<(String, String)>> {
         let args = EnvironmentCache::capture_args(shell, cancel);
-        Platform::capture_via_pty(shell, &args, cancel).map(|bytes| Self::extract(&bytes))
+        Platform::capture_via_pty(shell, &args, cancel)
+            .map(|bytes| CapturedEnvironment(&bytes).extract())
     }
 
     #[cfg(test)]
@@ -303,33 +360,14 @@ impl LoginShellEnvironment {
         Platform::nu_config_paths(shell, &CancelToken::none())
     }
 
+    #[cfg(test)]
     fn extract(bytes: &[u8]) -> Vec<(String, String)> {
-        let text = String::from_utf8_lossy(bytes);
-        let mut started = false;
-        let mut body = String::new();
-        for line in text.lines() {
-            if !started {
-                if line.contains(ENV_BEGIN) {
-                    started = true;
-                }
-                continue;
-            }
-            if line.contains(ENV_END) {
-                break;
-            }
-            body.push_str(line);
-            body.push('\n');
-        }
-        Self::parse(body.as_bytes())
+        CapturedEnvironment(bytes).extract()
     }
 
+    #[cfg(test)]
     fn parse(bytes: &[u8]) -> Vec<(String, String)> {
-        String::from_utf8_lossy(bytes)
-            .lines()
-            .filter_map(|line| line.split_once('='))
-            .filter(|(key, _)| !key.is_empty())
-            .map(|(key, value)| (key.to_string(), value.to_string()))
-            .collect()
+        CapturedEnvironment(bytes).parse()
     }
 
     fn dedup(env: &mut Vec<(String, String)>) {

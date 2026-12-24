@@ -402,7 +402,9 @@ fn navigation_context_restores_each_git_view_including_back_to_changes() {
         (GitPanel::Stash, "stash@{1}"),
         (GitPanel::Files, ""),
     ] {
-        let url = crate::GitUrl::from_view(Path::new(path), panel, Some(selection)).unwrap();
+        let url = crate::GitPageUrl::from_view(Path::new(path), panel, Some(selection))
+            .build()
+            .unwrap();
         app.world_mut()
             .trigger(UiStateWrite::<GitUiState>::from_event(
                 webview,

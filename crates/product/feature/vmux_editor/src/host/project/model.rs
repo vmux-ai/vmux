@@ -98,7 +98,7 @@ impl ProjectOperationPages<'_, '_> {
         let Ok((page, revision)) = self.pages.get(webview) else {
             return None;
         };
-        if !ProjectRoute::is_root(&page.url) {
+        if !ProjectRoute(&page.url).is_root() {
             return None;
         }
         Some((
@@ -194,12 +194,14 @@ pub(super) struct ProjectDeletion {
 impl ProjectDeletion {
     pub(super) fn resolve(root: &Path, url: &str) -> Result<Self, String> {
         let root = root.canonicalize().map_err(|error| error.to_string())?;
-        let path = ProjectRoute::route_path(url, &root)
+        let path = ProjectRoute(url)
+            .route_path(&root)
             .ok_or_else(|| vmux_i18n::translate("error-page-not-found"))??;
         if path == root {
             return Err(vmux_i18n::translate("error-page-not-found"));
         }
-        ProjectRoute::resolve(url, &root)
+        ProjectRoute(url)
+            .resolve(&root)
             .ok_or_else(|| vmux_i18n::translate("error-page-not-found"))??;
         let imported = path.parent() == Some(root.join("imported").as_path())
             && Host::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_symlink());

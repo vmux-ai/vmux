@@ -64,11 +64,13 @@ fn begin(
                 Active,
                 IoTask::spawn(async move {
                     if for_write {
-                        LegacyToolsMigration::migrate_config_dir_for_write(&config_dir)
+                        LegacyToolsMigration(&config_dir)
+                            .migrate_for_write()
                             .map(|()| Migrated)
                             .map_err(|error| error.to_string())
                     } else {
-                        LegacyToolsMigration::migrate_config_dir(&config_dir)
+                        LegacyToolsMigration(&config_dir)
+                            .migrate()
                             .map(|()| Migrated)
                             .map_err(|error| error.to_string())
                     }

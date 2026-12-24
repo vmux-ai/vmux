@@ -20,17 +20,14 @@ impl ProjectPage {
     }
 
     fn seed(snapshot: Snapshot, root: &Path) -> Result<BTreeSet<String>, vmux_project::Error> {
-        FileStore::write(
-            vmux_project::WriteTaskRequest {
-                ticket: vmux_project::Ticket {
-                    owner: Entity::PLACEHOLDER,
-                    directory: root.to_path_buf(),
-                    generation: 0,
-                },
-                snapshot,
+        FileStore(root).write(vmux_project::WriteTaskRequest {
+            ticket: vmux_project::Ticket {
+                owner: Entity::PLACEHOLDER,
+                directory: root.to_path_buf(),
+                generation: 0,
             },
-            root,
-        )
+            snapshot,
+        })
     }
 
     fn registered_at(root: &Path, url: &str, projects: &[(&str, &str, &Path)]) -> Self {

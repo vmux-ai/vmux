@@ -24,7 +24,7 @@ fn pick(
     let event = trigger.event();
     if !pages
         .get(event.page)
-        .is_ok_and(|page| ProjectRoute::is_page(&page.url))
+        .is_ok_and(|page| ProjectRoute(&page.url).is_page())
         || !feedback.start(event.page, &event.payload.request_id)
     {
         return;
@@ -61,7 +61,7 @@ fn save(
     if !selection
         .pages
         .get(event.page)
-        .is_ok_and(|page| ProjectRoute::is_page(&page.url))
+        .is_ok_and(|page| ProjectRoute(&page.url).is_page())
         || !feedback.start(event.page, &event.payload.request_id)
     {
         return;

@@ -189,7 +189,9 @@ impl AddressHeaderDraft<'_> {
             intent: Some(AddressIntent::Navigate { url: file_url }),
             ..Default::default()
         });
-        if let Some(url) = vmux_git::GitUrl::from_path(Path::new(&self.source.repo_root)) {
+        if let Some(url) =
+            vmux_git::GitPageUrl::from_path(Path::new(&self.source.repo_root)).build()
+        {
             result.contextual.push(AddressOption {
                 label_key: "git-title".to_string(),
                 icon: Some(vmux_api::BuiltinIcon::GitBranch),

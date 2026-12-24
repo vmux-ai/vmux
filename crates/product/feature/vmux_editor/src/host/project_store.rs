@@ -89,10 +89,10 @@ impl ProjectRegistrations<'_, '_, '_> {
     pub(super) fn resolve(&self, url: &str, root: &Path) -> Option<Result<PathBuf, String>> {
         let root = PathBuf::from(vmux_path::PathIdentity::resolve(root));
         let root = root.as_path();
-        if !ProjectRoute::is_page(url) {
+        if !ProjectRoute(url).is_page() {
             return None;
         }
-        if let Err(error) = ProjectRoute::route_path(url, root)? {
+        if let Err(error) = ProjectRoute(url).route_path(root)? {
             return Some(Err(error));
         }
         let directory = match self.0.directory(root, url) {
@@ -102,7 +102,7 @@ impl ProjectRegistrations<'_, '_, '_> {
         if let Some(directory) = directory {
             return Some(Ok(directory));
         }
-        ProjectRoute::resolve(url, root)
+        ProjectRoute(url).resolve(root)
     }
 
     pub(super) fn canonical_id(&self, root: &Path, url: &str) -> Option<vmux_project::ProjectId> {

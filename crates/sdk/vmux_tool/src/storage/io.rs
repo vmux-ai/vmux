@@ -38,7 +38,7 @@ impl<'a> From<&'a Paths> for StorageIo<'a> {
 
 impl StorageIo<'_> {
     pub(super) fn read_manifest(&self) -> Result<ManifestBytes, String> {
-        match LocalFs::read_to_string(&self.config_dir.join("tools.ron")) {
+        match LocalFs(&self.config_dir.join("tools.ron")).read_to_string() {
             Ok(source) => Ok(ManifestBytes(Some(source))),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(ManifestBytes(None)),
             Err(error) => Err(error.to_string()),
@@ -50,7 +50,9 @@ impl StorageIo<'_> {
         Ok(Brewfile {
             exists: path.exists(),
             is_file: path.is_file(),
-            source: LocalFs::read_to_string(&path).map_err(|error| error.to_string()),
+            source: LocalFs(&path)
+                .read_to_string()
+                .map_err(|error| error.to_string()),
         })
     }
 

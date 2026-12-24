@@ -105,14 +105,14 @@ impl
         }
         let mut path = None;
         for entry in &state.snapshot.branch_files {
-            if crate::GitUrl::file_hash(&entry.path_bytes) == cursor.fragment {
+            if crate::DiffAnchor::from(entry.path_bytes.as_slice()).0 == cursor.fragment {
                 path = Some(entry.path_bytes.clone());
                 break;
             }
         }
         if path.is_none() {
             for candidate in &state.snapshot.branch_diff_paths {
-                if crate::GitUrl::file_hash(candidate.as_bytes()) == cursor.fragment {
+                if crate::DiffAnchor::from(candidate.as_bytes()).0 == cursor.fragment {
                     path = Some(candidate.as_bytes().to_vec());
                     break;
                 }
@@ -163,7 +163,7 @@ pub(in crate::host) struct AppliedControllerUrl(pub(in crate::host) bool);
 
 impl From<(&mut GitPageControllerState, &str)> for AppliedControllerUrl {
     fn from((controller, value): (&mut GitPageControllerState, &str)) -> Self {
-        let Some(panel) = crate::GitUrl::panel(value) else {
+        let Some(panel) = crate::GitUrl(value).panel() else {
             return Self(false);
         };
         let previous = (
@@ -177,7 +177,7 @@ impl From<(&mut GitPageControllerState, &str)> for AppliedControllerUrl {
         if panel != GitPanel::Commits {
             controller.selected_commit.clear();
         }
-        let selection = crate::GitUrl::selection(value).unwrap_or_default();
+        let selection = crate::GitUrl(value).selection().unwrap_or_default();
         match panel {
             GitPanel::Branches => {
                 if !selection.is_empty() && controller.selected_branch != selection {

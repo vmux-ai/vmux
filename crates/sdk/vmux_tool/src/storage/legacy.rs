@@ -183,9 +183,9 @@ impl From<(&Path, FileCodecError<toml::de::Error>)> for LegacyMigrationError {
     }
 }
 
-pub struct LegacyToolsMigration;
+pub struct LegacyToolsMigration<'a>(pub &'a Path);
 
-impl LegacyToolsMigration {
+impl LegacyToolsMigration<'_> {
     const LEGACY_TOOLS_FILE: &'static str = "tools.toml";
     const LEGACY_REGISTRY_FILE: &'static str = "registry.toml";
     const MAX_LEGACY_BYTES: u64 = 2 * 1024 * 1024;
@@ -194,23 +194,18 @@ impl LegacyToolsMigration {
         1
     }
 
-    pub fn migrate_config_dir(config_dir: &Path) -> Result<(), LegacyMigrationError> {
-        Self::migrate_config_dir_with_mode(config_dir, false)
+    pub fn migrate(&self) -> Result<(), LegacyMigrationError> {
+        self.migrate_with_mode(false)
     }
 
-    pub(crate) fn migrate_config_dir_for_write(
-        config_dir: &Path,
-    ) -> Result<(), LegacyMigrationError> {
-        Self::migrate_config_dir_with_mode(config_dir, true)
+    pub(crate) fn migrate_for_write(&self) -> Result<(), LegacyMigrationError> {
+        self.migrate_with_mode(true)
     }
 
-    fn migrate_config_dir_with_mode(
-        config_dir: &Path,
-        strict: bool,
-    ) -> Result<(), LegacyMigrationError> {
-        let registry_dir = config_dir.join("registry");
-        let tools_dir = config_dir.join("tools");
-        let tools_ron = config_dir.join("tools.ron");
+    fn migrate_with_mode(&self, strict: bool) -> Result<(), LegacyMigrationError> {
+        let registry_dir = self.0.join("registry");
+        let tools_dir = self.0.join("tools");
+        let tools_ron = self.0.join("tools.ron");
         let legacy_tools = tools_dir.join(Self::LEGACY_TOOLS_FILE);
         let legacy_registry = tools_dir.join(Self::LEGACY_REGISTRY_FILE);
         let has_registry_dir = registry_dir.symlink_metadata().is_ok();
@@ -219,7 +214,7 @@ impl LegacyToolsMigration {
         if !has_registry_dir && (tools_ron.exists() || !has_legacy_file) {
             return Ok(());
         }
-        let lock = vmux_path::FileLock::open_regular(config_dir.join(".tools.ron.lock"))?;
+        let lock = vmux_path::FileLock::open_regular(self.0.join(".tools.ron.lock"))?;
         vmux_path::FileLock::lock_exclusive(&lock)?;
         if registry_dir.symlink_metadata().is_ok() {
             if tools_dir.symlink_metadata().is_ok() {
@@ -228,7 +223,7 @@ impl LegacyToolsMigration {
                     target: tools_dir,
                 });
             }
-            LocalFs::rename(&registry_dir, &tools_dir)?;
+            LocalFs(&registry_dir).rename(&tools_dir)?;
         }
         if tools_ron.exists() {
             return Ok(());
@@ -240,11 +235,11 @@ impl LegacyToolsMigration {
         } else {
             return Ok(());
         };
-        Self::migrate_legacy_file(config_dir, &tools_ron, &legacy_source, strict)
+        self.migrate_legacy_file(&tools_ron, &legacy_source, strict)
     }
 
     fn migrate_legacy_file(
-        config_dir: &Path,
+        &self,
         tools_ron: &Path,
         legacy_source: &Path,
         strict: bool,
@@ -272,7 +267,7 @@ impl LegacyToolsMigration {
             }
         };
         if !legacy.mcp.servers.is_empty() {
-            McpConfigMerge(config_dir).merge_legacy(&legacy.mcp);
+            McpConfigMerge(self.0).merge_legacy(&legacy.mcp);
         }
         let manifest = ToolsManifest {
             version: 1,
@@ -282,7 +277,7 @@ impl LegacyToolsMigration {
         AtomicFile::write_encoded(tools_ron, &manifest, |manifest| String::try_from(manifest))?;
         let mut backup = legacy_source.as_os_str().to_os_string();
         backup.push(".migrated");
-        if let Err(error) = LocalFs::rename(legacy_source, Path::new(&backup)) {
+        if let Err(error) = LocalFs(legacy_source).rename(Path::new(&backup)) {
             bevy::log::warn!(
                 "failed to rename migrated legacy manifest {}: {error}",
                 legacy_source.display()

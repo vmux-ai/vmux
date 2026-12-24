@@ -147,7 +147,7 @@ impl SocketShutdown<'_> {
         }
         Host::set_local_write_timeout(&stream, Some(remaining.min(Duration::from_secs(1))))?;
         if let Err(error) =
-            ServiceCodec::write_client_blocking(&mut stream, &ClientMessage::Shutdown)
+            ServiceCodec::default().write_client_blocking(&mut stream, &ClientMessage::Shutdown)
         {
             if matches!(
                 error.kind(),
@@ -160,7 +160,8 @@ impl SocketShutdown<'_> {
         let remaining = self.deadline.saturating_duration_since(Instant::now());
         if !remaining.is_zero() {
             Host::set_local_read_timeout(&stream, Some(remaining))?;
-            let _ = ServiceCodec::read_service_blocking(&mut std::io::BufReader::new(&mut stream));
+            let _ = ServiceCodec::default()
+                .read_service_blocking(&mut std::io::BufReader::new(&mut stream));
         }
         Ok(())
     }
@@ -200,7 +201,8 @@ mod tests {
         let (release, released) = std::sync::mpsc::channel();
         let server = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
-            let payload = ServiceCodec::read_raw_blocking(&mut stream)
+            let payload = ServiceCodec::default()
+                .read_raw_blocking(&mut stream)
                 .unwrap()
                 .unwrap();
             let message = rkyv::from_bytes::<ClientMessage, rkyv::rancor::Error>(&payload).unwrap();
@@ -211,7 +213,9 @@ mod tests {
                 },
             )
             .unwrap();
-            ServiceCodec::write_raw_blocking(&mut stream, &response).unwrap();
+            ServiceCodec::default()
+                .write_raw_blocking(&mut stream, &response)
+                .unwrap();
             acknowledged.send(()).unwrap();
             released.recv_timeout(Duration::from_secs(2)).unwrap();
             drop(file);
@@ -270,7 +274,8 @@ mod tests {
             stream
                 .set_read_timeout(Some(Duration::from_secs(1)))
                 .unwrap();
-            let payload = ServiceCodec::read_raw_blocking(&mut stream)
+            let payload = ServiceCodec::default()
+                .read_raw_blocking(&mut stream)
                 .unwrap()
                 .unwrap();
             let message = rkyv::from_bytes::<ClientMessage, rkyv::rancor::Error>(&payload).unwrap();

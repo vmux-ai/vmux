@@ -45,12 +45,10 @@ fn read(
         } else {
             let path = request.0.clone();
             commands.entity(entity).insert(IoTask::spawn(async move {
-                super::LocalFs::read_bounded_regular_to_string(
-                    &path,
-                    super::LocalFs::MAX_CONFIG_READ_BYTES,
-                )
-                .map(FileBytes)
-                .map_err(|error| error.to_string())
+                super::LocalFs(&path)
+                    .read_bounded_regular_to_string(super::LocalFs::MAX_CONFIG_READ_BYTES)
+                    .map(FileBytes)
+                    .map_err(|error| error.to_string())
             }));
         }
     }

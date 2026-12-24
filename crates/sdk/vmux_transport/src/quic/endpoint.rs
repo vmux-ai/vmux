@@ -305,19 +305,31 @@ impl TryFrom<AbstractBind> for BoundEndpoint {
     }
 }
 
-pub struct QuicAddress;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QuicAddress<'a> {
+    pub host: &'a str,
+    pub port: u16,
+}
 
-impl QuicAddress {
-    pub async fn resolve_preferring_ipv4(
-        host: &str,
-        port: u16,
-    ) -> Result<SocketAddr, QuicEndpointError> {
-        let all: Vec<SocketAddr> = tokio::net::lookup_host((host, port))
+impl<'a> QuicAddress<'a> {
+    pub const fn new(host: &'a str, port: u16) -> Self {
+        Self { host, port }
+    }
+
+    pub async fn resolve(&self) -> Result<SocketAddr, QuicEndpointError> {
+        let all: Vec<SocketAddr> = tokio::net::lookup_host((self.host, self.port))
             .await
-            .map_err(|e| QuicEndpointError::ResolveFailed(host.into(), e.to_string()))?
+            .map_err(|e| QuicEndpointError::ResolveFailed(self.host.into(), e.to_string()))?
             .collect();
         let first = all.iter().find(|a| a.is_ipv4()).or(all.first()).copied();
-        first.ok_or_else(|| QuicEndpointError::ResolvedEmpty(host.into()))
+        first.ok_or_else(|| QuicEndpointError::ResolvedEmpty(self.host.into()))
+    }
+
+    pub async fn resolve_preferring_ipv4(
+        host: &'a str,
+        port: u16,
+    ) -> Result<SocketAddr, QuicEndpointError> {
+        Self::new(host, port).resolve().await
     }
 }
 

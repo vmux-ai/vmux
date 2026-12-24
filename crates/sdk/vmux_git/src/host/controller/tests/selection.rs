@@ -26,7 +26,10 @@ fn a_location_waits_for_the_catalog_and_applies_only_once() {
         selected_branch: "feature".to_string(),
         ..Default::default()
     };
-    let url = format!("git://repository#{}", crate::GitUrl::file_hash(b"late.rs"));
+    let url = format!(
+        "git://repository#{}",
+        crate::DiffAnchor::from(b"late.rs".as_slice()).0
+    );
     let _ =
         super::super::AppliedLocation::from((&mut cursor, url.as_str(), &state, &mut controller));
     assert!(controller.selected_branch_path_bytes.is_empty());
@@ -88,7 +91,9 @@ impl CommitSelectionFixture {
                     ..Default::default()
                 },
                 vmux_ecs::PageMetadata {
-                    url: crate::GitUrl::from_view(Path::new(path), panel, selected).unwrap(),
+                    url: crate::GitPageUrl::from_view(Path::new(path), panel, selected)
+                        .build()
+                        .unwrap(),
                     ..Default::default()
                 },
             ))

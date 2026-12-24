@@ -110,12 +110,14 @@ fn repository_outputs(
                     states.apply_error(webview, &GitOperationError { message: error.0 });
                 }
                 if let Ok(mut page) = pages.get_mut(webview)
-                    && crate::GitUrl::is_page(&page.url)
+                    && crate::GitUrl(&page.url).is_page()
                 {
-                    if let Some(url) = crate::GitUrl::from_path_preserving_commit(
+                    if let Some(url) = crate::GitPageUrl::from_path_preserving_commit(
                         Path::new(&snapshot.repo_root),
                         &page.url,
-                    ) {
+                    )
+                    .build()
+                    {
                         page.url = url;
                     }
                     page.title = match snapshot.branch.is_empty() {

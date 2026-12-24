@@ -117,7 +117,7 @@ impl FileOpenContext<'_, '_> {
             .then(|| self.workspace.directory(task.stack))
             .flatten()
             .map(|dir| CodeDirectory(&dir).select());
-        let target = if ProjectRoute::is_page(&task.url) {
+        let target = if ProjectRoute(&task.url).is_page() {
             let registrations = ProjectRegistrations(&self.registrations);
             match self.projects.path() {
                 Ok(root) if matches!(registrations.ready(root), Ok(false)) => return None,
@@ -142,9 +142,8 @@ impl FileOpenContext<'_, '_> {
                 file_landing.as_deref(),
             )?
         };
-        let path = match target.path {
-            Some(path) => path,
-            None => return Some(Err(target.error)),
+        let Some(path) = target.path else {
+            return Some(Err(target.error));
         };
         Some(Ok(if landing.requested() {
             path

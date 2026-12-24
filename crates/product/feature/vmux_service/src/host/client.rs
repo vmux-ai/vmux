@@ -57,7 +57,7 @@ impl ServiceIdentityCheck<'_> {
                     &stream,
                     Some(std::time::Duration::from_millis(500)),
                 )?;
-                ServiceCodec::write_client_blocking(&mut stream, &ClientMessage::Shutdown)
+                ServiceCodec::default().write_client_blocking(&mut stream, &ClientMessage::Shutdown)
             });
             tracing::info!(?outcome, "replaced running daemon");
             ServiceRuntimeFiles::remove(self.paths);

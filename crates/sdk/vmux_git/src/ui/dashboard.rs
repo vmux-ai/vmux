@@ -225,8 +225,8 @@ fn GitListPane(navigation: SectionNavigation, file_query: Signal<String>) -> Ele
                         onfileselect: move |path: String| {
                             let fragment = state.snapshot.peek().branch_files.iter()
                                 .find(|entry| entry.path == path)
-                                .map(|entry| crate::GitUrl::file_hash(&entry.path_bytes))
-                                .unwrap_or_else(|| crate::GitUrl::file_hash(path.as_bytes()));
+                                .map(|entry| crate::DiffAnchor::from(entry.path_bytes.as_slice()).0)
+                                .unwrap_or_else(|| crate::DiffAnchor::from(path.as_bytes()).0);
                             navigation.select(path, fragment);
                         },
                     }
@@ -333,14 +333,14 @@ fn GitDiffPane(navigation: SectionNavigation, viewed_count: Signal<usize>) -> El
         }
         let mut selected_file = None;
         for entry in &snapshot.branch_files {
-            if crate::GitUrl::file_hash(&entry.path_bytes) == fragment {
+            if crate::DiffAnchor::from(entry.path_bytes.as_slice()).0 == fragment {
                 selected_file = Some((entry.path.clone(), entry.path_bytes.clone()));
                 break;
             }
         }
         if selected_file.is_none() {
             for path in &snapshot.branch_diff_paths {
-                if crate::GitUrl::file_hash(path.as_bytes()) == fragment {
+                if crate::DiffAnchor::from(path.as_bytes()).0 == fragment {
                     selected_file = Some((path.clone(), path.as_bytes().to_vec()));
                     break;
                 }
@@ -374,7 +374,10 @@ fn GitDiffPane(navigation: SectionNavigation, viewed_count: Signal<usize>) -> El
                         let Some(entry) = snapshot.branch_files.iter().find(|entry| entry.path == path) else {
                             return;
                         };
-                        navigation.follow(path, crate::GitUrl::file_hash(&entry.path_bytes));
+                        navigation.follow(
+                            path,
+                            crate::DiffAnchor::from(entry.path_bytes.as_slice()).0,
+                        );
                     },
                     diff_viewport: diff.viewport,
                     diff_rows: diff.rows,

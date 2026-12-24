@@ -81,7 +81,7 @@ impl McpDoctor {
             ".mcp.json",
         ] {
             let path = self.home.join(relative);
-            let Ok(source) = vmux_tool::io::LocalFs::read_to_string(&path) else {
+            let Ok(source) = vmux_tool::io::LocalFs(&path).read_to_string() else {
                 continue;
             };
             let Ok(document) = McpConfigDocument::parse(&source) else {

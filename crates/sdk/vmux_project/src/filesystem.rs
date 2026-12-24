@@ -77,12 +77,12 @@ struct AliasTask {
     task: Task<Result<Vec<PathBuf>, Error>>,
 }
 
-pub struct FileStore;
+pub struct FileStore<'a>(pub &'a Path);
 
-impl FileStore {
-    pub fn read(root: &Path) -> Result<Snapshot, Error> {
+impl FileStore<'_> {
+    pub fn read(&self) -> Result<Snapshot, Error> {
         let stored: StoredSnapshot =
-            match ProjectStoreFile::try_from(root.join(".projects.ron").as_path()) {
+            match ProjectStoreFile::try_from(self.0.join(".projects.ron").as_path()) {
                 Ok(source) => ron::from_str(&source.0)
                     .map_err(|error| Error::Unavailable(error.to_string()))?,
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -102,7 +102,7 @@ impl FileStore {
         };
         if stored.version == 0 {
             let archive: LegacyArchive =
-                match ProjectStoreFile::try_from(root.join(".archive.ron").as_path()) {
+                match ProjectStoreFile::try_from(self.0.join(".archive.ron").as_path()) {
                     Ok(source) => ron::from_str(&source.0)
                         .map_err(|error| Error::Unavailable(error.to_string()))?,
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -115,7 +115,7 @@ impl FileStore {
         Ok(snapshot)
     }
 
-    pub fn write(request: WriteTaskRequest, root: &Path) -> Result<BTreeSet<String>, Error> {
+    pub fn write(&self, request: WriteTaskRequest) -> Result<BTreeSet<String>, Error> {
         let snapshot = request.snapshot;
         let hidden = snapshot.hidden.clone();
         let stored = StoredSnapshot {
@@ -126,7 +126,7 @@ impl FileStore {
         };
         let source =
             ron::ser::to_string(&stored).map_err(|error| Error::Unavailable(error.to_string()))?;
-        vmux_path::AtomicFile::write(root.join(".projects.ron"), source.as_bytes())
+        vmux_path::AtomicFile::write(self.0.join(".projects.ron"), source.as_bytes())
             .map_err(|error| Error::Unavailable(error.to_string()))?;
         Ok(hidden)
     }
@@ -175,7 +175,7 @@ impl FileOwners<'_, '_> {
         let ticket = request.ticket.clone();
         let root = directory.to_path_buf();
         let task = IoTaskPool::get().spawn(async move {
-            let result = FileStore::read(&root);
+            let result = FileStore(&root).read();
             if let Some(wake) = wake {
                 wake.wake();
             }
@@ -192,7 +192,7 @@ impl FileOwners<'_, '_> {
             snapshot: request.snapshot.clone(),
         };
         let task = IoTaskPool::get().spawn(async move {
-            let result = FileStore::write(payload, &root);
+            let result = FileStore(&root).write(payload);
             if let Some(wake) = wake {
                 wake.wake();
             }

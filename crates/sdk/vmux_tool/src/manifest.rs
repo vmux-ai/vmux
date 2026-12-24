@@ -22,7 +22,7 @@ impl DotfilesManifest {
 
 #[derive(Component, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolsManifest {
-    #[serde(default = "ToolsManifestVersion::default")]
+    #[serde(default = "ToolsManifestVersion::current")]
     pub version: u32,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub packages: BTreeMap<String, Vec<String>>,
@@ -31,11 +31,13 @@ pub struct ToolsManifest {
 }
 
 #[derive(Clone, Copy)]
-struct ToolsManifestVersion;
+struct ToolsManifestVersion(u32);
 
 impl ToolsManifestVersion {
-    fn default() -> u32 {
-        ToolsManifest::VERSION
+    const CURRENT: Self = Self(ToolsManifest::VERSION);
+
+    fn current() -> u32 {
+        Self::CURRENT.0
     }
 }
 
@@ -103,12 +105,13 @@ impl ToolsManifest {
         if path.file_name().and_then(|name| name.to_str()) == Some("tools.ron")
             && let Some(config_dir) = path.parent()
         {
-            crate::storage::LegacyToolsMigration::migrate_config_dir(config_dir)?;
+            crate::storage::LegacyToolsMigration(config_dir).migrate()?;
         }
         if !path.is_file() {
             return Ok(Self::default());
         }
-        let source = crate::storage::LocalFs::read_to_string(path)
+        let source = crate::storage::LocalFs(path)
+            .read_to_string()
             .map_err(|error| ToolsManifestError::Io(error.to_string()))?;
         Self::parse(&source)
     }

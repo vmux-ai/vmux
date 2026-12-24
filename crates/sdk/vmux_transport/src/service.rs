@@ -197,12 +197,14 @@ impl ServiceConnection {
 
     pub async fn send(&self, message: &ClientMessage) -> std::io::Result<()> {
         let mut writer = self.writer.lock().await;
-        ServiceCodec::write_client(&mut *writer, message).await
+        ServiceCodec::default()
+            .write_client(&mut *writer, message)
+            .await
     }
 
     pub async fn recv(&self) -> std::io::Result<Option<ServiceMessage>> {
         let mut reader = self.reader.lock().await;
-        ServiceCodec::read_service(&mut *reader).await
+        ServiceCodec::default().read_service(&mut *reader).await
     }
 }
 
@@ -258,7 +260,16 @@ mod peer_tests {
     }
 }
 
-pub struct ServiceCodec;
+#[derive(Clone, Copy, Debug)]
+pub struct ServiceCodec {
+    framing: LengthPrefixed,
+}
+
+impl Default for ServiceCodec {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
 
 struct AlignedDecode<'a>(&'a [u8]);
 
@@ -285,88 +296,105 @@ where
 
 impl ServiceCodec {
     const MAX_FRAME_BYTES: usize = 64 * 1024 * 1024;
-    const CODEC: LengthPrefixed = LengthPrefixed::new(Self::MAX_FRAME_BYTES);
+    pub const DEFAULT: Self = Self {
+        framing: LengthPrefixed::new(Self::MAX_FRAME_BYTES),
+    };
 
-    pub async fn write_raw<W>(writer: &mut W, data: &[u8]) -> std::io::Result<()>
+    pub async fn write_raw<W>(&self, writer: &mut W, data: &[u8]) -> std::io::Result<()>
     where
         W: AsyncWrite + Unpin,
     {
-        Self::CODEC.write(writer, data).await
+        self.framing.write(writer, data).await
     }
 
     pub async fn read_raw<R: AsyncRead + Unpin>(
+        &self,
         reader: &mut R,
     ) -> std::io::Result<Option<Vec<u8>>> {
-        Self::CODEC.read(reader).await
+        self.framing.read(reader).await
     }
 
     pub fn write_raw_blocking<W: std::io::Write>(
+        &self,
         writer: &mut W,
         data: &[u8],
     ) -> std::io::Result<()> {
-        Self::CODEC.write_blocking(writer, data)
+        self.framing.write_blocking(writer, data)
     }
 
-    pub fn read_raw_blocking<R: std::io::Read>(reader: &mut R) -> std::io::Result<Option<Vec<u8>>> {
-        Self::CODEC.read_blocking(reader)
+    pub fn read_raw_blocking<R: std::io::Read>(
+        &self,
+        reader: &mut R,
+    ) -> std::io::Result<Option<Vec<u8>>> {
+        self.framing.read_blocking(reader)
     }
 
-    pub async fn write_client<W>(writer: &mut W, message: &ClientMessage) -> std::io::Result<()>
+    pub async fn write_client<W>(
+        &self,
+        writer: &mut W,
+        message: &ClientMessage,
+    ) -> std::io::Result<()>
     where
         W: AsyncWrite + Unpin,
     {
         let mut bytes = EncodedFrame::default();
         rkyv::api::high::to_bytes_in::<_, rkyv::rancor::Error>(message, &mut bytes)
             .map_err(|error| std::io::Error::other(error.to_string()))?;
-        Self::write_raw(writer, &bytes.0).await
+        self.write_raw(writer, &bytes.0).await
     }
 
-    pub async fn write_service<W>(writer: &mut W, message: &ServiceMessage) -> std::io::Result<()>
+    pub async fn write_service<W>(
+        &self,
+        writer: &mut W,
+        message: &ServiceMessage,
+    ) -> std::io::Result<()>
     where
         W: AsyncWrite + Unpin,
     {
         let mut bytes = EncodedFrame::default();
         rkyv::api::high::to_bytes_in::<_, rkyv::rancor::Error>(message, &mut bytes)
             .map_err(|error| std::io::Error::other(error.to_string()))?;
-        Self::write_raw(writer, &bytes.0).await
+        self.write_raw(writer, &bytes.0).await
     }
 
-    pub async fn read_client<R>(reader: &mut R) -> std::io::Result<Option<ClientMessage>>
+    pub async fn read_client<R>(&self, reader: &mut R) -> std::io::Result<Option<ClientMessage>>
     where
         R: AsyncRead + Unpin,
     {
         let mut bytes = Zeroizing::new(Vec::new());
-        if !Self::CODEC.read_into(reader, &mut bytes).await? {
+        if !self.framing.read_into(reader, &mut bytes).await? {
             return Ok(None);
         }
         DecodedMessage::try_from(AlignedDecode(&bytes)).map(|decoded| Some(decoded.0))
     }
 
-    pub async fn read_service<R>(reader: &mut R) -> std::io::Result<Option<ServiceMessage>>
+    pub async fn read_service<R>(&self, reader: &mut R) -> std::io::Result<Option<ServiceMessage>>
     where
         R: AsyncRead + Unpin,
     {
         let mut bytes = Zeroizing::new(Vec::new());
-        if !Self::CODEC.read_into(reader, &mut bytes).await? {
+        if !self.framing.read_into(reader, &mut bytes).await? {
             return Ok(None);
         }
         DecodedMessage::try_from(AlignedDecode(&bytes)).map(|decoded| Some(decoded.0))
     }
 
     pub fn write_client_blocking<W: std::io::Write>(
+        &self,
         writer: &mut W,
         message: &ClientMessage,
     ) -> std::io::Result<()> {
         let mut bytes = EncodedFrame::default();
         rkyv::api::high::to_bytes_in::<_, rkyv::rancor::Error>(message, &mut bytes)
             .map_err(|error| std::io::Error::other(error.to_string()))?;
-        Self::write_raw_blocking(writer, &bytes.0)
+        self.write_raw_blocking(writer, &bytes.0)
     }
 
     pub fn read_service_blocking<R: std::io::Read>(
+        &self,
         reader: &mut R,
     ) -> std::io::Result<Option<ServiceMessage>> {
-        let Some(bytes) = Self::read_raw_blocking(reader)? else {
+        let Some(bytes) = self.read_raw_blocking(reader)? else {
             return Ok(None);
         };
         DecodedMessage::try_from(AlignedDecode(&bytes)).map(|decoded| Some(decoded.0))
@@ -429,13 +457,15 @@ mod buffer_tests {
             data: data.clone(),
         };
         let mut stream = Vec::new();
-        ServiceCodec::write_client(&mut stream, &message)
+        ServiceCodec::default()
+            .write_client(&mut stream, &message)
             .await
             .unwrap();
         let length = u32::from_le_bytes(stream[..4].try_into().unwrap()) as usize;
         assert_eq!(length, stream.len() - 4);
         let mut reader = stream.as_slice();
-        let decoded = ServiceCodec::read_client(&mut reader)
+        let decoded = ServiceCodec::default()
+            .read_client(&mut reader)
             .await
             .unwrap()
             .unwrap();
@@ -459,7 +489,9 @@ mod buffer_tests {
             data: vec![1; 64 * 1024 * 1024],
         };
         let mut stream = Vec::new();
-        let result = ServiceCodec::write_client(&mut stream, &message).await;
+        let result = ServiceCodec::default()
+            .write_client(&mut stream, &message)
+            .await;
         assert!(result.is_err());
         assert!(stream.is_empty());
     }

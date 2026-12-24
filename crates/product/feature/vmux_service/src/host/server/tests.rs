@@ -41,10 +41,12 @@ async fn native_local_peer_is_materialized_before_dispatch_without_disabling_leg
         let client = tokio::spawn(async move {
             let stream = tokio::net::UnixStream::connect(path).await.unwrap();
             let (mut reader, mut writer) = stream.into_split();
-            ServiceCodec::write_client(&mut writer, &ClientMessage::Status)
+            ServiceCodec::default()
+                .write_client(&mut writer, &ClientMessage::Status)
                 .await
                 .unwrap();
-            let response = ServiceCodec::read_service(&mut reader)
+            let response = ServiceCodec::default()
+                .read_service(&mut reader)
                 .await
                 .unwrap()
                 .unwrap();
@@ -87,10 +89,14 @@ async fn native_local_peer_is_materialized_before_dispatch_without_disabling_leg
         let shutdown = tokio::spawn(async move {
             let stream = tokio::net::UnixStream::connect(socket).await.unwrap();
             let (mut reader, mut writer) = stream.into_split();
-            ServiceCodec::write_client(&mut writer, &ClientMessage::Shutdown)
+            ServiceCodec::default()
+                .write_client(&mut writer, &ClientMessage::Shutdown)
                 .await
                 .unwrap();
-            ServiceCodec::read_service(&mut reader).await.unwrap()
+            ServiceCodec::default()
+                .read_service(&mut reader)
+                .await
+                .unwrap()
         });
         let until = Instant::now() + std::time::Duration::from_secs(5);
         loop {
@@ -203,7 +209,8 @@ async fn shutdown_message_breaks_run_server() {
     let stream = tokio::net::UnixStream::connect(&sock).await.unwrap();
     let (_r, mut w) = stream.into_split();
     let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&ClientMessage::Shutdown).expect("serialize");
-    ServiceCodec::write_raw(&mut w, &bytes)
+    ServiceCodec::default()
+        .write_raw(&mut w, &bytes)
         .await
         .expect("write shutdown");
 
@@ -268,7 +275,8 @@ async fn client_disconnect_reaps_created_processes() {
         history_limit: None,
     };
     let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&create).expect("serialize");
-    ServiceCodec::write_raw(&mut w, &bytes)
+    ServiceCodec::default()
+        .write_raw(&mut w, &bytes)
         .await
         .expect("write create");
 
@@ -334,7 +342,8 @@ async fn a_client_that_dies_mid_frame_still_has_its_processes_reaped() {
         history_limit: None,
     };
     let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&create).expect("serialize");
-    ServiceCodec::write_raw(&mut w, &bytes)
+    ServiceCodec::default()
+        .write_raw(&mut w, &bytes)
         .await
         .expect("write create");
 
@@ -414,11 +423,16 @@ async fn persistent_process_survives_client_disconnect_and_dies_on_explicit_kill
             persistent: true,
             history_limit: None,
         };
-        ServiceCodec::write_client(&mut w, &create)
+        ServiceCodec::default()
+            .write_client(&mut w, &create)
             .await
             .expect("write create");
-        let _ = ServiceCodec::read_service(&mut r).await.expect("created");
-        ServiceCodec::write_client(&mut w, &ClientMessage::DetachProcess { process_id })
+        let _ = ServiceCodec::default()
+            .read_service(&mut r)
+            .await
+            .expect("created");
+        ServiceCodec::default()
+            .write_client(&mut w, &ClientMessage::DetachProcess { process_id })
             .await
             .expect("write detach");
     }
@@ -436,10 +450,12 @@ async fn persistent_process_survives_client_disconnect_and_dies_on_explicit_kill
 
     let stream = tokio::net::UnixStream::connect(&sock).await.unwrap();
     let (mut r, mut w) = stream.into_split();
-    ServiceCodec::write_client(&mut w, &ClientMessage::ListProcesses)
+    ServiceCodec::default()
+        .write_client(&mut w, &ClientMessage::ListProcesses)
         .await
         .expect("write list");
-    let list = ServiceCodec::read_service(&mut r)
+    let list = ServiceCodec::default()
+        .read_service(&mut r)
         .await
         .expect("read list")
         .expect("list response");
@@ -453,7 +469,8 @@ async fn persistent_process_survives_client_disconnect_and_dies_on_explicit_kill
         other => panic!("expected ProcessList, got {other:?}"),
     }
 
-    ServiceCodec::write_client(&mut w, &ClientMessage::KillProcess { process_id })
+    ServiceCodec::default()
+        .write_client(&mut w, &ClientMessage::KillProcess { process_id })
         .await
         .expect("write kill");
     let reaped = tokio::time::timeout(std::time::Duration::from_secs(5), async {
