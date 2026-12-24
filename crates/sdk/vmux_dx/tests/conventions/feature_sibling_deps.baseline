@@ -7,7 +7,6 @@ vmux_acp|vmux_start|optional
 vmux_acp|vmux_team|optional
 vmux_annotation|vmux_command|optional
 vmux_bookmark|vmux_command|optional
-vmux_bookmark|vmux_setting|required
 vmux_editor|vmux_command|optional
 vmux_editor|vmux_knowledge|optional
 vmux_editor|vmux_layout|optional

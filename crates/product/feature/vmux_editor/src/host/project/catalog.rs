@@ -111,27 +111,19 @@ fn queue(
     }
     let registrations = ProjectRegistrations(&registrations);
     for (entity, url, root, revision, collection_view) in ready {
-        if ProjectRoute::is_root(&url) {
-            if queries.queue_root(entity, collection_view, &mut commands) {
-                commands.entity(entity).insert(ProjectCatalogTask::spawn(
-                    root.clone(),
-                    revision,
-                    wake.as_deref().map(|w| w.0.clone()),
-                    registrations.snapshot(&root),
-                ));
-            }
+        let should_spawn = if ProjectRoute::is_root(&url) {
+            queries.queue_root(entity, collection_view, &mut commands)
         } else {
-            queries.queue_detail(
-                entity,
-                &url,
-                &root,
+            queries.queue_detail(entity, &url, &root, &settings, registrations, &mut commands)
+        };
+        if should_spawn {
+            let snapshot = registrations.snapshot(&root);
+            commands.entity(entity).insert(ProjectCatalogTask::spawn(
+                root,
                 revision,
-                collection_view,
-                &settings,
-                registrations,
-                wake.as_deref(),
-                &mut commands,
-            );
+                wake.as_deref().map(|w| w.0.clone()),
+                snapshot,
+            ));
         }
     }
 }
@@ -367,7 +359,7 @@ fn refresh(
             commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
                 entity,
                 &ProjectUiState {
-                    view: ProjectView::Error(vmux_ui::i18n::translate("error-page-not-found")),
+                    view: ProjectView::Error(vmux_i18n::translate("error-page-not-found")),
                     ..Default::default()
                 },
             ));

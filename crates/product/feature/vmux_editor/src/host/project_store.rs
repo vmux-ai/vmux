@@ -9,7 +9,7 @@ use vmux_ecs::{Cwd, JobWake};
 use vmux_project::filesystem::{FileWake, FilesystemPlugin};
 use vmux_project::{ProjectPlugin, Root};
 
-use crate::project::ProjectRoute;
+use crate::project::{ProjectDetailView, ProjectEntry, ProjectId, ProjectRoute};
 
 pub(super) use vmux_project::{
     ArchiveProjectRequest, ProjectSaved, RemoveProjectRequest, SaveProjectRequest, Snapshot,
@@ -63,7 +63,7 @@ impl ProjectRegistrations<'_, '_, '_> {
             vmux_project::Error::NotFound => "error-page-not-found",
             vmux_project::Error::Unavailable(error) => return error,
         };
-        vmux_ui::i18n::translate(key)
+        vmux_i18n::translate(key)
     }
 
     pub(super) fn ready(&self, root: &Path) -> Result<bool, String> {
@@ -121,5 +121,41 @@ impl ProjectRegistrations<'_, '_, '_> {
             vmux_path::PathIdentity::resolve(root).as_path(),
             vmux_path::PathIdentity::resolve(directory).as_path(),
         )
+    }
+
+    pub(super) fn detail_view(
+        &self,
+        url: &str,
+        root: &Path,
+        choices: Vec<ProjectEntry>,
+    ) -> Option<Result<(ProjectDetailView, PathBuf), String>> {
+        let path = match self.resolve(url, root)? {
+            Ok(path) => path,
+            Err(error) => return Some(Err(error)),
+        };
+        let id = self
+            .canonical_id(root, url)
+            .unwrap_or_else(|| ProjectId(url.to_string()));
+        let reg = self.get(root, &id.0);
+        let name = reg.map_or_else(
+            || {
+                path.file_name()
+                    .unwrap_or(path.as_os_str())
+                    .to_string_lossy()
+                    .into_owned()
+            },
+            |(r, ..)| r.as_str().to_string(),
+        );
+        let detail = ProjectDetailView {
+            identity: String::new(),
+            id,
+            name,
+            path: reg.map_or(&path, |r| &r.1.0).to_string_lossy().into_owned(),
+            repository: reg.and_then(|r| r.2.0.clone()),
+            revision: reg.map_or(0, |r| r.3.0),
+            choices_pending: choices.is_empty(),
+            choices,
+        };
+        Some(Ok((detail, path)))
     }
 }

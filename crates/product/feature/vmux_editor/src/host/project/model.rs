@@ -166,7 +166,7 @@ impl ProjectName {
     pub(in crate::host) fn parse(value: &str) -> Result<Self, String> {
         let value = value.trim();
         if value.is_empty() || value == "." || value == ".." || value.contains(['/', '\\']) {
-            return Err(vmux_ui::i18n::translate("project-name-invalid"));
+            return Err(vmux_i18n::translate("project-name-invalid"));
         }
         Ok(Self(value.to_string()))
     }
@@ -177,7 +177,7 @@ impl ProjectName {
     ) -> Result<RepositoryProvisionOperation, String> {
         let destination = root.join(&self.0);
         if destination.exists() {
-            return Err(vmux_ui::i18n::translate("project-already-exists"));
+            return Err(vmux_i18n::translate("project-already-exists"));
         }
         Ok(RepositoryProvisionOperation::Initialize {
             destination,
@@ -195,16 +195,16 @@ impl ProjectDeletion {
     pub(super) fn resolve(root: &Path, url: &str) -> Result<Self, String> {
         let root = root.canonicalize().map_err(|error| error.to_string())?;
         let path = ProjectRoute::route_path(url, &root)
-            .ok_or_else(|| vmux_ui::i18n::translate("error-page-not-found"))??;
+            .ok_or_else(|| vmux_i18n::translate("error-page-not-found"))??;
         if path == root {
-            return Err(vmux_ui::i18n::translate("error-page-not-found"));
+            return Err(vmux_i18n::translate("error-page-not-found"));
         }
         ProjectRoute::resolve(url, &root)
-            .ok_or_else(|| vmux_ui::i18n::translate("error-page-not-found"))??;
+            .ok_or_else(|| vmux_i18n::translate("error-page-not-found"))??;
         let imported = path.parent() == Some(root.join("imported").as_path())
             && Host::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_symlink());
         if !imported && !path.starts_with(&root) {
-            return Err(vmux_ui::i18n::translate("error-page-not-found"));
+            return Err(vmux_i18n::translate("error-page-not-found"));
         }
         Ok(Self { path, imported })
     }
@@ -228,7 +228,7 @@ impl GitHubRepository {
     pub(in crate::host) fn parse(value: &str) -> Result<Self, String> {
         let input = value.trim().trim_end_matches('/');
         if input.starts_with("http://") {
-            return Err(vmux_ui::i18n::translate("project-clone-invalid"));
+            return Err(vmux_i18n::translate("project-clone-invalid"));
         }
         let path = if let Some(path) = input.strip_prefix("git@github.com:") {
             path
@@ -240,13 +240,13 @@ impl GitHubRepository {
         let path = path.trim_end_matches(".git");
         let mut segments = path.split('/');
         let Some(owner) = segments.next() else {
-            return Err(vmux_ui::i18n::translate("project-clone-invalid"));
+            return Err(vmux_i18n::translate("project-clone-invalid"));
         };
         let Some(name) = segments.next() else {
-            return Err(vmux_ui::i18n::translate("project-clone-invalid"));
+            return Err(vmux_i18n::translate("project-clone-invalid"));
         };
         if segments.next().is_some() || !Self::valid_segment(owner) || !Self::valid_segment(name) {
-            return Err(vmux_ui::i18n::translate("project-clone-invalid"));
+            return Err(vmux_i18n::translate("project-clone-invalid"));
         }
         let remote = format!("https://github.com/{owner}/{name}.git");
         Ok(Self {
@@ -282,10 +282,10 @@ impl GitHubRepository {
             .as_path()
             .starts_with(vmux_path::PathIdentity::resolve(root).as_path())
         {
-            return Err(vmux_ui::i18n::translate("project-clone-invalid"));
+            return Err(vmux_i18n::translate("project-clone-invalid"));
         }
         if destination.exists() {
-            return Err(vmux_ui::i18n::translate("project-already-exists"));
+            return Err(vmux_i18n::translate("project-already-exists"));
         }
         Ok(RepositoryProvisionOperation::Clone {
             remote: self.remote,

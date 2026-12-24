@@ -8,7 +8,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_tasks::Task;
-use vmux_ecs::{JobWake, UiIpcEventPlugin};
+use vmux_ecs::UiIpcEventPlugin;
 use vmux_session::{CatalogSnapshot, SessionSummaryProjection};
 use vmux_window::dialog::{NativeDialogPlugin, NativeDialogSet};
 
@@ -288,12 +288,12 @@ impl ProjectImport<'_> {
     pub(super) fn register(&self, selected: &Path) -> Result<PathBuf, String> {
         let selected = selected.canonicalize().map_err(|error| error.to_string())?;
         if !selected.join(".git").exists() {
-            return Err(vmux_ui::i18n::translate("project-import-not-repository"));
+            return Err(vmux_i18n::translate("project-import-not-repository"));
         }
         let url = ProjectRoute::attach(self.0, &selected)
             .map_err(ProjectRegistrations::localize_error)?;
         ProjectRoute::route_path(&url, self.0)
-            .ok_or_else(|| vmux_ui::i18n::translate("project-name-invalid"))?
+            .ok_or_else(|| vmux_i18n::translate("project-name-invalid"))?
     }
 }
 
@@ -305,57 +305,29 @@ struct PendingArchive {
 }
 
 impl ProjectPageQueries<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
     fn queue_detail(
         &mut self,
         entity: Entity,
         url: &str,
         root: &Path,
-        revision: u64,
-        collection_view: vmux_ecs::CollectionView,
         settings: &vmux_setting::AppearanceSettings,
         registrations: ProjectRegistrations<'_, '_, '_>,
-        wake: Option<&JobWake>,
         commands: &mut Commands,
-    ) {
+    ) -> bool {
+        let collection_view = self.collection_views.get(entity);
         let Ok((_, mut page)) = self.pages.get_mut(entity) else {
-            return;
+            return false;
         };
         let choices = self
             .choices
             .get(entity)
-            .map(|c| c.0.clone())
-            .unwrap_or_default();
-        let (state, cwd) = match registrations.resolve(url, root) {
-            Some(Ok(path)) => {
-                let id = registrations
-                    .canonical_id(root, url)
-                    .unwrap_or_else(|| ProjectId(url.to_string()));
-                commands.entity(entity).insert(id.clone());
-                let registration = registrations.get(root, &id.0);
-                let name = match registration {
-                    Some((r, _, _, _)) => r.as_str().to_string(),
-                    None => path
-                        .file_name()
-                        .unwrap_or(path.as_os_str())
-                        .to_string_lossy()
-                        .into_owned(),
-                };
+            .map_or_else(|_| Vec::new(), |c| c.0.clone());
+        let (state, cwd) = match registrations.detail_view(url, root, choices) {
+            Some(Ok((detail, path))) => {
+                commands.entity(entity).insert(detail.id.clone());
                 (
                     ProjectUiState {
-                        view: ProjectView::Detail(ProjectDetailView {
-                            identity: String::new(),
-                            id,
-                            name,
-                            path: registration
-                                .map_or(&path, |r| &r.1.0)
-                                .to_string_lossy()
-                                .into_owned(),
-                            repository: registration.and_then(|r| r.2.0.clone()),
-                            revision: registration.map_or(0, |r| r.3.0),
-                            choices_pending: choices.is_empty(),
-                            choices,
-                        }),
+                        view: ProjectView::Detail(detail),
                         collection_view,
                     },
                     Some(path),
@@ -368,22 +340,26 @@ impl ProjectPageQueries<'_, '_> {
                 },
                 None,
             ),
-            None => return,
+            None => return false,
         };
         let state = state.identified();
         commands
             .entity(entity)
             .remove::<(ProjectPageCatalog, ProjectCatalogTask)>()
             .insert(Choices(state.choices()));
-        if let ProjectView::Detail(detail) = &state.view {
-            page.title.clone_from(&detail.name);
-        } else {
-            commands.entity(entity).remove::<ProjectId>();
-        }
         let seed = match &state.view {
-            ProjectView::Detail(detail) if !detail.identity.is_empty() => detail.identity.as_str(),
-            ProjectView::Detail(detail) => detail.path.as_str(),
-            _ => url,
+            ProjectView::Detail(detail) => {
+                page.title.clone_from(&detail.name);
+                if detail.identity.is_empty() {
+                    detail.path.as_str()
+                } else {
+                    detail.identity.as_str()
+                }
+            }
+            _ => {
+                commands.entity(entity).remove::<ProjectId>();
+                url
+            }
         };
         page.icon = vmux_api::PageIcon::favicon(IdenticonSpec::favicon_with_variant(
             seed,
@@ -396,14 +372,7 @@ impl ProjectPageQueries<'_, '_> {
         commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
             entity, &state,
         ));
-        if matches!(state.view, ProjectView::Detail(_)) {
-            commands.entity(entity).insert(ProjectCatalogTask::spawn(
-                root.to_path_buf(),
-                revision,
-                wake.map(|w| w.0.clone()),
-                registrations.snapshot(root),
-            ));
-        }
+        matches!(state.view, ProjectView::Detail(_))
     }
 
     fn queue_root(
@@ -415,7 +384,7 @@ impl ProjectPageQueries<'_, '_> {
         let Ok((_, mut page)) = self.pages.get_mut(entity) else {
             return false;
         };
-        page.title = vmux_ui::i18n::translate("layout-projects");
+        page.title = vmux_i18n::translate("layout-projects");
         page.icon = vmux_api::PageIcon::Builtin(vmux_api::BuiltinIcon::Project);
         commands.trigger(ScopeProjectionRequest {
             webview: entity,

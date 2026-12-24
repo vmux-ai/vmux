@@ -10406,7 +10406,6 @@ dependencies = [
  "vmux_i18n",
  "vmux_menu",
  "vmux_path",
- "vmux_setting",
  "vmux_tool",
 ]
 
@@ -10846,6 +10845,7 @@ dependencies = [
  "tokio",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
+ "two-face",
  "unicode-segmentation",
  "unicode-width",
  "url",
@@ -10858,6 +10858,7 @@ dependencies = [
  "vmux_feature",
  "vmux_flex",
  "vmux_git",
+ "vmux_i18n",
  "vmux_job",
  "vmux_knowledge",
  "vmux_layout",

@@ -562,6 +562,16 @@ fn feature_crates_do_not_add_or_retain_stale_sibling_dependencies() {
     let baseline = parse_feature_sibling_baseline(&baseline_text)
         .expect("valid feature_sibling_deps.baseline");
     let current = collect_feature_sibling_deps(&root);
+    let required_edges: Vec<String> = current
+        .iter()
+        .filter(|(_, kind)| **kind == FeatureSiblingDepKind::Required)
+        .map(|((source, target), _)| format!("{source} -> {target} (required)"))
+        .collect();
+    assert!(
+        required_edges.is_empty(),
+        "required sibling feature dependencies under crates/product/feature/* are permanently forbidden (VMX-1001):\n{}",
+        required_edges.join("\n")
+    );
     let violations = evaluate_feature_sibling_ratchet(&current, &baseline);
 
     assert!(
@@ -580,6 +590,16 @@ fn feature_sibling_deps_baseline_is_sorted_valid_and_does_not_grow() {
     });
     let current =
         parse_feature_sibling_baseline(&current_text).expect("valid feature_sibling_deps.baseline");
+    let required_baseline: Vec<String> = current
+        .iter()
+        .filter(|(_, kind)| **kind == FeatureSiblingDepKind::Required)
+        .map(|((source, target), _)| format!("{source}|{target}|required"))
+        .collect();
+    assert!(
+        required_baseline.is_empty(),
+        "{FEATURE_SIBLING_BASELINE_REL_PATH} is permanently locked at 0 `|required` entries (VMX-1001):\n{}",
+        required_baseline.join("\n")
+    );
 
     if let Some(base_text) = load_base_file(&root, FEATURE_SIBLING_BASELINE_REL_PATH) {
         let base = parse_feature_sibling_baseline(&base_text)

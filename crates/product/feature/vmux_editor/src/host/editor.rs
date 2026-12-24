@@ -100,12 +100,23 @@ impl FileViewPath<'_> {
     }
 
     pub(crate) fn page_icon(self) -> vmux_api::PageIcon {
-        let path = self.0.to_string_lossy();
-        vmux_api::PageIcon::favicon(
-            vmux_ui::file_icon::FilePath(&path)
-                .icon(self.0.is_dir())
-                .favicon(),
-        )
+        #[cfg(feature = "ui")]
+        {
+            let path = self.0.to_string_lossy();
+            vmux_api::PageIcon::favicon(
+                vmux_ui::file_icon::FilePath(&path)
+                    .icon(self.0.is_dir())
+                    .favicon(),
+            )
+        }
+        #[cfg(not(feature = "ui"))]
+        {
+            vmux_api::PageIcon::Builtin(if self.0.is_dir() {
+                vmux_api::BuiltinIcon::Files
+            } else {
+                vmux_api::BuiltinIcon::Code
+            })
+        }
     }
 
     pub(crate) fn raw_media_url(self) -> String {

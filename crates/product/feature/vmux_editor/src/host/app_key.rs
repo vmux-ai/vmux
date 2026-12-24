@@ -27,7 +27,7 @@ use crate::host::panel::{
 use crate::host::picker::EditorPicks;
 use crate::host::shape::BufferShape;
 use crate::picker::EditorPicker;
-use vmux_ui::i18n::Locale;
+use vmux_i18n::Locale;
 
 pub(crate) struct KeyPlugin;
 
