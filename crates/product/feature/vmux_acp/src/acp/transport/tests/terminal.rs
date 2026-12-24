@@ -702,7 +702,8 @@ fn sandbox_policy_passes_writable_roots_via_params_without_interpolating_quotes_
     let hostile = PathBuf::from(r#"/tmp/dir-"(allow network*)"-tail"#);
     let tmp = PathBuf::from(r#"/tmp/tmp-'(allow file-write*)'"#);
     let sandbox = TerminalSandbox::new(hostile.clone(), Some(tmp.clone()));
-    let policy = sandbox.policy();
+    let profile = crate::platform::seatbelt::SeatbeltProfile(&sandbox.writable_roots);
+    let policy = profile.policy();
 
     assert!(policy.contains("(deny default)"));
     assert!(policy.contains("(allow file-read*)"));
@@ -713,7 +714,7 @@ fn sandbox_policy_passes_writable_roots_via_params_without_interpolating_quotes_
     assert!(!policy.contains(&hostile.to_string_lossy().to_string()));
     assert!(!policy.contains(&tmp.to_string_lossy().to_string()));
 
-    let args = sandbox.seatbelt_args("/bin/echo".to_string(), vec!["hi".to_string()]);
+    let args = profile.args("/bin/echo".to_string(), vec!["hi".to_string()]);
     assert_eq!(args[0], "-p");
     assert_eq!(args[1], policy);
     assert!(

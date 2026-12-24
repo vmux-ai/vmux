@@ -106,8 +106,8 @@ pub(crate) struct Records<'w, 's> {
     rules: Query<'w, 's, (&'static ChildOf, &'static Name, Has<Explicit>), With<Grant>>,
 }
 
+#[cfg(any(test, feature = "app"))]
 impl Records<'_, '_> {
-    #[cfg_attr(not(feature = "app"), allow(dead_code))]
     pub(crate) fn records(&self, file: Entity) -> Vec<(&str, &str, &str)> {
         let mut records = Vec::new();
         for (parent, name, _) in &self.rules {

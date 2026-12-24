@@ -18,6 +18,7 @@ use deadline::{
 pub use info::RepoInfoCache;
 use info_maintenance::RepoInfoPlugin;
 use pipeline::WatchPipelinePlugin;
+#[cfg(any(feature = "ui", test))]
 pub(crate) use targets::GitWatchSubscription;
 use targets::GitWatchTarget;
 

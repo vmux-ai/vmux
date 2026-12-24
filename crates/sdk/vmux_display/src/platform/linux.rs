@@ -4,11 +4,11 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::process::Command;
 
-use crate::backend::DisplaySnapshot;
-use crate::linux_codec::{
+use super::linux_codec::{
     DrmConnectorRecord, DrmDisplayList, HyprctlMonitorsOutput, SwayOutputs, WlrRandrOutput,
     XrandrOutput,
 };
+use crate::backend::DisplaySnapshot;
 use crate::platform::DisplayPlatform;
 
 const O_NONBLOCK: i32 = 0o4000;

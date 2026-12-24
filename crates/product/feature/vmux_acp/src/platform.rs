@@ -3,10 +3,12 @@ use std::fs::{Metadata, OpenOptions};
 #[cfg(feature = "app")]
 use std::path::Path;
 #[cfg(feature = "service")]
+use std::path::PathBuf;
+#[cfg(feature = "service")]
 use std::process::Command;
 
 #[cfg(feature = "service")]
-use crate::acp::transport::sandbox::{SandboxFailure, SandboxWrapped, TerminalSandbox};
+use crate::acp::transport::sandbox::{SandboxFailure, SandboxWrapped};
 
 #[cfg(not(any(unix, target_os = "windows")))]
 pub(crate) use fallback::Host;
@@ -21,6 +23,8 @@ pub(crate) use windows::Host;
 mod fallback;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(all(feature = "service", any(target_os = "macos", test)))]
+pub(crate) mod seatbelt;
 #[cfg(unix)]
 mod unix;
 #[cfg(target_os = "windows")]
@@ -42,7 +46,7 @@ pub(crate) trait AcpPlatform {
 
     #[cfg(feature = "service")]
     fn wrap_terminal_sandbox(
-        sandbox: &TerminalSandbox,
+        writable_roots: &[PathBuf],
         command: String,
         args: Vec<String>,
     ) -> Result<SandboxWrapped, SandboxFailure>;

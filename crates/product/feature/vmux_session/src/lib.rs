@@ -1,5 +1,4 @@
 #![allow(non_snake_case, clippy::type_complexity)]
-#![cfg_attr(not(feature = "app"), allow(dead_code))]
 
 extern crate self as vmux_session;
 

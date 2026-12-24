@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(crate) enum ContainerRuntimeKind {
     DockerHostEnv,
@@ -16,6 +17,7 @@ pub(crate) enum ContainerRuntimeKind {
     Wsl2Podman,
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", test))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(crate) enum RuntimeTransport {
     UnixSocket,
@@ -26,15 +28,38 @@ pub(crate) enum RuntimeTransport {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct DiscoveredRuntime {
+    #[cfg(test)]
     pub(crate) kind: ContainerRuntimeKind,
+    #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", test))]
     pub(crate) transport: RuntimeTransport,
     pub(crate) endpoint: String,
+    #[cfg(any(target_os = "windows", test))]
     pub(crate) cli: Option<String>,
 }
 
+#[cfg(any(target_os = "linux", test))]
+impl DiscoveredRuntime {
+    fn unix(
+        endpoint: String,
+        #[cfg(test)] kind: ContainerRuntimeKind,
+        #[cfg(test)] cli: &str,
+    ) -> Self {
+        Self {
+            #[cfg(test)]
+            kind,
+            transport: RuntimeTransport::UnixSocket,
+            endpoint,
+            #[cfg(test)]
+            cli: Some(cli.to_string()),
+        }
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", test))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct DockerHostEndpoint(pub(crate) Option<DiscoveredRuntime>);
 
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", test))]
 impl From<&str> for DockerHostEndpoint {
     fn from(raw: &str) -> Self {
         let trimmed = raw.trim();
@@ -47,9 +72,11 @@ impl From<&str> for DockerHostEndpoint {
                 return Self(None);
             }
             return Self(Some(DiscoveredRuntime {
+                #[cfg(test)]
                 kind: ContainerRuntimeKind::DockerHostEnv,
                 transport: RuntimeTransport::UnixSocket,
                 endpoint: path.to_string(),
+                #[cfg(any(target_os = "windows", test))]
                 cli: Some("docker".to_string()),
             }));
         }
@@ -59,9 +86,11 @@ impl From<&str> for DockerHostEndpoint {
                 return Self(None);
             }
             return Self(Some(DiscoveredRuntime {
+                #[cfg(test)]
                 kind: ContainerRuntimeKind::DockerHostEnv,
                 transport: RuntimeTransport::NamedPipe,
                 endpoint: normalized,
+                #[cfg(any(target_os = "windows", test))]
                 cli: Some("docker.exe".to_string()),
             }));
         }
@@ -70,25 +99,31 @@ impl From<&str> for DockerHostEndpoint {
             || trimmed.starts_with("https://")
         {
             return Self(Some(DiscoveredRuntime {
+                #[cfg(test)]
                 kind: ContainerRuntimeKind::DockerHostEnv,
                 transport: RuntimeTransport::Tcp,
                 endpoint: trimmed.to_string(),
+                #[cfg(any(target_os = "windows", test))]
                 cli: Some("docker".to_string()),
             }));
         }
         if trimmed.starts_with("//./pipe/") || trimmed.starts_with(r"\\.\pipe\") {
             return Self(Some(DiscoveredRuntime {
+                #[cfg(test)]
                 kind: ContainerRuntimeKind::DockerHostEnv,
                 transport: RuntimeTransport::NamedPipe,
                 endpoint: NormalizedNamedPipe::from(trimmed).0,
+                #[cfg(any(target_os = "windows", test))]
                 cli: Some("docker.exe".to_string()),
             }));
         }
         if trimmed.starts_with('/') {
             return Self(Some(DiscoveredRuntime {
+                #[cfg(test)]
                 kind: ContainerRuntimeKind::DockerHostEnv,
                 transport: RuntimeTransport::UnixSocket,
                 endpoint: trimmed.to_string(),
+                #[cfg(any(target_os = "windows", test))]
                 cli: Some("docker".to_string()),
             }));
         }
@@ -96,9 +131,11 @@ impl From<&str> for DockerHostEndpoint {
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", test))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct NormalizedNamedPipe(pub(crate) String);
 
+#[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows", test))]
 impl From<&str> for NormalizedNamedPipe {
     fn from(raw: &str) -> Self {
         let trimmed = raw.trim();
@@ -119,9 +156,11 @@ impl From<&str> for NormalizedNamedPipe {
     }
 }
 
+#[cfg(any(target_os = "windows", test))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Win32PipePath(pub(crate) Vec<u16>);
 
+#[cfg(any(target_os = "windows", test))]
 impl From<&str> for Win32PipePath {
     fn from(endpoint: &str) -> Self {
         let normalized = NormalizedNamedPipe::from(endpoint).0;
@@ -132,6 +171,7 @@ impl From<&str> for Win32PipePath {
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct LinuxRuntimeEnv {
     pub(crate) docker_host: Option<String>,
@@ -140,9 +180,54 @@ pub(crate) struct LinuxRuntimeEnv {
     pub(crate) uid: Option<u32>,
 }
 
+#[cfg(any(target_os = "linux", test))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct LinuxRuntimeCandidates(pub(crate) Vec<DiscoveredRuntime>);
 
+#[cfg(any(target_os = "linux", test))]
+impl LinuxRuntimeEnv {
+    fn append_home_candidates(&self, candidates: &mut Vec<DiscoveredRuntime>) {
+        let Some(home) = self
+            .home
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(|value| value.trim_end_matches('/'))
+        else {
+            return;
+        };
+        candidates.push(DiscoveredRuntime::unix(
+            format!("{home}/.colima/default/docker.sock"),
+            #[cfg(test)]
+            ContainerRuntimeKind::Colima,
+            #[cfg(test)]
+            "docker",
+        ));
+        candidates.push(DiscoveredRuntime::unix(
+            format!("{home}/.config/colima/default/docker.sock"),
+            #[cfg(test)]
+            ContainerRuntimeKind::Colima,
+            #[cfg(test)]
+            "docker",
+        ));
+        candidates.push(DiscoveredRuntime::unix(
+            format!("{home}/.lima/docker/sock/docker.sock"),
+            #[cfg(test)]
+            ContainerRuntimeKind::Lima,
+            #[cfg(test)]
+            "docker",
+        ));
+        candidates.push(DiscoveredRuntime::unix(
+            format!("{home}/.lima/default/sock/docker.sock"),
+            #[cfg(test)]
+            ContainerRuntimeKind::Lima,
+            #[cfg(test)]
+            "docker",
+        ));
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
 impl From<&LinuxRuntimeEnv> for LinuxRuntimeCandidates {
     fn from(env: &LinuxRuntimeEnv) -> Self {
         let mut candidates = Vec::new();
@@ -159,69 +244,43 @@ impl From<&LinuxRuntimeEnv> for LinuxRuntimeCandidates {
             .map(|value| value.trim_end_matches('/').to_string())
             .or_else(|| env.uid.map(|uid| format!("/run/user/{uid}")));
         if let Some(dir) = runtime_dir {
-            candidates.push(DiscoveredRuntime {
-                kind: ContainerRuntimeKind::PodmanRootless,
-                transport: RuntimeTransport::UnixSocket,
-                endpoint: format!("{dir}/podman/podman.sock"),
-                cli: Some("podman".to_string()),
-            });
-            candidates.push(DiscoveredRuntime {
-                kind: ContainerRuntimeKind::DockerRootless,
-                transport: RuntimeTransport::UnixSocket,
-                endpoint: format!("{dir}/docker.sock"),
-                cli: Some("docker".to_string()),
-            });
+            candidates.push(DiscoveredRuntime::unix(
+                format!("{dir}/podman/podman.sock"),
+                #[cfg(test)]
+                ContainerRuntimeKind::PodmanRootless,
+                #[cfg(test)]
+                "podman",
+            ));
+            candidates.push(DiscoveredRuntime::unix(
+                format!("{dir}/docker.sock"),
+                #[cfg(test)]
+                ContainerRuntimeKind::DockerRootless,
+                #[cfg(test)]
+                "docker",
+            ));
         }
-        candidates.push(DiscoveredRuntime {
-            kind: ContainerRuntimeKind::DockerDaemon,
-            transport: RuntimeTransport::UnixSocket,
-            endpoint: "/var/run/docker.sock".to_string(),
-            cli: Some("docker".to_string()),
-        });
-        candidates.push(DiscoveredRuntime {
-            kind: ContainerRuntimeKind::DockerDaemon,
-            transport: RuntimeTransport::UnixSocket,
-            endpoint: "/run/docker.sock".to_string(),
-            cli: Some("docker".to_string()),
-        });
-        candidates.push(DiscoveredRuntime {
-            kind: ContainerRuntimeKind::PodmanSystem,
-            transport: RuntimeTransport::UnixSocket,
-            endpoint: "/run/podman/podman.sock".to_string(),
-            cli: Some("podman".to_string()),
-        });
-        if let Some(home) = env
-            .home
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(|value| value.trim_end_matches('/'))
-        {
-            candidates.push(DiscoveredRuntime {
-                kind: ContainerRuntimeKind::Colima,
-                transport: RuntimeTransport::UnixSocket,
-                endpoint: format!("{home}/.colima/default/docker.sock"),
-                cli: Some("docker".to_string()),
-            });
-            candidates.push(DiscoveredRuntime {
-                kind: ContainerRuntimeKind::Colima,
-                transport: RuntimeTransport::UnixSocket,
-                endpoint: format!("{home}/.config/colima/default/docker.sock"),
-                cli: Some("docker".to_string()),
-            });
-            candidates.push(DiscoveredRuntime {
-                kind: ContainerRuntimeKind::Lima,
-                transport: RuntimeTransport::UnixSocket,
-                endpoint: format!("{home}/.lima/docker/sock/docker.sock"),
-                cli: Some("docker".to_string()),
-            });
-            candidates.push(DiscoveredRuntime {
-                kind: ContainerRuntimeKind::Lima,
-                transport: RuntimeTransport::UnixSocket,
-                endpoint: format!("{home}/.lima/default/sock/docker.sock"),
-                cli: Some("docker".to_string()),
-            });
-        }
+        candidates.push(DiscoveredRuntime::unix(
+            "/var/run/docker.sock".to_string(),
+            #[cfg(test)]
+            ContainerRuntimeKind::DockerDaemon,
+            #[cfg(test)]
+            "docker",
+        ));
+        candidates.push(DiscoveredRuntime::unix(
+            "/run/docker.sock".to_string(),
+            #[cfg(test)]
+            ContainerRuntimeKind::DockerDaemon,
+            #[cfg(test)]
+            "docker",
+        ));
+        candidates.push(DiscoveredRuntime::unix(
+            "/run/podman/podman.sock".to_string(),
+            #[cfg(test)]
+            ContainerRuntimeKind::PodmanSystem,
+            #[cfg(test)]
+            "podman",
+        ));
+        env.append_home_candidates(&mut candidates);
         let mut deduped = Vec::with_capacity(candidates.len());
         for candidate in candidates {
             if !deduped
@@ -235,15 +294,18 @@ impl From<&LinuxRuntimeEnv> for LinuxRuntimeCandidates {
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct MacosRuntimeEnv {
     pub(crate) docker_host: Option<String>,
     pub(crate) home: Option<String>,
 }
 
+#[cfg(any(target_os = "macos", test))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct MacosRuntimeCandidates(pub(crate) Vec<DiscoveredRuntime>);
 
+#[cfg(any(target_os = "macos", test))]
 impl From<&MacosRuntimeEnv> for MacosRuntimeCandidates {
     fn from(env: &MacosRuntimeEnv) -> Self {
         let mut candidates = Vec::new();
@@ -260,34 +322,44 @@ impl From<&MacosRuntimeEnv> for MacosRuntimeCandidates {
             .map(|value| value.trim_end_matches('/'))
         {
             candidates.push(DiscoveredRuntime {
+                #[cfg(test)]
                 kind: ContainerRuntimeKind::DockerDesktop,
                 transport: RuntimeTransport::UnixSocket,
                 endpoint: format!("{home}/.docker/run/docker.sock"),
+                #[cfg(test)]
                 cli: Some("docker".to_string()),
             });
             candidates.push(DiscoveredRuntime {
+                #[cfg(test)]
                 kind: ContainerRuntimeKind::Colima,
                 transport: RuntimeTransport::UnixSocket,
                 endpoint: format!("{home}/.colima/default/docker.sock"),
+                #[cfg(test)]
                 cli: Some("docker".to_string()),
             });
             candidates.push(DiscoveredRuntime {
+                #[cfg(test)]
                 kind: ContainerRuntimeKind::Lima,
                 transport: RuntimeTransport::UnixSocket,
                 endpoint: format!("{home}/.lima/docker/sock/docker.sock"),
+                #[cfg(test)]
                 cli: Some("docker".to_string()),
             });
             candidates.push(DiscoveredRuntime {
+                #[cfg(test)]
                 kind: ContainerRuntimeKind::RancherDesktop,
                 transport: RuntimeTransport::UnixSocket,
                 endpoint: format!("{home}/.rd/docker.sock"),
+                #[cfg(test)]
                 cli: Some("docker".to_string()),
             });
         }
         candidates.push(DiscoveredRuntime {
+            #[cfg(test)]
             kind: ContainerRuntimeKind::DockerDaemon,
             transport: RuntimeTransport::UnixSocket,
             endpoint: "/var/run/docker.sock".to_string(),
+            #[cfg(test)]
             cli: Some("docker".to_string()),
         });
         let mut deduped = Vec::with_capacity(candidates.len());
@@ -303,6 +375,7 @@ impl From<&MacosRuntimeEnv> for MacosRuntimeCandidates {
     }
 }
 
+#[cfg(any(target_os = "windows", test))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct WindowsRuntimeEnv {
     pub(crate) docker_host: Option<String>,
@@ -310,9 +383,11 @@ pub(crate) struct WindowsRuntimeEnv {
     pub(crate) local_app_data: Option<String>,
 }
 
+#[cfg(any(target_os = "windows", test))]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct WindowsRuntimeCandidates(pub(crate) Vec<DiscoveredRuntime>);
 
+#[cfg(any(target_os = "windows", test))]
 impl From<&WindowsRuntimeEnv> for WindowsRuntimeCandidates {
     fn from(env: &WindowsRuntimeEnv) -> Self {
         let mut candidates = Vec::new();
@@ -322,24 +397,28 @@ impl From<&WindowsRuntimeEnv> for WindowsRuntimeCandidates {
             candidates.push(parsed);
         }
         candidates.push(DiscoveredRuntime {
+            #[cfg(test)]
             kind: ContainerRuntimeKind::DockerDesktop,
             transport: RuntimeTransport::NamedPipe,
             endpoint: "//./pipe/docker_engine".to_string(),
             cli: Some("docker.exe".to_string()),
         });
         candidates.push(DiscoveredRuntime {
+            #[cfg(test)]
             kind: ContainerRuntimeKind::DockerDesktop,
             transport: RuntimeTransport::NamedPipe,
             endpoint: "//./pipe/dockerDesktopLinuxEngine".to_string(),
             cli: Some("docker.exe".to_string()),
         });
         candidates.push(DiscoveredRuntime {
+            #[cfg(test)]
             kind: ContainerRuntimeKind::PodmanMachine,
             transport: RuntimeTransport::NamedPipe,
             endpoint: "//./pipe/podman-machine-default".to_string(),
             cli: Some("podman.exe".to_string()),
         });
         candidates.push(DiscoveredRuntime {
+            #[cfg(test)]
             kind: ContainerRuntimeKind::RancherDesktop,
             transport: RuntimeTransport::NamedPipe,
             endpoint: "//./pipe/rancher_desktop".to_string(),
@@ -353,6 +432,7 @@ impl From<&WindowsRuntimeEnv> for WindowsRuntimeCandidates {
             .map(|value| value.trim_end_matches(['\\', '/']))
         {
             candidates.push(DiscoveredRuntime {
+                #[cfg(test)]
                 kind: ContainerRuntimeKind::RancherDesktop,
                 transport: RuntimeTransport::UnixSocket,
                 endpoint: format!(r"{profile}\.rd\docker.sock"),
@@ -367,6 +447,7 @@ impl From<&WindowsRuntimeEnv> for WindowsRuntimeCandidates {
             .map(|value| value.trim_end_matches(['\\', '/']))
         {
             candidates.push(DiscoveredRuntime {
+                #[cfg(test)]
                 kind: ContainerRuntimeKind::RancherDesktop,
                 transport: RuntimeTransport::UnixSocket,
                 endpoint: format!(r"{local}\rancher-desktop\docker.sock"),
@@ -374,12 +455,14 @@ impl From<&WindowsRuntimeEnv> for WindowsRuntimeCandidates {
             });
         }
         candidates.push(DiscoveredRuntime {
+            #[cfg(test)]
             kind: ContainerRuntimeKind::Wsl2Docker,
             transport: RuntimeTransport::CliBridge,
             endpoint: "wsl://docker.exe".to_string(),
             cli: Some("docker.exe".to_string()),
         });
         candidates.push(DiscoveredRuntime {
+            #[cfg(test)]
             kind: ContainerRuntimeKind::Wsl2Podman,
             transport: RuntimeTransport::CliBridge,
             endpoint: "wsl://podman.exe".to_string(),
@@ -397,9 +480,11 @@ impl From<&WindowsRuntimeEnv> for WindowsRuntimeCandidates {
     }
 }
 
+#[cfg(test)]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct RuntimeSelection(pub(crate) Option<DiscoveredRuntime>);
 
+#[cfg(test)]
 impl From<(Vec<DiscoveredRuntime>, Vec<String>)> for RuntimeSelection {
     fn from((candidates, available): (Vec<DiscoveredRuntime>, Vec<String>)) -> Self {
         for candidate in candidates {

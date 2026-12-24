@@ -5,12 +5,11 @@ use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use bevy_cef::core::prelude::MessageLoopWakePolicy;
 use bevy_cef::prelude::CefResponseHandle;
 
-use crate::input::RecentInteractions;
-use crate::linux_codec::{
+use super::super::linux_codec::{
     LinuxCefEnvironment, LinuxPresentationPolicy, LinuxWakeInput, LinuxWakeInterval,
 };
-
 use super::LinuxEnvProbe;
+use crate::input::{RECENT_INTERACTION_WINDOW, RecentInteractions};
 
 pub(super) struct WakePlatformPlugin;
 
@@ -42,7 +41,10 @@ fn sync_policy(
     proxy: Option<Res<EventLoopProxyWrapper>>,
 ) {
     let pending = !pending_replies.is_empty();
-    let interacting = interactions.any_active();
+    let now = interactions.now();
+    let interacting = interactions.interactions.iter().any(|interaction| {
+        now.saturating_duration_since(interaction.at) < RECENT_INTERACTION_WINDOW
+    });
     let interval = LinuxWakeInterval::from(LinuxWakeInput {
         display_server: presentation.0.display_server,
         window_focused: focused_window.entity().is_some(),

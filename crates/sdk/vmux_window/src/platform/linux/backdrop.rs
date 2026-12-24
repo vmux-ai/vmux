@@ -1,10 +1,9 @@
 use vmux_page::PageAppearance;
 
-use super::super::{
-    BackdropOutcome, SurfaceRgb, SystemAppearance, WindowBackdropConfig, WindowGlassStyle,
-};
+#[cfg(test)]
+use crate::backdrop::SurfaceRgb;
+use crate::backdrop::{BackdropOutcome, SystemAppearance, WindowBackdropConfig, WindowGlassStyle};
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum LinuxDisplayServer {
     Wayland,
@@ -13,7 +12,6 @@ pub(crate) enum LinuxDisplayServer {
     Headless,
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum LinuxCompositor {
     Hyprland,
@@ -27,7 +25,6 @@ pub(crate) enum LinuxCompositor {
     Unknown,
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum LinuxBackdropProtocol {
     ExtBackgroundEffectV1,
@@ -38,7 +35,6 @@ pub(crate) enum LinuxBackdropProtocol {
     SolidOpaque,
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct LinuxEnvSnapshot<'a> {
     pub wayland_display: Option<&'a str>,
@@ -131,7 +127,6 @@ impl From<&LinuxEnvSnapshot<'_>> for LinuxCompositor {
     }
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct LinuxBackdropInput<'a> {
     pub config: WindowBackdropConfig,
@@ -139,15 +134,19 @@ pub(crate) struct LinuxBackdropInput<'a> {
     pub config_appearance: SystemAppearance,
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct LinuxBackdropPlan {
+    #[cfg(test)]
     pub display_server: LinuxDisplayServer,
+    #[cfg(test)]
     pub compositor: LinuxCompositor,
+    #[cfg(test)]
     pub protocol: LinuxBackdropProtocol,
     pub transparent_surface: bool,
     pub blur_region_requested: bool,
+    #[cfg(test)]
     pub dark_window_variant: bool,
+    #[cfg(test)]
     pub fallback_background: SurfaceRgb,
     pub outcome: BackdropOutcome,
 }
@@ -156,17 +155,22 @@ impl From<LinuxBackdropInput<'_>> for LinuxBackdropPlan {
     fn from(input: LinuxBackdropInput<'_>) -> Self {
         let display_server = LinuxDisplayServer::from(&input.env);
         let compositor = LinuxCompositor::from(&input.env);
-        let env_appearance = SystemAppearance::from(&input.env);
-        let resolved_system = if env_appearance != SystemAppearance::Unknown {
-            env_appearance
-        } else {
-            input.config_appearance
+        #[cfg(test)]
+        let dark_window_variant = {
+            let env_appearance = SystemAppearance::from(&input.env);
+            let resolved_system = if env_appearance != SystemAppearance::Unknown {
+                env_appearance
+            } else {
+                input.config_appearance
+            };
+            match input.config.appearance {
+                PageAppearance::Dark => true,
+                PageAppearance::Light => false,
+                PageAppearance::System => !matches!(resolved_system, SystemAppearance::Light),
+            }
         };
-        let dark_window_variant = match input.config.appearance {
-            PageAppearance::Dark => true,
-            PageAppearance::Light => false,
-            PageAppearance::System => !matches!(resolved_system, SystemAppearance::Light),
-        };
+        #[cfg(not(test))]
+        let _ = (input.config_appearance, PageAppearance::Dark);
         let protocol = match (input.config.style, display_server) {
             (WindowGlassStyle::None, _) | (_, LinuxDisplayServer::Headless) => {
                 LinuxBackdropProtocol::SolidOpaque
@@ -199,12 +203,17 @@ impl From<LinuxBackdropInput<'_>> for LinuxBackdropPlan {
             | LinuxBackdropProtocol::CompositorRuleBlur => (true, true, BackdropOutcome::Applied),
         };
         Self {
+            #[cfg(test)]
             display_server,
+            #[cfg(test)]
             compositor,
+            #[cfg(test)]
             protocol,
             transparent_surface,
             blur_region_requested,
+            #[cfg(test)]
             dark_window_variant,
+            #[cfg(test)]
             fallback_background: input.config.fallback_background,
             outcome,
         }

@@ -1,6 +1,5 @@
 pub use crate::key_stroke::PressedKey;
 pub use crate::transport;
-#[allow(unused_imports)]
 pub use crate::transport::event_listener::{DeferredSend, EventListenerError, UiEventExt, send};
 pub use use_collection_controller::{CollectionController, use_collection_controller};
 pub use use_key_claim::{KeyClaim, Unclaimed, use_key_claim};

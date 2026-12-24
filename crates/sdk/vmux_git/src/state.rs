@@ -1,6 +1,8 @@
+#[cfg(any(feature = "ui", test))]
+use crate::event::{DiffKind, DiffLine};
 use crate::event::{
-    DiffKind, DiffLine, GitBranchFileEntry, GitCatalog, GitDiffRow, GitDiffViewport,
-    GitOperationResult, GitRepositorySnapshot,
+    GitBranchFileEntry, GitCatalog, GitDiffRow, GitDiffViewport, GitOperationResult,
+    GitRepositorySnapshot,
 };
 
 pub use controller::{
@@ -56,6 +58,7 @@ pub struct GitCatalogProgress {
     pub failed: bool,
 }
 
+#[cfg(feature = "ui")]
 impl GitCatalogProgress {
     pub(crate) fn refresh(&mut self) {
         *self = Self {
@@ -99,6 +102,7 @@ impl Default for GitPageSnapshot {
 }
 
 impl GitPageSnapshot {
+    #[cfg(feature = "ui")]
     pub(crate) fn references_complete(&self) -> bool {
         for progress in [self.local_branches, self.remote_branches, self.tags] {
             if !progress.loaded || progress.has_more {
@@ -108,6 +112,7 @@ impl GitPageSnapshot {
         true
     }
 
+    #[cfg(feature = "ui")]
     pub(crate) fn clear_diff(&mut self) {
         self.diff_viewport = None;
         self.diff_rows.clear();
@@ -119,8 +124,10 @@ impl GitPageSnapshot {
         self.branch_files_loading = true;
     }
 
+    #[cfg(any(feature = "ui", test))]
     pub(crate) const DIFF_CONTEXT_LINES: usize = 3;
 
+    #[cfg(feature = "ui")]
     pub(crate) fn catalog(&self, catalog: GitCatalog) -> GitCatalogProgress {
         match catalog {
             GitCatalog::LocalBranches => self.local_branches,
@@ -207,6 +214,7 @@ impl GitPageSnapshot {
         target.extend_from_slice(page);
     }
 
+    #[cfg(any(feature = "ui", test))]
     pub(crate) fn loading(request: &crate::event::GitRepositoryRequest, nonce: u32) -> Self {
         Self {
             workspace: request.path.clone(),
@@ -220,11 +228,13 @@ impl GitPageSnapshot {
         }
     }
 
+    #[cfg(any(feature = "ui", test))]
     pub(crate) fn begin_repository(&mut self, request: &crate::event::GitRepositoryRequest) {
         let nonce = self.nonce.wrapping_add(1).max(1);
         *self = Self::loading(request, nonce);
     }
 
+    #[cfg(feature = "ui")]
     pub(crate) fn invalidate_catalogs(&mut self) {
         self.local_branches = GitCatalogProgress::default();
         self.remote_branches = GitCatalogProgress::default();
@@ -233,6 +243,7 @@ impl GitPageSnapshot {
         self.stashes = GitCatalogProgress::default();
     }
 
+    #[cfg(feature = "ui")]
     pub(crate) fn refresh_catalogs(&mut self) {
         self.local_branches.refresh();
         self.remote_branches.refresh();
@@ -241,6 +252,7 @@ impl GitPageSnapshot {
         self.stashes.refresh();
     }
 
+    #[cfg(feature = "ui")]
     pub(crate) fn has_failed_catalog(&self) -> bool {
         [
             self.local_branches,
@@ -253,18 +265,21 @@ impl GitPageSnapshot {
         .any(|progress| progress.failed)
     }
 
+    #[cfg(any(feature = "ui", test))]
     pub(crate) fn append_diff(&mut self, next: &GitDiffViewport) -> bool {
         self.diff_viewport
             .as_mut()
             .is_some_and(|current| current.append(next))
     }
 
+    #[cfg(feature = "ui")]
     pub(crate) fn can_append_diff(&self, next: &GitDiffViewport) -> bool {
         self.diff_viewport
             .as_ref()
             .is_some_and(|current| current.can_append(next))
     }
 
+    #[cfg(any(feature = "ui", test))]
     pub(crate) fn append_diff_patch(
         &mut self,
         next: GitDiffViewport,
@@ -311,6 +326,7 @@ impl GitPageSnapshot {
         })
     }
 
+    #[cfg(any(feature = "ui", test))]
     pub(crate) fn project_diff_rows(&mut self, revealed: &[(usize, usize)], context_lines: usize) {
         let Some(viewport) = self.diff_viewport.as_ref() else {
             self.diff_rows.clear();
@@ -319,6 +335,7 @@ impl GitPageSnapshot {
         self.diff_rows = Self::projected_diff_rows(&viewport.lines, revealed, context_lines, 0);
     }
 
+    #[cfg(any(feature = "ui", test))]
     fn projected_diff_rows(
         lines: &[DiffLine],
         revealed: &[(usize, usize)],

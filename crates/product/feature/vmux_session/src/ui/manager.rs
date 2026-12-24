@@ -19,7 +19,7 @@ use vmux_ui::navigation::PageNavigation;
 
 use crate::event::SessionRepositories;
 use crate::state::ManagerUiState;
-#[cfg(test)]
+#[cfg(all(test, feature = "app"))]
 use crate::state::SessionCatalogUiState;
 
 use compare::CompareSessionsDialog;
@@ -382,22 +382,30 @@ fn StartSessionButton() -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "app")]
     use dioxus::core::{AttributeValue, ElementId, Mutation};
+    #[cfg(feature = "app")]
     use dioxus_html::{
         Code, EventData, Location, Modifiers, SerializedHtmlEventConverter, SerializedKeyboardData,
         SerializedMouseData,
     };
+    #[cfg(feature = "app")]
     use std::cell::RefCell;
+    #[cfg(feature = "app")]
     use vmux_api::BinEvent;
+    #[cfg(feature = "app")]
     use vmux_ui::hooks::EventListenerError;
+    #[cfg(feature = "app")]
     use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
 
+    #[cfg(feature = "app")]
     struct ManagerHost {
         fixture: RefCell<crate::host::manager_fixture::ManagerFixture>,
         listeners: RefCell<Vec<BytesListener>>,
         archived: RefCell<Vec<String>>,
     }
 
+    #[cfg(feature = "app")]
     impl PageHost for ManagerHost {
         fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
             if id == crate::event::SessionsArchive::id() {
@@ -420,6 +428,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "app")]
     impl ManagerHost {
         fn new() -> Self {
             Self {
@@ -444,6 +453,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "app")]
     struct ManagerFixture {
         dom: VirtualDom,
         host: Rc<ManagerHost>,
@@ -451,12 +461,14 @@ mod tests {
         context: ElementId,
     }
 
+    #[cfg(feature = "app")]
     #[component]
     fn ManagerPage() -> Element {
         vmux_ui::hooks::use_ui_state::<SessionCatalogUiState>();
         rsx! { SessionsManager {} }
     }
 
+    #[cfg(feature = "app")]
     impl ManagerFixture {
         fn loaded() -> Self {
             dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
@@ -508,6 +520,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "app")]
     #[test]
     fn closing_a_loaded_group_during_refresh_does_not_reintroduce_loading_placeholders() {
         let mut fixture = ManagerFixture::loaded();
@@ -526,6 +539,7 @@ mod tests {
         assert!(html.contains(&translate("common-expand")));
     }
 
+    #[cfg(feature = "app")]
     #[test]
     fn a_group_header_context_menu_archives_the_entire_group_beyond_the_visible_page() {
         let mut fixture = ManagerFixture::loaded();

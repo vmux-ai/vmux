@@ -9,14 +9,14 @@ use vmux_ecs::UnixMillis;
 use vmux_ecs::time::Clock;
 
 use super::InputPlatform;
-use crate::keyboard::{
-    KeyboardEffect, KeyboardInitializeSet, KeyboardPress, KeyboardPublishSet, KeyboardRouteSet,
-    KeyboardStream, KeyboardSuppression,
-};
-use crate::platform_codec::{
+use super::codec::{
     ClampedDoubleClickMs, InputKeyboardLayout, WIN32_VK_CONTROL, WIN32_VK_LWIN, WIN32_VK_MENU,
     WIN32_VK_RWIN, WIN32_VK_SHIFT, Win32DoubleClickTime, Win32KeyStateSample,
     Win32KeyboardLayoutHandle,
+};
+use crate::keyboard::{
+    KeyboardEffect, KeyboardInitializeSet, KeyboardPress, KeyboardPublishSet, KeyboardRouteSet,
+    KeyboardStream, KeyboardSuppression,
 };
 use crate::{NativeKey, NativeKeyInput};
 

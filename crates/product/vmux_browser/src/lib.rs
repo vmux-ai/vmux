@@ -83,9 +83,6 @@ mod input;
 #[cfg(feature = "host")]
 mod layout_placement;
 #[cfg(feature = "host")]
-#[allow(dead_code)]
-mod linux_codec;
-#[cfg(feature = "host")]
 mod native_history;
 #[cfg(feature = "host")]
 mod navigation;
@@ -129,9 +126,6 @@ mod state;
 mod tool;
 #[cfg(feature = "host")]
 mod viewport;
-#[cfg(feature = "host")]
-#[allow(dead_code)]
-mod win32_codec;
 #[cfg(feature = "host")]
 mod window_drag;
 

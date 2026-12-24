@@ -12,7 +12,6 @@ use crate::platform::{GitPlatform, Host};
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct SourceIdentity {
-    #[cfg_attr(not(feature = "ui"), allow(dead_code))]
     pub(super) path: PathIdentity,
     directory: Option<(u64, u64)>,
     marker: Option<(u64, u64, u64, i64, i64)>,

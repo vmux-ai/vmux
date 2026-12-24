@@ -78,7 +78,7 @@ impl DiffFileContent {
 #[derive(Clone)]
 pub(crate) enum DiffSource {
     ReadyLines(Arc<Vec<DiffLine>>),
-    #[cfg(test)]
+    #[cfg(all(feature = "ui", test))]
     SourceLines(Arc<Vec<DiffLine>>),
     Review(Arc<ReviewDiffDocument>),
 }
@@ -88,7 +88,7 @@ impl DiffSource {
         Self::ReadyLines(Arc::new(lines))
     }
 
-    #[cfg(test)]
+    #[cfg(all(feature = "ui", test))]
     pub(crate) fn shared_source_lines(lines: Arc<Vec<DiffLine>>) -> Self {
         Self::SourceLines(lines)
     }
@@ -101,7 +101,7 @@ impl DiffSource {
     ) -> Result<(u32, Vec<DiffLine>), GitError> {
         match self {
             Self::ReadyLines(lines) => Ok(parse::DiffParser::window(lines, top_line, rows)),
-            #[cfg(test)]
+            #[cfg(all(feature = "ui", test))]
             Self::SourceLines(lines) => Ok(Self::highlight_diff_window(
                 &repository.0,
                 lines,
@@ -160,6 +160,7 @@ impl DiffSource {
 
 #[cfg(test)]
 impl DiffSource {
+    #[cfg(feature = "ui")]
     fn highlight_diff_window(
         root: &Path,
         source: &[DiffLine],
@@ -180,6 +181,7 @@ impl DiffSource {
         (total, lines)
     }
 
+    #[cfg(feature = "ui")]
     fn diff_line_path(line: &DiffLine) -> Option<&str> {
         if !matches!(line.kind, DiffKind::Hunk) {
             return None;
@@ -195,7 +197,9 @@ impl DiffSource {
                 .as_ref()
                 .map(|highlight| highlight.lock().unwrap().take_highlighted_lines())
                 .unwrap_or(0),
-            Self::ReadyLines(_) | Self::SourceLines(_) => 0,
+            Self::ReadyLines(_) => 0,
+            #[cfg(all(feature = "ui", test))]
+            Self::SourceLines(_) => 0,
         }
     }
 }

@@ -1,4 +1,6 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(feature = "ui")]
+use std::path::PathBuf;
 
 use crate::core::command::GitCommand;
 use crate::core::parse;
@@ -10,11 +12,13 @@ use crate::event::{
 use super::catalog::{CatalogPage, RepositorySummary};
 use super::{GitError, GitRepository, RepositoryQuery};
 
+#[cfg(feature = "ui")]
 pub(crate) struct RequestPath<'a> {
     display: &'a str,
     bytes: &'a [u8],
 }
 
+#[cfg(feature = "ui")]
 impl<'a> RequestPath<'a> {
     pub(crate) fn new(display: &'a str, bytes: &'a [u8]) -> Self {
         Self { display, bytes }
@@ -42,6 +46,7 @@ impl GitCommitEntry {
         if !has_head {
             return Ok(CatalogPage {
                 entries: Vec::new(),
+                #[cfg(feature = "ui")]
                 has_more: false,
             });
         }
@@ -76,10 +81,12 @@ impl GitCommitEntry {
                 references: String::new(),
             });
         }
+        #[cfg(feature = "ui")]
         let has_more = commits.len() > limit;
         commits.truncate(limit);
         Ok(CatalogPage {
             entries: commits,
+            #[cfg(feature = "ui")]
             has_more,
         })
     }
@@ -242,7 +249,7 @@ impl RepositorySnapshot<'_> {
         let base_ref = BaseRef::resolve(repo_root)
             .map(|reference| reference.branch().to_string())
             .unwrap_or_default();
-        #[cfg(feature = "host")]
+        #[cfg(feature = "ui")]
         let watch = crate::host::watch::GitWatchSubscription::read(repo_root)?;
         Ok(RepositorySummary {
             snapshot: GitRepositorySnapshot {
@@ -262,7 +269,7 @@ impl RepositorySnapshot<'_> {
                 tags: Vec::new(),
                 stashes: Vec::new(),
             },
-            #[cfg(feature = "host")]
+            #[cfg(feature = "ui")]
             watch,
         })
     }

@@ -1,13 +1,17 @@
+#[cfg(any(feature = "ui", test))]
 use std::io::{Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+#[cfg(any(feature = "ui", test))]
 use std::sync::Arc;
 
 use crate::core::command::GitCommand;
 
 use super::GitError;
 use super::branch_diff::{BranchDiff, BranchDiffContext};
+#[cfg(any(feature = "ui", test))]
 use super::branch_paths::BranchPaths;
+#[cfg(any(feature = "ui", test))]
 use super::review_diff::{DiffSource, ReviewDiffDocument};
 
 #[derive(Clone, Copy)]
@@ -90,6 +94,7 @@ impl BranchSpool<'_> {
         command
     }
 
+    #[cfg(any(feature = "ui", test))]
     pub(super) fn diff_source_at(
         self,
         reference: &str,

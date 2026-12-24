@@ -6,6 +6,7 @@ use std::io;
 use std::os::unix::fs::OpenOptionsExt;
 #[cfg(feature = "app")]
 use std::os::unix::fs::{FileExt, OpenOptionsExt, PermissionsExt};
+#[cfg(feature = "app")]
 use std::path::Path;
 
 pub(super) struct UnixRegularReadFlags(i32);

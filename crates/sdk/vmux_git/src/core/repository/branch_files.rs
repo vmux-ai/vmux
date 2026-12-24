@@ -27,8 +27,11 @@ impl BranchFiles<'_> {
         files.dedup_by(|left, right| left.path_bytes == right.path_bytes);
         Ok(BranchFilesCatalog(Arc::new(BranchFilesCatalogData {
             files,
+            #[cfg(feature = "ui")]
             source: repository.0,
+            #[cfg(feature = "ui")]
             base_ref: base.reference,
+            #[cfg(feature = "ui")]
             merge_base: base.merge_base,
         })))
     }

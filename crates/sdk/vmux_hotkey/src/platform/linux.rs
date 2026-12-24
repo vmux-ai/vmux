@@ -4,7 +4,7 @@ use std::mem::transmute;
 use std::process::{Command, id as process_id};
 use std::ptr::null;
 
-use crate::linux_codec::{
+use super::linux_codec::{
     LinuxHotkeySpec, LinuxPortalBindCommand, LinuxPortalCommand, LinuxPortalSessionPath,
     X11LockMaskCombos,
 };

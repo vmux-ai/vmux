@@ -321,7 +321,7 @@ pub(crate) const RECENT_INTERACTION_WINDOW: std::time::Duration = std::time::Dur
 
 #[derive(Component)]
 pub(crate) struct RecentBrowserInteraction {
-    at: std::time::Instant,
+    pub(crate) at: std::time::Instant,
 }
 
 impl RecentBrowserInteraction {
@@ -339,11 +339,11 @@ impl RecentBrowserInteraction {
 #[derive(bevy::ecs::system::SystemParam)]
 pub(crate) struct RecentInteractions<'w, 's> {
     clock: Option<Res<'w, vmux_ecs::time::Clock>>,
-    interactions: Query<'w, 's, &'static RecentBrowserInteraction>,
+    pub(crate) interactions: Query<'w, 's, &'static RecentBrowserInteraction>,
 }
 
 impl RecentInteractions<'_, '_> {
-    fn now(&self) -> std::time::Instant {
+    pub(crate) fn now(&self) -> std::time::Instant {
         self.clock
             .as_deref()
             .map_or_else(|| vmux_ecs::time::Clock::real().now(), |clock| clock.now())
@@ -354,14 +354,6 @@ impl RecentInteractions<'_, '_> {
             return false;
         };
         self.now().saturating_duration_since(interaction.at) < RECENT_INTERACTION_WINDOW
-    }
-
-    #[allow(dead_code)]
-    pub(crate) fn any_active(&self) -> bool {
-        let now = self.now();
-        self.interactions.iter().any(|interaction| {
-            now.saturating_duration_since(interaction.at) < RECENT_INTERACTION_WINDOW
-        })
     }
 }
 

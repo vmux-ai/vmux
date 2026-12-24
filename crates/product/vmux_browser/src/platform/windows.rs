@@ -4,8 +4,8 @@ use std::process::Command;
 use bevy::prelude::*;
 use bevy_cef::prelude::{Browsers, CefPlugin};
 
-use crate::platform::BrowserPlatform;
-use crate::win32_codec::{WindowsCefEnvironment, WindowsCefSwitches, WindowsPresentationPolicy};
+use super::BrowserPlatform;
+use super::win32_codec::{WindowsCefEnvironment, WindowsCefSwitches, WindowsPresentationPolicy};
 
 mod host_focus;
 mod presentation;

@@ -8,7 +8,7 @@ use vmux_path::{AtomicFile, BoundedFile};
 use vmux_profile::storage::STORAGE_CATALOG;
 use vmux_vm::{Container as DockerContainer, Settings, SettingsPaths};
 
-use crate::runtime_discovery::DiscoveredRuntime;
+use runtime_discovery::DiscoveredRuntime;
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 pub(crate) use fallback::Host;
@@ -25,6 +25,7 @@ mod fallback;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+mod runtime_discovery;
 #[cfg(target_os = "windows")]
 mod windows;
 

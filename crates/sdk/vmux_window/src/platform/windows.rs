@@ -3,17 +3,7 @@ use std::future::Future;
 #[cfg(all(target_os = "windows", feature = "relaunch"))]
 use std::path::Path;
 
-#[cfg(all(
-    target_os = "windows",
-    feature = "native",
-    any(
-        feature = "notify",
-        feature = "relaunch",
-        feature = "shutdown-signal",
-        feature = "tray",
-        feature = "menu-native",
-    )
-))]
+#[cfg(all(target_os = "windows", feature = "native"))]
 use bevy_ecs::entity::Entity;
 #[cfg(all(target_os = "windows", feature = "tray"))]
 use tray_icon::{Icon, TrayIcon};
@@ -24,77 +14,37 @@ use vmux_ecs::notify::OsNotify;
 
 #[cfg(all(
     target_os = "windows",
-    feature = "native",
     any(
+        feature = "native",
         feature = "notify",
         feature = "relaunch",
         feature = "shutdown-signal",
         feature = "tray",
-        feature = "menu-native",
     )
 ))]
-use super::{BackdropOutcome, WindowBackdropConfig};
-#[cfg(all(
-    target_os = "windows",
-    any(
-        feature = "notify",
-        feature = "relaunch",
-        feature = "shutdown-signal",
-        feature = "tray",
-        all(feature = "native", feature = "menu-native"),
-    )
-))]
-use super::{SystemAppearance, WindowPlatform};
+use super::WindowPlatform;
+#[cfg(all(target_os = "windows", feature = "native"))]
+use crate::backdrop::{BackdropOutcome, SystemAppearance, WindowBackdropConfig};
 #[cfg(all(target_os = "windows", feature = "shutdown-signal"))]
 use crate::shutdown_signal::ShutdownRequested;
-#[cfg(all(
-    target_os = "windows",
-    feature = "native",
-    any(
-        feature = "notify",
-        feature = "relaunch",
-        feature = "shutdown-signal",
-        feature = "tray",
-        feature = "menu-native",
-    )
-))]
+#[cfg(all(target_os = "windows", feature = "native"))]
 use backdrop::{ColorRef, DwmBackdropPlan, WindowsBackdropInput};
-#[cfg(all(
-    target_os = "windows",
-    any(
-        feature = "notify",
-        feature = "relaunch",
-        feature = "shutdown-signal",
-        feature = "tray",
-        all(feature = "native", feature = "menu-native"),
-    )
-))]
-use dwm::PersonalizeRegistry;
-#[cfg(all(
-    target_os = "windows",
-    feature = "native",
-    any(
-        feature = "notify",
-        feature = "relaunch",
-        feature = "shutdown-signal",
-        feature = "tray",
-        feature = "menu-native",
-    )
-))]
-use dwm::{OsVersionInfoW, Win32Window};
+#[cfg(all(target_os = "windows", feature = "native"))]
+use dwm::{OsVersionInfoW, PersonalizeRegistry, Win32Window};
 
+#[cfg(any(all(target_os = "windows", feature = "native"), test))]
 pub(crate) mod backdrop;
-#[cfg(target_os = "windows")]
+#[cfg(all(target_os = "windows", feature = "native"))]
 mod dwm;
 
 #[cfg(all(
     target_os = "windows",
     any(
+        feature = "native",
         feature = "notify",
         feature = "relaunch",
         feature = "shutdown-signal",
         feature = "tray",
-        all(feature = "native", feature = "menu-native"),
     )
 ))]
 pub(crate) struct Platform;
@@ -102,11 +52,11 @@ pub(crate) struct Platform;
 #[cfg(all(
     target_os = "windows",
     any(
+        feature = "native",
         feature = "notify",
         feature = "relaunch",
         feature = "shutdown-signal",
         feature = "tray",
-        all(feature = "native", feature = "menu-native"),
     )
 ))]
 impl WindowPlatform for Platform {
@@ -180,6 +130,7 @@ impl WindowPlatform for Platform {
         Win32Window::from_entity(window_entity).map(|window| window.raw_hwnd())
     }
 
+    #[cfg(feature = "native")]
     fn detect_system_appearance() -> SystemAppearance {
         PersonalizeRegistry::current_user().read_appearance()
     }

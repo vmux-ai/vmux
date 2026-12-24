@@ -1,8 +1,8 @@
 use bevy::prelude::{Entity, Query, Window};
 use vmux_api::input::KeyModifiers;
 
-use crate::platform_codec::InputKeyboardLayout;
 use crate::pointer::PointerState;
+pub use codec::{InputDisplayBackend, InputKeyboardLayout};
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 pub(crate) use fallback::{FallbackKeyboardPlugin as KeyboardPlatformPlugin, Host};
@@ -13,6 +13,7 @@ pub(crate) use macos::{Host, MacosKeyboardPlugin as KeyboardPlatformPlugin};
 #[cfg(target_os = "windows")]
 pub(crate) use windows::{Host, WindowsKeyboardPlugin as KeyboardPlatformPlugin};
 
+mod codec;
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 mod fallback;
 #[cfg(target_os = "linux")]

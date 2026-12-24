@@ -3,16 +3,7 @@ use std::future::Future;
 #[cfg(feature = "relaunch")]
 use std::path::Path;
 
-#[cfg(all(
-    feature = "native",
-    any(
-        feature = "notify",
-        feature = "relaunch",
-        feature = "shutdown-signal",
-        feature = "tray",
-        feature = "menu-native",
-    )
-))]
+#[cfg(feature = "native")]
 use bevy_ecs::entity::Entity;
 #[cfg(feature = "notify")]
 use block2::RcBlock;
@@ -36,29 +27,20 @@ use vmux_ecs::channel::MessageSender;
 #[cfg(feature = "notify")]
 use vmux_ecs::notify::OsNotify;
 
-#[cfg(feature = "relaunch")]
-use super::unix::UnixRelaunch;
-#[cfg(feature = "shutdown-signal")]
-use super::unix::UnixShutdownSignal;
-#[cfg(all(
-    feature = "native",
-    any(
-        feature = "notify",
-        feature = "relaunch",
-        feature = "shutdown-signal",
-        feature = "tray",
-        feature = "menu-native",
-    )
-))]
-use super::{BackdropOutcome, WindowBackdropConfig, WindowGlassStyle};
 #[cfg(any(
+    feature = "native",
     feature = "notify",
     feature = "relaunch",
     feature = "shutdown-signal",
     feature = "tray",
-    all(feature = "native", feature = "menu-native"),
 ))]
-use super::{SystemAppearance, WindowPlatform};
+use super::WindowPlatform;
+#[cfg(feature = "relaunch")]
+use super::unix::UnixRelaunch;
+#[cfg(feature = "shutdown-signal")]
+use super::unix::UnixShutdownSignal;
+#[cfg(feature = "native")]
+use crate::backdrop::{BackdropOutcome, SystemAppearance, WindowBackdropConfig, WindowGlassStyle};
 #[cfg(feature = "shutdown-signal")]
 use crate::shutdown_signal::ShutdownRequested;
 
@@ -79,11 +61,11 @@ mod glass;
 mod splash;
 
 #[cfg(any(
+    feature = "native",
     feature = "notify",
     feature = "relaunch",
     feature = "shutdown-signal",
     feature = "tray",
-    all(feature = "native", feature = "menu-native"),
 ))]
 pub(crate) struct Platform;
 
@@ -134,11 +116,11 @@ impl OsascriptNotification<'_> {
 }
 
 #[cfg(any(
+    feature = "native",
     feature = "notify",
     feature = "relaunch",
     feature = "shutdown-signal",
     feature = "tray",
-    all(feature = "native", feature = "menu-native"),
 ))]
 impl WindowPlatform for Platform {
     #[cfg(feature = "notify")]
@@ -228,6 +210,7 @@ impl WindowPlatform for Platform {
         None
     }
 
+    #[cfg(feature = "native")]
     fn detect_system_appearance() -> SystemAppearance {
         SystemAppearance::Unknown
     }

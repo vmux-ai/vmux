@@ -21,6 +21,7 @@ impl GitPlatform for Host {
         OsString::from("git")
     }
 
+    #[cfg(feature = "ui")]
     fn gh_executable() -> OsString {
         OsString::from("gh")
     }

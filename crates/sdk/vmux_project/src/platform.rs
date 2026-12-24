@@ -17,6 +17,8 @@ mod fallback;
 mod unix;
 #[cfg(target_os = "windows")]
 mod windows;
+#[cfg(any(target_os = "windows", test))]
+mod windows_path;
 
 pub(crate) const MAX_STORE_BYTES: u64 = 16 * 1024 * 1024;
 

@@ -2,12 +2,18 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+#[cfg(test)]
 pub(crate) const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x0000_0010;
 pub(crate) const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
+#[cfg(target_os = "windows")]
 pub(crate) const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+#[cfg(target_os = "windows")]
 pub(crate) const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+#[cfg(target_os = "windows")]
 pub(crate) const ERROR_PRIVILEGE_NOT_HELD: i32 = 1314;
+#[cfg(test)]
 pub(crate) const IO_REPARSE_TAG_MOUNT_POINT: u32 = 0xA000_0003;
+#[cfg(test)]
 pub(crate) const IO_REPARSE_TAG_SYMLINK: u32 = 0xA000_000C;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -225,22 +231,27 @@ pub(crate) struct WindowsReparseAttributes {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct WindowsReparseStatus {
     pub(crate) is_reparse_point: bool,
+    #[cfg(test)]
     pub(crate) is_directory: bool,
+    #[cfg(test)]
     pub(crate) is_symlink: bool,
+    #[cfg(test)]
     pub(crate) is_junction: bool,
 }
 
 impl From<WindowsReparseAttributes> for WindowsReparseStatus {
     fn from(attrs: WindowsReparseAttributes) -> Self {
         let is_reparse_point = (attrs.file_attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
-        let is_directory = (attrs.file_attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-        let is_symlink = is_reparse_point && attrs.reparse_tag == Some(IO_REPARSE_TAG_SYMLINK);
-        let is_junction = is_reparse_point && attrs.reparse_tag == Some(IO_REPARSE_TAG_MOUNT_POINT);
+        #[cfg(not(test))]
+        let _ = attrs.reparse_tag;
         Self {
             is_reparse_point,
-            is_directory,
-            is_symlink,
-            is_junction,
+            #[cfg(test)]
+            is_directory: (attrs.file_attributes & FILE_ATTRIBUTE_DIRECTORY) != 0,
+            #[cfg(test)]
+            is_symlink: is_reparse_point && attrs.reparse_tag == Some(IO_REPARSE_TAG_SYMLINK),
+            #[cfg(test)]
+            is_junction: is_reparse_point && attrs.reparse_tag == Some(IO_REPARSE_TAG_MOUNT_POINT),
         }
     }
 }

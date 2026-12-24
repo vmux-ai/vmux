@@ -5,7 +5,7 @@ use std::process::Command;
 use bevy_app::App;
 
 use super::ContainerPlatform;
-use crate::runtime_discovery::{
+use super::runtime_discovery::{
     DiscoveredRuntime, LinuxRuntimeCandidates, LinuxRuntimeEnv, RuntimeTransport,
 };
 

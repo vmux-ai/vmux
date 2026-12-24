@@ -19,8 +19,6 @@ mod platform;
 mod registration;
 mod route;
 mod snapshot;
-#[allow(dead_code)]
-mod windows_path;
 
 #[derive(
     bevy_ecs::prelude::Component,

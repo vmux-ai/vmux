@@ -6,7 +6,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-#[cfg(feature = "host")]
+#[cfg(feature = "ui")]
 use vmux_api::FileDirEntry;
 
 use crate::core::repository::GitError;
@@ -32,6 +32,7 @@ pub(crate) trait GitPlatform {
 
     fn git_executable() -> OsString;
 
+    #[cfg(feature = "ui")]
     fn gh_executable() -> OsString;
 
     fn metadata_identity(metadata: &Metadata) -> (u64, u64);
@@ -65,7 +66,7 @@ pub(crate) trait GitPlatform {
         Some(Self::metadata_marker(&metadata))
     }
 
-    #[cfg(feature = "host")]
+    #[cfg(feature = "ui")]
     fn read_dir_entries(path: &Path) -> Vec<FileDirEntry> {
         let Ok(read) = fs::read_dir(path) else {
             return Vec::new();

@@ -15,12 +15,12 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use vmux_ecs::UnixMillis;
 
 use super::InputPlatform;
+use super::codec::{
+    ClampedDoubleClickMs, InputDisplayBackend, InputKeyboardLayout, MacosDoubleClickSeconds,
+};
 use crate::keyboard::{
     KeyboardEffect, KeyboardInitializeSet, KeyboardPress, KeyboardPublishSet, KeyboardRouteSet,
     KeyboardStream, KeyboardSuppression,
-};
-use crate::platform_codec::{
-    ClampedDoubleClickMs, InputDisplayBackend, InputKeyboardLayout, MacosDoubleClickSeconds,
 };
 use crate::pointer::PointerState;
 use crate::{NativeKey, NativeKeyInput};

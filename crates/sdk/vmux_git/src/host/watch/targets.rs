@@ -7,6 +7,7 @@ use vmux_path::PathIdentity;
 
 #[cfg(test)]
 use super::super::repository::GitRepository;
+#[cfg(any(feature = "ui", test))]
 use super::super::repository::{GitCommand, GitError};
 use super::super::worktree::RepoInfo;
 
@@ -23,6 +24,7 @@ pub(super) enum GitWatchKind {
     Metadata,
 }
 
+#[cfg(any(feature = "ui", test))]
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct GitWatchSubscription {
     pub(super) repo_root: PathBuf,
@@ -82,6 +84,7 @@ impl GitWatchTarget {
         targets
     }
 
+    #[cfg(any(feature = "ui", test))]
     fn resolve_path(root: &Path, value: &str) -> PathBuf {
         let path = PathBuf::from(value);
         let path = if path.is_absolute() {
@@ -139,6 +142,7 @@ impl GitWatchTarget {
     }
 }
 
+#[cfg(any(feature = "ui", test))]
 impl GitWatchSubscription {
     pub(crate) fn read(root: &Path) -> Result<Self, GitError> {
         let git_dir = Self::read_path(root, "--absolute-git-dir")?;

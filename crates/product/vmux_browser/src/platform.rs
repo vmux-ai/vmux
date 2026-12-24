@@ -16,8 +16,12 @@ use windows::WindowsBrowserPlugin;
 mod fallback;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(any(target_os = "linux", test))]
+mod linux_codec;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(any(target_os = "windows", test))]
+mod win32_codec;
 #[cfg(target_os = "windows")]
 mod windows;
 

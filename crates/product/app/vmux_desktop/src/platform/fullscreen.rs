@@ -10,11 +10,9 @@ use crate::window::{ExitFullscreenRequest, PendingFullscreenRestore, WindowResto
 pub(crate) struct WindowFullscreenPlatformPlugin;
 
 impl Plugin for WindowFullscreenPlatformPlugin {
-    #[cfg_attr(
-        all(target_os = "macos", feature = "native-glass"),
-        allow(unused_variables)
-    )]
     fn build(&self, app: &mut App) {
+        #[cfg(all(target_os = "macos", feature = "native-glass"))]
+        let _ = app;
         #[cfg(not(all(target_os = "macos", feature = "native-glass")))]
         app.add_message::<vmux_layout::window::ToggleFullscreenRequest>()
             .add_message::<vmux_input::ExitFullscreenShortcut>()
