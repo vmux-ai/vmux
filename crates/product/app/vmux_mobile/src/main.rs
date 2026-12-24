@@ -14,6 +14,8 @@ use dioxus::prelude::*;
 use objc2_ui_kit::{UITraitCollection, UIUserInterfaceStyle};
 use vmux_ecs::JobWake;
 use vmux_ecs::channel::{ChannelSet, ChannelWake};
+use vmux_profile::RemoteAppPaths;
+use vmux_profile::driver::logging::{PanicHook, RollingLog};
 use vmux_remote::client::{
     CloseTeam, DisconnectRequest, LeaveScreen, MobileAuthStage, MobileConnectionUiState,
     MobileHost, MobileScreenRoute, MobileSessionUiState, OpenTeam, PairLinkChanged, PairRequest,
@@ -26,13 +28,11 @@ use vmux_ui::hooks::use_ui_state;
 use vmux_ui::i18n::translate;
 
 use crate::lifecycle::LifecycleGuard;
-use crate::logs::Logs;
 use crate::pair_card::PairCard;
 use crate::qr_scanner::{MobileQrHost, MobileQrPlugin};
 use crate::transition::{MobileSheetHost, MobileTransitionPlugin};
 
 mod lifecycle;
-mod logs;
 mod pair_card;
 mod platform;
 mod qr;
@@ -42,7 +42,10 @@ mod transition;
 const TAILWIND_CSS: Asset = asset!("/assets/tailwind.out.css");
 
 fn main() {
-    Logs::start();
+    if let Some(paths) = RemoteAppPaths::current() {
+        RollingLog::new(paths.log_dir(), "vmux-mobile").init_subscriber("info", true);
+        PanicHook::install(|| RemoteAppPaths::current().map(|paths| paths.panic_log()));
+    }
     BevyApp::new()
         .add_plugins((vmux_app::MobileAppPlugins, MobilePlugin))
         .run();

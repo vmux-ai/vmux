@@ -139,7 +139,7 @@ impl Command for PromotionCommit {
                 .map_or(1.0, |size| size.flex_grow);
             world
                 .entity_mut(live)
-                .insert(crate::pane::Pane::split_bundle(direction));
+                .insert(crate::pane::PaneSplit::bundle(direction));
             Topology::apply_weight(world, live, live_weight);
             world.entity_mut(archive).remove::<Promotion>();
         }
@@ -176,7 +176,7 @@ impl Command for SurvivorPromotion {
                 .unwrap_or_default();
             let survivor = world
                 .spawn((
-                    crate::pane::Pane::split_bundle(direction),
+                    crate::pane::PaneSplit::bundle(direction),
                     ChildOf(live),
                     vmux_ecs::LastActivatedAt(0),
                 ))
@@ -197,7 +197,7 @@ impl Command for SurvivorPromotion {
             .unwrap_or_default();
         let survivor = world
             .spawn((
-                crate::pane::Pane::bundle(),
+                crate::pane::PaneBundle::default(),
                 ChildOf(live),
                 vmux_ecs::LastActivatedAt(0),
             ))

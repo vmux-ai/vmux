@@ -10,7 +10,7 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 pub use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri};
-pub use message::{HttpReply, HttpRequest, HttpResponder, HttpResponse};
+pub use message::{HttpReplyChannel, HttpRequest, HttpResponder, HttpResponse};
 use server::ServerLauncher;
 use tokio::runtime::Handle;
 use tokio::sync::watch;

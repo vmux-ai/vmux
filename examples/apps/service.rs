@@ -7,7 +7,7 @@ use tokio::net::TcpStream;
 use vmux_sdk::ecs::channel::{AsyncChannelPlugin, MessageSender};
 use vmux_sdk::ecs::{Shutdown, ShutdownBarrier, ShutdownComplete, ShutdownSet};
 use vmux_sdk::http::{
-    HttpReply, HttpRequest, HttpResponse, HttpServer, HttpServerBound, HttpServerSet, Method,
+    HttpRequest, HttpResponder, HttpResponse, HttpServer, HttpServerBound, HttpServerSet, Method,
     StatusCode,
 };
 use vmux_sdk::prelude::*;
@@ -104,13 +104,12 @@ fn finish_smoke(
 
 fn serve_health(
     mut metrics: ResMut<ServiceMetrics>,
-    requests: Query<(Entity, &HttpRequest)>,
-    mut reply: HttpReply,
+    mut requests: Query<(&HttpRequest, &mut HttpResponder)>,
 ) {
-    for (entity, request) in &requests {
-        if reply.is_responded(entity) {
+    for (request, mut responder) in &mut requests {
+        let Some(tx) = responder.tx.take() else {
             continue;
-        }
+        };
         let response = match (&request.method, request.uri.path()) {
             (&Method::GET, "/healthz") => {
                 metrics.health_checks += 1;
@@ -125,7 +124,7 @@ fn serve_health(
             }
             _ => HttpResponse::not_found(),
         };
-        reply.respond(entity, response);
+        let _ = tx.send(response);
     }
 }
 

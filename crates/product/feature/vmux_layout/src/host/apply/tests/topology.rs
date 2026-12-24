@@ -2,7 +2,7 @@ use super::super::*;
 use crate::protocol::{LayoutNode, SplitDirection, Stack as StackDto};
 use bevy_ecs::prelude::{ChildOf, Children, Entity};
 
-use crate::pane::{Pane, PaneSplitDirection};
+use crate::pane::{PaneBundle, PaneSplit, PaneSplitDirection};
 use crate::protocol as proto;
 use crate::tab::Tab as LayoutTab;
 use vmux_flex::prelude::{FlexDirection, Node};
@@ -64,14 +64,14 @@ fn reversing_existing_ancestor_order_detaches_retained_nodes_before_reparenting(
         .app
         .world_mut()
         .spawn((
-            Pane::split_bundle(PaneSplitDirection::Row),
+            PaneSplit::bundle(PaneSplitDirection::Row),
             ChildOf(fixture.tab),
         ))
         .id();
     let inner = fixture
         .app
         .world_mut()
-        .spawn((Pane::split_bundle(PaneSplitDirection::Row), ChildOf(outer)))
+        .spawn((PaneSplit::bundle(PaneSplitDirection::Row), ChildOf(outer)))
         .id();
     fixture
         .app
@@ -215,7 +215,7 @@ fn response_reports_requested_tab_order_from_canonical_siblings() {
     let leaf = fixture
         .app
         .world_mut()
-        .spawn((Pane::bundle(), ChildOf(second)))
+        .spawn((PaneBundle::default(), ChildOf(second)))
         .id();
     let mut snapshot = fixture.intent();
     snapshot.tabs.insert(
@@ -395,7 +395,7 @@ fn multiple_active_spaces_use_the_canonical_focused_owner() {
     let leaf = fixture
         .app
         .world_mut()
-        .spawn((Pane::bundle(), ChildOf(tab)))
+        .spawn((PaneBundle::default(), ChildOf(tab)))
         .id();
     let profile = fixture
         .app
@@ -455,7 +455,7 @@ fn coupled_split_direction_and_weight_commit_to_the_same_render_node() {
         .app
         .world_mut()
         .spawn((
-            Pane::split_bundle(PaneSplitDirection::Row),
+            PaneSplit::bundle(PaneSplitDirection::Row),
             ChildOf(fixture.tab),
         ))
         .id();

@@ -8,7 +8,7 @@ pub use external_surface::{
     UnmapExternalSurface, UpdateExternalSurfaceAppId, UpdateExternalSurfaceTitle,
 };
 #[cfg(feature = "geometry")]
-pub use geometry::PaneSplitGaps;
+pub use geometry::{PaneBundle, PaneSplitGaps};
 pub use hierarchy::Hierarchy;
 pub use modal::{
     CloseOverlay, DismissOutsideOverlay, DismissTopOverlay, MoveOverlay, OpenOverlay, Overlay,

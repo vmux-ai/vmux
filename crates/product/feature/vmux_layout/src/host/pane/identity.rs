@@ -6,7 +6,7 @@ use moonshine_save::prelude::*;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::store::StoreAppExt;
 
-use super::{Pane, PaneSplit};
+use super::{Pane, PaneBundle, PaneSplit};
 use crate::stack::Stack;
 
 pub(super) struct IdentityPlugin;
@@ -82,7 +82,11 @@ fn repair_stack_parents(
         let mut leaf = panes.first_leaf(split);
         if leaf == split {
             leaf = commands
-                .spawn((Pane::bundle(), LastActivatedAt::now(), ChildOf(split)))
+                .spawn((
+                    PaneBundle::default(),
+                    LastActivatedAt::now(),
+                    ChildOf(split),
+                ))
                 .id();
         }
         warn!(

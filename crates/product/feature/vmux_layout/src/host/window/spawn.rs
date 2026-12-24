@@ -1,7 +1,7 @@
 use crate::{
     TabLayoutSpawnRequest,
     host::command::LayoutRequestSet,
-    pane::{Pane, PaneSplit, PaneSplitDirection},
+    pane::{Pane, PaneBundle, PaneSplit, PaneSplitDirection},
     settings::LayoutSettings,
     stack::Stack,
     tab::Tab,
@@ -99,7 +99,11 @@ impl TabSpawner<'_, '_> {
 
         let pane = self
             .commands
-            .spawn((Pane::bundle(), LastActivatedAt::now(), ChildOf(split_root)))
+            .spawn((
+                PaneBundle::default(),
+                LastActivatedAt::now(),
+                ChildOf(split_root),
+            ))
             .id();
 
         let stack = self

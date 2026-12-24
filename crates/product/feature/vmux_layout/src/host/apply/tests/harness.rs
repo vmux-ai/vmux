@@ -3,7 +3,7 @@ use crate::protocol::{Focus, LayoutNode, SplitDirection, Stack as StackDto, Tab 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{ChildOf, Children, Commands, Component, Entity, On, Query};
 
-use crate::pane::Pane;
+use crate::pane::PaneBundle;
 use crate::protocol as proto;
 use crate::stack::Stack;
 use crate::tab::Tab as LayoutTab;
@@ -37,7 +37,10 @@ impl ApplyHarness {
                 ChildOf(space),
             ))
             .id();
-        let pane = app.world_mut().spawn((Pane::bundle(), ChildOf(tab))).id();
+        let pane = app
+            .world_mut()
+            .spawn((PaneBundle::default(), ChildOf(tab)))
+            .id();
         let stack = app.world_mut().spawn((Stack::bundle(), ChildOf(pane))).id();
         Self {
             app,

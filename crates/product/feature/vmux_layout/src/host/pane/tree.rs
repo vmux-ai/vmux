@@ -1,4 +1,4 @@
-pub use crate::{Hierarchy as PaneHierarchy, Pane, PaneSplit, PaneSplitDirection};
+pub use crate::{Hierarchy as PaneHierarchy, Pane, PaneBundle, PaneSplit, PaneSplitDirection};
 use bevy::ecs::system::Commands;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::Changed;
@@ -75,14 +75,14 @@ impl PaneTree<'_, '_> {
             if before {
                 let pane = self
                     .commands
-                    .spawn((Pane::bundle(), activity, entrance))
+                    .spawn((PaneBundle::default(), activity, entrance))
                     .id();
                 self.commands.entity(anchor).insert_children(0, &[pane]);
                 return pane;
             }
             return self
                 .commands
-                .spawn((Pane::bundle(), activity, entrance, ChildOf(anchor)))
+                .spawn((PaneBundle::default(), activity, entrance, ChildOf(anchor)))
                 .id();
         }
         self.split_leaf(anchor, direction, existing_tabs, activate_new, before)
@@ -103,25 +103,20 @@ impl PaneTree<'_, '_> {
             (LastActivatedAt(now), LastActivatedAt(0))
         };
         let entrance = SplitEntrance { direction, before };
+        let new_bundle = (
+            PaneBundle::default(),
+            new_activity,
+            entrance,
+            ChildOf(active),
+        );
+        let existing_bundle = (PaneBundle::default(), existing_activity, ChildOf(active));
         let (existing, new) = if before {
-            let new = self
-                .commands
-                .spawn((Pane::bundle(), new_activity, entrance, ChildOf(active)))
-                .id();
-            let existing = self
-                .commands
-                .spawn((Pane::bundle(), existing_activity, ChildOf(active)))
-                .id();
+            let new = self.commands.spawn(new_bundle).id();
+            let existing = self.commands.spawn(existing_bundle).id();
             (existing, new)
         } else {
-            let existing = self
-                .commands
-                .spawn((Pane::bundle(), existing_activity, ChildOf(active)))
-                .id();
-            let new = self
-                .commands
-                .spawn((Pane::bundle(), new_activity, entrance, ChildOf(active)))
-                .id();
+            let existing = self.commands.spawn(existing_bundle).id();
+            let new = self.commands.spawn(new_bundle).id();
             (existing, new)
         };
         for tab in existing_tabs {
@@ -129,7 +124,7 @@ impl PaneTree<'_, '_> {
         }
         self.commands
             .entity(active)
-            .insert(Pane::split_bundle(direction));
+            .insert(PaneSplit::bundle(direction));
         (existing, new)
     }
 }
@@ -161,7 +156,7 @@ mod tests {
         app.add_plugins(MinimalPlugins);
         let active = app
             .world_mut()
-            .spawn((Pane::bundle(), LastActivatedAt::now()))
+            .spawn((PaneBundle::default(), LastActivatedAt::now()))
             .id();
         let existing = app
             .world_mut()
@@ -203,7 +198,7 @@ mod tests {
             .id();
         let anchor = app
             .world_mut()
-            .spawn((Pane::bundle(), LastActivatedAt::now(), ChildOf(tab)))
+            .spawn((PaneBundle::default(), LastActivatedAt::now(), ChildOf(tab)))
             .id();
         let existing_stack = app
             .world_mut()
@@ -317,18 +312,26 @@ mod tests {
         let split_root = app
             .world_mut()
             .spawn((
-                Pane::split_bundle(PaneSplitDirection::Row),
+                PaneSplit::bundle(PaneSplitDirection::Row),
                 LastActivatedAt::now(),
                 ChildOf(tab),
             ))
             .id();
         let left = app
             .world_mut()
-            .spawn((Pane::bundle(), LastActivatedAt::now(), ChildOf(split_root)))
+            .spawn((
+                PaneBundle::default(),
+                LastActivatedAt::now(),
+                ChildOf(split_root),
+            ))
             .id();
         let right = app
             .world_mut()
-            .spawn((Pane::bundle(), LastActivatedAt::now(), ChildOf(split_root)))
+            .spawn((
+                PaneBundle::default(),
+                LastActivatedAt::now(),
+                ChildOf(split_root),
+            ))
             .id();
 
         app.update();

@@ -18,13 +18,13 @@ use hyper::service::service_fn;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::net::{TcpListener as TokioTcpListener, TcpStream};
 use tokio::runtime::Handle;
-use tokio::sync::{Semaphore, oneshot, watch};
+use tokio::sync::{Semaphore, watch};
 use vmux_channel::{ChannelWake, SpawnQueue, SpawnSender};
 use vmux_ecs::{ShutdownPhase, ShutdownState};
 use vmux_task::{TokioRuntime, TokioTask};
 
 use crate::{
-    HttpRequest, HttpResponder, HttpResponse, HttpRuntime, HttpServer, HttpServerBound,
+    HttpReplyChannel, HttpRequest, HttpResponse, HttpRuntime, HttpServer, HttpServerBound,
     HttpServerError, IncomingRequest, ServerRuntime,
 };
 
@@ -326,14 +326,13 @@ impl RequestTask {
             body: collected,
             remote_addr: Some(self.peer_addr),
         };
-        let (tx, rx) = oneshot::channel();
+        let HttpReplyChannel {
+            responder,
+            receiver: rx,
+        } = HttpReplyChannel::default();
         if self
             .sender
-            .send((
-                ChildOf(self.server_entity),
-                http_request,
-                HttpResponder::new(tx),
-            ))
+            .send((ChildOf(self.server_entity), http_request, responder))
             .is_err()
         {
             return HttpResponse::text(StatusCode::SERVICE_UNAVAILABLE, "server shutting down")

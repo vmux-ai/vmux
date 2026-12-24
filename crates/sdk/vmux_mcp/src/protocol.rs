@@ -41,26 +41,26 @@ impl fmt::Display for McpCommandError {
 
 impl std::error::Error for McpCommandError {}
 
-pub struct McpResponse;
+pub struct McpResponse(pub Value);
 
 impl McpResponse {
-    fn initialize(params: &Value) -> Value {
-        let protocol_version = params
-            .get("protocolVersion")
-            .and_then(Value::as_str)
-            .unwrap_or("2025-11-25");
-        json!({
-            "protocolVersion": protocol_version,
-            "capabilities": { "tools": {} },
-            "serverInfo": { "name": "vmux", "version": env!("CARGO_PKG_VERSION") }
-        })
+    pub fn error(message: &str) -> Self {
+        Self(json!({ "isError": true, "content": [{ "type": "text", "text": message }] }))
     }
+}
 
-    pub fn command_result(result: AgentCommandResult) -> Result<Value, McpCommandError> {
-        Value::try_from(ToolCommandOutput(result)).map_err(McpCommandError::Failed)
+impl TryFrom<AgentCommandResult> for McpResponse {
+    type Error = McpCommandError;
+
+    fn try_from(result: AgentCommandResult) -> Result<Self, Self::Error> {
+        Value::try_from(ToolCommandOutput(result))
+            .map(Self)
+            .map_err(McpCommandError::Failed)
     }
+}
 
-    pub fn query_response(response: ServiceMessage) -> Value {
+impl From<ServiceMessage> for McpResponse {
+    fn from(response: ServiceMessage) -> Self {
         let ServiceMessage::AgentQueryResult(result) = response else {
             return Self::error("unexpected agent query response");
         };
@@ -72,11 +72,7 @@ impl McpResponse {
             let data = base64::engine::general_purpose::STANDARD.encode(&image.png);
             content.push(json!({ "type": "image", "data": data, "mimeType": "image/png" }));
         }
-        json!({"content": content})
-    }
-
-    fn error(message: &str) -> Value {
-        json!({ "isError": true, "content": [{ "type": "text", "text": message }] })
+        Self(json!({"content": content}))
     }
 }
 
@@ -218,10 +214,20 @@ fn route_request(
 
     match method.0.as_str() {
         "initialize" => {
+            let protocol_version = params
+                .0
+                .get("protocolVersion")
+                .and_then(Value::as_str)
+                .unwrap_or("2025-11-25");
+            let response = json!({
+                "protocolVersion": protocol_version,
+                "capabilities": { "tools": {} },
+                "serverInfo": { "name": "vmux", "version": env!("CARGO_PKG_VERSION") }
+            });
             router
                 .commands
                 .entity(entity)
-                .insert(McpResult(Ok(McpResponse::initialize(&params.0))));
+                .insert(McpResult(Ok(response)));
         }
         "tools/list" => {
             router.attach_catalog(entity, &config);
@@ -478,7 +484,7 @@ fn build_result_responses(
                 json!({ "jsonrpc": "2.0", "id": id.0, "error": { "code": -32603, "message": message } })
             }
             Err(message) => {
-                json!({ "jsonrpc": "2.0", "id": id.0, "result": McpResponse::error(message) })
+                json!({ "jsonrpc": "2.0", "id": id.0, "result": McpResponse::error(message).0 })
             }
         };
         output.write(McpOutput(response));
@@ -519,7 +525,7 @@ mod tests {
 
     #[test]
     fn image_query_result_maps_to_text_and_image_blocks() {
-        let resp = McpResponse::query_response(ServiceMessage::AgentQueryResult(
+        let resp = McpResponse::from(ServiceMessage::AgentQueryResult(
             vmux_api::protocol::AgentQueryResult {
                 request_id: AgentRequestId::new(),
                 content: "saved /tmp/shot.png (800×600)".to_string(),
@@ -531,7 +537,8 @@ mod tests {
                     height: 600,
                 }),
             },
-        ));
+        ))
+        .0;
         let content = resp["content"].as_array().unwrap();
         assert_eq!(content.len(), 2);
         assert_eq!(content[0]["type"], "text");
@@ -549,7 +556,7 @@ mod tests {
 
     #[test]
     fn recording_maps_to_text_block() {
-        let v = McpResponse::query_response(ServiceMessage::AgentQueryResult(
+        let v = McpResponse::from(ServiceMessage::AgentQueryResult(
             vmux_api::protocol::AgentQueryResult {
                 request_id: AgentRequestId::new(),
                 content: "recorded 7.4s → /tmp/x.mp4 (1000000 bytes) + /tmp/x.gif (auto-stopped)"
@@ -557,7 +564,8 @@ mod tests {
                 is_error: false,
                 image: None,
             },
-        ));
+        ))
+        .0;
         let text = v["content"][0]["text"].as_str().unwrap();
         assert!(text.contains("/tmp/x.mp4"));
         assert!(text.contains("/tmp/x.gif"));

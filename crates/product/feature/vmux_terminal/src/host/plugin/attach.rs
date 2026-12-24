@@ -171,7 +171,7 @@ mod tests {
         let tab = app.world_mut().spawn(Tab::bundle()).id();
         let pane = app
             .world_mut()
-            .spawn((vmux_layout::pane::Pane::bundle(), ChildOf(tab)))
+            .spawn((vmux_layout::pane::PaneBundle::default(), ChildOf(tab)))
             .id();
         let session = app.world_mut().spawn(Session).id();
         let owner = app
@@ -226,7 +226,7 @@ mod tests {
         let tab = app.world_mut().spawn(Tab::bundle()).id();
         let pane = app
             .world_mut()
-            .spawn((vmux_layout::pane::Pane::bundle(), ChildOf(tab)))
+            .spawn((vmux_layout::pane::PaneBundle::default(), ChildOf(tab)))
             .id();
         let session = app.world_mut().spawn(Session).id();
         let owner = app
@@ -300,7 +300,7 @@ mod tests {
         let tab = app.world_mut().spawn(Tab::bundle()).id();
         let pane = app
             .world_mut()
-            .spawn((vmux_layout::pane::Pane::bundle(), ChildOf(tab)))
+            .spawn((vmux_layout::pane::PaneBundle::default(), ChildOf(tab)))
             .id();
         let session = app.world_mut().spawn(Session).id();
         app.world_mut().spawn((

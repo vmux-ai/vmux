@@ -1,4 +1,4 @@
-use bevy::ecs::system::{NonSendMarker, SystemParam};
+use bevy::ecs::system::NonSendMarker;
 use bevy::prelude::*;
 use bevy_cef::prelude::{MediaPermissionReceiver, resolve_media_permission};
 use serde::{Deserialize, Serialize};
@@ -59,22 +59,18 @@ fn spawn_media_store(mut commands: Commands) {
     commands.spawn((Name::new("Media permissions"), store));
 }
 
-#[derive(SystemParam)]
-struct MediaPermissions<'w, 's> {
-    store: Single<'w, 's, (Entity, &'static mut MediaPermissionStore)>,
+struct OriginPolicy<'a> {
+    origin: &'a str,
+    categories: RequestCategories,
 }
 
-impl MediaPermissions<'_, '_> {
-    fn entity(&self) -> Entity {
-        self.store.0
-    }
-
-    fn decision_for(&self, origin: &str, categories: RequestCategories) -> Resolution {
-        let entry = self.store.1.origins.get(origin);
+impl OriginPolicy<'_> {
+    fn decision(&self, origins: &HashMap<String, OriginPermissions>) -> Resolution {
+        let entry = origins.get(self.origin);
         let checks = [
-            (categories.camera, entry.and_then(|e| e.camera)),
-            (categories.microphone, entry.and_then(|e| e.microphone)),
-            (categories.screen, entry.and_then(|e| e.screen)),
+            (self.categories.camera, entry.and_then(|e| e.camera)),
+            (self.categories.microphone, entry.and_then(|e| e.microphone)),
+            (self.categories.screen, entry.and_then(|e| e.screen)),
         ];
         if checks
             .iter()
@@ -91,20 +87,20 @@ impl MediaPermissions<'_, '_> {
         }
     }
 
-    fn record(&mut self, origin: &str, categories: RequestCategories, allow: bool) {
+    fn record(&self, origins: &mut HashMap<String, OriginPermissions>, allow: bool) {
         let decision = if allow {
             PermissionDecision::Allow
         } else {
             PermissionDecision::Block
         };
-        let entry = self.store.1.origins.entry(origin.to_string()).or_default();
-        if categories.camera {
+        let entry = origins.entry(self.origin.to_string()).or_default();
+        if self.categories.camera {
             entry.camera = Some(decision);
         }
-        if categories.microphone {
+        if self.categories.microphone {
             entry.microphone = Some(decision);
         }
-        if categories.screen {
+        if self.categories.screen {
             entry.screen = Some(decision);
         }
     }
@@ -192,20 +188,24 @@ enum Resolution {
 
 fn drain_media_requests(
     receiver: Res<MediaPermissionReceiver>,
-    mut permissions: MediaPermissions,
+    mut store: Single<(Entity, &mut MediaPermissionStore)>,
     mut commands: Commands,
     _main_thread: NonSendMarker,
     locale: Res<ResolvedLocale>,
 ) {
-    let entity = permissions.entity();
+    let entity = store.0;
     while let Ok(request) = receiver.0.try_recv() {
         let categories = RequestCategories {
             camera: request.wants_camera,
             microphone: request.wants_microphone,
             screen: request.wants_screen,
         };
+        let policy = OriginPolicy {
+            origin: &request.origin,
+            categories,
+        };
         let resolution = if categories.host_allowed() {
-            permissions.decision_for(&request.origin, categories)
+            policy.decision(&store.1.origins)
         } else {
             Resolution::Deny
         };
@@ -214,7 +214,7 @@ fn drain_media_requests(
             Resolution::Deny => false,
             Resolution::Prompt => match categories.prompt_native(&request.origin, &locale.0) {
                 Some(decision) => {
-                    permissions.record(&request.origin, categories, decision);
+                    policy.record(&mut store.1.origins, decision);
                     commands.entity(entity).insert(MediaPermissionDirty);
                     decision
                 }
@@ -249,7 +249,6 @@ fn persist_media_permissions(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::ecs::system::SystemState;
 
     impl RequestCategories {
         fn new(camera: bool, microphone: bool, screen: bool) -> Self {
@@ -277,11 +276,11 @@ mod tests {
         }
 
         fn decision(world: &mut World, origin: &str, categories: RequestCategories) -> Resolution {
-            let mut state = SystemState::<MediaPermissions>::new(world);
-            state
-                .get_mut(world)
-                .unwrap()
-                .decision_for(origin, categories)
+            let store = world
+                .query::<&MediaPermissionStore>()
+                .single(world)
+                .unwrap();
+            OriginPolicy { origin, categories }.decision(&store.origins)
         }
     }
 
@@ -382,13 +381,15 @@ mod tests {
     fn record_sets_only_requested_categories() {
         let mut world = PermissionFixture::world(MediaPermissionStore::default());
         {
-            let mut state = SystemState::<MediaPermissions>::new(&mut world);
-            let mut permissions = state.get_mut(&mut world).unwrap();
-            permissions.record(
-                "https://meet.google.com",
-                RequestCategories::new(true, true, false),
-                true,
-            );
+            let mut store = world
+                .query::<&mut MediaPermissionStore>()
+                .single_mut(&mut world)
+                .unwrap();
+            OriginPolicy {
+                origin: "https://meet.google.com",
+                categories: RequestCategories::new(true, true, false),
+            }
+            .record(&mut store.origins, true);
         }
         let store = world
             .query::<&MediaPermissionStore>()

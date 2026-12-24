@@ -7,7 +7,6 @@ use std::time::Duration;
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use bytes::Bytes;
 use quinn::{Connection, Endpoint, Incoming};
 use tokio::runtime::Handle;
@@ -70,83 +69,70 @@ pub struct QuicPeer {
     pub remote_addr: SocketAddr,
     pub alpn: Option<Vec<u8>>,
     pub connection: Connection,
+    pub io: QuicPeerIo,
+}
+
+#[derive(Clone)]
+pub struct QuicPeerIo {
+    pub(crate) connection: Connection,
     pub(crate) streams: Arc<Mutex<PeerStreams>>,
     pub(crate) open_bi_tx: mpsc::Sender<Bytes>,
     pub(crate) max_frame_bytes: usize,
 }
 
-#[derive(SystemParam)]
-pub struct QuicPeerIo<'w, 's> {
-    peers: Query<'w, 's, &'static QuicPeer>,
-}
-
-impl QuicPeerIo<'_, '_> {
-    pub fn send_frame(&self, peer: Entity, payload: Bytes) -> bool {
-        let Ok(peer) = self.peers.get(peer) else {
-            return false;
-        };
-        if peer.connection.close_reason().is_some()
-            || payload.len() > peer.max_frame_bytes
+impl QuicPeerIo {
+    pub fn send_frame(&self, payload: Bytes) -> bool {
+        if self.connection.close_reason().is_some()
+            || payload.len() > self.max_frame_bytes
             || u32::try_from(payload.len()).is_err()
         {
             return false;
         }
-        let sent = match peer.streams.lock() {
+        let sent = match self.streams.lock() {
             Ok(mut streams) => streams.try_send_latest(&payload),
             Err(_) => return false,
         };
         if sent {
             return true;
         }
-        peer.open_bi_tx.try_send(payload).is_ok()
+        self.open_bi_tx.try_send(payload).is_ok()
     }
 
-    pub fn send_frame_on(&self, peer: Entity, stream_id: u64, payload: Bytes) -> bool {
-        let Ok(peer) = self.peers.get(peer) else {
-            return false;
-        };
-        if peer.connection.close_reason().is_some()
-            || payload.len() > peer.max_frame_bytes
+    pub fn send_frame_on(&self, stream_id: u64, payload: Bytes) -> bool {
+        if self.connection.close_reason().is_some()
+            || payload.len() > self.max_frame_bytes
             || u32::try_from(payload.len()).is_err()
         {
             return false;
         }
-        match peer.streams.lock() {
+        match self.streams.lock() {
             Ok(mut streams) => streams.send_on(stream_id, payload),
             Err(_) => false,
         }
     }
 
-    pub fn finish_stream(&self, peer: Entity, stream_id: u64) -> bool {
-        let Ok(peer) = self.peers.get(peer) else {
-            return false;
-        };
-        match peer.streams.lock() {
+    pub fn finish_stream(&self, stream_id: u64) -> bool {
+        match self.streams.lock() {
             Ok(mut streams) => streams.remove(stream_id),
             Err(_) => false,
         }
     }
 
-    pub fn close(&self, peer: Entity, code: u32, reason: &[u8]) {
-        let Ok(peer) = self.peers.get(peer) else {
-            return;
-        };
-        if let Ok(mut streams) = peer.streams.lock() {
+    pub fn close(&self, code: u32, reason: &[u8]) {
+        if let Ok(mut streams) = self.streams.lock() {
             streams.clear();
         }
-        peer.connection.close(code.into(), reason);
+        self.connection.close(code.into(), reason);
     }
 
-    pub fn is_closed(&self, peer: Entity) -> bool {
-        self.peers
-            .get(peer)
-            .map_or(true, |peer| peer.connection.close_reason().is_some())
+    pub fn is_closed(&self) -> bool {
+        self.connection.close_reason().is_some()
     }
 }
 
 impl Drop for QuicPeer {
     fn drop(&mut self) {
-        if let Ok(mut streams) = self.streams.lock() {
+        if let Ok(mut streams) = self.io.streams.lock() {
             streams.clear();
         }
         if self.connection.close_reason().is_none() {

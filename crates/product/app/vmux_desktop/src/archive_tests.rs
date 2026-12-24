@@ -7,7 +7,7 @@ use vmux_api::input::KeyStroke;
 use vmux_ecs::event::{FileResizeEvent, FileUiState};
 use vmux_ecs::{ArchivedPage, PageMetadata, UiState};
 use vmux_layout::{
-    pane::Pane,
+    pane::PaneBundle,
     space::{Space, SpaceId},
     stack::Stack,
     tab::Tab,
@@ -99,7 +99,7 @@ impl ArchiveEditorFixture {
         let pane = app
             .world_mut()
             .spawn((
-                Pane::bundle(),
+                PaneBundle::default(),
                 ChildOf(tab),
                 HostWindow(window),
                 vmux_ecs::LastActivatedAt::now(),

@@ -24,7 +24,7 @@ use vmux_layout::stack::CloseStackRequest;
 use crate::{
     ShortcutBinding, ShortcutCollectionViewRequest, ShortcutEntry, ShortcutGroup,
     ShortcutProbeClearRequest, ShortcutProbePressRequest, ShortcutProbeStatus, ShortcutStroke,
-    ShortcutUiState, ShortcutUrl,
+    ShortcutUiState,
 };
 
 pub use intercept::ShortcutCaptureSet;
@@ -481,8 +481,11 @@ fn publish_state(views: ProjectedViews, bindings: CanonicalBindings, mut command
 }
 
 fn normalize_alias(mut tasks: Query<&mut PageOpenTask, Changed<PageOpenTask>>) {
+    let canonical = ShortcutPlugin::url();
+    let canonical_trimmed = canonical.trim_end_matches('/');
     for mut task in &mut tasks {
-        if let Some(canonical) = ShortcutUrl::canonical(&task) {
+        let url = task.url.trim().trim_end_matches('/');
+        if url == canonical_trimmed || matches!(url, "vmux://cheatsheet" | "vmux://cheetsheet") {
             task.url = canonical.to_string();
         }
     }

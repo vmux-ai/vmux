@@ -6,6 +6,7 @@ use attachment::{AttachmentFailed, AttachmentSet, Attempt, Phase};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Commands, Query};
+pub use core_simulator::CoreSimulatorKeyboardHelper;
 use device::PngHeader;
 pub use device::{Axe, SimulatorDevice};
 pub(crate) use input::{HidPrimitive, HidRequest};
@@ -309,12 +310,6 @@ fn sync_active_view(
     }
     if let Some(entity) = target.filter(|_| !target_active) {
         commands.entity(entity).insert(ActiveSimulatorView);
-    }
-}
-
-impl SimulatorPlugin {
-    pub fn exit_helper_if_requested() {
-        core_simulator::CoreSimulatorKeyboardHelper::exit_if_requested();
     }
 }
 

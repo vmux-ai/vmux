@@ -10,19 +10,6 @@ pub use settings::{KeyComboDef, ShortcutBindingConfig, ShortcutDef, ShortcutSett
 pub(crate) struct Feature;
 
 #[cfg(feature = "host")]
-pub struct ShortcutUrl;
-
-#[cfg(feature = "host")]
-impl ShortcutUrl {
-    pub fn canonical(task: &vmux_ecs::PageOpenTask) -> Option<&'static str> {
-        let url = task.url.trim().trim_end_matches('/');
-        (url == ShortcutPlugin::url().trim_end_matches('/')
-            || matches!(url, "vmux://cheatsheet" | "vmux://cheetsheet"))
-        .then_some(ShortcutPlugin::url())
-    }
-}
-
-#[cfg(feature = "host")]
 #[derive(bevy_ecs::prelude::EntityEvent, Clone, Debug)]
 pub struct ShortcutProbePress {
     #[event_target]

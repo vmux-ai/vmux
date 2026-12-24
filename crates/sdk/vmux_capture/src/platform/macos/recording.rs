@@ -18,9 +18,9 @@ use objc2_screen_capture_kit::{
 };
 use vmux_ecs::time::Clock;
 
-use super::Host;
 use super::av_writer::SendCell;
 use super::recording_encode::{EncodeConfig, EncodeState};
+use super::{NativeWindow, ScreenCaptureAccess};
 use crate::platform::gif_encode::{GifEncoder, GifFrame};
 use crate::recording::lifecycle::Source;
 use crate::recording::ports::{CaptureHandle, Completion, Encoded, OpenRequest, Opened};
@@ -44,15 +44,17 @@ pub(crate) struct RecordingHandle(Arc<RecordingState>);
 
 impl RecordingHandle {
     pub(crate) fn open(request: OpenRequest, completion: Completion) -> Result<(), String> {
-        if !Host::os_at_least_14() {
+        let access = ScreenCaptureAccess::MACOS_14;
+        if !access.os_supported() {
             return Err("recording requires macOS 14 or later".into());
         }
-        if !Host::preflight_screen_capture_access() {
-            Host::request_screen_capture_access();
+        if !access.preflight() {
+            access.request();
             return Err(PERMISSION_MSG.into());
         }
-        let window_id =
-            Host::window_number(request.window).ok_or("cannot resolve native window")?;
+        let window_id = NativeWindow(request.window)
+            .number()
+            .ok_or("cannot resolve native window")?;
         let setup = StreamSetup {
             window_id,
             request,

@@ -1,8 +1,8 @@
 #[cfg(feature = "host")]
 pub use host::{
-    Axe, HardwareButtonRequest, SimulatorButtonPressRequest, SimulatorClipboardRequest,
-    SimulatorControlResponse, SimulatorDevice, SimulatorFocusSet, SimulatorInputSet,
-    SimulatorKeyPressRequest, SimulatorScreenshot, SimulatorScreenshotRequest,
+    Axe, CoreSimulatorKeyboardHelper, HardwareButtonRequest, SimulatorButtonPressRequest,
+    SimulatorClipboardRequest, SimulatorControlResponse, SimulatorDevice, SimulatorFocusSet,
+    SimulatorInputSet, SimulatorKeyPressRequest, SimulatorScreenshot, SimulatorScreenshotRequest,
     SimulatorScreenshotResponse, SimulatorSoftwareKeyboardRequest, SimulatorSwipeRequest,
     SimulatorTapRequest, SimulatorToolPlugin, SimulatorTypeTextRequest,
 };

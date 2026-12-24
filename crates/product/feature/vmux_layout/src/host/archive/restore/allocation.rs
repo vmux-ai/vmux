@@ -105,7 +105,7 @@ impl Command for GroupAllocation {
                 {
                     world
                         .spawn((
-                            crate::pane::Pane::split_bundle(direction),
+                            crate::pane::PaneSplit::bundle(direction),
                             ChildOf(live_parent),
                             ScaffoldOwner(operation),
                         ))
@@ -113,7 +113,7 @@ impl Command for GroupAllocation {
                 } else {
                     world
                         .spawn((
-                            crate::pane::Pane::bundle(),
+                            crate::pane::PaneBundle::default(),
                             ChildOf(live_parent),
                             ScaffoldOwner(operation),
                         ))
@@ -204,7 +204,7 @@ impl Command for SingleAllocation {
                         }
                         world
                             .spawn((
-                                crate::pane::Pane::bundle(),
+                                crate::pane::PaneBundle::default(),
                                 ChildOf(tab),
                                 bevy_cef::prelude::HostWindow(intent.window),
                                 ScaffoldOwner(operation),
@@ -301,13 +301,13 @@ impl Command for ReattachAllocation {
                 let weight = world.get::<Weight>(archive).map_or(1.0, |weight| weight.0);
                 let child = match world.get::<Split>(archive).map(|split| split.0) {
                     Some(direction) => world.spawn((
-                        crate::pane::Pane::split_bundle(direction),
+                        crate::pane::PaneSplit::bundle(direction),
                         crate::pane::PaneId(id),
                         ChildOf(live),
                         ScaffoldOwner(operation),
                     )),
                     None => world.spawn((
-                        crate::pane::Pane::bundle(),
+                        crate::pane::PaneBundle::default(),
                         crate::pane::PaneId(id),
                         ChildOf(live),
                         ScaffoldOwner(operation),

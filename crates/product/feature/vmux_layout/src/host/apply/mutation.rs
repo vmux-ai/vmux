@@ -8,7 +8,7 @@ use vmux_flex::prelude::*;
 
 use crate::TerminalLayoutSpawnRequest;
 use crate::host::zoom::{PaneZoomAnimation, PaneZoomTransition};
-use crate::pane::{Pane, PaneSize, PaneSplit, PaneSplitDirection, Zoomed};
+use crate::pane::{Pane, PaneBundle, PaneSize, PaneSplit, PaneSplitDirection, Zoomed};
 use crate::protocol::{self as proto, LayoutNode};
 use crate::stack::Stack;
 use crate::tab::Tab;
@@ -153,7 +153,7 @@ impl Command for ApplyLayoutSplit {
         let entity = match target {
             Some(entity) => entity,
             None => world
-                .spawn((Pane::split_bundle(direction), LastActivatedAt(0)))
+                .spawn((PaneSplit::bundle(direction), LastActivatedAt(0)))
                 .id(),
         };
         world
@@ -222,7 +222,9 @@ impl Command for ApplyLayoutPane {
     fn apply(self, world: &mut World) -> Self::Out {
         let entity = match self.id.as_deref() {
             Some(id) => NodeIdParser(id).parse().unwrap().1,
-            None => world.spawn((Pane::bundle(), LastActivatedAt(0))).id(),
+            None => world
+                .spawn((PaneBundle::default(), LastActivatedAt(0)))
+                .id(),
         };
         world.entity_mut(entity).insert(ChildOf(self.parent));
         if !self.root {

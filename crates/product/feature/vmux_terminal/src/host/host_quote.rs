@@ -1,17 +1,9 @@
 use std::fmt::Write;
 
-pub struct HostQuote;
+pub struct HostQuote<'a>(pub &'a str);
 
-impl HostQuote {
-    pub fn handing_to(host_shell: &str, interpreter: &str, script: &str) -> Result<String, String> {
-        HostShellQuote(host_shell).hand_to(interpreter, script)
-    }
-}
-
-struct HostShellQuote<'a>(&'a str);
-
-impl HostShellQuote<'_> {
-    fn hand_to(&self, interpreter: &str, script: &str) -> Result<String, String> {
+impl HostQuote<'_> {
+    pub fn hand_to(&self, interpreter: &str, script: &str) -> Result<String, String> {
         let named = interpreter.trim();
         let plain = named
             .chars()
@@ -21,7 +13,7 @@ impl HostShellQuote<'_> {
                 "run.shell is not a plain program name: {interpreter}"
             ));
         }
-        let eval = HostShellQuote(named).eval_flag();
+        let eval = HostQuote(named).eval_flag();
         if self.is_posix_sh() && script.ends_with('\n') {
             return Ok(format!(
                 "(_vmux_s={}; {named} {eval} \"${{_vmux_s%x}}\")",
@@ -206,26 +198,34 @@ mod tests {
     fn a_script_survives_the_host_shell_that_types_it() {
         let script = "print('it\\'s \"quoted\"')\nprint($HOME)";
 
-        let zsh = HostQuote::handing_to("/bin/zsh", "python3", script).expect("zsh");
+        let zsh = HostQuote("/bin/zsh")
+            .hand_to("python3", script)
+            .expect("zsh");
         assert_eq!(
             zsh, "python3 -c $'print(\\'it\\\\\\'s \"quoted\"\\')\\nprint($HOME)'",
             "a POSIX host needs $'' so the newline arrives as an escape, not as Enter"
         );
 
-        let nu = HostQuote::handing_to("/opt/homebrew/bin/nu", "python3", script).expect("nu");
+        let nu = HostQuote("/opt/homebrew/bin/nu")
+            .hand_to("python3", script)
+            .expect("nu");
         assert_eq!(
             nu, "python3 -c \"print('it\\\\'s \\\"quoted\\\"')\\nprint($HOME)\"",
             "nushell has no $'' and does not expand $ inside a plain double-quoted string"
         );
 
-        let fish = HostQuote::handing_to("/usr/local/bin/fish", "python3", script).expect("fish");
+        let fish = HostQuote("/usr/local/bin/fish")
+            .hand_to("python3", script)
+            .expect("fish");
         assert_eq!(
             fish, "python3 -c 'print(\\'it\\\\\\'s \"quoted\"\\')'\\n'print($HOME)'",
             "fish single quotes suppress $ expansion and splice \\n outside quotes"
         );
         assert!(!fish.contains('\n') && !fish.contains('\r'));
 
-        let fish_crlf = HostQuote::handing_to("fish", "python3", "a\r\nb").expect("fish crlf");
+        let fish_crlf = HostQuote("fish")
+            .hand_to("python3", "a\r\nb")
+            .expect("fish crlf");
         assert_eq!(fish_crlf, "python3 -c 'a'\\r''\\n'b'");
     }
 
@@ -248,43 +248,54 @@ mod tests {
             ("/usr/bin/env php", "/usr/bin/env php -r "),
             ("/usr/bin/env python3", "/usr/bin/env python3 -c "),
         ] {
-            let line = HostQuote::handing_to("/bin/zsh", interpreter, "1").expect(interpreter);
+            let line = HostQuote("/bin/zsh")
+                .hand_to(interpreter, "1")
+                .expect(interpreter);
             assert!(
                 line.starts_with(expected),
                 "{interpreter} reads a script from {expected:?}, got: {line}"
             );
         }
         assert_eq!(
-            HostShellQuote("env FOO=bar /usr/local/bin/node").eval_flag(),
+            HostQuote("env FOO=bar /usr/local/bin/node").eval_flag(),
             "-e"
         );
-        assert_eq!(HostShellQuote("env -i FOO=bar deno").eval_flag(), "eval");
+        assert_eq!(HostQuote("env -i FOO=bar deno").eval_flag(), "eval");
     }
 
     #[test]
     fn an_interpreter_may_carry_flags_but_never_shell_syntax() {
-        assert!(HostQuote::handing_to("/bin/zsh", "python3 -u", "pass").is_ok());
-        assert!(HostQuote::handing_to("/bin/zsh", "/usr/bin/env node", "1").is_ok());
-        assert!(HostQuote::handing_to("/bin/zsh", "sh; rm -rf /", "1").is_err());
-        assert!(HostQuote::handing_to("/bin/zsh", "sh $(id)", "1").is_err());
-        assert!(HostQuote::handing_to("/bin/zsh", "  ", "1").is_err());
+        assert!(HostQuote("/bin/zsh").hand_to("python3 -u", "pass").is_ok());
+        assert!(
+            HostQuote("/bin/zsh")
+                .hand_to("/usr/bin/env node", "1")
+                .is_ok()
+        );
+        assert!(HostQuote("/bin/zsh").hand_to("sh; rm -rf /", "1").is_err());
+        assert!(HostQuote("/bin/zsh").hand_to("sh $(id)", "1").is_err());
+        assert!(HostQuote("/bin/zsh").hand_to("  ", "1").is_err());
     }
 
     #[test]
     fn posix_sh_quoting_handles_leading_dash_and_trailing_newlines() {
-        let dash = HostQuote::handing_to("/bin/sh", "python3", "-1\n+2").expect("dash");
+        let dash = HostQuote("/bin/sh")
+            .hand_to("python3", "-1\n+2")
+            .expect("dash");
         assert!(dash.contains("printf -- '-1\\n+2'"));
         assert!(!dash.contains('\n'));
 
-        let trailing =
-            HostQuote::handing_to("/bin/sh", "python3", "print(1)\n\n").expect("trailing");
+        let trailing = HostQuote("/bin/sh")
+            .hand_to("python3", "print(1)\n\n")
+            .expect("trailing");
         assert!(trailing.contains("printf -- 'print(1)\\n\\nx'"));
         assert!(trailing.contains("${_vmux_s%x}"));
         assert!(!trailing.contains('\n'));
 
         #[cfg(unix)]
         {
-            let check = HostQuote::handing_to("/bin/sh", "sh", "printf '%s' ok\n").expect("sh");
+            let check = HostQuote("/bin/sh")
+                .hand_to("sh", "printf '%s' ok\n")
+                .expect("sh");
             let out = std::process::Command::new("/bin/sh")
                 .arg("-c")
                 .arg(&check)

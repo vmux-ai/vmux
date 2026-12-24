@@ -1,4 +1,3 @@
-use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::{
     CompositeAlphaMode, ExitCondition, Monitor, MonitorSelection, PrimaryMonitor, PrimaryWindow,
@@ -128,47 +127,55 @@ pub(crate) struct PendingFullscreenRestore(pub bool);
 #[derive(Component, Default, Debug)]
 pub(crate) struct WindowRestoreComplete;
 
-#[derive(SystemParam)]
-struct LiveMonitors<'w, 's> {
-    monitors: Query<'w, 's, (&'static Monitor, Has<PrimaryMonitor>)>,
+#[derive(Clone, Copy)]
+struct MonitorBounds {
+    rect: IRect,
+    width: u32,
+    height: u32,
+    scale_factor: f64,
+    primary: bool,
 }
 
-impl LiveMonitors<'_, '_> {
-    fn is_empty(&self) -> bool {
-        self.monitors.is_empty()
-    }
-
-    fn rect(monitor: &Monitor) -> IRect {
+impl From<(&Monitor, bool)> for MonitorBounds {
+    fn from((monitor, primary): (&Monitor, bool)) -> Self {
         let min = monitor.physical_position;
         let size = IVec2::new(
             monitor.physical_width as i32,
             monitor.physical_height as i32,
         );
-        IRect::from_corners(min, min + size)
+        Self {
+            rect: IRect::from_corners(min, min + size),
+            width: monitor.physical_width,
+            height: monitor.physical_height,
+            scale_factor: monitor.scale_factor,
+            primary,
+        }
     }
+}
 
-    fn off_all(&self, window: IRect) -> bool {
-        self.monitors
+impl MonitorBounds {
+    fn off_all(monitors: &[Self], window: IRect) -> bool {
+        monitors
             .iter()
-            .all(|(monitor, _)| Self::rect(monitor).intersect(window).is_empty())
+            .all(|monitor| monitor.rect.intersect(window).is_empty())
     }
 
     fn fit_for_rect(
-        &self,
+        monitors: &[Self],
         window_rect: Option<IRect>,
         size: Vec2,
         clamp_default_usable: bool,
     ) -> Option<Vec2> {
         let mut selected = None;
         let mut fallback = None;
-        for (monitor, primary) in &self.monitors {
+        for monitor in monitors {
             if let Some(rect) = window_rect
-                && !Self::rect(monitor).intersect(rect).is_empty()
+                && !monitor.rect.intersect(rect).is_empty()
             {
                 selected = Some(monitor);
                 break;
             }
-            if primary || fallback.is_none() {
+            if monitor.primary || fallback.is_none() {
                 fallback = Some(monitor);
             }
         }
@@ -179,8 +186,8 @@ impl LiveMonitors<'_, '_> {
             1.0
         };
         let full = Vec2::new(
-            (monitor.physical_width as f32 / scale).max(1.0),
-            (monitor.physical_height as f32 / scale).max(1.0),
+            (monitor.width as f32 / scale).max(1.0),
+            (monitor.height as f32 / scale).max(1.0),
         );
         let usable_height =
             (full.y - MONITOR_INSET_HEIGHT_PX).max(full.y.min(MIN_FITTED_HEIGHT_PX));
@@ -198,13 +205,14 @@ impl LiveMonitors<'_, '_> {
 fn relocate_to_live_display(
     monitors_added: Query<(), Added<Monitor>>,
     monitors_removed: RemovedComponents<Monitor>,
-    monitors: LiveMonitors,
+    monitors: Query<(&Monitor, Has<PrimaryMonitor>)>,
     mut windows: Query<(&mut Window, Option<&WindowFullscreen>)>,
 ) {
     if monitors_added.is_empty() && monitors_removed.is_empty() {
         return;
     }
-    if monitors.is_empty() {
+    let displays: Vec<MonitorBounds> = monitors.iter().map(MonitorBounds::from).collect();
+    if displays.is_empty() {
         return;
     }
     for (mut window, fullscreen) in &mut windows {
@@ -212,7 +220,7 @@ fn relocate_to_live_display(
         if let WindowPosition::At(position) = window.position {
             let size = window.resolution.physical_size().as_ivec2();
             let window_rect = IRect::from_corners(position, position + size);
-            if monitors.off_all(window_rect) {
+            if MonitorBounds::off_all(&displays, window_rect) {
                 window.position = WindowPosition::Centered(MonitorSelection::Primary);
             } else {
                 active_rect = Some(window_rect);
@@ -221,7 +229,9 @@ fn relocate_to_live_display(
         if fullscreen.is_some_and(|state| state.0) {
             continue;
         }
-        if let Some(fitted) = monitors.fit_for_rect(active_rect, window.resolution.size(), true) {
+        if let Some(fitted) =
+            MonitorBounds::fit_for_rect(&displays, active_rect, window.resolution.size(), true)
+        {
             window.resolution.set(fitted.x, fitted.y);
         }
     }
@@ -318,7 +328,7 @@ fn ensure_geometry_singleton(
 
 fn restore_geometry(
     geometry: Query<&WindowGeometry, Added<WindowGeometry>>,
-    monitors: LiveMonitors,
+    monitors: Query<(&Monitor, Has<PrimaryMonitor>)>,
     mut window: Query<
         (
             Entity,
@@ -333,6 +343,7 @@ fn restore_geometry(
     let Some(geom) = geometry.iter().next().copied() else {
         return;
     };
+    let displays: Vec<MonitorBounds> = monitors.iter().map(MonitorBounds::from).collect();
     if let Ok((entity, mut window, pending, restore_done)) = window.single_mut() {
         let scale = window.resolution.scale_factor().max(1.0);
         let size_logical = geom.size.unwrap_or_else(|| window.resolution.size());
@@ -344,14 +355,16 @@ fn restore_geometry(
             IRect::from_corners(pos, pos + phys_size)
         });
         if let Some(pos) = geom.position {
-            if !monitors.is_empty() && phys_rect.is_some_and(|rect| monitors.off_all(rect)) {
+            if !displays.is_empty()
+                && phys_rect.is_some_and(|rect| MonitorBounds::off_all(&displays, rect))
+            {
                 window.position = WindowPosition::Centered(MonitorSelection::Primary);
             } else {
                 window.position = WindowPosition::At(pos);
             }
         }
         if let Some(mut size) = geom.size {
-            if let Some(fitted) = monitors.fit_for_rect(phys_rect, size, false) {
+            if let Some(fitted) = MonitorBounds::fit_for_rect(&displays, phys_rect, size, false) {
                 size = fitted;
             }
             window.resolution.set(size.x, size.y);

@@ -3,7 +3,7 @@ use vmux_ecs::LastActivatedAt;
 use vmux_ecs::{ArchivedPage, ArchivedPagePosition, PageMetadata, PaneStep, SplitAxis, UnixMillis};
 
 use super::fixture::Fixture;
-use crate::pane::{Pane, PaneId, PaneSplit, PaneSplitDirection};
+use crate::pane::{Pane, PaneBundle, PaneId, PaneSplit, PaneSplitDirection};
 use crate::space::{Space, SpaceId};
 use crate::stack::{CloseStackRequest, Stack};
 use crate::tab::Tab;
@@ -407,14 +407,18 @@ fn reopen_reconstructs_collapsed_outer_split_around_surviving_split() {
     let outer = app
         .world_mut()
         .spawn((
-            Pane::split_bundle(PaneSplitDirection::Row),
+            PaneSplit::bundle(PaneSplitDirection::Row),
             PaneId("outer".to_string()),
             ChildOf(tab),
         ))
         .id();
     let pane_a = app
         .world_mut()
-        .spawn((Pane::bundle(), PaneId("pane-a".to_string()), ChildOf(outer)))
+        .spawn((
+            PaneBundle::default(),
+            PaneId("pane-a".to_string()),
+            ChildOf(outer),
+        ))
         .id();
     let stack_a = app
         .world_mut()
@@ -430,14 +434,18 @@ fn reopen_reconstructs_collapsed_outer_split_around_surviving_split() {
     let inner = app
         .world_mut()
         .spawn((
-            Pane::split_bundle(PaneSplitDirection::Column),
+            PaneSplit::bundle(PaneSplitDirection::Column),
             PaneId("inner".to_string()),
             ChildOf(outer),
         ))
         .id();
     let pane_b = app
         .world_mut()
-        .spawn((Pane::bundle(), PaneId("pane-b".to_string()), ChildOf(inner)))
+        .spawn((
+            PaneBundle::default(),
+            PaneId("pane-b".to_string()),
+            ChildOf(inner),
+        ))
         .id();
     app.world_mut().spawn((
         Stack::default(),
@@ -449,7 +457,11 @@ fn reopen_reconstructs_collapsed_outer_split_around_surviving_split() {
     ));
     let pane_c = app
         .world_mut()
-        .spawn((Pane::bundle(), PaneId("pane-c".to_string()), ChildOf(inner)))
+        .spawn((
+            PaneBundle::default(),
+            PaneId("pane-c".to_string()),
+            ChildOf(inner),
+        ))
         .id();
     app.world_mut().spawn((
         Stack::default(),
@@ -524,14 +536,18 @@ fn reopen_inserts_directly_into_uncollapsed_three_pane_split() {
     let outer = app
         .world_mut()
         .spawn((
-            Pane::split_bundle(PaneSplitDirection::Row),
+            PaneSplit::bundle(PaneSplitDirection::Row),
             PaneId("outer".to_string()),
             ChildOf(tab),
         ))
         .id();
     let pane_a = app
         .world_mut()
-        .spawn((Pane::bundle(), PaneId("pane-a".to_string()), ChildOf(outer)))
+        .spawn((
+            PaneBundle::default(),
+            PaneId("pane-a".to_string()),
+            ChildOf(outer),
+        ))
         .id();
     let stack_a = app
         .world_mut()
@@ -546,7 +562,11 @@ fn reopen_inserts_directly_into_uncollapsed_three_pane_split() {
         .id();
     let pane_b = app
         .world_mut()
-        .spawn((Pane::bundle(), PaneId("pane-b".to_string()), ChildOf(outer)))
+        .spawn((
+            PaneBundle::default(),
+            PaneId("pane-b".to_string()),
+            ChildOf(outer),
+        ))
         .id();
     app.world_mut().spawn((
         Stack::default(),
@@ -558,7 +578,11 @@ fn reopen_inserts_directly_into_uncollapsed_three_pane_split() {
     ));
     let pane_c = app
         .world_mut()
-        .spawn((Pane::bundle(), PaneId("pane-c".to_string()), ChildOf(outer)))
+        .spawn((
+            PaneBundle::default(),
+            PaneId("pane-c".to_string()),
+            ChildOf(outer),
+        ))
         .id();
     app.world_mut().spawn((
         Stack::default(),

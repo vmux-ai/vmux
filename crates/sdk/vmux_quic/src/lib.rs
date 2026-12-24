@@ -439,10 +439,13 @@ fn complete_handshakes(
                         QuicPeer {
                             remote_addr,
                             alpn,
+                            io: QuicPeerIo {
+                                connection: connection.clone(),
+                                streams,
+                                open_bi_tx,
+                                max_frame_bytes: runtime.max_frame_bytes,
+                            },
                             connection,
-                            streams,
-                            open_bi_tx,
-                            max_frame_bytes: runtime.max_frame_bytes,
                         },
                         peer_task,
                     ));

@@ -32,19 +32,21 @@ pub(crate) struct UnixPtyReaderState {
 
 pub(crate) struct Platform;
 
-impl Platform {
-    fn run_unix_reader(
-        mut reader: Box<dyn Read + Send>,
-        poll_fd: OwnedFd,
-        stop_rx: OwnedFd,
-        pty_tx: mpsc::UnboundedSender<Vec<u8>>,
-        wake_tx: mpsc::UnboundedSender<()>,
-        in_flight: Arc<AtomicBool>,
-        send_delay: Duration,
-    ) {
+struct UnixPtyReaderLoop {
+    reader: Box<dyn Read + Send>,
+    poll_fd: OwnedFd,
+    stop_rx: OwnedFd,
+    pty_tx: mpsc::UnboundedSender<Vec<u8>>,
+    wake_tx: mpsc::UnboundedSender<()>,
+    in_flight: Arc<AtomicBool>,
+    send_delay: Duration,
+}
+
+impl UnixPtyReaderLoop {
+    fn run(mut self) {
         let mut buf = [0u8; 4096];
-        let reader_fd = poll_fd.as_raw_fd();
-        let stop_fd = stop_rx.as_raw_fd();
+        let reader_fd = self.poll_fd.as_raw_fd();
+        let stop_fd = self.stop_rx.as_raw_fd();
         loop {
             let mut poll_fds = [
                 libc::pollfd {
@@ -70,36 +72,44 @@ impl Platform {
             {
                 break;
             }
-            in_flight.store(true, Ordering::Release);
-            match reader.read(&mut buf) {
+            self.in_flight.store(true, Ordering::Release);
+            match self.reader.read(&mut buf) {
                 Ok(0) => {
-                    in_flight.store(false, Ordering::Release);
+                    self.in_flight.store(false, Ordering::Release);
                     break;
                 }
                 Ok(n) => {
-                    if !send_delay.is_zero() {
-                        std::thread::sleep(send_delay);
+                    if !self.send_delay.is_zero() {
+                        std::thread::sleep(self.send_delay);
                     }
-                    let sent = pty_tx.send(buf[..n].to_vec()).is_ok();
-                    in_flight.store(false, Ordering::Release);
+                    let sent = self.pty_tx.send(buf[..n].to_vec()).is_ok();
+                    self.in_flight.store(false, Ordering::Release);
                     if !sent {
                         break;
                     }
-                    let _ = wake_tx.send(());
+                    let _ = self.wake_tx.send(());
                 }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {
-                    in_flight.store(false, Ordering::Release);
+                    self.in_flight.store(false, Ordering::Release);
                 }
                 Err(_) => {
-                    in_flight.store(false, Ordering::Release);
+                    self.in_flight.store(false, Ordering::Release);
                     break;
                 }
             }
         }
-        drop(stop_rx);
-        let _ = wake_tx.send(());
+        drop(self.stop_rx);
+        let _ = self.wake_tx.send(());
     }
+}
 
+struct ExecutableLookup<'a> {
+    command: &'a str,
+    cwd: &'a str,
+    env: &'a [(String, String)],
+}
+
+impl ExecutableLookup<'_> {
     fn is_executable(path: &Path) -> bool {
         if path.is_dir() {
             return false;
@@ -110,37 +120,34 @@ impl Platform {
         unsafe { libc::access(path.as_ptr(), libc::X_OK) == 0 }
     }
 
-    fn resolve_executable(
-        command: &str,
-        cwd: &str,
-        env: &[(String, String)],
-    ) -> Result<PathBuf, String> {
-        let command_path = Path::new(command);
-        if command_path.is_absolute() || command.contains('/') {
+    fn resolve(&self) -> Result<PathBuf, String> {
+        let command_path = Path::new(self.command);
+        if command_path.is_absolute() || self.command.contains('/') {
             let candidate = if command_path.is_absolute() {
                 command_path.to_path_buf()
             } else {
-                Path::new(cwd).join(command_path)
+                Path::new(self.cwd).join(command_path)
             };
             return Self::is_executable(&candidate)
                 .then_some(candidate)
-                .ok_or_else(|| format!("unable to execute command: {command}"));
+                .ok_or_else(|| format!("unable to execute command: {}", self.command));
         }
 
-        let path = env
+        let path = self
+            .env
             .iter()
             .rev()
             .find(|(name, _)| name == "PATH")
             .map(|(_, value)| OsString::from(value))
             .or_else(|| std::env::var_os("PATH"))
-            .ok_or_else(|| format!("unable to resolve command without PATH: {command}"))?;
+            .ok_or_else(|| format!("unable to resolve command without PATH: {}", self.command))?;
         for path_entry in std::env::split_paths(&path) {
-            let candidate = Path::new(cwd).join(path_entry).join(command_path);
+            let candidate = Path::new(self.cwd).join(path_entry).join(command_path);
             if Self::is_executable(&candidate) {
                 return Ok(candidate);
             }
         }
-        Err(format!("unable to resolve executable: {command}"))
+        Err(format!("unable to resolve executable: {}", self.command))
     }
 }
 
@@ -235,15 +242,16 @@ impl ProcessPlatform for Platform {
         let in_flight = Arc::new(AtomicBool::new(false));
         let thread_in_flight = Arc::clone(&in_flight);
         let handle = runtime.spawn_blocking(move || {
-            Self::run_unix_reader(
+            UnixPtyReaderLoop {
                 reader,
                 poll_fd,
                 stop_rx,
                 pty_tx,
                 wake_tx,
-                thread_in_flight,
+                in_flight: thread_in_flight,
                 send_delay,
-            );
+            }
+            .run();
         });
         Ok((
             UnixPtyReaderState {
@@ -294,7 +302,7 @@ impl ProcessPlatform for Platform {
             cmd.args(args);
             return Ok(cmd);
         }
-        let executable = Self::resolve_executable(command, cwd, env)?;
+        let executable = ExecutableLookup { command, cwd, env }.resolve()?;
         let original_home = env
             .iter()
             .rev()
