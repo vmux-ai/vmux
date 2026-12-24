@@ -567,11 +567,11 @@ fn count_env_var_calls_in_tokens(tokens: TokenStream, scope: &EnvImports) -> usi
     count
 }
 
-fn is_punct_at(trees: &[TokenTree], index: usize, ch: char) -> bool {
+pub(super) fn is_punct_at(trees: &[TokenTree], index: usize, ch: char) -> bool {
     matches!(trees.get(index), Some(TokenTree::Punct(punct)) if punct.as_char() == ch)
 }
 
-fn is_double_colon_at(trees: &[TokenTree], start: usize) -> bool {
+pub(super) fn is_double_colon_at(trees: &[TokenTree], start: usize) -> bool {
     matches!(
         (trees.get(start), trees.get(start + 1)),
         (Some(TokenTree::Punct(first)), Some(TokenTree::Punct(second)))
@@ -581,12 +581,12 @@ fn is_double_colon_at(trees: &[TokenTree], start: usize) -> bool {
     )
 }
 
-fn is_path_predecessor(tree: &TokenTree) -> bool {
+pub(super) fn is_path_predecessor(tree: &TokenTree) -> bool {
     matches!(tree, TokenTree::Ident(_))
         || matches!(tree, TokenTree::Punct(punct) if punct.as_char() == '>')
 }
 
-fn skip_angle_generics(trees: &[TokenTree], start: usize) -> Option<usize> {
+pub(super) fn skip_angle_generics(trees: &[TokenTree], start: usize) -> Option<usize> {
     let mut depth = 0usize;
     for (offset, tree) in trees[start..].iter().enumerate() {
         if let TokenTree::Punct(punct) = tree {
@@ -618,7 +618,7 @@ fn is_env_var_path(segments: &[String], leading_colon: bool, scope: &EnvImports)
     }
 }
 
-fn unwrap_expr(mut expr: &Expr) -> &Expr {
+pub(super) fn unwrap_expr(mut expr: &Expr) -> &Expr {
     loop {
         match expr {
             Expr::Group(group) => expr = &group.expr,
@@ -662,7 +662,7 @@ fn evaluate_source_ratchet(
     violations
 }
 
-fn evaluate_baseline_growth(
+pub(super) fn evaluate_baseline_growth(
     current: &BTreeMap<String, usize>,
     base: &BTreeMap<String, usize>,
 ) -> Vec<String> {
@@ -699,7 +699,7 @@ fn lookup_base_entry(
     None
 }
 
-fn parse_baseline(content: &str) -> Result<BTreeMap<String, usize>, String> {
+pub(super) fn parse_baseline(content: &str) -> Result<BTreeMap<String, usize>, String> {
     let mut entries = BTreeMap::new();
     let mut previous: Option<&str> = None;
     for (index, raw_line) in content.lines().enumerate() {
@@ -739,7 +739,7 @@ fn parse_baseline(content: &str) -> Result<BTreeMap<String, usize>, String> {
     Ok(entries)
 }
 
-fn load_base_file(root: &Path, rel: &str) -> Option<String> {
+pub(super) fn load_base_file(root: &Path, rel: &str) -> Option<String> {
     let base_ref = resolve_base_ref(root);
     let output = Command::new("git")
         .args(["show", &format!("{base_ref}:{rel}")])
@@ -766,7 +766,7 @@ fn resolve_base_ref(root: &Path) -> String {
         .unwrap_or_else(|| String::from("origin/main"))
 }
 
-fn item_attrs(item: &Item) -> &[Attribute] {
+pub(super) fn item_attrs(item: &Item) -> &[Attribute] {
     match item {
         Item::Const(node) => &node.attrs,
         Item::Enum(node) => &node.attrs,
@@ -787,7 +787,7 @@ fn item_attrs(item: &Item) -> &[Attribute] {
     }
 }
 
-fn impl_item_attrs(item: &ImplItem) -> &[Attribute] {
+pub(super) fn impl_item_attrs(item: &ImplItem) -> &[Attribute] {
     match item {
         ImplItem::Const(node) => &node.attrs,
         ImplItem::Fn(node) => &node.attrs,
@@ -797,7 +797,7 @@ fn impl_item_attrs(item: &ImplItem) -> &[Attribute] {
     }
 }
 
-fn trait_item_attrs(item: &TraitItem) -> &[Attribute] {
+pub(super) fn trait_item_attrs(item: &TraitItem) -> &[Attribute] {
     match item {
         TraitItem::Const(node) => &node.attrs,
         TraitItem::Fn(node) => &node.attrs,
@@ -807,7 +807,7 @@ fn trait_item_attrs(item: &TraitItem) -> &[Attribute] {
     }
 }
 
-fn expr_attrs(expr: &Expr) -> &[Attribute] {
+pub(super) fn expr_attrs(expr: &Expr) -> &[Attribute] {
     match expr {
         Expr::Array(node) => &node.attrs,
         Expr::Assign(node) => &node.attrs,
@@ -850,7 +850,7 @@ fn expr_attrs(expr: &Expr) -> &[Attribute] {
     }
 }
 
-fn has_test_attr(attrs: &[Attribute]) -> bool {
+pub(super) fn has_test_attr(attrs: &[Attribute]) -> bool {
     attrs.iter().any(|attr| {
         attr.path()
             .segments
@@ -859,7 +859,7 @@ fn has_test_attr(attrs: &[Attribute]) -> bool {
     })
 }
 
-fn is_test_only_cfg(attrs: &[Attribute]) -> bool {
+pub(super) fn is_test_only_cfg(attrs: &[Attribute]) -> bool {
     attrs.iter().any(|attr| {
         if !attr.path().is_ident("cfg") {
             return false;
@@ -898,7 +898,11 @@ fn cfg_requires_test(meta: &Meta) -> bool {
     false
 }
 
-fn walk_production_sources(dir: &Path, root: &Path, visit_file: &mut impl FnMut(&Path, &str)) {
+pub(super) fn walk_production_sources(
+    dir: &Path,
+    root: &Path,
+    visit_file: &mut impl FnMut(&Path, &str),
+) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
