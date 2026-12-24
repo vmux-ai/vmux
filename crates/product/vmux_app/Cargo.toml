@@ -112,7 +112,7 @@ bookmark-core = ["ecs", "dep:vmux_bookmark"]
 bookmark = ["bookmark-core", "layout-runtime", "vmux_bookmark/host"]
 ecs = ["dep:vmux_ecs", "dep:vmux_sdk", "vmux_sdk/ecs", "vmux_feature/ecs"]
 release-flags = ["ecs", "jobs", "dep:vmux_account", "vmux_account/release-flags"]
-feature-flags = ["release-flags", "runtime", "jobs", "host", "vmux_account/feature-flags"]
+feature-flags = ["release-flags", "runtime", "jobs", "host", "dep:vmux_flag", "vmux_flag/profile", "vmux_account/feature-flags"]
 account = ["ecs", "dep:bevy_ecs", "dep:vmux_account"]
 account-local = ["account", "jobs", "vmux_account/local"]
 account-cloud = ["account-local", "vmux_account/cloud", "vmux_account/profile-sync", "release-flags", "vmux_team?/profile-sync"]
@@ -204,6 +204,7 @@ vmux_command = { version = "=0.0.35", path = "../feature/vmux_command", default-
 vmux_ecs = { version = "=0.0.35", path = "../../sdk/vmux_ecs", optional = true }
 vmux_editor = { version = "=0.0.35", path = "../feature/vmux_editor", default-features = false, optional = true }
 vmux_extension = { version = "=0.0.35", path = "../feature/vmux_extension", optional = true }
+vmux_flag = { version = "=0.0.35", path = "../../sdk/vmux_flag", optional = true }
 vmux_flex = { version = "=0.0.35", path = "../../sdk/vmux_flex", optional = true }
 vmux_git = { version = "=0.0.35", path = "../../sdk/vmux_git", default-features = false, optional = true }
 vmux_gallery = { version = "=0.0.35", path = "../feature/vmux_gallery", default-features = false, optional = true }

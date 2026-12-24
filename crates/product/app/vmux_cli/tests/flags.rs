@@ -1,6 +1,6 @@
 use assert_cmd::Command;
 use predicates::str::contains;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 fn setup_workspace(root: &std::path::Path) {
     std::fs::write(root.join("Cargo.toml"), "[workspace]\nmembers = []\n").unwrap();
@@ -13,28 +13,38 @@ fn setup_workspace(root: &std::path::Path) {
             flags: [
                 (
                     key: "demo.parent",
-                    type: Boolean,
-                    class: Release,
-                    default: Boolean(false),
+                    default: false,
                     owner: "demo-team",
                     description: "Parent release flag",
                 ),
                 (
                     key: "demo.child",
-                    type: Boolean,
                     class: Experiment,
-                    default: Boolean(true),
+                    default: true,
                     owner: "demo-team",
                     description: "Child flag requiring parent",
                     requires: ["demo.parent"],
                 ),
                 (
                     key: "demo.killswitch",
-                    type: Boolean,
                     class: Operational,
-                    default: Boolean(true),
+                    default: true,
                     owner: "ops",
                     description: "Operational kill switch",
+                ),
+                (
+                    key: "demo.limit",
+                    class: Config,
+                    default: 10,
+                    owner: "demo-team",
+                    description: "Maximum items",
+                ),
+                (
+                    key: "demo.channel",
+                    class: Config,
+                    default: "stable",
+                    owner: "demo-team",
+                    description: "Release channel",
                 ),
             ],
         )"#,
@@ -84,7 +94,7 @@ fn flags_list_outputs_catalog_table_and_json_with_env_precedence() {
         .stdout
         .clone();
     let rows: Vec<Value> = serde_json::from_slice(&output).unwrap();
-    assert_eq!(rows.len(), 3);
+    assert_eq!(rows.len(), 5);
     let child = rows.iter().find(|r| r["key"] == "demo.child").unwrap();
     assert_eq!(child["kind"], "experiment");
     assert_eq!(child["source"], "default");
@@ -126,7 +136,7 @@ fn flags_list_outputs_catalog_table_and_json_with_env_precedence() {
 }
 
 #[test]
-fn flags_set_persists_local_overrides_respects_env_precedence_and_validates_keys() {
+fn flags_set_unset_reset_persist_untagged_json_validate_types_and_respect_env_precedence() {
     let data = tempfile::tempdir().unwrap();
     let workspace = tempfile::tempdir().unwrap();
     setup_workspace(workspace.path());
@@ -137,13 +147,43 @@ fn flags_set_persists_local_overrides_respects_env_precedence_and_validates_keys
         .env("VMUX_DATA_DIR", data.path())
         .env("VMUX_PROFILE", "alpha")
         .env_remove("VMUX_FLAG")
-        .args(["flags", "set", "demo.parent", "on", "--root", root_arg])
+        .args(["flags", "set", "demo.parent", "true", "--root", root_arg])
         .assert()
         .success()
         .stdout(contains("demo.parent = true (source: local)"));
 
-    let override_file = data.path().join("profiles/alpha/flag-overrides.ron");
+    Command::cargo_bin("vmux")
+        .unwrap()
+        .env("VMUX_DATA_DIR", data.path())
+        .env("VMUX_PROFILE", "alpha")
+        .env_remove("VMUX_FLAG")
+        .args(["flags", "set", "demo.limit", "42", "--root", root_arg])
+        .assert()
+        .success()
+        .stdout(contains("demo.limit = 42 (source: local)"));
+
+    Command::cargo_bin("vmux")
+        .unwrap()
+        .env("VMUX_DATA_DIR", data.path())
+        .env("VMUX_PROFILE", "alpha")
+        .env_remove("VMUX_FLAG")
+        .args(["flags", "set", "demo.channel", "canary", "--root", root_arg])
+        .assert()
+        .success()
+        .stdout(contains("demo.channel = canary (source: local)"));
+
+    let override_file = data.path().join("profiles/alpha/flag_overrides.json");
     assert!(override_file.is_file());
+    let stored: Value =
+        serde_json::from_str(&std::fs::read_to_string(&override_file).unwrap()).unwrap();
+    assert_eq!(
+        stored,
+        json!({
+            "demo.parent": true,
+            "demo.limit": 42,
+            "demo.channel": "canary",
+        })
+    );
 
     let listed = Command::cargo_bin("vmux")
         .unwrap()
@@ -160,6 +200,12 @@ fn flags_set_persists_local_overrides_respects_env_precedence_and_validates_keys
     let parent = rows.iter().find(|r| r["key"] == "demo.parent").unwrap();
     assert_eq!(parent["source"], "local");
     assert_eq!(parent["enabled"], true);
+    let limit = rows.iter().find(|r| r["key"] == "demo.limit").unwrap();
+    assert_eq!(limit["source"], "local");
+    assert_eq!(limit["value"], 42);
+    let channel = rows.iter().find(|r| r["key"] == "demo.channel").unwrap();
+    assert_eq!(channel["source"], "local");
+    assert_eq!(channel["value"], "canary");
     let child = rows.iter().find(|r| r["key"] == "demo.child").unwrap();
     assert_eq!(child["enabled"], true);
 
@@ -203,7 +249,7 @@ fn flags_set_persists_local_overrides_respects_env_precedence_and_validates_keys
         .env("VMUX_DATA_DIR", data.path())
         .env("VMUX_PROFILE", "alpha")
         .env_remove("VMUX_FLAG")
-        .args(["flags", "set", "demo.parent", "off", "--root", root_arg])
+        .args(["flags", "set", "demo.parent", "false", "--root", root_arg])
         .assert()
         .success()
         .stdout(contains("demo.parent = false (source: local)"));
@@ -213,10 +259,62 @@ fn flags_set_persists_local_overrides_respects_env_precedence_and_validates_keys
         .env("VMUX_DATA_DIR", data.path())
         .env("VMUX_PROFILE", "alpha")
         .env_remove("VMUX_FLAG")
-        .args(["flags", "set", "demo.parent", "reset", "--root", root_arg])
+        .args(["flags", "unset", "demo.parent", "--root", root_arg])
         .assert()
         .success()
         .stdout(contains("demo.parent = false (source: default)"));
+
+    let after_unset: Value =
+        serde_json::from_str(&std::fs::read_to_string(&override_file).unwrap()).unwrap();
+    assert_eq!(
+        after_unset,
+        json!({
+            "demo.limit": 42,
+            "demo.channel": "canary",
+        })
+    );
+
+    Command::cargo_bin("vmux")
+        .unwrap()
+        .env("VMUX_DATA_DIR", data.path())
+        .env("VMUX_PROFILE", "alpha")
+        .env_remove("VMUX_FLAG")
+        .args(["flags", "reset", "demo.limit", "--root", root_arg])
+        .assert()
+        .success()
+        .stdout(contains("demo.limit = 10 (source: default)"));
+
+    Command::cargo_bin("vmux")
+        .unwrap()
+        .env("VMUX_DATA_DIR", data.path())
+        .env("VMUX_PROFILE", "alpha")
+        .env_remove("VMUX_FLAG")
+        .args(["flags", "reset", "--root", root_arg])
+        .assert()
+        .success()
+        .stdout(contains("Reset 1 local feature flag override(s)."));
+
+    let after_reset_all: Value =
+        serde_json::from_str(&std::fs::read_to_string(&override_file).unwrap()).unwrap();
+    assert_eq!(after_reset_all, json!({}));
+
+    Command::cargo_bin("vmux")
+        .unwrap()
+        .env("VMUX_DATA_DIR", data.path())
+        .env("VMUX_PROFILE", "alpha")
+        .args(["flags", "set", "demo.parent", "42", "--root", root_arg])
+        .assert()
+        .failure()
+        .stderr(contains("type mismatch"));
+
+    Command::cargo_bin("vmux")
+        .unwrap()
+        .env("VMUX_DATA_DIR", data.path())
+        .env("VMUX_PROFILE", "alpha")
+        .args(["flags", "set", "demo.limit", "true", "--root", root_arg])
+        .assert()
+        .failure()
+        .stderr(contains("type mismatch"));
 
     Command::cargo_bin("vmux")
         .unwrap()

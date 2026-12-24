@@ -1,12 +1,18 @@
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
+#[cfg(feature = "sync")]
+use std::path::Path;
 
 #[cfg(feature = "ecs")]
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "sync")]
+use vmux_path::BoundedFile;
 
 pub const ENV_VAR: &str = "VMUX_FLAG";
+#[cfg(feature = "sync")]
+pub(crate) const MAX_OVERRIDE_FILE_BYTES: u64 = 1024 * 1024;
 
 pub const CONTEXT_OS: &str = "os";
 pub const CONTEXT_ARCH: &str = "arch";
@@ -19,6 +25,19 @@ pub const CONTEXT_INSTALLATION_ID: &str = "installation_id";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct FlagKey(pub String);
+
+impl FlagKey {
+    pub fn is_valid(&self) -> bool {
+        let key = self.0.as_str();
+        !key.is_empty()
+            && key.len() <= 128
+            && key.bytes().all(|byte| {
+                byte.is_ascii_lowercase()
+                    || byte.is_ascii_digit()
+                    || matches!(byte, b'.' | b'_' | b'-')
+            })
+    }
+}
 
 impl From<&str> for FlagKey {
     fn from(value: &str) -> Self {
@@ -51,6 +70,18 @@ pub enum FlagType {
     Integer,
     Float,
     Json,
+}
+
+impl fmt::Display for FlagType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Boolean => f.write_str("boolean"),
+            Self::String => f.write_str("string"),
+            Self::Integer => f.write_str("integer"),
+            Self::Float => f.write_str("float"),
+            Self::Json => f.write_str("json"),
+        }
+    }
 }
 
 impl From<&FlagValue> for FlagType {
@@ -165,6 +196,96 @@ impl From<&FlagValue> for bool {
     }
 }
 
+impl TryFrom<(&str, Option<FlagType>, &str)> for FlagValue {
+    type Error = FlagError;
+
+    fn try_from(
+        (key, expected, raw_input): (&str, Option<FlagType>, &str),
+    ) -> Result<Self, FlagError> {
+        let raw = raw_input.trim();
+        if let Some(expected_type) = expected {
+            return match expected_type {
+                FlagType::Boolean => match raw.to_ascii_lowercase().as_str() {
+                    "true" | "on" | "yes" | "1" => Ok(FlagValue::Bool(true)),
+                    "false" | "off" | "no" | "0" => Ok(FlagValue::Bool(false)),
+                    _ => {
+                        let actual = if raw.parse::<i64>().is_ok() {
+                            FlagType::Integer
+                        } else {
+                            FlagType::String
+                        };
+                        Err(FlagError::TypeMismatch {
+                            key: key.to_string(),
+                            expected: expected_type,
+                            actual,
+                        })
+                    }
+                },
+                FlagType::Integer => match raw.parse::<i64>() {
+                    Ok(number) => Ok(FlagValue::Int(number)),
+                    Err(_) => {
+                        let lower = raw.to_ascii_lowercase();
+                        let actual = if matches!(
+                            lower.as_str(),
+                            "true" | "false" | "on" | "off" | "yes" | "no"
+                        ) {
+                            FlagType::Boolean
+                        } else {
+                            FlagType::String
+                        };
+                        Err(FlagError::TypeMismatch {
+                            key: key.to_string(),
+                            expected: expected_type,
+                            actual,
+                        })
+                    }
+                },
+                FlagType::String => {
+                    if let Some(quoted) = raw
+                        .strip_prefix('"')
+                        .and_then(|rest| rest.strip_suffix('"'))
+                    {
+                        Ok(FlagValue::String(quoted.to_string()))
+                    } else if matches!(raw.to_ascii_lowercase().as_str(), "true" | "false") {
+                        Err(FlagError::TypeMismatch {
+                            key: key.to_string(),
+                            expected: expected_type,
+                            actual: FlagType::Boolean,
+                        })
+                    } else if raw.parse::<i64>().is_ok() {
+                        Err(FlagError::TypeMismatch {
+                            key: key.to_string(),
+                            expected: expected_type,
+                            actual: FlagType::Integer,
+                        })
+                    } else {
+                        Ok(FlagValue::String(raw.to_string()))
+                    }
+                }
+                FlagType::Float | FlagType::Json => Err(FlagError::InvalidValue {
+                    key: key.to_string(),
+                    expected: expected_type,
+                    raw: raw.to_string(),
+                }),
+            };
+        }
+        if let Some(quoted) = raw
+            .strip_prefix('"')
+            .and_then(|rest| rest.strip_suffix('"'))
+        {
+            return Ok(FlagValue::String(quoted.to_string()));
+        }
+        match raw.to_ascii_lowercase().as_str() {
+            "true" | "on" | "yes" => Ok(FlagValue::Bool(true)),
+            "false" | "off" | "no" => Ok(FlagValue::Bool(false)),
+            _ => match raw.parse::<i64>() {
+                Ok(number) => Ok(FlagValue::Int(number)),
+                Err(_) => Ok(FlagValue::String(raw.to_string())),
+            },
+        }
+    }
+}
+
 impl fmt::Display for FlagValue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -174,6 +295,68 @@ impl fmt::Display for FlagValue {
         }
     }
 }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FlagError {
+    InvalidKey(String),
+    UnknownFlag(String),
+    TypeMismatch {
+        key: String,
+        expected: FlagType,
+        actual: FlagType,
+    },
+    InvalidValue {
+        key: String,
+        expected: FlagType,
+        raw: String,
+    },
+    ReadFailed {
+        path: String,
+        reason: String,
+    },
+    ParseFailed {
+        path: String,
+        reason: String,
+    },
+    PersistFailed {
+        path: String,
+        reason: String,
+    },
+}
+
+impl fmt::Display for FlagError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidKey(key) => write!(f, "invalid feature flag key `{key}`"),
+            Self::UnknownFlag(key) => write!(f, "unknown feature flag `{key}`"),
+            Self::TypeMismatch {
+                key,
+                expected,
+                actual,
+            } => write!(
+                f,
+                "type mismatch for feature flag `{key}`: expected {expected}, got {actual}"
+            ),
+            Self::InvalidValue { key, expected, raw } => {
+                write!(
+                    f,
+                    "invalid {expected} value `{raw}` for feature flag `{key}`"
+                )
+            }
+            Self::ReadFailed { path, reason } => {
+                write!(f, "cannot read flag overrides `{path}`: {reason}")
+            }
+            Self::ParseFailed { path, reason } => {
+                write!(f, "invalid flag overrides `{path}`: {reason}")
+            }
+            Self::PersistFailed { path, reason } => {
+                write!(f, "cannot write flag overrides `{path}`: {reason}")
+            }
+        }
+    }
+}
+
+impl Error for FlagError {}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ecs", derive(Component))]
@@ -262,6 +445,74 @@ impl TryFrom<&str> for FlagEnvOverrides {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ecs", derive(Resource))]
 pub struct FlagLocalOverrides(pub BTreeMap<String, FlagValue>);
+
+#[cfg(feature = "sync")]
+impl TryFrom<&str> for FlagLocalOverrides {
+    type Error = FlagError;
+
+    fn try_from(content: &str) -> Result<Self, Self::Error> {
+        let parsed: Self =
+            serde_json::from_str(content).map_err(|error| FlagError::ParseFailed {
+                path: String::new(),
+                reason: error.to_string(),
+            })?;
+        for key in parsed.0.keys() {
+            if !FlagKey(key.clone()).is_valid() {
+                return Err(FlagError::InvalidKey(key.clone()));
+            }
+        }
+        Ok(parsed)
+    }
+}
+
+#[cfg(feature = "sync")]
+impl TryFrom<&Path> for FlagLocalOverrides {
+    type Error = FlagError;
+
+    fn try_from(path: &Path) -> Result<Self, Self::Error> {
+        let Some(content) =
+            BoundedFile::read_optional_regular_to_string(path, MAX_OVERRIDE_FILE_BYTES).map_err(
+                |error| FlagError::ReadFailed {
+                    path: path.display().to_string(),
+                    reason: error.to_string(),
+                },
+            )?
+        else {
+            return Ok(Self::default());
+        };
+        Self::try_from(content.as_str()).map_err(|error| match error {
+            FlagError::ParseFailed { reason, .. } => FlagError::ParseFailed {
+                path: path.display().to_string(),
+                reason,
+            },
+            other => other,
+        })
+    }
+}
+
+#[cfg(feature = "sync")]
+impl TryFrom<&FlagLocalOverrides> for String {
+    type Error = FlagError;
+
+    fn try_from(overrides: &FlagLocalOverrides) -> Result<Self, Self::Error> {
+        for key in overrides.0.keys() {
+            if !FlagKey(key.clone()).is_valid() {
+                return Err(FlagError::InvalidKey(key.clone()));
+            }
+        }
+        let mut encoded =
+            serde_json::to_string_pretty(overrides).map_err(|error| FlagError::PersistFailed {
+                path: String::new(),
+                reason: error.to_string(),
+            })?;
+        encoded.push('\n');
+        Ok(encoded)
+    }
+}
+
+#[cfg(feature = "ecs")]
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct LocalOverrideDirty(pub(crate) bool);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ecs", derive(Resource))]

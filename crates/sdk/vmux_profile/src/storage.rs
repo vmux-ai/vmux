@@ -181,9 +181,9 @@ pub const STORAGE_CATALOG: &[StorageEntry] = &[
     },
     StorageEntry {
         id: "flag_overrides",
-        relative_path: "flag-overrides.ron",
+        relative_path: "flag_overrides.json",
         scope: StorageScope::ProfileState,
-        format: StorageFormat::Ron,
+        format: StorageFormat::JsonCache,
         vault_sync: VaultSyncPolicy::Ignored,
         owner_crate: "vmux_flag",
     },
@@ -460,7 +460,7 @@ impl ProfileStorage<'_> {
     }
 
     pub fn flag_overrides(self) -> PathBuf {
-        self.0.profile().join("flag-overrides.ron")
+        self.0.profile().join("flag_overrides.json")
     }
 }
 
@@ -512,7 +512,7 @@ mod tests {
         );
         assert_eq!(
             storage.flag_overrides(),
-            paths.profile().join("flag-overrides.ron")
+            paths.profile().join("flag_overrides.json")
         );
     }
 }

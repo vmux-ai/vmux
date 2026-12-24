@@ -26,7 +26,25 @@
                         about: "Set or reset a local feature flag override",
                         arguments: [
                             (id: "key", index: 1, required: true, value_name: "KEY", help: "Feature flag key"),
-                            (id: "value", index: 2, required: true, value_name: "VALUE", values: ["on", "off", "reset"], help: "Override value (on, off, reset)"),
+                            (id: "value", index: 2, required: true, value_name: "VALUE", help: "Override value (true, false, on, off, integer, string, or reset)"),
+                            (id: "json", long: "json", flag: true, help: "Output updated flag state as JSON"),
+                        ],
+                    ),
+                    (
+                        id: "flags.unset",
+                        name: "unset",
+                        about: "Remove a local feature flag override",
+                        arguments: [
+                            (id: "key", index: 1, required: true, value_name: "KEY", help: "Feature flag key"),
+                            (id: "json", long: "json", flag: true, help: "Output updated flag state as JSON"),
+                        ],
+                    ),
+                    (
+                        id: "flags.reset",
+                        name: "reset",
+                        about: "Reset one or all local feature flag overrides",
+                        arguments: [
+                            (id: "key", index: 1, required: false, value_name: "KEY", help: "Feature flag key to reset (omit to reset all local overrides)"),
                             (id: "json", long: "json", flag: true, help: "Output updated flag state as JSON"),
                         ],
                     ),

@@ -10304,6 +10304,7 @@ dependencies = [
  "vmux_editor",
  "vmux_extension",
  "vmux_feature",
+ "vmux_flag",
  "vmux_flex",
  "vmux_gallery",
  "vmux_git",
@@ -10981,8 +10982,12 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "serde",
+ "serde_json",
  "sha2",
+ "tempfile",
+ "tracing",
  "vmux_ecs",
+ "vmux_path",
 ]
 
 [[package]]
