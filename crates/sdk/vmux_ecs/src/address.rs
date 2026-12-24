@@ -74,11 +74,12 @@ type Sources<'w, 's> = Query<
 >;
 
 #[derive(SystemParam)]
-struct RouteLabels<'w, 's> {
+struct AddressRoutes<'w, 's> {
     pages: Query<'w, 's, &'static PageManifest>,
+    commands: Commands<'w, 's>,
 }
 
-impl RouteLabels<'_, '_> {
+impl AddressRoutes<'_, '_> {
     fn current(&self, url: &str) -> Option<AddressOption> {
         let mut selected = None;
         let mut specificity = None;
@@ -210,14 +211,14 @@ fn retain(pages: Sources, mut commands: Commands) {
     }
 }
 
-fn project(routes: RouteLabels, pages: Sources, mut commands: Commands) {
+fn project(mut routes: AddressRoutes, pages: Sources) {
     for (owner, metadata, current, automatic, _) in &pages {
         if let Some(current) = current
             && current.0.url == metadata.url
             && automatic.is_none_or(|automatic| automatic.0 != current.0)
         {
             if automatic.is_some() {
-                commands.entity(owner).remove::<RouteAddress>();
+                routes.commands.entity(owner).remove::<RouteAddress>();
             }
             continue;
         }
@@ -238,7 +239,8 @@ fn project(routes: RouteLabels, pages: Sources, mut commands: Commands) {
         if current.is_some() {
             address.revision = address.revision.saturating_add(1);
         }
-        commands
+        routes
+            .commands
             .entity(owner)
             .insert((RouteAddress(address.clone()), AddressContribution(address)));
     }
@@ -247,8 +249,7 @@ fn project(routes: RouteLabels, pages: Sources, mut commands: Commands) {
 fn publish(
     event: On<UiEvent<PageAddressPublish>>,
     pages: Query<(&PageMetadata, Option<&AddressContribution>)>,
-    routes: RouteLabels,
-    mut commands: Commands,
+    mut routes: AddressRoutes,
 ) {
     let owner = event.page;
     let Ok((metadata, current)) = pages.get(owner) else {
@@ -273,17 +274,20 @@ fn publish(
     if current.is_some() {
         address.revision = address.revision.saturating_add(1);
     }
-    commands
+    routes
+        .commands
         .entity(owner)
         .remove::<RouteAddress>()
         .insert(AddressContribution(address.clone()));
-    commands.trigger(UiStateWrite::<PageAddressUiState>::from_event(
-        owner,
-        &PageAddressUiStatePatch {
-            address: Some(address),
-            ..Default::default()
-        },
-    ));
+    routes
+        .commands
+        .trigger(UiStateWrite::<PageAddressUiState>::from_event(
+            owner,
+            &PageAddressUiStatePatch {
+                address: Some(address),
+                ..Default::default()
+            },
+        ));
 }
 
 fn activate(

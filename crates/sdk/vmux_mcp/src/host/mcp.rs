@@ -40,7 +40,6 @@ fn register(
     mut registries: Query<(Entity, &ToolStore, &mut OperationRequestSequence), With<ToolRegistry>>,
     mut pages: crate::presentation::PageStates,
     metadata: Query<&PageMetadata>,
-    mut commands: Commands,
 ) {
     let target = trigger.event_target();
     let Ok(metadata) = metadata.get(target) else {
@@ -68,7 +67,7 @@ fn register(
             let mut page = ToolPageState::new(operation_id);
             crate::presentation::PageStates::bind_state(&mut page, registry, store, operation_id);
             crate::presentation::PageStates::navigate_state(&mut page, &route);
-            commands.entity(target).insert(page);
+            pages.commands.entity(target).insert(page);
             operation_id
         }
     };
@@ -117,7 +116,7 @@ fn register(
             disclosure: crate::McpDisclosure::Compact,
         },
     };
-    commands.spawn((
+    pages.commands.spawn((
         McpPageMutation {
             target,
             generation,
@@ -167,11 +166,10 @@ fn drain_mutations(
     mut registry: Query<(Entity, &ToolStore, &mut ToolRegistry)>,
     mut pages: crate::presentation::PageStates,
     wake: Option<Res<vmux_ecs::JobWake>>,
-    mut commands: Commands,
 ) {
     let Ok((registry_entity, store, mut state)) = registry.single_mut() else {
         for (entity, _, _) in &mutations {
-            commands.entity(entity).despawn();
+            pages.commands.entity(entity).despawn();
         }
         return;
     };
@@ -220,6 +218,6 @@ fn drain_mutations(
                 wake.0.wake_by_ref();
             }
         }
-        commands.entity(entity).despawn();
+        pages.commands.entity(entity).despawn();
     }
 }

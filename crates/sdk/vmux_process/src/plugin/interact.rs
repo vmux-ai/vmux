@@ -18,7 +18,8 @@ use crate::runtime::{self, ProcessRuntimeError, RuntimeInbox};
 use crate::selection::{CopyModeScrollOp, ProcessCopyMode, ProcessSelection, SelectionBounds};
 use crate::shell_integration::ShellDirectory;
 use crate::viewport::{
-    ProcessMode, ProcessSnapshot, ProcessTerminalMode, ProcessUpdate, ViewportSync,
+    ProcessMode, ProcessSnapshot, ProcessTerminalMode, ProcessUpdate, ProcessViewport,
+    ViewportFrame,
 };
 
 pub(super) struct InteractPlugin;
@@ -127,10 +128,7 @@ fn change_directory(
             Some((entity, already_exited)) => {
                 let became_exited =
                     already_exited || poll.poll_entity(entity).is_none_or(|(exited, _)| exited);
-                match (
-                    poll.processes.get_mut(entity),
-                    poll.pty_drain.meta.get(entity),
-                ) {
+                match (poll.processes.get_mut(entity), poll.output.meta.get(entity)) {
                     (Ok(mut process), Ok((_, directory, _, _))) => {
                         let (pty, emulator) = (process.pty.0.get(), process.emulator.0.get());
                         let target = Path::new(&request.path);
@@ -183,7 +181,7 @@ fn mouse_wheel(
         &mut ProcessSelection,
         &mut ProcessCopyMode,
     )>,
-    mut viewport_sync: ViewportSync,
+    mut viewports: Query<&mut ProcessViewport>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
         let result = match processes
@@ -199,12 +197,12 @@ fn mouse_wheel(
                         cols: size.cols,
                         rows: size.rows,
                     };
-                    if let Ok(mut vp) = viewport_sync.viewports.get_mut(entity)
+                    if let Ok(mut vp) = viewports.get_mut(entity)
                         && op.scroll_viewport(state, delta, emulator, &input.0, &mut vp) != 0
                     {
                         selection.0 = state.selection_range(size.cols);
-                        viewport_sync.sync(
-                            entity,
+                        ViewportFrame::apply(
+                            &mut vp,
                             emulator,
                             &mut selection,
                             &copy_mode,
@@ -241,7 +239,7 @@ fn mouse_wheel(
 fn scroll_window(
     mut requests: Single<&mut RuntimeInbox<runtime::ScrollWindowRequest>>,
     mut processes: SelectionProcesses,
-    mut viewport_sync: ViewportSync,
+    mut viewports: Query<&mut ProcessViewport>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
         let result = match processes
@@ -250,14 +248,14 @@ fn scroll_window(
         {
             None => Err(ProcessRuntimeError::NotFound(request.process_id)),
             Some((entity, _, _, updates, mut emulator, mut selection, copy_mode)) => {
-                if let Ok(mut viewport) = viewport_sync.viewports.get_mut(entity) {
-                    viewport.following = request.follow;
-                    viewport.view_top = request.top_row;
-                    viewport.win_hashes.clear();
-                    viewport.last_win = None;
-                }
                 let emu = emulator.0.get();
-                viewport_sync.sync(entity, emu, &mut selection, copy_mode, &updates.0);
+                if let Ok(mut vp) = viewports.get_mut(entity) {
+                    vp.following = request.follow;
+                    vp.view_top = request.top_row;
+                    vp.win_hashes.clear();
+                    vp.last_win = None;
+                    ViewportFrame::apply(&mut vp, emu, &mut selection, copy_mode, &updates.0);
+                }
                 Ok(())
             }
         };
@@ -278,7 +276,7 @@ fn resize(
         &mut ProcessCopyMode,
         &ProcessUpdates,
     )>,
-    mut viewport_sync: ViewportSync,
+    mut viewports: Query<&mut ProcessViewport>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
         let result = match processes
@@ -301,22 +299,17 @@ fn resize(
                 size.rows = rows;
                 Platform::resize_pty(pty.0.get(), cols, rows);
                 emulator.0.get().resize(cols, rows);
-                if let Ok(mut viewport) = viewport_sync.viewports.get_mut(entity) {
-                    viewport.line_hashes.clear();
-                    viewport.win_hashes.clear();
-                    viewport.last_win = None;
-                }
                 if let Some(state) = copy_mode.state.as_mut() {
                     state.clamp(cols, rows);
                 }
                 SelectionBounds { cols, rows }.clamp_selection(&mut selection);
-                viewport_sync.sync(
-                    entity,
-                    emulator.0.get(),
-                    &mut selection,
-                    &copy_mode,
-                    &updates.0,
-                );
+                if let Ok(mut vp) = viewports.get_mut(entity) {
+                    vp.line_hashes.clear();
+                    vp.win_hashes.clear();
+                    vp.last_win = None;
+                    let emu = emulator.0.get();
+                    ViewportFrame::apply(&mut vp, emu, &mut selection, &copy_mode, &updates.0);
+                }
                 Ok(())
             }
         };
@@ -404,7 +397,7 @@ type SelectionProcesses<'w, 's> = Query<
 fn set_selection(
     mut requests: Single<&mut RuntimeInbox<runtime::SetSelectionRequest>>,
     mut processes: SelectionProcesses,
-    mut viewport_sync: ViewportSync,
+    mut viewports: Query<&mut ProcessViewport>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
         let result = match processes
@@ -416,7 +409,9 @@ fn set_selection(
                 let (cols, rows) = (size.cols, size.rows);
                 SelectionBounds { cols, rows }.set(&mut selection, request.range);
                 let emu = emulator.0.get();
-                viewport_sync.sync(entity, emu, &mut selection, copy_mode, &updates.0);
+                if let Ok(mut vp) = viewports.get_mut(entity) {
+                    ViewportFrame::apply(&mut vp, emu, &mut selection, copy_mode, &updates.0);
+                }
                 Ok(())
             }
         };
@@ -427,7 +422,7 @@ fn set_selection(
 fn extend_selection(
     mut requests: Single<&mut RuntimeInbox<runtime::ExtendSelectionRequest>>,
     mut processes: SelectionProcesses,
-    mut viewport_sync: ViewportSync,
+    mut viewports: Query<&mut ProcessViewport>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
         let result = match processes
@@ -439,7 +434,9 @@ fn extend_selection(
                 let (cols, rows) = (size.cols, size.rows);
                 SelectionBounds { cols, rows }.extend_to(&mut selection, request.col, request.row);
                 let emu = emulator.0.get();
-                viewport_sync.sync(entity, emu, &mut selection, copy_mode, &updates.0);
+                if let Ok(mut vp) = viewports.get_mut(entity) {
+                    ViewportFrame::apply(&mut vp, emu, &mut selection, copy_mode, &updates.0);
+                }
                 Ok(())
             }
         };
@@ -450,7 +447,7 @@ fn extend_selection(
 fn select_word(
     mut requests: Single<&mut RuntimeInbox<runtime::SelectWordRequest>>,
     mut processes: SelectionProcesses,
-    mut viewport_sync: ViewportSync,
+    mut viewports: Query<&mut ProcessViewport>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
         let result = match processes
@@ -464,7 +461,9 @@ fn select_word(
                     .select_word(emu, SelectionBounds::is_word_char)
                 {
                     selection.0 = Some(range);
-                    viewport_sync.sync(entity, emu, &mut selection, copy_mode, &updates.0);
+                    if let Ok(mut vp) = viewports.get_mut(entity) {
+                        ViewportFrame::apply(&mut vp, emu, &mut selection, copy_mode, &updates.0);
+                    }
                 }
                 Ok(())
             }
@@ -476,7 +475,7 @@ fn select_word(
 fn select_line(
     mut requests: Single<&mut RuntimeInbox<runtime::SelectLineRequest>>,
     mut processes: SelectionProcesses,
-    mut viewport_sync: ViewportSync,
+    mut viewports: Query<&mut ProcessViewport>,
 ) {
     while let Ok(request) = requests.0.try_recv() {
         let result = match processes
@@ -488,7 +487,9 @@ fn select_line(
                 let emu = emulator.0.get();
                 if let Some(range) = CellSelection::select_line(request.row, emu) {
                     selection.0 = Some(range);
-                    viewport_sync.sync(entity, emu, &mut selection, copy_mode, &updates.0);
+                    if let Ok(mut vp) = viewports.get_mut(entity) {
+                        ViewportFrame::apply(&mut vp, emu, &mut selection, copy_mode, &updates.0);
+                    }
                 }
                 Ok(())
             }

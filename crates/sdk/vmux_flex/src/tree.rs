@@ -5,6 +5,8 @@ use bevy_math::Vec2;
 use taffy::TaffyTree;
 use taffy::style_helpers;
 
+use crate::node::Node;
+
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub struct LayoutContext {
     pub scale_factor: f32,
@@ -66,11 +68,13 @@ impl TaffyCell {
 }
 
 #[derive(SystemParam)]
-pub(crate) struct FlexLayoutTree<'w> {
+pub(crate) struct FlexLayoutTree<'w, 's> {
     pub(crate) tree: ResMut<'w, FlexTree>,
+    pub(crate) removed_nodes: RemovedComponents<'w, 's, Node>,
+    pub(crate) removed_children: RemovedComponents<'w, 's, Children>,
 }
 
-impl FlexLayoutTree<'_> {
+impl FlexLayoutTree<'_, '_> {
     pub(crate) fn upsert(&mut self, entity: Entity, style: taffy::Style) {
         let tree = &mut *self.tree;
         match tree.entities.get(&entity) {

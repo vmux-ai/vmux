@@ -2,13 +2,13 @@ use std::io;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use bevy_window::Window;
 use tracing::warn;
 
 use super::{
     Attempt, CleanupFailure, CurrentAttempt, EncodedDuration, Failure, FinishSubmitted,
     GifPublished, Mp4Published, OpenSubmitted, OutputPaths, ParentPrepared, Phase, RecordingPhase,
-    ReservedTemporaryDirectory, Scope, Source, StopIntent, StopReceipt, TemporaryOutputs,
-    TerminalResult,
+    ReservedTemporaryDirectory, Source, StopIntent, StopReceipt, TemporaryOutputs, TerminalResult,
 };
 use crate::platform::{CapturePlatform, Host};
 use crate::recording::ports::CaptureHandle;
@@ -69,14 +69,14 @@ fn select_output(
 
 fn prepare_parent(
     mut attempts: Query<(Entity, &mut Phase, &Source, &OutputPaths), Without<ParentPrepared>>,
-    scope: Scope,
+    windows: Query<(), With<Window>>,
     mut commands: Commands,
 ) {
     for (entity, mut phase, source, paths) in &mut attempts {
         if *phase != Phase::Publishing {
             continue;
         }
-        if !scope.valid(source) {
+        if !windows.contains(vmux_ecs::EntityTargetOps(source.window).entity()) {
             *phase = Phase::Canceled;
             commands
                 .entity(entity)
@@ -107,14 +107,14 @@ fn publish_mp4(
         (Entity, &mut Phase, &Source, &TemporaryOutputs, &OutputPaths),
         (With<ParentPrepared>, Without<Mp4Published>),
     >,
-    scope: Scope,
+    windows: Query<(), With<Window>>,
     mut commands: Commands,
 ) {
     for (entity, mut phase, source, temporary, paths) in &mut attempts {
         if *phase != Phase::Publishing {
             continue;
         }
-        if !scope.valid(source) {
+        if !windows.contains(vmux_ecs::EntityTargetOps(source.window).entity()) {
             *phase = Phase::Canceled;
             commands
                 .entity(entity)
@@ -144,14 +144,14 @@ fn publish_gif(
         ),
         (With<Mp4Published>, Without<GifPublished>),
     >,
-    scope: Scope,
+    windows: Query<(), With<Window>>,
     mut commands: Commands,
 ) {
     for (entity, mut phase, source, temporary, mut paths) in &mut attempts {
         if *phase != Phase::Publishing {
             continue;
         }
-        if !scope.valid(source) {
+        if !windows.contains(vmux_ecs::EntityTargetOps(source.window).entity()) {
             let _ = std::fs::remove_file(&paths.mp4);
             *phase = Phase::Canceled;
             commands
@@ -195,14 +195,14 @@ fn measure(
         ),
         (With<Mp4Published>, With<GifPublished>),
     >,
-    scope: Scope,
+    windows: Query<(), With<Window>>,
     mut commands: Commands,
 ) {
     for (entity, mut phase, source, paths, intent, duration) in &mut attempts {
         if *phase != Phase::Publishing {
             continue;
         }
-        if !scope.valid(source) {
+        if !windows.contains(vmux_ecs::EntityTargetOps(source.window).entity()) {
             let _ = std::fs::remove_file(&paths.mp4);
             if let Some(gif) = &paths.gif {
                 let _ = std::fs::remove_file(gif);

@@ -175,6 +175,7 @@ impl Viewports<'_, '_> {
 #[derive(SystemParam)]
 struct NodeSync<'w, 's> {
     nodes: NodeQuery<'w, 's>,
+    roots: RootQuery<'w, 's>,
 }
 
 impl NodeSync<'_, '_> {
@@ -233,20 +234,19 @@ fn compute(
     mut tree: FlexLayoutTree,
     viewports: Viewports,
     sync: NodeSync,
-    roots: RootQuery,
-    mut removed_nodes: RemovedComponents<Node>,
-    mut removed_children: RemovedComponents<Children>,
     mut geometry: GeometryWriter,
 ) {
-    for entity in removed_children.read() {
+    let removed_children: Vec<Entity> = tree.removed_children.read().collect();
+    for entity in removed_children {
         tree.set_children(entity, &[]);
     }
-    for entity in removed_nodes.read() {
+    let removed_nodes: Vec<Entity> = tree.removed_nodes.read().collect();
+    for entity in removed_nodes {
         if !sync.nodes.contains(entity) {
             tree.remove(entity);
         }
     }
-    for (root, viewport, parent) in &roots {
+    for (root, viewport, parent) in &sync.roots {
         if let Some(parent) = parent {
             if sync.nodes.contains(parent.parent()) {
                 tree.detach_viewport(root);

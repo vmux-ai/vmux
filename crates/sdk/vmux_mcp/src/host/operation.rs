@@ -62,7 +62,6 @@ fn request<R>(
     mut registries: Query<(Entity, &ToolStore, &mut OperationRequestSequence), With<ToolRegistry>>,
     mut pages: crate::presentation::PageStates,
     metadata: Query<&PageMetadata>,
-    mut commands: Commands,
 ) where
     R: Clone + Send + Sync + 'static,
     ToolOperationKey: From<R>,
@@ -93,11 +92,11 @@ fn request<R>(
             let mut page = ToolPageState::new(operation_id);
             crate::presentation::PageStates::bind_state(&mut page, registry, store, operation_id);
             crate::presentation::PageStates::navigate_state(&mut page, &route);
-            commands.entity(target).insert(page);
+            pages.commands.entity(target).insert(page);
             operation_id
         }
     };
-    commands.spawn((
+    pages.commands.spawn((
         PendingToolOperation,
         ToolOperationContext {
             operation_id,
@@ -230,7 +229,6 @@ fn drain_succeeded(
     mut pages: crate::presentation::PageStates,
     mut changed: MessageWriter<ToolInventoryChanged>,
     wake: Option<Res<vmux_ecs::JobWake>>,
-    mut commands: Commands,
 ) {
     let Ok((registry, store, mut state)) = registry.single_mut() else {
         return;
@@ -253,7 +251,10 @@ fn drain_succeeded(
                 wake.0.wake_by_ref();
             }
         }
-        commands.entity(entity).remove::<ToolOperationContext>();
+        pages
+            .commands
+            .entity(entity)
+            .remove::<ToolOperationContext>();
     }
 }
 
@@ -263,7 +264,6 @@ fn drain_failed(
         With<ToolOperationFinished>,
     >,
     mut pages: crate::presentation::PageStates,
-    mut commands: Commands,
 ) {
     for (entity, operation, failure) in &operations {
         pages.complete(
@@ -275,21 +275,24 @@ fn drain_failed(
                 message: failure.0.clone(),
             },
         );
-        commands.entity(entity).remove::<ToolOperationContext>();
+        pages
+            .commands
+            .entity(entity)
+            .remove::<ToolOperationContext>();
     }
 }
 
 fn drain_canceled(
     operations: Query<(Entity, &ToolOperationContext, &OperationState)>,
     mut pages: crate::presentation::PageStates,
-    mut commands: Commands,
 ) {
     for (entity, operation, state) in &operations {
         if *state != OperationState::Canceled {
             continue;
         }
         pages.canceled(operation.target, operation);
-        commands
+        pages
+            .commands
             .entity(entity)
             .remove::<(ToolOperationContext, PendingToolOperation)>();
     }

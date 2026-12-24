@@ -7,7 +7,6 @@ use alacritty_terminal::{
     term::TermMode,
 };
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use tokio::sync::broadcast;
 use vmux_ecs::event::{
     CursorShape, MOD_ALT, MOD_CTRL, MOD_SHIFT, TermCursor, TermLine, TermSelectionRange,
@@ -205,87 +204,93 @@ impl Default for ProcessViewport {
     }
 }
 
-#[derive(SystemParam)]
-pub(crate) struct ViewportSync<'w, 's> {
-    pub(crate) viewports: Query<'w, 's, &'static mut ProcessViewport>,
+#[derive(Clone, Copy)]
+pub(crate) struct ViewportFrame {
+    num_cols: usize,
+    num_lines: usize,
+    total_rows: u32,
+    offset: i32,
+    passthrough: bool,
 }
 
-impl ViewportSync<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn maybe_sync_output(
-        &mut self,
-        entity: Entity,
-        rows: u16,
-        flush: bool,
-        got_data: bool,
+impl From<(&TerminalEmulator, &ProcessCopyMode)> for ViewportFrame {
+    fn from((emulator, copy_mode): (&TerminalEmulator, &ProcessCopyMode)) -> Self {
+        let mode = emulator.mode();
+        let passthrough = copy_mode.state.is_some()
+            || mode.contains(TermMode::ALT_SCREEN)
+            || mode.intersects(TermMode::MOUSE_MODE);
+        let (num_cols, num_lines, total_rows) = emulator.dimensions();
+        Self {
+            num_cols,
+            num_lines,
+            total_rows,
+            offset: emulator.display_offset(),
+            passthrough,
+        }
+    }
+}
+
+impl ViewportFrame {
+    pub(crate) fn maybe_sync(
+        viewport: &mut ProcessViewport,
+        pace_input: (u16, bool, bool),
         pty_writer: &PtyInputWriter,
         emulator: &TerminalEmulator,
         selection: &mut ProcessSelection,
         copy_mode: &ProcessCopyMode,
         updates: &broadcast::Sender<ProcessUpdate>,
     ) -> Option<Duration> {
-        let Ok(mut viewport) = self.viewports.get_mut(entity) else {
-            return None;
-        };
         if !viewport.output_dirty {
             return None;
         }
+        let (rows, flush, got_data) = pace_input;
         let now = Instant::now();
         let keystroke = pty_writer.take_keystroke(got_data);
         if !viewport.pace.admits(now, flush, keystroke) {
             return viewport.pace.retry_delay(now);
         }
-        let changed_rows =
-            Self::sync_viewport(&mut viewport, emulator, selection, copy_mode, updates);
+        let changed_rows = Self::apply(viewport, emulator, selection, copy_mode, updates);
         viewport.output_dirty = false;
         viewport.pace.sent(now, changed_rows, rows);
         None
     }
 
-    pub(crate) fn sync(
-        &mut self,
-        entity: Entity,
-        emulator: &TerminalEmulator,
-        selection: &mut ProcessSelection,
-        copy_mode: &ProcessCopyMode,
-        updates: &broadcast::Sender<ProcessUpdate>,
-    ) -> usize {
-        let Ok(mut viewport) = self.viewports.get_mut(entity) else {
-            return 0;
-        };
-        Self::sync_viewport(&mut viewport, emulator, selection, copy_mode, updates)
-    }
-
-    fn sync_viewport(
+    pub(crate) fn apply(
         viewport: &mut ProcessViewport,
         emulator: &TerminalEmulator,
         selection: &mut ProcessSelection,
         copy_mode: &ProcessCopyMode,
         updates: &broadcast::Sender<ProcessUpdate>,
     ) -> usize {
-        let mode = emulator.mode();
-        let passthrough = copy_mode.state.is_some()
-            || mode.contains(TermMode::ALT_SCREEN)
-            || mode.intersects(TermMode::MOUSE_MODE);
-        if passthrough != viewport.last_passthrough {
+        Self::from((emulator, copy_mode)).sync(viewport, emulator, selection, copy_mode, updates)
+    }
+
+    pub(crate) fn sync(
+        self,
+        viewport: &mut ProcessViewport,
+        emulator: &TerminalEmulator,
+        selection: &mut ProcessSelection,
+        copy_mode: &ProcessCopyMode,
+        updates: &broadcast::Sender<ProcessUpdate>,
+    ) -> usize {
+        if self.passthrough != viewport.last_passthrough {
             viewport.line_hashes.clear();
             viewport.win_hashes.clear();
             viewport.last_win = None;
-            viewport.last_passthrough = passthrough;
+            viewport.last_passthrough = self.passthrough;
         }
-        let (num_cols, num_lines, total_rows) = emulator.dimensions();
-        if passthrough {
+        if self.passthrough {
             ScreenViewport {
-                num_cols,
-                num_lines,
-                offset: emulator.display_offset(),
+                num_cols: self.num_cols,
+                num_lines: self.num_lines,
+                offset: self.offset,
             }
             .sync(viewport, emulator, selection, copy_mode, updates)
         } else {
             DocumentViewport {
-                num_cols,
-                screen: num_lines,
-                total_rows,
+                num_cols: self.num_cols,
+                screen: self.num_lines,
+                total_rows: self.total_rows,
             }
             .sync(viewport, emulator, selection, updates)
         }

@@ -281,7 +281,7 @@ fn compact_mode_significantly_reduces_bundled_tool_payload() {
         "expected bundled manifests to declare >= 40 tools, found {}",
         all.len()
     );
-    let compact = crate::disclosure::DisclosureCatalog::compact_tools(&all);
+    let compact = crate::disclosure::DisclosureCatalog(&all).compact_tools();
 
     let full_bytes = serde_json::to_vec(&json!({ "tools": all })).unwrap().len();
     let compact_bytes = serde_json::to_vec(&json!({ "tools": compact }))
