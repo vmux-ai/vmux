@@ -8,14 +8,12 @@ use crate::world::{BootConfig, LayoutProjection};
 use super::MouseEvent;
 
 impl TuiModals<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn handle_modal_mouse(
         &mut self,
         mouse: &MouseEvent,
         display: &mut TuiDisplay,
         hits: &HitMap,
-        sidebar_drag: &mut SidebarResizeDrag,
-        pane_drag: &mut PaneResizeDrag,
+        (sidebar_drag, pane_drag): (&mut SidebarResizeDrag, &mut PaneResizeDrag),
         boot: &BootConfig,
         projection: &LayoutProjection,
         service_requests: &mut MessageWriter<ServiceRequest>,

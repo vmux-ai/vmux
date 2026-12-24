@@ -138,7 +138,6 @@ pub(crate) struct PromptExecContext<'w, 's> {
 }
 
 impl PromptExecContext<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn execute(
         &mut self,
         modals: &mut TuiModals,
@@ -147,9 +146,11 @@ impl PromptExecContext<'_, '_> {
         display: &mut TuiDisplay,
         boot: &BootConfig,
         space_config: &mut ResMut<SpaceConfig>,
-        settings_saves: &mut MessageWriter<SettingsSaveRequest>,
-        command_invocations: &mut MessageWriter<CommandInvocation>,
-        service_requests: &mut MessageWriter<ServiceRequest>,
+        (settings_saves, command_invocations, service_requests): (
+            &mut MessageWriter<SettingsSaveRequest>,
+            &mut MessageWriter<CommandInvocation>,
+            &mut MessageWriter<ServiceRequest>,
+        ),
     ) -> Result<Option<String>, String> {
         match cmd {
             TuiPromptCommand::NewSpace { .. }

@@ -18,20 +18,13 @@ pub(super) struct TuiPainter<'w, 's> {
 }
 
 impl TuiPainter<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn paint_subtree(
         &self,
-        page: Entity,
-        focused: Option<ElementId>,
-        tick: u64,
+        (page, focused, tick): (Entity, Option<ElementId>, u64),
         tree: &TuiDomTree,
         element: ElementId,
-        scroll_offset: (i32, i32),
-        clip: CellRect,
-        inherited: CellStyle,
-        base_z: i32,
-        grid: &mut CellGrid,
-        hits: &mut TuiHitMap,
+        (scroll_offset, clip, inherited, base_z): ((i32, i32), CellRect, CellStyle, i32),
+        (grid, hits): (&mut CellGrid, &mut TuiHitMap),
     ) {
         let Some(node) = tree.node(element) else {
             return;
@@ -101,17 +94,11 @@ impl TuiPainter<'_, '_> {
         children.sort_by_key(|child| tree.node(*child).map_or(0, |n| n.spec.style.z_index));
         for child in children {
             self.paint_subtree(
-                page,
-                focused,
-                tick,
+                (page, focused, tick),
                 tree,
                 child,
-                next_scroll,
-                child_clip,
-                style,
-                z_index,
-                grid,
-                hits,
+                (next_scroll, child_clip, style, z_index),
+                (grid, hits),
             );
         }
     }

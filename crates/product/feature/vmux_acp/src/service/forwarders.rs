@@ -133,60 +133,7 @@ impl SessionLauncher {
         let result = self
             .service
             .sessions
-            .spawn_with_mcp(
-                spawn.sid,
-                spawn.agent_id,
-                spawn.command,
-                spawn.args,
-                spawn.env,
-                PathBuf::from(spawn.cwd),
-                spawn.anchor,
-                self.service.processes.clone(),
-                spawn.mcp_command,
-                spawn.mcp_args,
-                spawn.managed_mcp_servers,
-                spawn.resume_acp_session_id,
-            )
-            .await;
-        match result {
-            Ok(()) => streams.attach(&self.service, sid, false).await,
-            Err(message) => {
-                let _ = self.outbound.send(ServiceMessage::Error { message });
-            }
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(super) async fn spawn(
-        &self,
-        streams: &mut SessionForwarders,
-        sid: String,
-        agent_id: String,
-        command: String,
-        args: Vec<String>,
-        env: Vec<(String, String)>,
-        cwd: String,
-        anchor: vmux_ecs::ProcessId,
-        mcp_command: Option<String>,
-        mcp_args: Vec<String>,
-        resume_acp_session_id: Option<String>,
-    ) {
-        let result = self
-            .service
-            .sessions
-            .spawn(
-                sid.clone(),
-                agent_id,
-                command,
-                args,
-                env,
-                PathBuf::from(cwd),
-                anchor,
-                self.service.processes.clone(),
-                mcp_command,
-                mcp_args,
-                resume_acp_session_id,
-            )
+            .spawn_with_mcp(spawn, self.service.processes.clone())
             .await;
         match result {
             Ok(()) => streams.attach(&self.service, sid, false).await,

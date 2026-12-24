@@ -131,17 +131,13 @@ impl CommandBarWindowedSync<'_, '_> {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn sync_view(
         &mut self,
         entity: Entity,
         window: &Window,
         scale: f32,
-        owns_input: bool,
-        render_hidden: bool,
-        was_open: bool,
+        (owns_input, render_hidden, was_open, size_changed): (bool, bool, bool, bool),
         native_size: Option<&CommandBarNativeSize>,
-        size_changed: bool,
     ) {
         let measured = native_size.map(|size| Vec2::new(size.shell_width, size.shell_height));
         let bounds = self.frames.as_deref().and_then(|frames| frames.0.bounds());
@@ -296,10 +292,12 @@ fn sync_windowed(
         entity,
         window,
         scale,
-        owns_input,
-        render_hidden,
-        was_open,
+        (
+            owns_input,
+            render_hidden,
+            was_open,
+            native_size_changed.contains(entity),
+        ),
         native_size,
-        native_size_changed.contains(entity),
     );
 }

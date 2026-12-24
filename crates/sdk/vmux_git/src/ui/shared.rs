@@ -79,7 +79,6 @@ impl DiffViewState {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn use_layout_revision(
         &self,
         derived: Memo<DiffDerived>,
@@ -473,17 +472,10 @@ pub fn DiffView(
             for section in sections {
                 {state.render_section(
                     section,
-                    &identity,
-                    repo_root,
-                    path,
-                    &path_bytes,
+                    (&identity, repo_root, path, &path_bytes),
                     rows,
-                    generation,
-                    revision,
-                    total_rows,
-                    gw,
-                    &collapsed_snapshot,
-                    &viewed_snapshot,
+                    (generation, revision, total_rows, gw),
+                    (&collapsed_snapshot, &viewed_snapshot),
                     onviewedchange,
                 )}
             }

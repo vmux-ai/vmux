@@ -77,15 +77,12 @@ impl FrameOverlays<'_> {
             || self.power.has_modal()
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn draw(
         &self,
         out: &mut String,
-        ws: Rect,
+        (ws, cols, rows): (Rect, u16, u16),
         panes: &[PaneView],
         ui: &LayoutUiState,
-        cols: u16,
-        rows: u16,
         show_leader: bool,
         theme: Theme,
         hits: &mut HitMap,
@@ -123,22 +120,17 @@ pub(crate) struct FrameCanvas {
 }
 
 impl FrameCanvas {
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn build(
         self,
-        ui: &LayoutUiState,
-        panes: &[PaneView],
-        dividers: &[Divider],
-        bar_position: BarPosition,
-        sidebar_width: Option<u16>,
-        sidebar_dragging: bool,
-        dragged_panes: &[PaneDragTarget],
-        theme_preset: ThemePreset,
-        palette: Option<Palette>,
-        pane_gap: bool,
-        zoomed: bool,
-        color: bool,
-        leader: bool,
+        (ui, panes, dividers): (&LayoutUiState, &[PaneView], &[Divider]),
+        (bar_position, sidebar_width, sidebar_dragging, dragged_panes): (
+            BarPosition,
+            Option<u16>,
+            bool,
+            &[PaneDragTarget],
+        ),
+        (theme_preset, palette, color): (ThemePreset, Option<Palette>, bool),
+        (pane_gap, zoomed, leader): (bool, bool, bool),
         overlays: FrameOverlays<'_>,
     ) -> (String, HitMap) {
         let (cols, rows) = (self.cols, self.rows);
@@ -201,11 +193,9 @@ impl FrameCanvas {
         }
         overlays.draw(
             &mut out,
-            ws,
+            (ws, cols, rows),
             panes,
             ui,
-            cols,
-            rows,
             bar_r.is_none() && leader,
             theme,
             &mut hits,

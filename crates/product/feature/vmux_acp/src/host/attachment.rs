@@ -20,8 +20,7 @@ pub(super) struct AcpAgentAttachment {
 
 impl AcpAgentAttachment {
     pub(super) fn new(
-        session: Entity,
-        stack: Entity,
+        (session, stack): (Entity, Entity),
         agent_id: impl Into<String>,
         session_name: impl Into<String>,
         agent_name: impl Into<String>,

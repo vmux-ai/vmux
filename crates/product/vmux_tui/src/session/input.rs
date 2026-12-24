@@ -171,9 +171,11 @@ impl TuiModalWriters<'_, '_> {
             &self.boot,
             projection,
             &mut self.space_config,
-            &mut self.settings_saves,
-            &mut self.command_invocations,
-            &mut self.service_requests,
+            (
+                &mut self.settings_saves,
+                &mut self.command_invocations,
+                &mut self.service_requests,
+            ),
         )
     }
 }

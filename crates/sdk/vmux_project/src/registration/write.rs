@@ -115,15 +115,9 @@ fn write(
                 ))
                 .id();
             let Some(lease) = registrations.spawn_write_proposal(
-                owner,
+                (owner, requester, accepted, ticket.clone(), target),
                 &root.0,
-                requester,
-                accepted,
-                ticket.clone(),
-                target,
-                save,
-                remove,
-                archive,
+                (save, remove, archive),
                 &mut commands,
             ) else {
                 commands.entity(accepted).despawn();

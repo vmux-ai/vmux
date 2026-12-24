@@ -299,19 +299,19 @@ fn compose(
         rows: display.rows,
     }
     .build(
-        &ui,
-        &panes,
-        &dividers,
-        display.bar_position,
-        display.sidebar_width,
-        sidebar_drag.active.is_some(),
-        &pane_drag.targets,
-        display.theme,
-        palette,
-        pane_gap,
-        projection.is_zoomed(),
-        display.color,
-        prefixes.iter().any(|prefix| prefix.accepted.is_some()),
+        (&ui, &panes, &dividers),
+        (
+            display.bar_position,
+            display.sidebar_width,
+            sidebar_drag.active.is_some(),
+            &pane_drag.targets,
+        ),
+        (display.theme, palette, display.color),
+        (
+            pane_gap,
+            projection.is_zoomed(),
+            prefixes.iter().any(|prefix| prefix.accepted.is_some()),
+        ),
         frame_overlays,
     );
     *hit_map = hits;
@@ -366,19 +366,10 @@ mod tests {
         assert!(bar.y < 13);
         let ui = LayoutUiState::default();
         let (frame, _) = FrameCanvas { cols: 18, rows: 5 }.build(
-            &ui,
-            &[],
-            &[],
-            BarPosition::Bottom,
-            None,
-            false,
-            &[],
-            ThemePreset::default(),
-            None,
-            false,
-            false,
-            false,
-            false,
+            (&ui, &[], &[]),
+            (BarPosition::Bottom, None, false, &[]),
+            (ThemePreset::default(), None, false),
+            (false, false, false),
             frame::FrameOverlays::default(),
         );
         assert!(frame.contains("Resize terminal"));
@@ -553,19 +544,10 @@ mod tests {
             rows: 30,
         }
         .build(
-            &ui,
-            &[],
-            &[],
-            BarPosition::Top,
-            Some(32),
-            true,
-            &[],
-            ThemePreset::Nord,
-            None,
-            false,
-            false,
-            true,
-            false,
+            (&ui, &[], &[]),
+            (BarPosition::Top, Some(32), true, &[]),
+            (ThemePreset::Nord, None, true),
+            (false, false, false),
             frame::FrameOverlays::default(),
         );
         assert_eq!(hits.sidebar_x_end, 32);
@@ -587,19 +569,10 @@ mod tests {
             })
             .collect();
         let (_, hits) = FrameCanvas { cols: 100, rows: 8 }.build(
-            &ui,
-            &[],
-            &[],
-            BarPosition::Top,
-            None,
-            false,
-            &[],
-            ThemePreset::Nord,
-            None,
-            false,
-            false,
-            false,
-            false,
+            (&ui, &[], &[]),
+            (BarPosition::Top, None, false, &[]),
+            (ThemePreset::Nord, None, false),
+            (false, false, false),
             frame::FrameOverlays::default(),
         );
         let files_row = hits.sidebar_files_row.expect("files footer row must exist");

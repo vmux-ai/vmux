@@ -268,18 +268,21 @@ impl ServiceProtocolConnection for AcpServiceConnection {
                 resume_acp_session_id,
             } => Box::pin(async move {
                 self.launcher
-                    .spawn(
+                    .spawn_with_mcp(
                         &mut self.streams,
-                        sid,
-                        agent_id,
-                        command,
-                        args,
-                        env,
-                        cwd,
-                        anchor,
-                        mcp_command,
-                        mcp_args,
-                        resume_acp_session_id,
+                        vmux_api::protocol::AcpSpawnWithMcp {
+                            sid,
+                            agent_id,
+                            command,
+                            args,
+                            env,
+                            cwd,
+                            anchor,
+                            mcp_command,
+                            mcp_args,
+                            managed_mcp_servers: Vec::new(),
+                            resume_acp_session_id,
+                        },
                     )
                     .await;
                 Ok(())

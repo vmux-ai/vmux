@@ -46,7 +46,6 @@ impl QrScannerHost {
         }
     }
 
-    #[allow(clippy::missing_safety_doc)]
     pub(crate) unsafe fn install_root(&mut self, raw_ui_view_controller: *mut c_void) {
         let controller: *mut UIViewController = raw_ui_view_controller.cast();
         let root_controller =

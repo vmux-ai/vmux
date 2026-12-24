@@ -5,7 +5,6 @@ use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
 use vmux_api::protocol::{AgentAttachment, ApprovalDecision};
 use vmux_api::session::RemoteSession;
-use vmux_ecs::ProcessId;
 use vmux_process::ProcessRuntime;
 
 use super::{
@@ -23,69 +22,31 @@ impl AcpSessions {
             (AcpSessionRuntime(runtime), AcpSessionWake(waker), receivers),
         )
     }
-    #[allow(clippy::too_many_arguments)]
-    pub async fn spawn(
-        &self,
-        sid: String,
-        agent_id: String,
-        command: String,
-        args: Vec<String>,
-        env: Vec<(String, String)>,
-        cwd: PathBuf,
-        anchor: ProcessId,
-        processes: ProcessRuntime,
-        mcp_command: Option<String>,
-        mcp_args: Vec<String>,
-        resume: Option<String>,
-    ) -> Result<(), String> {
-        self.spawn_with_mcp(
-            sid,
-            agent_id,
-            command,
-            args,
-            env,
-            cwd,
-            anchor,
-            processes,
-            mcp_command,
-            mcp_args,
-            Vec::new(),
-            resume,
-        )
-        .await
-    }
-
-    #[allow(clippy::too_many_arguments)]
     pub async fn spawn_with_mcp(
         &self,
-        sid: String,
-        agent_id: String,
-        command: String,
-        args: Vec<String>,
-        env: Vec<(String, String)>,
-        cwd: PathBuf,
-        anchor: ProcessId,
+        spawn: vmux_api::protocol::AcpSpawnWithMcp,
         processes: ProcessRuntime,
-        mcp_command: Option<String>,
-        mcp_args: Vec<String>,
-        managed_mcp_servers: Vec<vmux_api::protocol::ManagedMcpServer>,
-        resume: Option<String>,
     ) -> Result<(), String> {
-        let mcp_servers =
-            AcpMcpServers::from_sources(mcp_command, mcp_args, managed_mcp_servers, cwd.clone());
+        let cwd = PathBuf::from(spawn.cwd);
+        let mcp_servers = AcpMcpServers::from_sources(
+            spawn.mcp_command,
+            spawn.mcp_args,
+            spawn.managed_mcp_servers,
+            cwd.clone(),
+        );
         let (response, receiver) = oneshot::channel();
         self.spawns
             .send(SpawnAcpSession {
-                sid,
-                agent_id,
-                command,
-                args,
-                env,
+                sid: spawn.sid,
+                agent_id: spawn.agent_id,
+                command: spawn.command,
+                args: spawn.args,
+                env: spawn.env,
                 cwd,
-                anchor,
+                anchor: spawn.anchor,
                 processes,
                 mcp_servers,
-                resume,
+                resume: spawn.resume_acp_session_id,
                 response: Some(response),
             })
             .map_err(|_| "ACP session runtime unavailable".to_string())?;

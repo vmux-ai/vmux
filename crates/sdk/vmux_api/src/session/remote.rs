@@ -14,9 +14,8 @@ pub enum RemoteStatus {
     Errored(String),
     Starting,
     AuthenticationRequired {
-        #[allow(clippy::box_collection)]
-        methods: Box<Vec<crate::protocol::AuthenticationMethod>>,
         pending: bool,
+        methods: Vec<crate::protocol::AuthenticationMethod>,
     },
 }
 

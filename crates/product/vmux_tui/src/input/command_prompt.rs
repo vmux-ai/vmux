@@ -13,7 +13,6 @@ use super::command_parse::TuiPromptParser;
 use super::prompt_byte::{PromptBufferEdit, PromptHistoryLog, PromptKey, PromptKeyParser};
 
 impl TuiModals<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn handle_command_prompt_key(
         &mut self,
         prompt_ctx: &mut PromptExecContext,
@@ -22,9 +21,11 @@ impl TuiModals<'_, '_> {
         boot: &BootConfig,
         projection: &LayoutProjection,
         space_config: &mut ResMut<SpaceConfig>,
-        settings_saves: &mut MessageWriter<SettingsSaveRequest>,
-        command_invocations: &mut MessageWriter<CommandInvocation>,
-        service_requests: &mut MessageWriter<ServiceRequest>,
+        (settings_saves, command_invocations, service_requests): (
+            &mut MessageWriter<SettingsSaveRequest>,
+            &mut MessageWriter<CommandInvocation>,
+            &mut MessageWriter<ServiceRequest>,
+        ),
     ) -> Option<usize> {
         let Ok((entity, _)) = self.command_prompts.single_mut() else {
             return None;
@@ -59,9 +60,7 @@ impl TuiModals<'_, '_> {
                             display,
                             boot,
                             space_config,
-                            settings_saves,
-                            command_invocations,
-                            service_requests,
+                            (settings_saves, command_invocations, service_requests),
                         ),
                     });
                 match result {

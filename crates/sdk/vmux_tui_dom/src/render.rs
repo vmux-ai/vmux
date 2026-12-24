@@ -376,17 +376,11 @@ fn draw(
     let focused = dom.focused();
     let tick = painter.index.tick;
     painter.paint_subtree(
-        page,
-        focused,
-        tick,
+        (page, focused, tick),
         dom.tree(),
         ElementId(0),
-        (0, 0),
-        clip,
-        CellStyle::default(),
-        0,
-        &mut grid,
-        &mut hits,
+        ((0, 0), clip, CellStyle::default(), 0),
+        (&mut grid, &mut hits),
     );
     TuiDomMut(dom).tree_mut().clear_dirty();
 }

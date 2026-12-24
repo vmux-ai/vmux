@@ -91,21 +91,18 @@ impl DiffPresentation {
 }
 
 impl DiffViewState {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn render_section(
         &self,
         section: VisibleDiffSection,
-        identity: &str,
-        repo_root: ReadSignal<String>,
-        path: ReadSignal<String>,
-        path_bytes: &[u8],
+        (identity, repo_root, path, path_bytes): (
+            &str,
+            ReadSignal<String>,
+            ReadSignal<String>,
+            &[u8],
+        ),
         rows: &[DiffLine],
-        generation: u64,
-        revision: u64,
-        total_rows: u32,
-        gutter_width: usize,
-        collapsed_snapshot: &HashSet<String>,
-        viewed_snapshot: &ViewedFiles,
+        (generation, revision, total_rows, gutter_width): (u64, u64, u32, usize),
+        (collapsed_snapshot, viewed_snapshot): (&HashSet<String>, &ViewedFiles),
         onviewedchange: Option<EventHandler<usize>>,
     ) -> Element {
         let file_path = section.file_path.clone();

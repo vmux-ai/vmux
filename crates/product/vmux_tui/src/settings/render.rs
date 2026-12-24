@@ -64,15 +64,10 @@ impl SettingsCanvas<'_> {
         }
         .draw(
             modal,
-            modal_rect,
-            side_w,
-            field_w,
-            body_h,
+            (modal_rect, side_w, field_w, body_h),
             state,
-            active_section,
             &rows,
-            active_row,
-            scroll,
+            (active_section, active_row, scroll),
             hits,
         );
         SettingsFooterCanvas {

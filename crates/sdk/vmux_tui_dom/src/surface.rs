@@ -59,8 +59,7 @@ pub struct TuiPage {
 pub struct TuiPageMount<F: Into<TuiPageComponent> + Copy + Send + Sync + 'static>(F);
 
 impl TuiPage {
-    #[allow(clippy::new_ret_no_self)]
-    pub fn new(component: TuiPageComponent) -> impl Bundle {
+    pub fn new(component: TuiPageComponent) -> (Self, TuiPageMount<TuiPageComponent>) {
         (Self { mounted: false }, TuiPageMount(component))
     }
 }

@@ -293,20 +293,17 @@ fn sync_children_to_ui(
             continue;
         }
         child_sync.sync(
-            browser,
-            parent,
-            glass_entity,
-            glass_rect,
-            glass_size_px,
-            computed,
-            &mut tf,
-            &mut webview_size,
-            branch_presentation,
-            under_inactive_tab,
-            is_cef_ui,
+            (browser, parent, glass_entity),
+            (glass_rect, glass_size_px, computed),
+            (&mut tf, &mut webview_size),
+            (
+                branch_presentation,
+                under_inactive_tab,
+                is_cef_ui,
+                pending_reveal,
+            ),
             (status.is_some(), side_sheet.is_some(), modal.is_some()),
             history_swipe_visual,
-            pending_reveal,
             (is_layout_cef, is_windowed, presented),
         );
     }
@@ -328,23 +325,19 @@ struct ChildTransformSync<'w, 's> {
 }
 
 impl ChildTransformSync<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
     fn sync(
         &mut self,
-        browser: Entity,
-        parent: Entity,
-        glass_entity: Entity,
-        glass_rect: ComputedNode,
-        glass_size_px: Vec2,
-        computed: &ComputedNode,
-        tf: &mut Transform,
-        webview_size: &mut WebviewSize,
-        branch_presentation: PresentationLayer,
-        under_inactive_tab: bool,
-        is_cef_ui: bool,
+        (browser, parent, glass_entity): (Entity, Entity, Entity),
+        (glass_rect, glass_size_px, computed): (ComputedNode, Vec2, &ComputedNode),
+        (tf, webview_size): (&mut Transform, &mut WebviewSize),
+        (branch_presentation, under_inactive_tab, is_cef_ui, pending_reveal): (
+            PresentationLayer,
+            bool,
+            bool,
+            bool,
+        ),
         surface_roles: (bool, bool, bool),
         history_swipe_visual: Option<&HistorySwipeVisualOffset>,
-        pending_reveal: bool,
         flags: (bool, bool, bool),
     ) {
         let (is_status, is_side_sheet, is_modal) = surface_roles;

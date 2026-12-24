@@ -112,7 +112,6 @@ pub fn GitFooter(
 }
 
 impl DiffViewState {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn toggle_viewed(
         &self,
         key: String,

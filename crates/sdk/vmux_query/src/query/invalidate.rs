@@ -62,13 +62,10 @@ struct QueryInvalidation<'w, 's> {
 }
 
 impl QueryInvalidation<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
     fn apply<Q, K, V, E>(
         &mut self,
-        entity: Entity,
-        key: &K,
-        snapshot: &mut QuerySnapshot<Q, V, E>,
-        phase: &mut QueryPhase,
+        (entity, key): (Entity, &K),
+        (snapshot, phase): (&mut QuerySnapshot<Q, V, E>, &mut QueryPhase),
         policy: &QueryPolicy,
         refetch: bool,
         in_flight: Option<&QueryInFlight>,
@@ -146,10 +143,8 @@ fn by_key<Q, K, V, E>(
                 continue;
             }
             invalidator.apply(
-                entity,
-                &entry_key.key,
-                &mut snapshot,
-                &mut phase,
+                (entity, &entry_key.key),
+                (&mut snapshot, &mut phase),
                 policy,
                 request.refetch_active && is_active,
                 in_flight,
@@ -187,10 +182,8 @@ fn by_tag<Q, K, V, E>(
                 continue;
             }
             invalidator.apply(
-                entity,
-                &entry_key.key,
-                &mut snapshot,
-                &mut phase,
+                (entity, &entry_key.key),
+                (&mut snapshot, &mut phase),
                 policy,
                 is_active,
                 in_flight,

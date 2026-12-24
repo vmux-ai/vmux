@@ -16,19 +16,13 @@ pub(super) struct SettingsBodyCanvas<'a> {
 }
 
 impl SettingsBodyCanvas<'_> {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn draw(
         self,
         modal: &SettingsModal,
-        rect: Rect,
-        side_w: usize,
-        field_w: usize,
-        body_h: usize,
+        (rect, side_w, field_w, body_h): (Rect, usize, usize, usize),
         state: &SettingsUiState,
-        active_section: usize,
         rows: &[SettingsRow],
-        active_row: usize,
-        scroll: usize,
+        (active_section, active_row, scroll): (usize, usize, usize),
         hits: &mut HitMap,
     ) {
         let theme = self.theme;

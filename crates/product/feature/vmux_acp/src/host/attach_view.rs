@@ -7,18 +7,15 @@ use super::attach::AttachWorld;
 use super::navigation::{InlineTransitionSnapshot, PreparingAgentChatView};
 
 impl AttachWorld<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn attach_view(
         &mut self,
         stack: Entity,
-        url: &str,
-        session_name: &str,
-        icon: &vmux_api::PageIcon,
-        page_metadata: PageMetadata,
-        setup: bool,
-        anchor: ProcessId,
-        webview: Option<&EntityTarget<vmux_session::host::SessionView>>,
-        navigation: Option<&PageNavigation>,
+        (url, session_name, icon, page_metadata): (&str, &str, &vmux_api::PageIcon, PageMetadata),
+        (setup, anchor): (bool, ProcessId),
+        (webview, navigation): (
+            Option<&EntityTarget<vmux_session::host::SessionView>>,
+            Option<&PageNavigation>,
+        ),
     ) {
         let view = if let Some(webview) = webview {
             vmux_ecs::EntityTargetOps(*webview).entity()

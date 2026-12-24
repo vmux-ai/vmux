@@ -74,19 +74,10 @@ fn sync_hit_map(app: &mut App, pane_gap: bool) -> (Option<Rect>, HitMap) {
         sidebar_width,
     );
     let (_, hits) = crate::render::frame::FrameCanvas { cols, rows }.build(
-        &ui,
-        &panes,
-        &dividers,
-        bar_position,
-        sidebar_width,
-        false,
-        &[],
-        ThemePreset::default(),
-        None,
-        pane_gap,
-        false,
-        true,
-        false,
+        (&ui, &panes, &dividers),
+        (bar_position, sidebar_width, false, &[]),
+        (ThemePreset::default(), None, true),
+        (pane_gap, false, false),
         crate::render::frame::FrameOverlays::default(),
     );
     let window = app
@@ -469,19 +460,10 @@ fn leader_bracket_enters_copy_mode_selects_and_renders_scroll_badge() {
             rows: 24,
         }
         .build(
-            &ui,
-            &panes,
-            &dividers,
-            BarPosition::Top,
-            None,
-            false,
-            &[],
-            ThemePreset::Nord,
-            None,
-            false,
-            false,
-            true,
-            false,
+            (&ui, &panes, &dividers),
+            (BarPosition::Top, None, false, &[]),
+            (ThemePreset::Nord, None, true),
+            (false, false, false),
             crate::render::frame::FrameOverlays::default(),
         );
         frame.contains('[') && frame.contains('/') && frame.contains(']')

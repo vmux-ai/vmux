@@ -147,10 +147,7 @@ impl BranchReads {
         let has_more = diffs.complete(
             page,
             paths,
-            top_line,
-            loaded_lines,
-            page_complete,
-            succeeded,
+            (top_line, loaded_lines, page_complete, succeeded),
             document,
             &mut commands,
         );

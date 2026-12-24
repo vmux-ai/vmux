@@ -403,8 +403,7 @@ fn swap(
             .insert(vmux_ecs::PageNavigation::new(navigation));
         commands.spawn((
             AcpAgentAttachment::new(
-                session_entity,
-                ev.stack,
+                (session_entity, ev.stack),
                 id,
                 session_name.as_str(),
                 agent_name,

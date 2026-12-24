@@ -58,10 +58,8 @@ pub fn Page() -> Element {
                 StartPageKeys(&state_for_key).handle(
                     key,
                     &slash_for_key,
-                    &mut draft,
-                    &mut caret,
-                    &mut scroll_y,
-                    &mut expand_tools,
+                    (&mut draft, &mut caret),
+                    (&mut scroll_y, &mut expand_tools),
                     &mut popover_index,
                     &mut history_index,
                     &mut recent_index,
@@ -197,15 +195,12 @@ pub fn Page() -> Element {
 struct StartPageKeys<'a>(&'a StartTuiUiState);
 
 impl StartPageKeys<'_> {
-    #[allow(clippy::too_many_arguments)]
     fn handle(
         self,
         key: TuiKeyEvent,
         slash_matches: &[(String, String)],
-        draft: &mut Signal<String>,
-        caret: &mut Signal<usize>,
-        scroll_y: &mut Signal<u16>,
-        expand_tools: &mut Signal<bool>,
+        (draft, caret): (&mut Signal<String>, &mut Signal<usize>),
+        (scroll_y, expand_tools): (&mut Signal<u16>, &mut Signal<bool>),
         popover_index: &mut Signal<usize>,
         history_index: &mut Signal<Option<usize>>,
         recent_index: &mut Signal<usize>,

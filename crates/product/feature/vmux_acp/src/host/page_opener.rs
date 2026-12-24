@@ -253,23 +253,15 @@ impl PageOpener<'_, '_> {
         if let Some(anchor) = active {
             self.reopen_active_session(
                 task,
-                &id,
-                session_entity,
-                &session_name,
-                &agent_id,
-                anchor,
-                cwd_missing,
-                &cwd,
-                resume.is_some() && !has_history,
-                initial_prompt,
-                initial_attachments,
+                (&id, session_entity, &session_name, &agent_id, anchor),
+                (cwd_missing, &cwd, resume.is_some() && !has_history),
+                (initial_prompt, initial_attachments),
                 transition_webview,
             );
             return Ok(PageOpenCompletion::Complete);
         }
         let request = AcpAgentAttachment::new(
-            session_entity,
-            task.stack,
+            (session_entity, task.stack),
             agent_id,
             &session_name,
             agent_name,
@@ -328,20 +320,18 @@ impl PageOpener<'_, '_> {
             )
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn reopen_active_session(
         &mut self,
         task: &PageOpenTask,
-        id: &SessionId,
-        session_entity: Entity,
-        session_name: &str,
-        agent_id: &str,
-        anchor: vmux_api::protocol::ProcessId,
-        cwd_missing: bool,
-        cwd: &Path,
-        mark_loading: bool,
-        initial_prompt: Option<String>,
-        initial_attachments: Vec<AgentAttachment>,
+        (id, session_entity, session_name, agent_id, anchor): (
+            &SessionId,
+            Entity,
+            &str,
+            &str,
+            vmux_api::protocol::ProcessId,
+        ),
+        (cwd_missing, cwd, mark_loading): (bool, &Path, bool),
+        (initial_prompt, initial_attachments): (Option<String>, Vec<AgentAttachment>),
         transition_webview: Option<Entity>,
     ) {
         if cwd_missing {

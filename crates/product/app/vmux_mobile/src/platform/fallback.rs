@@ -21,7 +21,6 @@ impl QrScannerHost {
         )
     }
 
-    #[allow(clippy::missing_safety_doc)]
     pub(crate) unsafe fn install_root(&mut self, _raw_ui_view_controller: *mut c_void) {}
 
     pub(crate) fn start_scan(

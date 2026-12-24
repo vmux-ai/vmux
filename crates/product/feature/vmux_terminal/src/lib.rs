@@ -1,5 +1,3 @@
-#![allow(clippy::new_ret_no_self)]
-
 #[cfg(feature = "host")]
 pub use host::{
     AgentNewTerminalTab, AgentRun, AgentRunShell, AgentRunTerminal, AgentRunWithPlacementOverride,

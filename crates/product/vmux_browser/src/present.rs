@@ -206,28 +206,25 @@ struct VisibleWindowedFrameApplier<'w, 's> {
 }
 
 impl VisibleWindowedFrameApplier<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
     fn apply(
         &mut self,
-        entity: Entity,
-        (frame, logical, scale): (WindowedFrameRect, PaneFrame, f32),
-        (layout_hidden, visible_pane_count): (bool, usize),
-        (focus_ring_width, focus_ring_rgb): (f32, [f32; 3]),
-        (capture_or_transition, presentation): (bool, PresentationLayer),
-        (raised, interactivity, was_visible): (
-            Option<&RaisedWindowedFrame>,
-            Option<&WindowedInteractivity>,
+        item: &WindowedBrowserItem<'_, '_>,
+        (frame, logical, scale, layout_hidden, visible_pane_count): (
+            WindowedFrameRect,
+            PaneFrame,
+            f32,
             bool,
+            usize,
         ),
-        generation: Option<&BinIpcSurfaceGeneration>,
-        (shown, blocked, force_raise): (bool, bool, bool),
-        (ready, paint_ready, presentation_ready, hosted): (bool, bool, bool, bool),
-        in_focused_window: bool,
+        (focus_ring_width, focus_ring_rgb): (f32, [f32; 3]),
+        (window_capturing, presentation): (bool, PresentationLayer),
+        (shown, blocked, force_raise, in_focused_window): (bool, bool, bool, bool),
         visible_frames: &mut Vec<WindowedFrameRect>,
     ) {
-        let became_visible = !was_visible;
+        let entity = item.entity;
+        let became_visible = !item.was_visible;
         let browser_ready = self.tracker.browsers.windowed_view_ready(&entity);
-        let was_raised = raised.is_some();
+        let was_raised = item.raised.is_some();
         let first_native_frame = browser_ready && !was_raised;
         let reveal = WindowedFrameRect::needs_reveal(became_visible, browser_ready, was_raised);
         let key = (
@@ -250,9 +247,10 @@ impl VisibleWindowedFrameApplier<'_, '_> {
             b.set_windowed_hidden(&entity, false);
         }
         self.tracker
-            .sync_interactivity(entity, interactivity, generation, !blocked);
+            .sync_interactivity(entity, item.interactivity, item.generation, !blocked);
         let b = &self.tracker.browsers;
-        let z = HiddenWebviewSizing::z_position(capture_or_transition, presentation);
+        let z =
+            HiddenWebviewSizing::z_position(window_capturing || item.transitioning, presentation);
         b.set_windowed_z_position(&entity, z);
         let all_corners = WindowedFrameRect::all_corners(layout_hidden, visible_pane_count);
         let radius = self.settings.radius * scale;
@@ -277,10 +275,10 @@ impl VisibleWindowedFrameApplier<'_, '_> {
             [c.red, c.green, c.blue],
         );
         if browser_ready {
-            if shown && ready && !paint_ready {
+            if shown && item.ready && !item.paint_ready {
                 cmds.insert(vmux_layout::hosted_page::SurfacePaintReady);
             }
-            if shown && ready && !presentation_ready {
+            if shown && item.ready && !item.presentation_ready {
                 cmds.insert(vmux_layout::hosted_page::SurfacePresentationReady);
             }
             cmds.insert(RaisedWindowedFrame(key));
@@ -291,7 +289,7 @@ impl VisibleWindowedFrameApplier<'_, '_> {
                 b.nudge_windowed_repaint(&entity);
             }
         }
-        if (browser_ready || (hosted && ready && presentation_ready))
+        if (browser_ready || (item.hosted && item.ready && item.presentation_ready))
             && shown
             && in_focused_window
             && !blocked
@@ -403,21 +401,22 @@ fn sync_windowed_frames(
         let ring = rings.windowed_for(parent, pane_entity, visible_pane_count, url, scale);
         let window_capturing = host_window.is_some_and(|w| capturing.iter().any(|h| h.0 == w));
         applier.apply(
-            entity,
-            (frame, logical, scale),
-            (header_frame.is_none(), visible_pane_count),
-            ring,
-            (window_capturing || item.transitioning, presentation),
-            (item.raised, item.interactivity, item.was_visible),
-            item.generation,
-            (shown, blocked, force_raise),
+            &item,
             (
-                item.ready,
-                item.paint_ready,
-                item.presentation_ready,
-                item.hosted,
+                frame,
+                logical,
+                scale,
+                header_frame.is_none(),
+                visible_pane_count,
             ),
-            host_window == focused_window.entity(),
+            ring,
+            (window_capturing, presentation),
+            (
+                shown,
+                blocked,
+                force_raise,
+                host_window == focused_window.entity(),
+            ),
             &mut visible_frames,
         );
         let was_raised =

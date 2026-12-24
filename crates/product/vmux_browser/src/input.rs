@@ -95,16 +95,12 @@ struct ButtonForwarder<'w, 's> {
 }
 
 impl ButtonForwarder<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
     fn forward(
         &mut self,
         event: &PointerUpdated,
         layout: Entity,
         position: Vec2,
-        in_region: bool,
-        inside: bool,
-        suppressed: bool,
-        dismisses: bool,
+        (in_region, inside, suppressed, dismisses): (bool, bool, bool, bool),
         capture: &mut PointerCapture,
         revision: &mut LayoutOverlayDismissRevision,
     ) {
@@ -239,10 +235,7 @@ fn forward(
             event,
             layout,
             position,
-            in_region,
-            inside,
-            suppress.0,
-            dismisses,
+            (in_region, inside, suppress.0, dismisses),
             &mut capture,
             &mut revision,
         );

@@ -307,7 +307,6 @@ mod platform {
     }
 
     impl SheetHost {
-        #[allow(clippy::missing_safety_doc)]
         pub(super) unsafe fn install(
             &mut self,
             root_controller: *mut c_void,
@@ -388,7 +387,6 @@ mod platform {
     pub(super) struct SheetHost(());
 
     impl SheetHost {
-        #[allow(clippy::missing_safety_doc)]
         pub(super) unsafe fn install(
             &mut self,
             _root_controller: *mut c_void,

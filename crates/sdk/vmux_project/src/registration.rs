@@ -286,14 +286,15 @@ impl Registrations<'_, '_> {
         proposal.id()
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn spawn_save_proposal(
         &self,
-        owner: Entity,
-        requester: Entity,
-        operation: Entity,
-        ticket: Ticket,
-        target: Option<Entity>,
+        (owner, requester, operation, ticket, target): (
+            Entity,
+            Entity,
+            Entity,
+            Ticket,
+            Option<Entity>,
+        ),
         request: &SaveProjectRequest,
         revision: Revision,
         commands: &mut WorldCommands,
@@ -317,15 +318,16 @@ impl Registrations<'_, '_> {
         lease
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn spawn_remove_proposal(
         &self,
-        owner: Entity,
+        (owner, requester, operation, ticket, target): (
+            Entity,
+            Entity,
+            Entity,
+            Ticket,
+            Option<Entity>,
+        ),
         root: &Path,
-        requester: Entity,
-        operation: Entity,
-        ticket: Ticket,
-        target: Option<Entity>,
         url: &str,
         commands: &mut WorldCommands,
     ) -> Entity {
@@ -347,11 +349,13 @@ impl Registrations<'_, '_> {
 
     fn spawn_archive_proposal(
         &self,
-        owner: Entity,
-        requester: Entity,
-        operation: Entity,
-        ticket: Ticket,
-        target: Option<Entity>,
+        (owner, requester, operation, ticket, target): (
+            Entity,
+            Entity,
+            Entity,
+            Ticket,
+            Option<Entity>,
+        ),
         request: &ArchiveProjectRequest,
         commands: &mut WorldCommands,
     ) -> Entity {
@@ -368,41 +372,24 @@ impl Registrations<'_, '_> {
         lease
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn spawn_write_proposal(
         &self,
-        owner: Entity,
+        context: (Entity, Entity, Entity, Ticket, Option<Entity>),
         root: &Path,
-        requester: Entity,
-        operation: Entity,
-        ticket: Ticket,
-        target: Option<Entity>,
-        save: Option<(&SaveProjectRequest, Revision)>,
-        remove: Option<&RemoveProjectRequest>,
-        archive: Option<&ArchiveProjectRequest>,
+        intents: (
+            Option<(&SaveProjectRequest, Revision)>,
+            Option<&RemoveProjectRequest>,
+            Option<&ArchiveProjectRequest>,
+        ),
         commands: &mut WorldCommands,
     ) -> Option<Entity> {
+        let (save, remove, archive) = intents;
         if let Some((save, revision)) = save {
-            Some(self.spawn_save_proposal(
-                owner, requester, operation, ticket, target, save, revision, commands,
-            ))
+            Some(self.spawn_save_proposal(context, save, revision, commands))
         } else if let Some(remove) = remove {
-            Some(self.spawn_remove_proposal(
-                owner,
-                root,
-                requester,
-                operation,
-                ticket,
-                target,
-                &remove.url,
-                commands,
-            ))
+            Some(self.spawn_remove_proposal(context, root, &remove.url, commands))
         } else {
-            archive.map(|archive| {
-                self.spawn_archive_proposal(
-                    owner, requester, operation, ticket, target, archive, commands,
-                )
-            })
+            archive.map(|archive| self.spawn_archive_proposal(context, archive, commands))
         }
     }
 
