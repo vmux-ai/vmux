@@ -1,5 +1,6 @@
 use super::projection::{AcpMessage, AcpTranscriptEntry, AcpTranscripts, RecordUserMessage};
 use super::*;
+use bevy_ecs::prelude::{ChildOf, With};
 use bevy_ecs::system::RunSystemOnce;
 use std::collections::VecDeque;
 use vmux_api::protocol::{
