@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use super::CodeLanding;
+use super::{CodeDirectory, CodeLanding};
 use crate::project::ProjectRoute;
 
 struct PdfPageTarget<'a>(&'a str);
@@ -109,10 +109,10 @@ impl FilePageTarget {
         if url.starts_with("vmux://pdf") {
             return Some(PdfPageTarget(url).resolve(projects, knowledge_root, file_landing));
         }
-        if !url.starts_with("file:") && !CodeLanding::is_root(url) {
+        if !url.starts_with("file:") && !CodeLanding(url).is_root() {
             return None;
         }
-        if CodeLanding::is_root(url) {
+        if CodeLanding(url).is_root() {
             if let Some(path) = file_landing {
                 return Some(Self {
                     path: Some(path.to_path_buf()),
@@ -128,10 +128,10 @@ impl FilePageTarget {
             });
         }
         let mut path = vmux_path::FileUrl::parse(url).and_then(|file| file.path());
-        if CodeLanding::requested(url)
+        if CodeLanding(url).requested()
             && let Some(directory) = path.as_ref().filter(|path| path.is_dir())
         {
-            path = Some(CodeLanding::select(directory));
+            path = Some(CodeDirectory(directory).select());
         }
         Some(Self {
             path,

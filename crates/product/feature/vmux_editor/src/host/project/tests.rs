@@ -68,11 +68,12 @@ impl ProjectPage {
             vmux_ecs::profile::ProjectsDirectory::ensure_at(root.to_path_buf()).unwrap(),
         ));
         let mut registrations =
-            bevy_ecs::system::SystemState::<Registrations>::new(app.world_mut());
+            bevy_ecs::system::SystemState::<vmux_project::Registrations>::new(app.world_mut());
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
         loop {
             app.update();
-            match registrations.get(app.world()).unwrap().ready(root) {
+            let current = registrations.get(app.world()).unwrap();
+            match ProjectRegistrations(&current).ready(root) {
                 Ok(true) => break,
                 Ok(false) => {}
                 Err(error) => panic!("project registrations must load: {error}"),

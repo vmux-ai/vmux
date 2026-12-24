@@ -10,22 +10,24 @@ use vmux_ui::i18n::translate;
 use super::note_data::NoteCodeBlock;
 use super::pdf::NoteExternalLink;
 
-pub(super) struct CaretStyle;
+#[derive(Clone, Copy)]
+pub(super) struct CaretStyle(pub(super) KeymapKind);
 
 impl CaretStyle {
     pub(super) const ID: &str = "note-caret";
 
     pub(super) const BAR: &str = "pointer-events-none absolute left-0 top-1/2 h-[1em] -translate-y-1/2 rounded-full bg-[var(--term-cursor,var(--primary))] opacity-80";
 
-    pub(super) fn width(keymap: KeymapKind) -> &'static str {
-        match keymap {
+    pub(super) fn width(self) -> &'static str {
+        match self.0 {
             KeymapKind::Vscode => "w-px",
             KeymapKind::Vim => "w-[1.5px]",
         }
     }
 }
 
-pub(super) struct HeadingStyle;
+#[derive(Clone, Copy)]
+pub(super) struct HeadingStyle(pub(super) u8);
 
 impl HeadingStyle {
     const LEVELS: [&str; 6] = [
@@ -37,24 +39,29 @@ impl HeadingStyle {
         "mb-1 mt-4 text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground",
     ];
 
-    pub(super) fn class(level: u8) -> &'static str {
-        Self::LEVELS[usize::from(level.clamp(1, 6) - 1)]
+    pub(super) fn class(self) -> &'static str {
+        Self::LEVELS[usize::from(self.0.clamp(1, 6) - 1)]
     }
 }
 
-struct HiddenBlockStyle;
+#[derive(Clone, Copy)]
+struct HiddenBlockStyle {
+    class: &'static str,
+    hidden: bool,
+}
 
 impl HiddenBlockStyle {
-    fn of(class: &'static str, hidden: bool) -> String {
-        cn([class, if hidden { "invisible" } else { "" }])
+    fn resolve(self) -> String {
+        cn([self.class, if self.hidden { "invisible" } else { "" }])
     }
 }
 
-struct TableAlignmentStyle;
+#[derive(Clone, Copy)]
+struct TableAlignmentStyle(NoteTableAlign);
 
 impl TableAlignmentStyle {
-    fn of(align: NoteTableAlign) -> &'static str {
-        match align {
+    fn as_str(self) -> &'static str {
+        match self.0 {
             NoteTableAlign::Left => "text-align:left",
             NoteTableAlign::Center => "text-align:center",
             NoteTableAlign::Right => "text-align:right",
@@ -167,10 +174,10 @@ pub fn NoteBlockContent(
     let block = &block;
     match block {
         NoteBlockKind::Heading { level, inlines } => rsx! {
-            div { key: "{key}", class: HiddenBlockStyle::of(HeadingStyle::class(*level), hidden), NoteInlines { inlines: inlines.clone() } }
+            div { key: "{key}", class: HiddenBlockStyle { class: HeadingStyle(*level).class(), hidden }.resolve(), NoteInlines { inlines: inlines.clone() } }
         },
         NoteBlockKind::Paragraph { inlines } => rsx! {
-            p { key: "{key}", class: HiddenBlockStyle::of("my-3.5", hidden), NoteInlines { inlines: inlines.clone() } }
+            p { key: "{key}", class: HiddenBlockStyle { class: "my-3.5", hidden }.resolve(), NoteInlines { inlines: inlines.clone() } }
         },
         NoteBlockKind::List {
             ordered,
@@ -193,13 +200,13 @@ pub fn NoteBlockContent(
                 key: "{key}",
                 lang: lang.clone(),
                 lines: lines.clone(),
-                class: HiddenBlockStyle::of("", hidden),
+                class: HiddenBlockStyle { class: "", hidden }.resolve(),
             }
         },
         NoteBlockKind::BlockQuote { blocks } => rsx! {
             blockquote {
                 key: "{key}",
-                class: HiddenBlockStyle::of("my-5 border-l-2 border-foreground/25 py-0.5 pl-4 text-foreground/70 italic", hidden),
+                class: HiddenBlockStyle { class: "my-5 border-l-2 border-foreground/25 py-0.5 pl-4 text-foreground/70 italic", hidden }.resolve(),
                 for (index, block) in blocks.iter().enumerate() {
                     NoteBlockContent { block: block.clone(), block_key: index, hidden: hidden, hidden_list_line: hidden_list_line }
                 }
@@ -219,10 +226,10 @@ pub fn NoteBlockContent(
             }
         },
         NoteBlockKind::ThematicBreak => rsx! {
-            hr { key: "{key}", class: HiddenBlockStyle::of("my-8 border-border/60", hidden) }
+            hr { key: "{key}", class: HiddenBlockStyle { class: "my-8 border-border/60", hidden }.resolve() }
         },
         NoteBlockKind::Html { raw } => rsx! {
-            div { key: "{key}", class: HiddenBlockStyle::of("my-3.5 whitespace-pre-wrap text-foreground/60", hidden), "{raw}" }
+            div { key: "{key}", class: HiddenBlockStyle { class: "my-3.5 whitespace-pre-wrap text-foreground/60", hidden }.resolve(), "{raw}" }
         },
     }
 }
@@ -281,14 +288,15 @@ fn NoteList(
             }
         }
     };
-    let class = HiddenBlockStyle::of(
-        if ordered {
+    let class = HiddenBlockStyle {
+        class: if ordered {
             "my-3.5 list-decimal pl-6 marker:text-muted-foreground/55"
         } else {
             "my-3.5 list-disc pl-6 marker:text-muted-foreground/55"
         },
         hidden,
-    );
+    }
+    .resolve();
     if ordered {
         rsx! { ol { key: "{key}", start: "{start}", class, {inner} } }
     } else {
@@ -352,12 +360,12 @@ fn NoteTable(
     let col_style = |column: usize| {
         aligns
             .get(column)
-            .map(|alignment| TableAlignmentStyle::of(*alignment))
+            .map(|alignment| TableAlignmentStyle(*alignment).as_str())
             .unwrap_or_default()
             .to_string()
     };
     rsx! {
-        div { key: "{key}", class: HiddenBlockStyle::of("my-5 overflow-auto rounded-xl border border-border/70 bg-card/45", hidden),
+        div { key: "{key}", class: HiddenBlockStyle { class: "my-5 overflow-auto rounded-xl border border-border/70 bg-card/45", hidden }.resolve(),
             table { class: "w-full border-collapse text-[13px]",
                 thead {
                     tr { class: "bg-foreground/[0.03] text-xs text-muted-foreground",

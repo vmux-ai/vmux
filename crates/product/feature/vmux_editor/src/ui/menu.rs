@@ -42,11 +42,11 @@ pub(super) fn CodeActionMenu(titles: Vec<String>, selected: u32, top: f64, left:
                     }
                     ListNavIntent::Confirm => {
                         let _ = send(&FileCodeActionPick { index: chosen as u32 });
-                        EditorFocus::file();
+                        EditorFocus::FILE.request();
                     }
                     ListNavIntent::Cancel => {
                         let _ = send(&FileCodeActionDismissRequest);
-                        EditorFocus::file();
+                        EditorFocus::FILE.request();
                     }
                 }
             },
@@ -60,7 +60,7 @@ pub(super) fn CodeActionMenu(titles: Vec<String>, selected: u32, top: f64, left:
                     onmousedown: move |event: Event<MouseData>| {
                         event.prevent_default();
                         let _ = send(&FileCodeActionPick { index: index as u32 });
-                        EditorFocus::file();
+                        EditorFocus::FILE.request();
                     },
                     "{title}"
                 }
@@ -105,12 +105,12 @@ pub(super) fn RenameInput(rename: FileRenameState, top: f64, left: f64) -> Eleme
                             });
                         }
                         let _ = send(&FileRenameDismissRequest);
-                        EditorFocus::file();
+                        EditorFocus::FILE.request();
                     }
                     Key::Escape => {
                         event.prevent_default();
                         let _ = send(&FileRenameDismissRequest);
-                        EditorFocus::file();
+                        EditorFocus::FILE.request();
                     }
                     _ => {}
                 }

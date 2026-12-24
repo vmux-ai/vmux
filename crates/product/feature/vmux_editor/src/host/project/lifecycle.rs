@@ -15,7 +15,7 @@ use super::{
     Registration,
 };
 use crate::host::project_store::{
-    Registrations, RemoveProjectRequest, SaveProjectRequest, WriteCompleted,
+    ProjectRegistrations, RemoveProjectRequest, SaveProjectRequest, WriteCompleted,
 };
 use crate::project::ProjectRoute;
 
@@ -62,7 +62,7 @@ fn finish_archives(
             commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
                 request.webview,
                 &ProjectUiState {
-                    view: ProjectView::Error(Registrations::localize_error(error.clone())),
+                    view: ProjectView::Error(ProjectRegistrations::localize_error(error.clone())),
                     ..Default::default()
                 },
             ));
@@ -122,7 +122,7 @@ fn finish_removals(
                     .result
                     .clone()
                     .map(|_| ())
-                    .map_err(Registrations::localize_error),
+                    .map_err(ProjectRegistrations::localize_error),
             ));
         }
     }
@@ -146,7 +146,7 @@ fn finish_deletes(
     pending: Deletions,
     pages: Query<(&vmux_ecs::PageMetadata, &ProjectPageRevision)>,
     wake: Option<Res<JobWake>>,
-    registrations: Registrations,
+    registrations: vmux_project::Registrations,
     mut commands: Commands,
 ) {
     for (entity, operation, target, captured, state, result) in &pending {
@@ -176,7 +176,7 @@ fn finish_deletes(
                     operation.root.clone(),
                     captured.0,
                     wake,
-                    registrations.snapshot(&operation.root),
+                    ProjectRegistrations(&registrations).snapshot(&operation.root),
                 ));
             }
             continue;
@@ -193,7 +193,7 @@ fn finish_deletes(
                         operation.root.clone(),
                         captured.0,
                         wake,
-                        registrations.snapshot(&operation.root),
+                        ProjectRegistrations(&registrations).snapshot(&operation.root),
                     ));
                 }
                 Err(error) => {
@@ -228,7 +228,7 @@ fn start_imports(
     dialogs: Query<(&OperationState, Option<&FolderPickResult>)>,
     pages: Query<(&vmux_ecs::PageMetadata, &ProjectPageRevision)>,
     wake: Option<Res<JobWake>>,
-    registrations: Registrations,
+    registrations: vmux_project::Registrations,
     mut commands: Commands,
 ) {
     for (entity, operation, target, captured, dialog, state) in &pending {
@@ -266,7 +266,7 @@ fn start_imports(
                         operation.root.clone(),
                         captured.0,
                         wake,
-                        registrations.snapshot(&operation.root),
+                        ProjectRegistrations(&registrations).snapshot(&operation.root),
                     ));
             }
             commands.entity(entity).remove::<PendingProjectOperation>();
@@ -296,7 +296,7 @@ fn finish_imports(
     )>,
     pages: Query<(&vmux_ecs::PageMetadata, &ProjectPageRevision)>,
     wake: Option<Res<JobWake>>,
-    registrations: Registrations,
+    registrations: vmux_project::Registrations,
     mut commands: Commands,
 ) {
     let poll = TaskPoll(wake.as_deref());
@@ -316,7 +316,7 @@ fn finish_imports(
                         operation.root.clone(),
                         captured.0,
                         wake,
-                        registrations.snapshot(&operation.root),
+                        ProjectRegistrations(&registrations).snapshot(&operation.root),
                     ));
             }
             continue;
@@ -354,7 +354,7 @@ fn finish_imports(
                             operation.root.clone(),
                             captured.0,
                             wake,
-                            registrations.snapshot(&operation.root),
+                            ProjectRegistrations(&registrations).snapshot(&operation.root),
                         ));
                 }
                 Err(error) => {
@@ -385,7 +385,7 @@ fn finish_repository_operations(
     )>,
     pages: Query<(&vmux_ecs::PageMetadata, &ProjectPageRevision)>,
     wake: Option<Res<JobWake>>,
-    registrations: Registrations,
+    registrations: vmux_project::Registrations,
     mut commands: Commands,
 ) {
     for completed in completed.read() {
@@ -408,7 +408,7 @@ fn finish_repository_operations(
                         operation.root.clone(),
                         captured.0,
                         wake,
-                        registrations.snapshot(&operation.root),
+                        ProjectRegistrations(&registrations).snapshot(&operation.root),
                     ));
             }
             continue;
@@ -447,7 +447,7 @@ fn finish_repository_operations(
                             operation.root.clone(),
                             captured.0,
                             wake,
-                            registrations.snapshot(&operation.root),
+                            ProjectRegistrations(&registrations).snapshot(&operation.root),
                         ));
                 }
                 Err(error) => {
@@ -486,7 +486,7 @@ fn finish_registrations(
             commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
                 target.entity(),
                 &ProjectUiState {
-                    view: ProjectView::Error(Registrations::localize_error(error.clone())),
+                    view: ProjectView::Error(ProjectRegistrations::localize_error(error.clone())),
                     ..Default::default()
                 },
             ));

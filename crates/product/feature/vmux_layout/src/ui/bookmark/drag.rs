@@ -1,11 +1,11 @@
 use dioxus::html::input_data::MouseButton;
 use dioxus::prelude::*;
-use vmux_api::bookmark::{BookmarkDropRequest, BookmarkDropSource, BookmarkDropTarget};
+use vmux_api::bookmark::{
+    BookmarkContextMenuRequest, BookmarkDropRequest, BookmarkDropSource, BookmarkDropTarget,
+};
 use vmux_ecs::PageMetadata;
 use vmux_ui::hooks::send;
 use vmux_ui::platform::Platform;
-
-use super::BookmarkContext;
 
 #[derive(Clone, PartialEq)]
 pub(crate) enum BookmarkDragItem {
@@ -210,7 +210,7 @@ impl BookmarkDragState {
             return;
         }
         if !drag.active {
-            BookmarkContext::set_active(true);
+            let _ = send(&BookmarkContextMenuRequest { active: true });
         }
         drag.current_x = coordinates.x;
         drag.current_y = coordinates.y;
@@ -246,7 +246,7 @@ impl BookmarkDragState {
         event.prevent_default();
         event.stop_propagation();
         drag.active = true;
-        BookmarkContext::set_active(false);
+        let _ = send(&BookmarkContextMenuRequest { active: false });
         if let Some(target) = drag.target.clone() {
             Self::perform_drop(drag.item.clone(), target);
         }
@@ -256,7 +256,7 @@ impl BookmarkDragState {
 
     fn cancel(mut state: Signal<Option<Self>>, event: &Event<PointerData>) {
         event.prevent_default();
-        BookmarkContext::set_active(false);
+        let _ = send(&BookmarkContextMenuRequest { active: false });
         state.set(None);
     }
 }

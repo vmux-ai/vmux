@@ -106,7 +106,7 @@ pub(in crate::ui) fn NoteBlockView(
     } else {
         (Vec::new(), Vec::new(), 0, Vec::new())
     };
-    let caret_width_class = CaretStyle::width(keymap);
+    let caret_width_class = CaretStyle(keymap).width();
     let caret_class = CaretStyle::BAR;
     let line_chunks = |line: u32, raw: &str, prefix: u32| {
         let full_line = source
@@ -243,7 +243,7 @@ pub(in crate::ui) fn NoteBlockView(
             },
             if let Some(marker) = note_diff_marker {
                 span {
-                    class: "pointer-events-none absolute -left-4 bottom-1 top-1 w-[3px] rounded-full opacity-80 {GitLineTone::of(marker).marker_class()}"
+                    class: "pointer-events-none absolute -left-4 bottom-1 top-1 w-[3px] rounded-full opacity-80 {GitLineTone(marker).tone().marker_class()}"
                 }
             }
             RenderedNoteBlock {

@@ -15,16 +15,6 @@ crates/product/feature/vmux_command/src/core/descriptor.rs::CommandCatalog
 crates/product/feature/vmux_command/src/host/snapshot.rs::ClaimedUrls
 crates/product/feature/vmux_command/src/host/snapshot.rs::ContributedPages
 crates/product/feature/vmux_container/src/inventory.rs::Catalog
-crates/product/feature/vmux_editor/src/host/address.rs::AddressHeader
-crates/product/feature/vmux_editor/src/host/address.rs::AddressSymbols
-crates/product/feature/vmux_editor/src/host/file_writes.rs::WriteReceipts
-crates/product/feature/vmux_editor/src/host/knowledge_board.rs::KanbanProjector
-crates/product/feature/vmux_editor/src/host/lsp/manager/lifecycle.rs::ServerAvailability
-crates/product/feature/vmux_editor/src/host/markdown_diff.rs::RevisionDiffBuilder
-crates/product/feature/vmux_editor/src/host/navigation.rs::FileVisitRecorder
-crates/product/feature/vmux_editor/src/host/page_open.rs::FileViewPreparer
-crates/product/feature/vmux_editor/src/host/panel.rs::PanelWriter
-crates/product/feature/vmux_editor/src/host/project_store.rs::Registrations
 crates/product/feature/vmux_gallery/src/host.rs::PreviewMutation
 crates/product/feature/vmux_gallery/src/host/args.rs::ArgsAccess
 crates/product/feature/vmux_session/src/host/handoff.rs::HandoffMessages

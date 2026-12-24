@@ -31,7 +31,7 @@ pub(super) fn NotePlainCodeBlock(lines: Vec<FileLine>, class: String) -> Element
             for (line_index, line) in lines.iter().enumerate() {
                 div { key: "{line_index}",
                     for (span_index, span) in line.spans.iter().enumerate() {
-                        span { key: "{span_index}", style: StyledSpanStyle::of(span), "{span.text}" }
+                        span { key: "{span_index}", style: StyledSpanStyle(span).css(), "{span.text}" }
                     }
                 }
             }

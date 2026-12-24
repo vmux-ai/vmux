@@ -8,29 +8,33 @@ use vmux_ui::scroll::ScrollIntoView;
 use super::text_geometry::{CellMetrics, GutterWidth};
 use super::{EditorFocus, SCROLL_ID};
 
-pub(super) struct ScrolledLineHeight;
+pub(super) struct ScrolledLineHeight {
+    pub(super) mode: FileViewMode,
+    pub(super) kind: FileDocumentKind,
+    pub(super) cell_height: f64,
+}
 
 impl ScrolledLineHeight {
     const NOTE: f64 = 28.0;
 
-    pub(super) fn resolve(
-        mode: FileViewMode,
-        kind: FileDocumentKind,
-        cell_height: f64,
-    ) -> Option<f64> {
-        let height = match mode == FileViewMode::Note && kind == FileDocumentKind::Markdown {
-            true => Self::NOTE,
-            false => cell_height,
-        };
+    pub(super) fn resolve(self) -> Option<f64> {
+        let height =
+            match self.mode == FileViewMode::Note && self.kind == FileDocumentKind::Markdown {
+                true => Self::NOTE,
+                false => self.cell_height,
+            };
         (height > 0.0).then_some(height)
     }
 }
 
-struct ScrollPosition;
+struct ScrollPosition {
+    target_center: f64,
+    viewport_height: f64,
+}
 
 impl ScrollPosition {
-    fn centered(target_center: f64, viewport_height: f64) -> f64 {
-        (target_center - viewport_height * 0.5).max(0.0)
+    fn centered(self) -> f64 {
+        (self.target_center - self.viewport_height * 0.5).max(0.0)
     }
 }
 
@@ -48,7 +52,7 @@ impl ScrollBox {
         let next = FileResizeEvent {
             char_height: ch as f32,
             viewport_height: self.size.1 as f32,
-            wrap_columns: ((self.size.0 - GutterWidth::pixels(total_lines, cw) - 32.0).max(cw) / cw)
+            wrap_columns: ((self.size.0 - GutterWidth(total_lines).pixels(cw) - 32.0).max(cw) / cw)
                 .floor()
                 .min(u16::MAX as f64) as u16,
         };
@@ -150,10 +154,13 @@ impl EditorDom {
         if char_height <= 0.0 || geometry.size.1 <= 0.0 {
             return;
         }
-        self.scroll_to(ScrollPosition::centered(
-            row as f64 * char_height + char_height * 0.5,
-            geometry.size.1,
-        ));
+        self.scroll_to(
+            ScrollPosition {
+                target_center: row as f64 * char_height + char_height * 0.5,
+                viewport_height: geometry.size.1,
+            }
+            .centered(),
+        );
     }
 }
 
@@ -164,15 +171,30 @@ mod tests {
     #[test]
     fn a_code_file_scrolls_by_the_cell_height_its_rows_are_drawn_at() {
         assert_eq!(
-            ScrolledLineHeight::resolve(FileViewMode::Note, FileDocumentKind::Text, 18.0),
+            ScrolledLineHeight {
+                mode: FileViewMode::Note,
+                kind: FileDocumentKind::Text,
+                cell_height: 18.0,
+            }
+            .resolve(),
             Some(18.0)
         );
         assert_eq!(
-            ScrolledLineHeight::resolve(FileViewMode::Editor, FileDocumentKind::Markdown, 18.0),
+            ScrolledLineHeight {
+                mode: FileViewMode::Editor,
+                kind: FileDocumentKind::Markdown,
+                cell_height: 18.0,
+            }
+            .resolve(),
             Some(18.0)
         );
         assert_eq!(
-            ScrolledLineHeight::resolve(FileViewMode::Note, FileDocumentKind::Markdown, 18.0),
+            ScrolledLineHeight {
+                mode: FileViewMode::Note,
+                kind: FileDocumentKind::Markdown,
+                cell_height: 18.0,
+            }
+            .resolve(),
             Some(ScrolledLineHeight::NOTE)
         );
     }
@@ -180,14 +202,33 @@ mod tests {
     #[test]
     fn an_unmeasured_cell_refuses_the_scroll_rather_than_landing_at_zero() {
         assert_eq!(
-            ScrolledLineHeight::resolve(FileViewMode::Note, FileDocumentKind::Text, 0.0),
+            ScrolledLineHeight {
+                mode: FileViewMode::Note,
+                kind: FileDocumentKind::Text,
+                cell_height: 0.0,
+            }
+            .resolve(),
             None
         );
     }
 
     #[test]
     fn centering_places_the_target_at_the_viewport_midpoint() {
-        assert_eq!(ScrollPosition::centered(500.0, 400.0), 300.0);
-        assert_eq!(ScrollPosition::centered(100.0, 400.0), 0.0);
+        assert_eq!(
+            ScrollPosition {
+                target_center: 500.0,
+                viewport_height: 400.0,
+            }
+            .centered(),
+            300.0
+        );
+        assert_eq!(
+            ScrollPosition {
+                target_center: 100.0,
+                viewport_height: 400.0,
+            }
+            .centered(),
+            0.0
+        );
     }
 }

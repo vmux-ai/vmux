@@ -6,32 +6,21 @@ use vmux_ecs::event::PreviewKind;
 use crate::host::highlight::{HighlightedFile, LoadError};
 use crate::platform::{EditorPlatform, Host};
 
-pub(crate) struct PreviewBuilder;
+pub(crate) struct PreviewSource<'a>(pub(crate) &'a Path);
 
-impl PreviewBuilder {
+impl PreviewSource<'_> {
     const TEXT_PREVIEW_LINES: usize = 200;
-    pub(crate) const IMAGE_BYTES_CAP: u64 = 25 * 1024 * 1024;
-    pub(crate) const THUMB_MAX_EDGE: u32 = 64;
 
-    pub(crate) fn is_image(path: &Path) -> bool {
-        vmux_api::media::MediaKind::image_mime(&path.to_string_lossy()).is_some()
+    pub(crate) fn is_image(&self) -> bool {
+        vmux_api::media::MediaKind::image_mime(&self.0.to_string_lossy()).is_some()
     }
 
-    pub(crate) fn thumbnail(bytes: &[u8], max_edge: u32) -> Result<Vec<u8>, String> {
-        let image = image::load_from_memory(bytes).map_err(|error| error.to_string())?;
-        let thumbnail = image.thumbnail(max_edge, max_edge);
-        let mut output = std::io::Cursor::new(Vec::new());
-        thumbnail
-            .write_to(&mut output, image::ImageFormat::Png)
-            .map_err(|error| error.to_string())?;
-        Ok(output.into_inner())
+    pub(crate) fn build(&self, dark: bool) -> PreviewKind {
+        self.build_with_cap(PreviewImage::BYTES_CAP, dark)
     }
 
-    pub(crate) fn build(path: &Path, dark: bool) -> PreviewKind {
-        Self::build_with_cap(path, Self::IMAGE_BYTES_CAP, dark)
-    }
-
-    fn build_with_cap(path: &Path, cap: u64, dark: bool) -> PreviewKind {
+    fn build_with_cap(&self, cap: u64, dark: bool) -> PreviewKind {
+        let path = self.0;
         if path.is_dir() {
             return PreviewKind::Dir(crate::host::directory::DirectoryPath(path).read());
         }
@@ -45,7 +34,7 @@ impl PreviewBuilder {
         if let Some(mime) = vmux_api::media::MediaKind::image_mime(&path.to_string_lossy()) {
             return match Host::read_bounded_regular(path, cap) {
                 Ok(Some(bytes)) => PreviewKind::Image {
-                    url: Self::image_url(mime, &bytes),
+                    url: PreviewImage(&bytes).data_url(mime),
                 },
                 Ok(None) => Self::info(&metadata, "image (too large to preview)"),
                 Err(error) => PreviewKind::Error(error.to_string()),
@@ -77,11 +66,6 @@ impl PreviewBuilder {
         }
     }
 
-    pub(crate) fn image_url(mime: &str, bytes: &[u8]) -> String {
-        let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
-        format!("data:{mime};base64,{encoded}")
-    }
-
     fn info(metadata: &std::fs::Metadata, kind: &str) -> PreviewKind {
         let modified = metadata
             .modified()
@@ -97,25 +81,45 @@ impl PreviewBuilder {
     }
 }
 
+pub(crate) struct PreviewImage<'a>(pub(crate) &'a [u8]);
+
+impl PreviewImage<'_> {
+    pub(crate) const BYTES_CAP: u64 = 25 * 1024 * 1024;
+    pub(crate) const THUMB_MAX_EDGE: u32 = 64;
+
+    pub(crate) fn thumbnail(&self, max_edge: u32) -> Result<Vec<u8>, String> {
+        let image = image::load_from_memory(self.0).map_err(|error| error.to_string())?;
+        let thumbnail = image.thumbnail(max_edge, max_edge);
+        let mut output = std::io::Cursor::new(Vec::new());
+        thumbnail
+            .write_to(&mut output, image::ImageFormat::Png)
+            .map_err(|error| error.to_string())?;
+        Ok(output.into_inner())
+    }
+
+    pub(crate) fn data_url(&self, mime: &str) -> String {
+        let encoded = base64::engine::general_purpose::STANDARD.encode(self.0);
+        format!("data:{mime};base64,{encoded}")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    impl PreviewBuilder {
-        fn png_bytes(w: u32, h: u32) -> Vec<u8> {
-            let img = image::RgbaImage::from_pixel(w, h, image::Rgba([10, 20, 30, 255]));
-            let mut out = std::io::Cursor::new(Vec::new());
-            image::DynamicImage::ImageRgba8(img)
-                .write_to(&mut out, image::ImageFormat::Png)
-                .unwrap();
-            out.into_inner()
-        }
+    fn png_bytes(w: u32, h: u32) -> Vec<u8> {
+        let img = image::RgbaImage::from_pixel(w, h, image::Rgba([10, 20, 30, 255]));
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut out, image::ImageFormat::Png)
+            .unwrap();
+        out.into_inner()
     }
 
     #[test]
     fn downscale_caps_longest_edge_and_is_valid_png() {
-        let src = PreviewBuilder::png_bytes(200, 100);
-        let thumb = PreviewBuilder::thumbnail(&src, 64).unwrap();
+        let src = png_bytes(200, 100);
+        let thumb = PreviewImage(&src).thumbnail(64).unwrap();
         let decoded = image::load_from_memory(&thumb).unwrap();
         assert!(decoded.width() <= 64 && decoded.height() <= 64);
         assert_eq!(decoded.width().max(decoded.height()), 64);
@@ -123,7 +127,7 @@ mod tests {
 
     #[test]
     fn downscale_rejects_garbage() {
-        assert!(PreviewBuilder::thumbnail(&[0, 1, 2, 3], 64).is_err());
+        assert!(PreviewImage(&[0, 1, 2, 3]).thumbnail(64).is_err());
     }
 
     #[test]
@@ -131,29 +135,26 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let d = tmp.path().join("sub");
         std::fs::create_dir(&d).unwrap();
-        assert!(matches!(
-            PreviewBuilder::build(&d, true),
-            PreviewKind::Dir(_)
-        ));
+        assert!(matches!(PreviewSource(&d).build(true), PreviewKind::Dir(_)));
 
         let t = tmp.path().join("a.rs");
         std::fs::write(&t, "fn main() {}\n").unwrap();
         assert!(matches!(
-            PreviewBuilder::build(&t, true),
+            PreviewSource(&t).build(true),
             PreviewKind::Text(_)
         ));
 
         let p = tmp.path().join("p.png");
-        std::fs::write(&p, PreviewBuilder::png_bytes(8, 8)).unwrap();
+        std::fs::write(&p, png_bytes(8, 8)).unwrap();
         assert!(matches!(
-            PreviewBuilder::build(&p, true),
+            PreviewSource(&p).build(true),
             PreviewKind::Image { .. }
         ));
 
         let b = tmp.path().join("blob.bin");
         std::fs::write(&b, [0u8; 4]).unwrap();
         assert!(matches!(
-            PreviewBuilder::build(&b, true),
+            PreviewSource(&b).build(true),
             PreviewKind::Info { .. }
         ));
     }
@@ -162,8 +163,8 @@ mod tests {
     fn build_preview_image_over_cap_is_info() {
         let tmp = tempfile::tempdir().unwrap();
         let p = tmp.path().join("huge.png");
-        std::fs::write(&p, PreviewBuilder::png_bytes(8, 8)).unwrap();
-        let k = PreviewBuilder::build_with_cap(&p, 1, true);
+        std::fs::write(&p, png_bytes(8, 8)).unwrap();
+        let k = PreviewSource(&p).build_with_cap(1, true);
         assert!(matches!(k, PreviewKind::Info { .. }));
     }
 
@@ -174,7 +175,7 @@ mod tests {
         let fifo = tmp.path().join("pipe.png");
         let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
-        let preview = PreviewBuilder::build(&fifo, true);
+        let preview = PreviewSource(&fifo).build(true);
         assert!(matches!(preview, PreviewKind::Info { .. }));
     }
 }

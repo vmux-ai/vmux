@@ -3,7 +3,6 @@ use std::time::{Duration, Instant};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 
 use super::file_lifecycle::FileChangesSet;
 use super::fold_preferences::FileId;
@@ -53,27 +52,22 @@ impl Plugin for FileWritesPlugin {
 pub(super) struct FileWriteSet;
 
 #[derive(Component)]
-struct WrittenAt {
-    at: Instant,
-    author: Option<Entity>,
+pub(super) struct WrittenAt {
+    pub(super) at: Instant,
+    pub(super) author: Option<Entity>,
 }
 
-#[derive(SystemParam)]
-pub(super) struct WriteReceipts<'w, 's> {
-    written: Query<'w, 's, (&'static FileId, &'static WrittenAt)>,
-}
+pub(super) type WriteReceiptQuery<'w, 's> = Query<'w, 's, (&'static FileId, &'static WrittenAt)>;
 
-impl WriteReceipts<'_, '_> {
+pub(super) struct WriteReceipts<'a, 'w, 's>(pub(super) &'a WriteReceiptQuery<'w, 's>);
+
+impl WriteReceipts<'_, '_, '_> {
     pub(super) fn recent_for(&self, viewer: Entity, path: &Path) -> bool {
-        for (file, receipt) in &self.written {
-            if file.0 == path
+        self.0.iter().any(|(file, receipt)| {
+            file.0 == path
                 && receipt.at.elapsed() < Duration::from_secs(2)
                 && (receipt.author.is_none() || receipt.author == Some(viewer))
-            {
-                return true;
-            }
-        }
-        false
+        })
     }
 }
 
@@ -216,13 +210,13 @@ mod tests {
             "replacement two three\n"
         );
         app.update();
-        let mut receipts = bevy_ecs::system::SystemState::<WriteReceipts>::new(app.world_mut());
-        assert!(
-            receipts
-                .get(app.world())
-                .unwrap()
-                .recent_for(Entity::PLACEHOLDER, &path.canonicalize().unwrap())
-        );
+        let canonical = path.canonicalize().unwrap();
+        let mut receipts = app.world_mut().query::<(&FileId, &WrittenAt)>();
+        assert!(receipts.iter(app.world()).any(|(file, receipt)| {
+            file.0 == canonical
+                && receipt.at.elapsed() < Duration::from_secs(2)
+                && (receipt.author.is_none() || receipt.author == Some(Entity::PLACEHOLDER))
+        }));
     }
 
     #[cfg(unix)]

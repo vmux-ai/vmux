@@ -179,16 +179,17 @@ impl<'a> ColumnRuler<'a> {
     }
 }
 
-pub(super) struct GutterWidth;
+#[derive(Clone, Copy)]
+pub(super) struct GutterWidth(pub(super) u32);
 
 impl GutterWidth {
-    pub(super) fn for_lines(total_lines: u32) -> usize {
-        let digits = total_lines.max(1).to_string().len();
+    pub(super) fn columns(self) -> usize {
+        let digits = self.0.max(1).to_string().len();
         digits.max(3)
     }
 
-    pub(super) fn pixels(total_lines: u32, char_width: f64) -> f64 {
-        Self::for_lines(total_lines) as f64 * char_width + 48.0
+    pub(super) fn pixels(self, char_width: f64) -> f64 {
+        self.columns() as f64 * char_width + 48.0
     }
 }
 
@@ -306,10 +307,10 @@ mod tests {
 
     #[test]
     fn gutter_width_has_a_three_character_minimum() {
-        assert_eq!(GutterWidth::for_lines(0), 3);
-        assert_eq!(GutterWidth::for_lines(9), 3);
-        assert_eq!(GutterWidth::for_lines(1000), 4);
-        assert_eq!(GutterWidth::for_lines(99999), 5);
+        assert_eq!(GutterWidth(0).columns(), 3);
+        assert_eq!(GutterWidth(9).columns(), 3);
+        assert_eq!(GutterWidth(1000).columns(), 4);
+        assert_eq!(GutterWidth(99999).columns(), 5);
     }
 
     #[test]

@@ -15,7 +15,7 @@ use super::{
     GitHubRepository, ImportDialog, PendingArchive, ProjectDeleteTask, ProjectDeletion,
     ProjectName, ProjectOperationPages, ProjectPageCatalog, ProjectSources,
 };
-use crate::host::project_store::{ArchiveProjectRequest, Registrations};
+use crate::host::project_store::{ArchiveProjectRequest, ProjectRegistrations};
 use crate::project::{
     ProjectArchiveRequest, ProjectCloneRequest, ProjectCollectionViewRequest, ProjectCreateRequest,
     ProjectDeleteRequest, ProjectImportRequest, ProjectRoute,
@@ -64,7 +64,8 @@ fn open_context(
         .map(|directory| PathBuf::from(vmux_path::PathIdentity::resolve(directory)));
     let mut url = ProjectRoute::ROOT.to_string();
     if let (Ok(root), Some(directory)) = (source.projects.path(), selected.as_deref())
-        && let Some(current) = source.registrations.url_for_directory(root, directory)
+        && let Some(current) =
+            ProjectRegistrations(&source.registrations).url_for_directory(root, directory)
     {
         url = current;
     }
@@ -226,14 +227,14 @@ fn clone(
 fn archive(
     trigger: On<UiEvent<ProjectArchiveRequest>>,
     projects: vmux_ecs::profile::Projects,
-    registrations: Registrations,
+    registrations: vmux_project::Registrations,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
     let Ok(root) = projects.path() else {
         return;
     };
-    let Some(Ok(_)) = registrations.resolve(&request.url, root) else {
+    let Some(Ok(_)) = ProjectRegistrations(&registrations).resolve(&request.url, root) else {
         return;
     };
     let Ok(operation) = Operation::bundle("project-archive") else {
@@ -258,7 +259,7 @@ fn delete(
     trigger: On<UiEvent<ProjectDeleteRequest>>,
     projects: vmux_ecs::profile::Projects,
     pages: ProjectOperationPages,
-    registrations: Registrations,
+    registrations: vmux_project::Registrations,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -270,7 +271,10 @@ fn delete(
         return;
     };
     let url = &trigger.event().payload.url;
-    if registrations.get(root, url).is_some() {
+    if ProjectRegistrations(&registrations)
+        .get(root, url)
+        .is_some()
+    {
         commands.trigger(vmux_ecs::UiStateWrite::<ProjectUiState>::from_event(
             webview,
             &pages.pending_state(webview),

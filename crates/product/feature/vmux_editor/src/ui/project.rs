@@ -35,15 +35,16 @@ pub(super) fn ProjectPage() -> Element {
     }
 }
 
-struct ProjectPath;
+#[derive(Clone, Copy)]
+struct ProjectPath<'a>(&'a str);
 
-impl ProjectPath {
-    fn clean(path: &str) -> &str {
-        path.trim_end_matches('/')
+impl<'a> ProjectPath<'a> {
+    fn clean(self) -> &'a str {
+        self.0.trim_end_matches('/')
     }
 
-    fn same(left: &str, right: &str) -> bool {
-        Self::clean(left) == Self::clean(right)
+    fn same(self, other: &str) -> bool {
+        self.clean() == ProjectPath(other).clean()
     }
 }
 

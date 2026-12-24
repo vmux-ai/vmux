@@ -10,7 +10,7 @@ use super::{
     SelectedFolder, ValidationTask,
 };
 use crate::host::project_store::{
-    ProjectSaved, Registrations, SaveProjectRequest, StoreSet, WriteCompleted,
+    ProjectRegistrations, ProjectSaved, SaveProjectRequest, StoreSet, WriteCompleted,
 };
 
 pub(super) struct PipelinePlugin;
@@ -36,11 +36,12 @@ impl Plugin for PipelinePlugin {
 
 fn prepare(
     drafts: Query<(Entity, &SaveDraft)>,
-    registrations: Registrations,
+    registrations: vmux_project::Registrations,
     mut feedback: Feedback,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let registrations = ProjectRegistrations(&registrations);
     for (entity, draft) in &drafts {
         match registrations.ready(&draft.root) {
             Ok(false) => continue,
@@ -323,7 +324,7 @@ fn finish_commits(
                 .result
                 .clone()
                 .map(|_| None)
-                .map_err(Registrations::localize_error),
+                .map_err(ProjectRegistrations::localize_error),
             saved,
         );
         commands
@@ -335,7 +336,7 @@ fn finish_commits(
                 .result
                 .clone()
                 .map(|_| ())
-                .map_err(Registrations::localize_error),
+                .map_err(ProjectRegistrations::localize_error),
         });
     }
 }

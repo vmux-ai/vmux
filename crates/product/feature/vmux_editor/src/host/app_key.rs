@@ -232,7 +232,7 @@ fn open_status_picker(
         return;
     }
     let picker = &trigger.event().payload.picker;
-    if !EditorPicker::owns(&picker.0) {
+    if !crate::picker::EditorPickerId(&picker.0).is_owned() {
         return;
     }
     let locale = locale

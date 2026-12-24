@@ -4,43 +4,53 @@ use vmux_ui::focus::FocusClaim;
 use vmux_ui::hooks::{PressedKey, send};
 use vmux_ui::ime::ImeGuard;
 
-pub(crate) struct EditorFocus;
+#[derive(Clone, Copy)]
+pub(crate) struct EditorFocus {
+    input_id: &'static str,
+}
 
 impl EditorFocus {
     pub(crate) const CONTAINER_ID: &'static str = "file-container";
     pub(crate) const FILE_INPUT_ID: &'static str = "file-input";
     pub(crate) const FIND_INPUT_ID: &'static str = "file-find-input";
+    pub(crate) const CONTAINER: Self = Self {
+        input_id: Self::CONTAINER_ID,
+    };
+    pub(crate) const FILE: Self = Self {
+        input_id: Self::FILE_INPUT_ID,
+    };
+    pub(crate) const FIND: Self = Self {
+        input_id: Self::FIND_INPUT_ID,
+    };
 
-    pub(crate) fn container() {
-        FocusClaim::new(Self::CONTAINER_ID).request();
-    }
-
-    pub(crate) fn file() {
-        FocusClaim::new(Self::FILE_INPUT_ID).request();
-    }
-
-    pub(crate) fn find() {
-        FocusClaim::new(Self::FIND_INPUT_ID).request();
+    pub(crate) fn request(self) {
+        FocusClaim::new(self.input_id).request();
     }
 }
 
-pub(super) struct EditorInput;
+#[derive(Clone, Copy)]
+pub(super) struct EditorInput(pub(super) u64);
 
 impl EditorInput {
-    pub(super) fn commit(mut field: Signal<String>, text: String, revision: u64) {
+    pub(super) fn commit(self, mut field: Signal<String>, text: String) {
         if text.is_empty() {
             return;
         }
-        if send(&DocumentTextInput { revision, text }).is_err() {
+        if send(&DocumentTextInput {
+            revision: self.0,
+            text,
+        })
+        .is_err()
+        {
             return;
         }
         field.set(String::new());
     }
 
     pub(super) fn forward_key(
+        self,
         event: &Event<KeyboardData>,
         mode: vmux_api::editor::EditMode,
-        revision: u64,
     ) -> bool {
         let Some(stroke) = PressedKey::new(&event.data()).stroke() else {
             return false;
@@ -49,7 +59,10 @@ impl EditorInput {
             return false;
         }
         event.prevent_default();
-        let _ = send(&DocumentKeyInput { revision, stroke });
+        let _ = send(&DocumentKeyInput {
+            revision: self.0,
+            stroke,
+        });
         true
     }
 }

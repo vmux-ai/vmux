@@ -97,22 +97,30 @@ impl ProjectFilter {
     }
 }
 
-pub(super) struct ViewPreference;
+#[derive(Clone, Copy)]
+pub(super) struct ViewPreference(pub(super) vmux_ecs::CollectionView);
 
-impl ViewPreference {
-    pub(super) fn manager(view: vmux_ecs::CollectionView) -> ManagerView {
-        match view {
-            vmux_ecs::CollectionView::List => ManagerView::List,
-            vmux_ecs::CollectionView::Grid => ManagerView::Grid,
+impl From<ViewPreference> for ManagerView {
+    fn from(value: ViewPreference) -> Self {
+        match value.0 {
+            vmux_ecs::CollectionView::List => Self::List,
+            vmux_ecs::CollectionView::Grid => Self::Grid,
         }
     }
+}
 
-    pub(super) fn request(view: ManagerView) -> ProjectCollectionViewRequest {
-        let view = match view {
+impl From<ManagerView> for ViewPreference {
+    fn from(view: ManagerView) -> Self {
+        Self(match view {
             ManagerView::List => vmux_ecs::CollectionView::List,
             ManagerView::Grid => vmux_ecs::CollectionView::Grid,
-        };
-        ProjectCollectionViewRequest { view }
+        })
+    }
+}
+
+impl From<ViewPreference> for ProjectCollectionViewRequest {
+    fn from(value: ViewPreference) -> Self {
+        Self { view: value.0 }
     }
 }
 

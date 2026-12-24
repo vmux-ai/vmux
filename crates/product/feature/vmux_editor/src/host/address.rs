@@ -157,24 +157,21 @@ type Documents<'w, 's> = Query<
     ),
 >;
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct AddressHeader<'w, 's> {
-    sources: Documents<'w, 's>,
+struct AddressHeaderDraft<'a> {
+    owner: Entity,
+    source: &'a AddressSource,
+    view: &'a FileView,
+    revision: &'a FileDocumentRevision,
+    metadata: &'a PageMetadata,
+    workspace: Option<&'a vmux_ecs::WorkspaceKind>,
+    absolute: &'a str,
 }
 
-impl AddressHeader<'_, '_> {
-    fn base_address(
-        owner: Entity,
-        source: &AddressSource,
-        view: &FileView,
-        revision: &FileDocumentRevision,
-        metadata: &PageMetadata,
-        workspace: Option<&vmux_ecs::WorkspaceKind>,
-        absolute: &str,
-    ) -> PageAddress {
-        let knowledge = workspace == Some(&vmux_ecs::WorkspaceKind::Knowledge)
-            || metadata.url.starts_with("vmux://knowledge");
-        let file_url = vmux_path::FileUrl::from_path(&view.path, None, None, None);
+impl AddressHeaderDraft<'_> {
+    fn build(&self) -> PageAddress {
+        let knowledge = self.workspace == Some(&vmux_ecs::WorkspaceKind::Knowledge)
+            || self.metadata.url.starts_with("vmux://knowledge");
+        let file_url = vmux_path::FileUrl::from_path(&self.view.path, None, None, None);
         let (label_key, icon, nav_url) = if knowledge {
             (
                 "layout-knowledge",
@@ -189,9 +186,9 @@ impl AddressHeader<'_, '_> {
             )
         };
         let mut result = PageAddress {
-            owner: owner.to_bits(),
-            revision: revision.0,
-            url: metadata.url.clone(),
+            owner: self.owner.to_bits(),
+            revision: self.revision.0,
+            url: self.metadata.url.clone(),
             current: AddressOption {
                 label_key: label_key.to_string(),
                 icon: Some(icon),
@@ -206,7 +203,7 @@ impl AddressHeader<'_, '_> {
             intent: Some(AddressIntent::Navigate { url: file_url }),
             ..Default::default()
         });
-        if let Some(url) = vmux_git::GitUrl::from_path(Path::new(&source.repo_root)) {
+        if let Some(url) = vmux_git::GitUrl::from_path(Path::new(&self.source.repo_root)) {
             result.contextual.push(AddressOption {
                 label_key: "git-title".to_string(),
                 icon: Some(vmux_api::BuiltinIcon::GitBranch),
@@ -214,16 +211,16 @@ impl AddressHeader<'_, '_> {
                 ..Default::default()
             });
         }
-        if let Some((path, repository, checkout, read_only)) = &source.checkout
+        if let Some((path, repository, checkout, read_only)) = &self.source.checkout
             && *read_only
-            && path == absolute
+            && path == self.absolute
         {
             result.checkout = Some(AddressOption {
                 label_key: "git-checkout".to_string(),
                 icon: Some(vmux_api::BuiltinIcon::GitBranch),
                 intent: Some(AddressIntent::Checkout {
                     repository: repository.clone(),
-                    branch: source.branch.clone(),
+                    branch: self.source.branch.clone(),
                     checkout: checkout.clone(),
                 }),
                 ..Default::default()
@@ -233,25 +230,18 @@ impl AddressHeader<'_, '_> {
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct AddressSymbols<'w, 's> {
-    commands: Commands<'w, 's>,
+struct SymbolCrumbs<'a> {
+    outline: &'a [OutlineRow],
+    line: u32,
+    hidden: bool,
 }
 
-impl AddressSymbols<'_, '_> {
-    fn append(&self, source: &AddressSource, is_dir: bool, result: &mut PageAddress) {
-        let reading_note = source.document_kind == Some(FileDocumentKind::Markdown)
-            && source
-                .view_mode
-                .is_none_or(|mode| mode == FileViewMode::Note);
-        let rows = if reading_note || is_dir {
-            &[][..]
-        } else {
-            source.outline.as_slice()
-        };
+impl SymbolCrumbs<'_> {
+    fn build(&self) -> Vec<AddressCrumb> {
+        let rows = if self.hidden { &[][..] } else { self.outline };
         let mut chain: Vec<usize> = Vec::new();
         for (index, row) in rows.iter().enumerate() {
-            if !row.contains(source.line) {
+            if !row.contains(self.line) {
                 continue;
             }
             while let Some(&open) = chain.last() {
@@ -262,6 +252,7 @@ impl AddressSymbols<'_, '_> {
             }
             chain.push(index);
         }
+        let mut symbols = Vec::new();
         for (level, &index) in chain.iter().enumerate() {
             let row = &rows[index];
             let start = if level == 0 { 0 } else { chain[level - 1] + 1 };
@@ -279,7 +270,7 @@ impl AddressSymbols<'_, '_> {
                     });
                 }
             }
-            result.symbols.push(AddressCrumb {
+            symbols.push(AddressCrumb {
                 entry: AddressOption {
                     label: row.name.clone(),
                     icon: Some(vmux_api::BuiltinIcon::Code),
@@ -291,36 +282,24 @@ impl AddressSymbols<'_, '_> {
                 ..Default::default()
             });
         }
-    }
-
-    fn commit(&mut self, entity: Entity, next: PageAddress) {
-        self.commands
-            .entity(entity)
-            .insert(AddressContribution(next.clone()));
-        self.commands
-            .trigger(UiStateWrite::<PageAddressUiState>::from_event(
-                entity,
-                &PageAddressUiStatePatch {
-                    address: Some(next),
-                    ..Default::default()
-                },
-            ));
+        symbols
     }
 }
 
-fn publish(header: AddressHeader, mut symbols: AddressSymbols) {
-    for (entity, source, view, revision, metadata, current, workspace) in &header.sources {
+fn publish(sources: Documents, mut commands: Commands) {
+    for (entity, source, view, revision, metadata, current, workspace) in &sources {
         let absolute = view.path.to_string_lossy().into_owned();
         let is_dir = source.directory_abs_path.as_deref() == Some(absolute.as_str());
-        let mut next = AddressHeader::base_address(
-            entity,
+        let mut next = AddressHeaderDraft {
+            owner: entity,
             source,
             view,
             revision,
             metadata,
             workspace,
-            absolute.as_str(),
-        );
+            absolute: absolute.as_str(),
+        }
+        .build();
         let root = source
             .project_roots
             .iter()
@@ -364,13 +343,31 @@ fn publish(header: AddressHeader, mut symbols: AddressSymbols) {
                 ..Default::default()
             });
         }
-        symbols.append(source, is_dir, &mut next);
+        let reading_note = source.document_kind == Some(FileDocumentKind::Markdown)
+            && source
+                .view_mode
+                .is_none_or(|mode| mode == FileViewMode::Note);
+        next.symbols = SymbolCrumbs {
+            outline: source.outline.as_slice(),
+            line: source.line,
+            hidden: reading_note || is_dir,
+        }
+        .build();
         next.search_active = source.search_active;
         next.search_available = true;
         if current.is_some_and(|current| current.0 == next) {
             continue;
         }
-        symbols.commit(entity, next);
+        commands
+            .entity(entity)
+            .insert(AddressContribution(next.clone()));
+        commands.trigger(UiStateWrite::<PageAddressUiState>::from_event(
+            entity,
+            &PageAddressUiStatePatch {
+                address: Some(next),
+                ..Default::default()
+            },
+        ));
     }
 }
 

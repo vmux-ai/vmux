@@ -205,7 +205,7 @@ fn EditorLineRow(
     };
     rsx! {
         div {
-            class: if let Some(marker) = diff_marker { "group absolute inset-x-0 flex items-start {GitLineTone::of(marker).row_class()}" } else { "group absolute inset-x-0 flex items-start" },
+            class: if let Some(marker) = diff_marker { "group absolute inset-x-0 flex items-start {GitLineTone(marker).tone().row_class()}" } else { "group absolute inset-x-0 flex items-start" },
             style: "top:{lt}px;height:{line_height}px;",
             onpointerdown: move |e: Event<PointerData>| {
                 if e.trigger_button() != Some(MouseButton::Primary) {
@@ -216,7 +216,7 @@ fn EditorLineRow(
                 let cell = cell_dims();
                 let (_, col) = ColumnRuler::at_point(
                     e.element_coordinates(),
-                    GutterWidth::pixels(total_lines(), cell.narrow),
+                    GutterWidth(total_lines()).pixels(cell.narrow),
                     cell,
                     &pointer_text,
                     wrap_cols,
@@ -237,14 +237,14 @@ fn EditorLineRow(
                         add: e.modifiers().alt(),
                     });
                 }
-                EditorFocus::file();
+                EditorFocus::FILE.request();
             },
             oncontextmenu: move |e: Event<MouseData>| {
                 e.prevent_default();
                 let cell = cell_dims();
                 let (_, col) = ColumnRuler::at_point(
                     e.element_coordinates(),
-                    GutterWidth::pixels(total_lines(), cell.narrow),
+                    GutterWidth(total_lines()).pixels(cell.narrow),
                     cell,
                     &menu_text,
                     wrap_cols,
@@ -257,7 +257,7 @@ fn EditorLineRow(
                 let cell = cell_dims();
                 let (x, col) = ColumnRuler::at_point(
                     e.element_coordinates(),
-                    GutterWidth::pixels(total_lines(), cell.narrow),
+                    GutterWidth(total_lines()).pixels(cell.narrow),
                     cell,
                     &hover_text,
                     wrap_cols,
@@ -300,14 +300,14 @@ fn EditorLineRow(
                     span { class: "pointer-events-none absolute left-1 {DiagnosticPresentation(s).color_class()}", "●" }
                 }
                 span {
-                    class: if let Some(marker) = diff_marker { "shrink-0 text-right opacity-90 {GitLineTone::of(marker).text_class()}" } else { "shrink-0 text-right opacity-40 group-hover:opacity-90" },
+                    class: if let Some(marker) = diff_marker { "shrink-0 text-right opacity-90 {GitLineTone(marker).tone().text_class()}" } else { "shrink-0 text-right opacity-40 group-hover:opacity-90" },
                     style: "width:calc(var(--cw, 1ch) * {gw});",
                     "{ln + 1}"
                 }
                 span {
-                    class: if let Some(marker) = diff_marker { "ml-1 w-[1ch] shrink-0 text-center font-semibold {GitLineTone::of(marker).text_class()}" } else { "ml-1 w-[1ch] shrink-0" },
+                    class: if let Some(marker) = diff_marker { "ml-1 w-[1ch] shrink-0 text-center font-semibold {GitLineTone(marker).tone().text_class()}" } else { "ml-1 w-[1ch] shrink-0" },
                     if let Some(marker) = diff_marker {
-                        span { title: translate("editor-changed-line"), "{GitLineTone::of(marker).sign()}" }
+                        span { title: translate("editor-changed-line"), "{GitLineTone(marker).tone().sign()}" }
                     }
                 }
                 match fold {
@@ -324,7 +324,7 @@ fn EditorLineRow(
             span { class: "{text_class}", style: "{text_style}",
                 IndentGuides { levels: line.indent_levels }
                 for (i, s) in line.spans.iter().enumerate() {
-                    span { key: "{i}", style: "{StyledSpanStyle::of(s)}", "{s.text}" }
+                    span { key: "{i}", style: "{StyledSpanStyle(s).css()}", "{s.text}" }
                 }
                 for (di, d) in diagnostics.iter().enumerate() {
                     {
@@ -413,7 +413,7 @@ fn StickyScopeRow(
             span { class: "pointer-events-none relative whitespace-pre pr-8",
                 IndentGuides { levels: line.indent_levels }
                 for (i, s) in line.spans.iter().enumerate() {
-                    span { key: "{i}", style: "{StyledSpanStyle::of(s)}", "{s.text}" }
+                    span { key: "{i}", style: "{StyledSpanStyle(s).css()}", "{s.text}" }
                 }
             }
         }

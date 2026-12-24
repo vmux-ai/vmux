@@ -2,12 +2,13 @@ use crate::event::{
     SIDE_SHEET_MAX_WIDTH_PX, SIDE_SHEET_MIN_WIDTH_PX, SideSheetResizeEvent, StackRevealTarget,
 };
 use dioxus::prelude::*;
+use vmux_api::bookmark::BookmarkContextMenuRequest;
 use vmux_ui::components::resize::{ColumnResizeHandle, ResizeDragOverlay};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::scroll::ScrollIntoView;
 
-use super::bookmark::{BookmarkContext, BookmarkDragState, BookmarksSection};
+use super::bookmark::{BookmarkDragState, BookmarksSection};
 use super::state::LayoutUi;
 use super::update::UpdateNoticeFooter;
 use super::window_drag::WindowDragRegion;
@@ -152,7 +153,7 @@ fn SideSheetContent() -> Element {
     let drag_state = use_signal(|| None::<BookmarkDragState>);
     use_context_provider(|| drag_state);
     use_drop(move || {
-        BookmarkContext::set_active(false);
+        let _ = send(&BookmarkContextMenuRequest { active: false });
     });
     rsx! {
         aside {

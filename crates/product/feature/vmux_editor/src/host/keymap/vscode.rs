@@ -7,7 +7,9 @@ use EditCommand::*;
 #[derive(Default)]
 pub struct VscodeKeymap;
 
-impl VscodeKeymap {
+struct VscodeKey<'a>(&'a KeyInput);
+
+impl VscodeKey<'_> {
     fn selection_op(operator: Operator) -> EditCommand {
         EditCommand::Op {
             operator,
@@ -24,7 +26,8 @@ impl VscodeKeymap {
         }
     }
 
-    fn handle_gui_chord(k: &KeyInput) -> Option<Vec<EditCommand>> {
+    fn handle_gui_chord(&self) -> Option<Vec<EditCommand>> {
+        let k = self.0;
         let m = &k.mods;
         if !Host::vscode_gui_modifier(m) {
             return None;
@@ -61,7 +64,8 @@ impl VscodeKeymap {
         None
     }
 
-    fn handle_navigation_key(k: &KeyInput) -> Vec<EditCommand> {
+    fn handle_navigation_key(&self) -> Vec<EditCommand> {
+        let k = self.0;
         let m = &k.mods;
         let sel = m.shift;
         match k.key.as_str() {
@@ -104,7 +108,8 @@ impl Keymap for VscodeKeymap {
         if k.key == "Escape" {
             return vec![CollapseCarets];
         }
-        if let Some(commands) = Self::handle_gui_chord(k) {
+        let key = VscodeKey(k);
+        if let Some(commands) = key.handle_gui_chord() {
             return commands;
         }
         if let Some(commands) = Host::vscode_platform_chord(k) {
@@ -117,7 +122,7 @@ impl Keymap for VscodeKeymap {
                 register: None,
             }];
         }
-        Self::handle_navigation_key(k)
+        key.handle_navigation_key()
     }
 }
 
@@ -184,7 +189,7 @@ mod tests {
         };
         assert_eq!(
             km.handle(&VscodeKeymap::key("c", cmd)),
-            vec![VscodeKeymap::selection_op(Operator::Yank)]
+            vec![VscodeKey::selection_op(Operator::Yank)]
         );
         assert_eq!(
             km.handle(&VscodeKeymap::key("s", cmd)),
@@ -354,7 +359,7 @@ mod tests {
         };
         assert_eq!(
             km.handle(&VscodeKeymap::key("c", meta)),
-            vec![VscodeKeymap::selection_op(Operator::Yank)]
+            vec![VscodeKey::selection_op(Operator::Yank)]
         );
     }
 

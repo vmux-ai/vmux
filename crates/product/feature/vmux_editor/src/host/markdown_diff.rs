@@ -4,7 +4,6 @@ use vmux_ecs::UiPageReady;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_api::knowledge::{
     MarkdownRevisionDiffState, MarkdownRevisionRow, MarkdownRevisionRowKind,
 };
@@ -48,13 +47,15 @@ pub(crate) struct MarkdownRevisionBaseline {
     pub(crate) published: bool,
 }
 
-#[derive(SystemParam)]
-struct RevisionDiffBuilder<'w, 's> {
-    browsers: crate::host::delivery::Surface<'w, 's>,
+struct RevisionMidDiff<'a> {
+    old: &'a [&'a str],
+    new: &'a [&'a str],
+    base: usize,
 }
 
-impl RevisionDiffBuilder<'_, '_> {
-    fn diff_mid(old: &[&str], new: &[&str], base: usize) -> (Vec<MarkdownRevisionRow>, u32, u32) {
+impl RevisionMidDiff<'_> {
+    fn build(&self) -> (Vec<MarkdownRevisionRow>, u32, u32) {
+        let (old, new, base) = (self.old, self.new, self.base);
         let (m, n) = (old.len(), new.len());
         if m > MAX_LCS_LINES || n > MAX_LCS_LINES {
             let mut rows = Vec::with_capacity(m.max(n));
@@ -190,12 +191,16 @@ type ReadyDiffFiles<'w, 's> = Query<
     (With<Editor>, With<PageReady>),
 >;
 
-fn publish_diff(mut files: ReadyDiffFiles, builder: RevisionDiffBuilder, mut commands: Commands) {
-    if !builder.browsers.available() {
+fn publish_diff(
+    mut files: ReadyDiffFiles,
+    browsers: crate::host::delivery::Surface,
+    mut commands: Commands,
+) {
+    if !browsers.available() {
         return;
     }
     for (entity, file, edit, mut baseline) in &mut files {
-        if !ParsedNote::supports(&file.path) || !builder.browsers.can_emit_to(&entity) {
+        if !ParsedNote::supports(&file.path) || !browsers.can_emit_to(&entity) {
             continue;
         }
         let current = edit.core.buffer.rope.to_string();
@@ -235,11 +240,12 @@ fn publish_diff(mut files: ReadyDiffFiles, builder: RevisionDiffBuilder, mut com
                 right_text: (*line).to_string(),
             });
         }
-        let (mid_rows, added, removed) = RevisionDiffBuilder::diff_mid(
-            &old_lines[prefix..old_lines.len() - suffix],
-            &new_lines[prefix..new_lines.len() - suffix],
-            prefix,
-        );
+        let (mid_rows, added, removed) = RevisionMidDiff {
+            old: &old_lines[prefix..old_lines.len() - suffix],
+            new: &new_lines[prefix..new_lines.len() - suffix],
+            base: prefix,
+        }
+        .build();
         rows.extend(mid_rows);
         for offset in 0..suffix {
             let oi = old_lines.len() - suffix + offset;
@@ -278,7 +284,12 @@ mod tests {
             "- Practice system design",
             "- Prepare questions",
         ];
-        let (rows, added, removed) = RevisionDiffBuilder::diff_mid(&old, &new, 2);
+        let (rows, added, removed) = RevisionMidDiff {
+            old: &old,
+            new: &new,
+            base: 2,
+        }
+        .build();
         assert_eq!(removed, 2);
         assert_eq!(added, 3);
         assert!(rows.iter().any(|row| {
@@ -296,7 +307,12 @@ mod tests {
     #[test]
     fn identical_revisions_report_no_changes() {
         let lines = ["# Notes", "All caught up."];
-        let (rows, added, removed) = RevisionDiffBuilder::diff_mid(&lines, &lines, 0);
+        let (rows, added, removed) = RevisionMidDiff {
+            old: &lines,
+            new: &lines,
+            base: 0,
+        }
+        .build();
         assert_eq!(added, 0);
         assert_eq!(removed, 0);
         assert_eq!(rows.len(), 2);

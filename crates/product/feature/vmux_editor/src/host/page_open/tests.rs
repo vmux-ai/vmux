@@ -366,11 +366,11 @@ fn project_code_entry_prefers_readme_without_changing_directory_navigation() {
 #[test]
 fn code_landing_uses_an_entry_file_then_the_directory_without_a_readme() {
     let working = tempfile::tempdir().unwrap();
-    assert_eq!(CodeLanding::select(working.path()), working.path());
+    assert_eq!(CodeDirectory(working.path()).select(), working.path());
     std::fs::create_dir(working.path().join("src")).unwrap();
     let entry = working.path().join("src/main.rs");
     std::fs::write(&entry, "fn main() {}\n").unwrap();
-    assert_eq!(CodeLanding::select(working.path()), entry);
+    assert_eq!(CodeDirectory(working.path()).select(), entry);
 }
 
 #[test]
@@ -460,7 +460,9 @@ fn knowledge_page_opens_its_landing_note() {
     let mut stack = EditorStack::showing(vmux_knowledge::KnowledgePlugin::url());
     let page = stack.page();
     let root = vmux_knowledge::KnowledgeVault::user().root;
-    let expected = KnowledgeLanding::select(&root, std::iter::empty()).unwrap_or(root);
+    let expected = KnowledgeLanding(&root)
+        .select(std::iter::empty())
+        .unwrap_or(root);
 
     assert_eq!(
         vmux_path::FileUrl::parse(&stack.url(page)).and_then(|url| url.path()),
@@ -549,8 +551,7 @@ fn knowledge_landing_prefers_the_most_recent_note() {
     let recent_visit = LastVisitedAt(20);
 
     assert_eq!(
-        KnowledgeLanding::select(
-            root.path(),
+        KnowledgeLanding(root.path()).select(
             [
                 (&older_metadata, &older_visit),
                 (&recent_metadata, &recent_visit),
@@ -568,7 +569,7 @@ fn knowledge_landing_uses_welcome_before_the_directory() {
     std::fs::write(&welcome, "welcome").unwrap();
 
     assert_eq!(
-        KnowledgeLanding::select(root.path(), std::iter::empty()),
+        KnowledgeLanding(root.path()).select(std::iter::empty()),
         Some(welcome)
     );
 }
