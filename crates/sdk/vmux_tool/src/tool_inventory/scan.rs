@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState, OperationTarget};
+use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState, OperationTarget};
 use vmux_feature::manifest::FeatureManifest;
 
 use super::{
@@ -75,7 +75,7 @@ fn request(
     let scan = commands
         .spawn((
             Name::new("Tool inventory scan"),
-            Operation::bundle("tool.inventory").unwrap().running(),
+            OperationBundle::named("tool.inventory").running(),
             OperationTarget::new(registry_entity),
             OperationRetained,
             crate::storage::StoreLease { _lease: lease },
@@ -210,9 +210,7 @@ fn start(
         commands.entity(child).insert((
             crate::observation::Observation,
             OperationRetained,
-            Operation::bundle("tool.provider.observe")
-                .unwrap()
-                .running(),
+            OperationBundle::named("tool.provider.observe").running(),
             OperationTarget::new(parent.parent()),
         ));
         let Some(target) = target.filter(|target| {

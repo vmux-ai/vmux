@@ -424,7 +424,13 @@ fn exchange(requests: ExchangeRequests<'_, '_>, mut commands: Commands) {
             let registration = registration.clone();
             let redirect = callback.redirect.clone();
             let verifier = pkce.verifier.clone();
-            let code = code.0.as_ref().unwrap().clone();
+            let Some(code) = code.0.as_ref().cloned() else {
+                commands.entity(entity).insert((
+                    PrimaryFailure("OAuth authorization code is unavailable".into()),
+                    PhaseState(Phase::Complete),
+                ));
+                continue;
+            };
             let resource = server.url.clone();
             commands.entity(entity).insert(IoTask::spawn(async move {
                 OauthTokenClient { client }.exchange(

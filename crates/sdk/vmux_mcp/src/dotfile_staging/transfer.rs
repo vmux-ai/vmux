@@ -1,4 +1,5 @@
-use std::path::PathBuf;
+use std::path::Path;
+use std::sync::PoisonError;
 
 use bevy::prelude::*;
 use vmux_ecs::{EntityTarget, OperationState, OperationTarget};
@@ -82,7 +83,12 @@ fn staging_created(
             CreateTemporaryOutcome,
             BlockingTaskFailed<CreateTemporaryOutcome>,
         )>();
-        if let Some(staging) = transfer.0.lock().unwrap().take() {
+        if let Some(staging) = transfer
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
             commands.entity(entity).insert(Staging(staging));
         }
         match (outcome, failed) {
@@ -125,9 +131,29 @@ fn copy(
         if *state != OperationState::Running {
             continue;
         }
-        let mut next = None;
+        let mut next: Option<(
+            Entity,
+            (bool, &Path),
+            &EntityTarget<Package>,
+            &Source,
+            &Relative,
+            Option<&FileIdentity>,
+            bool,
+        )> = None;
         let mut active = false;
-        for (entry, owner, _, source, _, _, directory, creating, copying, copied) in &entries {
+        for (
+            entry,
+            owner,
+            package,
+            source,
+            relative,
+            identity,
+            directory,
+            creating,
+            copying,
+            copied,
+        ) in &entries
+        {
             if owner.parent() != entity || copied {
                 continue;
             }
@@ -135,22 +161,17 @@ fn copy(
                 active = true;
                 break;
             }
-            let key = (!directory, source.0.clone());
-            if next
-                .as_ref()
-                .is_none_or(|(_, previous): &(Entity, (bool, PathBuf))| key < *previous)
-            {
-                next = Some((entry, key));
+            let key = (!directory, source.0.as_path());
+            if next.is_none_or(|(_, previous, ..)| key < previous) {
+                next = Some((entry, key, package, source, relative, identity, directory));
             }
         }
         if active {
             continue;
         }
-        let Some((entry, _)) = next else {
+        let Some((entry, _, package, source, relative, identity, directory)) = next else {
             continue;
         };
-        let (_, _, package, source, relative, identity, directory, ..) =
-            entries.get(entry).unwrap();
         let Ok(name) = packages.get(vmux_ecs::EntityTargetOps(*package).entity()) else {
             continue;
         };

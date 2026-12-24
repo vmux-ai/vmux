@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use std::time::Duration;
 
 use bevy::prelude::*;
@@ -178,9 +177,9 @@ fn mutate(
         if *state != OperationState::Running {
             continue;
         }
-        let mut next = None;
+        let mut next: Option<(Entity, &Source, &Target, &LinkState)> = None;
         let mut active = false;
-        for (file, owner, source, _, _, changing, done) in &files {
+        for (file, owner, source, target, link_state, changing, done) in &files {
             if owner.parent() != entity || done {
                 continue;
             }
@@ -188,20 +187,16 @@ fn mutate(
                 active = true;
                 break;
             }
-            if next
-                .as_ref()
-                .is_none_or(|(_, path): &(Entity, PathBuf)| source.0 < *path)
-            {
-                next = Some((file, source.0.clone()));
+            if next.is_none_or(|(_, path, _, _)| source.0 < path.0) {
+                next = Some((file, source, target, link_state));
             }
         }
         if active {
             continue;
         }
-        let Some((file, _)) = next else {
+        let Some((file, source, target, state)) = next else {
             continue;
         };
-        let (_, _, source, target, state, _, _) = files.get(file).unwrap();
         if removing && state.0 != DotfileLinkState::Linked
             || !removing
                 && !matches!(

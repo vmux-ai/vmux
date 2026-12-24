@@ -1,6 +1,6 @@
 use std::io::{self, ErrorKind};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::lifecycle::HookContext;
@@ -146,31 +146,58 @@ pub struct PathReceiptOps<'a>(pub &'a PathReceipt);
 
 impl PathReceiptOps<'_> {
     pub fn changed(self) -> bool {
-        self.0.0.lock().unwrap().changed
+        self.0
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .changed
     }
 
     pub fn pending(self) -> bool {
-        let receipt = self.0.0.lock().unwrap();
+        let receipt = self.0.0.lock().unwrap_or_else(PoisonError::into_inner);
         !receipt.directories.is_empty()
             || !receipt.displaced.is_empty()
             || !receipt.unverified.is_empty()
-            || !receipt.private.lock().unwrap().is_empty()
+            || !receipt
+                .private
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .is_empty()
     }
 
     pub fn commit(self) {
-        self.0.0.lock().unwrap().directories.clear();
+        self.0
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .directories
+            .clear();
     }
 
     pub(super) fn record(self) {
-        self.0.0.lock().unwrap().changed = true;
+        self.0
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .changed = true;
     }
 
     fn directory(self, directory: OwnedDirectory) {
-        self.0.0.lock().unwrap().directories.push(directory);
+        self.0
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .directories
+            .push(directory);
     }
 
     fn displaced(self, entry: DisplacedEntry) {
-        self.0.0.lock().unwrap().displaced.push(entry);
+        self.0
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .displaced
+            .push(entry);
     }
 
     fn private(self, parent: Arc<NativeDirectory>) -> io::Result<OwnedDirectory> {

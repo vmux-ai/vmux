@@ -5,7 +5,9 @@ use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
-use vmux_ecs::{JobWake, Operation, OperationPolicy, OperationRetained, OperationState};
+use vmux_ecs::{
+    JobWake, Operation, OperationBundle, OperationPolicy, OperationRetained, OperationState,
+};
 use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
 };
@@ -146,7 +148,7 @@ fn start(
         commands.entity(entity).insert(ResolveStarted);
         commands.spawn((
             Name::new("MCP workspace lookup"),
-            Operation::bundle("tool.mcp.workspace").unwrap().running(),
+            OperationBundle::named("tool.mcp.workspace").running(),
             OperationRetained,
             ChildOf(entity),
             ResolveWorkspaceJob,
@@ -238,7 +240,7 @@ fn spawn_layer_reads(
         for (kind, path) in paths {
             commands.spawn((
                 Name::new("MCP layer read"),
-                Operation::bundle("tool.mcp.read").unwrap().running(),
+                OperationBundle::named("tool.mcp.read").running(),
                 OperationRetained,
                 ChildOf(entity),
                 LayerRead {

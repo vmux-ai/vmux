@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Operation, OperationRetained};
+use vmux_ecs::{OperationBundle, OperationRetained};
 use vmux_job::BlockingTaskFailed;
 
 use vmux_tool::ToolInventoryChanged;
@@ -94,7 +94,7 @@ fn start_save(
         commands.entity(entity).insert(MutationStarted);
         commands.spawn((
             Name::new("Read MCP config for save"),
-            Operation::bundle("tool.mcp.save.read").unwrap().running(),
+            OperationBundle::named("tool.mcp.save.read").running(),
             OperationRetained,
             ChildOf(entity),
             SaveReadJob {
@@ -197,7 +197,7 @@ fn apply_save(jobs: SaveReadResults<'_, '_>, mut commands: Commands) {
         };
         commands.spawn((
             Name::new("Write MCP config"),
-            Operation::bundle("tool.mcp.save.write").unwrap().running(),
+            OperationBundle::named("tool.mcp.save.write").running(),
             OperationRetained,
             ChildOf(owner),
             PendingWrite {
@@ -229,7 +229,7 @@ fn start_delete(
         commands.entity(entity).insert(MutationStarted);
         commands.spawn((
             Name::new("Read MCP config for delete"),
-            Operation::bundle("tool.mcp.delete.read").unwrap().running(),
+            OperationBundle::named("tool.mcp.delete.read").running(),
             OperationRetained,
             ChildOf(entity),
             DeleteReadJob {
@@ -321,9 +321,7 @@ fn apply_delete(jobs: DeleteReadResults<'_, '_>, mut commands: Commands) {
         };
         commands.spawn((
             Name::new("Write MCP config after delete"),
-            Operation::bundle("tool.mcp.delete.write")
-                .unwrap()
-                .running(),
+            OperationBundle::named("tool.mcp.delete.write").running(),
             OperationRetained,
             ChildOf(owner),
             PendingWrite {
@@ -364,7 +362,7 @@ fn start_trust(
         commands.entity(entity).insert(MutationStarted);
         commands.spawn((
             Name::new("Read MCP trust store"),
-            Operation::bundle("tool.mcp.trust.read").unwrap().running(),
+            OperationBundle::named("tool.mcp.trust.read").running(),
             OperationRetained,
             ChildOf(entity),
             TrustReadJob {
@@ -450,7 +448,7 @@ fn apply_trust(jobs: TrustReadResults<'_, '_>, mut commands: Commands) {
         };
         commands.spawn((
             Name::new("Write MCP trust store"),
-            Operation::bundle("tool.mcp.trust.write").unwrap().running(),
+            OperationBundle::named("tool.mcp.trust.write").running(),
             OperationRetained,
             ChildOf(owner),
             PendingWrite {

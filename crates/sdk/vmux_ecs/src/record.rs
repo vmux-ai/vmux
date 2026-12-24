@@ -42,10 +42,9 @@ impl bevy_app::Plugin for RecordPlugin {
         let mut registry = registry.write();
         registry.register_derived_types();
         registry.register::<Name>();
-        registry
-            .get_mut(TypeId::of::<Name>())
-            .unwrap()
-            .insert(ReflectStored::new::<Name>("name", 1));
+        if let Some(registration) = registry.get_mut(TypeId::of::<Name>()) {
+            registration.insert(ReflectStored::new::<Name>("name", 1));
+        }
     }
 }
 
@@ -212,7 +211,9 @@ impl ReflectStored {
                 return Err(format!("duplicate component {}", stored.key));
             }
             let registration = Self::registration(registry, &stored.key)?;
-            let metadata = registration.data::<Self>().unwrap();
+            let metadata = registration
+                .data::<Self>()
+                .ok_or_else(|| format!("missing stored metadata for {}", stored.key))?;
             if metadata.version != stored.version {
                 return Err(format!("unsupported version of {}", stored.key));
             }
@@ -338,11 +339,9 @@ fn restore(world: &mut World, pending: &mut QueryState<Entity, With<RestoreReque
     }
     let registry = world.resource::<AppTypeRegistry>().clone();
     for request in requests {
-        let graph = world
-            .entity_mut(request)
-            .take::<RestoreRequest>()
-            .unwrap()
-            .0;
+        let Some(RestoreRequest(graph)) = world.entity_mut(request).take::<RestoreRequest>() else {
+            continue;
+        };
         let mut metadata = Vec::new();
         for record in &graph.0 {
             metadata.push((
@@ -445,7 +444,9 @@ fn capture(world: &mut World, pending: &mut QueryState<Entity, With<CaptureReque
     let registry = world.resource::<AppTypeRegistry>().clone();
     let registry = registry.read();
     for entity in requests {
-        let request = world.entity_mut(entity).take::<CaptureRequest>().unwrap();
+        let Some(request) = world.entity_mut(entity).take::<CaptureRequest>() else {
+            continue;
+        };
         let mut records = Vec::new();
         let mut result = Ok(());
         for entity in request.entities {

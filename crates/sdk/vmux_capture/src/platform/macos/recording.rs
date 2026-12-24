@@ -1,6 +1,6 @@
 use std::fs::OpenOptions;
 use std::io::BufWriter;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use bevy_ecs::prelude::Entity;
 use bevy_tasks::{IoTaskPool, Task, TaskPool, futures_lite::future};
@@ -68,23 +68,38 @@ impl RecordingHandle {
     }
 
     pub(crate) fn pause(&self) {
-        self.0.encode.lock().unwrap().paused = true;
+        self.0
+            .encode
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .paused = true;
     }
 
     pub(crate) fn resume(&self) {
-        self.0.encode.lock().unwrap().paused = false;
+        self.0
+            .encode
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .paused = false;
     }
 
     pub(crate) fn finish(&self) {
         let state = self.0.clone();
         {
-            let mut finalizing = state.finalizing.lock().unwrap();
+            let mut finalizing = state
+                .finalizing
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
             if *finalizing {
                 return;
             }
             *finalizing = true;
         }
-        let stream = state.stream.lock().unwrap().take();
+        let stream = state
+            .stream
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
         if let Some(stream) = stream {
             let callback_state = state.clone();
             let completion = RcBlock::new(move |error: *mut NSError| {
@@ -130,7 +145,11 @@ define_class!(
             if vmux_ecs::EntityTargetOps(*owner).entity() != state.attempt {
                 return;
             }
-            state.encode.lock().unwrap().append_sample(sample);
+            state
+                .encode
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .append_sample(sample);
         }
     }
 );
@@ -216,12 +235,20 @@ impl RecordingState {
             });
             return;
         }
-        *self.stream.lock().unwrap() = Some(SendCell(stream.clone()));
-        *self._delegate.lock().unwrap() = Some(SendCell(delegate));
+        *self.stream.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some(SendCell(stream.clone()));
+        *self
+            ._delegate
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(SendCell(delegate));
         let state = self.clone();
         let start_block = RcBlock::new(move |error: *mut NSError| {
             let result = if error.is_null() {
-                Ok(state.encode.lock().unwrap().start)
+                Ok(state
+                    .encode
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .start)
             } else {
                 let description = unsafe { (*error).localizedDescription() };
                 Err(format!("startCapture failed: {description}"))
@@ -236,11 +263,15 @@ impl RecordingState {
     }
 
     fn finish_writer(self: Arc<Self>, stream_error: Option<String>) {
-        let (appended, writer) = self.encode.lock().unwrap().begin_finish();
+        let (appended, writer) = self
+            .encode
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .begin_finish();
         let gif_error = self
             .gif_join
             .lock()
-            .unwrap()
+            .unwrap_or_else(PoisonError::into_inner)
             .take()
             .and_then(|task| future::block_on(task).err());
         if appended == 0 {
@@ -257,7 +288,11 @@ impl RecordingState {
     }
 
     fn deliver(&self, finish_result: Result<(), String>) {
-        let start = self.encode.lock().unwrap().start;
+        let start = self
+            .encode
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .start;
         let result = finish_result.map(|()| Clock::real().elapsed_since(start).as_millis() as u64);
         self.completion.encoded(Encoded {
             attempt: self.attempt,

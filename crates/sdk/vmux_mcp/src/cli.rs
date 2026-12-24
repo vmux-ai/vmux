@@ -1,6 +1,6 @@
 use std::io::{self, Write};
-use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use bevy_app::{App, Plugin, PreStartup, Update};
@@ -196,7 +196,11 @@ fn receive_stdio(
 ) {
     for mut stdio in &mut servers {
         loop {
-            let received = stdio.receiver.get_mut().unwrap().try_recv();
+            let received = stdio
+                .receiver
+                .get_mut()
+                .unwrap_or_else(PoisonError::into_inner)
+                .try_recv();
             match received {
                 Ok(Ok(Some(value))) => {
                     if value.get("id").is_some() {

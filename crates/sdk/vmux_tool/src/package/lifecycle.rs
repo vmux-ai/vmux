@@ -172,10 +172,9 @@ fn finish<R: Clone + Send + Sync + 'static>(
                 requester.remove::<OperationRetained>();
             }
             if matches!(state, OperationState::Pending | OperationState::Running) {
-                let result = if valid {
-                    outcome.unwrap().0.clone()
-                } else {
-                    Err("package operation owner changed".into())
+                let result = match (valid, outcome) {
+                    (true, Some(outcome)) => outcome.0.clone(),
+                    _ => Err("package operation owner changed".into()),
                 };
                 match result {
                     Ok(()) => {

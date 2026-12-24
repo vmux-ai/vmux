@@ -1,5 +1,3 @@
-use std::path::PathBuf;
-
 use bevy::prelude::*;
 use vmux_ecs::{OperationState, OperationTarget};
 use vmux_job::BlockingTaskFailed;
@@ -101,9 +99,9 @@ fn rollback(
                 },
             ));
         }
-        let mut next = None;
+        let mut next: Option<(Entity, &Source, &Target)> = None;
         let mut active = false;
-        for (file, owner, source, _, changed, reverting, reverted, receipt) in &files {
+        for (file, owner, source, target, changed, reverting, reverted, receipt) in &files {
             if owner.parent() != entity || !changed || reverted {
                 continue;
             }
@@ -111,20 +109,16 @@ fn rollback(
                 active = true;
                 break;
             }
-            if next
-                .as_ref()
-                .is_none_or(|(_, path): &(Entity, PathBuf)| source.0 > *path)
-            {
-                next = Some((file, source.0.clone()));
+            if next.is_none_or(|(_, path, _)| source.0 > path.0) {
+                next = Some((file, source, target));
             }
         }
         if active {
             continue;
         }
-        let Some((file, _)) = next else {
+        let Some((file, source, target)) = next else {
             continue;
         };
-        let (_, _, source, target, ..) = files.get(file).unwrap();
         let receipt = PathReceipt::default();
         let mut file = commands.entity(file);
         file.insert((

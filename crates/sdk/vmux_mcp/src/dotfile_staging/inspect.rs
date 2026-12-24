@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use bevy::prelude::*;
-use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState};
+use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState};
 use vmux_job::BlockingTaskFailed;
 
 use super::{
@@ -50,7 +50,7 @@ fn observe_roots(
         };
         commands.spawn((
             Name::new("Import source"),
-            Operation::bundle("tool.import.input").unwrap().running(),
+            OperationBundle::named("tool.import.input").running(),
             OperationRetained,
             ChildOf(entity),
             InputRoot,
@@ -58,7 +58,7 @@ fn observe_roots(
         ));
         commands.spawn((
             Name::new("Import destination"),
-            Operation::bundle("tool.import.output").unwrap().running(),
+            OperationBundle::named("tool.import.output").running(),
             OperationRetained,
             ChildOf(entity),
             OutputRoot,
@@ -224,7 +224,7 @@ fn select_packages(
                 .spawn((
                     Name::new(name.to_string()),
                     Package,
-                    Operation::bundle("tool.import.package").unwrap().running(),
+                    OperationBundle::named("tool.import.package").running(),
                     OperationRetained,
                     ChildOf(entity),
                     Source(entry.path.clone()),
@@ -235,9 +235,7 @@ fn select_packages(
                 .id();
             commands.spawn((
                 Name::new("Read package directory"),
-                Operation::bundle("tool.import.directory")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("tool.import.directory").running(),
                 OperationRetained,
                 ChildOf(entity),
                 EntityTarget::<Package>::new(package),
@@ -361,9 +359,7 @@ fn directory_read(
             if entry.file_type.is_dir {
                 commands.spawn((
                     Name::new("Read nested dotfile directory"),
-                    Operation::bundle("tool.import.directory")
-                        .unwrap()
-                        .running(),
+                    OperationBundle::named("tool.import.directory").running(),
                     OperationRetained,
                     ChildOf(owner.parent()),
                     EntityTarget::<Package>::new(vmux_ecs::EntityTargetOps(*package).entity()),
@@ -378,7 +374,7 @@ fn directory_read(
             } else if entry.file_type.is_file {
                 commands.spawn((
                     Name::new("Observe source file"),
-                    Operation::bundle("tool.import.file").unwrap().running(),
+                    OperationBundle::named("tool.import.file").running(),
                     OperationRetained,
                     ChildOf(owner.parent()),
                     EntityTarget::<Package>::new(vmux_ecs::EntityTargetOps(*package).entity()),

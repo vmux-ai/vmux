@@ -32,7 +32,7 @@ impl Graph {
                     if target.deleted && !record.deleted {
                         return Err("live entity has a deleted owner".to_string());
                     }
-                    *parents.get_mut(&record.id).unwrap() += 1;
+                    *parents.entry(record.id).or_insert(0) += 1;
                     children.entry(target.id).or_default().push(record.id);
                 }
             }
@@ -48,7 +48,9 @@ impl Graph {
             visited += 1;
             if let Some(children) = children.get(&id) {
                 for child in children {
-                    let count = parents.get_mut(child).unwrap();
+                    let Some(count) = parents.get_mut(child) else {
+                        continue;
+                    };
                     *count -= 1;
                     if *count == 0 {
                         ready.push_back(*child);

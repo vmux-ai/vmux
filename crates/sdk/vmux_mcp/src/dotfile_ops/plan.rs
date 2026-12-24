@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState};
+use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState};
 use vmux_job::BlockingTaskFailed;
 
 use super::{
@@ -139,9 +139,7 @@ fn inspect(
                 .id();
             commands.spawn((
                 Name::new("Inspect dotfile package"),
-                Operation::bundle("tool.dotfile.directory")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("tool.dotfile.directory").running(),
                 OperationRetained,
                 ChildOf(entity),
                 EntityTarget::<Package>::new(package),
@@ -262,9 +260,7 @@ fn directories(
             if entry.file_type.is_dir {
                 commands.spawn((
                     Name::new("Inspect dotfile directory"),
-                    Operation::bundle("tool.dotfile.directory")
-                        .unwrap()
-                        .running(),
+                    OperationBundle::named("tool.dotfile.directory").running(),
                     OperationRetained,
                     ChildOf(owner.parent()),
                     EntityTarget::<Package>::new(vmux_ecs::EntityTargetOps(*package).entity()),
@@ -288,9 +284,7 @@ fn directories(
                     Target(target.clone()),
                     ChildOf(owner.parent()),
                     EntityTarget::<Package>::new(vmux_ecs::EntityTargetOps(*package).entity()),
-                    Operation::bundle("tool.dotfile.link.observe")
-                        .unwrap()
-                        .running(),
+                    OperationBundle::named("tool.dotfile.link.observe").running(),
                     OperationRetained,
                     InspectLink {
                         source: entry.path.clone(),

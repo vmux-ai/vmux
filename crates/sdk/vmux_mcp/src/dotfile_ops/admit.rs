@@ -2,7 +2,7 @@ use std::marker::PhantomData;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
+use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 
 use super::{
     Accepted, Before, CapturedAdoptPath, CapturedKind, CapturedPackage, EntryCount, Failure,
@@ -166,7 +166,7 @@ impl AdmitWriter<'_, '_> {
         let mut observation = self.commands.spawn((
             Name::new("Observe dotfile operation"),
             paths,
-            Operation::bundle("tool.dotfile.observe").unwrap(),
+            OperationBundle::named("tool.dotfile.observe"),
             OperationRetained,
             OperationTarget::new(entity),
             Work {

@@ -148,9 +148,10 @@ fn return_packages(
         if !restored && !failed {
             continue;
         }
-        let mut next = None;
+        let mut next: Option<(Entity, &Name, &StagedPath, &Destination, &FileIdentity)> = None;
         let mut pending = false;
-        for (entity, parent, name, _, _, _, returning, returned) in &packages {
+        for (entity, parent, name, staged, destination, identity, returning, returned) in &packages
+        {
             if parent.parent() != owner || returned {
                 continue;
             }
@@ -158,20 +159,16 @@ fn return_packages(
                 pending = true;
                 break;
             }
-            if next
-                .as_ref()
-                .is_none_or(|(_, old): &(Entity, String)| name.as_str() > old.as_str())
-            {
-                next = Some((entity, name.as_str().to_string()));
+            if next.is_none_or(|(_, old, ..)| name.as_str() > old.as_str()) {
+                next = Some((entity, name, staged, destination, identity));
             }
         }
         if pending {
             continue;
         }
-        let Some((entity, _)) = next else {
+        let Some((entity, _, staged, destination, identity)) = next else {
             continue;
         };
-        let (_, _, _, staged, destination, identity, ..) = packages.get(entity).unwrap();
         commands.entity(entity).insert((
             Returning,
             OperationState::Running,

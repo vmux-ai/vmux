@@ -10,7 +10,7 @@ use vmux_api::mcp::{
     McpServerOperation, McpServerRequest, McpServerResult, McpServersRequest, McpServersUiState,
 };
 use vmux_ecs::{
-    EntityTarget, Operation, OperationCompleted, OperationRetained, OperationTarget,
+    EntityTarget, OperationBundle, OperationCompleted, OperationRetained, OperationTarget,
     PageOpenRequest, UiEvent, UiIpcEventPlugin, UiIpcReady, UiPageReady, UiStatePlugin,
 };
 
@@ -297,12 +297,11 @@ fn request_server(
     let cancellation = Cancellation::default();
     let operation = commands
         .spawn((
-            Operation::bundle(if disconnect {
+            OperationBundle::named(if disconnect {
                 "mcp.disconnect"
             } else {
                 "mcp.connect"
             })
-            .unwrap()
             .running(),
             OperationRetained,
             OperationTarget::new(target),

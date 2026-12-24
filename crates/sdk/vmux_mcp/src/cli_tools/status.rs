@@ -106,7 +106,7 @@ fn execute(
             StatusSnapshot(manifest.clone()),
         ));
         commands.spawn((
-            vmux_ecs::Operation::bundle("tool.dotfile.status.discovery").unwrap(),
+            vmux_ecs::OperationBundle::named("tool.dotfile.status.discovery"),
             vmux_ecs::OperationRetained,
             bevy_ecs::hierarchy::ChildOf(entity),
             StatusDiscovery,
@@ -188,7 +188,7 @@ fn discovered(
             println!("dotfiles ({})", names.len());
             for (order, name) in names.into_iter().enumerate() {
                 commands.spawn((
-                    vmux_ecs::Operation::bundle("tool.dotfile.status.plan").unwrap(),
+                    vmux_ecs::OperationBundle::named("tool.dotfile.status.plan"),
                     vmux_ecs::OperationRetained,
                     ChildOf(parent.parent()),
                     StatusPlan,
