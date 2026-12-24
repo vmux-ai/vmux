@@ -24,11 +24,11 @@ impl Plugin for NativeDialogPlugin {
             return;
         }
         app.init_resource::<Installed>()
-            .add_plugins(IoTaskPlugin::<(
-                FolderPickResult,
-                FilePickResult,
-                MessageDialogResult,
-            )>::default())
+            .add_plugins((
+                IoTaskPlugin::<FolderPickResult>::default(),
+                IoTaskPlugin::<FilePickResult>::default(),
+                IoTaskPlugin::<MessageDialogResult>::default(),
+            ))
             .configure_sets(Update, NativeDialogSet::Dispatch.after(OperationSet::Admit))
             .configure_sets(
                 Update,

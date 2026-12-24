@@ -7,7 +7,7 @@ use vmux_session::SourceUpdatedAt;
 
 pub(super) use self::archive::ArchiveFailure;
 pub(super) use self::reader::Reader;
-use super::conversation::{Decoder as ConversationDecoder, JsonText};
+use super::conversation::JsonText;
 
 mod archive;
 mod reader;
@@ -53,15 +53,15 @@ struct CodexConversationLine {
     payload: CodexConversationPayload,
 }
 
-pub(crate) struct CodexConversationDecoder;
+pub(crate) struct CodexLine<'a>(pub(crate) &'a str);
 
-impl ConversationDecoder for CodexConversationDecoder {
-    fn messages(&mut self, line: &str) -> Vec<Message> {
-        let Ok(decoded) = serde_json::from_str::<CodexConversationLine>(line) else {
+impl From<CodexLine<'_>> for Vec<Message> {
+    fn from(line: CodexLine<'_>) -> Self {
+        let Ok(decoded) = serde_json::from_str::<CodexConversationLine>(line.0) else {
             return Vec::new();
         };
         decoded
-            .message(String::from(ConversationIdentity(line)))
+            .message(String::from(ConversationIdentity(line.0)))
             .into_iter()
             .collect()
     }

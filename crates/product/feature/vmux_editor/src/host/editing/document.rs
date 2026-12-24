@@ -3,8 +3,7 @@ use crate::edit::core::EditCoreItem;
 use crate::edit::register::Registers;
 use crate::edit::{EditCore, EditOutcome, RegisterValue};
 use crate::host::delivery::Clipboard;
-use crate::keymap::Keymap;
-use crate::keymap::vim::{VimInput, VimKeymap};
+use crate::keymap::vim::{Recorded, VimKeymap};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
@@ -139,13 +138,16 @@ impl EditApply<'_, '_> {
             && let Some(text) = accepted_text
             && let Some(parser) = parser.as_mut()
         {
-            Keymap::record_text(
-                &mut VimInput {
-                    parser,
-                    mode: before_mode,
-                },
-                text,
-            );
+            if !parser.replaying {
+                if let Some((_, body)) = parser.macro_record.as_mut() {
+                    body.push(Recorded::text(text.to_string()));
+                }
+                if parser.block_insert.is_some() {
+                    parser.block_text.push_str(text);
+                }
+                parser.pending_change.push(Recorded::text(text.to_string()));
+                parser.in_change = true;
+            }
             self.commands
                 .trigger(super::WikiCompletionRequest::from(entity));
         }

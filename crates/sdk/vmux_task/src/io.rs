@@ -12,20 +12,27 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use bevy_tasks::{IoTaskPool, Task, TaskPool};
 
-pub trait IoTaskList<E: Send + Sync + 'static = String> {
-    fn register(app: &mut App);
-}
-
 #[vmux_macro::phantom_default]
-pub struct IoTaskPlugin<T, E: Send + Sync + 'static = String>(PhantomData<fn() -> (T, E)>);
+pub struct IoTaskPlugin<T: Component, E: Send + Sync + 'static = String>(
+    PhantomData<fn() -> (T, E)>,
+);
 
 impl<T, E> Plugin for IoTaskPlugin<T, E>
 where
-    T: IoTaskList<E> + Send + Sync + 'static,
+    T: Component,
     E: Send + Sync + 'static,
 {
     fn build(&self, app: &mut App) {
-        T::register(app);
+        if app.world().contains_resource::<RegisteredTask<T, E>>() {
+            return;
+        }
+        app.insert_resource(RegisteredTask::<T, E>(PhantomData))
+            .add_systems(
+                Update,
+                poll::<T, E>
+                    .in_set(IoTaskSet::of::<T, E>())
+                    .in_set(IoTaskSet::all()),
+            );
     }
 
     fn is_unique(&self) -> bool {
@@ -47,27 +54,7 @@ impl IoTaskSet {
 }
 
 #[derive(Resource)]
-pub(crate) struct RegisteredTask<T: Component, E: Send + Sync + 'static>(
-    PhantomData<fn() -> (T, E)>,
-);
-
-pub(crate) struct IoTaskRegistration<'a>(pub(crate) &'a mut App);
-
-impl IoTaskRegistration<'_> {
-    pub(crate) fn ensure<T: Component, E: Send + Sync + 'static>(&mut self) {
-        if self.0.world().contains_resource::<RegisteredTask<T, E>>() {
-            return;
-        }
-        self.0
-            .insert_resource(RegisteredTask::<T, E>(PhantomData))
-            .add_systems(
-                Update,
-                poll::<T, E>
-                    .in_set(IoTaskSet::of::<T, E>())
-                    .in_set(IoTaskSet::all()),
-            );
-    }
-}
+struct RegisteredTask<T: Component, E: Send + Sync + 'static>(PhantomData<fn() -> (T, E)>);
 
 #[derive(Resource, Clone)]
 pub struct TaskWake(pub Waker);
@@ -280,9 +267,10 @@ mod tests {
         fn new() -> Self {
             let mut app = App::new();
             app.add_plugins((
-                IoTaskPlugin::<(Loaded, Secondary)>::default(),
-                IoTaskPlugin::<(Loaded,)>::default(),
-                IoTaskPlugin::<(Loaded,)>::default(),
+                IoTaskPlugin::<Loaded>::default(),
+                IoTaskPlugin::<Secondary>::default(),
+                IoTaskPlugin::<Loaded>::default(),
+                IoTaskPlugin::<Loaded>::default(),
             ));
             Self {
                 app,

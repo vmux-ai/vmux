@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::io::ErrorKind;
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpStream;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -40,7 +40,7 @@ impl BridgeConnection<'_> {
     ) -> Result<(), String> {
         let authentication_deadline =
             Instant::now() + ExtensionBridgeServer::AUTHENTICATION_TIMEOUT;
-        stream.configure_blocking(
+        BridgeStream(&stream).configure_blocking(
             ExtensionBridgeServer::AUTHENTICATION_TIMEOUT,
             ExtensionBridgeServer::IO_TIMEOUT,
         )?;
@@ -56,8 +56,7 @@ impl BridgeConnection<'_> {
             return Ok(());
         };
         drop(unauthenticated_permit);
-        socket
-            .get_ref()
+        BridgeStream(socket.get_ref())
             .set_bridge_read_timeout(Some(ExtensionBridgeServer::IO_TIMEOUT))?;
         bevy::log::info!("extension bridge authenticated");
         let poller = Arc::new(Poller::new().map_err(|error| error.to_string())?);
@@ -120,7 +119,7 @@ impl BridgeConnection<'_> {
 }
 
 impl BridgeAcceptLoop {
-    pub(super) fn run(self, listener: TcpListener) {
+    pub(super) fn run(self, listener: BridgeListener) {
         let Self {
             identities,
             inbound_tx,
@@ -195,14 +194,14 @@ impl BridgeAcceptLoop {
                 }
             }
             if let Err(error) = poller.modify(
-                &listener,
+                &listener.0,
                 Event::readable(ExtensionBridgeServer::SOCKET_EVENT_KEY),
             ) {
                 bevy::log::warn!("extension bridge accept rearm failed: {error}");
                 break;
             }
         }
-        let _ = poller.delete(&listener);
+        let _ = poller.delete(&listener.0);
     }
 }
 

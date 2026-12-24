@@ -128,16 +128,29 @@ fn scan(
                 hints.push((entry.id.0.clone(), entry.created_at.0));
             }
         }
-        let reader: Box<dyn super::Reader> = match kind {
-            SourceKind::Codex => Box::new(super::codex::Reader::at(&paths.codex).with_hints(hints)),
-            SourceKind::Claude => Box::new(super::claude::Reader::at(&paths.claude)),
-            SourceKind::Vibe => Box::new(super::vibe::Reader::at(&paths.vibe)),
-        };
         let started_at = Instant::now();
-        let Some(task) = workers.spawn(
-            wake.as_deref().map(|wake: &JobWake| wake.0.clone()),
-            move || reader.read(),
-        ) else {
+        let waker = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
+        let task = match kind {
+            SourceKind::Codex => {
+                let reader = super::codex::Reader::at(&paths.codex).with_hints(hints);
+                workers.spawn(waker, move || {
+                    Vec::<vmux_session::ProviderSession>::try_from(&reader)
+                })
+            }
+            SourceKind::Claude => {
+                let reader = super::claude::Reader::at(&paths.claude);
+                workers.spawn(waker, move || {
+                    Vec::<vmux_session::ProviderSession>::try_from(&reader)
+                })
+            }
+            SourceKind::Vibe => {
+                let reader = super::vibe::Reader::at(&paths.vibe);
+                workers.spawn(waker, move || {
+                    Vec::<vmux_session::ProviderSession>::try_from(&reader)
+                })
+            }
+        };
+        let Some(task) = task else {
             continue;
         };
         let operation = commands

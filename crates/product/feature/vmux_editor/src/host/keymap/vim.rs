@@ -1,6 +1,6 @@
 use crate::edit::command::{EditCommand, EditMode, Motion, Operator, ScrollPlacement, Target};
 use crate::edit::text_object::{TextObject, TextObjectKind};
-use crate::keymap::{KeyInput, Keymap};
+use crate::keymap::KeyInput;
 
 use EditCommand::*;
 #[cfg(test)]
@@ -34,7 +34,7 @@ enum PendingMark {
 }
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
-struct Recorded {
+pub(crate) struct Recorded {
     key: Option<KeyInput>,
     text: Option<String>,
 }
@@ -47,7 +47,7 @@ impl Recorded {
         }
     }
 
-    fn text(text: String) -> Self {
+    pub(crate) fn text(text: String) -> Self {
         Self {
             key: None,
             text: Some(text),
@@ -70,19 +70,19 @@ pub struct VimKeymap {
     replace_pending: bool,
     g_pending: bool,
     z_pending: bool,
-    pending_change: Vec<Recorded>,
+    pub(crate) pending_change: Vec<Recorded>,
     last_change: Vec<Recorded>,
-    in_change: bool,
-    replaying: bool,
+    pub(crate) in_change: bool,
+    pub(crate) replaying: bool,
     macro_pending: Option<bool>,
-    macro_record: Option<(char, Vec<Recorded>)>,
+    pub(crate) macro_record: Option<(char, Vec<Recorded>)>,
     macros: std::collections::HashMap<char, Vec<Recorded>>,
     last_macro: Option<char>,
     insert_after_next: bool,
     mark_pending: Option<PendingMark>,
-    block_insert: Option<bool>,
-    block_text: String,
-    mappings: crate::keymap::mapping::Mappings,
+    pub(crate) block_insert: Option<bool>,
+    pub(crate) block_text: String,
+    pub(crate) mappings: crate::keymap::mapping::Mappings,
     map_pending: Vec<KeyInput>,
 }
 
@@ -219,16 +219,12 @@ impl VimInput<'_> {
         self.parser.register.take()
     }
 
-    fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         let p = &mut *self.parser;
         (p.count, p.op_count, p.pending_op, p.pending_op_key) = (None, None, None, None);
         (p.pending_object, p.pending_find, p.register, p.block_insert) = (None, None, None, None);
-        (
-            p.register_pending,
-            p.replace_pending,
-            p.g_pending,
-            p.z_pending,
-        ) = (false, false, false, false);
+        (p.register_pending, p.replace_pending) = (false, false);
+        (p.g_pending, p.z_pending) = (false, false);
         p.block_text.clear();
     }
 
@@ -379,60 +375,6 @@ impl VimInput<'_> {
                 vec![EditCommand::CollapseCarets]
             }
             _ => vec![],
-        }
-    }
-}
-
-impl Keymap for VimInput<'_> {
-    fn mode(&self) -> EditMode {
-        self.mode
-    }
-
-    fn record_text(&mut self, text: &str) {
-        if self.parser.replaying {
-            return;
-        }
-        if let Some((_, body)) = self.parser.macro_record.as_mut() {
-            body.push(Recorded::text(text.to_string()));
-        }
-        if self.parser.block_insert.is_some() {
-            self.parser.block_text.push_str(text);
-        }
-        self.parser
-            .pending_change
-            .push(Recorded::text(text.to_string()));
-        self.parser.in_change = true;
-    }
-
-    fn reject(&mut self) {
-        self.reset();
-        self.parser.pending_change.clear();
-        self.parser.in_change = false;
-    }
-
-    fn handle(&mut self, k: &KeyInput) -> Vec<EditCommand> {
-        if self.parser.replaying {
-            return self.dispatch(k);
-        }
-        if !self.parser.mappings.is_empty()
-            && let Some(cmds) = self.route_through_mappings(k)
-        {
-            return cmds;
-        }
-        self.record_and_dispatch(k)
-    }
-
-    fn pointer_selection_mode(&mut self, extend: bool) -> Option<EditCommand> {
-        match (extend, self.mode) {
-            (true, EditMode::Normal) => {
-                self.mode = EditMode::Visual;
-                Some(EditCommand::SetMode(EditMode::Visual))
-            }
-            (false, mode) if mode.is_visual() => {
-                self.mode = EditMode::Normal;
-                Some(EditCommand::SetMode(EditMode::Normal))
-            }
-            _ => None,
         }
     }
 }

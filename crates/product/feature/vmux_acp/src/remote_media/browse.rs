@@ -15,7 +15,7 @@ use super::{
 };
 use crate::remote::{Live, Response, Waiting};
 use crate::service::runtime::AcpService;
-use crate::service::task::{Accepted, Joined, JoinedOutput, Loan, Output};
+use crate::service::task::{Accepted, Joined, JoinedResult, Loan, Output};
 
 pub(super) struct BrowsePlugin;
 
@@ -93,7 +93,7 @@ fn collect_file(
         if let Some(target) = live.accepts(entity, accepted, target) {
             commands.entity(target).remove::<Waiting>();
             let mut valid = false;
-            if let Ok(facts) = output.take_joined(joined)
+            if let Ok(facts) = JoinedResult::from((&mut *output, joined)).0
                 && let Ok((mut media, home)) = media.get_mut(target)
             {
                 let is_directory = media.query.is_empty()
@@ -194,7 +194,7 @@ fn collect_directory(
         if let Some(target) = live.accepts(entity, accepted, target) {
             commands.entity(target).remove::<Waiting>();
             let mut valid = false;
-            if let Ok(Ok(directory)) = output.take_joined(joined)
+            if let Ok(Ok(directory)) = JoinedResult::from((&mut *output, joined)).0
                 && let Ok((mut media, home)) = media.get_mut(target)
                 && directory.path.starts_with(&home.canonical)
             {
@@ -274,7 +274,7 @@ fn collect_batch(
     for (entity, mut output, joined, accepted, target) in &mut tasks {
         if let Some(target) = live.accepts(entity, accepted, target) {
             commands.entity(target).remove::<Waiting>();
-            if let Ok(Ok(batch)) = output.take_joined(joined)
+            if let Ok(Ok(batch)) = JoinedResult::from((&mut *output, joined)).0
                 && let Ok((mut media, home)) = media.get_mut(target)
             {
                 for entry in batch.entries {

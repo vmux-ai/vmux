@@ -41,8 +41,9 @@ impl Consumer {
     fn new() -> Self {
         let mut app = App::new();
         app.add_plugins((
-            IoTaskPlugin::<(Loaded, Secondary)>::default(),
-            IoTaskPlugin::<(Loaded,)>::default(),
+            IoTaskPlugin::<Loaded>::default(),
+            IoTaskPlugin::<Secondary>::default(),
+            IoTaskPlugin::<Loaded>::default(),
         ));
         Self { app }
     }

@@ -34,15 +34,12 @@ impl TryFrom<ConversationBeforeJob> for conversation::ReadResult {
                 job.boundary,
                 Some(&job.known),
             ),
-            Some(SourceKind::Claude | SourceKind::Vibe) => {
-                conversation::FileConversation::new(&job.path).before_open(
-                    file,
-                    metadata,
-                    job.boundary,
-                    Some(&job.known),
-                    conversation::ChatDecoder,
-                )
-            }
+            Some(SourceKind::Claude | SourceKind::Vibe) => conversation::FileConversation::new(
+                &job.path,
+            )
+            .before_open(file, metadata, job.boundary, Some(&job.known), |line| {
+                Vec::from(conversation::ChatLine(line))
+            }),
             None => Err("unsupported history source".into()),
         }
     }
@@ -108,7 +105,7 @@ impl TryFrom<ConversationReadJob> for conversation::ReadResult {
                     job.cursor,
                     known,
                     tail,
-                    conversation::ChatDecoder,
+                    |line| Vec::from(conversation::ChatLine(line)),
                 )?
             }
             SourceKind::Vibe => {
@@ -143,7 +140,7 @@ impl TryFrom<ConversationReadJob> for conversation::ReadResult {
                     job.cursor,
                     known,
                     tail,
-                    conversation::ChatDecoder,
+                    |line| Vec::from(conversation::ChatLine(line)),
                 )?
             }
         };

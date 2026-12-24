@@ -3,7 +3,7 @@ use std::path::{Component, Path};
 use serde_json::Value;
 use vmux_path::{BoundedFile, ScopedPath};
 
-use crate::filesystem::ExtensionPath;
+use crate::filesystem::RegularAtomicWrite;
 use crate::protocol::{BRIDGE_CHANNEL, KEEPALIVE_CHANNEL};
 
 use super::template::Template;
@@ -79,18 +79,25 @@ impl WorkerLoader<'_> {
             is_module,
         )?;
         let patch = ShimPatch::DEFAULT.render()?;
-        self.0
-            .join(ExtensionShim::PATCH_FILE)
-            .write_regular_atomic(patch)?;
-        self.0
-            .join(ExtensionShim::WORKER_LOADER_FILE)
-            .write_regular_atomic(loader)?;
+        let patch_path = self.0.join(ExtensionShim::PATCH_FILE);
+        <()>::try_from(RegularAtomicWrite {
+            path: &patch_path,
+            contents: patch.as_bytes(),
+        })?;
+        let loader_path = self.0.join(ExtensionShim::WORKER_LOADER_FILE);
+        <()>::try_from(RegularAtomicWrite {
+            path: &loader_path,
+            contents: loader.as_bytes(),
+        })?;
         background.insert(
             "service_worker".into(),
             Value::String(ExtensionShim::WORKER_LOADER_FILE.into()),
         );
         let body = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
-        manifest_path.write_regular_atomic(body)?;
+        <()>::try_from(RegularAtomicWrite {
+            path: &manifest_path,
+            contents: body.as_bytes(),
+        })?;
         Ok(ExtensionShim::WORKER_LOADER_FILE.into())
     }
 }
@@ -116,7 +123,10 @@ impl PageLoader<'_> {
             || format!("{}{html}", ExtensionShim::PAGE_LOADER),
             |(before, after)| format!("{before}<head>{}{after}", ExtensionShim::PAGE_LOADER),
         );
-        scoped.as_path().write_regular_atomic(patched)
+        <()>::try_from(RegularAtomicWrite {
+            path: scoped.as_path(),
+            contents: patched.as_bytes(),
+        })
     }
 }
 

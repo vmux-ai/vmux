@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use vmux_api::session::Message;
 use vmux_session::history::{Boundary as HistoryBoundary, FileFacts, Received};
 
-use super::{Decoder, ReadResult};
+use super::ReadResult;
 use crate::host::external::{BoundedLines, PROVIDER_LINE_LIMIT};
 use crate::platform::{AcpPlatform, Host};
 
@@ -31,7 +31,7 @@ impl FileConversation {
         cursor: Option<u64>,
         known: Option<&FileFacts>,
         tail_bytes: u64,
-        decoder: impl Decoder,
+        decoder: impl FnMut(&str) -> Vec<Message>,
     ) -> Result<ReadResult, String> {
         let mut file = FileCursor::from_open(file, metadata);
         let physical_length = file.length;
@@ -114,7 +114,7 @@ impl FileConversation {
         metadata: std::fs::Metadata,
         boundary: HistoryBoundary,
         known: Option<&FileFacts>,
-        decoder: impl Decoder,
+        decoder: impl FnMut(&str) -> Vec<Message>,
     ) -> Result<ReadResult, String> {
         FilePagination(&self.path).before(file, metadata, boundary, known, decoder)
     }
@@ -125,7 +125,7 @@ impl FileConversation {
         cursor: Option<u64>,
         known: Option<&FileFacts>,
         tail_bytes: u64,
-        decoder: impl Decoder,
+        decoder: impl FnMut(&str) -> Vec<Message>,
     ) -> Result<ReadResult, String> {
         let file = std::fs::OpenOptions::new()
             .read(true)
@@ -140,7 +140,7 @@ impl FileConversation {
         &self,
         boundary: HistoryBoundary,
         known: Option<&FileFacts>,
-        decoder: impl Decoder,
+        decoder: impl FnMut(&str) -> Vec<Message>,
     ) -> Result<ReadResult, String> {
         let file = std::fs::OpenOptions::new()
             .read(true)
@@ -160,7 +160,7 @@ impl FilePagination<'_> {
         metadata: std::fs::Metadata,
         boundary: HistoryBoundary,
         known: Option<&FileFacts>,
-        decoder: impl Decoder,
+        decoder: impl FnMut(&str) -> Vec<Message>,
     ) -> Result<ReadResult, String> {
         let mut file = FileCursor::from_open(file, metadata);
         let length = file.length;
@@ -330,7 +330,7 @@ struct ForwardWindow<D> {
     decoder: D,
 }
 
-impl<D: Decoder> ForwardWindow<D> {
+impl<D: FnMut(&str) -> Vec<Message>> ForwardWindow<D> {
     fn read(
         mut self,
     ) -> Result<(VecDeque<(Message, (u64, usize))>, bool, Option<u64>, u64), String> {
@@ -353,7 +353,7 @@ impl<D: Decoder> ForwardWindow<D> {
                 partial_start = Some(position);
                 break;
             }
-            for (subrecord, message) in self.decoder.messages(&line).into_iter().enumerate() {
+            for (subrecord, message) in (self.decoder)(&line).into_iter().enumerate() {
                 if self.tail && messages.len() == FileConversation::TAIL_MESSAGES {
                     messages.pop_front();
                     discarded = true;
@@ -376,7 +376,7 @@ struct BackwardScanner<'a, D> {
     decoder: D,
 }
 
-impl<D: Decoder> BackwardScanner<'_, D> {
+impl<D: FnMut(&str) -> Vec<Message>> BackwardScanner<'_, D> {
     fn push_reversed_line(
         &mut self,
         line: &mut [u8],
@@ -385,7 +385,7 @@ impl<D: Decoder> BackwardScanner<'_, D> {
     ) -> bool {
         line.reverse();
         if let Ok(text) = std::str::from_utf8(line) {
-            for (message, content) in self.decoder.messages(text).into_iter().enumerate().rev() {
+            for (message, content) in (self.decoder)(text).into_iter().enumerate().rev() {
                 let record = HistoryBoundary {
                     byte: byte_offset,
                     message,

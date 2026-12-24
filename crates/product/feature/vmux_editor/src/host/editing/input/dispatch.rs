@@ -6,7 +6,7 @@ use vmux_ecs::event::FileViewMode;
 
 #[cfg(test)]
 use super::syntax::ParsedFixtureRequest;
-use super::syntax::{ExInputRequest, KeyInputRequest, SyntaxInput};
+use super::syntax::{CommandBatch, ExInputRequest, KeyInputRequest};
 use crate::edit::{EditCommand, EditCore};
 use crate::host::editing::document::*;
 use crate::host::editing::effects::*;
@@ -23,15 +23,15 @@ pub(super) struct DispatchPlugin;
 
 impl Plugin for DispatchPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(decode::<KeyInputRequest>)
-            .add_observer(decode::<ExInputRequest>)
+        app.add_observer(decode_key)
+            .add_observer(decode_ex)
             .add_observer(route_text)
             .add_observer(route_selection)
             .add_observer(route_history)
             .add_observer(route_operator)
             .add_observer(route_effect);
         #[cfg(test)]
-        app.add_observer(decode::<ParsedFixtureRequest>);
+        app.add_observer(decode_fixture);
     }
 }
 
@@ -43,8 +43,8 @@ struct DecodedCommand {
     command: EditCommand,
 }
 
-fn decode<T: SyntaxInput>(
-    trigger: On<T>,
+fn decode_key(
+    trigger: On<KeyInputRequest>,
     mut documents: Query<(
         EditCore,
         Option<&Editor>,
@@ -60,35 +60,58 @@ fn decode<T: SyntaxInput>(
     let Ok((core, cache, keymap, mut parser)) = documents.get_mut(entity) else {
         return;
     };
-    if core.revision.identity != input.document() {
+    if core.revision.identity != input.document {
         return;
     }
     let kind = keymap.map_or(KeymapKind::Vim, |keymap| keymap.0);
     let read_only = preview.read_only(entity, &core.buffer.path);
-    let mut candidate = if T::KEY && read_only && kind == KeymapKind::Vim {
+    let mut candidate = if read_only && kind == KeymapKind::Vim {
         Some(parser.clone())
     } else {
         None
     };
-    let (decoded, mode) = match candidate.as_mut() {
-        Some(candidate) => input.parsed(core.mode.value, kind, candidate),
-        None => input.parsed(core.mode.value, kind, &mut parser),
+    let (decoded, mode) = match kind {
+        KeymapKind::Vscode => (
+            crate::keymap::vscode::VscodeKey(&input.input).handle(),
+            core.mode.value,
+        ),
+        KeymapKind::Vim => {
+            let parser_ref = candidate.as_mut().unwrap_or(&mut parser);
+            let mut vim = crate::keymap::vim::VimInput {
+                parser: parser_ref,
+                mode: core.mode.value,
+            };
+            let decoded = if vim.parser.replaying {
+                vim.dispatch(&input.input)
+            } else if !vim.parser.mappings.is_empty()
+                && let Some(mapped) = vim.route_through_mappings(&input.input)
+            {
+                mapped
+            } else {
+                vim.record_and_dispatch(&input.input)
+            };
+            (decoded, vim.mode)
+        }
     };
-    let mut decoded = input.accelerated(decoded);
-    if T::KEY
-        && modes
-            .single()
-            .is_ok_and(|mode| mode.0 == FileViewMode::Note)
+    let mut decoded = CommandBatch(decoded).accelerate(input.input.repeat).0;
+    if modes
+        .single()
+        .is_ok_and(|mode| mode.0 == FileViewMode::Note)
         && let Some(blocks) =
             cache.and_then(|c| c.parsed_note.as_ref().map(|note| note.blocks.as_slice()))
     {
-        decoded = input.remapped(decoded, blocks, core.cursor_pos().line);
+        decoded = CommandBatch(decoded)
+            .remap_for_note(blocks, core.cursor_pos().line)
+            .0;
     }
-    if T::KEY && read_only && decoded.iter().any(|command| !command.allowed_in_preview()) {
-        crate::keymap::Keymap::reject(&mut crate::keymap::vim::VimInput {
+    if read_only && decoded.iter().any(|command| !command.allowed_in_preview()) {
+        crate::keymap::vim::VimInput {
             parser: &mut parser,
             mode: core.mode.value,
-        });
+        }
+        .reset();
+        parser.pending_change.clear();
+        parser.in_change = false;
         return;
     }
     if let Some(candidate) = candidate {
@@ -103,6 +126,53 @@ fn decode<T: SyntaxInput>(
     }
     let document = Some(core.revision.identity);
     for command in decoded {
+        commands.trigger(DecodedCommand {
+            entity,
+            document,
+            command,
+        });
+    }
+}
+
+fn decode_ex(
+    trigger: On<ExInputRequest>,
+    documents: Query<&crate::edit::document::Revision>,
+    mut commands: Commands,
+) {
+    let entity = trigger.event_target();
+    let input = trigger.event();
+    let Ok(revision) = documents.get(entity) else {
+        return;
+    };
+    if revision.identity != input.document {
+        return;
+    }
+    let document = Some(revision.identity);
+    for command in crate::edit::ex::ExCommand::edits_from_line(&input.line) {
+        commands.trigger(DecodedCommand {
+            entity,
+            document,
+            command,
+        });
+    }
+}
+
+#[cfg(test)]
+fn decode_fixture(
+    trigger: On<ParsedFixtureRequest>,
+    documents: Query<&crate::edit::document::Revision>,
+    mut commands: Commands,
+) {
+    let entity = trigger.event_target();
+    let input = trigger.event();
+    let Ok(revision) = documents.get(entity) else {
+        return;
+    };
+    if revision.identity != input.document {
+        return;
+    }
+    let document = Some(revision.identity);
+    for command in input.commands.clone() {
         commands.trigger(DecodedCommand {
             entity,
             document,

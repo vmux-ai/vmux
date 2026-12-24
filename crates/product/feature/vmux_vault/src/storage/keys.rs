@@ -10,10 +10,6 @@ use crate::platform::{Platform, VaultKeyContext, VaultKeyPlatform};
 
 pub(crate) const LOCKED: &str = "This Vault is locked on this device. Unlock it with a passkey.";
 
-pub(super) trait KeyStore {
-    fn load(&self, vault_id: &str) -> Result<Zeroizing<Vec<u8>>, String>;
-}
-
 #[derive(Clone)]
 pub(crate) struct NativeKeyAccess {
     directory: PathBuf,

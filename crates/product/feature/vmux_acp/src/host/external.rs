@@ -16,7 +16,7 @@ use self::state::{
     SourceKind, SourceWatch,
 };
 pub(crate) use self::text::{
-    BoundedLines, PROVIDER_LINE_LIMIT, PROVIDER_READ_LIMIT, PromptText, Reader, Timestamp,
+    BoundedLines, PROVIDER_LINE_LIMIT, PROVIDER_READ_LIMIT, PromptText, Timestamp,
 };
 use self::watch_state::{ProviderConversationChanged, SourceChange};
 use super::acp::environment::{AcpEnvConfig, ProcessAcpEnv};

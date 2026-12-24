@@ -1,15 +1,39 @@
-use crate::edit::command::{EditCommand, EditMode, Motion, Operator, Target, VerticalDirection};
-use crate::keymap::{KeyInput, Keymap};
+use crate::edit::command::{EditCommand, Motion, Operator, Target, VerticalDirection};
+use crate::keymap::KeyInput;
 use crate::platform::{EditorPlatform, Host};
 
 use EditCommand::*;
 
-#[derive(Default)]
-pub struct VscodeKeymap;
-
-struct VscodeKey<'a>(&'a KeyInput);
+pub(crate) struct VscodeKey<'a>(pub(crate) &'a KeyInput);
 
 impl VscodeKey<'_> {
+    pub(crate) fn handle(&self) -> Vec<EditCommand> {
+        let k = self.0;
+        if let Some(command) = k.lsp_action() {
+            return vec![command];
+        }
+        if k.mods.ctrl && !k.mods.meta && !k.mods.alt && k.key == " " {
+            return vec![TriggerCompletion];
+        }
+        if k.key == "Escape" {
+            return vec![CollapseCarets];
+        }
+        if let Some(commands) = self.handle_gui_chord() {
+            return commands;
+        }
+        if let Some(commands) = Host::vscode_platform_chord(k) {
+            return commands;
+        }
+        if k.key == "Delete" && k.mods.word() {
+            return vec![EditCommand::Op {
+                operator: Operator::Delete,
+                target: Target::Motion(Motion::WordNext, 1),
+                register: None,
+            }];
+        }
+        self.handle_navigation_key()
+    }
+
     fn selection_op(operator: Operator) -> EditCommand {
         EditCommand::Op {
             operator,
@@ -89,63 +113,24 @@ impl VscodeKey<'_> {
     }
 }
 
-impl Keymap for VscodeKeymap {
-    fn mode(&self) -> EditMode {
-        EditMode::Insert
-    }
-
-    fn mode_label(&self) -> String {
-        String::new()
-    }
-
-    fn handle(&mut self, k: &KeyInput) -> Vec<EditCommand> {
-        if let Some(command) = k.lsp_action() {
-            return vec![command];
-        }
-        if k.mods.ctrl && !k.mods.meta && !k.mods.alt && k.key == " " {
-            return vec![TriggerCompletion];
-        }
-        if k.key == "Escape" {
-            return vec![CollapseCarets];
-        }
-        let key = VscodeKey(k);
-        if let Some(commands) = key.handle_gui_chord() {
-            return commands;
-        }
-        if let Some(commands) = Host::vscode_platform_chord(k) {
-            return commands;
-        }
-        if k.key == "Delete" && k.mods.word() {
-            return vec![EditCommand::Op {
-                operator: Operator::Delete,
-                target: Target::Motion(Motion::WordNext, 1),
-                register: None,
-            }];
-        }
-        key.handle_navigation_key()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::keymap::Mods;
 
-    impl VscodeKeymap {
-        fn key(k: &str, mods: Mods) -> KeyInput {
-            KeyInput {
-                key: k.into(),
-                mods,
-                repeat: false,
-            }
-        }
+    fn handle(k: &str, mods: Mods) -> Vec<EditCommand> {
+        let input = KeyInput {
+            key: k.into(),
+            mods,
+            repeat: false,
+        };
+        VscodeKey(&input).handle()
     }
 
     #[test]
     fn arrow_moves_shift_selects() {
-        let mut km = VscodeKeymap;
         assert_eq!(
-            km.handle(&VscodeKeymap::key("ArrowRight", Mods::default())),
+            handle("ArrowRight", Mods::default()),
             vec![EditCommand::Move(Motion::Right)]
         );
         let shift = Mods {
@@ -153,90 +138,71 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            km.handle(&VscodeKeymap::key("ArrowRight", shift)),
+            handle("ArrowRight", shift),
             vec![EditCommand::Select(Motion::Right)]
         );
     }
 
     #[test]
     fn the_gui_alt_arrows_add_a_caret() {
-        let mut km = VscodeKeymap;
         let gui_alt = Mods {
             meta: true,
             alt: true,
             ..Default::default()
         };
         assert_eq!(
-            km.handle(&VscodeKeymap::key("ArrowDown", gui_alt)),
+            handle("ArrowDown", gui_alt),
             vec![EditCommand::AddCaretVertically(VerticalDirection::Down)]
         );
         assert_eq!(
-            km.handle(&VscodeKeymap::key("ArrowUp", gui_alt)),
+            handle("ArrowUp", gui_alt),
             vec![EditCommand::AddCaretVertically(VerticalDirection::Up)]
         );
         assert_eq!(
-            km.handle(&VscodeKeymap::key("ArrowDown", Mods::default())),
+            handle("ArrowDown", Mods::default()),
             vec![EditCommand::Move(Motion::Down)]
         );
     }
 
     #[test]
     fn cmd_chords() {
-        let mut km = VscodeKeymap;
         let cmd = Mods {
             meta: true,
             ..Default::default()
         };
         assert_eq!(
-            km.handle(&VscodeKeymap::key("c", cmd)),
+            handle("c", cmd),
             vec![VscodeKey::selection_op(Operator::Yank)]
         );
-        assert_eq!(
-            km.handle(&VscodeKeymap::key("s", cmd)),
-            vec![EditCommand::Save]
-        );
+        assert_eq!(handle("s", cmd), vec![EditCommand::Save]);
         let cmd_shift = Mods {
             meta: true,
             shift: true,
             ..Default::default()
         };
-        assert_eq!(
-            km.handle(&VscodeKeymap::key("z", cmd_shift)),
-            vec![EditCommand::Redo]
-        );
+        assert_eq!(handle("z", cmd_shift), vec![EditCommand::Redo]);
     }
 
     #[test]
     fn cmd_shift_bracket_folds() {
-        let mut km = VscodeKeymap;
         let cs = Mods {
             meta: true,
             shift: true,
             ..Default::default()
         };
-        assert_eq!(
-            km.handle(&VscodeKeymap::key("[", cs)),
-            vec![EditCommand::FoldClose]
-        );
-        assert_eq!(
-            km.handle(&VscodeKeymap::key("]", cs)),
-            vec![EditCommand::FoldOpen]
-        );
-        assert_eq!(
-            km.handle(&VscodeKeymap::key("J", cs)),
-            vec![EditCommand::UnfoldAll]
-        );
+        assert_eq!(handle("[", cs), vec![EditCommand::FoldClose]);
+        assert_eq!(handle("]", cs), vec![EditCommand::FoldOpen]);
+        assert_eq!(handle("J", cs), vec![EditCommand::UnfoldAll]);
     }
 
     #[test]
     fn select_all_composes() {
-        let mut km = VscodeKeymap;
         let cmd = Mods {
             meta: true,
             ..Default::default()
         };
         assert_eq!(
-            km.handle(&VscodeKeymap::key("a", cmd)),
+            handle("a", cmd),
             vec![
                 EditCommand::Move(Motion::DocStart),
                 EditCommand::Select(Motion::DocEnd)
@@ -246,18 +212,14 @@ mod tests {
 
     #[test]
     fn word_backspace_and_delete_forward() {
-        let mut km = VscodeKeymap;
         let word = Mods {
             alt: cfg!(target_os = "macos"),
             ctrl: !cfg!(target_os = "macos"),
             ..Default::default()
         };
+        assert_eq!(handle("Backspace", word), vec![DeleteWordBack]);
         assert_eq!(
-            km.handle(&VscodeKeymap::key("Backspace", word)),
-            vec![DeleteWordBack]
-        );
-        assert_eq!(
-            km.handle(&VscodeKeymap::key("Delete", word)),
+            handle("Delete", word),
             vec![Op {
                 operator: Operator::Delete,
                 target: Target::Motion(Motion::WordNext, 1),
@@ -276,140 +238,108 @@ mod tests {
                 shift,
                 ..Default::default()
             };
-            assert_eq!(km.handle(&VscodeKeymap::key(key, mods)), vec![expected]);
+            assert_eq!(handle(key, mods), vec![expected]);
         }
     }
 
     #[cfg(target_os = "macos")]
     #[test]
     fn ctrl_emacs_nav_macos() {
-        let mut km = VscodeKeymap;
         let ctrl = Mods {
             ctrl: true,
             ..Default::default()
         };
         assert_eq!(
-            km.handle(&VscodeKeymap::key("a", ctrl)),
+            handle("a", ctrl),
             vec![EditCommand::Move(Motion::LineStart)]
         );
+        assert_eq!(handle("e", ctrl), vec![EditCommand::Move(Motion::LineEnd)]);
+        assert_eq!(handle("f", ctrl), vec![EditCommand::Move(Motion::Right)]);
+        assert_eq!(handle("n", ctrl), vec![EditCommand::Move(Motion::Down)]);
+        assert_eq!(handle("p", ctrl), vec![EditCommand::Move(Motion::Up)]);
         assert_eq!(
-            km.handle(&VscodeKeymap::key("e", ctrl)),
-            vec![EditCommand::Move(Motion::LineEnd)]
-        );
-        assert_eq!(
-            km.handle(&VscodeKeymap::key("f", ctrl)),
-            vec![EditCommand::Move(Motion::Right)]
-        );
-        assert_eq!(
-            km.handle(&VscodeKeymap::key("n", ctrl)),
-            vec![EditCommand::Move(Motion::Down)]
-        );
-        assert_eq!(
-            km.handle(&VscodeKeymap::key("p", ctrl)),
-            vec![EditCommand::Move(Motion::Up)]
-        );
-        assert_eq!(
-            km.handle(&VscodeKeymap::key("k", ctrl)),
+            handle("k", ctrl),
             vec![EditCommand::Op {
                 operator: Operator::Delete,
                 target: Target::Motion(Motion::LineEnd, 1),
                 register: None,
             }]
         );
-        assert_eq!(
-            km.handle(&VscodeKeymap::key("h", ctrl)),
-            vec![EditCommand::DeleteBack]
-        );
+        assert_eq!(handle("h", ctrl), vec![EditCommand::DeleteBack]);
     }
 
     #[cfg(target_os = "macos")]
     #[test]
     fn ctrl_shift_extends_macos() {
-        let mut km = VscodeKeymap;
         let cs = Mods {
             ctrl: true,
             shift: true,
             ..Default::default()
         };
         assert_eq!(
-            km.handle(&VscodeKeymap::key("A", cs)),
+            handle("A", cs),
             vec![EditCommand::Select(Motion::LineStart)]
         );
-        assert_eq!(
-            km.handle(&VscodeKeymap::key("E", cs)),
-            vec![EditCommand::Select(Motion::LineEnd)]
-        );
+        assert_eq!(handle("E", cs), vec![EditCommand::Select(Motion::LineEnd)]);
     }
 
     #[cfg(target_os = "macos")]
     #[test]
     fn ctrl_is_not_gui_on_macos() {
-        let mut km = VscodeKeymap;
         let ctrl = Mods {
             ctrl: true,
             ..Default::default()
         };
-        assert_eq!(
-            km.handle(&VscodeKeymap::key("c", ctrl)),
-            Vec::<EditCommand>::new()
-        );
+        assert_eq!(handle("c", ctrl), Vec::<EditCommand>::new());
         let meta = Mods {
             meta: true,
             ..Default::default()
         };
         assert_eq!(
-            km.handle(&VscodeKeymap::key("c", meta)),
+            handle("c", meta),
             vec![VscodeKey::selection_op(Operator::Yank)]
         );
     }
 
     #[test]
     fn lsp_actions() {
-        let mut km = VscodeKeymap;
         assert_eq!(
-            km.handle(&VscodeKeymap::key("F12", Mods::default())),
+            handle("F12", Mods::default()),
             vec![EditCommand::GotoDefinition]
         );
         let shift = Mods {
             shift: true,
             ..Default::default()
         };
-        assert_eq!(
-            km.handle(&VscodeKeymap::key("F12", shift)),
-            vec![EditCommand::FindReferences]
-        );
+        assert_eq!(handle("F12", shift), vec![EditCommand::FindReferences]);
         let ctrl = Mods {
             ctrl: true,
             ..Default::default()
         };
-        assert_eq!(
-            km.handle(&VscodeKeymap::key(" ", ctrl)),
-            vec![EditCommand::TriggerCompletion]
-        );
+        assert_eq!(handle(" ", ctrl), vec![EditCommand::TriggerCompletion]);
     }
 
     #[cfg(target_os = "macos")]
     #[test]
     fn cmd_arrow_line_doc_nav_macos() {
-        let mut km = VscodeKeymap;
         let cmd = Mods {
             meta: true,
             ..Default::default()
         };
         assert_eq!(
-            km.handle(&VscodeKeymap::key("ArrowLeft", cmd)),
+            handle("ArrowLeft", cmd),
             vec![EditCommand::Move(Motion::LineStart)]
         );
         assert_eq!(
-            km.handle(&VscodeKeymap::key("ArrowRight", cmd)),
+            handle("ArrowRight", cmd),
             vec![EditCommand::Move(Motion::LineEnd)]
         );
         assert_eq!(
-            km.handle(&VscodeKeymap::key("ArrowUp", cmd)),
+            handle("ArrowUp", cmd),
             vec![EditCommand::Move(Motion::DocStart)]
         );
         assert_eq!(
-            km.handle(&VscodeKeymap::key("ArrowDown", cmd)),
+            handle("ArrowDown", cmd),
             vec![EditCommand::Move(Motion::DocEnd)]
         );
     }
@@ -417,18 +347,17 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn cmd_shift_arrow_selects_macos() {
-        let mut km = VscodeKeymap;
         let cs = Mods {
             meta: true,
             shift: true,
             ..Default::default()
         };
         assert_eq!(
-            km.handle(&VscodeKeymap::key("ArrowLeft", cs)),
+            handle("ArrowLeft", cs),
             vec![EditCommand::Select(Motion::LineStart)]
         );
         assert_eq!(
-            km.handle(&VscodeKeymap::key("ArrowDown", cs)),
+            handle("ArrowDown", cs),
             vec![EditCommand::Select(Motion::DocEnd)]
         );
     }

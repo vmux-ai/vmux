@@ -65,20 +65,18 @@ mod edit_flow_tests {
                 .get::<crate::edit::document::Mode>(entity)
                 .unwrap()
                 .value;
-            let commands = crate::keymap::Keymap::handle(
-                &mut crate::keymap::vim::VimInput {
-                    parser: &mut app
-                        .world_mut()
-                        .get_mut::<crate::keymap::vim::VimKeymap>(entity)
-                        .unwrap(),
-                    mode,
-                },
-                &KeyInput {
-                    key: key.into(),
-                    mods: Mods::default(),
-                    repeat: false,
-                },
-            );
+            let commands = crate::keymap::vim::VimInput {
+                parser: &mut app
+                    .world_mut()
+                    .get_mut::<crate::keymap::vim::VimKeymap>(entity)
+                    .unwrap(),
+                mode,
+            }
+            .record_and_dispatch(&KeyInput {
+                key: key.into(),
+                mods: Mods::default(),
+                repeat: false,
+            });
             EditRequest::new(entity, commands).emit_world(app.world_mut());
         }
         assert_eq!(

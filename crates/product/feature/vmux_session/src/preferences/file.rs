@@ -60,17 +60,20 @@ impl FileJob {
         if cancel.is_canceled() {
             return Err("preference IO canceled before dispatch".to_string());
         }
-        let _guard = Self::open_and_acquire_lock(
-            &self.path,
-            deadline.min(Clock::real().deadline(Self::LOCK_TIMEOUT)),
+        let _guard = PreferenceLock::try_from(PreferenceLockRequest {
+            path: &self.path,
+            deadline: deadline.min(Clock::real().deadline(Self::LOCK_TIMEOUT)),
             cancel,
-        )?;
+        })?;
         if cancel.is_canceled() {
             return Err("preference IO canceled before file access".to_string());
         }
         if let Some(update) = &self.update {
             let (mut store, complete) =
-                self.load_or_migrate_unlocked(&self.path, Some(self.kind))?;
+                <(StoredSessionPreferences, bool)>::try_from(PreferenceMigration {
+                    canonical: self.path.clone(),
+                    strict_kind: Some(self.kind),
+                })?;
             if !complete {
                 return Err(
                     "cannot write session preferences while legacy migration is unresolved".into(),
@@ -84,7 +87,10 @@ impl FileJob {
                 .map_err(|error| error.to_string())?;
             return Ok(Content::Written);
         }
-        let (store, _) = self.load_or_migrate_unlocked(&self.path, Some(self.kind))?;
+        let (store, _) = <(StoredSessionPreferences, bool)>::try_from(PreferenceMigration {
+            canonical: self.path.clone(),
+            strict_kind: Some(self.kind),
+        })?;
         Ok(Content::from_store(self.kind, store))
     }
 
@@ -93,13 +99,16 @@ impl FileJob {
         if path.parent().is_none() {
             return Ok(StoredOnboarding::default());
         }
-        let _guard = Self::open_and_acquire_lock(
+        let cancel = vmux_job::CancelToken::none();
+        let _guard = PreferenceLock::try_from(PreferenceLockRequest {
             path,
-            Clock::real().deadline(Self::INTERACTIVE_LOCK_TIMEOUT),
-            &vmux_job::CancelToken::none(),
-        )?;
-        let job = Self::read(&FilePath(path.to_path_buf()), Kind::Models);
-        let (store, _) = job.load_or_migrate_unlocked(path, None)?;
+            deadline: Clock::real().deadline(Self::INTERACTIVE_LOCK_TIMEOUT),
+            cancel: &cancel,
+        })?;
+        let (store, _) = <(StoredSessionPreferences, bool)>::try_from(PreferenceMigration {
+            canonical: path.to_path_buf(),
+            strict_kind: None,
+        })?;
         Ok(store.onboarding)
     }
 
@@ -111,13 +120,17 @@ impl FileJob {
         if path.parent().is_none() {
             return Err("session preferences file has no parent".into());
         }
-        let _guard = Self::open_and_acquire_lock(
+        let cancel = vmux_job::CancelToken::none();
+        let _guard = PreferenceLock::try_from(PreferenceLockRequest {
             path,
-            Clock::real().deadline(Self::INTERACTIVE_LOCK_TIMEOUT),
-            &vmux_job::CancelToken::none(),
-        )?;
-        let job = Self::read(&FilePath(path.to_path_buf()), Kind::Models);
-        let (mut store, complete) = job.load_or_migrate_unlocked(path, None)?;
+            deadline: Clock::real().deadline(Self::INTERACTIVE_LOCK_TIMEOUT),
+            cancel: &cancel,
+        })?;
+        let (mut store, complete) =
+            <(StoredSessionPreferences, bool)>::try_from(PreferenceMigration {
+                canonical: path.to_path_buf(),
+                strict_kind: None,
+            })?;
         if !complete {
             return Err(
                 "cannot save onboarding while legacy session preferences migration is unresolved"
@@ -182,43 +195,27 @@ fn submit_preference_io(
     }
 }
 
-trait PreferenceStorageIo {
-    fn open_and_acquire_lock(
-        path: &Path,
-        deadline: Instant,
-        cancel: &vmux_job::CancelToken,
-    ) -> Result<std::fs::File, String>;
-
-    fn load_or_migrate_unlocked(
-        &self,
-        path: &Path,
-        strict_kind: Option<Kind>,
-    ) -> Result<(StoredSessionPreferences, bool), String>;
-
-    fn read_legacy_section<T: serde::de::DeserializeOwned>(
-        &self,
-        path: &Path,
-        max_bytes: u64,
-        strict: bool,
-    ) -> Result<Option<Option<T>>, String>;
-
-    fn migrate_legacy_unlocked(
-        &self,
-        parent: &Path,
-        canonical: &Path,
-        strict_kind: Option<Kind>,
-    ) -> Result<(StoredSessionPreferences, bool), String>;
+struct PreferenceLockRequest<'a> {
+    path: &'a Path,
+    deadline: Instant,
+    cancel: &'a vmux_job::CancelToken,
 }
 
-impl PreferenceStorageIo for FileJob {
-    fn open_and_acquire_lock(
-        path: &Path,
-        deadline: Instant,
-        cancel: &vmux_job::CancelToken,
-    ) -> Result<std::fs::File, String> {
-        let parent = path.parent().ok_or("preference file has no parent")?;
+struct PreferenceLock {
+    _lock: std::fs::File,
+}
+
+impl TryFrom<PreferenceLockRequest<'_>> for PreferenceLock {
+    type Error = String;
+
+    fn try_from(request: PreferenceLockRequest<'_>) -> Result<Self, Self::Error> {
+        let parent = request
+            .path
+            .parent()
+            .ok_or("preference file has no parent")?;
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
-        let name = path
+        let name = request
+            .path
             .file_name()
             .ok_or("preference file has no name")?
             .to_string_lossy();
@@ -226,53 +223,37 @@ impl PreferenceStorageIo for FileJob {
         let lock = FileLock::open_regular(&lock_path).map_err(|error| error.to_string())?;
         let clock = Clock::real();
         loop {
-            if cancel.is_canceled() {
+            if request.cancel.is_canceled() {
                 return Err("preference IO canceled while waiting for the file lock".to_string());
             }
-            if clock.now() >= deadline {
+            if clock.now() >= request.deadline {
                 return Err("preference file lock timed out".to_string());
             }
             match lock.try_lock() {
-                Ok(()) => return Ok(lock),
+                Ok(()) => return Ok(Self { _lock: lock }),
                 Err(TryLockError::Error(error)) => return Err(error.to_string()),
                 Err(TryLockError::WouldBlock) => {}
             }
             std::thread::sleep(Duration::from_millis(10));
         }
     }
+}
 
-    fn load_or_migrate_unlocked(
-        &self,
-        path: &Path,
-        strict_kind: Option<Kind>,
-    ) -> Result<(StoredSessionPreferences, bool), String> {
-        if let Some(store) =
-            BoundedFile::read_optional_decoded(path, Content::MAX_BYTES as u64, |bytes| {
-                StoredSessionPreferences::try_from(bytes)
-            })
-            .map_err(|error| error.to_string())?
-        {
-            return Ok((store, true));
-        }
-        let Some(parent) = path.parent() else {
-            return Ok((StoredSessionPreferences::default(), true));
-        };
-        self.migrate_legacy_unlocked(parent, path, strict_kind)
-    }
+struct LegacySection<'a> {
+    path: &'a Path,
+    max_bytes: u64,
+    strict: bool,
+}
 
-    fn read_legacy_section<T: serde::de::DeserializeOwned>(
-        &self,
-        path: &Path,
-        max_bytes: u64,
-        strict: bool,
-    ) -> Result<Option<Option<T>>, String> {
-        match BoundedFile::read_optional_decoded(path, max_bytes, |bytes| {
+impl LegacySection<'_> {
+    fn read<T: serde::de::DeserializeOwned>(&self) -> Result<Option<Option<T>>, String> {
+        match BoundedFile::read_optional_decoded(self.path, self.max_bytes, |bytes| {
             serde_json::from_slice::<T>(bytes)
         }) {
             Ok(Some(value)) => Ok(Some(Some(value))),
             Ok(None) => Ok(None),
             Err(error) => {
-                if strict {
+                if self.strict {
                     return Err(error.to_string());
                 }
                 let action = match error {
@@ -281,37 +262,56 @@ impl PreferenceStorageIo for FileJob {
                 };
                 tracing::warn!(
                     "failed to {action} {}: {error}; leaving untouched",
-                    path.display()
+                    self.path.display()
                 );
                 Ok(Some(None))
             }
         }
     }
+}
 
-    fn migrate_legacy_unlocked(
-        &self,
-        parent: &Path,
-        canonical: &Path,
-        strict_kind: Option<Kind>,
-    ) -> Result<(StoredSessionPreferences, bool), String> {
+struct PreferenceMigration {
+    canonical: PathBuf,
+    strict_kind: Option<Kind>,
+}
+
+impl TryFrom<PreferenceMigration> for (StoredSessionPreferences, bool) {
+    type Error = String;
+
+    fn try_from(migration: PreferenceMigration) -> Result<Self, Self::Error> {
+        if let Some(store) = BoundedFile::read_optional_decoded(
+            &migration.canonical,
+            Content::MAX_BYTES as u64,
+            |bytes| StoredSessionPreferences::try_from(bytes),
+        )
+        .map_err(|error| error.to_string())?
+        {
+            return Ok((store, true));
+        }
+        let Some(parent) = migration.canonical.parent().map(Path::to_path_buf) else {
+            return Ok((StoredSessionPreferences::default(), true));
+        };
         let models_path = parent.join(LEGACY_MODELS_FILE);
         let modes_path = parent.join(LEGACY_MODES_FILE);
         let onboarding_path = parent.join(LEGACY_ONBOARDING_FILE);
-        let models = self.read_legacy_section::<BTreeMap<String, StoredModel>>(
-            &models_path,
-            Content::MAX_BYTES as u64,
-            strict_kind == Some(Kind::Models),
-        )?;
-        let modes = self.read_legacy_section::<BTreeMap<String, StoredMode>>(
-            &modes_path,
-            Content::MAX_BYTES as u64,
-            strict_kind == Some(Kind::Modes),
-        )?;
-        let onboarding = self.read_legacy_section::<StoredOnboarding>(
-            &onboarding_path,
-            Self::ONBOARDING_MAX_BYTES,
-            false,
-        )?;
+        let models = LegacySection {
+            path: &models_path,
+            max_bytes: Content::MAX_BYTES as u64,
+            strict: migration.strict_kind == Some(Kind::Models),
+        }
+        .read::<BTreeMap<String, StoredModel>>()?;
+        let modes = LegacySection {
+            path: &modes_path,
+            max_bytes: Content::MAX_BYTES as u64,
+            strict: migration.strict_kind == Some(Kind::Modes),
+        }
+        .read::<BTreeMap<String, StoredMode>>()?;
+        let onboarding = LegacySection {
+            path: &onboarding_path,
+            max_bytes: FileJob::ONBOARDING_MAX_BYTES,
+            strict: false,
+        }
+        .read::<StoredOnboarding>()?;
         if models.is_none() && modes.is_none() && onboarding.is_none() {
             return Ok((StoredSessionPreferences::default(), true));
         }
@@ -347,8 +347,10 @@ impl PreferenceStorageIo for FileJob {
             None => {}
         }
         if complete && !migrated_paths.is_empty() {
-            AtomicFile::write_encoded(canonical, &store, |store| Vec::<u8>::try_from(store))
-                .map_err(|error| error.to_string())?;
+            AtomicFile::write_encoded(&migration.canonical, &store, |store| {
+                Vec::<u8>::try_from(store)
+            })
+            .map_err(|error| error.to_string())?;
             for legacy in migrated_paths {
                 let mut backup = legacy.as_os_str().to_os_string();
                 backup.push(".migrated");

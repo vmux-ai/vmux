@@ -4,7 +4,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use vmux_path::{AtomicFile, BoundedFile};
 
-use crate::filesystem::{ExtensionPath, FileStore};
+use crate::filesystem::FileStore;
 use crate::protocol::{
     BRIDGE_CHANNEL, BRIDGE_CONTEXT_ID, BRIDGE_MAX_FRAME_SIZE, BRIDGE_MAX_MESSAGE_SIZE,
     BRIDGE_PROTOCOL_VERSION, KEEPALIVE_CHANNEL,
@@ -100,11 +100,11 @@ impl PreparedRuntime {
         let infra = PrepareRuntimeError::Infrastructure;
         let runtime_hash = Self::runtime_hash(&source_hash, &worker_source).map_err(infra)?;
         let runtime_root = FileStore::runtime_dir(runtime_store_root, profile, &entry.id);
-        runtime_root.create_dir_all().map_err(infra)?;
+        std::fs::create_dir_all(&runtime_root).map_err(|error| infra(error.to_string()))?;
         let temp_dir = runtime_root.join(format!("current-{runtime_hash}.tmp"));
         let final_dir = runtime_root.join("current");
         if temp_dir.exists() {
-            temp_dir.remove_dir_all().map_err(infra)?;
+            std::fs::remove_dir_all(&temp_dir).map_err(|error| infra(error.to_string()))?;
         }
         Self::copy_tree(&source, &temp_dir).map_err(infra)?;
         if let Some(key) = entry.public_key_b64.as_deref() {
@@ -126,10 +126,14 @@ impl PreparedRuntime {
         }
         Self::validate(&temp_dir, &loader).map_err(infra)?;
         if final_dir.exists() {
-            final_dir.remove_dir_all().map_err(infra)?;
+            std::fs::remove_dir_all(&final_dir).map_err(|error| infra(error.to_string()))?;
         }
-        temp_dir.rename_to(&final_dir).map_err(infra)?;
-        Self::remove_siblings(&runtime_root, &final_dir).map_err(infra)?;
+        std::fs::rename(&temp_dir, &final_dir).map_err(|error| infra(error.to_string()))?;
+        <()>::try_from(RuntimeSiblingCleanup {
+            root: runtime_root,
+            keep: final_dir.clone(),
+        })
+        .map_err(infra)?;
 
         let grants = entry.grants_for(profile);
         Ok(Self {
@@ -209,15 +213,15 @@ impl PreparedRuntime {
     }
 
     fn copy_tree(source: &Path, destination: &Path) -> Result<(), String> {
-        destination.create_dir_all()?;
-        for entry in source.read_dir_entries()? {
+        std::fs::create_dir_all(destination).map_err(|error| error.to_string())?;
+        for entry in std::fs::read_dir(source).map_err(|error| error.to_string())? {
             let entry = entry.map_err(|error| error.to_string())?;
             let file_type = entry.file_type().map_err(|error| error.to_string())?;
             let target = destination.join(entry.file_name());
             if file_type.is_dir() {
                 Self::copy_tree(&entry.path(), &target)?;
             } else if file_type.is_file() {
-                entry.path().copy_to(target)?;
+                std::fs::copy(entry.path(), target).map_err(|error| error.to_string())?;
             } else {
                 return Err(format!(
                     "unsupported extension source entry: {}",
@@ -256,18 +260,27 @@ impl PreparedRuntime {
         }
         Ok(())
     }
+}
 
-    fn remove_siblings(runtime_root: &Path, keep: &Path) -> Result<(), String> {
-        for entry in runtime_root.read_dir_entries()? {
+struct RuntimeSiblingCleanup {
+    root: PathBuf,
+    keep: PathBuf,
+}
+
+impl TryFrom<RuntimeSiblingCleanup> for () {
+    type Error = String;
+
+    fn try_from(cleanup: RuntimeSiblingCleanup) -> Result<Self, Self::Error> {
+        for entry in std::fs::read_dir(&cleanup.root).map_err(|error| error.to_string())? {
             let entry = entry.map_err(|error| error.to_string())?;
             let path = entry.path();
-            if path == keep {
+            if path == cleanup.keep {
                 continue;
             }
             if path.is_dir() {
-                path.remove_dir_all()?;
+                std::fs::remove_dir_all(&path).map_err(|error| error.to_string())?;
             } else {
-                path.remove_file()?;
+                std::fs::remove_file(&path).map_err(|error| error.to_string())?;
             }
         }
         Ok(())

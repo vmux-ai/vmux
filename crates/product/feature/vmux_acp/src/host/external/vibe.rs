@@ -5,7 +5,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use vmux_session::{ProviderSession, history::Received};
 
-use super::{BoundedLines, PromptText, Reader as ProviderReader, Timestamp};
+use super::{BoundedLines, PromptText, Timestamp};
 
 pub(super) struct Reader {
     sessions: PathBuf,
@@ -113,9 +113,11 @@ for line in sys.stdin:
     print(json.dumps(response), flush=True)
 "#;
 
-impl ProviderReader for Reader {
-    fn read(&self) -> Result<Vec<ProviderSession>, String> {
-        let root = match self.sessions.canonicalize() {
+impl TryFrom<&Reader> for Vec<ProviderSession> {
+    type Error = String;
+
+    fn try_from(reader: &Reader) -> Result<Self, Self::Error> {
+        let root = match reader.sessions.canonicalize() {
             Ok(root) => root,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(error.to_string()),
@@ -127,7 +129,7 @@ impl ProviderReader for Reader {
         };
         let mut sessions = Vec::new();
         for (index, entry) in entries.flatten().enumerate() {
-            if index >= Self::MAX_SESSIONS {
+            if index >= Reader::MAX_SESSIONS {
                 break;
             }
             let Ok(kind) = entry.file_type() else {
@@ -284,7 +286,7 @@ mod tests {
 "#,
         );
 
-        let sessions = Reader::at(fixture.path()).read().unwrap();
+        let sessions = Vec::<ProviderSession>::try_from(&Reader::at(fixture.path())).unwrap();
 
         assert_eq!(sessions.len(), 1);
         assert_eq!(sessions[0].sid, "vibe-1");

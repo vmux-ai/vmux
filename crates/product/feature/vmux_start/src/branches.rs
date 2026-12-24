@@ -29,7 +29,9 @@ impl Plugin for BranchesPlugin {
             .init_resource::<GitRuntime>()
             .add_plugins((
                 UiIpcEventPlugin::<(StartBranchesRequest,)>::default(),
-                IoTaskPlugin::<(DiscoveryOutput, RefsOutput, RegistrationsOutput)>::default(),
+                IoTaskPlugin::<DiscoveryOutput>::default(),
+                IoTaskPlugin::<RefsOutput>::default(),
+                IoTaskPlugin::<RegistrationsOutput>::default(),
                 BranchLifecyclePlugin,
                 BranchPipelinePlugin,
             ))

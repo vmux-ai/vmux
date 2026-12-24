@@ -1,6 +1,6 @@
 use super::*;
+use crate::host::external::Timestamp;
 use crate::host::external::conversation::FileConversation;
-use crate::host::external::{Reader as ProviderReader, Timestamp};
 use rusqlite::Connection;
 #[cfg(unix)]
 use std::os::unix::fs::symlink;
@@ -188,7 +188,7 @@ fn codex_reader_joins_the_index_to_rollout_metadata() {
 "#,
     );
 
-    let sessions = Reader::at(fixture.path()).read().unwrap();
+    let sessions = Vec::<ProviderSession>::try_from(&Reader::at(fixture.path())).unwrap();
 
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].sid, "01a14fcc-f46a-7c12-b000-779be98d72ae");
@@ -214,7 +214,7 @@ fn codex_reader_projects_the_native_archive_state() {
     );
     fixture.archive(sid, true, Some(1_760_806_000), 1_760_806_000);
 
-    let archived = Reader::at(fixture.path()).read().unwrap();
+    let archived = Vec::<ProviderSession>::try_from(&Reader::at(fixture.path())).unwrap();
 
     assert_eq!(
         archived[0].archive,
@@ -222,15 +222,15 @@ fn codex_reader_projects_the_native_archive_state() {
     );
 
     fixture.archive(sid, false, None, 1_760_806_100);
-    let active = Reader::at(fixture.path())
-        .with_hints(
+    let active = Vec::<ProviderSession>::try_from(
+        &Reader::at(fixture.path()).with_hints(
             archived
                 .iter()
                 .map(|entry| (entry.sid.clone(), entry.created_at))
                 .collect(),
-        )
-        .read()
-        .unwrap();
+        ),
+    )
+    .unwrap();
 
     assert_eq!(
         active[0].archive,
@@ -378,10 +378,9 @@ fn codex_reader_restores_native_tool_activity() {
 
 #[test]
 fn codex_reader_restores_web_search_without_a_provider_id() {
-    let mut decoder = CodexConversationDecoder;
-    let messages = decoder.messages(
+    let messages = Vec::<Message>::from(CodexLine(
         r#"{"type":"response_item","payload":{"type":"web_search_call","status":"completed","action":{"type":"search","query":"vmux"}}}"#,
-    );
+    ));
 
     let Message::Assistant { blocks } = &messages[0] else {
         panic!()
@@ -585,7 +584,7 @@ fn codex_reader_uses_rollout_activity_after_the_index_timestamp() {
 "#,
     );
 
-    let sessions = Reader::at(fixture.path()).read().unwrap();
+    let sessions = Vec::<ProviderSession>::try_from(&Reader::at(fixture.path())).unwrap();
 
     assert_eq!(sessions.len(), 1);
     assert!(sessions[0].updated_at > Timestamp("1970-01-01T00:00:01Z").parse());
@@ -610,10 +609,10 @@ fn codex_reader_uses_lookup_hints_when_rollout_still_exists() {
         ..Default::default()
     };
 
-    let sessions = Reader::at(fixture.path())
-        .with_hints(vec![(previous.sid, previous.created_at)])
-        .read()
-        .unwrap();
+    let sessions = Vec::<ProviderSession>::try_from(
+        &Reader::at(fixture.path()).with_hints(vec![(previous.sid, previous.created_at)]),
+    )
+    .unwrap();
 
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].name, "Updated title");
@@ -634,10 +633,10 @@ fn codex_reader_drops_cached_metadata_after_rollout_removal() {
         ..Default::default()
     };
 
-    let sessions = Reader::at(fixture.path())
-        .with_hints(vec![(previous.sid, previous.created_at)])
-        .read()
-        .unwrap();
+    let sessions = Vec::<ProviderSession>::try_from(
+        &Reader::at(fixture.path()).with_hints(vec![(previous.sid, previous.created_at)]),
+    )
+    .unwrap();
 
     assert!(sessions.is_empty());
 }
@@ -663,9 +662,9 @@ fn codex_reader_rejects_a_symlinked_cached_rollout_directory() {
         ..Default::default()
     };
 
-    let result = Reader::at(fixture.path())
-        .with_hints(vec![(previous.sid, previous.created_at)])
-        .read();
+    let result = Vec::<ProviderSession>::try_from(
+        &Reader::at(fixture.path()).with_hints(vec![(previous.sid, previous.created_at)]),
+    );
 
     assert!(result.is_err());
 }
@@ -684,7 +683,7 @@ fn codex_reader_rejects_filename_identity_spoofing() {
 "#,
     );
 
-    let sessions = Reader::at(fixture.path()).read().unwrap();
+    let sessions = Vec::<ProviderSession>::try_from(&Reader::at(fixture.path())).unwrap();
 
     assert!(sessions.is_empty());
 }

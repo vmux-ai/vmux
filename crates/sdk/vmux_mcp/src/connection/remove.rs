@@ -17,15 +17,13 @@ pub(super) struct RemovePlugin;
 impl Plugin for RemovePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            IoTaskPlugin::<(
-                StoreLease,
-                CredentialLease,
-                Credential,
-                CredentialRemoved,
-                CredentialRestored,
-                McpConfigLoaded,
-                McpConfigWritten,
-            )>::default(),
+            IoTaskPlugin::<StoreLease>::default(),
+            IoTaskPlugin::<CredentialLease>::default(),
+            IoTaskPlugin::<Credential>::default(),
+            IoTaskPlugin::<CredentialRemoved>::default(),
+            IoTaskPlugin::<CredentialRestored>::default(),
+            IoTaskPlugin::<McpConfigLoaded>::default(),
+            IoTaskPlugin::<McpConfigWritten>::default(),
             acquire::AcquirePlugin,
             apply::ApplyPlugin,
         ))

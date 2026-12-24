@@ -34,7 +34,8 @@ impl<S: FileStoreCodec> Plugin for FileStorePlugin<S> {
             .add_message::<FileSaveRequest<S>>()
             .add_message::<FileSaveResult<S>>()
             .add_plugins((
-                IoTaskPlugin::<(LoadedSnapshot<S>, SavedSnapshot<S>)>::default(),
+                IoTaskPlugin::<LoadedSnapshot<S>>::default(),
+                IoTaskPlugin::<SavedSnapshot<S>>::default(),
                 queue::FileStoreQueuePlugin::<S>::default(),
             ))
             .configure_sets(

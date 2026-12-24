@@ -5,10 +5,9 @@ use std::path::{Path, PathBuf};
 
 use vmux_session::{ArchiveState, ProviderSession};
 
-use super::CodexConversationDecoder;
+use super::CodexLine;
 use super::archive::{ArchiveFailure, CodexArchiveReadJob, CodexArchiveWriteJob};
 use super::rollout::{RolloutLocator, RolloutScanner, SessionIndex};
-use crate::host::external::Reader as ProviderReader;
 use crate::host::external::conversation::{FileConversation, ReadResult};
 
 pub(crate) struct Reader {
@@ -71,14 +70,9 @@ impl Reader {
         known: Option<&vmux_session::history::FileFacts>,
         tail_bytes: u64,
     ) -> Result<ReadResult, String> {
-        FileConversation::new(path).read_open(
-            file,
-            metadata,
-            cursor,
-            known,
-            tail_bytes,
-            CodexConversationDecoder,
-        )
+        FileConversation::new(path).read_open(file, metadata, cursor, known, tail_bytes, |line| {
+            Vec::from(CodexLine(line))
+        })
     }
 
     pub(crate) fn before_open(
@@ -88,13 +82,9 @@ impl Reader {
         boundary: vmux_session::history::Boundary,
         known: Option<&vmux_session::history::FileFacts>,
     ) -> Result<ReadResult, String> {
-        FileConversation::new(path).before_open(
-            file,
-            metadata,
-            boundary,
-            known,
-            CodexConversationDecoder,
-        )
+        FileConversation::new(path).before_open(file, metadata, boundary, known, |line| {
+            Vec::from(CodexLine(line))
+        })
     }
 
     #[cfg(test)]
@@ -127,7 +117,8 @@ impl Reader {
         known: Option<&vmux_session::history::FileFacts>,
         tail_bytes: u64,
     ) -> Result<ReadResult, String> {
-        FileConversation::new(path).read(cursor, known, tail_bytes, CodexConversationDecoder)
+        FileConversation::new(path)
+            .read(cursor, known, tail_bytes, |line| Vec::from(CodexLine(line)))
     }
 
     #[cfg(test)]
@@ -136,24 +127,26 @@ impl Reader {
         boundary: vmux_session::history::Boundary,
         known: Option<&vmux_session::history::FileFacts>,
     ) -> Result<ReadResult, String> {
-        FileConversation::new(path).before(boundary, known, CodexConversationDecoder)
+        FileConversation::new(path).before(boundary, known, |line| Vec::from(CodexLine(line)))
     }
 }
 
-impl ProviderReader for Reader {
-    fn read(&self) -> Result<Vec<ProviderSession>, String> {
-        let indexed = match OpenOptions::new().read(true).open(&self.index) {
+impl TryFrom<&Reader> for Vec<ProviderSession> {
+    type Error = String;
+
+    fn try_from(reader: &Reader) -> Result<Self, Self::Error> {
+        let indexed = match OpenOptions::new().read(true).open(&reader.index) {
             Ok(file) => SessionIndex(file).read(),
             Err(error) if error.kind() == io::ErrorKind::NotFound => HashMap::new(),
             Err(error) => return Err(error.to_string()),
         };
         let scanner = RolloutScanner {
-            sessions: &self.sessions,
-            hints: &self.hints,
+            sessions: &reader.sessions,
+            hints: &reader.hints,
         };
         let metadata =
             scanner.metadata(&indexed, |path| OpenOptions::new().read(true).open(path))?;
-        let archives = self.archives().ok().flatten();
+        let archives = reader.archives().ok().flatten();
         let mut sessions = Vec::new();
         for (id, indexed) in indexed {
             let Some(metadata) = metadata.get(&id) else {
