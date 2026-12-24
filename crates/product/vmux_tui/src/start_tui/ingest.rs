@@ -20,7 +20,7 @@ impl Plugin for StartIngestPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (ingest_session, ingest_service)
+            (session, service)
                 .chain()
                 .in_set(StartIngestSet)
                 .after(ServiceMessageIngressSet),
@@ -122,7 +122,7 @@ impl SharedEventIngest<'_> {
     }
 }
 
-fn ingest_session(mut inbound: MessageReader<ServiceInbound>, mut sender: StartSessionSender) {
+fn session(mut inbound: MessageReader<ServiceInbound>, mut sender: StartSessionSender) {
     for message in inbound.read() {
         for mut session in &mut sender.sessions {
             match &message.0 {
@@ -180,7 +180,7 @@ fn ingest_session(mut inbound: MessageReader<ServiceInbound>, mut sender: StartS
     }
 }
 
-fn ingest_service(mut inbound: MessageReader<ServiceInbound>, mut sender: StartSessionSender) {
+fn service(mut inbound: MessageReader<ServiceInbound>, mut sender: StartSessionSender) {
     for message in inbound.read() {
         for mut session in &mut sender.sessions {
             match &message.0 {
