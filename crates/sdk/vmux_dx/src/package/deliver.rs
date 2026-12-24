@@ -10,11 +10,8 @@ use super::Scope;
 use super::Verify;
 use super::Witness;
 use super::queries::CleanupInputs;
-use super::queries::Pending;
 use super::queries::PublicationInputs;
 use super::queries::Receipts;
-use super::queries::Replies;
-use super::queries::Requests;
 use super::queries::Writer;
 use super::state::Complete;
 use super::state::Failed;
@@ -57,7 +54,7 @@ impl bevy_app::Plugin for DeliverPlugin {
 }
 
 fn verify_desktop(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     receipts: Receipts,
     verifications: Query<(), With<Verify>>,
     contexts: Query<(&Checkout, &Settings)>,
@@ -153,11 +150,11 @@ fn verify_desktop(
 }
 
 fn extract_certificate(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     contexts: Query<(&Checkout, &Settings)>,
     bundles: Query<&Bundle>,
-    directories: Replies<TemporaryDirectory>,
-    pending: Pending,
+    directories: Query<super::queries::ReplyRow<TemporaryDirectory>, With<super::state::Received>>,
+    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
     mut io: Writer,
 ) {
     for (entity, scope, mut phase) in &mut requests {
@@ -291,9 +288,9 @@ fn cleanup_keychain(
 }
 
 fn observe_publication(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     artifacts: PublicationInputs,
-    pending: Pending,
+    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
     desktops: Query<(), With<Desktop>>,
     mut io: Writer,
 ) {
@@ -346,7 +343,7 @@ fn observe_publication(
 }
 
 fn publish_desktop(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     artifacts: PublicationInputs,
     receipts: Receipts,
     loans: Query<&Lease>,

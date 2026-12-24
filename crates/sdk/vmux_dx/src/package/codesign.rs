@@ -5,11 +5,6 @@ use super::Mach;
 use super::SignTarget;
 use super::Signed;
 use super::Signing;
-use super::queries::Pending;
-use super::queries::Replies;
-use super::queries::Requests;
-use super::queries::SigningDirectories;
-use super::queries::SigningTargets;
 use super::queries::Writer;
 use super::state::Phase;
 use super::state::Purpose;
@@ -42,15 +37,14 @@ impl bevy_app::Plugin for CodesignPlugin {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn scan_signatures(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     contexts: Query<&Checkout>,
     bundles: Query<&Bundle>,
-    directories: SigningDirectories,
+    directories: Query<(Entity, &Cwd, &ChildOf), (With<Signing>, Without<Scanned>)>,
     started: Query<(), With<SignaturesStarted>>,
-    entries: Replies<DirectoryEntries>,
-    pending: Pending,
+    entries: Query<super::queries::ReplyRow<DirectoryEntries>, With<super::state::Received>>,
+    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
     mut io: Writer,
 ) {
     for (entity, scope, mut phase) in &mut requests {
@@ -132,12 +126,12 @@ fn scan_signatures(
 struct SignaturesStarted;
 
 fn inspect_signatures(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     contexts: Query<(&Checkout, &Settings)>,
     bundles: Query<&Bundle>,
     files: Query<(Entity, &Cwd, &ChildOf), With<Mach>>,
-    outputs: Replies<ToolOutput>,
-    pending: Pending,
+    outputs: Query<super::queries::ReplyRow<ToolOutput>, With<super::state::Received>>,
+    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
     mut io: Writer,
 ) {
     for (entity, scope, mut phase) in &mut requests {
@@ -235,11 +229,14 @@ fn inspect_signatures(
 }
 
 fn sign(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     contexts: Query<(&Checkout, &Settings)>,
-    targets: SigningTargets,
-    outputs: Replies<ToolOutput>,
-    pending: Pending,
+    targets: Query<
+        (Entity, &Cwd, &Identifier, &Order, &ChildOf),
+        (With<SignTarget>, Without<Signed>),
+    >,
+    outputs: Query<super::queries::ReplyRow<ToolOutput>, With<super::state::Received>>,
+    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
     mut io: Writer,
 ) {
     for (entity, scope, mut phase) in &mut requests {

@@ -115,20 +115,14 @@ fn inspect(directories: Query<(Entity, &Directory, &Order)>, mut commands: Comma
     }
 }
 
-type Directories<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Order,
-        Option<&'static Configured>,
-        Option<&'static GitBoundary>,
-        Option<&'static InspectionError>,
-    ),
->;
-
 fn choose(
-    directories: Directories,
+    directories: Query<(
+        Entity,
+        &Order,
+        Option<&Configured>,
+        Option<&GitBoundary>,
+        Option<&InspectionError>,
+    )>,
     providers: Query<(Entity, &ChildOf), With<Provider>>,
     mut failure: ResMut<Failure>,
     mut commands: Commands,

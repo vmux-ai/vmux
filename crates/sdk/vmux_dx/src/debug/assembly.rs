@@ -5,10 +5,11 @@ use super::IoWriter;
 use super::Owner;
 use super::Root;
 use super::Sequence;
-use super::queries::BundleRequests;
+use super::queries::ActiveRequest;
 use super::queries::Facts;
 use super::queries::Layouts;
-use super::queries::Signatures;
+use super::queries::RequestRow;
+use super::requests::Bundle;
 use super::requests::BundlePhase;
 use super::requests::Signature;
 use super::requests::SignaturePhase;
@@ -49,7 +50,7 @@ impl bevy_app::Plugin for AssemblyPlugin {
 }
 
 fn copy_resources(
-    mut requests: BundleRequests,
+    mut requests: Query<RequestRow<Bundle, BundlePhase>, ActiveRequest>,
     facts: Facts,
     layouts: Layouts,
     wake: Res<JobWake>,
@@ -145,7 +146,7 @@ fn copy_resources(
 }
 
 fn configure_service(
-    mut requests: BundleRequests,
+    mut requests: Query<RequestRow<Bundle, BundlePhase>, ActiveRequest>,
     facts: Facts,
     layouts: Layouts,
     wake: Res<JobWake>,
@@ -248,7 +249,7 @@ fn configure_service(
 }
 
 fn bundle_service(
-    mut requests: BundleRequests,
+    mut requests: Query<RequestRow<Bundle, BundlePhase>, ActiveRequest>,
     facts: Facts,
     roots: Query<&Root>,
     layouts: Layouts,
@@ -337,9 +338,9 @@ fn bundle_service(
 }
 
 fn bundle_wait(
-    mut requests: BundleRequests,
+    mut requests: Query<RequestRow<Bundle, BundlePhase>, ActiveRequest>,
     facts: Facts,
-    signatures: Signatures,
+    signatures: Query<(&ChildOf, Option<&Complete>, Option<&Failed>), With<Sources>>,
     wake: Res<JobWake>,
     mut io: IoWriter,
 ) {
@@ -409,7 +410,7 @@ fn bundle_wait(
 }
 
 fn bundle_desktop(
-    mut requests: BundleRequests,
+    mut requests: Query<RequestRow<Bundle, BundlePhase>, ActiveRequest>,
     facts: Facts,
     roots: Query<&Root>,
     layouts: Layouts,

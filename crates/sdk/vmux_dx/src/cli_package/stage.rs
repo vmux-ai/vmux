@@ -4,8 +4,8 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 
 use super::{
-    Compile, Complete, DecideStep, Failed, IoBundle, Packages, Phase, Purpose, Receipts, Replies,
-    Requests, Version,
+    Compile, Complete, DecideStep, Failed, Io, IoBundle, Owner, Package, Phase, Purpose, Receipts,
+    Received, Scope, Version,
 };
 use crate::Settings;
 use crate::cli_package::jobs::CreateTemporary;
@@ -29,10 +29,10 @@ impl bevy_app::Plugin for StagePlugin {
 }
 
 fn compile(
-    mut requests: Requests,
+    mut requests: Query<(Entity, &Scope, &mut Phase), (Without<Failed>, Without<Complete>)>,
     compilations: Query<(), With<Compile>>,
     contexts: Query<(&Checkout, &Settings)>,
-    outputs: Replies<ToolOutput>,
+    outputs: Query<(Entity, &Owner, &Io, &ToolOutput), With<Received>>,
     mut commands: Commands,
 ) {
     for (entity, scope, mut phase) in &mut requests {
@@ -123,7 +123,10 @@ fn compile(
 }
 
 fn prepare(
-    mut requests: Packages,
+    mut requests: Query<
+        (Entity, &Scope, &Package, &mut Phase),
+        (Without<Failed>, Without<Complete>),
+    >,
     contexts: Query<(&Checkout, &Settings)>,
     receipts: Receipts,
     mut commands: Commands,
@@ -201,7 +204,10 @@ fn prepare(
 }
 
 fn create_staging(
-    mut requests: Packages,
+    mut requests: Query<
+        (Entity, &Scope, &Package, &mut Phase),
+        (Without<Failed>, Without<Complete>),
+    >,
     contexts: Query<(&Checkout, &Settings)>,
     receipts: Receipts,
     versions: Query<&Version>,

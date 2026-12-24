@@ -10,7 +10,6 @@ use crate::Completion;
 use crate::execution::Failure;
 use crate::policy::GIB;
 
-use super::queries::{Facts, FinishRequests, QueuedDepFiles, ReportRequests};
 use super::{
     Capacity, Complete, DecideSet, Failed, Phase, Queued, ReleaseSet, RequestKind, Root, Sent,
     Usage,
@@ -29,7 +28,8 @@ impl bevy_app::Plugin for StorageCompletionPlugin {
 struct ReportData<'w, 's> {
     capacities: Query<'w, 's, &'static Capacity>,
     usages: Query<'w, 's, &'static Usage>,
-    dep_files: QueuedDepFiles<'w, 's>,
+    dep_files:
+        Query<'w, 's, (&'static Root, &'static ChildOf), (With<super::DepFile>, With<Queued>)>,
     paths: Query<'w, 's, &'static Cwd>,
     queued: Query<'w, 's, (&'static Root, &'static Cwd), With<Queued>>,
 }
@@ -71,7 +71,15 @@ impl ReportData<'_, '_> {
     }
 }
 
-fn report(requests: ReportRequests, facts: Facts, data: ReportData, mut commands: Commands) {
+fn report(
+    requests: Query<
+        (Entity, &super::Request, &super::Captured, &Phase),
+        (Without<Complete>, Without<Failed>),
+    >,
+    facts: Query<super::queries::FactRow>,
+    data: ReportData,
+    mut commands: Commands,
+) {
     for (entity, request, captured, phase) in &requests {
         if *phase != Phase::Reporting {
             continue;
@@ -173,7 +181,17 @@ fn report(requests: ReportRequests, facts: Facts, data: ReportData, mut commands
 }
 
 fn finish(
-    requests: FinishRequests,
+    requests: Query<
+        (
+            Entity,
+            &super::Request,
+            &super::Captured,
+            Option<&ChildOf>,
+            Option<&Failed>,
+            Option<&Complete>,
+        ),
+        Without<Sent>,
+    >,
     rows: Query<&Root>,
     mut completions: MessageWriter<Completion>,
     mut notices: MessageWriter<crate::tui::Notice>,

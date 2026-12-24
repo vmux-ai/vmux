@@ -5,8 +5,8 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationBundle, OperationState};
 
 use super::{
-    AdvanceRequests, AdvanceResults, Compiling, Complete, DecideStep, Failed, Guard, Io, Owner,
-    Phase, Scope,
+    AdvanceRequestFilter, AdvanceRequestRow, AdvanceResultRow, Compiling, Complete, DecideStep,
+    Failed, Guard, Io, Owner, Phase, Received, Scope,
 };
 use crate::debug::jobs::FlightPending;
 use crate::execution::Failure;
@@ -34,9 +34,9 @@ impl bevy_app::Plugin for StepsPlugin {
 }
 
 fn observe_input(
-    mut requests: AdvanceRequests,
+    mut requests: Query<AdvanceRequestRow, AdvanceRequestFilter>,
     scope: Scope,
-    results: AdvanceResults,
+    results: Query<AdvanceResultRow, With<Received>>,
     mut commands: Commands,
 ) {
     for (entity, _checkout, settings, _arguments, mut phase) in &mut requests {
@@ -102,9 +102,9 @@ fn observe_input(
 }
 
 fn observe_compiler(
-    mut requests: AdvanceRequests,
+    mut requests: Query<AdvanceRequestRow, AdvanceRequestFilter>,
     scope: Scope,
-    results: AdvanceResults,
+    results: Query<AdvanceResultRow, With<Received>>,
     mut commands: Commands,
 ) {
     for (entity, _checkout, _settings, _arguments, mut phase) in &mut requests {
@@ -161,7 +161,11 @@ fn observe_compiler(
     }
 }
 
-fn prepare_input(mut requests: AdvanceRequests, scope: Scope, mut commands: Commands) {
+fn prepare_input(
+    mut requests: Query<AdvanceRequestRow, AdvanceRequestFilter>,
+    scope: Scope,
+    mut commands: Commands,
+) {
     for (entity, checkout, _settings, _arguments, phase) in &mut requests {
         if scope.pending.iter().any(|owner| owner.0 == entity)
             || scope.guards.iter().any(|owner| owner.0 == entity)
@@ -225,7 +229,12 @@ fn prepare_input(mut requests: AdvanceRequests, scope: Scope, mut commands: Comm
     }
 }
 
-fn check(mut requests: AdvanceRequests, scope: Scope, wake: Res<JobWake>, mut commands: Commands) {
+fn check(
+    mut requests: Query<AdvanceRequestRow, AdvanceRequestFilter>,
+    scope: Scope,
+    wake: Res<JobWake>,
+    mut commands: Commands,
+) {
     for (entity, _checkout, _settings, _arguments, phase) in &mut requests {
         if scope.pending.iter().any(|owner| owner.0 == entity)
             || scope.guards.iter().any(|owner| owner.0 == entity)
@@ -262,7 +271,11 @@ fn check(mut requests: AdvanceRequests, scope: Scope, wake: Res<JobWake>, mut co
     }
 }
 
-fn compile(mut requests: AdvanceRequests, scope: Scope, mut commands: Commands) {
+fn compile(
+    mut requests: Query<AdvanceRequestRow, AdvanceRequestFilter>,
+    scope: Scope,
+    mut commands: Commands,
+) {
     for (entity, checkout, settings, _arguments, phase) in &mut requests {
         if scope.pending.iter().any(|owner| owner.0 == entity)
             || scope.guards.iter().any(|owner| owner.0 == entity)
@@ -337,7 +350,7 @@ fn compile(mut requests: AdvanceRequests, scope: Scope, mut commands: Commands) 
 }
 
 fn handoff(
-    mut requests: AdvanceRequests,
+    mut requests: Query<AdvanceRequestRow, AdvanceRequestFilter>,
     scope: Scope,
     headers: Query<(), With<crate::tui::HeaderShown>>,
     mut hud: Option<ResMut<crate::tui::Hud>>,

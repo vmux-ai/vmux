@@ -4,12 +4,12 @@ use std::sync::atomic::AtomicBool;
 
 use bevy_app::{App, PreUpdate, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{JobWake, OperationBundle, OperationState};
-use vmux_job::{BlockingSubmit, BlockingTaskFailed, Lane};
+use vmux_ecs::{JobWake, OperationBundle, OperationState, Ready};
+use vmux_job::{BlockingSubmit, BlockingTaskFailed, BlockingTaskRunning, Lane};
 
 use super::{
-    Active, DrainRequests, Drained, Failed, Incoming, Owner, Pending, Phase, Read, ReadOutcome,
-    Received, Request, Returned, Scope, Step, Submitted, SubmittedParent, WakeRequests,
+    Drained, Failed, Owner, Phase, Read, ReadOutcome, Received, Request, Scope, Step, Submitted,
+    SubmittedParent,
 };
 use crate::Lease;
 use crate::debug::jobs::{Flight, FlightPending, Guard};
@@ -29,7 +29,11 @@ impl bevy_app::Plugin for LifecyclePlugin {
     }
 }
 
-fn initialize(incoming: Incoming, scope: Scope, mut commands: Commands) {
+fn initialize(
+    incoming: Query<(Entity, &Request, &ChildOf), (Without<OperationState>, Without<Failed>)>,
+    scope: Scope,
+    mut commands: Commands,
+) {
     for (entity, request, parent) in &incoming {
         if !scope.valid(request, parent) {
             commands.entity(entity).insert((
@@ -45,7 +49,23 @@ fn initialize(incoming: Incoming, scope: Scope, mut commands: Commands) {
     }
 }
 
-fn collect(results: Returned, mut commands: Commands) {
+fn collect(
+    results: Query<
+        (
+            Entity,
+            &Owner,
+            &ChildOf,
+            &SubmittedParent,
+            Option<&ReadOutcome>,
+            Option<&BlockingTaskFailed<ReadOutcome>>,
+        ),
+        (
+            Or<(With<ReadOutcome>, With<BlockingTaskFailed<ReadOutcome>>)>,
+            Without<Received>,
+        ),
+    >,
+    mut commands: Commands,
+) {
     for (entity, owner, parent, submitted_parent, outcome, failed) in &results {
         if parent.parent() != owner.0 || submitted_parent.0 != parent.parent() {
             commands
@@ -78,7 +98,13 @@ fn collect(results: Returned, mut commands: Commands) {
 }
 
 fn submit(
-    pending: Pending,
+    pending: Query<
+        (Entity, &Owner, &Read, &ChildOf),
+        (
+            Without<Submitted>,
+            Without<BlockingTaskRunning<ReadOutcome>>,
+        ),
+    >,
     requests: Query<&Request, Without<Failed>>,
     loans: Query<&Lease>,
     wake: Res<JobWake>,
@@ -117,7 +143,7 @@ fn submit(
 }
 
 fn cancel(
-    requests: Active,
+    requests: Query<(Entity, &Request, &ChildOf), Without<Drained>>,
     scope: Scope,
     children: Query<(Entity, &Owner), With<Read>>,
     mut commands: Commands,
@@ -138,7 +164,14 @@ fn cancel(
 }
 
 fn drain(
-    requests: DrainRequests,
+    requests: Query<
+        Entity,
+        (
+            With<Request>,
+            Without<Drained>,
+            Or<(With<Failed>, With<Ready>)>,
+        ),
+    >,
     flights: Query<(&Owner, &Flight)>,
     io: Query<(Entity, &Owner), With<Read>>,
     wake: Res<JobWake>,
@@ -162,7 +195,7 @@ fn drain(
 }
 
 fn wake(
-    requests: WakeRequests,
+    requests: Query<Entity, (With<Request>, Without<Failed>, Without<Ready>)>,
     io: Query<(&Owner, &OperationState), With<Read>>,
     wake: Res<JobWake>,
 ) {

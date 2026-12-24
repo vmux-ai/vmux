@@ -350,44 +350,23 @@ impl TryFrom<(&Path, &Environment)> for TargetLockPath {
     }
 }
 
-type GateQuery<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static ChildOf,
-        &'static Order,
-        &'static GateKind,
-        &'static mut GateStatus,
-        &'static mut GateDiagnostics,
-    ),
-    With<CheckGate>,
->;
+type GateRow = (
+    &'static ChildOf,
+    &'static Order,
+    &'static GateKind,
+    &'static mut GateStatus,
+    &'static mut GateDiagnostics,
+);
 
-type WorkspaceExecRequests<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static CheckWorkspaceRequest, &'static CheckScope),
-    (
-        With<CheckPlanned>,
-        Without<CheckExecuted>,
-        Without<CliResult>,
-    ),
->;
-
-type SingleExecRequests<'w, 's, T> = Query<
-    'w,
-    's,
-    (Entity, &'static T),
-    (
-        With<CheckPlanned>,
-        Without<CheckExecuted>,
-        Without<CliResult>,
-    ),
->;
+type ExecPending = (
+    With<CheckPlanned>,
+    Without<CheckExecuted>,
+    Without<CliResult>,
+);
 
 fn run_workspace(
-    requests: WorkspaceExecRequests<'_, '_>,
-    mut gates: GateQuery<'_, '_>,
+    requests: Query<(Entity, &CheckWorkspaceRequest, &CheckScope), ExecPending>,
+    mut gates: Query<GateRow, With<CheckGate>>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
@@ -438,8 +417,8 @@ fn run_workspace(
 }
 
 fn run_i18n(
-    requests: SingleExecRequests<'_, '_, CheckI18nRequest>,
-    mut gates: GateQuery<'_, '_>,
+    requests: Query<(Entity, &CheckI18nRequest), ExecPending>,
+    mut gates: Query<GateRow, With<CheckGate>>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
@@ -462,8 +441,8 @@ fn run_i18n(
 }
 
 fn run_demo(
-    requests: SingleExecRequests<'_, '_, CheckDemoRequest>,
-    mut gates: GateQuery<'_, '_>,
+    requests: Query<(Entity, &CheckDemoRequest), ExecPending>,
+    mut gates: Query<GateRow, With<CheckGate>>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
@@ -486,8 +465,8 @@ fn run_demo(
 }
 
 fn run_spec(
-    requests: SingleExecRequests<'_, '_, CheckSpecRequest>,
-    mut gates: GateQuery<'_, '_>,
+    requests: Query<(Entity, &CheckSpecRequest), ExecPending>,
+    mut gates: Query<GateRow, With<CheckGate>>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {

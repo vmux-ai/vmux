@@ -110,76 +110,63 @@ pub(super) struct Lock;
 pub(super) struct Directories;
 #[derive(Component)]
 pub(super) struct CapacitySlot;
-pub(super) type Requests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Run,
-        &'static Checkout,
-        &'static mut Settings,
-        &'static mut Phase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Io>, Without<Complete>, Without<Failed>),
->;
+pub(super) type RequestRow = (
+    Entity,
+    &'static Run,
+    &'static Checkout,
+    &'static mut Settings,
+    &'static mut Phase,
+    &'static mut Sequence,
+);
 
-pub(super) type Files<'w, 's, R> = Query<
-    'w,
-    's,
-    (
-        &'static FileBytes,
-        &'static ChildOf,
-        &'static Order,
-        &'static OperationState,
-    ),
-    (With<Io>, With<R>),
->;
-type Locks<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static AcquiredLock,
-        &'static ChildOf,
-        &'static Order,
-        &'static OperationState,
-    ),
-    (With<Io>, With<Lock>),
->;
+pub(super) type RequestFilter = (With<Root>, Without<Io>, Without<Complete>, Without<Failed>);
 
-type Capacities<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static ToolOutput,
-        &'static ChildOf,
-        &'static Order,
-        &'static OperationState,
-    ),
-    (With<Io>, With<CapacitySlot>),
->;
-
-type DirectoryReceipts<'w, 's> = Query<
-    'w,
-    's,
-    (&'static ChildOf, &'static OperationState),
-    (With<Io>, With<Directories>, With<Done>),
->;
+pub(super) type FileRow = (
+    &'static FileBytes,
+    &'static ChildOf,
+    &'static Order,
+    &'static OperationState,
+);
 
 #[derive(SystemParam)]
 pub(super) struct Outputs<'w, 's> {
-    pub(super) toolchain: Files<'w, 's, ToolchainFile>,
-    pub(super) versions: Files<'w, 's, VersionFile>,
-    locks: Locks<'w, 's>,
-    capacities: Capacities<'w, 's>,
-    directories: DirectoryReceipts<'w, 's>,
+    pub(super) toolchain: Query<'w, 's, FileRow, (With<Io>, With<ToolchainFile>)>,
+    pub(super) versions: Query<'w, 's, FileRow, (With<Io>, With<VersionFile>)>,
+    locks: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static AcquiredLock,
+            &'static ChildOf,
+            &'static Order,
+            &'static OperationState,
+        ),
+        (With<Io>, With<Lock>),
+    >,
+    capacities: Query<
+        'w,
+        's,
+        (
+            &'static ToolOutput,
+            &'static ChildOf,
+            &'static Order,
+            &'static OperationState,
+        ),
+        (With<Io>, With<CapacitySlot>),
+    >,
+    directories: Query<
+        'w,
+        's,
+        (&'static ChildOf, &'static OperationState),
+        (With<Io>, With<Directories>, With<Done>),
+    >,
 }
 
 impl Outputs<'_, '_> {
     pub(super) fn bytes<'a, R: Component>(
         &self,
-        files: &'a Files<R>,
+        files: &'a Query<'_, '_, FileRow, (With<Io>, With<R>)>,
         owner: Entity,
     ) -> Option<&'a FileBytes> {
         let mut latest = None;

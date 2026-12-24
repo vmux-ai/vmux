@@ -22,15 +22,8 @@ impl bevy_app::Plugin for ResolutionPlugin {
     }
 }
 
-type Settling<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Children),
-    (With<Scanned>, Without<Inspected>, Without<CliResult>),
->;
-
 fn settle(
-    requests: Settling,
+    requests: Query<(Entity, &Children), (With<Scanned>, Without<Inspected>, Without<CliResult>)>,
     completed: Query<Entity, (With<Scan>, With<Completed>)>,
     scans: Query<Entity, With<Scan>>,
     worktrees: Query<(Entity, &Cwd, &Worktree, &ChildOf)>,
@@ -53,15 +46,11 @@ fn settle(
     }
 }
 
-type Choosing<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Input, &'static Location),
-    (With<Inspected>, Without<Choice>, Without<CliResult>),
->;
-
 fn choose(
-    requests: Choosing,
+    requests: Query<
+        (Entity, &Input, &Location),
+        (With<Inspected>, Without<Choice>, Without<CliResult>),
+    >,
     worktrees: Query<(Entity, &Cwd, &Worktree, &ChildOf)>,
     mut commands: Commands,
 ) {
@@ -118,14 +107,11 @@ fn choose(
     }
 }
 
-type Finishing<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Input, &'static Choice),
-    (Without<Checkout>, Without<CliResult>),
->;
-
-fn finish(requests: Finishing, folders: Query<&Cwd>, mut commands: Commands) {
+fn finish(
+    requests: Query<(Entity, &Input, &Choice), (Without<Checkout>, Without<CliResult>)>,
+    folders: Query<&Cwd>,
+    mut commands: Commands,
+) {
     if crate::platform::SignalPending::from(()).0.is_some() {
         return;
     }

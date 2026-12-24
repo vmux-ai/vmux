@@ -1,5 +1,6 @@
+use super::PlanFilter;
+use super::PlanRow;
 use super::Planned;
-use super::Planning;
 use super::PushPassthroughStep;
 use super::PushRequest;
 use super::PushStep;
@@ -55,7 +56,11 @@ impl bevy_app::Plugin for WorkflowsPlugin {
     }
 }
 
-fn plan_run(operations: Planning, checkouts: Query<&Checkout>, mut commands: Commands) {
+fn plan_run(
+    operations: Query<PlanRow, PlanFilter>,
+    checkouts: Query<&Checkout>,
+    mut commands: Commands,
+) {
     for (entity, invocation, dispatch, _storage, auto_build, _tail) in &operations {
         let website_serve = checkouts
             .get(entity)
@@ -158,7 +163,7 @@ fn plan_run(operations: Planning, checkouts: Query<&Checkout>, mut commands: Com
     }
 }
 
-fn plan_stop(operations: Planning, mut commands: Commands) {
+fn plan_stop(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
     for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         if !(dispatch.is_none() && (invocation.command == "dx.stop")) {
             continue;
@@ -173,7 +178,7 @@ fn plan_stop(operations: Planning, mut commands: Commands) {
     }
 }
 
-fn plan_reset_layout(operations: Planning, mut commands: Commands) {
+fn plan_reset_layout(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
     for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         if !(dispatch.is_none() && (invocation.command == "dx.reset-layout")) {
             continue;
@@ -187,7 +192,7 @@ fn plan_reset_layout(operations: Planning, mut commands: Commands) {
     }
 }
 
-fn plan_release(operations: Planning, mut commands: Commands) {
+fn plan_release(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
     for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         let is_release =
             (invocation.command == "dx.release") || (invocation.command == "dx.checks.release");
@@ -231,7 +236,11 @@ fn plan_release(operations: Planning, mut commands: Commands) {
     }
 }
 
-fn plan_test(operations: Planning, configs: Query<&DxProjectConfig>, mut commands: Commands) {
+fn plan_test(
+    operations: Query<PlanRow, PlanFilter>,
+    configs: Query<&DxProjectConfig>,
+    mut commands: Commands,
+) {
     for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
             .0
@@ -276,7 +285,11 @@ fn plan_test(operations: Planning, configs: Query<&DxProjectConfig>, mut command
     }
 }
 
-fn plan_lint(operations: Planning, configs: Query<&DxProjectConfig>, mut commands: Commands) {
+fn plan_lint(
+    operations: Query<PlanRow, PlanFilter>,
+    configs: Query<&DxProjectConfig>,
+    mut commands: Commands,
+) {
     for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
             .0
@@ -343,7 +356,7 @@ fn plan_lint(operations: Planning, configs: Query<&DxProjectConfig>, mut command
     }
 }
 
-fn plan_doctor(operations: Planning, mut commands: Commands) {
+fn plan_doctor(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
     for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         if !(dispatch.is_none() && (invocation.command == "dx.doctor")) {
             continue;
@@ -358,7 +371,7 @@ fn plan_doctor(operations: Planning, mut commands: Commands) {
 }
 
 fn plan_setup(
-    operations: Planning,
+    operations: Query<PlanRow, PlanFilter>,
     onboarding: Query<&SetupOnboarding>,
     configs: Query<&DxProjectConfig>,
     mut commands: Commands,

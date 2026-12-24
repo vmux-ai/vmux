@@ -7,7 +7,7 @@ use super::jobs::{
     AcquiredLock, CleanupFlight, CleanupQueue, Flight, FlightPending, PendingValue, ProcessValue,
     ReapRequest, TemporaryValue,
 };
-use super::queries::{Finishing, Scope};
+use super::queries::Scope;
 use super::state::{After, CleanupWitness, OutputsDropped, Reaping, Released, Sent, Submitted};
 use super::{Admitted, Complete, Failed, Io, Lease, Queued, Request, Root, Stage};
 use crate::Completion;
@@ -42,7 +42,20 @@ struct Readiness<'w, 's> {
     states: Query<'w, 's, &'static OperationState>,
 }
 
-fn admit(pending: Pending, readiness: Readiness, scope: Scope, mut commands: Commands) {
+fn admit(
+    pending: Query<
+        (Entity, &ChildOf, Option<&After>),
+        (
+            With<Io>,
+            With<Queued>,
+            Without<Submitted>,
+            Without<Admitted>,
+        ),
+    >,
+    readiness: Readiness,
+    scope: Scope,
+    mut commands: Commands,
+) {
     if readiness
         .active
         .iter()
@@ -73,7 +86,14 @@ fn admit(pending: Pending, readiness: Readiness, scope: Scope, mut commands: Com
 }
 
 fn release(
-    requests: Releasing,
+    requests: Query<
+        Entity,
+        (
+            With<Request>,
+            Without<Released>,
+            Or<(With<Complete>, With<Failed>)>,
+        ),
+    >,
     roots: Query<&Root>,
     results: Query<(Entity, &ChildOf), With<Io>>,
     flights: Query<(&Root, &Flight)>,
@@ -154,7 +174,14 @@ fn collect_reaped(mut tasks: Query<(Entity, &mut Reaping)>, mut commands: Comman
 }
 
 fn released(
-    requests: Releasing,
+    requests: Query<
+        Entity,
+        (
+            With<Request>,
+            Without<Released>,
+            Or<(With<Complete>, With<Failed>)>,
+        ),
+    >,
     dropped: Query<&Root, With<OutputsDropped>>,
     flights: Query<(&Root, &Flight)>,
     cleanups: Query<(&Root, &CleanupFlight)>,
@@ -177,14 +204,13 @@ fn released(
     }
 }
 
-type Drained<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Flight, &'static CleanupFlight),
-    (With<CleanupWitness>, Without<ReapRequest>, Without<Reaping>),
->;
-
-fn forget_cleanups(witnesses: Drained, mut commands: Commands) {
+fn forget_cleanups(
+    witnesses: Query<
+        (Entity, &Flight, &CleanupFlight),
+        (With<CleanupWitness>, Without<ReapRequest>, Without<Reaping>),
+    >,
+    mut commands: Commands,
+) {
     for (entity, io, output) in &witnesses {
         if !FlightPending::from(io).0 && !FlightPending::from(output).0 {
             commands.entity(entity).despawn();
@@ -192,19 +218,12 @@ fn forget_cleanups(witnesses: Drained, mut commands: Commands) {
     }
 }
 
-type Ownership<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Option<&'static ChildOf>,
-        Option<&'static Root>,
-        Option<&'static crate::Attempt>,
-    ),
->;
-
 fn finish(
-    requests: Finishing,
-    ownership: Ownership,
+    requests: Query<
+        (Entity, &super::Captured, Option<&Complete>, Option<&Failed>),
+        (With<Request>, With<Released>, Without<Sent>),
+    >,
+    ownership: Query<(Option<&ChildOf>, Option<&Root>, Option<&crate::Attempt>)>,
     flights: Query<(&Root, &Flight)>,
     mut completions: MessageWriter<Completion>,
     wake: Res<JobWake>,
@@ -240,26 +259,3 @@ fn finish(
         wake.0.wake_by_ref();
     }
 }
-
-type Releasing<'w, 's> = Query<
-    'w,
-    's,
-    Entity,
-    (
-        With<Request>,
-        Without<Released>,
-        Or<(With<Complete>, With<Failed>)>,
-    ),
->;
-
-type Pending<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static ChildOf, Option<&'static After>),
-    (
-        With<Io>,
-        With<Queued>,
-        Without<Submitted>,
-        Without<Admitted>,
-    ),
->;

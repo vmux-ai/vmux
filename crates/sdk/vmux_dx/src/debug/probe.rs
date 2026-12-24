@@ -2,7 +2,6 @@ use super::DecideStep;
 use super::Failed;
 use super::IoWriter;
 use super::queries::Facts;
-use super::queries::RunRequests;
 use super::requests::Run;
 use super::requests::RunPhase;
 use super::state::CommitSlot;
@@ -43,7 +42,11 @@ impl bevy_app::Plugin for ProbePlugin {
     }
 }
 
-fn prepare_frontend(mut requests: RunRequests, facts: Facts, mut io: IoWriter) {
+fn prepare_frontend(
+    mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
+    facts: Facts,
+    mut io: IoWriter,
+) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         let Run { platform, .. } = request;
         if platform == "desktop" || *phase != RunPhase::Start || facts.pending(entity) {
@@ -89,7 +92,11 @@ fn prepare_frontend(mut requests: RunRequests, facts: Facts, mut io: IoWriter) {
     }
 }
 
-fn serve(mut requests: RunRequests, facts: Facts, mut io: IoWriter) {
+fn serve(
+    mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
+    facts: Facts,
+    mut io: IoWriter,
+) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         let Run { platform, .. } = request;
         if platform == "desktop" || *phase != RunPhase::Execute || facts.pending(entity) {
@@ -146,7 +153,12 @@ fn serve(mut requests: RunRequests, facts: Facts, mut io: IoWriter) {
     }
 }
 
-fn run_start_binary(mut requests: RunRequests, facts: Facts, wake: Res<JobWake>, mut io: IoWriter) {
+fn run_start_binary(
+    mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
+    facts: Facts,
+    wake: Res<JobWake>,
+    mut io: IoWriter,
+) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, RunPhase::Start)
             || request.platform != "desktop"
@@ -208,7 +220,12 @@ fn run_start_binary(mut requests: RunRequests, facts: Facts, wake: Res<JobWake>,
     }
 }
 
-fn run_start(mut requests: RunRequests, facts: Facts, wake: Res<JobWake>, mut io: IoWriter) {
+fn run_start(
+    mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
+    facts: Facts,
+    wake: Res<JobWake>,
+    mut io: IoWriter,
+) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, RunPhase::Start) {
             continue;
@@ -304,7 +321,12 @@ fn run_start(mut requests: RunRequests, facts: Facts, wake: Res<JobWake>, mut io
     }
 }
 
-fn inspect_local(mut requests: RunRequests, facts: Facts, wake: Res<JobWake>, mut io: IoWriter) {
+fn inspect_local(
+    mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
+    facts: Facts,
+    wake: Res<JobWake>,
+    mut io: IoWriter,
+) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, RunPhase::Inspect) {
             continue;

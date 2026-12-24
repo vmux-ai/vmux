@@ -5,7 +5,9 @@ use bevy_ecs::prelude::*;
 use serde_json::Value;
 use vmux_ecs::cli::CliInvocation;
 
-use super::super::{Completed, Context, EnvText, Io, LatestRead, Reads, Root, Sequence};
+use super::super::{
+    Completed, Context, EnvText, Io, LatestRead, ReadFilter, ReadRow, Root, Sequence,
+};
 use super::{CheckStep, Matrix};
 use crate::Settings;
 use crate::ci::io::fs::{Publish, Written};
@@ -26,8 +28,8 @@ impl bevy_app::Plugin for SettlementPlugin {
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct Results<'w, 's> {
-    record_write_slot_written: Reads<'w, 's, Written, RecordWriteSlot>,
-    record_tree_slot_captured: Reads<'w, 's, Captured, RecordTreeSlot>,
+    record_write_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<RecordWriteSlot>>,
+    record_tree_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<RecordTreeSlot>>,
 }
 
 #[derive(Component)]
@@ -78,7 +80,21 @@ impl RecordOps<'_> {
 struct RecordTreeSlot;
 #[derive(Component)]
 struct RecordWriteSlot;
-fn record_start(mut requests: RecordStartRequests<'_, '_>, mut io: Io) {
+fn record_start(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static CliInvocation,
+            &'static Context,
+            &'static Settings,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Record>, Without<Completed>),
+    >,
+    mut io: Io,
+) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
         if !(invocation.command == "dx.ci.checks-record") {
             continue;
@@ -141,7 +157,21 @@ fn record_start(mut requests: RecordStartRequests<'_, '_>, mut io: Io) {
         });
     }
 }
-fn record_write(mut requests: RecordWriteRequests<'_, '_>, mut io: Io, results: Results) {
+fn record_write(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Context,
+            &'static Record,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<RecordWrite>, Without<Completed>),
+    >,
+    mut io: Io,
+    results: Results,
+) {
     for (entity, context, record, mut sequence) in &mut requests {
         let Some(actual) = LatestRead::from((&results.record_tree_slot_captured, entity))
             .0
@@ -181,7 +211,11 @@ fn record_write(mut requests: RecordWriteRequests<'_, '_>, mut io: Io, results: 
         io.commands.entity(entity).insert(RecordWrite);
     }
 }
-fn record_finish(requests: RecordFinishRequests<'_, '_>, mut io: Io, results: Results) {
+fn record_finish(
+    requests: Query<'_, '_, Entity, (With<Root>, With<RecordWrite>, Without<Completed>)>,
+    mut io: Io,
+    results: Results,
+) {
     for entity in &requests {
         if LatestRead::from((&results.record_write_slot_written, entity))
             .0
@@ -191,7 +225,15 @@ fn record_finish(requests: RecordFinishRequests<'_, '_>, mut io: Io, results: Re
         }
     }
 }
-fn gate(requests: GateRequests<'_, '_>, mut io: Io) {
+fn gate(
+    requests: Query<
+        '_,
+        '_,
+        (Entity, &'static CliInvocation, &'static Settings),
+        (With<Root>, Without<Verification>, Without<Completed>),
+    >,
+    mut io: Io,
+) {
     for (entity, invocation, settings) in &requests {
         if !(invocation.command == "dx.ci.checks-gate") {
             continue;
@@ -219,7 +261,10 @@ fn gate(requests: GateRequests<'_, '_>, mut io: Io) {
         });
     }
 }
-fn verify(requests: VerifyRequests<'_, '_>, mut io: Io) {
+fn verify(
+    requests: Query<'_, '_, (Entity, &'static Verification), (With<Root>, Without<Completed>)>,
+    mut io: Io,
+) {
     for (entity, verification) in &requests {
         match VerificationCheck::try_from(verification) {
             Ok(_) => {
@@ -349,37 +394,3 @@ impl TryFrom<&Verification> for VerificationCheck {
         Ok(Self)
     }
 }
-
-type RecordStartRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CliInvocation,
-        &'static Context,
-        &'static Settings,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Record>, Without<Completed>),
->;
-type RecordWriteRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Context,
-        &'static Record,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<RecordWrite>, Without<Completed>),
->;
-type RecordFinishRequests<'w, 's> =
-    Query<'w, 's, Entity, (With<Root>, With<RecordWrite>, Without<Completed>)>;
-type GateRequests<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static CliInvocation, &'static Settings),
-    (With<Root>, Without<Verification>, Without<Completed>),
->;
-type VerifyRequests<'w, 's> =
-    Query<'w, 's, (Entity, &'static Verification), (With<Root>, Without<Completed>)>;

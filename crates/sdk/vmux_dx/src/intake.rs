@@ -6,9 +6,9 @@ use crate::scaffold::ScaffoldPlan;
 use crate::serve::ServePlan;
 use crate::storage::Storage;
 use crate::{
-    Accepted, Admission, Admitting, Attempt, Completion, ExecuteStep, Incoming, Result, Running,
-    Settings, Stage, Started, Step, Validated, policy, signals, storage_runtime, tooling,
-    workspace,
+    Accepted, Admission, Admitting, Attempt, Completion, ExecuteStep, IncomingFilter, IncomingRow,
+    Result, Running, Settings, Stage, Started, Step, Validated, policy, signals, storage_runtime,
+    tooling, workspace,
 };
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
@@ -66,7 +66,11 @@ fn normalize(mut requests: Query<&mut CliInvocation, Without<CliResult>>) {
     }
 }
 
-fn initialize(requests: Incoming, signals: Option<Res<signals::Signals>>, mut commands: Commands) {
+fn initialize(
+    requests: Query<IncomingRow, IncomingFilter>,
+    signals: Option<Res<signals::Signals>>,
+    mut commands: Commands,
+) {
     if signals.is_some() {
         return;
     }
@@ -92,21 +96,9 @@ fn initialize(requests: Incoming, signals: Option<Res<signals::Signals>>, mut co
     }
 }
 
-type Admissions<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Option<&'static ChildOf>,
-        &'static Cwd,
-        Option<&'static Attempt>,
-        Option<&'static Started>,
-    ),
-    With<Admission>,
->;
-
 fn admit(
     mut completions: MessageReader<Completion>,
-    steps: Admissions,
+    steps: Query<(Option<&ChildOf>, &Cwd, Option<&Attempt>, Option<&Started>), With<Admission>>,
     pending: Query<(), With<Admitting>>,
     states: Query<&OperationState>,
     mut commands: Commands,
@@ -169,20 +161,21 @@ pub(crate) struct ToolsPrepared;
 #[derive(Component)]
 struct SettingsConfigured;
 
-type Preparations<'w, 's, F> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CliInvocation,
-        Option<&'static workspace::Dispatch>,
-        &'static mut Checkout,
-        &'static mut Settings,
-    ),
-    (With<Preparing>, Without<CliResult>, F),
->;
+type PrepData = (
+    Entity,
+    &'static CliInvocation,
+    Option<&'static workspace::Dispatch>,
+    &'static mut Checkout,
+    &'static mut Settings,
+);
 
-fn resolve(requests: Incoming, providers: Query<&workspace::Provider>, mut commands: Commands) {
+type Prep<F> = (With<Preparing>, Without<CliResult>, F);
+
+fn resolve(
+    requests: Query<IncomingRow, IncomingFilter>,
+    providers: Query<&workspace::Provider>,
+    mut commands: Commands,
+) {
     for (entity, invocation, dispatch, resolved_context) in &requests {
         if invocation.command.starts_with("dx.ci.")
             || invocation.command.starts_with("dx.workflow.")
@@ -262,7 +255,7 @@ fn resolve(requests: Incoming, providers: Query<&workspace::Provider>, mut comma
 }
 
 fn load_settings(
-    mut requests: Preparations<Without<SettingsLoaded>>,
+    mut requests: Query<PrepData, Prep<Without<SettingsLoaded>>>,
     configured: Option<Res<DxConfiguredProject>>,
     mut commands: Commands,
 ) {
@@ -308,7 +301,7 @@ fn load_settings(
 }
 
 fn configure_target(
-    mut requests: Preparations<(With<SettingsLoaded>, Without<TargetConfigured>)>,
+    mut requests: Query<PrepData, Prep<(With<SettingsLoaded>, Without<TargetConfigured>)>>,
     mut commands: Commands,
 ) {
     for (entity, invocation, dispatch, mut checkout, mut settings) in &mut requests {
@@ -364,11 +357,14 @@ fn configure_target(
 }
 
 fn ensure_tooling(
-    mut requests: Preparations<(
-        With<TargetConfigured>,
-        Without<ToolsPrepared>,
-        Without<tooling::Waiting>,
-    )>,
+    mut requests: Query<
+        PrepData,
+        Prep<(
+            With<TargetConfigured>,
+            Without<ToolsPrepared>,
+            Without<tooling::Waiting>,
+        )>,
+    >,
     prepared: Query<(), With<tooling::Checked>>,
     mut commands: Commands,
 ) {
@@ -395,7 +391,7 @@ fn ensure_tooling(
 }
 
 fn configure_settings(
-    mut requests: Preparations<(With<ToolsPrepared>, Without<SettingsConfigured>)>,
+    mut requests: Query<PrepData, Prep<(With<ToolsPrepared>, Without<SettingsConfigured>)>>,
     mut commands: Commands,
 ) {
     for (entity, invocation, _, checkout, mut settings) in &mut requests {
@@ -448,11 +444,14 @@ fn configure_settings(
 }
 
 fn accept(
-    mut requests: Preparations<(
-        With<SettingsConfigured>,
-        Without<Accepted>,
-        Without<Admitting>,
-    )>,
+    mut requests: Query<
+        PrepData,
+        Prep<(
+            With<SettingsConfigured>,
+            Without<Accepted>,
+            Without<Admitting>,
+        )>,
+    >,
     validated: Query<&Validated>,
     mut commands: Commands,
 ) {

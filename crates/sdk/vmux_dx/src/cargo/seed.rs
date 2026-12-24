@@ -6,8 +6,8 @@ use vmux_ecs::{Cwd, JobWake, OperationState, Order};
 
 use super::{
     Bytes, CargoVersionSlot, Directory, DirectoryReads, ForDirectory, HashesSlot, Input, KeySlot,
-    Listed, MarkerSlot, Original, OutputText, Outputs, Phase, Requests, Run, RustcVersionSlot,
-    Scanned, Slot, Step,
+    Listed, MarkerSlot, Original, OutputFilter, OutputRow, OutputText, Phase, RequestFilter,
+    RequestRow, Run, RustcVersionSlot, Scanned, Slot, Step,
 };
 use crate::Settings;
 use crate::debug::jobs::{
@@ -32,34 +32,13 @@ impl bevy_app::Plugin for SeedPlugin {
     }
 }
 
-type Directories<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Cwd,
-        &'static ChildOf,
-        Has<Listed>,
-        Option<&'static DirectoryReads>,
-    ),
-    (With<Directory>, Without<Scanned>),
->;
-
-type Readbacks<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static DirectoryEntries,
-        &'static ForDirectory,
-        &'static OperationState,
-    ),
-    With<Slot>,
->;
-
 fn scan(
-    mut requests: Requests,
-    directories: Directories,
-    readbacks: Readbacks,
+    mut requests: Query<RequestRow, RequestFilter>,
+    directories: Query<
+        (Entity, &Cwd, &ChildOf, Has<Listed>, Option<&DirectoryReads>),
+        (With<Directory>, Without<Scanned>),
+    >,
+    readbacks: Query<(&DirectoryEntries, &ForDirectory, &OperationState), With<Slot>>,
     facts: Facts,
     mut io: IoWriter,
     wake: Res<JobWake>,
@@ -150,7 +129,7 @@ fn scan(
     }
 }
 
-fn versions(mut requests: Requests, mut io: IoWriter, wake: Res<JobWake>) {
+fn versions(mut requests: Query<RequestRow, RequestFilter>, mut io: IoWriter, wake: Res<JobWake>) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
         if *phase != Phase::Versions {
             continue;
@@ -196,10 +175,10 @@ fn versions(mut requests: Requests, mut io: IoWriter, wake: Res<JobWake>) {
 }
 
 fn hashes(
-    mut requests: Requests,
+    mut requests: Query<RequestRow, RequestFilter>,
     files: Query<(&Cwd, &ChildOf), With<Input>>,
     facts: Facts,
-    outputs: Outputs,
+    outputs: Query<OutputRow, OutputFilter>,
     mut io: IoWriter,
     wake: Res<JobWake>,
 ) {
@@ -281,10 +260,10 @@ fn hashes(
 }
 
 fn key(
-    mut requests: Requests,
+    mut requests: Query<RequestRow, RequestFilter>,
     inputs: Query<&Bytes>,
     facts: Facts,
-    outputs: Outputs,
+    outputs: Query<OutputRow, OutputFilter>,
     mut io: IoWriter,
     wake: Res<JobWake>,
 ) {
@@ -318,9 +297,9 @@ fn key(
 }
 
 fn inspect(
-    mut requests: Requests,
+    mut requests: Query<RequestRow, RequestFilter>,
     facts: Facts,
-    outputs: Outputs,
+    outputs: Query<OutputRow, OutputFilter>,
     mut io: IoWriter,
     wake: Res<JobWake>,
 ) {
@@ -351,23 +330,14 @@ fn inspect(
     }
 }
 
-type MarkerResults<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static PathMetadata,
-        &'static Order,
-        &'static ChildOf,
-        &'static OperationState,
-    ),
-    (With<Io>, With<Slot>, With<MarkerSlot>),
->;
-
 fn record(
-    mut requests: Requests,
+    mut requests: Query<RequestRow, RequestFilter>,
     facts: Facts,
-    markers: MarkerResults,
-    outputs: Outputs,
+    markers: Query<
+        (&PathMetadata, &Order, &ChildOf, &OperationState),
+        (With<Io>, With<Slot>, With<MarkerSlot>),
+    >,
+    outputs: Query<OutputRow, OutputFilter>,
     mut io: IoWriter,
     wake: Res<JobWake>,
 ) {
@@ -436,7 +406,7 @@ fn record(
     }
 }
 
-fn finish(mut requests: Requests, facts: Facts, mut io: IoWriter) {
+fn finish(mut requests: Query<RequestRow, RequestFilter>, facts: Facts, mut io: IoWriter) {
     for (entity, _, _, _, phase, _) in &mut requests {
         if *phase == Phase::Done && !facts.pending(entity) {
             io.commands.entity(entity).insert(Complete);
@@ -444,14 +414,13 @@ fn finish(mut requests: Requests, facts: Facts, mut io: IoWriter) {
     }
 }
 
-type Restoring<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Original, &'static mut Settings),
-    (With<Run>, Or<(With<Complete>, With<Failed>)>),
->;
-
-fn restore(mut requests: Restoring, mut commands: Commands) {
+fn restore(
+    mut requests: Query<
+        (Entity, &Original, &mut Settings),
+        (With<Run>, Or<(With<Complete>, With<Failed>)>),
+    >,
+    mut commands: Commands,
+) {
     for (entity, original, mut settings) in &mut requests {
         match &original.0 {
             Some(value) => settings.0.set("CARGO_INCREMENTAL", value.clone()),

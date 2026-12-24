@@ -207,8 +207,7 @@ impl ExpandedMainPane<'_> {
             Some(step_scroll),
         );
         let mut out = theme.pane_box_rows("Pipeline", "ZOOM", true, width, pane_h, &rows);
-        out.push(LiveStatusBars { theme }.bottom_bar(
-            width,
+        out.push(LiveStatusBars { theme, width }.bottom_bar(
             command,
             branch,
             session_elapsed,
@@ -230,7 +229,7 @@ impl ExpandedMainPane<'_> {
         let (command, branch, session_elapsed) = session;
         let (log_scroll, follow_logs, focused, zoomed, embedded_page) = view;
         let theme = super::TerminalModeOps(self.mode).theme();
-        let bars = LiveStatusBars { theme };
+        let bars = LiveStatusBars { theme, width };
         let status_line = theme.canvas_row(&bars.active_status_line(self.progress), width);
         let pane_h = height.saturating_sub(2).max(4);
         let log_box = LogsPaneRenderer {
@@ -239,7 +238,6 @@ impl ExpandedMainPane<'_> {
         }
         .build(width, pane_h, log_scroll, follow_logs, focused);
         let footer = bars.bottom_bar(
-            width,
             command,
             branch,
             session_elapsed,
@@ -273,7 +271,7 @@ impl ExpandedPageView<'_> {
         let (command, branch, session_elapsed) = session;
         let (log_scroll, follow_logs, focus_logs, step_scroll) = view;
         let theme = super::TerminalModeOps(self.mode).theme();
-        let bars = LiveStatusBars { theme };
+        let bars = LiveStatusBars { theme, width };
         let bar = self.progress.render_bar(self.mode, 16, frame);
         let summary_text = match self.progress.percent() {
             Some(pct) if self.progress.compiled_crates > 0 => format!(
@@ -339,7 +337,6 @@ impl ExpandedPageView<'_> {
         let mut out = vec![head, status];
         out.extend(body);
         out.push(bars.bottom_bar(
-            width,
             command,
             branch,
             session_elapsed,

@@ -51,21 +51,22 @@ pub(super) enum PublishPhase {
 #[derive(Component)]
 struct Stamp(Vec<u8>);
 
-type PublishRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Publish,
-        &'static Checkout,
-        &'static Settings,
-        &'static mut PublishPhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Io>, Without<Complete>, Without<Failed>),
->;
-
-fn start(mut requests: PublishRequests, facts: Facts, wake: Res<JobWake>, mut io: IoWriter) {
+fn start(
+    mut requests: Query<
+        (
+            Entity,
+            &Publish,
+            &Checkout,
+            &Settings,
+            &mut PublishPhase,
+            &mut Sequence,
+        ),
+        (With<Root>, Without<Io>, Without<Complete>, Without<Failed>),
+    >,
+    facts: Facts,
+    wake: Res<JobWake>,
+    mut io: IoWriter,
+) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, PublishPhase::Start) || facts.pending(entity) {
             continue;
@@ -164,7 +165,17 @@ fn start(mut requests: PublishRequests, facts: Facts, wake: Res<JobWake>, mut io
 }
 
 fn check(
-    mut requests: PublishRequests,
+    mut requests: Query<
+        (
+            Entity,
+            &Publish,
+            &Checkout,
+            &Settings,
+            &mut PublishPhase,
+            &mut Sequence,
+        ),
+        (With<Root>, Without<Io>, Without<Complete>, Without<Failed>),
+    >,
     facts: Facts,
     targets: Query<&ReadinessTarget>,
     files: Query<(Entity, &File, &Order, &ChildOf)>,
@@ -237,7 +248,17 @@ fn check(
 }
 
 fn write(
-    mut requests: PublishRequests,
+    mut requests: Query<
+        (
+            Entity,
+            &Publish,
+            &Checkout,
+            &Settings,
+            &mut PublishPhase,
+            &mut Sequence,
+        ),
+        (With<Root>, Without<Io>, Without<Complete>, Without<Failed>),
+    >,
     facts: Facts,
     stamps: Query<&Stamp>,
     wake: Res<JobWake>,
@@ -319,7 +340,17 @@ fn write(
 }
 
 fn done(
-    mut requests: PublishRequests,
+    mut requests: Query<
+        (
+            Entity,
+            &Publish,
+            &Checkout,
+            &Settings,
+            &mut PublishPhase,
+            &mut Sequence,
+        ),
+        (With<Root>, Without<Io>, Without<Complete>, Without<Failed>),
+    >,
     facts: Facts,
     targets: Query<&ReadinessTarget>,
     captured: Query<&Captured>,

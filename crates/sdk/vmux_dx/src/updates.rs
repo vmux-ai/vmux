@@ -411,50 +411,12 @@ pub(super) struct HandedOffProcess {
     pub(super) code: u8,
 }
 
-type Incoming<'w, 's> =
-    Query<'w, 's, (Entity, &'static CliInvocation), (Without<Request>, Without<CliResult>)>;
-type Requests<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Request, Option<&'static Installation>),
-    (Without<Accepted>, Without<CliResult>),
->;
-pub(super) type Selection<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Request,
-        &'static Installation,
-        &'static Preferences,
-        Option<&'static Children>,
-        Option<&'static Checked>,
-        Option<&'static Release>,
-    ),
-    Without<CliResult>,
->;
-pub(super) type ActiveSteps<'w, 's> =
-    Query<'w, 's, (&'static ChildOf, &'static Attempt), With<ActiveRunning>>;
-pub(super) type ActiveInstallations<'w, 's> =
-    Query<'w, 's, (&'static Installation, Option<&'static Lease>), Without<CliResult>>;
-pub(super) type InspectRunning<'w, 's> =
-    Query<'w, 's, (Entity, &'static Running<Option<(Preferences, Arc<Guard>)>>)>;
-pub(super) type ReleaseSelection<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Request,
-        &'static Installation,
-        &'static Release,
-        Option<&'static Children>,
-    ),
-    Without<CliResult>,
->;
-
 fn accept(
-    invocations: Incoming,
-    requests: Requests,
+    invocations: Query<(Entity, &CliInvocation), (Without<Request>, Without<CliResult>)>,
+    requests: Query<
+        (Entity, &Request, Option<&Installation>),
+        (Without<Accepted>, Without<CliResult>),
+    >,
     signals: Option<Res<Signals>>,
     mut commands: Commands,
 ) {

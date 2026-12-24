@@ -111,46 +111,42 @@ pub(super) struct ForDirectory(pub(super) Entity);
 #[relationship_target(relationship = ForDirectory)]
 pub(super) struct DirectoryReads(Vec<Entity>);
 
-pub(super) type Requests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Run,
-        &'static Checkout,
-        &'static mut Settings,
-        &'static mut Phase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Io>, Without<Complete>, Without<Failed>),
->;
+pub(super) type RequestRow = (
+    Entity,
+    &'static Run,
+    &'static Checkout,
+    &'static mut Settings,
+    &'static mut Phase,
+    &'static mut Sequence,
+);
 
-pub(super) type Outputs<'w, 's> = Query<
-    'w,
-    's,
-    (
-        EntityRef<'static>,
-        &'static Order,
-        &'static ChildOf,
-        &'static OperationState,
-    ),
-    (
-        With<Io>,
-        With<ToolOutput>,
-        With<Slot>,
-        Or<(
-            With<CargoVersionSlot>,
-            With<RustcVersionSlot>,
-            With<HashesSlot>,
-            With<KeySlot>,
-        )>,
-    ),
->;
+pub(super) type RequestFilter = (With<Root>, Without<Io>, Without<Complete>, Without<Failed>);
+
+pub(super) type OutputRow = (
+    EntityRef<'static>,
+    &'static Order,
+    &'static ChildOf,
+    &'static OperationState,
+);
+
+pub(super) type OutputFilter = (
+    With<Io>,
+    With<ToolOutput>,
+    With<Slot>,
+    Or<(
+        With<CargoVersionSlot>,
+        With<RustcVersionSlot>,
+        With<HashesSlot>,
+        With<KeySlot>,
+    )>,
+);
 
 pub(super) struct OutputText<'a, T>(pub(super) Option<&'a str>, PhantomData<T>);
 
-impl<'a, T: Component> From<(&'a Outputs<'_, '_>, Entity)> for OutputText<'a, T> {
-    fn from((captures, owner): (&'a Outputs<'_, '_>, Entity)) -> Self {
+impl<'a, T: Component> From<(&'a Query<'_, '_, OutputRow, OutputFilter>, Entity)>
+    for OutputText<'a, T>
+{
+    fn from((captures, owner): (&'a Query<'_, '_, OutputRow, OutputFilter>, Entity)) -> Self {
         let mut latest = None;
         for (entity, order, parent, state) in captures {
             if parent.parent() != owner

@@ -1,14 +1,17 @@
+use std::sync::Arc;
+
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use vmux_ecs::cli::CliResult;
 
 use super::installer::{
     CheckedReleaseManifest, DownloadedRelease, HandedOffRelease, InspectedInstall, Published,
     PublishedRelease, SavedPreferences, Verified,
 };
 use super::{
-    ActiveInstallations, ActiveRunning, Attempt, CheckStep, CheckedManifest, DownloadStep,
-    Downloaded, HandedOffProcess, HandoffStep, InspectRunning, InspectStep, Inspected, Manifest,
-    PublishStep, PublishedArtifact, Running, SaveStep, Saved, Step, StepFailed,
+    ActiveRunning, Attempt, CheckStep, CheckedManifest, DownloadStep, Downloaded, Guard,
+    HandedOffProcess, HandoffStep, InspectStep, Inspected, Installation, Lease, Manifest,
+    Preferences, PublishStep, PublishedArtifact, Running, SaveStep, Saved, Step, StepFailed,
 };
 
 pub(super) struct WorkersPlugin;
@@ -50,7 +53,7 @@ impl bevy_app::Plugin for WorkersPlugin {
 
 fn start_inspect(
     pending: Query<(Entity, &InspectStep, &ChildOf, &Attempt), Without<ActiveRunning>>,
-    installations: ActiveInstallations,
+    installations: Query<(&Installation, Option<&Lease>), Without<CliResult>>,
     running: Query<Entity, With<ActiveRunning>>,
     mut commands: Commands,
 ) {
@@ -75,7 +78,7 @@ fn start_inspect(
 
 fn start_save(
     pending: Query<(Entity, &SaveStep, &ChildOf, &Attempt), Without<ActiveRunning>>,
-    installations: ActiveInstallations,
+    installations: Query<(&Installation, Option<&Lease>), Without<CliResult>>,
     running: Query<Entity, With<ActiveRunning>>,
     mut commands: Commands,
 ) {
@@ -101,7 +104,7 @@ fn start_save(
 
 fn start_check(
     pending: Query<(Entity, &CheckStep, &ChildOf, &Attempt), Without<ActiveRunning>>,
-    installations: ActiveInstallations,
+    installations: Query<(&Installation, Option<&Lease>), Without<CliResult>>,
     running: Query<Entity, With<ActiveRunning>>,
     mut commands: Commands,
 ) {
@@ -126,7 +129,7 @@ fn start_check(
 
 fn start_download(
     pending: Query<(Entity, &DownloadStep, &ChildOf, &Attempt), Without<ActiveRunning>>,
-    installations: ActiveInstallations,
+    installations: Query<(&Installation, Option<&Lease>), Without<CliResult>>,
     running: Query<Entity, With<ActiveRunning>>,
     mut commands: Commands,
 ) {
@@ -152,7 +155,7 @@ fn start_download(
 
 fn start_publish(
     pending: Query<(Entity, &PublishStep, &ChildOf, &Attempt), Without<ActiveRunning>>,
-    installations: ActiveInstallations,
+    installations: Query<(&Installation, Option<&Lease>), Without<CliResult>>,
     running: Query<Entity, With<ActiveRunning>>,
     mut commands: Commands,
 ) {
@@ -177,7 +180,7 @@ fn start_publish(
 
 fn start_handoff(
     pending: Query<(Entity, &HandoffStep, &ChildOf, &Attempt), Without<ActiveRunning>>,
-    installations: ActiveInstallations,
+    installations: Query<(&Installation, Option<&Lease>), Without<CliResult>>,
     running: Query<Entity, With<ActiveRunning>>,
     mut commands: Commands,
 ) {
@@ -201,7 +204,7 @@ fn start_handoff(
 }
 
 fn receive_inspect(
-    running: InspectRunning,
+    running: Query<(Entity, &Running<Option<(Preferences, Arc<Guard>)>>)>,
     mut ok: MessageWriter<Inspected>,
     mut failed: MessageWriter<StepFailed>,
 ) {

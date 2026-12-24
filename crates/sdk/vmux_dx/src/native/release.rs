@@ -258,7 +258,6 @@ impl ReleaseAssets {
 struct ReleaseMetadataFiles(Native);
 
 impl ReleaseMetadataFiles {
-    #[allow(clippy::too_many_arguments)]
     fn apply(
         &self,
         version: &str,

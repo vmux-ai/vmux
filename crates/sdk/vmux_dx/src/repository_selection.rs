@@ -99,14 +99,13 @@ pub(super) struct Worktree {
 #[derive(Component)]
 pub(super) struct Choice(pub(super) Entity);
 
-type Incoming<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static CliInvocation),
-    (Without<Input>, Without<Checkout>, Without<CliResult>),
->;
-
-fn request(requests: Incoming, mut commands: Commands) {
+fn request(
+    requests: Query<
+        (Entity, &CliInvocation),
+        (Without<Input>, Without<Checkout>, Without<CliResult>),
+    >,
+    mut commands: Commands,
+) {
     for (entity, invocation) in &requests {
         if invocation.command.starts_with("dx.ci.")
             || invocation.command.starts_with("dx.workflow.")
@@ -150,10 +149,10 @@ fn request(requests: Incoming, mut commands: Commands) {
     }
 }
 
-type Seeding<'w, 's> =
-    Query<'w, 's, (Entity, &'static Input), (Without<Seeded>, Without<CliResult>)>;
-
-fn seed(requests: Seeding, mut commands: Commands) {
+fn seed(
+    requests: Query<(Entity, &Input), (Without<Seeded>, Without<CliResult>)>,
+    mut commands: Commands,
+) {
     for (entity, input) in &requests {
         let mut path = match input.path.canonicalize() {
             Ok(path) => path,
@@ -190,11 +189,8 @@ fn seed(requests: Seeding, mut commands: Commands) {
     }
 }
 
-type Unlocated<'w, 's> =
-    Query<'w, 's, (Entity, &'static Input), (With<Seeded>, Without<Location>, Without<CliResult>)>;
-
 fn locate(
-    requests: Unlocated,
+    requests: Query<(Entity, &Input), (With<Seeded>, Without<Location>, Without<CliResult>)>,
     directories: Query<(Entity, &Directory, &Order, &ChildOf)>,
     mut commands: Commands,
 ) {
@@ -268,14 +264,11 @@ pub(super) struct Received(pub(super) String);
 #[derive(Component)]
 pub(super) struct Missing;
 
-type Inspecting<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Input, &'static Location),
-    (Without<Scanned>, Without<CliResult>),
->;
-
-fn inspect(requests: Inspecting, directories: Query<(&Cwd, &Directory)>, mut commands: Commands) {
+fn inspect(
+    requests: Query<(Entity, &Input, &Location), (Without<Scanned>, Without<CliResult>)>,
+    directories: Query<(&Cwd, &Directory)>,
+    mut commands: Commands,
+) {
     for (entity, input, location) in &requests {
         if input.branch.is_none() {
             commands.entity(entity).insert((Scanned, Inspected));
@@ -298,25 +291,18 @@ fn inspect(requests: Inspecting, directories: Query<(&Cwd, &Directory)>, mut com
     }
 }
 
-type CancelingReads<'w, 's> =
-    Query<'w, 's, (&'static ChildOf, &'static mut OperationState), (With<Read>, Without<Scan>)>;
-
-type Unresolved<'w, 's> = Query<
-    'w,
-    's,
-    Entity,
-    (
-        With<Input>,
-        Without<Checkout>,
-        Without<crate::Accepted>,
-        Without<CliResult>,
-    ),
->;
-
 fn cancel(
-    requests: Unresolved,
+    requests: Query<
+        Entity,
+        (
+            With<Input>,
+            Without<Checkout>,
+            Without<crate::Accepted>,
+            Without<CliResult>,
+        ),
+    >,
     mut scans: Query<(Entity, &Scan, &mut OperationState), Without<Read>>,
-    mut reads: CancelingReads,
+    mut reads: Query<(&ChildOf, &mut OperationState), (With<Read>, Without<Scan>)>,
     flights: Query<&Flight>,
     mut commands: Commands,
 ) {

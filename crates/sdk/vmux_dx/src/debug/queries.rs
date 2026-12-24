@@ -6,28 +6,8 @@ use super::Owner;
 use super::Request;
 use super::Root;
 use super::Sequence;
-use super::requests::Bundle;
-use super::requests::BundlePhase;
-use super::requests::Capacity;
-use super::requests::CapacityPhase;
-use super::requests::Clear;
-use super::requests::ClearPhase;
-use super::requests::Compile;
-use super::requests::CompilePhase;
-use super::requests::IdentityPhase;
-use super::requests::IdentityRequest;
-use super::requests::Invoke;
-use super::requests::InvokePhase;
-use super::requests::Run;
-use super::requests::RunPhase;
-use super::requests::Sign;
-use super::requests::SignPhase;
-use super::requests::Signature;
-use super::requests::SignaturePhase;
 use super::requests::Snapshot;
 use super::requests::SnapshotPhase;
-use super::requests::Stop;
-use super::requests::StopPhase;
 use super::state::BinarySlot;
 use super::state::BranchSlot;
 use super::state::CapacitySlot;
@@ -48,11 +28,8 @@ use super::state::PartitionSlot;
 use super::state::PasswordSlot;
 use super::state::PathSlot;
 use super::state::ProcessSlot;
-use super::state::Released;
 use super::state::RpathsSlot;
-use super::state::Sent;
 use super::state::SignatureSlot;
-use super::state::Sources;
 use super::state::StampSlot;
 use super::state::StdlibSlot;
 use super::state::TemporarySlot;
@@ -103,85 +80,81 @@ pub(super) struct Layout {
     pub(super) plist: PathBuf,
 }
 
-pub(super) type NativeResults<'w, 's> = Query<
-    'w,
-    's,
-    (
-        EntityRef<'static>,
-        &'static Order,
-        &'static ChildOf,
-        &'static OperationState,
-    ),
-    (
-        With<Io>,
-        Or<(
-            With<crate::cargo::Slot>,
-            Or<(
-                With<CapacitySlot>,
-                With<KeychainSlot>,
-                With<IdentitiesSlot>,
-                With<TemporarySlot>,
-                With<PasswordSlot>,
-                With<PartitionSlot>,
-                With<ManifestSlot>,
-                With<BranchSlot>,
-                With<CommitSlot>,
-                With<ProcessSlot>,
-                With<StdlibSlot>,
-                With<RpathsSlot>,
-            )>,
-            Or<(
-                With<LibrariesSlot>,
-                With<StampSlot>,
-                With<BinarySlot>,
-                With<PathSlot>,
-                With<DirectorySlot>,
-                With<EntriesSlot>,
-                With<SignatureSlot>,
-                With<FormatSlot>,
-                With<EntitlementsSlot>,
-                With<ForInput>,
-                With<ForLibrary>,
-            )>,
-        )>,
-        Or<(
-            With<ProbeOutput>,
-            With<ToolOutput>,
-            With<FileBytes>,
-            With<FileDigest>,
-            With<PathMetadata>,
-            With<DirectoryEntries>,
-            With<TemporaryValue>,
-            With<ProcessValue>,
-            With<PendingValue>,
-            With<Done>,
-        )>,
-    ),
->;
-
 #[derive(SystemParam)]
 pub(crate) struct Facts<'w, 's> {
-    values: NativeResults<'w, 's>,
+    values: Query<
+        'w,
+        's,
+        (
+            EntityRef<'static>,
+            &'static Order,
+            &'static ChildOf,
+            &'static OperationState,
+        ),
+        (
+            With<Io>,
+            Or<(
+                With<crate::cargo::Slot>,
+                Or<(
+                    With<CapacitySlot>,
+                    With<KeychainSlot>,
+                    With<IdentitiesSlot>,
+                    With<TemporarySlot>,
+                    With<PasswordSlot>,
+                    With<PartitionSlot>,
+                    With<ManifestSlot>,
+                    With<BranchSlot>,
+                    With<CommitSlot>,
+                    With<ProcessSlot>,
+                    With<StdlibSlot>,
+                    With<RpathsSlot>,
+                )>,
+                Or<(
+                    With<LibrariesSlot>,
+                    With<StampSlot>,
+                    With<BinarySlot>,
+                    With<PathSlot>,
+                    With<DirectorySlot>,
+                    With<EntriesSlot>,
+                    With<SignatureSlot>,
+                    With<FormatSlot>,
+                    With<EntitlementsSlot>,
+                    With<ForInput>,
+                    With<ForLibrary>,
+                )>,
+            )>,
+            Or<(
+                With<ProbeOutput>,
+                With<ToolOutput>,
+                With<FileBytes>,
+                With<FileDigest>,
+                With<PathMetadata>,
+                With<DirectoryEntries>,
+                With<TemporaryValue>,
+                With<ProcessValue>,
+                With<PendingValue>,
+                With<Done>,
+            )>,
+        ),
+    >,
     states: Query<'w, 's, (&'static OperationState, &'static ChildOf), With<Io>>,
 }
 
-pub(super) type ScopedRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static Root,
-        &'static Owner,
-        &'static ChildOf,
-        Option<&'static Failed>,
-        Option<&'static Captured>,
-        Option<&'static crate::Attempt>,
-    ),
-    With<Request>,
->;
-
 #[derive(SystemParam)]
 pub(super) struct Scope<'w, 's> {
-    pub(super) requests: ScopedRequests<'w, 's>,
+    pub(super) requests: Query<
+        'w,
+        's,
+        (
+            &'static Root,
+            &'static Owner,
+            &'static ChildOf,
+            Option<&'static Failed>,
+            Option<&'static Captured>,
+            Option<&'static crate::Attempt>,
+        ),
+        With<Request>,
+    >,
     pub(super) roots: Query<'w, 's, &'static OperationState, Without<Io>>,
 }
 
@@ -289,190 +262,21 @@ impl Facts<'_, '_> {
     }
 }
 
-pub(super) type CapacityRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Capacity,
-        &'static Checkout,
-        &'static Settings,
-        &'static mut CapacityPhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Io>, Without<Complete>, Without<Failed>),
->;
+pub(super) type RequestRow<R, P> = (
+    Entity,
+    &'static R,
+    &'static Checkout,
+    &'static Settings,
+    &'static mut P,
+    &'static mut Sequence,
+);
 
-pub(super) type IdentityRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static IdentityRequest,
-        &'static Checkout,
-        &'static Settings,
-        &'static mut IdentityPhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Io>, Without<Complete>, Without<Failed>),
->;
+pub(super) type SnapshotRequestRow = (
+    Entity,
+    &'static Snapshot,
+    &'static Checkout,
+    &'static mut SnapshotPhase,
+    &'static mut Sequence,
+);
 
-pub(super) type ClearRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Clear,
-        &'static Checkout,
-        &'static Settings,
-        &'static mut ClearPhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Io>, Without<Complete>, Without<Failed>),
->;
-
-pub(super) type SignRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Sign,
-        &'static Checkout,
-        &'static Settings,
-        &'static mut SignPhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Io>, Without<Complete>, Without<Failed>),
->;
-
-pub(super) type BundleRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Bundle,
-        &'static Checkout,
-        &'static Settings,
-        &'static mut BundlePhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Io>, Without<Complete>, Without<Failed>),
->;
-
-pub(super) type RunRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Run,
-        &'static Checkout,
-        &'static Settings,
-        &'static mut RunPhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Io>, Without<Complete>, Without<Failed>),
->;
-
-pub(super) type StopRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Stop,
-        &'static Checkout,
-        &'static Settings,
-        &'static mut StopPhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Io>, Without<Complete>, Without<Failed>),
->;
-
-pub(super) type CompileRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Compile,
-        &'static Checkout,
-        &'static Settings,
-        &'static mut CompilePhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Io>, Without<Complete>, Without<Failed>),
->;
-
-pub(super) type SnapshotRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Snapshot,
-        &'static Checkout,
-        &'static mut SnapshotPhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Io>, Without<Complete>, Without<Failed>),
->;
-
-pub(super) type InvokeRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Invoke,
-        &'static Checkout,
-        &'static Settings,
-        &'static mut InvokePhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Io>, Without<Complete>, Without<Failed>),
->;
-
-pub(super) type SignatureRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Signature,
-        &'static Checkout,
-        &'static Settings,
-        &'static mut SignaturePhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Io>, Without<Complete>, Without<Failed>),
->;
-
-pub(super) type Initializing<'w, 's> =
-    Query<'w, 's, (Entity, &'static Captured), (With<Request>, Without<Root>)>;
-pub(super) type Canceling<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Root,
-        &'static Owner,
-        Option<&'static Failed>,
-    ),
-    (With<Request>, Without<Complete>),
->;
-pub(super) type Signatures<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static ChildOf,
-        Option<&'static Complete>,
-        Option<&'static Failed>,
-    ),
-    With<Sources>,
->;
-pub(super) type Finishing<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Captured,
-        Option<&'static Complete>,
-        Option<&'static Failed>,
-    ),
-    (With<Request>, With<Released>, Without<Sent>),
->;
+pub(super) type ActiveRequest = (With<Root>, Without<Io>, Without<Complete>, Without<Failed>);

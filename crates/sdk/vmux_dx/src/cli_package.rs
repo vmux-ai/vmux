@@ -140,8 +140,6 @@ pub(crate) struct Witness {
     pub(crate) context: Entity,
 }
 
-pub(crate) type Drains<'w, 's> = Query<'w, 's, &'static Witness>;
-
 #[derive(Component)]
 pub(super) struct Submitted;
 
@@ -162,34 +160,6 @@ pub(super) enum Purpose {
     ArchiveBytes,
     SignatureBytes,
 }
-
-pub(super) type Requests<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Scope, &'static mut Phase),
-    (Without<Failed>, Without<Complete>),
->;
-pub(super) type Packages<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Scope, &'static Package, &'static mut Phase),
-    (Without<Failed>, Without<Complete>),
->;
-pub(super) type Replies<'w, 's, T> =
-    Query<'w, 's, (Entity, &'static Owner, &'static Io, &'static T), With<Received>>;
-
-pub(super) type Pending<'w, 's> = Query<'w, 's, &'static Owner, (With<Io>, Without<Received>)>;
-type Closing<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Scope,
-        Option<&'static Failed>,
-        Option<&'static Published>,
-    ),
-    Or<(With<Failed>, With<Complete>)>,
->;
 
 #[derive(Bundle)]
 pub(super) struct IoBundle<J: Component> {
@@ -214,49 +184,37 @@ impl<J: Component> From<(Entity, Purpose, J)> for IoBundle<J> {
 
 #[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct Receipts<'w, 's> {
-    pub(super) bytes: Replies<'w, 's, FileBytes>,
-    pub(super) outputs: Replies<'w, 's, ToolOutput>,
-    pub(super) done: Replies<'w, 's, Done>,
-    pub(super) temporary: Replies<'w, 's, Directory>,
-    pub(super) pending: Pending<'w, 's>,
+    pub(super) bytes:
+        Query<'w, 's, (Entity, &'static Owner, &'static Io, &'static FileBytes), With<Received>>,
+    pub(super) outputs:
+        Query<'w, 's, (Entity, &'static Owner, &'static Io, &'static ToolOutput), With<Received>>,
+    pub(super) done:
+        Query<'w, 's, (Entity, &'static Owner, &'static Io, &'static Done), With<Received>>,
+    pub(super) temporary:
+        Query<'w, 's, (Entity, &'static Owner, &'static Io, &'static Directory), With<Received>>,
+    pub(super) pending: Query<'w, 's, &'static Owner, (With<Io>, Without<Received>)>,
 }
-
-pub(super) type ArtifactsStaging<'w, 's> = Query<'w, 's, &'static Directory>;
-
-pub(super) type ArtifactsNames<'w, 's> = Query<'w, 's, &'static Name>;
-
-pub(super) type ArtifactsPublished<'w, 's> = Query<'w, 's, &'static Published>;
-
-pub(super) type ArtifactsResults<'w, 's> =
-    Query<'w, 's, (Has<Ready>, Option<&'static publication::Failed>), With<publication::Drained>>;
 
 #[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct Artifacts<'w, 's> {
-    pub(super) staging: ArtifactsStaging<'w, 's>,
-    pub(super) names: ArtifactsNames<'w, 's>,
-    pub(super) published: ArtifactsPublished<'w, 's>,
-    pub(super) results: ArtifactsResults<'w, 's>,
+    pub(super) staging: Query<'w, 's, &'static Directory>,
+    pub(super) names: Query<'w, 's, &'static Name>,
+    pub(super) published: Query<'w, 's, &'static Published>,
+    pub(super) results: Query<
+        'w,
+        's,
+        (Has<Ready>, Option<&'static publication::Failed>),
+        With<publication::Drained>,
+    >,
 }
-
-type LifetimesFlights<'w, 's> = Query<'w, 's, (&'static Owner, &'static Flight)>;
-
-type LifetimesRows<'w, 's> = Query<'w, 's, (Entity, &'static Owner)>;
-
-type LifetimesPublications<'w, 's> = Query<'w, 's, (), With<publication::Drained>>;
-
-type LifetimesDestinations<'w, 's> =
-    Query<'w, 's, (&'static ChildOf, &'static publication::Destination), With<Ready>>;
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct Lifetimes<'w, 's> {
-    flights: LifetimesFlights<'w, 's>,
-    rows: LifetimesRows<'w, 's>,
-    publications: LifetimesPublications<'w, 's>,
-    destinations: LifetimesDestinations<'w, 's>,
+    flights: Query<'w, 's, (&'static Owner, &'static Flight)>,
+    rows: Query<'w, 's, (Entity, &'static Owner)>,
+    publications: Query<'w, 's, (), With<publication::Drained>>,
+    destinations: Query<'w, 's, (&'static ChildOf, &'static publication::Destination), With<Ready>>,
 }
-
-type WakeRequests<'w, 's> =
-    Query<'w, 's, Entity, (With<Scope>, Without<Failed>, Without<Complete>)>;
 
 fn accept<T: Component + Clone>(
     event: On<Requested<T>>,
@@ -346,7 +304,7 @@ fn forget(
 }
 
 fn wake(
-    requests: WakeRequests,
+    requests: Query<Entity, (With<Scope>, Without<Failed>, Without<Complete>)>,
     published: Query<&Published>,
     io: Query<(&Owner, &OperationState), With<Io>>,
     wake: Res<JobWake>,
@@ -365,7 +323,10 @@ fn wake(
 }
 
 fn finish(
-    requests: Closing,
+    requests: Query<
+        (Entity, &Scope, Option<&Failed>, Option<&Published>),
+        Or<(With<Failed>, With<Complete>)>,
+    >,
     lifetimes: Lifetimes,
     wake: Res<JobWake>,
     mut completions: MessageWriter<Completion>,

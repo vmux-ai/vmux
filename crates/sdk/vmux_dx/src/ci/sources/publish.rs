@@ -8,7 +8,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliInvocation;
 
 use super::super::{
-    Completed, Context, EnvText, Io, LatestRead, PendingRead, Reads, Root, Sequence,
+    Completed, Context, EnvText, Io, LatestRead, PendingRead, ReadFilter, ReadRow, Root, Sequence,
 };
 use super::hydrate::Receipt;
 use super::{Configuration, FactsSlot, ListedSlot, PrintSlot, Snapshot, SourceStep};
@@ -41,14 +41,17 @@ impl bevy_app::Plugin for PublishPlugin {
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct Results<'w, 's> {
-    validation: Reads<'w, 's, DirectoryFact, ValidationSlot>,
-    facts_slot_captured_sources: Reads<'w, 's, CapturedSources, FactsSlot>,
-    print_slot_written: Reads<'w, 's, Written, PrintSlot>,
-    checkpoint_configuration_slot_bytes: Reads<'w, 's, Bytes, CheckpointConfigurationSlot>,
-    checkpoint_receipt_slot_optional_bytes: Reads<'w, 's, OptionalBytes, CheckpointReceiptSlot>,
-    checkpoint_write_slot_written: Reads<'w, 's, Written, CheckpointWriteSlot>,
-    checkpoint_remove_slot_written: Reads<'w, 's, Written, CheckpointRemoveSlot>,
-    listed_slot_captured: Reads<'w, 's, Captured, ListedSlot>,
+    validation: Query<'w, 's, ReadRow<DirectoryFact>, ReadFilter<ValidationSlot>>,
+    facts_slot_captured_sources: Query<'w, 's, ReadRow<CapturedSources>, ReadFilter<FactsSlot>>,
+    print_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<PrintSlot>>,
+    checkpoint_configuration_slot_bytes:
+        Query<'w, 's, ReadRow<Bytes>, ReadFilter<CheckpointConfigurationSlot>>,
+    checkpoint_receipt_slot_optional_bytes:
+        Query<'w, 's, ReadRow<OptionalBytes>, ReadFilter<CheckpointReceiptSlot>>,
+    checkpoint_write_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<CheckpointWriteSlot>>,
+    checkpoint_remove_slot_written:
+        Query<'w, 's, ReadRow<Written>, ReadFilter<CheckpointRemoveSlot>>,
+    listed_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<ListedSlot>>,
 }
 
 #[derive(Component)]
@@ -75,7 +78,21 @@ struct CheckpointReceiptSlot;
 struct CheckpointWriteSlot;
 #[derive(Component)]
 struct CheckpointRemoveSlot;
-fn checkpoint_start(mut requests: CheckpointStartRequests<'_, '_>, mut io: Io) {
+fn checkpoint_start(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static CliInvocation,
+            &'static Context,
+            &'static Settings,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Checkpoint>, Without<Completed>),
+    >,
+    mut io: Io,
+) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
         if !(invocation.command == "dx.ci.cache-checkpoint") {
             continue;
@@ -175,7 +192,18 @@ fn checkpoint_start(mut requests: CheckpointStartRequests<'_, '_>, mut io: Io) {
     }
 }
 fn checkpoint_capture(
-    mut requests: CheckpointCaptureRequests<'_, '_>,
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Settings,
+            &'static mut Checkpoint,
+            &'static mut CheckpointPhase,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Completed>),
+    >,
     mut io: Io,
     results: Results,
 ) {
@@ -256,7 +284,21 @@ fn checkpoint_capture(
         }
     }
 }
-fn checkpoint_write(mut requests: CheckpointWriteRequests<'_, '_>, mut io: Io, results: Results) {
+fn checkpoint_write(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Checkpoint,
+            &'static mut CheckpointPhase,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Completed>),
+    >,
+    mut io: Io,
+    results: Results,
+) {
     for (entity, checkpoint, mut phase, mut sequence) in &mut requests {
         if *phase != CheckpointPhase::Facts {
             continue;
@@ -320,7 +362,21 @@ fn checkpoint_write(mut requests: CheckpointWriteRequests<'_, '_>, mut io: Io, r
         *phase = CheckpointPhase::Publish;
     }
 }
-fn checkpoint_finish(mut requests: CheckpointFinishRequests<'_, '_>, mut io: Io, results: Results) {
+fn checkpoint_finish(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Checkpoint,
+            &'static mut CheckpointPhase,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Completed>),
+    >,
+    mut io: Io,
+    results: Results,
+) {
     for (entity, checkpoint, mut phase, mut sequence) in &mut requests {
         if *phase == CheckpointPhase::Publish
             && LatestRead::from((&results.checkpoint_write_slot_written, entity))
@@ -365,7 +421,21 @@ struct Validating;
 
 #[derive(Component)]
 struct ValidationSlot;
-fn validate(mut requests: ValidateRequests<'_, '_>, mut io: Io) {
+fn validate(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static CliInvocation,
+            &'static Context,
+            &'static Settings,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Validating>, Without<Completed>),
+    >,
+    mut io: Io,
+) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
         if !(invocation.command == "dx.ci.cache-validate") {
             continue;
@@ -392,7 +462,11 @@ fn validate(mut requests: ValidateRequests<'_, '_>, mut io: Io) {
         io.commands.entity(entity).insert(Validating);
     }
 }
-fn validated(requests: ValidatedRequests<'_, '_>, mut io: Io, results: Results) {
+fn validated(
+    requests: Query<'_, '_, Entity, (With<Root>, With<Validating>, Without<Completed>)>,
+    mut io: Io,
+    results: Results,
+) {
     for entity in &requests {
         if PendingRead::from((&results.validation, entity)).0 {
             continue;
@@ -414,64 +488,3 @@ fn validated(requests: ValidatedRequests<'_, '_>, mut io: Io, results: Results) 
         }
     }
 }
-
-type CheckpointStartRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CliInvocation,
-        &'static Context,
-        &'static Settings,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Checkpoint>, Without<Completed>),
->;
-type CheckpointCaptureRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Settings,
-        &'static mut Checkpoint,
-        &'static mut CheckpointPhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Completed>),
->;
-type CheckpointWriteRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Checkpoint,
-        &'static mut CheckpointPhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Completed>),
->;
-type CheckpointFinishRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Checkpoint,
-        &'static mut CheckpointPhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Completed>),
->;
-type ValidateRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CliInvocation,
-        &'static Context,
-        &'static Settings,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Validating>, Without<Completed>),
->;
-type ValidatedRequests<'w, 's> =
-    Query<'w, 's, Entity, (With<Root>, With<Validating>, Without<Completed>)>;

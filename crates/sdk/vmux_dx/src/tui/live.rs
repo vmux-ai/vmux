@@ -26,41 +26,25 @@ impl bevy_app::Plugin for HudLivePlugin {
     }
 }
 
-type PollSteps<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static ChildOf,
-        Has<Running>,
-        Has<StepTiming>,
-        Has<Completed>,
-    ),
-    (With<Step>, Without<PassthroughStep>),
->;
-
-type BlockingModals<'w, 's> = Query<'w, 's, (), Or<(With<Cockpit>, With<CleanPrompt>)>>;
-
-type AllSteps<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static Name>,
-        &'static ChildOf,
-        Option<&'static Predecessor>,
-        Option<&'static Predecessors>,
-        Has<Running>,
-        Has<Completed>,
-        Has<PassthroughStep>,
-        Option<&'static OperationState>,
-        Option<&'static StepTiming>,
-    ),
-    With<Step>,
->;
+type StepRow = (
+    Entity,
+    Option<&'static Name>,
+    &'static ChildOf,
+    Option<&'static Predecessor>,
+    Option<&'static Predecessors>,
+    Has<Running>,
+    Has<Completed>,
+    Has<PassthroughStep>,
+    Option<&'static OperationState>,
+    Option<&'static StepTiming>,
+);
 
 fn poll_input(
-    steps: PollSteps,
-    modals: BlockingModals,
+    steps: Query<
+        (&ChildOf, Has<Running>, Has<StepTiming>, Has<Completed>),
+        (With<Step>, Without<PassthroughStep>),
+    >,
+    modals: Query<(), Or<(With<Cockpit>, With<CleanPrompt>)>>,
     sessions: Query<(Entity, &HudSession), Without<vmux_ecs::cli::CliResult>>,
     mode: Res<TerminalMode>,
     mut target: LiveTarget,
@@ -199,9 +183,9 @@ impl LiveKeyController {
 }
 
 fn render(
-    all_steps: AllSteps,
+    all_steps: Query<StepRow, With<Step>>,
     pending_locks: Query<(), With<LockWaitTiming>>,
-    modals: BlockingModals,
+    modals: Query<(), Or<(With<Cockpit>, With<CleanPrompt>)>>,
     sessions: Query<(Entity, &HudSession)>,
     mode: Res<TerminalMode>,
     mut target: LiveTarget,
@@ -356,8 +340,8 @@ impl LiveTarget<'_> {
 
 struct FirstActiveRoot(Option<Entity>);
 
-impl From<&AllSteps<'_, '_>> for FirstActiveRoot {
-    fn from(all_steps: &AllSteps<'_, '_>) -> Self {
+impl From<&Query<'_, '_, StepRow, With<Step>>> for FirstActiveRoot {
+    fn from(all_steps: &Query<'_, '_, StepRow, With<Step>>) -> Self {
         Self(all_steps.iter().find_map(
             |(_, name, parent, _, _, running, _, passthrough, _, timing)| {
                 (name.is_some() && running && !passthrough && timing.is_some())
@@ -369,8 +353,8 @@ impl From<&AllSteps<'_, '_>> for FirstActiveRoot {
 
 struct StepCounts((usize, usize));
 
-impl From<(&AllSteps<'_, '_>, Entity)> for StepCounts {
-    fn from((all_steps, root): (&AllSteps<'_, '_>, Entity)) -> Self {
+impl From<(&Query<'_, '_, StepRow, With<Step>>, Entity)> for StepCounts {
+    fn from((all_steps, root): (&Query<'_, '_, StepRow, With<Step>>, Entity)) -> Self {
         let mut done = 0usize;
         let mut total = 0usize;
         for (_, _, parent, _, _, _, completed, _, _, _) in all_steps {
@@ -387,8 +371,8 @@ impl From<(&AllSteps<'_, '_>, Entity)> for StepCounts {
 
 struct OrderedLiveSteps(Vec<LiveStepRow>);
 
-impl From<(&AllSteps<'_, '_>, Option<Entity>)> for OrderedLiveSteps {
-    fn from((all_steps, root): (&AllSteps<'_, '_>, Option<Entity>)) -> Self {
+impl From<(&Query<'_, '_, StepRow, With<Step>>, Option<Entity>)> for OrderedLiveSteps {
+    fn from((all_steps, root): (&Query<'_, '_, StepRow, With<Step>>, Option<Entity>)) -> Self {
         let Some(root) = root else {
             return Self(Vec::new());
         };

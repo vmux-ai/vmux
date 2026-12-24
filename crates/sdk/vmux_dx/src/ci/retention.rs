@@ -92,7 +92,21 @@ struct DeleteSlot;
 #[derive(Component)]
 struct PrintSlot;
 
-fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
+fn start(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static CliInvocation,
+            &'static Context,
+            &'static Settings,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Retention>, Without<Completed>),
+    >,
+    mut io: Io,
+) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
         if !(invocation.command == "dx.ci.cache-prune") {
             continue;
@@ -166,8 +180,13 @@ fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
 }
 
 fn verify_closed(
-    requests: ClosedRequests<'_, '_>,
-    results: super::Reads<Captured, PullSlot>,
+    requests: Query<
+        '_,
+        '_,
+        (Entity, &'static Retention),
+        (With<Root>, Without<Ready>, Without<Completed>),
+    >,
+    results: Query<super::ReadRow<Captured>, super::ReadFilter<PullSlot>>,
     mut io: Io,
 ) {
     for (entity, retention) in &requests {
@@ -194,9 +213,20 @@ fn verify_closed(
 }
 
 fn collect(
-    mut requests: ListRequests<'_, '_>,
-    entries: Entries<'_, '_>,
-    results: super::Reads<Captured, ListSlot>,
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Context,
+            &'static Settings,
+            &'static mut Retention,
+            &'static mut Sequence,
+        ),
+        (With<Root>, With<Ready>, Without<Listed>, Without<Completed>),
+    >,
+    entries: Query<'_, '_, (&'static EntryOwner, &'static Entry)>,
+    results: Query<super::ReadRow<Captured>, super::ReadFilter<ListSlot>>,
     mut io: Io,
 ) {
     for (entity, context, settings, mut retention, mut sequence) in &mut requests {
@@ -287,7 +317,21 @@ fn collect(
     }
 }
 
-fn plan(mut requests: PlanRequests<'_, '_>, entries: EntriesWithIds<'_, '_>, mut io: Io) {
+fn plan(
+    mut requests: Query<
+        '_,
+        '_,
+        (Entity, &'static Retention, &'static mut Sequence),
+        (
+            With<Root>,
+            With<Listed>,
+            Without<Planned>,
+            Without<Completed>,
+        ),
+    >,
+    entries: Query<'_, '_, (Entity, &'static EntryOwner, &'static Entry)>,
+    mut io: Io,
+) {
     for (entity, retention, mut sequence) in &mut requests {
         let mut groups: BTreeMap<(String, String), Vec<(Entity, &Entry)>> = BTreeMap::new();
         let mut selected = Vec::new();
@@ -331,9 +375,25 @@ fn plan(mut requests: PlanRequests<'_, '_>, entries: EntriesWithIds<'_, '_>, mut
 }
 
 fn delete(
-    mut requests: DeleteRequests<'_, '_>,
-    candidates: Candidates<'_, '_>,
-    results: super::Reads<Captured, DeleteSlot>,
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Context,
+            &'static Settings,
+            &'static mut Retention,
+            &'static mut Sequence,
+        ),
+        (With<Root>, With<Planned>, Without<Completed>),
+    >,
+    candidates: Query<
+        '_,
+        '_,
+        (Entity, &'static EntryOwner, &'static Entry),
+        (With<Prunable>, Without<Deleted>),
+    >,
+    results: Query<super::ReadRow<Captured>, super::ReadFilter<DeleteSlot>>,
     mut io: Io,
 ) {
     for (entity, context, settings, mut retention, mut sequence) in &mut requests {
@@ -380,9 +440,19 @@ fn delete(
 }
 
 fn finish(
-    requests: FinishRequests<'_, '_>,
-    candidates: Candidates<'_, '_>,
-    prints: super::Reads<Written, PrintSlot>,
+    requests: Query<
+        '_,
+        '_,
+        (Entity, &'static Retention),
+        (With<Root>, With<Planned>, Without<Completed>),
+    >,
+    candidates: Query<
+        '_,
+        '_,
+        (Entity, &'static EntryOwner, &'static Entry),
+        (With<Prunable>, Without<Deleted>),
+    >,
+    prints: Query<super::ReadRow<Written>, super::ReadFilter<PrintSlot>>,
     mut io: Io,
 ) {
     for (entity, retention) in &requests {
@@ -395,66 +465,6 @@ fn finish(
         io.commands.entity(entity).insert(Completed(Ok(0)));
     }
 }
-
-type StartRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CliInvocation,
-        &'static Context,
-        &'static Settings,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Retention>, Without<Completed>),
->;
-type ClosedRequests<'w, 's> =
-    Query<'w, 's, (Entity, &'static Retention), (With<Root>, Without<Ready>, Without<Completed>)>;
-type ListRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Context,
-        &'static Settings,
-        &'static mut Retention,
-        &'static mut Sequence,
-    ),
-    (With<Root>, With<Ready>, Without<Listed>, Without<Completed>),
->;
-type PlanRequests<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Retention, &'static mut Sequence),
-    (
-        With<Root>,
-        With<Listed>,
-        Without<Planned>,
-        Without<Completed>,
-    ),
->;
-type DeleteRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Context,
-        &'static Settings,
-        &'static mut Retention,
-        &'static mut Sequence,
-    ),
-    (With<Root>, With<Planned>, Without<Completed>),
->;
-type FinishRequests<'w, 's> =
-    Query<'w, 's, (Entity, &'static Retention), (With<Root>, With<Planned>, Without<Completed>)>;
-type Entries<'w, 's> = Query<'w, 's, (&'static EntryOwner, &'static Entry)>;
-type EntriesWithIds<'w, 's> = Query<'w, 's, (Entity, &'static EntryOwner, &'static Entry)>;
-type Candidates<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static EntryOwner, &'static Entry),
-    (With<Prunable>, Without<Deleted>),
->;
 
 #[cfg(test)]
 mod tests {

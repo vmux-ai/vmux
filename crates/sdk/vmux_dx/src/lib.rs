@@ -414,75 +414,28 @@ pub(crate) struct Completion {
 }
 
 #[cfg(feature = "development")]
-pub(crate) type Completions<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Option<&'static ChildOf>,
-        Option<&'static Attempt>,
-        &'static Started,
-    ),
-    (With<Running>, With<Step>, Without<Admission>),
->;
+pub(crate) type IncomingRow = (
+    Entity,
+    &'static CliInvocation,
+    Option<&'static workspace::Dispatch>,
+    Option<&'static Checkout>,
+);
 
 #[cfg(feature = "development")]
-pub(crate) type Incoming<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CliInvocation,
-        Option<&'static workspace::Dispatch>,
-        Option<&'static Checkout>,
-    ),
-    (
-        Without<Accepted>,
-        Without<CliResult>,
-        Without<tooling::Waiting>,
-        Without<Admitting>,
-        Without<intake::Preparing>,
-    ),
->;
-#[cfg(feature = "development")]
-pub(crate) type Pending<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Has<debug::Request>,
-        &'static ChildOf,
-        Option<&'static Predecessor>,
-        Option<&'static Predecessors>,
-        Has<Parallel>,
-        &'static Attempt,
-    ),
-    (With<Step>, Without<Running>, Without<Completed>),
->;
-#[cfg(feature = "development")]
-pub(crate) type Inputs<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static Checkout,
-        &'static Settings,
-        &'static Storage,
-        Option<&'static Lease>,
-        Option<&'static workspace::Executable>,
-        &'static OperationState,
-    ),
+pub(crate) type IncomingFilter = (
+    Without<Accepted>,
     Without<CliResult>,
->;
+    Without<tooling::Waiting>,
+    Without<Admitting>,
+    Without<intake::Preparing>,
+);
+
 #[cfg(feature = "development")]
-pub(crate) type Cancellations<'w, 's> =
-    Query<'w, 's, (Entity, &'static mut OperationState), (With<Accepted>, Without<CliResult>)>;
-#[cfg(feature = "development")]
-pub(crate) type Finishing<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Children, &'static OperationState),
-    (
-        With<Accepted>,
-        Without<routing::AutoBuild>,
-        Without<CliResult>,
-    ),
->;
+pub(crate) type InputRow = (
+    &'static Checkout,
+    &'static Settings,
+    &'static Storage,
+    Option<&'static Lease>,
+    Option<&'static workspace::Executable>,
+    &'static OperationState,
+);

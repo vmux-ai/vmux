@@ -11,7 +11,7 @@ use vmux_ecs::{JobWake, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, CancelToken, Lane};
 
 use super::jobs::{Copy, Fingerprint, Hash, Write};
-use super::queries::{Loans, Queued, Returned};
+use super::queries::Loans;
 use super::state::{AcceptedIo, Failed, Optional, Received, Submitted};
 use super::{Scope, Stage, Witness};
 use crate::cli_package::jobs::{CreateTemporary, Directory as TemporaryDirectory};
@@ -83,7 +83,20 @@ pub(super) struct Outcome<J, V> {
 }
 
 fn collect<J, V, D>(
-    results: Returned<J, V>,
+    results: Query<
+        (
+            Entity,
+            &super::state::Owner,
+            &ChildOf,
+            &SubmittedParent,
+            Option<&Outcome<J, V>>,
+            Option<&BlockingTaskFailed<Outcome<J, V>>>,
+        ),
+        (
+            Or<(With<Outcome<J, V>>, With<BlockingTaskFailed<Outcome<J, V>>>)>,
+            Without<Received>,
+        ),
+    >,
     inputs: Query<&AcceptedIo>,
     scopes: Query<&Scope>,
     failures: Query<(), With<Failed>>,
@@ -130,7 +143,14 @@ fn collect<J, V, D>(
 }
 
 fn submit<J, V>(
-    pending: Queued<J, V>,
+    pending: Query<
+        (Entity, &super::state::Owner, &ChildOf, &J),
+        (
+            With<super::state::Io>,
+            Without<Submitted>,
+            Without<vmux_job::BlockingTaskRunning<Outcome<J, V>>>,
+        ),
+    >,
     loans: Loans,
     scopes: Query<&Scope>,
     failures: Query<(), With<Failed>>,

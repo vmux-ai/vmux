@@ -1,28 +1,18 @@
-use super::Binaries;
 use super::Bundle;
 use super::CertificateDirectory;
 use super::CleanupPhase;
 use super::Desktop;
 use super::Fast;
-use super::Identifier;
 use super::KeychainScope;
 use super::Keys;
 use super::Manifest;
 use super::Observation;
 use super::Published;
 use super::Scope;
-use super::SignTarget;
-use super::Signed;
-use super::Signing;
-use super::SigningDirectory;
 use super::Staging;
 use super::Version;
 use super::Witness;
-use super::io::{Outcome, SubmittedParent};
-use super::state::CargoPhase;
-use super::state::CargoPreparation;
 use super::state::Complete;
-use super::state::Directory;
 use super::state::Failed;
 use super::state::Io;
 use super::state::Owner;
@@ -31,8 +21,6 @@ use super::state::Purpose;
 use super::state::PurposeKind;
 use super::state::Received;
 use super::state::RecoveryFailure;
-use super::state::Scanned;
-use super::state::Submitted;
 use crate::Lease;
 use crate::Settings;
 use crate::cli_package::jobs::Directory as TemporaryDirectory;
@@ -51,113 +39,23 @@ use crate::storage_runtime::jobs::ToolOutput;
 use bevy_ecs::prelude::*;
 use std::ffi::OsString;
 use std::path::PathBuf;
-use vmux_ecs::Cwd;
 use vmux_ecs::OperationBundle;
 use vmux_ecs::OperationState;
-use vmux_ecs::Order;
-use vmux_job::BlockingTaskFailed;
-use vmux_job::BlockingTaskRunning;
 
-pub(super) type Closing<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Scope, Option<&'static Failed>),
-    Or<(With<Failed>, With<Complete>)>,
->;
-
-pub(super) type WakeRequests<'w, 's> =
-    Query<'w, 's, Entity, (With<Scope>, Without<Failed>, Without<Complete>)>;
-
-pub(super) type RetiredGuards<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static KeychainScope,
-        &'static CleanupPhase,
-        Option<&'static RecoveryFailure>,
-        Option<&'static SigningDirectory>,
-    ),
->;
-
-pub(super) type SigningTargets<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Cwd,
-        &'static Identifier,
-        &'static Order,
-        &'static ChildOf,
-    ),
-    (With<SignTarget>, Without<Signed>),
->;
-
-pub(super) type SigningDirectories<'w, 's> =
-    Query<'w, 's, (Entity, &'static Cwd, &'static ChildOf), (With<Signing>, Without<Scanned>)>;
-
-pub(super) type WebDirectories<'w, 's> =
-    Query<'w, 's, (Entity, &'static Cwd, &'static ChildOf), (With<Directory>, Without<Scanned>)>;
-
-pub(super) type CargoRequests<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Scope, &'static mut CargoPhase),
-    (With<CargoPreparation>, Without<Failed>, Without<Complete>),
->;
-
-pub(super) type CargoIncoming<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Scope),
-    (Or<(With<Desktop>, With<Binaries>)>, Without<CargoPhase>),
->;
-
-pub(super) type Requests<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Scope, &'static mut Phase),
-    (Without<Failed>, Without<Complete>),
->;
-pub(super) type Replies<'w, 's, T> =
-    Query<'w, 's, (Entity, &'static Owner, &'static Purpose, &'static T), With<Received>>;
-pub(super) type Returned<'w, 's, J, V> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Owner,
-        &'static ChildOf,
-        &'static SubmittedParent,
-        Option<&'static Outcome<J, V>>,
-        Option<&'static BlockingTaskFailed<Outcome<J, V>>>,
-    ),
-    (
-        Or<(With<Outcome<J, V>>, With<BlockingTaskFailed<Outcome<J, V>>>)>,
-        Without<Received>,
-    ),
->;
-pub(super) type Queued<'w, 's, J, V> = Query<
-    'w,
-    's,
-    (Entity, &'static Owner, &'static ChildOf, &'static J),
-    (
-        With<Io>,
-        Without<Submitted>,
-        Without<BlockingTaskRunning<Outcome<J, V>>>,
-    ),
->;
-pub(super) type Pending<'w, 's> = Query<'w, 's, &'static Owner, (With<Io>, Without<Received>)>;
+pub(super) type RequestRow = (Entity, &'static Scope, &'static mut Phase);
+pub(super) type ActiveRequest = (Without<Failed>, Without<Complete>);
+pub(super) type ReplyRow<T> = (Entity, &'static Owner, &'static Purpose, &'static T);
+pub(super) type PendingFilter = (With<Io>, Without<Received>);
 
 #[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct Receipts<'w, 's> {
-    pub(super) files: Replies<'w, 's, FileBytes>,
-    pub(super) outputs: Replies<'w, 's, ToolOutput>,
-    pub(super) paths: Replies<'w, 's, PathMetadata>,
-    pub(super) hashes: Replies<'w, 's, Fingerprint>,
-    pub(super) entries: Replies<'w, 's, DirectoryEntries>,
-    pub(super) temporary: Replies<'w, 's, TemporaryDirectory>,
-    pub(super) pending: Pending<'w, 's>,
+    pub(super) files: Query<'w, 's, ReplyRow<FileBytes>, With<Received>>,
+    pub(super) outputs: Query<'w, 's, ReplyRow<ToolOutput>, With<Received>>,
+    pub(super) paths: Query<'w, 's, ReplyRow<PathMetadata>, With<Received>>,
+    pub(super) hashes: Query<'w, 's, ReplyRow<Fingerprint>, With<Received>>,
+    pub(super) entries: Query<'w, 's, ReplyRow<DirectoryEntries>, With<Received>>,
+    pub(super) temporary: Query<'w, 's, ReplyRow<TemporaryDirectory>, With<Received>>,
+    pub(super) pending: Query<'w, 's, &'static Owner, PendingFilter>,
 }
 
 #[derive(bevy_ecs::system::SystemParam)]

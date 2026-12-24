@@ -6,8 +6,8 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{Cwd, JobWake, Order};
 
 use super::{
-    Artifacts, Complete, DecideStep, Failed, IoBundle, Owner, Packages, Phase, Published, Purpose,
-    Receipts, Replies,
+    Artifacts, Complete, DecideStep, Failed, Io, IoBundle, Owner, Package, Phase, Published,
+    Purpose, Receipts, Received, Scope,
 };
 use crate::cli_package::jobs::{Bytes, Directory, ReadArchive, WriteArchive};
 use crate::execution::Failure;
@@ -41,7 +41,10 @@ impl bevy_app::Plugin for BundlePlugin {
 }
 
 fn archive(
-    mut requests: Packages,
+    mut requests: Query<
+        (Entity, &Scope, &Package, &mut Phase),
+        (Without<Failed>, Without<Complete>),
+    >,
     contexts: Query<(&Checkout, &Settings)>,
     staging: Query<&Directory>,
     names: Query<&Name>,
@@ -103,7 +106,10 @@ fn archive(
 }
 
 fn sign_archive(
-    mut requests: Packages,
+    mut requests: Query<
+        (Entity, &Scope, &Package, &mut Phase),
+        (Without<Failed>, Without<Complete>),
+    >,
     contexts: Query<(&Checkout, &Settings)>,
     staging: Query<&Directory>,
     names: Query<&Name>,
@@ -168,7 +174,10 @@ fn sign_archive(
 }
 
 fn sign_binary(
-    mut requests: Packages,
+    mut requests: Query<
+        (Entity, &Scope, &Package, &mut Phase),
+        (Without<Failed>, Without<Complete>),
+    >,
     contexts: Query<(&Checkout, &Settings)>,
     staging: Query<&Directory>,
     names: Query<&Name>,
@@ -248,10 +257,13 @@ fn sign_binary(
 }
 
 fn verify(
-    mut requests: Packages,
+    mut requests: Query<
+        (Entity, &Scope, &Package, &mut Phase),
+        (Without<Failed>, Without<Complete>),
+    >,
     contexts: Query<&Settings>,
-    archives: Replies<Bytes>,
-    signatures: Replies<FileBytes>,
+    archives: Query<(Entity, &Owner, &Io, &Bytes), With<Received>>,
+    signatures: Query<(Entity, &Owner, &Io, &FileBytes), With<Received>>,
     mut commands: Commands,
 ) {
     for (entity, scope, _, mut phase) in &mut requests {
@@ -305,7 +317,10 @@ fn verify(
 }
 
 fn publish(
-    mut requests: Packages,
+    mut requests: Query<
+        (Entity, &Scope, &Package, &mut Phase),
+        (Without<Failed>, Without<Complete>),
+    >,
     loans: Query<&Lease>,
     contexts: Query<&Checkout>,
     artifacts: Artifacts,

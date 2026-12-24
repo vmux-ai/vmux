@@ -260,26 +260,13 @@ impl TryFrom<CreatedWorktreeSpec<'_>> for CreatedWorktreeResult {
     }
 }
 
-type CreateRequests<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static WorktreeCreateRequest),
-    (Without<WorktreeExecuted>, Without<CliResult>),
->;
-
-type CleanExecRequests<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static WorktreeCleanRequest),
-    (
-        With<WorktreeCleanPlanned>,
-        Without<WorktreeExecuted>,
-        Without<CliResult>,
-    ),
->;
-
 fn create(
-    requests: CreateRequests<'_, '_>,
+    requests: Query<
+        '_,
+        '_,
+        (Entity, &'static WorktreeCreateRequest),
+        (Without<WorktreeExecuted>, Without<CliResult>),
+    >,
     override_home: Option<Res<WorktreeHome>>,
     mut commands: Commands,
 ) {
@@ -324,21 +311,28 @@ fn create(
     }
 }
 
-type CleanExecutionItems<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static ChildOf,
-        &'static WorktreePath,
-        &'static BranchName,
-        &'static mut CleanDisposition,
-    ),
-    With<ManagedWorktree>,
->;
-
 fn clean(
-    requests: CleanExecRequests<'_, '_>,
-    mut worktrees: CleanExecutionItems<'_, '_>,
+    requests: Query<
+        '_,
+        '_,
+        (Entity, &'static WorktreeCleanRequest),
+        (
+            With<WorktreeCleanPlanned>,
+            Without<WorktreeExecuted>,
+            Without<CliResult>,
+        ),
+    >,
+    mut worktrees: Query<
+        '_,
+        '_,
+        (
+            &'static ChildOf,
+            &'static WorktreePath,
+            &'static BranchName,
+            &'static mut CleanDisposition,
+        ),
+        With<ManagedWorktree>,
+    >,
     mut commands: Commands,
 ) {
     let env = Environment::current();

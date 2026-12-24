@@ -217,19 +217,16 @@ pub(super) enum Phase {
     Printed,
 }
 
-pub(super) type Plans<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Context,
-        &'static Settings,
-        &'static mut Plan,
-        &'static mut Phase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Completed>),
->;
+pub(super) type PlanRow = (
+    Entity,
+    &'static Context,
+    &'static Settings,
+    &'static mut Plan,
+    &'static mut Phase,
+    &'static mut Sequence,
+);
+
+pub(super) type PlanFilter = (With<Root>, Without<Completed>);
 
 #[cfg(test)]
 mod tests {

@@ -1,5 +1,6 @@
+use super::PlanFilter;
+use super::PlanRow;
 use super::Planned;
-use super::Planning;
 use super::PushPassthroughStep;
 use super::PushRequest;
 use super::PushStep;
@@ -63,7 +64,7 @@ impl bevy_app::Plugin for OperationsPlugin {
     }
 }
 
-fn plan_cache_status(operations: Planning, mut commands: Commands) {
+fn plan_cache_status(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
     for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         if !(dispatch.is_none() && (invocation.command == "dx.cache.status")) {
             continue;
@@ -77,7 +78,7 @@ fn plan_cache_status(operations: Planning, mut commands: Commands) {
     }
 }
 
-fn plan_cache_clean(operations: Planning, mut commands: Commands) {
+fn plan_cache_clean(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
     for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         if !(dispatch.is_none() && (invocation.command == "dx.cache.clean")) {
             continue;
@@ -102,7 +103,7 @@ fn plan_cache_clean(operations: Planning, mut commands: Commands) {
     }
 }
 
-fn plan_ci_scope(operations: Planning, mut commands: Commands) {
+fn plan_ci_scope(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
     for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         let forwarded = invocation
             .arguments
@@ -121,7 +122,7 @@ fn plan_ci_scope(operations: Planning, mut commands: Commands) {
     }
 }
 
-fn plan_ci_native(operations: Planning, mut commands: Commands) {
+fn plan_ci_native(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
     for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         let forwarded = invocation
             .arguments
@@ -140,7 +141,7 @@ fn plan_ci_native(operations: Planning, mut commands: Commands) {
     }
 }
 
-fn plan_example(operations: Planning, mut commands: Commands) {
+fn plan_example(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
     for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         if !(dispatch.is_none() && (invocation.command == "dx.example")) {
             continue;
@@ -169,7 +170,11 @@ fn plan_example(operations: Planning, mut commands: Commands) {
     }
 }
 
-fn plan_serve(operations: Planning, checkouts: Query<&Checkout>, mut commands: Commands) {
+fn plan_serve(
+    operations: Query<PlanRow, PlanFilter>,
+    checkouts: Query<&Checkout>,
+    mut commands: Commands,
+) {
     for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         if !(dispatch.is_none() && (invocation.command == "dx.serve")) {
             continue;
@@ -202,7 +207,7 @@ fn plan_serve(operations: Planning, checkouts: Query<&Checkout>, mut commands: C
     }
 }
 
-fn plan_bundle(operations: Planning, mut commands: Commands) {
+fn plan_bundle(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
     for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         if !(dispatch.is_none() && (invocation.command == "dx.bundle")) {
             continue;
@@ -220,7 +225,7 @@ fn plan_bundle(operations: Planning, mut commands: Commands) {
     }
 }
 
-fn plan_checks(operations: Planning, mut commands: Commands) {
+fn plan_checks(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
     for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         if !(dispatch.is_none() && (invocation.command == "dx.checks.test")) {
             continue;
@@ -246,7 +251,7 @@ fn plan_checks(operations: Planning, mut commands: Commands) {
     }
 }
 
-fn plan_sdk(operations: Planning, mut commands: Commands) {
+fn plan_sdk(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
     for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         if !(dispatch.is_none() && (invocation.command == "dx.checks.sdk")) {
             continue;
@@ -272,7 +277,7 @@ fn plan_sdk(operations: Planning, mut commands: Commands) {
     }
 }
 
-fn plan_screenshot(operations: Planning, mut commands: Commands) {
+fn plan_screenshot(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
     for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         if !(dispatch.is_none() && (invocation.command == "dx.checks.screenshot")) {
             continue;
@@ -306,7 +311,7 @@ fn plan_screenshot(operations: Planning, mut commands: Commands) {
     }
 }
 
-fn plan_demo(operations: Planning, mut commands: Commands) {
+fn plan_demo(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
     for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         if !(dispatch.is_none() && (invocation.command == "dx.checks.demo")) {
             continue;
@@ -332,7 +337,7 @@ fn plan_demo(operations: Planning, mut commands: Commands) {
     }
 }
 
-fn plan_cli_release(operations: Planning, mut commands: Commands) {
+fn plan_cli_release(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
     for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         if !(dispatch.is_none()
             && (invocation.command == "dx.internal")
@@ -393,7 +398,7 @@ fn plan_cli_release(operations: Planning, mut commands: Commands) {
     }
 }
 
-fn plan_internal(operations: Planning, mut commands: Commands) {
+fn plan_internal(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
     for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         let forwarded = invocation
             .arguments
@@ -484,7 +489,7 @@ fn plan_internal(operations: Planning, mut commands: Commands) {
     }
 }
 
-fn refuse_plan(operations: Planning, mut commands: Commands) {
+fn refuse_plan(operations: Query<PlanRow, PlanFilter>, mut commands: Commands) {
     for (entity, _, dispatch, _, _, _) in &operations {
         let error = if dispatch.is_some() {
             "Workspace provider is unavailable"

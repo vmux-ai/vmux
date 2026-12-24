@@ -11,7 +11,7 @@ use crate::Result;
 use crate::environment::Environment;
 use crate::execution::Execution;
 use crate::fs_jobs::{ReadDir, ReadMetadata};
-use crate::host_steps::{NativeReady, NativeRunner};
+use crate::host_steps::{NativeRunner, NativeStep, ReadyNativeStep};
 use crate::policy::Policy;
 use crate::repository::Checkout;
 use crate::routing::Planned;
@@ -19,8 +19,8 @@ use crate::storage::Storage;
 use crate::tui::progress_feed::ProgressFeed;
 use crate::workflow_plan::{WorkflowCatalog, WorkflowDagLoader};
 use crate::{
-    Accepted, Attempt, ExecuteStep, ExecutionSet, Incoming, Parallel, Predecessor, Predecessors,
-    Settings, Step, Tail,
+    Accepted, Attempt, ExecuteStep, ExecutionSet, IncomingFilter, IncomingRow, Parallel,
+    Predecessor, Predecessors, Settings, Step, Tail,
 };
 
 const MAX_WORKFLOW_BYTES: u64 = 1024 * 1024;
@@ -47,7 +47,7 @@ pub(crate) struct WorkflowStep {
     pub continue_on_error: bool,
 }
 
-fn handle_list(requests: Incoming, mut commands: Commands) {
+fn handle_list(requests: Query<IncomingRow, IncomingFilter>, mut commands: Commands) {
     for (entity, invocation, _, _) in &requests {
         if !(invocation.command == "dx.workflow.list") {
             continue;
@@ -80,7 +80,7 @@ fn handle_list(requests: Incoming, mut commands: Commands) {
     }
 }
 
-fn prepare_run(requests: Incoming, mut commands: Commands) {
+fn prepare_run(requests: Query<IncomingRow, IncomingFilter>, mut commands: Commands) {
     for (entity, invocation, _, _) in &requests {
         if !(invocation.command == "dx.workflow.run") {
             continue;
@@ -172,19 +172,17 @@ fn prepare_run(requests: Incoming, mut commands: Commands) {
     }
 }
 
-fn execute_step(steps: NativeReady<WorkflowStep>, mut runner: NativeRunner) {
-    for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
+fn execute_step(
+    steps: Query<(&WorkflowStep, NativeStep), ReadyNativeStep>,
+    mut runner: NativeRunner,
+) {
+    for (step, target) in &steps {
         let script = step.script.clone();
         let workdir = step.workdir.clone();
         let env_pairs = step.env.clone();
         let continue_on_error = step.continue_on_error;
         let _ = runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
+            &target,
             "Run workflow step",
             move |checkout, env, _, _, _| {
                 WorkflowFiles::new(checkout.root.clone()).run_shell(

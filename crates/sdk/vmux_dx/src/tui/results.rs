@@ -2,13 +2,14 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
+use vmux_ecs::cli::CliResult;
 use vmux_ecs::time::Clock;
 
 use crate::Artifact;
 use crate::tui_render::{ErrorHint, PromptRenderer, SummaryRenderer, TerminalMode};
 
 use super::progress_feed::ProgressFeed;
-use super::{Hud, PresentSet, ResultOperations, ResultPresented, TerminalIo};
+use super::{FailedDiagnostic, Hud, HudSession, PresentSet, ResultPresented, TerminalIo};
 
 pub(super) struct HudResultsPlugin;
 
@@ -19,7 +20,16 @@ impl bevy_app::Plugin for HudResultsPlugin {
 }
 
 fn present(
-    mut results: ResultOperations,
+    mut results: Query<
+        (
+            Entity,
+            &mut CliResult,
+            Option<&HudSession>,
+            Option<&FailedDiagnostic>,
+            Option<&Children>,
+        ),
+        (Added<CliResult>, Without<ResultPresented>),
+    >,
     artifacts: Query<&Artifact, With<vmux_ecs::Ready>>,
     mode: Res<TerminalMode>,
     mut hud: ResMut<Hud>,

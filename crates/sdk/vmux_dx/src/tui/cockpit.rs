@@ -8,7 +8,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::cli::{CliArgOsValue, CliArgValue, CliFlag, CliInvocation, CliResult};
 use vmux_ecs::{OperationBundle, OperationState, Order};
-use vmux_job::{BlockingSubmit, JobWake, Lane};
+use vmux_job::{BlockingSubmit, BlockingTaskFailed, JobWake, Lane};
 use vmux_tui_dom::{ThemePreset, ThemeStore};
 
 use crate::debug::jobs::{Flight, FlightPending, Guard};
@@ -20,8 +20,8 @@ use crate::tui_render::{
 
 use super::inspect::{CockpitFacts, InspectCockpit, InspectOutcome, InspectParent};
 use super::{
-    CleanConfirming, CockpitActive, FailedDiagnostic, FinishedInspections, FlushSet, Hud,
-    HudSession, IncomingCockpits, InspectJob, PromptActive, TerminalIo, TuiSet,
+    CleanConfirming, CockpitActive, FailedDiagnostic, FlushSet, Hud, HudSession, InspectJob,
+    PromptActive, TerminalIo, TuiSet,
 };
 
 pub(super) struct CockpitSessionPlugin;
@@ -43,7 +43,14 @@ impl bevy_app::Plugin for CockpitSessionPlugin {
 }
 
 fn start(
-    requests: IncomingCockpits,
+    requests: Query<
+        (Entity, &CliInvocation),
+        (
+            Without<InspectJob>,
+            Without<CockpitActive>,
+            Without<CliResult>,
+        ),
+    >,
     mut mode: ResMut<TerminalMode>,
     mut hud: ResMut<Hud>,
     mut output: TerminalIo,
@@ -133,7 +140,19 @@ fn start(
 }
 
 fn open(
-    results: FinishedInspections,
+    results: Query<
+        (
+            Entity,
+            Option<&InspectOutcome>,
+            Option<&BlockingTaskFailed<InspectOutcome>>,
+            &InspectParent,
+            &ChildOf,
+        ),
+        Or<(
+            With<InspectOutcome>,
+            With<BlockingTaskFailed<InspectOutcome>>,
+        )>,
+    >,
     requests: Query<&InspectJob, Without<CliResult>>,
     mut commands: Commands,
 ) {

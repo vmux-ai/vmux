@@ -5,8 +5,10 @@ use bevy_ecs::prelude::*;
 use serde_json::Value;
 use vmux_ecs::cli::CliInvocation;
 
-use super::super::{Completed, EnvText, Io, LatestRead, PendingRead, Reads, Root, Sequence};
-use super::{Phase, Plan, PlanStep, Plans};
+use super::super::{
+    Completed, EnvText, Io, LatestRead, PendingRead, ReadFilter, ReadRow, Root, Sequence,
+};
+use super::{Phase, Plan, PlanFilter, PlanRow, PlanStep};
 use crate::Settings;
 use crate::ci::io::fs::{Bytes, Location, ReadFile};
 use crate::ci::io::process::{Captured, CapturedText};
@@ -26,17 +28,17 @@ impl bevy_app::Plugin for ResolvePlugin {
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct Results<'w, 's> {
-    event_slot_bytes: Reads<'w, 's, Bytes, EventSlot>,
-    ancestor_slot_captured: Reads<'w, 's, Captured, AncestorSlot>,
-    descendant_slot_captured: Reads<'w, 's, Captured, DescendantSlot>,
-    base_tip_slot_captured: Reads<'w, 's, Captured, BaseTipSlot>,
-    parent_slot_captured: Reads<'w, 's, Captured, ParentSlot>,
-    tip_slot_captured: Reads<'w, 's, Captured, TipSlot>,
-    fetch_slot_captured: Reads<'w, 's, Captured, FetchSlot>,
-    merge_slot_captured: Reads<'w, 's, Captured, MergeSlot>,
-    tree_slot_captured: Reads<'w, 's, Captured, TreeSlot>,
-    base_version_slot_captured: Reads<'w, 's, Captured, BaseVersionSlot>,
-    head_version_slot_captured: Reads<'w, 's, Captured, HeadVersionSlot>,
+    event_slot_bytes: Query<'w, 's, ReadRow<Bytes>, ReadFilter<EventSlot>>,
+    ancestor_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<AncestorSlot>>,
+    descendant_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<DescendantSlot>>,
+    base_tip_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<BaseTipSlot>>,
+    parent_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<ParentSlot>>,
+    tip_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<TipSlot>>,
+    fetch_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<FetchSlot>>,
+    merge_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<MergeSlot>>,
+    tree_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<TreeSlot>>,
+    base_version_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<BaseVersionSlot>>,
+    head_version_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<HeadVersionSlot>>,
 }
 
 #[derive(Component)]
@@ -62,7 +64,20 @@ struct BaseVersionSlot;
 #[derive(Component)]
 struct HeadVersionSlot;
 
-fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
+fn start(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static CliInvocation,
+            &'static Settings,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Plan>, Without<Completed>),
+    >,
+    mut io: Io,
+) {
     for (entity, invocation, settings, mut sequence) in &mut requests {
         if !(invocation.command == "dx.ci.plan") {
             continue;
@@ -147,7 +162,7 @@ fn start(mut requests: StartRequests<'_, '_>, mut io: Io) {
         }
     }
 }
-fn event(mut plans: Plans, mut io: Io, results: Results) {
+fn event(mut plans: Query<PlanRow, PlanFilter>, mut io: Io, results: Results) {
     for (entity, context, settings, mut plan, mut phase, mut sequence) in &mut plans {
         if *phase != Phase::Event {
             continue;
@@ -186,7 +201,7 @@ fn event(mut plans: Plans, mut io: Io, results: Results) {
         *phase = Phase::Parents;
     }
 }
-fn parents(mut plans: Plans, mut io: Io, results: Results) {
+fn parents(mut plans: Query<PlanRow, PlanFilter>, mut io: Io, results: Results) {
     for (entity, context, settings, mut plan, mut phase, mut sequence) in &mut plans {
         if *phase != Phase::Parents {
             continue;
@@ -236,7 +251,7 @@ fn parents(mut plans: Plans, mut io: Io, results: Results) {
         }
     }
 }
-fn tip(mut plans: Plans, mut io: Io, results: Results) {
+fn tip(mut plans: Query<PlanRow, PlanFilter>, mut io: Io, results: Results) {
     for (entity, context, settings, mut plan, mut phase, mut sequence) in &mut plans {
         if *phase != Phase::Tip {
             continue;
@@ -284,7 +299,7 @@ fn tip(mut plans: Plans, mut io: Io, results: Results) {
         *phase = Phase::Fetch;
     }
 }
-fn fetched(mut plans: Plans, mut io: Io, results: Results) {
+fn fetched(mut plans: Query<PlanRow, PlanFilter>, mut io: Io, results: Results) {
     for (entity, context, settings, plan, mut phase, mut sequence) in &mut plans {
         if *phase != Phase::Fetch {
             continue;
@@ -341,7 +356,7 @@ fn fetched(mut plans: Plans, mut io: Io, results: Results) {
         *phase = Phase::Ancestry;
     }
 }
-fn ancestry(mut plans: Plans, mut io: Io, results: Results) {
+fn ancestry(mut plans: Query<PlanRow, PlanFilter>, mut io: Io, results: Results) {
     for (entity, _, _, mut plan, mut phase, _) in &mut plans {
         if *phase != Phase::Ancestry {
             continue;
@@ -383,7 +398,7 @@ fn ancestry(mut plans: Plans, mut io: Io, results: Results) {
         *phase = Phase::Merge;
     }
 }
-fn probe(mut plans: Plans, mut io: Io, results: Results) {
+fn probe(mut plans: Query<PlanRow, PlanFilter>, mut io: Io, results: Results) {
     for (entity, context, settings, plan, phase, mut sequence) in &mut plans {
         if *phase != Phase::Merge
             || PendingRead::from((&results.merge_slot_captured, entity)).0
@@ -435,7 +450,7 @@ fn probe(mut plans: Plans, mut io: Io, results: Results) {
         );
     }
 }
-fn merged(mut plans: Plans, mut io: Io, results: Results) {
+fn merged(mut plans: Query<PlanRow, PlanFilter>, mut io: Io, results: Results) {
     for (entity, _, _, mut plan, mut phase, _) in &mut plans {
         if *phase != Phase::Merge {
             continue;
@@ -471,18 +486,6 @@ fn merged(mut plans: Plans, mut io: Io, results: Results) {
         }
     }
 }
-
-type StartRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CliInvocation,
-        &'static Settings,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Plan>, Without<Completed>),
->;
 
 #[derive(Clone, Copy)]
 struct UrlSegment<'a>(&'a str);

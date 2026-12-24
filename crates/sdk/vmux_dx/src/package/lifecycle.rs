@@ -19,11 +19,8 @@ use super::Verify;
 use super::Web;
 use super::Witness;
 use super::queries::ArtifactResults;
-use super::queries::Closing;
 use super::queries::Lifetimes;
 use super::queries::Outcomes;
-use super::queries::Replies;
-use super::queries::WakeRequests;
 use super::state::Arguments;
 use super::state::Failed;
 use super::state::Io;
@@ -83,7 +80,7 @@ fn accept<T: Component + Clone>(
 }
 
 fn check_outputs(
-    outputs: Replies<ToolOutput>,
+    outputs: Query<super::queries::ReplyRow<ToolOutput>, With<super::state::Received>>,
     failures: Query<(), With<Failed>>,
     optional: Query<(), With<Optional>>,
     mut commands: Commands,
@@ -191,7 +188,14 @@ impl Waiting<'_, '_> {
 }
 
 fn wake(
-    requests: WakeRequests,
+    requests: Query<
+        Entity,
+        (
+            With<Scope>,
+            Without<Failed>,
+            Without<super::state::Complete>,
+        ),
+    >,
     waiting: Waiting,
     io: Query<(&Owner, &OperationState), With<Io>>,
     wake: Res<JobWake>,
@@ -210,7 +214,10 @@ fn wake(
 }
 
 fn finish(
-    requests: Closing,
+    requests: Query<
+        (Entity, &Scope, Option<&Failed>),
+        Or<(With<Failed>, With<super::state::Complete>)>,
+    >,
     outcomes: Outcomes,
     artifacts: ArtifactResults,
     lifetimes: Lifetimes,

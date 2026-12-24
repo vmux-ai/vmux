@@ -2,8 +2,9 @@ use super::Complete;
 use super::DecideStep;
 use super::Failed;
 use super::IoWriter;
+use super::queries::ActiveRequest;
 use super::queries::Facts;
-use super::queries::IdentityRequests;
+use super::queries::RequestRow;
 use super::requests::IdentityPhase;
 use super::requests::IdentityRequest;
 use super::state::IdentitiesSlot;
@@ -48,7 +49,11 @@ impl bevy_app::Plugin for CredentialsPlugin {
     }
 }
 
-fn identity_start(mut requests: IdentityRequests, facts: Facts, mut io: IoWriter) {
+fn identity_start(
+    mut requests: Query<RequestRow<IdentityRequest, IdentityPhase>, ActiveRequest>,
+    facts: Facts,
+    mut io: IoWriter,
+) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if *phase != IdentityPhase::Start {
             continue;
@@ -124,7 +129,7 @@ fn identity_start(mut requests: IdentityRequests, facts: Facts, mut io: IoWriter
 }
 
 fn identity_keychain(
-    mut requests: IdentityRequests,
+    mut requests: Query<RequestRow<IdentityRequest, IdentityPhase>, ActiveRequest>,
     facts: Facts,
     keychains: Query<&Keychain>,
     mut io: IoWriter,
@@ -176,7 +181,7 @@ fn identity_keychain(
 }
 
 fn identity_lookup(
-    mut requests: IdentityRequests,
+    mut requests: Query<RequestRow<IdentityRequest, IdentityPhase>, ActiveRequest>,
     facts: Facts,
     identities: Query<&Identity>,
     mut io: IoWriter,
@@ -229,7 +234,7 @@ fn identity_lookup(
 }
 
 fn create_certificate(
-    mut requests: IdentityRequests,
+    mut requests: Query<RequestRow<IdentityRequest, IdentityPhase>, ActiveRequest>,
     facts: Facts,
     identities: Query<&Identity>,
     mut io: IoWriter,
@@ -292,7 +297,7 @@ fn create_certificate(
 }
 
 fn import_identity(
-    mut requests: IdentityRequests,
+    mut requests: Query<RequestRow<IdentityRequest, IdentityPhase>, ActiveRequest>,
     facts: Facts,
     keychains: Query<&Keychain>,
     mut io: IoWriter,
@@ -373,7 +378,7 @@ fn import_identity(
 }
 
 fn trust_identity(
-    mut requests: IdentityRequests,
+    mut requests: Query<RequestRow<IdentityRequest, IdentityPhase>, ActiveRequest>,
     facts: Facts,
     identities: Query<&Identity>,
     keychains: Query<&Keychain>,
@@ -457,7 +462,7 @@ fn trust_identity(
 }
 
 fn identity_confirm(
-    mut requests: IdentityRequests,
+    mut requests: Query<RequestRow<IdentityRequest, IdentityPhase>, ActiveRequest>,
     facts: Facts,
     identities: Query<&Identity>,
     mut io: IoWriter,

@@ -4,7 +4,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliInvocation;
 
-use super::super::{Completed, Context, Io, LatestRead, Reads, Root, Sequence};
+use super::super::{Completed, Context, Io, LatestRead, ReadFilter, ReadRow, Root, Sequence};
 use super::{ArtifactStep, Identity, Key, PrintSlot, ToolchainSlot, TreeSlot};
 use crate::Settings;
 use crate::ci::io::fs::{Bytes, CapturedSources, Print, Publish, ReadFile, SourceFacts, Written};
@@ -25,15 +25,16 @@ impl bevy_app::Plugin for DigestPlugin {
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct Results<'w, 's> {
-    toolchain_slot_bytes: Reads<'w, 's, Bytes, ToolchainSlot>,
-    print_slot_written: Reads<'w, 's, Written, PrintSlot>,
-    key_facts_slot_captured_sources: Reads<'w, 's, CapturedSources, KeyFactsSlot>,
-    key_write_slot_written: Reads<'w, 's, Written, KeyWriteSlot>,
-    tree_slot_captured: Reads<'w, 's, Captured, TreeSlot>,
-    compiler_slot_captured: Reads<'w, 's, Captured, CompilerSlot>,
-    files_slot_captured: Reads<'w, 's, Captured, FilesSlot>,
-    cargo_slot_captured: Reads<'w, 's, Captured, CargoSlot>,
-    graph_slot_captured: Reads<'w, 's, Captured, GraphSlot>,
+    toolchain_slot_bytes: Query<'w, 's, ReadRow<Bytes>, ReadFilter<ToolchainSlot>>,
+    print_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<PrintSlot>>,
+    key_facts_slot_captured_sources:
+        Query<'w, 's, ReadRow<CapturedSources>, ReadFilter<KeyFactsSlot>>,
+    key_write_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<KeyWriteSlot>>,
+    tree_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<TreeSlot>>,
+    compiler_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<CompilerSlot>>,
+    files_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<FilesSlot>>,
+    cargo_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<CargoSlot>>,
+    graph_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<GraphSlot>>,
 }
 
 #[derive(Component, Default, Clone, Copy, PartialEq, Eq)]
@@ -58,7 +59,21 @@ struct KeyFactsSlot;
 #[derive(Component)]
 struct KeyWriteSlot;
 
-fn key_start(mut requests: KeyStartRequests<'_, '_>, mut io: Io) {
+fn key_start(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static CliInvocation,
+            &'static Context,
+            &'static Settings,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Key>, Without<Completed>),
+    >,
+    mut io: Io,
+) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
         if !(invocation.command == "dx.ci.cli-key") {
             continue;
@@ -99,7 +114,22 @@ fn key_start(mut requests: KeyStartRequests<'_, '_>, mut io: Io) {
             .insert((Key::default(), KeyPhase::Compiler));
     }
 }
-fn key_capture(mut requests: KeyCaptureRequests<'_, '_>, mut io: Io, results: Results) {
+fn key_capture(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Context,
+            &'static Settings,
+            &'static mut KeyPhase,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Completed>),
+    >,
+    mut io: Io,
+    results: Results,
+) {
     for (entity, context, settings, mut phase, mut sequence) in &mut requests {
         if *phase == KeyPhase::Compiler {
             let Some(compiler) = LatestRead::from((&results.compiler_slot_captured, entity))
@@ -198,7 +228,23 @@ fn key_capture(mut requests: KeyCaptureRequests<'_, '_>, mut io: Io, results: Re
     }
 }
 
-fn key_encode(mut requests: KeyEncodeRequests<'_, '_>, mut io: Io, results: Results) {
+fn key_encode(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Context,
+            &'static Settings,
+            &'static mut Key,
+            &'static mut KeyPhase,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Completed>),
+    >,
+    mut io: Io,
+    results: Results,
+) {
     for (entity, context, settings, mut key, mut phase, mut sequence) in &mut requests {
         if *phase != KeyPhase::Capture {
             continue;
@@ -281,7 +327,16 @@ fn key_encode(mut requests: KeyEncodeRequests<'_, '_>, mut io: Io, results: Resu
         *phase = KeyPhase::Publish;
     }
 }
-fn key_finish(mut requests: KeyFinishRequests<'_, '_>, mut io: Io, results: Results) {
+fn key_finish(
+    mut requests: Query<
+        '_,
+        '_,
+        (Entity, &'static mut KeyPhase),
+        (With<Root>, With<Key>, Without<Completed>),
+    >,
+    mut io: Io,
+    results: Results,
+) {
     for (entity, mut phase) in &mut requests {
         if *phase == KeyPhase::Publish
             && LatestRead::from((&results.key_write_slot_written, entity))
@@ -296,46 +351,6 @@ fn key_finish(mut requests: KeyFinishRequests<'_, '_>, mut io: Io, results: Resu
         }
     }
 }
-
-type KeyStartRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CliInvocation,
-        &'static Context,
-        &'static Settings,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Key>, Without<Completed>),
->;
-type KeyCaptureRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Context,
-        &'static Settings,
-        &'static mut KeyPhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Completed>),
->;
-type KeyEncodeRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Context,
-        &'static Settings,
-        &'static mut Key,
-        &'static mut KeyPhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Completed>),
->;
-type KeyFinishRequests<'w, 's> =
-    Query<'w, 's, (Entity, &'static mut KeyPhase), (With<Root>, With<Key>, Without<Completed>)>;
 
 pub(super) struct SettingsHashInput(pub(super) Vec<u8>);
 

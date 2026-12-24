@@ -9,7 +9,6 @@ use super::Password;
 use super::SigningDirectory;
 use super::Staging;
 use super::queries::Receipts;
-use super::queries::Requests;
 use super::queries::Writer;
 use super::state::Phase;
 use super::state::Purpose;
@@ -37,7 +36,7 @@ impl bevy_app::Plugin for ProvisioningPlugin {
 }
 
 fn create_staging(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     receipts: Receipts,
     contexts: Query<(&Checkout, &Settings)>,
     names: Query<&Name>,
@@ -98,7 +97,7 @@ fn create_staging(
 }
 
 fn provision_keychain(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     receipts: Receipts,
     loans: Query<&Lease>,
     contexts: Query<(&Checkout, &Settings)>,
@@ -175,7 +174,7 @@ fn provision_keychain(
 }
 
 fn prepare_certificate(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     receipts: Receipts,
     keys: Keys,
     contexts: Query<(&Checkout, &Settings)>,

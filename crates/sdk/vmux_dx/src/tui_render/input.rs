@@ -3,10 +3,9 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::Order;
 
 use super::{
-    CleanPrompt, Cockpit, CockpitAction, CockpitDecided, CockpitFocus, CockpitFrame, CockpitInput,
-    CockpitLayout, CockpitPanel, CockpitProfile, CockpitSelection, CockpitSet, CockpitStatus,
-    CockpitStorage, CockpitViewport, CockpitWorktree, PromptDecided, PromptSelection,
-    RenderedFrame, TerminalKey, TerminalMode,
+    CleanPrompt, Cockpit, CockpitAction, CockpitDecided, CockpitFocus, CockpitInput, CockpitLayout,
+    CockpitPanel, CockpitProfile, CockpitSelection, CockpitSet, CockpitWorktree, PromptDecided,
+    PromptSelection, TerminalKey, TerminalMode,
 };
 
 pub(super) struct CockpitInputPlugin;
@@ -20,53 +19,20 @@ impl Plugin for CockpitInputPlugin {
     }
 }
 
-type ActiveCockpits<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static ChildOf,
-        &'static mut CockpitFocus,
-        &'static mut CockpitSelection,
-        &'static mut CockpitProfile,
-        &'static mut CockpitLayout,
-    ),
-    With<Cockpit>,
->;
-
-pub(super) type RenderableCockpits<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CockpitFocus,
-        &'static CockpitSelection,
-        &'static CockpitProfile,
-        &'static CockpitLayout,
-        &'static CockpitFrame,
-        &'static CockpitStatus,
-        &'static CockpitStorage,
-        &'static CockpitViewport,
-        &'static mut RenderedFrame,
-    ),
-    With<Cockpit>,
->;
-
-pub(super) type CockpitWorktrees<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static ChildOf,
-        &'static Order,
-        &'static Name,
-        &'static CockpitWorktree,
-    ),
->;
-
 fn advance_cockpit(
     mut keys: MessageReader<TerminalKey>,
-    mut cockpits: ActiveCockpits,
-    worktrees: CockpitWorktrees,
+    mut cockpits: Query<
+        (
+            Entity,
+            &ChildOf,
+            &mut CockpitFocus,
+            &mut CockpitSelection,
+            &mut CockpitProfile,
+            &mut CockpitLayout,
+        ),
+        With<Cockpit>,
+    >,
+    worktrees: Query<(&ChildOf, &Order, &Name, &CockpitWorktree)>,
     mut mode: ResMut<TerminalMode>,
     mut decided: MessageWriter<CockpitDecided>,
 ) {

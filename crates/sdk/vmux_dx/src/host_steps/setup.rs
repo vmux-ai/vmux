@@ -1,5 +1,6 @@
-use super::NativeReady;
 use super::NativeRunner;
+use super::NativeStep;
+use super::ReadyNativeStep;
 use crate::ExecutionSet;
 use crate::native::Native;
 use crate::native::cache::TargetSeeder;
@@ -50,66 +51,49 @@ impl bevy_app::Plugin for SetupPlugin {
     }
 }
 
-fn run_seed(steps: NativeReady<SeedStep>, mut runner: NativeRunner) {
-    for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
-        if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
-            "Seed target cache",
-            |checkout, env, _, _, _| TargetSeeder(Native::new(checkout, env)).seed(),
-        ) {
+fn run_seed(steps: Query<NativeStep, (With<SeedStep>, ReadyNativeStep)>, mut runner: NativeRunner) {
+    for target in &steps {
+        if runner.spawn(&target, "Seed target cache", |checkout, env, _, _, _| {
+            TargetSeeder(Native::new(checkout, env)).seed()
+        }) {
             break;
         }
     }
 }
 
-fn run_native_tools(steps: NativeReady<NativeToolsStep>, mut runner: NativeRunner) {
-    for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
-        if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
-            "Prepare native tools",
-            |checkout, env, _, _, _| NativeDependencies(Native::new(checkout, env)).ensure_native(),
-        ) {
+fn run_native_tools(
+    steps: Query<NativeStep, (With<NativeToolsStep>, ReadyNativeStep)>,
+    mut runner: NativeRunner,
+) {
+    for target in &steps {
+        if runner.spawn(&target, "Prepare native tools", |checkout, env, _, _, _| {
+            NativeDependencies(Native::new(checkout, env)).ensure_native()
+        }) {
             break;
         }
     }
 }
 
-fn run_helper(steps: NativeReady<HelperStep>, mut runner: NativeRunner) {
-    for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
-        if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
-            "Prepare CEF helper",
-            |checkout, env, _, _, _| CefHelper(Native::new(checkout, env)).install(),
-        ) {
+fn run_helper(
+    steps: Query<NativeStep, (With<HelperStep>, ReadyNativeStep)>,
+    mut runner: NativeRunner,
+) {
+    for target in &steps {
+        if runner.spawn(&target, "Prepare CEF helper", |checkout, env, _, _, _| {
+            CefHelper(Native::new(checkout, env)).install()
+        }) {
             break;
         }
     }
 }
 
-fn run_package_tools(steps: NativeReady<PackageToolsStep>, mut runner: NativeRunner) {
-    for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
+fn run_package_tools(
+    steps: Query<NativeStep, (With<PackageToolsStep>, ReadyNativeStep)>,
+    mut runner: NativeRunner,
+) {
+    for target in &steps {
         if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
+            &target,
             "Prepare packaging tools",
             |checkout, env, _, _, _| NativeDependencies(Native::new(checkout, env)).package_tools(),
         ) {
@@ -118,16 +102,11 @@ fn run_package_tools(steps: NativeReady<PackageToolsStep>, mut runner: NativeRun
     }
 }
 
-fn run_dioxus(steps: NativeReady<DioxusStep>, mut runner: NativeRunner) {
-    for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
+fn run_dioxus(steps: Query<(&DioxusStep, NativeStep), ReadyNativeStep>, mut runner: NativeRunner) {
+    for (step, target) in &steps {
         let platform = step.0.clone();
         if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
+            &target,
             "Prepare Dioxus tools",
             move |checkout, env, tool_paths, _, entity| {
                 let native = Native::new(checkout, env);
@@ -147,15 +126,13 @@ fn run_dioxus(steps: NativeReady<DioxusStep>, mut runner: NativeRunner) {
     }
 }
 
-fn run_binaryen(steps: NativeReady<BinaryenStep>, mut runner: NativeRunner) {
-    for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
+fn run_binaryen(
+    steps: Query<NativeStep, (With<BinaryenStep>, ReadyNativeStep)>,
+    mut runner: NativeRunner,
+) {
+    for target in &steps {
         if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
+            &target,
             "Prepare wasm optimizer",
             |checkout, env, _, _, _| NativeDependencies(Native::new(checkout, env)).binaryen(),
         ) {
@@ -164,15 +141,13 @@ fn run_binaryen(steps: NativeReady<BinaryenStep>, mut runner: NativeRunner) {
     }
 }
 
-fn run_tailwind(steps: NativeReady<TailwindStep>, mut runner: NativeRunner) {
-    for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
+fn run_tailwind(
+    steps: Query<NativeStep, (With<TailwindStep>, ReadyNativeStep)>,
+    mut runner: NativeRunner,
+) {
+    for target in &steps {
         if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
+            &target,
             "Prepare stylesheet compiler",
             |checkout, env, tool_paths, _, entity| {
                 let native = Native::new(checkout, env);
@@ -192,17 +167,15 @@ fn run_tailwind(steps: NativeReady<TailwindStep>, mut runner: NativeRunner) {
     }
 }
 
-fn run_auto_tailwind(steps: NativeReady<AutoTailwindStep>, mut runner: NativeRunner) {
-    for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
+fn run_auto_tailwind(
+    steps: Query<(&AutoTailwindStep, NativeStep), ReadyNativeStep>,
+    mut runner: NativeRunner,
+) {
+    for (step, target) in &steps {
         let platform = step.platform.clone();
         let minify = step.minify;
         if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
+            &target,
             "Build Tailwind stylesheet",
             move |checkout, env, tool_paths, _, entity| {
                 let plans = TailwindPlan::detect_workspace(&checkout.root, &platform, minify);
@@ -233,32 +206,26 @@ fn run_auto_tailwind(steps: NativeReady<AutoTailwindStep>, mut runner: NativeRun
     }
 }
 
-fn run_resources_ios(steps: NativeReady<ResourcesIosStep>, mut runner: NativeRunner) {
-    for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
-        if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
-            "Inject iOS resources",
-            |checkout, env, _, _, _| IosResources(Native::new(checkout, env)).apply(),
-        ) {
+fn run_resources_ios(
+    steps: Query<NativeStep, (With<ResourcesIosStep>, ReadyNativeStep)>,
+    mut runner: NativeRunner,
+) {
+    for target in &steps {
+        if runner.spawn(&target, "Inject iOS resources", |checkout, env, _, _, _| {
+            IosResources(Native::new(checkout, env)).apply()
+        }) {
             break;
         }
     }
 }
 
-fn run_release_ios(steps: NativeReady<ReleaseIosStep>, mut runner: NativeRunner) {
-    for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
+fn run_release_ios(
+    steps: Query<NativeStep, (With<ReleaseIosStep>, ReadyNativeStep)>,
+    mut runner: NativeRunner,
+) {
+    for target in &steps {
         if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
+            &target,
             "Sign and package iOS",
             |checkout, env, _, artifacts, entity| {
                 IosRelease(Native::new(checkout, env)).release()?;

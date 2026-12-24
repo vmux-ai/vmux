@@ -148,7 +148,17 @@ pub(crate) struct Owner(pub Entity);
 pub(crate) struct Failed(pub String);
 
 fn submit<J, V, const PROCESS: bool>(
-    pending: PendingJobs<'_, '_, J, V>,
+    pending: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static J,
+            &'static PendingGuard,
+            &'static OperationState,
+        ),
+        Without<BlockingTaskRunning<Outcome<J, V>>>,
+    >,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) where
@@ -181,7 +191,10 @@ fn submit<J, V, const PROCESS: bool>(
     }
 }
 
-fn cleanup<J: Component>(pending: PendingCleanup<'_, '_, J>, mut commands: Commands) {
+fn cleanup<J: Component>(
+    pending: Query<'_, '_, (Entity, &'static OperationState), With<J>>,
+    mut commands: Commands,
+) {
     for (entity, state) in &pending {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             commands.entity(entity).try_remove::<(J, PendingGuard)>();
@@ -189,8 +202,22 @@ fn cleanup<J: Component>(pending: PendingCleanup<'_, '_, J>, mut commands: Comma
     }
 }
 
-fn adopt<J, V, D>(results: AdoptResults<'_, '_, J, V>, mut commands: Commands)
-where
+fn adopt<J, V, D>(
+    results: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            Option<&'static Outcome<J, V>>,
+            Option<&'static BlockingTaskFailed<Outcome<J, V>>>,
+            &'static Owner,
+            &'static ChildOf,
+            &'static OperationState,
+        ),
+        Or<(With<Outcome<J, V>>, With<BlockingTaskFailed<Outcome<J, V>>>)>,
+    >,
+    mut commands: Commands,
+) where
     J: Component,
     V: Send + Sync + 'static + Clone,
     D: Component + From<V>,
@@ -224,31 +251,3 @@ where
             .try_remove::<(Outcome<J, V>, BlockingTaskFailed<Outcome<J, V>>)>();
     }
 }
-
-type PendingJobs<'w, 's, J, V> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static J,
-        &'static PendingGuard,
-        &'static OperationState,
-    ),
-    Without<BlockingTaskRunning<Outcome<J, V>>>,
->;
-
-type PendingCleanup<'w, 's, J> = Query<'w, 's, (Entity, &'static OperationState), With<J>>;
-
-type AdoptResults<'w, 's, J, V> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static Outcome<J, V>>,
-        Option<&'static BlockingTaskFailed<Outcome<J, V>>>,
-        &'static Owner,
-        &'static ChildOf,
-        &'static OperationState,
-    ),
-    Or<(With<Outcome<J, V>>, With<BlockingTaskFailed<Outcome<J, V>>>)>,
->;

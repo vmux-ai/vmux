@@ -4,7 +4,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliInvocation;
 
-use super::super::{Completed, Context, Io, LatestRead, Reads, Root, Sequence};
+use super::super::{Completed, Context, Io, LatestRead, ReadFilter, ReadRow, Root, Sequence};
 use super::PlanStep;
 use crate::Settings;
 use crate::ci::io::fs::{Print, Written};
@@ -31,11 +31,11 @@ impl bevy_app::Plugin for MaterializePlugin {
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct Results<'w, 's> {
-    checkout_print_slot_written: Reads<'w, 's, Written, CheckoutPrintSlot>,
-    checkout_tree_slot_captured: Reads<'w, 's, Captured, CheckoutTreeSlot>,
-    date_slot_captured: Reads<'w, 's, Captured, DateSlot>,
-    commit_slot_captured: Reads<'w, 's, Captured, CommitSlot>,
-    checkout_slot_captured: Reads<'w, 's, Captured, CheckoutSlot>,
+    checkout_print_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<CheckoutPrintSlot>>,
+    checkout_tree_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<CheckoutTreeSlot>>,
+    date_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<DateSlot>>,
+    commit_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<CommitSlot>>,
+    checkout_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<CheckoutSlot>>,
 }
 
 #[derive(Component)]
@@ -65,20 +65,21 @@ struct CommitSlot;
 struct CheckoutSlot;
 #[derive(Component)]
 struct CheckoutPrintSlot;
-type Checkouts<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Context,
-        &'static Settings,
-        &'static mut Checkout,
-        &'static mut CheckoutPhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Completed>),
->;
-fn checkout_start(mut requests: CheckoutStartRequests<'_, '_>, mut io: Io) {
+fn checkout_start(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static CliInvocation,
+            &'static Context,
+            &'static Settings,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Checkout>, Without<Completed>),
+    >,
+    mut io: Io,
+) {
     for (entity, invocation, context, settings, mut sequence) in &mut requests {
         if !(invocation.command == "dx.ci.checkout") {
             continue;
@@ -145,7 +146,21 @@ fn checkout_start(mut requests: CheckoutStartRequests<'_, '_>, mut io: Io) {
             .insert((request, CheckoutPhase::Tree));
     }
 }
-fn checkout_tree(mut requests: Checkouts, mut io: Io, results: Results) {
+fn checkout_tree(
+    mut requests: Query<
+        (
+            Entity,
+            &Context,
+            &Settings,
+            &mut Checkout,
+            &mut CheckoutPhase,
+            &mut Sequence,
+        ),
+        (With<Root>, Without<Completed>),
+    >,
+    mut io: Io,
+    results: Results,
+) {
     for (entity, context, settings, request, mut phase, mut sequence) in &mut requests {
         if *phase != CheckoutPhase::Tree {
             continue;
@@ -180,7 +195,21 @@ fn checkout_tree(mut requests: Checkouts, mut io: Io, results: Results) {
         *phase = CheckoutPhase::Date;
     }
 }
-fn checkout_date(mut requests: Checkouts, mut io: Io, results: Results) {
+fn checkout_date(
+    mut requests: Query<
+        (
+            Entity,
+            &Context,
+            &Settings,
+            &mut Checkout,
+            &mut CheckoutPhase,
+            &mut Sequence,
+        ),
+        (With<Root>, Without<Completed>),
+    >,
+    mut io: Io,
+    results: Results,
+) {
     for (entity, context, settings, request, mut phase, mut sequence) in &mut requests {
         if *phase != CheckoutPhase::Date {
             continue;
@@ -225,7 +254,21 @@ fn checkout_date(mut requests: Checkouts, mut io: Io, results: Results) {
         *phase = CheckoutPhase::Commit;
     }
 }
-fn checkout_commit(mut requests: Checkouts, mut io: Io, results: Results) {
+fn checkout_commit(
+    mut requests: Query<
+        (
+            Entity,
+            &Context,
+            &Settings,
+            &mut Checkout,
+            &mut CheckoutPhase,
+            &mut Sequence,
+        ),
+        (With<Root>, Without<Completed>),
+    >,
+    mut io: Io,
+    results: Results,
+) {
     for (entity, context, settings, mut request, mut phase, mut sequence) in &mut requests {
         if *phase != CheckoutPhase::Commit {
             continue;
@@ -271,7 +314,21 @@ fn checkout_commit(mut requests: Checkouts, mut io: Io, results: Results) {
         }
     }
 }
-fn checkout_finish(mut requests: Checkouts, mut io: Io, results: Results) {
+fn checkout_finish(
+    mut requests: Query<
+        (
+            Entity,
+            &Context,
+            &Settings,
+            &mut Checkout,
+            &mut CheckoutPhase,
+            &mut Sequence,
+        ),
+        (With<Root>, Without<Completed>),
+    >,
+    mut io: Io,
+    results: Results,
+) {
     for (entity, _, _, request, mut phase, mut sequence) in &mut requests {
         if *phase == CheckoutPhase::Checkout {
             let Some(result) = LatestRead::from((&results.checkout_slot_captured, entity))
@@ -300,16 +357,3 @@ fn checkout_finish(mut requests: Checkouts, mut io: Io, results: Results) {
         }
     }
 }
-
-type CheckoutStartRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CliInvocation,
-        &'static Context,
-        &'static Settings,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Checkout>, Without<Completed>),
->;

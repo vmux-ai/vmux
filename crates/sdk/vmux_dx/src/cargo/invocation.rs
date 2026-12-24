@@ -5,7 +5,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{Cwd, JobWake, OperationState, Order};
 
-use super::{Directory, Original, Phase, ProbeSlot, Requests, Slot, Step};
+use super::{Directory, Original, Phase, ProbeSlot, RequestFilter, RequestRow, Slot, Step};
 use crate::debug::jobs::{CreateDirectory, ProbeOutput, ProbeProcess, RunProcess};
 use crate::debug::{Facts, Failed, Io, IoWriter};
 use crate::execution::Failure;
@@ -24,7 +24,7 @@ impl bevy_app::Plugin for InvocationPlugin {
     }
 }
 
-fn prepare(mut requests: Requests, mut io: IoWriter, wake: Res<JobWake>) {
+fn prepare(mut requests: Query<RequestRow, RequestFilter>, mut io: IoWriter, wake: Res<JobWake>) {
     for (entity, request, checkout, mut settings, mut phase, _) in &mut requests {
         if *phase != Phase::Start {
             continue;
@@ -79,7 +79,7 @@ fn prepare(mut requests: Requests, mut io: IoWriter, wake: Res<JobWake>) {
     }
 }
 
-fn cache(mut requests: Requests, mut io: IoWriter, wake: Res<JobWake>) {
+fn cache(mut requests: Query<RequestRow, RequestFilter>, mut io: IoWriter, wake: Res<JobWake>) {
     for (entity, _, checkout, mut settings, mut phase, mut sequence) in &mut requests {
         if *phase != Phase::Cache {
             continue;
@@ -141,22 +141,13 @@ fn cache(mut requests: Requests, mut io: IoWriter, wake: Res<JobWake>) {
     }
 }
 
-type ProbeResults<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static ProbeOutput,
-        &'static Order,
-        &'static ChildOf,
-        &'static OperationState,
-    ),
-    (With<Io>, With<Slot>, With<ProbeSlot>),
->;
-
 fn probe_version(
-    mut requests: Requests,
+    mut requests: Query<RequestRow, RequestFilter>,
     facts: Facts,
-    probes: ProbeResults,
+    probes: Query<
+        (&ProbeOutput, &Order, &ChildOf, &OperationState),
+        (With<Io>, With<Slot>, With<ProbeSlot>),
+    >,
     mut io: IoWriter,
     wake: Res<JobWake>,
 ) {
@@ -201,7 +192,15 @@ fn probe_version(
     }
 }
 
-fn probe_compiler(mut requests: Requests, facts: Facts, probes: ProbeResults, wake: Res<JobWake>) {
+fn probe_compiler(
+    mut requests: Query<RequestRow, RequestFilter>,
+    facts: Facts,
+    probes: Query<
+        (&ProbeOutput, &Order, &ChildOf, &OperationState),
+        (With<Io>, With<Slot>, With<ProbeSlot>),
+    >,
+    wake: Res<JobWake>,
+) {
     for (entity, _, _, mut settings, mut phase, _) in &mut requests {
         if *phase != Phase::CompilerProbe || facts.pending(entity) {
             continue;
@@ -234,7 +233,12 @@ fn probe_compiler(mut requests: Requests, facts: Facts, probes: ProbeResults, wa
     }
 }
 
-fn execute(mut requests: Requests, facts: Facts, mut io: IoWriter, wake: Res<JobWake>) {
+fn execute(
+    mut requests: Query<RequestRow, RequestFilter>,
+    facts: Facts,
+    mut io: IoWriter,
+    wake: Res<JobWake>,
+) {
     for (entity, request, checkout, mut settings, mut phase, mut sequence) in &mut requests {
         if *phase != Phase::Execute || facts.pending(entity) {
             continue;

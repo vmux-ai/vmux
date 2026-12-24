@@ -1,19 +1,18 @@
 use crate::Accepted;
+use crate::Admission;
 use crate::Artifact;
 use crate::Attempt;
-use crate::Cancellations;
 use crate::Completed;
 use crate::Completion;
-use crate::Completions;
 use crate::ExecuteStep;
 use crate::ExecutionSet;
-use crate::Finishing;
 use crate::Lease;
 use crate::Mailbox;
 use crate::Retirement;
 use crate::Running;
 use crate::Settings;
 use crate::Started;
+use crate::Step;
 use crate::cli_package;
 use crate::execution::Failure;
 use crate::package;
@@ -81,8 +80,8 @@ struct FailedExit(u8);
 struct Drains<'w, 's> {
     running: Query<'w, 's, (Entity, &'static Started), With<Running>>,
     packages: package::Drains<'w, 's>,
-    standalone: cli_package::Drains<'w, 's>,
-    publications: publication::Drains<'w, 's>,
+    standalone: Query<'w, 's, &'static cli_package::Witness>,
+    publications: Query<'w, 's, &'static publication::Request>,
 }
 
 impl Drains<'_, '_> {
@@ -120,7 +119,7 @@ impl Drains<'_, '_> {
 fn cancel(
     signals: Option<Res<signals::Signals>>,
     drains: Drains,
-    mut operations: Cancellations,
+    mut operations: Query<(Entity, &mut OperationState), (With<Accepted>, Without<CliResult>)>,
     mut commands: Commands,
 ) {
     if signals.is_none() {
@@ -171,7 +170,10 @@ impl Command for FailStep {
 
 fn collect(
     mut completions: MessageReader<Completion>,
-    steps: Completions,
+    steps: Query<
+        (Option<&ChildOf>, Option<&Attempt>, &Started),
+        (With<Running>, With<Step>, Without<Admission>),
+    >,
     mut operations: Query<(&mut Settings, &mut OperationState), With<Accepted>>,
     mut commands: Commands,
 ) {
@@ -230,33 +232,21 @@ fn collect(
 #[component(immutable)]
 struct Receipt(std::result::Result<(), Failure>);
 
-type Applying<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Started,
-        Option<&'static ChildOf>,
-        Option<&'static Attempt>,
-        &'static Receipt,
-    ),
->;
-
-type StepOutputs<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Option<&'static crate::workspace::Executable>,
-        Option<&'static ResolvedIdentity>,
-        Option<&'static ProducedArtifacts>,
-        Option<&'static ConfiguredToolPath>,
-        Has<MissingArtifact>,
-    ),
->;
-
 fn apply(
-    receipts: Applying,
-    outputs: StepOutputs,
+    receipts: Query<(
+        Entity,
+        &Started,
+        Option<&ChildOf>,
+        Option<&Attempt>,
+        &Receipt,
+    )>,
+    outputs: Query<(
+        Option<&crate::workspace::Executable>,
+        Option<&ResolvedIdentity>,
+        Option<&ProducedArtifacts>,
+        Option<&ConfiguredToolPath>,
+        Has<MissingArtifact>,
+    )>,
     mut operations: Query<(&mut Settings, &mut OperationState), With<Accepted>>,
     leases: Query<&Lease>,
     drains: Drains,
@@ -387,7 +377,10 @@ fn retire(
 }
 
 fn finish(
-    operations: Finishing,
+    operations: Query<
+        (Entity, &Children, &OperationState),
+        (With<Accepted>, Without<AutoBuild>, Without<CliResult>),
+    >,
     drains: Drains,
     origins: Query<&Started>,
     completed: Query<Entity, With<Completed>>,

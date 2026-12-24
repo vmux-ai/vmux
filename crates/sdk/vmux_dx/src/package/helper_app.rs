@@ -1,9 +1,6 @@
 use super::Bundle;
 use super::DecideStep;
-use super::queries::Pending;
 use super::queries::Receipts;
-use super::queries::Replies;
-use super::queries::Requests;
 use super::queries::Writer;
 use super::state::Phase;
 use super::state::Purpose;
@@ -34,10 +31,10 @@ impl bevy_app::Plugin for HelperAppPlugin {
 }
 
 fn resources(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     contexts: Query<(&Checkout, &Settings)>,
     bundles: Query<&Bundle>,
-    pending: Pending,
+    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
     mut io: Writer,
 ) {
     for (entity, scope, mut phase) in &mut requests {
@@ -78,10 +75,10 @@ fn resources(
 }
 
 fn embed_service(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     contexts: Query<(&Checkout, &Settings)>,
     bundles: Query<&Bundle>,
-    pending: Pending,
+    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
     mut io: Writer,
 ) {
     for (entity, scope, mut phase) in &mut requests {
@@ -115,11 +112,11 @@ fn embed_service(
 }
 
 fn remove_service(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     contexts: Query<(&Checkout, &Settings)>,
     bundles: Query<&Bundle>,
-    metadata: Replies<PathMetadata>,
-    pending: Pending,
+    metadata: Query<super::queries::ReplyRow<PathMetadata>, With<super::state::Received>>,
+    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
     mut io: Writer,
 ) {
     for (entity, scope, mut phase) in &mut requests {
@@ -182,7 +179,7 @@ fn remove_service(
 struct RemoveService;
 
 fn configure_service(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     receipts: Receipts,
     contexts: Query<(&Checkout, &Settings)>,
     bundles: Query<&Bundle>,

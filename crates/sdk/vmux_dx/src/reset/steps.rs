@@ -3,9 +3,9 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{Cwd, JobWake, Order};
 
 use super::{
-    Candidate, Complete, DecideStep, Development, Enumerated, Failed, IoBundle, Layout,
-    Observation, Owner, Pending, Phase, Purpose, PurposeKind, Receipts, Replies, Requests, Session,
-    Store, Submitted, Suffix,
+    Candidate, Complete, DecideStep, Development, Enumerated, Failed, Io, IoBundle, Layout,
+    Observation, Owner, Phase, Purpose, PurposeKind, Receipts, Received, Request, Session, Store,
+    Submitted, Suffix,
 };
 use crate::Settings;
 use crate::execution::Failure;
@@ -31,11 +31,11 @@ impl bevy_app::Plugin for StepsPlugin {
 }
 
 fn resolve(
-    mut requests: Requests,
+    mut requests: Query<(Entity, &Request, &mut Phase), (Without<Failed>, Without<Complete>)>,
     paths: Query<&Cwd>,
-    metadata: Replies<PathMetadata>,
-    canonical: Replies<CanonicalPath>,
-    pending: Pending,
+    metadata: Query<(Entity, &Owner, &Purpose, &PathMetadata)>,
+    canonical: Query<(Entity, &Owner, &Purpose, &CanonicalPath)>,
+    pending: Query<&Owner, (With<Io>, Without<Received>)>,
     mut commands: Commands,
 ) {
     for (entity, _, mut phase) in &mut requests {
@@ -88,7 +88,7 @@ fn resolve(
 }
 
 fn observe(
-    mut requests: Requests,
+    mut requests: Query<(Entity, &Request, &mut Phase), (Without<Failed>, Without<Complete>)>,
     paths: Query<&Cwd>,
     observations: Query<&Observation>,
     facts: process_observation::Facts,
@@ -132,11 +132,11 @@ fn observe(
 }
 
 fn timestamp(
-    mut requests: Requests,
+    mut requests: Query<(Entity, &Request, &mut Phase), (Without<Failed>, Without<Complete>)>,
     contexts: Query<(&Checkout, &Settings)>,
-    results: Replies<ToolOutput>,
+    results: Query<(Entity, &Owner, &Purpose, &ToolOutput)>,
     suffixes: Query<&Suffix>,
-    pending: Pending,
+    pending: Query<&Owner, (With<Io>, Without<Received>)>,
     mut commands: Commands,
 ) {
     for (entity, request, mut phase) in &mut requests {
@@ -190,7 +190,12 @@ fn timestamp(
     }
 }
 
-fn stores(mut requests: Requests, layout: Layout, receipts: Receipts, mut commands: Commands) {
+fn stores(
+    mut requests: Query<(Entity, &Request, &mut Phase), (Without<Failed>, Without<Complete>)>,
+    layout: Layout,
+    receipts: Receipts,
+    mut commands: Commands,
+) {
     for (entity, _, mut phase) in &mut requests {
         if *phase != Phase::Stores {
             continue;
@@ -285,7 +290,12 @@ fn stores(mut requests: Requests, layout: Layout, receipts: Receipts, mut comman
     }
 }
 
-fn sessions(mut requests: Requests, layout: Layout, receipts: Receipts, mut commands: Commands) {
+fn sessions(
+    mut requests: Query<(Entity, &Request, &mut Phase), (Without<Failed>, Without<Complete>)>,
+    layout: Layout,
+    receipts: Receipts,
+    mut commands: Commands,
+) {
     for (entity, _, mut phase) in &mut requests {
         if *phase != Phase::Sessions {
             continue;
@@ -385,12 +395,12 @@ fn sessions(mut requests: Requests, layout: Layout, receipts: Receipts, mut comm
 }
 
 fn logs(
-    mut requests: Requests,
+    mut requests: Query<(Entity, &Request, &mut Phase), (Without<Failed>, Without<Complete>)>,
     paths: Query<&Cwd>,
-    metadata: Replies<PathMetadata>,
-    done: Replies<Done>,
+    metadata: Query<(Entity, &Owner, &Purpose, &PathMetadata)>,
+    done: Query<(Entity, &Owner, &Purpose, &Done)>,
     development: Query<(), With<Development>>,
-    pending: Pending,
+    pending: Query<&Owner, (With<Io>, Without<Received>)>,
     mut commands: Commands,
 ) {
     for (entity, _, mut phase) in &mut requests {

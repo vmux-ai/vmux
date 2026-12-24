@@ -4,7 +4,7 @@ use bevy_ecs::prelude::*;
 use crate::ExecutionSet;
 #[cfg(not(feature = "demo"))]
 use crate::Step;
-use crate::host_steps::{NativeReady, NativeRunner};
+use crate::host_steps::{NativeRunner, NativeStep, ReadyNativeStep};
 #[cfg(feature = "demo")]
 use crate::{Completion, Mailbox, NativeSubmitted, Step, execution::Failure};
 
@@ -41,16 +41,19 @@ pub(crate) struct StudioScreenshotStep(pub vmux_demo::StudioScreenshotPlan);
 pub(crate) struct DemoDelegateStep;
 
 #[cfg(feature = "demo")]
-fn start_demo(steps: NativeReady<DemoRecordStep>, mut commands: Commands) {
-    let Some((entity, step, _, attempt, captured, checkout, _)) = steps.iter().next() else {
+fn start_demo(
+    steps: Query<(&DemoRecordStep, NativeStep), ReadyNativeStep>,
+    mut commands: Commands,
+) {
+    let Some((step, target)) = steps.iter().next() else {
         return;
     };
-    commands.entity(entity).insert((
+    commands.entity(target.entity).insert((
         NativeSubmitted,
         vmux_demo::DemoRunRequest {
-            root_op: captured.root,
-            attempt: attempt.0,
-            root: checkout.root.clone(),
+            root_op: target.captured.root,
+            attempt: target.attempt.0,
+            root: target.checkout.root.clone(),
             options: step.0.clone(),
         },
     ));
@@ -78,16 +81,14 @@ fn complete_demo(
 }
 
 #[cfg(feature = "demo")]
-fn run_screenshot(steps: NativeReady<StudioScreenshotStep>, mut runner: NativeRunner) {
-    for (entity, step, parent, attempt, captured, checkout, settings) in &steps {
+fn run_screenshot(
+    steps: Query<(&StudioScreenshotStep, NativeStep), ReadyNativeStep>,
+    mut runner: NativeRunner,
+) {
+    for (step, target) in &steps {
         let plan = step.0.clone();
         if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
+            &target,
             "Capture studio screenshot",
             move |checkout, _, _, _, _| plan.run(&checkout.root),
         ) {
@@ -97,16 +98,14 @@ fn run_screenshot(steps: NativeReady<StudioScreenshotStep>, mut runner: NativeRu
 }
 
 #[cfg(not(feature = "demo"))]
-fn run_delegate(steps: NativeReady<DemoDelegateStep>, mut runner: NativeRunner) {
-    for (entity, _, parent, attempt, captured, checkout, settings) in &steps {
+fn run_delegate(
+    steps: Query<NativeStep, (With<DemoDelegateStep>, ReadyNativeStep)>,
+    mut runner: NativeRunner,
+) {
+    for target in &steps {
         let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
         if runner.spawn(
-            entity,
-            parent,
-            attempt,
-            captured,
-            checkout,
-            settings,
+            &target,
             "Run demo tooling via vmux_demo",
             move |checkout, env, _, _, _| {
                 crate::native::NativeWeb(crate::native::Native::new(checkout, env))

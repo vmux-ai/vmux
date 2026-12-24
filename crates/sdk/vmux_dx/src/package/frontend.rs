@@ -4,10 +4,7 @@ use super::Bundle;
 use super::DecideStep;
 use super::Verify;
 use super::Web;
-use super::queries::Pending;
 use super::queries::Receipts;
-use super::queries::Requests;
-use super::queries::WebDirectories;
 use super::queries::Writer;
 use super::state::Complete;
 use super::state::Directory;
@@ -55,7 +52,7 @@ impl bevy_app::Plugin for FrontendPlugin {
 }
 
 fn prepare_web(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     verifications: Query<&Verify>,
     webs: Query<&Web>,
     before: Query<&Before>,
@@ -143,7 +140,12 @@ fn prepare_web(
     }
 }
 
-fn scan_web(mut requests: Requests, receipts: Receipts, sources: Query<&Source>, mut io: Writer) {
+fn scan_web(
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
+    receipts: Receipts,
+    sources: Query<&Source>,
+    mut io: Writer,
+) {
     let Receipts {
         paths: required,
         files: stamps,
@@ -224,10 +226,10 @@ fn scan_web(mut requests: Requests, receipts: Receipts, sources: Query<&Source>,
 }
 
 fn scan_directories(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     receipts: Receipts,
     sources: Query<&Source>,
-    directories: WebDirectories,
+    directories: Query<(Entity, &Cwd, &ChildOf), (With<Directory>, Without<Scanned>)>,
     mut io: Writer,
 ) {
     let Receipts {
@@ -299,7 +301,7 @@ fn scan_directories(
 struct Actual;
 
 fn hash_web(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     files: Query<(Entity, &Cwd, &Owner), With<File>>,
     mut io: Writer,
 ) {
@@ -321,7 +323,7 @@ fn hash_web(
 }
 
 fn verify_web(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     receipts: Receipts,
     files: Query<(Entity, &Cwd, &Owner, &Expected), With<File>>,
     actual: Query<(&Cwd, &Owner), With<Actual>>,
@@ -377,10 +379,10 @@ fn verify_web(
 }
 
 fn copy_binaries(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     binaries: Query<(), With<Binaries>>,
     contexts: Query<(&Checkout, &Settings)>,
-    pending: Pending,
+    pending: Query<&Owner, super::queries::PendingFilter>,
     mut io: Writer,
 ) {
     for (entity, scope, mut phase) in &mut requests {

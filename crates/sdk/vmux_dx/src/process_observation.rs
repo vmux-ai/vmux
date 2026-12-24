@@ -7,13 +7,12 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::{Cwd, OperationState, Ready};
-use vmux_job::{BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet};
+use vmux_job::{BlockingTaskPlugin, JobSet};
 
 use crate::Attempt;
 use crate::debug::jobs::Guard;
 use crate::environment::Environment;
 use crate::execution::Failure;
-use crate::storage_runtime::jobs::ToolOutput;
 
 mod lifecycle;
 mod observe;
@@ -59,7 +58,7 @@ pub(crate) struct Request {
 
 #[derive(SystemParam)]
 pub(super) struct Scope<'w, 's> {
-    owners: Owners<'w, 's>,
+    owners: Query<'w, 's, (&'static Attempt, &'static ChildOf)>,
     states: Query<'w, 's, &'static OperationState>,
 }
 
@@ -127,60 +126,9 @@ pub(super) struct Read {
     pub(super) arguments: Vec<OsString>,
 }
 
-type Owners<'w, 's> = Query<'w, 's, (&'static Attempt, &'static ChildOf)>;
-pub(super) type Incoming<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Request, &'static ChildOf),
-    (Without<OperationState>, Without<Failed>),
->;
-pub(super) type Requests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Request,
-        &'static ChildOf,
-        &'static mut Phase,
-    ),
-    (Without<Failed>, Without<Ready>),
->;
-pub(super) type Results<'w, 's> =
-    Query<'w, 's, (Entity, &'static Owner, &'static ToolOutput), With<Received>>;
-pub(super) type Returned<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Owner,
-        &'static ChildOf,
-        &'static SubmittedParent,
-        Option<&'static ReadOutcome>,
-        Option<&'static BlockingTaskFailed<ReadOutcome>>,
-    ),
-    (
-        Or<(With<ReadOutcome>, With<BlockingTaskFailed<ReadOutcome>>)>,
-        Without<Received>,
-    ),
->;
-pub(super) type Pending<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Owner, &'static Read, &'static ChildOf),
-    (
-        Without<Submitted>,
-        Without<BlockingTaskRunning<ReadOutcome>>,
-    ),
->;
-pub(super) type Active<'w, 's> =
-    Query<'w, 's, (Entity, &'static Request, &'static ChildOf), Without<Drained>>;
-
-type ReadyRequests<'w, 's> =
-    Query<'w, 's, (), (With<Request>, With<Ready>, With<Drained>, Without<Failed>)>;
-
 #[derive(SystemParam)]
 pub(crate) struct Facts<'w, 's> {
-    ready: ReadyRequests<'w, 's>,
+    ready: Query<'w, 's, (), (With<Request>, With<Ready>, With<Drained>, Without<Failed>)>,
     errors: Query<'w, 's, &'static Failed>,
     drained: Query<'w, 's, (), With<Drained>>,
     commands: Query<'w, 's, (&'static Owner, &'static Name), With<Pid>>,
@@ -215,17 +163,3 @@ impl Facts<'_, '_> {
         false
     }
 }
-
-pub(super) type DrainRequests<'w, 's> = Query<
-    'w,
-    's,
-    Entity,
-    (
-        With<Request>,
-        Without<Drained>,
-        Or<(With<Failed>, With<Ready>)>,
-    ),
->;
-
-pub(super) type WakeRequests<'w, 's> =
-    Query<'w, 's, Entity, (With<Request>, Without<Failed>, Without<Ready>)>;

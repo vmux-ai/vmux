@@ -5,9 +5,6 @@ use super::Fast;
 use super::Keys;
 use super::Title;
 use super::queries::Inputs;
-use super::queries::Pending;
-use super::queries::Replies;
-use super::queries::Requests;
 use super::queries::Writer;
 use super::state::Arguments;
 use super::state::Phase;
@@ -45,7 +42,7 @@ impl bevy_app::Plugin for AssemblePlugin {
 }
 
 fn execute_packager(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     inputs: Inputs,
     prepared: Query<(), With<Arguments>>,
     keys: Keys,
@@ -139,7 +136,7 @@ fn execute_packager(
 }
 
 fn run_packager(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     prepared: Query<&Arguments>,
     contexts: Query<(&Checkout, &Settings)>,
     mut io: Writer,
@@ -171,11 +168,11 @@ fn run_packager(
 }
 
 fn title_desktop(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     bundles: Query<&Bundle>,
     titles: Query<&Title>,
-    files: Replies<FileBytes>,
-    pending: Pending,
+    files: Query<super::queries::ReplyRow<FileBytes>, With<super::state::Received>>,
+    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
     mut io: Writer,
 ) {
     for (entity, _, mut phase) in &mut requests {
@@ -232,11 +229,11 @@ fn title_desktop(
 }
 
 fn postprocess_desktop(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     desktops: Query<&Desktop>,
     fast: Query<&Fast>,
     contexts: Query<(&Checkout, &Settings)>,
-    pending: Pending,
+    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
     mut io: Writer,
 ) {
     for (entity, scope, mut phase) in &mut requests {
@@ -270,10 +267,10 @@ fn postprocess_desktop(
 }
 
 fn inspect_desktop(
-    mut requests: Requests,
+    mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     contexts: Query<(&Checkout, &Settings)>,
     bundles: Query<&Bundle>,
-    pending: Pending,
+    pending: Query<&super::state::Owner, super::queries::PendingFilter>,
     mut io: Writer,
 ) {
     for (entity, scope, mut phase) in &mut requests {

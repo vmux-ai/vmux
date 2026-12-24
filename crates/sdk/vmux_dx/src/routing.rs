@@ -152,16 +152,13 @@ pub(crate) struct Planned;
 #[derive(Component)]
 pub(crate) struct AutoBuild;
 
-pub(super) type Planning<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CliInvocation,
-        Option<&'static workspace::Dispatch>,
-        &'static Storage,
-        Has<AutoBuild>,
-        &'static Tail,
-    ),
-    (With<Accepted>, Without<Planned>, Without<CliResult>),
->;
+pub(super) type PlanRow = (
+    Entity,
+    &'static CliInvocation,
+    Option<&'static workspace::Dispatch>,
+    &'static Storage,
+    Has<AutoBuild>,
+    &'static Tail,
+);
+
+pub(super) type PlanFilter = (With<Accepted>, Without<Planned>, Without<CliResult>);

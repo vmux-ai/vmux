@@ -2,7 +2,6 @@ use super::Artifact;
 use super::Cache;
 use super::Capacity;
 use super::Captured;
-use super::Checked;
 use super::Choosing;
 use super::Complete;
 use super::Current;
@@ -35,11 +34,8 @@ use super::Search;
 use super::Seed;
 use super::SeedChecked;
 use super::Selected;
-use super::Sent;
-use super::Submitted;
 use super::Tagged;
 use super::Usage;
-use super::io::{Outcome, SubmittedParent};
 use crate::Settings;
 use crate::repository::Checkout;
 use crate::storage::Storage;
@@ -54,199 +50,73 @@ use crate::storage_runtime::jobs::ToolOutput;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::Cwd;
-use vmux_ecs::OperationAdmitted;
 use vmux_ecs::OperationState;
-use vmux_job::BlockingTaskFailed;
-use vmux_job::BlockingTaskRunning;
 
-pub(super) type MetadataReplies<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Root,
-        &'static Purpose,
-        &'static PathMetadata,
-    ),
->;
+pub(super) type RequestRow = (
+    Entity,
+    &'static Request,
+    &'static Captured,
+    &'static mut Phase,
+);
 
-pub(super) type CanonicalReplies<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Root,
-        &'static Purpose,
-        &'static CanonicalPath,
-    ),
->;
+pub(super) type ActiveRequest = (Without<Complete>, Without<Failed>);
 
-pub(super) type ByteReplies<'w, 's> =
-    Query<'w, 's, (Entity, &'static Root, &'static Purpose, &'static FileBytes)>;
-
-pub(super) type EntryReplies<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Root,
-        &'static Purpose,
-        &'static DirectoryBatch,
-    ),
->;
-
-pub(super) type FileReplies<'w, 's> =
-    Query<'w, 's, (Entity, &'static Root, &'static Purpose, &'static OpenedFile)>;
-
-pub(super) type OutputReplies<'w, 's> =
-    Query<'w, 's, (Entity, &'static Root, &'static Purpose, &'static ToolOutput)>;
-
-pub(super) type DoneReplies<'w, 's> =
-    Query<'w, 's, (Entity, &'static Root, &'static Purpose, &'static Done)>;
-
-pub(super) type PendingIo<'w, 's> =
-    Query<'w, 's, (&'static Root, &'static Purpose), (With<Io>, Without<Received>)>;
-
-pub(super) type SearchRows<'w, 's> =
-    Query<'w, 's, (Entity, &'static Root, &'static Cwd), (With<Search>, Without<Expanded>)>;
-
-pub(super) type UnexpandedProfiles<'w, 's> =
-    Query<'w, 's, (Entity, &'static Root, &'static Cwd), (With<Profile>, Without<Expanded>)>;
-
-pub(super) type MissingRoots<'w, 's> = Query<'w, 's, (), With<Missing>>;
-
-pub(super) type Paths<'w, 's> = Query<'w, 's, &'static Cwd>;
-
-pub(super) type ProfilesToOpen<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Root, &'static Cwd),
-    (With<Profile>, Without<Lock>, Without<Opening>),
->;
-
-pub(super) type ProfilePaths<'w, 's> = Query<'w, 's, &'static Cwd, With<Profile>>;
-
-pub(super) type HeldLocks<'w, 's> = Query<'w, 's, &'static Lock>;
-
-pub(super) type Parents<'w, 's> = Query<'w, 's, &'static ChildOf>;
-
-pub(super) type ProtectedRows<'w, 's> = Query<'w, 's, (), With<Protected>>;
-
-pub(super) type PruningRoots<'w, 's> = Query<'w, 's, (), With<Pruning>>;
-
-pub(super) type TaggedRoots<'w, 's> = Query<'w, 's, (), With<Tagged>>;
-
-pub(super) type IncrementalValues<'w, 's> = Query<'w, 's, &'static IncrementalUsage>;
-
-pub(super) type DepsValues<'w, 's> = Query<'w, 's, &'static DepsUsage>;
-
-pub(super) type Revisions<'w, 's> = Query<'w, 's, &'static Current>;
-
-pub(super) type ChoosingRoots<'w, 's> = Query<'w, 's, (), With<Choosing>>;
-
-pub(super) type SeedChecks<'w, 's> = Query<'w, 's, (), With<SeedChecked>>;
-
-pub(super) type CacheRows<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Root, &'static Cwd, &'static ChildOf),
-    (With<Cache>, Without<Expanded>),
->;
-
-pub(super) type AppRows<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Root,
-        &'static Name,
-        &'static Metadata,
-        &'static ChildOf,
-    ),
-    With<Artifact>,
->;
-
-pub(super) type IncrementRows<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Root,
-        &'static Cwd,
-        &'static Metadata,
-        &'static ChildOf,
-        &'static Usage,
-    ),
-    With<Increment>,
->;
-
-pub(super) type SelectedRows<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Root,
-        &'static Cwd,
-        &'static Metadata,
-        Has<Seed>,
-        Has<Artifact>,
-        Has<DepFile>,
-    ),
-    (
-        With<Selected>,
-        Without<Protected>,
-        Without<Removed>,
-        Without<Queued>,
-    ),
->;
-
-pub(super) type MeasuredRows<'w, 's> =
-    Query<'w, 's, (Entity, &'static Root), Or<(With<Cache>, With<Increment>)>>;
-
-pub(super) type QueuedDepFiles<'w, 's> =
-    Query<'w, 's, (&'static Root, &'static ChildOf), (With<DepFile>, With<Queued>)>;
-
-pub(super) type MeasurementRows<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Root,
-        &'static Cwd,
-        Has<Cache>,
-        Has<Incremental>,
-        Has<Deps>,
-        Option<&'static Usage>,
-    ),
-    Or<(With<Cache>, With<Increment>)>,
->;
-
-pub(super) type CapacityValues<'w, 's> = Query<'w, 's, &'static Capacity>;
-
-pub(super) type MeasuredTags<'w, 's> = Query<'w, 's, (), With<Tagged>>;
-
-pub(super) type ProcessedRoots<'w, 's> = Query<'w, 's, (), With<Processed>>;
-
-pub(super) type RemovedRows<'w, 's> = Query<'w, 's, (), With<Removed>>;
+pub(super) type FactRow = (
+    &'static Checkout,
+    &'static Settings,
+    &'static Storage,
+    &'static OperationState,
+);
 
 #[derive(SystemParam)]
 pub(super) struct Receipts<'w, 's> {
-    pub(super) metadata: MetadataReplies<'w, 's>,
-    pub(super) canonical: CanonicalReplies<'w, 's>,
-    pub(super) bytes: ByteReplies<'w, 's>,
-    pub(super) entries: EntryReplies<'w, 's>,
-    pub(super) file: FileReplies<'w, 's>,
-    pub(super) output: OutputReplies<'w, 's>,
-    pub(super) done: DoneReplies<'w, 's>,
-    pub(super) pending: PendingIo<'w, 's>,
+    pub(super) metadata: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static Root,
+            &'static Purpose,
+            &'static PathMetadata,
+        ),
+    >,
+    pub(super) canonical: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static Root,
+            &'static Purpose,
+            &'static CanonicalPath,
+        ),
+    >,
+    pub(super) bytes: Query<'w, 's, (Entity, &'static Root, &'static Purpose, &'static FileBytes)>,
+    pub(super) entries: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static Root,
+            &'static Purpose,
+            &'static DirectoryBatch,
+        ),
+    >,
+    pub(super) file: Query<'w, 's, (Entity, &'static Root, &'static Purpose, &'static OpenedFile)>,
+    pub(super) output:
+        Query<'w, 's, (Entity, &'static Root, &'static Purpose, &'static ToolOutput)>,
+    pub(super) done: Query<'w, 's, (Entity, &'static Root, &'static Purpose, &'static Done)>,
+    pub(super) pending:
+        Query<'w, 's, (&'static Root, &'static Purpose), (With<Io>, Without<Received>)>,
 }
 
 #[derive(SystemParam)]
 pub(super) struct Scan<'w, 's> {
-    pub(super) searches: SearchRows<'w, 's>,
-    pub(super) profiles: UnexpandedProfiles<'w, 's>,
-    pub(super) missing: MissingRoots<'w, 's>,
-    pub(super) paths: Paths<'w, 's>,
+    pub(super) searches:
+        Query<'w, 's, (Entity, &'static Root, &'static Cwd), (With<Search>, Without<Expanded>)>,
+    pub(super) profiles:
+        Query<'w, 's, (Entity, &'static Root, &'static Cwd), (With<Profile>, Without<Expanded>)>,
+    pub(super) missing: Query<'w, 's, (), With<Missing>>,
+    pub(super) paths: Query<'w, 's, &'static Cwd>,
 }
 
 #[derive(SystemParam)]
@@ -266,31 +136,82 @@ impl DirectoryScans<'_, '_> {
 
 #[derive(SystemParam)]
 pub(super) struct Profiles<'w, 's> {
-    pub(super) available: ProfilesToOpen<'w, 's>,
-    pub(super) paths: ProfilePaths<'w, 's>,
-    pub(super) locks: HeldLocks<'w, 's>,
-    pub(super) parents: Parents<'w, 's>,
-    pub(super) active: ProtectedRows<'w, 's>,
+    pub(super) available: Query<
+        'w,
+        's,
+        (Entity, &'static Root, &'static Cwd),
+        (With<Profile>, Without<Lock>, Without<Opening>),
+    >,
+    pub(super) paths: Query<'w, 's, &'static Cwd, With<Profile>>,
+    pub(super) locks: Query<'w, 's, &'static Lock>,
+    pub(super) parents: Query<'w, 's, &'static ChildOf>,
+    pub(super) active: Query<'w, 's, (), With<Protected>>,
 }
 
 #[derive(SystemParam)]
 pub(super) struct Retention<'w, 's> {
-    pub(super) pruning: PruningRoots<'w, 's>,
-    pub(super) tagged: TaggedRoots<'w, 's>,
-    pub(super) incremental: IncrementalValues<'w, 's>,
-    pub(super) deps: DepsValues<'w, 's>,
-    pub(super) currents: Revisions<'w, 's>,
-    pub(super) choosing: ChoosingRoots<'w, 's>,
-    pub(super) seed_checked: SeedChecks<'w, 's>,
+    pub(super) pruning: Query<'w, 's, (), With<Pruning>>,
+    pub(super) tagged: Query<'w, 's, (), With<Tagged>>,
+    pub(super) incremental: Query<'w, 's, &'static IncrementalUsage>,
+    pub(super) deps: Query<'w, 's, &'static DepsUsage>,
+    pub(super) currents: Query<'w, 's, &'static Current>,
+    pub(super) choosing: Query<'w, 's, (), With<Choosing>>,
+    pub(super) seed_checked: Query<'w, 's, (), With<SeedChecked>>,
 }
 
 #[derive(SystemParam)]
 pub(super) struct Candidates<'w, 's> {
-    pub(super) caches: CacheRows<'w, 's>,
-    pub(super) artifacts: AppRows<'w, 's>,
-    pub(super) increments: IncrementRows<'w, 's>,
-    pub(super) selected: SelectedRows<'w, 's>,
-    pub(super) measured: MeasuredRows<'w, 's>,
+    pub(super) caches: Query<
+        'w,
+        's,
+        (Entity, &'static Root, &'static Cwd, &'static ChildOf),
+        (With<Cache>, Without<Expanded>),
+    >,
+    pub(super) artifacts: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static Root,
+            &'static Name,
+            &'static Metadata,
+            &'static ChildOf,
+        ),
+        With<Artifact>,
+    >,
+    pub(super) increments: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static Root,
+            &'static Cwd,
+            &'static Metadata,
+            &'static ChildOf,
+            &'static Usage,
+        ),
+        With<Increment>,
+    >,
+    pub(super) selected: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static Root,
+            &'static Cwd,
+            &'static Metadata,
+            Has<Seed>,
+            Has<Artifact>,
+            Has<DepFile>,
+        ),
+        (
+            With<Selected>,
+            Without<Protected>,
+            Without<Removed>,
+            Without<Queued>,
+        ),
+    >,
+    pub(super) measured: Query<'w, 's, (Entity, &'static Root), Or<(With<Cache>, With<Increment>)>>,
 }
 
 impl Candidates<'_, '_> {
@@ -313,125 +234,22 @@ impl Candidates<'_, '_> {
 
 #[derive(SystemParam)]
 pub(super) struct Metering<'w, 's> {
-    pub(super) paths: MeasurementRows<'w, 's>,
-    pub(super) capacities: CapacityValues<'w, 's>,
-    pub(super) tagged: MeasuredTags<'w, 's>,
-    pub(super) processed: ProcessedRoots<'w, 's>,
-    pub(super) removed: RemovedRows<'w, 's>,
+    pub(super) paths: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static Root,
+            &'static Cwd,
+            Has<Cache>,
+            Has<Incremental>,
+            Has<Deps>,
+            Option<&'static Usage>,
+        ),
+        Or<(With<Cache>, With<Increment>)>,
+    >,
+    pub(super) capacities: Query<'w, 's, &'static Capacity>,
+    pub(super) tagged: Query<'w, 's, (), With<Tagged>>,
+    pub(super) processed: Query<'w, 's, (), With<Processed>>,
+    pub(super) removed: Query<'w, 's, (), With<Removed>>,
 }
-
-pub(super) type InitializeIncoming<'w, 's> =
-    Query<'w, 's, (Entity, &'static Captured), (With<Request>, Without<Cwd>)>;
-
-pub(super) type ReceiveResults<'w, 's, J, V> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        Option<&'static Outcome<J, V>>,
-        Option<&'static BlockingTaskFailed<Outcome<J, V>>>,
-        &'static SubmittedParent,
-        &'static ChildOf,
-        &'static Root,
-    ),
-    (
-        Or<(With<Outcome<J, V>>, With<BlockingTaskFailed<Outcome<J, V>>>)>,
-        Without<Received>,
-    ),
->;
-
-pub(super) type ReceiveRequests<'w, 's> =
-    Query<'w, 's, (&'static Captured, &'static ChildOf, Option<&'static Failed>)>;
-
-pub(super) type StatusOutputs<'w, 's> =
-    Query<'w, 's, (Entity, &'static Root, &'static Purpose, &'static ToolOutput), Without<Checked>>;
-
-pub(super) type ProtectCandidates<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Root, &'static Cwd),
-    Or<(With<Profile>, With<Artifact>, With<Cache>, With<Increment>)>,
->;
-
-pub(super) type EvictRequests<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Captured, &'static Phase),
-    (With<Request>, Without<Failed>, Without<Complete>),
->;
-
-pub(super) type ReportRequests<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static Request, &'static Captured, &'static Phase),
-    (Without<Complete>, Without<Failed>),
->;
-
-pub(super) type CancelRequests<'w, 's> =
-    Query<'w, 's, (Entity, &'static Captured), (With<Request>, Without<Sent>)>;
-
-pub(super) type PrunePending<'w, 's> =
-    Query<'w, 's, (Entity, &'static Root, &'static ChildOf), (With<Io>, Without<Submitted>)>;
-
-pub(super) type AdmitRequests<'w, 's> =
-    Query<'w, 's, (&'static Captured, &'static ChildOf, Option<&'static Failed>)>;
-
-pub(super) type IssuePending<'w, 's, J, V> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static J,
-        &'static Root,
-        &'static ChildOf,
-        &'static OperationState,
-    ),
-    (
-        With<Io>,
-        With<OperationAdmitted>,
-        Without<Submitted>,
-        Without<BlockingTaskRunning<Outcome<J, V>>>,
-    ),
->;
-
-pub(super) type WakeRequests<'w, 's> =
-    Query<'w, 's, Entity, (With<Request>, Without<Complete>, Without<Failed>)>;
-
-pub(super) type ReleaseRequests<'w, 's> =
-    Query<'w, 's, Entity, (With<Request>, Or<(With<Failed>, With<Complete>)>)>;
-
-pub(super) type FinishRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Request,
-        &'static Captured,
-        Option<&'static ChildOf>,
-        Option<&'static Failed>,
-        Option<&'static Complete>,
-    ),
-    Without<Sent>,
->;
-
-pub(super) type Requests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Request,
-        &'static Captured,
-        &'static mut Phase,
-    ),
-    (Without<Complete>, Without<Failed>),
->;
-pub(super) type Facts<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static Checkout,
-        &'static Settings,
-        &'static Storage,
-        &'static OperationState,
-    ),
->;

@@ -4,7 +4,6 @@ use super::DecideStage;
 use super::Failed;
 use super::IoWriter;
 use super::queries::Facts;
-use super::queries::RunRequests;
 use super::queries::Scope;
 use super::requests::Run;
 use super::requests::RunPhase;
@@ -47,7 +46,7 @@ impl bevy_app::Plugin for LaunchPlugin {
 }
 
 fn inspect_missing_branch(
-    mut requests: RunRequests,
+    mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
     facts: Facts,
     wake: Res<JobWake>,
     mut io: IoWriter,
@@ -86,7 +85,11 @@ fn inspect_missing_branch(
     }
 }
 
-fn report_missing(mut requests: RunRequests, facts: Facts, mut io: IoWriter) {
+fn report_missing(
+    mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
+    facts: Facts,
+    mut io: IoWriter,
+) {
     for (entity, request, checkout, _, phase, _) in &mut requests {
         if !matches!(*phase, RunPhase::MissingReport) || request.platform != "desktop" {
             continue;
@@ -120,7 +123,7 @@ fn report_missing(mut requests: RunRequests, facts: Facts, mut io: IoWriter) {
 }
 
 fn run_verify(
-    mut requests: RunRequests,
+    mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
     facts: Facts,
     scope: Scope,
     targets: Query<&Target>,
@@ -200,7 +203,7 @@ fn run_verify(
 }
 
 fn run_execute(
-    mut requests: RunRequests,
+    mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
     facts: Facts,
     scope: Scope,
     targets: Query<&Target>,
@@ -287,7 +290,11 @@ fn run_execute(
     }
 }
 
-fn finish_run(mut requests: RunRequests, facts: Facts, mut io: IoWriter) {
+fn finish_run(
+    mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
+    facts: Facts,
+    mut io: IoWriter,
+) {
     for (entity, _, _, _, phase, _) in &mut requests {
         if *phase != RunPhase::Done || facts.pending(entity) {
             continue;
@@ -297,7 +304,7 @@ fn finish_run(mut requests: RunRequests, facts: Facts, mut io: IoWriter) {
 }
 
 fn run_select(
-    mut requests: RunRequests,
+    mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
     facts: Facts,
     entries: Query<(&crate::local::Entry, &ChildOf)>,
     captured: Query<&Captured>,
@@ -357,7 +364,12 @@ fn run_select(
     }
 }
 
-fn resolve_missing(mut requests: RunRequests, facts: Facts, wake: Res<JobWake>, mut io: IoWriter) {
+fn resolve_missing(
+    mut requests: Query<super::queries::RequestRow<Run, RunPhase>, super::queries::ActiveRequest>,
+    facts: Facts,
+    wake: Res<JobWake>,
+    mut io: IoWriter,
+) {
     for (entity, request, checkout, settings, mut phase, mut sequence) in &mut requests {
         if !matches!(*phase, RunPhase::Missing) || request.platform != "desktop" {
             continue;

@@ -2,7 +2,9 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliInvocation;
 
-use super::super::{Completed, Context, ForwardArgs, Io, LatestRead, Reads, Root, Sequence};
+use super::super::{
+    Completed, Context, ForwardArgs, Io, LatestRead, ReadFilter, ReadRow, Root, Sequence,
+};
 use super::{
     ArtifactStep, BinarySlot, BinaryWriteSlot, CacheIdentity, CachedManifest, Identity,
     ManifestSlot, ManifestWriteSlot,
@@ -34,16 +36,16 @@ impl bevy_app::Plugin for StorePlugin {
 
 #[derive(bevy_ecs::system::SystemParam)]
 struct Results<'w, 's> {
-    binary_slot_bytes: Reads<'w, 's, Bytes, BinarySlot>,
-    binary_write_slot_written: Reads<'w, 's, Written, BinaryWriteSlot>,
-    manifest_write_slot_written: Reads<'w, 's, Written, ManifestWriteSlot>,
-    expected_slot_bytes: Reads<'w, 's, Bytes, ExpectedSlot>,
-    manifest_slot_probed_bytes: Reads<'w, 's, ProbedBytes, ManifestSlot>,
-    binary_slot_probed_bytes: Reads<'w, 's, ProbedBytes, BinarySlot>,
-    reuse_print_slot_written: Reads<'w, 's, Written, ReusePrintSlot>,
-    repair_directory_slot_written: Reads<'w, 's, Written, RepairDirectorySlot>,
-    repair_binary_slot_written: Reads<'w, 's, Written, RepairBinarySlot>,
-    repair_manifest_slot_written: Reads<'w, 's, Written, RepairManifestSlot>,
+    binary_slot_bytes: Query<'w, 's, ReadRow<Bytes>, ReadFilter<BinarySlot>>,
+    binary_write_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<BinaryWriteSlot>>,
+    manifest_write_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<ManifestWriteSlot>>,
+    expected_slot_bytes: Query<'w, 's, ReadRow<Bytes>, ReadFilter<ExpectedSlot>>,
+    manifest_slot_probed_bytes: Query<'w, 's, ReadRow<ProbedBytes>, ReadFilter<ManifestSlot>>,
+    binary_slot_probed_bytes: Query<'w, 's, ReadRow<ProbedBytes>, ReadFilter<BinarySlot>>,
+    reuse_print_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<ReusePrintSlot>>,
+    repair_directory_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<RepairDirectorySlot>>,
+    repair_binary_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<RepairBinarySlot>>,
+    repair_manifest_slot_written: Query<'w, 's, ReadRow<Written>, ReadFilter<RepairManifestSlot>>,
 }
 
 #[derive(Component)]
@@ -61,7 +63,20 @@ enum ReusePhase {
 struct ExpectedSlot;
 #[derive(Component)]
 struct ReusePrintSlot;
-fn reuse_start(mut requests: ReuseStartRequests<'_, '_>, mut io: Io) {
+fn reuse_start(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static CliInvocation,
+            &'static Context,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Reuse>, Without<Completed>),
+    >,
+    mut io: Io,
+) {
     for (entity, invocation, context, mut sequence) in &mut requests {
         if !(invocation.command == "dx.ci.cli-reuse") {
             continue;
@@ -104,7 +119,21 @@ fn reuse_start(mut requests: ReuseStartRequests<'_, '_>, mut io: Io) {
         io.commands.entity(entity).insert((Reuse, ReusePhase::Read));
     }
 }
-fn reuse_validate(mut requests: ReuseValidateRequests<'_, '_>, mut io: Io, results: Results) {
+fn reuse_validate(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Context,
+            &'static mut ReusePhase,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Completed>),
+    >,
+    mut io: Io,
+    results: Results,
+) {
     for (entity, context, mut phase, mut sequence) in &mut requests {
         if *phase != ReusePhase::Read {
             continue;
@@ -164,7 +193,16 @@ fn reuse_validate(mut requests: ReuseValidateRequests<'_, '_>, mut io: Io, resul
         }
     }
 }
-fn reuse_finish(mut requests: ReuseFinishRequests<'_, '_>, mut io: Io, results: Results) {
+fn reuse_finish(
+    mut requests: Query<
+        '_,
+        '_,
+        (Entity, &'static mut ReusePhase, &'static mut Sequence),
+        (With<Root>, With<Reuse>, Without<Completed>),
+    >,
+    mut io: Io,
+    results: Results,
+) {
     for (entity, mut phase, mut sequence) in &mut requests {
         if *phase == ReusePhase::Install
             && LatestRead::from((&results.binary_write_slot_written, entity))
@@ -206,7 +244,20 @@ struct RepairDirectorySlot;
 struct RepairBinarySlot;
 #[derive(Component)]
 struct RepairManifestSlot;
-fn cache_publish_start(mut requests: CachePublishStartRequests<'_, '_>, mut io: Io) {
+fn cache_publish_start(
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static CliInvocation,
+            &'static Context,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<CachePublisher>, Without<Completed>),
+    >,
+    mut io: Io,
+) {
     for (entity, invocation, context, mut sequence) in &mut requests {
         if !(invocation.command == "dx.ci.cli-publish") {
             continue;
@@ -249,7 +300,17 @@ fn cache_publish_start(mut requests: CachePublishStartRequests<'_, '_>, mut io: 
     }
 }
 fn cache_publish_repair(
-    mut requests: CachePublishRepairRequests<'_, '_>,
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Context,
+            &'static mut CachePublishPhase,
+            &'static mut Sequence,
+        ),
+        (With<Root>, Without<Completed>),
+    >,
     mut io: Io,
     results: Results,
 ) {
@@ -291,7 +352,22 @@ fn cache_publish_repair(
     }
 }
 fn cache_publish_write(
-    mut requests: CachePublishWriteRequests<'_, '_>,
+    mut requests: Query<
+        '_,
+        '_,
+        (
+            Entity,
+            &'static Context,
+            &'static CachePublishPhase,
+            &'static mut Sequence,
+        ),
+        (
+            With<Root>,
+            With<CachePublisher>,
+            Without<CachePublished>,
+            Without<Completed>,
+        ),
+    >,
     mut io: Io,
     results: Results,
 ) {
@@ -355,7 +431,7 @@ fn cache_publish_write(
     }
 }
 fn cache_publish_finish(
-    requests: CachePublishFinishRequests<'_, '_>,
+    requests: Query<'_, '_, Entity, (With<Root>, With<CachePublished>, Without<Completed>)>,
     mut io: Io,
     results: Results,
 ) {
@@ -371,72 +447,3 @@ fn cache_publish_finish(
         }
     }
 }
-
-type ReuseStartRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CliInvocation,
-        &'static Context,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Reuse>, Without<Completed>),
->;
-type ReuseValidateRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Context,
-        &'static mut ReusePhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Completed>),
->;
-type ReuseFinishRequests<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static mut ReusePhase, &'static mut Sequence),
-    (With<Root>, With<Reuse>, Without<Completed>),
->;
-type CachePublishStartRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static CliInvocation,
-        &'static Context,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<CachePublisher>, Without<Completed>),
->;
-type CachePublishRepairRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Context,
-        &'static mut CachePublishPhase,
-        &'static mut Sequence,
-    ),
-    (With<Root>, Without<Completed>),
->;
-type CachePublishWriteRequests<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static Context,
-        &'static CachePublishPhase,
-        &'static mut Sequence,
-    ),
-    (
-        With<Root>,
-        With<CachePublisher>,
-        Without<CachePublished>,
-        Without<Completed>,
-    ),
->;
-type CachePublishFinishRequests<'w, 's> =
-    Query<'w, 's, Entity, (With<Root>, With<CachePublished>, Without<Completed>)>;
