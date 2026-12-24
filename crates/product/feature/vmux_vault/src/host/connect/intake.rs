@@ -64,8 +64,7 @@ fn admit_create(
     let wake = tasks.wake();
     for (entity, request) in &operations {
         let storage = captured.0.clone();
-        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.0.clone())
-        else {
+        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity) else {
             continue;
         };
         let visibility = if request.0.private {
@@ -130,8 +129,7 @@ fn admit_remote(
     let wake = tasks.wake();
     for (entity, request) in &operations {
         let storage = captured.0.clone();
-        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.0.clone())
-        else {
+        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity) else {
             continue;
         };
         commands.entity(namespace).remove::<VaultStatusProjection>();
@@ -185,8 +183,7 @@ fn admit_folder(
     let wake = tasks.wake();
     for entity in &operations {
         let storage = captured.0.clone();
-        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.0.clone())
-        else {
+        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity) else {
             continue;
         };
         let initial_dir = std::env::var_os("HOME")
@@ -275,8 +272,7 @@ fn admit_create_cloud_folder(
             continue;
         }
         let storage = captured.0.clone();
-        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.0.clone())
-        else {
+        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity) else {
             continue;
         };
         let folder = root_path.join(folder_name);
@@ -334,8 +330,7 @@ fn admit_choose_cloud_folder(
     let wake = tasks.wake();
     for (entity, request) in &operations {
         let storage = captured.0.clone();
-        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.0.clone())
-        else {
+        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity) else {
             continue;
         };
         let initial_root = PathBuf::from(&request.0.root);

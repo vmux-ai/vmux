@@ -8,7 +8,7 @@ use std::task::{Context, Poll, Waker};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::{EntityTarget, Generation};
+use vmux_ecs::{EntityTarget, Generation, JobWake};
 use zeroize::Zeroizing;
 
 use crate::storage::VaultStorage;
@@ -73,6 +73,7 @@ pub(crate) struct KeyNamespace(pub(super) NativeKeyAccess);
 #[derive(SystemParam)]
 pub(super) struct KeyPortAllocator<'w, 's> {
     admissions: Query<'w, 's, &'static mut KeyAdmission, With<KeyNamespace>>,
+    job_wake: Option<Res<'w, JobWake>>,
 }
 
 impl KeyPortAllocator<'_, '_> {
@@ -81,10 +82,13 @@ impl KeyPortAllocator<'_, '_> {
         namespace: Entity,
         generation: u64,
         operation: Entity,
-        wake: Option<Waker>,
     ) -> Option<(KeyPort, KeyIngress)> {
         let mut admission = self.admissions.get_mut(namespace).ok()?;
         admission.0 = admission.0.wrapping_add(1).max(1);
+        let wake = self
+            .job_wake
+            .as_deref()
+            .map(|wake: &JobWake| wake.0.clone());
         Some(KeyPortIo::open(
             KeyOrigin {
                 operation,

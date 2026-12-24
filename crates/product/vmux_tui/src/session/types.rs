@@ -5,14 +5,12 @@ use std::time::Instant;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_api::protocol::ProcessId;
-use vmux_ecs::{PageMetadata, UiState};
+use vmux_ecs::PageMetadata;
 use vmux_setting::state::SettingsUiState;
 use vmux_setting::{Settings, SettingsPlugin};
 
 use crate::input::DecodedKey;
-use crate::navigator::{
-    FileNavigator, NavigatorKeyInput, NavigatorMode, NavigatorNavigation, NavigatorPointerInput,
-};
+use crate::navigator::{FileNavigator, NavigatorMode};
 use crate::settings::{SettingsModal, SettingsPointerInput};
 use crate::theme::{BarPosition, ThemePreset};
 use crate::world::{PaneRect, Rect, SplitAxis};
@@ -186,18 +184,8 @@ pub(crate) struct PasteBufferPickerModal {
 }
 #[derive(SystemParam)]
 pub(crate) struct TuiModals<'w, 's> {
-    pub(crate) navigators: ParamSet<
-        'w,
-        's,
-        (
-            NavigatorKeyInput<'w, 's>,
-            NavigatorPointerInput<'w, 's>,
-            NavigatorNavigation<'w, 's>,
-        ),
-    >,
+    pub(crate) navigators: Query<'w, 's, (Entity, &'static mut FileNavigator)>,
     pub(crate) settings_modals: SettingsPointerInput<'w, 's>,
-    pub(crate) settings_entities:
-        Query<'w, 's, (Entity, &'static UiState<SettingsUiState>), With<Settings>>,
     pub(crate) space_pickers: Query<'w, 's, (Entity, &'static mut SpacePickerModal)>,
     pub(crate) command_prompts: Query<'w, 's, (Entity, &'static mut CommandPromptModal)>,
     pub(crate) pane_rects: Query<'w, 's, (Entity, &'static PaneRect)>,
@@ -213,7 +201,7 @@ impl TuiModals<'_, '_> {
     }
 
     pub(crate) fn ensure_settings_entity(&mut self) -> Entity {
-        if let Some((entity, _)) = self.settings_entities.iter().next() {
+        if let Some((entity, _)) = self.settings_modals.settings_entities.iter().next() {
             return entity;
         }
         self.commands
@@ -229,20 +217,29 @@ impl TuiModals<'_, '_> {
     }
 
     pub(crate) fn settings_state(&self) -> SettingsUiState {
-        let mut it = self.settings_entities.iter();
+        let mut it = self.settings_modals.settings_entities.iter();
         it.find_map(|(_, u)| u.retained.clone()).unwrap_or_default()
     }
 
+    fn close_modals(&mut self, keep_settings: bool) {
+        for (e, _) in &self.space_pickers {
+            self.commands.entity(e).try_despawn();
+        }
+        for (e, _) in &self.navigators {
+            self.commands.entity(e).try_despawn();
+        }
+        for (e, _) in &self.command_prompts {
+            self.commands.entity(e).try_despawn();
+        }
+        if !keep_settings {
+            for (e, _) in &self.settings_modals.modals {
+                self.commands.entity(e).try_despawn();
+            }
+        }
+    }
+
     pub(crate) fn open_settings(&mut self, display: &mut TuiDisplay) {
-        for (entity, _) in &self.space_pickers {
-            self.commands.entity(entity).try_despawn();
-        }
-        for (entity, _) in &self.navigators.p2().navigators {
-            self.commands.entity(entity).try_despawn();
-        }
-        for (entity, _) in &self.settings_modals.modals {
-            self.commands.entity(entity).try_despawn();
-        }
+        self.close_modals(false);
         self.ensure_settings_entity();
         self.commands.spawn(SettingsModal::open());
         display.full_clear = true;
@@ -254,31 +251,13 @@ impl TuiModals<'_, '_> {
         mode: NavigatorMode,
         display: &mut TuiDisplay,
     ) {
-        for (entity, _) in &self.space_pickers {
-            self.commands.entity(entity).try_despawn();
-        }
-        for (entity, _) in &self.navigators.p2().navigators {
-            self.commands.entity(entity).try_despawn();
-        }
-        if !matches!(mode, NavigatorMode::PickSettingPath { .. }) {
-            for (entity, _) in &self.settings_modals.modals {
-                self.commands.entity(entity).try_despawn();
-            }
-        }
+        self.close_modals(matches!(mode, NavigatorMode::PickSettingPath { .. }));
         self.commands.spawn(FileNavigator::open(start_dir, mode));
         display.full_clear = true;
     }
 
     pub(crate) fn open_space_picker(&mut self, selected: usize, display: &mut TuiDisplay) {
-        for (entity, _) in &self.settings_modals.modals {
-            self.commands.entity(entity).try_despawn();
-        }
-        for (entity, _) in &self.command_prompts {
-            self.commands.entity(entity).try_despawn();
-        }
-        for (entity, _) in &self.space_pickers {
-            self.commands.entity(entity).try_despawn();
-        }
+        self.close_modals(false);
         self.commands.spawn(SpacePickerModal {
             selected,
             mode: SpacePickerMode::Browse,
@@ -287,18 +266,7 @@ impl TuiModals<'_, '_> {
     }
 
     pub(crate) fn open_command_prompt(&mut self, history: &[String], display: &mut TuiDisplay) {
-        for (entity, _) in &self.space_pickers {
-            self.commands.entity(entity).try_despawn();
-        }
-        for (entity, _) in &self.settings_modals.modals {
-            self.commands.entity(entity).try_despawn();
-        }
-        for (entity, _) in &self.navigators.p2().navigators {
-            self.commands.entity(entity).try_despawn();
-        }
-        for (entity, _) in &self.command_prompts {
-            self.commands.entity(entity).try_despawn();
-        }
+        self.close_modals(false);
         self.commands.spawn(CommandPromptModal {
             history: history.to_vec(),
             ..Default::default()

@@ -31,7 +31,6 @@ pub(crate) struct FocusRing {
 #[derive(bevy::ecs::system::SystemParam)]
 pub(super) struct FocusRingResolver<'w, 's> {
     focus: vmux_layout::stack::FocusedStack<'w, 's>,
-    active_panes: vmux_layout::active_pane::ActivePaneQuery<'w, 's>,
     settings: Res<'w, LayoutSettings>,
 }
 
@@ -48,7 +47,7 @@ impl FocusRingResolver<'_, '_> {
             stack,
             &self.focus,
             visible_pane_count,
-            self.active_panes.agent_in_pane(pane_entity),
+            self.focus.agent_in_pane(pane_entity),
             page_url,
             &self.settings,
             scale,

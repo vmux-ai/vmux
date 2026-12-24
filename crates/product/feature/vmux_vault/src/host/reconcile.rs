@@ -1,4 +1,3 @@
-use super::process::VaultWake;
 use crate::storage::{LocalEntry, RonMap};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -6,7 +5,7 @@ use bevy_ecs::system::SystemParam;
 use bevy_tasks::Task;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use vmux_ecs::{Operation, OperationRetained, OperationTarget};
+use vmux_ecs::OperationTarget;
 
 mod commit;
 mod intake;
@@ -281,38 +280,6 @@ struct VerifyFingerprintsTask(Task<Result<(), String>>);
 
 #[derive(Component)]
 struct ApplyMutationTask(Task<Result<(), String>>);
-
-#[derive(SystemParam)]
-pub(super) struct ReconcileLauncher<'w, 's> {
-    commands: Commands<'w, 's>,
-}
-
-impl ReconcileLauncher<'_, '_> {
-    pub(super) fn spawn(
-        &mut self,
-        owner: Entity,
-        root: PathBuf,
-        wake: VaultWake,
-        inputs: ReconcileInputs,
-    ) -> Entity {
-        if let Some(wake) = &wake.0 {
-            wake.wake_by_ref();
-        }
-        self.commands
-            .spawn((
-                Operation::bundle("vault.reconcile").unwrap().running(),
-                OperationRetained,
-                OperationTarget::new(owner),
-                ReconcileSession,
-                ReconcileRoot(root),
-                wake,
-                inputs,
-                ReconcileCounts::default(),
-                ReconcileSpawning,
-            ))
-            .id()
-    }
-}
 
 #[derive(SystemParam)]
 struct MergeProgress<'w, 's> {

@@ -60,6 +60,7 @@ fn state_changed(
 #[derive(SystemParam)]
 struct PreviousSurfaces<'w, 's> {
     transitions: Query<'w, 's, (), With<PageTransition>>,
+    handoffs: Query<'w, 's, (Entity, &'static SurfaceHandoff, &'static ChildOf)>,
 }
 
 impl PreviousSurfaces<'_, '_> {
@@ -86,15 +87,8 @@ impl PreviousSurfaces<'_, '_> {
         }
         restored
     }
-}
 
-#[derive(SystemParam)]
-struct RollbackLookup<'w, 's> {
-    handoffs: Query<'w, 's, (Entity, &'static SurfaceHandoff, &'static ChildOf)>,
-}
-
-impl RollbackLookup<'_, '_> {
-    fn find_target(
+    fn find_rollback_target(
         &self,
         entity: Entity,
         stack: Entity,
@@ -132,7 +126,6 @@ impl RollbackLookup<'_, '_> {
 struct HandoffFailure<'w, 's> {
     metadata: Query<'w, 's, &'static PageMetadata>,
     previous_surfaces: PreviousSurfaces<'w, 's>,
-    rollback: RollbackLookup<'w, 's>,
 }
 
 impl HandoffFailure<'_, '_> {
@@ -180,9 +173,9 @@ impl HandoffFailure<'_, '_> {
             ));
             return;
         }
-        if let Some((rollback_surface, fallback, rollback_previous)) =
-            self.rollback
-                .find_target(entity, stack, handoff, fallback.as_ref())
+        if let Some((rollback_surface, fallback, rollback_previous)) = self
+            .previous_surfaces
+            .find_rollback_target(entity, stack, handoff, fallback.as_ref())
         {
             commands.queue(HandoffRollback {
                 entity,

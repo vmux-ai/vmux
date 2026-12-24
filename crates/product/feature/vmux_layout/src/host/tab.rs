@@ -398,7 +398,6 @@ fn shift(
     active_tab: crate::stack::ActiveTabParam,
     tabs: Query<Entity, (With<Tab>, Without<crate::presentation::Retiring>)>,
     child_of: Query<&ChildOf>,
-    children: Query<&Children>,
     mut order: SiblingOrder,
 ) {
     for request in requests.read() {
@@ -409,17 +408,20 @@ fn shift(
             continue;
         };
         let parent = child_of.get();
-        let Ok(children) = children.get(parent) else {
-            continue;
-        };
-        let positions = children
-            .iter()
-            .enumerate()
-            .filter(|(_, entity)| tabs.contains(*entity))
-            .map(|(index, _)| index)
-            .collect::<Vec<_>>();
-        let Some(active_index) = SiblingOrder::index(active, children, &positions) else {
-            continue;
+        let (positions, active_index) = {
+            let Ok(children) = order.children.get(parent) else {
+                continue;
+            };
+            let positions = children
+                .iter()
+                .enumerate()
+                .filter(|(_, entity)| tabs.contains(*entity))
+                .map(|(index, _)| index)
+                .collect::<Vec<_>>();
+            let Some(active_index) = SiblingOrder::index(active, children, &positions) else {
+                continue;
+            };
+            (positions, active_index)
         };
         let pair = if request.0 == SiblingDirection::Previous {
             SiblingOrder::previous(active_index)
@@ -427,7 +429,7 @@ fn shift(
             SiblingOrder::next(active_index, positions.len())
         };
         if let Some((left, right)) = pair {
-            order.swap(parent, children, &positions, left, right);
+            order.swap(parent, &positions, left, right);
         }
     }
 }

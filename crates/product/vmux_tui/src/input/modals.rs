@@ -36,7 +36,9 @@ impl TuiModals<'_, '_> {
         ) {
             return Some(consumed);
         }
-        if let Some((nav_entity, consumed, action)) = self.navigators.p0().handle_key(bytes) {
+        if let Ok((nav_entity, mut nav)) = self.navigators.single_mut() {
+            let (consumed, action) =
+                crate::navigator::NavigatorKeyInput(bytes).handle_key(&mut nav);
             if let Some(action) = action {
                 self.apply_navigator_action(
                     nav_entity,

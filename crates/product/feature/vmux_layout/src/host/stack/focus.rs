@@ -318,7 +318,7 @@ fn shift(
             SiblingOrder::next(active_index, kind_positions.len())
         };
         if let Some((left, right)) = pair {
-            order.swap(pane, children, &kind_positions, left, right);
+            order.swap(pane, &kind_positions, left, right);
         }
     }
 }

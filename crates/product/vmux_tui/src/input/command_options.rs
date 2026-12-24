@@ -1,8 +1,7 @@
 use bevy::ecs::system::SystemParam;
-use bevy::prelude::{Entity, MessageWriter, Query, ResMut, With};
+use bevy::prelude::{Entity, MessageWriter, Query, ResMut};
 use serde_json::{Value, json};
 use vmux_command::{CommandDefinition, CommandInvocation, Keymap};
-use vmux_terminal::ProcessExited;
 
 use crate::platform::{Host, WorkspacePlatform};
 use crate::session::TuiPasteBuffers;
@@ -11,11 +10,13 @@ use crate::world::{BootConfig, LayoutProjection};
 use super::command_parse::PromptPathResolver;
 
 #[derive(SystemParam)]
-pub(crate) struct PromptPaneExec<'w, 's> {
-    pub(crate) exited_terminals: Query<'w, 's, (), With<ProcessExited>>,
+pub(crate) struct PromptOptionsExec<'w, 's> {
+    pub(crate) buffers: ResMut<'w, TuiPasteBuffers>,
+    pub(crate) definitions: Query<'w, 's, &'static CommandDefinition>,
+    pub(crate) keymaps: Query<'w, 's, &'static Keymap>,
 }
 
-impl PromptPaneExec<'_, '_> {
+impl PromptOptionsExec<'_, '_> {
     pub(crate) fn pipe_pane(
         &self,
         projection: &LayoutProjection,
@@ -41,42 +42,6 @@ impl PromptPaneExec<'_, '_> {
         Ok(Some(format!("pipe-pane: {}", resolved.display())))
     }
 
-    pub(crate) fn respawn_pane(
-        &self,
-        projection: &LayoutProjection,
-        kill: bool,
-        invocations: &mut MessageWriter<CommandInvocation>,
-    ) -> Result<Option<String>, String> {
-        let tab = projection.active_tab().ok_or("No active terminal pane")?;
-        let pane = projection
-            .focused_pane_in(tab)
-            .ok_or("No active terminal pane")?;
-        let stack = projection
-            .active_stack_of(pane)
-            .ok_or("No active terminal pane")?;
-        let terminal = projection
-            .terminal_of(stack)
-            .ok_or("No active terminal pane")?;
-        let (pid, ..) = projection
-            .terminals
-            .get(terminal)
-            .map_err(|_| "No active terminal pane")?;
-        if pid.is_some() && !self.exited_terminals.contains(terminal) && !kill {
-            return Err("Pane is still running; pass -k to kill and respawn".into());
-        }
-        invocations.write(CommandInvocation::new(Entity::PLACEHOLDER, "respawn_pane"));
-        Ok(None)
-    }
-}
-
-#[derive(SystemParam)]
-pub(crate) struct PromptOptionsExec<'w, 's> {
-    pub(crate) buffers: ResMut<'w, TuiPasteBuffers>,
-    pub(crate) definitions: Query<'w, 's, &'static CommandDefinition>,
-    pub(crate) keymaps: Query<'w, 's, &'static Keymap>,
-}
-
-impl PromptOptionsExec<'_, '_> {
     pub(crate) fn list_keys(&mut self) -> String {
         let mut rows = Vec::new();
         for keymap in &self.keymaps {

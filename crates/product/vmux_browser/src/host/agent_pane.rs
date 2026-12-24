@@ -29,7 +29,7 @@ pub struct AgentBrowserResolve<'w, 's> {
         ),
     >,
     browser_stacks: Query<'w, 's, &'static ChildOf, With<vmux_layout::Browser>>,
-    active: vmux_layout::active_pane::ActivePaneQuery<'w, 's>,
+    active: vmux_layout::active_pane::FocusedStack<'w, 's>,
     spaces: vmux_layout::space::SpaceHierarchy<'w, 's>,
     tabs: vmux_layout::tab::TabHierarchy<'w, 's>,
 }

@@ -167,9 +167,14 @@ pub(crate) struct TransitionRollback;
 #[derive(SystemParam)]
 pub struct Projection<'w, 's> {
     transitions: Query<'w, 's, (Entity, &'static Transition, Has<Active>)>,
+    retiring: Query<'w, 's, (), With<Retiring>>,
 }
 
 impl Projection<'_, '_> {
+    pub fn is_retiring(&self, entity: Entity) -> bool {
+        self.retiring.contains(entity)
+    }
+
     pub fn outgoing(&self, incoming: Entity) -> Option<Entity> {
         self.transitions
             .get(incoming)

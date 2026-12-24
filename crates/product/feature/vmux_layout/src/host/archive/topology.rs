@@ -51,16 +51,15 @@ pub(super) struct Materializer<'w, 's> {
     pages: Query<
         'w,
         's,
+        (Entity, &'static ArchivedPage),
+        (Without<Materialized>, Without<InvalidTopology>),
+    >,
+    details: Query<
+        'w,
+        's,
         (
-            Entity,
-            &'static ArchivedPage,
             Option<&'static ArchivedTabPage>,
             Option<&'static ArchivedPagePosition>,
-        ),
-        (
-            With<ArchivedPage>,
-            Without<Materialized>,
-            Without<InvalidTopology>,
         ),
     >,
 }
@@ -73,13 +72,13 @@ fn materialize(world: &mut World) {
     let pending = materializer
         .pages
         .iter()
-        .map(|(page, metadata, tab, position)| {
-            (
-                page,
-                metadata.clone(),
-                tab.cloned(),
-                position.cloned().unwrap_or_default(),
-            )
+        .map(|(page, metadata)| {
+            let (tab, position) = materializer
+                .details
+                .get(page)
+                .map(|(tab, position)| (tab.cloned(), position.cloned()))
+                .unwrap_or((None, None));
+            (page, metadata.clone(), tab, position.unwrap_or_default())
         })
         .collect::<Vec<_>>();
     for (page, metadata, tab, position) in pending {

@@ -3,15 +3,20 @@ use std::fmt::Write as _;
 use bevy_ecs::prelude::{Entity, Query};
 use bevy_ecs::system::SystemParam;
 
-use crate::framework::{TuiFrame, TuiRect};
+use crate::framework::{TuiFrame, TuiRect, TuiScreen};
 use crate::theme::Theme;
 
 #[derive(SystemParam)]
 pub struct TuiFrameMut<'w, 's> {
     frames: Query<'w, 's, &'static mut TuiFrame>,
+    screens: Query<'w, 's, &'static TuiScreen>,
 }
 
 impl TuiFrameMut<'_, '_> {
+    pub fn screen(&self, entity: Entity) -> Option<&TuiScreen> {
+        self.screens.get(entity).ok()
+    }
+
     pub fn begin(&mut self, entity: Entity) {
         if let Ok(mut frame) = self.frames.get_mut(entity) {
             frame.content.clear();

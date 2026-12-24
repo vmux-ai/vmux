@@ -75,15 +75,9 @@ impl ResizeTarget<'_, '_> {
 
 #[derive(SystemParam)]
 pub(super) struct PaneSizer<'w, 's> {
-    sizes: ParamSet<
-        'w,
-        's,
-        (
-            Query<'w, 's, &'static mut Node>,
-            Query<'w, 's, &'static mut PaneSize>,
-            Query<'w, 's, &'static ComputedNode>,
-        ),
-    >,
+    nodes: Query<'w, 's, &'static mut Node>,
+    pane_sizes: Query<'w, 's, &'static mut PaneSize>,
+    layouts: Query<'w, 's, &'static ComputedNode>,
 }
 
 impl PaneSizer<'_, '_> {
@@ -107,17 +101,11 @@ impl PaneSizer<'_, '_> {
     }
 
     fn equalize(&mut self, children: &[Entity]) {
-        {
-            let mut nodes = self.sizes.p0();
-            for child in children {
-                if let Ok(mut node) = nodes.get_mut(*child) {
-                    node.flex_grow = 1.0;
-                }
-            }
-        }
-        let mut pane_sizes = self.sizes.p1();
         for child in children {
-            if let Ok(mut size) = pane_sizes.get_mut(*child) {
+            if let Ok(mut node) = self.nodes.get_mut(*child) {
+                node.flex_grow = 1.0;
+            }
+            if let Ok(mut size) = self.pane_sizes.get_mut(*child) {
                 size.flex_grow = 1.0;
             }
         }
@@ -130,24 +118,17 @@ impl PaneSizer<'_, '_> {
         sibling: Entity,
         axis: PaneSplitDirection,
     ) {
-        let parent_length = {
-            let layouts = self.sizes.p2();
-            let size = layouts
-                .get(parent)
-                .map(|layout| layout.size)
-                .unwrap_or(Vec2::ZERO);
-            match axis {
-                PaneSplitDirection::Row => size.x,
-                PaneSplitDirection::Column => size.y,
-            }
+        let size = self
+            .layouts
+            .get(parent)
+            .map(|layout| layout.size)
+            .unwrap_or(Vec2::ZERO);
+        let parent_length = match axis {
+            PaneSplitDirection::Row => size.x,
+            PaneSplitDirection::Column => size.y,
         };
-        let (pane_grow, sibling_grow) = {
-            let nodes = self.sizes.p0();
-            (
-                nodes.get(child).map_or(1.0, |node| node.flex_grow),
-                nodes.get(sibling).map_or(1.0, |node| node.flex_grow),
-            )
-        };
+        let pane_grow = self.nodes.get(child).map_or(1.0, |node| node.flex_grow);
+        let sibling_grow = self.nodes.get(sibling).map_or(1.0, |node| node.flex_grow);
         let total_grow = pane_grow + sibling_grow;
         let (pane_grow, sibling_grow) = Self::clamped_pair(
             pane_grow,
@@ -155,20 +136,16 @@ impl PaneSizer<'_, '_> {
             RESIZE_STEP * total_grow,
             parent_length,
         );
-        {
-            let mut nodes = self.sizes.p0();
-            if let Ok(mut node) = nodes.get_mut(child) {
-                node.flex_grow = pane_grow;
-            }
-            if let Ok(mut node) = nodes.get_mut(sibling) {
-                node.flex_grow = sibling_grow;
-            }
+        if let Ok(mut node) = self.nodes.get_mut(child) {
+            node.flex_grow = pane_grow;
         }
-        let mut pane_sizes = self.sizes.p1();
-        if let Ok(mut size) = pane_sizes.get_mut(child) {
+        if let Ok(mut node) = self.nodes.get_mut(sibling) {
+            node.flex_grow = sibling_grow;
+        }
+        if let Ok(mut size) = self.pane_sizes.get_mut(child) {
             size.flex_grow = pane_grow;
         }
-        if let Ok(mut size) = pane_sizes.get_mut(sibling) {
+        if let Ok(mut size) = self.pane_sizes.get_mut(sibling) {
             size.flex_grow = sibling_grow;
         }
     }

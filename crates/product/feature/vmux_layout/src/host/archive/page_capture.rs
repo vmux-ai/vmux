@@ -110,16 +110,23 @@ fn enqueue(mut reader: MessageReader<PageArchiveRequest>, mut commands: Commands
 
 #[derive(SystemParam)]
 struct PageCaptureSpawner<'w, 's> {
+    intents: Query<
+        'w,
+        's,
+        (
+            &'static PageCaptureIntent,
+            &'static ArchivedPage,
+            &'static ArchivedPagePosition,
+        ),
+    >,
     commands: Commands<'w, 's>,
 }
 
 impl PageCaptureSpawner<'_, '_> {
-    fn spawn(
-        &mut self,
-        intent: &PageCaptureIntent,
-        page: &ArchivedPage,
-        position: &ArchivedPagePosition,
-    ) {
+    fn spawn(&mut self, operation: Entity) {
+        let Ok((intent, page, position)) = self.intents.get(operation) else {
+            return;
+        };
         let root = self
             .commands
             .spawn((
@@ -213,17 +220,10 @@ impl PageCaptureSpawner<'_, '_> {
             self.commands
                 .trigger(vmux_ecs::page::ArchiveCaptureRequest { archive, source });
         }
+        self.commands.entity(operation).despawn();
     }
 }
 
-fn on_page(
-    request: On<CapturePage>,
-    intents: Query<(&PageCaptureIntent, &ArchivedPage, &ArchivedPagePosition)>,
-    mut spawner: PageCaptureSpawner,
-) {
-    let Ok((intent, page, position)) = intents.get(request.operation) else {
-        return;
-    };
-    spawner.spawn(intent, page, position);
-    spawner.commands.entity(request.operation).despawn();
+fn on_page(request: On<CapturePage>, mut spawner: PageCaptureSpawner) {
+    spawner.spawn(request.operation);
 }

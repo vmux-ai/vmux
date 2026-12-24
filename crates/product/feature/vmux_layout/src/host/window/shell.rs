@@ -218,56 +218,6 @@ impl Command for SideSheetSpawn {
     }
 }
 
-#[derive(SystemParam)]
-struct WorkspaceSpawner<'w> {
-    requests: MessageWriter<'w, TabLayoutSpawnRequest>,
-}
-
-impl WorkspaceSpawner<'_> {
-    #[allow(clippy::too_many_arguments)]
-    fn spawn(
-        &mut self,
-        commands: &mut Commands,
-        window: Entity,
-        main: Entity,
-        id: String,
-        name: String,
-        startup_dir: Option<std::path::PathBuf>,
-        startup_url: Option<String>,
-        expanded_sections: Option<crate::side_sheet::SideSheetSectionsExpanded>,
-    ) {
-        let mut space = commands.spawn((
-            crate::space::SpaceId(id.clone()),
-            Name::new(name),
-            Order(0),
-            Active,
-            crate::space::EffectiveStartupDir(startup_dir.clone()),
-            EffectiveStartupUrl(startup_url.clone().unwrap_or_default()),
-            LastActivatedAt::now(),
-            crate::space::Space::bundle(),
-            ChildOf(main),
-        ));
-        if let Some(expanded_sections) = expanded_sections {
-            space.insert(expanded_sections);
-        }
-        let space = space.id();
-        self.requests.write(TabLayoutSpawnRequest {
-            space,
-            primary_window: window,
-            name: None,
-            startup_dir,
-            content: startup_url
-                .filter(|url| !url.is_empty())
-                .map(|url| TabLayoutSpawnContent::url(url, None))
-                .unwrap_or_else(TabLayoutSpawnContent::startup_url_or_prompt),
-            clear_pending_stack: false,
-            focus: true,
-            retire_tab: None,
-        });
-        commands.entity(window).remove::<NewWindowWorkspace>();
-    }
-}
-
 fn setup(
     windows: Query<(Entity, &Window, Option<&NewWindowWorkspace>), Without<vmux_ecs::TuiWindow>>,
     roots: Query<&HostWindow, With<VmuxWindow>>,
@@ -280,7 +230,7 @@ fn setup(
         ),
         With<crate::space::Space>,
     >,
-    mut workspaces: WorkspaceSpawner,
+    mut requests: MessageWriter<TabLayoutSpawnRequest>,
     mut shell: WindowShellSpawner,
 ) {
     let mut existing_space_ids: std::collections::HashSet<String> =
@@ -305,16 +255,38 @@ fn setup(
             let startup_dir = source.and_then(|(dir, _, _)| dir.0.clone());
             let startup_url = source.map(|(_, url, _)| url.0.clone());
             let expanded_sections = source.and_then(|(_, _, sections)| sections.copied());
-            workspaces.spawn(
-                &mut shell.commands,
-                window_entity,
-                main,
-                id,
-                name,
+            let mut space = shell.commands.spawn((
+                crate::space::SpaceId(id),
+                Name::new(name),
+                Order(0),
+                Active,
+                crate::space::EffectiveStartupDir(startup_dir.clone()),
+                EffectiveStartupUrl(startup_url.clone().unwrap_or_default()),
+                LastActivatedAt::now(),
+                crate::space::Space::bundle(),
+                ChildOf(main),
+            ));
+            if let Some(expanded_sections) = expanded_sections {
+                space.insert(expanded_sections);
+            }
+            let space = space.id();
+            requests.write(TabLayoutSpawnRequest {
+                space,
+                primary_window: window_entity,
+                name: None,
                 startup_dir,
-                startup_url,
-                expanded_sections,
-            );
+                content: startup_url
+                    .filter(|url| !url.is_empty())
+                    .map(|url| TabLayoutSpawnContent::url(url, None))
+                    .unwrap_or_else(TabLayoutSpawnContent::startup_url_or_prompt),
+                clear_pending_stack: false,
+                focus: true,
+                retire_tab: None,
+            });
+            shell
+                .commands
+                .entity(window_entity)
+                .remove::<NewWindowWorkspace>();
         }
     }
 }

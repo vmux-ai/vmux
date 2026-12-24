@@ -3,7 +3,10 @@ use super::super::process::{
     GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultTasks,
     VaultWake,
 };
-use super::super::reconcile::{ReconcileDone, ReconcileInputs, ReconcileLauncher, ReconcileRetire};
+use super::super::reconcile::{
+    ReconcileCounts, ReconcileDone, ReconcileInputs, ReconcileRetire, ReconcileRoot,
+    ReconcileSession, ReconcileSpawning,
+};
 use super::{
     CollectFilesTask, LocalStateWriteTask, RecoveryUnlockMode, SnapshotLoadTask, SnapshotWriteTask,
     SyncActive, SyncAwaitReconcile, SyncBaseline, SyncCanceling, SyncCheckMergeBase,
@@ -158,8 +161,7 @@ fn submit_decode_remote(
             Without<SyncCanceling>,
         ),
     >,
-    tasks: VaultTasks,
-    mut commands: Commands,
+    mut tasks: VaultTasks,
 ) {
     for (entity, storage, loan, wake) in &ops {
         let repository = storage.0.repository().to_path_buf();
@@ -169,7 +171,7 @@ fn submit_decode_remote(
                 .load_encrypted_snapshot(&key)
                 .map(|(_, files)| files)
         });
-        commands.entity(entity).insert(SnapshotLoadTask(task));
+        tasks.commands.entity(entity).insert(SnapshotLoadTask(task));
     }
 }
 
@@ -183,30 +185,24 @@ fn drain_decode_remote(
         ),
         With<SyncDecodeRemote>,
     >,
-    mut commands: Commands,
-    tasks: VaultTasks,
+    mut tasks: VaultTasks,
 ) {
     for (entity, wake, canceling, mut task) in &mut ops {
         let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
-        commands
-            .entity(entity)
-            .remove::<(SnapshotLoadTask, SyncDecodeRemote)>();
+        let mut op = tasks.commands.entity(entity);
+        op.remove::<(SnapshotLoadTask, SyncDecodeRemote)>();
         if canceling {
             tasks.notify(wake);
             continue;
         }
         match result {
             Ok(remote_files) => {
-                commands
-                    .entity(entity)
-                    .insert((SyncRemoteFiles(remote_files), SyncCollectBefore));
+                op.insert((SyncRemoteFiles(remote_files), SyncCollectBefore));
             }
             Err(error) => {
-                commands
-                    .entity(entity)
-                    .remove::<(RepoClaim, SyncKeyLoan)>()
+                op.remove::<(RepoClaim, SyncKeyLoan)>()
                     .insert(VaultOperationOutcome(Err(error)));
             }
         }
@@ -223,13 +219,12 @@ fn submit_collect(
             Without<SyncCanceling>,
         ),
     >,
-    tasks: VaultTasks,
-    mut commands: Commands,
+    mut tasks: VaultTasks,
 ) {
     for (entity, storage, wake) in &ops {
         let root = storage.0.root().to_path_buf();
         let task = tasks.spawn(wake, move || VaultSync(&root).collect());
-        commands.entity(entity).insert(CollectFilesTask(task));
+        tasks.commands.entity(entity).insert(CollectFilesTask(task));
     }
 }
 
@@ -246,16 +241,14 @@ fn drain_collect_before(
         ),
         With<SyncCollectBefore>,
     >,
-    mut reconcile: ReconcileLauncher,
-    mut commands: Commands,
-    tasks: VaultTasks,
+    mut tasks: VaultTasks,
 ) {
     for (entity, storage, baseline, remote, wake, canceling, mut task) in &mut ops {
         let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
-        commands
-            .entity(entity)
+        let cmds = &mut tasks.commands;
+        cmds.entity(entity)
             .remove::<(CollectFilesTask, SyncCollectBefore)>();
         if canceling {
             tasks.notify(wake);
@@ -263,21 +256,29 @@ fn drain_collect_before(
         }
         match result {
             Ok(local) => {
-                let session = reconcile.spawn(
-                    entity,
-                    storage.0.root().to_path_buf(),
-                    wake.clone(),
-                    ReconcileInputs {
-                        baseline: baseline.0.clone(),
-                        local,
-                        remote: remote.0.clone(),
-                    },
-                );
-                commands.entity(entity).insert(SyncAwaitReconcile(session));
+                let inputs = ReconcileInputs {
+                    baseline: baseline.0.clone(),
+                    local,
+                    remote: remote.0.clone(),
+                };
+                let op = vmux_ecs::Operation::bundle("vault.reconcile").unwrap();
+                let session = cmds
+                    .spawn((
+                        op.running(),
+                        vmux_ecs::OperationRetained,
+                        vmux_ecs::OperationTarget::new(entity),
+                        ReconcileSession,
+                        ReconcileRoot(storage.0.root().to_path_buf()),
+                        wake.clone(),
+                        inputs,
+                        ReconcileCounts::default(),
+                        ReconcileSpawning,
+                    ))
+                    .id();
+                cmds.entity(entity).insert(SyncAwaitReconcile(session));
             }
             Err(error) => {
-                commands
-                    .entity(entity)
+                cmds.entity(entity)
                     .remove::<(RepoClaim, SyncKeyLoan)>()
                     .insert(VaultOperationOutcome(Err(error)));
             }
@@ -297,22 +298,22 @@ fn adopt_reconcile(
         Has<SyncCanceling>,
     )>,
     sessions: Query<&ReconcileDone>,
-    tasks: VaultTasks,
-    mut commands: Commands,
+    mut tasks: VaultTasks,
 ) {
     for (entity, storage, wait, remote, recovery_unlock, wake, canceling) in &ops {
         let Ok(done) = sessions.get(wait.0) else {
             continue;
         };
-        commands.entity(wait.0).insert(ReconcileRetire);
-        commands.entity(entity).remove::<SyncAwaitReconcile>();
+        tasks.commands.entity(wait.0).insert(ReconcileRetire);
+        tasks.commands.entity(entity).remove::<SyncAwaitReconcile>();
         if canceling {
             tasks.notify(wake);
             continue;
         }
         match &done.0 {
             Ok(counts) if recovery_unlock => {
-                commands
+                tasks
+                    .commands
                     .entity(entity)
                     .insert((SyncOutcome(*counts), SyncWriteLocalState));
             }
@@ -322,7 +323,7 @@ fn adopt_reconcile(
                 let task = tasks.spawn(wake, move || {
                     VaultLocalStateFile(&repository).write_entries(&files)
                 });
-                commands.entity(entity).insert((
+                tasks.commands.entity(entity).insert((
                     SyncBaseline(remote.0.clone()),
                     SyncOutcome(*counts),
                     SyncPersistBaseline,
@@ -330,7 +331,8 @@ fn adopt_reconcile(
                 ));
             }
             Err(error) => {
-                commands
+                tasks
+                    .commands
                     .entity(entity)
                     .remove::<(SyncActive, RepoClaim, SyncKeyLoan)>()
                     .insert(VaultOperationOutcome(Err(error.clone())));

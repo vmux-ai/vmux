@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use bevy::ecs::relationship::Relationship;
 use bevy::ecs::system::SystemParam;
@@ -7,7 +7,6 @@ use vmux_api::VmuxRoute;
 use vmux_ecs::page::HostHistory;
 use vmux_ecs::{PageIdentity, PageMetadata, UiStateWrite};
 use vmux_git::RepoInfoCache;
-use vmux_git::worktree::RepoInfo;
 
 use crate::NavigationState;
 use crate::cef::Browser;
@@ -26,58 +25,6 @@ pub(super) struct StacksPlugin;
 impl Plugin for StacksPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(PostUpdate, push.in_set(LayoutUiProjectionSet::Source));
-    }
-}
-
-#[derive(SystemParam)]
-struct AddressRoots<'w, 's> {
-    repos: Option<Single<'w, 's, &'static mut RepoInfoCache>>,
-}
-
-impl AddressRoots<'_, '_> {
-    fn resolve(&mut self, url: &str, title: &str) -> AddressParts {
-        let Some(path) = vmux_path::FileUrl::parse(url).and_then(|url| url.path()) else {
-            return match VmuxRoute::parse(url).is_some() {
-                true => AddressParts::internal(url),
-                false => AddressParts::web(url, title),
-            };
-        };
-        if let Some(info) = self.checkout_of(&path) {
-            return AddressParts::in_repo(&path, &info.repo_root, &info.name, &info.branch);
-        }
-        let home = std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_default();
-        AddressParts::on_disk(&path, &home)
-    }
-
-    fn checkout_of(&mut self, path: &Path) -> Option<RepoInfo> {
-        let dir = match path.is_dir() {
-            true => path,
-            false => path.parent()?,
-        };
-        self.repos
-            .as_mut()?
-            .bypass_change_detection()
-            .store
-            .snapshot(dir)
-    }
-
-    fn row(
-        &mut self,
-        metadata: &PageMetadata,
-        identity: Option<&PageIdentity>,
-        active: bool,
-    ) -> StackRow {
-        let title = PagePresentation::title(metadata, identity);
-        StackRow {
-            address: self.resolve(&metadata.url, &title),
-            title,
-            url: metadata.url.clone(),
-            icon: metadata.icon.clone(),
-            is_active: active,
-            bg_color: metadata.bg_color.clone(),
-        }
     }
 }
 
@@ -107,66 +54,98 @@ struct NavigationRows<'w, 's> {
     surfaces: StackSurface<'w, 's>,
     retiring: Query<'w, 's, (), With<Retiring>>,
     parents: Query<'w, 's, &'static ChildOf>,
-    roots: AddressRoots<'w, 's>,
+    repos: Option<Single<'w, 's, &'static mut RepoInfoCache>>,
 }
 
 impl NavigationRows<'_, '_> {
+    fn row(
+        &mut self,
+        metadata: &PageMetadata,
+        identity: Option<&PageIdentity>,
+        active: bool,
+    ) -> StackRow {
+        let title = PagePresentation::title(metadata, identity);
+        let address = match vmux_path::FileUrl::parse(&metadata.url).and_then(|url| url.path()) {
+            None if VmuxRoute::parse(&metadata.url).is_some() => {
+                AddressParts::internal(&metadata.url)
+            }
+            None => AddressParts::web(&metadata.url, &title),
+            Some(path) => {
+                let dir = path
+                    .is_dir()
+                    .then_some(path.as_path())
+                    .or_else(|| path.parent());
+                if let Some(info) = dir.and_then(|d| {
+                    self.repos
+                        .as_mut()?
+                        .bypass_change_detection()
+                        .store
+                        .snapshot(d)
+                }) {
+                    AddressParts::in_repo(&path, &info.repo_root, &info.name, &info.branch)
+                } else {
+                    AddressParts::on_disk(
+                        &path,
+                        &std::env::var_os("HOME")
+                            .map(PathBuf::from)
+                            .unwrap_or_default(),
+                    )
+                }
+            }
+        };
+        StackRow {
+            address,
+            title,
+            url: metadata.url.clone(),
+            icon: metadata.icon.clone(),
+            is_active: active,
+            bg_color: metadata.bg_color.clone(),
+        }
+    }
+
     fn snapshot(&mut self) -> StackNavigationState {
-        let active = self
-            .focus
-            .stack
-            .filter(|stack| self.stacks.contains(*stack));
-        let mut rows = Vec::new();
-        let mut can_go_back = false;
-        let mut can_go_forward = false;
-        let mut found = false;
-        if let Some(active_stack) = active {
+        let (mut rows, mut can_go_back, mut can_go_forward, mut found) =
+            (Vec::new(), false, false, false);
+        if let Some(active_stack) = self.focus.live_stack() {
+            let mut pending_rows = Vec::new();
             for (browser, metadata, parent, navigation, history, identity) in &self.browsers {
                 let stack = parent.get();
-                if self.retiring.contains(stack) || !self.surfaces.is_current(stack, browser) {
-                    continue;
-                }
-                let pane = self.parents.get(stack).ok().map(|parent| parent.get());
-                if pane != self.focus.pane {
+                if self.retiring.contains(stack)
+                    || !self.surfaces.is_current(stack, browser)
+                    || self.parents.get(stack).ok().map(Relationship::get) != self.focus.pane
+                {
                     continue;
                 }
                 let is_active = stack == active_stack;
+                let stack_entry = is_active.then(|| self.stacks.get(stack).ok()).flatten();
                 if is_active {
                     found = true;
-                    if let Ok((metadata, Some(history))) = self.stacks.get(stack)
-                        && VmuxRoute::parse(&metadata.url).is_some()
-                    {
+                    let route_h = stack_entry.and_then(|(m, h)| VmuxRoute::parse(&m.url).and(h));
+                    if let Some(history) = route_h.or(history) {
                         can_go_back = history.cursor > 0;
                         can_go_forward = history.cursor + 1 < history.entries.len();
-                    } else if let Some(history) = history {
-                        can_go_back = history.cursor > 0;
-                        can_go_forward = history.cursor + 1 < history.entries.len();
-                    } else if let Some(navigation) = navigation {
-                        can_go_back = navigation.can_go_back;
-                        can_go_forward = navigation.can_go_forward;
+                    } else if let Some(nav) = navigation {
+                        (can_go_back, can_go_forward) = (nav.can_go_back, nav.can_go_forward);
                     }
                 }
-                let pending = if is_active {
-                    self.stacks.get(stack).ok().map(|(metadata, _)| metadata)
-                } else {
-                    None
-                };
                 let projected =
-                    PagePresentation::metadata(pending, Some(metadata)).unwrap_or(metadata);
+                    PagePresentation::metadata(stack_entry.map(|(m, _)| m), Some(metadata))
+                        .unwrap_or(metadata);
                 let identity = PagePresentation::identity(projected, Some(metadata), identity);
-                rows.push(self.roots.row(projected, identity, is_active));
+                pending_rows.push((projected.clone(), identity.cloned(), is_active));
+            }
+            for (projected, identity, is_active) in pending_rows {
+                rows.push(self.row(&projected, identity.as_ref(), is_active));
             }
             if !found
                 && let Ok((metadata, history)) = self.stacks.get(active_stack)
                 && !metadata.url.is_empty()
             {
-                if let Some(history) = history
-                    && VmuxRoute::parse(&metadata.url).is_some()
-                {
-                    can_go_back = history.cursor > 0;
-                    can_go_forward = history.cursor + 1 < history.entries.len();
+                if let Some(h) = VmuxRoute::parse(&metadata.url).and(history) {
+                    (can_go_back, can_go_forward) = (h.cursor > 0, h.cursor + 1 < h.entries.len());
                 }
-                rows.push(self.roots.row(metadata, None, true));
+                let metadata = metadata.clone();
+                rows.push(self.row(&metadata, None, true));
             }
         }
         StackNavigationState {

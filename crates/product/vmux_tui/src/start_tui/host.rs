@@ -46,23 +46,22 @@ fn on_init(
 ) {
     let input = trigger.event();
     let mut session = StartSession::from_init(&input.payload);
-    sender.send_catalog(&mut session);
+    StartSessionSender::send_catalog(&mut sender.requests, &mut session);
     if let Some(resume_id) = input.payload.resume.clone() {
-        sender.send_spawn(&mut session, Some(resume_id));
+        StartSessionSender::send_spawn(&mut sender.requests, &mut session, Some(resume_id));
     } else if !session.pending_prompts.is_empty() && !session.resume_latest {
-        sender.send_spawn(&mut session, None);
+        StartSessionSender::send_spawn(&mut sender.requests, &mut session, None);
     }
     commands.entity(input.page).insert(session);
 }
 
 fn on_submit_prompt(
     trigger: On<UiEvent<StartSubmitPromptRequest>>,
-    mut sessions: Query<&mut StartSession>,
     connected: Query<(), With<ServiceConnected>>,
     mut sender: StartSessionSender,
 ) {
     let input = trigger.event();
-    let Ok(mut session) = sessions.get_mut(input.page) else {
+    let Ok(mut session) = sender.sessions.get_mut(input.page) else {
         return;
     };
     let text = input.payload.text.trim();
@@ -104,18 +103,14 @@ fn on_submit_prompt(
         session.pending_prompts.push(text.to_string());
         let resume_id = session.active_acp_session_id.clone();
         if session.active_session_id.is_none() {
-            sender.send_spawn(&mut session, resume_id);
+            StartSessionSender::send_spawn(&mut sender.requests, &mut session, resume_id);
         }
     }
 }
 
-fn on_select_agent(
-    trigger: On<UiEvent<StartSelectAgentRequest>>,
-    mut sessions: Query<&mut StartSession>,
-    mut sender: StartSessionSender,
-) {
+fn on_select_agent(trigger: On<UiEvent<StartSelectAgentRequest>>, mut sender: StartSessionSender) {
     let input = trigger.event();
-    let Ok(mut session) = sessions.get_mut(input.page) else {
+    let Ok(mut session) = sender.sessions.get_mut(input.page) else {
         return;
     };
     if !session
@@ -151,48 +146,49 @@ fn on_select_agent(
     session.pending_approval = None;
     session.error_message = None;
     session.dirty = true;
-    sender.send_catalog(&mut session);
+    StartSessionSender::send_catalog(&mut sender.requests, &mut session);
 }
 
-fn on_select_model(
-    trigger: On<UiEvent<StartSelectModelRequest>>,
-    mut sessions: Query<&mut StartSession>,
-    mut sender: StartSessionSender,
-) {
+fn on_select_model(trigger: On<UiEvent<StartSelectModelRequest>>, mut sender: StartSessionSender) {
     let input = trigger.event();
-    let Ok(mut session) = sessions.get_mut(input.page) else {
+    let Ok(mut session) = sender.sessions.get_mut(input.page) else {
         return;
     };
     session.selected_model = input.payload.value.clone();
     session.requested_model = Some(input.payload.value.clone());
     session.dirty = true;
     let config_id = session.model_config_id.clone();
-    sender.send_config(&mut session, config_id, input.payload.value.clone());
+    StartSessionSender::send_config(
+        &mut sender.requests,
+        &mut session,
+        config_id,
+        input.payload.value.clone(),
+    );
 }
 
-fn on_select_mode(
-    trigger: On<UiEvent<StartSelectModeRequest>>,
-    mut sessions: Query<&mut StartSession>,
-    mut sender: StartSessionSender,
-) {
+fn on_select_mode(trigger: On<UiEvent<StartSelectModeRequest>>, mut sender: StartSessionSender) {
     let input = trigger.event();
-    let Ok(mut session) = sessions.get_mut(input.page) else {
+    let Ok(mut session) = sender.sessions.get_mut(input.page) else {
         return;
     };
     session.selected_mode = input.payload.value.clone();
     session.requested_mode = Some(input.payload.value.clone());
     session.dirty = true;
     let config_id = session.mode_config_id.clone();
-    sender.send_config(&mut session, config_id, input.payload.value.clone());
+    StartSessionSender::send_config(
+        &mut sender.requests,
+        &mut session,
+        config_id,
+        input.payload.value.clone(),
+    );
 }
 
 fn on_resume_session(
     trigger: On<UiEvent<StartResumeSessionRequest>>,
-    mut sessions: Query<&mut StartSession>,
     mut sender: StartSessionSender,
 ) {
     let input = trigger.event();
-    let Ok(mut session) = sessions.get_mut(input.page) else {
+    let Ok(mut session) = sender.sessions.get_mut(input.page) else {
         return;
     };
     if let Some(sid) = session.active_session_id.take() {
@@ -209,7 +205,11 @@ fn on_resume_session(
     session.pending_approval = None;
     session.pending_prompts.clear();
     session.error_message = None;
-    sender.send_spawn(&mut session, Some(input.payload.acp_session_id.clone()));
+    StartSessionSender::send_spawn(
+        &mut sender.requests,
+        &mut session,
+        Some(input.payload.acp_session_id.clone()),
+    );
 }
 
 fn on_cancel_turn(
@@ -329,12 +329,8 @@ fn on_file_query(
     session.dirty = true;
 }
 
-fn on_new_session(
-    trigger: On<UiEvent<StartNewSessionRequest>>,
-    mut sessions: Query<&mut StartSession>,
-    mut sender: StartSessionSender,
-) {
-    let Ok(mut session) = sessions.get_mut(trigger.event().page) else {
+fn on_new_session(trigger: On<UiEvent<StartNewSessionRequest>>, mut sender: StartSessionSender) {
+    let Ok(mut session) = sender.sessions.get_mut(trigger.event().page) else {
         return;
     };
     if let Some(sid) = session.active_session_id.take() {
@@ -352,7 +348,7 @@ fn on_new_session(
     session.pending_prompts.clear();
     session.error_message = None;
     session.dirty = true;
-    sender.send_catalog(&mut session);
+    StartSessionSender::send_catalog(&mut sender.requests, &mut session);
 }
 
 fn on_clear_transcript(

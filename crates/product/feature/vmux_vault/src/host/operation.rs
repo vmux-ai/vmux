@@ -97,9 +97,27 @@ impl VaultOperationOutput {
 #[derive(bevy_ecs::system::SystemParam)]
 struct OperationSubscribers<'w, 's> {
     subscribers: Query<'w, 's, &'static mut VaultSubscriber>,
+    wake: Option<Res<'w, JobWake>>,
+    commands: Commands<'w, 's>,
 }
 
 impl OperationSubscribers<'_, '_> {
+    fn poll<T>(&self, task: &mut bevy_tasks::Task<T>) -> Option<T> {
+        TaskPoll(self.wake.as_deref()).poll(task)
+    }
+
+    fn despawn_and_wake(&mut self, entity: Entity) {
+        self.commands.entity(entity).despawn();
+        if let Some(wake) = self.wake.as_deref() {
+            wake.0.wake_by_ref();
+        }
+    }
+
+    fn despawn_canceled(&mut self, entity: Entity, context: &VaultOperationContext) {
+        self.complete_canceled(context);
+        self.commands.entity(entity).despawn();
+    }
+
     fn complete_canceled(&mut self, context: &VaultOperationContext) {
         self.complete_operation(
             context.webview,
@@ -200,7 +218,6 @@ fn cancel_superseded(
         ),
     >,
     mut subscribers: OperationSubscribers,
-    mut commands: Commands,
 ) {
     let mut latest = None;
     for (entity, context, github) in &incoming {
@@ -219,8 +236,7 @@ fn cancel_superseded(
         if let Some(task) = task {
             task.canceled.store(true, Ordering::Release);
         } else {
-            subscribers.complete_canceled(context);
-            commands.entity(entity).despawn();
+            subscribers.despawn_canceled(entity, context);
         }
     }
     for (entity, context, queued_github) in &pending {
@@ -228,8 +244,7 @@ fn cancel_superseded(
             continue;
         }
         if entity != latest && (connecting || (github && queued_github)) {
-            subscribers.complete_canceled(context);
-            commands.entity(entity).despawn();
+            subscribers.despawn_canceled(entity, context);
         }
     }
 }
@@ -282,8 +297,6 @@ fn drain(
     )>,
     mut subscribers: OperationSubscribers,
     mut stack_requests: MessageWriter<vmux_ecs::OpenRequest>,
-    wake: Option<Res<JobWake>>,
-    mut commands: Commands,
 ) {
     for (entity, context, target, accepted, mut task, is_sync, is_github) in &mut operations {
         let valid = registry
@@ -313,13 +326,10 @@ fn drain(
                 subscribers.authorize(webview, context.operation_id, progress);
             }
         }
-        let Some(result) = TaskPoll(wake.as_deref()).poll(&mut task.task) else {
+        let Some(result) = subscribers.poll(&mut task.task) else {
             continue;
         };
-        commands.entity(entity).despawn();
-        if let Some(wake) = wake.as_deref() {
-            wake.0.wake_by_ref();
-        }
+        subscribers.despawn_and_wake(entity);
         if !valid {
             subscribers.complete_canceled(context);
             continue;
@@ -373,14 +383,9 @@ fn drain_outcomes(
     )>,
     mut registry: Query<(&mut VaultRegistry, &Generation<VaultNamespace>)>,
     mut subscribers: OperationSubscribers,
-    wake: Option<Res<JobWake>>,
-    mut commands: Commands,
 ) {
     for (entity, context, target, accepted, outcome, canceled, is_sync) in &operations {
-        commands.entity(entity).despawn();
-        if let Some(wake) = wake.as_deref() {
-            wake.0.wake_by_ref();
-        }
+        subscribers.despawn_and_wake(entity);
         if canceled.is_some_and(|flag| flag.0.load(Ordering::Acquire)) {
             subscribers.complete_canceled(context);
             continue;

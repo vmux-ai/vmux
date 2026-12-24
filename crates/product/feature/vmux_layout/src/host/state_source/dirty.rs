@@ -153,17 +153,7 @@ struct StateChanges<'w, 's> {
     layout: Query<'w, 's, (), LayoutProjectionChanged>,
     markers: Query<'w, 's, (), LayoutMarkerChanged>,
     bookmarks: Query<'w, 's, (), BookmarkProjectionChanged>,
-}
-
-#[derive(SystemParam)]
-struct LayoutGeometryChanges<'w, 's> {
-    changed: Query<'w, 's, (), LayoutGeometryChanged>,
-}
-
-impl LayoutGeometryChanges<'_, '_> {
-    fn any(&self) -> bool {
-        !self.changed.is_empty()
-    }
+    geometry: Query<'w, 's, (), LayoutGeometryChanged>,
 }
 
 impl StateChanges<'_, '_> {
@@ -172,6 +162,10 @@ impl StateChanges<'_, '_> {
             || !self.layout.is_empty()
             || !self.markers.is_empty()
             || !self.bookmarks.is_empty()
+    }
+
+    fn geometry_any(&self) -> bool {
+        !self.geometry.is_empty()
     }
 }
 
@@ -340,7 +334,6 @@ fn detect_window_changes(
 
 fn detect_state_changes(
     changes: StateChanges,
-    geometry: LayoutGeometryChanges,
     mut removals: PageStateRemovals,
     focused_stack: FocusedStack,
     settings: Option<Res<LayoutSettings>>,
@@ -356,7 +349,7 @@ fn detect_state_changes(
     if resource_changed || changes.any() || removals.state {
         state_revision.0 = state_revision.0.wrapping_add(1);
     }
-    if settings_changed || geometry.any() || removals.geometry {
+    if settings_changed || changes.geometry_any() || removals.geometry {
         geometry_revision.0 = geometry_revision.0.wrapping_add(1);
     }
 }

@@ -116,10 +116,17 @@ pub(super) enum ResolvePhase {
 
 #[derive(SystemParam)]
 pub(super) struct ResolutionEffects<'w, 's> {
+    pub(super) progress: Query<'w, 's, &'static ResolutionProgress>,
     pub(super) commands: Commands<'w, 's>,
 }
 
 impl ResolutionEffects<'_, '_> {
+    pub(super) fn is_phase(&self, operation: Entity, phase: ResolvePhase) -> bool {
+        self.progress
+            .get(operation)
+            .is_ok_and(|progress| progress.0 == phase)
+    }
+
     pub(super) fn request<J: Job>(&mut self, operation: Entity, request: J) -> Entity {
         self.commands
             .spawn((

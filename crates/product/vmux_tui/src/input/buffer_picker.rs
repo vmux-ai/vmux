@@ -28,7 +28,7 @@ impl TuiBufferPicker<'_, '_> {
         for (entity, _) in &modals.settings_modals.modals {
             self.commands.entity(entity).try_despawn();
         }
-        for (entity, _) in &modals.navigators.p2().navigators {
+        for (entity, _) in &modals.navigators {
             self.commands.entity(entity).try_despawn();
         }
         for (entity, _) in &modals.command_prompts {

@@ -67,7 +67,7 @@ fn arrange_from_commands(
                     SiblingOrder::next(active_index, pane_positions.len())
                 };
                 if let Some((from, to)) = pair {
-                    order.swap(parent, children, &pane_positions, from, to);
+                    order.swap(parent, &pane_positions, from, to);
                 }
             }
             PaneArrangement::RotateForward | PaneArrangement::RotateBackward => {

@@ -32,9 +32,14 @@ impl Plugin for TreePlugin {
 #[derive(SystemParam)]
 pub struct PaneTree<'w, 's> {
     pub(super) commands: Commands<'w, 's>,
+    children: Query<'w, 's, &'static Children, With<Pane>>,
 }
 
 impl PaneTree<'_, '_> {
+    pub fn children(&self, pane: Entity) -> Option<&Children> {
+        self.children.get(pane).ok()
+    }
+
     pub fn set_spawn_sequence(&mut self, pane: Entity, sequence: SpawnSeq) {
         self.commands.entity(pane).insert(sequence);
     }

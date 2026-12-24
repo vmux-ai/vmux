@@ -1,4 +1,4 @@
-use bevy::ecs::system::{NonSendMarker, SystemParam};
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::{
     App, ChildOf, Commands, Component, Entity, EntityEvent, Has, IntoScheduleConfigs, Message,
     MessageReader, MessageWriter, Name, NonSend, On, Plugin, PostUpdate, Query, Remove, SystemSet,
@@ -97,17 +97,6 @@ impl Windows<'_, '_> {
     }
 }
 
-#[derive(SystemParam)]
-struct NativeWindows {
-    _thread: NonSendMarker,
-}
-
-impl NativeWindows {
-    fn matches(&self, browsers: &Browsers, owner: Entity, host: Entity) -> bool {
-        Host::windowed_view_matches_window(browsers, owner, host)
-    }
-}
-
 #[derive(Message)]
 struct WindowMatched {
     attempt: Entity,
@@ -175,7 +164,6 @@ fn select(
 
 fn match_window(
     browsers: Option<NonSend<Browsers>>,
-    native: NativeWindows,
     mut requested: MessageReader<PlacementRequested>,
     attempts: Query<(&Placement, &ChildOf, Has<vmux_ecs::Active>)>,
     mut matched: MessageWriter<WindowMatched>,
@@ -189,7 +177,8 @@ fn match_window(
         };
         matched.write(WindowMatched {
             attempt: request.0,
-            matched: active && native.matches(&browsers, parent.parent(), target.window),
+            matched: active
+                && Host::windowed_view_matches_window(&browsers, parent.parent(), target.window),
         });
     }
 }
@@ -231,7 +220,6 @@ fn place(
 
 fn apply(
     browsers: Option<NonSend<Browsers>>,
-    native: NativeWindows,
     windows: Windows,
     mut requested: MessageReader<FrameRequested>,
     attempts: Query<(&Placement, &ChildOf, Has<vmux_ecs::Active>)>,
@@ -247,7 +235,7 @@ fn apply(
         let owner = parent.parent();
         let current = windows.target(owner);
         let valid = active && current.is_some_and(|current| current == *target);
-        let bound = valid && native.matches(&browsers, owner, target.window);
+        let bound = valid && Host::windowed_view_matches_window(&browsers, owner, target.window);
         if bound {
             browsers.set_windowed_hidden(&owner, false);
             browsers.set_windowed_frame(
@@ -262,7 +250,7 @@ fn apply(
         completed.write(PlacementCompleted {
             attempt: request.0,
             ready: bound
-                && native.matches(&browsers, owner, target.window)
+                && Host::windowed_view_matches_window(&browsers, owner, target.window)
                 && browsers.windowed_view_ready(&owner),
         });
     }
@@ -309,7 +297,6 @@ fn confirm(
 
 fn raise(
     browsers: Option<NonSend<Browsers>>,
-    native: NativeWindows,
     windows: Windows,
     mut requested: MessageReader<RaiseRequested>,
     attempts: Query<(&Placement, &ChildOf, Has<vmux_ecs::Active>)>,
@@ -327,9 +314,9 @@ fn raise(
         completed.write(RaiseCompleted {
             attempt: request.0,
             raised: valid
-                && native.matches(&browsers, parent.parent(), target.window)
+                && Host::windowed_view_matches_window(&browsers, parent.parent(), target.window)
                 && browsers.try_raise_windowed_to_front(&parent.parent())
-                && native.matches(&browsers, parent.parent(), target.window),
+                && Host::windowed_view_matches_window(&browsers, parent.parent(), target.window),
         });
     }
 }

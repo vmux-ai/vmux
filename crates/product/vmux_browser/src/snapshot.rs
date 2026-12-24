@@ -7,7 +7,7 @@ use vmux_ecs::browser::{
     BrowserSnapshotRequest, BrowserSnapshotResponse,
 };
 use vmux_layout::Browser;
-use vmux_layout::active_pane::ActivePaneQuery;
+use vmux_layout::active_pane::FocusedStack;
 
 use crate::page_backend::{
     PageAutomationSet, PageDocRevision, PageSnapshotCompleted, PageSnapshotDispatch,
@@ -108,7 +108,7 @@ fn start_snapshots(
 
 #[derive(SystemParam)]
 pub(crate) struct BrowserTarget<'w, 's> {
-    active: ActivePaneQuery<'w, 's>,
+    active: FocusedStack<'w, 's>,
     targets: vmux_layout::target::BrowserTargets<'w, 's>,
 }
 

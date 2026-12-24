@@ -4,7 +4,10 @@ use super::super::process::{
     GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultTasks,
     VaultWake,
 };
-use super::super::reconcile::{ReconcileDone, ReconcileInputs, ReconcileLauncher, ReconcileRetire};
+use super::super::reconcile::{
+    ReconcileCounts, ReconcileDone, ReconcileInputs, ReconcileRetire, ReconcileRoot,
+    ReconcileSession, ReconcileSpawning,
+};
 use super::{
     CollectFilesTask, ConnectActive, ConnectAwaitReconcile, ConnectCanceling,
     ConnectCheckoutBranch, ConnectCollectAfter, ConnectCollectBefore, ConnectCommitMessage,
@@ -60,8 +63,7 @@ fn submit_checkout_branch(
         ),
     >,
     mut failures: FailureRouter,
-    git: GitProcesses,
-    mut commands: Commands,
+    mut git: GitProcesses,
 ) {
     for (entity, storage, remote, wake, has_origin) in &ops {
         let branch = remote
@@ -76,13 +78,15 @@ fn submit_checkout_branch(
                 .any(|ch| ch.is_whitespace() || ch.is_control())
             || remote.0.starts_with('-')
         {
-            commands.entity(entity).remove::<ConnectCheckoutBranch>();
+            git.commands
+                .entity(entity)
+                .remove::<ConnectCheckoutBranch>();
             failures.fail(
                 entity,
                 has_origin,
                 "Invalid remote Vault branch name.".to_string(),
             );
-            git.tasks.notify(wake);
+            git.notify(wake);
             continue;
         }
         let task = git.spawn(
@@ -95,7 +99,7 @@ fn submit_checkout_branch(
                 format!("refs/remotes/origin/{branch}"),
             ],
         );
-        commands
+        git.commands
             .entity(entity)
             .insert((ConnectLocalBranch(branch), task));
     }
@@ -313,16 +317,15 @@ fn drain_collect_before(
         ),
         With<ConnectCollectBefore>,
     >,
-    mut reconcile: ReconcileLauncher,
     mut failures: FailureRouter,
-    mut commands: Commands,
-    tasks: VaultTasks,
+    mut tasks: VaultTasks,
 ) {
     for (entity, storage, remote, wake, has_origin, canceling, mut task) in &mut ops {
         let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
-        commands
+        tasks
+            .commands
             .entity(entity)
             .remove::<(CollectFilesTask, ConnectCollectBefore)>();
         if canceling {
@@ -331,17 +334,28 @@ fn drain_collect_before(
         }
         match result {
             Ok(local) => {
-                let session = reconcile.spawn(
-                    entity,
-                    storage.0.root().to_path_buf(),
-                    wake.clone(),
-                    ReconcileInputs {
-                        baseline: BTreeMap::new(),
-                        local,
-                        remote: remote.0.clone(),
-                    },
-                );
-                commands
+                let session = tasks
+                    .commands
+                    .spawn((
+                        vmux_ecs::Operation::bundle("vault.reconcile")
+                            .unwrap()
+                            .running(),
+                        vmux_ecs::OperationRetained,
+                        vmux_ecs::OperationTarget::new(entity),
+                        ReconcileSession,
+                        ReconcileRoot(storage.0.root().to_path_buf()),
+                        wake.clone(),
+                        ReconcileInputs {
+                            baseline: BTreeMap::new(),
+                            local,
+                            remote: remote.0.clone(),
+                        },
+                        ReconcileCounts::default(),
+                        ReconcileSpawning,
+                    ))
+                    .id();
+                tasks
+                    .commands
                     .entity(entity)
                     .insert(ConnectAwaitReconcile(session));
             }

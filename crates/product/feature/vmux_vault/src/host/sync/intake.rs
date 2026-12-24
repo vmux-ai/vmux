@@ -69,8 +69,7 @@ fn admit(
     let wake = tasks.wake();
     for entity in &operations {
         let storage = captured.0.clone();
-        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.0.clone())
-        else {
+        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity) else {
             continue;
         };
         let canceled = Arc::new(AtomicBool::new(false));
@@ -124,8 +123,7 @@ fn admit_recovery_unlock(
     let wake = tasks.wake();
     for (entity, request) in &operations {
         let storage = captured.0.clone();
-        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity, wake.0.clone())
-        else {
+        let Some((keys, ingress)) = ports.open(namespace, generation.value, entity) else {
             continue;
         };
         commands.entity(namespace).remove::<VaultStatusProjection>();

@@ -335,6 +335,7 @@ impl ConnectValidity<'_, '_> {
 #[derive(SystemParam)]
 struct FailureRouter<'w, 's> {
     commands: Commands<'w, 's>,
+    job_wake: Option<Res<'w, vmux_ecs::JobWake>>,
 }
 
 impl FailureRouter<'_, '_> {
@@ -348,6 +349,9 @@ impl FailureRouter<'_, '_> {
                 .entity(entity)
                 .remove::<(ConnectActive, RepoClaim, ConnectKeyLoan)>()
                 .insert(VaultOperationOutcome(Err(error)));
+        }
+        if let Some(wake) = self.job_wake.as_deref() {
+            wake.0.wake_by_ref();
         }
     }
 }

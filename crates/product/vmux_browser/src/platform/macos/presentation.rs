@@ -352,50 +352,6 @@ fn place(
     }
 }
 
-#[derive(SystemParam)]
-struct ReadinessSync<'w, 's> {
-    commands: Commands<'w, 's>,
-}
-
-impl ReadinessSync<'_, '_> {
-    fn sync(
-        &mut self,
-        presentation: SurfacePresentation,
-        entity: Entity,
-        pending: bool,
-        presentation_ready: bool,
-        transition_ready: bool,
-    ) {
-        let presented = matches!(
-            presentation,
-            SurfacePresentation::Visible { opacity, .. } if opacity >= 1.0
-        );
-        if presented && !presentation_ready {
-            self.commands
-                .entity(entity)
-                .try_insert(vmux_layout::hosted_page::SurfacePresentationReady);
-        } else if !presented && presentation_ready {
-            self.commands
-                .entity(entity)
-                .try_remove::<vmux_layout::hosted_page::SurfacePresentationReady>();
-        }
-        let transitioned = pending
-            && matches!(
-                presentation,
-                SurfacePresentation::Visible { opacity, .. } if opacity >= 1.0
-            );
-        if transitioned && !transition_ready {
-            self.commands
-                .entity(entity)
-                .try_insert(vmux_layout::hosted_page::SurfaceTransitionReady);
-        } else if !transitioned && transition_ready {
-            self.commands
-                .entity(entity)
-                .try_remove::<vmux_layout::hosted_page::SurfaceTransitionReady>();
-        }
-    }
-}
-
 fn confirm(
     completed: On<PresentationCompleted>,
     mut surfaces: Query<
@@ -413,7 +369,7 @@ fn confirm(
     renderer: Option<NonSendMut<PageRenderer>>,
     clock: Res<Clock>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
-    mut readiness: ReadinessSync,
+    mut commands: Commands,
 ) {
     let entity = completed.surface;
     let Ok((generation, mut history, handoff, paint_ready, presentation_ready, transition_ready)) =
@@ -431,13 +387,29 @@ fn confirm(
     {
         return;
     }
-    readiness.sync(
+    let presented = matches!(
         applied.presentation,
-        entity,
-        completed.pending,
-        presentation_ready,
-        transition_ready,
+        SurfacePresentation::Visible { opacity, .. } if opacity >= 1.0
     );
+    if presented && !presentation_ready {
+        commands
+            .entity(entity)
+            .try_insert(vmux_layout::hosted_page::SurfacePresentationReady);
+    } else if !presented && presentation_ready {
+        commands
+            .entity(entity)
+            .try_remove::<vmux_layout::hosted_page::SurfacePresentationReady>();
+    }
+    let transitioned = completed.pending && presented;
+    if transitioned && !transition_ready {
+        commands
+            .entity(entity)
+            .try_insert(vmux_layout::hosted_page::SurfaceTransitionReady);
+    } else if !transitioned && transition_ready {
+        commands
+            .entity(entity)
+            .try_remove::<vmux_layout::hosted_page::SurfaceTransitionReady>();
+    }
     let (Some(mut views), Some(mut renderer)) = (views, renderer) else {
         return;
     };
@@ -446,9 +418,7 @@ fn confirm(
     };
     let native = PlatformWebView(&surface.raw);
     if completed.cached && native.presentation_settled(1.0) {
-        readiness
-            .commands
-            .write_message(vmux_layout::presentation::NativeSurfaceReused { surface: entity });
+        commands.write_message(vmux_layout::presentation::NativeSurfaceReused { surface: entity });
     }
     if completed.reusable
         && !CachedNativeFrame::is_remembered(

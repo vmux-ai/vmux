@@ -133,26 +133,6 @@ impl BrowserRequestTarget<'_, '_> {
 #[derive(Component, Default)]
 pub(super) struct HistoryGestureCooldown(pub(super) Option<std::time::Instant>);
 
-#[derive(SystemParam)]
-struct HistoryGestures<'w, 's> {
-    cooldowns: Query<'w, 's, &'static mut HistoryGestureCooldown, With<Stack>>,
-}
-
-impl HistoryGestures<'_, '_> {
-    fn accept(&mut self, stack: Entity, now: std::time::Instant) -> bool {
-        let Ok(mut gesture) = self.cooldowns.get_mut(stack) else {
-            return false;
-        };
-        if let Some(last) = gesture.0
-            && now.saturating_duration_since(last) < std::time::Duration::from_millis(650)
-        {
-            return false;
-        }
-        gesture.0 = Some(now);
-        true
-    }
-}
-
 fn initialize_gestures(
     stacks: Query<Entity, (With<Stack>, Without<HistoryGestureCooldown>)>,
     mut commands: Commands,
@@ -179,7 +159,7 @@ fn handle_navigation_requests(
     mut host_history_steps: MessageWriter<HostHistoryStep>,
     mut pane_restarts: MessageWriter<PaneRestartRequest>,
     mut commands: Commands,
-    mut gestures: HistoryGestures,
+    mut cooldowns: Query<&mut HistoryGestureCooldown, With<Stack>>,
 ) {
     for request in navigation_requests.read() {
         let is_blocked = surface_flags.get(request.target).is_ok_and(
@@ -208,9 +188,20 @@ fn handle_navigation_requests(
                 request.operation,
                 NavigationOperation::Back | NavigationOperation::Forward
             )
-            && (is_terminal || !gestures.accept(active, std::time::Instant::now()))
         {
-            continue;
+            if is_terminal {
+                continue;
+            }
+            let now = std::time::Instant::now();
+            let Ok(mut gesture) = cooldowns.get_mut(active) else {
+                continue;
+            };
+            if gesture.0.is_some_and(|last| {
+                now.saturating_duration_since(last) < std::time::Duration::from_millis(650)
+            }) {
+                continue;
+            }
+            gesture.0 = Some(now);
         }
         match request.operation {
             NavigationOperation::Back => {

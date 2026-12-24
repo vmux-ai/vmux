@@ -4,6 +4,7 @@ use bevy::prelude::*;
 
 #[derive(SystemParam)]
 pub struct SiblingOrder<'w, 's> {
+    pub children: Query<'w, 's, &'static Children>,
     commands: Commands<'w, 's>,
 }
 
@@ -22,17 +23,13 @@ impl SiblingOrder<'_, '_> {
         (active + 1 < len).then(|| (active, active + 1))
     }
 
-    pub fn swap(
-        &mut self,
-        parent: Entity,
-        children: &Children,
-        kind_positions: &[usize],
-        a: usize,
-        b: usize,
-    ) {
+    pub fn swap(&mut self, parent: Entity, kind_positions: &[usize], a: usize, b: usize) {
         if a == b {
             return;
         }
+        let Ok(children) = self.children.get(parent) else {
+            return;
+        };
         let Some(&position_a) = kind_positions.get(a) else {
             return;
         };
@@ -44,17 +41,13 @@ impl SiblingOrder<'_, '_> {
         self.apply(parent, reordered);
     }
 
-    pub fn move_to(
-        &mut self,
-        parent: Entity,
-        children: &Children,
-        kind_positions: &[usize],
-        from: usize,
-        to: usize,
-    ) {
+    pub fn move_to(&mut self, parent: Entity, kind_positions: &[usize], from: usize, to: usize) {
         if from == to {
             return;
         }
+        let Ok(children) = self.children.get(parent) else {
+            return;
+        };
         let mut kinds = kind_positions
             .iter()
             .map(|position| children[*position])
@@ -96,9 +89,8 @@ mod tests {
         let third = app.world_mut().spawn(ChildOf(parent)).id();
 
         app.world_mut()
-            .run_system_once(move |children: Query<&Children>, mut order: SiblingOrder| {
-                let siblings = children.get(parent).unwrap();
-                order.move_to(parent, siblings, &[0, 2, 3], 0, 2);
+            .run_system_once(move |mut order: SiblingOrder| {
+                order.move_to(parent, &[0, 2, 3], 0, 2);
             })
             .unwrap();
 

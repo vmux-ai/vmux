@@ -133,15 +133,11 @@ fn open_windows(
 fn tick(
     mut renderer: TuiGridRenderer,
     mut sessions: NonSendMut<TuiWindowSessions>,
-    mut windows: Query<
-        (Entity, &Window, &mut TuiCellMetrics, &mut TuiFramebuffer),
-        With<TuiWindow>,
-    >,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
     let mut exiting = Vec::new();
-    for (window_entity, window, mut metrics, mut framebuffer) in &mut windows {
+    for (window_entity, window, mut metrics, mut framebuffer) in &mut renderer.windows {
         let Some(host) = sessions.hosts.get_mut(&window_entity) else {
             continue;
         };
@@ -150,7 +146,7 @@ fn tick(
         let phys_h = window.resolution.physical_height().max(1);
         let target_px = (BASE_FONT_PT * scale.clamp(1.0, 4.0)).round();
         if (metrics.font_size_px - target_px).abs() >= 0.25 {
-            *metrics = TuiCellMetrics::for_scale(&renderer.glyphs.atlas, scale);
+            *metrics = TuiCellMetrics::for_scale(&renderer.atlas, scale);
         }
         let TuiGridDims(cols, rows) = TuiGridDims::from((&*metrics, phys_w, phys_h));
         TuiWindowHostMut(host).resize(cols, rows);
@@ -158,7 +154,8 @@ fn tick(
         let resized = framebuffer.presented_size != (phys_w, phys_h);
         if changed || resized || framebuffer.needs_present {
             let bg = TuiWindowHostMut(host).background();
-            renderer.render(
+            TuiGridRenderer::render(
+                &mut renderer.atlas,
                 &metrics,
                 host.grid(),
                 phys_w as usize,

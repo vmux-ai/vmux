@@ -25,19 +25,25 @@ impl TuiModals<'_, '_> {
             pane_drag.targets.clear();
             return true;
         }
-        if !self.navigators.p1().navigators.is_empty() {
+        if let Ok((nav_entity, mut nav)) = self.navigators.single_mut() {
             sidebar_drag.active = None;
             pane_drag.targets.clear();
-            if mouse.button == 64 || mouse.button == 65 {
-                let delta = if mouse.button == 64 { -1 } else { 1 };
-                self.navigators.p1().handle_scroll(delta);
-            } else if mouse.pressed
-                && mouse.button == 0
-                && let Some((nav_entity, Some(action))) = self
-                    .navigators
-                    .p1()
-                    .handle_click(mouse.col, mouse.row, hits)
-            {
+            let chosen = if mouse.button == 64 || mouse.button == 65 {
+                crate::navigator::NavigatorPointerInput::handle_scroll(
+                    &mut nav,
+                    if mouse.button == 64 { -1 } else { 1 },
+                );
+                None
+            } else if mouse.pressed && mouse.button == 0 {
+                crate::navigator::NavigatorPointerInput {
+                    col: mouse.col,
+                    row: mouse.row,
+                }
+                .handle_click(&mut nav, hits)
+            } else {
+                None
+            };
+            if let Some(action) = chosen {
                 self.apply_navigator_action(
                     nav_entity,
                     action,

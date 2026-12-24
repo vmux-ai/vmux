@@ -225,14 +225,6 @@ fn sync_children_to_ui(
         ),
         With<Browser>,
     >,
-    readiness: Query<
-        (
-            Has<PageReady>,
-            Has<vmux_ecs::page::HostsPage>,
-            Has<vmux_layout::hosted_page::SurfacePresentationReady>,
-        ),
-        With<Browser>,
-    >,
     queries: WindowFrameQueries,
     roots: Query<(Entity, &HostWindow, &ComputedNode), With<VmuxWindow>>,
     mut child_sync: ChildTransformSync,
@@ -301,7 +293,6 @@ fn sync_children_to_ui(
             }
             continue;
         }
-        let readiness = readiness.get(browser).unwrap_or((false, false, false));
         child_sync.sync(
             browser,
             parent,
@@ -318,13 +309,22 @@ fn sync_children_to_ui(
             history_swipe_visual,
             pending_reveal,
             (is_layout_cef, is_windowed, presented),
-            readiness,
         );
     }
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
 struct ChildTransformSync<'w, 's> {
+    readiness: Query<
+        'w,
+        's,
+        (
+            Has<PageReady>,
+            Has<vmux_ecs::page::HostsPage>,
+            Has<vmux_layout::hosted_page::SurfacePresentationReady>,
+        ),
+        With<Browser>,
+    >,
     commands: Commands<'w, 's>,
 }
 
@@ -347,11 +347,11 @@ impl ChildTransformSync<'_, '_> {
         history_swipe_visual: Option<&HistorySwipeVisualOffset>,
         pending_reveal: bool,
         flags: (bool, bool, bool),
-        readiness: (bool, bool, bool),
     ) {
         let (is_status, is_side_sheet, is_modal) = surface_roles;
         let (is_layout_cef, is_windowed, presented) = flags;
-        let (ready, hosted, presentation_ready) = readiness;
+        let (ready, hosted, presentation_ready) =
+            self.readiness.get(browser).unwrap_or((false, false, false));
         let size_px = computed.size;
         let is_active_stack = matches!(
             branch_presentation,

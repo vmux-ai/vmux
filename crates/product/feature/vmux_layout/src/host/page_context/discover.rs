@@ -77,12 +77,12 @@ fn retire(
 }
 
 fn canonical_project(
-    operations: Query<(Entity, &Cwd, &ResolutionProgress, Option<&ResolutionWork>)>,
+    operations: Query<(Entity, &Cwd, Option<&ResolutionWork>)>,
     completed: BlockingResult<CanonicalizeOutcome>,
     mut effects: ResolutionEffects,
 ) {
-    for (operation, cwd, progress, job) in &operations {
-        if progress.0 != ResolvePhase::CanonicalProject {
+    for (operation, cwd, job) in &operations {
+        if !effects.is_phase(operation, ResolvePhase::CanonicalProject) {
             continue;
         }
         let Some(job) = job else {
