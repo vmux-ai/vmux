@@ -82,24 +82,22 @@ impl Command for WorldProbe {
             .cloned()
             .unwrap_or_default();
         for req in reqs {
-            let page = ReadWorldPage {
+            let Ok(page) = ReadWorldPage {
                 query: req.query,
                 redaction: redaction.clone(),
             }
-            .apply(world)
-            .unwrap();
+            .apply(world);
             world.write_message(InspectWorldResponse {
                 correlation_id: req.correlation_id,
                 page,
             });
         }
         for (entity, query) in dirty_subs {
-            let page = ReadWorldPage {
+            let Ok(page) = ReadWorldPage {
                 query,
                 redaction: redaction.clone(),
             }
-            .apply(world)
-            .unwrap();
+            .apply(world);
             if let Some(mut proj) = world.get_mut::<InspectProjection>(entity) {
                 proj.world = page;
             }

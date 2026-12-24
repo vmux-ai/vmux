@@ -597,7 +597,7 @@ fn an_unrelated_snapshot_cannot_acknowledge_a_saved_draft() {
     let mut commands = fixture.app.world_mut().commands();
     let operation = commands
         .spawn((
-            Pending::write(fixture.page, &context),
+            Pending::write(fixture.page, context.endpoint.unwrap(), &context),
             JobRequest(client::Save {
                 endpoint,
                 request: request.clone(),

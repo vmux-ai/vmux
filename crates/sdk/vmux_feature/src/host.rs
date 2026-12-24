@@ -187,12 +187,12 @@ impl Pending {
         )
     }
 
-    fn write(page: Entity, context: &Context) -> impl Bundle {
+    fn write(page: Entity, endpoint: Entity, context: &Context) -> impl Bundle {
         (
             OperationBundle::named("feature.admin"),
             ChildOf(page),
             Self {
-                endpoint: context.endpoint.unwrap(),
+                endpoint,
                 generation: context.generation,
                 configuration: context.configuration,
                 preserve: false,

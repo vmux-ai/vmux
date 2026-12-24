@@ -1,7 +1,6 @@
 # Shrink-only baseline of production `.unwrap()` calls under `crates/sdk/*/src/`
 # (excluding `#[cfg(test)]` items/blocks, test files, and `crates/sdk/vmux_test/`).
 # Format: <rel_path>|<count>, sorted lexicographically. Never add or increase counts (VMX-1013).
-crates/sdk/vmux_api/src/command.rs|3
 crates/sdk/vmux_artifact/src/activation.rs|1
 crates/sdk/vmux_artifact/src/storage/archive.rs|1
 crates/sdk/vmux_artifact/src/storage/temporary.rs|3
@@ -69,22 +68,9 @@ crates/sdk/vmux_dx/src/workspace.rs|1
 crates/sdk/vmux_dx/src/workspace/projection.rs|3
 crates/sdk/vmux_ecs/src/record.rs|4
 crates/sdk/vmux_ecs/src/record/graph.rs|2
-crates/sdk/vmux_feature/src/composition.rs|1
-crates/sdk/vmux_feature/src/flag.rs|2
-crates/sdk/vmux_feature/src/host.rs|1
-crates/sdk/vmux_feature/src/host/drafts.rs|4
 crates/sdk/vmux_git/src/ui/branches/tree.rs|1
 crates/sdk/vmux_git/src/ui/shared/layout.rs|1
 crates/sdk/vmux_git/src/ui/shared/layout_update.rs|1
-crates/sdk/vmux_inspect/src/detail.rs|5
-crates/sdk/vmux_inspect/src/graph.rs|4
-crates/sdk/vmux_inspect/src/mutation.rs|2
-crates/sdk/vmux_inspect/src/snapshot.rs|7
-crates/sdk/vmux_inspect/src/world.rs|2
-crates/sdk/vmux_job/src/blocking.rs|1
-crates/sdk/vmux_job/src/lib.rs|1
-crates/sdk/vmux_lsp/src/lib.rs|2
-crates/sdk/vmux_macro/src/ui_state.rs|1
 crates/sdk/vmux_mcp/src/apply.rs|2
 crates/sdk/vmux_mcp/src/cli.rs|1
 crates/sdk/vmux_mcp/src/cli_tools/status.rs|2
@@ -111,10 +97,6 @@ crates/sdk/vmux_mcp/src/mcp_inventory.rs|2
 crates/sdk/vmux_mcp/src/mcp_registry/mutate.rs|6
 crates/sdk/vmux_mcp/src/mcp_registry/resolve.rs|3
 crates/sdk/vmux_mcp/src/open.rs|1
-crates/sdk/vmux_page/src/webview/dom/protocol.rs|1
-crates/sdk/vmux_process/src/pty.rs|1
-crates/sdk/vmux_project/src/registration.rs|2
-crates/sdk/vmux_project/src/registration/write.rs|1
 crates/sdk/vmux_tool/src/io/links.rs|7
 crates/sdk/vmux_tool/src/io/links/directory.rs|1
 crates/sdk/vmux_tool/src/manifest.rs|3

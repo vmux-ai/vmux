@@ -322,7 +322,7 @@ impl Source {
         let mut calls = ScriptCalls::default();
         let mut cursor = 0;
         while let Some(remaining) = raw.get(cursor..)
-            && !remaining.is_empty()
+            && let Some(character) = remaining.chars().next()
         {
             if remaining.starts_with("//") {
                 cursor += remaining.find('\n').unwrap_or(remaining.len());
@@ -369,7 +369,7 @@ impl Source {
                     continue;
                 }
             }
-            cursor += remaining.chars().next().unwrap().len_utf8();
+            cursor += character.len_utf8();
         }
         calls
     }
@@ -425,13 +425,12 @@ impl Source {
         let mut depth = 0usize;
         let mut cursor = 0;
         while let Some(remaining) = raw.get(cursor..)
-            && !remaining.is_empty()
+            && let Some(character) = remaining.chars().next()
         {
             if let Some(length) = Self::quoted_length(remaining) {
                 cursor += length;
                 continue;
             }
-            let character = remaining.chars().next().unwrap();
             match character {
                 '{' | '[' | '(' => depth += 1,
                 '}' | ']' | ')' if depth == 0 => break,
@@ -481,13 +480,12 @@ impl Source {
         let mut start = 0;
         let mut cursor = 0;
         while let Some(remaining) = source.get(cursor..)
-            && !remaining.is_empty()
+            && let Some(character) = remaining.chars().next()
         {
             if let Some(length) = Self::quoted_length(remaining) {
                 cursor += length;
                 continue;
             }
-            let character = remaining.chars().next().unwrap();
             if character == '\\' {
                 cursor += character.len_utf8();
                 if let Some(character) = source.get(cursor..).and_then(|s| s.chars().next()) {

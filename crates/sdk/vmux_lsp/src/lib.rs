@@ -117,10 +117,9 @@ fn bind(mut world: DeferredWorld, context: HookContext) {
         .get::<ChildOf>(context.entity)
         .and_then(|parent| world.get::<Transport>(parent.parent()))
         .map(|transport| transport.identity);
-    world
-        .get_mut::<DocumentConnection>(context.entity)
-        .unwrap()
-        .0 = identity;
+    if let Some(mut connection) = world.get_mut::<DocumentConnection>(context.entity) {
+        connection.0 = identity;
+    }
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
@@ -160,10 +159,9 @@ impl Default for BindingGeneration {
 }
 
 fn renew(mut world: DeferredWorld, context: HookContext) {
-    world
-        .get_mut::<BindingGeneration>(context.entity)
-        .unwrap()
-        .0 = uuid::Uuid::new_v4();
+    if let Some(mut generation) = world.get_mut::<BindingGeneration>(context.entity) {
+        generation.0 = uuid::Uuid::new_v4();
+    }
 }
 
 #[derive(Component, Clone, Copy)]

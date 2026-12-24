@@ -166,12 +166,16 @@ impl SpawnedPty {
             reader_send_delay,
         )?;
 
+        let child = guard
+            .0
+            .take()
+            .ok_or_else(|| "spawned PTY child missing".to_string())?;
         Ok(Self {
             pid,
             writer,
             pty: NativePty {
                 master: Some(pair.master),
-                child: guard.0.take().unwrap(),
+                child,
                 pty_rx,
                 reader_state,
                 reader_thread: Some(reader_thread),

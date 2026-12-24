@@ -199,7 +199,7 @@ impl Registrations<'_, '_> {
         owner: Entity,
         project: &ProjectSaved,
         expected: u64,
-    ) -> Result<Option<Entity>, Error> {
+    ) -> Result<(Option<Entity>, Revision), Error> {
         let target = self.entity(owner, &project.id.0)?;
         let (_, root, _, _) = self.roots.get(owner).map_err(|_| Error::NotFound)?;
         let name = project.name.trim();
@@ -209,13 +209,16 @@ impl Registrations<'_, '_> {
         let current = self
             .get(&root.0, &project.id.0)
             .map_or(Revision(0), |(_, _, _, revision)| *revision);
-        if project.root != root.0 || current.0 != expected || current.next().is_none() {
+        let Some(next) = current.next() else {
+            return Err(Error::Conflict);
+        };
+        if project.root != root.0 || current.0 != expected {
             return Err(Error::Conflict);
         }
         if self.duplicate_directory(owner, &project.id.0, &project.directory) {
             return Err(Error::Duplicate);
         }
-        Ok(target)
+        Ok((target, next))
     }
 
     fn duplicate_directory(&self, owner: Entity, url: &str, directory: &Path) -> bool {
@@ -232,7 +235,7 @@ impl Registrations<'_, '_> {
         owner: Entity,
         root: &Path,
         request: &SaveProjectRequest,
-    ) -> Result<Option<Entity>, Error> {
+    ) -> Result<(Option<Entity>, Revision), Error> {
         self.ready(root)?;
         self.save_target(owner, &request.project, request.expected)
     }
@@ -278,12 +281,12 @@ impl Registrations<'_, '_> {
     fn spawn_save_proposal(
         &self,
         owner: Entity,
-        root: &Path,
         requester: Entity,
         operation: Entity,
         ticket: Ticket,
         target: Option<Entity>,
         request: &SaveProjectRequest,
+        revision: Revision,
         commands: &mut WorldCommands,
     ) -> Entity {
         let lease = self.spawn_proposal_base(
@@ -295,11 +298,6 @@ impl Registrations<'_, '_> {
             request.project.id.clone(),
             commands,
         );
-        let revision = self
-            .get(root, &request.project.id.0)
-            .map_or(Revision(0), |(_, _, _, revision)| *revision)
-            .next()
-            .unwrap();
         commands.entity(lease).insert((
             SaveIntent,
             Name::new(request.project.name.trim().to_string()),
@@ -371,17 +369,17 @@ impl Registrations<'_, '_> {
         operation: Entity,
         ticket: Ticket,
         target: Option<Entity>,
-        save: Option<&SaveProjectRequest>,
+        save: Option<(&SaveProjectRequest, Revision)>,
         remove: Option<&RemoveProjectRequest>,
         archive: Option<&ArchiveProjectRequest>,
         commands: &mut WorldCommands,
-    ) -> Entity {
-        if let Some(save) = save {
-            self.spawn_save_proposal(
-                owner, root, requester, operation, ticket, target, save, commands,
-            )
+    ) -> Option<Entity> {
+        if let Some((save, revision)) = save {
+            Some(self.spawn_save_proposal(
+                owner, requester, operation, ticket, target, save, revision, commands,
+            ))
         } else if let Some(remove) = remove {
-            self.spawn_remove_proposal(
+            Some(self.spawn_remove_proposal(
                 owner,
                 root,
                 requester,
@@ -390,17 +388,13 @@ impl Registrations<'_, '_> {
                 target,
                 &remove.url,
                 commands,
-            )
+            ))
         } else {
-            self.spawn_archive_proposal(
-                owner,
-                requester,
-                operation,
-                ticket,
-                target,
-                archive.unwrap(),
-                commands,
-            )
+            archive.map(|archive| {
+                self.spawn_archive_proposal(
+                    owner, requester, operation, ticket, target, archive, commands,
+                )
+            })
         }
     }
 

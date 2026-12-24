@@ -102,12 +102,12 @@ impl Command for EntityDetailProbe {
         }
         for (corr, page, bits) in entity_targets {
             let detail = Entity::try_from_bits(bits).and_then(|entity| {
-                EntityDetailRead {
+                let Ok(detail) = EntityDetailRead {
                     entity,
                     redaction: redaction.clone(),
                 }
-                .apply(world)
-                .unwrap()
+                .apply(world);
+                detail
             });
             if let Some(correlation_id) = corr {
                 world.write_message(InspectEntityResponse {
@@ -166,12 +166,11 @@ impl Command for ResourceDetailProbe {
             }
         }
         for (corr, page, name) in resource_targets {
-            let detail = ResourceDetailRead {
+            let Ok(detail) = ResourceDetailRead {
                 resource_name: name,
                 redaction: redaction.clone(),
             }
-            .apply(world)
-            .unwrap();
+            .apply(world);
             if let Some(correlation_id) = corr {
                 world.write_message(InspectResourceResponse {
                     correlation_id,
@@ -232,13 +231,12 @@ impl Command for EntityDetailRead {
                 source_file = SourcePath(&full_name).from_type_name();
             }
 
-            let (reflected, redacted, value_json) = ReflectedValueRead {
+            let Ok((reflected, redacted, value_json)) = ReflectedValueRead {
                 entity,
                 comp_id,
                 redaction: redaction.clone(),
             }
-            .apply(world)
-            .unwrap();
+            .apply(world);
 
             components.push(ComponentValueRow {
                 id: comp_id.index() as u64,
@@ -255,7 +253,7 @@ impl Command for EntityDetailRead {
         }
 
         components.sort_by(|left, right| left.short_name.cmp(&right.short_name));
-        let relationships = RelationshipsRead { entity }.apply(world).unwrap();
+        let Ok(relationships) = RelationshipsRead { entity }.apply(world);
 
         Ok(Some(EntityDetail {
             entity: entity.to_bits(),
@@ -295,13 +293,12 @@ impl Command for ResourceDetailRead {
             if world.get_entity(entity).is_err() {
                 continue;
             }
-            let (reflected, redacted, value_json) = ReflectedValueRead {
+            let Ok((reflected, redacted, value_json)) = ReflectedValueRead {
                 entity,
                 comp_id,
                 redaction,
             }
-            .apply(world)
-            .unwrap();
+            .apply(world);
             return Ok(Some(ResourceDetail {
                 id: comp_id.index() as u64,
                 source_file: SourcePath(&full_name).from_type_name(),
