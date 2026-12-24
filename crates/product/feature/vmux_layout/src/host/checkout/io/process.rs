@@ -8,9 +8,10 @@ use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::world::DeferredWorld;
 use bevy::prelude::*;
 use vmux_ecs::{JobWake, OperationState};
+use vmux_git::GitError;
 use vmux_git::worktree::{CheckoutInfo, WorktreeCommand};
 use vmux_job::process::{BoundedOutput, BoundedProcess, BoundedProcessOptions, ProcessError};
-use vmux_job::{BlockingSubmit, BlockingTaskPlugin, Job as _, JobSet, Lane};
+use vmux_job::{BlockingSubmit, BlockingTaskPlugin, JobSet, Lane};
 
 use crate::platform::{Host, LayoutPlatform};
 
@@ -29,6 +30,7 @@ impl Plugin for ProcessIoPlugin {
         app.add_plugins((
             BlockingTaskPlugin::<ReferencesOutcome>::default(),
             BlockingTaskPlugin::<IdentifyOutcome>::default(),
+            BlockingTaskPlugin::<RunCommandOutcome>::default(),
             BlockingTaskPlugin::<CreateOutcome>::default(),
             BlockingTaskPlugin::<AcquireOutcome>::default(),
             BlockingTaskPlugin::<WriteJournalOutcome>::default(),
@@ -39,6 +41,7 @@ impl Plugin for ProcessIoPlugin {
             (
                 submit_references,
                 submit_identify,
+                submit_run_command,
                 submit_create,
                 submit_acquire,
                 submit_write_journal,
@@ -66,6 +69,13 @@ pub(crate) struct Identify(pub PathBuf);
 
 #[derive(Component)]
 pub(crate) struct IdentifyOutcome(pub Result<CheckoutInfo, String>);
+
+#[derive(Component, Clone)]
+#[component(immutable, on_insert = wake_request)]
+pub(crate) struct RunCommand(pub WorktreeCommand);
+
+#[derive(Component)]
+pub(crate) struct RunCommandOutcome(pub Result<(String, String, bool), GitError>);
 
 #[derive(Component, Clone)]
 #[component(immutable, on_insert = wake_request)]
@@ -159,6 +169,27 @@ fn submit_identify(
             commands
                 .entity(entity)
                 .try_remove::<Identify>()
+                .try_insert(OperationState::Running);
+        }
+    }
+}
+
+fn submit_run_command(
+    pending: PendingIo<RunCommand, RunCommandOutcome>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, job, state) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            continue;
+        }
+        let command = job.0.clone();
+        if submit.spawn(entity, Lane::Process, move || {
+            RunCommandOutcome(command.run())
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<RunCommand>()
                 .try_insert(OperationState::Running);
         }
     }

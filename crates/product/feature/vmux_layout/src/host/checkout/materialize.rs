@@ -2,14 +2,13 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 use vmux_git::worktree::WorktreeCommand;
-use vmux_job::JobResult;
 
 use super::{
     AbortRequested, BaseRef, BlockingResult, BranchCreated, CleanupFinished, CreationRevision,
     Destination, Effects, Failure, Generated, IdentityObserved, Inspect, InspectOutcome, Job,
     JournalPath, JournalWritten, LeaseCheckout, MaterializeSet, MutationAttempted, MutationMade,
-    Phase, Progress, RepositoryGuard, RepositoryIdentity, RequestedBranch, StorageDirectory, io,
-    lease,
+    Phase, Progress, RepositoryGuard, RepositoryIdentity, RequestedBranch, RunCommand,
+    RunCommandOutcome, StorageDirectory, io, lease,
 };
 
 pub(super) struct MaterializePlugin;
@@ -428,7 +427,7 @@ fn record_base(
         &Progress,
         Option<&Job>,
     )>,
-    completed: Query<&JobResult<WorktreeCommand>>,
+    completed: BlockingResult<RunCommandOutcome>,
     mut effects: Effects,
 ) {
     for (operation, repository, guard, branch, base, progress, job) in &operations {
@@ -439,9 +438,9 @@ fn record_base(
             if effects.stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request(
+            let task = effects.request_io(
                 operation,
-                WorktreeCommand {
+                RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
                     arguments: vec![
                         "config".into(),
@@ -450,19 +449,26 @@ fn record_base(
                         base.0.clone(),
                     ],
                     guard: Some(Arc::clone(&guard.0)),
-                },
+                }),
             );
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok((_, _, true))) => effects.finish(operation, job.0, Phase::Evidence),
-            Ok(Ok((_, error, _))) => effects.fail(operation, job.0, error.trim().to_string()),
-            Ok(Err(error)) => effects.fail(operation, job.0, error.0.clone()),
-            Err(error) => effects.fail(operation, job.0, error.clone()),
+        match (outcome, failed) {
+            (Some(RunCommandOutcome(Ok((_, _, true)))), _) => {
+                effects.finish(operation, job.0, Phase::Evidence)
+            }
+            (Some(RunCommandOutcome(Ok((_, error, _)))), _) => {
+                effects.fail(operation, job.0, error.trim().to_string())
+            }
+            (Some(RunCommandOutcome(Err(error))), _) => {
+                effects.fail(operation, job.0, error.0.clone())
+            }
+            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, None) => {}
         }
     }
 }

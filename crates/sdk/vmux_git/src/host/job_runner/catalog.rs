@@ -3,8 +3,8 @@ use std::time::Instant;
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::OperationBundle;
-use vmux_job::{JobPlugin as VmuxJobPlugin, JobRequest, JobResult};
+use vmux_ecs::{OperationBundle, OperationState};
+use vmux_job::{BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, Lane};
 use vmux_path::PathIdentity;
 
 use crate::event::{GitCatalog, GitOperationError};
@@ -17,26 +17,28 @@ use super::super::state::{
     CatalogRevisionAccepts, CatalogRevisionFinished, GitCatalogRevision, GitState,
 };
 use super::start::PendingGitJobs;
-use super::work::{CatalogPageExec, CatalogSnapshotExec};
 use super::{FailureOutput, GitJob, GitJobRetired, GitJobRunning, JobPhaseSet};
 
 pub(super) struct CatalogRunnerPlugin;
 
 impl Plugin for CatalogRunnerPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(VmuxJobPlugin::<(CatalogPageExec, CatalogSnapshotExec)>::default())
-            .add_systems(PostUpdate, evict_snapshots)
-            .add_systems(
-                Update,
-                (apply_page_results, apply_snapshot_results).in_set(JobPhaseSet::Poll),
-            )
-            .add_systems(
-                Update,
-                (materialize_snapshots, deliver_outputs)
-                    .chain()
-                    .in_set(JobPhaseSet::Deliver),
-            )
-            .add_systems(Update, start_jobs.in_set(JobPhaseSet::Start));
+        app.add_plugins((
+            BlockingTaskPlugin::<CatalogPageOutcome>::default(),
+            BlockingTaskPlugin::<CatalogSnapshotOutcome>::default(),
+        ))
+        .add_systems(PostUpdate, evict_snapshots)
+        .add_systems(
+            Update,
+            (apply_page_results, apply_snapshot_results).in_set(JobPhaseSet::Poll),
+        )
+        .add_systems(
+            Update,
+            (materialize_snapshots, deliver_outputs)
+                .chain()
+                .in_set(JobPhaseSet::Deliver),
+        )
+        .add_systems(Update, start_jobs.in_set(JobPhaseSet::Start));
     }
 }
 
@@ -55,6 +57,19 @@ struct CatalogSnapshot {
 
 #[derive(Component)]
 struct CatalogReadSource(SourceIdentity);
+
+#[derive(Component)]
+struct CatalogPageOutcome {
+    catalog: GitCatalog,
+    repo_root: String,
+    offset: usize,
+    revision: u32,
+    generation: u64,
+    result: Option<Result<GitCatalogPage, GitOperationError>>,
+}
+
+#[derive(Component)]
+struct CatalogSnapshotOutcome(Option<Result<Arc<GitCatalogSnapshot>, GitOperationError>>);
 
 #[derive(Component)]
 pub(super) struct CatalogSnapshotOutput(
@@ -188,6 +203,7 @@ fn deliver_outputs(
 fn start_jobs(
     jobs: PendingGitJobs<CatalogJob>,
     snapshots: Query<&CatalogSnapshot>,
+    mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
     for (entity, job, repository) in jobs.ready_with_repository() {
@@ -221,78 +237,151 @@ fn start_jobs(
             ));
             continue;
         }
-        let mut entity_commands = commands.entity(entity);
-        if !jobs.has_operation(entity) {
-            entity_commands.insert(OperationBundle::named("git.read"));
-        }
         if job.catalog == GitCatalog::Commits {
-            entity_commands.insert((
-                GitJobRunning,
-                JobRequest(CatalogPageExec {
-                    job,
-                    repository,
-                    repo_root,
-                }),
-            ));
+            if submit.spawn(entity, Lane::Short, move || CatalogPageOutcome {
+                catalog: job.catalog,
+                repo_root,
+                offset: job.offset,
+                revision: job.revision,
+                generation: job.generation,
+                result: Some(
+                    GitCatalogPage::load(
+                        &repository.0,
+                        job.catalog,
+                        &job.current_branch,
+                        job.offset,
+                        job.limit,
+                    )
+                    .map_err(|error| GitOperationError { message: error.0 }),
+                ),
+            }) {
+                let mut entity_commands = commands.entity(entity);
+                if !jobs.has_operation(entity) {
+                    entity_commands.insert(OperationBundle::named("git.read"));
+                }
+                entity_commands.try_insert((GitJobRunning, OperationState::Running));
+            }
             continue;
         }
         let source = SourceIdentity::capture(&repository.0);
-        entity_commands.insert((
-            GitJobRunning,
-            CatalogReadSource(source),
-            JobRequest(CatalogSnapshotExec {
-                catalog: job.catalog,
-                current_branch: job.current_branch,
-                repository,
-            }),
-        ));
-    }
-}
-
-fn apply_page_results(
-    mut jobs: Query<(Entity, &mut JobResult<CatalogPageExec>, Has<GitJobRetired>)>,
-    mut commands: Commands,
-) {
-    for (entity, result, retired) in &mut jobs {
-        let mut entity_commands = commands.entity(entity);
-        entity_commands.remove::<(GitJobRunning, JobResult<CatalogPageExec>)>();
-        if retired {
-            entity_commands.remove::<GitJobRetired>();
-            continue;
-        }
-        match std::mem::replace(&mut result.into_inner().0, Err(String::new())) {
-            Ok(output) => {
-                entity_commands.insert(output);
+        if submit.spawn(entity, Lane::Short, move || {
+            let result = GitCatalogSnapshot::load(&repository.0, job.catalog, &job.current_branch)
+                .map_err(|error| GitOperationError { message: error.0 })
+                .and_then(|snapshot| {
+                    snapshot.ok_or_else(|| GitOperationError {
+                        message: "catalog does not support snapshots".into(),
+                    })
+                });
+            CatalogSnapshotOutcome(Some(result.map(Arc::new)))
+        }) {
+            let mut entity_commands = commands.entity(entity);
+            if !jobs.has_operation(entity) {
+                entity_commands.insert(OperationBundle::named("git.read"));
             }
-            Err(message) => {
-                entity_commands.insert(FailureOutput(GitOperationError { message }));
-            }
+            entity_commands.try_insert((
+                GitJobRunning,
+                OperationState::Running,
+                CatalogReadSource(source),
+            ));
         }
     }
 }
 
-fn apply_snapshot_results(
-    mut jobs: Query<(
+type CompletedCatalogPages<'w, 's> = Query<
+    'w,
+    's,
+    (
         Entity,
-        &mut JobResult<CatalogSnapshotExec>,
+        Option<&'static mut CatalogPageOutcome>,
+        Option<&'static BlockingTaskFailed<CatalogPageOutcome>>,
         Has<GitJobRetired>,
+    ),
+    Or<(
+        With<CatalogPageOutcome>,
+        With<BlockingTaskFailed<CatalogPageOutcome>>,
     )>,
-    mut commands: Commands,
-) {
-    for (entity, result, retired) in &mut jobs {
+>;
+
+type CompletedCatalogSnapshots<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        Option<&'static mut CatalogSnapshotOutcome>,
+        Option<&'static BlockingTaskFailed<CatalogSnapshotOutcome>>,
+        Has<GitJobRetired>,
+    ),
+    Or<(
+        With<CatalogSnapshotOutcome>,
+        With<BlockingTaskFailed<CatalogSnapshotOutcome>>,
+    )>,
+>;
+
+fn apply_page_results(mut jobs: CompletedCatalogPages, mut commands: Commands) {
+    for (entity, outcome, failed, retired) in &mut jobs {
         let mut entity_commands = commands.entity(entity);
-        entity_commands.remove::<(GitJobRunning, JobResult<CatalogSnapshotExec>)>();
+        entity_commands.remove::<(
+            GitJobRunning,
+            CatalogPageOutcome,
+            BlockingTaskFailed<CatalogPageOutcome>,
+        )>();
         if retired {
             entity_commands.remove::<GitJobRetired>();
             continue;
         }
-        match std::mem::replace(&mut result.into_inner().0, Err(String::new())) {
-            Ok(output) => {
-                entity_commands.insert(output);
+        match (outcome, failed) {
+            (Some(mut outcome), _) => {
+                let result = outcome.result.take().unwrap_or_else(|| {
+                    Err(GitOperationError {
+                        message: "catalog page result consumed".into(),
+                    })
+                });
+                entity_commands.insert(CatalogOutput {
+                    catalog: outcome.catalog,
+                    repo_root: std::mem::take(&mut outcome.repo_root),
+                    offset: outcome.offset,
+                    revision: outcome.revision,
+                    generation: outcome.generation,
+                    result,
+                });
             }
-            Err(message) => {
-                entity_commands.insert(FailureOutput(GitOperationError { message }));
+            (None, Some(failed)) => {
+                entity_commands.insert(FailureOutput(GitOperationError {
+                    message: failed.error.to_string(),
+                }));
             }
+            (None, None) => {}
+        }
+    }
+}
+
+fn apply_snapshot_results(mut jobs: CompletedCatalogSnapshots, mut commands: Commands) {
+    for (entity, outcome, failed, retired) in &mut jobs {
+        let mut entity_commands = commands.entity(entity);
+        entity_commands.remove::<(
+            GitJobRunning,
+            CatalogSnapshotOutcome,
+            BlockingTaskFailed<CatalogSnapshotOutcome>,
+        )>();
+        if retired {
+            entity_commands.remove::<GitJobRetired>();
+            continue;
+        }
+        match (outcome, failed) {
+            (Some(mut outcome), _) => {
+                let result = outcome.0.take().unwrap_or_else(|| {
+                    Err(GitOperationError {
+                        message: "catalog snapshot result consumed".into(),
+                    })
+                });
+                entity_commands.insert(CatalogSnapshotOutput(result));
+            }
+            (None, Some(failed)) => {
+                entity_commands.insert(FailureOutput(GitOperationError {
+                    message: failed.error.to_string(),
+                }));
+            }
+            (None, None) => {}
         }
     }
 }

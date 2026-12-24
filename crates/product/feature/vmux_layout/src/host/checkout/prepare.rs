@@ -4,13 +4,12 @@ use std::sync::Arc;
 use bevy::prelude::*;
 use vmux_ecs::{Cwd, Operation, OperationTarget};
 use vmux_git::worktree::WorktreeCommand;
-use vmux_job::JobResult;
 
 use super::{
     AbortRequested, BaseRef, BlockingResult, BranchSelected, BranchValidated, Canonicalize,
     CanonicalizeOutcome, Effects, Identify, IdentifyOutcome, Job, Phase, PrepareSet, Progress,
-    RelativeDirectory, RepositoryGuard, RepositoryIdentity, RequestedBranch, Restored,
-    SourceBranch, SourceDirectory, SourceRepository, io, lease,
+    RelativeDirectory, RepositoryGuard, RepositoryIdentity, RequestedBranch, Restored, RunCommand,
+    RunCommandOutcome, SourceBranch, SourceDirectory, SourceRepository, io, lease,
 };
 
 pub(super) struct PreparePlugin;
@@ -216,7 +215,7 @@ fn validate_branch(
         ),
         Without<BranchValidated>,
     >,
-    completed: Query<&JobResult<WorktreeCommand>>,
+    completed: BlockingResult<RunCommandOutcome>,
     mut effects: Effects,
 ) {
     for (operation, repository, guard, branch, progress, job) in &operations {
@@ -227,9 +226,9 @@ fn validate_branch(
             if effects.stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request(
+            let task = effects.request_io(
                 operation,
-                WorktreeCommand {
+                RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
                     arguments: vec![
                         "check-ref-format".into(),
@@ -237,7 +236,7 @@ fn validate_branch(
                         branch.0.clone(),
                     ],
                     guard: Some(Arc::clone(&guard.0)),
-                },
+                }),
             );
             effects
                 .commands
@@ -245,17 +244,22 @@ fn validate_branch(
                 .insert((Job(task), Progress(Phase::ValidateBranch)));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok((_, _, true))) => {
+        match (outcome, failed) {
+            (Some(RunCommandOutcome(Ok((_, _, true)))), _) => {
                 effects.commands.entity(operation).insert(BranchValidated);
                 effects.finish(operation, job.0, Phase::Head);
             }
-            Ok(Ok((_, error, _))) => effects.fail(operation, job.0, error.trim().to_string()),
-            Ok(Err(error)) => effects.fail(operation, job.0, error.0.clone()),
-            Err(error) => effects.fail(operation, job.0, error.clone()),
+            (Some(RunCommandOutcome(Ok((_, error, _)))), _) => {
+                effects.fail(operation, job.0, error.trim().to_string())
+            }
+            (Some(RunCommandOutcome(Err(error))), _) => {
+                effects.fail(operation, job.0, error.0.clone())
+            }
+            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, None) => {}
         }
     }
 }
@@ -270,7 +274,7 @@ fn head(
         Has<BranchSelected>,
         Has<Restored>,
     )>,
-    completed: Query<&JobResult<WorktreeCommand>>,
+    completed: BlockingResult<RunCommandOutcome>,
     mut effects: Effects,
 ) {
     for (operation, repository, guard, progress, job, selected, restored) in &operations {
@@ -295,25 +299,32 @@ fn head(
             if effects.stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request(
+            let task = effects.request_io(
                 operation,
-                WorktreeCommand {
+                RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
                     arguments: vec!["rev-parse".into(), "--verify".into(), "HEAD".into()],
                     guard: Some(Arc::clone(&guard.0)),
-                },
+                }),
             );
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok((_, _, true))) => effects.finish(operation, job.0, Phase::ReadHead),
-            Ok(Ok(_)) => effects.finish(operation, job.0, Phase::InitialCommit),
-            Ok(Err(error)) => effects.fail(operation, job.0, error.0.clone()),
-            Err(error) => effects.fail(operation, job.0, error.clone()),
+        match (outcome, failed) {
+            (Some(RunCommandOutcome(Ok((_, _, true)))), _) => {
+                effects.finish(operation, job.0, Phase::ReadHead)
+            }
+            (Some(RunCommandOutcome(Ok(_))), _) => {
+                effects.finish(operation, job.0, Phase::InitialCommit)
+            }
+            (Some(RunCommandOutcome(Err(error))), _) => {
+                effects.fail(operation, job.0, error.0.clone())
+            }
+            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, None) => {}
         }
     }
 }
@@ -326,7 +337,7 @@ fn initial_commit(
         &Progress,
         Option<&Job>,
     )>,
-    completed: Query<&JobResult<WorktreeCommand>>,
+    completed: BlockingResult<RunCommandOutcome>,
     mut effects: Effects,
 ) {
     for (operation, repository, guard, progress, job) in &operations {
@@ -337,9 +348,9 @@ fn initial_commit(
             if effects.stopped.contains(operation) {
                 continue;
             }
-            let task = effects.request(
+            let task = effects.request_io(
                 operation,
-                WorktreeCommand {
+                RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
                     arguments: vec![
                         "commit".into(),
@@ -349,19 +360,26 @@ fn initial_commit(
                         "Initial commit".into(),
                     ],
                     guard: Some(Arc::clone(&guard.0)),
-                },
+                }),
             );
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok((_, _, true))) => effects.finish(operation, job.0, Phase::ReadHead),
-            Ok(Ok((_, error, _))) => effects.fail(operation, job.0, error.trim().to_string()),
-            Ok(Err(error)) => effects.fail(operation, job.0, error.0.clone()),
-            Err(error) => effects.fail(operation, job.0, error.clone()),
+        match (outcome, failed) {
+            (Some(RunCommandOutcome(Ok((_, _, true)))), _) => {
+                effects.finish(operation, job.0, Phase::ReadHead)
+            }
+            (Some(RunCommandOutcome(Ok((_, error, _)))), _) => {
+                effects.fail(operation, job.0, error.trim().to_string())
+            }
+            (Some(RunCommandOutcome(Err(error))), _) => {
+                effects.fail(operation, job.0, error.0.clone())
+            }
+            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, None) => {}
         }
     }
 }
@@ -376,7 +394,7 @@ fn read_head(
         Has<Restored>,
         Has<BranchSelected>,
     )>,
-    completed: Query<&JobResult<WorktreeCommand>>,
+    completed: BlockingResult<RunCommandOutcome>,
     mut effects: Effects,
 ) {
     for (operation, repository, guard, progress, job, restored, selected) in &operations {
@@ -397,22 +415,22 @@ fn read_head(
                     "HEAD".into(),
                 ]
             };
-            let task = effects.request(
+            let task = effects.request_io(
                 operation,
-                WorktreeCommand {
+                RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
                     arguments,
                     guard: Some(Arc::clone(&guard.0)),
-                },
+                }),
             );
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        match &result.0 {
-            Ok(Ok((reference, _, true))) => {
+        match (outcome, failed) {
+            (Some(RunCommandOutcome(Ok((reference, _, true)))), _) => {
                 if progress.0 == Phase::ReadHead {
                     effects
                         .commands
@@ -432,7 +450,7 @@ fn read_head(
                 };
                 effects.finish(operation, job.0, next);
             }
-            Ok(Ok(_)) if progress.0 == Phase::ReadHead => {
+            (Some(RunCommandOutcome(Ok(_))), _) if progress.0 == Phase::ReadHead => {
                 let next = if selected {
                     Phase::DefaultBase
                 } else {
@@ -440,9 +458,14 @@ fn read_head(
                 };
                 effects.finish(operation, job.0, next)
             }
-            Ok(Ok((_, error, _))) => effects.fail(operation, job.0, error.trim().to_string()),
-            Ok(Err(error)) => effects.fail(operation, job.0, error.0.clone()),
-            Err(error) => effects.fail(operation, job.0, error.clone()),
+            (Some(RunCommandOutcome(Ok((_, error, _)))), _) => {
+                effects.fail(operation, job.0, error.trim().to_string())
+            }
+            (Some(RunCommandOutcome(Err(error))), _) => {
+                effects.fail(operation, job.0, error.0.clone())
+            }
+            (None, Some(failed)) => effects.fail(operation, job.0, failed.error.to_string()),
+            (None, None) => {}
         }
     }
 }

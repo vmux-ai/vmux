@@ -1,0 +1,125 @@
+use bevy_app::{App, Plugin, Update};
+use bevy_ecs::prelude::*;
+use vmux_ecs::OperationState;
+use vmux_http::Method;
+use vmux_job::{BlockingSubmit, JobSet, Lane};
+
+use crate::administration::{self, Snapshot};
+
+use super::{
+    Audit, AuditOutcome, Inspect, InspectOutcome, Load, PendingClient, PendingClientWithPayload,
+    SnapshotOutcome, SubmittedOwner,
+};
+
+pub(super) struct ReadClientPlugin;
+
+impl Plugin for ReadClientPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (submit_inspect, submit_load, submit_audit).in_set(JobSet::Submit),
+        );
+    }
+}
+
+fn submit_inspect(
+    pending: PendingClient<Inspect, InspectOutcome>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, job, parent, state, owner) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<Inspect>();
+            continue;
+        }
+        let current_owner = parent.map(ChildOf::parent);
+        if owner.is_some_and(|owner| owner.0 != current_owner) {
+            continue;
+        }
+        let client = job.0.clone();
+        if submit.spawn(entity, Lane::Long, move || {
+            let result = (|| {
+                let path = format!("/v1/flags/snapshot?environment={}", client.environment);
+                let bytes = client.request(Method::GET, &path, None)?;
+                crate::snapshot::Document::try_from(bytes.as_slice())
+            })();
+            InspectOutcome(Some(result))
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<Inspect>()
+                .try_insert((OperationState::Running, SubmittedOwner(current_owner)));
+        }
+    }
+}
+
+fn submit_load(
+    pending: PendingClient<Load, SnapshotOutcome>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, job, parent, state, owner) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<Load>();
+            continue;
+        }
+        let current_owner = parent.map(ChildOf::parent);
+        if owner.is_some_and(|owner| owner.0 != current_owner) {
+            continue;
+        }
+        let client = job.0.clone();
+        if submit.spawn(entity, Lane::Long, move || {
+            let result = (|| {
+                let path = client.path("/v1/flags/administration", "");
+                let bytes = client.request(Method::GET, &path, None)?;
+                Snapshot::try_from((bytes.as_slice(), client.environment.as_str()))
+            })();
+            SnapshotOutcome(Some(result))
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<Load>()
+                .try_insert((OperationState::Running, SubmittedOwner(current_owner)));
+        }
+    }
+}
+
+fn submit_audit(
+    pending: PendingClientWithPayload<Audit, administration::ListAudit, AuditOutcome>,
+    mut submit: BlockingSubmit,
+    mut commands: Commands,
+) {
+    for (entity, job, request, parent, state, owner) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<Audit>();
+            continue;
+        }
+        let current_owner = parent.map(ChildOf::parent);
+        if owner.is_some_and(|owner| owner.0 != current_owner) {
+            continue;
+        }
+        let client = job.0.clone();
+        let request = request.clone();
+        if submit.spawn(entity, Lane::Long, move || {
+            let result = (|| {
+                let mut path = client.path("/v1/flags/audit", "/audit");
+                path.push_str(&format!("?limit={}", request.limit));
+                if let Some(before) = request.before {
+                    path.push_str(&format!("&before={before}"));
+                }
+                let bytes = client.request(Method::GET, &path, None)?;
+                administration::AuditPage::try_from((
+                    bytes.as_slice(),
+                    client.environment.as_str(),
+                    &request,
+                ))
+            })();
+            AuditOutcome(Some(result))
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<Audit>()
+                .try_insert((OperationState::Running, SubmittedOwner(current_owner)));
+        }
+    }
+}

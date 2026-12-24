@@ -29,7 +29,6 @@ mod catalog;
 mod deliver;
 mod lifecycle;
 mod start;
-mod work;
 
 #[vmux_ecs::system_set]
 enum JobPhaseSet {

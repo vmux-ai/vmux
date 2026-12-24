@@ -36,8 +36,3 @@ crates/sdk/vmux_dx/src/tooling/jobs.rs|Job|5
 crates/sdk/vmux_dx/src/tooling/jobs.rs|StorageJob|4
 crates/sdk/vmux_dx/src/tui/inspect.rs|Job|1
 crates/sdk/vmux_dx/src/updates/installer.rs|Job|9
-crates/sdk/vmux_feature/src/cache/io.rs|Job|4
-crates/sdk/vmux_feature/src/host/client.rs|Job|8
-crates/sdk/vmux_feature/src/http.rs|Job|1
-crates/sdk/vmux_git/src/core/worktree/checkout_query.rs|Job|1
-crates/sdk/vmux_git/src/host/job_runner/work.rs|Job|2

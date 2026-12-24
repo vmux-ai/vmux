@@ -1,7 +1,6 @@
 use bevy::prelude::*;
 use vmux_ecs::{Operation, OperationState};
-use vmux_git::worktree::WorktreeCommand;
-use vmux_job::{BlockingTaskFailed, BlockingTaskRunning, JobPlugin};
+use vmux_job::{BlockingTaskFailed, BlockingTaskRunning};
 
 pub(super) use filesystem::{
     CanonicalParent, CanonicalParentOutcome, CreateDirectory, CreateDirectoryOutcome,
@@ -12,7 +11,7 @@ pub(super) use process::{
     Acquire, AcquireOutcome, Create, CreateOutcome, References, ReferencesOutcome, RemoveJournal,
     RemoveJournalOutcome, WriteJournal, WriteJournalOutcome,
 };
-pub(crate) use process::{Identify, IdentifyOutcome};
+pub(crate) use process::{Identify, IdentifyOutcome, RunCommand, RunCommandOutcome};
 
 mod filesystem;
 mod process;
@@ -21,11 +20,7 @@ pub(super) struct IoPlugin;
 
 impl Plugin for IoPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            JobPlugin::<WorktreeCommand>::default(),
-            filesystem::FilesystemIoPlugin,
-            process::ProcessIoPlugin,
-        ));
+        app.add_plugins((filesystem::FilesystemIoPlugin, process::ProcessIoPlugin));
     }
 }
 

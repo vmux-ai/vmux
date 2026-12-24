@@ -7,7 +7,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use vmux_ecs::Cwd;
 use vmux_git::worktree::WorktreeCommand;
-use vmux_job::JobResult;
 
 pub(super) struct CustodyPlugin;
 
@@ -295,7 +294,7 @@ fn move_directory(
         &Progress,
         Option<&Job>,
     )>,
-    completed: Query<&JobResult<WorktreeCommand>>,
+    completed: io::BlockingResult<io::RunCommandOutcome>,
     mut effects: Effects,
 ) {
     for (operation, repository, guard, locations, progress, job) in &operations {
@@ -306,9 +305,9 @@ fn move_directory(
             continue;
         }
         let Some(job) = job else {
-            let task = effects.request(
+            let task = effects.request_io(
                 operation,
-                WorktreeCommand {
+                io::RunCommand(WorktreeCommand {
                     directory: repository.0.root.clone(),
                     arguments: vec![
                         "worktree".into(),
@@ -317,19 +316,20 @@ fn move_directory(
                         locations.target.to_string_lossy().into_owned(),
                     ],
                     guard: Some(Arc::clone(&guard.0)),
-                },
+                }),
             );
             effects.commands.entity(operation).insert(Job(task));
             continue;
         };
-        let Ok(result) = completed.get(job.0) else {
+        let Ok((outcome, failed)) = completed.get(job.0) else {
             continue;
         };
-        let error = match &result.0 {
-            Ok(Ok((_, _, true))) => None,
-            Ok(Ok((_, error, _))) => Some(error.trim().to_string()),
-            Ok(Err(error)) => Some(error.0.clone()),
-            Err(error) => Some(error.clone()),
+        let error = match (outcome, failed) {
+            (Some(io::RunCommandOutcome(Ok((_, _, true)))), _) => None,
+            (Some(io::RunCommandOutcome(Ok((_, error, _)))), _) => Some(error.trim().to_string()),
+            (Some(io::RunCommandOutcome(Err(error))), _) => Some(error.0.clone()),
+            (None, Some(failed)) => Some(failed.error.to_string()),
+            (None, None) => continue,
         };
         if let Some(error) = error {
             effects

@@ -1,9 +1,9 @@
 use bevy::prelude::*;
 use vmux_ecs::{Cwd, OperationError, OperationState, OperationTarget, OperationTargetRevision};
-use vmux_git::worktree::WorktreeCommand;
-use vmux_job::JobResult;
 
-use crate::host::checkout::{BlockingResult, CanonicalizeOutcome, IdentifyOutcome, InspectOutcome};
+use crate::host::checkout::{
+    BlockingResult, CanonicalizeOutcome, IdentifyOutcome, InspectOutcome, RunCommandOutcome,
+};
 use crate::tab::TabWorktree;
 use crate::worktree::{
     CheckoutFailed, CheckoutPrepared, CommitCheckout, PreparedCheckout, TabWorktreeReady,
@@ -282,7 +282,7 @@ fn cancel_drained(
     canonical: BlockingResult<CanonicalizeOutcome>,
     inspect: BlockingResult<InspectOutcome>,
     identity: BlockingResult<IdentifyOutcome>,
-    git: Query<&JobResult<WorktreeCommand>>,
+    git: BlockingResult<RunCommandOutcome>,
     states: Query<&OperationState>,
     pending: Query<&PendingWorkspaceSelection>,
     mut commands: Commands,

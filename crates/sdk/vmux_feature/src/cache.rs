@@ -7,15 +7,15 @@ use bevy_ecs::system::SystemParam;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use vmux_ecs::Revision;
+use vmux_job::JobSet;
 pub use vmux_job::JobsPlugin;
-use vmux_job::{JobPlugin, JobSet};
 
 use crate::cache_document::{Envelope, OffRecord, SavedSnapshot};
 use crate::flag::{Assignment, Configuration, Context};
 use crate::manifest::FeatureManifest;
 use crate::runtime::Lease;
 use crate::{Generation, Provider, Set};
-use io::{Cleanup, Confirm, Open, Write, Writer};
+use io::Writer;
 
 mod allocations;
 mod io;
@@ -60,58 +60,52 @@ enum ApplyPhase {
 
 impl bevy_app::Plugin for CachePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            crate::experiment::ExperimentPlugin,
-            JobPlugin::<Open>::default(),
-            JobPlugin::<Write>::default(),
-            JobPlugin::<Confirm>::default(),
-            JobPlugin::<Cleanup>::default(),
-        ))
-        .add_message::<SaveSnapshot>()
-        .add_message::<SaveAssignment>()
-        .add_message::<RetireAssignments>()
-        .init_resource::<CacheLimits>()
-        .add_message::<Accepted>()
-        .add_message::<RetentionAccepted>()
-        .add_message::<RetentionCleared>()
-        .configure_sets(
-            Update,
-            (
-                StagePhase::Observe,
-                StagePhase::Detect,
-                StagePhase::ReceiveSnapshot,
-                StagePhase::ReceiveAssignments,
-                StagePhase::Disable,
-                StagePhase::ClearPropose,
-                StagePhase::ClearCommit,
-                StagePhase::ClearPrepare,
-                StagePhase::PrepareAssignments,
-                StagePhase::PrepareSnapshot,
-                StagePhase::Send,
+        app.add_plugins((crate::experiment::ExperimentPlugin, io::CacheIoPlugin))
+            .add_message::<SaveSnapshot>()
+            .add_message::<SaveAssignment>()
+            .add_message::<RetireAssignments>()
+            .init_resource::<CacheLimits>()
+            .add_message::<Accepted>()
+            .add_message::<RetentionAccepted>()
+            .add_message::<RetentionCleared>()
+            .configure_sets(
+                Update,
+                (
+                    StagePhase::Observe,
+                    StagePhase::Detect,
+                    StagePhase::ReceiveSnapshot,
+                    StagePhase::ReceiveAssignments,
+                    StagePhase::Disable,
+                    StagePhase::ClearPropose,
+                    StagePhase::ClearCommit,
+                    StagePhase::ClearPrepare,
+                    StagePhase::PrepareAssignments,
+                    StagePhase::PrepareSnapshot,
+                    StagePhase::Send,
+                )
+                    .chain()
+                    .after(Set::Accept)
+                    .before(Set::Evaluate),
             )
-                .chain()
-                .after(Set::Accept)
-                .before(Set::Evaluate),
-        )
-        .configure_sets(
-            Update,
-            (
-                ApplyPhase::Io,
-                ApplyPhase::Disable,
-                ApplyPhase::Assignments,
-                ApplyPhase::Snapshot,
+            .configure_sets(
+                Update,
+                (
+                    ApplyPhase::Io,
+                    ApplyPhase::Disable,
+                    ApplyPhase::Assignments,
+                    ApplyPhase::Snapshot,
+                )
+                    .chain()
+                    .after(JobSet::Apply)
+                    .before(Set::Accept),
             )
-                .chain()
-                .after(JobSet::Apply)
-                .before(Set::Accept),
-        )
-        .add_plugins((
-            store::StorePlugin,
-            retention::RetentionPlugin,
-            snapshots::SnapshotsPlugin,
-            allocations::AllocationsPlugin,
-            journal::JournalPlugin,
-        ));
+            .add_plugins((
+                store::StorePlugin,
+                retention::RetentionPlugin,
+                snapshots::SnapshotsPlugin,
+                allocations::AllocationsPlugin,
+                journal::JournalPlugin,
+            ));
         #[cfg(feature = "http")]
         app.add_plugins((reclaim::ReclaimPlugin, reclaim_commit::ReclaimCommitPlugin));
     }

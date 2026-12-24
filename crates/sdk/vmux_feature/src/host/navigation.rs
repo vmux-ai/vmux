@@ -1,9 +1,9 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{PageMetadata, UiEvent, UiPageReady};
-use vmux_job::{JobRequest, JobSet};
+use vmux_job::JobSet;
 
-use super::client::{self, Endpoint, EndpointSummary};
+use super::client::{self, AdminHttpClient, Endpoint, EndpointSummary};
 use super::{
     Context, Declarations, Flag, FlagStatus, OwnedPageValues, Pending, PublicationAttempt,
     ReadRequested, Selection,
@@ -73,14 +73,11 @@ fn load(
         let operation = commands
             .spawn(Pending::read(request.page, request.endpoint, &context))
             .id();
+        let client = AdminHttpClient::from(&captured);
         if summary.writable {
-            commands
-                .entity(operation)
-                .insert(JobRequest(client::Load { endpoint: captured }));
+            commands.entity(operation).insert(client::Load(client));
         } else {
-            commands
-                .entity(operation)
-                .insert(JobRequest(client::Inspect { endpoint: captured }));
+            commands.entity(operation).insert(client::Inspect(client));
         }
         context.pending = Some(operation);
         context.error.clear();
@@ -254,11 +251,8 @@ fn audit(
     let operation = commands
         .spawn((
             Pending::read(page, provider, &context),
-            request.clone(),
-            JobRequest(client::Audit {
-                endpoint: captured,
-                request,
-            }),
+            request,
+            client::Audit(AdminHttpClient::from(&captured)),
         ))
         .id();
     context.pending = Some(operation);

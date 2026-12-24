@@ -6,7 +6,6 @@ use vmux_ecs::{Operation, PageMetadata, UiStateWrite};
 use vmux_git::GitUrl;
 use vmux_git::state::{GitUiState, GitWorkspaceChanged};
 use vmux_git::worktree::CheckoutInfo;
-use vmux_job::{Job, JobRequest};
 
 use crate::presentation::Retiring;
 use crate::tab::{Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable};
@@ -125,17 +124,6 @@ impl ResolutionEffects<'_, '_> {
         self.progress
             .get(operation)
             .is_ok_and(|progress| progress.0 == phase)
-    }
-
-    pub(super) fn request<J: Job>(&mut self, operation: Entity, request: J) -> Entity {
-        self.commands
-            .spawn((
-                Name::new("Workspace resolution IO"),
-                Operation::bundle("workspace.resolve.io").expect("fixed resolution IO kind"),
-                JobRequest(request),
-                ChildOf(operation),
-            ))
-            .id()
     }
 
     pub(super) fn request_io<C: Component>(&mut self, operation: Entity, request: C) -> Entity {

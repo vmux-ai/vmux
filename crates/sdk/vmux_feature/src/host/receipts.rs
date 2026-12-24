@@ -1,6 +1,5 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_job::Job;
 
 use super::client::{self, Endpoint, EndpointSummary};
 use super::{AuditReceived, Completions, Context, HostPhase, Received, Requested};
@@ -12,24 +11,15 @@ impl Plugin for ReceiptsPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (
-                inspect,
-                receive::<client::Load>,
-                receive::<client::Save>,
-                receive::<client::Review>,
-                receive::<client::Publish>,
-                receive::<client::Discard>,
-                receive::<client::Rollback>,
-                receive_audit,
-            )
+            (inspect, receive, receive_audit)
                 .chain()
                 .in_set(HostPhase::Receive),
         );
     }
 }
 
-fn receive<J: Job<Output = Result<Snapshot, String>>>(
-    mut results: Completions<'_, '_, J>,
+fn receive(
+    mut results: Completions<'_, '_, client::SnapshotOutcome>,
     mut contexts: Query<&mut Context>,
     endpoints: Query<&Endpoint>,
     requested: Requested,
@@ -37,13 +27,13 @@ fn receive<J: Job<Output = Result<Snapshot, String>>>(
     mut commands: Commands,
     access: crate::access::Access,
 ) {
-    for (operation, owner, pending, job_owner, mut result) in &mut results {
+    for (operation, owner, pending, submitted, outcome, failed) in &mut results {
         let page = owner.parent();
         let Ok(mut context) = contexts.get_mut(page) else {
             commands.entity(operation).despawn();
             continue;
         };
-        if !vmux_job::JobOwnership::accepts(job_owner, Some(owner))
+        if submitted.0 != Some(owner.parent())
             || context.pending != Some(operation)
             || context.generation != pending.generation
             || context.endpoint != Some(pending.endpoint)
@@ -62,8 +52,16 @@ fn receive<J: Job<Output = Result<Snapshot, String>>>(
             commands.entity(operation).despawn();
             continue;
         }
-        match std::mem::replace(&mut result.0, Err("receipt consumed".into())) {
-            Ok(Ok(snapshot)) if pending.read_only || requested.matches(operation, &snapshot) => {
+        let outcome = match (outcome, failed) {
+            (Some(mut outcome), _) => outcome
+                .0
+                .take()
+                .unwrap_or_else(|| Err("receipt consumed".into())),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => Err("receipt consumed".into()),
+        };
+        match outcome {
+            Ok(snapshot) if pending.read_only || requested.matches(operation, &snapshot) => {
                 received.write(Received {
                     page,
                     endpoint: pending.endpoint,
@@ -73,11 +71,11 @@ fn receive<J: Job<Output = Result<Snapshot, String>>>(
                     snapshot,
                 });
             }
-            Ok(Ok(_)) => {
+            Ok(_) => {
                 context.error = "features-invalid-snapshot".into();
                 context.loaded = true;
             }
-            Ok(Err(error)) | Err(error) => {
+            Err(error) => {
                 context.error = error;
                 context.loaded = true;
             }
@@ -87,7 +85,7 @@ fn receive<J: Job<Output = Result<Snapshot, String>>>(
 }
 
 fn receive_audit(
-    mut results: Completions<'_, '_, client::Audit>,
+    mut results: Completions<'_, '_, client::AuditOutcome>,
     mut contexts: Query<&mut Context>,
     requests: Query<&crate::administration::ListAudit>,
     endpoints: Query<&Endpoint>,
@@ -95,13 +93,13 @@ fn receive_audit(
     mut received: MessageWriter<AuditReceived>,
     mut commands: Commands,
 ) {
-    for (operation, owner, pending, job_owner, mut result) in &mut results {
+    for (operation, owner, pending, submitted, outcome, failed) in &mut results {
         let page = owner.parent();
         let Ok(mut context) = contexts.get_mut(page) else {
             commands.entity(operation).despawn();
             continue;
         };
-        if !vmux_job::JobOwnership::accepts(job_owner, Some(owner))
+        if submitted.0 != Some(owner.parent())
             || context.pending != Some(operation)
             || context.generation != pending.generation
             || context.endpoint != Some(pending.endpoint)
@@ -125,8 +123,16 @@ fn receive_audit(
             commands.entity(operation).despawn();
             continue;
         }
-        match std::mem::replace(&mut result.0, Err("audit receipt consumed".into())) {
-            Ok(Ok(snapshot)) => {
+        let outcome = match (outcome, failed) {
+            (Some(mut outcome), _) => outcome
+                .0
+                .take()
+                .unwrap_or_else(|| Err("audit receipt consumed".into())),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => Err("audit receipt consumed".into()),
+        };
+        match outcome {
+            Ok(snapshot) => {
                 if let Some(before) = before {
                     received.write(AuditReceived {
                         page,
@@ -138,7 +144,7 @@ fn receive_audit(
                     });
                 }
             }
-            Ok(Err(error)) | Err(error) => {
+            Err(error) => {
                 context.error = error;
             }
         }
@@ -147,20 +153,20 @@ fn receive_audit(
 }
 
 fn inspect(
-    mut results: Completions<'_, '_, client::Inspect>,
+    mut results: Completions<'_, '_, client::InspectOutcome>,
     mut contexts: Query<&mut Context>,
     endpoints: Query<&Endpoint>,
     mut received: MessageWriter<Received>,
     mut commands: Commands,
     access: crate::access::Access,
 ) {
-    for (operation, owner, pending, job_owner, mut result) in &mut results {
+    for (operation, owner, pending, submitted, outcome, failed) in &mut results {
         let page = owner.parent();
         let Ok(mut context) = contexts.get_mut(page) else {
             commands.entity(operation).despawn();
             continue;
         };
-        if !vmux_job::JobOwnership::accepts(job_owner, Some(owner))
+        if submitted.0 != Some(owner.parent())
             || context.pending != Some(operation)
             || context.generation != pending.generation
             || context.endpoint != Some(pending.endpoint)
@@ -183,8 +189,16 @@ fn inspect(
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-        match std::mem::replace(&mut result.0, Err("receipt consumed".into())) {
-            Ok(Ok(document))
+        let outcome = match (outcome, failed) {
+            (Some(mut outcome), _) => outcome
+                .0
+                .take()
+                .unwrap_or_else(|| Err("receipt consumed".into())),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => Err("receipt consumed".into()),
+        };
+        match outcome {
+            Ok(document)
                 if endpoints
                     .get(pending.endpoint)
                     .is_ok_and(|endpoint| document.is_valid(&endpoint.environment, now)) =>
@@ -207,7 +221,7 @@ fn inspect(
                     },
                 });
             }
-            Ok(Err(error)) | Err(error) => {
+            Err(error) => {
                 context.error = error;
                 context.loaded = true;
             }

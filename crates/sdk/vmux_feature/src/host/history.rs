@@ -1,9 +1,8 @@
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use vmux_ecs::UiEvent;
-use vmux_job::JobRequest;
 
-use super::client::{self, Endpoint, EndpointSummary};
+use super::client::{self, AdminHttpClient, Endpoint, EndpointSummary};
 use super::{Context, Draft, Flag, History, Pending, PublicationAttempt, RollbackAttempt};
 use crate::state::FlagRollbackRequest;
 
@@ -123,11 +122,8 @@ fn restore(
     let operation = commands
         .spawn((
             Pending::write(page, provider, &context),
-            request.clone(),
-            JobRequest(client::Rollback {
-                endpoint: captured,
-                request,
-            }),
+            request,
+            client::Rollback(AdminHttpClient::from(&captured)),
         ))
         .id();
     context.pending = Some(operation);

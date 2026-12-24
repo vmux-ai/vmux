@@ -5,7 +5,7 @@ use async_io::Timer;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationBundle, Revision, TaskPoll};
-use vmux_job::{JobRequest, JobSet};
+use vmux_job::JobSet;
 use zeroize::Zeroizing;
 
 use super::{
@@ -210,7 +210,7 @@ fn poll(
                 }
             }
             let operation = Fetch {
-                endpoint: endpoint.clone(),
+                url: endpoint.0.clone(),
                 environment: environment.as_str().to_string(),
                 etag: state.etag.clone(),
                 credential: credential.map(|credential| {
@@ -230,8 +230,7 @@ fn poll(
                         credential: state.credential,
                         contexts: captured,
                     },
-                    operation.clone(),
-                    JobRequest(operation),
+                    operation,
                 ))
                 .id();
             state.pending = Some(task);

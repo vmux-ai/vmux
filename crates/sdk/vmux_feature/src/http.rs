@@ -3,15 +3,17 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_io::Timer;
-use bevy_app::App;
+use bevy_app::{App, PostUpdate, Update};
+use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
+use bevy_ecs::world::DeferredWorld;
 use url::Url;
 use uuid::Uuid;
 use vmux_api::control::{ControlLease, ControlToken};
-use vmux_ecs::Revision;
+use vmux_ecs::{JobWake, Operation, OperationState, Revision};
 use vmux_http::HeaderValue;
 use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
-use vmux_job::{Job, JobPlugin};
+use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
 use zeroize::Zeroizing;
 
 mod polling;
@@ -24,10 +26,12 @@ pub struct HttpPlugin;
 impl bevy_app::Plugin for HttpPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            JobPlugin::<Fetch>::default(),
+            BlockingTaskPlugin::<FetchOutcome>::default(),
             polling::PollingPlugin,
             receipt::ReceiptPlugin,
-        ));
+        ))
+        .add_systems(Update, submit_fetch.in_set(JobSet::Submit))
+        .add_systems(PostUpdate, cleanup_fetch.in_set(JobSet::Cleanup));
     }
 
     fn finish(&self, app: &mut App) {
@@ -216,69 +220,125 @@ struct Deadline {
     timer: Timer,
 }
 
-#[derive(Clone, Component)]
+fn wake_request(world: DeferredWorld, _context: HookContext) {
+    if let Some(wake) = world.get_resource::<JobWake>() {
+        wake.0.wake_by_ref();
+    }
+}
+
+#[derive(Component)]
 #[component(immutable)]
+struct SubmittedOwner(Option<Entity>);
+
+#[derive(Clone, Component)]
+#[component(immutable, on_insert = wake_request)]
 struct Fetch {
-    endpoint: Endpoint,
+    url: Url,
     environment: String,
     etag: Option<String>,
     credential: Option<Arc<Zeroizing<String>>>,
 }
 
-impl Job for Fetch {
-    type Output = (u64, Result<Response, String>);
+#[derive(Component)]
+struct FetchOutcome {
+    entropy: u64,
+    result: Option<Result<Response, String>>,
+}
 
-    fn run(self) -> Self::Output {
-        (Entropy::sample(), self.get())
-    }
+type PendingFetch<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Fetch,
+        Option<&'static ChildOf>,
+        &'static OperationState,
+        Option<&'static SubmittedOwner>,
+    ),
+    (
+        With<Operation>,
+        Without<BlockingTaskRunning<FetchOutcome>>,
+        Without<FetchOutcome>,
+    ),
+>;
 
-    fn lane(&self) -> vmux_job::blocking::Lane {
-        vmux_job::blocking::Lane::Long
+type TerminalFetch<'w, 's> =
+    Query<'w, 's, (Entity, &'static OperationState), (With<Operation>, With<Fetch>)>;
+
+fn cleanup_fetch(requests: TerminalFetch, mut commands: Commands) {
+    for (entity, state) in &requests {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<Fetch>();
+        }
     }
 }
 
-impl Fetch {
-    fn get(mut self) -> Result<Response, String> {
-        self.endpoint
-            .0
-            .query_pairs_mut()
-            .append_pair("environment", &self.environment);
-        let client = HttpClient::new(HttpClientConfig {
-            redirect: RedirectPolicy::None,
-            connect_timeout: Duration::from_secs(3),
-            timeout: Duration::from_secs(5),
-            ..Default::default()
-        })
-        .map_err(|error| error.to_string())?;
-        let mut request = HttpClientRequest::get(self.endpoint.0);
-        if let Some(credential) = self.credential {
-            let mut header = HeaderValue::from_str(credential.as_str())
-                .map_err(|_| "invalid Control credential header")?;
-            header.set_sensitive(true);
-            request = request.header(vmux_http::HeaderName::from_static("authorization"), header);
+fn submit_fetch(pending: PendingFetch, mut submit: BlockingSubmit, mut commands: Commands) {
+    for (entity, job, parent, state, owner) in &pending {
+        if !matches!(state, OperationState::Pending | OperationState::Running) {
+            commands.entity(entity).try_remove::<Fetch>();
+            continue;
         }
-        if let Some(etag) = self.etag {
-            let header = HeaderValue::from_str(&etag).map_err(|_| "invalid ETag header")?;
-            request = request.header(vmux_http::HeaderName::from_static("if-none-match"), header);
+        let current_owner = parent.map(ChildOf::parent);
+        if owner.is_some_and(|owner| owner.0 != current_owner) {
+            continue;
         }
-        let response = client.send(request).map_err(|error| error.to_string())?;
-        let status = response.status().as_u16();
-        let mut etag = None;
-        if let Some(header) = response.headers().get("etag") {
-            let header = header.to_str().map_err(|error| error.to_string())?;
-            if header.len() > 128 {
-                return Err("feature ETag exceeds 128 bytes".into());
+        let job = job.clone();
+        if submit.spawn(entity, Lane::Long, move || {
+            let entropy = Entropy::sample();
+            let result = (|| {
+                let mut url = job.url;
+                url.query_pairs_mut()
+                    .append_pair("environment", &job.environment);
+                let client = HttpClient::new(HttpClientConfig {
+                    redirect: RedirectPolicy::None,
+                    connect_timeout: Duration::from_secs(3),
+                    timeout: Duration::from_secs(5),
+                    ..Default::default()
+                })
+                .map_err(|error| error.to_string())?;
+                let mut request = HttpClientRequest::get(url);
+                if let Some(credential) = job.credential {
+                    let mut header = HeaderValue::from_str(credential.as_str())
+                        .map_err(|_| "invalid Control credential header")?;
+                    header.set_sensitive(true);
+                    request =
+                        request.header(vmux_http::HeaderName::from_static("authorization"), header);
+                }
+                if let Some(etag) = job.etag {
+                    let header = HeaderValue::from_str(&etag).map_err(|_| "invalid ETag header")?;
+                    request =
+                        request.header(vmux_http::HeaderName::from_static("if-none-match"), header);
+                }
+                let response = client.send(request).map_err(|error| error.to_string())?;
+                let status = response.status().as_u16();
+                let mut etag = None;
+                if let Some(header) = response.headers().get("etag") {
+                    let header = header.to_str().map_err(|error| error.to_string())?;
+                    if header.len() > 128 {
+                        return Err("feature ETag exceeds 128 bytes".into());
+                    }
+                    etag = Some(header.to_string());
+                }
+                let bytes = response
+                    .read_bounded(65536, "feature response")
+                    .map_err(|error| error.to_string())?;
+                Ok(Response {
+                    status,
+                    etag,
+                    bytes,
+                })
+            })();
+            FetchOutcome {
+                entropy,
+                result: Some(result),
             }
-            etag = Some(header.to_string());
+        }) {
+            commands
+                .entity(entity)
+                .try_remove::<Fetch>()
+                .try_insert((OperationState::Running, SubmittedOwner(current_owner)));
         }
-        let bytes = response
-            .read_bounded(65536, "feature response")
-            .map_err(|error| error.to_string())?;
-        Ok(Response {
-            status,
-            etag,
-            bytes,
-        })
     }
 }
 
