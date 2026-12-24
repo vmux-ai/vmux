@@ -18,6 +18,26 @@ const FORBIDDEN_DX_LITERALS: &[&str] = &[
     "vmux_vm",
 ];
 
+const HEAVY_OPTIONAL_DX_DEPS: &[&str] = &[
+    "base64",
+    "bevy_app",
+    "bevy_ecs",
+    "bevy_tasks",
+    "filetime",
+    "flate2",
+    "globset",
+    "libc",
+    "minisign-verify",
+    "plist",
+    "semver",
+    "tar",
+    "vmux_demo",
+    "vmux_ecs",
+    "vmux_job",
+    "vmux_tui_dom",
+    "yaml-rust2",
+];
+
 #[test]
 fn dx_production_sources_do_not_hardcode_product_routes_or_website_paths() {
     let root = Workspace::current().0;
@@ -156,6 +176,79 @@ bootstrap_crates = ["crates/sdk/vmux_dx", "crates/sdk/vmux_demo"]
         violations.len() >= 6,
         "expected violations for every leaky edge, got: {violations:?}"
     );
+}
+
+#[test]
+fn dx_no_default_features_stays_decoupled_from_runtime_and_release_dependencies() {
+    let root = Workspace::current().0;
+    let dx_manifest =
+        std::fs::read_to_string(root.join("crates/sdk/vmux_dx/Cargo.toml")).expect("read vmux_dx");
+    let violations = audit_no_default_features_decoupling(&dx_manifest);
+    assert!(
+        violations.is_empty(),
+        "vmux_dx --no-default-features must stay lightweight for conventions/policy without Bevy/ECS/TUI/release/packaging dependencies (VMX-1010):\n{}",
+        violations.join("\n")
+    );
+}
+
+#[test]
+fn no_default_features_decoupling_guard_rejects_unconditional_heavy_deps() {
+    let clean = r#"
+[dependencies]
+vmux_feature = { path = "../vmux_feature", default-features = false, features = ["manifest"] }
+bevy_ecs = { workspace = true, optional = true }
+plist = { version = "1", optional = true }
+"#;
+    assert!(audit_no_default_features_decoupling(clean).is_empty());
+
+    let bad = r#"
+[dependencies]
+vmux_feature = { path = "../vmux_feature", default-features = false, features = ["ecs"] }
+bevy_ecs = { workspace = true }
+plist = "1"
+"#;
+    let violations = audit_no_default_features_decoupling(bad);
+    assert_eq!(violations.len(), 3, "got: {violations:?}");
+}
+
+fn audit_no_default_features_decoupling(dx_toml: &str) -> Vec<String> {
+    let mut violations = Vec::new();
+    let Ok(dx) = toml::from_str::<toml::Table>(dx_toml) else {
+        return violations;
+    };
+    let Some(deps) = dx.get("dependencies").and_then(toml::Value::as_table) else {
+        return violations;
+    };
+    for dep_name in HEAVY_OPTIONAL_DX_DEPS {
+        if let Some(spec) = deps.get(*dep_name) {
+            let is_optional = spec
+                .as_table()
+                .and_then(|table| table.get("optional"))
+                .and_then(toml::Value::as_bool)
+                == Some(true);
+            if !is_optional {
+                violations.push(format!(
+                    "crates/sdk/vmux_dx/Cargo.toml: `{dep_name}` must be optional = true so --no-default-features stays lightweight"
+                ));
+            }
+        }
+    }
+    if let Some(feature_dep) = deps.get("vmux_feature").and_then(toml::Value::as_table) {
+        let default_features = feature_dep
+            .get("default-features")
+            .and_then(toml::Value::as_bool)
+            .unwrap_or(true);
+        let enables_ecs = feature_dep
+            .get("features")
+            .and_then(toml::Value::as_array)
+            .is_some_and(|items| items.iter().any(|item| item.as_str() == Some("ecs")));
+        if default_features || enables_ecs {
+            violations.push(
+                "crates/sdk/vmux_dx/Cargo.toml: `vmux_feature` must use default-features = false without unconditional `ecs` feature".into(),
+            );
+        }
+    }
+    violations
 }
 
 fn audit_demo_isolation(dx_toml: &str, cli_toml: &str, vmux_toml: &str) -> Vec<String> {

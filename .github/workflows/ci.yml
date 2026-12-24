@@ -719,7 +719,7 @@ jobs:
           else
             git rev-parse --verify 'refs/remotes/origin/main^{commit}'
           fi
-          cargo test --locked -p vmux_dx --test policy --test conventions
+          cargo test --locked -p vmux_dx --no-default-features --test policy --test conventions
       - name: CI tool lifecycle tests
         if: matrix.reuse == '' && matrix.key == 'test-tooling'
         run: cargo test --locked -p vmux_dx --features ci-syntax --lib

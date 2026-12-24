@@ -2,7 +2,7 @@ use super::*;
 use std::collections::BTreeSet;
 use syn::Type;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "ci-runtime"))]
 mod query_data_behavior_oracle {
     use bevy_app::{App, Plugin, Update};
     use bevy_ecs::prelude::{
