@@ -74,7 +74,7 @@ pub fn ArchitectureDiagram() -> Element {
             view_box: "0 0 800 286",
             fill: "none",
             role: "img",
-            "aria-label": "Vmux Framework architecture: Host ECS (Entity + Component state, Systems & Observers behavior, External Drivers) connects via typed UiState and UiEvent to Dioxus Rust UI, React / JS UI, and Headless Service / CLI runtimes",
+            "aria-label": "Vmux Framework architecture: Host ECS (Entity + Component state, Systems & Observers behavior, Platform / Async Channels) connects via typed UiState and UiEvent to Dioxus Rust UI, React / JS UI, and Headless Service / CLI runtimes",
             defs {
                 marker {
                     id: "fw-arrow",
@@ -97,8 +97,8 @@ pub fn ArchitectureDiagram() -> Element {
             text { x: "154", y: "168", text_anchor: "middle", fill: "var(--foreground)", font_size: "12.5", font_weight: "600", "Systems & Observers" }
             text { x: "154", y: "184", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11", "Behavior · IoTask · TokioTask" }
             rect { x: "48", y: "206", width: "212", height: "46", rx: "10", fill: "var(--muted)", stroke: "var(--border)", stroke_width: "1" }
-            text { x: "154", y: "226", text_anchor: "middle", fill: "var(--foreground)", font_size: "12.5", font_weight: "600", "External Drivers" }
-            text { x: "154", y: "242", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11", "3rd-Party · OS · FFI Adapters" }
+            text { x: "154", y: "226", text_anchor: "middle", fill: "var(--foreground)", font_size: "12.5", font_weight: "600", "Platform / Async Channels" }
+            text { x: "154", y: "242", text_anchor: "middle", fill: "var(--muted-foreground)", font_size: "11", "Thin Handles · OS FFI · AsyncChannel" }
 
             rect { x: "516", y: "20", width: "260", height: "246", rx: "18", fill: "var(--card)", stroke: "var(--border)", stroke_width: "1.5" }
             text { x: "646", y: "52", text_anchor: "middle", fill: "var(--foreground)", font_size: "16.5", font_weight: "600", "Declarative UI & Headless" }

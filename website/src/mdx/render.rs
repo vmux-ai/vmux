@@ -2,9 +2,9 @@ use dioxus::prelude::*;
 
 use crate::demos;
 use crate::framework::{
-    ArchitectureDiagram, CodeBlock, DebugCards, ExamplesGrid, ExtendWorkflowSteps, FooterLinks,
-    HostDiagram, HostUiTrackSwitcher, IpcFlowDiagram, LicenseCards, QuickstartTrackSwitcher,
-    TutorialFigure,
+    ArchitectureDepthSwitcher, ArchitectureDiagram, CodeBlock, DebugCards, ExamplesGrid,
+    ExtendWorkflowSteps, FooterLinks, HostDiagram, HostUiTrackSwitcher, IpcFlowDiagram,
+    LicenseCards, QuickstartTrackSwitcher, ShipWorkflowDiagram, TutorialFigure,
 };
 use crate::i18n::{t, t_or};
 use crate::site::{TryInVmuxButton, run_prompt_deep_link};
@@ -235,11 +235,13 @@ fn MdxTagView(tag: MdxTag) -> Element {
                 rsx! {}
             }
         }
+        "ArchitectureDepthSwitcher" => rsx! { ArchitectureDepthSwitcher {} },
         "ArchitectureDiagram" => rsx! {
             div { class: "mt-6 overflow-x-auto rounded-2xl border border-border bg-surface/60 p-4 sm:p-6",
                 ArchitectureDiagram {}
             }
         },
+        "ShipWorkflowDiagram" => rsx! { ShipWorkflowDiagram {} },
         "HostDiagram" => rsx! {
             div { class: "mt-6 overflow-x-auto rounded-2xl border border-border bg-surface/60 p-4 sm:p-6",
                 HostDiagram {}

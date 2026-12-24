@@ -12,12 +12,14 @@ use crate::site::{
     CopyButton, SectionAnchorButton, SiteFooter, SiteNav, TryInVmuxButton, run_prompt_deep_link,
 };
 
+pub use self::depth::{ArchitectureDepthSwitcher, ShipWorkflowDiagram};
 pub use self::sections::{
     ArchitectureDiagram, ClientSwitcherBar, ClientVariantStage, DebugCards, ExamplesGrid,
     ExtendWorkflowSteps, FooterLinks, HostDiagram, IpcFlowDiagram, LicenseCards,
 };
 pub use self::tracks::{HostUiTrackSwitcher, QuickstartTrackSwitcher};
 
+mod depth;
 mod sections;
 mod tracks;
 
@@ -73,6 +75,10 @@ const FRAMEWORK_MDX_SOURCES: &[(&str, &str)] = &[
     (
         "06-extend-vmux.mdx",
         include_str!("../content/framework/06-extend-vmux.mdx"),
+    ),
+    (
+        "06b-ship-workflow.mdx",
+        include_str!("../content/framework/06b-ship-workflow.mdx"),
     ),
     (
         "08-testing.mdx",

@@ -798,7 +798,11 @@ mod tests {
         );
         assert!(framework_html.contains("Host ECS"));
         assert!(framework_html.contains("Declarative UI"));
-        assert!(framework_html.contains("External Drivers"));
+        assert!(!framework_html.contains("External Drivers"));
+        assert!(framework_html.contains("Platform / Async Channels"));
+        assert!(framework_html.contains("data-arch-depth-switcher"));
+        assert!(framework_html.contains("id=\"ship-workflow\""));
+        assert!(framework_html.contains("data-ship-workflow-diagram"));
         assert!(framework_html.contains("Host ↔ UI"));
         assert!(framework_html.contains("tests/headless_todo.rs"));
         assert!(framework_html.contains("/screenshots/feature-inspector.png"));
