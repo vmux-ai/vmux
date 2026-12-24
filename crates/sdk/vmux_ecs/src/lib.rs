@@ -83,8 +83,9 @@ pub use page_open::{
     PageTransition,
 };
 pub use pipeline::{
-    DomainSet, FinalizeSet, IngressSet, PipelinePlugin, PresentSet, ToolCallSet, ToolOperationSet,
-    ToolQuerySet,
+    CommandSet, DomainSet, FinalizeSet, IngressSet, LayoutProjectionSet, LayoutSet,
+    NativePresentationSet, PipelinePlugin, PointerSet, PresentSet, SessionSet, ToolCallSet,
+    ToolOperationSet, ToolQuerySet,
 };
 pub use primitives::PrimitivesPlugin;
 #[cfg(feature = "contracts")]

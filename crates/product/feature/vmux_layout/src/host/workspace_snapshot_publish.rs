@@ -1,8 +1,7 @@
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
-use vmux_command::{
-    CommandBarContextSnapshot, CommandBarWorkspaceSnapshot, WriteCommandBarSnapshots,
-};
+use vmux_command::{CommandBarContextSnapshot, CommandBarWorkspaceSnapshot};
+use vmux_ecs::CommandSet;
 use vmux_ui::i18n::Locale;
 
 use crate::workspace_snapshot::TabGather;
@@ -14,7 +13,7 @@ impl Plugin for SnapshotPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, spawn).add_systems(
             Update,
-            publish_workspace_snapshot.in_set(WriteCommandBarSnapshots),
+            publish_workspace_snapshot.in_set(CommandSet::WriteBarSnapshots),
         );
     }
 }

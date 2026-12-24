@@ -2,11 +2,9 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::command_bar::{StartSelectMode, StartSelectModel};
 use vmux_command::{ContributedAgentModels, ContributedAgentModes};
-use vmux_ecs::UiEvent;
+use vmux_ecs::{SessionSet, UiEvent};
 
-use crate::host::model_selection::{
-    AgentPreferences, Kind, ModelSelectionSet, RememberMode, RememberModel,
-};
+use crate::host::model_selection::{AgentPreferences, Kind, RememberMode, RememberModel};
 
 pub(super) struct CatalogPlugin;
 
@@ -17,8 +15,8 @@ impl bevy_app::prelude::Plugin for CatalogPlugin {
             .add_systems(
                 Update,
                 (
-                    publish_models.after(ModelSelectionSet),
-                    publish_modes.after(ModelSelectionSet),
+                    publish_models.after(SessionSet::ModelSelection),
+                    publish_modes.after(SessionSet::ModelSelection),
                 ),
             );
     }

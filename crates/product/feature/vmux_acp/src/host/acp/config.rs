@@ -2,12 +2,12 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::agent::AgentRequestReady;
-use vmux_ecs::{UiEvent, UiIpcEventPlugin};
+use vmux_ecs::{SessionSet, UiEvent, UiIpcEventPlugin};
 
 use crate::host::event::AgentRequestInput;
 use crate::host::model_selection::{
-    AcpSessionConfigRequestCounter, AgentPreferences, Kind, ModelSelectionSet, RememberMode,
-    RememberModel, RememberModels, RememberModes,
+    AcpSessionConfigRequestCounter, AgentPreferences, Kind, RememberMode, RememberModel,
+    RememberModels, RememberModes,
 };
 use crate::host::runtime::{
     AcpSessionConfigState, InitialAcpSessionConfig, PendingAcpSessionConfig,
@@ -57,15 +57,15 @@ impl bevy_app::prelude::Plugin for ConfigPlugin {
                     answer_remote_model_commands
                         .after(ServiceMessageSet)
                         .after(vmux_ecs::agent::AgentRequestDispatchSet),
-                    apply_session_selection.before(ModelSelectionSet),
+                    apply_session_selection.before(SessionSet::ModelSelection),
                     apply_last_used_model
                         .after(crate::host::runtime::AcpSessionConfigSet)
-                        .after(ModelSelectionSet),
+                        .after(SessionSet::ModelSelection),
                     send_session_requests
                         .after(apply_last_used_model)
                         .after(apply_session_selection),
-                    remember_model_lists.before(ModelSelectionSet),
-                    remember_mode_lists.before(ModelSelectionSet),
+                    remember_model_lists.before(SessionSet::ModelSelection),
+                    remember_mode_lists.before(SessionSet::ModelSelection),
                 ),
             );
     }

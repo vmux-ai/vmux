@@ -73,7 +73,7 @@ impl Plugin for AgentWorkspaceRequestPlugin {
                     .in_set(AgentRequestPrerequisiteSet)
                     .in_set(DomainSet::Command)
                     .after(ServiceMessageSet)
-                    .after(vmux_layout::worktree::TabDirectoryRebindSet),
+                    .after(vmux_ecs::LayoutSet::TabDirectoryRebind),
             )
             .add_plugins((
                 WorkspaceIntakePlugin,

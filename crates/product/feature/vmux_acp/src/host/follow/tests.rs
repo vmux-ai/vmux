@@ -606,7 +606,7 @@ fn edit_file_touch_rebinds_tab_in_same_frame() {
     .add_message::<PageOpenRequest>()
     .insert_resource(settings)
     .add_plugins((vmux_ecs::agent::AgentRequestDispatchPlugin, FollowPlugin))
-    .add_systems(Update, capture_run_cwd.after(TabDirectoryRebindSet));
+    .add_systems(Update, capture_run_cwd.after(LayoutSet::TabDirectoryRebind));
     let tab = app
         .world_mut()
         .spawn((

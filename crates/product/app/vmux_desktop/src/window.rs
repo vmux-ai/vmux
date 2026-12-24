@@ -100,7 +100,7 @@ impl Plugin for WindowPlugin {
                 Update,
                 close_windows
                     .in_set(CloseWindowSet)
-                    .after(vmux_command::ReadCommandRequests),
+                    .after(vmux_ecs::CommandSet::ReadRequests),
             )
             .add_systems(
                 Update,

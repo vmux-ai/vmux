@@ -4,6 +4,7 @@ use bevy::ecs::schedule::ApplyDeferred;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_ecs::LastActivatedAt;
+pub use vmux_ecs::NativePresentationSet;
 use vmux_ecs::page::{HostsPage, PageReady};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineSet, TimeWake};
 use vmux_ecs::{Active, PagePresented, PageTransition};
@@ -31,14 +32,6 @@ pub struct PresentationSettleSet;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PresentationFlushSet;
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum NativePresentationSet {
-    Place,
-    Settle,
-    Sync,
-    Finalize,
-}
 
 #[derive(Message, Clone, Copy)]
 pub struct NativeSurfaceReused {

@@ -15,7 +15,7 @@ use vmux_api::command_bar::{
 use vmux_api::open_target::OpenTarget;
 use vmux_ecs::launcher::{LauncherDismissRequest, RendersLauncherPanel, RestoreKeyboardToStack};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_ecs::{DomainSet, KeyboardOwner, PipelinePlugin};
+use vmux_ecs::{CommandSet, DomainSet, KeyboardOwner, PipelinePlugin};
 use vmux_flex::prelude::*;
 
 pub use requests::CommandBarOpenRequest;
@@ -51,11 +51,20 @@ impl bevy_app::Plugin for ControllerPlugin {
             .configure_sets(
                 Update,
                 (
-                    WriteCommandBarRequests.in_set(DomainSet::Domain),
-                    ApplyCommandBarRequests.in_set(DomainSet::Reconcile),
+                    CommandSet::WriteBarRequests.in_set(DomainSet::Domain),
+                    ApplyCommandBarRequests
+                        .in_set(DomainSet::Reconcile)
+                        .in_set(ReadCommandRequests),
                 )
                     .chain()
-                    .in_set(ReadCommandRequests),
+                    .in_set(CommandSet::ReadRequests),
+            )
+            .configure_sets(
+                Update,
+                (
+                    WriteCommandBarRequests.in_set(CommandSet::WriteBarRequests),
+                    ReadCommandRequests.in_set(CommandSet::ReadRequests),
+                ),
             )
             .add_message::<LauncherDismissRequest>()
             .add_message::<vmux_ecs::ContributedCommandChosen>()
@@ -88,7 +97,7 @@ impl bevy_app::Plugin for ControllerPlugin {
             .add_systems(
                 Update,
                 dismiss_requested
-                    .after(ReadCommandRequests)
+                    .after(CommandSet::ReadRequests)
                     .before(vmux_ecs::workspace::ComputeFocusSet)
                     .run_if(on_message::<LauncherDismissRequest>),
             )
@@ -102,7 +111,7 @@ impl bevy_app::Plugin for ControllerPlugin {
             .add_systems(
                 Update,
                 schedule_reveal_tick
-                    .after(ReadCommandRequests)
+                    .after(CommandSet::ReadRequests)
                     .run_if(any_with_component::<PendingCommandBarReveal>),
             );
     }

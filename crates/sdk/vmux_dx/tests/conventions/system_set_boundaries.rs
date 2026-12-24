@@ -36,14 +36,18 @@ fn cross_feature_system_sets_do_not_exceed_baseline() {
 #[test]
 fn system_set_boundaries_baseline_does_not_grow_beyond_merge_base() {
     let root = Workspace::current().0;
-    let Some(base_baseline) = load_base_baseline(&root) else {
-        return;
-    };
     let baseline_path = root.join(BASELINE_REL_PATH);
     let current_source = fs::read_to_string(&baseline_path).unwrap_or_else(|error| {
         panic!("failed to read {}: {error}", baseline_path.display());
     });
     let current_baseline = parse_baseline(&current_source);
+    assert!(
+        current_baseline.is_empty(),
+        "{BASELINE_REL_PATH} is permanently locked at 0 entries (VMX-995)"
+    );
+    let Some(base_baseline) = load_base_baseline(&root) else {
+        return;
+    };
     let added = evaluate_subset_ratchet(&current_baseline, &base_baseline);
     assert!(
         added.is_empty(),

@@ -43,7 +43,7 @@ impl Plugin for SpaceComposerPlugin {
                 (
                     push_context_to_page
                         .after(index)
-                        .after(vmux_session::ApprovalProjectionSet),
+                        .after(vmux_ecs::SessionSet::ApprovalProjection),
                     drain_branch_reads,
                 ),
             );

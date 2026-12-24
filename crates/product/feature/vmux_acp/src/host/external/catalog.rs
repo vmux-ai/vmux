@@ -7,16 +7,16 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::protocol::AcpProviderSession;
-use vmux_ecs::EntityTarget;
 use vmux_ecs::page::{Activity, PageReady};
 use vmux_ecs::profile::CurrentProfile;
 use vmux_ecs::service::{ServiceConnected, ServiceMessageAppExt, ServiceRequest};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
+use vmux_ecs::{EntityTarget, SessionSet};
 use vmux_session::host::{SessionManagerView, SessionView};
 use vmux_session::provider::{
     Capability as CatalogCapability, Discovery as CatalogDiscovery,
-    Generation as CatalogGeneration, Origin as CatalogOrigin, Prepared as CatalogPrepared,
-    Read as CatalogRead, Source as CatalogSource,
+    Generation as CatalogGeneration, Origin as CatalogOrigin, Read as CatalogRead,
+    Source as CatalogSource,
 };
 use vmux_session::{AgentFamily, AgentId, ProviderSession, Route};
 use vmux_tool::ToolInventoryChanged;
@@ -55,7 +55,7 @@ impl bevy_app::prelude::Plugin for CatalogPlugin {
                 CatalogPhase::Delivery,
             )
                 .chain()
-                .before(CatalogPrepared)
+                .before(SessionSet::CatalogPrepared)
                 .after(InstalledSet),
         )
         .add_systems(

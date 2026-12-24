@@ -43,7 +43,7 @@ impl Plugin for RuntimePlugin {
         .add_systems(
             Update,
             hide_all_windows
-                .after(vmux_command::ReadCommandRequests)
+                .after(vmux_ecs::CommandSet::ReadRequests)
                 .after(crate::window::CloseWindowSet),
         )
         .add_systems(

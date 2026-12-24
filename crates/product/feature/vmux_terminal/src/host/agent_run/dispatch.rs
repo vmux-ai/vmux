@@ -7,8 +7,7 @@ use vmux_api::target::TargetSpec;
 use vmux_ecs::agent::{
     AgentCommandResponse, AgentReply, AgentRequestApplySet, AgentRequestBlocked, AgentRequestReady,
 };
-use vmux_ecs::{LastActivatedAt, OperationState};
-use vmux_layout::placement::PlacementCommitSet;
+use vmux_ecs::{LastActivatedAt, LayoutSet, OperationState};
 use vmux_layout::target::LayoutTargets;
 
 use super::allocation::PendingAgentPlacement;
@@ -27,7 +26,7 @@ impl Plugin for AgentRunDispatchPlugin {
             (initialize_regions, ApplyDeferred, run_agent_commands)
                 .chain()
                 .in_set(AgentRequestApplySet)
-                .before(PlacementCommitSet)
+                .before(LayoutSet::PlacementCommit)
                 .before(TerminalStackSpawnSet),
         );
     }

@@ -25,7 +25,7 @@ impl bevy_app::prelude::Plugin for ApprovalPlugin {
             Update,
             auto_allow
                 .after(crate::approval::Resolve)
-                .before(vmux_session::TranscriptReadySet),
+                .before(vmux_ecs::SessionSet::TranscriptReady),
         );
     }
 }

@@ -3,14 +3,13 @@ use bevy_ecs::prelude::*;
 use std::time::{Duration, Instant};
 use vmux_ecs::{
     Active, BaseRevision, EntityTarget, Operation, OperationError, OperationState, Revision,
+    SessionSet,
 };
 use vmux_job::{BlockingTaskFailed, JobSet};
 
 use super::codec::Content;
 use super::file::{FileJob, PendingPreferenceIo, PreferenceIoOutcome, PreferenceIoPlugin};
-use super::{
-    AgentPreferences, Drain, File, FilePath, Kind, Loaded, ModelSelectionSet, Queued, Ready, Root,
-};
+use super::{AgentPreferences, Drain, File, FilePath, Kind, Loaded, Queued, Ready, Root};
 
 pub(super) struct SyncPlugin;
 
@@ -24,7 +23,9 @@ impl BevyPlugin for SyncPlugin {
             )
             .add_systems(
                 Update,
-                finish.after(JobSet::Apply).before(ModelSelectionSet),
+                finish
+                    .after(JobSet::Apply)
+                    .before(SessionSet::ModelSelection),
             )
             .add_systems(PostUpdate, (settle, write, retire).chain())
             .add_message::<AppExit>()

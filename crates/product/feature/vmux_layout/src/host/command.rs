@@ -2,7 +2,7 @@ use bevy::ecs::system::Commands;
 use bevy::{ecs::relationship::Relationship, prelude::*};
 use vmux_api::command_bar::SwitchTabRequest;
 use vmux_command::CommandBarDismiss;
-use vmux_command::ReadCommandRequests;
+use vmux_ecs::CommandSet;
 use vmux_ecs::launcher::{HostsLauncher, StackInPaneChosen};
 
 use crate::{
@@ -29,7 +29,7 @@ impl Plugin for LayoutRequestPlugin {
                 LayoutRequestSet::Handle,
             )
                 .chain()
-                .in_set(ReadCommandRequests),
+                .in_set(CommandSet::ReadRequests),
         )
         .add_plugins(vmux_ecs::UiIpcEventPlugin::<(SwitchTabRequest,)>::default())
         .add_observer(switch_tab);

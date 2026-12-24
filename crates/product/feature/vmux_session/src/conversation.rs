@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::service::ServiceMessageSet;
 use vmux_api::session::{MemberId, MemberKind, MemberRole};
 use vmux_ecs::store::StoreAppExt;
-use vmux_ecs::{IdentityIndexPlugin, IdentityIndexSet, Order};
+use vmux_ecs::{IdentityIndexPlugin, IdentityIndexSet, Order, SessionSet};
 
 use history_index::AcceptedReads;
 use index::EventIndex;
@@ -92,7 +92,7 @@ impl Plugin for ConversationPlugin {
                 Update,
                 (ensure, sync_agent)
                     .after(index)
-                    .before(crate::history::Prepare),
+                    .before(SessionSet::HistoryPrepare),
             )
             .add_systems(
                 Update,

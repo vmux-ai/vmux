@@ -2,13 +2,10 @@ use bevy::ecs::relationship::Relationship;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_api::command_bar::{CommandBarPicker, CommandBarResultItem};
-use vmux_command::{
-    CommandBarDismiss, CommandBarOpenRequest, ResolvedLocale, WriteCommandBarRequests,
-};
-use vmux_ecs::LastActivatedAt;
+use vmux_command::{CommandBarDismiss, CommandBarOpenRequest, ResolvedLocale};
 use vmux_ecs::{
     Active, CommandBarContribution, CommandBarContributionActivated, CommandBarQueryChanged,
-    PageIdentity, PageMetadata,
+    CommandSet, LastActivatedAt, PageIdentity, PageMetadata,
 };
 use vmux_ui::i18n::Locale;
 
@@ -34,7 +31,7 @@ impl Plugin for TabPickerPlugin {
                 Update,
                 (open_choose_tree, open_find_window, open_rename)
                     .chain()
-                    .in_set(WriteCommandBarRequests),
+                    .in_set(CommandSet::WriteBarRequests),
             )
             .add_observer(contribute)
             .add_observer(contribute_rename)

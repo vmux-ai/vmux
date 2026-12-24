@@ -1,9 +1,8 @@
 use bevy::prelude::*;
-use vmux_ecs::LastActivatedAt;
-use vmux_ecs::{EntityTarget, PageMetadata, ProcessPresentationRequest};
-use vmux_layout::placement::{
-    PlaceStackRequest, PlacementCommitSet, PlacementStarting, StackPlaced,
+use vmux_ecs::{
+    EntityTarget, LastActivatedAt, LayoutSet, PageMetadata, ProcessPresentationRequest,
 };
+use vmux_layout::placement::{PlaceStackRequest, PlacementStarting, StackPlaced};
 use vmux_layout::stack::Stack;
 use vmux_session::Session;
 
@@ -19,7 +18,7 @@ impl Plugin for PresentationPlugin {
             .add_observer(queue_presentation)
             .add_observer(presentation_placed)
             .add_observer(validate_presentation)
-            .add_systems(PostUpdate, present.before(PlacementCommitSet));
+            .add_systems(PostUpdate, present.before(LayoutSet::PlacementCommit));
     }
 }
 

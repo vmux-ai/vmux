@@ -20,7 +20,7 @@ impl Plugin for PointerResizePlugin {
                 .in_set(PointerResizeSet)
                 .after(crate::window::WindowFocusSet)
                 .after(crate::host::space::CurrentSpaceSet)
-                .before(vmux_input::PointerSet::Route),
+                .before(vmux_ecs::PointerSet::Route),
         )
         .add_observer(drag);
     }

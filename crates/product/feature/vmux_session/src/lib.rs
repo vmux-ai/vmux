@@ -4,7 +4,9 @@
 extern crate self as vmux_session;
 
 #[cfg(host)]
-use bevy_app::{App, Plugin};
+use bevy_app::{App, Plugin, Update};
+#[cfg(host)]
+use bevy_ecs::prelude::IntoScheduleConfigs;
 
 #[cfg(all(host, feature = "app"))]
 pub use catalog::SessionCatalog;
@@ -72,7 +74,11 @@ impl Plugin for SessionDomainPlugin {
             model::EntityPlugin,
             model::MetadataPlugin,
             model::StagePlugin,
-        ));
+        ))
+        .configure_sets(
+            Update,
+            ApprovalProjectionSet.in_set(vmux_ecs::SessionSet::ApprovalProjection),
+        );
     }
 }
 

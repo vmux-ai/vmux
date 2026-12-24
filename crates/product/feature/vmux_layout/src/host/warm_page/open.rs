@@ -25,7 +25,11 @@ pub(super) struct OpenPlugin;
 
 impl Plugin for OpenPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.configure_sets(
+            Update,
+            PrewarmPageOpenSet.in_set(vmux_ecs::LayoutSet::PrewarmPageOpen),
+        )
+        .add_systems(
             Update,
             open.in_set(PageOpenSet::HandleKnownPages)
                 .in_set(PrewarmPageOpenSet),

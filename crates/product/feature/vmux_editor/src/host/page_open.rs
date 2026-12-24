@@ -40,7 +40,7 @@ impl Plugin for PageOpenPlugin {
                 handle_file
                     .in_set(PageOpenSet::HandleKnownPages)
                     .after(StoreSet::Load)
-                    .after(vmux_layout::warm_page::PrewarmPageOpenSet),
+                    .after(vmux_ecs::LayoutSet::PrewarmPageOpen),
             );
     }
 }

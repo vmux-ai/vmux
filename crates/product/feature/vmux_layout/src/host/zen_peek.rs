@@ -1,6 +1,7 @@
 use bevy::prelude::*;
 use bevy_cef::prelude::HostWindow;
-use vmux_input::{PointerSet, PointerUpdated};
+use vmux_ecs::PointerSet;
+use vmux_input::PointerUpdated;
 
 use crate::cef::LayoutCef;
 use crate::event::{HEADER_HEIGHT_PX, SideSheetResizeEvent};

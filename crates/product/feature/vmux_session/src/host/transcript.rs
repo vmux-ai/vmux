@@ -70,8 +70,8 @@ impl bevy_app::prelude::Plugin for TranscriptPlugin {
                 .chain()
                 .after(ServiceMessageSet)
                 .after(vmux_ecs::PageOpenSet::HandleKnownPages)
-                .after(vmux_session::TranscriptReadySet)
-                .after(vmux_session::history::Ready),
+                .after(vmux_ecs::SessionSet::TranscriptReady)
+                .after(vmux_ecs::SessionSet::HistoryReady),
         )
         .add_systems(
             Update,

@@ -11,9 +11,10 @@ use bevy::{
     prelude::*,
 };
 use bevy_cef::prelude::*;
+use vmux_ecs::PointerSet;
 use vmux_ecs::overlay::Overlay;
 use vmux_flex::prelude::{ComputedNode, Visibility};
-use vmux_input::{PointerCapture, PointerSet, PointerState, PointerUpdated};
+use vmux_input::{PointerCapture, PointerState, PointerUpdated};
 use vmux_layout::overlay::{LayoutOverlayActive, LayoutOverlayDismissRevision};
 use vmux_layout::{Browser, LayoutCef};
 

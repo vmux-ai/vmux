@@ -40,7 +40,7 @@ impl Plugin for FocusPlugin {
                 .before(crate::PaneSet::Select)
                 .before(crate::active::ActiveSystemSet::Descendants)
                 .before(crate::stack::ComputeFocusSet)
-                .before(vmux_input::PointerSet::Route),
+                .before(vmux_ecs::PointerSet::Route),
         );
     }
 }

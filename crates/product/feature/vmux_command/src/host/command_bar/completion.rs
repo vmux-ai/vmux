@@ -1,6 +1,5 @@
 use crate::host::snapshot::{
     CommandBarProjectRoots, CommandBarWorkSnapshot, CommandBarWorkspaceSnapshot,
-    WriteCommandBarSnapshots,
 };
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -12,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use vmux_api::command_bar::{CommandBarRecentFile, PathCompleteResponse, PathEntry};
 use vmux_ecs::search::SearchSet;
-use vmux_ecs::{DomainSet, JobWake, PipelinePlugin};
+use vmux_ecs::{CommandSet, DomainSet, JobWake, PipelinePlugin};
 
 mod index;
 mod queries;
@@ -28,7 +27,7 @@ impl Plugin for CompletionPlugin {
                 Update,
                 (CompletionPhase::Walks, CompletionPhase::Queries)
                     .chain()
-                    .after(WriteCommandBarSnapshots)
+                    .after(CommandSet::WriteBarSnapshots)
                     .after(DomainSet::Command)
                     .after(SearchSet),
             )

@@ -27,7 +27,7 @@ impl Plugin for GlassPlugin {
             Update,
             MacosGlassSet::Apply
                 .after(vmux_ecs::WindowFullscreenSet)
-                .after(vmux_command::ReadCommandRequests),
+                .after(vmux_ecs::CommandSet::ReadRequests),
         )
         .add_systems(PreUpdate, mark_managed.before(MacosGlassSet::Install))
         .add_systems(PreUpdate, init_window.after(MacosGlassSet::Install))
