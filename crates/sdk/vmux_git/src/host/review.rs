@@ -446,7 +446,6 @@ fn poll_sync_tasks(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn project_ui(
     pages: Query<
         (Entity, &GitReviewState, Option<&UiState<GitReviewUiState>>),

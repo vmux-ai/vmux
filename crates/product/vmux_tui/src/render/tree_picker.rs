@@ -398,19 +398,10 @@ mod tests {
             rows: 24,
         }
         .build(
-            &LayoutUiState::default(),
-            &panes,
-            &[],
-            BarPosition::Top,
-            None,
-            false,
-            &[],
-            ThemePreset::Nord,
-            None,
-            false,
-            false,
-            false,
-            false,
+            (&LayoutUiState::default(), &panes, &[]),
+            (BarPosition::Top, None, false, &[]),
+            (ThemePreset::Nord, None, false),
+            (false, false, false),
             crate::render::frame::FrameOverlays {
                 power,
                 ..Default::default()

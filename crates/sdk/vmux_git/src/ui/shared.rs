@@ -15,7 +15,7 @@ use crate::event::{GitDiffRetryRequest, GitDiffRow, GitDiffViewport};
 use geometry::{DiffGeometryCache, ScrollAnchor};
 use layout::{DiffLayoutCache, DiffLayoutRevision};
 use layout_update::{DiffDerived, DiffDerivedCache, ViewedFiles};
-use section::{DiffLoadingSurface, DiffVirtualSpacer};
+use section::{DiffLoadingSurface, DiffSection, DiffVirtualSpacer};
 use section_body::{DiffNextRequest, DiffNextRequestKey, DiffRenderWindow, VisibleDiffLayout};
 pub use section_header::GitFooter;
 pub(super) use section_header::ListPager;
@@ -29,7 +29,7 @@ mod section_body;
 mod section_header;
 
 #[derive(Clone)]
-struct DiffViewState {
+pub(super) struct DiffViewState {
     collapsed_files: Signal<HashSet<String>>,
     viewed_files: Signal<ViewedFiles>,
     scroll_container: Signal<Option<Rc<MountedData>>>,
@@ -44,6 +44,14 @@ struct DiffViewState {
     viewport_height: Rc<Cell<f64>>,
     geometry_window: Rc<Cell<Option<DiffRenderWindow>>>,
     pending_anchor: Rc<RefCell<Option<ScrollAnchor>>>,
+}
+
+impl PartialEq for DiffViewState {
+    fn eq(&self, other: &Self) -> bool {
+        self.collapsed_files == other.collapsed_files
+            && self.viewed_files == other.viewed_files
+            && Rc::ptr_eq(&self.layout_cache, &other.layout_cache)
+    }
 }
 
 impl DiffViewState {
@@ -79,7 +87,6 @@ impl DiffViewState {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn use_layout_revision(
         &self,
         derived: Memo<DiffDerived>,
@@ -434,7 +441,6 @@ pub fn DiffView(
     let gw = derived.read().gutter_width;
     let total_rows = u32::try_from(rows.len()).unwrap_or(u32::MAX);
     let collapsed_snapshot = (state.collapsed_files)();
-    let viewed_snapshot = (state.viewed_files)();
     layout_revision.read();
     geometry_revision.read();
     let initial_loading = loading && vp.is_none() && expected_path_count == 0;
@@ -471,21 +477,21 @@ pub fn DiffView(
                 DiffVirtualSpacer { height: top_spacer }
             }
             for section in sections {
-                {state.render_section(
+                DiffSection {
+                    key: "section-{section.index}-{section.file_path:?}",
+                    state: state.clone(),
                     section,
-                    &identity,
+                    identity: identity.clone(),
                     repo_root,
                     path,
-                    &path_bytes,
-                    rows,
+                    path_bytes: path_bytes.clone(),
+                    rows: rows.to_vec(),
                     generation,
                     revision,
                     total_rows,
-                    gw,
-                    &collapsed_snapshot,
-                    &viewed_snapshot,
+                    gutter_width: gw,
                     onviewedchange,
-                )}
+                }
             }
             if bottom_spacer > 0.0 {
                 DiffVirtualSpacer { height: bottom_spacer }

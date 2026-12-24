@@ -1,7 +1,5 @@
 #![allow(non_snake_case)]
 
-use std::collections::HashSet;
-
 use dioxus::prelude::*;
 use vmux_api::annotation::{AnnotationAnchor, AnnotationDiffSide, AnnotationDraftOpenRequest};
 use vmux_ui::components::button::{Button, ButtonVariant};
@@ -14,7 +12,6 @@ use vmux_ui::icon::{LineIcon, LineIconView};
 use crate::event::{DiffKind, DiffLine, GitDiffRevealRequest, GitHunkRequest, StyledSpan};
 
 use super::DiffViewState;
-use super::layout_update::ViewedFiles;
 use super::section_body::{DiffSectionBody, VisibleDiffSection};
 use super::section_header::DiffSectionHeader;
 
@@ -90,97 +87,96 @@ impl DiffPresentation {
     }
 }
 
-impl DiffViewState {
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn render_section(
-        &self,
-        section: VisibleDiffSection,
-        identity: &str,
-        repo_root: ReadSignal<String>,
-        path: ReadSignal<String>,
-        path_bytes: &[u8],
-        rows: &[DiffLine],
-        generation: u64,
-        revision: u64,
-        total_rows: u32,
-        gutter_width: usize,
-        collapsed_snapshot: &HashSet<String>,
-        viewed_snapshot: &ViewedFiles,
-        onviewedchange: Option<EventHandler<usize>>,
-    ) -> Element {
-        let file_path = section.file_path.clone();
-        let placeholder = section.placeholder;
-        let collapse_key = file_path
-            .as_ref()
-            .map(|file_path| format!("{identity}\0{file_path}"));
-        let collapsed = collapse_key
-            .as_ref()
-            .is_some_and(|key| collapsed_snapshot.contains(key));
-        let viewed = collapse_key
-            .as_ref()
-            .is_some_and(|key| viewed_snapshot.contains(key, section.fingerprint));
-        let reveal_path = file_path.clone().unwrap_or_default();
-        let height_element = format!(
-            "git-diff-section-{}",
-            crate::GitUrl::file_hash(reveal_path.as_bytes())
-        );
-        let section_class = if file_path.is_some() && section.index > 0 {
-            "mt-3 w-full min-w-0 overflow-clip rounded-lg bg-foreground/[0.035]"
-        } else if file_path.is_some() {
-            "w-full min-w-0 overflow-clip rounded-lg bg-foreground/[0.035]"
-        } else {
-            "contents"
-        };
-        let scroll_anchor_id = if file_path.is_some() {
-            height_element.clone()
-        } else {
-            format!("git-diff-scroll-anchor-{}", section.index)
-        };
-        let (fingerprint, header_key) = (section.fingerprint, collapse_key.unwrap_or_default());
-        let (viewed_key, viewed_height, viewed_identity, collapse_identity) = (
-            header_key.clone(),
-            height_element.clone(),
-            identity.to_string(),
-            identity.to_string(),
-        );
-        let (viewed_reveal, collapse_reveal, viewed_state, collapse_state) = (
-            reveal_path.clone(),
-            reveal_path.clone(),
-            self.clone(),
-            self.clone(),
-        );
-        rsx! {
-            section {
-                key: "section-{scroll_anchor_id}-{file_path:?}",
-                id: scroll_anchor_id,
-                class: section_class,
-                aria_busy: placeholder,
-                style: "overflow-anchor:none;",
-                "data-vmux-scroll-anchor": reveal_path,
-                if let Some(header_path) = file_path {
-                    DiffSectionHeader {
-                        file_path: header_path,
-                        repo_root,
-                        placeholder,
-                        collapsed,
-                        viewed,
-                        on_viewed_change: move |checked| viewed_state.toggle_viewed(viewed_key.clone(), fingerprint, checked, &viewed_height, &viewed_identity, &viewed_reveal, onviewedchange),
-                        on_toggle_collapse: move |_| collapse_state.toggle_collapsed(&header_key, &height_element, &collapse_identity, &collapse_reveal),
-                    }
-                }
-                DiffSectionBody {
-                    section,
+#[component]
+pub(super) fn DiffSection(
+    state: DiffViewState,
+    section: VisibleDiffSection,
+    identity: String,
+    repo_root: ReadSignal<String>,
+    path: ReadSignal<String>,
+    path_bytes: Vec<u8>,
+    rows: Vec<DiffLine>,
+    generation: u64,
+    revision: u64,
+    total_rows: u32,
+    gutter_width: usize,
+    onviewedchange: Option<EventHandler<usize>>,
+) -> Element {
+    let collapsed_snapshot = state.collapsed_files.read();
+    let viewed_snapshot = state.viewed_files.read();
+    let file_path = section.file_path.clone();
+    let placeholder = section.placeholder;
+    let collapse_key = file_path
+        .as_ref()
+        .map(|file_path| format!("{identity}\0{file_path}"));
+    let collapsed = collapse_key
+        .as_ref()
+        .is_some_and(|key| collapsed_snapshot.contains(key));
+    let viewed = collapse_key
+        .as_ref()
+        .is_some_and(|key| viewed_snapshot.contains(key, section.fingerprint));
+    drop(collapsed_snapshot);
+    drop(viewed_snapshot);
+    let reveal_path = file_path.clone().unwrap_or_default();
+    let height_element = format!(
+        "git-diff-section-{}",
+        crate::GitUrl::file_hash(reveal_path.as_bytes())
+    );
+    let section_class = if file_path.is_some() && section.index > 0 {
+        "mt-3 w-full min-w-0 overflow-clip rounded-lg bg-foreground/[0.035]"
+    } else if file_path.is_some() {
+        "w-full min-w-0 overflow-clip rounded-lg bg-foreground/[0.035]"
+    } else {
+        "contents"
+    };
+    let scroll_anchor_id = if file_path.is_some() {
+        height_element.clone()
+    } else {
+        format!("git-diff-scroll-anchor-{}", section.index)
+    };
+    let (fingerprint, header_key) = (section.fingerprint, collapse_key.unwrap_or_default());
+    let (viewed_key, viewed_height, viewed_identity, collapse_identity) = (
+        header_key.clone(),
+        height_element.clone(),
+        identity.clone(),
+        identity,
+    );
+    let (viewed_reveal, collapse_reveal, viewed_state, collapse_state) = (
+        reveal_path.clone(),
+        reveal_path.clone(),
+        state.clone(),
+        state,
+    );
+    rsx! {
+        section {
+            id: scroll_anchor_id,
+            class: section_class,
+            aria_busy: placeholder,
+            style: "overflow-anchor:none;",
+            "data-vmux-scroll-anchor": reveal_path,
+            if let Some(header_path) = file_path {
+                DiffSectionHeader {
+                    file_path: header_path,
+                    repo_root,
                     placeholder,
                     collapsed,
-                    rows: rows.to_vec(),
-                    repo_root,
-                    path,
-                    path_bytes: path_bytes.to_vec(),
-                    generation,
-                    revision,
-                    total_rows,
-                    gutter_width,
+                    viewed,
+                    on_viewed_change: move |checked| viewed_state.toggle_viewed(viewed_key.clone(), fingerprint, checked, &viewed_height, &viewed_identity, &viewed_reveal, onviewedchange),
+                    on_toggle_collapse: move |_| collapse_state.toggle_collapsed(&header_key, &height_element, &collapse_identity, &collapse_reveal),
                 }
+            }
+            DiffSectionBody {
+                section,
+                placeholder,
+                collapsed,
+                rows,
+                repo_root,
+                path,
+                path_bytes,
+                generation,
+                revision,
+                total_rows,
+                gutter_width,
             }
         }
     }

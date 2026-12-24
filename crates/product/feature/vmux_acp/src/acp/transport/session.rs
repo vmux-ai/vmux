@@ -39,7 +39,7 @@ impl SessionAuthenticator {
         self.shared
             .projection
             .status(AgentRunStatus::AuthenticationRequired {
-                methods: Box::new(items),
+                methods: items,
                 pending,
             });
     }

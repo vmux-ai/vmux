@@ -239,9 +239,8 @@ pub enum AgentRunStatus {
     Errored(String),
     Starting,
     AuthenticationRequired {
-        #[allow(clippy::box_collection)]
-        methods: Box<Vec<AuthenticationMethod>>,
         pending: bool,
+        methods: Vec<AuthenticationMethod>,
     },
 }
 

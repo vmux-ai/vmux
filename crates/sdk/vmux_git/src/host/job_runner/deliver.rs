@@ -174,10 +174,12 @@ fn diff_outputs(
         let branch_has_more = branch_diffs.complete(
             webview,
             &output.branch_paths,
-            output.branch_top_line,
-            loaded_lines,
-            output.branch_page_complete,
-            succeeded,
+            (
+                output.branch_top_line,
+                loaded_lines,
+                output.branch_page_complete,
+                succeeded,
+            ),
             output.source.clone(),
             &mut files.commands,
         );

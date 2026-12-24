@@ -30,7 +30,6 @@ impl Plugin for DiffSyncPlugin {
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn page_targets(
     mut pages: Query<(
         Entity,
@@ -135,7 +134,6 @@ fn page_targets(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn start_requests(
     pending: Query<(
         Entity,
@@ -230,7 +228,6 @@ type PageDiffState = (
     PrefetchBudget,
 );
 
-#[allow(clippy::type_complexity)]
 fn start_pending_seek(
     mut pages: Query<(
         Entity,

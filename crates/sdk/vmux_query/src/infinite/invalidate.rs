@@ -59,13 +59,10 @@ struct InfiniteInvalidation<'w, 's> {
 }
 
 impl InfiniteInvalidation<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
     fn apply<Q, K, C, P, E>(
         &mut self,
-        entity: Entity,
-        key: &K,
-        pages: &mut InfinitePages<Q, P, C, E>,
-        phase: &mut QueryPhase,
+        (entity, key): (Entity, &K),
+        (pages, phase): (&mut InfinitePages<Q, P, C, E>, &mut QueryPhase),
         policy: &QueryPolicy,
         refetch: bool,
         in_flight: Option<&InfiniteInFlight>,
@@ -142,10 +139,8 @@ fn by_key<Q, K, C, P, E>(
                 continue;
             }
             invalidator.apply(
-                entity,
-                &entry_key.key,
-                &mut pages,
-                &mut phase,
+                (entity, &entry_key.key),
+                (&mut pages, &mut phase),
                 policy,
                 request.refetch_active && is_active,
                 in_flight,
@@ -184,10 +179,8 @@ fn by_tag<Q, K, C, P, E>(
                 continue;
             }
             invalidator.apply(
-                entity,
-                &entry_key.key,
-                &mut pages,
-                &mut phase,
+                (entity, &entry_key.key),
+                (&mut pages, &mut phase),
                 policy,
                 is_active,
                 in_flight,

@@ -134,7 +134,6 @@ pub(in crate::host) struct RetainedPages<'a, 'w, 's>(
 );
 
 impl RetainedPages<'_, '_, '_> {
-    #[allow(clippy::type_complexity)]
     pub(in crate::host) fn restore(
         &mut self,
         path: &str,

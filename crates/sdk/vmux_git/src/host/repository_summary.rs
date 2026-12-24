@@ -96,7 +96,6 @@ fn subscribe(event: On<UiEvent<RepositorySummaryRequest>>, mut commands: Command
     commands.entity(event.page).insert(Subscription(roots));
 }
 
-#[allow(clippy::type_complexity)]
 fn start(
     subscriptions: Query<
         (Entity, &Subscription, Option<&PublishedSummary>),
@@ -227,7 +226,6 @@ fn finish(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn publish(
     subscriptions: Query<
         (Entity, &Subscription, Option<&PublishedSummary>),

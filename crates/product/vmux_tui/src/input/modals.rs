@@ -10,7 +10,6 @@ use crate::world::{BootConfig, LayoutProjection};
 use super::command_exec::PromptExecContext;
 
 impl TuiModals<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn handle_modal_key(
         &mut self,
         prompt_ctx: &mut PromptExecContext,
@@ -19,9 +18,11 @@ impl TuiModals<'_, '_> {
         boot: &BootConfig,
         projection: &LayoutProjection,
         space_config: &mut ResMut<SpaceConfig>,
-        settings_saves: &mut MessageWriter<SettingsSaveRequest>,
-        command_invocations: &mut MessageWriter<CommandInvocation>,
-        service_requests: &mut MessageWriter<ServiceRequest>,
+        (settings_saves, command_invocations, service_requests): (
+            &mut MessageWriter<SettingsSaveRequest>,
+            &mut MessageWriter<CommandInvocation>,
+            &mut MessageWriter<ServiceRequest>,
+        ),
     ) -> Option<usize> {
         if let Some(consumed) = self.handle_command_prompt_key(
             prompt_ctx,
@@ -30,9 +31,7 @@ impl TuiModals<'_, '_> {
             boot,
             projection,
             space_config,
-            settings_saves,
-            command_invocations,
-            service_requests,
+            (settings_saves, command_invocations, service_requests),
         ) {
             return Some(consumed);
         }

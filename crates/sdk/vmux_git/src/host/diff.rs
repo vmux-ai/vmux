@@ -378,15 +378,11 @@ impl BranchDiffs<'_, '_> {
         DiffJob::from((query, top_line, content))
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn complete(
         &mut self,
         owner: Entity,
         paths: &[Vec<u8>],
-        top_line: u32,
-        loaded_lines: u32,
-        page_complete: bool,
-        succeeded: bool,
+        (top_line, loaded_lines, page_complete, succeeded): (u32, u32, bool, bool),
         document: Option<DiffSource>,
         commands: &mut Commands,
     ) -> bool {

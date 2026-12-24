@@ -241,7 +241,6 @@ fn reveal(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn load_next(
     trigger: On<UiEvent<GitDiffNextRequest>>,
     mut pages: Query<(

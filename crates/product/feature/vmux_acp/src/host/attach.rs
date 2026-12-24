@@ -74,18 +74,12 @@ impl AttachWorld<'_, '_> {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn attach_session(
         &mut self,
-        session_entity: Entity,
-        stack: Entity,
-        session_name: &str,
-        agent_name: &str,
-        agent_id: &str,
-        sid: &str,
+        (session_entity, stack): (Entity, Entity),
+        (session_name, agent_name, agent_id, sid): (&str, &str, &str, &str),
         cwd: &std::path::Path,
-        profile_icon: Option<String>,
-        resume: Option<String>,
+        (profile_icon, resume): (Option<String>, Option<String>),
         prompt: Option<&DeferredAttachmentPrompt>,
     ) -> ProcessId {
         let mut prompt_title_inserted = false;
@@ -159,23 +153,18 @@ impl AttachWorld<'_, '_> {
         anchor
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn apply_attachment(
         &mut self,
-        operation: Entity,
-        session_entity: Entity,
-        stack: Entity,
-        session_name: &str,
-        agent_name: &str,
-        agent_id: &str,
-        sid: &str,
+        (operation, session_entity, stack): (Entity, Entity, Entity),
+        (session_name, agent_name, agent_id, sid): (&str, &str, &str, &str),
         cwd: &std::path::Path,
-        icon: &vmux_api::PageIcon,
-        resume: Option<String>,
-        open_task: Option<&EntityTarget<vmux_ecs::PageOpenTask>>,
-        webview: Option<&EntityTarget<vmux_session::host::SessionView>>,
-        navigation: Option<&PageNavigation>,
-        prompt: Option<&DeferredAttachmentPrompt>,
+        (icon, resume): (&vmux_api::PageIcon, Option<String>),
+        (open_task, webview, navigation, prompt): (
+            Option<&EntityTarget<vmux_ecs::PageOpenTask>>,
+            Option<&EntityTarget<vmux_session::host::SessionView>>,
+            Option<&PageNavigation>,
+            Option<&DeferredAttachmentPrompt>,
+        ),
     ) {
         if navigation.is_some_and(|n| self.navigations.get(stack).ok() != Some(n)) {
             self.commands.entity(operation).despawn();
@@ -223,27 +212,17 @@ impl AttachWorld<'_, '_> {
             }
         }
         let anchor = self.attach_session(
-            session_entity,
-            stack,
-            session_name,
-            agent_name,
-            agent_id,
-            sid,
+            (session_entity, stack),
+            (session_name, agent_name, agent_id, sid),
             cwd,
-            profile_icon,
-            resume,
+            (profile_icon, resume),
             prompt,
         );
         self.attach_view(
             stack,
-            &url,
-            session_name,
-            icon,
-            page_metadata,
-            setup,
-            anchor,
-            webview,
-            navigation,
+            (&url, session_name, icon, page_metadata),
+            (setup, anchor),
+            (webview, navigation),
         );
         self.commands
             .entity(stack)
@@ -302,20 +281,11 @@ fn attach(
             continue;
         }
         world.apply_attachment(
-            operation,
-            *session_entity,
-            *stack,
-            session_name,
-            agent_name,
-            agent_id,
-            sid,
+            (operation, *session_entity, *stack),
+            (session_name, agent_name, agent_id, sid),
             cwd,
-            icon,
-            resume.clone(),
-            open_task,
-            webview,
-            navigation,
-            prompt,
+            (icon, resume.clone()),
+            (open_task, webview, navigation, prompt),
         );
     }
 }
@@ -342,8 +312,7 @@ mod tests {
         let session = app.world_mut().spawn(vmux_session::Session).id();
         let stack = app.world_mut().spawn_empty().id();
         app.world_mut().spawn(AcpAgentAttachment::new(
-            session,
-            stack,
+            (session, stack),
             "mistral-vibe",
             "Task",
             "Mistral Vibe",
@@ -392,8 +361,7 @@ mod tests {
         app.insert_resource(DeferredPrompt(session));
         let stack = app.world_mut().spawn_empty().id();
         app.world_mut().spawn(AcpAgentAttachment::new(
-            session,
-            stack,
+            (session, stack),
             "codex",
             "Task",
             "Codex",
@@ -423,8 +391,7 @@ mod tests {
         let stack = app.world_mut().spawn_empty().id();
         app.world_mut().spawn((
             AcpAgentAttachment::new(
-                session,
-                stack,
+                (session, stack),
                 "codex",
                 "Stored title",
                 "Codex",
@@ -473,8 +440,7 @@ mod tests {
             .id();
         app.world_mut().spawn((
             AcpAgentAttachment::new(
-                session,
-                stack,
+                (session, stack),
                 "codex",
                 "Task",
                 "Codex",
@@ -513,8 +479,7 @@ mod tests {
             .id();
         app.world_mut().spawn((
             AcpAgentAttachment::new(
-                session,
-                stack,
+                (session, stack),
                 "codex",
                 "Task",
                 "Codex",
@@ -579,8 +544,7 @@ mod tests {
             .world_mut()
             .spawn((
                 AcpAgentAttachment::new(
-                    session,
-                    stack,
+                    (session, stack),
                     "codex",
                     "Task",
                     "Codex",
@@ -614,8 +578,7 @@ mod tests {
         let operation = app
             .world_mut()
             .spawn(AcpAgentAttachment::new(
-                session,
-                stack,
+                (session, stack),
                 "codex",
                 "Task",
                 "Codex",

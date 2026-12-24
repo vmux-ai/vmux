@@ -288,7 +288,7 @@ fn project_statuses(
                             vmux_session::Preparation::default(),
                             vmux_session::Authentication {
                                 active: true,
-                                methods: methods.as_ref().clone(),
+                                methods: methods.clone(),
                                 pending: *pending,
                             },
                         ))
@@ -353,7 +353,7 @@ mod tests {
             (AgentRunStatus::Starting, true, false),
             (
                 AgentRunStatus::AuthenticationRequired {
-                    methods: Box::new(Vec::new()),
+                    methods: Vec::new(),
                     pending: false,
                 },
                 false,
@@ -438,7 +438,7 @@ mod tests {
             AgentRunStatus::Starting,
             AgentRunStatus::Idle,
             AgentRunStatus::AuthenticationRequired {
-                methods: Box::new(Vec::new()),
+                methods: Vec::new(),
                 pending: false,
             },
         ] {
