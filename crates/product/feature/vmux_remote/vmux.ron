@@ -2,12 +2,9 @@
     flags: [
         (
             key: "remote.live",
-            type: Boolean,
-            class: Release,
-            default: Boolean(true),
+            default: true,
             owner: "Vmux Remote",
             expiry: "2027-06-01T00:00:00Z",
-            lifecycle: Temporary,
             offline: RetainOff,
         ),
     ],

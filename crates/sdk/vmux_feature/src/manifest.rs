@@ -523,18 +523,18 @@ mod tests {
     #[test]
     fn typed_declarations_refuse_incompatible_defaults_and_unsafe_offline_lifetimes() {
         let valid = r#"(key: "remote.live", type: Boolean, class: Release,
-            default: Boolean(true), lifecycle: Temporary, owner: "vmux",
+            default: true, lifecycle: Temporary, owner: "vmux",
             expiry: Some("2027-01-01T00:00:00Z"), offline: RetainOff)"#;
         FeatureManifest::try_parse(&format!("(flags: [{valid}])")).unwrap();
         for invalid in [
-            valid.replace("Boolean(true)", "String(\"true\")"),
+            valid.replace("default: true", "default: \"true\""),
             valid.replace("owner: \"vmux\"", "owner: \"\""),
             valid.replace("Some(\"2027-01-01T00:00:00Z\")", "None"),
             valid.replace("00:00:00Z", "00:00:00+01:00"),
             valid.replace("remote.live", "Remote.live"),
             valid
                 .replace("type: Boolean", "type: Integer")
-                .replace("Boolean(true)", "Integer(1)"),
+                .replace("default: true", "default: 1"),
         ] {
             assert!(FeatureManifest::try_parse(&format!("(flags: [{invalid}])")).is_err());
         }

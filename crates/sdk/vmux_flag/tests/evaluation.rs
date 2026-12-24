@@ -1,3 +1,5 @@
+#![cfg(feature = "ecs")]
+
 use std::collections::BTreeMap;
 
 use bevy_app::{App, Update};
@@ -6,10 +8,11 @@ use bevy_ecs::system::RunSystemOnce;
 use vmux_flag::{
     ApplyFlagSnapshotRequest, AttributeCondition, CONTEXT_ACCOUNT_ID, CONTEXT_ARCH,
     CONTEXT_INSTALLATION_ID, CONTEXT_OS, CONTEXT_PLAN, ClearLocalFlagOverrideRequest,
-    CloudFlagRule, FlagChanged, FlagCloudSnapshot, FlagContext, FlagDefinition, FlagEnvOverrides,
-    FlagExposure, FlagKey, FlagKind, FlagPlugin, FlagSet, FlagSource, FlagValue, Flags,
-    MatchOperator, RecordFlagExposureRequest, RegisterFlagRequest, RolloutRule,
-    SetLocalFlagOverrideRequest, TargetingRule,
+    CloudFlagRule, FlagChanged, FlagClass, FlagCloudSnapshot, FlagContext, FlagDefinition,
+    FlagEnvOverrides, FlagExposure, FlagKey, FlagKind, FlagLifecycle, FlagOfflinePolicy,
+    FlagPlugin, FlagSet, FlagSource, FlagType, FlagValue, Flags, MatchOperator,
+    RecordFlagExposureRequest, RegisterFlagRequest, RolloutRule, SetLocalFlagOverrideRequest,
+    TargetingRule,
 };
 
 #[derive(Resource, Default)]
@@ -550,4 +553,20 @@ fn reregistering_existing_key_updates_definition_in_place() {
         .iter(app.world())
         .count();
     assert_eq!(count, 1);
+}
+
+#[test]
+fn schema_conversions_map_values_and_classes_consistently() {
+    assert_eq!(FlagType::from(&FlagValue::Bool(false)), FlagType::Boolean);
+    assert_eq!(FlagType::from(&FlagValue::Int(42)), FlagType::Integer);
+    assert_eq!(
+        FlagType::from(&FlagValue::String("canary".into())),
+        FlagType::String
+    );
+    assert_eq!(FlagKind::from(FlagClass::default()), FlagKind::Release);
+    assert_eq!(FlagKind::from(FlagClass::Experiment), FlagKind::Experiment);
+    assert_eq!(FlagKind::from(FlagClass::Operational), FlagKind::KillSwitch);
+    assert_eq!(FlagKind::from(FlagClass::Config), FlagKind::Dev);
+    assert_eq!(FlagLifecycle::default(), FlagLifecycle::Permanent);
+    assert_eq!(FlagOfflinePolicy::default(), FlagOfflinePolicy::Default);
 }

@@ -1,9 +1,6 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_flag::{
-    CONTEXT_APP_VERSION, CONTEXT_BUILD_PROFILE, FlagContext, FlagDefinition, FlagIndex, FlagKey,
-    FlagKind, FlagPlugin, FlagSet, FlagValue, RegisterFlagRequest,
-};
+use vmux_flag::{CONTEXT_APP_VERSION, CONTEXT_BUILD_PROFILE, FlagContext, FlagPlugin, FlagSet};
 
 #[cfg(any(feature = "cloud", feature = "release-flags"))]
 use std::collections::BTreeSet;
@@ -12,7 +9,7 @@ use vmux_flag::{CONTEXT_ACCOUNT_ID, CONTEXT_INSTALLATION_ID, CONTEXT_OS, CONTEXT
 
 #[cfg(feature = "cloud")]
 use vmux_flag::{
-    ClearLocalFlagOverrideRequest, CloudFlagRule, FlagCloudSnapshot, Flags,
+    ClearLocalFlagOverrideRequest, CloudFlagRule, FlagCloudSnapshot, FlagKey, FlagValue, Flags,
     SetLocalFlagOverrideRequest,
 };
 
@@ -46,10 +43,8 @@ pub(crate) struct FlagRegistryPlugin;
 
 impl Plugin for FlagRegistryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FlagPlugin).add_systems(
-            Update,
-            (register_flags, seed_context).before(FlagSet::Register),
-        );
+        app.add_plugins((FlagPlugin, vmux_feature::ManifestFlagGatePlugin))
+            .add_systems(Update, seed_context.before(FlagSet::Register));
         #[cfg(any(feature = "cloud", feature = "release-flags"))]
         app.init_resource::<SyncedContextKeys>()
             .configure_sets(Update, FlagSet::Register.after(vmux_feature::Set::Publish))
@@ -81,32 +76,6 @@ impl Plugin for FlagRegistryPlugin {
                 .before(crate::connection::Flow::Intent)
                 .run_if(any_with_component::<BridgedFlag>),
         );
-    }
-}
-
-fn register_flags(index: Res<FlagIndex>, mut register: MessageWriter<RegisterFlagRequest>) {
-    let definitions = [
-        FlagDefinition {
-            key: FlagKey::from(ACCOUNT_CLOUD_FLAG),
-            kind: FlagKind::Release,
-            default: FlagValue::Bool(false),
-            owner: "vmux".to_string(),
-            description: "Enable Vmux cloud account authentication and connectivity".to_string(),
-            requires: Vec::new(),
-        },
-        FlagDefinition {
-            key: FlagKey::from(PROFILE_SYNC_FLAG),
-            kind: FlagKind::Release,
-            default: FlagValue::Bool(false),
-            owner: "vmux".to_string(),
-            description: "Enable cloud synchronization for local profiles".to_string(),
-            requires: Vec::new(),
-        },
-    ];
-    for definition in definitions {
-        if !index.0.contains_key(definition.key.as_ref()) {
-            register.write(RegisterFlagRequest::from(definition));
-        }
     }
 }
 
@@ -217,11 +186,8 @@ fn bridge_release_flags(
 ) {
     for (entity, name, decision, had_cloud, had_local) in &changed {
         let key = name.as_str();
-        let value = match &decision.value {
-            vmux_feature::flag::Value::Boolean(flag) => FlagValue::Bool(*flag),
-            vmux_feature::flag::Value::Integer(number) => FlagValue::Int(*number),
-            vmux_feature::flag::Value::String(text) => FlagValue::String(text.clone()),
-            vmux_feature::flag::Value::Float(_) | vmux_feature::flag::Value::Json(_) => continue,
+        let Ok(value) = FlagValue::try_from(&decision.value) else {
+            continue;
         };
         match decision.details.source {
             vmux_feature::flag::Source::Cloud | vmux_feature::flag::Source::Cache => {

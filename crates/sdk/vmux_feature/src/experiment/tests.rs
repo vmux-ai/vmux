@@ -11,11 +11,11 @@ struct Feature;
 
 impl FeatureManifestSource for Feature {
     const SOURCE: &'static str = r#"(
-        flags: [(key: "experiment.navigation", type: String, class: Experiment,
-            default: String("control"), owner: "Navigation",
-            expiry: Some("2027-06-01T00:00:00Z"), lifecycle: Temporary),
-            (key: "remote.live", type: Boolean, class: Release, default: Boolean(true),
-            owner: "Remote", expiry: Some("2027-06-01T00:00:00Z"), lifecycle: Temporary, offline: RetainOff)]
+        flags: [(key: "experiment.navigation", class: Experiment,
+            default: "control", owner: "Navigation",
+            expiry: "2027-06-01T00:00:00Z"),
+            (key: "remote.live", default: true,
+            owner: "Remote", expiry: "2027-06-01T00:00:00Z", offline: RetainOff)]
     )"#;
 
     fn cache() -> &'static std::sync::OnceLock<crate::manifest::FeatureManifest> {

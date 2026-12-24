@@ -12,14 +12,14 @@ categories = ["authentication", "gui"]
 default = []
 local = ["dep:rusqlite"]
 profile-binding = ["local", "vmux_ecs/headless-host"]
-cloud = ["dep:quinn", "dep:tokio", "dep:vmux_transport", "dep:vmux_feature", "vmux_feature/http", "dep:vmux_api"]
-release-flags = ["dep:vmux_feature", "vmux_feature/http", "dep:vmux_path", "dep:vmux_api", "vmux_api/bevy"]
+cloud = ["dep:quinn", "dep:tokio", "dep:vmux_transport", "vmux_feature/http", "dep:vmux_api"]
+release-flags = ["vmux_feature/http", "dep:vmux_path", "dep:vmux_api", "vmux_api/bevy"]
 feature-flags = ["release-flags", "dep:tracing", "vmux_feature/manifest", "vmux_feature/page"]
 
 profile-sync = ["cloud", "local"]
 
 [dependencies]
-vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", optional = true }
+vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
 bevy_app = { workspace = true }
 bevy_ecs = { workspace = true }
 bevy_reflect = { workspace = true }

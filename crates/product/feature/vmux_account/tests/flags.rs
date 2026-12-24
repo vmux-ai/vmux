@@ -49,6 +49,34 @@ fn account_flags_register_and_follow_env_over_local_over_cloud_over_default_prec
         (false, Some(FlagSource::Default), None)
     );
 
+    let definitions: BTreeMap<String, (vmux_flag::FlagKind, String, String)> = app
+        .world_mut()
+        .query::<&vmux_flag::FlagDefinition>()
+        .iter(app.world())
+        .map(|def| {
+            (
+                def.key.0.clone(),
+                (def.kind, def.owner.clone(), def.description.clone()),
+            )
+        })
+        .collect();
+    assert_eq!(
+        definitions.get(ACCOUNT_CLOUD_FLAG),
+        Some(&(
+            vmux_flag::FlagKind::Release,
+            "vmux".to_string(),
+            "Enable Vmux cloud account authentication and connectivity".to_string(),
+        ))
+    );
+    assert_eq!(
+        definitions.get(PROFILE_SYNC_FLAG),
+        Some(&(
+            vmux_flag::FlagKind::Release,
+            "vmux".to_string(),
+            "Enable cloud synchronization for local profiles".to_string(),
+        ))
+    );
+
     let context = app.world().resource::<FlagContext>();
     assert!(context.attributes.contains_key(CONTEXT_APP_VERSION));
     assert!(context.attributes.contains_key(CONTEXT_BUILD_PROFILE));

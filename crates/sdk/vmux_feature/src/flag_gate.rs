@@ -8,7 +8,7 @@ use vmux_flag::{
     FlagDefinition, FlagKey, FlagKind, FlagPlugin, FlagSet, FlagValue, Flags, RegisterFlagRequest,
 };
 
-use crate::flag::{Class, Declaration, Value};
+use crate::flag::{Declaration, Value};
 use crate::manifest::FeatureManifest;
 
 #[cfg(test)]
@@ -90,18 +90,14 @@ pub struct ManifestFlagDefinition(pub FlagDefinition);
 
 impl From<&Declaration> for ManifestFlagDefinition {
     fn from(declaration: &Declaration) -> Self {
-        let kind = match declaration.class {
-            Class::Operational => FlagKind::KillSwitch,
-            Class::Release => FlagKind::Release,
-            Class::Experiment => FlagKind::Experiment,
-            Class::Config => FlagKind::Dev,
-        };
-        let default = match &declaration.default {
-            Value::Boolean(value) => FlagValue::Bool(*value),
-            Value::Integer(value) => FlagValue::Int(*value),
-            Value::String(value) => FlagValue::String(value.clone()),
-            Value::Float(value) => FlagValue::String(value.to_string()),
-            Value::Json(value) => FlagValue::String(value.to_string()),
+        let kind = FlagKind::from(declaration.class);
+        let default = match FlagValue::try_from(&declaration.default) {
+            Ok(value) => value,
+            Err(_) => match &declaration.default {
+                Value::Float(value) => FlagValue::String(value.to_string()),
+                Value::Json(value) => FlagValue::String(value.to_string()),
+                _ => FlagValue::default(),
+            },
         };
         Self(FlagDefinition {
             key: FlagKey::from(declaration.key.as_str()),

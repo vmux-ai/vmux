@@ -1,6 +1,10 @@
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
+pub use vmux_flag::{
+    FlagClass as Class, FlagLifecycle as Lifecycle, FlagOfflinePolicy as OfflinePolicy,
+    FlagType as ValueType, FlagValue,
+};
 
 pub use assignment::Assignment;
 #[cfg(feature = "cache")]
@@ -28,6 +32,7 @@ pub enum FlagError {
     NonUtcExpiry { flag: String },
     RetainOffRequiresBoolean { flag: String },
     InvalidRollout,
+    UnsupportedRuntimeValue,
 }
 
 impl fmt::Display for FlagError {
@@ -70,6 +75,9 @@ impl fmt::Display for FlagError {
                 write!(formatter, "flag {flag} RetainOff requires a boolean")
             }
             Self::InvalidRollout => formatter.write_str("invalid percentage rollout"),
+            Self::UnsupportedRuntimeValue => {
+                formatter.write_str("flag value cannot be represented as a runtime FlagValue")
+            }
         }
     }
 }
@@ -154,58 +162,140 @@ impl TryFrom<(ValueType, &str)> for Value {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ValueType {
-    Boolean,
-    String,
-    Integer,
-    Float,
-    Json,
+impl From<FlagValue> for Value {
+    fn from(value: FlagValue) -> Self {
+        match value {
+            FlagValue::Bool(flag) => Self::Boolean(flag),
+            FlagValue::Int(number) => Self::Integer(number),
+            FlagValue::String(text) => Self::String(text),
+        }
+    }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Class {
-    Release,
-    Experiment,
-    Operational,
-    Config,
+impl TryFrom<&Value> for FlagValue {
+    type Error = FlagError;
+
+    fn try_from(value: &Value) -> Result<Self, Self::Error> {
+        match value {
+            Value::Boolean(flag) => Ok(Self::Bool(*flag)),
+            Value::Integer(number) => Ok(Self::Int(*number)),
+            Value::String(text) => Ok(Self::String(text.clone())),
+            Value::Float(_) | Value::Json(_) => Err(FlagError::UnsupportedRuntimeValue),
+        }
+    }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum OfflinePolicy {
-    #[default]
-    Default,
-    RetainOff,
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum ManifestFlagDefault {
+    Literal(FlagValue),
+    Tagged(Value),
+    Float(f64),
+    Json(serde_json::Value),
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Lifecycle {
-    #[default]
-    Persistent,
-    Temporary,
-    Retired,
+impl From<ManifestFlagDefault> for Value {
+    fn from(value: ManifestFlagDefault) -> Self {
+        match value {
+            ManifestFlagDefault::Literal(literal) => Self::from(literal),
+            ManifestFlagDefault::Tagged(tagged) => tagged,
+            ManifestFlagDefault::Float(number) => Self::Float(number),
+            ManifestFlagDefault::Json(json) => Self::Json(json),
+        }
+    }
+}
+
+impl From<Value> for ManifestFlagDefault {
+    fn from(value: Value) -> Self {
+        match value {
+            Value::Boolean(flag) => Self::Literal(FlagValue::Bool(flag)),
+            Value::Integer(number) => Self::Literal(FlagValue::Int(number)),
+            Value::String(text) => Self::Literal(FlagValue::String(text)),
+            Value::Float(number) => Self::Float(number),
+            Value::Json(json) => Self::Tagged(Value::Json(json)),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeclarationWire {
+    key: String,
+    #[serde(rename = "type", default)]
+    value_type: Option<ValueType>,
+    #[serde(default)]
+    class: Class,
+    default: ManifestFlagDefault,
+    #[serde(default)]
+    owner: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    requires: Vec<String>,
+    #[serde(default)]
+    expiry: Option<String>,
+    #[serde(default)]
+    lifecycle: Option<Lifecycle>,
+    #[serde(default)]
+    offline: OfflinePolicy,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(from = "DeclarationWire", into = "DeclarationWire")]
 pub struct Declaration {
     pub key: String,
-    #[serde(rename = "type")]
     pub value_type: ValueType,
     pub class: Class,
     pub default: Value,
-    #[serde(default)]
     pub owner: String,
-    #[serde(default)]
     pub description: String,
-    #[serde(default)]
     pub requires: Vec<String>,
-    #[serde(default)]
     pub expiry: Option<String>,
-    #[serde(default)]
     pub lifecycle: Lifecycle,
-    #[serde(default)]
     pub offline: OfflinePolicy,
+}
+
+impl From<Declaration> for DeclarationWire {
+    fn from(declaration: Declaration) -> Self {
+        Self {
+            key: declaration.key,
+            value_type: Some(declaration.value_type),
+            class: declaration.class,
+            default: ManifestFlagDefault::from(declaration.default),
+            owner: declaration.owner,
+            description: declaration.description,
+            requires: declaration.requires,
+            expiry: declaration.expiry,
+            lifecycle: Some(declaration.lifecycle),
+            offline: declaration.offline,
+        }
+    }
+}
+
+impl From<DeclarationWire> for Declaration {
+    fn from(wire: DeclarationWire) -> Self {
+        let default = Value::from(wire.default);
+        let value_type = wire.value_type.unwrap_or_else(|| default.value_type());
+        let lifecycle = wire.lifecycle.unwrap_or_else(|| {
+            if wire.expiry.is_some() {
+                Lifecycle::Temporary
+            } else {
+                Lifecycle::Permanent
+            }
+        });
+        Self {
+            key: wire.key,
+            value_type,
+            class: wire.class,
+            default,
+            owner: wire.owner,
+            description: wire.description,
+            requires: wire.requires,
+            expiry: wire.expiry,
+            lifecycle,
+            offline: wire.offline,
+        }
+    }
 }
 
 impl Declaration {
