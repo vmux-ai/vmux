@@ -88,9 +88,12 @@ impl ProjectionFixture {
         let session = self.session;
         self.app
             .world_mut()
-            .run_system_once(move |transcripts: AcpTranscriptQuery| {
-                AcpTranscripts(&transcripts).messages(session)
-            })
+            .run_system_once(
+                move |transcripts: Query<
+                    (&ChildOf, &Order, &AcpMessage),
+                    With<AcpTranscriptEntry>,
+                >| { AcpTranscripts(&transcripts).messages(session) },
+            )
             .unwrap()
     }
 

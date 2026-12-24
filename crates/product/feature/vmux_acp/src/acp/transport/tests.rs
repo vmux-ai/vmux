@@ -6,7 +6,7 @@ use agent_client_protocol::schema::v1::{
     TextContent, ToolCall, ToolCallUpdateFields, ToolKind,
 };
 use bevy_app::{App, TaskPoolPlugin};
-use bevy_ecs::prelude::{Entity, Name};
+use bevy_ecs::prelude::{ChildOf, Entity, Name, Query, With};
 use bevy_ecs::system::RunSystemOnce;
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -17,7 +17,7 @@ use vmux_api::protocol::{
     ManagedMcpServer, ManagedMcpTransport, ServiceMessage, SharedEvent,
 };
 use vmux_api::session::{AssistantBlock, Message};
-use vmux_ecs::ProcessId;
+use vmux_ecs::{Order, ProcessId};
 use vmux_process::{ProcessPlugin, ProcessRuntime};
 
 use super::policy::ToolApprovalPolicy;
@@ -28,7 +28,7 @@ use super::protocol::{
 };
 use super::terminal::{AcpTerminalExit, TerminalCleanupGuard};
 use super::*;
-use crate::acp::projection::{AcpTranscriptQuery, AcpTranscripts};
+use crate::acp::projection::{AcpMessage, AcpTranscriptEntry, AcpTranscripts};
 use crate::acp::workspace::WorkspaceLocation;
 
 mod session;
@@ -107,9 +107,12 @@ impl ProjectionHarness {
         let entity = self.entity;
         self.app
             .world_mut()
-            .run_system_once(move |transcripts: AcpTranscriptQuery| {
-                AcpTranscripts(&transcripts).messages(entity)
-            })
+            .run_system_once(
+                move |transcripts: Query<
+                    (&ChildOf, &Order, &AcpMessage),
+                    With<AcpTranscriptEntry>,
+                >| { AcpTranscripts(&transcripts).messages(entity) },
+            )
             .unwrap()
     }
 

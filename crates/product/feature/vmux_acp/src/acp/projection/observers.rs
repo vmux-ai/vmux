@@ -6,13 +6,14 @@ use vmux_api::protocol::{
     AgentFileTouched, AgentPayload, AgentRequest, AgentRequestId, ServiceMessage, SharedEvent,
 };
 use vmux_api::session::{AssistantBlock, Message};
+use vmux_ecs::Order;
 use vmux_ecs::channel::ChannelReceived;
 
 use super::file_touch::FileTouchTracker;
 use super::{
-    AcpMessage, AcpTranscriptEntry, AcpTranscriptQuery, AcpTranscripts, ApplySessionUpdate,
-    BeginHistoryReplay, EmitFileTouched, EmitProposedDiff, EmitTranscriptSnapshot,
-    FinishHistoryReplay, RecordUserMessage, ResolveApprovalDetails, TranscriptWriter,
+    AcpMessage, AcpTranscriptEntry, AcpTranscripts, ApplySessionUpdate, BeginHistoryReplay,
+    EmitFileTouched, EmitProposedDiff, EmitTranscriptSnapshot, FinishHistoryReplay,
+    RecordUserMessage, ResolveApprovalDetails, TranscriptWriter,
 };
 use crate::acp::workspace::WorkspaceLocation;
 use crate::acp::{
@@ -271,7 +272,7 @@ fn apply_session_update(
 fn emit_transcript_snapshot(
     trigger: On<EmitTranscriptSnapshot>,
     sessions: Query<&AcpSessionShared>,
-    transcripts: AcpTranscriptQuery,
+    transcripts: Query<(&ChildOf, &Order, &AcpMessage), With<AcpTranscriptEntry>>,
 ) {
     let session = trigger.event().session;
     let Ok(shared) = sessions.get(session) else {

@@ -26,12 +26,11 @@ pub(super) struct BranchRequest {
     pub(super) accepted: Instant,
 }
 
-pub(super) type CurrentRequests<'w, 's> =
-    Query<'w, 's, (&'static CurrentRequest, Option<&'static PageMetadata>)>;
+pub(super) struct CurrentRequestCheck<'a, 'w, 's, 'r, 'p>(
+    pub(super) &'a Query<'w, 's, (&'r CurrentRequest, Option<&'p PageMetadata>)>,
+);
 
-pub(super) struct CurrentRequestCheck<'a, 'w, 's>(pub(super) &'a CurrentRequests<'w, 's>);
-
-impl CurrentRequestCheck<'_, '_, '_> {
+impl CurrentRequestCheck<'_, '_, '_, '_, '_> {
     pub(super) fn is_current(&self, request: &BranchRequest) -> bool {
         self.0.get(request.owner).is_ok_and(|(current, page)| {
             request.request_id == current.request_id

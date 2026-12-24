@@ -172,7 +172,6 @@ crates/product/feature/vmux_session/src/queue.rs|1
 crates/product/feature/vmux_shortcut/src/host.rs|1
 crates/product/feature/vmux_shortcut/src/host/intercept.rs|1
 crates/product/feature/vmux_shortcut/src/input.rs|1
-crates/product/feature/vmux_simulator/src/host.rs|1
 crates/product/feature/vmux_simulator/src/host/attachment.rs|2
 crates/product/feature/vmux_simulator/src/host/attachment/provision.rs|3
 crates/product/feature/vmux_simulator/src/host/attachment/session.rs|7
@@ -305,7 +304,6 @@ crates/sdk/vmux_feature/src/runtime.rs|2
 crates/sdk/vmux_flex/src/lib.rs|2
 crates/sdk/vmux_flex/src/window.rs|1
 crates/sdk/vmux_git/src/host/catalog.rs|1
-crates/sdk/vmux_git/src/host/controller/reconcile.rs|2
 crates/sdk/vmux_git/src/host/job_runner/catalog.rs|2
 crates/sdk/vmux_git/src/host/job_runner/deliver.rs|1
 crates/sdk/vmux_git/src/host/job_runner/lifecycle.rs|4

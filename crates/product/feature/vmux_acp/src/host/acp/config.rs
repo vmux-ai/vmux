@@ -77,51 +77,13 @@ struct SessionConfigSelectRequest {
     value: String,
 }
 
-type PendingSessionConfigQuery<'w, 's> =
-    Query<'w, 's, (&'static ChildOf, &'static PendingAcpSessionConfig)>;
-
-struct PendingSessionConfigs<'a, 'w, 's>(&'a PendingSessionConfigQuery<'w, 's>);
-
-impl PendingSessionConfigs<'_, '_, '_> {
-    fn category<'a>(
-        state: &'a AcpSessionConfigState,
-        category: &str,
-    ) -> Option<&'a vmux_api::protocol::AcpSessionConfig> {
-        state
-            .configs
-            .iter()
-            .find(|config| config.category.as_deref() == Some(category))
-    }
-
-    fn display_value<'a>(
-        &'a self,
-        session: Entity,
-        config: &'a vmux_api::protocol::AcpSessionConfig,
-    ) -> &'a str {
-        self.0
-            .iter()
-            .find(|(parent, entry)| {
-                parent.parent() == session && entry.config_id == config.config_id
-            })
-            .map(|(_, entry)| entry.value.as_str())
-            .unwrap_or(&config.current_value)
-    }
-
-    fn has_pending(&self, session: Entity, config_id: &Option<String>) -> bool {
-        self.0
-            .iter()
-            .any(|(parent, entry)| parent.parent() == session && entry.config_id == *config_id)
-    }
-}
-
 fn answer_remote_model_commands(
     mut reader: MessageReader<AgentRequestReady>,
     sessions: Query<(Entity, &SessionId, &AcpSessionConfigState), With<Session>>,
-    pending: PendingSessionConfigQuery,
+    pending: Query<(&ChildOf, &PendingAcpSessionConfig)>,
     mut selects: MessageWriter<SessionConfigSelectRequest>,
     mut service_requests: MessageWriter<ServiceRequest>,
 ) {
-    let pending = PendingSessionConfigs(&pending);
     for request in reader.read() {
         let result = if let Ok(AgentPayload(Some(payload))) =
             AgentPayload::<Option<AgentListModels>>::try_from(&request.request)
@@ -130,26 +92,46 @@ fn answer_remote_model_commands(
                 .iter()
                 .find(|(_, session_id, _)| session_id.0 == payload.sid)
                 .and_then(|(entity, _, state)| {
-                    let model = PendingSessionConfigs::category(state, "model")?;
+                    let model = state
+                        .configs
+                        .iter()
+                        .find(|c| c.category.as_deref() == Some("model"))?;
                     let models = model
                         .values
                         .iter()
-                        .map(|option| ModelOptionEntry {
-                            id: option.value.clone(),
-                            name: option.name.clone(),
-                            description: option.description.clone().unwrap_or_default(),
+                        .map(|o| ModelOptionEntry {
+                            id: o.value.clone(),
+                            name: o.name.clone(),
+                            description: o.description.clone().unwrap_or_default(),
                         })
                         .collect();
-                    let thought = PendingSessionConfigs::category(state, "thought_level");
+                    let thought = state
+                        .configs
+                        .iter()
+                        .find(|c| c.category.as_deref() == Some("thought_level"));
+                    let selected_id = pending
+                        .iter()
+                        .find(|(p, e)| p.parent() == entity && e.config_id == model.config_id)
+                        .map(|(_, e)| e.value.as_str())
+                        .unwrap_or(&model.current_value)
+                        .to_string();
+                    let effort = thought
+                        .map(|c| {
+                            pending
+                                .iter()
+                                .find(|(p, e)| p.parent() == entity && e.config_id == c.config_id)
+                                .map(|(_, e)| e.value.as_str())
+                                .unwrap_or(&c.current_value)
+                                .to_string()
+                        })
+                        .unwrap_or_default();
                     Some(RemoteModelState {
                         models,
-                        selected_id: pending.display_value(entity, model).to_string(),
+                        selected_id,
                         effort_levels: thought
                             .map(|c| c.values.iter().map(|o| o.value.clone()).collect())
                             .unwrap_or_default(),
-                        effort: thought
-                            .map(|config| pending.display_value(entity, config).to_string())
-                            .unwrap_or_default(),
+                        effort,
                     })
                 });
             match remote_state {
@@ -210,7 +192,11 @@ fn apply_session_selection(
         else {
             continue;
         };
-        let Some(config) = PendingSessionConfigs::category(&state, request.category).cloned()
+        let Some(config) = state
+            .configs
+            .iter()
+            .find(|c| c.category.as_deref() == Some(request.category))
+            .cloned()
         else {
             continue;
         };
@@ -292,24 +278,32 @@ fn remember_model_lists(
         (Entity, &AgentId, &AcpSessionConfigState),
         (With<Session>, Changed<AcpSessionConfigState>),
     >,
-    pending: PendingSessionConfigQuery,
+    pending: Query<(&ChildOf, &PendingAcpSessionConfig)>,
     mut remembered: MessageWriter<RememberModels>,
 ) {
-    let pending = PendingSessionConfigs(&pending);
     for (entity, agent_id, state) in &sessions {
-        let Some(model) = PendingSessionConfigs::category(state, "model") else {
+        let Some(model) = state
+            .configs
+            .iter()
+            .find(|c| c.category.as_deref() == Some("model"))
+        else {
             continue;
         };
         let listed = model
             .values
             .iter()
-            .map(|option| ModelOptionEntry {
-                id: option.value.clone(),
-                name: option.name.clone(),
-                description: option.description.clone().unwrap_or_default(),
+            .map(|o| ModelOptionEntry {
+                id: o.value.clone(),
+                name: o.name.clone(),
+                description: o.description.clone().unwrap_or_default(),
             })
             .collect::<Vec<_>>();
-        let current = pending.display_value(entity, model).to_string();
+        let current = pending
+            .iter()
+            .find(|(p, e)| p.parent() == entity && e.config_id == model.config_id)
+            .map(|(_, e)| e.value.as_str())
+            .unwrap_or(&model.current_value)
+            .to_string();
         let url = SessionRoute::manager_for_agent(agent_id);
         remembered.write(RememberModels {
             agent_id: agent_id.0.clone(),
@@ -325,28 +319,37 @@ fn remember_mode_lists(
         (Entity, &AgentId, &AcpSessionConfigState),
         (With<Session>, Changed<AcpSessionConfigState>),
     >,
-    pending: PendingSessionConfigQuery,
+    pending: Query<(&ChildOf, &PendingAcpSessionConfig)>,
     mut remembered: MessageWriter<RememberModes>,
 ) {
-    let pending = PendingSessionConfigs(&pending);
     for (entity, agent_id, state) in &sessions {
-        let Some(mode) = PendingSessionConfigs::category(state, "mode") else {
+        let Some(mode) = state
+            .configs
+            .iter()
+            .find(|c| c.category.as_deref() == Some("mode"))
+        else {
             continue;
         };
         let modes = mode
             .values
             .iter()
-            .map(|option| AcpModeOption {
-                id: option.value.clone(),
-                name: option.name.clone(),
-                description: option.description.clone(),
+            .map(|o| AcpModeOption {
+                id: o.value.clone(),
+                name: o.name.clone(),
+                description: o.description.clone(),
             })
             .collect::<Vec<_>>();
+        let selected = pending
+            .iter()
+            .find(|(p, e)| p.parent() == entity && e.config_id == mode.config_id)
+            .map(|(_, e)| e.value.as_str())
+            .unwrap_or(&mode.current_value)
+            .to_string();
         let url = SessionRoute::manager_for_agent(agent_id);
         remembered.write(RememberModes {
             agent_id: agent_id.0.clone(),
             url,
-            selected: pending.display_value(entity, mode).to_string(),
+            selected,
             modes,
         });
     }
@@ -418,7 +421,7 @@ fn apply_last_used_model(
         (Entity, &SessionId, &AgentId, &mut AcpSessionConfigState),
         (With<Session>, Without<AppliedPreference>),
     >,
-    pending: PendingSessionConfigQuery,
+    pending: Query<(&ChildOf, &PendingAcpSessionConfig)>,
     initial: Query<(&ChildOf, &InitialAcpSessionConfig)>,
     last_used: AgentPreferences,
     mut counter: Single<&mut AcpSessionConfigRequestCounter>,
@@ -428,29 +431,33 @@ fn apply_last_used_model(
     if !last_used.ready(Kind::Models) {
         return;
     }
-    let pending = PendingSessionConfigs(&pending);
     for (entity, session_id, agent_id, mut state) in &mut sessions {
         commands.entity(entity).insert(AppliedPreference);
-        let Some(model_id) = last_used.model(&agent_id.0) else {
+        let Some(model_id) = last_used.model(&agent_id.0).filter(|id| !id.is_empty()) else {
             continue;
         };
-        if model_id.is_empty() {
-            continue;
-        }
-        let Some(model) = PendingSessionConfigs::category(&state, "model").cloned() else {
+        let Some(model) = state
+            .configs
+            .iter()
+            .find(|c| c.category.as_deref() == Some("model"))
+            .cloned()
+        else {
             continue;
         };
-        let has_pending = pending.has_pending(entity, &model.config_id);
-        let display = pending.display_value(entity, &model);
+        let has_pending = pending
+            .iter()
+            .any(|(p, e)| p.parent() == entity && e.config_id == model.config_id);
+        let display = model.current_value.as_str();
         let initial_value = initial
             .iter()
-            .find(|(parent, entry)| parent.parent() == entity && entry.config_id == model.config_id)
-            .map(|(_, entry)| entry.value.as_str())
+            .find(|(p, e)| p.parent() == entity && e.config_id == model.config_id)
+            .map(|(_, e)| e.value.as_str())
             .unwrap_or(model.current_value.as_str());
-        if has_pending || display != initial_value {
-            continue;
-        }
-        if display == model_id || !model.values.iter().any(|option| option.value == model_id) {
+        if has_pending
+            || display != initial_value
+            || display == model_id
+            || !model.values.iter().any(|o| o.value == model_id)
+        {
             continue;
         }
         counter.0 = counter.0.wrapping_add(1);
@@ -475,19 +482,16 @@ fn apply_last_used_model(
 
 fn remove_preference(
     event: On<Remove<AcpSessionConfigState>>,
-    pending: Query<(Entity, &ChildOf), With<PendingAcpSessionConfig>>,
-    initial: Query<(Entity, &ChildOf), With<InitialAcpSessionConfig>>,
+    children: Query<
+        (Entity, &ChildOf),
+        Or<(With<PendingAcpSessionConfig>, With<InitialAcpSessionConfig>)>,
+    >,
     mut commands: Commands,
 ) {
     commands
         .entity(event.entity)
         .try_remove::<AppliedPreference>();
-    for (child, parent) in &pending {
-        if parent.parent() == event.entity {
-            commands.entity(child).try_despawn();
-        }
-    }
-    for (child, parent) in &initial {
+    for (child, parent) in &children {
         if parent.parent() == event.entity {
             commands.entity(child).try_despawn();
         }

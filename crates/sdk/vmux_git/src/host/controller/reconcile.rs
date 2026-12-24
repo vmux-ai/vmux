@@ -73,29 +73,16 @@ type ChangedOperationPage = Or<(
     Changed<GitPageControllerState>,
 )>;
 
-type OperationPages<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static GitState,
-        Ref<'static, GitRepositoryRevision>,
-        &'static mut GitPageControllerState,
-    ),
-    ChangedOperationPage,
->;
-
-type Sources<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static GitState,
-        Ref<'static, GitRepositoryRevision>,
-        &'static mut GitPageControllerState,
-    ),
-    Or<(Changed<GitState>, Changed<GitRepositoryRevision>)>,
->;
-
-fn reconcile(mut pages: Sources) {
+fn reconcile(
+    mut pages: Query<
+        (
+            &GitState,
+            Ref<GitRepositoryRevision>,
+            &mut GitPageControllerState,
+        ),
+        Or<(Changed<GitState>, Changed<GitRepositoryRevision>)>,
+    >,
+) {
     for (state, _, mut controller) in &mut pages {
         let Some(repository) = state.snapshot.repository.as_ref() else {
             continue;
@@ -153,19 +140,17 @@ fn reconcile(mut pages: Sources) {
     }
 }
 
-type DefaultCommitPages<'w, 's> = Query<
-    'w,
-    's,
-    (&'static GitState, &'static mut GitPageControllerState),
-    Or<(
-        Changed<GitState>,
-        Changed<GitRepositoryRevision>,
-        Changed<GitCatalogRevision>,
-        Changed<GitPageControllerState>,
-    )>,
->;
-
-fn select_default(mut pages: DefaultCommitPages) {
+fn select_default(
+    mut pages: Query<
+        (&GitState, &mut GitPageControllerState),
+        Or<(
+            Changed<GitState>,
+            Changed<GitRepositoryRevision>,
+            Changed<GitCatalogRevision>,
+            Changed<GitPageControllerState>,
+        )>,
+    >,
+) {
     for (state, mut controller) in &mut pages {
         if state.snapshot.loading || !state.snapshot.commits.loaded {
             continue;
@@ -212,7 +197,16 @@ fn settle_commit(
     }
 }
 
-fn operations(mut pages: OperationPages) {
+fn operations(
+    mut pages: Query<
+        (
+            &GitState,
+            Ref<GitRepositoryRevision>,
+            &mut GitPageControllerState,
+        ),
+        ChangedOperationPage,
+    >,
+) {
     for (state, _, mut controller) in &mut pages {
         if state.snapshot.loading {
             if controller.operations != GitOperationEligibility::default() {

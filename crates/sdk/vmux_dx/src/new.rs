@@ -190,27 +190,10 @@ impl From<&ScaffoldJsonReport> for RenderedScaffoldReport {
     }
 }
 
-type ParseRequests<'w, 's> =
-    Query<'w, 's, (Entity, &'static CliInvocation), (Without<ScaffoldParsed>, Without<CliResult>)>;
-
-type WrittenRequests<'w, 's> =
-    Query<'w, 's, (Entity, &'static ScaffoldRequest), (With<ScaffoldWritten>, Without<CliResult>)>;
-
-type TargetReports<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static ChildOf,
-        &'static TargetKind,
-        &'static TargetName,
-        &'static TargetDir,
-        &'static GeneratedFiles,
-        &'static WorkspaceMemberHint,
-    ),
-    With<ScaffoldTarget>,
->;
-
-fn parse(requests: ParseRequests<'_, '_>, mut commands: Commands) {
+fn parse(
+    requests: Query<(Entity, &CliInvocation), (Without<ScaffoldParsed>, Without<CliResult>)>,
+    mut commands: Commands,
+) {
     for (entity, invocation) in &requests {
         let kind = match invocation.command.as_str() {
             "dx.new.app" => TargetKind::App,
@@ -289,8 +272,18 @@ fn parse(requests: ParseRequests<'_, '_>, mut commands: Commands) {
 }
 
 fn report(
-    requests: WrittenRequests<'_, '_>,
-    targets: TargetReports<'_, '_>,
+    requests: Query<(Entity, &ScaffoldRequest), (With<ScaffoldWritten>, Without<CliResult>)>,
+    targets: Query<
+        (
+            &ChildOf,
+            &TargetKind,
+            &TargetName,
+            &TargetDir,
+            &GeneratedFiles,
+            &WorkspaceMemberHint,
+        ),
+        With<ScaffoldTarget>,
+    >,
     mut commands: Commands,
 ) {
     for (entity, request) in &requests {

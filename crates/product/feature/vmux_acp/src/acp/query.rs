@@ -1,13 +1,13 @@
 use bevy_app::{App, Plugin, Update};
-use bevy_ecs::prelude::{Commands, Entity, IntoScheduleConfigs, Query, Single};
+use bevy_ecs::prelude::{ChildOf, Commands, Entity, IntoScheduleConfigs, Query, Single, With};
 use vmux_api::protocol::{ServiceMessage, SharedEvent};
 use vmux_api::session::{RemoteSession, RemoteStatus};
 use vmux_ecs::channel::SpawnReceiver;
 use vmux_ecs::service::{Shutdown, ShutdownComplete, ShutdownPending};
-use vmux_ecs::{CreatedAt, TokioTask};
+use vmux_ecs::{CreatedAt, Order, TokioTask};
 use vmux_session::SessionId;
 
-use super::projection::{AcpTranscriptQuery, AcpTranscripts};
+use super::projection::{AcpMessage, AcpTranscriptEntry, AcpTranscripts};
 use super::{
     AcpAgentName, AcpApprovalState, AcpCloseInput, AcpHistoryReplay, AcpRunState, AcpSessionAgent,
     AcpSessionAgentInfo, AcpSessionClosing, AcpSessionConfigRequest, AcpSessionConfigs,
@@ -63,7 +63,7 @@ fn read(
         &AcpHistoryReplay,
         Option<&AcpApprovalState>,
     )>,
-    transcripts: AcpTranscriptQuery,
+    transcripts: Query<(&ChildOf, &Order, &AcpMessage), With<AcpTranscriptEntry>>,
     mut snapshots: Query<(Entity, &mut SnapshotAcpSession)>,
     mut agent_infos: Query<(Entity, &mut AcpSessionAgentInfo)>,
     mut config_states: Query<(Entity, &mut AcpSessionConfigRequest)>,
@@ -158,7 +158,7 @@ fn list(
         &AcpRunState,
         &AcpApprovalState,
     )>,
-    transcripts: AcpTranscriptQuery,
+    transcripts: Query<(&ChildOf, &Order, &AcpMessage), With<AcpTranscriptEntry>>,
     mut lists: Query<(Entity, &mut ListAcpSessions)>,
     mut lookups: Query<(Entity, &mut FindAcpSession)>,
     mut commands: Commands,
@@ -283,10 +283,7 @@ fn close(
     }
 }
 
-fn reap(
-    sessions: Query<(Entity, &TokioTask), bevy_ecs::prelude::With<AcpSessionClosing>>,
-    mut commands: Commands,
-) {
+fn reap(sessions: Query<(Entity, &TokioTask), With<AcpSessionClosing>>, mut commands: Commands) {
     for (entity, task) in &sessions {
         if task.is_finished() {
             commands.entity(entity).despawn();
@@ -303,7 +300,7 @@ fn begin_shutdown(
         &SpawnReceiver<AuthenticateAcpSession>,
         &SpawnReceiver<CancelAcpSession>,
     )>,
-    tasks: Query<(Entity, &AcpCloseInput), bevy_ecs::prelude::With<AcpSessionShared>>,
+    tasks: Query<(Entity, &AcpCloseInput), With<AcpSessionShared>>,
     mut commands: Commands,
 ) {
     let (spawns, prompts, approvals, configs, auths, cancels) = channels.into_inner();
@@ -321,7 +318,7 @@ fn begin_shutdown(
 
 fn shutdown(
     runtime: Single<&AcpSessionRuntime>,
-    mut tasks: Query<(Entity, &mut TokioTask), bevy_ecs::prelude::With<AcpSessionShared>>,
+    mut tasks: Query<(Entity, &mut TokioTask), With<AcpSessionShared>>,
     mut commands: Commands,
 ) {
     runtime.0.block_on(async {
