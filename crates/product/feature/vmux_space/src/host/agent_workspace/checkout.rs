@@ -129,7 +129,6 @@ fn submit_branch(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn accept_prepared(
     mut prepared: MessageReader<CheckoutPrepared>,
     resolved: Query<(), With<PreparedCheckout>>,
@@ -167,7 +166,6 @@ fn accept_prepared(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn applied(
     resolved: Query<&PreparedCheckout>,
     requests: Query<

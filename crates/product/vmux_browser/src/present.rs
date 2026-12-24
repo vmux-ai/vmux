@@ -337,7 +337,6 @@ type WindowedBrowserQuery<'w, 's> = Query<
     ),
 >;
 
-#[allow(clippy::too_many_arguments)]
 fn sync_windowed_frames(
     mut applier: VisibleWindowedFrameApplier,
     added_hidden_windows: Query<(), Added<vmux_layout::toggle::LayoutHidden>>,

@@ -145,7 +145,6 @@ fn cancel(
     }
 }
 
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn publish(
     agents: Query<(&RegistryAgent, Has<super::acp::installed::InstalledAgent>)>,
     changed_agents: Query<

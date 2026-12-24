@@ -92,7 +92,6 @@ impl CliResponder<'_, '_> {
         Some((json, anchor, profile))
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn spawn_tool(
         &mut self,
         invocation: Entity,

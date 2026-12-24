@@ -144,7 +144,6 @@ impl Loads<'_, '_> {
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn accept(
     files: Query<
         (Entity, &FileView, Option<&ForcedEncoding>),

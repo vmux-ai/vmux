@@ -1,5 +1,3 @@
-#![allow(clippy::type_complexity)]
-
 #[cfg(feature = "ui")]
 use bevy_app::{App, Plugin};
 #[cfg(feature = "host")]

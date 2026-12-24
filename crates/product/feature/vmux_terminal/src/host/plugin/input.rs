@@ -276,7 +276,6 @@ impl SynchronizedInput<'_, '_> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn term_key(
     trigger: On<vmux_ecs::UiEvent<KeyStroke>>,
     mut terminals: Query<

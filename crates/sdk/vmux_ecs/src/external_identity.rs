@@ -7,7 +7,6 @@ use bevy_ecs::prelude::*;
 
 use crate::identity::IdentityMap;
 
-#[allow(clippy::type_complexity)]
 #[vmux_ecs::phantom_default]
 pub struct ExternalIdentityIndexPlugin<P: Component, I: Component, M: Component>(
     PhantomData<fn() -> (P, I, M)>,
@@ -51,7 +50,6 @@ pub struct ExternalIdentityIndex<P: Component, I: Component, M: Component> {
 #[vmux_ecs::phantom_default]
 struct ExternalIdentityDirty<P: Component, I: Component, M: Component> {
     dirty: bool,
-    #[allow(clippy::type_complexity)]
     marker: PhantomData<fn() -> (P, I, M)>,
 }
 

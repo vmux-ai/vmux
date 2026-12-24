@@ -234,7 +234,6 @@ impl PageClock<'_> {
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn respond_open_tasks(
     tasks: Query<
         (

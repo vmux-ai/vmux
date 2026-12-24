@@ -206,7 +206,6 @@ impl CursorNoteSignals {
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn use_note_memos(
     ui: FileUi,
 ) -> (
@@ -268,7 +267,6 @@ fn use_note_memos(
     )
 }
 
-#[allow(clippy::type_complexity)]
 fn use_cursor_positions(
     ui: FileUi,
 ) -> (
@@ -317,7 +315,6 @@ fn use_cursor_positions(
     (cursor, carets, sel, source_cursor, source_sel)
 }
 
-#[allow(clippy::type_complexity)]
 fn use_cursor_overlays(
     ui: FileUi,
 ) -> (

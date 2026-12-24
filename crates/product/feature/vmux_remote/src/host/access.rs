@@ -179,7 +179,6 @@ fn dismiss_pairing(
         .remove::<Deadline<PairingExpiryDeadline>>();
 }
 
-#[allow(clippy::type_complexity)]
 fn poll_authorizations(
     mut states: Query<(
         Entity,

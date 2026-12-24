@@ -249,7 +249,6 @@ fn on_chord_repeat_timeout(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn sync_prefix_deadline(
     keymaps: Query<
         (
@@ -409,7 +408,6 @@ impl PrefixDispatch<'_, '_> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn dispatch(
     mut input: PressedKeys,
     mut prefix: PrefixDispatch,

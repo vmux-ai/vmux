@@ -109,7 +109,6 @@ impl DocumentSignals {
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn use_document_identity(
     ui: FileUi,
     meta_state: Memo<Option<FileMetaEvent>>,
@@ -201,7 +200,6 @@ fn use_document_identity(
     )
 }
 
-#[allow(clippy::type_complexity)]
 fn use_document_format(
     ui: FileUi,
     meta_state: Memo<Option<FileMetaEvent>>,
@@ -255,7 +253,6 @@ fn use_document_format(
     (document_kind, language, indent, line_ending, encoding)
 }
 
-#[allow(clippy::type_complexity)]
 fn use_document_presentation(
     ui: FileUi,
 ) -> (

@@ -374,7 +374,6 @@ impl Delivery<'_, '_> {
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn emit_open_editors(
     query: Query<(Entity, &FileView, &ExplorerState, Option<EditReadOnly>), OpenEditorsDirtyReady>,
     children: Query<&Children>,

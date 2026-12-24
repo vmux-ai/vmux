@@ -55,7 +55,6 @@ impl Plugin for FileLifecyclePlugin {
 #[derive(Resource, Default)]
 struct GitDocumentSequence(u64);
 
-#[allow(clippy::type_complexity)]
 fn sync_file_git(
     views: Query<(Entity, &FileView), Or<(Added<FileView>, Changed<FileView>)>>,
     mut documents: ResMut<GitDocumentSequence>,

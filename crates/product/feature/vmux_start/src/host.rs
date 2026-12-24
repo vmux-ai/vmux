@@ -286,7 +286,6 @@ type LauncherPages<'w, 's> = Query<
     ),
 >;
 
-#[allow(clippy::too_many_arguments)]
 fn sync_pages(
     tab_context: LauncherTabContext,
     prompt_projector: StartPromptProjector,
@@ -390,7 +389,6 @@ type PresentedLauncher = (
     Without<vmux_layout::hosted_page::SurfaceBlocked>,
 );
 
-#[allow(clippy::type_complexity)]
 fn focus_presented(
     starts: Query<
         (Entity, &PageMetadata),

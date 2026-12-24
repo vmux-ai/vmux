@@ -197,7 +197,6 @@ impl PageOpener<'_, '_> {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn apply_session(
         &mut self,
         task_entity: Entity,
@@ -297,7 +296,6 @@ impl PageOpener<'_, '_> {
         Ok(PageOpenCompletion::PendingAttachment)
     }
 
-    #[allow(clippy::type_complexity)]
     fn session_details(
         &self,
         id: &SessionId,

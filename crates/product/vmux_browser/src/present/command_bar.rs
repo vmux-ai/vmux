@@ -208,7 +208,6 @@ impl CommandBarWindowedSync<'_, '_> {
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn sync_windowed(
     mut sync: CommandBarWindowedSync,
     modal_q: Query<

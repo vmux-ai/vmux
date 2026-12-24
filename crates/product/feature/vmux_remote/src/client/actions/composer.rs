@@ -146,7 +146,6 @@ type SubmitRootQuery<'w, 's> = Query<
     With<MobileRoot>,
 >;
 
-#[allow(clippy::too_many_arguments)]
 fn admit_submit(
     mut intents: MessageReader<SubmitPromptIntent>,
     mut roots: SubmitRootQuery,

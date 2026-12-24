@@ -313,7 +313,6 @@ fn poll_enable(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn poll_registration(
     devices: AuthorizedDevices,
     mut states: Query<(

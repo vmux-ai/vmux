@@ -1,8 +1,4 @@
-#![allow(
-    clippy::too_many_arguments,
-    clippy::type_complexity,
-    clippy::new_ret_no_self
-)]
+#![allow(clippy::new_ret_no_self)]
 
 pub use external_surface::{
     ActivateExternalSurface, CloseExternalSurface, CloseExternalSurfacePane,

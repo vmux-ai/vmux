@@ -1,5 +1,3 @@
-#![allow(clippy::type_complexity)]
-
 #[cfg(feature = "host")]
 pub use catalog::OpenManagerRequest;
 #[cfg(feature = "host")]

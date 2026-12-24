@@ -70,7 +70,6 @@ impl<'de> Deserialize<'de> for CreateMethod {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn create(
     requests: Query<(Entity, &ExtensionRequest, &CreateMethod), Added<CreateMethod>>,
     model: Single<&ExtensionModel>,

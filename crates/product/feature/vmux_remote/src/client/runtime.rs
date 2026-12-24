@@ -29,7 +29,6 @@ pub struct MountId(pub u64);
 #[derive(Clone)]
 pub struct RuntimeHandle(Rc<RuntimeInner>);
 
-#[allow(clippy::type_complexity)]
 struct RuntimeInner {
     state: RefCell<MobileRuntime>,
     listeners: RefCell<ListenerRegistry>,

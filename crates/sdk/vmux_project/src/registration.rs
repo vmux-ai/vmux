@@ -250,7 +250,6 @@ impl Registrations<'_, '_> {
         self.entity(owner, url)
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn spawn_proposal_base(
         &self,
         owner: Entity,
@@ -336,7 +335,6 @@ impl Registrations<'_, '_> {
         lease
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn spawn_archive_proposal(
         &self,
         owner: Entity,

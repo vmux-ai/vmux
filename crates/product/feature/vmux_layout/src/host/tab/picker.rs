@@ -274,7 +274,6 @@ impl TabPaneContributor<'_, '_> {
         ));
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn contribute_tab(
         &mut self,
         target: Entity,

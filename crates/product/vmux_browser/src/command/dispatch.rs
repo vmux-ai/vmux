@@ -144,7 +144,6 @@ fn initialize_gestures(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn handle_navigation_requests(
     mut navigation_requests: MessageReader<NavigationRequest>,
     target: BrowserRequestTarget,

@@ -1,5 +1,3 @@
-#![allow(clippy::too_many_arguments, clippy::type_complexity)]
-
 #[cfg(feature = "host")]
 use appearance::BrowserTheme;
 #[cfg(feature = "host")]

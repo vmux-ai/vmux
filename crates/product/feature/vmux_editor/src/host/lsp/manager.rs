@@ -370,7 +370,6 @@ struct LspResponseWriters<'w> {
 }
 
 impl LspResponseWriters<'_> {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn dispatch_response(
         &mut self,
         request: &LspRequestOperation,

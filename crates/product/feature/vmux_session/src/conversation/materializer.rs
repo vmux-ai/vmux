@@ -61,7 +61,6 @@ impl EventMaterializer<'_, '_> {
         Some(entity)
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn upsert_event_entity(
         &mut self,
         index: &mut EventIndex,

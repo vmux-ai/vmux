@@ -277,7 +277,6 @@ fn request_hover(
     commands.spawn(PendingHoverSnapshot { request_id });
 }
 
-#[allow(clippy::too_many_arguments)]
 fn apply(
     mut responses: MessageReader<BrowserSnapshotResponse>,
     pending_enrich: Query<(Entity, &PendingDomEnrich)>,

@@ -174,7 +174,6 @@ impl AgentFileLayout<'_, '_> {
         None
     }
 
-    #[allow(clippy::type_complexity)]
     pub(super) fn file_stacks_for(
         &self,
         agent_pane: Entity,

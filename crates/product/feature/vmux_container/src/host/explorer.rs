@@ -62,7 +62,6 @@ fn on_log_filter(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn project_log_filter_ui(
     pages: Query<
         (

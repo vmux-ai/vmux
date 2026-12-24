@@ -8,7 +8,6 @@ use super::types::{ImportedEvent, MaterializationSource, OperationEvent};
 use super::{EventContent, EventIdentity, Retired};
 
 impl EventMaterializer<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn record_applied_event(
         &mut self,
         index: &mut EventIndex,

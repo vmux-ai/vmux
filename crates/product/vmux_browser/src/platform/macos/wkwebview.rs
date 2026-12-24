@@ -200,7 +200,6 @@ fn dispatch_scripts(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn dispatch_snapshots(
     mut requests: MessageReader<PageSnapshotDispatch>,
     views: Option<NonSend<WryWebViews>>,

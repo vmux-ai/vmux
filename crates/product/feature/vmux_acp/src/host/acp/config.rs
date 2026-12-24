@@ -173,7 +173,6 @@ fn answer_remote_model_commands(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn apply_session_selection(
     mut reader: MessageReader<SessionConfigSelectRequest>,
     mut sessions: Query<(Entity, &SessionId, &AgentId, &mut AcpSessionConfigState), With<Session>>,

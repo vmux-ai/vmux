@@ -160,7 +160,6 @@ type UnmountedPages<'w, 's> = Query<
     Without<UiIpcReady>,
 >;
 
-#[allow(clippy::too_many_arguments)]
 fn mount(
     mut pages: UnmountedPages,
     windows: TargetWindows,
@@ -260,7 +259,6 @@ fn mount(
 }
 
 #[cfg(native_host)]
-#[allow(clippy::type_complexity)]
 fn unmount_retired(
     mut live: Query<
         (Option<&ChildOf>, Has<PageRoot>, Option<&mut PageLifecycle>),

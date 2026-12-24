@@ -301,7 +301,6 @@ fn selection(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn session(
     mut reader: MessageReader<AcpSessionCreated>,
     sessions: Query<(Entity, &SessionId), With<Session>>,

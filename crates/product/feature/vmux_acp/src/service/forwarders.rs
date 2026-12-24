@@ -239,7 +239,6 @@ impl CatalogTasks {
         self.tasks.retain(|_, task| !task.0.is_finished());
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn list(
         &mut self,
         request_id: u64,

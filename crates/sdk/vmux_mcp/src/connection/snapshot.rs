@@ -166,7 +166,6 @@ fn invalidate(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn start(
     requests: Query<(Entity, &PendingMcpSnapshot)>,
     mut credentials: Query<(

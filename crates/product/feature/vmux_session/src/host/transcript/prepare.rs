@@ -31,7 +31,6 @@ type SessionRow<'a> = (
 );
 
 impl PushWorld<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn prepare_session_update(
         &self,
         item: SessionRow<'_>,

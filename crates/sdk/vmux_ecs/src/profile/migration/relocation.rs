@@ -49,7 +49,6 @@ pub(super) struct RelocationMergingChildren;
 #[derive(Component)]
 pub(super) struct RelocationSettled;
 
-#[allow(clippy::type_complexity)]
 fn select_next(
     selected: Query<Entity, With<RelocationSelected>>,
     pending: Query<(Entity, &RelocationOrder), (With<RelocationTask>, With<RelocationPending>)>,
@@ -72,7 +71,6 @@ fn select_next(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn observe(
     tasks: Query<
         (Entity, &MigrationOwner, &RelocationTask),

@@ -269,7 +269,6 @@ fn track_mounts(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn reset_for_session(
     mut invalidated: MessageReader<SourceInvalidated>,
     mut roots: Query<

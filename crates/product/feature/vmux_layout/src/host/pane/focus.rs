@@ -160,7 +160,6 @@ impl DirectionalFocus<'_, '_> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn select(
     mut reader: MessageReader<FocusRequest>,
     active_tab_param: ActiveTabParam,

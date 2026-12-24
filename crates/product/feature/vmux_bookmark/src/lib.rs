@@ -1,5 +1,3 @@
-#![allow(clippy::too_many_arguments, clippy::type_complexity)]
-
 #[cfg(feature = "host")]
 pub use host::{
     AddRequest, BookmarkContextMenuActive, BookmarkMenuKind, BookmarkMenuTarget, BookmarkPlugin,

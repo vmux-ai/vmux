@@ -220,7 +220,6 @@ fn select_tab<R: Route>(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn push_route<R: Route>(
     mut requests: MessageReader<PushRoute<R>>,
     hosts: Query<Entity, With<NavigationSnapshot<R>>>,
@@ -270,7 +269,6 @@ fn push_route<R: Route>(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn go_back<R: Route>(
     mut requests: MessageReader<GoBack>,
     hosts: Query<Entity, With<NavigationSnapshot<R>>>,
@@ -308,7 +306,6 @@ fn go_back<R: Route>(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn pop_to_root<R: Route>(
     mut requests: MessageReader<PopToRoot>,
     hosts: Query<Entity, With<NavigationSnapshot<R>>>,
@@ -388,7 +385,6 @@ fn present_route<R: Route>(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn dismiss_modal<R: Route>(
     mut requests: MessageReader<DismissModal>,
     hosts: Query<Entity, With<NavigationSnapshot<R>>>,

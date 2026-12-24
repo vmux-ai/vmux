@@ -250,7 +250,6 @@ fn knowledge_link_open(
     });
 }
 
-#[allow(clippy::type_complexity)]
 fn apply(
     mut messages: MessageReader<crate::lsp::manager::LspGoto>,
     mut view_params: ParamSet<(

@@ -219,7 +219,6 @@ impl TuiGridRenderer<'_, '_> {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn draw_text_glyph(
         atlas: &mut TuiGlyphAtlas,
         metrics: &TuiCellMetrics,
@@ -249,7 +248,6 @@ struct PixelCanvas {
 }
 
 impl PixelCanvas {
-    #[allow(clippy::too_many_arguments)]
     fn draw_box_glyph(
         self,
         buf: &mut [u8],

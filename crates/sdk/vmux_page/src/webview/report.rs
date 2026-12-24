@@ -128,7 +128,6 @@ pub(crate) struct PageMessage {
 }
 
 impl PageMessage {
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         page: Rc<Cell<&'static Page>>,
         outbox: Rc<dyn Outbox>,

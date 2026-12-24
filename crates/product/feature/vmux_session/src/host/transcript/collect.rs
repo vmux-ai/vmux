@@ -7,7 +7,6 @@ use super::{ChatProjection, PushState};
 use crate::host::PendingAgentChoice;
 
 impl PushWorld<'_, '_> {
-    #[allow(clippy::type_complexity)]
     pub(super) fn collect_updates(
         &self,
         pushes: &mut Query<&mut PushState>,

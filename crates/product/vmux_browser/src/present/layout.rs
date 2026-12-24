@@ -120,7 +120,6 @@ impl WindowFrameQueries<'_, '_> {
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn sync_keyboard_target(
     presentation: WindowFrameQueries,
     focus: vmux_layout::stack::FocusedStack,

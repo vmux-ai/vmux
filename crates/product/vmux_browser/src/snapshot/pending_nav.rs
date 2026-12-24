@@ -28,7 +28,6 @@ impl Plugin for PendingNavPlugin {
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn drive(
     time: crate::page::PageClock,
     mut pending: Query<(

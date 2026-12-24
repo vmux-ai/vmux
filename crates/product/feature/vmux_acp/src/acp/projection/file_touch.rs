@@ -125,7 +125,6 @@ pub(super) struct FileTouchTracker<'w, 's> {
 }
 
 impl FileTouchTracker<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn project(
         &mut self,
         session: Entity,

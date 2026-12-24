@@ -354,7 +354,6 @@ fn save_dirty_annotations(
     state.dirty_store = false;
 }
 
-#[allow(clippy::type_complexity)]
 fn project_ui_state(
     records: Query<&AnnotationRecord>,
     targets: Query<

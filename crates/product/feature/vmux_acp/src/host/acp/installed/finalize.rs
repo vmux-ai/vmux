@@ -50,7 +50,6 @@ fn files(files: CompletedFiles, mut commands: Commands) {
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn publish(
     probes: Query<
         (

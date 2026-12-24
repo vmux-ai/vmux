@@ -48,7 +48,6 @@ impl Plugin for InspectPlugin {
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn enter_copy_mode(
     mut requests: Single<&mut RuntimeInbox<runtime::EnterCopyModeRequest>>,
     mut processes: Query<(
@@ -94,7 +93,6 @@ fn enter_copy_mode(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn exit_copy_mode(
     mut requests: Single<&mut RuntimeInbox<runtime::ExitCopyModeRequest>>,
     mut processes: Query<(
@@ -137,7 +135,6 @@ fn exit_copy_mode(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn copy_mode_key(
     mut requests: Single<&mut RuntimeInbox<runtime::CopyModeRequest>>,
     mut processes: Query<(
@@ -355,7 +352,6 @@ fn exit_code(
 }
 
 #[cfg(any(test, debug_assertions))]
-#[allow(clippy::type_complexity)]
 fn feed_output(
     mut requests: Single<&mut RuntimeInbox<runtime::FeedOutputRequest>>,
     mut processes: Query<(

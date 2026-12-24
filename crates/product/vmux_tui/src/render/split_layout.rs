@@ -3,7 +3,6 @@ use bevy::prelude::Entity;
 use crate::world::{Divider, LayoutProjection, Rect, SplitAxis};
 
 impl LayoutProjection<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn layout_split_children(
         &self,
         split: Entity,

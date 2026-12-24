@@ -161,7 +161,6 @@ impl Drop for ConformanceWakeScheduler {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn subscribe(
     requests: Query<(Entity, &SubscribeRequest), Added<SubscribeRequest>>,
     bridge: Option<Single<&ExtensionBridgeServer>>,

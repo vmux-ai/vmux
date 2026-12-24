@@ -49,7 +49,6 @@ impl Plugin for InteractPlugin {
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn subscribe(
     mut requests: Single<&mut RuntimeInbox<runtime::SubscribeRequest>>,
     mut processes: Query<(
@@ -168,7 +167,6 @@ fn change_directory(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn mouse_wheel(
     mut requests: Single<&mut RuntimeInbox<runtime::MouseWheelRequest>>,
     mut processes: Query<(
@@ -263,7 +261,6 @@ fn scroll_window(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn resize(
     mut requests: Single<&mut RuntimeInbox<runtime::ResizeRequest>>,
     mut processes: Query<(
@@ -379,7 +376,6 @@ fn snapshot(
     }
 }
 
-#[allow(clippy::type_complexity)]
 type SelectionProcesses<'w, 's> = Query<
     'w,
     's,

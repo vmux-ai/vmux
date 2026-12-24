@@ -1,5 +1,3 @@
-#![allow(clippy::type_complexity)]
-
 use std::path::PathBuf;
 
 use bevy_ecs::prelude::{Component, Event, Resource, SystemSet};

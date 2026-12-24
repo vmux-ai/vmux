@@ -43,7 +43,6 @@ fn on_request(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn project_ui(
     pages: Query<
         (

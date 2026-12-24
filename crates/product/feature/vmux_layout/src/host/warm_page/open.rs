@@ -61,7 +61,6 @@ struct WarmPageOpener<'w, 's> {
 }
 
 impl WarmPageOpener<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
     fn reuse(
         &mut self,
         task: &PageOpenTask,

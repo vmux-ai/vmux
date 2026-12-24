@@ -28,7 +28,6 @@ impl BevyPlugin for StreamDecidePlugin {
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn ensure_active(
     roots: Query<
         (
@@ -97,7 +96,6 @@ type AdvanceStreamQuery<'w, 's> = Query<
     ),
 >;
 
-#[allow(clippy::too_many_arguments)]
 fn advance(
     mut streams: AdvanceStreamQuery,
     sessions: Query<&SessionId, With<RemoteSessionItem>>,

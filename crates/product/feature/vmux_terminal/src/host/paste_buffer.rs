@@ -150,7 +150,6 @@ fn push(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn apply_selected(
     mut top_requests: MessageReader<PasteBufferRequest>,
     mut entity_requests: MessageReader<PasteBufferEntityRequest>,

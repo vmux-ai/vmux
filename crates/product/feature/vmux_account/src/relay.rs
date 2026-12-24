@@ -136,7 +136,6 @@ impl Current<'_, '_> {
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn retire(
     roots: Query<(Entity, Has<RelayAssertion>), With<Root>>,
     peers: Query<

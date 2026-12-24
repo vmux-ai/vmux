@@ -151,7 +151,6 @@ impl Plugin for SpacePlugin {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn ensure_bootstrap(
     spaces: Query<(), With<Space>>,
     mains: Query<Entity, With<Main>>,
