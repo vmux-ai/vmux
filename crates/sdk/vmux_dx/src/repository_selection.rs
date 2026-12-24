@@ -110,6 +110,10 @@ fn request(requests: Incoming, mut commands: Commands) {
     for (entity, invocation) in &requests {
         if invocation.command.starts_with("dx.ci.")
             || invocation.command.starts_with("dx.workflow.")
+            || invocation.command == "dx.check"
+            || invocation.command.starts_with("dx.check.")
+            || invocation.command.starts_with("dx.wt.")
+            || invocation.command.starts_with("dx.worktree.")
         {
             continue;
         }

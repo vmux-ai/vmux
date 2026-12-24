@@ -47,6 +47,8 @@ pub mod architecture;
 mod bundle;
 #[cfg(feature = "development")]
 mod cargo;
+#[cfg(feature = "development")]
+pub mod check;
 #[cfg(feature = "ci-runtime")]
 mod ci;
 #[cfg(feature = "ci-syntax")]
@@ -168,6 +170,8 @@ mod workflow;
 mod workflow_plan;
 #[cfg(feature = "development")]
 mod workspace;
+#[cfg(feature = "development")]
+pub mod wt;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -230,6 +234,8 @@ impl bevy_app::Plugin for DxPlugin {
             ),
             version_bump::VersionBumpPlugin,
             ts_codegen::TsCodegenPlugin,
+            check::CheckPlugin,
+            wt::WorktreePlugin,
             intake::IntakePlugin,
             routing::RoutingPlugin,
             workflow::WorkflowPlugin,

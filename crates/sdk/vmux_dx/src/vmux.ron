@@ -163,6 +163,55 @@
                 (id: "profile", long: "profile", value_name: "NAME"),
                 (id: "forward", index: 2, trailing: true)
             ]),
+        (id: "dx.check", name: "check", about: "Run scoped workspace verification gates (fmt, test, clippy, ecs-lint, conventions, policy, i18n)", arguments: [
+            (id: "all", long: "all", flag: true, help: "Run gates across the entire workspace instead of scoping to changed crates"),
+            (id: "json", long: "json", flag: true, global: true, help: "Emit machine-readable JSON gate report"),
+            (id: "base", long: "base", value_name: "REF", help: "Git base ref for changed-crate scoping (default: origin/main)"),
+            (id: "root", long: "root", global: true, value_name: "PATH", help: "Workspace root path"),
+        ], commands: [
+            (id: "dx.check.i18n", name: "i18n", about: "Audit all Fluent .ftl locale catalogs against en-US for missing/extra keys and $variable mismatches"),
+            (id: "dx.check.demo", name: "demo", about: "Validate declarative RON website demos and check staleness", arguments: [
+                (id: "spec", long: "spec", value_name: "PATH", help: "Path to declarative RON demo scenarios (default: website/demo-scenarios.ron)"),
+                (id: "demos-ron", long: "demos-ron", value_name: "PATH", help: "Path to website/demos.ron manifest"),
+                (id: "only", long: "only", value_name: "SLUGS", help: "Comma-separated demo or screenshot slugs"),
+                (id: "check-stale", long: "check-stale", flag: true, help: "Check whether recorded demos are stale"),
+                (id: "warn-only", long: "warn-only", flag: true, help: "Report stale demos without exiting non-zero"),
+            ]),
+        ]),
+        (id: "dx.wt", name: "wt", about: "Create, inspect, and clean isolated Git worktrees", subcommand_required: true, arguments: [
+            (id: "root", long: "root", global: true, value_name: "PATH", help: "Repository root path"),
+            (id: "json", long: "json", flag: true, global: true, help: "Emit machine-readable JSON output"),
+        ], commands: [
+            (id: "dx.wt.new", name: "new", about: "Create an isolated worktree under ~/.vmux/worktrees/<org>/<repo>/<name> and install hooks", arguments: [
+                (id: "name", index: 1, required: true, value_name: "NAME", help: "Worktree directory name"),
+                (id: "branch", long: "branch", short: 'b', value_name: "BRANCH", help: "Branch name to create (defaults to NAME)"),
+                (id: "base", long: "base", value_name: "REF", help: "Base Git ref to branch from (default: origin/main)"),
+            ]),
+            (id: "dx.wt.list", name: "list", about: "List Git worktrees with branch, HEAD SHA, dirty state, and merge status", arguments: [
+                (id: "base", long: "base", value_name: "REF", help: "Base Git ref for merge status checks (default: origin/main)"),
+            ]),
+            (id: "dx.wt.clean", name: "clean", about: "Preview or remove clean, merged, non-primary worktrees", arguments: [
+                (id: "apply", long: "apply", flag: true, help: "Actually remove eligible worktrees via git worktree remove (defaults to dry-run)"),
+                (id: "base", long: "base", value_name: "REF", help: "Base Git ref for merge status checks (default: origin/main)"),
+            ]),
+        ]),
+        (id: "dx.worktree", name: "worktree", hidden: true, about: "Alias for vmux wt", subcommand_required: true, arguments: [
+            (id: "root", long: "root", global: true, value_name: "PATH", help: "Repository root path"),
+            (id: "json", long: "json", flag: true, global: true, help: "Emit machine-readable JSON output"),
+        ], commands: [
+            (id: "dx.worktree.new", name: "new", about: "Create an isolated worktree under ~/.vmux/worktrees/<org>/<repo>/<name> and install hooks", arguments: [
+                (id: "name", index: 1, required: true, value_name: "NAME", help: "Worktree directory name"),
+                (id: "branch", long: "branch", short: 'b', value_name: "BRANCH", help: "Branch name to create (defaults to NAME)"),
+                (id: "base", long: "base", value_name: "REF", help: "Base Git ref to branch from (default: origin/main)"),
+            ]),
+            (id: "dx.worktree.list", name: "list", about: "List Git worktrees with branch, HEAD SHA, dirty state, and merge status", arguments: [
+                (id: "base", long: "base", value_name: "REF", help: "Base Git ref for merge status checks (default: origin/main)"),
+            ]),
+            (id: "dx.worktree.clean", name: "clean", about: "Preview or remove clean, merged, non-primary worktrees", arguments: [
+                (id: "apply", long: "apply", flag: true, help: "Actually remove eligible worktrees via git worktree remove (defaults to dry-run)"),
+                (id: "base", long: "base", value_name: "REF", help: "Base Git ref for merge status checks (default: origin/main)"),
+            ]),
+        ]),
         (id: "dx.workflow", name: "workflow", about: "List and run local YAML workflows", subcommand_required: true, arguments: [
             (id: "root", long: "root", global: true, value_name: "PATH", help: "Repository or workspace root path"),
         ], commands: [

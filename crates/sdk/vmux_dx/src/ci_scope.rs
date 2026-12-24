@@ -232,5 +232,166 @@ impl Workspace {
     }
 }
 
+struct JsonWorkspace(Workspace);
+
+impl TryFrom<&Path> for JsonWorkspace {
+    type Error = Box<dyn std::error::Error + Send + Sync>;
+
+    fn try_from(root: &Path) -> Result<Self> {
+        let env = crate::environment::Environment::current();
+        let cargo = env
+            .get("CARGO_BIN")
+            .unwrap_or_else(|| std::ffi::OsStr::new("cargo"))
+            .to_owned();
+        let mut command = env.command(cargo, root);
+        command.args(["metadata", "--locked", "--no-deps", "--format-version=1"]);
+        let output = crate::execution::Execution::new(command).output(None)?;
+        let value: serde_json::Value = serde_json::from_slice(&output.stdout)?;
+        let raw_packages = value
+            .get("packages")
+            .and_then(serde_json::Value::as_array)
+            .ok_or("Cargo metadata missing packages array")?;
+        let config = crate::project_config::DxProjectConfig::load(root).unwrap_or_default();
+        let mut packages = Vec::new();
+        for entry in raw_packages {
+            let Some(name) = entry.get("name").and_then(serde_json::Value::as_str) else {
+                continue;
+            };
+            let Some(manifest) = entry
+                .get("manifest_path")
+                .and_then(serde_json::Value::as_str)
+            else {
+                continue;
+            };
+            let Some(parent) = Path::new(manifest).parent() else {
+                continue;
+            };
+            let directory = match parent.strip_prefix(root) {
+                Ok(rel) => rel.to_path_buf(),
+                Err(_) => match parent.canonicalize() {
+                    Ok(canon) => match canon.strip_prefix(root) {
+                        Ok(rel) => rel.to_path_buf(),
+                        Err(_) => continue,
+                    },
+                    Err(_) => continue,
+                },
+            };
+            let mut dependencies = BTreeSet::new();
+            if let Some(deps) = entry
+                .get("dependencies")
+                .and_then(serde_json::Value::as_array)
+            {
+                for dep in deps {
+                    if let Some(dep_name) = dep.get("name").and_then(serde_json::Value::as_str) {
+                        dependencies.insert(dep_name.to_owned());
+                    }
+                }
+            }
+            packages.push(Package {
+                name: name.to_owned(),
+                directory,
+                dependencies,
+            });
+        }
+        if packages.is_empty() {
+            return Err("Cargo metadata returned no workspace packages".into());
+        }
+        Ok(Self(Workspace {
+            config,
+            packages,
+            previous: Vec::new(),
+        }))
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ScopedPackages {
+    pub(crate) full_workspace: bool,
+    pub(crate) base_ref: String,
+    pub(crate) changed_files: Vec<String>,
+    pub(crate) test_packages: Vec<String>,
+    pub(crate) lint_packages: Vec<String>,
+}
+
+pub(crate) struct ScopeFilesQuery<'a> {
+    pub(crate) root: &'a Path,
+    pub(crate) base_ref: &'a str,
+    pub(crate) merge_base: Option<&'a str>,
+    pub(crate) files: &'a [PathBuf],
+}
+
+impl TryFrom<ScopeFilesQuery<'_>> for ScopedPackages {
+    type Error = Box<dyn std::error::Error + Send + Sync>;
+
+    fn try_from(query: ScopeFilesQuery<'_>) -> Result<Self> {
+        let root = query.root.canonicalize()?;
+        let mut workspace = JsonWorkspace::try_from(root.as_path())?.0;
+        let changed_files: Vec<String> = query
+            .files
+            .iter()
+            .map(|path| path.to_string_lossy().replace('\\', "/"))
+            .collect();
+        if query.files.is_empty() {
+            return Ok(Self {
+                full_workspace: false,
+                base_ref: query.base_ref.to_owned(),
+                changed_files,
+                test_packages: Vec::new(),
+                lint_packages: Vec::new(),
+            });
+        }
+        if query
+            .files
+            .iter()
+            .any(|file| rules::PathRule(file).global())
+        {
+            return Ok(Self {
+                full_workspace: true,
+                base_ref: query.base_ref.to_owned(),
+                changed_files,
+                test_packages: Vec::new(),
+                lint_packages: Vec::new(),
+            });
+        }
+        if let Some(merge_base) = query.merge_base {
+            let _ = workspace.previous(&root, merge_base, query.files);
+        }
+        let selection = match workspace.select(query.files) {
+            Ok(selection) => selection,
+            Err(_) => {
+                return Ok(Self {
+                    full_workspace: true,
+                    base_ref: query.base_ref.to_owned(),
+                    changed_files,
+                    test_packages: Vec::new(),
+                    lint_packages: Vec::new(),
+                });
+            }
+        };
+        if selection.workspace {
+            return Ok(Self {
+                full_workspace: true,
+                base_ref: query.base_ref.to_owned(),
+                changed_files,
+                test_packages: Vec::new(),
+                lint_packages: Vec::new(),
+            });
+        }
+        let mut test_set = selection.rust_packages();
+        if let Some(dx_pkg) = selection.dx_package.as_ref()
+            && selection.lint.contains(dx_pkg)
+        {
+            test_set.insert(dx_pkg.clone());
+        }
+        Ok(Self {
+            full_workspace: false,
+            base_ref: query.base_ref.to_owned(),
+            changed_files,
+            test_packages: test_set.into_iter().collect(),
+            lint_packages: selection.lint.into_iter().collect(),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests;
