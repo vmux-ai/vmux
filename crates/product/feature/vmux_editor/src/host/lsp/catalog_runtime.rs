@@ -538,14 +538,15 @@ mod tests {
 
     struct Fixture {
         app: App,
-        _directory: tempfile::TempDir,
+        _directory: vmux_test::TestTempDir,
         cache: PathBuf,
         bytes: Vec<u8>,
     }
 
     impl Fixture {
         fn new() -> Self {
-            let directory = tempfile::tempdir().unwrap();
+            let directory =
+                vmux_test::TestTempDir::new("vmux-ed-host-lsp-catalog-runtime").unwrap();
             let paths = ProfilePaths::at(Profile::named("test"), directory.path().join("data"));
             let cache = paths.lsp().join("registries/registry.json");
             let bytes = br#"[{"name":"server","description":"Cached server","source":{"id":"pkg:npm/server@1.2.3"}}]"#.to_vec();

@@ -9,13 +9,14 @@ use vmux_ecs::{Cwd, EntityTarget};
 use vmux_layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_layout::worktree::ManagedWorktreeRoot;
 use vmux_session::{Session, SessionId};
+use vmux_test::{TestCorePlugins, TestTempDir};
 
 use super::*;
 
 struct WorkspaceFixture {
     app: App,
-    root: tempfile::TempDir,
-    repository: tempfile::TempDir,
+    root: TestTempDir,
+    repository: TestTempDir,
     anchor: ProcessId,
     tab: Entity,
     session: Entity,
@@ -27,8 +28,8 @@ struct WorkspaceFixture {
 #[cfg(test)]
 impl WorkspaceFixture {
     fn new() -> Self {
-        let repository = tempfile::tempdir().unwrap();
-        let root = tempfile::tempdir().unwrap();
+        let repository = TestTempDir::new("vmux-space-agent-repo").unwrap();
+        let root = TestTempDir::new("vmux-space-agent-root").unwrap();
         for args in [
             vec!["init", "--quiet", "-b", "main"],
             vec![
@@ -59,8 +60,7 @@ impl WorkspaceFixture {
             (
                 bevy_app::TaskPoolPlugin::default(),
                 bevy_time::TimePlugin,
-                vmux_ecs::time::TimePlugin,
-                vmux_ecs::OperationPlugin,
+                TestCorePlugins,
                 vmux_layout::worktree::JobsPlugin,
             ),
             vmux_ecs::agent::AgentRequestDispatchPlugin,

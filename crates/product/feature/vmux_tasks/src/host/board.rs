@@ -385,24 +385,33 @@ fn on_launch_session(
 
 #[cfg(test)]
 mod tests {
+    use vmux_test::{TestCorePlugins, TestTempDir};
+
     use super::*;
     use crate::TaskPriority;
 
-    #[test]
-    fn creates_updates_launches_and_deletes_tasks_in_markdown_store() {
-        let dir = tempfile::tempdir().unwrap();
+    fn board_app(root: &std::path::Path) -> (App, Entity) {
         let mut app = App::new();
         app.add_plugins((
-            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            bevy_app::TaskPoolPlugin::default(),
+            bevy_time::TimePlugin,
+            TestCorePlugins,
             BoardPlugin,
         ));
         let entity = app
             .world_mut()
             .spawn(TasksBoard {
-                root: dir.path().to_path_buf(),
+                root: root.to_path_buf(),
                 ..Default::default()
             })
             .id();
+        (app, entity)
+    }
+
+    #[test]
+    fn creates_updates_launches_and_deletes_tasks_in_markdown_store() {
+        let dir = TestTempDir::new("vmux-tasks-board").unwrap();
+        let (mut app, entity) = board_app(dir.path());
 
         app.world_mut().trigger(UiEvent {
             page: entity,
@@ -449,9 +458,8 @@ mod tests {
 
     #[test]
     fn rejects_traversal_task_ids_on_write_delete_and_parse() {
-        let dir = tempfile::tempdir().unwrap();
-        let outside = dir.path().join("outside.md");
-        std::fs::write(&outside, "keep").unwrap();
+        let dir = TestTempDir::new("vmux-tasks-traversal").unwrap();
+        let outside = dir.write_file("outside.md", "keep").unwrap();
         assert!(Host::delete(dir.path(), "../../outside").is_err());
         assert!(outside.exists());
         assert!(
@@ -473,7 +481,7 @@ mod tests {
 
     #[test]
     fn initial_selection_prefers_active_task_over_done() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = TestTempDir::new("vmux-tasks-select").unwrap();
         Host::write(
             dir.path(),
             &TaskItem {
@@ -494,18 +502,7 @@ mod tests {
             },
         )
         .unwrap();
-        let mut app = App::new();
-        app.add_plugins((
-            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            BoardPlugin,
-        ));
-        let entity = app
-            .world_mut()
-            .spawn(TasksBoard {
-                root: dir.path().to_path_buf(),
-                ..Default::default()
-            })
-            .id();
+        let (mut app, entity) = board_app(dir.path());
         app.update();
         let board = app.world().get::<TasksBoard>(entity).unwrap();
         assert_eq!(board.selected_id.as_deref(), Some("VMX-401"));

@@ -397,7 +397,7 @@ mod tests {
 
     #[test]
     fn accepted_save_completes_after_its_webview_is_removed() {
-        let root = tempfile::tempdir().unwrap();
+        let root = vmux_test::TestTempDir::new("vmux-ed-src-host-project-form").unwrap();
         let mut form = Form::at(root.path(), ProjectRoute::ROOT);
         form.submit(None, ProjectSource::Github("example/repository".into()));
         let request = form.next_provision();
@@ -433,7 +433,7 @@ mod tests {
 
     #[test]
     fn github_clone_registers_only_after_provisioning_succeeds() {
-        let root = tempfile::tempdir().unwrap();
+        let root = vmux_test::TestTempDir::new("vmux-ed-src-host-project-form").unwrap();
         let mut form = Form::at(root.path(), ProjectRoute::ROOT);
         form.submit(None, ProjectSource::Github("example/repository".into()));
         let request = form.next_provision();
@@ -468,7 +468,7 @@ mod tests {
 
     #[test]
     fn failed_clone_keeps_the_previous_project_registration_and_form_error() {
-        let root = tempfile::tempdir().unwrap();
+        let root = vmux_test::TestTempDir::new("vmux-ed-src-host-project-form").unwrap();
         let old = root.path().join("old");
         std::fs::create_dir_all(old.join(".git")).unwrap();
         std::fs::write(old.join("work.txt"), "keep").unwrap();
@@ -496,9 +496,9 @@ mod tests {
 
     #[test]
     fn editing_a_local_source_keeps_the_project_url_and_previous_files() {
-        let root = tempfile::tempdir().unwrap();
+        let root = vmux_test::TestTempDir::new("vmux-ed-src-host-project-form").unwrap();
         let old = root.path().join("old");
-        let next = tempfile::tempdir().unwrap();
+        let next = vmux_test::TestTempDir::new("vmux-ed-src-host-project-form").unwrap();
         std::fs::create_dir_all(old.join(".git")).unwrap();
         std::fs::create_dir_all(next.path().join(".git")).unwrap();
         std::fs::write(old.join("work.txt"), "keep").unwrap();

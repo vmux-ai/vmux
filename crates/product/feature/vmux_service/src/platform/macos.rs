@@ -402,14 +402,15 @@ impl ServicePlatform for Host {
 
 #[cfg(test)]
 mod tests {
+    use vmux_test::TestTempDir;
+
     use super::*;
 
     #[test]
     fn reconcile_plist_at_writes_when_missing() {
         let agent = LaunchAgent::for_profile("dev");
-        let directory = tempfile::tempdir().unwrap();
-        let plist = directory.path().join("service.plist");
-        let _ = std::fs::remove_file(&plist);
+        let directory = TestTempDir::new("vmux-svc-macos-missing").unwrap();
+        let plist = directory.join("service.plist");
         let bin = PathBuf::from("/usr/local/bin/vmux_service");
         let log = PathBuf::from("/tmp/vmux-dev.log");
 
@@ -420,18 +421,18 @@ mod tests {
         assert!(rewrote, "expected reconcile to report write");
         let on_disk = std::fs::read_to_string(&plist).expect("plist exists");
         assert_eq!(on_disk, agent.plist_xml(&bin, &log));
-        let _ = std::fs::remove_file(&plist);
     }
 
     #[test]
     fn reconcile_plist_at_rewrites_when_binary_path_drifts() {
         let agent = LaunchAgent::for_profile("dev");
-        let directory = tempfile::tempdir().unwrap();
-        let plist = directory.path().join("service.plist");
+        let directory = TestTempDir::new("vmux-svc-macos-bin").unwrap();
         let log = PathBuf::from("/tmp/vmux-dev.log");
         let old_bin = PathBuf::from("/old/worktree/target/debug/vmux_service");
         let new_bin = PathBuf::from("/new/worktree/target/debug/vmux_service");
-        std::fs::write(&plist, agent.plist_xml(&old_bin, &log)).expect("seed plist");
+        let plist = directory
+            .write_file("service.plist", agent.plist_xml(&old_bin, &log))
+            .expect("seed plist");
 
         let rewrote = LaunchdAgent(&agent)
             .reconcile_plist(&plist, &new_bin, &log)
@@ -447,20 +448,20 @@ mod tests {
             !on_disk.contains("/old/worktree/target/debug/vmux_service"),
             "expected old binary path gone from {on_disk}"
         );
-        let _ = std::fs::remove_file(&plist);
     }
 
     #[test]
     fn reconcile_plist_at_rewrites_when_env_var_key_drifts() {
         let agent = LaunchAgent::for_profile("dev");
-        let directory = tempfile::tempdir().unwrap();
-        let plist = directory.path().join("service.plist");
+        let directory = TestTempDir::new("vmux-svc-macos-env").unwrap();
         let bin = PathBuf::from("/usr/local/bin/vmux_service");
         let log = PathBuf::from("/tmp/vmux-dev.log");
         let legacy_xml = agent
             .plist_xml(&bin, &log)
             .replace("VMUX_BUILD_PROFILE", "VMUX_PROFILE");
-        std::fs::write(&plist, &legacy_xml).expect("seed legacy plist");
+        let plist = directory
+            .write_file("service.plist", &legacy_xml)
+            .expect("seed legacy plist");
 
         let rewrote = LaunchdAgent(&agent)
             .reconcile_plist(&plist, &bin, &log)
@@ -479,18 +480,18 @@ mod tests {
             !on_disk.contains("<key>VMUX_PROFILE</key>"),
             "expected legacy env var key gone from {on_disk}"
         );
-        let _ = std::fs::remove_file(&plist);
     }
 
     #[test]
     fn reconcile_plist_at_no_op_when_matching() {
         let agent = LaunchAgent::for_profile("dev");
-        let directory = tempfile::tempdir().unwrap();
-        let plist = directory.path().join("service.plist");
+        let directory = TestTempDir::new("vmux-svc-macos-noop").unwrap();
         let bin = PathBuf::from("/usr/local/bin/vmux_service");
         let log = PathBuf::from("/tmp/vmux-dev.log");
         let xml = agent.plist_xml(&bin, &log);
-        std::fs::write(&plist, &xml).expect("seed matching plist");
+        let plist = directory
+            .write_file("service.plist", &xml)
+            .expect("seed matching plist");
         let mtime_before = std::fs::metadata(&plist)
             .expect("metadata")
             .modified()
@@ -510,6 +511,5 @@ mod tests {
             mtime_before, mtime_after,
             "plist should not have been touched"
         );
-        let _ = std::fs::remove_file(&plist);
     }
 }

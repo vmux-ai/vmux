@@ -91,3 +91,29 @@ impl Plugin for AnnotationPlugin {
         ));
     }
 }
+
+#[cfg(test)]
+pub(super) fn test_app_at(root: std::path::PathBuf, space: &str) -> App {
+    let mut app = App::new();
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        vmux_test::TestCorePlugins,
+        vmux_feature::RegistryPlugin,
+        AnnotationPlugin,
+    ));
+    app.world_mut()
+        .query::<&mut store::AnnotationState>()
+        .single_mut(app.world_mut())
+        .unwrap()
+        .store_root = Some(root);
+    app.world_mut()
+        .insert_resource(ActiveAnnotationSpace(space.to_string()));
+    app
+}
+
+#[cfg(test)]
+pub(super) fn test_app(prefix: &str, space: &str) -> (App, vmux_test::TestTempDir) {
+    let dir = vmux_test::TestTempDir::new(prefix).unwrap();
+    let app = test_app_at(dir.path().to_path_buf(), space);
+    (app, dir)
+}

@@ -24,8 +24,8 @@ impl ExplorerState {
 struct ExplorerApp;
 
 impl ExplorerApp {
-    fn git_repo() -> tempfile::TempDir {
-        let tmp = tempfile::tempdir().unwrap();
+    fn git_repo() -> vmux_test::TestTempDir {
+        let tmp = vmux_test::TestTempDir::new("vmux-ed-src-host-explorer-tests").unwrap();
         fs::create_dir(tmp.path().join(".git")).unwrap();
         fs::create_dir(tmp.path().join("src")).unwrap();
         fs::write(tmp.path().join("README.md"), "# hi\n").unwrap();

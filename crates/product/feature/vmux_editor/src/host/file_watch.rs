@@ -74,35 +74,26 @@ fn select(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, mpsc};
-    use std::task::Wake;
+    use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
     use bevy_cef::prelude::Browsers;
-    use vmux_ecs::JobWake;
     use vmux_ecs::watch::{FileWatchEvent, FileWatchEventKind, FileWatchReconciled, Watching};
+    use vmux_test::{TestAppExt, TestJobWake, TestTempDir};
 
     use super::super::file_lifecycle::{FileLifecyclePlugin, FileLoadTask};
     use super::*;
 
-    struct HostWake(mpsc::Sender<()>);
-
-    impl Wake for HostWake {
-        fn wake(self: Arc<Self>) {
-            let _ = self.0.send(());
-        }
-    }
-
     struct Fixture {
         app: App,
-        directory: tempfile::TempDir,
+        directory: TestTempDir,
         wake: mpsc::Receiver<()>,
     }
 
     impl Fixture {
         fn new() -> Self {
-            let directory = tempfile::tempdir().unwrap();
-            let (sender, wake) = mpsc::channel();
+            let directory = TestTempDir::new("vmux-ed-watch").unwrap();
+            let (job_wake, wake) = TestJobWake::channel(64);
             let mut app = App::new();
             app.add_plugins((
                 (
@@ -113,7 +104,7 @@ mod tests {
                 FileLifecyclePlugin,
             ))
             .insert_non_send(Browsers::default())
-            .insert_resource(JobWake(Arc::new(HostWake(sender)).into()));
+            .insert_resource(job_wake);
             Self {
                 app,
                 directory,
@@ -311,15 +302,12 @@ mod tests {
         );
         std::fs::create_dir(&parent).unwrap();
         std::fs::write(&path, "created\n").unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            fixture.app.update();
-            if crate::host::editor::Edit::read(fixture.app.world(), view).is_some() {
-                break;
-            }
-            assert!(Instant::now() < deadline);
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        fixture
+            .app
+            .drive_until(Duration::from_secs(5), |world| {
+                crate::host::editor::Edit::read(world, view).is_some()
+            })
+            .expect("created file did not load");
         assert_eq!(fixture.registrations(), [parent.canonicalize().unwrap()]);
         assert_eq!(
             (crate::host::editor::Edit::read(fixture.app.world(), view)

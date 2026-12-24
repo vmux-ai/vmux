@@ -77,7 +77,7 @@ vmux_window = { version = "=0.0.35", path = "../../../sdk/vmux_window", features
 
 [dev-dependencies]
 bevy_math = { workspace = true }
-tempfile = "3"
+vmux_test = { version = "=0.0.35", path = "../../../sdk/vmux_test" }
 
 [lints]
 workspace = true

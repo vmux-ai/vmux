@@ -248,27 +248,12 @@ fn on_tray_open(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ActiveAnnotationSpace;
     use bevy_ecs::prelude::Entity;
     use vmux_api::annotation::{AnnotationCreateRequest, VisualRegion};
 
     #[test]
     fn browser_snapshot_marks_missing_element_annotation_stale() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut app = App::new();
-        app.add_plugins((
-            bevy_app::TaskPoolPlugin::default(),
-            vmux_ecs::UiIpcPlugin,
-            vmux_feature::RegistryPlugin,
-            crate::AnnotationPlugin,
-        ));
-        app.world_mut()
-            .query::<&mut AnnotationState>()
-            .single_mut(app.world_mut())
-            .unwrap()
-            .store_root = Some(dir.path().to_path_buf());
-        app.world_mut()
-            .insert_resource(ActiveAnnotationSpace("stale-dom".to_string()));
+        let (mut app, _dir) = super::super::test_app("vmux-ann-stale-dom", "stale-dom");
         app.update();
 
         app.world_mut().trigger(UiEvent {
@@ -310,7 +295,7 @@ mod tests {
 
     #[test]
     fn file_reconciler_marks_diff_annotation_stale_when_code_changes() {
-        let dir = tempfile::tempdir().unwrap();
+        let (mut app, dir) = super::super::test_app("vmux-ann-stale-file", "stale-file");
         let file = dir.path().join("router.rs");
         vmux_path::AtomicFile::write_with_mode(
             &file,
@@ -318,21 +303,6 @@ mod tests {
             0o644,
         )
         .unwrap();
-
-        let mut app = App::new();
-        app.add_plugins((
-            bevy_app::TaskPoolPlugin::default(),
-            vmux_ecs::UiIpcPlugin,
-            vmux_feature::RegistryPlugin,
-            crate::AnnotationPlugin,
-        ));
-        app.world_mut()
-            .query::<&mut AnnotationState>()
-            .single_mut(app.world_mut())
-            .unwrap()
-            .store_root = Some(dir.path().to_path_buf());
-        app.world_mut()
-            .insert_resource(ActiveAnnotationSpace("stale-file".to_string()));
         app.update();
 
         app.world_mut().trigger(UiEvent {

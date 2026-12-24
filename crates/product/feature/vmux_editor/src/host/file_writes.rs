@@ -133,17 +133,16 @@ mod tests {
     use super::*;
     use bevy_cef::prelude::Browsers;
     use vmux_ecs::watch::{FileWatchEvent, FileWatchEventKind};
+    use vmux_test::{TestCorePlugins, TestTempDir};
 
     #[test]
     fn lsp_edits_commit_with_the_file_watch_and_document_pipeline_installed() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("file.txt");
-        std::fs::write(&path, "one two three\n").unwrap();
+        let directory = TestTempDir::new("vmux-ed-writes-lsp").unwrap();
+        let path = directory.write_file("file.txt", "one two three\n").unwrap();
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            vmux_ecs::time::TimePlugin,
-            vmux_ecs::OperationPlugin,
+            TestCorePlugins,
             vmux_job::JobsPlugin,
             FileLifecyclePlugin,
             EditExecutionPlugin,
@@ -222,11 +221,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn completed_write_keeps_its_identity_when_the_path_becomes_a_symlink() {
-        let directory = tempfile::tempdir().unwrap();
-        let written = directory.path().join("written.txt");
-        let target = directory.path().join("target.txt");
-        std::fs::write(&written, "saved").unwrap();
-        std::fs::write(&target, "external").unwrap();
+        let directory = TestTempDir::new("vmux-ed-writes-sym").unwrap();
+        let written = directory.write_file("written.txt", "saved").unwrap();
+        let target = directory.write_file("target.txt", "external").unwrap();
         let identity = written.canonicalize().unwrap();
         let mut app = App::new();
         app.add_plugins(FileWritesPlugin);
@@ -249,8 +246,8 @@ mod tests {
 
     #[test]
     fn out_of_order_writes_reuse_a_recent_receipt_until_it_expires() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("file.txt");
+        let directory = TestTempDir::new("vmux-ed-writes-order").unwrap();
+        let path = directory.join("file.txt");
         let mut app = App::new();
         app.add_plugins(FileWritesPlugin);
         for text in ["first", "latest"] {
@@ -290,14 +287,12 @@ mod tests {
 
     #[test]
     fn editor_save_suppresses_its_callback_and_expiry_allows_an_external_reload() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("file.txt");
-        std::fs::write(&path, "original\n").unwrap();
+        let directory = TestTempDir::new("vmux-ed-writes-save").unwrap();
+        let path = directory.write_file("file.txt", "original\n").unwrap();
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            vmux_ecs::time::TimePlugin,
-            vmux_ecs::OperationPlugin,
+            TestCorePlugins,
             vmux_job::JobsPlugin,
             FileLifecyclePlugin,
             EditExecutionPlugin,

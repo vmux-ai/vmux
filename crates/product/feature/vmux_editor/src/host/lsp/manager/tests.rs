@@ -132,14 +132,14 @@ struct DiagnosticFixture {
 
 struct RestartFixture {
     app: App,
-    _directory: tempfile::TempDir,
+    _directory: vmux_test::TestTempDir,
     roots: [PathBuf; 2],
     views: [Entity; 2],
 }
 
 impl RestartFixture {
     fn new() -> Self {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = vmux_test::TestTempDir::new("vmux-ed-lsp-restart").unwrap();
         let executable = std::env::current_exe().unwrap();
         let dependencies = executable.parent().expect("test executable directory");
         assert_eq!(
@@ -162,8 +162,7 @@ impl RestartFixture {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            vmux_ecs::time::TimePlugin,
-            vmux_ecs::OperationPlugin,
+            vmux_test::TestCorePlugins,
             vmux_job::JobsPlugin,
             vmux_feature::RegistryPlugin,
             vmux_feature::manifest::FeaturePlugin::<crate::Feature>::default(),
@@ -284,8 +283,7 @@ impl DiagnosticFixture {
     fn new() -> Self {
         let mut app = App::new();
         app.add_plugins((
-            vmux_ecs::time::TimePlugin,
-            vmux_ecs::OperationPlugin,
+            vmux_test::TestCorePlugins,
             vmux_lsp::LspPlugin,
             DiagnosticsPlugin,
         ))
@@ -397,8 +395,7 @@ impl RequestFixture {
     fn new() -> Self {
         let mut app = App::new();
         app.add_plugins((
-            vmux_ecs::time::TimePlugin,
-            vmux_ecs::OperationPlugin,
+            vmux_test::TestCorePlugins,
             vmux_lsp::LspPlugin,
             RequestsPlugin,
             CodeActionsPlugin,

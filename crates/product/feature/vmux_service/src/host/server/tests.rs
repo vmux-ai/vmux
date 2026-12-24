@@ -2,14 +2,15 @@ use super::*;
 
 use vmux_api::protocol::{ClientMessage, ProcessId, ServiceMessage};
 use vmux_process::ProcessService;
+use vmux_test::TestTempDir;
 use vmux_transport::service::{ServiceCodec, ServiceProtocolDriver};
 
 #[cfg(target_os = "macos")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn native_local_peer_is_materialized_before_dispatch_without_disabling_legacy_protocols() {
     for trusted in [true, false] {
-        let directory = tempfile::tempdir().unwrap();
-        let socket = directory.path().join("service.sock");
+        let directory = TestTempDir::new("vmux-svc-peer").unwrap();
+        let socket = directory.join("service.sock");
         let listener = UnixListener::bind(&socket).unwrap();
         let binary = if trusted {
             std::env::current_exe().unwrap()
@@ -197,10 +198,8 @@ async fn run_test_server(listener: UnixListener, wake: mpsc::UnboundedSender<()>
 
 #[tokio::test]
 async fn shutdown_message_breaks_run_server() {
-    let dir = std::env::temp_dir().join(format!("vmux-test-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TestTempDir::new("vmux-svc-shutdown").unwrap();
     let sock = dir.join("test.sock");
-    let _ = std::fs::remove_file(&sock);
     let listener = tokio::net::UnixListener::bind(&sock).unwrap();
 
     let (wake_tx, _wake_rx) = mpsc::unbounded_channel();
@@ -216,7 +215,6 @@ async fn shutdown_message_breaks_run_server() {
 
     let res = tokio::time::timeout(std::time::Duration::from_secs(3), server).await;
     assert!(res.is_ok(), "run_server did not exit after Shutdown");
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 fn process_alive(pid: u32, identity: &Option<String>) -> bool {
@@ -246,12 +244,9 @@ async fn await_child_pid(pidfile: &std::path::Path) -> Option<u32> {
 
 #[tokio::test]
 async fn client_disconnect_reaps_created_processes() {
-    let dir = std::env::temp_dir().join(format!("vmux-reap-test-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TestTempDir::new("vmux-svc-reap").unwrap();
     let sock = dir.join("reap.sock");
     let pidfile = dir.join("child.pid");
-    let _ = std::fs::remove_file(&sock);
-    let _ = std::fs::remove_file(&pidfile);
     let listener = tokio::net::UnixListener::bind(&sock).unwrap();
 
     let (wake_tx, _wake_rx) = mpsc::unbounded_channel();
@@ -301,7 +296,6 @@ async fn client_disconnect_reaps_created_processes() {
 
     let _ = Host::kill_process(pid as i32);
     server.abort();
-    let _ = std::fs::remove_dir_all(&dir);
 
     if reaped.is_err() {
         let state = proc_state_label(pid);
@@ -313,12 +307,9 @@ async fn client_disconnect_reaps_created_processes() {
 
 #[tokio::test]
 async fn a_client_that_dies_mid_frame_still_has_its_processes_reaped() {
-    let dir = std::env::temp_dir().join(format!("vmux-torn-test-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TestTempDir::new("vmux-svc-torn").unwrap();
     let sock = dir.join("torn.sock");
     let pidfile = dir.join("child.pid");
-    let _ = std::fs::remove_file(&sock);
-    let _ = std::fs::remove_file(&pidfile);
     let listener = tokio::net::UnixListener::bind(&sock).unwrap();
 
     let (wake_tx, _wake_rx) = mpsc::unbounded_channel();
@@ -370,7 +361,6 @@ async fn a_client_that_dies_mid_frame_still_has_its_processes_reaped() {
 
     let _ = Host::kill_process(pid as i32);
     server.abort();
-    let _ = std::fs::remove_dir_all(&dir);
 
     assert!(
         reaped.is_ok(),
@@ -394,12 +384,9 @@ fn daemon_plugin_initializes_update_schedule_with_reap_after_control() {
 
 #[tokio::test]
 async fn persistent_process_survives_client_disconnect_and_dies_on_explicit_kill() {
-    let dir = std::env::temp_dir().join(format!("vmux-persist-test-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TestTempDir::new("vmux-svc-persist").unwrap();
     let sock = dir.join("persist.sock");
     let pidfile = dir.join("child.pid");
-    let _ = std::fs::remove_file(&sock);
-    let _ = std::fs::remove_file(&pidfile);
     let listener = tokio::net::UnixListener::bind(&sock).unwrap();
 
     let (wake_tx, _wake_rx) = mpsc::unbounded_channel();
@@ -482,7 +469,6 @@ async fn persistent_process_survives_client_disconnect_and_dies_on_explicit_kill
 
     let _ = Host::kill_process(pid as i32);
     server.abort();
-    let _ = std::fs::remove_dir_all(&dir);
 
     assert!(
         reaped.is_ok(),

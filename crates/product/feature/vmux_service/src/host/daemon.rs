@@ -83,25 +83,19 @@ impl DaemonIdentity {
 
 #[cfg(test)]
 mod tests {
+    use vmux_test::TestTempDir;
+
     use super::*;
-    use std::io::Write;
 
     #[test]
     fn executable_identity_changes_when_file_changes() {
-        let path = std::env::temp_dir().join(format!("vmux-identity-test-{}", std::process::id()));
-        {
-            let mut file = std::fs::File::create(&path).expect("create identity test file");
-            file.write_all(b"old").expect("write old identity bytes");
-        }
+        let dir = TestTempDir::new("vmux-svc-identity").unwrap();
+        let path = dir.write_file("binary", b"old").unwrap();
         let old_identity = DaemonIdentity::try_from(path.as_path()).expect("old identity");
 
         std::thread::sleep(std::time::Duration::from_millis(2));
-        {
-            let mut file = std::fs::File::create(&path).expect("rewrite identity test file");
-            file.write_all(b"newer").expect("write new identity bytes");
-        }
+        dir.write_file("binary", b"newer").unwrap();
         let new_identity = DaemonIdentity::try_from(path.as_path()).expect("new identity");
-        let _ = std::fs::remove_file(&path);
 
         assert!(!old_identity.matches(&new_identity));
     }

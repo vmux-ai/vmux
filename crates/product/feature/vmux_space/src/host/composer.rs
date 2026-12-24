@@ -551,7 +551,7 @@ mod tests {
 
     #[test]
     fn a_session_composer_finishes_loading_after_binding_missed_its_first_ready_frame() {
-        let root = tempfile::tempdir().unwrap();
+        let root = vmux_test::TestTempDir::new("vmux-space-comp-ready").unwrap();
         let mut page = ComposerPage::waiting();
         page.app.update();
         assert_eq!(page.app.world().resource::<ContextWrites>().0, 0);
@@ -573,8 +573,8 @@ mod tests {
 
     #[test]
     fn ambiguous_session_routes_wait_until_one_identity_remains() {
-        let first = tempfile::tempdir().unwrap();
-        let other = tempfile::tempdir().unwrap();
+        let first = vmux_test::TestTempDir::new("vmux-space-comp-first").unwrap();
+        let other = vmux_test::TestTempDir::new("vmux-space-comp-other").unwrap();
         let mut page = ComposerPage::waiting();
         page.bind(first.path());
         let duplicate = page.bind(other.path());
@@ -588,7 +588,7 @@ mod tests {
 
     #[test]
     fn an_unchanged_context_is_republished_when_the_page_has_not_received_it() {
-        let root = tempfile::tempdir().unwrap();
+        let root = vmux_test::TestTempDir::new("vmux-space-comp-repub").unwrap();
         let mut page = ComposerPage::waiting();
         page.bind(root.path());
         page.app.update();
@@ -604,8 +604,8 @@ mod tests {
 
     #[test]
     fn session_workspace_context_uses_its_own_directory_instead_of_the_tabs_startup_directory() {
-        let session_root = tempfile::tempdir().unwrap();
-        let tab_root = tempfile::tempdir().unwrap();
+        let session_root = vmux_test::TestTempDir::new("vmux-space-comp-sess").unwrap();
+        let tab_root = vmux_test::TestTempDir::new("vmux-space-comp-tab").unwrap();
         let mut page = ComposerPage::waiting();
         let stack = page.app.world().get::<ChildOf>(page.view).unwrap().parent();
         let tab = page

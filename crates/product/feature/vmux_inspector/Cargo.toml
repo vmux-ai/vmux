@@ -48,7 +48,7 @@ vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features
 
 [dev-dependencies]
 dioxus-ssr = "=0.7.9"
-tempfile = "3"
+vmux_test = { version = "=0.0.35", path = "../../../sdk/vmux_test" }
 
 [target.'cfg(unix)'.dev-dependencies]
 libc = "0.2"

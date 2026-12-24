@@ -182,9 +182,11 @@ fn publish_state(mut boards: Query<(Entity, &mut TasksBoard)>, mut commands: Com
 
 #[cfg(test)]
 mod tests {
+    use vmux_ecs::UiEvent;
+    use vmux_test::{TestCorePlugins, TestTempDir};
+
     use super::*;
     use crate::{TaskItem, TaskPriority, TasksLaunchSessionRequest};
-    use vmux_ecs::UiEvent;
 
     #[test]
     fn token_boundary_matching_does_not_confuse_tsk_1_with_tsk_10() {
@@ -196,14 +198,12 @@ mod tests {
 
     #[test]
     fn relaunch_clears_stale_session_and_starting_status_times_out() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = TestTempDir::new("vmux-tasks-sync").unwrap();
         let mut app = App::new();
         app.add_plugins((
-            (
-                bevy_app::TaskPoolPlugin::default(),
-                bevy_time::TimePlugin,
-                vmux_ecs::time::TimePlugin,
-            ),
+            bevy_app::TaskPoolPlugin::default(),
+            bevy_time::TimePlugin,
+            TestCorePlugins,
             super::super::board::BoardPlugin,
             SyncPlugin,
         ));

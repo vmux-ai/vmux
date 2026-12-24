@@ -60,7 +60,6 @@ host = [
     "dep:yaml-rust2",
     "dep:sha2",
     "dep:syntect",
-    "dep:tempfile",
     "dep:tracing",
     "dep:two-face",
     "dep:unicode-segmentation",
@@ -105,7 +104,6 @@ ropey = { version = "1", optional = true }
 serde_json = { workspace = true, optional = true }
 sha2 = { version = "0.10", optional = true }
 syntect = { workspace = true, optional = true }
-tempfile = { version = "3", optional = true }
 toml = { workspace = true, optional = true }
 tracing = { version = "0.1", optional = true }
 two-face = { version = "0.5", default-features = false, features = ["syntect-fancy"], optional = true }
@@ -144,6 +142,7 @@ libc = "0.2"
 [dev-dependencies]
 url = { workspace = true }
 vmux_artifact = { version = "=0.0.35", path = "../../../sdk/vmux_artifact", features = ["test-loopback"] }
+vmux_test = { version = "=0.0.35", path = "../../../sdk/vmux_test" }
 dioxus-ssr = "=0.7.9"
 dioxus-html = { version = "=0.7.9", features = ["serialize"] }
 tokio = { workspace = true, features = ["rt", "time"] }

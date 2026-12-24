@@ -1,27 +1,27 @@
 use super::*;
 use vmux_ecs::UiEvent;
+use vmux_test::{TestCorePlugins, TestTempDir};
 
 #[derive(Resource, Default)]
 struct CapturedResults(Vec<ExplorerSearchCompleted>);
 
 struct SearchFixture {
-    dir: tempfile::TempDir,
+    dir: TestTempDir,
     app: App,
     view: Entity,
 }
 
 impl SearchFixture {
     fn new() -> Self {
-        let dir = tempfile::tempdir().expect("tempdir");
-        std::fs::create_dir_all(dir.path().join(".git")).expect("git");
-        let anchor = dir.path().join("anchor.rs");
-        std::fs::write(&anchor, "").expect("anchor");
+        let dir = TestTempDir::new("vmux-ed-search").expect("tempdir");
+        dir.create_dir(".git").expect("git");
+        let anchor = dir.write_file("anchor.rs", "").expect("anchor");
         let mut app = App::new();
         app.add_plugins((
             (
                 bevy_app::TaskPoolPlugin::default(),
                 bevy_time::TimePlugin,
-                vmux_ecs::OperationPlugin,
+                TestCorePlugins,
             ),
             crate::contract::ContractPlugin,
             SearchPlugin,

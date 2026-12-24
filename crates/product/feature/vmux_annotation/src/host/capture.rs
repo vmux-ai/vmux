@@ -409,7 +409,6 @@ fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ActiveAnnotationSpace;
     use vmux_api::annotation::AnnotationCreateRequest;
     use vmux_capture::screenshots::CapturedScreenshot;
     use vmux_ecs::UiEvent;
@@ -454,21 +453,7 @@ mod tests {
 
     #[test]
     fn screenshot_response_writes_tight_crop_and_numbered_context_png() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut app = App::new();
-        app.add_plugins((
-            bevy_app::TaskPoolPlugin::default(),
-            vmux_ecs::UiIpcPlugin,
-            vmux_feature::RegistryPlugin,
-            crate::AnnotationPlugin,
-        ));
-        app.world_mut()
-            .query::<&mut AnnotationState>()
-            .single_mut(app.world_mut())
-            .unwrap()
-            .store_root = Some(dir.path().to_path_buf());
-        app.world_mut()
-            .insert_resource(ActiveAnnotationSpace("cap-space".to_string()));
+        let (mut app, dir) = super::super::test_app("vmux-ann-capture", "cap-space");
         app.world_mut().spawn((Window::default(), PrimaryWindow));
         app.update();
 

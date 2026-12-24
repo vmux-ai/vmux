@@ -329,27 +329,15 @@ impl ServiceDrain {
 
 #[cfg(test)]
 mod tests {
+    use vmux_test::TestJobWake;
+
     use super::*;
-    use std::sync::atomic::AtomicUsize;
-
-    struct CountingWake(AtomicUsize);
-
-    impl std::task::Wake for CountingWake {
-        fn wake(self: Arc<Self>) {
-            self.0.fetch_add(1, Ordering::Relaxed);
-        }
-
-        fn wake_by_ref(self: &Arc<Self>) {
-            self.0.fetch_add(1, Ordering::Relaxed);
-        }
-    }
 
     #[test]
     fn forwarding_burst_wakes_consumer_once_until_drain() {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let wakes = Arc::new(CountingWake(AtomicUsize::new(0)));
-        let wake = Waker::from(Arc::clone(&wakes));
-        let notifier = ServiceNotifier::new(Some(wake));
+        let (wake, wakes) = TestJobWake::channel(16);
+        let notifier = ServiceNotifier::new(Some(wake.0));
 
         assert!(notifier.forward(
             &tx,
@@ -372,7 +360,7 @@ mod tests {
             rx.try_recv(),
             Ok(ServiceMessage::ProcessList { processes }) if processes.is_empty()
         ));
-        assert_eq!(wakes.0.load(Ordering::Relaxed), 1);
+        assert_eq!(wakes.try_iter().count(), 1);
 
         assert!(!notifier.drained());
         assert!(notifier.forward(
@@ -382,7 +370,7 @@ mod tests {
             },
         ));
 
-        assert_eq!(wakes.0.load(Ordering::Relaxed), 2);
+        assert_eq!(wakes.try_iter().count(), 1);
     }
 
     #[test]

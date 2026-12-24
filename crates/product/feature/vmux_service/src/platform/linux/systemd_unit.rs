@@ -459,7 +459,7 @@ mod tests {
 
     #[test]
     fn unit_file_reconcile_writes_skips_matching_rewrites_drift_and_removes() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = vmux_test::TestTempDir::new("vmux-svc-systemd").unwrap();
         let unit_dir = SystemdUserDir::resolve(Some(directory.path().as_os_str()), None).unwrap();
         let spec_v1 = ServiceUnitSpec::for_profile(
             "dev",

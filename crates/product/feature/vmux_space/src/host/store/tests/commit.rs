@@ -12,7 +12,8 @@ use serde::de::DeserializeSeed;
 use vmux_ecs::profile::{Profile, ProfileDirectories};
 use vmux_ecs::store::{State, StoreAppExt, WorkspaceCommitCompleted, WorkspaceCommitRequest};
 use vmux_ecs::time::Clock;
-use vmux_ecs::{Operation, OperationState, PrimitivesPlugin};
+use vmux_ecs::{Operation, OperationState};
+use vmux_test::{TestAppExt, TestTempDir};
 
 use super::super::persistence::{OrphanWrite, WriteCompleted};
 use super::super::*;
@@ -68,29 +69,26 @@ struct CommitFixture {
     requester: Entity,
     value: Entity,
     path: PathBuf,
-    _directory: tempfile::TempDir,
+    _directory: TestTempDir,
 }
 
 impl CommitFixture {
     fn new() -> Self {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = TestTempDir::new("vmux-space-commit").unwrap();
         let profile = Profile::named("workspace-commit-fixture");
         let paths = ProfilePaths::at(profile.clone(), directory.path().to_path_buf());
-        let clock = Clock::fake(1_700_000_000_000);
         let mut app = App::new();
-        app.insert_resource(clock.clone())
-            .add_plugins((
-                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-                AssetPlugin::default(),
-                PrimitivesPlugin,
-                vmux_ecs::OperationPlugin,
-            ))
-            .register_stored::<Space>()
-            .register_stored::<CommitValue>()
-            .register_stored::<CommitGateValue>()
-            .init_resource::<CommitReplies>()
-            .add_systems(Last, CommitReplies::record)
-            .add_plugins(WorkspaceStorePlugin);
+        let clock = app.init_test_harness(1_700_000_000_000);
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            AssetPlugin::default(),
+        ))
+        .register_stored::<Space>()
+        .register_stored::<CommitValue>()
+        .register_stored::<CommitGateValue>()
+        .init_resource::<CommitReplies>()
+        .add_systems(Last, CommitReplies::record)
+        .add_plugins(WorkspaceStorePlugin);
         let profile = app
             .world_mut()
             .spawn((

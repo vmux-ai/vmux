@@ -1,5 +1,6 @@
 #[cfg(unix)]
 use std::io::{BufRead, BufReader, Write};
+use std::time::Duration;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -24,6 +25,7 @@ use vmux_inspect::{
     InspectProbePlugin, InspectWatchers, PostMortemArchive, SnapshotRecord, TraceSession,
 };
 use vmux_job::JobsPlugin;
+use vmux_test::{TestAppExt, TestCorePlugins, TestTempDir};
 use vmux_tool::ToolQueryRequest;
 
 use crate::{
@@ -39,11 +41,8 @@ fn build_inspector_app() -> App {
     let mut app = App::new();
     app.add_plugins((
         bevy_app::TaskPoolPlugin::default(),
-        vmux_ecs::time::TimePlugin,
-        vmux_ecs::UiIpcPlugin,
+        TestCorePlugins,
         vmux_feature::RegistryPlugin,
-        vmux_ecs::PrimitivesPlugin,
-        vmux_ecs::OperationPlugin,
         JobsPlugin,
         InspectProbePlugin,
         InspectorPlugin,
@@ -151,20 +150,12 @@ fn open_source_and_agent_actions_emit_expected_requests() {
     });
     app.update();
 
-    let opens: Vec<PageOpenRequest> = app
-        .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<PageOpenRequest>>()
-        .drain()
-        .collect();
+    let opens = app.drain_messages::<PageOpenRequest>();
     assert_eq!(opens.len(), 1);
     assert!(opens[0].url.starts_with("file://"));
     assert!(opens[0].url.ends_with("#L12"));
 
-    let tabs: Vec<NewTabRequest> = app
-        .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<NewTabRequest>>()
-        .drain()
-        .collect();
+    let tabs = app.drain_messages::<NewTabRequest>();
     assert_eq!(tabs.len(), 1);
     assert_eq!(tabs[0].url, "vmux://sessions/");
     assert!(
@@ -220,11 +211,7 @@ fn snapshot_capture_and_tool_queries_work_through_shared_contracts() {
     });
     app.update();
 
-    let responses: Vec<ServiceRequest> = app
-        .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<ServiceRequest>>()
-        .drain()
-        .collect();
+    let responses = app.drain_messages::<ServiceRequest>();
     assert!(responses.iter().any(|req| matches!(
         &req.0,
         ClientMessage::AgentQueryResult(result)
@@ -247,11 +234,7 @@ fn modify_plugin_handoff_packages_vmx222_guardrails_and_host_mutation_works() {
         },
     });
     app.update();
-    let tabs: Vec<NewTabRequest> = app
-        .world_mut()
-        .resource_mut::<bevy_ecs::message::Messages<NewTabRequest>>()
-        .drain()
-        .collect();
+    let tabs = app.drain_messages::<NewTabRequest>();
     assert_eq!(tabs.len(), 1);
     let prompt = tabs[0].pending_prompt.as_deref().unwrap_or_default();
     assert!(prompt.contains("VMX-222"));
@@ -331,8 +314,8 @@ fn offline_snapshot_clears_stale_state_projects_details_and_blocks_local_writes(
         session.diff = Some(SnapshotDiff::default());
     }
 
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("cli.snapshot.bin");
+    let dir = TestTempDir::new("vmux-inspector-offline").unwrap();
+    let path = dir.join("cli.snapshot.bin");
     let archive = PostMortemArchive(PostMortemSnapshot {
         runtime: RuntimeTargetRow {
             id: "cli-42".into(),
@@ -381,17 +364,12 @@ fn offline_snapshot_clears_stale_state_projects_details_and_blocks_local_writes(
             path: path.to_string_lossy().into_owned(),
         },
     });
-    for _ in 0..50 {
-        app.update();
-        if app
-            .world()
+    app.drive_until(Duration::from_secs(5), |world| {
+        world
             .get::<InspectorSession>(page)
             .is_some_and(|session| session.active_runtime == "offline-1:cli-42")
-        {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    })
+    .expect("offline snapshot should load");
     app.update();
 
     let session = app.world().get::<InspectorSession>(page).unwrap();
@@ -490,8 +468,8 @@ fn offline_snapshot_clears_stale_state_projects_details_and_blocks_local_writes(
 #[cfg(unix)]
 #[test]
 fn external_socket_runtime_queries_run_off_thread_and_block_mutations() {
-    let dir = tempfile::tempdir().unwrap();
-    let sock_path = dir.path().join(format!("cli-{}.sock", std::process::id()));
+    let dir = TestTempDir::new("vmux-inspector-socket").unwrap();
+    let sock_path = dir.join(format!("cli-{}.sock", std::process::id()));
     let listener = crate::platform::bind_private_for_test(&sock_path).unwrap();
     listener.set_nonblocking(false).unwrap();
     let pid = std::process::id();
@@ -552,23 +530,15 @@ fn external_socket_runtime_queries_run_off_thread_and_block_mutations() {
         .resource_mut::<super::socket_bridge::SocketDiscoveryConfig>()
         .sockets_dir = Some(dir.path().to_path_buf());
     let page = app.world_mut().spawn(InspectorSession::default()).id();
-    let discover_until = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    loop {
-        app.update();
-        let discovered = app
-            .world_mut()
-            .query_filtered::<&super::socket_bridge::RuntimeTarget, With<super::socket_bridge::OnlineSocket>>()
-            .iter(app.world())
-            .any(|target| target.0.id == "cli-live");
-        if discovered {
-            break;
-        }
-        assert!(
-            std::time::Instant::now() < discover_until,
-            "async socket discovery job did not complete"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    app.drive_until(Duration::from_secs(5), |world| {
+        world.iter_entities().any(|entity| {
+            entity.contains::<super::socket_bridge::OnlineSocket>()
+                && entity
+                    .get::<super::socket_bridge::RuntimeTarget>()
+                    .is_some_and(|target| target.0.id == "cli-live")
+        })
+    })
+    .expect("async socket discovery job did not complete");
 
     app.world_mut().trigger(UiEvent {
         page,
@@ -581,19 +551,12 @@ fn external_socket_runtime_queries_run_off_thread_and_block_mutations() {
         payload: crate::InspectorSelectEntityRequest { entity: Some(88) },
     });
 
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    loop {
-        app.update();
-        let session = app.world().get::<InspectorSession>(page).unwrap();
-        if session.world.summary.entity_count == 12 && session.entity_detail.is_some() {
-            break;
-        }
-        assert!(
-            std::time::Instant::now() < until,
-            "async socket query job did not complete"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    app.drive_until(Duration::from_secs(5), |world| {
+        world.get::<InspectorSession>(page).is_some_and(|session| {
+            session.world.summary.entity_count == 12 && session.entity_detail.is_some()
+        })
+    })
+    .expect("async socket query job did not complete");
 
     let session = app.world().get::<InspectorSession>(page).unwrap();
     assert_eq!(session.graph.runtime_id, "cli-live");
@@ -643,8 +606,7 @@ fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_dist
     app.init_resource::<SeenCaptureIds>()
         .add_plugins((
             bevy_app::TaskPoolPlugin::default(),
-            vmux_ecs::time::TimePlugin,
-            vmux_ecs::OperationPlugin,
+            TestCorePlugins,
             JobsPlugin,
             vmux_feature::RegistryPlugin,
             InspectProbePlugin,
@@ -674,8 +636,7 @@ fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_dist
         }))
         .unwrap(),
     });
-    app.update();
-    app.update();
+    app.update_n(2);
 
     let capture_ids = &app.world().resource::<SeenCaptureIds>().0;
     assert_eq!(capture_ids.len(), 2);
@@ -700,10 +661,8 @@ fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_dist
     });
     app.world_mut().flush();
     let diff_corr = app
-        .world_mut()
-        .resource_mut::<Messages<vmux_inspect::InspectDiffPrepareRequest>>()
-        .drain()
-        .last()
+        .drain_messages::<vmux_inspect::InspectDiffPrepareRequest>()
+        .pop()
         .unwrap()
         .correlation_id;
     app.world_mut()
@@ -718,20 +677,12 @@ fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_dist
         .unwrap()
         .runtime_generation += 1;
 
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    loop {
-        app.update();
-        let remaining = app
-            .world_mut()
-            .query::<&vmux_ecs::Operation>()
-            .iter(app.world())
-            .count();
-        if remaining == 0 {
-            break;
-        }
-        assert!(std::time::Instant::now() < deadline, "diff job leaked");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    app.drive_until(Duration::from_secs(5), |world| {
+        world
+            .iter_entities()
+            .all(|entity| !entity.contains::<vmux_ecs::Operation>())
+    })
+    .expect("diff job leaked");
 
     assert!(
         app.world()
@@ -848,9 +799,8 @@ fn stale_diff_generation_does_not_overwrite_newer_diff_and_prepare_error_clears_
     });
     app.world_mut().flush();
     let corrs: Vec<u64> = app
-        .world_mut()
-        .resource_mut::<Messages<vmux_inspect::InspectDiffPrepareRequest>>()
-        .drain()
+        .drain_messages::<vmux_inspect::InspectDiffPrepareRequest>()
+        .into_iter()
         .map(|req| req.correlation_id)
         .collect();
     assert_eq!(corrs.len(), 2);

@@ -305,7 +305,7 @@ mod tests {
 
     #[test]
     fn missing_file_view_loads_when_file_is_created() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = vmux_test::TestTempDir::new("vmux-ed-src-host-file-lifecycle").unwrap();
         let parent = temp.path().join("created-after-open");
         let path = parent.join("file.txt");
         let mut app = FileView::test_app();
@@ -344,7 +344,7 @@ mod tests {
 
     #[test]
     fn navigating_to_another_directory_reloads_its_entries() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = vmux_test::TestTempDir::new("vmux-ed-src-host-file-lifecycle").unwrap();
         let first = temp.path().join("first");
         std::fs::create_dir(&first).unwrap();
         std::fs::write(first.join("first.txt"), "").unwrap();

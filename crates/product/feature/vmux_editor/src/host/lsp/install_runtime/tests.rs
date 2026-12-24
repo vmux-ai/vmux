@@ -14,18 +14,8 @@ use vmux_artifact::http::Get;
 use vmux_artifact::temporary::TemporaryDirectory;
 use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, Lane};
+use vmux_test::{TestJobWake, TestTempDir};
 use vmux_tool::io::Execute;
-
-struct WakeChannel(mpsc::SyncSender<()>);
-
-impl std::task::Wake for WakeChannel {
-    fn wake(self: Arc<Self>) {
-        let _ = self.0.try_send(());
-    }
-    fn wake_by_ref(self: &Arc<Self>) {
-        let _ = self.0.try_send(());
-    }
-}
 
 #[derive(Resource)]
 struct MetadataEndpoint(String);
@@ -111,7 +101,7 @@ impl NativeServer {
 
 struct Fixture {
     app: App,
-    directory: tempfile::TempDir,
+    directory: TestTempDir,
     store: PackageStore,
     operation: Entity,
     events: mpsc::Receiver<()>,
@@ -146,7 +136,7 @@ impl Fixture {
                 serde_json::json!(format!("sha256:{}", "0".repeat(64)));
         }
         let server = NativeServer::new(serde_json::to_vec(&metadata).unwrap(), archive, listener);
-        let directory = tempfile::tempdir().unwrap();
+        let directory = TestTempDir::new("vmux-ed-lsp-install").unwrap();
         let store = PackageStore::at(directory.path());
         let package = Package {
             name: PackageName::parse("server").unwrap(),
@@ -170,17 +160,15 @@ impl Fixture {
             )]),
         };
         let mut app = App::new();
-        let (wake, events) = mpsc::sync_channel(256);
-        app.insert_resource(vmux_ecs::JobWake(std::task::Waker::from(Arc::new(
-            WakeChannel(wake),
-        ))))
-        .insert_resource(MetadataEndpoint(format!("http://{address}/release")))
-        .add_plugins((
-            vmux_job::JobsPlugin,
-            vmux_tool::io::ObservationIoPlugin,
-            InstallPlugin,
-            MetadataFixturePlugin,
-        ));
+        let (job_wake, events) = TestJobWake::channel(256);
+        app.insert_resource(job_wake)
+            .insert_resource(MetadataEndpoint(format!("http://{address}/release")))
+            .add_plugins((
+                vmux_job::JobsPlugin,
+                vmux_tool::io::ObservationIoPlugin,
+                InstallPlugin,
+                MetadataFixturePlugin,
+            ));
         let package = app.world_mut().spawn(package).id();
         let operation = app
             .world_mut()

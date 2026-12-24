@@ -443,11 +443,13 @@ fn reconnect_disconnected(
 
 #[cfg(test)]
 mod tests {
+    use vmux_test::{TestJobWake, TestTempDir};
+
     use super::*;
 
     #[test]
     fn quitting_during_daemon_startup_waits_for_and_stops_the_owned_child() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = TestTempDir::new("vmux-svc-startup-quit").unwrap();
         let socket = directory.path().join("own.sock");
         let lock = directory.path().join("own.lock");
         let child = std::process::Command::new("/bin/sleep")
@@ -497,7 +499,7 @@ mod tests {
     #[test]
     fn final_application_frame_stops_its_service_while_restart_preserves_it() {
         for restarting in [false, true] {
-            let directory = tempfile::tempdir().unwrap();
+            let directory = TestTempDir::new("vmux-svc-final-frame").unwrap();
             let socket = directory.path().join("own.sock");
             let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
             if restarting {
@@ -592,38 +594,16 @@ mod tests {
         }
     }
 
-    struct CountingWake {
-        count: std::sync::atomic::AtomicUsize,
-        notify: crossbeam_channel::Sender<()>,
-    }
-
-    impl std::task::Wake for CountingWake {
-        fn wake(self: std::sync::Arc<Self>) {
-            self.count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            let _ = self.notify.try_send(());
-        }
-
-        fn wake_by_ref(self: &std::sync::Arc<Self>) {
-            self.count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            let _ = self.notify.try_send(());
-        }
-    }
-
     #[test]
     #[serial_test::serial]
     fn connect_worker_wakes_bevy_promptly_after_sending_connect_result() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = TestTempDir::new("vmux-svc-connect-wake").unwrap();
         let _guard = DataDirGuard::set(directory.path());
         let socket = crate::ServicePaths::current().socket();
         std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
         std::fs::write(&socket, b"").unwrap();
 
-        let (wake_tx, wake_rx) = crossbeam_channel::bounded(4);
-        let counter = std::sync::Arc::new(CountingWake {
-            count: std::sync::atomic::AtomicUsize::new(0),
-            notify: wake_tx,
-        });
-        let service_wake = std::task::Waker::from(counter.clone());
+        let (wake, wake_rx) = TestJobWake::channel(4);
 
         let mut app = App::new();
         let mut time = Time::<()>::default();
@@ -634,7 +614,7 @@ mod tests {
         let initial_attempts = initial_retry.remaining_attempts;
         let runtime = app
             .world_mut()
-            .spawn((initial_retry, ServiceWakeCallback(Some(service_wake))))
+            .spawn((initial_retry, ServiceWakeCallback(Some(wake.0))))
             .id();
 
         app.update();
@@ -643,7 +623,6 @@ mod tests {
         wake_rx
             .recv_timeout(std::time::Duration::from_secs(2))
             .expect("connect worker must wake Bevy after sending result");
-        assert!(counter.count.load(std::sync::atomic::Ordering::SeqCst) >= 1);
 
         app.world_mut()
             .resource_mut::<Time<()>>()
@@ -662,7 +641,7 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn repeated_relaunch_backs_off_and_surfaces_service_unavailable() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = TestTempDir::new("vmux-svc-backoff").unwrap();
         let _guard = DataDirGuard::set(directory.path());
 
         let mut app = App::new();

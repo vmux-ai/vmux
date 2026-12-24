@@ -4,6 +4,7 @@ use vmux_ecs::profile::{ActiveProfile, Profile as EcsProfile, ProfileDirectories
 use vmux_layout::TabLayoutSpawnRequest;
 use vmux_layout::space::CurrentSpace;
 use vmux_setting::SettingsSaveRequest;
+use vmux_test::{TestCorePlugins, TestTempDir};
 
 use crate::settings::{GlobalStartupUrl, SpaceConfig, SpaceKey, SpaceOverrides, SpaceProject};
 
@@ -30,10 +31,9 @@ impl IdentityFixture {
             (
                 bevy_app::TaskPoolPlugin::default(),
                 bevy_time::TimePlugin,
-                vmux_ecs::UiIpcPlugin,
+                TestCorePlugins,
                 vmux_ecs::agent::AgentRequestDispatchPlugin,
                 vmux_feature::RegistryPlugin,
-                vmux_ecs::OperationPlugin,
                 vmux_layout::worktree::JobsPlugin,
                 vmux_command::CommandRuntimePlugin,
                 vmux_layout::worktree::CheckoutPlugin,
@@ -129,7 +129,7 @@ impl IdentityFixture {
 #[test]
 fn bootstrap_preserves_profile_identity_and_refuses_existing_or_restored_spaces() {
     if std::env::var_os("VMUX_SPACE_BOOTSTRAP_ORACLE").is_none() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = TestTempDir::new("vmux-space-bootstrap").unwrap();
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",

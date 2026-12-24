@@ -7,7 +7,7 @@ use super::*;
 
 #[test]
 fn a_late_catalog_result_cannot_revert_committed_archive_state() {
-    let root = tempfile::tempdir().unwrap();
+    let root = vmux_test::TestTempDir::new("vmux-ed-st-project-tests-catalog").unwrap();
     std::fs::create_dir_all(root.path().join("repo/.git")).unwrap();
     let mut page = ProjectPage::registered_at(
         root.path(),
@@ -50,7 +50,7 @@ fn a_late_catalog_result_cannot_revert_committed_archive_state() {
 
 #[test]
 fn a_saved_project_cannot_retarget_a_page_that_moved_to_the_collection() {
-    let root = tempfile::tempdir().unwrap();
+    let root = vmux_test::TestTempDir::new("vmux-ed-st-project-tests-catalog").unwrap();
     let directory = root.path().join("repo");
     std::fs::create_dir_all(directory.join(".git")).unwrap();
     let mut page = ProjectPage::registered_at(
@@ -84,7 +84,7 @@ fn a_saved_project_cannot_retarget_a_page_that_moved_to_the_collection() {
 
 #[test]
 fn the_project_catalog_runs_without_session_contributions() {
-    let root = tempfile::tempdir().unwrap();
+    let root = vmux_test::TestTempDir::new("vmux-ed-st-project-tests-catalog").unwrap();
     std::fs::create_dir_all(root.path().join("repo/.git")).unwrap();
     let mut page = ProjectPage::registered_at(
         root.path(),
@@ -108,7 +108,7 @@ fn the_project_catalog_runs_without_session_contributions() {
 
 #[test]
 fn project_detail_loads_switch_choices_without_replacing_its_target() {
-    let root = tempfile::tempdir().unwrap();
+    let root = vmux_test::TestTempDir::new("vmux-ed-st-project-tests-catalog").unwrap();
     std::fs::create_dir_all(root.path().join("one/.git")).unwrap();
     std::fs::create_dir_all(root.path().join("two/.git")).unwrap();
     let mut page = ProjectPage::registered_at(
@@ -142,7 +142,7 @@ fn project_detail_loads_switch_choices_without_replacing_its_target() {
 
 #[test]
 fn catalog_completion_before_the_initial_detail_state_is_retained() {
-    let root = tempfile::tempdir().unwrap();
+    let root = vmux_test::TestTempDir::new("vmux-ed-st-project-tests-catalog").unwrap();
     std::fs::create_dir_all(root.path().join("one/.git")).unwrap();
     std::fs::create_dir_all(root.path().join("two/.git")).unwrap();
     let mut page = ProjectPage::registered_at(
@@ -204,7 +204,7 @@ fn catalog_completion_before_the_initial_detail_state_is_retained() {
 
 #[test]
 fn project_detail_resolves_identity_without_opening_an_editor() {
-    let root = tempfile::tempdir().unwrap();
+    let root = vmux_test::TestTempDir::new("vmux-ed-st-project-tests-catalog").unwrap();
     let project = root.path().join("empty");
     std::fs::create_dir(&project).unwrap();
     let mut page = ProjectPage::at(root.path(), "vmux://projects/empty");
@@ -234,7 +234,7 @@ fn project_detail_resolves_identity_without_opening_an_editor() {
 
 #[test]
 fn catalog_uses_registered_projects_instead_of_directory_names() {
-    let root = tempfile::tempdir().unwrap();
+    let root = vmux_test::TestTempDir::new("vmux-ed-st-project-tests-catalog").unwrap();
     let vmux = root.path().join("github.com/vmux-ai/vmux-cloud");
     let dashboard = root.path().join("github.com/mistralai/dashboard");
     std::fs::create_dir_all(vmux.join(".git")).unwrap();
@@ -296,7 +296,7 @@ fn catalog_uses_registered_projects_instead_of_directory_names() {
 
 #[test]
 fn catalog_marks_archived_projects_without_removing_their_files() {
-    let root = tempfile::tempdir().unwrap();
+    let root = vmux_test::TestTempDir::new("vmux-ed-st-project-tests-catalog").unwrap();
     let project = root.path().join("github.com/vmux-ai/vmux");
     std::fs::create_dir_all(project.join(".git")).unwrap();
     let url = "vmux://projects/github.com/vmux-ai/vmux";
@@ -326,7 +326,7 @@ fn catalog_marks_archived_projects_without_removing_their_files() {
 
 #[test]
 fn project_identity_survives_directory_changes() {
-    let root = tempfile::tempdir().unwrap();
+    let root = vmux_test::TestTempDir::new("vmux-ed-st-project-tests-catalog").unwrap();
     let local = root.path().join("local/vmux");
     std::fs::create_dir_all(local.join(".git")).unwrap();
 
@@ -368,7 +368,7 @@ fn project_identity_survives_directory_changes() {
 
 #[test]
 fn catalog_counts_current_and_stale_sessions_separately() {
-    let root = tempfile::tempdir().unwrap();
+    let root = vmux_test::TestTempDir::new("vmux-ed-st-project-tests-catalog").unwrap();
     let project = root.path().join("github.com/vmux-ai/vmux");
     std::fs::create_dir_all(&project).unwrap();
     let now = vmux_ecs::UnixMillis::now().0;
@@ -428,8 +428,8 @@ fn catalog_counts_current_and_stale_sessions_separately() {
 
 #[test]
 fn catalog_opens_an_imported_repository_without_moving_it() {
-    let root = tempfile::tempdir().unwrap();
-    let external = tempfile::tempdir().unwrap();
+    let root = vmux_test::TestTempDir::new("vmux-ed-st-project-tests-catalog").unwrap();
+    let external = vmux_test::TestTempDir::new("vmux-ed-st-project-tests-catalog").unwrap();
     std::fs::create_dir(external.path().join(".git")).unwrap();
     let imports = root.path().join("imported");
     std::fs::create_dir(&imports).unwrap();
@@ -480,7 +480,7 @@ fn catalog_opens_an_imported_repository_without_moving_it() {
 
 #[test]
 fn project_metadata_opens_even_when_its_local_directory_is_missing() {
-    let root = tempfile::tempdir().unwrap();
+    let root = vmux_test::TestTempDir::new("vmux-ed-st-project-tests-catalog").unwrap();
     let directory = root.path().join("not-attached");
     let id = "vmux://projects/planning";
     ProjectPage::seed(
@@ -523,8 +523,8 @@ fn project_metadata_opens_even_when_its_local_directory_is_missing() {
 
 #[test]
 fn catalog_excludes_unmanaged_external_symlinks() {
-    let root = tempfile::tempdir().unwrap();
-    let external = tempfile::tempdir().unwrap();
+    let root = vmux_test::TestTempDir::new("vmux-ed-st-project-tests-catalog").unwrap();
+    let external = vmux_test::TestTempDir::new("vmux-ed-st-project-tests-catalog").unwrap();
     std::fs::create_dir(external.path().join(".git")).unwrap();
     std::os::unix::fs::symlink(external.path(), root.path().join("external")).unwrap();
 
@@ -538,8 +538,8 @@ fn catalog_excludes_unmanaged_external_symlinks() {
 
 #[test]
 fn deleting_imported_project_removes_only_the_managed_link() {
-    let root = tempfile::tempdir().unwrap();
-    let external = tempfile::tempdir().unwrap();
+    let root = vmux_test::TestTempDir::new("vmux-ed-st-project-tests-catalog").unwrap();
+    let external = vmux_test::TestTempDir::new("vmux-ed-st-project-tests-catalog").unwrap();
     std::fs::create_dir(external.path().join(".git")).unwrap();
     let imports = root.path().join("imported");
     std::fs::create_dir(&imports).unwrap();
@@ -557,7 +557,7 @@ fn deleting_imported_project_removes_only_the_managed_link() {
 
 #[test]
 fn deleting_managed_project_removes_its_directory() {
-    let root = tempfile::tempdir().unwrap();
+    let root = vmux_test::TestTempDir::new("vmux-ed-st-project-tests-catalog").unwrap();
     let project = root.path().join("github.com/vmux-ai/vmux");
     std::fs::create_dir_all(project.join(".git")).unwrap();
 

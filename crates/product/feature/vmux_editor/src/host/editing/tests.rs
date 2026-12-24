@@ -195,12 +195,12 @@ mod input_lifecycle_tests {
     struct Fixture {
         app: App,
         entity: Entity,
-        directory: tempfile::TempDir,
+        directory: vmux_test::TestTempDir,
     }
 
     impl Fixture {
         fn new() -> Self {
-            let directory = tempfile::tempdir().unwrap();
+            let directory = vmux_test::TestTempDir::new("vmux-ed-src-host-editing-tests").unwrap();
             let path = directory.path().join("input.rs");
             std::fs::write(&path, "original\n").unwrap();
             let settings = crate::EditorSettings {

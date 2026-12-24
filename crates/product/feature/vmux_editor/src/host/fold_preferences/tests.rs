@@ -11,13 +11,11 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let mut app = App::new();
-        app.add_plugins((vmux_ecs::OperationPlugin, FoldPlugin));
+        app.add_plugins((vmux_test::TestCorePlugins, FoldPlugin));
         let root = app.world_mut().spawn(Root("/store/folds.ron".into())).id();
         app.update();
-        let ticket = app
-            .world_mut()
-            .resource_mut::<Messages<LoadRequest>>()
-            .drain()
+        let ticket = vmux_test::TestAppExt::drain_messages::<LoadRequest>(&mut app)
+            .into_iter()
             .next()
             .unwrap()
             .0;

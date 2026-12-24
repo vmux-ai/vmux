@@ -235,12 +235,12 @@ mod tests {
     struct BreadcrumbFixture {
         app: App,
         entity: Entity,
-        root: tempfile::TempDir,
+        root: vmux_test::TestTempDir,
     }
 
     impl BreadcrumbFixture {
         fn new() -> Self {
-            let root = tempfile::tempdir().unwrap();
+            let root = vmux_test::TestTempDir::new("vmux-ed-src-host-directory").unwrap();
             fs::create_dir(root.path().join("child")).unwrap();
             fs::write(root.path().join("child/file.rs"), "").unwrap();
             let mut app = App::new();
@@ -476,7 +476,7 @@ mod tests {
 
     #[test]
     fn lists_dir_includes_dotfiles_dirs_first() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-ed-src-host-directory").unwrap();
         fs::create_dir(tmp.path().join("zdir")).unwrap();
         fs::write(tmp.path().join("a.txt"), "x").unwrap();
         fs::write(tmp.path().join(".hidden"), "x").unwrap();
@@ -487,7 +487,7 @@ mod tests {
 
     #[test]
     fn project_root_walks_up_to_git_dir() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-ed-src-host-directory").unwrap();
         let root = tmp.path();
         fs::create_dir(root.join(".git")).unwrap();
         let sub = root.join("crates").join("x");
@@ -500,7 +500,7 @@ mod tests {
 
     #[test]
     fn project_root_falls_back_to_containing_dir() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-ed-src-host-directory").unwrap();
         let sub = tmp.path().join("nogit");
         fs::create_dir(&sub).unwrap();
         let file = sub.join("a.txt");
@@ -510,7 +510,7 @@ mod tests {
 
     #[test]
     fn project_root_uses_full_knowledge_vault() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-ed-src-host-directory").unwrap();
         let knowledge = tmp.path().join("knowledge");
         let projects = knowledge.join("projects");
         fs::create_dir_all(&projects).unwrap();
@@ -524,7 +524,7 @@ mod tests {
 
     #[test]
     fn parent_listing_of_nested_is_some_root_is_empty() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-ed-src-host-directory").unwrap();
         let child = tmp.path().join("child");
         fs::create_dir(&child).unwrap();
         let (pp, pe) = DirectoryPath(&child).parent();

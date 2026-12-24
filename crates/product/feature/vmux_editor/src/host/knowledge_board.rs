@@ -312,7 +312,7 @@ mod tests {
 
     #[test]
     fn builds_status_columns_in_workflow_order() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = vmux_test::TestTempDir::new("vmux-ed-src-host-knowledge-board").unwrap();
         let a = dir.path().join("acme.md");
         let b = dir.path().join("globex.md");
         let c = dir.path().join("initech.md");
@@ -355,7 +355,7 @@ mod tests {
 
     #[test]
     fn move_card_rewrites_status_frontmatter_on_disk() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = vmux_test::TestTempDir::new("vmux-ed-src-host-knowledge-board").unwrap();
         let note = dir.path().join("role.md");
         fs::write(
             &note,
@@ -395,7 +395,7 @@ mod tests {
 
     #[test]
     fn move_card_rejects_path_traversal_outside_folder() {
-        let root = tempfile::tempdir().unwrap();
+        let root = vmux_test::TestTempDir::new("vmux-ed-src-host-knowledge-board").unwrap();
         let board_dir = root.path().join("board");
         fs::create_dir_all(&board_dir).unwrap();
         let outside = root.path().join("outside.md");
@@ -430,7 +430,7 @@ mod tests {
 
     #[test]
     fn move_card_preserves_stage_frontmatter_key() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = vmux_test::TestTempDir::new("vmux-ed-src-host-knowledge-board").unwrap();
         let note = dir.path().join("pipeline.md");
         fs::write(&note, "---\ntitle: Deal\nstage: Applied\n---\n\nBody.\n").unwrap();
         let mut app = App::new();

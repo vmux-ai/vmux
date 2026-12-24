@@ -149,7 +149,7 @@ mod tests {
 
     #[test]
     fn classic_worker_loads_runtime_patch_and_original() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = vmux_test::TestTempDir::new("vmux-ext-shim-classic").unwrap();
         ExtensionShim::write_manifest(dir.path(), json!({ "service_worker": "background.js" }));
 
         let loader_file = WorkerLoader(dir.path()).install("vmux_runtime.js").unwrap();
@@ -221,7 +221,7 @@ mod tests {
 
     #[test]
     fn module_worker_uses_ordered_static_imports() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = vmux_test::TestTempDir::new("vmux-ext-shim-module").unwrap();
         ExtensionShim::write_manifest(
             dir.path(),
             json!({ "service_worker": "sw/main.js", "type": "module" }),
@@ -239,7 +239,7 @@ mod tests {
 
     #[test]
     fn rejects_extension_without_service_worker() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = vmux_test::TestTempDir::new("vmux-ext-shim-nosw").unwrap();
         ExtensionShim::write_manifest(dir.path(), json!({ "scripts": ["bg.js"] }));
 
         assert!(WorkerLoader(dir.path()).install("vmux_runtime.js").is_err());
@@ -248,14 +248,13 @@ mod tests {
 
     #[test]
     fn page_loader_runs_before_extension_scripts_and_is_idempotent() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("popup")).unwrap();
-        let path = dir.path().join("popup/index.html");
-        std::fs::write(
-            &path,
-            "<!doctype html><html><head><script defer src=\"main.js\"></script></head></html>",
-        )
-        .unwrap();
+        let dir = vmux_test::TestTempDir::new("vmux-ext-shim-page").unwrap();
+        let path = dir
+            .write_file(
+                "popup/index.html",
+                "<!doctype html><html><head><script defer src=\"main.js\"></script></head></html>",
+            )
+            .unwrap();
 
         PageLoader(dir.path()).install("popup/index.html").unwrap();
         PageLoader(dir.path()).install("popup/index.html").unwrap();
@@ -268,24 +267,24 @@ mod tests {
 
     #[test]
     fn page_loader_rejects_path_escape() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = vmux_test::TestTempDir::new("vmux-ext-shim-escape").unwrap();
 
         assert!(PageLoader(dir.path()).install("../popup.html").is_err());
     }
 
     #[test]
     fn worker_loader_normalizes_leading_slash_and_encodes_special_chars() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = vmux_test::TestTempDir::new("vmux-ext-shim-slash").unwrap();
         ExtensionShim::write_manifest(
             dir.path(),
             json!({ "service_worker": "/background.js", "type": "module" }),
         );
         let loader_file = WorkerLoader(dir.path()).install("vmux_runtime.js").unwrap();
-        let loader = std::fs::read_to_string(dir.path().join(loader_file)).unwrap();
+        let loader = std::fs::read_to_string(dir.join(loader_file)).unwrap();
         assert!(loader.contains("import \"./background.js\";"));
         assert!(!loader.contains(".//background.js"));
 
-        let quoted_dir = tempfile::tempdir().unwrap();
+        let quoted_dir = vmux_test::TestTempDir::new("vmux-ext-shim-quoted").unwrap();
         ExtensionShim::write_manifest(
             quoted_dir.path(),
             json!({ "service_worker": "/sw/my \"worker\".js", "type": "module" }),
@@ -293,10 +292,10 @@ mod tests {
         let loader_file = WorkerLoader(quoted_dir.path())
             .install("vmux_runtime.js")
             .unwrap();
-        let loader = std::fs::read_to_string(quoted_dir.path().join(loader_file)).unwrap();
+        let loader = std::fs::read_to_string(quoted_dir.join(loader_file)).unwrap();
         assert!(loader.contains("import \"./sw/my \\\"worker\\\".js\";"));
 
-        let classic_dir = tempfile::tempdir().unwrap();
+        let classic_dir = vmux_test::TestTempDir::new("vmux-ext-shim-classic-quoted").unwrap();
         ExtensionShim::write_manifest(
             classic_dir.path(),
             json!({ "service_worker": "/sw/my \"worker\".js" }),
@@ -304,14 +303,14 @@ mod tests {
         let loader_file = WorkerLoader(classic_dir.path())
             .install("vmux_runtime.js")
             .unwrap();
-        let loader = std::fs::read_to_string(classic_dir.path().join(loader_file)).unwrap();
+        let loader = std::fs::read_to_string(classic_dir.join(loader_file)).unwrap();
         assert!(loader.contains("importScripts(\"sw/my \\\"worker\\\".js\");"));
     }
 
     #[test]
     fn worker_loader_rejects_invalid_and_escaped_paths() {
         for bad_path in ["", "/", "../escape.js", "/vmux_sw.js"] {
-            let dir = tempfile::tempdir().unwrap();
+            let dir = vmux_test::TestTempDir::new("vmux-ext-shim-bad").unwrap();
             ExtensionShim::write_manifest(dir.path(), json!({ "service_worker": bad_path }));
             assert!(
                 WorkerLoader(dir.path()).install("vmux_runtime.js").is_err(),

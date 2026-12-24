@@ -5,7 +5,7 @@ use super::*;
 
 #[test]
 fn registered_project_names_take_precedence_over_legacy_settings() {
-    let root = tempfile::tempdir().unwrap();
+    let root = vmux_test::TestTempDir::new("vmux-ed-st-project-tests-actions").unwrap();
     let directory = root.path().join("directory-name");
     std::fs::create_dir_all(directory.join(".git")).unwrap();
     let path = directory.canonicalize().unwrap();
@@ -54,7 +54,7 @@ fn registered_project_names_take_precedence_over_legacy_settings() {
 
 #[test]
 fn legacy_project_removal_keeps_files_and_refreshes_the_catalog() {
-    let root = tempfile::tempdir().unwrap();
+    let root = vmux_test::TestTempDir::new("vmux-ed-st-project-tests-actions").unwrap();
     let checkout = root.path().join("checkout");
     std::fs::create_dir_all(checkout.join(".git")).unwrap();
     let url = ProjectRoute::from_path(root.path(), &checkout).unwrap();
@@ -109,8 +109,8 @@ fn registered_removal_preserves_checkout_and_records_write_outcome() {
         (false, false, true),
         (false, true, true),
     ] {
-        let root = tempfile::tempdir().unwrap();
-        let outside = tempfile::tempdir().unwrap();
+        let root = vmux_test::TestTempDir::new("vmux-ed-st-project-tests-actions").unwrap();
+        let outside = vmux_test::TestTempDir::new("vmux-ed-st-project-tests-actions").unwrap();
         let checkout_root = if imported {
             outside.path()
         } else {
@@ -224,7 +224,7 @@ fn registered_removal_preserves_checkout_and_records_write_outcome() {
 
 #[test]
 fn project_failure_retains_the_operation_result_and_ignores_late_completion() {
-    let root = tempfile::tempdir().unwrap();
+    let root = vmux_test::TestTempDir::new("vmux-ed-st-project-tests-actions").unwrap();
     let mut page = ProjectPage::at(root.path(), ProjectRoute::ROOT);
     page.wait_for_catalog();
     page.app.world_mut().trigger(UiEvent {
@@ -306,7 +306,7 @@ fn project_failure_retains_the_operation_result_and_ignores_late_completion() {
 
 #[test]
 fn closing_the_requesting_project_page_releases_its_operation_entity() {
-    let root = tempfile::tempdir().unwrap();
+    let root = vmux_test::TestTempDir::new("vmux-ed-st-project-tests-actions").unwrap();
     let mut page = ProjectPage::at(root.path(), ProjectRoute::ROOT);
     page.wait_for_catalog();
     page.app.world_mut().trigger(UiEvent {
@@ -337,7 +337,7 @@ fn closing_the_requesting_project_page_releases_its_operation_entity() {
 
 #[test]
 fn contextual_project_open_uses_the_owning_repository_and_preserves_new_stack_policy() {
-    let root = tempfile::tempdir().unwrap();
+    let root = vmux_test::TestTempDir::new("vmux-ed-st-project-tests-actions").unwrap();
     let project = root.path().join("repo");
     let cwd = project.join(".worktrees/task/src");
     std::fs::create_dir_all(&cwd).unwrap();
@@ -381,8 +381,8 @@ fn contextual_project_open_uses_the_owning_repository_and_preserves_new_stack_po
 #[test]
 fn contextual_project_open_requires_registered_identity() {
     for registered in [false, true] {
-        let root = tempfile::tempdir().unwrap();
-        let outside = tempfile::tempdir().unwrap();
+        let root = vmux_test::TestTempDir::new("vmux-ed-st-project-tests-actions").unwrap();
+        let outside = vmux_test::TestTempDir::new("vmux-ed-st-project-tests-actions").unwrap();
         let cwd = outside.path().join("src");
         std::fs::create_dir(&cwd).unwrap();
         std::fs::create_dir(outside.path().join(".git")).unwrap();

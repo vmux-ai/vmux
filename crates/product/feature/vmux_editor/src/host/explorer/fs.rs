@@ -165,7 +165,7 @@ mod tests {
 
     #[test]
     fn creates_renames_and_deletes_entries() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-ed-src-host-explorer-fs").unwrap();
         let root = tmp.path();
         let fs = ExplorerFs::new(root).unwrap();
         let file = fs.create(root, "a.txt", false).unwrap();
@@ -186,8 +186,8 @@ mod tests {
 
     #[test]
     fn rejects_nested_names_and_outside_paths() {
-        let tmp = tempfile::tempdir().unwrap();
-        let outside = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-ed-src-host-explorer-fs").unwrap();
+        let outside = vmux_test::TestTempDir::new("vmux-ed-src-host-explorer-fs").unwrap();
         let fs = ExplorerFs::new(tmp.path()).unwrap();
         assert!(fs.create(tmp.path(), "a/b", false).is_err());
         assert!(fs.create(outside.path(), "x", false).is_err());
@@ -195,7 +195,7 @@ mod tests {
 
     #[test]
     fn rejects_root_mutation() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-ed-src-host-explorer-fs").unwrap();
         let fs = ExplorerFs::new(tmp.path()).unwrap();
         assert!(fs.rename(tmp.path(), "other").is_err());
         assert!(fs.delete(tmp.path()).is_err());
@@ -203,7 +203,7 @@ mod tests {
 
     #[test]
     fn case_only_rename_succeeds_while_distinct_target_is_rejected() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-ed-src-host-explorer-fs").unwrap();
         let root = tmp.path();
         let fs = ExplorerFs::new(root).unwrap();
         let file = fs.create(root, "readme.txt", false).unwrap();

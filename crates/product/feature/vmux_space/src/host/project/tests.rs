@@ -192,7 +192,7 @@ impl Fixture {
 }
 
 struct GitProjectRowsFixture {
-    _root: tempfile::TempDir,
+    _root: vmux_test::TestTempDir,
     cloud: PathBuf,
     cloud_worktree: PathBuf,
     dashboard: PathBuf,
@@ -200,11 +200,9 @@ struct GitProjectRowsFixture {
 
 impl GitProjectRowsFixture {
     fn start() -> Self {
-        let root = tempfile::tempdir_in("/tmp").unwrap();
-        let cloud = root.path().join("vmux-cloud");
-        let dashboard = root.path().join("dashboard");
-        std::fs::create_dir_all(&cloud).unwrap();
-        std::fs::create_dir_all(&dashboard).unwrap();
+        let root = vmux_test::TestTempDir::new("vmux-space-git").unwrap();
+        let cloud = root.create_dir("vmux-cloud").unwrap();
+        let dashboard = root.create_dir("dashboard").unwrap();
         let cloud_checkout = CheckoutInfo::initialize(&cloud).unwrap();
         cloud_checkout.ensure_initial_snapshot("Initial").unwrap();
         let branch = cloud_checkout.head_ref().unwrap();
@@ -402,9 +400,8 @@ fn layout_rows_keep_only_catalog_roots_and_the_active_tree() {
 
 #[test]
 fn project_picker_starts_at_the_nearest_existing_directory() {
-    let root = tempfile::tempdir().unwrap();
-    let existing = root.path().join("projects");
-    std::fs::create_dir(&existing).unwrap();
+    let root = vmux_test::TestTempDir::new("vmux-space-picker").unwrap();
+    let existing = root.create_dir("projects").unwrap();
     let missing = existing.join("github.com/vmux-ai/vmux");
 
     assert_eq!(
@@ -415,9 +412,8 @@ fn project_picker_starts_at_the_nearest_existing_directory() {
 
 #[test]
 fn adding_a_project_starts_in_the_project_catalog() {
-    let root = tempfile::tempdir().unwrap();
-    let projects = root.path().join("projects");
-    std::fs::create_dir(&projects).unwrap();
+    let root = vmux_test::TestTempDir::new("vmux-space-add-proj").unwrap();
+    let projects = root.create_dir("projects").unwrap();
     assert_eq!(PickerDirectory(&projects).initial(""), projects);
 }
 
@@ -450,7 +446,7 @@ fn a_toggle_that_names_no_pane_opens_nothing() {
 
 #[test]
 fn directory_history_never_registers_a_project_or_supplies_selector_entries() {
-    let root = tempfile::tempdir().unwrap();
+    let root = vmux_test::TestTempDir::new("vmux-space-history").unwrap();
     let history = root.path().join("client");
     let official = root.path().join("official");
     std::fs::create_dir_all(&history).unwrap();
@@ -518,7 +514,7 @@ fn directory_history_never_registers_a_project_or_supplies_selector_entries() {
 
 #[test]
 fn active_project_tree_is_visible_without_a_persisted_toggle() {
-    let root = tempfile::tempdir().unwrap();
+    let root = vmux_test::TestTempDir::new("vmux-space-tree").unwrap();
     let project = root.path().join("project");
     std::fs::create_dir_all(project.join("src")).unwrap();
     let path = project.to_string_lossy().into_owned();
@@ -803,7 +799,7 @@ fn canonical_project_entities_scan_git_facts_and_project_rows_without_cached_reg
 
 #[test]
 fn configured_space_projects_filter_visible_projects_per_space() {
-    let root = tempfile::tempdir().unwrap();
+    let root = vmux_test::TestTempDir::new("vmux-space-filter").unwrap();
     let alpha = root.path().join("alpha");
     let beta = root.path().join("beta");
     let gamma = root.path().join("gamma");

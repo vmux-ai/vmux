@@ -1,22 +1,14 @@
 use std::path::Path;
-use std::sync::{Arc, mpsc};
-use std::task::Wake;
+use std::sync::mpsc;
 use std::time::Duration;
 
 use vmux_job::blocking::BlockingPool;
+use vmux_test::{TestCorePlugins, TestJobWake, TestTempDir};
 
 use super::*;
 use crate::host::fold_preferences::{
     Collapsed, FoldPlugin, Loaded, Mutation, State, UpdateRequest,
 };
-
-struct HostWake(mpsc::Sender<()>);
-
-impl Wake for HostWake {
-    fn wake(self: Arc<Self>) {
-        let _ = self.0.send(());
-    }
-}
 
 struct HostFixture {
     app: App,
@@ -26,10 +18,10 @@ struct HostFixture {
 
 impl HostFixture {
     fn new(path: &Path) -> Self {
-        let (sender, wake) = mpsc::channel();
+        let (job_wake, wake) = TestJobWake::channel(64);
         let mut app = App::new();
-        app.add_plugins((vmux_ecs::OperationPlugin, FoldPlugin, FilesystemPlugin))
-            .insert_resource(FileWake(Arc::new(HostWake(sender)).into()));
+        app.add_plugins((TestCorePlugins, FoldPlugin, FilesystemPlugin))
+            .insert_resource(FileWake(job_wake.0));
         let root = app.world_mut().spawn(Root(path.to_path_buf())).id();
         Self { app, root, wake }
     }
@@ -42,7 +34,7 @@ impl HostFixture {
 
 #[test]
 fn legacy_snapshot_restores_and_commits_on_the_frame_awakened_by_io() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = TestTempDir::new("vmux-ed-fold-legacy").unwrap();
     let path = directory.path().canonicalize().unwrap().join("folds.ron");
     std::fs::write(&path, r#"(files:{"/files/shared.rs":[7,2,7]})"#).unwrap();
     let mut host = HostFixture::new(&path);
@@ -76,7 +68,7 @@ fn legacy_snapshot_restores_and_commits_on_the_frame_awakened_by_io() {
 
 #[test]
 fn malformed_legacy_data_is_reported_without_replacing_the_file() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = TestTempDir::new("vmux-ed-fold-malformed").unwrap();
     let path = directory.path().canonicalize().unwrap().join("folds.ron");
     let source = "not a fold snapshot";
     std::fs::write(&path, source).unwrap();
@@ -91,7 +83,7 @@ fn malformed_legacy_data_is_reported_without_replacing_the_file() {
 
 #[test]
 fn replacement_owner_waits_for_started_old_io_before_reading_its_snapshot() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = TestTempDir::new("vmux-ed-fold-replace").unwrap();
     let path = directory.path().canonicalize().unwrap().join("folds.ron");
     let mut host = HostFixture::new(&path);
     host.app.insert_resource(BlockingRuntime::new(
@@ -148,7 +140,7 @@ fn replacement_owner_waits_for_started_old_io_before_reading_its_snapshot() {
 
 #[test]
 fn saturated_native_queue_wakes_and_retries_pending_load() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = TestTempDir::new("vmux-ed-fold-queue").unwrap();
     let path = directory.path().canonicalize().unwrap().join("folds.ron");
     std::fs::write(&path, r#"(files:{"/files/shared.rs":[23]})"#).unwrap();
     let runtime = BlockingRuntime::new(
@@ -185,7 +177,7 @@ fn saturated_native_queue_wakes_and_retries_pending_load() {
 
 #[test]
 fn queued_save_for_retired_owner_cannot_overwrite_replacement_snapshot() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = TestTempDir::new("vmux-ed-fold-retired").unwrap();
     let path = directory.path().canonicalize().unwrap().join("folds.ron");
     std::fs::write(&path, r#"(files:{"/files/shared.rs":[7]})"#).unwrap();
     let mut host = HostFixture::new(&path);
@@ -238,7 +230,7 @@ fn queued_save_for_retired_owner_cannot_overwrite_replacement_snapshot() {
 
 #[test]
 fn unavailable_native_pool_reports_load_failure_without_touching_snapshot() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = TestTempDir::new("vmux-ed-fold-unavail").unwrap();
     let path = directory.path().canonicalize().unwrap().join("folds.ron");
     let source = r#"(files:{"/files/shared.rs":[29]})"#;
     std::fs::write(&path, source).unwrap();
@@ -260,7 +252,7 @@ fn unavailable_native_pool_reports_load_failure_without_touching_snapshot() {
 #[cfg(unix)]
 #[test]
 fn file_store_read_rejects_fifo_and_symlink_without_blocking() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = TestTempDir::new("vmux-ed-fold-fifo").unwrap();
     let target = dir.path().join("target.ron");
     std::fs::write(&target, r#"(files:{})"#).unwrap();
     let link = dir.path().join("link.ron");

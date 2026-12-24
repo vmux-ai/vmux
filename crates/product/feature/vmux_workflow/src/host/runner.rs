@@ -228,32 +228,18 @@ impl JobExecutor {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-    use std::sync::atomic::AtomicUsize;
-    use std::task::Wake;
     use std::time::{Duration, Instant};
+
+    use vmux_test::{TestJobWake, TestTempDir};
 
     use super::*;
 
     const MAX_LOG_LINE_BYTES: usize = 64 * 1024;
 
-    struct CountWake(AtomicUsize);
-
-    impl Wake for CountWake {
-        fn wake(self: Arc<Self>) {
-            self.0.fetch_add(1, Ordering::AcqRel);
-        }
-
-        fn wake_by_ref(self: &Arc<Self>) {
-            self.0.fetch_add(1, Ordering::AcqRel);
-        }
-    }
-
     #[test]
     fn spawn_dag_run_drains_pipes_and_wakes_on_signals() {
-        let dir = tempfile::tempdir().unwrap();
-        let counter = Arc::new(CountWake(AtomicUsize::new(0)));
-        let waker = Waker::from(Arc::clone(&counter));
+        let dir = TestTempDir::new("vmux-wf-drain").unwrap();
+        let (wake, wakes) = TestJobWake::channel(64);
         let (tx, rx) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let jobs = vec![(
@@ -269,7 +255,7 @@ mod tests {
             )],
         )];
 
-        StageExecutor::spawn(dir.path().to_path_buf(), jobs, cancel, tx, Some(waker));
+        StageExecutor::spawn(dir.path().to_path_buf(), jobs, cancel, tx, Some(wake.0));
 
         let mut logs = Vec::new();
         let mut finished = None;
@@ -289,12 +275,12 @@ mod tests {
         assert_eq!(finished, Some(WorkflowStatus::Succeeded));
         assert!(logs.iter().any(|line| line.contains("out-line")));
         assert!(logs.iter().any(|line| line.contains("err-line")));
-        assert!(counter.0.load(Ordering::Acquire) > 0);
+        assert!(wakes.try_recv().is_ok());
     }
 
     #[test]
     fn canceled_continue_on_error_step_reports_canceled_not_succeeded() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = TestTempDir::new("vmux-wf-cancel-continue").unwrap();
         let (tx, rx) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let cancel_bg = Arc::clone(&cancel);
@@ -342,7 +328,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn cancel_terminates_grandchild_processes_promptly() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = TestTempDir::new("vmux-wf-cancel-tree").unwrap();
         let (tx, rx) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let cancel_bg = Arc::clone(&cancel);
@@ -392,14 +378,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn list_and_read_yaml_reject_symlinks_and_fifos_and_step_reaps_background_descendant() {
-        let dir = tempfile::tempdir().unwrap();
-        let wf_dir = dir.path().join(".vmux/workflows");
-        fs::create_dir_all(&wf_dir).unwrap();
+        let dir = TestTempDir::new("vmux-wf-symlink").unwrap();
+        let wf_dir = dir.create_dir(".vmux/workflows").unwrap();
         let fifo = wf_dir.join("pipe.yml");
         let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
-        let outside = dir.path().join("outside.yml");
-        fs::write(&outside, "name: secret\n").unwrap();
+        let outside = dir.write_file("outside.yml", "name: secret\n").unwrap();
         let link = wf_dir.join("link.yml");
         std::os::unix::fs::symlink(&outside, &link).unwrap();
 

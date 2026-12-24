@@ -311,17 +311,15 @@ impl<'a> WorkflowDag<'a> {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
+    use vmux_test::TestTempDir;
 
     use super::*;
 
     #[test]
     fn dag_assigns_parallel_stages_and_detects_cycles() {
-        let dir = tempfile::tempdir().unwrap();
-        let wf = dir.path().join(".vmux/workflows");
-        fs::create_dir_all(&wf).unwrap();
-        fs::write(
-            wf.join("ci.yml"),
+        let dir = TestTempDir::new("vmux-wf-plan").unwrap();
+        dir.write_file(
+            ".vmux/workflows/ci.yml",
             r#"
 name: CI
 jobs:

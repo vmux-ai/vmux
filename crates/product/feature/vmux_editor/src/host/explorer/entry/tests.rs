@@ -14,7 +14,7 @@ use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget, Or
 use vmux_knowledge::KnowledgeIndex;
 
 struct RenameFixture {
-    directory: tempfile::TempDir,
+    directory: vmux_test::TestTempDir,
     app: App,
     view: Entity,
     operation: Entity,
@@ -23,7 +23,7 @@ struct RenameFixture {
 
 impl RenameFixture {
     fn new(destination_exists: bool) -> Self {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = vmux_test::TestTempDir::new("vmux-ed-ost-explorer-entry-tests").unwrap();
         let root = directory.path().canonicalize().unwrap();
         let old = root.join("alpha.md");
         std::fs::write(&old, "# Alpha\n").unwrap();
@@ -191,13 +191,13 @@ fn failed_filesystem_rename_does_not_start_planned_knowledge_rewrites() {
     );
 }
 struct QueuedRenames {
-    directory: tempfile::TempDir,
+    directory: vmux_test::TestTempDir,
     app: App,
 }
 
 impl QueuedRenames {
     fn new() -> Self {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = vmux_test::TestTempDir::new("vmux-ed-ost-explorer-entry-tests").unwrap();
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),

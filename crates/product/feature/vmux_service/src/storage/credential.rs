@@ -106,12 +106,14 @@ impl AccountRelayCredentialIo {
 
 #[cfg(test)]
 mod tests {
+    use vmux_test::TestTempDir;
+
     use super::*;
 
     #[test]
     fn account_relay_credential_round_trips_and_rejects_anonymous_tokens() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("remote-relay-assertion");
+        let dir = TestTempDir::new("vmux-svc-cred").expect("tempdir");
+        let path = dir.join("remote-relay-assertion");
         let device = DeviceId::new(uuid::Uuid::new_v4().to_string());
         let assertion = "a1.deadbeef.cafebabe";
 

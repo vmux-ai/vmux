@@ -17,7 +17,7 @@ impl PageOpenFixture {
             (
                 bevy_app::TaskPoolPlugin::default(),
                 bevy_time::TimePlugin,
-                vmux_ecs::UiIpcPlugin,
+                vmux_test::TestCorePlugins,
                 vmux_ecs::page::PagePlugin,
             ),
             NavigationPlugin,
@@ -225,8 +225,8 @@ fn inner_editor_close_and_reopen_keep_the_page_and_page_archive_restores_all_tab
 
 #[test]
 fn files_root_uses_projects_only_without_a_working_directory() {
-    let projects = tempfile::tempdir().unwrap();
-    let knowledge = tempfile::tempdir().unwrap();
+    let projects = vmux_test::TestTempDir::new("vmux-ed-src-host-page-open-tests").unwrap();
+    let knowledge = vmux_test::TestTempDir::new("vmux-ed-src-host-page-open-tests").unwrap();
 
     let target =
         FilePageTarget::resolve("file://", Ok(projects.path()), knowledge.path(), None, None)
@@ -238,7 +238,7 @@ fn files_root_uses_projects_only_without_a_working_directory() {
 
 #[test]
 fn code_page_opens_the_readme_in_the_owning_spaces_working_directory() {
-    let working = tempfile::tempdir().unwrap();
+    let working = vmux_test::TestTempDir::new("vmux-ed-src-host-page-open-tests").unwrap();
     let readme = working.path().join("README.md");
     std::fs::write(&readme, "# Workspace\n").unwrap();
     std::fs::create_dir(working.path().join("src")).unwrap();
@@ -273,7 +273,7 @@ fn code_page_opens_the_readme_in_the_owning_spaces_working_directory() {
 
 #[test]
 fn code_bookmark_uses_the_spaces_project_instead_of_the_legacy_root_directory() {
-    let project = tempfile::tempdir().unwrap();
+    let project = vmux_test::TestTempDir::new("vmux-ed-src-host-page-open-tests").unwrap();
     let readme = project.path().join("README.md");
     std::fs::write(&readme, "# Project\n").unwrap();
     let mut stack = EditorStack::empty();
@@ -308,8 +308,8 @@ fn code_bookmark_uses_the_spaces_project_instead_of_the_legacy_root_directory() 
 
 #[test]
 fn code_bookmark_opens_the_selected_worktrees_readme() {
-    let repository = tempfile::tempdir().unwrap();
-    let checkout = tempfile::tempdir().unwrap();
+    let repository = vmux_test::TestTempDir::new("vmux-ed-src-host-page-open-tests").unwrap();
+    let checkout = vmux_test::TestTempDir::new("vmux-ed-src-host-page-open-tests").unwrap();
     std::fs::write(repository.path().join("README.md"), "# Main\n").unwrap();
     let readme = checkout.path().join("README.md");
     std::fs::write(&readme, "# Feature\n").unwrap();
@@ -345,7 +345,7 @@ fn code_bookmark_opens_the_selected_worktrees_readme() {
 
 #[test]
 fn project_code_entry_prefers_readme_without_changing_directory_navigation() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = vmux_test::TestTempDir::new("vmux-ed-src-host-page-open-tests").unwrap();
     let readme = directory.path().join("README.md");
     std::fs::write(&readme, "# Project").unwrap();
     let url = vmux_path::FileUrl::from_path(directory.path(), None, None, None);
@@ -365,7 +365,7 @@ fn project_code_entry_prefers_readme_without_changing_directory_navigation() {
 
 #[test]
 fn code_landing_uses_an_entry_file_then_the_directory_without_a_readme() {
-    let working = tempfile::tempdir().unwrap();
+    let working = vmux_test::TestTempDir::new("vmux-ed-src-host-page-open-tests").unwrap();
     assert_eq!(CodeDirectory(working.path()).select(), working.path());
     std::fs::create_dir(working.path().join("src")).unwrap();
     let entry = working.path().join("src/main.rs");
@@ -498,7 +498,7 @@ fn opening_the_same_knowledge_file_as_code_updates_its_workspace_context() {
 
 #[test]
 fn restoring_a_knowledge_file_accepts_task_or_stack_restore_ownership() {
-    let directory = tempfile::tempdir().unwrap();
+    let directory = vmux_test::TestTempDir::new("vmux-ed-src-host-page-open-tests").unwrap();
     let path = directory.path().join("note.md");
     std::fs::write(&path, "# Note\n").unwrap();
     for restore_on_stack in [false, true] {
@@ -534,7 +534,7 @@ fn restoring_a_knowledge_file_accepts_task_or_stack_restore_ownership() {
 
 #[test]
 fn knowledge_landing_prefers_the_most_recent_note() {
-    let root = tempfile::tempdir().unwrap();
+    let root = vmux_test::TestTempDir::new("vmux-ed-src-host-page-open-tests").unwrap();
     let older = root.path().join("older.md");
     let recent = root.path().join("recent.md");
     std::fs::write(&older, "older").unwrap();
@@ -564,7 +564,7 @@ fn knowledge_landing_prefers_the_most_recent_note() {
 
 #[test]
 fn knowledge_landing_uses_welcome_before_the_directory() {
-    let root = tempfile::tempdir().unwrap();
+    let root = vmux_test::TestTempDir::new("vmux-ed-src-host-page-open-tests").unwrap();
     let welcome = root.path().join("welcome.md");
     std::fs::write(&welcome, "welcome").unwrap();
 

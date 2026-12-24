@@ -4,9 +4,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use vmux_ecs::PrimitivesPlugin;
 use vmux_ecs::store::StoreAppExt;
 use vmux_ecs::time::Clock;
+use vmux_test::{TestAppExt, TestCorePlugins, TestTempDir};
 
 use crate::settings::SpaceConfig;
 
@@ -22,6 +22,7 @@ static ENV_LOCK: Mutex<()> = Mutex::new(());
 
 struct HomeEnvGuard {
     _guard: MutexGuard<'static, ()>,
+    _home: TestTempDir,
     old_home: Option<OsString>,
     old_tmpdir: Option<OsString>,
 }
@@ -33,7 +34,7 @@ impl HomeEnvGuard {
         if std::env::var("VMUX_STORE_TEST_CHILD").as_deref() == Ok(name) {
             return false;
         }
-        let home = tempfile::tempdir().expect("isolated test home");
+        let home = TestTempDir::new("vmux-space-home").expect("isolated test home");
         let output = std::process::Command::new(std::env::current_exe().expect("test executable"))
             .args(["--exact", name, "--nocapture", "--test-threads=1"])
             .env("VMUX_STORE_TEST_CHILD", name)
@@ -61,15 +62,14 @@ impl HomeEnvGuard {
         let guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let old_home = std::env::var_os("HOME");
         let old_tmpdir = std::env::var_os("TMPDIR");
-        let home = std::env::temp_dir().join(format!("vmux-test-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
-        std::fs::create_dir_all(&home).expect("create temp home");
+        let home = TestTempDir::new(&format!("vmux-space-{name}")).expect("create temp home");
         unsafe {
-            std::env::set_var("HOME", &home);
-            std::env::set_var("TMPDIR", &home);
+            std::env::set_var("HOME", home.path());
+            std::env::set_var("TMPDIR", home.path());
         }
         Self {
             _guard: guard,
+            _home: home,
             old_home,
             old_tmpdir,
         }
@@ -114,28 +114,29 @@ struct WorkspaceSaveFixture {
 
 impl WorkspaceSaveFixture {
     fn finish_write(&mut self) {
-        let deadline = Instant::now() + Duration::from_secs(3);
-        while self.app.world().get::<PendingWrite>(self.store).is_some() {
-            assert!(Instant::now() < deadline, "workspace writer did not finish");
-            std::thread::sleep(Duration::from_millis(1));
-            self.app.update();
+        let store = self.store;
+        if self.app.world().get::<PendingWrite>(store).is_none() {
+            return;
         }
+        self.app
+            .drive_until(Duration::from_secs(3), |world| {
+                world.get::<PendingWrite>(store).is_none()
+            })
+            .expect("workspace writer did not finish");
     }
 
     fn new(name: &str) -> Self {
         let home = HomeEnvGuard::use_temp_home(name);
-        let clock = Clock::fake(1_700_000_000_000);
         let mut app = App::new();
-        app.insert_resource(clock.clone())
-            .add_plugins((
-                (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-                (PrimitivesPlugin, vmux_ecs::OperationPlugin),
-                WorkspaceStorePlugin,
-            ))
-            .register_stored::<Space>()
-            .insert_resource(test_settings())
-            .init_resource::<SaveCount>()
-            .add_observer(SaveCount::record);
+        let clock = app.init_test_harness(1_700_000_000_000);
+        app.add_plugins((
+            (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
+            WorkspaceStorePlugin,
+        ))
+        .register_stored::<Space>()
+        .insert_resource(test_settings())
+        .init_resource::<SaveCount>()
+        .add_observer(SaveCount::record);
         app.world_mut().spawn((Save, Space, Name::new("Workspace")));
         app.update();
         let store = app
@@ -211,8 +212,12 @@ impl serde::Serialize for BlockingValue {
 
 fn registry_app() -> App {
     let mut app = App::new();
-    app.add_plugins((bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin))
-        .add_plugins((PrimitivesPlugin, SchemaPlugin));
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        bevy_time::TimePlugin,
+        TestCorePlugins,
+        SchemaPlugin,
+    ));
     app
 }
 
