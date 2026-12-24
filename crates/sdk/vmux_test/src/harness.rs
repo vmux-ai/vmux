@@ -1,7 +1,8 @@
 use std::time::Duration;
 
-use bevy_app::{App, Plugin};
-use bevy_ecs::prelude::{Entity, World};
+use bevy_app::{App, Plugin, Plugins};
+use bevy_ecs::message::Message;
+use bevy_ecs::prelude::{Entity, Resource, World};
 use rkyv::api::high::{HighDeserializer, HighSerializer, HighValidator};
 use rkyv::bytecheck::CheckBytes;
 use rkyv::ser::allocator::ArenaHandle;
@@ -26,6 +27,11 @@ impl TestApp {
         self
     }
 
+    pub fn with_plugins<M>(mut self, plugins: impl Plugins<M>) -> Self {
+        self.app.add_plugins(plugins);
+        self
+    }
+
     pub fn record_ui_state<S: UiStateContract>(mut self) -> Self {
         self.app.add_plugins(UiStateRecorderPlugin::<S>::default());
         self
@@ -43,6 +49,10 @@ impl TestApp {
         self.app.update();
     }
 
+    pub fn update_n(&mut self, frames: usize) {
+        self.app.update_n(frames);
+    }
+
     pub fn advance(&mut self, duration: Duration) {
         self.app.advance(duration);
     }
@@ -53,6 +63,22 @@ impl TestApp {
         predicate: impl FnMut(&World) -> bool,
     ) -> Result<usize, TestHarnessError> {
         self.app.tick_until(max_ticks, predicate)
+    }
+
+    pub fn update_until(
+        &mut self,
+        max_frames: usize,
+        predicate: impl FnMut(&World) -> bool,
+    ) -> Result<usize, TestHarnessError> {
+        self.app.update_until(max_frames, predicate)
+    }
+
+    pub fn assert_resource<R: Resource>(&self) -> &R {
+        self.app.assert_resource::<R>()
+    }
+
+    pub fn drain_messages<M: Message>(&mut self) -> Vec<M> {
+        self.app.drain_messages::<M>()
     }
 
     pub fn send_ui_event<E>(&mut self, page: Entity, event: &E)
@@ -90,6 +116,8 @@ impl TestApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy_app::Update;
+    use bevy_ecs::message::{Message, MessageWriter};
     use bevy_ecs::prelude::{On, ResMut, Resource};
     use vmux_api::BinEvent;
     use vmux_ecs::{UiEvent, UiPlugin, UiStateWriter};
@@ -108,13 +136,27 @@ mod tests {
     #[derive(Resource, Default)]
     struct CounterTotal(i32);
 
+    #[derive(Message, Debug, PartialEq, Eq)]
+    struct FrameTicked(usize);
+
+    #[derive(Resource, Default)]
+    struct FrameCount(usize);
+
+    fn advance_frame_count(mut count: ResMut<FrameCount>, mut writer: MessageWriter<FrameTicked>) {
+        count.0 += 1;
+        writer.write(FrameTicked(count.0));
+    }
+
     struct HarnessCounterPlugin;
 
     impl Plugin for HarnessCounterPlugin {
         fn build(&self, app: &mut App) {
             app.init_resource::<CounterTotal>()
+                .init_resource::<FrameCount>()
+                .add_message::<FrameTicked>()
                 .add_plugins(UiPlugin::<HarnessCounterState, HarnessBumpEvent>::default())
-                .add_observer(on_bump);
+                .add_observer(on_bump)
+                .add_systems(Update, advance_frame_count);
         }
     }
 
@@ -140,10 +182,7 @@ mod tests {
             ],
         );
         harness.advance(Duration::from_secs(2));
-        assert_eq!(
-            harness.app.world().resource::<Clock>().unix_millis(),
-            12_000
-        );
+        assert_eq!(harness.assert_resource::<Clock>().unix_millis(), 12_000);
 
         harness.send_ui_event(page, &HarnessBumpEvent { delta: 5 });
         let latest = harness
@@ -154,5 +193,28 @@ mod tests {
             harness.recorded_ui_state::<HarnessCounterState>(page),
             Some(&HarnessCounterState { value: 5 })
         );
+    }
+
+    #[test]
+    fn test_app_update_until_succeeds_and_reports_bound_exceeded() {
+        let mut harness = TestApp::new(1_000).with_plugins((HarnessCounterPlugin,));
+        let frames = harness
+            .update_until(5, |world| world.resource::<FrameCount>().0 == 3)
+            .expect("frame count should reach 3");
+        assert_eq!(frames, 3);
+        assert_eq!(harness.assert_resource::<FrameCount>().0, 3);
+        assert_eq!(
+            harness.drain_messages::<FrameTicked>(),
+            vec![FrameTicked(2), FrameTicked(3)]
+        );
+        assert!(harness.drain_messages::<FrameTicked>().is_empty());
+
+        harness.update_n(2);
+        assert_eq!(harness.assert_resource::<FrameCount>().0, 5);
+
+        let error = harness
+            .update_until(2, |world| world.resource::<FrameCount>().0 == 100)
+            .unwrap_err();
+        assert_eq!(error, TestHarnessError::TickLimitExceeded { max_ticks: 2 });
     }
 }
