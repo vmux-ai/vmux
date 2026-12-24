@@ -40,7 +40,7 @@ impl PickerDirectory<'_> {
         if current.is_dir() {
             return current;
         }
-        std::env::var_os("HOME")
+        vmux_path::UserHome::current()
             .map(PathBuf::from)
             .filter(|home| home.is_dir())
             .unwrap_or_else(|| PathBuf::from("/"))

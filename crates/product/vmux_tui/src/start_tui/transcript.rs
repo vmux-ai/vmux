@@ -70,7 +70,8 @@ impl WorkspacePathLabel<'_> {
                 .unwrap_or(raw)
                 .to_string();
         }
-        if let Some(home) = std::env::var_os("HOME").and_then(|v| v.into_string().ok())
+        if let Some(home) = vmux_path::UserHome::current()
+            .and_then(|home| home.as_path().to_str().map(str::to_owned))
             && let Some(rest) = raw.strip_prefix(&home)
         {
             if rest.is_empty() {

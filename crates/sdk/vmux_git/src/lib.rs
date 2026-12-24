@@ -1,4 +1,5 @@
 use sha2::Digest;
+use vmux_path::UserHome;
 
 #[cfg(feature = "host")]
 pub use core::{
@@ -42,8 +43,7 @@ impl GitUrl {
     }
 
     pub fn parse(value: &str) -> Option<std::path::PathBuf> {
-        let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
-        Self::parse_with_home(value, home.as_deref())
+        Self::parse_with_home(value, UserHome::current().as_ref().map(UserHome::as_path))
     }
 
     fn parse_with_home(value: &str, home: Option<&std::path::Path>) -> Option<std::path::PathBuf> {

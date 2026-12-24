@@ -12,7 +12,7 @@ pub(super) use config::ConfigPlugin;
 
 mod config;
 pub(super) mod config_projection;
-mod environment;
+pub(in crate::host) mod environment;
 mod install;
 pub(super) mod installed;
 pub(super) mod installed_launch;
@@ -29,6 +29,9 @@ pub(super) struct AgentProviderPlugin;
 
 impl Plugin for AgentProviderPlugin {
     fn build(&self, app: &mut App) {
+        app.world_mut().get_resource_or_insert_with(|| {
+            environment::AcpEnvConfig::from(environment::ProcessAcpEnv)
+        });
         app.add_plugins((
             install::InstallPlugin,
             installed::InstalledPlugin,

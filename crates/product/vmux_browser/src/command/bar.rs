@@ -179,7 +179,7 @@ impl SearchEngines<'_, '_> {
 
     fn resolve_explicit_path(&self, value: &str) -> Option<std::path::PathBuf> {
         let trimmed = value.trim();
-        let home = std::env::var("HOME").ok().map(std::path::PathBuf::from);
+        let home = vmux_path::UserHome::current().map(std::path::PathBuf::from);
         if trimmed == "~" {
             return home;
         }

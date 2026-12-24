@@ -111,17 +111,19 @@ fn open(
     let cwd = if value.is_empty() || value.contains("://") {
         None
     } else if let Some(rest) = value.strip_prefix("~/") {
-        std::env::var("HOME")
-            .map(|home| PathBuf::from(home).join(rest))
-            .or_else(|_| Ok::<_, std::convert::Infallible>(PathBuf::from(value)))
-            .ok()
+        Some(
+            vmux_path::UserHome::current()
+                .map(|home| home.as_path().join(rest))
+                .unwrap_or_else(|| PathBuf::from(value)),
+        )
     } else if value.starts_with('/') {
         Some(PathBuf::from(value))
     } else {
-        std::env::var("HOME")
-            .map(|home| PathBuf::from(home).join(value))
-            .or_else(|_| Ok::<_, std::convert::Infallible>(PathBuf::from(value)))
-            .ok()
+        Some(
+            vmux_path::UserHome::current()
+                .map(|home| home.as_path().join(value))
+                .unwrap_or_else(|| PathBuf::from(value)),
+        )
     };
     let locale = locale
         .as_deref()

@@ -15,10 +15,28 @@ use vmux_tool::{
 use super::daemon_send::DaemonTerminalSend;
 use crate::cli_commands::{AgentTerminalRead, AgentTerminalRun, AgentTerminalSend as CliSend};
 
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct TerminalEnvConfig {
+    pub(crate) shell: Option<String>,
+}
+
+pub(crate) struct ProcessTerminalEnv;
+
+impl From<ProcessTerminalEnv> for TerminalEnvConfig {
+    fn from(_: ProcessTerminalEnv) -> Self {
+        let shell = std::env::var("SHELL")
+            .ok()
+            .filter(|value| !value.trim().is_empty());
+        Self { shell }
+    }
+}
+
 pub(super) struct TerminalCliPlugin;
 
 impl Plugin for TerminalCliPlugin {
     fn build(&self, app: &mut App) {
+        app.world_mut()
+            .get_resource_or_insert_with(|| TerminalEnvConfig::from(ProcessTerminalEnv));
         app.add_systems(
             Update,
             (route_run, route_read, route_send).in_set(CliToolSet::Route),
@@ -142,6 +160,7 @@ impl From<TerminalSendPayload> for Value {
 
 fn route_run(
     invocations: Query<(Entity, &CliInvocation, &AgentTerminalRun), Added<AgentTerminalRun>>,
+    env: Res<TerminalEnvConfig>,
     mut responder: CliResponder,
 ) {
     for (entity, invocation, command) in &invocations {
@@ -189,11 +208,13 @@ fn route_run(
             "run",
             Value::Object(args),
         );
-        let shell = std::env::var("SHELL")
-            .ok()
-            .map(|value| value.trim().to_string())
+        let shell = env
+            .shell
+            .as_deref()
+            .map(str::trim)
             .filter(|value| !value.is_empty())
-            .unwrap_or_default();
+            .unwrap_or_default()
+            .to_string();
         responder.commands.entity(request).insert((
             ToolExecutionContext {
                 run_block_timeout: Duration::from_secs(timeout),

@@ -52,6 +52,7 @@ impl TryFrom<ConversationBeforeJob> for conversation::ReadResult {
 pub(in crate::host::external) struct ConversationReadJob {
     pub(in crate::host::external) source: ConversationSource,
     pub(in crate::host::external) paths: SourcePaths,
+    pub(in crate::host::external) vibe_session_root: Option<PathBuf>,
     pub(in crate::host::external) cursor: Option<u64>,
     pub(in crate::host::external) native: NativeReaders,
     pub(in crate::host::external) hint: Option<PathBuf>,
@@ -111,8 +112,8 @@ impl TryFrom<ConversationReadJob> for conversation::ReadResult {
                 )?
             }
             SourceKind::Vibe => {
-                let root = std::env::var_os("MISTRAL_VIBE_SESSION_ROOT")
-                    .map(PathBuf::from)
+                let root = job
+                    .vibe_session_root
                     .unwrap_or_else(|| job.paths.vibe.join("logs/session"));
                 if root.join("unified").join(&job.source.sid).is_dir() {
                     return vibe::Reader::conversation(

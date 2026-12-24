@@ -4,6 +4,7 @@ use vmux_session::provider::Source;
 use vmux_session::{ProviderArchiveCompleted, ProviderArchiveWriteRequest};
 
 use super::{SourceKind, SourcePaths};
+use crate::host::acp::environment::{AcpEnvConfig, ProcessAcpEnv};
 
 mod refresh;
 #[cfg(test)]
@@ -27,6 +28,7 @@ pub(super) struct RefreshRequested;
 #[derive(bevy_ecs::system::SystemParam)]
 struct StorageReads<'w, 's> {
     paths: Option<Single<'w, 's, &'static SourcePaths>>,
+    env: Option<Res<'w, AcpEnvConfig>>,
     sources: Query<'w, 's, (Entity, &'static SourceKind), With<Source>>,
     profile: vmux_ecs::profile::CurrentProfile<'w, 's>,
 }
@@ -36,7 +38,14 @@ impl StorageReads<'_, '_> {
         self.paths
             .as_ref()
             .map(|paths| (***paths).clone())
-            .or_else(SourcePaths::current)
+            .or_else(|| {
+                let env = self
+                    .env
+                    .as_deref()
+                    .cloned()
+                    .unwrap_or_else(|| AcpEnvConfig::from(ProcessAcpEnv));
+                SourcePaths::try_from(&env).ok()
+            })
     }
 
     fn source(&self, requested: SourceKind) -> Option<Entity> {

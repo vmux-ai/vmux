@@ -60,11 +60,7 @@ pub(crate) struct TerminalSandbox {
 
 impl TerminalSandbox {
     pub(super) fn from_env(session_cwd: &Path) -> Self {
-        let tmpdir = std::env::var_os("TMPDIR")
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir);
-        Self::new(session_cwd.to_path_buf(), Some(tmpdir))
+        Self::new(session_cwd.to_path_buf(), Some(std::env::temp_dir()))
     }
 
     pub(super) fn new(session_cwd: PathBuf, tmpdir: Option<PathBuf>) -> Self {

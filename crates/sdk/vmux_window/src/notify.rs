@@ -4,6 +4,29 @@ use vmux_ecs::notify::OsNotify;
 
 use crate::platform::{Host, WindowPlatform};
 
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NotificationEnvConfig {
+    pub disabled: bool,
+}
+
+struct ProcessNotificationEnv;
+
+impl From<ProcessNotificationEnv> for NotificationEnvConfig {
+    fn from(_: ProcessNotificationEnv) -> Self {
+        let mut disabled = false;
+        for (key, value) in std::env::vars() {
+            if matches!(
+                key.as_str(),
+                "VMUX_DISABLE_NOTIFICATIONS" | "VMUX_TEST" | "VMUX_DEMO_ISOLATED"
+            ) && (value == "1" || value.eq_ignore_ascii_case("true"))
+            {
+                disabled = true;
+            }
+        }
+        Self { disabled }
+    }
+}
+
 #[derive(Resource, Clone, Debug)]
 pub struct NotificationConfig {
     pub identifier_prefix: String,
@@ -37,15 +60,12 @@ impl NotificationPlugin {
 
 impl Plugin for NotificationPlugin {
     fn build(&self, app: &mut App) {
+        let env_disabled = app
+            .world_mut()
+            .get_resource_or_insert_with(|| NotificationEnvConfig::from(ProcessNotificationEnv))
+            .disabled;
         let mut config = self.config.clone();
-        if [
-            "VMUX_DISABLE_NOTIFICATIONS",
-            "VMUX_TEST",
-            "VMUX_DEMO_ISOLATED",
-        ]
-        .iter()
-        .any(|key| std::env::var(key).is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true")))
-        {
+        if env_disabled {
             config.disabled = true;
         }
         app.insert_resource(config)
@@ -109,6 +129,25 @@ mod tests {
                 .iter(app.world())
                 .count(),
             1
+        );
+    }
+
+    #[test]
+    fn plugin_respects_injected_notification_env_config() {
+        let mut app = App::new();
+        app.insert_resource(NotificationEnvConfig { disabled: true })
+            .add_plugins(NotificationPlugin::with_prefix("studio"));
+        assert!(app.world().resource::<NotificationConfig>().disabled);
+
+        let mut enabled_app = App::new();
+        enabled_app
+            .insert_resource(NotificationEnvConfig { disabled: false })
+            .add_plugins(NotificationPlugin::with_prefix("studio"));
+        assert!(
+            !enabled_app
+                .world()
+                .resource::<NotificationConfig>()
+                .disabled
         );
     }
 }

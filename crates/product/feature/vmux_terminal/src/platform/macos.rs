@@ -18,9 +18,8 @@ impl TerminalPlatform for Host {
     type ProcessSamplerBackend = MacProcessSamplerBackend;
 
     fn default_shell() -> String {
-        std::env::var("SHELL")
-            .ok()
-            .filter(|value| !value.trim().is_empty())
+        crate::host::cli::TerminalEnvConfig::from(crate::host::cli::ProcessTerminalEnv)
+            .shell
             .unwrap_or_else(|| "/bin/zsh".to_string())
     }
 

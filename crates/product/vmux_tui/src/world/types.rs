@@ -1,4 +1,3 @@
-use std::env;
 use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
@@ -10,7 +9,7 @@ use vmux_space::SpaceConfig;
 use vmux_space::model::BOOTSTRAP_SPACE_ID;
 use vmux_terminal::{TerminalSettings, TerminalTheme};
 
-use crate::platform::{Host, TuiPlatform};
+use crate::platform::{Host, ProcessTuiEnv, TuiEnvConfig, TuiPlatform};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SplitAxis {
@@ -174,9 +173,7 @@ impl DesktopConfig {
     }
 
     pub(crate) fn resolve_shell_override(terminal: &TerminalSettings) -> Option<String> {
-        if let Ok(override_shell) = env::var("VMUX_SHELL")
-            && !override_shell.trim().is_empty()
-        {
+        if let Some(override_shell) = TuiEnvConfig::from(ProcessTuiEnv).shell_override {
             return Some(override_shell);
         }
         let default_env_shell = TerminalTheme::default_shell();

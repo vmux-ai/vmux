@@ -23,8 +23,10 @@ impl Reader {
         if !super::conversation::SessionFileId(sid).is_valid() {
             return Err("invalid session history identifier".into());
         }
-        let home = std::env::var_os("HOME").ok_or("local history reader is unavailable")?;
-        let python = PathBuf::from(home).join(".local/share/uv/tools/mistral-vibe/bin/python3");
+        let home = vmux_path::UserHome::current().ok_or("local history reader is unavailable")?;
+        let python = home
+            .as_path()
+            .join(".local/share/uv/tools/mistral-vibe/bin/python3");
         let mut process = readers.0.lock().map_err(|error| error.to_string())?;
         if process.is_none() {
             let child =

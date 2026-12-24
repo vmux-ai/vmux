@@ -24,6 +24,7 @@ use super::watch_state::{
     SourceChanges, SourceWatchEvents,
 };
 use super::{ConversationSource, ExternalPhase, SourcePaths};
+use crate::host::acp::environment::{AcpEnvConfig, ProcessAcpEnv};
 
 pub(super) struct WatchPlugin;
 
@@ -46,6 +47,7 @@ impl bevy_app::prelude::Plugin for WatchPlugin {
 struct RuntimeActivation<'w, 's> {
     runtime: Query<'w, 's, (Entity, &'static mut Runtime, &'static SourcePaths)>,
     native_sources: NativeSources<'w, 's>,
+    env: Option<Res<'w, AcpEnvConfig>>,
     wake: Option<Res<'w, JobWake>>,
     commands: Commands<'w, 's>,
 }
@@ -86,7 +88,12 @@ impl RuntimeActivation<'_, '_> {
             }
             return;
         }
-        let Some(paths) = SourcePaths::current() else {
+        let env = self
+            .env
+            .as_deref()
+            .cloned()
+            .unwrap_or_else(|| AcpEnvConfig::from(ProcessAcpEnv));
+        let Ok(paths) = SourcePaths::try_from(&env) else {
             return;
         };
         let wake = self.wake.as_deref().map(|wake: &JobWake| wake.0.clone());

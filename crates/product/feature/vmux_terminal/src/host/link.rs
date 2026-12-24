@@ -190,8 +190,8 @@ impl LinkResolver<'_> {
 
     fn resolve_path(&self, token: &str) -> Option<String> {
         let expanded = if let Some(rest) = token.strip_prefix("~/") {
-            let home = std::env::var_os("HOME")?;
-            Path::new(&home).join(rest)
+            let home = vmux_path::UserHome::current()?;
+            home.as_path().join(rest)
         } else {
             let path = Path::new(token);
             if path.is_absolute() {

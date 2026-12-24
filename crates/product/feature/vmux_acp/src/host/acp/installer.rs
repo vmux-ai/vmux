@@ -8,6 +8,7 @@ use vmux_ecs::{Cwd, ProcessAnchor};
 use vmux_session::{AgentId, SessionId};
 use vmux_setting::DefaultShell;
 
+use super::environment::AcpEnvConfig;
 use super::mcp::McpLaunchSpec;
 use super::registry::{BinaryTarget, PackageDist};
 use super::{AcpInstallKey, AcpInstallRequest, AcpLaunch, InstallState};
@@ -64,7 +65,10 @@ impl SpawnMessage {
                 .iter()
                 .find(|(key, _)| key.eq_ignore_ascii_case("PATH"))
                 .map(|(_, value)| value.clone())
-                .or_else(|| std::env::var("PATH").ok())
+                .or_else(|| {
+                    vmux_path::Executable::system_path_env()
+                        .map(|value| value.to_string_lossy().into_owned())
+                })
                 .unwrap_or_default();
             let already_first = existing
                 .split(sep)
@@ -91,11 +95,12 @@ impl SpawnMessage {
         anchor: &ProcessAnchor,
         resume: Option<&AcpSessionId>,
         default_shell: Option<&DefaultShell>,
+        env_config: &AcpEnvConfig,
         managed_mcp_servers: Vec<vmux_api::protocol::ManagedMcpServer>,
     ) -> ClientMessage {
-        let spec = if std::env::var("VMUX_ACP_BUILTIN_MCP").as_deref() == Ok("1") {
+        let spec = if env_config.builtin_mcp {
             let shell = default_shell.map_or_else(
-                || std::env::var("SHELL").unwrap_or_default(),
+                || env_config.shell.clone().unwrap_or_default(),
                 |shell| shell.0.clone(),
             );
             McpLaunchSpec::acp(&cwd.0, anchor.0, &shell)

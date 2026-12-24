@@ -1,5 +1,7 @@
 use bevy_app::prelude::{App, Plugin, Startup, Update};
-use bevy_ecs::prelude::{Added, Commands, Component, Entity, IntoScheduleConfigs, Name, Query};
+use bevy_ecs::prelude::{
+    Added, Commands, Component, Entity, IntoScheduleConfigs, Name, Query, Res, Resource,
+};
 use serde::Deserialize;
 use vmux_api::browser::AgentOpenBrowser;
 use vmux_api::protocol::{AgentPayload, AgentRequest, ProcessId};
@@ -64,10 +66,36 @@ impl NavigationUrlPolicy<'_> {
     }
 }
 
+#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+pub struct BrowserToolEnvConfig {
+    pub codex_home: std::path::PathBuf,
+}
+
+struct ProcessBrowserToolEnv;
+
+impl From<ProcessBrowserToolEnv> for BrowserToolEnvConfig {
+    fn from(_: ProcessBrowserToolEnv) -> Self {
+        let mut home = None;
+        let mut codex_home = None;
+        for (key, value) in std::env::vars_os() {
+            if key == "HOME" {
+                home = Some(std::path::PathBuf::from(value));
+            } else if key == "CODEX_HOME" {
+                codex_home = Some(std::path::PathBuf::from(value));
+            }
+        }
+        let home = home.unwrap_or_else(|| std::path::PathBuf::from("/"));
+        let codex_home = codex_home.unwrap_or_else(|| home.join(".codex"));
+        Self { codex_home }
+    }
+}
+
 pub struct BrowserToolPlugin;
 
 impl Plugin for BrowserToolPlugin {
     fn build(&self, app: &mut App) {
+        app.world_mut()
+            .get_resource_or_insert_with(|| BrowserToolEnvConfig::from(ProcessBrowserToolEnv));
         app.add_plugins((
             FeaturePlugin::<crate::Feature>::default(),
             observe::ObserveToolPlugin,
@@ -83,13 +111,7 @@ impl Plugin for BrowserToolPlugin {
     }
 }
 
-fn register_agent_policy(mut commands: Commands) {
-    let home = std::env::var_os("HOME")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::PathBuf::from("/"));
-    let codex_home = std::env::var_os("CODEX_HOME")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| home.join(".codex"));
+fn register_agent_policy(env: Res<BrowserToolEnvConfig>, mut commands: Commands) {
     commands.spawn((
         Name::new("Browser agent policy"),
         vmux_ecs::agent::AgentPromptContribution(
@@ -97,7 +119,7 @@ fn register_agent_policy(mut commands: Commands) {
                 .to_string(),
         ),
         vmux_ecs::agent::AgentDisabledSkillRoot(
-            codex_home.join("plugins/cache/openai-bundled/browser"),
+            env.codex_home.join("plugins/cache/openai-bundled/browser"),
         ),
     ));
 }

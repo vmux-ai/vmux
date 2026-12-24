@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 #[cfg(feature = "window")]
 use bevy::prelude::Entity;
+use bevy_ecs::prelude::Resource;
 
 #[cfg(feature = "window")]
 use crate::Rgb;
@@ -28,6 +29,66 @@ mod macos;
 mod posix;
 #[cfg(unix)]
 mod unix;
+
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct TuiEnvConfig {
+    pub(crate) ci: bool,
+    pub(crate) term: Option<String>,
+    pub(crate) colorterm: Option<String>,
+    pub(crate) ssh_connection: Option<String>,
+    pub(crate) ssh_tty: Option<String>,
+    pub(crate) xdg_vtnr: Option<String>,
+    pub(crate) no_color: bool,
+    pub(crate) no_tui: bool,
+    pub(crate) login_session: bool,
+    pub(crate) ascii_box: bool,
+    #[cfg(feature = "runtime")]
+    pub(crate) process_id: Option<String>,
+    #[cfg(feature = "runtime")]
+    pub(crate) shell_override: Option<String>,
+}
+
+pub(crate) struct ProcessTuiEnv;
+
+impl From<ProcessTuiEnv> for TuiEnvConfig {
+    fn from(_: ProcessTuiEnv) -> Self {
+        let mut config = Self::default();
+        for (key, value) in env::vars_os() {
+            let Some(name) = key.to_str() else {
+                continue;
+            };
+            match name {
+                "CI" => config.ci = !value.is_empty(),
+                "TERM" => config.term = value.into_string().ok(),
+                "COLORTERM" => config.colorterm = value.into_string().ok(),
+                "SSH_CONNECTION" => config.ssh_connection = value.into_string().ok(),
+                "SSH_TTY" => config.ssh_tty = value.into_string().ok(),
+                "XDG_VTNR" => config.xdg_vtnr = value.into_string().ok(),
+                "NO_COLOR" => config.no_color = true,
+                "VMUX_NO_TUI" => {
+                    config.no_tui = value == "1" || value.eq_ignore_ascii_case("true");
+                }
+                "VMUX_LOGIN_SESSION" => {
+                    config.login_session = value == "1" || value.eq_ignore_ascii_case("true");
+                }
+                "VMUX_ASCII_BOX" => {
+                    config.ascii_box = value == "1" || value.eq_ignore_ascii_case("true");
+                }
+                #[cfg(feature = "runtime")]
+                "VMUX_PROCESS_ID" => config.process_id = value.into_string().ok(),
+                #[cfg(feature = "runtime")]
+                "VMUX_SHELL" => {
+                    config.shell_override = value
+                        .into_string()
+                        .ok()
+                        .filter(|shell| !shell.trim().is_empty());
+                }
+                _ => {}
+            }
+        }
+        config
+    }
+}
 
 pub(super) trait TuiHostOs {
     #[cfg(feature = "runtime")]
@@ -86,8 +147,7 @@ pub(crate) trait TuiPlatform: TuiHostOs {
 
     #[cfg(feature = "runtime")]
     fn home_dir() -> PathBuf {
-        env::var_os("HOME")
-            .filter(|value| !value.is_empty())
+        vmux_path::UserHome::current()
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("/"))
     }
@@ -140,20 +200,18 @@ pub(crate) trait TuiPlatform: TuiHostOs {
     }
 
     fn is_tty() -> bool {
-        let ci = env::var_os("CI").is_some_and(|value| !value.is_empty());
-        let dumb = env::var_os("TERM").is_some_and(|value| value == "dumb");
-        let disabled = env::var_os("VMUX_NO_TUI")
-            .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
+        let env = TuiEnvConfig::from(ProcessTuiEnv);
+        let dumb = env.term.as_deref() == Some("dumb");
         io::stdin().is_terminal()
             && io::stdout().is_terminal()
             && io::stderr().is_terminal()
-            && !ci
+            && !env.ci
             && !dumb
-            && !disabled
+            && !env.no_tui
     }
 
     fn supports_color() -> bool {
-        io::stdout().is_terminal() && env::var_os("NO_COLOR").is_none()
+        io::stdout().is_terminal() && !TuiEnvConfig::from(ProcessTuiEnv).no_color
     }
 
     #[cfg(feature = "runtime")]

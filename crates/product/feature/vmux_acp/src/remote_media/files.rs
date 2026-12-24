@@ -12,7 +12,7 @@ pub(crate) struct Home {
 
 impl Home {
     pub(crate) fn read() -> Result<Self, String> {
-        let raw = std::env::var_os("HOME")
+        let raw = vmux_path::UserHome::current()
             .map(PathBuf::from)
             .ok_or("HOME is unavailable")?;
         let canonical = raw.canonicalize().map_err(|error| error.to_string())?;
