@@ -1,11 +1,17 @@
 use std::path::Path;
 
-fn png_dimensions(bytes: &[u8]) -> (u32, u32) {
-    assert!(bytes.len() >= 24);
+fn png_header(bytes: &[u8]) -> (u32, u32, u8) {
+    assert!(bytes.len() >= 26);
     assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
     assert_eq!(&bytes[12..16], b"IHDR");
     let width = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
     let height = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
+    let color_type = bytes[25];
+    (width, height, color_type)
+}
+
+fn png_dimensions(bytes: &[u8]) -> (u32, u32) {
+    let (width, height, _) = png_header(bytes);
     (width, height)
 }
 
@@ -68,10 +74,27 @@ fn static_index_html_declares_og_twitter_and_theme_color_fallbacks() {
         "property=\"og:image:height\" content=\"630\"",
         "name=\"twitter:card\" content=\"summary_large_image\"",
         "name=\"twitter:image\" content=\"https://vmux.ai/og-v2.jpg\"",
+        "rel=\"icon\" type=\"image/svg+xml\" href=\"/favicon.svg?v=2\"",
+        "rel=\"icon\" href=\"/favicon.ico?v=2\" sizes=\"any\"",
+        "rel=\"icon\" type=\"image/png\" sizes=\"64x64\" href=\"/favicon.png?v=2\"",
+        "rel=\"apple-touch-icon\" sizes=\"180x180\" href=\"/apple-touch-icon.png?v=2\"",
     ] {
         assert!(
             html.contains(required),
             "website/index.html missing required static metadata: {required}"
+        );
+    }
+
+    let app_rs = include_str!("../src/app.rs");
+    for required in [
+        "href: \"/favicon.svg?v=2\"",
+        "href: \"/favicon.ico?v=2\"",
+        "href: \"/favicon.png?v=2\"",
+        "href: \"/apple-touch-icon.png?v=2\"",
+    ] {
+        assert!(
+            app_rs.contains(required),
+            "website/src/app.rs missing versioned favicon link: {required}"
         );
     }
 }
@@ -93,17 +116,24 @@ fn og_and_favicon_assets_match_dimensions_and_whatsapp_size_budget() {
 
     let apple_touch = std::fs::read(public.join("apple-touch-icon.png"))
         .expect("missing public/apple-touch-icon.png");
-    assert_eq!(png_dimensions(&apple_touch), (180, 180));
+    assert_eq!(png_header(&apple_touch), (180, 180, 2));
 
     let favicon_png =
         std::fs::read(public.join("favicon.png")).expect("missing public/favicon.png");
-    assert_eq!(png_dimensions(&favicon_png), (64, 64));
+    assert_eq!(png_header(&favicon_png), (64, 64, 6));
 
     let favicon_ico =
         std::fs::read(public.join("favicon.ico")).expect("missing public/favicon.ico");
     assert_eq!(ico_sizes(&favicon_ico), vec![(16, 16), (32, 32), (48, 48)]);
 
+    let logo_dark_svg = std::fs::read_to_string(public.join("logo-dark.svg"))
+        .expect("missing public/logo-dark.svg");
     let favicon_svg =
         std::fs::read_to_string(public.join("favicon.svg")).expect("missing public/favicon.svg");
-    assert!(favicon_svg.contains("prefers-color-scheme: light"));
+    assert_eq!(favicon_svg, logo_dark_svg);
+    assert!(favicon_svg.contains("fill=\"#09090b\""));
+    assert!(favicon_svg.contains("stroke=\"#2e2e36\""));
+    assert!(favicon_svg.contains("rx=\"22\""));
+    assert!(favicon_svg.contains("opacity=\"0.5\""));
+    assert!(!favicon_svg.contains("prefers-color-scheme"));
 }

@@ -222,8 +222,8 @@ struct FeatureRonChapter {
 }
 
 static CATALOG: LazyLock<DemoCatalog> = LazyLock::new(|| {
-    let ron_options = ron::Options::default()
-        .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
+    let ron_options =
+        ron::Options::default().with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
     let mut catalog: DemoCatalog = ron_options
         .from_str(include_str!("../demos.ron"))
         .expect("valid website/demos.ron manifest");
