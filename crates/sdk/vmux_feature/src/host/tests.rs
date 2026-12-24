@@ -280,7 +280,8 @@ struct Fixture {
 struct DeclaredFeature;
 
 impl crate::manifest::FeatureManifestSource for DeclaredFeature {
-    const SOURCE: &'static str = r#"(flags: [(key: "declared.flag", type: Boolean, class: Config, default: Boolean(false))])"#;
+    const SOURCE: &'static str =
+        r#"(flags: [(key: "declared.flag", class: Config, default: false)])"#;
 
     fn cache() -> &'static std::sync::OnceLock<crate::manifest::FeatureManifest> {
         static CACHE: std::sync::OnceLock<crate::manifest::FeatureManifest> =

@@ -12,8 +12,7 @@ use vmux_test::{MockHttpRequests, MockHttpServer, TestAppExt, TestJobWake};
 struct FixtureFeature;
 
 impl FeatureManifestSource for FixtureFeature {
-    const SOURCE: &'static str =
-        r#"(flags:[(key:"account.cloud",type:Boolean,class:Release,default:Boolean(false))])"#;
+    const SOURCE: &'static str = r#"(flags:[(key:"account.cloud",default:false)])"#;
 
     fn cache() -> &'static std::sync::OnceLock<crate::manifest::FeatureManifest> {
         static CACHE: std::sync::OnceLock<crate::manifest::FeatureManifest> =

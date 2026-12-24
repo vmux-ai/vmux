@@ -1,11 +1,13 @@
 use std::collections::BTreeMap;
 
+#[cfg(feature = "ecs")]
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::model::FlagValue;
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ecs", derive(Resource))]
 pub struct FlagCloudSnapshot {
     pub revision: u64,
     pub rules: BTreeMap<String, CloudFlagRule>,

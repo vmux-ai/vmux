@@ -6,12 +6,12 @@ struct FixtureFeature;
 
 impl FeatureManifestSource for FixtureFeature {
     const SOURCE: &'static str = r#"(flags: [
-        (key: "account.cloud", type: Boolean, class: Release, default: Boolean(false)),
-        (key: "remote.live", type: Boolean, class: Release, default: Boolean(true), owner: "vmux", expiry: Some("2027-06-01T00:00:00Z"), lifecycle: Temporary, offline: RetainOff),
-        (key: "typed.string", type: String, class: Config, default: String("default")),
-        (key: "typed.integer", type: Integer, class: Config, default: Integer(0)),
-        (key: "typed.float", type: Float, class: Config, default: Float(0.0)),
-        (key: "typed.json", type: Json, class: Config, default: Json({})),
+        (key: "account.cloud", default: false),
+        (key: "remote.live", default: true, owner: "vmux", expiry: "2027-06-01T00:00:00Z", offline: RetainOff),
+        (key: "typed.string", class: Config, default: "default"),
+        (key: "typed.integer", class: Config, default: 0),
+        (key: "typed.float", class: Config, default: 0.0),
+        (key: "typed.json", type: Json, class: Config, default: {}),
     ])"#;
 
     fn cache() -> &'static std::sync::OnceLock<crate::manifest::FeatureManifest> {

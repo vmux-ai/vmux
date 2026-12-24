@@ -12,7 +12,7 @@ categories = ["config", "development-tools"]
 [features]
 default = ["ecs"]
 manifest = ["dep:ron", "dep:vmux_api", "dep:vmux_macro"]
-ecs = ["manifest", "dep:bevy_app", "dep:bevy_ecs", "dep:vmux_ecs", "dep:vmux_flag", "vmux_ecs/cli"]
+ecs = ["manifest", "dep:bevy_app", "dep:bevy_ecs", "dep:vmux_ecs", "vmux_flag/ecs", "vmux_ecs/cli"]
 cache = ["ecs", "dep:vmux_job", "dep:vmux_path", "dep:uuid", "dep:async-io"]
 hosting = ["ecs", "dep:url"]
 page-binding = ["ecs", "dep:vmux_page", "vmux_ecs/host", "vmux_ecs/product"]
@@ -32,7 +32,7 @@ async-io = { version = "2", optional = true }
 getrandom = { version = "0.4", optional = true }
 zeroize = { version = "1", optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", optional = true }
-vmux_flag = { version = "=0.0.35", path = "../vmux_flag", optional = true }
+vmux_flag = { version = "=0.0.35", path = "../vmux_flag", default-features = false }
 vmux_http = { version = "=0.0.35", path = "../vmux_http", default-features = false, features = ["client"], optional = true }
 vmux_job = { version = "=0.0.35", path = "../vmux_job", optional = true }
 dioxus = { workspace = true, optional = true }

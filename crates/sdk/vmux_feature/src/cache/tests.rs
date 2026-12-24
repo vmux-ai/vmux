@@ -17,9 +17,9 @@ struct FixtureFeature;
 
 impl FeatureManifestSource for FixtureFeature {
     const SOURCE: &'static str = r#"(flags:[
-        (key:"normal",type:Boolean,class:Release,default:Boolean(false)),
-        (key:"remote.live",type:Boolean,class:Release,default:Boolean(true),offline:RetainOff),
-        (key:"retained.default-off",type:Boolean,class:Operational,default:Boolean(false),offline:RetainOff),
+        (key:"normal",default:false),
+        (key:"remote.live",default:true,offline:RetainOff),
+        (key:"retained.default-off",class:Operational,default:false,offline:RetainOff),
     ])"#;
 
     fn cache() -> &'static std::sync::OnceLock<crate::manifest::FeatureManifest> {

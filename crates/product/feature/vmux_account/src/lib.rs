@@ -30,7 +30,6 @@ pub use sync_runtime::{
     SyncProjection, SyncedRevision, UseRemoteRequest,
 };
 
-#[cfg(feature = "cloud")]
 #[vmux_feature::manifest("../vmux.ron")]
 pub struct Feature;
 

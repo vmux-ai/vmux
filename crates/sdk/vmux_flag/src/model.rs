@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
 
+#[cfg(feature = "ecs")]
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -43,6 +44,50 @@ impl fmt::Display for FlagKey {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum FlagType {
+    Boolean,
+    String,
+    Integer,
+    Float,
+    Json,
+}
+
+impl From<&FlagValue> for FlagType {
+    fn from(value: &FlagValue) -> Self {
+        match value {
+            FlagValue::Bool(_) => Self::Boolean,
+            FlagValue::Int(_) => Self::Integer,
+            FlagValue::String(_) => Self::String,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum FlagClass {
+    #[default]
+    Release,
+    Experiment,
+    Operational,
+    Config,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum FlagLifecycle {
+    #[default]
+    #[serde(alias = "Persistent")]
+    Permanent,
+    Temporary,
+    Retired,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum FlagOfflinePolicy {
+    #[default]
+    Default,
+    RetainOff,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum FlagKind {
     KillSwitch,
@@ -50,6 +95,17 @@ pub enum FlagKind {
     Release,
     Experiment,
     Dev,
+}
+
+impl From<FlagClass> for FlagKind {
+    fn from(class: FlagClass) -> Self {
+        match class {
+            FlagClass::Operational => Self::KillSwitch,
+            FlagClass::Release => Self::Release,
+            FlagClass::Experiment => Self::Experiment,
+            FlagClass::Config => Self::Dev,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -62,6 +118,7 @@ pub enum FlagSource {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(untagged)]
 pub enum FlagValue {
     Bool(bool),
     Int(i64),
@@ -118,7 +175,8 @@ impl fmt::Display for FlagValue {
     }
 }
 
-#[derive(Component, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ecs", derive(Component))]
 pub struct FlagDefinition {
     pub key: FlagKey,
     pub kind: FlagKind,
@@ -128,7 +186,8 @@ pub struct FlagDefinition {
     pub requires: Vec<String>,
 }
 
-#[derive(Component, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ecs", derive(Component))]
 pub struct FlagState {
     pub value: FlagValue,
     pub source: FlagSource,
@@ -136,6 +195,7 @@ pub struct FlagState {
     pub variant: Option<String>,
 }
 
+#[cfg(feature = "ecs")]
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct FlagEvaluated;
 
@@ -152,7 +212,8 @@ impl fmt::Display for FlagParseError {
 
 impl Error for FlagParseError {}
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ecs", derive(Resource))]
 pub struct FlagEnvOverrides(pub BTreeMap<String, FlagValue>);
 
 impl TryFrom<&str> for FlagEnvOverrides {
@@ -198,10 +259,12 @@ impl TryFrom<&str> for FlagEnvOverrides {
     }
 }
 
-#[derive(Resource, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ecs", derive(Resource))]
 pub struct FlagLocalOverrides(pub BTreeMap<String, FlagValue>);
 
-#[derive(Resource, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ecs", derive(Resource))]
 pub struct FlagContext {
     pub attributes: BTreeMap<String, String>,
 }
@@ -215,5 +278,6 @@ impl Default for FlagContext {
     }
 }
 
+#[cfg(feature = "ecs")]
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct FlagIndex(pub BTreeMap<String, Entity>);

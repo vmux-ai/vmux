@@ -23,7 +23,7 @@ impl Fixture {
                 description: String::new(),
                 requires: Vec::new(),
                 expiry: None,
-                lifecycle: Lifecycle::Persistent,
+                lifecycle: Lifecycle::Permanent,
                 offline: OfflinePolicy::Default,
             },
             context: Context {
