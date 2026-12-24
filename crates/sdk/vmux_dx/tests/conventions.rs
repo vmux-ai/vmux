@@ -71,7 +71,6 @@ mod resource_hygiene;
 mod safety_guards;
 #[path = "conventions/sdk_product_gating.rs"]
 mod sdk_product_gating;
-#[cfg(feature = "development")]
 #[path = "conventions/sdk_publish.rs"]
 mod sdk_publish;
 #[path = "conventions/sdk_result_string.rs"]

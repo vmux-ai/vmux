@@ -1,10 +1,13 @@
+#[cfg(feature = "ci-runtime")]
 pub use ci::{CiPlugin, CiRun};
 #[cfg(feature = "development")]
 pub use manifest::ManifestPlugin;
+#[cfg(feature = "ci-runtime")]
 pub use project_config::{
     BeforeBundleHook, DxConfiguredProject, DxProjectConfig, PackagingContext, PackagingHookOutcome,
     VerifyBundleHook,
 };
+#[cfg(feature = "ci-runtime")]
 pub use vmux_job::JobsPlugin;
 
 #[cfg(feature = "development")]
@@ -16,6 +19,7 @@ use std::thread;
 
 #[cfg(feature = "development")]
 use bevy_app::{App, Update};
+#[cfg(feature = "ci-runtime")]
 use bevy_ecs::prelude::*;
 #[cfg(feature = "development")]
 use vmux_ecs::OperationState;
@@ -24,6 +28,7 @@ use vmux_ecs::cli::{CliInvocation, CliResult};
 #[cfg(feature = "development")]
 use vmux_feature::manifest::FeaturePlugin;
 
+#[cfg(feature = "ci-runtime")]
 use environment::Environment;
 #[cfg(feature = "development")]
 use execution::Failure;
@@ -42,6 +47,7 @@ pub mod architecture;
 mod bundle;
 #[cfg(feature = "development")]
 mod cargo;
+#[cfg(feature = "ci-runtime")]
 mod ci;
 #[cfg(feature = "ci-syntax")]
 #[cfg(feature = "development")]
@@ -54,19 +60,23 @@ mod cli_package;
 mod compiler_lint;
 #[cfg(feature = "development")]
 mod consumer;
+#[cfg(feature = "ci-runtime")]
 mod consumer_graph;
 #[cfg(feature = "development")]
 mod debug;
 #[cfg(feature = "development")]
 mod demo;
+#[cfg(feature = "ci-runtime")]
 mod environment;
 #[cfg(feature = "development")]
 mod example;
+#[cfg(feature = "ci-runtime")]
 mod execution;
 #[cfg(feature = "development")]
 mod frontend;
 #[cfg(feature = "development")]
 mod frontend_init;
+#[cfg(feature = "ci-runtime")]
 mod fs_jobs;
 #[cfg(feature = "development")]
 mod host_steps;
@@ -84,6 +94,7 @@ mod manifest;
 mod native;
 #[cfg(feature = "development")]
 mod package;
+#[cfg(feature = "ci-runtime")]
 mod platform;
 #[cfg(feature = "development")]
 mod policy;
@@ -91,12 +102,12 @@ mod policy;
 mod process_observation;
 #[cfg(feature = "development")]
 mod product;
+#[cfg(feature = "ci-runtime")]
 pub mod project_config;
 #[cfg(feature = "development")]
 mod project_kind;
 #[cfg(feature = "development")]
 mod publication;
-#[cfg(feature = "development")]
 pub mod publish_audit;
 #[cfg(feature = "development")]
 pub mod repository;
@@ -114,6 +125,7 @@ mod scaffold_react_vite;
 mod serve;
 #[cfg(feature = "development")]
 mod setup;
+#[cfg(feature = "ci-runtime")]
 mod signals;
 #[cfg(feature = "development")]
 mod source;
@@ -127,8 +139,9 @@ mod storage_runtime;
 mod tailwind;
 #[cfg(feature = "development")]
 mod target_lock;
+#[cfg(feature = "ci-runtime")]
 mod temporary;
-#[cfg(test)]
+#[cfg(all(test, feature = "ci-runtime"))]
 mod testing;
 #[cfg(test)]
 #[cfg(feature = "development")]
@@ -314,6 +327,7 @@ pub(crate) struct Step;
 pub(crate) struct NativeSubmitted;
 
 #[derive(Component, Clone)]
+#[cfg(feature = "ci-runtime")]
 pub(crate) struct Settings(pub(crate) Environment);
 
 #[derive(Component)]

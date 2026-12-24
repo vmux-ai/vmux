@@ -154,7 +154,9 @@ impl<M: FeatureManifestSource> FeaturePageBinding<M> {
 #[derive(Clone, Copy)]
 pub struct PageBindingRegistration {
     owner: fn() -> FeatureId,
+    #[cfg(feature = "ecs")]
     declaration: fn() -> &'static FeatureManifest,
+    #[cfg(feature = "ecs")]
     type_name: fn() -> &'static str,
     validate: fn(&FeatureManifest, &Self) -> Result<(), BindingError>,
     selector: Option<&'static str>,
@@ -168,7 +170,9 @@ impl PageBindingRegistration {
     ) -> Self {
         Self {
             owner: FeatureId::of::<M>,
+            #[cfg(feature = "ecs")]
             declaration: M::manifest,
+            #[cfg(feature = "ecs")]
             type_name: std::any::type_name::<M>,
             validate: Self::validate::<M>,
             selector,

@@ -13,23 +13,43 @@ exclude = ["lints/"]
 
 [features]
 default = ["development"]
-development = ["ci-runtime", "dep:vmux_tui_dom"]
+development = [
+    "ci-runtime",
+    "dep:base64",
+    "dep:bevy_tasks",
+    "dep:flate2",
+    "dep:minisign-verify",
+    "dep:plist",
+    "dep:semver",
+    "dep:tar",
+    "dep:vmux_tui_dom",
+]
 demo = ["development", "dep:vmux_demo"]
-ci-runtime = []
+ci-runtime = [
+    "dep:bevy_app",
+    "dep:bevy_ecs",
+    "dep:filetime",
+    "dep:globset",
+    "dep:libc",
+    "dep:vmux_ecs",
+    "dep:vmux_job",
+    "dep:yaml-rust2",
+    "vmux_feature/ecs",
+]
 runtime-cli = []
 ci-syntax = ["dep:proc-macro2", "dep:syn"]
 
 [dependencies]
-vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["ecs"] }
+vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["manifest"] }
 proc-macro2 = { version = "1", features = ["span-locations"], optional = true }
 syn = { version = "2", features = ["full", "visit"], optional = true }
-plist = "1"
-bevy_app = { workspace = true }
-bevy_ecs = { workspace = true }
-bevy_tasks = { workspace = true }
+plist = { version = "1", optional = true }
+bevy_app = { workspace = true, optional = true }
+bevy_ecs = { workspace = true, optional = true }
+bevy_tasks = { workspace = true, optional = true }
 vmux_demo = { version = "=0.0.35", path = "../vmux_demo", optional = true }
-vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["cli"] }
-vmux_job = { version = "=0.0.35", path = "../vmux_job" }
+vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", features = ["cli"], optional = true }
+vmux_job = { version = "=0.0.35", path = "../vmux_job", optional = true }
 vmux_path = { version = "=0.0.35", path = "../vmux_path" }
 vmux_tui_dom = { version = "=0.0.35", path = "../vmux_tui_dom", default-features = false, features = ["theme"], optional = true }
 serde = { workspace = true }
@@ -37,20 +57,24 @@ serde_json = { workspace = true }
 toml = { workspace = true }
 ron = { workspace = true }
 sha2 = "0.10"
-base64 = "0.22"
-flate2 = "1"
-minisign-verify = "0.2"
-semver = "1"
-tar = "0.4"
-libc = "0.2"
-globset = "0.4"
-yaml-rust2 = { version = "0.13", default-features = false }
-filetime = "0.2"
+base64 = { version = "0.22", optional = true }
+flate2 = { version = "1", optional = true }
+minisign-verify = { version = "0.2", optional = true }
+semver = { version = "1", optional = true }
+tar = { version = "0.4", optional = true }
+libc = { version = "0.2", optional = true }
+globset = { version = "0.4", optional = true }
+yaml-rust2 = { version = "0.13", default-features = false, optional = true }
+filetime = { version = "0.2", optional = true }
 
 [[bin]]
 name = "vmux-ci"
 path = "src/ci_main.rs"
 required-features = ["ci-runtime"]
+
+[[test]]
+name = "architecture"
+required-features = ["development"]
 
 [build-dependencies]
 libc = "0.2"

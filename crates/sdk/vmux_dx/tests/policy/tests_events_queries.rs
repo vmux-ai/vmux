@@ -255,7 +255,7 @@ fn event_generic_callbacks_refuse_generated_query_items_instead_of_descriptors()
     ));
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "ci-runtime"))]
 mod ecs_interface_behavior_oracle {
     use bevy_app::{App, Plugin};
     use bevy_ecs::prelude::{Bundle, Component, World};

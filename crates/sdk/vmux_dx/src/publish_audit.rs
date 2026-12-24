@@ -1,9 +1,12 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+#[cfg(feature = "development")]
 use std::process::Command;
 
 use crate::Result;
+#[cfg(feature = "development")]
 use crate::environment::Environment;
+#[cfg(feature = "development")]
 use crate::execution::Execution;
 
 pub use catalog::{CrateSpec, LicenseTier};
@@ -254,12 +257,14 @@ impl DependencyAudit<'_> {
     }
 }
 
+#[cfg(feature = "development")]
 pub(crate) struct PublishRunner<'a> {
     root: &'a Path,
     target: &'a Path,
     environment: &'a Environment,
 }
 
+#[cfg(feature = "development")]
 impl<'a> PublishRunner<'a> {
     pub(crate) fn new(root: &'a Path, target: &'a Path, environment: &'a Environment) -> Self {
         Self {

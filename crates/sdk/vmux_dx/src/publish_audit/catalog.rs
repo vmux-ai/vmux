@@ -1,7 +1,6 @@
 use std::path::Path;
 
 use crate::Result;
-use crate::project_config::{DxProjectConfig, PublishTier};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LicenseTier {
@@ -28,27 +27,70 @@ pub struct CrateSpec {
 
 impl CrateSpec {
     pub fn load_catalog(root: &Path) -> Result<Vec<Self>> {
-        let config = DxProjectConfig::load(root)?;
-        if config.publish.crates.is_empty() {
-            return Err(format!(
-                "No [[publish.crates]] entries declared in {}/vmux.toml",
-                root.display()
+        let manifest_path = root.join("vmux.toml");
+        let source = vmux_path::BoundedFile::read_following_symlinks_to_string(
+            &manifest_path,
+            16 * 1024 * 1024,
+        )
+        .map_err(|error| format!("Cannot read {}: {error}", manifest_path.display()))?;
+        let parsed: toml::Value = toml::from_str(&source).map_err(|error| {
+            format!(
+                "Invalid project manifest {}: {error}",
+                manifest_path.display()
             )
-            .into());
+        })?;
+        let entries = parsed
+            .get("publish")
+            .and_then(|value| value.get("crates"))
+            .and_then(toml::Value::as_array)
+            .filter(|items| !items.is_empty())
+            .ok_or_else(|| {
+                format!(
+                    "No [[publish.crates]] entries declared in {}/vmux.toml",
+                    root.display()
+                )
+            })?;
+        let mut catalog = Vec::with_capacity(entries.len());
+        for entry in entries {
+            let Some(table) = entry.as_table() else {
+                return Err(format!(
+                    "Invalid [[publish.crates]] entry in {}",
+                    manifest_path.display()
+                )
+                .into());
+            };
+            let name = table
+                .get("name")
+                .and_then(toml::Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let dir = table
+                .get("dir")
+                .and_then(toml::Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let tier = match table.get("tier").and_then(toml::Value::as_str) {
+                None | Some("sdk") => LicenseTier::Sdk,
+                Some("product") => LicenseTier::Product,
+                Some(other) => {
+                    return Err(format!(
+                        "Unknown publish tier {other:?} in {}",
+                        manifest_path.display()
+                    )
+                    .into());
+                }
+            };
+            let in_sdk_closure = table
+                .get("in_sdk_closure")
+                .and_then(toml::Value::as_bool)
+                .unwrap_or(false);
+            catalog.push(Self {
+                name,
+                dir,
+                tier,
+                in_sdk_closure,
+            });
         }
-        Ok(config
-            .publish
-            .crates
-            .into_iter()
-            .map(|entry| Self {
-                name: entry.name,
-                dir: entry.dir,
-                tier: match entry.tier {
-                    PublishTier::Sdk => LicenseTier::Sdk,
-                    PublishTier::Product => LicenseTier::Product,
-                },
-                in_sdk_closure: entry.in_sdk_closure,
-            })
-            .collect())
+        Ok(catalog)
     }
 }
