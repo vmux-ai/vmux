@@ -142,7 +142,7 @@ pub use vmux_macro::{
 pub use vmux_menu::NativeMenuPlugin;
 #[cfg(feature = "menu")]
 pub use vmux_menu::{
-    Entry as MenuEntry, MenuAction, MenuActionPlugin, MenuBar, MenuPlugin, MenuSet,
+    Entry as MenuEntry, MenuActionPlugin, MenuBar, MenuPlugin, MenuSet,
     Selected as MenuActionSelected, Selection as MenuSelection, Submenu,
 };
 #[cfg(feature = "notify")]
@@ -158,7 +158,7 @@ pub use vmux_page::{
     PageLifecycle, PageRoot, PageScriptRequest, PageStylesheet,
 };
 #[cfg(feature = "page")]
-pub use vmux_page::{Page, PagePlacement, PagePlugin, PageRegistration, StaticPage};
+pub use vmux_page::{Page, PagePlacement, PagePlugin, PageRegistration};
 #[cfg(feature = "power")]
 pub use vmux_power::{
     MockPowerBackend, PowerPlugin, PowerSet, PowerSource, PowerState, PowerStateUpdated,
@@ -209,7 +209,7 @@ pub use vmux_ui::hooks::{UiEventExt, send as send_ui_event, use_ui_state};
 #[cfg(feature = "nav")]
 pub use vmux_ui::nav::{
     DeclareTab, DismissModal, GoBack, NavDepth, NavTab, NavigationPlugin, NavigationSet,
-    NavigationSnapshot, PopToRoot, PresentRoute, Presentation, PresentedModal, PushRoute, Route,
+    NavigationSnapshot, PopToRoot, PresentRoute, Presentation, PresentedModal, PushRoute,
     SelectTab, SelectedTab, Shows,
 };
 #[cfg(feature = "update")]

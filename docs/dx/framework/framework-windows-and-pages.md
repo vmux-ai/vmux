@@ -60,7 +60,7 @@ enum AppMenu {
 }
 ```
 
-Install `MenuPlugin` and `MenuActionPlugin::<AppMenu>::default()` (plus `NativeMenuPlugin` when `menu-native` is enabled), then handle `MessageReader<Selected<AppMenu>>`. See [`examples/primitives/declarative_menu.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/declarative_menu.rs) and [`examples/apps/desktop/workspace.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/apps/desktop/workspace.rs).
+Install `MenuPlugin` and `AppMenu::PLUGIN` (plus `NativeMenuPlugin` when `menu-native` is enabled), then handle `MessageReader<Selected<AppMenu>>`. See [`examples/primitives/declarative_menu.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/primitives/declarative_menu.rs) and [`examples/apps/desktop/workspace.rs`](https://github.com/vmux-ai/vmux/blob/main/examples/apps/desktop/workspace.rs).
 
 ## Hosting an existing web application
 

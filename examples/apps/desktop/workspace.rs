@@ -33,7 +33,7 @@ struct WorkspaceDemoPlugin {
 
 impl Plugin for WorkspaceDemoPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(MenuActionPlugin::<WorkspaceMenuAction>::default());
+        app.add_plugins(WorkspaceMenuAction::PLUGIN);
         if !self.headless {
             app.add_plugins(NativeMenuPlugin);
         }

@@ -1,5 +1,6 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::task::Waker;
 
 use wry::raw_window_handle::HasWindowHandle;
 
@@ -25,7 +26,7 @@ struct WryProtocolConfig<'a> {
     routes: Rc<PageRoutes>,
     platform: &'a PlatformContext,
     load_events: Rc<RefCell<Vec<WebViewLoadEvent>>>,
-    waker: Rc<dyn super::Wake>,
+    waker: Waker,
 }
 
 impl From<WryProtocolConfig<'_>> for wry::WebViewBuilder<'static> {
@@ -55,7 +56,7 @@ impl From<WryProtocolConfig<'_>> for wry::WebViewBuilder<'static> {
                     loaded_events
                         .borrow_mut()
                         .push(WebViewLoadEvent::NavigationCommitted);
-                    loaded_waker.wake();
+                    loaded_waker.wake_by_ref();
                 }
                 if matches!(event, wry::PageLoadEvent::Finished)
                     && PageRoutes::serves_document(&url, loaded_page.get())
@@ -63,7 +64,7 @@ impl From<WryProtocolConfig<'_>> for wry::WebViewBuilder<'static> {
                     loaded_events
                         .borrow_mut()
                         .push(WebViewLoadEvent::DocumentFinished);
-                    loaded_waker.wake();
+                    loaded_waker.wake_by_ref();
                 }
             });
         for scheme in PageRoutes::custom_schemes(config.page) {
@@ -117,16 +118,16 @@ impl WryWebViewBuilder {
         let outbox = self.embed.outbox.clone();
         let load_events = Rc::new(RefCell::new(Vec::new()));
         let waker = self.embed.waker.clone();
-        let message = PageMessage::new(
-            current_page.clone(),
-            outbox.clone(),
-            dom.navigation_revision(),
-            ipc_epoch.clone(),
-            blocked.clone(),
-            dom.reads(),
-            self.embed.waker,
-            self.embed.lifecycle,
-        );
+        let message = PageMessage {
+            page: current_page.clone(),
+            outbox: outbox.clone(),
+            navigation_revision: dom.navigation_revision(),
+            ipc_epoch: ipc_epoch.clone(),
+            blocked: blocked.clone(),
+            reads: dom.reads(),
+            waker: self.embed.waker,
+            lifecycle: self.embed.lifecycle,
+        };
         let routes = Rc::new(PageRoutes::new(
             current_page.clone(),
             current_appearance.clone(),

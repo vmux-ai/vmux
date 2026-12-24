@@ -1,9 +1,8 @@
 use heck::ToSnakeCase;
 use proc_macro2::TokenStream;
-use quote::{format_ident, quote};
 use syn::{Data, DeriveInput, Ident, Path};
 
-use emit::emit_submenu;
+use emit::expand_menu;
 use parse::{Arguments, ParsedVariant};
 
 mod emit;
@@ -91,59 +90,13 @@ impl Declaration {
     }
 
     pub(crate) fn expand(&self) -> TokenStream {
-        let item = &self.item;
-        let name = &item.ident;
-        let crate_path = &self.crate_path;
-
-        let id_arms = self.variants.iter().map(|spec| {
-            let ident = &spec.ident;
-            let id = &spec.id;
-            quote!(Self::#ident => #id)
-        });
-
-        let mut stmts = Vec::new();
-        let mut counter = 0usize;
-        for submenu in &self.submenus {
-            emit_submenu(
-                submenu,
-                &format_ident!("bar"),
-                crate_path,
-                name,
-                &mut counter,
-                &mut stmts,
-            );
-        }
-        if let Some(title) = &self.standard_edit {
-            stmts.push(quote! {
-                commands.spawn((
-                    #crate_path::Submenu::standard_edit(#title),
-                    #crate_path::macro_support::ChildOf(bar),
-                ));
-            });
-        }
-
-        quote! {
-            #[derive(#crate_path::macro_support::Component)]
-            #item
-
-            impl #crate_path::MenuAction for #name {
-                fn id(self) -> &'static str {
-                    match self {
-                        #(#id_arms,)*
-                    }
-                }
-
-                fn spawn(
-                    commands: &mut #crate_path::macro_support::Commands,
-                    mut about: ::core::option::Option<#crate_path::About>,
-                ) -> #crate_path::macro_support::Entity {
-                    let bar = commands.spawn(#crate_path::MenuBar).id();
-                    #(#stmts)*
-                    let _ = &mut about;
-                    bar
-                }
-            }
-        }
+        expand_menu(
+            &self.item,
+            &self.crate_path,
+            self.standard_edit.as_deref(),
+            &self.submenus,
+            &self.variants,
+        )
     }
 }
 
@@ -259,6 +212,7 @@ struct VariantSpec {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use quote::quote;
     use syn::parse_quote;
 
     #[test]
@@ -279,9 +233,12 @@ mod tests {
         let declaration =
             Declaration::parse(quote!(standard_edit = "Edit"), item, "::vmux_menu").unwrap();
         let output = declaration.expand().to_string();
-        assert!(output.contains("impl :: vmux_menu :: MenuAction for StudioMenu"));
-        assert!(output.contains("Self :: Quit => \"studio_quit\""));
-        assert!(output.contains("Self :: Open => \"studio_menu_open\""));
+        assert!(
+            output.contains("impl :: core :: convert :: From < StudioMenu > for & 'static str")
+        );
+        assert!(output.contains("pub const PLUGIN : :: vmux_menu :: MenuActionPlugin < Self >"));
+        assert!(output.contains("StudioMenu :: Quit => \"studio_quit\""));
+        assert!(output.contains("StudioMenu :: Open => \"studio_menu_open\""));
         assert!(output.contains("Predefined :: About"));
         assert!(output.contains("Separator"));
         assert!(output.contains("Submenu :: standard_edit (\"Edit\")"));

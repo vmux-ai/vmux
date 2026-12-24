@@ -13,7 +13,7 @@ pub use overlay_slot::{
     LayoutOverlayActivation, LayoutOverlayFrame, LayoutOverlayPlugin, LayoutOverlayRenderer,
     LayoutOverlayRenderers, LayoutOverlaySlots, RegisteredLayoutOverlay,
 };
-pub use page::{Page, StaticPage};
+pub use page::Page;
 pub use page_dom::{PageComponent, PageDom};
 pub use registration::{
     PageCatalog, PageClaimDirty, PagePlacement, PagePlugin, PageRegistration, PageRegistrationId,
@@ -25,8 +25,8 @@ pub use vmux_macro::page;
 pub use webview::{
     Appearance, AssetReply, Assets, Embedding, LifecycleSink, Outbox, PageInteractiveState,
     PageNavigationCommitted, PageRouteState, PageSurfaceAppearance, PlatformWebView, SiblingOrder,
-    Wake, WebViewLoadEvent, WebViewPlatformContext, WryWebView, WryWebViewBuilder,
-    WryWebViewPlugin, WryWebViewSet, WryWebViewState, WryWebViews,
+    WebViewLoadEvent, WebViewPlatformContext, WryWebView, WryWebViewBuilder, WryWebViewPlugin,
+    WryWebViewSet, WryWebViewState, WryWebViews,
 };
 
 mod event_request;

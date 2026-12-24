@@ -2,6 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::OnceLock;
+use std::task::Waker;
 
 use base64::Engine;
 use dioxus::prelude::*;
@@ -19,55 +20,26 @@ use crate::webview::dom_request::{DomRequest, RequestQueue};
 use crate::webview::event_selection::EventSelection;
 use crate::webview::frame::InitialFrame;
 use crate::webview::measurement::PendingReads;
-use crate::{
-    AssetReply, Assets, Embedding, EventRequest, Instance, LifecycleSink, LifecycleUpdate, Outbox,
-    Wake,
-};
+use crate::{Assets, Embedding, EventRequest, Instance, LifecycleSink, LifecycleUpdate, Outbox};
 
-struct TestOutbox;
-
-impl Outbox for TestOutbox {
-    fn send(&self, _: &str, _: &[u8], _: u64, _: u64) -> Result<(), EventListenerError> {
-        Ok(())
-    }
+fn noop_outbox() -> Outbox {
+    Outbox::new(|_, _, _, _| Ok(()))
 }
 
-struct TestAssets;
-
-impl Assets for TestAssets {
-    fn fetch(&self, _: &str, reply: AssetReply) {
-        reply.fail("unused")
-    }
+fn unused_assets() -> Assets {
+    Assets::new(|_, reply| reply.fail("unused"))
 }
 
-struct TestWake;
-
-impl Wake for TestWake {
-    fn wake(&self) {}
+fn recording_lifecycle(updates: Rc<RefCell<Vec<LifecycleUpdate>>>) -> LifecycleSink {
+    LifecycleSink::new(move |update| updates.borrow_mut().push(update))
 }
 
-struct TestLifecycle;
-
-impl LifecycleSink for TestLifecycle {
-    fn update(&self, _update: LifecycleUpdate) {}
-}
-
-struct ReadyLifecycle(Rc<Cell<bool>>);
-
-impl LifecycleSink for ReadyLifecycle {
-    fn update(&self, update: LifecycleUpdate) {
+fn ready_lifecycle(ready: Rc<Cell<bool>>) -> LifecycleSink {
+    LifecycleSink::new(move |update| {
         if matches!(update, LifecycleUpdate::Ready(_)) {
-            self.0.set(true);
+            ready.set(true);
         }
-    }
-}
-
-struct RecordingLifecycle(Rc<RefCell<Vec<LifecycleUpdate>>>);
-
-impl LifecycleSink for RecordingLifecycle {
-    fn update(&self, update: LifecycleUpdate) {
-        self.0.borrow_mut().push(update);
-    }
+    })
 }
 
 #[component]
@@ -98,17 +70,14 @@ fn mount_dom(
 
 fn embedding() -> Embedding {
     Embedding {
-        outbox: Rc::new(TestOutbox),
-        assets: Rc::new(TestAssets),
-        waker: Rc::new(TestWake),
-        lifecycle: Rc::new(TestLifecycle),
+        outbox: noop_outbox(),
+        assets: unused_assets(),
+        waker: Waker::noop().clone(),
+        lifecycle: LifecycleSink::default(),
         navigation_revision: Rc::new(Cell::new(1)),
         ipc_epoch: Rc::new(Cell::new(1)),
     }
 }
-
-#[derive(Default)]
-struct RecordingOutbox(RefCell<Vec<SentEvent>>);
 
 struct SentEvent {
     id: String,
@@ -117,22 +86,19 @@ struct SentEvent {
     epoch: u64,
 }
 
-impl Outbox for RecordingOutbox {
-    fn send(
-        &self,
-        id: &str,
-        bytes: &[u8],
-        revision: u64,
-        epoch: u64,
-    ) -> Result<(), EventListenerError> {
-        self.0.borrow_mut().push(SentEvent {
+fn recording_outbox() -> (Outbox, Rc<RefCell<Vec<SentEvent>>>) {
+    let sent = Rc::new(RefCell::new(Vec::new()));
+    let sent_clone = sent.clone();
+    let outbox = Outbox::new(move |id, bytes, revision, epoch| {
+        sent_clone.borrow_mut().push(SentEvent {
             id: id.to_string(),
             bytes: bytes.to_vec(),
             revision,
             epoch,
         });
         Ok(())
-    }
+    });
+    (outbox, sent)
 }
 
 #[component]
@@ -153,15 +119,15 @@ fn Subscribing() -> Element {
 
 #[test]
 fn initial_subscriptions_reissue_after_navigation_and_preserve_the_input_gate() {
-    let outbox = Rc::new(RecordingOutbox::default());
+    let (outbox, recorded) = recording_outbox();
     let mut embed = embedding();
-    embed.outbox = outbox.clone();
+    embed.outbox = outbox;
     let blocked = Rc::new(Cell::new(true));
     let dom = mount_dom(Subscribing, Instance::default(), &embed, blocked.clone());
     assert!(dom.next_batch().is_some());
     dom.page_flushed();
     dom.next_batch();
-    assert!(outbox.0.borrow().is_empty());
+    assert!(recorded.borrow().is_empty());
     assert_eq!(
         dom.host.send("mutation@1", &[]),
         Err(EventListenerError::Unsupported)
@@ -173,7 +139,7 @@ fn initial_subscriptions_reissue_after_navigation_and_preserve_the_input_gate() 
     blocked.set(false);
     dom.ipc_epoch.set(2);
     dom.interaction_epoch_changed(1);
-    let sent = outbox.0.borrow();
+    let sent = recorded.borrow();
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].id, vmux_api::address::PageAddressPublish::id());
     rkyv::from_bytes::<vmux_api::address::PageAddressPublish, rkyv::rancor::Error>(&sent[0].bytes)
@@ -600,10 +566,10 @@ fn frame_failure_count_only_applies_to_the_delivered_frame() {
 fn updating_an_instance_requests_ready_for_the_new_navigation() {
     let updates = Rc::new(RefCell::new(Vec::new()));
     let embedding = Embedding {
-        outbox: Rc::new(TestOutbox),
-        assets: Rc::new(TestAssets),
-        waker: Rc::new(TestWake),
-        lifecycle: Rc::new(RecordingLifecycle(updates.clone())),
+        outbox: noop_outbox(),
+        assets: unused_assets(),
+        waker: Waker::noop().clone(),
+        lifecycle: recording_lifecycle(updates.clone()),
         navigation_revision: Rc::new(Cell::new(1)),
         ipc_epoch: Rc::new(Cell::new(1)),
     };
@@ -760,11 +726,11 @@ fn a_pending_document_rebuild_keeps_its_remount_after_navigation_and_input_ident
 #[test]
 fn ready_waits_until_the_current_render_has_registered_its_listeners() {
     let ready = Rc::new(Cell::new(false));
-    let lifecycle: Rc<dyn LifecycleSink> = Rc::new(ReadyLifecycle(ready.clone()));
+    let lifecycle = ready_lifecycle(ready.clone());
     let ready_requested = Rc::new(Cell::new(false));
     let blocked = Rc::new(Cell::new(true));
     let host = SurfaceHost {
-        outbox: Rc::new(TestOutbox),
+        outbox: noop_outbox(),
         listeners: Rc::new(RefCell::new(HashMap::new())),
         typed_listeners: Rc::new(RefCell::new(HashMap::new())),
         requests: RequestQueue::default(),
@@ -776,7 +742,7 @@ fn ready_waits_until_the_current_render_has_registered_its_listeners() {
         blocked,
         ready_requested: ready_requested.clone(),
         deferred_sends: Rc::default(),
-        waker: Rc::new(TestWake),
+        waker: Waker::noop().clone(),
     };
 
     assert!(matches!(

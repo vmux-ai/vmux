@@ -1,10 +1,75 @@
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
-use syn::{Ident, Path};
+use syn::{DeriveInput, Ident, Path};
 
-use super::{MenuNode, SubmenuNode};
+use super::{MenuNode, SubmenuNode, VariantSpec};
 
-pub(super) fn emit_submenu(
+pub(super) fn expand_menu(
+    item: &DeriveInput,
+    crate_path: &Path,
+    standard_edit: Option<&str>,
+    submenus: &[SubmenuNode],
+    variants: &[VariantSpec],
+) -> TokenStream {
+    let name = &item.ident;
+    let id_arms = variants.iter().map(|spec| {
+        let ident = &spec.ident;
+        let id = &spec.id;
+        quote!(#name::#ident => #id)
+    });
+
+    let mut stmts = Vec::new();
+    let mut counter = 0usize;
+    for submenu in submenus {
+        emit_submenu(
+            submenu,
+            &format_ident!("bar"),
+            crate_path,
+            name,
+            &mut counter,
+            &mut stmts,
+        );
+    }
+    if let Some(title) = standard_edit {
+        stmts.push(quote! {
+            commands.spawn((
+                #crate_path::Submenu::standard_edit(#title),
+                #crate_path::macro_support::ChildOf(bar),
+            ));
+        });
+    }
+
+    quote! {
+        #[derive(#crate_path::macro_support::Component)]
+        #item
+
+        impl ::core::convert::From<#name> for &'static str {
+            fn from(action: #name) -> Self {
+                match action {
+                    #(#id_arms,)*
+                }
+            }
+        }
+
+        impl ::core::convert::From<#name> for ::std::string::String {
+            fn from(action: #name) -> Self {
+                ::std::string::String::from(<&'static str>::from(action))
+            }
+        }
+
+        impl #name {
+            pub const PLUGIN: #crate_path::MenuActionPlugin<Self> =
+                #crate_path::MenuActionPlugin::new(|commands, mut about| {
+                    let bar = commands.spawn(#crate_path::MenuBar).id();
+                    #(#stmts)*
+                    let _ = &mut about;
+                    bar
+                });
+        }
+    }
+}
+
+fn emit_submenu(
     node: &SubmenuNode,
     parent: &Ident,
     crate_path: &Path,

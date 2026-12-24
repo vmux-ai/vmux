@@ -25,7 +25,7 @@ pub use manifest::{
     PageSplitAxis, PageSplitPreference, PrewarmMatch, PrewarmPage, ResolvedStartupPageUrl,
     StartupPage,
 };
-pub use route::{PageRoute, PageRoutePlugin};
+pub use route::PageRoutePlugin;
 
 use crate::KeyboardOwner;
 

@@ -9,7 +9,7 @@ use bevy_app::{App, Plugin, PreUpdate, Update};
 use bevy_ecs::prelude::*;
 use crossbeam_channel::{Receiver, Sender};
 
-pub use action::{MenuAction, MenuActionPlugin, Selected};
+pub use action::{MenuActionPlugin, Selected};
 #[cfg(feature = "native")]
 pub use native::NativeMenuPlugin;
 pub use vmux_macro::menu;
@@ -412,7 +412,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             MenuPlugin,
-            MenuActionPlugin::<SampleMenu>::default().with_about(About {
+            SampleMenu::PLUGIN.with_about(About {
                 name: Some("Sample".into()),
                 version: Some("1.0.0".into()),
                 ..Default::default()
@@ -430,8 +430,8 @@ mod tests {
         assert_eq!(predefined_count, 7);
 
         let sender = app.world().resource::<EventSender>().clone();
-        sender.send(SampleMenu::Open.id());
-        sender.send(SampleMenu::Quit.id());
+        sender.send(SampleMenu::Open);
+        sender.send(SampleMenu::Quit);
 
         app.update();
         assert_eq!(

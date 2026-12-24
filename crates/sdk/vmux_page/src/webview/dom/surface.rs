@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
+use std::task::Waker;
 
 use vmux_api::BinEvent;
 use vmux_ui::hooks::EventListenerError;
@@ -8,7 +9,7 @@ use vmux_ui::transport::{BytesListener, DismissAnswer, PageHost, TextOffsetAnswe
 
 use crate::EventRequest;
 use crate::webview::dom_request::{DomRequest, RequestQueue};
-use crate::webview::embed::{LifecycleSink, LifecycleUpdate, Outbox, Wake};
+use crate::webview::embed::{LifecycleSink, LifecycleUpdate, Outbox};
 use crate::webview::event_selection::EventSelection;
 use crate::webview::measurement::{Measurement, PendingReads};
 
@@ -101,19 +102,19 @@ impl DeferredEvents {
 }
 
 pub(super) struct SurfaceHost {
-    pub(super) outbox: Rc<dyn Outbox>,
+    pub(super) outbox: Outbox,
     pub(super) listeners: Listeners,
     pub(super) typed_listeners: TypedListeners,
     pub(super) requests: RequestQueue,
     pub(super) reads: PendingReads,
     pub(super) selection: Rc<RefCell<EventSelection>>,
-    pub(super) lifecycle: Rc<dyn LifecycleSink>,
+    pub(super) lifecycle: LifecycleSink,
     pub(super) navigation_revision: Rc<Cell<u64>>,
     pub(super) ipc_epoch: Rc<Cell<u64>>,
     pub(super) blocked: Rc<Cell<bool>>,
     pub(super) ready_requested: Rc<Cell<bool>>,
     pub(super) deferred_sends: Rc<RefCell<DeferredSends>>,
-    pub(super) waker: Rc<dyn Wake>,
+    pub(super) waker: Waker,
 }
 
 impl SurfaceHost {
@@ -157,8 +158,8 @@ impl SurfaceHost {
     fn dispatch<L>(
         listeners: &ListenerMap<L>,
         reactor: &tokio::runtime::Handle,
-        waker: &Rc<dyn Wake>,
-        lifecycle: &Rc<dyn LifecycleSink>,
+        waker: &Waker,
+        lifecycle: &LifecycleSink,
         id: &str,
         mut call: impl FnMut(&mut L) -> bool,
     ) -> bool {
@@ -177,7 +178,7 @@ impl SurfaceHost {
             return false;
         }
         registered.retain_mut(|listener| call(listener));
-        waker.wake();
+        waker.wake_by_ref();
         lifecycle.update(LifecycleUpdate::HostEventDelivered);
         if let Ok(mut borrowed) = listeners.try_borrow_mut() {
             if let Some(mut added) = borrowed.remove(id) {
@@ -224,7 +225,7 @@ impl PageHost for SurfaceHost {
             revision: self.navigation_revision.get(),
             epoch: self.ipc_epoch.get(),
         });
-        self.waker.wake();
+        self.waker.wake_by_ref();
         Ok(())
     }
 
@@ -236,7 +237,7 @@ impl PageHost for SurfaceHost {
                 self.ipc_epoch.get(),
             );
             self.ready_requested.set(true);
-            self.waker.wake();
+            self.waker.wake_by_ref();
             return Ok(());
         }
         if self.blocked.get() {

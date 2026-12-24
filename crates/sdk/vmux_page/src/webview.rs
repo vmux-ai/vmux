@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::task::Waker;
 
 use bevy_ecs::prelude::{Bundle, Component, Entity};
 use tracing::error;
@@ -11,7 +12,7 @@ use crate::webview::route::PageRoutes;
 
 pub use crate::platform::PlatformWebView;
 pub use builder::WryWebViewBuilder;
-pub use embed::{AssetReply, Assets, Embedding, LifecycleSink, Outbox, Wake};
+pub use embed::{AssetReply, Assets, Embedding, LifecycleSink, Outbox};
 pub(crate) use frame::InitialFrame;
 pub use plugin::{WryWebViewPlugin, WryWebViewSet};
 
@@ -142,8 +143,8 @@ pub struct WryWebViews {
 pub struct WryWebView {
     pub raw: wry::WebView,
     pub(crate) dom: Dom,
-    pub(crate) outbox: Rc<dyn Outbox>,
-    pub(crate) waker: Rc<dyn Wake>,
+    pub(crate) outbox: Outbox,
+    pub(crate) waker: Waker,
     pub(crate) load_events: Rc<RefCell<Vec<WebViewLoadEvent>>>,
     pub(crate) mirror: CallbackMirror,
 }
@@ -210,7 +211,7 @@ impl WryWebView {
         );
         if let Err(error) = self.raw.evaluate_script(&script) {
             error!("vmux_page: script evaluation failed: {error}");
-            self.waker.wake();
+            self.waker.wake_by_ref();
         }
     }
 }

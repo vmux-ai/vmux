@@ -1,5 +1,6 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::task::Waker;
 
 use dioxus_core::ElementId;
 use dioxus_html::geometry::PixelsVector2D;
@@ -203,7 +204,7 @@ pub(crate) struct RequestQueue {
     queued: Rc<RefCell<Vec<QueuedDomRequest>>>,
     ipc_epoch: Rc<Cell<u64>>,
     navigation_revision: Rc<Cell<u64>>,
-    waker: Option<Rc<dyn crate::Wake>>,
+    waker: Option<Waker>,
 }
 
 impl Default for RequestQueue {
@@ -227,7 +228,7 @@ impl RequestQueue {
             .with_waker(embed.waker.clone())
     }
 
-    pub(crate) fn with_waker(mut self, waker: Rc<dyn crate::Wake>) -> Self {
+    pub(crate) fn with_waker(mut self, waker: Waker) -> Self {
         self.waker = Some(waker);
         self
     }
@@ -248,7 +249,7 @@ impl RequestQueue {
         queued.push(self.stamp(request));
         drop(queued);
         if let Some(waker) = &self.waker {
-            waker.wake();
+            waker.wake_by_ref();
         }
     }
 

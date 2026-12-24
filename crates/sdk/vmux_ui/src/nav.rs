@@ -1,16 +1,14 @@
 use std::cmp::Reverse;
-use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
-use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
 #[vmux_ecs::phantom_default]
-pub struct NavigationPlugin<R: Route>(PhantomData<fn() -> R>);
+pub struct NavigationPlugin<R>(PhantomData<fn() -> R>);
 
-impl<R: Route> Plugin for NavigationPlugin<R> {
+impl<R: Clone + PartialEq + Send + Sync + 'static> Plugin for NavigationPlugin<R> {
     fn build(&self, app: &mut App) {
         app.add_message::<DeclareTab<R>>()
             .add_message::<SelectTab>()
@@ -47,16 +45,6 @@ pub enum NavigationSet {
     Project,
 }
 
-pub trait Route: Clone + PartialEq + Hash + Send + Sync + 'static {
-    fn title(&self) -> String;
-
-    fn key(&self) -> u64 {
-        let mut hasher = DefaultHasher::new();
-        self.hash(&mut hasher);
-        hasher.finish()
-    }
-}
-
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Presentation {
     #[default]
@@ -83,10 +71,10 @@ pub struct PresentedModal;
 pub struct NavDepth(pub usize);
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct Shows<R: Route>(pub R);
+pub struct Shows<R>(pub R);
 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct NavigationSnapshot<R: Route> {
+pub struct NavigationSnapshot<R> {
     pub active_tab: Option<String>,
     pub current: Option<R>,
     pub trail: Vec<R>,
@@ -95,7 +83,7 @@ pub struct NavigationSnapshot<R: Route> {
     pub modal_presentation: Option<Presentation>,
 }
 
-impl<R: Route> Default for NavigationSnapshot<R> {
+impl<R> Default for NavigationSnapshot<R> {
     fn default() -> Self {
         Self {
             active_tab: None,
@@ -109,7 +97,7 @@ impl<R: Route> Default for NavigationSnapshot<R> {
 }
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
-pub struct DeclareTab<R: Route> {
+pub struct DeclareTab<R> {
     pub host: Option<Entity>,
     pub id: String,
     pub order: u32,
@@ -123,7 +111,7 @@ pub struct SelectTab {
 }
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
-pub struct PushRoute<R: Route> {
+pub struct PushRoute<R> {
     pub host: Option<Entity>,
     pub route: R,
 }
@@ -135,7 +123,7 @@ pub struct GoBack(pub Option<Entity>);
 pub struct PopToRoot(pub Option<Entity>);
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
-pub struct PresentRoute<R: Route> {
+pub struct PresentRoute<R> {
     pub host: Option<Entity>,
     pub route: R,
     pub presentation: Presentation,
@@ -144,7 +132,7 @@ pub struct PresentRoute<R: Route> {
 #[derive(Message, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DismissModal(pub Option<Entity>);
 
-fn declare_tabs<R: Route>(
+fn declare_tabs<R: Clone + Send + Sync + 'static>(
     mut requests: MessageReader<DeclareTab<R>>,
     hosts: Query<Entity, With<NavigationSnapshot<R>>>,
     existing: Query<(&ChildOf, &NavTab, Option<&SelectedTab>)>,
@@ -185,7 +173,7 @@ fn declare_tabs<R: Route>(
     }
 }
 
-fn select_tab<R: Route>(
+fn select_tab<R: Send + Sync + 'static>(
     mut requests: MessageReader<SelectTab>,
     hosts: Query<Entity, With<NavigationSnapshot<R>>>,
     tabs: Query<(Entity, &ChildOf, &NavTab, Option<&SelectedTab>)>,
@@ -220,7 +208,7 @@ fn select_tab<R: Route>(
     }
 }
 
-fn push_route<R: Route>(
+fn push_route<R: Clone + Send + Sync + 'static>(
     mut requests: MessageReader<PushRoute<R>>,
     hosts: Query<Entity, With<NavigationSnapshot<R>>>,
     selected_tabs: Query<(Entity, &ChildOf), (With<NavTab>, With<SelectedTab>)>,
@@ -269,7 +257,7 @@ fn push_route<R: Route>(
     }
 }
 
-fn go_back<R: Route>(
+fn go_back<R: Send + Sync + 'static>(
     mut requests: MessageReader<GoBack>,
     hosts: Query<Entity, With<NavigationSnapshot<R>>>,
     selected_tabs: Query<(Entity, &ChildOf), (With<NavTab>, With<SelectedTab>)>,
@@ -306,7 +294,7 @@ fn go_back<R: Route>(
     }
 }
 
-fn pop_to_root<R: Route>(
+fn pop_to_root<R: Send + Sync + 'static>(
     mut requests: MessageReader<PopToRoot>,
     hosts: Query<Entity, With<NavigationSnapshot<R>>>,
     selected_tabs: Query<(Entity, &ChildOf), (With<NavTab>, With<SelectedTab>)>,
@@ -338,7 +326,7 @@ fn pop_to_root<R: Route>(
     }
 }
 
-fn present_route<R: Route>(
+fn present_route<R: Clone + Send + Sync + 'static>(
     mut requests: MessageReader<PresentRoute<R>>,
     hosts: Query<Entity, With<NavigationSnapshot<R>>>,
     modals: Query<(&ChildOf, &NavDepth), (With<PresentedModal>, With<Shows<R>>)>,
@@ -382,7 +370,7 @@ fn present_route<R: Route>(
     }
 }
 
-fn dismiss_modal<R: Route>(
+fn dismiss_modal<R: Send + Sync + 'static>(
     mut requests: MessageReader<DismissModal>,
     hosts: Query<Entity, With<NavigationSnapshot<R>>>,
     modals: Query<(Entity, &ChildOf, &NavDepth), (With<PresentedModal>, With<Shows<R>>)>,
@@ -412,7 +400,7 @@ fn dismiss_modal<R: Route>(
     }
 }
 
-fn project_snapshot<R: Route>(
+fn project_snapshot<R: Clone + PartialEq + Send + Sync + 'static>(
     mut hosts: Query<(Entity, &mut NavigationSnapshot<R>)>,
     selected_tabs: Query<(Entity, &ChildOf, &NavTab), With<SelectedTab>>,
     screens: Query<(&ChildOf, &NavDepth, &Shows<R>), Without<PresentedModal>>,
@@ -476,16 +464,16 @@ mod tests {
         Preview,
     }
 
-    impl Route for TestRoute {
-        fn title(&self) -> String {
+    impl std::fmt::Display for TestRoute {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             match self {
-                Self::Home => "Home".into(),
-                Self::Feed => "Feed".into(),
-                Self::Settings => "Settings".into(),
-                Self::Detail(id) => format!("Detail {id}"),
-                Self::Composer => "Composer".into(),
-                Self::Picker => "Picker".into(),
-                Self::Preview => "Preview".into(),
+                Self::Home => f.write_str("Home"),
+                Self::Feed => f.write_str("Feed"),
+                Self::Settings => f.write_str("Settings"),
+                Self::Detail(id) => write!(f, "Detail {id}"),
+                Self::Composer => f.write_str("Composer"),
+                Self::Picker => f.write_str("Picker"),
+                Self::Preview => f.write_str("Preview"),
             }
         }
     }
@@ -562,7 +550,7 @@ mod tests {
         assert_eq!(state.depth, 0);
         assert_eq!(state.modal, None);
         assert_eq!(state.modal_presentation, None);
-        assert_ne!(TestRoute::Home.key(), TestRoute::Feed.key());
+        assert_ne!(TestRoute::Home.to_string(), TestRoute::Feed.to_string());
         assert_eq!(Presentation::default(), Presentation::Card);
 
         let tab_count = app.world_mut().query::<&NavTab>().iter(app.world()).count();

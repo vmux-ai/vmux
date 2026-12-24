@@ -144,10 +144,6 @@ impl DesktopConfig {
         self
     }
 
-    pub fn page_of<P: vmux_page::StaticPage>(self) -> Self {
-        self.page(P::PAGE)
-    }
-
     pub fn appearance(mut self, appearance: PageAppearance) -> Self {
         self.appearance = appearance;
         self
@@ -230,11 +226,6 @@ impl DesktopPlugin {
 
     pub fn page(mut self, page: &'static Page) -> Self {
         self.config = self.config.page(page);
-        self
-    }
-
-    pub fn page_of<P: vmux_page::StaticPage>(mut self) -> Self {
-        self.config = self.config.page_of::<P>();
         self
     }
 

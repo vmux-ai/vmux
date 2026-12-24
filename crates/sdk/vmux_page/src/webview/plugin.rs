@@ -129,7 +129,7 @@ fn sync_interactive(
         if let Err(error) = handle.raw.evaluate_script(&script) {
             error!("vmux_page: script evaluation failed: {error}");
             state.sync_attempted = false;
-            handle.waker.wake();
+            handle.waker.wake_by_ref();
         } else {
             state.sync_pending = false;
         }

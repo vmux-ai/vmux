@@ -87,7 +87,7 @@ pub fn run_local_desktop() {
             DefaultPlugins.set(
                 DesktopPlugin::titled("Todo")
                     .size(960, 640)
-                    .page_of::<TodoPageView>(),
+                    .page(TodoPageView::PAGE),
             ),
             TodoPlugin,
         ))

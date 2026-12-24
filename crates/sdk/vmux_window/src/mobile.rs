@@ -15,9 +15,7 @@ use vmux_ecs::{
     PageMetadata, ShutdownPlugin, UiEmitEvent, UiIpcEpoch, UiIpcGeneration,
     UiIpcNavigationRevision, UiIpcPlugin, UiIpcReady, UiReceiveRaw, UiWireFormat,
 };
-use vmux_page::{
-    AttachHostedPage, HostedPage, Page, PageAppearance, PageRoot, PageStylesheet, StaticPage,
-};
+use vmux_page::{AttachHostedPage, HostedPage, Page, PageAppearance, PageRoot, PageStylesheet};
 use vmux_ui::hooks::EventListenerError;
 #[cfg(feature = "mobile-native")]
 use vmux_ui::transport::HostBinding;
@@ -47,11 +45,6 @@ impl MobilePlugin {
 
     pub fn page(mut self, page: &'static Page) -> Self {
         self.config = self.config.page(page);
-        self
-    }
-
-    pub fn page_of<P: StaticPage>(mut self) -> Self {
-        self.config = self.config.page_of::<P>();
         self
     }
 
@@ -125,10 +118,6 @@ impl MobileConfig {
     pub fn page(mut self, page: &'static Page) -> Self {
         self.startup_page = Some(page);
         self
-    }
-
-    pub fn page_of<P: StaticPage>(self) -> Self {
-        self.page(P::PAGE)
     }
 
     pub fn appearance(mut self, appearance: PageAppearance) -> Self {

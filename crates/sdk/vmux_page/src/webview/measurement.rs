@@ -15,7 +15,7 @@ pub(crate) type Measured = [f64; 4];
 pub(crate) struct PendingReads {
     slots: Rc<RefCell<HashMap<u64, Slot>>>,
     last_token: Rc<Cell<u64>>,
-    lifecycle: Rc<dyn LifecycleSink>,
+    lifecycle: LifecycleSink,
 }
 
 enum Slot {
@@ -24,7 +24,7 @@ enum Slot {
 }
 
 impl PendingReads {
-    pub(crate) fn new(lifecycle: Rc<dyn LifecycleSink>) -> Self {
+    pub(crate) fn new(lifecycle: LifecycleSink) -> Self {
         Self {
             slots: Rc::default(),
             last_token: Rc::default(),
@@ -131,15 +131,9 @@ impl Drop for Measurement {
     }
 }
 
-struct IgnoreLifecycle;
-
-impl LifecycleSink for IgnoreLifecycle {
-    fn update(&self, _update: LifecycleUpdate) {}
-}
-
 impl Default for PendingReads {
     fn default() -> Self {
-        Self::new(Rc::new(IgnoreLifecycle))
+        Self::new(LifecycleSink::default())
     }
 }
 
@@ -218,21 +212,17 @@ mod tests {
 
     #[test]
     fn poll_drops_slots_borrow_before_notifying_lifecycle_sink() {
-        struct ReentrantSink(RefCell<Option<PendingReads>>);
-
-        impl LifecycleSink for ReentrantSink {
-            fn update(&self, update: LifecycleUpdate) {
-                if matches!(update, LifecycleUpdate::MeasurementFinished)
-                    && let Some(reads) = self.0.borrow().as_ref()
-                {
-                    reads.clear();
-                }
+        let holder: Rc<RefCell<Option<PendingReads>>> = Rc::new(RefCell::new(None));
+        let holder_for_sink = holder.clone();
+        let sink = LifecycleSink::new(move |update| {
+            if matches!(update, LifecycleUpdate::MeasurementFinished)
+                && let Some(reads) = holder_for_sink.borrow().as_ref()
+            {
+                reads.clear();
             }
-        }
-
-        let sink = Rc::new(ReentrantSink(RefCell::new(None)));
-        let reads = PendingReads::new(sink.clone());
-        *sink.0.borrow_mut() = Some(reads.clone());
+        });
+        let reads = PendingReads::new(sink);
+        *holder.borrow_mut() = Some(reads.clone());
 
         let mut measurement = reads.ask();
         reads.answer(measurement.token, Some([1.0, 2.0, 3.0, 4.0]));

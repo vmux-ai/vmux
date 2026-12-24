@@ -8,7 +8,7 @@ pub fn main() {
             DefaultPlugins.set(
                 DesktopPlugin::titled("Todo Desktop")
                     .size(480, 320)
-                    .page_of::<TodoPageView>(),
+                    .page(TodoPageView::PAGE),
             ),
             TodoPlugin,
         ))

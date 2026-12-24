@@ -80,7 +80,7 @@ pub use vmux_macro::{command, contract, host_event, ui_event, ui_state, ui_state
 pub use vmux_menu::NativeMenuPlugin;
 #[cfg(feature = "menu")]
 pub use vmux_menu::{
-    Entry as MenuEntry, MenuAction, MenuActionPlugin, MenuBar, MenuPlugin, MenuSet,
+    Entry as MenuEntry, MenuActionPlugin, MenuBar, MenuPlugin, MenuSet,
     Selected as MenuActionSelected, Selection as MenuSelection, Submenu,
 };
 #[cfg(feature = "page-host")]

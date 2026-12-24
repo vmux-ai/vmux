@@ -2,13 +2,14 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::task::Waker;
 
 use tracing::warn;
 use vmux_ui::transport::HostBinding;
 
 use crate::webview::dom_request::{DomRequest, RequestQueue};
 use crate::webview::element::Element;
-use crate::webview::embed::{Embedding, LifecycleSink, LifecycleUpdate, Outbox, Wake};
+use crate::webview::embed::{Embedding, LifecycleSink, LifecycleUpdate, Outbox};
 use crate::webview::event_selection::EventSelection;
 use crate::webview::frame::{InitialFrame, PageFrame};
 use crate::webview::measurement::PendingReads;
@@ -32,11 +33,11 @@ pub(crate) struct Dom {
     page: Rc<RefCell<PageDom>>,
     host: Rc<SurfaceHost>,
     reactor: vmux_task::TokioRuntime,
-    waker: Rc<dyn Wake>,
+    waker: Waker,
     selection: Rc<RefCell<EventSelection>>,
     requests: RequestQueue,
     reads: PendingReads,
-    lifecycle: Rc<dyn LifecycleSink>,
+    lifecycle: LifecycleSink,
     mounted: Rc<Cell<bool>>,
     parked: Rc<RefCell<Option<wry::RequestAsyncResponder>>>,
     pending_instance: Rc<RefCell<Option<crate::Instance>>>,
@@ -50,7 +51,7 @@ pub(crate) struct Dom {
     ready_requested: Rc<Cell<bool>>,
     deferred_events: Rc<RefCell<DeferredEvents>>,
     deferred_sends: Rc<RefCell<DeferredSends>>,
-    outbox: Rc<dyn Outbox>,
+    outbox: Outbox,
     document_started: Rc<Cell<bool>>,
     remount_pending: Rc<Cell<bool>>,
 }
@@ -138,7 +139,7 @@ impl Dom {
         if self.blocked.get() {
             self.deferred_events.borrow_mut().clear();
             self.deferred_sends.borrow_mut().clear();
-            self.waker.wake();
+            self.waker.wake_by_ref();
             return;
         }
         let revision = self.navigation_revision.get();
@@ -159,7 +160,7 @@ impl Dom {
                 warn!(id = %send.id, %error, "deferred page subscription failed");
             }
         }
-        self.waker.wake();
+        self.waker.wake_by_ref();
     }
 
     pub(crate) fn remount(&self, component: crate::PageComponent, instance: crate::Instance) {
@@ -175,7 +176,7 @@ impl Dom {
         self.deferred_events.borrow_mut().clear();
         self.lifecycle.update(LifecycleUpdate::Remounted);
         self.lifecycle.update(LifecycleUpdate::Navigated(revision));
-        self.waker.wake();
+        self.waker.wake_by_ref();
     }
 
     pub(crate) fn update_instance(&self, instance: crate::Instance) {
@@ -192,7 +193,7 @@ impl Dom {
         }
         self.ready_requested.set(true);
         self.lifecycle.update(LifecycleUpdate::Navigated(revision));
-        self.waker.wake();
+        self.waker.wake_by_ref();
     }
 
     pub(crate) fn initial_frame(&self) -> InitialFrame {
@@ -208,7 +209,7 @@ impl Dom {
 
     fn begin_document(&self) {
         if !self.document_started.replace(true) {
-            self.waker.wake();
+            self.waker.wake_by_ref();
             return;
         }
         let revision = self.next_navigation_revision();
@@ -217,7 +218,7 @@ impl Dom {
         self.ready_requested.set(false);
         self.lifecycle.update(LifecycleUpdate::Remounted);
         self.lifecycle.update(LifecycleUpdate::Navigated(revision));
-        self.waker.wake();
+        self.waker.wake_by_ref();
     }
 
     fn next_navigation_revision(&self) -> u64 {
@@ -239,12 +240,11 @@ impl Dom {
         if let Some(instance) = self.pending_instance.borrow_mut().take() {
             page.update_instance(instance);
         }
-        let task_waker = self.waker.task_waker();
         let batch = if self.mounted.get() {
-            page.render_with_waker(&task_waker)
+            page.render_with_waker(&self.waker)
         } else {
             self.mounted.set(true);
-            Some(page.rebuild_with_waker(&task_waker))
+            Some(page.rebuild_with_waker(&self.waker))
         };
         drop(page);
         if self.ready_requested.replace(false) {
@@ -262,7 +262,7 @@ impl Dom {
         if let Some(instance) = self.pending_instance.borrow_mut().take() {
             page.update_instance(instance);
         }
-        let batch = page.rebuild_with_waker(&self.waker.task_waker());
+        let batch = page.rebuild_with_waker(&self.waker);
         self.mounted.set(true);
         drop(page);
         if self.ready_requested.replace(false) {
@@ -499,7 +499,7 @@ impl Dom {
         let outcome = page.handle(event, element);
         *self.selection.borrow_mut() = EventSelection::default();
         drop(page);
-        self.waker.wake();
+        self.waker.wake_by_ref();
         self.lifecycle.update(LifecycleUpdate::UiEventHandled);
 
         outcome
