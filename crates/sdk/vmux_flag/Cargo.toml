@@ -27,7 +27,7 @@ vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs", optional = true }
 vmux_path = { version = "=0.0.35", path = "../vmux_path", optional = true }
 
 [dev-dependencies]
-tempfile = "3"
+vmux_test = { version = "=0.0.35", path = "../vmux_test" }
 
 [lints]
 workspace = true

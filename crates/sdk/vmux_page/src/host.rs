@@ -509,7 +509,7 @@ mod tests {
     fn headless_page_mounts_syncs_window_bounds_delivers_ui_state_and_tears_down() {
         let mut app = App::new();
         app.add_plugins((
-            UiIpcPlugin,
+            vmux_test::TestCorePlugins,
             FlexPlugin,
             PageHostPlugin::headless(),
             UiStatePlugin::<CounterUiState>::default(),
@@ -585,7 +585,7 @@ mod tests {
     fn blocking_page_advances_epoch_and_defers_ui_state_until_unblocked() {
         let mut app = App::new();
         app.add_plugins((
-            UiIpcPlugin,
+            vmux_test::TestCorePlugins,
             FlexPlugin,
             PageHostPlugin::headless(),
             UiStatePlugin::<CounterUiState>::default(),
@@ -621,7 +621,11 @@ mod tests {
     #[test]
     fn non_root_child_page_without_computed_node_tracks_window_resize() {
         let mut app = App::new();
-        app.add_plugins((UiIpcPlugin, FlexPlugin, PageHostPlugin::headless()));
+        app.add_plugins((
+            vmux_test::TestCorePlugins,
+            FlexPlugin,
+            PageHostPlugin::headless(),
+        ));
         let window = app
             .world_mut()
             .spawn(Window {

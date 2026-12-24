@@ -405,7 +405,7 @@ mod tests {
 
     #[test]
     fn extracts_gz_single_file() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-artifact-archive").unwrap();
         let gz = tmp.path().join("payload.gz");
         {
             let file = std::fs::File::create(&gz).unwrap();
@@ -423,7 +423,7 @@ mod tests {
 
     #[test]
     fn extracts_zip() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-artifact-archive").unwrap();
         let zip_path = tmp.path().join("a.zip");
         {
             let file = std::fs::File::create(&zip_path).unwrap();
@@ -442,7 +442,7 @@ mod tests {
     #[test]
     fn extracted_zip_helpers_remain_executable() {
         for host in [3, 19] {
-            let tmp = tempfile::tempdir().unwrap();
+            let tmp = vmux_test::TestTempDir::new("vmux-artifact-archive").unwrap();
             let zip_path = tmp.path().join("agent.zip");
             let file = std::fs::File::create(&zip_path).unwrap();
             let mut writer = zip::ZipWriter::new(file);
@@ -485,7 +485,7 @@ mod tests {
 
     #[test]
     fn extracts_tar_gz_with_root_directory_entry() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-artifact-archive").unwrap();
         let tar_path = tmp.path().join("agent.tar.gz");
         {
             let file = std::fs::File::create(&tar_path).unwrap();
@@ -523,7 +523,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn extracts_safe_tar_links() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-artifact-archive").unwrap();
         let tar_path = tmp.path().join("agent.tar.gz");
         {
             let file = std::fs::File::create(&tar_path).unwrap();
@@ -583,7 +583,7 @@ mod tests {
 
     #[test]
     fn rejects_escaping_tar_link() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-artifact-archive").unwrap();
         let tar_path = tmp.path().join("agent.tar.gz");
         {
             let file = std::fs::File::create(&tar_path).unwrap();
@@ -608,7 +608,7 @@ mod tests {
 
     #[test]
     fn rejects_zip_path_traversal() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-artifact-archive").unwrap();
         let zip_path = tmp.path().join("a.zip");
         {
             let file = std::fs::File::create(&zip_path).unwrap();
@@ -625,7 +625,7 @@ mod tests {
 
     #[test]
     fn rejects_unsafe_single_file_name() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-artifact-archive").unwrap();
         let file = tmp.path().join("payload");
         std::fs::write(&file, b"payload").unwrap();
         let dest = tmp.path().join("out");
@@ -635,7 +635,7 @@ mod tests {
 
     #[test]
     fn rejects_zip_exceeding_actual_expanded_size_even_with_spoofed_header() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-artifact-archive").unwrap();
         let zip_path = tmp.path().join("bomb.zip");
         {
             let file = std::fs::File::create(&zip_path).unwrap();
@@ -675,7 +675,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn extract_rejects_symlinks_and_fifos() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-artifact-archive").unwrap();
         let target = tmp.path().join("payload");
         std::fs::write(&target, b"data").unwrap();
         let link = tmp.path().join("link");

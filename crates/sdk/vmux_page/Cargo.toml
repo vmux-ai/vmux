@@ -111,7 +111,7 @@ objc2-ui-kit = { workspace = true, features = [
 [dev-dependencies]
 dioxus = { workspace = true }
 rkyv = { workspace = true }
-tempfile = "3"
+vmux_test = { version = "=0.0.35", path = "../vmux_test" }
 
 [lints]
 workspace = true

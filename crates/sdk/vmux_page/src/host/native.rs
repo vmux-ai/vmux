@@ -395,15 +395,17 @@ impl LifecycleSink for ChannelLifecycle {
 
 #[cfg(test)]
 mod tests {
+    use vmux_test::TestTempDir;
+
     use super::*;
 
     #[test]
     fn resolves_custom_stylesheet_directory_assets_and_blocks_traversal() {
-        let temp = tempfile::tempdir().unwrap();
-        let asset_dir = temp.path().join("assets");
-        std::fs::create_dir_all(&asset_dir).unwrap();
-        std::fs::write(asset_dir.join("app.js"), b"console.log(1);").unwrap();
-        std::fs::write(asset_dir.join("my icon.svg"), b"<svg/>").unwrap();
+        let temp = TestTempDir::new("vmux-page-assets").unwrap();
+        let asset_dir = temp.create_dir("assets").unwrap();
+        temp.write_file("assets/app.js", b"console.log(1);")
+            .unwrap();
+        temp.write_file("assets/my icon.svg", b"<svg/>").unwrap();
 
         let assets = StaticAssets {
             default_css: Some("body{color:red;}".to_string()),
@@ -439,9 +441,8 @@ mod tests {
 
         #[cfg(unix)]
         {
-            let outside_dir = tempfile::tempdir().unwrap();
-            let outside = outside_dir.path().join("outside.txt");
-            std::fs::write(&outside, b"secret").unwrap();
+            let outside_dir = TestTempDir::new("vmux-page-outside").unwrap();
+            let outside = outside_dir.write_file("outside.txt", b"secret").unwrap();
             let link = asset_dir.join("escape.txt");
             std::os::unix::fs::symlink(&outside, &link).unwrap();
             assert!(assets.resolve("app://counter/assets/escape.txt").is_none());

@@ -539,19 +539,21 @@ fn release(
 
 #[cfg(test)]
 mod tests {
+    use vmux_test::{TestAppExt, TestTempDir};
+
     use super::*;
     use crate::EngineClient;
 
     struct Fixture {
         app: App,
         engine: Entity,
-        _directory: tempfile::TempDir,
+        _directory: TestTempDir,
     }
 
     impl Fixture {
         fn new(phase: Phase, deadline: Instant) -> Self {
-            let directory = tempfile::tempdir().unwrap();
-            let mut settings = Settings::new(directory.path().join("engine"), directory.path());
+            let directory = TestTempDir::new("vm").unwrap();
+            let mut settings = Settings::new(directory.join("engine"), directory.path());
             SettingsIo::validate(&mut settings).unwrap();
             let lease = Lease::new(&settings.directory, "engine.lock").unwrap();
             let mut app = App::new();
@@ -598,16 +600,16 @@ mod tests {
         }
 
         fn settle(&mut self) -> Phase {
-            let deadline = Instant::now() + Duration::from_secs(3);
-            loop {
-                self.app.update();
-                let phase = *self.app.world().get::<Phase>(self.engine).unwrap();
-                if matches!(phase, Phase::Stopped | Phase::Failed) {
-                    return phase;
-                }
-                assert!(Instant::now() < deadline, "engine lifecycle did not settle");
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            let engine = self.engine;
+            self.app
+                .drive_until(Duration::from_secs(3), |world| {
+                    matches!(
+                        world.get::<Phase>(engine),
+                        Some(Phase::Stopped | Phase::Failed)
+                    )
+                })
+                .expect("engine lifecycle did not settle");
+            *self.app.world().get::<Phase>(engine).unwrap()
         }
 
         fn retired(&mut self) -> bool {
@@ -619,8 +621,8 @@ mod tests {
 
     #[test]
     fn startup_retries_a_probe_lease_and_requires_ownership_publication_before_launch() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut settings = Settings::new(directory.path().join("engine"), directory.path());
+        let directory = TestTempDir::new("vm").unwrap();
+        let mut settings = Settings::new(directory.join("engine"), directory.path());
         SettingsIo::validate(&mut settings).unwrap();
         std::fs::create_dir(settings.directory.join("engine-state.json")).unwrap();
         let lease = Lease::new(&settings.directory, "engine.lock").unwrap();

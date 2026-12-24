@@ -482,8 +482,8 @@ mod tests {
     use std::time::Duration;
 
     use bevy_tasks::{TaskPoolBuilder, futures_lite::future};
-    use vmux_ecs::{OperationBundle, OperationPlugin};
-    use vmux_test::{TestAppExt, TestJobWake};
+    use vmux_ecs::OperationBundle;
+    use vmux_test::{TestAppExt, TestCorePlugins, TestJobWake};
 
     use super::*;
 
@@ -499,7 +499,7 @@ mod tests {
     fn duplicate_folder_pick_for_same_owner_is_canceled_while_first_is_active() {
         let pool = TaskPoolBuilder::new().num_threads(1).build();
         let mut app = App::new();
-        app.add_plugins((OperationPlugin, NativeDialogPlugin, NativeDialogPlugin));
+        app.add_plugins((TestCorePlugins, NativeDialogPlugin, NativeDialogPlugin));
         let owner = app.world_mut().spawn_empty().id();
         let active = app
             .world_mut()
@@ -520,14 +520,8 @@ mod tests {
 
         app.update();
 
-        assert_eq!(
-            app.world().get::<OperationState>(active),
-            Some(&OperationState::Running)
-        );
-        assert_eq!(
-            app.world().get::<OperationState>(duplicate),
-            Some(&OperationState::Canceled)
-        );
+        assert_eq!(app.operation_state(active), Some(OperationState::Running));
+        app.assert_operation_canceled(duplicate);
         assert!(app.world().get::<FolderPickRequest>(duplicate).is_none());
     }
 
@@ -537,7 +531,7 @@ mod tests {
         let (started_tx, started_rx) = mpsc::sync_channel(1);
         let (dropped_tx, dropped_rx) = mpsc::sync_channel(1);
         let mut app = App::new();
-        app.add_plugins((OperationPlugin, NativeDialogPlugin));
+        app.add_plugins((TestCorePlugins, NativeDialogPlugin));
 
         let entity = app
             .world_mut()
@@ -570,7 +564,7 @@ mod tests {
         let pool = TaskPoolBuilder::new().num_threads(1).build();
         let (wake, wake_rx) = TestJobWake::channel(8);
         let mut app = App::new();
-        app.add_plugins((OperationPlugin, NativeDialogPlugin))
+        app.add_plugins((TestCorePlugins, NativeDialogPlugin))
             .insert_resource(wake);
 
         let picked = PathBuf::from("/tmp/example-project");
@@ -624,7 +618,7 @@ mod tests {
     #[test]
     fn canceled_dialog_strips_late_result() {
         let mut app = App::new();
-        app.add_plugins((OperationPlugin, NativeDialogPlugin));
+        app.add_plugins((TestCorePlugins, NativeDialogPlugin));
         let owner = app.world_mut().spawn_empty().id();
         let canceled = app
             .world_mut()
@@ -639,9 +633,6 @@ mod tests {
         app.update();
 
         assert!(app.world().get::<FolderPickResult>(canceled).is_none());
-        assert_eq!(
-            app.world().get::<OperationState>(canceled),
-            Some(&OperationState::Canceled)
-        );
+        app.assert_operation_canceled(canceled);
     }
 }

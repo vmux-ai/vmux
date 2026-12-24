@@ -210,7 +210,7 @@ mod tests {
 
     #[test]
     fn write_read_installed_roundtrip() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-artifact-store").unwrap();
         let store = PackageStore::at(tmp.path());
         let name = PackageName::parse("foo").unwrap();
         let pkgdir = store.package_dir(&name);
@@ -227,7 +227,7 @@ mod tests {
 
     #[test]
     fn removing_a_package_directory_preserves_the_bin_namespace() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-artifact-store").unwrap();
         let store = PackageStore::at(tmp.path());
         let name = PackageName::parse("foo").unwrap();
         let bin_name = PackageName::parse("foo").unwrap();
@@ -246,7 +246,7 @@ mod tests {
 
     #[test]
     fn resolution_prefers_managed_then_path_then_missing() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-artifact-store").unwrap();
         let store = PackageStore::at(tmp.path());
         let name = PackageName::parse("foo").unwrap();
         let bin_name = PackageName::parse("foo").unwrap();
@@ -269,7 +269,7 @@ mod tests {
 
     #[test]
     fn invalid_or_mismatched_receipts_are_ignored() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-artifact-store").unwrap();
         let store = PackageStore::at(tmp.path());
         let name = PackageName::parse("foo").unwrap();
         let dir = store.package_dir(&name);
@@ -293,7 +293,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn dangling_symlink_in_bin_dir_is_not_managed() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-artifact-store").unwrap();
         let store = PackageStore::at(tmp.path());
         std::fs::create_dir_all(store.bin_dir()).unwrap();
         std::os::unix::fs::symlink(
@@ -310,7 +310,7 @@ mod tests {
 
     #[test]
     fn absolute_and_relative_paths_are_not_resolved_as_managed() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-artifact-store").unwrap();
         let store = PackageStore::at(tmp.path());
         let plain_file = tmp.path().join("plain-file");
         std::fs::write(&plain_file, b"not-executable").unwrap();
@@ -327,7 +327,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn read_receipt_and_is_installed_reject_symlinks_and_fifos() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-artifact-store").unwrap();
         let store = PackageStore::at(tmp.path());
         let name = PackageName::parse("demo").unwrap();
         std::fs::create_dir_all(store.package_dir(&name)).unwrap();

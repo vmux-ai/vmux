@@ -1,9 +1,10 @@
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bevy_app::App;
 use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::{Entity, MessageWriter, On, ResMut, Resource};
+use vmux_test::{TestAppExt, TestTempDir};
 use vmux_window::file_drop::{
     FileDragCancelled, FileDragDropped, FileDragHovered, FileDragOutCompleted,
     FileDragOutDispatched, FileDropPosition, PendingFileDragOut, StartFileDragOutRequest,
@@ -16,21 +17,12 @@ use vmux_window::persistence::{
     WindowStatesSaved,
 };
 
-fn wait_until(app: &mut App, mut check: impl FnMut(&mut App) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        app.update();
-        if check(app) {
-            return;
-        }
-        assert!(Instant::now() < deadline, "timed out waiting for ECS state");
-        std::thread::yield_now();
-    }
-}
-
-fn drain_messages<M: bevy_ecs::message::Message + Clone>(app: &mut App) -> Vec<M> {
-    let mut messages = app.world_mut().resource_mut::<Messages<M>>();
-    messages.drain().collect()
+fn wait_for<M: bevy_ecs::message::Message>(app: &mut App) -> Vec<M> {
+    app.drive_until(Duration::from_secs(5), |world| {
+        !world.resource::<Messages<M>>().is_empty()
+    })
+    .unwrap();
+    app.drain_messages::<M>()
 }
 
 #[test]
@@ -181,8 +173,8 @@ fn record_geometry_clamps_undersized_rejects_zero_and_syncs_keyed_window() {
 
 #[test]
 fn save_and_reload_round_trip_across_fresh_app() {
-    let dir = tempfile::tempdir().unwrap();
-    let state_path = dir.path().join("nested").join("windows.json");
+    let dir = TestTempDir::new("vmux-window-state").unwrap();
+    let state_path = dir.join("nested").join("windows.json");
 
     let main_geometry = PersistedWindowGeometry {
         x: 120,
@@ -225,14 +217,16 @@ fn save_and_reload_round_trip_across_fresh_app() {
         .world_mut()
         .write_message(SaveWindowStatesRequest);
 
-    let mut saved_events = Vec::new();
-    wait_until(&mut writer_app, |app| {
-        saved_events.extend(drain_messages::<WindowStatesSaved>(app));
-        !saved_events.is_empty()
-    });
-    assert_eq!(saved_events, vec![WindowStatesSaved { count: 2 }]);
+    assert_eq!(
+        wait_for::<WindowStatesSaved>(&mut writer_app),
+        vec![WindowStatesSaved { count: 2 }]
+    );
     assert!(!writer_app.world().resource::<WindowStateStore>().dirty);
-    assert!(drain_messages::<WindowStateIoFailed>(&mut writer_app).is_empty());
+    assert!(
+        writer_app
+            .drain_messages::<WindowStateIoFailed>()
+            .is_empty()
+    );
 
     let mut reader_app = App::new();
     reader_app.add_plugins(WindowStatePlugin);
@@ -248,12 +242,10 @@ fn save_and_reload_round_trip_across_fresh_app() {
         .world_mut()
         .write_message(LoadWindowStatesRequest);
 
-    let mut loaded_events = Vec::new();
-    wait_until(&mut reader_app, |app| {
-        loaded_events.extend(drain_messages::<WindowStatesLoaded>(app));
-        !loaded_events.is_empty()
-    });
-    assert_eq!(loaded_events, vec![WindowStatesLoaded { count: 2 }]);
+    assert_eq!(
+        wait_for::<WindowStatesLoaded>(&mut reader_app),
+        vec![WindowStatesLoaded { count: 2 }]
+    );
     let store = reader_app.world().resource::<WindowStateStore>();
     assert!(!store.dirty);
     assert_eq!(store.entries.get("main"), Some(&main_geometry));
@@ -268,53 +260,44 @@ fn save_and_reload_round_trip_across_fresh_app() {
 
 #[test]
 fn load_handles_missing_corrupt_json_and_zero_sized_entries() {
-    let dir = tempfile::tempdir().unwrap();
-    let missing_path = dir.path().join("does-not-exist.json");
+    let dir = TestTempDir::new("vmux-window-state").unwrap();
+    let missing_path = dir.join("does-not-exist.json");
 
     let mut app = App::new();
     app.add_plugins(WindowStatePlugin);
     app.world_mut().resource_mut::<WindowStateStore>().path = missing_path;
     app.world_mut().write_message(LoadWindowStatesRequest);
 
-    let mut loaded = Vec::new();
-    wait_until(&mut app, |app| {
-        loaded.extend(drain_messages::<WindowStatesLoaded>(app));
-        !loaded.is_empty()
-    });
-    assert_eq!(loaded, vec![WindowStatesLoaded { count: 0 }]);
-    assert!(drain_messages::<WindowStateIoFailed>(&mut app).is_empty());
+    assert_eq!(
+        wait_for::<WindowStatesLoaded>(&mut app),
+        vec![WindowStatesLoaded { count: 0 }]
+    );
+    assert!(app.drain_messages::<WindowStateIoFailed>().is_empty());
 
-    let corrupt_path = dir.path().join("corrupt.json");
-    std::fs::write(&corrupt_path, "{ invalid json").unwrap();
+    let corrupt_path = dir.write_file("corrupt.json", "{ invalid json").unwrap();
     app.world_mut().resource_mut::<WindowStateStore>().path = corrupt_path;
     app.world_mut().write_message(LoadWindowStatesRequest);
 
-    let mut failures = Vec::new();
-    wait_until(&mut app, |app| {
-        failures.extend(drain_messages::<WindowStateIoFailed>(app));
-        !failures.is_empty()
-    });
+    let failures = wait_for::<WindowStateIoFailed>(&mut app);
     assert_eq!(failures.len(), 1);
     assert!(!failures[0].error.is_empty());
 
-    let mixed_path = dir.path().join("mixed.json");
-    std::fs::write(
-        &mixed_path,
-        r#"{
+    let mixed_path = dir
+        .write_file(
+            "mixed.json",
+            r#"{
             "corrupt": { "x": 0, "y": 0, "width": 0, "height": 400, "maximized": false, "fullscreen": false, "display_id": null },
             "valid": { "x": 15, "y": 25, "width": 100, "height": 80, "maximized": false, "fullscreen": false, "display_id": null }
         }"#,
-    )
-    .unwrap();
+        )
+        .unwrap();
     app.world_mut().resource_mut::<WindowStateStore>().path = mixed_path;
     app.world_mut().write_message(LoadWindowStatesRequest);
 
-    loaded.clear();
-    wait_until(&mut app, |app| {
-        loaded.extend(drain_messages::<WindowStatesLoaded>(app));
-        !loaded.is_empty()
-    });
-    assert_eq!(loaded, vec![WindowStatesLoaded { count: 1 }]);
+    assert_eq!(
+        wait_for::<WindowStatesLoaded>(&mut app),
+        vec![WindowStatesLoaded { count: 1 }]
+    );
     let store = app.world().resource::<WindowStateStore>();
     assert!(!store.entries.contains_key("corrupt"));
     assert_eq!(
@@ -446,7 +429,7 @@ fn file_drag_out_validates_paths_dispatches_and_completes_via_observer_hook() {
     });
     app.update();
 
-    let rejected = drain_messages::<FileDragOutCompleted>(&mut app);
+    let rejected = app.drain_messages::<FileDragOutCompleted>();
     assert_eq!(rejected.len(), 2);
     assert!(
         rejected
@@ -463,7 +446,7 @@ fn file_drag_out_validates_paths_dispatches_and_completes_via_observer_hook() {
     });
     app.update();
 
-    let completed = drain_messages::<FileDragOutCompleted>(&mut app);
+    let completed = app.drain_messages::<FileDragOutCompleted>();
     assert_eq!(
         completed,
         vec![FileDragOutCompleted {
@@ -498,7 +481,7 @@ fn file_drag_out_tracks_pending_state_and_rejects_concurrent_drag_on_same_window
             paths: paths.clone()
         })
     );
-    let dispatched = drain_messages::<FileDragOutDispatched>(&mut app);
+    let dispatched = app.drain_messages::<FileDragOutDispatched>();
     assert_eq!(
         dispatched,
         vec![FileDragOutDispatched {
@@ -510,7 +493,7 @@ fn file_drag_out_tracks_pending_state_and_rejects_concurrent_drag_on_same_window
     app.world_mut()
         .write_message(StartFileDragOutRequest { window, paths });
     app.update();
-    let busy = drain_messages::<FileDragOutCompleted>(&mut app);
+    let busy = app.drain_messages::<FileDragOutCompleted>();
     assert_eq!(busy.len(), 1);
     assert!(!busy[0].accepted);
     assert!(busy[0].error.is_some());

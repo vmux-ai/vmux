@@ -10367,6 +10367,7 @@ dependencies = [
  "vmux_http",
  "vmux_job",
  "vmux_path",
+ "vmux_test",
  "zeroize",
  "zip",
 ]
@@ -10378,9 +10379,9 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "serde",
- "tempfile",
  "thiserror 2.0.22",
  "vmux_path",
+ "vmux_test",
 ]
 
 [[package]]
@@ -10984,10 +10985,10 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "tempfile",
  "tracing",
  "vmux_ecs",
  "vmux_path",
+ "vmux_test",
 ]
 
 [[package]]
@@ -11279,6 +11280,7 @@ dependencies = [
  "url",
  "uuid",
  "vmux_ecs",
+ "vmux_test",
 ]
 
 [[package]]
@@ -11416,7 +11418,6 @@ dependencies = [
  "rkyv",
  "serde",
  "serde_json",
- "tempfile",
  "tokio",
  "tracing",
  "uuid",
@@ -11426,6 +11427,7 @@ dependencies = [
  "vmux_macro",
  "vmux_runner",
  "vmux_task",
+ "vmux_test",
  "vmux_ui",
  "wry",
 ]
@@ -12266,6 +12268,7 @@ dependencies = [
  "url",
  "vmux_job",
  "vmux_path",
+ "vmux_test",
 ]
 
 [[package]]
@@ -12313,7 +12316,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tar",
- "tempfile",
  "tokio",
  "tracing",
  "tracing-appender",

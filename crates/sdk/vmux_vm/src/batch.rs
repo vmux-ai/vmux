@@ -342,12 +342,14 @@ impl Rows<'_, '_> {
 
 #[cfg(test)]
 mod tests {
+    use vmux_test::TestTempDir;
+
     use super::*;
 
     #[test]
     fn cancelling_an_authorized_start_retires_its_effect_before_more_io() {
-        let directory = tempfile::tempdir().unwrap();
-        let owner = Owner::new(directory.path().join("profile"));
+        let directory = TestTempDir::new("vm").unwrap();
+        let owner = Owner::new(directory.join("profile"));
         let mut app = App::new();
         app.add_plugins(BatchPlugin);
         let root = app
@@ -403,10 +405,10 @@ mod tests {
 
     #[test]
     fn a_cancelled_owner_refuses_inventory_io_before_creating_a_batch() {
-        let directory = tempfile::tempdir().unwrap();
-        let owner = Owner::new(directory.path().join("profile"));
+        let directory = TestTempDir::new("vm").unwrap();
+        let owner = Owner::new(directory.join("profile"));
         owner.cancel();
-        let error = Client::new(&directory.path().join("missing.sock"))
+        let error = Client::new(&directory.join("missing.sock"))
             .start_many_owned(&["aaaaaaaaaaaa".into()], &owner)
             .unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::Interrupted);

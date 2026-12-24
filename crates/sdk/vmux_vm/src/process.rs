@@ -198,7 +198,7 @@ mod tests {
 
     #[test]
     fn named_helpers_remain_executable_and_replace_obsolete_copies() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = vmux_test::TestTempDir::new("vm").unwrap();
         let settings = Settings::new(directory.path().join("Docker"), directory.path());
         let source = directory.path().join("helper");
         std::fs::write(&source, b"#!/bin/sh\nprintf '%s' \"$0\"\n").unwrap();
@@ -222,7 +222,7 @@ mod tests {
 
     #[test]
     fn dropping_a_stopping_supervised_child_waits_for_its_cleanup() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = vmux_test::TestTempDir::new("vm").unwrap();
         let marker = directory.path().join("cleaned");
         let mut command = Command::new("sh");
         command

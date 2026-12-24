@@ -232,7 +232,7 @@ mod tests {
 
     #[test]
     fn disk_initialization_failure_publishes_nothing_and_retry_recovers() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = vmux_test::TestTempDir::new("vm").unwrap();
         let mut settings = Settings::new(directory.path().join("engine"), directory.path());
         settings.disk_gib = 1;
         crate::SettingsIo::validate(&mut settings).unwrap();
@@ -259,7 +259,7 @@ mod tests {
 
     #[test]
     fn disk_preparation_repairs_empty_legacy_disks_and_preserves_existing_data() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = vmux_test::TestTempDir::new("vm").unwrap();
         let mut settings = Settings::new(directory.path().join("engine"), directory.path());
         settings.disk_gib = 1;
         crate::SettingsIo::validate(&mut settings).unwrap();

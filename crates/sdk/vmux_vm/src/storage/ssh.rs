@@ -125,7 +125,7 @@ mod tests {
 
     #[test]
     fn mismatched_public_keys_are_repaired_without_rotating_a_valid_private_key() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = vmux_test::TestTempDir::new("vm").unwrap();
         let mut settings = Settings::new(directory.path().join("engine"), directory.path());
         crate::SettingsIo::validate(&mut settings).unwrap();
         let rootfs = SettingsPaths::from(&settings).rootfs;
@@ -152,7 +152,7 @@ mod tests {
 
     #[test]
     fn preparation_recovers_from_an_incomplete_key_pair() {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = vmux_test::TestTempDir::new("vm").unwrap();
         let mut settings = Settings::new(temp.path().join("engine"), temp.path());
         crate::SettingsIo::validate(&mut settings).unwrap();
         let rootfs = SettingsPaths::from(&settings).rootfs;

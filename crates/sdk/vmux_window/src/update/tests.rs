@@ -1,13 +1,13 @@
 use vmux_ecs::TaskError;
 use vmux_ecs::time::{Clock, Deadline};
+use vmux_test::TestAppExt;
 
 use super::*;
 
 fn test_app(config: UpdateConfig, policy: UpdatePolicy) -> (App, Clock) {
-    let clock = Clock::fake(1_000);
     let mut app = App::new();
-    app.insert_resource(clock.clone())
-        .insert_resource(policy)
+    let clock = app.init_test_harness(1_000);
+    app.insert_resource(policy)
         .add_plugins(UpdatePlugin::new(config));
     (app, clock)
 }
