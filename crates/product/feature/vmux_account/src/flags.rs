@@ -12,6 +12,43 @@ mod identity;
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct Configured;
 
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReleaseFlagsEnvConfig {
+    pub flag_overrides_raw: Option<String>,
+    pub release_flags_endpoint: Option<String>,
+    pub release_flags_environment: Option<String>,
+    pub feature_admin_endpoint: Option<String>,
+    pub feature_admin_token: Option<String>,
+    pub feature_admin_environment: Option<String>,
+}
+
+pub(crate) struct ProcessReleaseFlagsEnv;
+
+impl From<ProcessReleaseFlagsEnv> for ReleaseFlagsEnvConfig {
+    fn from(_: ProcessReleaseFlagsEnv) -> Self {
+        let mut config = Self::default();
+        for (key, value) in std::env::vars() {
+            if key == vmux_flag::ENV_VAR {
+                config.flag_overrides_raw = Some(value);
+            } else {
+                match key.as_str() {
+                    "VMUX_RELEASE_FLAGS_ENDPOINT" => config.release_flags_endpoint = Some(value),
+                    "VMUX_RELEASE_FLAGS_ENVIRONMENT" => {
+                        config.release_flags_environment = Some(value);
+                    }
+                    "VMUX_FEATURE_ADMIN_ENDPOINT" => config.feature_admin_endpoint = Some(value),
+                    "VMUX_FEATURE_ADMIN_TOKEN" => config.feature_admin_token = Some(value),
+                    "VMUX_FEATURE_ADMIN_ENVIRONMENT" => {
+                        config.feature_admin_environment = Some(value);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        config
+    }
+}
+
 pub struct ReleaseFlagsPlugin;
 
 #[derive(Resource, Default, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +63,9 @@ struct FlagCache;
 
 impl bevy_app::Plugin for ReleaseFlagsPlugin {
     fn build(&self, app: &mut App) {
+        if !app.world().contains_resource::<ReleaseFlagsEnvConfig>() {
+            app.insert_resource(ReleaseFlagsEnvConfig::from(ProcessReleaseFlagsEnv));
+        }
         app.init_resource::<WriterRole>()
             .add_plugins((
                 FeaturePlugin,
@@ -63,9 +103,12 @@ impl bevy_app::Plugin for ReleaseFlagsPlugin {
     }
 }
 
-fn load_env_overrides(mut env_overrides: ResMut<vmux_flag::FlagEnvOverrides>) {
-    if let Ok(raw) = std::env::var(vmux_flag::ENV_VAR)
-        && let Ok(overrides) = vmux_flag::FlagEnvOverrides::try_from(raw.as_str())
+fn load_env_overrides(
+    env_config: Res<ReleaseFlagsEnvConfig>,
+    mut env_overrides: ResMut<vmux_flag::FlagEnvOverrides>,
+) {
+    if let Some(raw) = env_config.flag_overrides_raw.as_deref()
+        && let Ok(overrides) = vmux_flag::FlagEnvOverrides::try_from(raw)
     {
         for (key, value) in overrides.0 {
             env_overrides.0.entry(key).or_insert(value);
@@ -73,7 +116,11 @@ fn load_env_overrides(mut env_overrides: ResMut<vmux_flag::FlagEnvOverrides>) {
     }
 }
 
-fn configure_release(role: Res<WriterRole>, mut commands: Commands) {
+fn configure_release(
+    role: Res<WriterRole>,
+    env_config: Res<ReleaseFlagsEnvConfig>,
+    mut commands: Commands,
+) {
     if matches!(vmux_profile::BUILD_PROFILE, "dev" | "local") {
         commands.insert_resource(vmux_feature::OverridePolicy::development());
     }
@@ -82,13 +129,15 @@ fn configure_release(role: Res<WriterRole>, mut commands: Commands) {
         Endpoint::new("https://api.vmux.ai/v1/flags/snapshot").expect("compiled release endpoint"),
     );
     if matches!(vmux_profile::BUILD_PROFILE, "dev" | "local")
-        && let Ok(url) = std::env::var("VMUX_RELEASE_FLAGS_ENDPOINT")
+        && let Some(url) = env_config.release_flags_endpoint.as_deref()
     {
-        environment = std::env::var("VMUX_RELEASE_FLAGS_ENVIRONMENT")
-            .unwrap_or_else(|_| "development".into());
+        environment = env_config
+            .release_flags_environment
+            .clone()
+            .unwrap_or_else(|| "development".into());
         endpoint = None;
         if url.starts_with("http://") {
-            endpoint = Endpoint::new(&url).ok();
+            endpoint = Endpoint::new(url).ok();
         }
     }
     let provider = commands

@@ -32,10 +32,41 @@ mod tabs;
 mod template;
 mod windows;
 
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct ExtensionEnvConfig {
+    pub conformance: bool,
+    pub conformance_id: Option<String>,
+}
+
+pub(crate) struct ProcessExtensionEnv;
+
+impl From<ProcessExtensionEnv> for ExtensionEnvConfig {
+    fn from(_: ProcessExtensionEnv) -> Self {
+        let mut config = Self::default();
+        for (key, value) in std::env::vars() {
+            match key.as_str() {
+                "VMUX_EXTENSION_CONFORMANCE" => {
+                    config.conformance = cfg!(feature = "conformance") && value == "1";
+                }
+                "VMUX_EXTENSION_CONFORMANCE_ID" => {
+                    config.conformance_id = Some(value);
+                }
+                _ => {}
+            }
+        }
+        config
+    }
+}
+
 pub struct ExtensionPlugin;
 
 impl Plugin for ExtensionPlugin {
     fn build(&self, app: &mut App) {
+        let conformance = app
+            .world_mut()
+            .get_resource_or_insert_with(|| ExtensionEnvConfig::from(ProcessExtensionEnv))
+            .conformance_id
+            .clone();
         app.add_plugins(ExtensionToolPlugin);
         assert!(
             app.is_plugin_added::<CorePlugin>(),
@@ -55,13 +86,9 @@ impl Plugin for ExtensionPlugin {
         let mut catalog = SystemState::<Catalog>::new(app.world_mut());
         if needs_migration && let Ok(index) = catalog.get(app.world()).unwrap().snapshot(root) {
             match CatalogPermissionsMigration(&root_path).migrate(&index) {
-                Ok(evidence) => {
-                    app.world_mut().entity_mut(root).insert(evidence);
-                }
-                Err(error) => {
-                    app.world_mut().entity_mut(root).insert(Seed(Err(error)));
-                }
-            }
+                Ok(evidence) => app.world_mut().entity_mut(root).insert(evidence),
+                Err(error) => app.world_mut().entity_mut(root).insert(Seed(Err(error))),
+            };
             app.world_mut().run_schedule(ExtensionSchedule);
         }
         let (generation, initial) = {
@@ -80,34 +107,31 @@ impl Plugin for ExtensionPlugin {
                 PreparedExtensions::default()
             }
         };
-        let conformance = std::env::var("VMUX_EXTENSION_CONFORMANCE_ID").ok();
         let (mut ids, mut registrations) = (Vec::new(), Vec::new());
         for runtime in &prepared.0 {
-            ids.push(runtime.extension_id.clone());
+            let id = &runtime.extension_id;
+            ids.push(id.clone());
             registrations.push(bridge::BridgeRegistration::from((
                 runtime,
                 conformance.as_deref(),
             )));
-            let association = catalog.get(app.world()).unwrap().association(
-                root,
-                &runtime.extension_id,
-                &profile,
-            );
-            if let Some(association) = association {
+            if let Some(association) = catalog
+                .get(app.world())
+                .unwrap()
+                .association(root, id, &profile)
+            {
                 app.world_mut().spawn((
                     RuntimeBinding,
-                    crate::Id(runtime.extension_id.clone()),
+                    crate::Id(id.clone()),
                     ChildOf(association),
                 ));
             }
         }
+        let retry = BackoffPolicy::exponential(Duration::from_secs(1), Duration::from_secs(60));
         app.world_mut().entity_mut(root).insert((
             AutoSave::<CatalogStore>::default(),
             StorePath::new(root_path),
-            AutoSavePolicy::immediate().with_retry(BackoffPolicy::exponential(
-                Duration::from_secs(1),
-                Duration::from_secs(60),
-            )),
+            AutoSavePolicy::immediate().with_retry(retry),
             RuntimeIds(ids),
             RuntimeGeneration(generation),
             crate::ProfileId(profile.clone()),

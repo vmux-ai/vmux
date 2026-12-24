@@ -9,10 +9,32 @@ use super::hydration::AttachmentMedia;
 use super::search::ComposerFileQuery;
 use crate::event::{ChatMediaEntries, ChatMediaEntry};
 
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct SessionEnvConfig {
+    pub xdg_cache_home: Option<PathBuf>,
+    pub home_dir: Option<PathBuf>,
+}
+
+struct ProcessSessionEnv;
+
+impl From<ProcessSessionEnv> for SessionEnvConfig {
+    fn from(_: ProcessSessionEnv) -> Self {
+        Self {
+            xdg_cache_home: std::env::var_os("XDG_CACHE_HOME")
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from),
+            home_dir: vmux_path::UserHome::current().map(PathBuf::from),
+        }
+    }
+}
+
 pub(super) struct MediaJobsPlugin;
 
 impl Plugin for MediaJobsPlugin {
     fn build(&self, app: &mut App) {
+        if !app.world().contains_resource::<SessionEnvConfig>() {
+            app.insert_resource(SessionEnvConfig::from(ProcessSessionEnv));
+        }
         app.add_plugins((
             BlockingTaskPlugin::<ChatMediaListOutcome>::default(),
             BlockingTaskPlugin::<ChatMediaPreviewOutcome>::default(),
@@ -66,7 +88,9 @@ impl TryFrom<MediaDirectoryFilter<'_>> for (PathBuf, PathBuf, String) {
 
     fn try_from(filter: MediaDirectoryFilter<'_>) -> Result<Self, Self::Error> {
         let query = filter.0;
-        let home = std::env::var_os("HOME").map(PathBuf::from).ok_or(())?;
+        let home = vmux_path::UserHome::current()
+            .map(PathBuf::from)
+            .ok_or(())?;
         let candidate = if let Some(rest) = query.strip_prefix("file://") {
             PathBuf::from(
                 percent_encoding::percent_decode_str(rest)
@@ -305,6 +329,7 @@ fn submit_clipboard_image(
             Without<BlockingTaskRunning<ClipboardImageOutcome>>,
         ),
     >,
+    env_config: Res<SessionEnvConfig>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -312,7 +337,12 @@ fn submit_clipboard_image(
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
         }
-        if submit.spawn(entity, Lane::Short, || {
+        let base = env_config
+            .xdg_cache_home
+            .clone()
+            .or_else(|| env_config.home_dir.as_ref().map(|home| home.join(".cache")))
+            .unwrap_or_else(std::env::temp_dir);
+        if submit.spawn(entity, Lane::Short, move || {
             let path = (|| -> Option<PathBuf> {
                 if let Some(path) = vmux_ecs::clipboard::Clipboard::image_file_path() {
                     return Some(PathBuf::from(path));
@@ -321,15 +351,6 @@ fn submit_clipboard_image(
                     vmux_ecs::clipboard::Clipboard::read_image_tiff()
                         .and_then(|bytes| Vec::try_from(ClipboardTiff(&bytes)).ok())
                 })?;
-                let base = std::env::var_os("XDG_CACHE_HOME")
-                    .filter(|value| !value.is_empty())
-                    .map(PathBuf::from)
-                    .or_else(|| {
-                        std::env::var_os("HOME")
-                            .filter(|value| !value.is_empty())
-                            .map(|home| PathBuf::from(home).join(".cache"))
-                    })
-                    .unwrap_or_else(std::env::temp_dir);
                 let directory = base.join("vmux/prompt-attachments");
                 std::fs::create_dir_all(&directory).ok()?;
                 let meta = std::fs::symlink_metadata(&directory).ok()?;

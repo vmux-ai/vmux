@@ -4,10 +4,10 @@ use std::process::Command;
 
 use bevy_app::App;
 
-use super::ContainerPlatform;
 use super::runtime_discovery::{
     DiscoveredRuntime, LinuxRuntimeCandidates, LinuxRuntimeEnv, RuntimeTransport,
 };
+use super::{ContainerEnvConfig, ContainerPlatform};
 
 pub(crate) struct Host;
 
@@ -37,11 +37,15 @@ impl ContainerPlatform for Host {
         let _ = app;
     }
 
-    fn discover_runtime() -> Option<DiscoveredRuntime> {
+    fn discover_runtime(env_config: &ContainerEnvConfig) -> Option<DiscoveredRuntime> {
         let env = LinuxRuntimeEnv {
-            docker_host: std::env::var("DOCKER_HOST").ok(),
-            xdg_runtime_dir: std::env::var("XDG_RUNTIME_DIR").ok(),
-            home: std::env::var("HOME").ok(),
+            docker_host: env_config.docker_host.clone(),
+            xdg_runtime_dir: env_config.xdg_runtime_dir.clone(),
+            home: env_config
+                .home_dir
+                .as_ref()
+                .and_then(|path| path.to_str())
+                .map(str::to_string),
             uid: Some(unsafe { libc::geteuid() }),
         };
         for candidate in LinuxRuntimeCandidates::from(&env).0 {

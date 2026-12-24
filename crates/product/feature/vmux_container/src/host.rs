@@ -16,7 +16,7 @@ use crate::event::{
     ContainerUiState,
 };
 use crate::inventory::{Catalog, Entry, EntryRow, Inventory, InventoryPlugin, Output};
-use crate::platform::{ContainerPlatform, Host};
+use crate::platform::{ContainerEnvConfig, ContainerPlatform, Host};
 
 use self::completion::HostCompletionPlugin;
 use self::explorer::ExplorerPlugin;
@@ -31,8 +31,32 @@ mod lifecycle;
 #[cfg(test)]
 mod tests;
 
+struct ProcessContainerEnv;
+
+impl From<ProcessContainerEnv> for ContainerEnvConfig {
+    fn from(_: ProcessContainerEnv) -> Self {
+        let mut config = Self {
+            home_dir: vmux_path::UserHome::current().map(PathBuf::from),
+            ..Self::default()
+        };
+        for (key, value) in std::env::vars() {
+            match key.as_str() {
+                "DOCKER_HOST" => config.docker_host = Some(value),
+                "XDG_RUNTIME_DIR" => config.xdg_runtime_dir = Some(value),
+                "USERPROFILE" => config.user_profile = Some(value),
+                "LOCALAPPDATA" => config.local_app_data = Some(value),
+                _ => {}
+            }
+        }
+        config
+    }
+}
+
 impl Plugin for ContainerPlugin {
     fn build(&self, app: &mut App) {
+        if !app.world().contains_resource::<ContainerEnvConfig>() {
+            app.insert_resource(ContainerEnvConfig::from(ProcessContainerEnv));
+        }
         app.init_resource::<Source>()
             .add_plugins(FeaturePlugin::<crate::Feature>::default())
             .add_plugins((
@@ -130,14 +154,19 @@ impl Default for Source {
     }
 }
 
-fn spawn(source: Res<Source>, clock: Option<Res<vmux_ecs::time::Clock>>, mut commands: Commands) {
+fn spawn(
+    source: Res<Source>,
+    env_config: Res<ContainerEnvConfig>,
+    clock: Option<Res<vmux_ecs::time::Clock>>,
+    mut commands: Commands,
+) {
     let directory = source
         .0
         .parent()
         .expect("VM configuration parent")
         .to_path_buf();
-    let default_share = match std::env::var_os("HOME") {
-        Some(path) => PathBuf::from(path),
+    let default_share = match env_config.home_dir.clone() {
+        Some(path) => path,
         None => vmux_profile::ProfilePaths::current().projects(),
     };
     let (settings, error) = match Settings::load(&source.0) {
@@ -154,7 +183,7 @@ fn spawn(source: Res<Source>, clock: Option<Res<vmux_ecs::time::Clock>>, mut com
     let socket = if Host::supports_container_vm() {
         directory.join("docker.sock")
     } else {
-        Host::discover_runtime()
+        Host::discover_runtime(&env_config)
             .map(|runtime| PathBuf::from(runtime.endpoint))
             .unwrap_or_else(|| directory.join("docker.sock"))
     };

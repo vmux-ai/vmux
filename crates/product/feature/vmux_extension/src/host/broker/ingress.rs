@@ -16,8 +16,7 @@ use super::policy::AuthorizedRequest;
 use super::subscribe::{AckRequest, SubscribeRequest, UnsubscribeRequest};
 use super::{
     BridgeFatalReply, BridgeOrder, BridgeSubscription, CachedBridgeResponse, ConformanceWake,
-    ExtensionEnvironment, MAX_MESSAGES_PER_UPDATE, MAX_SEEN_REQUESTS, PendingBridgeEvent,
-    SeenBridgeRequest,
+    MAX_MESSAGES_PER_UPDATE, MAX_SEEN_REQUESTS, PendingBridgeEvent, SeenBridgeRequest,
 };
 
 pub(super) struct IngressPlugin;
@@ -238,6 +237,7 @@ fn accept(
     inbound: Query<(Entity, &InboundApiRequest), Added<InboundApiRequest>>,
     bridge: Option<Single<&ExtensionBridgeServer>>,
     model: Single<&ExtensionModel>,
+    env_config: Res<super::super::ExtensionEnvConfig>,
     cached: Query<(&crate::Id, &CachedBridgeResponse)>,
     mut seen: SeenRequestLog,
     mut fatals: MessageWriter<BridgeFatalReply>,
@@ -252,9 +252,13 @@ fn accept(
         let request = &item.request;
         let request_id = request.request_id.clone();
         let authorization = bridge.authorizations.get(extension_id);
-        if let Err(error) =
-            AuthorizedRequest::try_from((*model, authorization, extension_id, request))
-        {
+        if let Err(error) = AuthorizedRequest::try_from((
+            *model,
+            authorization,
+            extension_id,
+            request,
+            env_config.conformance,
+        )) {
             let response = BridgeServerMessage::Response(ApiResponse::failure(request_id, error));
             if let Err(error) = bridge
                 .sessions
@@ -310,7 +314,7 @@ fn accept(
                 session_id,
                 request: request.clone(),
                 authorization: authorization.clone(),
-                conformance_enabled: ExtensionEnvironment::current().conformance,
+                conformance_enabled: env_config.conformance,
                 send_to_bridge: true,
             },
         ));

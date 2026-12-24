@@ -78,6 +78,7 @@ fn spawn_bridge_pages(
     mut commands: Commands,
     prepared: Single<Ref<PreparedExtensions>>,
     bridge: Option<Single<&ExtensionBridgeServer>>,
+    env_config: Option<Res<super::ExtensionEnvConfig>>,
     mut world: BridgePages,
     shutdown: Option<Res<CefShutdownState>>,
 ) {
@@ -104,7 +105,7 @@ fn spawn_bridge_pages(
     {
         return;
     }
-    let conformance = super::broker::ExtensionEnvironment::current().conformance;
+    let conformance = env_config.is_some_and(|env| env.conformance);
     let roles: &[ExtensionBridgeRole] = if conformance {
         &[
             ExtensionBridgeRole::Transport,

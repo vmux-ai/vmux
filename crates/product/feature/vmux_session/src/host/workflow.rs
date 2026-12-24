@@ -233,7 +233,7 @@ fn run(
         .and_then(|snapshot| snapshot.project_root.as_deref().map(PathBuf::from))
         .filter(|path| path.is_absolute())
         .or_else(|| {
-            std::env::var_os("HOME")
+            vmux_path::UserHome::current()
                 .map(PathBuf::from)
                 .filter(|path| path.is_absolute())
         })

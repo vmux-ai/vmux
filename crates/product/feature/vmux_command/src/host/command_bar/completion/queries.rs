@@ -280,7 +280,9 @@ fn start_paths(
         let request_id = request.request_id;
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let task = IoTaskPool::get().spawn(async move {
-            let home = std::env::var("HOME").unwrap_or_else(|_| "/".to_string());
+            let home = vmux_path::UserHome::current()
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("/"));
             let (parent, prefix) = match query.rfind('/') {
                 Some(pos) => query
                     .split_at_checked(pos + 1)
@@ -288,18 +290,18 @@ fn start_paths(
                 None => ("", query.as_str()),
             };
             let resolved_parent = if let Some(rest) = parent.strip_prefix("~/") {
-                PathBuf::from(&home).join(rest)
+                home.join(rest)
             } else if parent.starts_with('/') {
                 PathBuf::from(parent)
             } else if parent.is_empty() || parent.starts_with("./") || parent.starts_with("../") {
-                let base = std::env::current_dir().unwrap_or_else(|_| PathBuf::from(&home));
+                let base = std::env::current_dir().unwrap_or_else(|_| home.clone());
                 if parent.is_empty() {
                     base
                 } else {
                     base.join(parent)
                 }
             } else {
-                PathBuf::from(&home).join(parent)
+                home.join(parent)
             };
             let mut results = Vec::new();
             if let Ok(entries) = std::fs::read_dir(&resolved_parent) {

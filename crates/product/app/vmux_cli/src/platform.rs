@@ -25,6 +25,16 @@ mod unix;
 #[cfg(target_os = "windows")]
 mod windows;
 
+#[cfg(feature = "runtime")]
+#[derive(bevy_ecs::prelude::Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct CliEnvConfig {
+    pub anchor: Option<String>,
+    pub shell: Option<String>,
+    pub desktop_app: Option<String>,
+    pub local_app_data: Option<String>,
+    pub flag_overrides_raw: Option<String>,
+}
+
 pub(crate) trait CliPlatform {
     #[cfg(feature = "runtime")]
     const MAX_INPUT_BYTES: u64 = 16 * 1024 * 1024;
@@ -35,14 +45,29 @@ pub(crate) trait CliPlatform {
     fn apply_nonblocking_read_flags(options: &mut OpenOptions);
 
     #[cfg(feature = "runtime")]
-    fn open_app() -> io::Result<()>;
+    fn open_app(env: &CliEnvConfig) -> io::Result<()>;
 
     #[cfg(feature = "runtime")]
-    fn env_var(key: &str) -> Option<String> {
-        std::env::var(key)
-            .ok()
-            .map(|value| value.trim().to_string())
-            .filter(|value| !value.is_empty())
+    fn read_env_config() -> CliEnvConfig {
+        let mut config = CliEnvConfig::default();
+        for (key, value) in std::env::vars() {
+            let trimmed = value.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if key == vmux_flag::ENV_VAR {
+                config.flag_overrides_raw = Some(value);
+            } else {
+                match key.as_str() {
+                    "VMUX_ANCHOR" => config.anchor = Some(trimmed.to_string()),
+                    "SHELL" => config.shell = Some(trimmed.to_string()),
+                    "VMUX_DESKTOP_APP" => config.desktop_app = Some(trimmed.to_string()),
+                    "LOCALAPPDATA" => config.local_app_data = Some(trimmed.to_string()),
+                    _ => {}
+                }
+            }
+        }
+        config
     }
 
     #[cfg(feature = "runtime")]

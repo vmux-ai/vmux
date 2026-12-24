@@ -14,6 +14,8 @@ use std::process::{Command, Stdio};
 #[cfg(feature = "runtime")]
 use crate::desktop_launch::WindowsDesktopSearch;
 
+#[cfg(feature = "runtime")]
+use super::CliEnvConfig;
 use super::CliPlatform;
 
 #[cfg(feature = "runtime")]
@@ -73,14 +75,14 @@ impl CliPlatform for Platform {
     }
 
     #[cfg(feature = "runtime")]
-    fn open_app() -> io::Result<()> {
+    fn open_app(env: &CliEnvConfig) -> io::Result<()> {
         let search = WindowsDesktopSearch {
-            env_override: Self::env_var("VMUX_DESKTOP_APP"),
+            env_override: env.desktop_app.clone(),
             current_exe_dir: std::env::current_exe()
                 .ok()
                 .and_then(|path| path.parent().map(Path::to_path_buf)),
-            local_app_data: Self::env_var("LOCALAPPDATA"),
-            path_entries: std::env::var_os("PATH")
+            local_app_data: env.local_app_data.clone(),
+            path_entries: vmux_path::Executable::system_path_env()
                 .map(|raw| std::env::split_paths(&raw).collect())
                 .unwrap_or_default(),
         };

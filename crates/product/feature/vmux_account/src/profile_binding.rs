@@ -7,10 +7,35 @@ use vmux_ecs::{Active, ProfileId, Ready};
 
 use crate::{Account, Owner, Profile, Root, Server, Set};
 
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct AccountEnvConfig {
+    pub account_host: Option<String>,
+    pub account_port: Option<String>,
+}
+
+struct ProcessAccountEnv;
+
+impl From<ProcessAccountEnv> for AccountEnvConfig {
+    fn from(_: ProcessAccountEnv) -> Self {
+        let mut config = Self::default();
+        for (key, value) in std::env::vars() {
+            match key.as_str() {
+                "VMUX_ACCOUNT_HOST" => config.account_host = Some(value),
+                "VMUX_ACCOUNT_PORT" => config.account_port = Some(value),
+                _ => {}
+            }
+        }
+        config
+    }
+}
+
 pub struct ProfileBindingPlugin;
 
 impl Plugin for ProfileBindingPlugin {
     fn build(&self, app: &mut App) {
+        if !app.world().contains_resource::<AccountEnvConfig>() {
+            app.insert_resource(AccountEnvConfig::from(ProcessAccountEnv));
+        }
         app.add_systems(Startup, configure).add_systems(
             Update,
             bind.in_set(Set::Publish)
@@ -21,6 +46,7 @@ impl Plugin for ProfileBindingPlugin {
 }
 
 fn configure(
+    env_config: Res<AccountEnvConfig>,
     profiles: Query<(&ActiveProfile, &ProfileDirectories)>,
     roots: Query<(), With<Root>>,
     mut commands: Commands,
@@ -33,8 +59,9 @@ fn configure(
     };
     let allow_override = matches!(vmux_profile::BUILD_PROFILE, "dev" | "local");
     let host = if allow_override {
-        std::env::var("VMUX_ACCOUNT_HOST")
-            .ok()
+        env_config
+            .account_host
+            .as_deref()
             .map(|value| value.trim().to_string())
             .filter(|value| {
                 !value.is_empty()
@@ -58,8 +85,9 @@ fn configure(
         443
     };
     let port = if allow_override {
-        std::env::var("VMUX_ACCOUNT_PORT")
-            .ok()
+        env_config
+            .account_port
+            .as_deref()
             .and_then(|port| port.parse().ok())
             .unwrap_or(default_port)
     } else {

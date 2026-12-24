@@ -251,9 +251,10 @@ impl SystemdUserDir {
     }
 
     pub(super) fn current() -> io::Result<Self> {
+        let home = vmux_path::UserHome::current().map(PathBuf::from);
         Self::resolve(
             std::env::var_os("XDG_CONFIG_HOME").as_deref(),
-            std::env::var_os("HOME").as_deref(),
+            home.as_deref().map(Path::as_os_str),
         )
     }
 

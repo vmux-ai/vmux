@@ -35,6 +35,9 @@ pub(crate) struct ExtensionBrokerPlugin;
 
 impl Plugin for ExtensionBrokerPlugin {
     fn build(&self, app: &mut App) {
+        if !app.world().contains_resource::<super::ExtensionEnvConfig>() {
+            app.insert_resource(super::ExtensionEnvConfig::from(super::ProcessExtensionEnv));
+        }
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::<crate::Feature>::default());
         app.add_message::<BridgeFatalReply>()
@@ -122,7 +125,11 @@ pub(super) struct ResendPendingEvents {
     pub(super) extension_id: String,
 }
 
-fn spawn(manifests: Query<&vmux_feature::manifest::FeatureManifest>, mut commands: Commands) {
+fn spawn(
+    manifests: Query<&vmux_feature::manifest::FeatureManifest>,
+    env_config: Res<super::ExtensionEnvConfig>,
+    mut commands: Commands,
+) {
     let mut matrix = None;
     for manifest in &manifests {
         let candidate = CapabilityMatrix::from_manifest(manifest)
@@ -139,7 +146,7 @@ fn spawn(manifests: Query<&vmux_feature::manifest::FeatureManifest>, mut command
         SequenceCounter::<BridgeOrder>::starting_at(1),
         matrix,
     ));
-    if ExtensionEnvironment::current().conformance {
+    if env_config.conformance {
         entity.insert(ConformanceWakeScheduler::default());
     }
 }
@@ -155,17 +162,8 @@ fn arm_bridge_wake(
     }
 }
 
-pub(crate) struct ExtensionEnvironment {
-    pub(crate) conformance: bool,
-}
+pub(crate) struct ExtensionEnvironment;
 
 impl ExtensionEnvironment {
     pub(crate) const PLATFORM: &'static str = Host::PLATFORM_NAME;
-
-    pub(crate) fn current() -> Self {
-        Self {
-            conformance: cfg!(feature = "conformance")
-                && std::env::var("VMUX_EXTENSION_CONFORMANCE").ok().as_deref() == Some("1"),
-        }
-    }
 }

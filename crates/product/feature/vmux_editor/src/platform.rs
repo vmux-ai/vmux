@@ -4,6 +4,8 @@ use std::path::Path;
 use std::process::{Command, Output};
 use std::time::{Duration, SystemTime};
 
+use bevy_ecs::prelude::Resource;
+
 use crate::host::edit::command::EditCommand;
 use crate::host::keymap::{KeyInput, Mods};
 
@@ -25,7 +27,16 @@ mod unix;
 #[cfg(target_os = "windows")]
 mod windows;
 
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct EditorEnvConfig {
+    pub pathext: Option<String>,
+}
+
 pub(crate) trait EditorPlatform {
+    fn read_env_config() -> EditorEnvConfig {
+        EditorEnvConfig::default()
+    }
+
     fn apply_nonblock(options: &mut OpenOptions);
 
     fn same_file_entry(
@@ -41,8 +52,13 @@ pub(crate) trait EditorPlatform {
         max_output_bytes: usize,
     ) -> Option<Output>;
 
-    fn prepare_lsp_command(program: &str, args: &[String], path_env: &OsStr) -> Command {
-        let _ = path_env;
+    fn prepare_lsp_command(
+        program: &str,
+        args: &[String],
+        path_env: &OsStr,
+        env: &EditorEnvConfig,
+    ) -> Command {
+        let _ = (path_env, env);
         let mut command = Command::new(program);
         command.args(args);
         command

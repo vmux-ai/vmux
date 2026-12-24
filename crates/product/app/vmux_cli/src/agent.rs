@@ -16,7 +16,7 @@ use vmux_tool::{
 };
 use vmux_transport::service::ServiceRpc;
 
-use crate::platform::{CliPlatform, Platform};
+use crate::platform::{CliEnvConfig, CliPlatform, Platform};
 
 mod format;
 mod route;
@@ -25,6 +25,9 @@ pub(crate) struct AgentCliPlugin;
 
 impl Plugin for AgentCliPlugin {
     fn build(&self, app: &mut App) {
+        if !app.world().contains_resource::<CliEnvConfig>() {
+            app.insert_resource(Platform::read_env_config());
+        }
         app.configure_sets(
             Update,
             (
@@ -134,7 +137,8 @@ struct CliToolRuntime(tokio::runtime::Handle);
 struct CliToolTask(oneshot::Receiver<Result<CliOutcome, String>>);
 
 fn spawn_runtime(world: &mut World) {
-    world.insert_resource(CliEnvAnchor(Platform::env_var("VMUX_ANCHOR")));
+    let anchor = world.resource::<CliEnvConfig>().anchor.clone();
+    world.insert_resource(CliEnvAnchor(anchor));
     if let Ok(handle) = tokio::runtime::Handle::try_current() {
         world.insert_resource(vmux_ecs::TokioRuntime::from_handle(handle.clone()));
         world.spawn((Name::new("CLI tool runtime"), CliToolRuntime(handle)));

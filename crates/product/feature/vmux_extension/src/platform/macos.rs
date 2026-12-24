@@ -28,9 +28,10 @@ impl ConformancePlatform for Host {
     }
 
     fn link_debug_cef_framework(home: &Path) -> Result<(), String> {
-        let real_home = std::env::var_os("HOME").ok_or("HOME is not set")?;
-        let source =
-            PathBuf::from(real_home).join(".local/share/Chromium Embedded Framework.framework");
+        let real_home = vmux_path::UserHome::current()
+            .map(PathBuf::from)
+            .ok_or("HOME is not set")?;
+        let source = real_home.join(".local/share/Chromium Embedded Framework.framework");
         if !source.is_dir() {
             return Err(format!(
                 "CEF framework not found at {}; run make setup-cef",
