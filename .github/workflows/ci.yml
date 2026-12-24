@@ -105,7 +105,7 @@ jobs:
       ios: ${{ needs.plan.outputs.presentation_only != 'true' && (github.event_name != 'pull_request' && github.event_name != 'push' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || steps.filter.outputs.ios == 'true') && steps.native.outputs.native != 'false') }}
       code: ${{ needs.plan.outputs.presentation_only != 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || steps.filter.outputs.code == 'true') }}
       compiler_lints: ${{ steps.scope.outputs.rust == 'true' || steps.scope.outputs.desktop == 'true' || steps.scope.outputs.tooling == 'true' || steps.scope.outputs.sdk == 'true' }}
-      ecs_lint_os: ${{ (github.event_name != 'pull_request' || steps.scope.outputs.macos_lint == 'true') && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]' }}
+      ecs_lint_os: ${{ (github.event_name != 'pull_request' || (needs.plan.outputs.release == 'true' && steps.scope.outputs.macos_lint == 'true')) && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]' }}
       contracts: ${{ steps.scope.outputs.sdk == 'true' }}
       headless: ${{ steps.scope.outputs.headless == 'true' }}
       rust: ${{ steps.scope.outputs.rust == 'true' }}
