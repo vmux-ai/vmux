@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use super::*;
 use crate::engine::{Phase, State};
 use crate::{Settings, SettingsIo, SettingsPaths};
+use vmux_job::process::ProcessGroup;
 
 #[test]
 fn stopping_before_the_first_start_is_idempotent() {
@@ -102,7 +103,7 @@ fn cancelling_preparation_kills_and_reaps_an_in_progress_child() {
         Preparation::new(Some(&running)).run(&mut command)
     });
     let deadline = Instant::now() + Duration::from_secs(2);
-    let pid: libc::pid_t = loop {
+    let pid: i32 = loop {
         if let Ok(value) = std::fs::read_to_string(&pid_path)
             && let Ok(pid) = value.parse()
         {
@@ -116,8 +117,7 @@ fn cancelling_preparation_kills_and_reaps_an_in_progress_child() {
         worker.join().unwrap().unwrap_err().kind(),
         io::ErrorKind::Interrupted
     );
-    assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
-    assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
+    assert!(!ProcessGroup::alive(pid));
 }
 
 #[test]
@@ -152,7 +152,7 @@ fn independent_stop_cancels_preparation_before_waiting_for_the_start_lease() {
         result
     });
     let deadline = Instant::now() + Duration::from_secs(2);
-    let pid: libc::pid_t = loop {
+    let pid: i32 = loop {
         if let Ok(value) = std::fs::read_to_string(&pid_path)
             && let Ok(pid) = value.parse()
         {
@@ -170,7 +170,7 @@ fn independent_stop_cancels_preparation_before_waiting_for_the_start_lease() {
         worker.join().unwrap().unwrap_err().kind(),
         io::ErrorKind::Interrupted
     );
-    assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
+    assert!(!ProcessGroup::alive(pid));
     let retry = Preparation::new(None).watch(&settings.directory).unwrap();
     retry.check().unwrap();
     client.stop().unwrap();

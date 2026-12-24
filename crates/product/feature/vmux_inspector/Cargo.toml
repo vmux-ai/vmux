@@ -21,6 +21,8 @@ host = [
     "dep:bevy_ecs",
     "dep:vmux_job",
     "dep:vmux_page",
+    "dep:vmux_path",
+    "dep:vmux_process",
     "dep:vmux_profile",
     "dep:vmux_tool",
 ]
@@ -38,16 +40,18 @@ vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", defaul
 vmux_inspect = { version = "=0.0.35", path = "../../../sdk/vmux_inspect" }
 vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job", optional = true }
 vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }
+vmux_path = { version = "=0.0.35", path = "../../../sdk/vmux_path", optional = true }
+vmux_process = { version = "=0.0.35", path = "../../../sdk/vmux_process", optional = true }
 vmux_profile = { version = "=0.0.35", path = "../../../sdk/vmux_profile", optional = true }
 vmux_tool = { version = "=0.0.35", path = "../../../sdk/vmux_tool", optional = true }
 vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
 
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
-
 [dev-dependencies]
 dioxus-ssr = "=0.7.9"
 tempfile = "3"
+
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"
 
 [lints]
 workspace = true

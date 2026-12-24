@@ -1,6 +1,4 @@
 use std::collections::BTreeMap;
-use std::fs::OpenOptions;
-use std::io::Read;
 use std::path::PathBuf;
 
 use bevy_app::prelude::*;
@@ -81,39 +79,16 @@ pub(super) struct LoadSnapshotFileOutcome(pub(super) Result<PostMortemSnapshot, 
 
 impl From<PendingLoadSnapshotFile> for LoadSnapshotFileOutcome {
     fn from(request: PendingLoadSnapshotFile) -> Self {
-        Self(PostMortemSnapshot::try_from(SnapshotFilePath(request.path)))
-    }
-}
-
-struct SnapshotFilePath(PathBuf);
-
-impl TryFrom<SnapshotFilePath> for PostMortemSnapshot {
-    type Error = String;
-
-    fn try_from(input: SnapshotFilePath) -> Result<Self, Self::Error> {
-        let metadata = std::fs::symlink_metadata(&input.0).map_err(|error| error.to_string())?;
-        if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
-            return Err("post-mortem snapshot must be a regular file".to_string());
+        let bytes =
+            match vmux_path::BoundedFile::read_regular(&request.path, MAX_POST_MORTEM_BYTES as u64)
+            {
+                Ok(bytes) => bytes,
+                Err(error) => return Self(Err(error.to_string())),
+            };
+        match PostMortemArchive::try_from(bytes.as_slice()) {
+            Ok(archive) => Self(Ok(archive.0)),
+            Err(error) => Self(Err(error)),
         }
-        if metadata.len() > MAX_POST_MORTEM_BYTES as u64 {
-            return Err("post-mortem snapshot exceeds size limit".to_string());
-        }
-        let mut options = OpenOptions::new();
-        options.read(true);
-        Host::apply_regular_read_flags(&mut options);
-        let file = options.open(&input.0).map_err(|error| error.to_string())?;
-        let opened = file.metadata().map_err(|error| error.to_string())?;
-        if !opened.file_type().is_file() {
-            return Err("post-mortem snapshot must be a regular file".to_string());
-        }
-        if opened.len() > MAX_POST_MORTEM_BYTES as u64 {
-            return Err("post-mortem snapshot exceeds size limit".to_string());
-        }
-        let mut bytes = Vec::new();
-        file.take((MAX_POST_MORTEM_BYTES + 1) as u64)
-            .read_to_end(&mut bytes)
-            .map_err(|error| error.to_string())?;
-        Ok(PostMortemArchive::try_from(bytes.as_slice())?.0)
     }
 }
 
