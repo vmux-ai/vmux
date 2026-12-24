@@ -287,7 +287,7 @@ fn spawn(mut commands: Commands, job_wake: Option<Res<JobWake>>, time_wake: Opti
 fn sync_wake(
     job_wake: Option<Res<JobWake>>,
     time_wake: Option<Res<TimeWake>>,
-    runtime: Query<&CapturePorts>,
+    mut runtime: Query<&mut CapturePorts>,
 ) {
     let Some(waker) = time_wake
         .as_deref()
@@ -296,7 +296,8 @@ fn sync_wake(
     else {
         return;
     };
-    for ports in &runtime {
+    for mut ports in &mut runtime {
+        ports.wake = Some(waker.clone());
         ports.completion.set_waker(waker);
     }
 }
@@ -366,7 +367,9 @@ fn exit(
     }
     if waiting {
         commands.entity(runtime).insert(ExitRequested(requested));
-        ports.completion.wake();
+        if let Some(wake) = &ports.wake {
+            wake.wake_by_ref();
+        }
         if let Some(wake) = wake {
             wake.0.wake_by_ref();
         }

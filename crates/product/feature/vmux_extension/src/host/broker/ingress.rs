@@ -99,7 +99,7 @@ fn drain(
         return;
     };
     for _ in 0..MAX_MESSAGES_PER_UPDATE {
-        let Ok(inbound) = bridge.inbound_rx.try_recv() else {
+        let Some(inbound) = bridge.inbound_rx.try_recv() else {
             break;
         };
         let BridgeInbound {

@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::task::Waker;
 use std::time::Duration;
 
 use tokio::sync::mpsc as tokio_mpsc;
@@ -11,6 +10,7 @@ use vmux_api::protocol::{
     ClientMessage, ProcessId, ServiceMessage,
 };
 use vmux_ecs::TokioRuntime;
+use vmux_ecs::channel::{AsyncChannel, ChannelSender};
 use vmux_transport::service::ServiceConnection;
 
 use super::embedded::EmbeddedService;
@@ -70,30 +70,11 @@ impl TuiWindowRequest {
     }
 }
 
-#[derive(Clone, Default)]
-pub(super) struct WakerSlot(Arc<Mutex<Option<Waker>>>);
-
-impl WakerSlot {
-    pub(super) fn set(&self, waker: Waker) {
-        if let Ok(mut slot) = self.0.lock() {
-            *slot = Some(waker);
-        }
-    }
-
-    pub(super) fn wake(&self) {
-        if let Ok(slot) = self.0.lock()
-            && let Some(waker) = slot.as_ref()
-        {
-            waker.wake_by_ref();
-        }
-    }
-}
-
 pub(crate) struct ServiceDriver {
     pub(super) is_daemon: bool,
     pub(super) cmd_tx: Mutex<Option<tokio_mpsc::UnboundedSender<ClientMessage>>>,
-    pub(super) msg_rx: Mutex<tokio_mpsc::UnboundedReceiver<ServiceMessage>>,
-    pub(super) waker: WakerSlot,
+    pub(super) msg_tx: ChannelSender<Option<ServiceMessage>>,
+    pub(super) msg_rx: AsyncChannel<Option<ServiceMessage>>,
     pub(super) stop: Arc<AtomicBool>,
     pub(super) disconnected: Arc<AtomicBool>,
     pub(super) reader: Mutex<Option<JoinHandle<()>>>,
@@ -173,30 +154,28 @@ impl DaemonConnector {
             Some(Arc::new(conn))
         })?;
         let (cmd_tx, mut cmd_rx) = tokio_mpsc::unbounded_channel::<ClientMessage>();
-        let (msg_tx, msg_rx) = tokio_mpsc::unbounded_channel::<ServiceMessage>();
-        let waker = WakerSlot::default();
+        let (msg_tx, msg_rx) = ChannelSender::<Option<ServiceMessage>>::unbounded();
         let disconnected = Arc::new(AtomicBool::new(false));
         let read_conn = Arc::clone(&connection);
         let read_disconnected = Arc::clone(&disconnected);
-        let read_waker = waker.clone();
+        let read_msg_tx = msg_tx.clone();
         let reader = runtime.handle.spawn(async move {
             while let Ok(Some(message)) = read_conn.recv().await {
-                if msg_tx.send(message).is_err() {
+                if read_msg_tx.send(Some(message)).is_err() {
                     break;
                 }
-                read_waker.wake();
             }
             read_disconnected.store(true, Ordering::Release);
-            read_waker.wake();
+            let _ = read_msg_tx.send(None);
         });
         let write_conn = Arc::clone(&connection);
         let write_disconnected = Arc::clone(&disconnected);
-        let write_waker = waker.clone();
+        let write_msg_tx = msg_tx.clone();
         let writer = runtime.handle.spawn(async move {
             while let Some(message) = cmd_rx.recv().await {
                 if write_conn.send(&message).await.is_err() {
                     write_disconnected.store(true, Ordering::Release);
-                    write_waker.wake();
+                    let _ = write_msg_tx.send(None);
                     break;
                 }
             }
@@ -204,8 +183,8 @@ impl DaemonConnector {
         Some(ServiceDriver {
             is_daemon: true,
             cmd_tx: Mutex::new(Some(cmd_tx)),
-            msg_rx: Mutex::new(msg_rx),
-            waker,
+            msg_tx,
+            msg_rx,
             stop: Arc::new(AtomicBool::new(false)),
             disconnected,
             reader: Mutex::new(Some(reader)),

@@ -1,7 +1,6 @@
 use std::sync::atomic::Ordering;
 
 use bevy::prelude::*;
-use tokio::sync::mpsc as tokio_mpsc;
 use vmux_ecs::JobWake;
 use vmux_ecs::service::{
     ServiceConnected, ServiceInbound, ServiceMessageIngressSet, ServicePersistent, ServiceRequest,
@@ -58,20 +57,16 @@ fn ingress(
     if let Some(wake) = wake.as_ref()
         && wake.is_changed()
     {
-        bridge.0.waker.set(wake.0.clone());
+        bridge.0.msg_tx.bind_waker(wake.0.clone());
     }
     let mut disconnected = bridge.0.disconnected.load(Ordering::Acquire);
-    if let Ok(mut rx) = bridge.0.msg_rx.lock() {
-        loop {
-            match rx.try_recv() {
-                Ok(message) => {
-                    inbound.write(ServiceInbound(message));
-                }
-                Err(tokio_mpsc::error::TryRecvError::Empty) => break,
-                Err(tokio_mpsc::error::TryRecvError::Disconnected) => {
-                    disconnected = true;
-                    break;
-                }
+    while let Some(event) = bridge.0.msg_rx.try_recv() {
+        match event {
+            Some(message) => {
+                inbound.write(ServiceInbound(message));
+            }
+            None => {
+                disconnected = true;
             }
         }
     }
@@ -94,7 +89,7 @@ fn egress(bridge: Res<ServiceBridge>, mut requests: MessageReader<ServiceRequest
                 .is_none_or(|sender| sender.send(request.0.clone()).is_err())
         {
             bridge.0.disconnected.store(true, Ordering::Release);
-            bridge.0.waker.wake();
+            let _ = bridge.0.msg_tx.send(None);
         }
     }
 }

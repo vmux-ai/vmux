@@ -1,10 +1,12 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, mpsc};
+use std::task::Waker;
 use std::time::Instant;
 
 use bevy_ecs::prelude::*;
+use vmux_ecs::channel::{AsyncChannel, ChannelSendErrorKind, ChannelSender};
 
 use super::info::RepoInfoCache;
 use super::targets::GitWatchTarget;
@@ -15,32 +17,6 @@ pub(super) struct SubscriptionDeadline;
 pub(super) struct SubscriptionRetryDeadline;
 
 pub(super) struct RepoInfoMaintenanceDeadline;
-
-#[derive(Clone, Default)]
-pub(super) struct SharedWake(Arc<Mutex<Option<std::task::Waker>>>);
-
-impl SharedWake {
-    pub(super) fn new(waker: Option<std::task::Waker>) -> Self {
-        Self(Arc::new(Mutex::new(waker)))
-    }
-
-    pub(super) fn set(&self, waker: std::task::Waker) {
-        if let Ok(mut slot) = self.0.lock() {
-            *slot = Some(waker);
-        }
-    }
-
-    pub(super) fn is_set(&self) -> bool {
-        self.0.lock().ok().is_some_and(|slot| slot.is_some())
-    }
-
-    pub(super) fn wake(&self) {
-        let waker = self.0.lock().ok().and_then(|slot| slot.clone());
-        if let Some(waker) = waker {
-            waker.wake_by_ref();
-        }
-    }
-}
 
 #[derive(Default)]
 pub(super) struct GitWatchBatch {
@@ -97,24 +73,40 @@ impl GitWatchSender {
 
 pub(super) struct GitWatchEvents {
     pub(super) sender: GitWatchSender,
-    pub(super) receiver: mpsc::Receiver<GitWatchBatch>,
+    pub(super) receiver: AsyncChannel<GitWatchBatch>,
+    pub(super) output: ChannelSender<GitWatchBatch>,
 }
 
 impl GitWatchEvents {
-    pub(super) fn start(wake: SharedWake) -> Self {
+    pub(super) fn start(wake: Option<Waker>) -> Self {
         let (input_tx, input_rx) =
             mpsc::sync_channel::<Vec<PathBuf>>(RepoInfoCache::WATCH_INPUT_CAPACITY);
-        let (output_tx, output_rx) =
-            mpsc::sync_channel::<GitWatchBatch>(RepoInfoCache::WATCH_OUTPUT_CAPACITY);
+        let (output_tx, output_rx) = match wake {
+            Some(waker) => {
+                ChannelSender::bounded_with_waker(RepoInfoCache::WATCH_OUTPUT_CAPACITY, waker)
+            }
+            None => ChannelSender::bounded(RepoInfoCache::WATCH_OUTPUT_CAPACITY),
+        };
+        let worker_output = output_tx.clone();
         let overflow = Arc::new(AtomicBool::new(false));
         let worker_overflow = Arc::clone(&overflow);
         let worker = std::thread::Builder::new()
             .name("vmux-git-watch-debounce".to_string())
             .spawn(move || {
-                while let Ok(paths) = input_rx.recv() {
+                let mut pending: Option<GitWatchBatch> = None;
+                loop {
+                    let mut batch = match pending.take() {
+                        Some(batch) => batch,
+                        None => match input_rx.recv() {
+                            Ok(paths) => {
+                                let mut batch = GitWatchBatch::default();
+                                batch.extend(paths);
+                                batch
+                            }
+                            Err(_) => break,
+                        },
+                    };
                     let started = Instant::now();
-                    let mut batch = GitWatchBatch::default();
-                    batch.extend(paths);
                     if worker_overflow.swap(false, Ordering::AcqRel) {
                         batch.mark_overflow();
                     }
@@ -139,10 +131,17 @@ impl GitWatchEvents {
                         batch.mark_overflow();
                     }
                     if !batch.is_empty() {
-                        if output_tx.send(batch).is_err() {
-                            break;
+                        match worker_output.send(batch) {
+                            Ok(()) => {}
+                            Err(error) if error.kind() == ChannelSendErrorKind::Closed => break,
+                            Err(error) => {
+                                if disconnected {
+                                    break;
+                                }
+                                pending = Some(error.into_inner());
+                                continue;
+                            }
                         }
-                        wake.wake();
                     }
                     if disconnected {
                         break;
@@ -158,6 +157,7 @@ impl GitWatchEvents {
                 overflow,
             },
             receiver: output_rx,
+            output: output_tx,
         }
     }
 }

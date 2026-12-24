@@ -10,6 +10,7 @@ use vmux_acp::AcpServicePlugin;
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_api::session::ClientOpId;
 use vmux_ecs::TokioRuntime;
+use vmux_ecs::channel::ChannelSender;
 use vmux_ecs::service::{Executor, Operations, Protocols, Remote, Wake};
 use vmux_process::{ProcessPlugin, ProcessRuntime, ProcessRuntimeHandle, ProcessService};
 use vmux_transport::service::{
@@ -17,7 +18,7 @@ use vmux_transport::service::{
     ServiceProtocolDriver,
 };
 
-use super::bridge::{ServiceDriver, WakerSlot};
+use super::bridge::ServiceDriver;
 
 type ProtocolList = Vec<Arc<dyn ServiceProtocolDriver>>;
 
@@ -51,8 +52,7 @@ impl EmbeddedService {
         let (process_runtime, bundle) = ProcessRuntime::new(wake_tx.clone());
         let (cmd_tx, cmd_rx) = tokio_mpsc::unbounded_channel::<ClientMessage>();
         let (raw_tx, mut raw_rx) = tokio_mpsc::unbounded_channel::<ServiceMessage>();
-        let (msg_tx, msg_rx) = tokio_mpsc::unbounded_channel::<ServiceMessage>();
-        let waker = WakerSlot::default();
+        let (msg_tx, msg_rx) = ChannelSender::<Option<ServiceMessage>>::unbounded();
         let stop = Arc::new(AtomicBool::new(false));
         let (worker, registered_protocols) = EmbeddedWorker(runtime.clone()).spawn(
             Arc::clone(&stop),
@@ -61,14 +61,14 @@ impl EmbeddedService {
             process_runtime.clone(),
             bundle,
         )?;
-        let forward_waker = waker.clone();
+        let forward_msg_tx = msg_tx.clone();
         runtime.handle.spawn(async move {
             while let Some(message) = raw_rx.recv().await {
-                if msg_tx.send(message).is_err() {
+                if forward_msg_tx.send(Some(message)).is_err() {
                     break;
                 }
-                forward_waker.wake();
             }
+            let _ = forward_msg_tx.send(None);
         });
         let driver = Self::spawn_bridge(
             runtime.clone(),
@@ -81,8 +81,8 @@ impl EmbeddedService {
         Ok(ServiceDriver {
             is_daemon: false,
             cmd_tx: Mutex::new(Some(cmd_tx)),
-            msg_rx: Mutex::new(msg_rx),
-            waker,
+            msg_tx,
+            msg_rx,
             stop,
             disconnected: Arc::new(AtomicBool::new(false)),
             reader: Mutex::new(None),

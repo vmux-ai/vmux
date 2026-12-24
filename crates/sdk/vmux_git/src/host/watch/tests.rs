@@ -1,5 +1,5 @@
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::task::{Wake, Waker};
 use std::time::Duration;
 
@@ -52,7 +52,7 @@ fn late_job_wake_updates_watch_worker_and_repo_info_cache() {
         .next()
         .is_some_and(|cache| cache.wake.is_some());
     assert!(cache_has_wake);
-    assert!(app.world().non_send::<GitWatch>().wake.is_set());
+    assert!(app.world().non_send::<GitWatch>().wake.is_some());
 
     app.world()
         .non_send::<GitWatch>()

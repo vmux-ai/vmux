@@ -350,7 +350,7 @@ fn drain(
     let repo_info = repo_info.bypass_change_detection();
     let mut changed = HashSet::new();
     let mut overflow = false;
-    while let Ok(batch) = watch.rx.try_recv() {
+    while let Some(batch) = watch.rx.try_recv() {
         overflow |= batch.overflow;
         if overflow {
             changed.clear();

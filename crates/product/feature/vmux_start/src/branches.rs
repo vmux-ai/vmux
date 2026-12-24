@@ -1,10 +1,9 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bridge::{DiscoveryOutput, RefsOutput, RegistrationsOutput};
 use lifecycle::BranchLifecyclePlugin;
 use pipeline::BranchPipelinePlugin;
 use vmux_api::command_bar::StartBranchesRequest;
-use vmux_ecs::{IoTaskPlugin, IoTaskSet, UiIpcEventPlugin};
+use vmux_ecs::UiIpcEventPlugin;
 use vmux_git::GitRuntime;
 
 mod bridge;
@@ -17,6 +16,7 @@ pub(crate) struct BranchesPlugin;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum BranchPhase {
+    Poll,
     Retire,
     Materialize,
     Publish,
@@ -29,22 +29,19 @@ impl Plugin for BranchesPlugin {
             .init_resource::<GitRuntime>()
             .add_plugins((
                 UiIpcEventPlugin::<(StartBranchesRequest,)>::default(),
-                IoTaskPlugin::<DiscoveryOutput>::default(),
-                IoTaskPlugin::<RefsOutput>::default(),
-                IoTaskPlugin::<RegistrationsOutput>::default(),
                 BranchLifecyclePlugin,
                 BranchPipelinePlugin,
             ))
             .configure_sets(
                 Update,
                 (
+                    BranchPhase::Poll,
                     BranchPhase::Retire,
                     BranchPhase::Materialize,
                     BranchPhase::Publish,
                     BranchPhase::Dispatch,
                 )
-                    .chain()
-                    .after(IoTaskSet::all()),
+                    .chain(),
             );
     }
 }

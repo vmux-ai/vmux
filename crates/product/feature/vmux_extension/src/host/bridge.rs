@@ -7,6 +7,7 @@ use std::time::Duration;
 use bevy::prelude::{App, Commands, Component, Entity, Name, Plugin, Single, Startup};
 use polling::{Event, Poller};
 use vmux_ecs::JobWake;
+use vmux_ecs::channel::{AsyncChannel, ChannelSender};
 
 use crate::match_pattern::ExtensionMatchPattern;
 use crate::protocol::{
@@ -45,58 +46,30 @@ pub struct BridgeRegistration {
 }
 
 #[derive(Clone)]
-struct BridgeWake(Arc<dyn Fn() + Send + Sync>);
-
-impl BridgeWake {
-    fn job_wake(wake: &JobWake) -> Self {
-        let wake = wake.0.clone();
-        Self(Arc::new(move || {
-            wake.wake_by_ref();
-        }))
-    }
-
-    fn wake(&self) {
-        (self.0)();
-    }
-}
-
-#[derive(Clone)]
 pub(super) struct BridgeInboundQueue {
-    sender: crossbeam_channel::Sender<BridgeInbound>,
-    wake: Arc<Mutex<Option<BridgeWake>>>,
+    sender: ChannelSender<BridgeInbound>,
 }
 
-impl From<crossbeam_channel::Sender<BridgeInbound>> for BridgeInboundQueue {
-    fn from(sender: crossbeam_channel::Sender<BridgeInbound>) -> Self {
-        Self {
-            sender,
-            wake: Arc::new(Mutex::new(None)),
-        }
+impl From<ChannelSender<BridgeInbound>> for BridgeInboundQueue {
+    fn from(sender: ChannelSender<BridgeInbound>) -> Self {
+        Self { sender }
     }
 }
 
 impl BridgeInboundQueue {
-    fn arm(&self, wake: BridgeWake) {
-        *self.wake.lock().unwrap_or_else(|error| error.into_inner()) = Some(wake);
+    #[cfg(test)]
+    fn arm(&self, waker: std::task::Waker) {
+        self.sender.bind_waker(waker);
     }
 
     pub(super) fn arm_job_wake(&self, wake: &JobWake) {
-        self.arm(BridgeWake::job_wake(wake));
+        self.sender.bind_waker(wake.0.clone());
     }
 
     fn push(&self, inbound: BridgeInbound) -> Result<(), String> {
         self.sender
-            .try_send(inbound)
-            .map_err(|error| format!("extension bridge inbound queue failed: {error}"))?;
-        let wake = self
-            .wake
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .clone();
-        if let Some(wake) = wake {
-            wake.wake();
-        }
-        Ok(())
+            .send(inbound)
+            .map_err(|error| format!("extension bridge inbound queue failed: {error}"))
     }
 }
 
@@ -206,7 +179,7 @@ pub struct ExtensionBridgeServer {
     pub(super) authorizations: HashMap<String, BridgeAuthorization>,
     pub(super) conformance: HashSet<String>,
     pub(super) inbound_queue: BridgeInboundQueue,
-    pub(super) inbound_rx: crossbeam_channel::Receiver<BridgeInbound>,
+    pub(super) inbound_rx: AsyncChannel<BridgeInbound>,
     pub(super) sessions: BridgeSessions,
     shutdown: Arc<AtomicBool>,
     accept_poller: Arc<Poller>,
@@ -310,7 +283,7 @@ impl ExtensionBridgeServer {
                 .map_err(|error| error.to_string())?;
         }
         let (inbound_tx, inbound_rx) =
-            crossbeam_channel::bounded(ExtensionBridgeServer::MAX_INBOUND_MESSAGES);
+            ChannelSender::bounded(ExtensionBridgeServer::MAX_INBOUND_MESSAGES);
         let inbound_tx = BridgeInboundQueue::from(inbound_tx);
         let inbound_queue = inbound_tx.clone();
         let sessions = BridgeSessions::default();

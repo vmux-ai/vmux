@@ -1,10 +1,11 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::task::Waker;
 use std::time::Instant;
 
 use bevy_app::{App, Plugin, Startup, Update};
 use bevy_ecs::prelude::*;
+use vmux_ecs::channel::{AsyncChannel, ChannelSender};
 use vmux_ecs::time::DeadlinePlugin;
 use vmux_ecs::watch::FileWatchPlugin;
 use vmux_path::PathIdentity;
@@ -12,7 +13,7 @@ use vmux_path::PathIdentity;
 use super::GitUpdateSet;
 use super::runtime::GitRuntime;
 use deadline::{
-    GitWatchBatch, GitWatchEvents, GitWatchSender, RepoInfoMaintenanceDeadline, SharedWake,
+    GitWatchBatch, GitWatchEvents, GitWatchSender, RepoInfoMaintenanceDeadline,
     SubscriptionDeadline, SubscriptionRetryDeadline,
 };
 pub use info::RepoInfoCache;
@@ -60,11 +61,9 @@ fn initialize(world: &mut World) {
     if world.contains_non_send::<GitWatch>() {
         return;
     }
-    let wake = SharedWake::new(
-        world
-            .get_resource::<vmux_ecs::JobWake>()
-            .map(|wrapper| wrapper.0.clone()),
-    );
+    let wake = world
+        .get_resource::<vmux_ecs::JobWake>()
+        .map(|wrapper| wrapper.0.clone());
     let events = GitWatchEvents::start(wake.clone());
     world.spawn((
         Name::new("Git watch subscription deadline"),
@@ -73,6 +72,7 @@ fn initialize(world: &mut World) {
     world.insert_non_send(GitWatch {
         tx: Some(events.sender),
         rx: events.receiver,
+        output: Some(events.output),
         watch_references: HashMap::new(),
         dirty_watches: false,
         #[cfg(any(feature = "ui", test))]
@@ -93,31 +93,36 @@ fn spawn_repo_info_cache(proxy: Option<Res<vmux_ecs::JobWake>>, mut commands: Co
 
 fn sync_wake(
     wake: Option<Res<vmux_ecs::JobWake>>,
-    watch: Option<NonSend<GitWatch>>,
+    mut watch: Option<NonSendMut<GitWatch>>,
     mut caches: Query<&mut RepoInfoCache>,
 ) {
     let Some(wake) = wake else {
         return;
     };
-    let watch_missing = watch.as_ref().is_some_and(|watch| !watch.wake.is_set());
+    let watch_missing = watch.as_ref().is_some_and(|watch| watch.wake.is_none());
     let cache_missing = caches.iter().any(|cache| cache.wake.is_none());
     if !wake.is_changed() && !watch_missing && !cache_missing {
         return;
     }
-    if let Some(watch) = watch {
-        watch.wake.set(wake.0.clone());
+    if let Some(watch) = watch.as_mut() {
+        watch.wake = Some(wake.0.clone());
+        if let Some(output) = &watch.output {
+            output.bind_waker(wake.0.clone());
+        }
     }
     for mut cache in &mut caches {
         cache.wake = Some(wake.0.clone());
     }
 }
 
-struct WatchDirty<'a>(&'a mut bool, &'a SharedWake);
+struct WatchDirty<'a>(&'a mut bool, &'a Option<Waker>);
 
 impl WatchDirty<'_> {
     fn mark(self) {
-        if !std::mem::replace(self.0, true) {
-            self.1.wake();
+        if !std::mem::replace(self.0, true)
+            && let Some(waker) = self.1
+        {
+            waker.wake_by_ref();
         }
     }
 }
@@ -141,7 +146,8 @@ struct GitSubscription {
 
 pub(super) struct GitWatch {
     tx: Option<GitWatchSender>,
-    rx: mpsc::Receiver<GitWatchBatch>,
+    rx: AsyncChannel<GitWatchBatch>,
+    output: Option<ChannelSender<GitWatchBatch>>,
     watch_references: HashMap<GitWatchTarget, usize>,
     dirty_watches: bool,
     #[cfg(any(feature = "ui", test))]
@@ -150,7 +156,7 @@ pub(super) struct GitWatch {
     subscription_owners: HashMap<GitWatchTarget, HashSet<Entity>>,
     repo_info_subscriptions: HashMap<PathBuf, Vec<GitWatchTarget>>,
     repo_info_owners: HashMap<GitWatchTarget, HashSet<PathBuf>>,
-    wake: SharedWake,
+    wake: Option<Waker>,
     dirty_retry_deadline: bool,
 }
 
@@ -478,10 +484,11 @@ impl GitWatch {
 
     #[cfg(test)]
     pub(super) fn test() -> Self {
-        let (_, rx) = mpsc::channel();
+        let (_, rx) = ChannelSender::unbounded();
         Self {
             tx: None,
             rx,
+            output: None,
             watch_references: HashMap::new(),
             dirty_watches: false,
             #[cfg(any(feature = "ui", test))]
@@ -490,7 +497,7 @@ impl GitWatch {
             subscription_owners: HashMap::new(),
             repo_info_subscriptions: HashMap::new(),
             repo_info_owners: HashMap::new(),
-            wake: SharedWake::default(),
+            wake: None,
             dirty_retry_deadline: false,
         }
     }
