@@ -8,34 +8,13 @@ use vmux_path::PathIdentity;
 use super::super::runtime::GitTask;
 use super::super::worktree::RepoInfo;
 
-pub(super) struct RepoInfoCacheEntry {
-    pub(super) info: Option<RepoInfo>,
+#[derive(Clone, Copy)]
+pub(super) struct RepoInfoEntryState {
     pub(super) loaded: bool,
     pub(super) dirty: bool,
     pub(super) branches_dirty: bool,
     pub(super) watch_attempted: bool,
     pub(super) last_accessed: Instant,
-    pub(super) pending: Option<GitTask<Option<RepoInfo>>>,
-}
-
-impl From<Instant> for RepoInfoCacheEntry {
-    fn from(now: Instant) -> Self {
-        Self {
-            info: None,
-            loaded: false,
-            dirty: true,
-            branches_dirty: true,
-            watch_attempted: false,
-            last_accessed: now,
-            pending: None,
-        }
-    }
-}
-
-#[derive(PartialEq, Eq)]
-pub(super) struct RepoInfoLease {
-    pub(super) paths: HashSet<PathBuf>,
-    pub(super) active_only: bool,
 }
 
 #[derive(Default)]
@@ -100,13 +79,13 @@ impl RepoInfoIndex {
 
 #[derive(Default)]
 pub struct RepoInfoStore {
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    pub(super) entries: HashMap<PathBuf, RepoInfoCacheEntry>,
+    pub(super) entries: HashMap<PathBuf, RepoInfoEntryState>,
+    pub(super) infos: HashMap<PathBuf, RepoInfo>,
+    pub(super) pending_tasks: HashMap<PathBuf, GitTask<Option<RepoInfo>>>,
     pub(super) dirty: HashSet<PathBuf>,
     pub(super) pending: HashSet<PathBuf>,
     pub(super) index: RepoInfoIndex,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    pub(super) leases: HashMap<Entity, RepoInfoLease>,
+    pub(super) leases: HashMap<Entity, (HashSet<PathBuf>, bool)>,
     pub(super) maintenance_dirty: bool,
 }
 
@@ -141,10 +120,7 @@ impl RepoInfoStore {
                 break;
             }
         }
-        let lease = RepoInfoLease {
-            paths: observed.clone(),
-            active_only: true,
-        };
+        let lease = (observed.clone(), true);
         if self.leases.get(&owner) != Some(&lease) {
             self.maintenance_dirty = true;
         }
@@ -161,9 +137,8 @@ impl RepoInfoStore {
     }
 
     pub fn cached_main_worktree_root(&self, path: &Path) -> Option<PathBuf> {
-        self.entries
+        self.infos
             .values()
-            .filter_map(|entry| entry.info.as_ref())
             .filter(|info| path.starts_with(&info.repo_root))
             .max_by_key(|info| info.repo_root.as_os_str().len())
             .map(|info| info.main_worktree_root().to_path_buf())
@@ -171,6 +146,8 @@ impl RepoInfoStore {
 
     pub(super) fn remove(&mut self, path: &Path) {
         self.entries.remove(path);
+        self.infos.remove(path);
+        self.pending_tasks.remove(path);
         self.dirty.remove(path);
         self.pending.remove(path);
         self.index.remove_path(path);
@@ -178,10 +155,7 @@ impl RepoInfoStore {
 
     fn observe_with(&mut self, owner: Entity, path: &Path, active_only: bool) -> Option<RepoInfo> {
         let path = self.index.entry_path(path);
-        let lease = RepoInfoLease {
-            paths: HashSet::from([path.clone()]),
-            active_only,
-        };
+        let lease = (HashSet::from([path.clone()]), active_only);
         if self.leases.get(&owner) != Some(&lease) {
             self.maintenance_dirty = true;
         }
@@ -193,27 +167,34 @@ impl RepoInfoStore {
         let now = Instant::now();
         if insert_missing && !self.entries.contains_key(&path) {
             if self.entries.len() >= RepoInfoCache::CACHE_CAPACITY {
-                let leased: HashSet<_> =
-                    self.leases.values().flat_map(|l| l.paths.iter()).collect();
+                let leased: HashSet<_> = self.leases.values().flat_map(|(p, _)| p.iter()).collect();
                 let expired = self
                     .entries
                     .iter()
-                    .filter(|(c, e)| e.pending.is_none() && !leased.contains(c))
+                    .filter(|(c, _)| !self.pending_tasks.contains_key(*c) && !leased.contains(c))
                     .min_by_key(|(_, e)| e.last_accessed)
                     .map(|(c, _)| c.clone())?;
                 self.remove(&expired);
             }
             self.maintenance_dirty = true;
             self.dirty.insert(path.clone());
-            self.entries
-                .insert(path.clone(), RepoInfoCacheEntry::from(now));
+            self.entries.insert(
+                path.clone(),
+                RepoInfoEntryState {
+                    loaded: false,
+                    dirty: true,
+                    branches_dirty: true,
+                    watch_attempted: false,
+                    last_accessed: now,
+                },
+            );
         }
         let entry = self.entries.get_mut(&path)?;
-        if insert_missing && entry.dirty && entry.pending.is_none() {
-            self.dirty.insert(path);
+        if insert_missing && entry.dirty && !self.pending_tasks.contains_key(&path) {
+            self.dirty.insert(path.clone());
         }
         entry.last_accessed = now;
-        entry.info.clone()
+        self.infos.get(&path).cloned()
     }
 }
 

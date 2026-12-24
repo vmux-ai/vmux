@@ -86,9 +86,15 @@ fn register(
     {
         let (agent, runtime) =
             AcpService::new(executor.0.clone(), wake.0.clone(), processes.0.clone());
-        protocols.0.push(Arc::new(agent.clone()));
+        protocols
+            .0
+            .push(vmux_transport::service::ServiceProtocolHandle(Arc::new(
+                agent.clone(),
+            )));
         let (driver, inbox) = AgentRemoteBridge::new(agent.sessions.clone(), wake.0.clone());
-        remote.0 = Some(Arc::new(driver));
+        remote.0 = Some(vmux_transport::service::RemoteDriverHandle(Arc::new(
+            driver,
+        )));
         commands.entity(entity).insert((agent, runtime, inbox));
     }
 }

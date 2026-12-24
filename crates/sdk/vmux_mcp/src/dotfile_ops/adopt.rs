@@ -3,11 +3,11 @@ use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState, Opera
 use vmux_job::{JobRequest, JobResult};
 
 use super::{
-    AdoptHome, AdoptHomePath, AdoptInput, AdoptRoot, AdoptStorePath, Adopting, Captured, Changed,
-    Changing, CleaningPaths, CleanupFailed, ConfigFailure, ConfigPublished, ConfigRestored, Enable,
-    Failure, File, LinkState, Loaded, MovementReceipt, MovingFile, Mutation, Names, Package,
-    PackageRoot, Ready, Relocated, RestoringConfig, ReturnedFile, ReturningFile, Reverted,
-    Reverting, Saving, Selected, Source, Stage, Target,
+    AdoptHome, AdoptHomePath, AdoptInput, AdoptRoot, AdoptStorePath, Adopting, CapturedAdoptPath,
+    CapturedKind, CapturedPackage, Changed, Changing, CleaningPaths, CleanupFailed, ConfigFailure,
+    ConfigPublished, ConfigRestored, Enable, Failure, File, LinkState, Loaded, MovementReceipt,
+    MovingFile, Mutation, Names, Package, PackageRoot, Ready, Relocated, RestoringConfig,
+    ReturnedFile, ReturningFile, Reverted, Reverting, Saving, Selected, Source, Stage, Target,
 };
 use crate::dotfiles::{AdoptDotfile, DotfileLinkState};
 use vmux_tool::ToolStore;
@@ -37,16 +37,27 @@ impl Plugin for AdoptPlugin {
 
 fn select(
     work: Query<
-        (Entity, &Captured<AdoptDotfile>, &ToolStore, &OperationState),
-        (With<Loaded>, Without<Adopting>, Without<Failure>),
+        (
+            Entity,
+            &CapturedAdoptPath,
+            &CapturedPackage,
+            &ToolStore,
+            &OperationState,
+        ),
+        (
+            With<CapturedKind<AdoptDotfile>>,
+            With<Loaded>,
+            Without<Adopting>,
+            Without<Failure>,
+        ),
     >,
     mut commands: Commands,
 ) {
-    for (entity, request, store, state) in &work {
+    for (entity, adopt_path, package, store, state) in &work {
         if *state != OperationState::Running {
             continue;
         }
-        let name = &request.0.package;
+        let name = &package.0;
         if name.is_empty()
             || name == "."
             || name == ".."
@@ -58,16 +69,16 @@ fn select(
                 .insert(Failure("invalid dotfile package name".into()));
             continue;
         }
-        let path = match request.0.path.strip_prefix("~") {
+        let path = match adopt_path.0.strip_prefix("~") {
             Ok(relative) => store.paths.home().join(relative),
-            Err(_) => request.0.path.clone(),
+            Err(_) => adopt_path.0.clone(),
         };
         commands.entity(entity).insert((
             Adopting,
             Selected,
             Mutation,
             Enable,
-            Names(vec![request.0.package.clone()]),
+            Names(vec![package.0.clone()]),
             JobRequest(ObservePath { path }),
         ));
         commands.spawn((
@@ -95,13 +106,8 @@ fn select(
 
 fn observed(
     work: Query<
-        (
-            Entity,
-            &Captured<AdoptDotfile>,
-            &OperationState,
-            &JobResult<ObservePath>,
-        ),
-        With<Adopting>,
+        (Entity, &OperationState, &JobResult<ObservePath>),
+        (With<CapturedKind<AdoptDotfile>>, With<Adopting>),
     >,
     paths: Query<(
         Entity,
@@ -112,7 +118,7 @@ fn observed(
     )>,
     mut commands: Commands,
 ) {
-    for (entity, _request, state, result) in &work {
+    for (entity, state, result) in &work {
         let mut home = None;
         let mut root = None;
         for (child, parent, facts, is_home, is_root) in &paths {
@@ -174,18 +180,23 @@ fn selected(
     work: Query<
         (
             Entity,
-            &Captured<AdoptDotfile>,
+            &CapturedPackage,
             &vmux_tool::io::PathFacts,
             &AdoptHomePath,
             &AdoptStorePath,
             &OperationState,
         ),
-        (With<AdoptInput>, Without<Ready>, Without<Failure>),
+        (
+            With<CapturedKind<AdoptDotfile>>,
+            With<AdoptInput>,
+            Without<Ready>,
+            Without<Failure>,
+        ),
     >,
     files: Query<&ChildOf, With<MovingFile>>,
     mut commands: Commands,
 ) {
-    for (entity, request, facts, home, root, state) in &work {
+    for (entity, package, facts, home, root, state) in &work {
         if *state != OperationState::Running || files.iter().any(|owner| owner.parent() == entity) {
             continue;
         }
@@ -222,11 +233,11 @@ fn selected(
                 continue;
             }
         };
-        let root = root.join(&request.0.package);
+        let root = root.join(&package.0);
         let destination = root.join(relative);
         let package = commands
             .spawn((
-                Name::new(request.0.package.clone()),
+                Name::new(package.0.clone()),
                 Package,
                 PackageRoot(root),
                 ChildOf(entity),
@@ -307,7 +318,7 @@ fn return_file(
             Has<ConfigFailure>,
         ),
         (
-            With<Captured<AdoptDotfile>>,
+            With<CapturedKind<AdoptDotfile>>,
             With<Failure>,
             Without<CleanupFailed>,
             Without<Saving>,

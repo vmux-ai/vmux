@@ -79,7 +79,7 @@ impl<J: IoJob> Task<J> {
         wake: Waker,
         cleanup: CleanupRoute,
     ) -> (Self, Flight, CleanupFlight) {
-        let cleanup_flight = cleanup.flight.clone();
+        let cleanup_flight = CleanupFlight(cleanup.flight.clone());
         let complete = Arc::new(AtomicBool::new(false));
         let flight = Flight(complete.clone());
         let mut guard = Guard::new(target, temporary, complete, wake);
@@ -172,8 +172,7 @@ pub struct CleanupRoute {
     pub(super) entity: Entity,
     pub(super) root: Entity,
     pub(super) sender: ChannelSender<(Entity, CleanupData)>,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    pub(super) flight: CleanupFlight,
+    pub(super) flight: Arc<AtomicBool>,
     pub(super) wake: Waker,
 }
 
@@ -188,7 +187,7 @@ impl CleanupRoute {
             entity,
             root,
             sender: queue.sender.clone(),
-            flight: CleanupFlight(Arc::new(AtomicBool::new(true))),
+            flight: Arc::new(AtomicBool::new(true)),
             wake,
         }
     }
@@ -198,8 +197,7 @@ impl CleanupRoute {
 pub(super) struct Retained {
     pub(super) target: Option<Arc<TargetLock>>,
     pub(super) temporary: Vec<Arc<Temporary>>,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    pub(super) io: Flight,
+    pub(super) io: Arc<AtomicBool>,
     pub(super) route: CleanupRoute,
 }
 
@@ -216,7 +214,7 @@ impl Drop for CleanupData {
         }
         self.retained.temporary.clear();
         self.retained.target.take();
-        self.retained.route.flight.0.store(true, Ordering::Release);
+        self.retained.route.flight.store(true, Ordering::Release);
         self.retained.route.wake.wake_by_ref();
     }
 }
@@ -224,8 +222,7 @@ impl Drop for CleanupData {
 #[derive(Component)]
 pub struct ReapRequest {
     pub(super) data: Arc<Mutex<Option<CleanupData>>>,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    flight: CleanupFlight,
+    flight: Arc<AtomicBool>,
 }
 
 impl ReapRequest {
@@ -241,7 +238,7 @@ impl Drop for ReapRequest {
     fn drop(&mut self) {
         let data = self.data.lock().unwrap().take();
         drop(data);
-        while self.flight.pending() {
+        while !self.flight.load(Ordering::Acquire) {
             std::thread::park_timeout(std::time::Duration::from_millis(10));
         }
     }

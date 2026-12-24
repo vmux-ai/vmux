@@ -1,7 +1,5 @@
 #![cfg(host)]
 
-use std::sync::Arc;
-
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::{
     Component, IntoScheduleConfigs, Message, MessageReader, MessageWriter, Resource,
@@ -10,7 +8,7 @@ use tokio::sync::mpsc;
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
 pub use vmux_api::service::ServiceMessageSet;
 use vmux_api::service::ServiceMessageVariant;
-use vmux_transport::service::{RemoteDriver, RemoteOperationStore, ServiceProtocolDriver};
+use vmux_transport::service::{RemoteDriverHandle, RemoteOperationHandle, ServiceProtocolHandle};
 
 pub use crate::shutdown::{Shutdown, ShutdownComplete, ShutdownPending};
 
@@ -27,16 +25,13 @@ pub struct Executor(pub tokio::runtime::Handle);
 pub struct Wake(pub mpsc::UnboundedSender<()>);
 
 #[derive(Component, Clone)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
-pub struct Operations(pub Arc<dyn RemoteOperationStore>);
+pub struct Operations(pub RemoteOperationHandle);
 
 #[derive(Component, Default)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
-pub struct Protocols(pub Vec<Arc<dyn ServiceProtocolDriver>>);
+pub struct Protocols(pub Vec<ServiceProtocolHandle>);
 
 #[derive(Component, Default)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
-pub struct Remote(pub Option<Arc<dyn RemoteDriver>>);
+pub struct Remote(pub Option<RemoteDriverHandle>);
 
 #[crate::system_set]
 pub struct Register;

@@ -421,7 +421,7 @@ fn drain(
             if let Some(entry) = repo_info.store.entries.get_mut(&path) {
                 entry.dirty = true;
                 entry.branches_dirty |= branches_dirty;
-                if entry.pending.is_none() {
+                if !repo_info.store.pending_tasks.contains_key(&path) {
                     repo_info.store.dirty.insert(path.clone());
                 }
             }
@@ -494,7 +494,7 @@ fn poll_relevance_tasks(
                 && let Some(entry) = repo_info.store.entries.get_mut(&path)
             {
                 entry.dirty = true;
-                if entry.pending.is_none() {
+                if !repo_info.store.pending_tasks.contains_key(&path) {
                     repo_info.store.dirty.insert(path.clone());
                 }
             }

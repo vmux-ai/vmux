@@ -1,5 +1,6 @@
 pub use bin_event::{
-    AgentRequestContract, BinEvent, HostEvent, PageReady, UiEvent, UiEventRegistrar, UiEventSet,
+    AgentRequestContract, BinEvent, HostEvent, PageReady, TypedPayloadEncoder, UiEmitPayload,
+    UiEvent, UiEventRegistrar, UiEventSet,
 };
 pub use fs::FileDirEntry;
 pub use icon::{BuiltinIcon, PageIcon};

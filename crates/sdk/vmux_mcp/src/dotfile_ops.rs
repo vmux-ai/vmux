@@ -94,8 +94,13 @@ pub(crate) struct SharedReadLease {
 }
 
 #[derive(Component)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
-struct Captured<R: Component>(R);
+struct CapturedKind<R: Component>(PhantomData<R>);
+
+#[derive(Component)]
+struct CapturedPackage(String);
+
+#[derive(Component)]
+struct CapturedAdoptPath(PathBuf);
 
 #[derive(Component)]
 struct Accepted<R: Component>(PhantomData<R>);

@@ -19,31 +19,34 @@ pub(in crate::host::archive) struct Origin {
     pub(in crate::host::archive) tab_index: Option<usize>,
 }
 
-impl super::Materializer<'_, '_> {
-    pub(super) fn validate_membership(
-        world: &World,
-        root: Entity,
-        page: &ArchivedPage,
-        tab: Option<&ArchivedTabPage>,
-    ) -> Result<(), String> {
-        let Some(origin) = world.get::<Origin>(root) else {
+pub(super) struct ValidateMembership {
+    pub(super) root: Entity,
+    pub(super) page: ArchivedPage,
+    pub(super) tab: Option<ArchivedTabPage>,
+}
+
+impl Command for ValidateMembership {
+    type Out = Result<(), String>;
+
+    fn apply(self, world: &mut World) -> Self::Out {
+        let Some(origin) = world.get::<Origin>(self.root) else {
             return Err("archive origin is missing".into());
         };
-        if origin.space_id != page.space_id
-            || origin.tab_index != page.tab_index
+        if origin.space_id != self.page.space_id
+            || origin.tab_index != self.page.tab_index
             || world
-                .get::<CreatedAt>(root)
-                .is_none_or(|time| time.0 != page.closed_at)
-            || world.get::<InvalidTopology>(root).is_some()
+                .get::<CreatedAt>(self.root)
+                .is_none_or(|time| time.0 != self.page.closed_at)
+            || world.get::<InvalidTopology>(self.root).is_some()
         {
             return Err("archive group membership conflicts".into());
         }
-        if let Some(tab) = tab
+        if let Some(tab) = self.tab
             && (world
-                .get::<Name>(root)
+                .get::<Name>(self.root)
                 .is_none_or(|name| name.as_str() != tab.tab_name)
                 || world
-                    .get::<TabDirectory>(root)
+                    .get::<TabDirectory>(self.root)
                     .is_none_or(|directory| directory.0 != tab.tab_startup_dir))
         {
             return Err("archive tab metadata conflicts".into());

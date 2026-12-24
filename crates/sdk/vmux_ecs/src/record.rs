@@ -1,7 +1,6 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::reflect::{AppTypeRegistry, ReflectComponent};
-use bevy_ecs::system::{SystemParam, SystemState};
 use bevy_reflect::{
     CreateTypeData, Reflect, ReflectDeserialize, ReflectSerialize, TypeRegistration, TypeRegistry,
     Typed,
@@ -252,23 +251,20 @@ impl TryFrom<(&ReflectStored, &TypeRegistration, &dyn Reflect)> for StoredCompon
     }
 }
 
-#[derive(SystemParam)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
-struct RestoreInput<'w, 's> {
-    requests: Query<'w, 's, Entity, With<RestoreRequest>>,
-    registry: Res<'w, AppTypeRegistry>,
+struct RestoreGraph {
+    graph: Graph,
+    registry: AppTypeRegistry,
 }
 
-impl RestoreInput<'_, '_> {
-    fn materialize(
-        graph: Graph,
-        world: &mut World,
-        registry: &TypeRegistry,
-    ) -> Result<Vec<Entity>, String> {
-        graph.validate()?;
+impl Command for RestoreGraph {
+    type Out = Result<Vec<Entity>, String>;
+
+    fn apply(self, world: &mut World) -> Self::Out {
+        self.graph.validate()?;
+        let registry = self.registry.read();
         let mut identities = HashMap::new();
         let mut entities = Vec::new();
-        for record in &graph.0 {
+        for record in &self.graph.0 {
             let mut entity = world.spawn((
                 Id(record.id.to_string()),
                 Revision(record.revision),
@@ -281,7 +277,48 @@ impl RestoreInput<'_, '_> {
             identities.insert(record.id, id);
             entities.push(id);
         }
-        let result = Self::apply(graph, world, registry, &identities);
+        let mut result = Ok(());
+        for record in &self.graph.0 {
+            if let Err(error) = ReflectStored::restore(
+                &registry,
+                &mut world.entity_mut(identities[&record.id]),
+                record.components.clone(),
+            ) {
+                result = Err(error);
+                break;
+            }
+        }
+        if result.is_ok() {
+            'rels: for record in self.graph.0 {
+                for relationship in record.relationships {
+                    let codec = match ReflectRelationship::of(&registry, &relationship.key) {
+                        Ok(codec) => codec,
+                        Err(error) => {
+                            result = Err(error);
+                            break 'rels;
+                        }
+                    };
+                    if codec.version != relationship.version
+                        || codec.owned != relationship.owned
+                        || relationship.position != 0
+                    {
+                        result = Err(format!(
+                            "unsupported relationship schema {}",
+                            relationship.key
+                        ));
+                        break 'rels;
+                    }
+                    if let Err(error) = (codec.decode)(
+                        world,
+                        identities[&record.id],
+                        identities[&relationship.target],
+                    ) {
+                        result = Err(error);
+                        break 'rels;
+                    }
+                }
+            }
+        }
         if let Err(error) = result {
             for entity in &entities {
                 if let Ok(entity) = world.get_entity_mut(*entity) {
@@ -292,55 +329,14 @@ impl RestoreInput<'_, '_> {
         }
         Ok(entities)
     }
-
-    fn apply(
-        graph: Graph,
-        world: &mut World,
-        registry: &TypeRegistry,
-        identities: &HashMap<Uuid, Entity>,
-    ) -> Result<(), String> {
-        for record in &graph.0 {
-            ReflectStored::restore(
-                registry,
-                &mut world.entity_mut(identities[&record.id]),
-                record.components.clone(),
-            )?;
-        }
-        for record in graph.0 {
-            for relationship in record.relationships {
-                let codec = ReflectRelationship::of(registry, &relationship.key)?;
-                if codec.version != relationship.version
-                    || codec.owned != relationship.owned
-                    || relationship.position != 0
-                {
-                    return Err(format!(
-                        "unsupported relationship schema {}",
-                        relationship.key
-                    ));
-                }
-                (codec.decode)(
-                    world,
-                    identities[&record.id],
-                    identities[&relationship.target],
-                )?;
-            }
-        }
-        Ok(())
-    }
 }
 
-fn restore(world: &mut World, pending: &mut SystemState<RestoreInput>) {
-    let (requests, registry) = {
-        let input = pending.get(world).expect("restore query");
-        if input.requests.is_empty() {
-            return;
-        }
-        (
-            input.requests.iter().collect::<Vec<_>>(),
-            (*input.registry).clone(),
-        )
-    };
-    let registry = registry.read();
+fn restore(world: &mut World, pending: &mut QueryState<Entity, With<RestoreRequest>>) {
+    let requests = pending.iter(world).collect::<Vec<_>>();
+    if requests.is_empty() {
+        return;
+    }
+    let registry = world.resource::<AppTypeRegistry>().clone();
     for request in requests {
         let graph = world
             .entity_mut(request)
@@ -355,7 +351,11 @@ fn restore(world: &mut World, pending: &mut SystemState<RestoreInput>) {
                 !record.relationships.iter().any(|relation| relation.owned),
             ));
         }
-        let restored = RestoreInput::materialize(graph, world, &registry);
+        let restored = RestoreGraph {
+            graph,
+            registry: registry.clone(),
+        }
+        .apply(world);
         if let Ok(entities) = &restored {
             for (entity, (scope, revision, root)) in entities.iter().zip(metadata) {
                 let mut entity = world.entity_mut(*entity);
@@ -380,20 +380,12 @@ fn detect(
     }
 }
 
-#[derive(SystemParam)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
-struct CaptureInput<'w, 's> {
-    requests: Query<'w, 's, Entity, With<CaptureRequest>>,
-    registry: Res<'w, AppTypeRegistry>,
-}
+impl TryFrom<(&TypeRegistry, Uuid, &World, Entity)> for Record {
+    type Error = String;
 
-impl CaptureInput<'_, '_> {
-    fn record(
-        registry: &TypeRegistry,
-        scope_id: Uuid,
-        world: &World,
-        entity: Entity,
-    ) -> Result<Record, String> {
+    fn try_from(
+        (registry, scope_id, world, entity): (&TypeRegistry, Uuid, &World, Entity),
+    ) -> Result<Self, Self::Error> {
         let scope = world.get::<Scope>(entity).ok_or("missing entity scope")?;
         if scope.0 != scope_id {
             return Err("entity scope mismatch".to_string());
@@ -430,7 +422,7 @@ impl CaptureInput<'_, '_> {
         });
         let mut components = ReflectStored::capture(registry, &world.entity(entity))?;
         components.sort_by(|left, right| left.key.cmp(&right.key));
-        let record = Record {
+        let record = Self {
             scope_id,
             id: id.0.parse().map_err(|_| "invalid stable entity identity")?,
             revision: revision.0,
@@ -445,24 +437,19 @@ impl CaptureInput<'_, '_> {
     }
 }
 
-fn capture(world: &mut World, pending: &mut SystemState<CaptureInput>) {
-    let (requests, registry) = {
-        let input = pending.get(world).expect("capture query");
-        if input.requests.is_empty() {
-            return;
-        }
-        (
-            input.requests.iter().collect::<Vec<_>>(),
-            (*input.registry).clone(),
-        )
-    };
+fn capture(world: &mut World, pending: &mut QueryState<Entity, With<CaptureRequest>>) {
+    let requests = pending.iter(world).collect::<Vec<_>>();
+    if requests.is_empty() {
+        return;
+    }
+    let registry = world.resource::<AppTypeRegistry>().clone();
     let registry = registry.read();
     for entity in requests {
         let request = world.entity_mut(entity).take::<CaptureRequest>().unwrap();
         let mut records = Vec::new();
         let mut result = Ok(());
         for entity in request.entities {
-            match CaptureInput::record(&registry, request.scope_id, world, entity) {
+            match Record::try_from((&*registry, request.scope_id, &*world, entity)) {
                 Ok(record) => records.push(record),
                 Err(error) => {
                     result = Err(error);

@@ -7,7 +7,7 @@ use std::path::Path;
 use bevy_ecs::prelude::*;
 use vmux_path::PathIdentity;
 
-use super::{BufferSnapshot, BufferStamp, LspLine, LspManager, LspOrigin, RequestStamp};
+use super::{BufferSnapshot, LspLine, LspManager, LspOrigin, RequestStamp};
 
 impl LspManager<'_, '_> {
     pub(super) fn uri_for(path: &Path) -> Option<String> {
@@ -89,13 +89,13 @@ impl LspManager<'_, '_> {
             {
                 source_known = true;
             }
-            buffers.push(BufferStamp {
+            buffers.push((
                 owner,
-                version: editor.core.content_version(),
+                editor.core.content_version(),
                 document,
-                path: PathIdentity::resolve(&view.path).into(),
+                PathIdentity::resolve(&view.path).into(),
                 source_known,
-            });
+            ));
         }
         BufferSnapshot(buffers)
     }

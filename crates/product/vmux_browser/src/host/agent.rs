@@ -164,11 +164,11 @@ fn navigate(
                     )));
                     continue;
                 }
-            } else if let Some(claim) = browse.claim_browser_pane(*anchor) {
-                profile = claim.activation.profile.agent.clone();
-                pane = Some(claim.pane.to_bits().to_string());
+            } else if let Some((claimed_pane, _, activation)) = browse.claim_browser_pane(*anchor) {
+                profile = activation.profile.agent.clone();
+                pane = Some(claimed_pane.to_bits().to_string());
                 new_stack = true;
-                activate.write(claim.activation);
+                activate.write(activation);
             } else if let Some(agent_pane) = browse.agent_pane(*anchor) {
                 open_beside.write(OpenBesideRequest {
                     pane: agent_pane,

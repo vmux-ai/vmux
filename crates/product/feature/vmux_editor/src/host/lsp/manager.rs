@@ -136,16 +136,7 @@ pub struct LspOrigin {
 }
 
 #[derive(Component, Default)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
-struct BufferSnapshot(Vec<BufferStamp>);
-
-struct BufferStamp {
-    owner: Entity,
-    version: uuid::Uuid,
-    document: Option<Entity>,
-    path: PathBuf,
-    source_known: bool,
-}
+struct BufferSnapshot(Vec<(Entity, uuid::Uuid, Option<Entity>, PathBuf, bool)>);
 
 impl LspOrigin {
     pub(crate) fn server(&self) -> Entity {

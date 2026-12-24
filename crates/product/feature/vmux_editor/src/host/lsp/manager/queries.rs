@@ -23,35 +23,28 @@ impl LspManager<'_, '_> {
             return false;
         };
         let wanted = PathIdentity::resolve(path);
-        for buffer in &snapshot.0 {
-            if buffer.path != wanted.as_path() {
+        for (owner, version, document, buffer_path, source_known) in &snapshot.0 {
+            if buffer_path != wanted.as_path() {
                 continue;
             }
-            if !buffer.source_known
+            if !*source_known
                 || !self
                     .editors
-                    .get(buffer.owner)
-                    .is_ok_and(|(_, editor)| editor.core.content_version() == buffer.version)
+                    .get(*owner)
+                    .is_ok_and(|(_, editor)| editor.core.content_version() == *version)
                 || !self
                     .views
-                    .get(buffer.owner)
+                    .get(*owner)
                     .is_ok_and(|view| PathIdentity::resolve(&view.path) == wanted)
-                || self
-                    .bindings
-                    .get(buffer.owner)
-                    .ok()
-                    .map(|binding| binding.0)
-                    != buffer.document
+                || self.bindings.get(*owner).ok().map(|binding| binding.0) != *document
             {
                 return false;
             }
         }
         for target in targets {
-            if !snapshot
-                .0
-                .iter()
-                .any(|buffer| buffer.owner == *target && buffer.path == wanted.as_path())
-            {
+            if !snapshot.0.iter().any(|(owner, _, _, buffer_path, _)| {
+                owner == target && buffer_path == wanted.as_path()
+            }) {
                 return false;
             }
         }

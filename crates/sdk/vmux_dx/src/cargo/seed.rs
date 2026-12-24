@@ -2,7 +2,7 @@ use std::ffi::{OsStr, OsString};
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Cwd, JobWake, OperationState};
+use vmux_ecs::{Cwd, JobWake, OperationState, Order};
 
 use super::{
     Bytes, CargoVersionSlot, Directory, DirectoryReads, ForDirectory, HashesSlot, Input, KeySlot,
@@ -14,7 +14,7 @@ use crate::debug::jobs::{
     CaptureOutput, CreateDirectory, DirectoryEntries, HashInput, InspectPath, PathMetadata,
     ReadDirectory, RemoveDirectory, RenamePath, WriteFile,
 };
-use crate::debug::{Complete, Facts, Failed, IoWriter};
+use crate::debug::{Complete, Facts, Failed, Io, IoWriter};
 use crate::execution::Failure;
 
 pub(super) struct SeedPlugin;
@@ -351,9 +351,22 @@ fn inspect(
     }
 }
 
+type MarkerResults<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static PathMetadata,
+        &'static Order,
+        &'static ChildOf,
+        &'static OperationState,
+    ),
+    (With<Io>, With<Slot>, With<MarkerSlot>),
+>;
+
 fn record(
     mut requests: Requests,
     facts: Facts,
+    markers: MarkerResults,
     outputs: Outputs,
     mut io: IoWriter,
     wake: Res<JobWake>,
@@ -362,7 +375,14 @@ fn record(
         if *phase != Phase::Record || facts.pending(entity) {
             continue;
         }
-        let Some(PathMetadata(metadata)) = facts.get::<_, MarkerSlot>(entity) else {
+        let Some(PathMetadata(metadata)) = markers
+            .iter()
+            .filter(|(_, _, parent, state)| {
+                parent.parent() == entity && **state == OperationState::Succeeded
+            })
+            .max_by_key(|(_, order, _, _)| order.0)
+            .map(|(metadata, _, _, _)| metadata)
+        else {
             continue;
         };
         if metadata.as_ref().is_some_and(|metadata| !metadata.is_dir()) {

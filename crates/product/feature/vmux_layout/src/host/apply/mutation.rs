@@ -1,8 +1,9 @@
-use bevy::ecs::system::{Commands, SystemParam};
+use std::collections::HashMap;
+
 use bevy::prelude::*;
 use bevy_cef::prelude::HostWindow;
-use vmux_ecs::{CreatedAt, LastActivatedAt};
-use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
+use vmux_ecs::time::Deadline;
+use vmux_ecs::{CreatedAt, LastActivatedAt, PageMetadata, PageOpenRequest, PageOpenTarget};
 use vmux_flex::prelude::*;
 
 use crate::TerminalLayoutSpawnRequest;
@@ -11,228 +12,328 @@ use crate::pane::{Pane, PaneSize, PaneSplit, PaneSplitDirection, Zoomed};
 use crate::protocol::{self as proto, LayoutNode};
 use crate::stack::Stack;
 use crate::tab::Tab;
-use crate::window::WindowHierarchy;
-use vmux_ecs::time::Deadline;
 
 use super::intent::NodeIdParser;
 
-#[derive(SystemParam)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
-pub(super) struct Topology<'w, 's> {
-    pub(super) commands: Commands<'w, 's>,
-    tabs: Query<'w, 's, &'static Tab>,
-    children: Query<'w, 's, &'static Children>,
-    nodes: Query<'w, 's, (), Or<(With<Tab>, With<Pane>, With<Stack>)>>,
-    windows: WindowHierarchy<'w, 's>,
-    page_open: MessageWriter<'w, PageOpenRequest>,
-    terminal: MessageWriter<'w, TerminalLayoutSpawnRequest>,
+pub(super) struct ApplyLayoutTabs {
+    pub(super) tabs: Vec<proto::Tab>,
+    pub(super) scope: Option<Entity>,
+    pub(super) window: Option<Entity>,
+    pub(super) roots: HashMap<Entity, Entity>,
 }
 
-impl Topology<'_, '_> {
-    pub(super) fn window(&self, scope: Option<Entity>) -> Option<Entity> {
-        scope.and_then(|scope| self.windows.get(scope))
-    }
+impl Command for ApplyLayoutTabs {
+    type Out = Result<(Option<Entity>, Vec<Entity>), std::convert::Infallible>;
 
-    pub(super) fn tab(&mut self, tab: &proto::Tab, scope: Option<Entity>) -> Entity {
-        let entity = match tab.id.as_deref() {
-            Some(id) => NodeIdParser(id).parse().unwrap().1,
-            None => self
-                .commands
-                .spawn((Tab::bundle(), CreatedAt::now(), LastActivatedAt(0)))
-                .id(),
-        };
-        let startup_dir = self
-            .tabs
-            .get(entity)
-            .ok()
-            .and_then(|t| t.startup_dir.clone());
-        self.commands.entity(entity).insert(Tab {
-            name: tab.name.clone(),
-            startup_dir,
-        });
-        if let Some(scope) = scope {
-            self.commands.entity(entity).insert(ChildOf(scope));
+    fn apply(self, world: &mut World) -> Self::Out {
+        let mut active = None;
+        let mut tabs = Vec::new();
+        for tab in &self.tabs {
+            let target = match tab.id.as_deref() {
+                Some(id) => NodeIdParser(id).parse().unwrap().1,
+                None => world
+                    .spawn((Tab::bundle(), CreatedAt::now(), LastActivatedAt(0)))
+                    .id(),
+            };
+            let startup_dir = world
+                .get::<Tab>(target)
+                .and_then(|existing| existing.startup_dir.clone());
+            world.entity_mut(target).insert(Tab {
+                name: tab.name.clone(),
+                startup_dir,
+            });
+            if let Some(scope) = self.scope {
+                world.entity_mut(target).insert(ChildOf(scope));
+            }
+            let Ok((root, zoomed, hidden)) = (ApplyLayoutNode {
+                node: tab.root.clone(),
+                parent: target,
+                reuse: self.roots.get(&target).copied(),
+                root: true,
+                window: self.window,
+            })
+            .apply(world);
+            ReplaceLayoutChildren {
+                parent: target,
+                desired: vec![root],
+            }
+            .apply(world);
+            world
+                .entity_mut(target)
+                .remove::<(PaneZoomTransition, Deadline<PaneZoomAnimation>, Zoomed)>();
+            if let Some(leaf) = zoomed {
+                world.entity_mut(target).insert(Zoomed { leaf, hidden });
+            }
+            tabs.push(target);
+            if tab.is_active {
+                active = Some(target);
+            }
         }
-        entity
+        if let Some(scope) = self.scope {
+            ReplaceLayoutChildren {
+                parent: scope,
+                desired: tabs.clone(),
+            }
+            .apply(world);
+        }
+        Ok((active, tabs))
     }
+}
 
-    pub(super) fn node(
-        &mut self,
-        node: &LayoutNode,
-        parent: Entity,
-        reuse: Option<Entity>,
-        root: bool,
-        window: Option<Entity>,
-    ) -> (Entity, Option<Entity>, Vec<Entity>) {
-        match node {
+struct ApplyLayoutNode {
+    node: LayoutNode,
+    parent: Entity,
+    reuse: Option<Entity>,
+    root: bool,
+    window: Option<Entity>,
+}
+
+impl Command for ApplyLayoutNode {
+    type Out = Result<(Entity, Option<Entity>, Vec<Entity>), std::convert::Infallible>;
+
+    fn apply(self, world: &mut World) -> Self::Out {
+        match self.node {
             LayoutNode::Split {
                 id,
                 direction,
                 flex_weights,
                 children,
-            } => {
-                let direction = match direction {
-                    proto::SplitDirection::Row => PaneSplitDirection::Row,
-                    proto::SplitDirection::Column => PaneSplitDirection::Column,
-                };
-                let target = id
-                    .as_deref()
-                    .map(|id| NodeIdParser(id).parse().unwrap().1)
-                    .or(reuse);
-                let entity = self.split(target, parent, direction);
-                self.host_window(entity, root, window);
-                let mut ordered = Vec::new();
-                let mut zoomed = None;
-                let mut branch = None;
-                let mut hidden = Vec::new();
-                for (index, child) in children.iter().enumerate() {
-                    let (target, child_zoomed, child_hidden) =
-                        self.node(child, entity, None, false, window);
-                    if let Some(weight) = flex_weights.get(index) {
-                        self.weight(target, *weight);
-                    }
-                    if child_zoomed.is_some() {
-                        zoomed = child_zoomed;
-                        branch = Some(target);
-                        hidden.extend(child_hidden);
-                    }
-                    ordered.push(target);
-                }
-                if let Some(branch) = branch {
-                    hidden.extend(ordered.iter().copied().filter(|&sibling| sibling != branch));
-                }
-                self.children(entity, &ordered);
-                (entity, zoomed, hidden)
-            }
+            } => (ApplyLayoutSplit {
+                id,
+                direction,
+                flex_weights,
+                children,
+                parent: self.parent,
+                reuse: self.reuse,
+                root: self.root,
+                window: self.window,
+            })
+            .apply(world),
             LayoutNode::Pane {
                 id,
                 stacks,
                 is_zoomed,
-            } => {
-                let entity = match id.as_deref() {
-                    Some(id) => NodeIdParser(id).parse().unwrap().1,
-                    None => self
-                        .commands
-                        .spawn((Pane::bundle(), LastActivatedAt(0)))
-                        .id(),
-                };
-                self.commands.entity(entity).insert(ChildOf(parent));
-                self.host_window(entity, root, window);
-                let ordered: Vec<Entity> = stacks
-                    .iter()
-                    .map(|stack| self.stack(stack, entity))
-                    .collect();
-                self.children(entity, &ordered);
-                (entity, is_zoomed.then_some(entity), Vec::new())
-            }
+            } => (ApplyLayoutPane {
+                id,
+                stacks,
+                is_zoomed,
+                parent: self.parent,
+                root: self.root,
+                window: self.window,
+            })
+            .apply(world),
         }
     }
+}
 
-    fn split(
-        &mut self,
-        target: Option<Entity>,
-        parent: Entity,
-        direction: PaneSplitDirection,
-    ) -> Entity {
+struct ApplyLayoutSplit {
+    id: Option<String>,
+    direction: proto::SplitDirection,
+    flex_weights: Vec<f32>,
+    children: Vec<LayoutNode>,
+    parent: Entity,
+    reuse: Option<Entity>,
+    root: bool,
+    window: Option<Entity>,
+}
+
+impl Command for ApplyLayoutSplit {
+    type Out = Result<(Entity, Option<Entity>, Vec<Entity>), std::convert::Infallible>;
+
+    fn apply(self, world: &mut World) -> Self::Out {
+        let direction = match self.direction {
+            proto::SplitDirection::Row => PaneSplitDirection::Row,
+            proto::SplitDirection::Column => PaneSplitDirection::Column,
+        };
+        let target = self
+            .id
+            .as_deref()
+            .map(|id| NodeIdParser(id).parse().unwrap().1)
+            .or(self.reuse);
         let entity = match target {
             Some(entity) => entity,
-            None => self
-                .commands
+            None => world
                 .spawn((Pane::split_bundle(direction), LastActivatedAt(0)))
                 .id(),
         };
-        self.commands
-            .entity(entity)
-            .insert((PaneSplit { direction }, ChildOf(parent)))
-            .entry::<Node>()
-            .and_modify(move |mut node| {
-                direction.apply_split(&mut node, crate::event::PANE_GAP_PX);
-            });
-        entity
-    }
-
-    fn weight(&mut self, entity: Entity, weight: f32) {
-        self.commands
-            .entity(entity)
-            .insert(PaneSize { flex_grow: weight })
-            .entry::<Node>()
-            .and_modify(move |mut node| {
-                node.flex_grow = weight;
-            });
-    }
-
-    fn host_window(&mut self, entity: Entity, root: bool, window: Option<Entity>) {
-        if !root {
-            self.commands.entity(entity).remove::<HostWindow>();
-        } else if let Some(window) = window {
-            self.commands.entity(entity).insert(HostWindow(window));
+        world
+            .entity_mut(entity)
+            .insert((PaneSplit { direction }, ChildOf(self.parent)));
+        if let Some(mut node) = world.get_mut::<Node>(entity) {
+            direction.apply_split(&mut node, crate::event::PANE_GAP_PX);
         }
-    }
-
-    fn stack(&mut self, stack: &proto::Stack, parent: Entity) -> Entity {
-        if let Some(id) = stack.id.as_deref() {
-            let entity = NodeIdParser(id).parse().unwrap().1;
-            let mut target = self.commands.entity(entity);
-            target
-                .insert(ChildOf(parent))
-                .remove::<crate::presentation::Transition>();
-            if !stack.title.is_empty() {
-                let title = stack.title.clone();
-                target
-                    .entry::<PageMetadata>()
-                    .and_modify(move |mut m| m.title = title);
+        if !self.root {
+            world.entity_mut(entity).remove::<HostWindow>();
+        } else if let Some(window) = self.window {
+            world.entity_mut(entity).insert(HostWindow(window));
+        }
+        let mut ordered = Vec::new();
+        let mut zoomed = None;
+        let mut branch = None;
+        let mut hidden = Vec::new();
+        for (index, child) in self.children.into_iter().enumerate() {
+            let Ok((target, child_zoomed, child_hidden)) = (ApplyLayoutNode {
+                node: child,
+                parent: entity,
+                reuse: None,
+                root: false,
+                window: self.window,
+            })
+            .apply(world);
+            if let Some(&weight) = self.flex_weights.get(index) {
+                world
+                    .entity_mut(target)
+                    .insert(PaneSize { flex_grow: weight });
+                if let Some(mut node) = world.get_mut::<Node>(target) {
+                    node.flex_grow = weight;
+                }
             }
-            return entity;
+            if child_zoomed.is_some() {
+                zoomed = child_zoomed;
+                branch = Some(target);
+                hidden.extend(child_hidden);
+            }
+            ordered.push(target);
         }
-        let entity = self
-            .commands
+        if let Some(branch) = branch {
+            hidden.extend(ordered.iter().copied().filter(|&sibling| sibling != branch));
+        }
+        ReplaceLayoutChildren {
+            parent: entity,
+            desired: ordered,
+        }
+        .apply(world);
+        Ok((entity, zoomed, hidden))
+    }
+}
+
+struct ApplyLayoutPane {
+    id: Option<String>,
+    stacks: Vec<proto::Stack>,
+    is_zoomed: bool,
+    parent: Entity,
+    root: bool,
+    window: Option<Entity>,
+}
+
+impl Command for ApplyLayoutPane {
+    type Out = Result<(Entity, Option<Entity>, Vec<Entity>), std::convert::Infallible>;
+
+    fn apply(self, world: &mut World) -> Self::Out {
+        let entity = match self.id.as_deref() {
+            Some(id) => NodeIdParser(id).parse().unwrap().1,
+            None => world.spawn((Pane::bundle(), LastActivatedAt(0))).id(),
+        };
+        world.entity_mut(entity).insert(ChildOf(self.parent));
+        if !self.root {
+            world.entity_mut(entity).remove::<HostWindow>();
+        } else if let Some(window) = self.window {
+            world.entity_mut(entity).insert(HostWindow(window));
+        }
+        let ordered: Vec<Entity> = self
+            .stacks
+            .into_iter()
+            .map(|stack| {
+                let Ok(entity) = (ApplyLayoutStack {
+                    stack,
+                    parent: entity,
+                })
+                .apply(world);
+                entity
+            })
+            .collect();
+        ReplaceLayoutChildren {
+            parent: entity,
+            desired: ordered,
+        }
+        .apply(world);
+        Ok((entity, self.is_zoomed.then_some(entity), Vec::new()))
+    }
+}
+
+struct ApplyLayoutStack {
+    stack: proto::Stack,
+    parent: Entity,
+}
+
+impl Command for ApplyLayoutStack {
+    type Out = Result<Entity, std::convert::Infallible>;
+
+    fn apply(self, world: &mut World) -> Self::Out {
+        if let Some(id) = self.stack.id.as_deref() {
+            let entity = NodeIdParser(id).parse().unwrap().1;
+            world
+                .entity_mut(entity)
+                .insert(ChildOf(self.parent))
+                .remove::<crate::presentation::Transition>();
+            if !self.stack.title.is_empty()
+                && let Some(mut metadata) = world.get_mut::<PageMetadata>(entity)
+            {
+                metadata.title = self.stack.title;
+            }
+            return Ok(entity);
+        }
+        let entity = world
             .spawn((
                 Stack::bundle(),
                 CreatedAt::now(),
                 LastActivatedAt(0),
-                ChildOf(parent),
+                ChildOf(self.parent),
             ))
             .id();
-        if stack.kind == "terminal" {
-            self.terminal
-                .write(TerminalLayoutSpawnRequest { stack: entity });
+        if self.stack.kind == "terminal" {
+            world.write_message(TerminalLayoutSpawnRequest { stack: entity });
         } else {
-            self.page_open.write(PageOpenRequest {
+            world.write_message(PageOpenRequest {
                 target: PageOpenTarget::Stack(entity),
-                url: stack.url.clone(),
+                url: self.stack.url,
                 request_id: None,
             });
         }
-        entity
+        Ok(entity)
     }
+}
 
-    pub(super) fn children(&mut self, parent: Entity, desired: &[Entity]) {
-        let mut children = desired.to_vec();
-        if let Ok(current) = self.children.get(parent) {
-            children.extend(current.iter().filter(|child| !self.nodes.contains(*child)));
+struct ReplaceLayoutChildren {
+    parent: Entity,
+    desired: Vec<Entity>,
+}
+
+impl Command for ReplaceLayoutChildren {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let mut children = self.desired;
+        if let Some(current) = world.get::<Children>(self.parent) {
+            let extra = current
+                .iter()
+                .filter(|&child| {
+                    world.get::<Tab>(child).is_none()
+                        && world.get::<Pane>(child).is_none()
+                        && world.get::<Stack>(child).is_none()
+                })
+                .collect::<Vec<_>>();
+            children.extend(extra);
         }
-        self.commands.entity(parent).replace_children(&children);
+        world.entity_mut(self.parent).replace_children(&children);
     }
+}
 
-    pub(super) fn zoom(&mut self, tab: Entity, leaf: Option<Entity>, hidden: Vec<Entity>) {
-        self.commands
-            .entity(tab)
-            .remove::<(PaneZoomTransition, Deadline<PaneZoomAnimation>)>();
-        self.commands.entity(tab).remove::<Zoomed>();
-        if let Some(leaf) = leaf {
-            self.commands.entity(tab).insert(Zoomed { leaf, hidden });
-        }
-    }
+pub(super) struct ApplyLayoutFocus(pub(super) proto::Focus);
 
-    pub(super) fn focus(&mut self, focus: &proto::Focus) {
-        if let Some(id) = focus
+impl Command for ApplyLayoutFocus {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        if let Some(id) = self
+            .0
             .stack
             .as_deref()
-            .or(focus.pane.as_deref())
-            .or(focus.tab.as_deref())
+            .or(self.0.pane.as_deref())
+            .or(self.0.tab.as_deref())
         {
             let entity = NodeIdParser(id).parse().unwrap().1;
-            self.commands.trigger(vmux_ecs::ActivateRequest { entity });
+            world.trigger(vmux_ecs::ActivateRequest { entity });
         }
     }
 }

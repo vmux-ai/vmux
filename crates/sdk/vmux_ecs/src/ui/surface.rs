@@ -7,6 +7,7 @@ use bevy_reflect::Reflect;
 use rkyv::api::high::HighSerializer;
 use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
+pub use vmux_api::UiEmitPayload;
 use vmux_api::{HostEvent, UiEvent as UiEventContract, UiEventPermissions};
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Reflect)]
@@ -100,35 +101,6 @@ impl UiEmitReceipt {
     }
 }
 
-pub type TypedPayloadEncoder = fn(&dyn std::any::Any) -> Arc<[u8]>;
-type TypedPayload = (Arc<dyn std::any::Any + Send + Sync>, TypedPayloadEncoder);
-
-#[derive(Clone, Default)]
-pub struct UiEmitPayload {
-    bytes: Arc<std::sync::OnceLock<Arc<[u8]>>>,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
-    typed: Option<TypedPayload>,
-}
-
-impl UiEmitPayload {
-    pub fn bytes(&self) -> &Arc<[u8]> {
-        self.bytes.get_or_init(|| {
-            let Some((value, encode)) = &self.typed else {
-                return Arc::from([]);
-            };
-            encode(value.as_ref())
-        })
-    }
-
-    pub fn typed(&self) -> Option<&Arc<dyn std::any::Any + Send + Sync>> {
-        self.typed.as_ref().map(|(value, _)| value)
-    }
-
-    pub fn encoder(&self) -> Option<TypedPayloadEncoder> {
-        self.typed.as_ref().map(|(_, encode)| *encode)
-    }
-}
-
 #[derive(Reflect, Clone, EntityEvent)]
 #[reflect(opaque)]
 pub struct UiEmitEvent {
@@ -171,16 +143,11 @@ impl UiEmitEvent {
             .unwrap_or_else(|error| panic!("failed to serialize host event {}: {error:?}", C::id()))
             .into_vec();
         let (generation, navigation_revision, ipc_epoch) = authority;
-        let cached = std::sync::OnceLock::new();
-        let _ = cached.set(payload.into());
         Self {
             target,
             id: C::id(),
             permission: C::PERMISSION,
-            payload: UiEmitPayload {
-                bytes: Arc::new(cached),
-                typed: None,
-            },
+            payload: UiEmitPayload::from_bytes(payload),
             generation,
             navigation_revision,
             ipc_epoch,
@@ -199,25 +166,11 @@ impl UiEmitEvent {
             >,
     {
         let (generation, navigation_revision, ipc_epoch) = authority;
-        let serialize: TypedPayloadEncoder = |value| {
-            let value = value
-                .downcast_ref::<P>()
-                .unwrap_or_else(|| panic!("mismatched typed payload for host event {}", C::id()));
-            rkyv::to_bytes::<rkyv::rancor::Error>(value)
-                .unwrap_or_else(|error| {
-                    panic!("failed to serialize host event {}: {error:?}", C::id())
-                })
-                .into_vec()
-                .into()
-        };
         Self {
             target,
             id: C::id(),
             permission: C::PERMISSION,
-            payload: UiEmitPayload {
-                bytes: Arc::new(std::sync::OnceLock::new()),
-                typed: Some((Arc::new(value), serialize)),
-            },
+            payload: UiEmitPayload::from_owned::<C, P>(value),
             generation,
             navigation_revision,
             ipc_epoch,

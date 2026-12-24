@@ -68,7 +68,6 @@ pub(super) enum Phase {
 pub(crate) struct Slot;
 
 #[derive(Component)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
 pub(super) struct ProbeSlot;
 
 #[derive(Component)]
@@ -84,7 +83,6 @@ pub(super) struct HashesSlot;
 pub(super) struct KeySlot;
 
 #[derive(Component)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
 pub(super) struct MarkerSlot;
 
 #[derive(Component)]

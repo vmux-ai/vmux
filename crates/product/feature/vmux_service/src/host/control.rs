@@ -268,7 +268,11 @@ fn register(
             continue;
         }
         let (driver, inbox) = Driver::new(wake.0.clone());
-        protocols.0.push(Arc::new(driver));
+        protocols
+            .0
+            .push(vmux_transport::service::ServiceProtocolHandle(Arc::new(
+                driver,
+            )));
         commands.spawn((
             Name::new("Service Control credentials"),
             ControlSource,

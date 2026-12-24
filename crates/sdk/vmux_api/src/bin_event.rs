@@ -1,3 +1,10 @@
+use std::any::Any;
+use std::sync::{Arc, OnceLock};
+
+use rkyv::api::high::HighSerializer;
+use rkyv::ser::allocator::ArenaHandle;
+use rkyv::util::AlignedVec;
+
 pub trait BinEvent: 'static {
     const ID: &'static str;
     const NAME: &'static str;
@@ -10,6 +17,70 @@ pub trait BinEvent: 'static {
 }
 
 pub trait HostEvent: BinEvent {}
+
+pub type TypedPayloadEncoder = fn(&dyn Any) -> Arc<[u8]>;
+type TypedPayload = (Arc<dyn Any + Send + Sync>, TypedPayloadEncoder);
+
+#[derive(Clone, Default)]
+pub struct UiEmitPayload {
+    bytes: Arc<OnceLock<Arc<[u8]>>>,
+    typed: Option<TypedPayload>,
+}
+
+impl UiEmitPayload {
+    pub fn from_bytes(bytes: Vec<u8>) -> Self {
+        let cached = OnceLock::new();
+        let _ = cached.set(bytes.into());
+        Self {
+            bytes: Arc::new(cached),
+            typed: None,
+        }
+    }
+
+    pub fn from_owned<C, P>(value: P) -> Self
+    where
+        C: HostEvent,
+        P: Send
+            + Sync
+            + 'static
+            + for<'a> rkyv::Serialize<
+                HighSerializer<AlignedVec, ArenaHandle<'a>, rkyv::rancor::Error>,
+            >,
+    {
+        let serialize: TypedPayloadEncoder = |value| {
+            let value = value
+                .downcast_ref::<P>()
+                .unwrap_or_else(|| panic!("mismatched typed payload for host event {}", C::id()));
+            rkyv::to_bytes::<rkyv::rancor::Error>(value)
+                .unwrap_or_else(|error| {
+                    panic!("failed to serialize host event {}: {error:?}", C::id())
+                })
+                .into_vec()
+                .into()
+        };
+        Self {
+            bytes: Arc::new(OnceLock::new()),
+            typed: Some((Arc::new(value), serialize)),
+        }
+    }
+
+    pub fn bytes(&self) -> &Arc<[u8]> {
+        self.bytes.get_or_init(|| {
+            let Some((value, encode)) = &self.typed else {
+                return Arc::from([]);
+            };
+            encode(value.as_ref())
+        })
+    }
+
+    pub fn typed(&self) -> Option<&Arc<dyn Any + Send + Sync>> {
+        self.typed.as_ref().map(|(value, _)| value)
+    }
+
+    pub fn encoder(&self) -> Option<TypedPayloadEncoder> {
+        self.typed.as_ref().map(|(_, encode)| *encode)
+    }
+}
 
 pub trait UiEvent: BinEvent {}
 
