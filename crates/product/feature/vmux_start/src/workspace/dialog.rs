@@ -102,7 +102,7 @@ fn select(
     let initial_dir = InitialDirCandidates {
         projects_path: projects.path().ok().map(Path::to_path_buf),
         current_dir: &trigger.event().payload.current_dir,
-        home: std::env::var_os("HOME").map(PathBuf::from),
+        home: Some(vmux_ecs::profile::ProfilePaths::current().home()),
     }
     .resolve();
     commands.spawn((

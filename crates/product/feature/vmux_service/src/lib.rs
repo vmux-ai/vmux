@@ -8,6 +8,8 @@ pub use host::{
 };
 #[cfg(feature = "host")]
 pub use platform::sm_app_service;
+#[cfg(feature = "host")]
+pub use storage::pairing::ServiceEnvConfig;
 pub use vmux_api::service as event;
 
 #[cfg(feature = "host")]

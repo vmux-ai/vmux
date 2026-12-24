@@ -10,6 +10,8 @@ use vmux_window::update::{
     CheckUpdatesRequest, UpdateConfig, UpdatePhase, UpdatePolicy, UpdateSet, UpdateStatus,
 };
 
+use crate::platform::{DesktopEnvConfig, DesktopPlatform, Host};
+
 const STABLE_CHANNEL: &str = "stable";
 const PREVIEW_CHANNEL: &str = "preview";
 
@@ -23,7 +25,7 @@ impl UpdatePlugin {
         let runtime = if cfg!(any(test, debug_assertions))
             || !matches!(vmux_profile::BUILD_PROFILE, "release")
         {
-            std::env::var("VMUX_UPDATE_PUBLIC_KEY").ok()
+            Host::read_env_config().update_public_key
         } else {
             None
         };
@@ -59,6 +61,9 @@ impl Default for UpdatePlugin {
 
 impl Plugin for UpdatePlugin {
     fn build(&self, app: &mut App) {
+        if !app.world().contains_resource::<DesktopEnvConfig>() {
+            app.insert_resource(Host::read_env_config());
+        }
         app.add_plugins(vmux_window::update::UpdatePlugin::new(self.config.clone()))
             .add_systems(Startup, spawn_update_state)
             .add_systems(
@@ -96,6 +101,7 @@ fn forward_requests(
 
 fn project_status(
     status: Res<UpdateStatus>,
+    env: Res<DesktopEnvConfig>,
     mut state: Single<&mut UpdateState>,
     mut check_status: Single<&mut CurrentUpdateCheckStatus>,
 ) {
@@ -134,9 +140,7 @@ fn project_status(
             check_status.0 = UpdateCheckStatus::UpToDate;
         }
         UpdatePhase::Failed => {
-            check_status.0 = if (!cfg!(test) && cfg!(debug_assertions))
-                || std::env::var_os("VMUX_TEST").is_some()
-            {
+            check_status.0 = if (!cfg!(test) && cfg!(debug_assertions)) || env.test_env_present {
                 UpdateCheckStatus::Unavailable
             } else {
                 UpdateCheckStatus::Failed

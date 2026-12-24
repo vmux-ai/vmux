@@ -8,7 +8,7 @@ pub use launch::{
 };
 pub use os_menu::OsMenuPlugin;
 pub use permission::PermissionsPlugin;
-pub use platform::{DesktopEntry, DesktopPlatformPlugin, Host as DesktopHost};
+pub use platform::{DesktopEntry, DesktopEnvConfig, DesktopPlatformPlugin, Host as DesktopHost};
 pub use plugin::DesktopPluginGroup;
 pub use relaunch::RelaunchPlugin;
 #[cfg(feature = "tray")]

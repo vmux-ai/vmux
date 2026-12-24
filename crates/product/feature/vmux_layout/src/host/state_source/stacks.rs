@@ -86,7 +86,7 @@ impl NavigationRows<'_, '_> {
                 } else {
                     AddressParts::on_disk(
                         &path,
-                        &std::env::var_os("HOME")
+                        &vmux_path::UserHome::current()
                             .map(PathBuf::from)
                             .unwrap_or_default(),
                     )

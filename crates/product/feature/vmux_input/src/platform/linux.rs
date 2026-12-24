@@ -49,9 +49,9 @@ unsafe extern "C" {
 
 struct X11ModifierQuery(Option<u32>);
 
-impl Default for X11ModifierQuery {
-    fn default() -> Self {
-        if std::env::var_os("DISPLAY").is_none_or(|value| value.is_empty()) {
+impl From<&LinuxInputEnv> for X11ModifierQuery {
+    fn from(env: &LinuxInputEnv) -> Self {
+        if env.display.as_deref().is_none_or(str::is_empty) {
             return Self(None);
         }
         let lib = unsafe { dlopen(c"libX11.so.6".as_ptr(), RTLD_LAZY) };
@@ -105,25 +105,39 @@ impl Default for X11ModifierQuery {
     }
 }
 
-struct LinuxEnvSnapshot(LinuxInputEnv);
+struct LinuxEnvSnapshot {
+    input: LinuxInputEnv,
+    double_click_time: Option<String>,
+}
 
 impl Default for LinuxEnvSnapshot {
     fn default() -> Self {
-        Self(LinuxInputEnv {
-            wayland_display: std::env::var("WAYLAND_DISPLAY").ok(),
-            display: std::env::var("DISPLAY").ok(),
-            xdg_session_type: std::env::var("XDG_SESSION_TYPE").ok(),
-            xkb_default_layout: std::env::var("XKB_DEFAULT_LAYOUT").ok(),
-            xkb_default_variant: std::env::var("XKB_DEFAULT_VARIANT").ok(),
-            xkb_default_options: std::env::var("XKB_DEFAULT_OPTIONS").ok(),
-            gtk_im_module: std::env::var("GTK_IM_MODULE").ok(),
-            qt_im_module: std::env::var("QT_IM_MODULE").ok(),
-            xmodifiers: std::env::var("XMODIFIERS").ok(),
-            lang: std::env::var("LC_ALL")
-                .ok()
-                .filter(|v| !v.is_empty())
-                .or_else(|| std::env::var("LANG").ok()),
-        })
+        let mut input = LinuxInputEnv::default();
+        let mut lc_all = None;
+        let mut lang = None;
+        let mut double_click_time = None;
+        for (key, value) in std::env::vars() {
+            match key.as_str() {
+                "WAYLAND_DISPLAY" => input.wayland_display = Some(value),
+                "DISPLAY" => input.display = Some(value),
+                "XDG_SESSION_TYPE" => input.xdg_session_type = Some(value),
+                "XKB_DEFAULT_LAYOUT" => input.xkb_default_layout = Some(value),
+                "XKB_DEFAULT_VARIANT" => input.xkb_default_variant = Some(value),
+                "XKB_DEFAULT_OPTIONS" => input.xkb_default_options = Some(value),
+                "GTK_IM_MODULE" => input.gtk_im_module = Some(value),
+                "QT_IM_MODULE" => input.qt_im_module = Some(value),
+                "XMODIFIERS" => input.xmodifiers = Some(value),
+                "LC_ALL" => lc_all = Some(value),
+                "LANG" => lang = Some(value),
+                "GTK_DOUBLE_CLICK_TIME" => double_click_time = Some(value),
+                _ => {}
+            }
+        }
+        input.lang = lc_all.filter(|value| !value.is_empty()).or(lang);
+        Self {
+            input,
+            double_click_time,
+        }
     }
 }
 
@@ -131,10 +145,11 @@ pub(crate) struct Host;
 
 impl InputPlatform for Host {
     fn current_modifiers() -> KeyModifiers {
-        let Some(raw_state) = X11ModifierQuery::default().0 else {
+        let snapshot = LinuxEnvSnapshot::default();
+        let Some(raw_state) = X11ModifierQuery::from(&snapshot.input).0 else {
             return KeyModifiers::default();
         };
-        let layout = InputKeyboardLayout::from(&LinuxEnvSnapshot::default().0);
+        let layout = InputKeyboardLayout::from(&snapshot.input);
         KeyModifiers::from(&LinuxModifierMask {
             raw_state,
             xkb_options: layout.options,
@@ -142,11 +157,11 @@ impl InputPlatform for Host {
     }
 
     fn keyboard_layout() -> InputKeyboardLayout {
-        InputKeyboardLayout::from(&LinuxEnvSnapshot::default().0)
+        InputKeyboardLayout::from(&LinuxEnvSnapshot::default().input)
     }
 
     fn double_click_interval_ms() -> u32 {
-        let env = LinuxDoubleClickEnv(std::env::var("GTK_DOUBLE_CLICK_TIME").ok());
+        let env = LinuxDoubleClickEnv(LinuxEnvSnapshot::default().double_click_time);
         ClampedDoubleClickMs::from(&env).0
     }
 

@@ -7,8 +7,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use vmux_window::dialog::{DialogButtons, DialogLevel, MessageDialogRequest, MessageDialogResult};
 
 use crate::launch::{AppIdentityConfig, CefLayoutQuery, DesktopRuntimeConfig};
-use crate::platform::{DesktopEntry, DesktopPlatform};
-use crate::window::DesktopWindow;
+use crate::platform::{DesktopEntry, DesktopEnvConfig, DesktopPlatform, ProcessDesktopEnv};
 
 pub(crate) use menu::WindowsMenuPlugin;
 pub(crate) use runtime::WindowsRuntimePlugin;
@@ -38,7 +37,7 @@ pub struct Host;
 impl DesktopEntry for Host {
     fn before_panic_hook() {
         let identity = AppIdentityConfig {
-            override_id: std::env::var("VMUX_APP_ID").ok(),
+            override_id: Self::read_env_config().app_id,
             profile_id: None,
         };
         let wide = identity.windows_aumid_wide();
@@ -56,8 +55,8 @@ impl DesktopPlatform for Host {
     const MIN_FOREGROUND_CEF_WAKE_INTERVAL: Duration = Duration::from_nanos(33_333_333);
     const STARTS_HIDDEN_FOR_NATIVE_GLASS: bool = false;
 
-    fn background_enabled() -> bool {
-        DesktopWindow::background_enabled_for(std::env::var("VMUX_BACKGROUND").ok().as_deref())
+    fn read_env_config() -> DesktopEnvConfig {
+        DesktopEnvConfig::from(ProcessDesktopEnv(std::env::vars().collect()))
     }
 
     fn window_app_id() -> Option<String> {
@@ -107,13 +106,16 @@ pub struct DesktopPlatformPlugin;
 
 impl Plugin for DesktopPlatformPlugin {
     fn build(&self, app: &mut App) {
+        if !app.world().contains_resource::<DesktopEnvConfig>() {
+            app.insert_resource(Host::read_env_config());
+        }
         app.add_systems(Startup, (configure, ApplyDeferred, log_runtime).chain());
     }
 }
 
-fn configure(mut commands: Commands) {
+fn configure(env: Res<DesktopEnvConfig>, mut commands: Commands) {
     let identity = AppIdentityConfig {
-        override_id: std::env::var("VMUX_APP_ID").ok(),
+        override_id: env.app_id.clone(),
         profile_id: None,
     };
     let wide = identity.windows_aumid_wide();
@@ -122,9 +124,9 @@ fn configure(mut commands: Commands) {
     }
     let query = CefLayoutQuery {
         exe_path: std::env::current_exe().ok(),
-        cef_path_env: std::env::var("CEF_PATH").ok(),
-        local_app_data: std::env::var("LOCALAPPDATA").ok(),
-        home: std::env::var("USERPROFILE").ok(),
+        cef_path_env: env.cef_path.clone(),
+        local_app_data: env.local_app_data.clone(),
+        home: env.home_dir.clone(),
         arch: std::env::consts::ARCH.to_string(),
         ..Default::default()
     };

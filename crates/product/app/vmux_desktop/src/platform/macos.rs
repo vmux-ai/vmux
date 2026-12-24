@@ -22,8 +22,7 @@ use vmux_input::{PointerInbox, PointerUpdated, WheelInbox};
 use vmux_setting::{ResolvedScheme, SystemAppearance};
 
 use crate::boot_status::SplashStatus;
-use crate::platform::{DesktopEntry, DesktopPlatform};
-use crate::window::DesktopWindow;
+use crate::platform::{DesktopEntry, DesktopEnvConfig, DesktopPlatform, ProcessDesktopEnv};
 
 pub use desktop::DesktopPlatformPlugin;
 use input::{InputMonitor, InputWake, PointerMonitor, WakeThrottle, WheelHistoryScroll};
@@ -62,8 +61,8 @@ impl DesktopPlatform for Host {
     const MIN_FOREGROUND_CEF_WAKE_INTERVAL: Duration = Duration::from_millis(250);
     const STARTS_HIDDEN_FOR_NATIVE_GLASS: bool = cfg!(feature = "native-glass");
 
-    fn background_enabled() -> bool {
-        DesktopWindow::background_enabled_for(std::env::var("VMUX_BACKGROUND").ok().as_deref())
+    fn read_env_config() -> DesktopEnvConfig {
+        DesktopEnvConfig::from(ProcessDesktopEnv(std::env::vars().collect()))
     }
 
     fn window_app_id() -> Option<String> {
@@ -264,6 +263,7 @@ fn activate_primary_window(primary_window: Query<(Entity, &Window), With<Primary
 }
 
 fn grab_key_window_on_pane_hover(
+    env: Option<Res<DesktopEnvConfig>>,
     mut events: MessageReader<PointerUpdated>,
     windows: Query<&Window>,
     hierarchy: vmux_layout::window::WindowHierarchy,
@@ -283,7 +283,9 @@ fn grab_key_window_on_pane_hover(
     >,
     mut requests: MessageWriter<KeyWindowRequest>,
 ) {
-    if Host::background_enabled()
+    if env
+        .as_deref()
+        .map_or_else(Host::background_enabled, |env| env.background)
         || !MainThreadMarker::new().is_some_and(|mtm| NSApp(mtm).isActive())
     {
         return;
@@ -330,6 +332,7 @@ struct Activation {
 }
 
 fn activate(
+    env: Option<Res<DesktopEnvConfig>>,
     mut activations: Query<
         (Entity, &mut Activation),
         (With<SplashStatus>, Without<Deadline<ActivationRetry>>),
@@ -338,7 +341,10 @@ fn activate(
     proxy: Option<Res<EventLoopProxyWrapper>>,
     mut commands: Commands,
 ) {
-    if Host::background_enabled() {
+    if env
+        .as_deref()
+        .map_or_else(Host::background_enabled, |env| env.background)
+    {
         for (_, mut activation) in &mut activations {
             activation.confirmed = true;
         }

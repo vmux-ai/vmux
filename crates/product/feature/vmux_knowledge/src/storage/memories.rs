@@ -1,6 +1,7 @@
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+use super::agent_config::{KnowledgeEnvConfig, ProcessKnowledgeEnv};
 use super::vault::MarkdownPath;
 
 pub struct MemoriesDir(pub(super) PathBuf);
@@ -14,7 +15,11 @@ impl MemoriesDir {
     }
 
     pub fn import_external(&self) -> io::Result<usize> {
-        ExternalMemories::from_env(self.0.clone()).import()
+        self.import_external_with(&KnowledgeEnvConfig::from(ProcessKnowledgeEnv))
+    }
+
+    pub(super) fn import_external_with(&self, env: &KnowledgeEnvConfig) -> io::Result<usize> {
+        ExternalMemories::from_env(self.0.clone(), env).import()
     }
 
     pub fn prompt(&self) -> String {
@@ -105,14 +110,10 @@ pub(super) struct ExternalMemories {
 }
 
 impl ExternalMemories {
-    fn from_env(destination: PathBuf) -> Self {
+    fn from_env(destination: PathBuf, env: &KnowledgeEnvConfig) -> Self {
         let paths = vmux_ecs::profile::ProfilePaths::current();
-        let claude = paths.agent_config_directory(
-            std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from),
-            ".claude",
-        );
-        let codex = paths
-            .agent_config_directory(std::env::var_os("CODEX_HOME").map(PathBuf::from), ".codex");
+        let claude = paths.agent_config_directory(env.claude_config_dir.clone(), ".claude");
+        let codex = paths.agent_config_directory(env.codex_home.clone(), ".codex");
         Self {
             destination,
             claude_projects: claude.join("projects"),
