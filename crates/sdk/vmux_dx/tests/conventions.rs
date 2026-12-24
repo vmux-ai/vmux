@@ -15,6 +15,8 @@ mod browser_boundaries;
 mod cargo_capability_gates;
 #[path = "conventions/cli_isolation.rs"]
 mod cli_isolation;
+#[path = "conventions/clippy_dead_code_allows.rs"]
+mod clippy_dead_code_allows;
 #[path = "../src/compiler_inputs.rs"]
 mod compiler_inputs;
 #[path = "conventions/crate_boundaries.rs"]
