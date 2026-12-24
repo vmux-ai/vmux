@@ -371,7 +371,6 @@ fn accept_incoming(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn complete_handshakes(
     mut outcomes: MessageMutator<HandshakeOutcome>,
     pending: Query<(), With<PendingHandshake>>,

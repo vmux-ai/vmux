@@ -140,7 +140,6 @@ struct HostedPageWriter<'w, 's> {
 }
 
 impl HostedPageWriter<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
     fn reuse(
         &mut self,
         browser: Entity,

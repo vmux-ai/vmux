@@ -315,7 +315,6 @@ impl<'a> RawHttpResponse<'a> {
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn project_ui(
     pages: Query<
         (

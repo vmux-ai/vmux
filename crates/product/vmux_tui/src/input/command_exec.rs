@@ -236,7 +236,6 @@ impl PromptExecContext<'_, '_> {
 }
 
 impl TuiModals<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn run_action(
         &mut self,
         projection: &LayoutProjection,

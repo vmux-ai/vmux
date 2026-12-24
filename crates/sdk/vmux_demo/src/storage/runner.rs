@@ -437,7 +437,6 @@ struct LiveDemoApp {
 }
 
 impl LiveDemoApp {
-    #[allow(clippy::type_complexity)]
     fn run(
         &self,
         demo: &DemoSpec,

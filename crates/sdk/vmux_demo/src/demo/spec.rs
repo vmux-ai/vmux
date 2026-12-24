@@ -430,7 +430,6 @@ impl DemoSpec {
 }
 
 impl StepSpec {
-    #[allow(clippy::too_many_arguments)]
     fn collect_validation<'a>(
         &'a self,
         slug: &str,

@@ -1,5 +1,3 @@
-#![allow(clippy::too_many_arguments, clippy::type_complexity)]
-
 #[cfg(feature = "host")]
 pub use host::{AgentRenameProfile, ProfileSwitchRequested, TeamPlugin};
 pub use roster::{Members, RepublishTeam, RosterPlugin, Team};

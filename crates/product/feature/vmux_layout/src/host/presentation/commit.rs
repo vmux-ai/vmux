@@ -143,7 +143,6 @@ fn expire(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn schedule_deadline_wake(
     changed: Query<
         (Entity, &Transition),

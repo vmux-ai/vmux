@@ -114,7 +114,6 @@ static RENAME_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) trait CapturePlatform {
     #[cfg(feature = "screenshots")]
-    #[allow(clippy::too_many_arguments)]
     fn capture_screenshot(
         window_entity: Entity,
         img_w: u32,

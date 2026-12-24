@@ -1,4 +1,4 @@
-#![allow(non_snake_case, clippy::type_complexity)]
+#![allow(non_snake_case)]
 
 extern crate self as vmux_session;
 

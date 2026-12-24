@@ -74,7 +74,6 @@ fn sync_user_profile_name(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 #[derive(SystemParam)]
 struct TeamProjector<'w, 's> {
     current_space: Query<'w, 's, Entity, With<CurrentSpace>>,

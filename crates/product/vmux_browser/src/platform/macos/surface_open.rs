@@ -156,7 +156,6 @@ impl SurfaceOpenContext<'_, '_> {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn install_built_surface(
         &mut self,
         build: &PendingSurfaceBuild,

@@ -120,7 +120,6 @@ fn clear_hardware_keyboard(trigger: On<Remove<SimulatorDevice>>, mut commands: C
         .try_remove::<HardwareKeyboardState>();
 }
 
-#[allow(clippy::type_complexity)]
 fn initialize_hardware_keyboard(
     devices: Query<Entity, (Added<SimulatorDevice>, Without<Attempt>)>,
     mut commands: Commands,

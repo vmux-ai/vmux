@@ -145,7 +145,6 @@ fn open(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn read(
     mut ops: Query<(Entity, &StreamReadOp, &mut ReadStreamEventReceipt)>,
     mut streams: Query<(&StreamSession, &StreamSource, &mut ActiveStreamHandle)>,

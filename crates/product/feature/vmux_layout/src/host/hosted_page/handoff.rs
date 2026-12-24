@@ -129,7 +129,6 @@ struct HandoffFailure<'w, 's> {
 }
 
 impl HandoffFailure<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
     fn handle(
         &self,
         entity: Entity,
@@ -223,7 +222,6 @@ struct HandoffCommit<'w, 's> {
 }
 
 impl HandoffCommit<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
     fn commit(
         &mut self,
         entity: Entity,

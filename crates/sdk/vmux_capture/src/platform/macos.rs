@@ -247,7 +247,6 @@ impl Host {
     }
 
     #[cfg(feature = "screenshots")]
-    #[allow(clippy::too_many_arguments)]
     fn capture_window(
         window: &SCWindow,
         img_w: u32,

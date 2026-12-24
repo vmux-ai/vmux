@@ -1,4 +1,4 @@
-#![allow(non_snake_case, clippy::too_many_arguments, clippy::type_complexity)]
+#![allow(non_snake_case)]
 
 #[cfg(feature = "host")]
 pub use host::StartPlugin;

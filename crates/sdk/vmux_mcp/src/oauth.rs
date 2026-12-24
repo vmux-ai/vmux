@@ -245,7 +245,6 @@ impl OauthDiscovery {
         self.client.send_json(req)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn authorization_url(
         &self,
         authorization: &AuthorizationServer,

@@ -331,7 +331,6 @@ struct ForwardWindow<D> {
 }
 
 impl<D: Decoder> ForwardWindow<D> {
-    #[allow(clippy::type_complexity)]
     fn read(
         mut self,
     ) -> Result<(VecDeque<(Message, (u64, usize))>, bool, Option<u64>, u64), String> {

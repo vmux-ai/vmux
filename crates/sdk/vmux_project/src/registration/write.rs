@@ -39,7 +39,6 @@ type IdleRoots<'w, 's> = Query<
     Without<Writing>,
 >;
 
-#[allow(clippy::type_complexity)]
 fn write(
     roots: IdleRoots,
     requests: Query<

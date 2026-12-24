@@ -135,7 +135,6 @@ impl HttpRelay {
         self.headers.oauth.as_ref()
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn post_http(
         &self,
         post_url: &str,

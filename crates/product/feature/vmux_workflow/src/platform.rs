@@ -74,7 +74,6 @@ pub(crate) trait WorkflowPlatform {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn run_step_process(
         root: &Path,
         job_id: &str,

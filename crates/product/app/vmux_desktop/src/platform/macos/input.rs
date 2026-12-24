@@ -92,7 +92,6 @@ impl InputWake {
         event.window(mtm).is_some_and(|window| window.isKeyWindow())
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn notify(
         &self,
         event: &NSEvent,

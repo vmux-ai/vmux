@@ -265,7 +265,6 @@ fn clear_prompt(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn project(
     prompts: Query<
         (

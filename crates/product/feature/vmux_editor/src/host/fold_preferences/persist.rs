@@ -21,7 +21,6 @@ impl Plugin for PersistPlugin {
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn mutate(
     mut requests: MessageReader<UpdateRequest>,
     mut roots: Query<(&Root, &Scope, Option<&mut State>), With<Loaded>>,

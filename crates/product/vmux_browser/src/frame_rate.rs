@@ -186,7 +186,6 @@ fn cap_uncapped_webview(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn request_layout_frame_burst(
     trigger: On<BinHostEmitEvent>,
     mut layouts: Query<
@@ -290,7 +289,6 @@ fn record_keyboard_activity(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn sync_layout_cef(
     mut pointer_events: MessageReader<PointerUpdated>,
     mut wheel_events: MessageReader<MouseWheel>,

@@ -247,7 +247,6 @@ fn open(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn leave(
     mut requests: MessageReader<LeaveSession>,
     mut invalidated: MessageReader<SourceInvalidated>,

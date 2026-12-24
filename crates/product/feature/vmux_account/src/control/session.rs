@@ -33,7 +33,6 @@ impl bevy_app::Plugin for SessionPlugin {
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn retire(
     brokers: Query<(Entity, &ChildOf, &ControlBroker)>,
     peers: Query<

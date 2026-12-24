@@ -343,7 +343,6 @@ fn receive(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn publish(
     pages: Query<
         (Entity, &PaneFrame, &ChildOf),

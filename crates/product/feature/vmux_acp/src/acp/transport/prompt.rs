@@ -117,7 +117,6 @@ impl PromptDispatch {
         Ok((sid, true))
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) async fn handle_user_input(
         &self,
         session_id: &mut Option<SessionId>,

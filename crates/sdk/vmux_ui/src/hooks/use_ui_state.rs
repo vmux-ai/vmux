@@ -15,7 +15,6 @@ pub struct UiStateSnapshots(Rc<RefCell<SnapshotValues>>);
 #[derive(Default)]
 struct SnapshotValues {
     values: HashMap<TypeId, Box<dyn Any>>,
-    #[allow(clippy::type_complexity)]
     readers: HashMap<TypeId, Box<dyn Fn() -> Option<Box<dyn Any>>>>,
 }
 

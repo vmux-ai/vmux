@@ -184,7 +184,6 @@ fn adopt_simple(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn poll_models(
     mut roots: Query<
         (

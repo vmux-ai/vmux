@@ -1,7 +1,6 @@
 use bevy_app::{App, Plugin};
 use vmux_inspect::{DeclaredPlugin, InspectProbePlugin, PluginGraphCatalog};
 
-#[allow(clippy::type_complexity)]
 const PLUGIN_GRAPH: &[(&str, &str, bool, &[&str], &[&str], &[&str])] = &[
     (
         "ecs",

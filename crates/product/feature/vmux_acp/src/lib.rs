@@ -1,4 +1,4 @@
-#![allow(clippy::too_many_arguments, clippy::type_complexity)]
+#![allow(clippy::too_many_arguments)]
 
 #[cfg(feature = "approvals")]
 pub use approval::{ApprovalPlugin, Grant, Grants, Remember, ScopeRequest, Scoped};

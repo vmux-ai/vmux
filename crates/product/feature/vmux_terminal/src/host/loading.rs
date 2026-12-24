@@ -179,7 +179,6 @@ fn arm_shell_on_restart(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn clear_shell(
     loading: Query<
         (

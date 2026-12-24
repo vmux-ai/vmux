@@ -357,7 +357,6 @@ fn spawn_screen(config: Res<TuiHostConfig>, mut commands: Commands) {
     ));
 }
 
-#[allow(clippy::too_many_arguments)]
 fn poll_input(
     mut driver: Option<ResMut<TerminalDriver>>,
     config: Res<TuiHostConfig>,

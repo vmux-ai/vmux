@@ -10,7 +10,6 @@ use crate::world::{BootConfig, LayoutProjection};
 use super::MouseEvent;
 
 impl TuiModals<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn handle_active_drag(
         &self,
         mouse: &MouseEvent,

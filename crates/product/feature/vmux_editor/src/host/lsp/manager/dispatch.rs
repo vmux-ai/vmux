@@ -53,7 +53,6 @@ impl Plugin for RequestsPlugin {
 }
 
 impl LspManager<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn send_doc_request(
         &self,
         entity: Entity,

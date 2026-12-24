@@ -8,7 +8,6 @@ use crate::ProviderSessionKey;
 use crate::history::Read;
 
 impl EventMaterializer<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn bind_native_units(
         &mut self,
         index: &mut EventIndex,

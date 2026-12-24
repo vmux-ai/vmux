@@ -139,7 +139,6 @@ fn resolve_pending_cwd(
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn recover_on_service_reconnect(
     reconnected: Query<(), Added<ServiceConnected>>,
     mut disconnected: RemovedComponents<ServiceConnected>,

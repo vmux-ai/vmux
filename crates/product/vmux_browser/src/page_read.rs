@@ -178,7 +178,6 @@ impl PageReadResponder<'_, '_> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn step(
     mut reader: MessageReader<PageSnapshotCompleted>,
     mut operations: Query<(Entity, &mut PageReadOperation)>,

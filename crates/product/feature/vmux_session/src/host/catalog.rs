@@ -412,7 +412,6 @@ impl RepositoryProjection<'_, '_> {
     }
 }
 
-#[allow(clippy::type_complexity)]
 fn observe_repositories(
     mut catalog: crate::SessionCatalog,
     mut repositories: RepositoryProjection,

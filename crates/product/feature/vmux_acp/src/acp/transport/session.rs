@@ -146,7 +146,6 @@ impl SessionEstablisher {
         Self { cx, shared }
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) async fn establish(
         &self,
         methods: &[AuthMethod],

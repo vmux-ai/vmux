@@ -56,7 +56,6 @@ impl TuiFrameMut<'_, '_> {
         self.put(entity, rect.x, rect.y, &row);
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn draw_box(
         &mut self,
         entity: Entity,

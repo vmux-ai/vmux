@@ -319,7 +319,6 @@ fn discover_claims(
 }
 
 impl OpenChanges<'_, '_> {
-    #[allow(clippy::type_complexity)]
     fn collect_candidates(
         &mut self,
         state: &mut ParamSet<(

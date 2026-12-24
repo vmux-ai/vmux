@@ -212,7 +212,6 @@ pub(crate) struct CopyModeKeyApply {
 }
 
 impl CopyModeKeyApply {
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn apply_key(
         self,
         copy_mode: &mut ProcessCopyMode,
@@ -304,7 +303,6 @@ struct CopyModeCursorMove {
 }
 
 impl CopyModeCursorMove {
-    #[allow(clippy::too_many_arguments)]
     fn resolve(
         self,
         state: &mut CopyModeState,

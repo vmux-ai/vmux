@@ -283,7 +283,6 @@ impl PixelRasterizer<'_> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn enqueue(
     mut requests: MessageReader<AnnotationCaptureRequest>,
     windows: Query<(

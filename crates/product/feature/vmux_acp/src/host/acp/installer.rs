@@ -83,7 +83,6 @@ impl SpawnMessage {
         env
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn build(
         &self,
         session_id: &SessionId,

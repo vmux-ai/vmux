@@ -400,7 +400,6 @@ fn on_request_timeout(trigger: On<DeadlineReached<RequestTimeout>>, mut commands
     commands.entity(trigger.entity).try_insert(RequestExpired);
 }
 
-#[allow(clippy::type_complexity)]
 fn cancel(
     lookup: Lookup,
     clock: Option<Res<Clock>>,
