@@ -12,8 +12,8 @@ use crate::core::{
 };
 
 use super::jobs::{
-    CleanupJob, CleanupOutcome, Executing, Lease, MaterializeJob, MaterializeOutcome,
-    PendingSubmission, QueueClock, Queued, ReadJob, ReadOutcome, WriteJob, WriteOutcome,
+    CleanupJob, CleanupOutcome, Clock, Executing, Lease, MaterializeJob, MaterializeOutcome,
+    PendingSubmission, Queued, ReadJob, ReadOutcome, WriteJob, WriteOutcome,
 };
 use super::{MaterializeCompleted, MaterializeRequest};
 
@@ -64,7 +64,7 @@ fn receive_reads(
     mut requests: MessageReader<LoadRequest>,
     roots: Query<(Entity, &Root, &Scope)>,
     mut completed: MessageWriter<LoadCompleted>,
-    mut clock: QueueClock,
+    mut clock: ResMut<Clock>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
@@ -87,8 +87,12 @@ fn receive_reads(
         {
             continue;
         }
+        clock.0 = clock
+            .0
+            .checked_add(1)
+            .expect("extension IO order exhausted");
         commands.spawn((
-            Queued::bundle(ticket.clone(), directory.clone(), clock.next()),
+            Queued::bundle(ticket.clone(), directory.clone(), clock.0),
             ReadJob {
                 directory,
                 request: request.clone(),
@@ -100,7 +104,7 @@ fn receive_reads(
 fn receive_cleanups(
     mut requests: MessageReader<CleanupRequest>,
     roots: Query<(&Root, &Scope)>,
-    mut clock: QueueClock,
+    mut clock: ResMut<Clock>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
@@ -113,8 +117,12 @@ fn receive_cleanups(
         }
         let directory =
             std::path::PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.directory));
+        clock.0 = clock
+            .0
+            .checked_add(1)
+            .expect("extension IO order exhausted");
         commands.spawn((
-            Queued::bundle(ticket.clone(), directory.clone(), clock.next()),
+            Queued::bundle(ticket.clone(), directory.clone(), clock.0),
             CleanupJob {
                 directory,
                 request: request.clone(),
@@ -126,7 +134,7 @@ fn receive_cleanups(
 fn receive_writes(
     mut requests: MessageReader<WriteTaskRequest>,
     roots: Query<(&Root, &Scope)>,
-    mut clock: QueueClock,
+    mut clock: ResMut<Clock>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
@@ -139,8 +147,12 @@ fn receive_writes(
         }
         let directory =
             std::path::PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.directory));
+        clock.0 = clock
+            .0
+            .checked_add(1)
+            .expect("extension IO order exhausted");
         commands.spawn((
-            Queued::bundle(ticket.clone(), directory.clone(), clock.next()),
+            Queued::bundle(ticket.clone(), directory.clone(), clock.0),
             WriteJob {
                 directory,
                 request: request.clone(),
@@ -152,7 +164,7 @@ fn receive_writes(
 fn receive_materializations(
     mut requests: MessageReader<MaterializeRequest>,
     roots: Query<(&Root, &Scope)>,
-    mut clock: QueueClock,
+    mut clock: ResMut<Clock>,
     mut commands: Commands,
 ) {
     for request in requests.read() {
@@ -165,8 +177,12 @@ fn receive_materializations(
         }
         let directory =
             std::path::PathBuf::from(vmux_path::PathIdentity::resolve(&ticket.directory));
+        clock.0 = clock
+            .0
+            .checked_add(1)
+            .expect("extension IO order exhausted");
         commands.spawn((
-            Queued::bundle(ticket.clone(), directory.clone(), clock.next()),
+            Queued::bundle(ticket.clone(), directory.clone(), clock.0),
             MaterializeJob {
                 directory,
                 request: request.clone(),

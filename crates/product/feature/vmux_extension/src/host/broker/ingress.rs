@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_ecs::{JobWake, SequenceCounter};
 
@@ -8,7 +9,7 @@ use crate::protocol::{
 };
 
 use super::super::access::BridgeAuthorizationRevoked;
-use super::super::bridge::{Bridge, BridgeInbound};
+use super::super::bridge::{BridgeInbound, ExtensionBridgeServer};
 use super::super::method::{ExtensionApiSet, ExtensionRequest};
 use super::super::model::ExtensionModel;
 use super::policy::AuthorizedRequest;
@@ -89,17 +90,17 @@ fn revoke(
 }
 
 fn drain(
-    bridge: Bridge,
+    bridge: Option<Single<&ExtensionBridgeServer>>,
     seen: Query<(Entity, &crate::Id, &SeenBridgeRequest)>,
     wake: Option<Res<JobWake>>,
     mut fatals: MessageWriter<BridgeFatalReply>,
     mut commands: Commands,
 ) {
-    if !bridge.is_available() {
+    let Some(bridge) = bridge.as_deref() else {
         return;
-    }
+    };
     for _ in 0..MAX_MESSAGES_PER_UPDATE {
-        let Ok(inbound) = bridge.try_recv() else {
+        let Ok(inbound) = bridge.inbound_rx.try_recv() else {
             break;
         };
         let BridgeInbound {
@@ -109,10 +110,10 @@ fn drain(
             context_kind,
             message,
         } = inbound;
-        if !bridge.is_current_session(&extension_id, session_id) {
+        if !bridge.sessions.is_current(&extension_id, session_id) {
             continue;
         }
-        if bridge.authorization(&extension_id).is_none() {
+        if !bridge.authorizations.contains_key(&extension_id) {
             fatals.write(BridgeFatalReply {
                 extension_id,
                 session_id,
@@ -187,32 +188,78 @@ fn drain(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[derive(SystemParam)]
+struct SeenRequestLog<'w, 's> {
+    order_sequence: Single<'w, 's, &'static mut SequenceCounter<BridgeOrder>>,
+    seen: Query<'w, 's, (Entity, &'static crate::Id, &'static SeenBridgeRequest)>,
+    commands: Commands<'w, 's>,
+}
+
+impl SeenRequestLog<'_, '_> {
+    fn is_duplicate(&self, extension_id: &str, session_id: u64, request_id: &str) -> bool {
+        self.seen.iter().any(|(_, id, record)| {
+            id.0 == extension_id
+                && record.session_id == session_id
+                && record.request_id == request_id
+        })
+    }
+
+    fn record(&mut self, extension_id: &str, session_id: u64, request_id: String) {
+        let mut count = 0;
+        let mut oldest: Option<(u64, Entity)> = None;
+        for (seen_entity, id, record) in &self.seen {
+            if id.0 == extension_id && record.session_id == session_id {
+                count += 1;
+                if oldest.is_none_or(|(best, _)| record.order < best) {
+                    oldest = Some((record.order, seen_entity));
+                }
+            }
+        }
+        if count >= MAX_SEEN_REQUESTS
+            && let Some((_, old_entity)) = oldest
+        {
+            self.commands.entity(old_entity).despawn();
+        }
+        let order = self.order_sequence.next;
+        self.order_sequence.next = self.order_sequence.next.saturating_add(1);
+        self.commands.spawn((
+            Name::new("Extension bridge seen request"),
+            crate::Id(extension_id.into()),
+            SeenBridgeRequest {
+                session_id,
+                request_id,
+                order,
+            },
+        ));
+    }
+}
+
 fn accept(
     inbound: Query<(Entity, &InboundApiRequest), Added<InboundApiRequest>>,
-    bridge: Bridge,
-    mut order_sequence: Single<&mut SequenceCounter<BridgeOrder>>,
+    bridge: Option<Single<&ExtensionBridgeServer>>,
     model: Single<&ExtensionModel>,
     cached: Query<(&crate::Id, &CachedBridgeResponse)>,
-    seen: Query<(Entity, &crate::Id, &SeenBridgeRequest)>,
+    mut seen: SeenRequestLog,
     mut fatals: MessageWriter<BridgeFatalReply>,
-    mut commands: Commands,
 ) {
-    if !bridge.is_available() {
+    let Some(bridge) = bridge.as_deref() else {
         return;
-    }
+    };
     for (entity, item) in &inbound {
-        commands.entity(entity).despawn();
+        seen.commands.entity(entity).despawn();
         let extension_id = item.extension_id.as_str();
         let session_id = item.session_id;
         let request = &item.request;
         let request_id = request.request_id.clone();
-        let authorization = bridge.authorization(extension_id);
+        let authorization = bridge.authorizations.get(extension_id);
         if let Err(error) =
             AuthorizedRequest::try_from((*model, authorization, extension_id, request))
         {
             let response = BridgeServerMessage::Response(ApiResponse::failure(request_id, error));
-            if let Err(error) = bridge.send_to_session(extension_id, session_id, response) {
+            if let Err(error) = bridge
+                .sessions
+                .send_to_session(extension_id, session_id, response)
+            {
                 bevy::log::warn!("failed to send extension bridge response: {error}");
             }
             continue;
@@ -234,56 +281,29 @@ fn accept(
                 .then(|| serde_json::from_str::<BridgeServerMessage>(&record.frame_json).ok())
                 .flatten()
         }) {
-            if let Err(error) = bridge.send_to_session(extension_id, session_id, response) {
+            if let Err(error) = bridge
+                .sessions
+                .send_to_session(extension_id, session_id, response)
+            {
                 bevy::log::warn!("failed to send cached extension bridge response: {error}");
             }
             continue;
         }
-        if seen.iter().any(|(_, id, record)| {
-            id.0 == extension_id
-                && record.session_id == session_id
-                && record.request_id == request_id
-        }) {
+        if seen.is_duplicate(extension_id, session_id, &request_id) {
             let duplicate = BridgeServerMessage::Response(ApiResponse::failure(
                 request_id,
                 ExtensionApiError::new("duplicate_request", "duplicate bridge request id"),
             ));
-            if let Err(error) = bridge.send_to_session(extension_id, session_id, duplicate) {
+            if let Err(error) = bridge
+                .sessions
+                .send_to_session(extension_id, session_id, duplicate)
+            {
                 bevy::log::warn!("failed to send extension bridge response: {error}");
             }
             continue;
         }
-        let mut count = 0;
-        let mut oldest: Option<(u64, Entity)> = None;
-        for (seen_entity, id, record) in &seen {
-            if id.0 == extension_id && record.session_id == session_id {
-                count += 1;
-                if oldest.is_none_or(|(best, _)| record.order < best) {
-                    oldest = Some((record.order, seen_entity));
-                }
-            }
-        }
-        if count >= MAX_SEEN_REQUESTS
-            && let Some((_, old_entity)) = oldest
-        {
-            commands.entity(old_entity).despawn();
-        }
-        let order = {
-            let c = &mut order_sequence;
-            let value = c.next;
-            c.next = c.next.saturating_add(1);
-            value
-        };
-        commands.spawn((
-            Name::new("Extension bridge seen request"),
-            crate::Id(extension_id.into()),
-            SeenBridgeRequest {
-                session_id,
-                request_id,
-                order,
-            },
-        ));
-        commands.spawn((
+        seen.record(extension_id, session_id, request_id);
+        seen.commands.spawn((
             Name::new("Extension API request"),
             ExtensionRequest {
                 extension_id: extension_id.to_string(),

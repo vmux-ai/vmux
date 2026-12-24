@@ -217,7 +217,6 @@ fn remember(
     spaces: SpaceHierarchy,
     roots: Single<&RepoRoots>,
     mut settings: SpaceConfigWrite,
-    mut saves: MessageWriter<SettingsSaveRequest>,
     mut commands: Commands,
 ) {
     if bound.is_empty() || settings.config.is_none() {
@@ -276,7 +275,7 @@ fn remember(
             }
         };
         if settings.remember_space_project(&space_id, project) {
-            saves.write(SettingsSaveRequest);
+            settings.saves.write(SettingsSaveRequest);
         }
     }
 }
@@ -312,7 +311,6 @@ fn finish_repo_root_resolutions(
     spaces: SpaceHierarchy,
     mut roots: Single<&mut RepoRoots>,
     mut settings: SpaceConfigWrite,
-    mut saves: MessageWriter<SettingsSaveRequest>,
     mut commands: Commands,
 ) {
     for (entity, pending, mut task) in &mut tasks {
@@ -342,7 +340,7 @@ fn finish_repo_root_resolutions(
                 None => SpaceProject::at(&pending.dir),
             };
             if settings.remember_space_project(&space_id, project) {
-                saves.write(SettingsSaveRequest);
+                settings.saves.write(SettingsSaveRequest);
             }
         }
         commands

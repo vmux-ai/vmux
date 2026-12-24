@@ -11,12 +11,13 @@ use vmux_ui::i18n::translate;
 
 use super::{
     ActiveConnectionHandle, ActiveScan, AuthStage, CancelScan, CatalogRefresh,
-    ClientOperationSequence, ConnectionAttemptOrigin, ConnectionInvalidateSet, ConnectionNotice,
-    ConnectionOps, ConnectionPairing, ConnectionReachable, ConnectionSource, CredentialPersistence,
-    CredentialsLoadOp, DisconnectRequest, MobileRoot, PairDraft, PairLinkChanged, PairRequest,
-    PairingFailure, PostConnectReadsSynced, RefreshDeadline, ScanCanceled, ScanCompleted,
-    ScanGeneration, ScanOpened, ScanRequest, ScanTicket, SourceEpoch, SourceInvalidated,
-    SourceUnauthorized,
+    ClientOperationSequence, CloseConnectionRequest, ConnectionAttemptOrigin,
+    ConnectionInvalidateSet, ConnectionNotice, ConnectionPairing, ConnectionReachable,
+    ConnectionSource, CredentialPersistence, CredentialsLoadOp, DisconnectRequest, MobileRoot,
+    PairDraft, PairLinkChanged, PairRequest, PairingFailure, PostConnectReadsSynced,
+    RefreshDeadline, RemoveCredentialsRequest, ScanCanceled, ScanCompleted, ScanGeneration,
+    ScanOpened, ScanRequest, ScanTicket, SourceEpoch, SourceInvalidated, SourceUnauthorized,
+    SpawnConnectionAttempt,
 };
 use crate::client::actions::{
     ComposerDraft, ComposerEffectRevision, MediaQueryState, ModelPollState, TeamPollState,
@@ -146,9 +147,10 @@ fn admit_scan(
         if active_scan.0.is_some() {
             continue;
         }
+        scan_gen.0 = scan_gen.0.wrapping_add(1).max(1);
         let ticket = ScanTicket {
             source_epoch: epoch.0,
-            scan_generation: ConnectionOps::advance_scan(&mut scan_gen),
+            scan_generation: scan_gen.0,
         };
         active_scan.0 = Some(ticket);
         opened.write(ScanOpened { source, ticket });
@@ -192,7 +194,7 @@ fn cancel_scan(
     let Ok((mut scan_gen, mut active_scan)) = sources.single_mut() else {
         return;
     };
-    ConnectionOps::advance_scan(&mut scan_gen);
+    scan_gen.0 = scan_gen.0.wrapping_add(1).max(1);
     active_scan.0 = None;
     scan_canceled.write(ScanCanceled);
 }
@@ -236,7 +238,7 @@ fn admit_pair(
     mut leaves: MessageWriter<LeaveSession>,
     mut invalidated: MessageWriter<SourceInvalidated>,
     mut scan_canceled: MessageWriter<ScanCanceled>,
-    mut ops_cmd: ConnectionOps,
+    mut commands: Commands,
 ) {
     let Ok((
         source,
@@ -256,14 +258,15 @@ fn admit_pair(
         return;
     };
     for request in requests.read() {
-        let next_epoch = ConnectionOps::advance_epoch(&mut epoch);
-        ConnectionOps::advance_scan(&mut scan_gen);
+        epoch.0 = epoch.0.wrapping_add(1).max(1);
+        let next_epoch = epoch.0;
+        scan_gen.0 = scan_gen.0.wrapping_add(1).max(1);
         active_scan.0 = None;
         scan_canceled.write(ScanCanceled);
         leaves.write(LeaveSession);
         invalidated.write(SourceInvalidated { source });
         if let Some(displaced) = handle.0.take() {
-            ops_cmd.schedule_close(displaced);
+            commands.trigger(CloseConnectionRequest(displaced));
         }
         *auth = AuthStage::Unpaired;
         draft.0.clone_from(&request.0);
@@ -280,12 +283,12 @@ fn admit_pair(
             }
         };
         pairing.0 = true;
-        ops_cmd.spawn_attempt(
+        commands.trigger(SpawnConnectionAttempt {
             source,
-            next_epoch,
-            ConnectionAttemptOrigin::Pair,
+            epoch: next_epoch,
+            origin: ConnectionAttemptOrigin::Pair,
             credentials,
-        );
+        });
     }
 }
 
@@ -316,7 +319,7 @@ fn admit_disconnect(
     mut leaves: MessageWriter<LeaveSession>,
     mut invalidated: MessageWriter<SourceInvalidated>,
     mut scan_canceled: MessageWriter<ScanCanceled>,
-    mut ops_cmd: ConnectionOps,
+    mut commands: Commands,
 ) {
     if requests.read().count() == 0 {
         return;
@@ -339,14 +342,15 @@ fn admit_disconnect(
     else {
         return;
     };
-    let next_epoch = ConnectionOps::advance_epoch(&mut epoch);
-    ConnectionOps::advance_scan(&mut scan_gen);
+    epoch.0 = epoch.0.wrapping_add(1).max(1);
+    let next_epoch = epoch.0;
+    scan_gen.0 = scan_gen.0.wrapping_add(1).max(1);
     active_scan.0 = None;
     scan_canceled.write(ScanCanceled);
     leaves.write(LeaveSession);
     invalidated.write(SourceInvalidated { source });
     if let Some(displaced) = handle.0.take() {
-        ops_cmd.schedule_close(displaced);
+        commands.trigger(CloseConnectionRequest(displaced));
     }
     *auth = AuthStage::Unpaired;
     draft.0.clear();
@@ -355,7 +359,11 @@ fn admit_disconnect(
     post_connect_synced.0 = false;
     pairing.0 = false;
     *persistence = CredentialPersistence::Unknown;
-    ops_cmd.schedule_remove_credentials(source, next_epoch, path.clone());
+    commands.trigger(RemoveCredentialsRequest {
+        source,
+        epoch: next_epoch,
+        path: path.clone(),
+    });
 }
 
 fn handle_unauthorized(
@@ -364,7 +372,7 @@ fn handle_unauthorized(
     mut leaves: MessageWriter<LeaveSession>,
     mut invalidated: MessageWriter<SourceInvalidated>,
     mut scan_canceled: MessageWriter<ScanCanceled>,
-    mut ops_cmd: ConnectionOps,
+    mut commands: Commands,
 ) {
     for event in unauthorized.read() {
         let Ok((
@@ -388,14 +396,15 @@ fn handle_unauthorized(
         if epoch.0 != event.epoch {
             continue;
         }
-        let next_epoch = ConnectionOps::advance_epoch(&mut epoch);
-        ConnectionOps::advance_scan(&mut scan_gen);
+        epoch.0 = epoch.0.wrapping_add(1).max(1);
+        let next_epoch = epoch.0;
+        scan_gen.0 = scan_gen.0.wrapping_add(1).max(1);
         active_scan.0 = None;
         scan_canceled.write(ScanCanceled);
         leaves.write(LeaveSession);
         invalidated.write(SourceInvalidated { source });
         if let Some(displaced) = handle.0.take() {
-            ops_cmd.schedule_close(displaced);
+            commands.trigger(CloseConnectionRequest(displaced));
         }
         *auth = AuthStage::Unpaired;
         draft.0.clear();
@@ -404,6 +413,10 @@ fn handle_unauthorized(
         pairing.0 = false;
         *persistence = CredentialPersistence::Unknown;
         notice.0 = translate("mobile-error-pairing-expired");
-        ops_cmd.schedule_remove_credentials(source, next_epoch, path.clone());
+        commands.trigger(RemoveCredentialsRequest {
+            source,
+            epoch: next_epoch,
+            path: path.clone(),
+        });
     }
 }

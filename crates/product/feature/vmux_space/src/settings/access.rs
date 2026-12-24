@@ -212,6 +212,7 @@ impl SpaceConfigRead<'_> {
 #[derive(SystemParam)]
 pub struct SpaceConfigWrite<'w> {
     pub config: Option<ResMut<'w, SpaceConfig>>,
+    pub saves: MessageWriter<'w, vmux_setting::SettingsSaveRequest>,
 }
 
 impl SpaceConfigWrite<'_> {

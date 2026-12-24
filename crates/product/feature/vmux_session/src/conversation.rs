@@ -12,7 +12,7 @@ use index::EventIndex;
 use native::NativePlugin;
 use snapshot::SnapshotPlugin;
 pub(super) use transcript::TranscriptCache;
-use transcript::{ChangedTranscriptEvents, TranscriptEvents};
+use transcript::TranscriptUpdates;
 pub use transcript::{Transcript, Transcripts};
 pub use types::{
     ConversationAppendReceived, ConversationEvent, Document, DocumentKind, EventIdentity,
@@ -117,15 +117,14 @@ impl Plugin for ConversationPlugin {
 }
 
 fn cache_transcripts(
-    changed_events: ChangedTranscriptEvents,
-    projection: TranscriptEvents,
+    updates: TranscriptUpdates,
     changed_children: Query<Entity, (With<Session>, Changed<Children>)>,
     uncached: Query<Entity, (With<Session>, With<Children>, Without<TranscriptCache>)>,
     mut sessions: Query<(Ref<Children>, Option<&mut TranscriptCache>), With<Session>>,
     mut commands: Commands,
 ) {
     let mut changed = HashMap::<Entity, Vec<Entity>>::new();
-    for (entity, parent) in &changed_events {
+    for (entity, parent) in &updates.changed {
         changed.entry(parent.parent()).or_default().push(entity);
     }
     let mut targets = changed
@@ -141,16 +140,16 @@ fn cache_transcripts(
         let changes = changed.remove(&session).unwrap_or_default();
         let Some(mut cache) = cache else {
             let mut cache = TranscriptCache::default();
-            projection.rebuild(&mut cache, &children);
+            updates.rebuild(&mut cache, &children);
             commands.entity(session).try_insert(cache);
             continue;
         };
-        if (children.is_changed() && !projection.membership(&cache, &children))
+        if (children.is_changed() && !updates.membership_matches(&cache, &children))
             || changes
                 .iter()
-                .any(|entity| !projection.update(&mut cache, *entity))
+                .any(|entity| !updates.update(&mut cache, *entity))
         {
-            projection.rebuild(&mut cache, &children);
+            updates.rebuild(&mut cache, &children);
         }
     }
 }

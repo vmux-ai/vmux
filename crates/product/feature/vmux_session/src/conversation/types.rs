@@ -200,10 +200,10 @@ impl NativeAlias {
 #[require(Save)]
 #[type_path = "vmux_session"]
 pub(crate) struct FileHistory {
-    identity: String,
-    prefix: Vec<u8>,
-    length: u64,
-    cursor: u64,
+    pub(super) identity: String,
+    pub(super) prefix: Vec<u8>,
+    pub(super) length: u64,
+    pub(super) cursor: u64,
     pub(super) generation: u64,
 }
 
@@ -220,69 +220,17 @@ impl From<&FileHistory> for FileFacts {
     }
 }
 
-#[derive(SystemParam)]
-pub(super) struct FileSources<'w, 's> {
-    files: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static ChildOf,
-            &'static ProviderKind,
-            &'static ProviderSessionId,
-            &'static FileHistory,
-        ),
-    >,
-}
-
-impl FileSources<'_, '_> {
-    pub(super) fn prepare(
-        &self,
-        session: Entity,
-        read: &Read,
-        facts: &FileFacts,
-    ) -> Option<(Option<Entity>, FileHistory)> {
-        for (entity, parent, kind, provider, history) in &self.files {
-            if parent.parent() == session
-                && kind == &read.source.kind
-                && provider == &read.source.id
-            {
-                let retained = history.identity == facts.identity
-                    && facts.length >= history.length
-                    && facts.prefix.starts_with(&history.prefix);
-                let generation = if retained {
-                    history.generation
-                } else {
-                    history.generation.checked_add(1)?
-                };
-                return Some((
-                    Some(entity),
-                    FileHistory {
-                        identity: facts.identity.clone(),
-                        prefix: facts.prefix.clone(),
-                        length: facts.length,
-                        cursor: if retained {
-                            history.cursor.max(facts.cursor)
-                        } else {
-                            facts.cursor
-                        },
-                        generation,
-                    },
-                ));
-            }
-        }
-        Some((
-            None,
-            FileHistory {
-                identity: facts.identity.clone(),
-                prefix: facts.prefix.clone(),
-                length: facts.length,
-                cursor: facts.cursor,
-                generation: 1,
-            },
-        ))
-    }
-}
+pub(super) type FileSourcesQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ChildOf,
+        &'static ProviderKind,
+        &'static ProviderSessionId,
+        &'static FileHistory,
+    ),
+>;
 
 #[derive(Component, Clone, Debug, Eq, PartialEq, Reflect, Serialize, Deserialize)]
 #[reflect(opaque)]

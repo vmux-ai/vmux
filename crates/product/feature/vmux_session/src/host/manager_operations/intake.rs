@@ -1,15 +1,14 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
-use vmux_ecs::time::Clock;
 use vmux_ecs::{
     EntityTarget, Operation, OperationPolicy, OperationRetained, OperationState, OperationTarget,
 };
 
 use super::super::catalog::{CatalogEntities, CatalogViews};
 use super::{
-    ArchiveOperation, ArchiveReads, CleanupOperation, PresentationExpired, PresentationUntil,
+    ArchiveIntake, ArchiveOperation, CleanupOperation, PresentationExpired, PresentationUntil,
     RestoreOperation, Sequence, StageOperation, StageReads,
 };
 use crate::event::{SessionsArchive, SessionsCleanup, SessionsRestoreDeleted, SessionsStageChange};
@@ -139,14 +138,12 @@ fn stage_provider(
     ));
 }
 
-#[allow(clippy::too_many_arguments)]
 fn archive_local(
     event: On<vmux_ecs::UiEvent<SessionsArchive>>,
     views: CatalogViews,
     entities: CatalogEntities,
     snapshot: crate::catalog::CatalogSources,
-    pending: ArchiveReads,
-    clock: Option<Res<Clock>>,
+    pending: ArchiveIntake,
     mut sequence: ResMut<Sequence>,
     mut commands: Commands,
 ) {
@@ -160,9 +157,7 @@ fn archive_local(
         .map(|row| (row.id.as_str(), row.archived_at > 0))
         .collect::<std::collections::HashMap<_, _>>();
     let bulk = event.payload.ids.len() > 1;
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = pending.now();
     let accepted_at = vmux_ecs::UnixMillis::now().0;
     let deadline = if bulk {
         now
@@ -226,14 +221,12 @@ fn archive_local(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn archive_provider(
     event: On<vmux_ecs::UiEvent<SessionsArchive>>,
     views: CatalogViews,
     entities: CatalogEntities,
     snapshot: crate::catalog::CatalogSources,
-    pending: ArchiveReads,
-    clock: Option<Res<Clock>>,
+    pending: ArchiveIntake,
     mut sequence: ResMut<Sequence>,
     mut commands: Commands,
 ) {
@@ -247,9 +240,7 @@ fn archive_provider(
         .map(|row| (row.id.as_str(), row.archived_at > 0))
         .collect::<std::collections::HashMap<_, _>>();
     let bulk = event.payload.ids.len() > 1;
-    let now = clock
-        .as_deref()
-        .map_or_else(Instant::now, |clock| clock.now());
+    let now = pending.now();
     let accepted_at = vmux_ecs::UnixMillis::now().0;
     let deadline = if bulk {
         now

@@ -7,14 +7,10 @@ use serde_json::Value;
 use super::super::method::{
     ExtensionApiSet, ExtensionMethodAppExt, ExtensionRequest, ExtensionResponse,
 };
-use super::super::model::{ExtensionModel, ExtensionWindowId, ExtensionWindowSnapshot};
+use super::super::model::{ExtensionModel, ExtensionWindowSnapshot};
 use super::read::WindowRead;
 use super::resolve::WindowLookup;
-use super::{
-    FALLBACK_HOST_WINDOW_ID, LastFocusedExtensionWindow, VirtualExtensionWindow, VirtualPopupUrl,
-    VirtualWindowHost, VirtualWindowOwner, VirtualWindowSnapshot, VirtualWindowTabsAccess,
-    VirtualWindowUrls, WindowQueryOptions,
-};
+use super::{FALLBACK_HOST_WINDOW_ID, LastFocusedExtensionWindow, WindowQueryOptions};
 
 pub(super) struct ListPlugin;
 
@@ -92,27 +88,17 @@ fn get_last_focused(
 fn get_all(
     requests: Query<(Entity, &ExtensionRequest, &GetAllMethod), Added<GetAllMethod>>,
     model: Single<&ExtensionModel>,
-    windows: Query<
-        (
-            Entity,
-            &ExtensionWindowId,
-            &VirtualWindowSnapshot,
-            Option<&VirtualWindowHost>,
-            &VirtualWindowUrls,
-            Option<&VirtualPopupUrl>,
-            Option<&VirtualWindowOwner>,
-        ),
-        With<VirtualExtensionWindow>,
-    >,
-    mut tabs: VirtualWindowTabsAccess,
+    mut reader: WindowRead,
 ) -> Vec<(Entity, Result<Value, crate::protocol::ExtensionApiError>)> {
     let mut outcomes = Vec::new();
     for (entity, pending, method) in &requests {
         let options = &method.0;
         let caller_id = pending.request.caller_context.extension_id();
-        let mut ordered: Vec<_> = windows
+        let mut ordered: Vec<_> = reader
+            .lookup
+            .windows
             .iter()
-            .filter(|(_, _, _, _, _, _, owner)| owner.is_some_and(|owner| owner.0 == caller_id))
+            .filter(|(_, _, _, _, owner, ..)| owner.is_some_and(|owner| owner.0 == caller_id))
             .map(|(entity, wid, ..)| (wid.0, entity))
             .collect();
         ordered.sort_unstable_by_key(|(id, _)| *id);
@@ -120,27 +106,42 @@ fn get_all(
         let mut focused_hosts = HashSet::new();
         let mut virtual_values = Vec::new();
         for (_, window_entity) in ordered {
-            let Ok((_, wid, snapshot, host, urls, popup_url, _)) = windows.get(window_entity)
+            let Ok((_, wid, snapshot, urls, _, host, popup_url)) =
+                reader.lookup.windows.get(window_entity)
             else {
                 continue;
             };
-            tabs.refresh(
+            let window_id = wid.0;
+            let urls = urls.0.clone();
+            let snapshot = snapshot.clone();
+            let host_id = host.map(|host| host.0);
+            let has_popup = popup_url.is_some();
+            reader.refresh_tabs(
                 window_entity,
-                wid.0,
-                &urls.0,
-                popup_url.is_some(),
+                window_id,
+                &urls,
+                has_popup,
                 &model,
                 &mut claimed,
             );
             if snapshot.focused
-                && let Some(host) = host
+                && let Some(host) = host_id
             {
-                focused_hosts.insert(host.0);
+                focused_hosts.insert(host);
             }
-            let materialized = ExtensionWindowSnapshot::from((snapshot, wid.0));
+            let materialized = ExtensionWindowSnapshot::from((&snapshot, window_id));
             if options.matches_window(&materialized) {
+                let tab_snapshots = reader.tabs.get(window_entity).map_or_else(
+                    |_| Vec::new(),
+                    |(_, _, tabs)| {
+                        tabs.0
+                            .iter()
+                            .filter_map(|id| model.tabs.iter().find(|t| t.id == *id).cloned())
+                            .collect()
+                    },
+                );
                 virtual_values.push(materialized.disclosed_value(
-                    tabs.snapshots(window_entity, &model),
+                    tab_snapshots,
                     options.populate,
                     &pending.request,
                     &pending.authorization,

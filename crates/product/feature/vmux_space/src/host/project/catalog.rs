@@ -108,7 +108,6 @@ fn associate(
     registrations: Registrations,
     mut changed: MessageReader<ProjectChanged>,
     mut settings: SpaceConfigWrite,
-    mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let updated = changed.read().count() > 0;
     let is_changed = settings.config.as_ref().is_some_and(|s| s.is_changed());
@@ -144,7 +143,7 @@ fn associate(
         associated |= settings.associate_project(&project.path, &id);
     }
     if associated {
-        saves.write(SettingsSaveRequest);
+        settings.saves.write(SettingsSaveRequest);
     }
 }
 
@@ -209,7 +208,6 @@ fn finish_picks(
     projects: Projects,
     registrations: Registrations,
     mut settings: SpaceConfigWrite,
-    mut saves: MessageWriter<SettingsSaveRequest>,
     mut commands: Commands,
 ) {
     for (entity, picker, result, state) in &pending {
@@ -268,7 +266,7 @@ fn finish_picks(
                     id
                 };
                 if settings.associate_project(&path.to_string_lossy(), &id) {
-                    saves.write(SettingsSaveRequest);
+                    settings.saves.write(SettingsSaveRequest);
                 }
             }
             commands.trigger(vmux_ecs::UiEvent {

@@ -1,6 +1,5 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{Cwd, Operation, OperationBundle, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
 
@@ -34,22 +33,6 @@ impl Plugin for FilesystemJobsPlugin {
 
 #[derive(Resource, Default)]
 pub(super) struct Clock(pub(super) u64);
-
-#[derive(SystemParam)]
-pub(super) struct QueueClock<'w> {
-    clock: ResMut<'w, Clock>,
-}
-
-impl QueueClock<'_> {
-    pub(super) fn next(&mut self) -> u64 {
-        self.clock.0 = self
-            .clock
-            .0
-            .checked_add(1)
-            .expect("extension IO order exhausted");
-        self.clock.0
-    }
-}
 
 #[derive(Component)]
 pub(super) struct Queued(pub(super) u64);

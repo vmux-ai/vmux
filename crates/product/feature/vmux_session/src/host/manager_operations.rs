@@ -98,7 +98,7 @@ impl StageReads<'_, '_> {
 }
 
 #[derive(bevy_ecs::system::SystemParam)]
-pub(super) struct ArchiveReads<'w, 's> {
+pub(super) struct ArchiveIntake<'w, 's> {
     operations: Query<
         'w,
         's,
@@ -109,9 +109,10 @@ pub(super) struct ArchiveReads<'w, 's> {
             &'static OperationState,
         ),
     >,
+    clock: Option<Res<'w, Clock>>,
 }
 
-impl ArchiveReads<'_, '_> {
+impl ArchiveIntake<'_, '_> {
     pub(super) fn requested(&self, target: Entity) -> Option<bool> {
         let mut latest = None;
         for (owner, operation, order, state) in &self.operations {
@@ -125,6 +126,12 @@ impl ArchiveReads<'_, '_> {
             }
         }
         latest.map(|(_, archived)| archived)
+    }
+
+    pub(super) fn now(&self) -> Instant {
+        self.clock
+            .as_deref()
+            .map_or_else(Instant::now, |clock| clock.now())
     }
 }
 

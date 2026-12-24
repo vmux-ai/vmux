@@ -69,11 +69,12 @@ impl Default for Conversation {
 }
 
 #[derive(SystemParam)]
-struct SessionLookup<'w, 's> {
+struct ConversationSessions<'w, 's> {
     sessions: Query<'w, 's, (Entity, &'static SessionId), Without<vmux_ecs::OperationState>>,
+    commands: Commands<'w, 's>,
 }
 
-impl SessionLookup<'_, '_> {
+impl ConversationSessions<'_, '_> {
     fn id(&self, entity: Entity) -> Option<&SessionId> {
         self.sessions.get(entity).ok().map(|(_, id)| id)
     }
@@ -102,8 +103,7 @@ fn fold(
         ),
         With<ChatRuntime>,
     >,
-    sessions: SessionLookup,
-    mut commands: Commands,
+    mut sessions: ConversationSessions,
 ) {
     let Ok((runtime, mut conversation, mut log, log_session, mut live)) = runtimes.single_mut()
     else {
@@ -132,33 +132,36 @@ fn fold(
                 conversation.session = Some(session.as_ref().clone());
             }
             RemoteEvent::Snapshot {
-                session_id,
+                session_id: target_id,
                 through_seq,
                 events,
             } => {
                 let matches_session = conversation
                     .session
                     .as_ref()
-                    .is_none_or(|session| &session.id == session_id);
+                    .is_none_or(|session| &session.id == target_id);
                 let has_newer_projection =
-                    current_log_session.and_then(|entity| sessions.id(entity)) == Some(session_id)
+                    current_log_session.and_then(|entity| sessions.id(entity)) == Some(target_id)
                         && log.through_seq > *through_seq;
                 if matches_session && !has_newer_projection {
                     *log = Log {
                         through_seq: *through_seq,
                         events: events.clone(),
                     };
-                    current_log_session = sessions.resolve(current_log_session, session_id);
+                    current_log_session = sessions.resolve(current_log_session, target_id);
                     live.0.clear();
                 }
             }
-            RemoteEvent::Delta { session_id, text } => {
+            RemoteEvent::Delta {
+                session_id: target_id,
+                text,
+            } => {
                 let accepts_delta = current_log_session
                     .and_then(|entity| sessions.id(entity))
-                    .is_none_or(|current| current == session_id);
+                    .is_none_or(|current| current == target_id);
                 if accepts_delta {
                     if current_log_session.is_none() {
-                        current_log_session = sessions.resolve(None, session_id);
+                        current_log_session = sessions.resolve(None, target_id);
                     }
                     live.0.push_str(text);
                 }
@@ -175,10 +178,13 @@ fn fold(
     if current_log_session != initial_log_session {
         match current_log_session {
             Some(session) => {
-                commands.entity(runtime).insert(LogSession(session));
+                sessions
+                    .commands
+                    .entity(runtime)
+                    .insert(LogSession(session));
             }
             None => {
-                commands.entity(runtime).remove::<LogSession>();
+                sessions.commands.entity(runtime).remove::<LogSession>();
             }
         }
     }
@@ -290,8 +296,7 @@ fn emit_snapshot(
 
 fn project_transcript(
     mut runtimes: ChangedTranscriptProjection,
-    sessions: SessionLookup,
-    mut commands: Commands,
+    mut sessions: ConversationSessions,
 ) {
     let Ok((runtime, conversation, log, live, previews, mut transcript, transcript_session)) =
         runtimes.single_mut()
@@ -301,7 +306,10 @@ fn project_transcript(
     let Some(session) = conversation.session.as_ref() else {
         transcript.state = ChatTranscriptState::default();
         if transcript_session.is_some() {
-            commands.entity(runtime).remove::<TranscriptSession>();
+            sessions
+                .commands
+                .entity(runtime)
+                .remove::<TranscriptSession>();
         }
         return;
     };
@@ -351,10 +359,16 @@ fn project_transcript(
     if target_session != current_transcript {
         match target_session {
             Some(entity) => {
-                commands.entity(runtime).insert(TranscriptSession(entity));
+                sessions
+                    .commands
+                    .entity(runtime)
+                    .insert(TranscriptSession(entity));
             }
             None => {
-                commands.entity(runtime).remove::<TranscriptSession>();
+                sessions
+                    .commands
+                    .entity(runtime)
+                    .remove::<TranscriptSession>();
             }
         }
     }

@@ -272,7 +272,7 @@ type RevealBars<'w, 's> = Query<
     With<CommandBar>,
 >;
 
-type CloseBars<'w, 's> = Query<
+pub(super) type CloseBars<'w, 's> = Query<
     'w,
     's,
     (
@@ -283,44 +283,6 @@ type CloseBars<'w, 's> = Query<
     ),
     With<CommandBar>,
 >;
-
-#[derive(SystemParam)]
-struct CommandBarSurface<'w, 's> {
-    bars: CloseBars<'w, 's>,
-}
-
-impl CommandBarSurface<'_, '_> {
-    fn close(&mut self) -> Option<Entity> {
-        let Ok((entity, mut node, mut visibility, native_overlay)) = self.bars.single_mut() else {
-            return None;
-        };
-        if native_overlay {
-            node.display = Display::Flex;
-            *visibility = Visibility::Visible;
-        } else {
-            node.display = Display::None;
-            *visibility = Visibility::Hidden;
-        }
-        Some(entity)
-    }
-
-    fn close_visible(&mut self) -> Option<Entity> {
-        let Ok((entity, mut node, mut visibility, native_overlay)) = self.bars.single_mut() else {
-            return None;
-        };
-        if node.display == Display::None {
-            return None;
-        }
-        if native_overlay {
-            node.display = Display::Flex;
-            *visibility = Visibility::Visible;
-        } else {
-            node.display = Display::None;
-            *visibility = Visibility::Hidden;
-        }
-        Some(entity)
-    }
-}
 
 fn schedule_reveal_tick(
     pending: Query<(
@@ -464,14 +426,23 @@ fn close_panel(trigger: On<CommandBarPanelClose>, mut commands: Commands) {
 }
 
 fn dismiss_requested(
-    mut surface: CommandBarSurface,
+    mut bars: CloseBars,
     panel_q: Query<Entity, (With<RendersLauncherPanel>, With<CommandBarPanelActive>)>,
     mut commands: Commands,
 ) {
     for layout_e in &panel_q {
         commands.trigger(CommandBarPanelClose { layout: layout_e });
     }
-    if let Some(modal_e) = surface.close_visible() {
+    if let Ok((modal_e, mut node, mut visibility, native_overlay)) = bars.single_mut()
+        && node.display != Display::None
+    {
+        if native_overlay {
+            node.display = Display::Flex;
+            *visibility = Visibility::Visible;
+        } else {
+            node.display = Display::None;
+            *visibility = Visibility::Hidden;
+        }
         commands
             .entity(modal_e)
             .remove::<KeyboardOwner>()

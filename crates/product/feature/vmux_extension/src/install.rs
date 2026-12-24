@@ -9,7 +9,7 @@ use crate::filesystem::{MaterializeCompleted, MaterializeRequest};
 use crate::host::Binding;
 use crate::webstore::ChromeWebStore;
 use crate::{
-    Catalog, ExtensionSet, Install, InstallOwner, InstallRequest, catalog::CatalogProgress, store,
+    Catalog, ExtensionSet, Install, InstallOwner, InstallRequest, catalog::ExtensionCatalog, store,
 };
 
 use jobs::{
@@ -30,6 +30,7 @@ impl Plugin for InstallPlugin {
         app.add_plugins(InstallJobsPlugin)
             .add_message::<ExtensionInstallRequest>()
             .add_message::<ExtensionInstallCompleted>()
+            .add_observer(apply_progress)
             .add_systems(
                 Update,
                 (
@@ -65,6 +66,9 @@ pub struct ExtensionInstallCompleted {
     pub success: bool,
 }
 
+#[derive(Event)]
+pub(crate) struct CatalogProgressUpdated(pub(crate) ExtInstallProgress);
+
 #[derive(Component)]
 struct ExtensionInstallOperation;
 
@@ -74,12 +78,38 @@ struct Resolved(ResolvedInstall);
 #[derive(Component)]
 struct Materializing;
 
+fn apply_progress(
+    trigger: On<CatalogProgressUpdated>,
+    catalog: Option<Single<&mut ExtensionCatalog>>,
+) {
+    let Some(mut catalog) = catalog else {
+        return;
+    };
+    let progress = trigger.event().0.clone();
+    let current = catalog
+        .installing
+        .iter()
+        .position(|item| item.key == progress.key);
+    if matches!(
+        progress.phase,
+        ExtInstallPhase::Done | ExtInstallPhase::Failed
+    ) {
+        if let Some(index) = current {
+            catalog.installing.remove(index);
+        }
+    } else if let Some(index) = current {
+        catalog.installing[index] = progress;
+    } else {
+        catalog.installing.push(progress);
+    }
+    catalog.revision = catalog.revision.wrapping_add(1).max(1);
+}
+
 fn start(
     mut requests: MessageReader<ExtensionInstallRequest>,
     root: Single<Entity, With<Binding>>,
     source: Catalog,
     profile: vmux_ecs::profile::CurrentProfile,
-    mut catalog: CatalogProgress,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -114,12 +144,12 @@ fn start(
                     },
                     Resolved(resolved),
                 ));
-                catalog.update(ExtInstallProgress {
+                commands.trigger(CatalogProgressUpdated(ExtInstallProgress {
                     key: request.source.clone(),
                     phase: ExtInstallPhase::Resolving,
                     pct: None,
                     message: "resolving".into(),
-                });
+                }));
             }
             Err(error) => {
                 commands.trigger(OperationCompleted {
@@ -139,7 +169,6 @@ fn download(
         (Entity, &Resolved, &ExtensionInstallRequest, &OperationState),
         With<InstallOwner>,
     >,
-    mut catalog: CatalogProgress,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
@@ -156,12 +185,12 @@ fn download(
                 wake: wake.as_deref().map(|wake| wake.0.clone()),
             },
         ));
-        catalog.update(ExtInstallProgress {
+        commands.trigger(CatalogProgressUpdated(ExtInstallProgress {
             key: request.source.clone(),
             phase: ExtInstallPhase::Downloading,
             pct: None,
             message: "downloading".into(),
-        });
+        }));
         if let Some(wake) = &wake {
             wake.0.wake_by_ref()
         }
@@ -182,12 +211,7 @@ type UnpackOperations<'w, 's> = Query<
     ),
 >;
 
-fn unpack(
-    operations: UnpackOperations,
-    mut catalog: CatalogProgress,
-    wake: Option<Res<JobWake>>,
-    mut commands: Commands,
-) {
+fn unpack(operations: UnpackOperations, wake: Option<Res<JobWake>>, mut commands: Commands) {
     for (entity, request, install, progress, outcome, failed, state) in &operations {
         if !matches!(state, OperationState::Pending | OperationState::Running) {
             continue;
@@ -203,12 +227,12 @@ fn unpack(
                 }
                 Some(((progress.received.saturating_mul(100) / total).min(99)) as u8)
             });
-            catalog.update(ExtInstallProgress {
+            commands.trigger(CatalogProgressUpdated(ExtInstallProgress {
                 key: request.source.clone(),
                 phase: ExtInstallPhase::Downloading,
                 pct,
                 message: "downloading".into(),
-            });
+            }));
         }
         if outcome.is_none() && failed.is_none() {
             continue;
@@ -225,12 +249,12 @@ fn unpack(
                     expected_id: install.id.clone(),
                     expected_profile: install.profile.clone(),
                 });
-                catalog.update(ExtInstallProgress {
+                commands.trigger(CatalogProgressUpdated(ExtInstallProgress {
                     key: request.source.clone(),
                     phase: ExtInstallPhase::Unpacking,
                     pct: None,
                     message: "unpacking".into(),
-                });
+                }));
                 if let Some(wake) = &wake {
                     wake.0.wake_by_ref()
                 }
@@ -358,7 +382,6 @@ fn finish(
         ),
         With<ExtensionInstallOperation>,
     >,
-    mut catalog: CatalogProgress,
     mut completed: MessageWriter<ExtensionInstallCompleted>,
     mut commands: Commands,
 ) {
@@ -367,7 +390,7 @@ fn finish(
             continue;
         }
         let success = *state == OperationState::Succeeded;
-        catalog.update(ExtInstallProgress {
+        commands.trigger(CatalogProgressUpdated(ExtInstallProgress {
             key: request.source.clone(),
             phase: if success {
                 ExtInstallPhase::Done
@@ -382,7 +405,7 @@ fn finish(
                     .map(|error| error.0.as_str().to_string())
                     .unwrap_or_else(|| "extension installation canceled".into())
             },
-        });
+        }));
         if let Some(requester) = request.requester {
             completed.write(ExtensionInstallCompleted {
                 requester,

@@ -57,7 +57,12 @@ fn remove(
                 continue;
             }
         };
-        let mut claimed = windows.tabs.claimed_except(id, &removed);
+        let mut claimed: HashSet<i32> = windows
+            .tabs
+            .iter()
+            .filter(|(window_entity, wid, _)| wid.0 != id && !removed.contains(window_entity))
+            .flat_map(|(_, _, tabs)| tabs.0.iter().copied())
+            .collect();
         let caller_id = pending.request.caller_context.extension_id();
         let Some((target, _, snapshot, urls, _, host, popup_url)) = windows
             .lookup
@@ -78,23 +83,23 @@ fn remove(
             continue;
         };
         let has_popup = popup_url.is_some();
-        if !windows
-            .tabs
-            .refresh(target, id, &urls.0, has_popup, &model, &mut claimed)
-        {
+        let urls = urls.0.clone();
+        let focused = snapshot.focused;
+        let host_window_id = host.map(|host| host.0);
+        if !windows.refresh_tabs(target, id, &urls, has_popup, &model, &mut claimed) {
             continue;
         }
-        let tab_ids = windows.tabs.tab_ids(target);
+        let tab_ids = windows
+            .tabs
+            .get(target)
+            .map_or_else(|_| Vec::new(), |(_, _, tabs)| tabs.0.clone());
         let caller_prefix = format!("chrome-extension://{caller_id}/");
         let remaining_urls = urls
-            .0
             .iter()
             .skip(usize::from(has_popup))
             .filter(|url| url.starts_with(&caller_prefix))
             .cloned()
             .collect();
-        let focused = snapshot.focused;
-        let host_window_id = host.map(|host| host.0);
         removed.insert(target);
         commands.entity(target).despawn();
         virtual_events.write(VirtualWindowModelEvent {

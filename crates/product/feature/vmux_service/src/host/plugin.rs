@@ -16,7 +16,7 @@ use vmux_ecs::service::{
 use vmux_feature::manifest::FeaturePlugin;
 
 use super::client::{ServiceClient, ServiceHandle, ServiceWake};
-use super::retry::{RetryWake, ServiceConnectRetry};
+use super::retry::{ServiceConnectRetry, ServiceRetry};
 
 #[derive(Component)]
 struct ServiceWakeCallback(Option<ServiceWake>);
@@ -280,9 +280,8 @@ fn start_connection(
     mut runtimes: Query<ConnectRuntime, DisconnectedService>,
     real_time: Option<Res<Time<Real>>>,
     virtual_time: Option<Res<Time>>,
-    retry_wake: RetryWake,
+    mut retry_ops: ServiceRetry,
     mut lifetime: Option<ResMut<Lifetime>>,
-    mut commands: Commands,
 ) {
     let delta = real_time.map_or_else(
         || virtual_time.map_or(std::time::Duration::ZERO, |time| time.delta()),
@@ -291,7 +290,7 @@ fn start_connection(
     for (entity, mut retry, wake, binary) in &mut runtimes {
         retry.timer.tick(delta);
         if !retry.timer.just_finished() {
-            retry_wake.poll(&mut retry);
+            retry_ops.poll(&mut retry);
             continue;
         }
         if let Some(lt) = lifetime.as_deref_mut()
@@ -315,7 +314,10 @@ fn start_connection(
                 })
                 .is_ok()
             {
-                commands.entity(entity).insert(ServiceConnectTask(receiver));
+                retry_ops
+                    .commands
+                    .entity(entity)
+                    .insert(ServiceConnectTask(receiver));
                 continue;
             }
         } else if let (Some(binary), Some(lifetime)) = (binary, lifetime.as_deref_mut())
@@ -325,7 +327,7 @@ fn start_connection(
             let reg = Backend::requires_registration(binary, crate::ServicePaths::build_profile());
             if !(reg && lifetime.launched) {
                 lifetime.child = None;
-                let mut svc = commands.entity(entity);
+                let mut svc = retry_ops.commands.entity(entity);
                 if reg {
                     svc.insert(ServiceRegistration(Backend::for_binary(binary)));
                 } else {
@@ -333,36 +335,30 @@ fn start_connection(
                 }
             }
         }
-        if let Some(message) = retry_wake.failed(&mut retry) {
-            tracing::error!(message);
-            commands
-                .entity(entity)
-                .insert(ServiceUnavailable(message.to_string()));
-        }
+        retry_ops.fail(entity, &mut retry);
     }
 }
 
 fn finish_connection(
     mut tasks: Query<(Entity, &mut ServiceConnectRetry, &ServiceConnectTask)>,
-    retry_wake: RetryWake,
-    mut commands: Commands,
+    mut retry_ops: ServiceRetry,
 ) {
     for (entity, mut retry, task) in &mut tasks {
         match task.0.try_recv() {
             Ok(Some(handle)) => {
-                commands
+                retry_ops
+                    .commands
                     .entity(entity)
                     .remove::<(ServiceConnectTask, ServiceConnectRetry, ServiceUnavailable)>()
                     .insert((ServiceClient(handle), ServiceConnected, ServicePersistent));
             }
             Err(crossbeam_channel::TryRecvError::Empty) => {}
             Ok(None) | Err(crossbeam_channel::TryRecvError::Disconnected) => {
-                let mut service = commands.entity(entity);
-                service.remove::<ServiceConnectTask>();
-                if let Some(message) = retry_wake.failed(&mut retry) {
-                    tracing::error!(message);
-                    service.insert(ServiceUnavailable(message.to_string()));
-                }
+                retry_ops
+                    .commands
+                    .entity(entity)
+                    .remove::<ServiceConnectTask>();
+                retry_ops.fail(entity, &mut retry);
             }
         }
     }

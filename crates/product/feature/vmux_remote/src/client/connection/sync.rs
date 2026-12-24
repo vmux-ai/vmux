@@ -9,9 +9,9 @@ use vmux_ecs::{Operation, OperationError, OperationRetained, OperationState};
 
 use super::{
     ActiveConnectionHandle, AuthStage, CatalogAgentsOp, CatalogRefresh, CatalogRefreshOp,
-    ConnectionNotice, ConnectionOps, ConnectionReachable, ConnectionSource, CredentialPersistOp,
+    ConnectionNotice, ConnectionReachable, ConnectionSource, CredentialPersistOp,
     CredentialPersistence, CredentialRemoveOp, CredentialUpgradeOp, PostConnectReadsSynced,
-    RefreshDeadline, SourceEpoch, SourceUnauthorized,
+    RefreshDeadline, SourceEpoch, SourceUnauthorized, SpawnPostConnectReads,
 };
 use crate::client::catalog::{ReconcileAgents, ReconcileSessions};
 use crate::client::credentials::CredentialsPath;
@@ -106,25 +106,24 @@ fn adopt_refresh_sessions(
     clock: Res<Clock>,
     mut reconcile: MessageWriter<ReconcileSessions>,
     mut unauthorized: MessageWriter<SourceUnauthorized>,
-    mut ops_cmd: ConnectionOps,
+    mut commands: Commands,
 ) {
     for (entity, op, receipt) in &mut ops {
-        ops_cmd
-            .commands
+        commands
             .entity(entity)
-            .remove::<ReadSessionsReceipt>();
+            .remove::<ReadSessionsReceipt>()
+            .remove::<OperationRetained>();
         let Ok((epoch, mut reachable, mut notice, active_handle, mut post_connect_synced)) =
             sources.get_mut(op.source)
         else {
-            ops_cmd.retire(entity, OperationState::Canceled);
+            commands.entity(entity).insert(OperationState::Canceled);
             continue;
         };
         if epoch.0 != op.epoch {
-            ops_cmd.retire(entity, OperationState::Canceled);
+            commands.entity(entity).insert(OperationState::Canceled);
             continue;
         }
-        ops_cmd
-            .commands
+        commands
             .entity(op.source)
             .insert(RefreshDeadline::after(&clock, CatalogRefresh::INTERVAL));
         match &receipt.0 {
@@ -140,21 +139,25 @@ fn adopt_refresh_sessions(
                     && let Some(handle) = active_handle.0.clone()
                 {
                     post_connect_synced.0 = true;
-                    ops_cmd.spawn_post_connect_reads(op.source, op.epoch, handle);
+                    commands.trigger(SpawnPostConnectReads {
+                        source: op.source,
+                        epoch: op.epoch,
+                        handle,
+                    });
                 }
-                ops_cmd.retire(entity, OperationState::Succeeded);
+                commands.entity(entity).insert(OperationState::Succeeded);
             }
             Err(ApiError::Unauthorized) => {
                 unauthorized.write(SourceUnauthorized {
                     source: op.source,
                     epoch: op.epoch,
                 });
-                ops_cmd.retire(entity, OperationState::Failed);
+                commands.entity(entity).insert(OperationState::Failed);
             }
             Err(error) => {
                 reachable.0 = false;
                 notice.0 = error.to_string();
-                ops_cmd.retire(entity, OperationState::Failed);
+                commands.entity(entity).insert(OperationState::Failed);
             }
         }
     }
@@ -164,19 +167,19 @@ fn adopt_agents(
     mut ops: Query<(Entity, &CatalogAgentsOp, &ReadAgentsReceipt)>,
     sources: Query<&SourceEpoch, With<ConnectionSource>>,
     mut reconcile: MessageWriter<ReconcileAgents>,
-    mut ops_cmd: ConnectionOps,
+    mut commands: Commands,
 ) {
     for (entity, op, receipt) in &mut ops {
-        ops_cmd
-            .commands
+        commands
             .entity(entity)
-            .remove::<ReadAgentsReceipt>();
+            .remove::<ReadAgentsReceipt>()
+            .remove::<OperationRetained>();
         let Ok(epoch) = sources.get(op.source) else {
-            ops_cmd.retire(entity, OperationState::Canceled);
+            commands.entity(entity).insert(OperationState::Canceled);
             continue;
         };
         if epoch.0 != op.epoch {
-            ops_cmd.retire(entity, OperationState::Canceled);
+            commands.entity(entity).insert(OperationState::Canceled);
             continue;
         }
         if let Ok(agents) = &receipt.0 {
@@ -185,9 +188,9 @@ fn adopt_agents(
                 epoch: op.epoch,
                 agents: agents.clone(),
             });
-            ops_cmd.retire(entity, OperationState::Succeeded);
+            commands.entity(entity).insert(OperationState::Succeeded);
         } else {
-            ops_cmd.retire(entity, OperationState::Failed);
+            commands.entity(entity).insert(OperationState::Failed);
         }
     }
 }
@@ -195,23 +198,23 @@ fn adopt_agents(
 fn adopt_upgraded_credential(
     mut ops: Query<(Entity, &CredentialUpgradeOp, &ReadUpgradedCredentialReceipt)>,
     sources: Query<(&SourceEpoch, &CredentialsPath), With<ConnectionSource>>,
-    mut ops_cmd: ConnectionOps,
+    mut commands: Commands,
 ) {
     for (entity, op, receipt) in &mut ops {
-        ops_cmd
-            .commands
+        commands
             .entity(entity)
-            .remove::<ReadUpgradedCredentialReceipt>();
+            .remove::<ReadUpgradedCredentialReceipt>()
+            .remove::<OperationRetained>();
         let Ok((epoch, path)) = sources.get(op.source) else {
-            ops_cmd.retire(entity, OperationState::Canceled);
+            commands.entity(entity).insert(OperationState::Canceled);
             continue;
         };
         if epoch.0 != op.epoch {
-            ops_cmd.retire(entity, OperationState::Canceled);
+            commands.entity(entity).insert(OperationState::Canceled);
             continue;
         }
         if let Some(credentials) = &receipt.0 {
-            ops_cmd.commands.spawn((
+            commands.spawn((
                 Operation::bundle("mobile.credentials.persist")
                     .unwrap()
                     .running(),
@@ -226,7 +229,7 @@ fn adopt_upgraded_credential(
                 },
             ));
         }
-        ops_cmd.retire(entity, OperationState::Succeeded);
+        commands.entity(entity).insert(OperationState::Succeeded);
     }
 }
 
@@ -240,33 +243,33 @@ fn adopt_persisted_credentials(
         ),
         With<ConnectionSource>,
     >,
-    mut ops_cmd: ConnectionOps,
+    mut commands: Commands,
 ) {
     for (entity, op, receipt) in &mut ops {
-        ops_cmd
-            .commands
+        commands
             .entity(entity)
-            .remove::<PersistCredentialsReceipt>();
+            .remove::<PersistCredentialsReceipt>()
+            .remove::<OperationRetained>();
         let Ok((epoch, mut persistence, mut notice)) = sources.get_mut(op.source) else {
-            ops_cmd.retire(entity, OperationState::Canceled);
+            commands.entity(entity).insert(OperationState::Canceled);
             continue;
         };
         if epoch.0 != op.epoch {
-            ops_cmd.retire(entity, OperationState::Canceled);
+            commands.entity(entity).insert(OperationState::Canceled);
             continue;
         }
         match &receipt.0 {
             Ok(()) => {
                 *persistence = CredentialPersistence::Persisted;
-                ops_cmd.retire(entity, OperationState::Succeeded);
+                commands.entity(entity).insert(OperationState::Succeeded);
             }
             Err(error) => {
                 *persistence = CredentialPersistence::Failed;
                 notice.0 = error.clone();
                 if let Ok(op_error) = OperationError::new(error.clone()) {
-                    ops_cmd.commands.entity(entity).insert(op_error);
+                    commands.entity(entity).insert(op_error);
                 }
-                ops_cmd.retire(entity, OperationState::Failed);
+                commands.entity(entity).insert(OperationState::Failed);
             }
         }
     }
@@ -282,24 +285,24 @@ fn adopt_removed_credentials(
         ),
         With<ConnectionSource>,
     >,
-    mut ops_cmd: ConnectionOps,
+    mut commands: Commands,
 ) {
     for (entity, op, receipt) in &mut ops {
-        ops_cmd
-            .commands
+        commands
             .entity(entity)
-            .remove::<RemoveCredentialsReceipt>();
+            .remove::<RemoveCredentialsReceipt>()
+            .remove::<OperationRetained>();
         let Ok((epoch, mut persistence, mut notice)) = sources.get_mut(op.source) else {
-            ops_cmd.retire(entity, OperationState::Canceled);
+            commands.entity(entity).insert(OperationState::Canceled);
             continue;
         };
         if epoch.0 != op.epoch {
-            ops_cmd.retire(entity, OperationState::Canceled);
+            commands.entity(entity).insert(OperationState::Canceled);
             continue;
         }
         match &receipt.0 {
             Ok(()) => {
-                ops_cmd.retire(entity, OperationState::Succeeded);
+                commands.entity(entity).insert(OperationState::Succeeded);
             }
             Err(error) => {
                 *persistence = CredentialPersistence::Failed;
@@ -307,9 +310,9 @@ fn adopt_removed_credentials(
                     notice.0 = error.clone();
                 }
                 if let Ok(op_error) = OperationError::new(error.clone()) {
-                    ops_cmd.commands.entity(entity).insert(op_error);
+                    commands.entity(entity).insert(op_error);
                 }
-                ops_cmd.retire(entity, OperationState::Failed);
+                commands.entity(entity).insert(OperationState::Failed);
             }
         }
     }

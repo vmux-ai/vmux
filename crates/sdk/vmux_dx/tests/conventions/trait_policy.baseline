@@ -21,7 +21,6 @@ crates/product/feature/vmux_input/src/platform.rs::InputPlatform
 crates/product/feature/vmux_inspector/src/platform.rs::InspectPlatform
 crates/product/feature/vmux_knowledge/src/platform.rs::KnowledgePlatform
 crates/product/feature/vmux_layout/src/platform.rs::LayoutPlatform
-crates/product/feature/vmux_remote/src/client/connection/handshake.rs::PairPersistOps
 crates/product/feature/vmux_service/src/platform.rs::ServicePlatform
 crates/product/feature/vmux_session/src/platform.rs::SessionPlatform
 crates/product/feature/vmux_session/src/preferences/file.rs::PreferenceStorageIo

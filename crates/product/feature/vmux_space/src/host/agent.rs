@@ -83,11 +83,12 @@ impl Plugin for SpaceAgentPlugin {
 }
 
 #[derive(SystemParam)]
-struct SpaceTargetLookup<'w, 's> {
+struct SpaceTargetResolution<'w, 's> {
     spaces: Query<'w, 's, (&'static SpaceId, Option<&'static Name>), With<Space>>,
+    responses: MessageWriter<'w, AgentCommandResponse>,
 }
 
-impl SpaceTargetLookup<'_, '_> {
+impl SpaceTargetResolution<'_, '_> {
     fn resolve(&self, space_id: Option<&str>, target: Option<&str>) -> Result<String, String> {
         let target = target.map(str::trim).filter(|value| !value.is_empty());
         let space_id = space_id.map(str::trim).filter(|value| !value.is_empty());
@@ -144,12 +145,11 @@ fn create(
 
 fn rename(
     mut requests: MessageReader<AgentRequestMessage<AgentSpaceRename>>,
-    lookup: SpaceTargetLookup,
+    mut resolution: SpaceTargetResolution,
     mut rename: MessageWriter<crate::SpaceRenameRequest>,
-    mut responses: MessageWriter<AgentCommandResponse>,
 ) {
     for request in requests.read() {
-        let result = match lookup.resolve(
+        let result = match resolution.resolve(
             request.payload.space_id.as_deref(),
             request.payload.target.as_deref(),
         ) {
@@ -162,18 +162,17 @@ fn rename(
             }
             Err(error) => AgentCommandResult::Error(error),
         };
-        responses.write(request.reply.response(result));
+        resolution.responses.write(request.reply.response(result));
     }
 }
 
 fn delete(
     mut requests: MessageReader<AgentRequestMessage<AgentSpaceDelete>>,
-    lookup: SpaceTargetLookup,
+    mut resolution: SpaceTargetResolution,
     mut delete: MessageWriter<crate::SpaceDeleteRequest>,
-    mut responses: MessageWriter<AgentCommandResponse>,
 ) {
     for request in requests.read() {
-        let result = match lookup.resolve(
+        let result = match resolution.resolve(
             request.payload.space_id.as_deref(),
             request.payload.target.as_deref(),
         ) {
@@ -183,7 +182,7 @@ fn delete(
             }
             Err(error) => AgentCommandResult::Error(error),
         };
-        responses.write(request.reply.response(result));
+        resolution.responses.write(request.reply.response(result));
     }
 }
 

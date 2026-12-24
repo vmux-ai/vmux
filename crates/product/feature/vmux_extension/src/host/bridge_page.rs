@@ -12,7 +12,7 @@ use bevy_cef::prelude::{
 use std::collections::HashSet;
 use vmux_flex::prelude::*;
 
-use super::bridge::Bridge;
+use super::bridge::ExtensionBridgeServer;
 use super::load::PreparedExtensions;
 
 pub(crate) struct ExtensionBridgePagePlugin;
@@ -77,13 +77,14 @@ fn stop_bridge_pages(
 fn spawn_bridge_pages(
     mut commands: Commands,
     prepared: Single<Ref<PreparedExtensions>>,
-    bridge: Bridge,
+    bridge: Option<Single<&ExtensionBridgeServer>>,
     mut world: BridgePages,
     shutdown: Option<Res<CefShutdownState>>,
 ) {
-    let Some(endpoint) = bridge.endpoint() else {
+    let Some(bridge) = bridge.as_deref() else {
         return;
     };
+    let endpoint = bridge.endpoint.as_str();
     let page_removed = world.removed_pages.read().count() > 0;
     let first_run = world.initialized.is_empty();
     let should_reconcile = first_run
@@ -128,7 +129,7 @@ fn spawn_bridge_pages(
         }
     }
     for runtime in &prepared.0 {
-        let Some(identity) = bridge.identity(&runtime.extension_id) else {
+        let Some(identity) = bridge.identities.get(&runtime.extension_id) else {
             bevy::log::warn!(
                 "skipping bridge page for '{}' with missing identity",
                 runtime.extension_id

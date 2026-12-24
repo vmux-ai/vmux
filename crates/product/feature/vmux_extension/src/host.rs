@@ -7,7 +7,7 @@ use crate::{Catalog, CatalogStore, CorePlugin, ExtensionSchedule, Root, Seed};
 use bevy::ecs::system::SystemState;
 use bevy::prelude::*;
 pub(crate) use load::{
-    CatalogPermissionsMigration, PreparedExtensions, PreparedRuntimeLoader, PreparedRuntimeState,
+    CatalogPermissionsMigration, PreparedExtensions, PreparedRuntimeLoader, PreparedRuntimeSnapshot,
 };
 use vmux_ecs::agent::{
     AgentCommandResponse, AgentRequestAppExt, AgentRequestMessage, AgentRequestRouteSet,

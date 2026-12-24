@@ -263,7 +263,6 @@ impl SpaceSettings<'_, '_> {
 fn remember_project(
     mut requests: MessageReader<RememberSpaceProject>,
     mut writer: SpaceConfigWrite,
-    mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let mut changed = false;
     for request in requests.read() {
@@ -272,14 +271,13 @@ fn remember_project(
         }
     }
     if changed {
-        saves.write(SettingsSaveRequest);
+        writer.saves.write(SettingsSaveRequest);
     }
 }
 
 fn activate_project(
     mut requests: MessageReader<ActivateSpaceProject>,
     mut writer: SpaceConfigWrite,
-    mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let mut changed = false;
     for request in requests.read() {
@@ -288,15 +286,11 @@ fn activate_project(
         }
     }
     if changed {
-        saves.write(SettingsSaveRequest);
+        writer.saves.write(SettingsSaveRequest);
     }
 }
 
-fn forget_project(
-    mut requests: MessageReader<ForgetSpaceProject>,
-    mut writer: SpaceConfigWrite,
-    mut saves: MessageWriter<SettingsSaveRequest>,
-) {
+fn forget_project(mut requests: MessageReader<ForgetSpaceProject>, mut writer: SpaceConfigWrite) {
     let mut changed = false;
     for request in requests.read() {
         if writer.forget_space_project(&request.space_id, &request.path) {
@@ -304,14 +298,13 @@ fn forget_project(
         }
     }
     if changed {
-        saves.write(SettingsSaveRequest);
+        writer.saves.write(SettingsSaveRequest);
     }
 }
 
 fn apply_rename_known_project(
     mut requests: MessageReader<RenameKnownProject>,
     mut writer: SpaceConfigWrite,
-    mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let mut changed = false;
     for request in requests.read() {
@@ -320,14 +313,13 @@ fn apply_rename_known_project(
         }
     }
     if changed {
-        saves.write(SettingsSaveRequest);
+        writer.saves.write(SettingsSaveRequest);
     }
 }
 
 fn apply_associate_known_project(
     mut requests: MessageReader<AssociateKnownProject>,
     mut writer: SpaceConfigWrite,
-    mut saves: MessageWriter<SettingsSaveRequest>,
 ) {
     let mut changed = false;
     for request in requests.read() {
@@ -336,7 +328,7 @@ fn apply_associate_known_project(
         }
     }
     if changed {
-        saves.write(SettingsSaveRequest);
+        writer.saves.write(SettingsSaveRequest);
     }
 }
 

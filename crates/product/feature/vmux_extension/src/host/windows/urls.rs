@@ -1,12 +1,11 @@
 use std::collections::HashSet;
 
-use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use serde_json::Value;
 
 use crate::protocol::ExtensionApiError;
 
-use super::super::model::{ExtensionModel, ExtensionTabSnapshot, ExtensionWindowId};
+use super::super::model::ExtensionWindowId;
 use super::VirtualExtensionWindow;
 
 #[derive(Component, Clone, Debug)]
@@ -42,94 +41,16 @@ impl WindowUrlMatch<'_> {
 #[derive(Component, Clone, Debug, Default)]
 pub(super) struct VirtualWindowTabs(pub(super) Vec<i32>, pub(super) HashSet<i32>);
 
-#[derive(SystemParam)]
-pub(super) struct VirtualWindowTabsAccess<'w, 's> {
-    tabs: Query<
-        'w,
-        's,
-        (
-            Entity,
-            &'static ExtensionWindowId,
-            &'static mut VirtualWindowTabs,
-        ),
-        With<VirtualExtensionWindow>,
-    >,
-}
-
-impl VirtualWindowTabsAccess<'_, '_> {
-    pub(super) fn claimed_except(
-        &self,
-        exclude_window_id: i32,
-        exclude_entities: &HashSet<Entity>,
-    ) -> HashSet<i32> {
-        self.tabs
-            .iter()
-            .filter(|(entity, wid, _)| {
-                wid.0 != exclude_window_id && !exclude_entities.contains(entity)
-            })
-            .flat_map(|(_, _, tabs)| tabs.0.iter().copied())
-            .collect()
-    }
-
-    pub(super) fn refresh(
-        &mut self,
-        entity: Entity,
-        window_id: i32,
-        urls: &[String],
-        has_popup: bool,
-        model: &ExtensionModel,
-        claimed: &mut HashSet<i32>,
-    ) -> bool {
-        let Ok((_, _, mut tabs)) = self.tabs.get_mut(entity) else {
-            return false;
-        };
-        tabs.0
-            .retain(|id| model.tabs.iter().any(|tab| tab.id == *id));
-        claimed.extend(tabs.0.iter().copied());
-        for tab in &model.tabs {
-            if tab.window_id == window_id && !claimed.contains(&tab.id) {
-                tabs.0.push(tab.id);
-                claimed.insert(tab.id);
-            }
-        }
-        for url in urls.iter().skip(usize::from(has_popup)) {
-            if let Some(tab) = model.tabs.iter().find(|tab| {
-                !claimed.contains(&tab.id)
-                    && !tabs.1.contains(&tab.id)
-                    && WindowUrlMatch(url).same_document(&tab.url)
-            }) {
-                tabs.0.push(tab.id);
-                claimed.insert(tab.id);
-            }
-        }
-        tabs.0.sort_unstable();
-        tabs.0.dedup();
-        true
-    }
-
-    pub(super) fn snapshots(
-        &self,
-        entity: Entity,
-        model: &ExtensionModel,
-    ) -> Vec<ExtensionTabSnapshot> {
-        let Ok((_, _, tabs)) = self.tabs.get(entity) else {
-            return Vec::new();
-        };
-        let mut snapshots = Vec::new();
-        for id in &tabs.0 {
-            if let Some(tab) = model.tabs.iter().find(|tab| tab.id == *id) {
-                snapshots.push(tab.clone());
-            }
-        }
-        snapshots
-    }
-
-    pub(super) fn tab_ids(&self, entity: Entity) -> Vec<i32> {
-        self.tabs
-            .get(entity)
-            .map_or_else(|_| Vec::new(), |(_, _, tabs)| tabs.0.clone())
-    }
-}
+pub(super) type VirtualWindowTabsQuery<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static ExtensionWindowId,
+        &'static mut VirtualWindowTabs,
+    ),
+    With<VirtualExtensionWindow>,
+>;
 
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct CloseExtensionWindowRequest {

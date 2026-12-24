@@ -1,5 +1,6 @@
 use std::hash::{Hash, Hasher};
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy_cef::prelude::*;
 use vmux_ecs::page::{HandlesPaneFontZoom, PageReady, PaneFontZoomChange, PaneFontZoomRequest};
@@ -7,7 +8,7 @@ use vmux_ecs::{PipelinePlugin, PresentSet};
 use vmux_setting::SettingsSaveRequest;
 
 use crate::settings::{TerminalSettings, TerminalTheme};
-use crate::themes::{TerminalColorScheme, TerminalPaletteLookup};
+use crate::themes::{TerminalColorScheme, TerminalColorSchemes};
 use crate::{Terminal, event::TermThemeEvent};
 
 pub struct TerminalThemePlugin;
@@ -121,28 +122,67 @@ fn font_size(
     }
 }
 
+#[derive(SystemParam)]
+struct TerminalThemeSources<'w, 's> {
+    settings: Res<'w, TerminalSettings>,
+    schemes: Option<Res<'w, TerminalColorSchemes>>,
+    appearance: Option<Single<'w, 's, &'static vmux_setting::ResolvedColorScheme>>,
+}
+
+impl TerminalThemeSources<'_, '_> {
+    fn resolve_scheme(
+        schemes: &TerminalColorSchemes,
+        name: &str,
+        custom_themes: &[TerminalColorScheme],
+    ) -> Option<TerminalColorScheme> {
+        if let Some(theme) = custom_themes.iter().find(|theme| theme.name == name) {
+            return Some(theme.clone());
+        }
+        if let Some(theme) = schemes.0.iter().find(|theme| theme.name == name) {
+            return Some(theme.clone());
+        }
+        tracing::warn!("unknown terminal color scheme {name}; using the first registered scheme");
+        schemes.0.first().cloned()
+    }
+
+    fn resolve(&self) -> Option<(TerminalTheme, TerminalColorScheme)> {
+        let schemes = self.schemes.as_deref()?;
+        let theme = TerminalTheme::resolve_from(&self.settings, &self.settings.default_theme);
+        let dark = self
+            .appearance
+            .as_deref()
+            .map(|scheme| matches!(scheme.0, vmux_setting::ResolvedScheme::Dark))
+            .unwrap_or(true);
+        let colors = Self::resolve_scheme(schemes, "github-dark", &self.settings.custom_themes)?;
+        let counterpart = match dark {
+            true => colors.dark.as_deref(),
+            false => colors.light.as_deref(),
+        };
+        let colors = match counterpart {
+            Some(counterpart) => {
+                Self::resolve_scheme(schemes, counterpart, &self.settings.custom_themes)
+                    .unwrap_or(colors)
+            }
+            None => colors,
+        };
+        Some((theme, colors))
+    }
+}
+
 fn sync(
     terminals: Query<(Entity, Option<&AppliedTerminalTheme>), With<Terminal>>,
     newly_ready: Query<Entity, (With<Terminal>, Changed<PageReady>)>,
     browsers: Option<NonSend<Browsers>>,
-    terminal_settings: Res<TerminalSettings>,
-    palettes: TerminalPaletteLookup,
-    scheme: Option<Single<&vmux_setting::ResolvedColorScheme>>,
+    sources: TerminalThemeSources,
     mut commands: Commands,
 ) {
     let Some(browsers) = browsers else {
         return;
     };
-
-    let theme = TerminalTheme::resolve_from(&terminal_settings, &terminal_settings.default_theme);
-    let dark = scheme
-        .map(|scheme| matches!(scheme.0, vmux_setting::ResolvedScheme::Dark))
-        .unwrap_or(true);
     let follow_app_theme = true;
-    let Some(colors) = palettes.resolve("github-dark", &terminal_settings.custom_themes) else {
+    let Some((theme, colors)) = sources.resolve() else {
         return;
     };
-    let colors = palettes.for_appearance(colors, dark, &terminal_settings.custom_themes);
     let hash = ThemeSignature(&theme).compute(&colors, follow_app_theme);
 
     let mut targets = Vec::new();

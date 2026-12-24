@@ -572,12 +572,14 @@ fn subscription_resends_pending_event_until_acknowledged() {
             arguments: first_event.arguments.clone(),
         },
     ));
-    crate::host::bridge::Bridge::send_on(
-        fixture.server(),
-        EXTENSION_ID,
-        BridgeServerMessage::Event(first_event.clone()),
-    )
-    .unwrap();
+    fixture
+        .server()
+        .sessions
+        .send(
+            EXTENSION_ID,
+            BridgeServerMessage::Event(first_event.clone()),
+        )
+        .unwrap();
     assert_eq!(
         Fixture::read(&mut socket),
         BridgeServerMessage::Event(first_event.clone())

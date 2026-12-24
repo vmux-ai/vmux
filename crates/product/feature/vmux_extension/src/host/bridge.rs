@@ -5,8 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::{App, Commands, Component, Entity, Name, Plugin, Query, Single, Startup};
+use bevy::prelude::{App, Commands, Component, Entity, Name, Plugin, Single, Startup};
 use polling::{Event, Poller};
 use vmux_ecs::JobWake;
 
@@ -150,15 +149,66 @@ struct QueuedServerMessage {
     bytes: usize,
 }
 
+#[derive(Clone, Default)]
+pub(super) struct BridgeSessions(Arc<Mutex<HashMap<String, BridgeSession>>>);
+
+impl BridgeSessions {
+    fn inner(&self) -> Arc<Mutex<HashMap<String, BridgeSession>>> {
+        Arc::clone(&self.0)
+    }
+
+    pub(super) fn send(
+        &self,
+        extension_id: &str,
+        message: BridgeServerMessage,
+    ) -> Result<(), String> {
+        let sessions = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        let sender = sessions
+            .get(extension_id)
+            .ok_or_else(|| format!("extension {extension_id} is not connected"))?;
+        sender.queue_message(message)
+    }
+
+    pub(super) fn send_to_session(
+        &self,
+        extension_id: &str,
+        session_id: u64,
+        message: BridgeServerMessage,
+    ) -> Result<(), String> {
+        let sessions = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        let session = sessions
+            .get(extension_id)
+            .filter(|session| session.session_id == session_id)
+            .ok_or_else(|| format!("extension {extension_id} session is no longer active"))?;
+        session.queue_message(message)
+    }
+
+    pub(super) fn is_current(&self, extension_id: &str, session_id: u64) -> bool {
+        self.0
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .get(extension_id)
+            .is_some_and(|session| session.session_id == session_id)
+    }
+
+    fn cancel_all(&self) {
+        let sessions = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        for session in sessions.values() {
+            session.cancelled.store(true, Ordering::Release);
+            let _ = session.poller.notify();
+        }
+    }
+}
+
 #[derive(Component)]
 pub struct ExtensionBridgeServer {
     pub(super) endpoint: String,
     pub(super) identities: HashMap<String, BridgeIdentity>,
     pub(super) authorizations: HashMap<String, BridgeAuthorization>,
-    conformance: HashSet<String>,
+    pub(super) conformance: HashSet<String>,
     pub(super) inbound_queue: BridgeInboundQueue,
     pub(super) inbound_rx: crossbeam_channel::Receiver<BridgeInbound>,
-    sessions: Arc<Mutex<HashMap<String, BridgeSession>>>,
+    pub(super) sessions: BridgeSessions,
     shutdown: Arc<AtomicBool>,
     accept_poller: Arc<Poller>,
     accept_worker: Option<JoinHandle<()>>,
@@ -264,13 +314,13 @@ impl ExtensionBridgeServer {
             crossbeam_channel::bounded(ExtensionBridgeServer::MAX_INBOUND_MESSAGES);
         let inbound_tx = BridgeInboundQueue::from(inbound_tx);
         let inbound_queue = inbound_tx.clone();
-        let sessions = Arc::new(Mutex::new(HashMap::new()));
+        let sessions = BridgeSessions::default();
         let shutdown = Arc::new(AtomicBool::new(false));
         let active_connections = Arc::new(AtomicUsize::new(0));
         let unauthenticated_connections = Arc::new(AtomicUsize::new(0));
         let next_session_id = Arc::new(AtomicU64::new(1));
         let thread_identities = identities.clone();
-        let thread_sessions = Arc::clone(&sessions);
+        let thread_sessions = sessions.inner();
         let thread_shutdown = Arc::clone(&shutdown);
         let thread_accept_poller = Arc::clone(&accept_poller);
         let accept_worker = std::thread::Builder::new()
@@ -330,150 +380,11 @@ impl ExtensionBridgeServer {
     }
 }
 
-#[derive(SystemParam)]
-pub(super) struct Bridge<'w, 's> {
-    server: Option<Single<'w, 's, &'static ExtensionBridgeServer>>,
-}
-
-impl Bridge<'_, '_> {
-    pub(super) fn is_available(&self) -> bool {
-        self.server.is_some()
-    }
-
-    pub(super) fn endpoint(&self) -> Option<&str> {
-        self.server
-            .as_deref()
-            .map(|server| server.endpoint.as_str())
-    }
-
-    pub(super) fn identity(&self, extension_id: &str) -> Option<&BridgeIdentity> {
-        self.server
-            .as_deref()
-            .and_then(|server| server.identities.get(extension_id))
-    }
-
-    pub(super) fn authorization(&self, extension_id: &str) -> Option<&BridgeAuthorization> {
-        self.server
-            .as_deref()
-            .and_then(|server| server.authorizations.get(extension_id))
-    }
-
-    pub(super) fn try_recv(&self) -> Result<BridgeInbound, crossbeam_channel::TryRecvError> {
-        match self.server.as_deref() {
-            Some(server) => server.inbound_rx.try_recv(),
-            None => Err(crossbeam_channel::TryRecvError::Empty),
-        }
-    }
-
-    pub(super) fn send(
-        &self,
-        extension_id: &str,
-        message: BridgeServerMessage,
-    ) -> Result<(), String> {
-        let Some(server) = self.server.as_deref() else {
-            return Err(format!("extension {extension_id} is not connected"));
-        };
-        let sessions = server
-            .sessions
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        let sender = sessions
-            .get(extension_id)
-            .ok_or_else(|| format!("extension {extension_id} is not connected"))?;
-        sender.queue_message(message)
-    }
-
-    pub(super) fn send_to_session(
-        &self,
-        extension_id: &str,
-        session_id: u64,
-        message: BridgeServerMessage,
-    ) -> Result<(), String> {
-        let Some(server) = self.server.as_deref() else {
-            return Err(format!(
-                "extension {extension_id} session is no longer active"
-            ));
-        };
-        let sessions = server
-            .sessions
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        let session = sessions
-            .get(extension_id)
-            .filter(|session| session.session_id == session_id)
-            .ok_or_else(|| format!("extension {extension_id} session is no longer active"))?;
-        session.queue_message(message)
-    }
-
-    pub(super) fn is_current_session(&self, extension_id: &str, session_id: u64) -> bool {
-        self.server.as_deref().is_some_and(|server| {
-            server
-                .sessions
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .get(extension_id)
-                .is_some_and(|session| session.session_id == session_id)
-        })
-    }
-
-    #[cfg(test)]
-    pub(super) fn send_on(
-        server: &ExtensionBridgeServer,
-        extension_id: &str,
-        message: BridgeServerMessage,
-    ) -> Result<(), String> {
-        let sessions = server
-            .sessions
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        let sender = sessions
-            .get(extension_id)
-            .ok_or_else(|| format!("extension {extension_id} is not connected"))?;
-        sender.queue_message(message)
-    }
-}
-
-#[derive(SystemParam)]
-pub(super) struct BridgeMut<'w, 's> {
-    servers: Query<'w, 's, &'static mut ExtensionBridgeServer>,
-}
-
-impl BridgeMut<'_, '_> {
-    pub(super) fn project_authorizations(
-        &mut self,
-        authorizations: &HashMap<String, BridgeAuthorization>,
-    ) -> Vec<String> {
-        let mut changed = Vec::new();
-        for mut server in &mut self.servers {
-            let mut next = authorizations.clone();
-            for (id, authorization) in &mut next {
-                authorization.conformance = server.conformance.contains(id);
-            }
-            for (id, before) in &server.authorizations {
-                if next.get(id) != Some(before) {
-                    changed.push(id.clone());
-                }
-            }
-            server.authorizations = next;
-        }
-        changed
-    }
-}
-
 impl Drop for ExtensionBridgeServer {
     fn drop(&mut self) {
         self.shutdown.store(true, Ordering::Release);
         let _ = self.accept_poller.notify();
-        {
-            let sessions = self
-                .sessions
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
-            for session in sessions.values() {
-                session.cancelled.store(true, Ordering::Release);
-                let _ = session.poller.notify();
-            }
-        }
+        self.sessions.cancel_all();
         if let Some(worker) = self.accept_worker.take() {
             let _ = worker.join();
         }

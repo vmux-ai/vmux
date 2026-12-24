@@ -4,7 +4,6 @@ use super::observe::AccountRelayAccess;
 use super::{PairingVisibility, RemotePairingInfo, RemoteState, RemoteUpdateSet};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_api::remote::{
     Live, RemoteCopyEvent, RemoteDevice, RemotePairingDismissRequest, RemotePairingShowRequest,
     RemotePhase, RemoteProjectionSet, RemoteRevokeRequest, UiRemote,
@@ -42,7 +41,7 @@ impl Plugin for RemoteAccessPlugin {
 }
 
 #[derive(Component)]
-struct Authorized;
+pub(super) struct Authorized;
 
 #[derive(EntityEvent)]
 pub(super) struct AuthorizedSnapshot {
@@ -50,33 +49,8 @@ pub(super) struct AuthorizedSnapshot {
     pub(super) devices: Vec<vmux_service::AuthorizedDevice>,
 }
 
-#[derive(SystemParam)]
-pub(super) struct Devices<'w, 's> {
-    devices: Query<'w, 's, (&'static Name, &'static ChildOf, &'static Order), With<Authorized>>,
-}
-
-impl Devices<'_, '_> {
-    pub(super) fn paired(&self, runtime: Entity) -> bool {
-        self.devices
-            .iter()
-            .any(|(_, owner, _)| owner.parent() == runtime)
-    }
-
-    fn rows(&self, runtime: Entity) -> Vec<RemoteDevice> {
-        let mut devices = Vec::new();
-        for (device, owner, order) in &self.devices {
-            if owner.parent() == runtime {
-                devices.push((order.0, device.as_str()));
-            }
-        }
-        devices.sort_by_key(|(order, _)| *order);
-        let mut rows = Vec::with_capacity(devices.len());
-        for (_, id) in devices {
-            rows.push(RemoteDevice { id: id.to_string() });
-        }
-        rows
-    }
-}
+pub(super) type AuthorizedDevices<'w, 's> =
+    Query<'w, 's, (&'static Name, &'static ChildOf, &'static Order), With<Authorized>>;
 
 fn copy(_trigger: On<UiEvent<RemoteCopyEvent>>, state: Query<(&RemoteState, &RemotePairingInfo)>) {
     let Ok((state, pairing)) = state.single() else {
@@ -217,7 +191,7 @@ fn poll_authorizations(
     )>,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
-    devices_before: Devices,
+    devices_before: AuthorizedDevices,
 ) {
     let Ok((entity, mut state, authorizations, pairing, mut visibility, has_poll_deadline)) =
         states.single_mut()
@@ -259,7 +233,9 @@ fn poll_authorizations(
         return;
     };
     let paired = !devices.is_empty();
-    let was_paired = devices_before.paired(entity);
+    let was_paired = devices_before
+        .iter()
+        .any(|(_, owner, _)| owner.parent() == entity);
     let Ok(pairing_token) = RemoteAuthorizationStoreIo(authorizations).pairing_token() else {
         return;
     };
@@ -345,7 +321,7 @@ type HostSnapshots<'w, 's> = Query<
 fn project(
     mut commands: Commands,
     states: HostSnapshots,
-    devices: Devices,
+    devices: AuthorizedDevices,
     decision: Query<&Decision<bool>, With<Live>>,
     account: AccountRelayAccess,
     clock: Option<Res<Clock>>,
@@ -360,16 +336,28 @@ fn project(
         let (pairing_url, pairing_deep_link) = pairing
             .map(|p| (p.pairing_url.clone(), p.pairing_deep_link.clone()))
             .unwrap_or_default();
+        let mut ordered = Vec::new();
+        for (device, owner, order) in &devices {
+            if owner.parent() == entity {
+                ordered.push((order.0, device.as_str()));
+            }
+        }
+        ordered.sort_by_key(|(order, _)| *order);
+        let paired = !ordered.is_empty();
+        let rows = ordered
+            .into_iter()
+            .map(|(_, id)| RemoteDevice { id: id.to_string() })
+            .collect();
         let payload = UiRemote {
             available,
             requested: state.enabled,
             phase: state.phase,
             pairing_url,
             pairing_deep_link,
-            paired: devices.paired(entity),
+            paired,
             pairing_visible: visibility.0.is_some_and(|deadline| deadline > now),
             account_required: !signed_in,
-            devices: devices.rows(entity),
+            devices: rows,
             error: state.error.clone(),
         };
         if previous != Some(&payload) {

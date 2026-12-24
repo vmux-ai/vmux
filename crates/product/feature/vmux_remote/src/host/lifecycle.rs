@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use super::access::{AuthorizationPollDeadline, Devices, PairingExpiryDeadline};
+use super::access::{AuthorizationPollDeadline, AuthorizedDevices, PairingExpiryDeadline};
 use super::observe::{AccountRelayAccess, ServiceObservation};
 use super::{
     DisableRequest, EnableRequest, ObservedAvailability, PairingVisibility, RemotePairingInfo,
@@ -315,7 +315,7 @@ fn poll_enable(
 
 #[allow(clippy::type_complexity)]
 fn poll_registration(
-    devices: Devices,
+    devices: AuthorizedDevices,
     mut states: Query<(
         Entity,
         &mut RemoteState,
@@ -345,7 +345,7 @@ fn poll_registration(
                     state.phase = RemotePhase::Enabled;
                 }
                 state.error.clear();
-                if !devices.paired(entity) {
+                if !devices.iter().any(|(_, owner, _)| owner.parent() == entity) {
                     visibility.0 = Some(now + PairingVisibility::DURATION);
                     if let Some(clock) = clock.as_deref() {
                         commands.entity(entity).insert((
