@@ -1,4 +1,4 @@
-use std::io::{self, Write};
+use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::Waker;
@@ -10,34 +10,23 @@ use bevy_ecs::system::SystemParam;
 
 use super::TerminalSession;
 use super::terminal::{FrameOutput, KeyReader, LiveWriter, RawTerminalGuard};
-use crate::platform::{DxPlatform, Host};
 use crate::tui_render::CockpitInput;
 
 #[derive(SystemParam)]
-pub(super) struct LiveOutput<'w> {
+pub(super) struct TerminalIo<'w> {
     writer: ResMut<'w, LiveWriter>,
+    session: ResMut<'w, TerminalSession>,
 }
 
-impl LiveOutput<'_> {
-    pub(super) fn write_block(&mut self, text: &str) {
-        self.clear_transient();
-        let mut stderr = io::stderr().lock();
-        let _ = stderr.write_all(text.as_bytes());
-        let _ = stderr.flush();
-    }
-
+impl TerminalIo<'_> {
     pub(super) fn write_stdout(&mut self, text: &str) {
         self.clear_transient();
-        let mut stdout = io::stdout().lock();
-        let _ = stdout.write_all(text.as_bytes());
-        let _ = stdout.flush();
+        FrameOutput::write_stdout(text);
     }
 
     pub(super) fn write_stderr(&mut self, text: &str) {
         self.clear_transient();
-        let mut stderr = io::stderr().lock();
-        let _ = stderr.write_all(text.as_bytes());
-        let _ = stderr.flush();
+        FrameOutput::write_stderr(text);
     }
 
     pub(super) fn draw_transient(&mut self, block: &str) {
@@ -53,34 +42,15 @@ impl LiveOutput<'_> {
         if self.writer.transient_lines == 0 {
             return;
         }
-        let mut stderr = io::stderr().lock();
-        if self.writer.transient_lines > 1 {
-            let _ = write!(stderr, "\x1b[{}A", self.writer.transient_lines - 1);
-        }
-        let _ = stderr.write_all(b"\r\x1b[J\x1b[?25h");
-        let _ = stderr.flush();
+        FrameOutput::clear_transient(self.writer.transient_lines);
         self.writer.transient_lines = 0;
         self.writer.last_transient.clear();
     }
 
     pub(super) fn start_ticker(&mut self, wake: Waker) {
-        if self.writer.ticker_stop.is_some() {
-            return;
+        if self.writer.ticker_stop.is_none() {
+            self.writer.ticker_stop = Some(Self::spawn_loop(wake, false));
         }
-        let stop = Arc::new(AtomicBool::new(false));
-        let flag = stop.clone();
-        self.writer.ticker_stop = Some(stop);
-        bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new)
-            .spawn(async move {
-                while !flag.load(Ordering::Acquire) {
-                    thread::sleep(Duration::from_millis(90));
-                    if flag.load(Ordering::Acquire) {
-                        break;
-                    }
-                    wake.wake_by_ref();
-                }
-            })
-            .detach();
     }
 
     pub(super) fn stop_ticker(&mut self) {
@@ -88,39 +58,15 @@ impl LiveOutput<'_> {
             stop.store(true, Ordering::Release);
         }
     }
-}
 
-#[derive(SystemParam)]
-pub(super) struct TerminalControl<'w> {
-    session: ResMut<'w, TerminalSession>,
-}
-
-impl TerminalControl<'_> {
     pub(super) fn ensure_active(&mut self, alt_screen: bool, wake: Waker) -> io::Result<()> {
         if self.session.0.guard.is_some() && self.session.0.alt_screen == alt_screen {
             return Ok(());
         }
         self.deactivate();
-        let guard = RawTerminalGuard::new(alt_screen)?;
-        self.session.0.guard = Some(guard);
+        self.session.0.guard = Some(RawTerminalGuard::new(alt_screen)?);
         self.session.0.alt_screen = alt_screen;
-        let stop = Arc::new(AtomicBool::new(false));
-        let flag = Arc::clone(&stop);
-        self.session.0.poller_stop = Some(stop);
-        bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new)
-            .spawn(async move {
-                while !flag.load(Ordering::Acquire) {
-                    let ready = Host::poll_stdin_ready(80);
-                    if flag.load(Ordering::Acquire) {
-                        break;
-                    }
-                    wake.wake_by_ref();
-                    if ready {
-                        thread::sleep(Duration::from_millis(8));
-                    }
-                }
-            })
-            .detach();
+        self.session.0.poller_stop = Some(Self::spawn_loop(wake, true));
         Ok(())
     }
 
@@ -129,9 +75,7 @@ impl TerminalControl<'_> {
             stop.store(true, Ordering::Release);
         }
         if self.session.0.inline_lines > 0 {
-            let mut stderr = io::stderr().lock();
-            let _ = write!(stderr, "\r\x1b[{}A\x1b[J", self.session.0.inline_lines);
-            let _ = stderr.flush();
+            FrameOutput::clear_inline(self.session.0.inline_lines);
             self.session.0.inline_lines = 0;
         }
         self.session.0.guard = None;
@@ -147,18 +91,42 @@ impl TerminalControl<'_> {
     }
 
     pub(super) fn flush_screen(&mut self, frame: &str) {
-        if frame == self.session.0.last_frame {
-            return;
+        if frame != self.session.0.last_frame {
+            FrameOutput::write_screen(frame);
+            self.session.0.last_frame = frame.to_owned();
         }
-        FrameOutput::write_screen(frame);
-        self.session.0.last_frame = frame.to_owned();
     }
 
     pub(super) fn flush_inline(&mut self, card: &str) {
-        if card == self.session.0.last_frame {
-            return;
+        if card != self.session.0.last_frame {
+            self.session.0.inline_lines =
+                FrameOutput::write_inline(card, self.session.0.inline_lines);
+            self.session.0.last_frame = card.to_owned();
         }
-        self.session.0.inline_lines = FrameOutput::write_inline(card, self.session.0.inline_lines);
-        self.session.0.last_frame = card.to_owned();
+    }
+
+    fn spawn_loop(wake: Waker, poll_stdin: bool) -> Arc<AtomicBool> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&stop);
+        bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new)
+            .spawn(async move {
+                while !flag.load(Ordering::Acquire) {
+                    let ready = if poll_stdin {
+                        crate::platform::StdinReadyPoll::from(80).0
+                    } else {
+                        thread::sleep(Duration::from_millis(90));
+                        false
+                    };
+                    if flag.load(Ordering::Acquire) {
+                        break;
+                    }
+                    wake.wake_by_ref();
+                    if ready {
+                        thread::sleep(Duration::from_millis(8));
+                    }
+                }
+            })
+            .detach();
+        stop
     }
 }

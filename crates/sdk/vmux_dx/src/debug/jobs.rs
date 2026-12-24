@@ -9,7 +9,6 @@ use bevy_ecs::prelude::{Component, Entity, Resource};
 use vmux_ecs::channel::{AsyncChannel, ChannelSender};
 
 use crate::execution::Failure;
-use crate::platform::{DxPlatform, Host};
 use crate::target_lock::TargetLock;
 use crate::temporary::Temporary;
 
@@ -59,25 +58,24 @@ impl Drop for Guard {
     }
 }
 
-pub(crate) trait PendingFlight {
-    fn pending(&self) -> bool;
-}
+#[derive(Clone, Copy)]
+pub(crate) struct FlightPending(pub(crate) bool);
 
 #[derive(Component, Clone)]
 pub struct Flight(pub(crate) Arc<AtomicBool>);
 
-impl PendingFlight for Flight {
-    fn pending(&self) -> bool {
-        !self.0.load(Ordering::Acquire)
+impl From<&Flight> for FlightPending {
+    fn from(flight: &Flight) -> Self {
+        Self(!flight.0.load(Ordering::Acquire))
     }
 }
 
 #[derive(Component, Clone)]
 pub struct CleanupFlight(pub(super) Arc<AtomicBool>);
 
-impl PendingFlight for CleanupFlight {
-    fn pending(&self) -> bool {
-        !self.0.load(Ordering::Acquire)
+impl From<&CleanupFlight> for FlightPending {
+    fn from(flight: &CleanupFlight) -> Self {
+        Self(!flight.0.load(Ordering::Acquire))
     }
 }
 
@@ -144,7 +142,7 @@ pub struct CleanupData {
 impl Drop for CleanupData {
     fn drop(&mut self) {
         if let Some(mut child) = self.child.take() {
-            Host::terminate_signal_group(child.id());
+            let _ = crate::platform::SignalGroupTerminated::from(child.id());
             let _ = child.wait();
         }
         self.retained.temporary.clear();
@@ -176,12 +174,6 @@ impl Drop for ReapRequest {
         while !self.flight.load(Ordering::Acquire) {
             std::thread::park_timeout(std::time::Duration::from_millis(10));
         }
-    }
-}
-
-pub trait IoValue: Component + Clone {
-    fn validate(&self, _optional: bool) -> Result<(), Failure> {
-        Ok(())
     }
 }
 
@@ -279,41 +271,87 @@ impl From<()> for Done {
     }
 }
 
-impl IoValue for ToolOutput {
-    fn validate(&self, optional: bool) -> Result<(), Failure> {
-        if !self.0.status.success() && !optional {
-            let mut failure = Failure::status(self.0.status);
-            let diagnostic = String::from_utf8_lossy(&self.0.stderr);
+impl TryFrom<(Output, bool)> for ToolOutput {
+    type Error = Failure;
+
+    fn try_from((output, optional): (Output, bool)) -> Result<Self, Failure> {
+        if !output.status.success() && !optional {
+            let mut failure = Failure::status(output.status);
+            let diagnostic = String::from_utf8_lossy(&output.stderr);
             if !diagnostic.trim().is_empty() {
                 failure = failure.context(diagnostic.trim());
             }
             return Err(failure);
         }
-        std::str::from_utf8(&self.0.stdout).map_err(|error| Failure::message(error.to_string()))?;
-        Ok(())
+        std::str::from_utf8(&output.stdout).map_err(|error| Failure::message(error.to_string()))?;
+        Ok(Self(output))
     }
 }
 
-impl IoValue for FileBytes {
-    fn validate(&self, _optional: bool) -> Result<(), Failure> {
-        std::str::from_utf8(&self.0).map_err(|error| Failure::message(error.to_string()))?;
-        Ok(())
+impl TryFrom<(Vec<u8>, bool)> for FileBytes {
+    type Error = Failure;
+
+    fn try_from((bytes, _optional): (Vec<u8>, bool)) -> Result<Self, Failure> {
+        std::str::from_utf8(&bytes).map_err(|error| Failure::message(error.to_string()))?;
+        Ok(Self(bytes))
     }
 }
 
-impl IoValue for FileDigest {}
+impl TryFrom<(String, bool)> for FileDigest {
+    type Error = Failure;
 
-impl IoValue for PathMetadata {}
+    fn try_from((value, _optional): (String, bool)) -> Result<Self, Failure> {
+        Ok(Self(value))
+    }
+}
 
-impl IoValue for DirectoryEntries {}
+impl TryFrom<(Option<Metadata>, bool)> for PathMetadata {
+    type Error = Failure;
 
-impl IoValue for TemporaryValue {}
+    fn try_from((value, _optional): (Option<Metadata>, bool)) -> Result<Self, Failure> {
+        Ok(Self(value))
+    }
+}
 
-impl IoValue for ProcessValue {}
+impl TryFrom<(Vec<(PathBuf, Metadata)>, bool)> for DirectoryEntries {
+    type Error = Failure;
 
-impl IoValue for PendingValue {}
+    fn try_from((value, _optional): (Vec<(PathBuf, Metadata)>, bool)) -> Result<Self, Failure> {
+        Ok(Self(value))
+    }
+}
 
-impl IoValue for Done {}
+impl TryFrom<(Arc<Temporary>, bool)> for TemporaryValue {
+    type Error = Failure;
+
+    fn try_from((value, _optional): (Arc<Temporary>, bool)) -> Result<Self, Failure> {
+        Ok(Self(value))
+    }
+}
+
+impl TryFrom<(Arc<Process>, bool)> for ProcessValue {
+    type Error = Failure;
+
+    fn try_from((value, _optional): (Arc<Process>, bool)) -> Result<Self, Failure> {
+        Ok(Self { _lease: value })
+    }
+}
+
+impl TryFrom<(Arc<Pending>, bool)> for PendingValue {
+    type Error = Failure;
+
+    fn try_from((value, _optional): (Arc<Pending>, bool)) -> Result<Self, Failure> {
+        Ok(Self { _lease: value })
+    }
+}
+
+impl TryFrom<((), bool)> for Done {
+    type Error = Failure;
+
+    fn try_from(((), _optional): ((), bool)) -> Result<Self, Failure> {
+        Ok(Self)
+    }
+}
 
 #[derive(Component, Clone)]
 #[require(crate::debug::Io)]
@@ -325,7 +363,13 @@ impl From<Result<Output, Failure>> for ProbeOutput {
     }
 }
 
-impl IoValue for ProbeOutput {}
+impl TryFrom<(Result<Output, Failure>, bool)> for ProbeOutput {
+    type Error = Failure;
+
+    fn try_from((value, _optional): (Result<Output, Failure>, bool)) -> Result<Self, Failure> {
+        Ok(Self(value))
+    }
+}
 
 #[cfg(test)]
 mod tests;

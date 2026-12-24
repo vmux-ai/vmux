@@ -10,7 +10,7 @@ use super::{Native, NativeCargo, NativeCommand};
 use crate::Result;
 use crate::execution::Execution;
 use crate::fs_jobs::CreateDirAll;
-use crate::platform::{DxPlatform, Host};
+use crate::platform::Host;
 
 mod depot;
 mod distribution;
@@ -68,7 +68,7 @@ struct CefSourcePreflight(Native);
 
 impl CefSourcePreflight {
     fn prepare(&self) -> Result<(PathBuf, PathBuf, String, String, String, String)> {
-        if !Host::is_macos_arm64() {
+        if !Host::IS_MACOS_ARM64 {
             return Err("CEF sources require macOS ARM64".into());
         }
         let command = NativeCommand(self.0.clone());

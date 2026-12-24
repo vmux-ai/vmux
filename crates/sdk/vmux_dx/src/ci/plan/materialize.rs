@@ -4,7 +4,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliInvocation;
 
-use super::super::{Completed, Context, Io, Reads, Root, Sequence};
+use super::super::{Completed, Context, Io, LatestRead, Reads, Root, Sequence};
 use super::PlanStep;
 use crate::Settings;
 use crate::ci::io::fs::{Print, Written};
@@ -150,9 +150,8 @@ fn checkout_tree(mut requests: Checkouts, mut io: Io, results: Results) {
         if *phase != CheckoutPhase::Tree {
             continue;
         }
-        let Some(result) = results
-            .checkout_tree_slot_captured
-            .get(entity)
+        let Some(result) = LatestRead::from((&results.checkout_tree_slot_captured, entity))
+            .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
@@ -186,9 +185,8 @@ fn checkout_date(mut requests: Checkouts, mut io: Io, results: Results) {
         if *phase != CheckoutPhase::Date {
             continue;
         }
-        let Some(result) = results
-            .date_slot_captured
-            .get(entity)
+        let Some(result) = LatestRead::from((&results.date_slot_captured, entity))
+            .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
@@ -232,9 +230,8 @@ fn checkout_commit(mut requests: Checkouts, mut io: Io, results: Results) {
         if *phase != CheckoutPhase::Commit {
             continue;
         }
-        let Some(result) = results
-            .commit_slot_captured
-            .get(entity)
+        let Some(result) = LatestRead::from((&results.commit_slot_captured, entity))
+            .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
@@ -277,9 +274,8 @@ fn checkout_commit(mut requests: Checkouts, mut io: Io, results: Results) {
 fn checkout_finish(mut requests: Checkouts, mut io: Io, results: Results) {
     for (entity, _, _, request, mut phase, mut sequence) in &mut requests {
         if *phase == CheckoutPhase::Checkout {
-            let Some(result) = results
-                .checkout_slot_captured
-                .get(entity)
+            let Some(result) = LatestRead::from((&results.checkout_slot_captured, entity))
+                .0
                 .map(|c| CapturedText::try_from(c).map(|text| text.0))
             else {
                 continue;
@@ -296,7 +292,9 @@ fn checkout_finish(mut requests: Checkouts, mut io: Io, results: Results) {
             );
             *phase = CheckoutPhase::Printed;
         } else if *phase == CheckoutPhase::Printed
-            && results.checkout_print_slot_written.get(entity).is_some()
+            && LatestRead::from((&results.checkout_print_slot_written, entity))
+                .0
+                .is_some()
         {
             io.commands.entity(entity).insert(Completed(Ok(0)));
         }

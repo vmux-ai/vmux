@@ -6,11 +6,11 @@ use crate::environment::Environment;
 use crate::frontend::{FrontendBuildPlan, FrontendPlanner};
 use crate::native::Native;
 use crate::native::bundle::NativeBundle;
-use crate::platform::{DxPlatform, Host};
+use crate::platform::Host;
 use crate::project_config::DxProjectConfig;
-use crate::project_kind::{ProjectKind, ProjectManifest};
+use crate::project_kind::ProjectKind;
 use crate::repository::Checkout;
-use crate::tailwind::{TailwindConfig, TailwindPlan};
+use crate::tailwind::TailwindPlan;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BundlePlatform {
@@ -43,7 +43,7 @@ impl BundlePlatform {
     }
 
     pub fn host_default() -> Self {
-        Host::bundle_default()
+        Host::BUNDLE_DEFAULT
     }
 
     pub fn label(self) -> &'static str {
@@ -162,7 +162,7 @@ pub struct BundlePlan {
 
 impl BundlePlan {
     pub fn resolve(dir: &Path, platform: Option<BundlePlatform>, release: bool) -> Result<Self> {
-        let project = ProjectManifest::detect(dir)?;
+        let project = ProjectKind::detect(dir)?;
         let work_dir = project.root().to_path_buf();
         let platform = platform.unwrap_or_else(BundlePlatform::host_default);
         let (tailwind, frontend, cargo_args, summary_binary_name) = match &project {
@@ -194,7 +194,7 @@ impl BundlePlan {
                     .and_then(|config| config.targets.frontend)
                     .map(|fe| FrontendPlanner { root, config: &fe }.build_plan())
                     .transpose()?;
-                let tailwind = TailwindConfig::detect(root, true);
+                let tailwind = TailwindPlan::detect(root, true);
                 let declared = project.declared_features();
                 let feature = platform
                     .feature_candidates()

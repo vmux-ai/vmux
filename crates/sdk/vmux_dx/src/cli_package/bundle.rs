@@ -6,8 +6,8 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::{Cwd, JobWake, Order};
 
 use super::{
-    Artifacts, Complete, DecideStep, Failed, Owner, Packages, Phase, Published, Purpose, Receipts,
-    Replies, Writer,
+    Artifacts, Complete, DecideStep, Failed, IoBundle, Owner, Packages, Phase, Published, Purpose,
+    Receipts, Replies,
 };
 use crate::cli_package::jobs::{Bytes, Directory, ReadArchive, WriteArchive};
 use crate::execution::Failure;
@@ -46,7 +46,7 @@ fn archive(
     staging: Query<&Directory>,
     names: Query<&Name>,
     receipts: Receipts,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, scope, _, mut phase) in &mut requests {
         let Ok((checkout, _settings)) = contexts.get(scope.context) else {
@@ -64,34 +64,40 @@ fn archive(
                 continue;
             }
             if !output.0.status.success() {
-                io.fail(entity, Failure::status(output.0.status));
-                io.commands.entity(receipt).despawn();
+                commands
+                    .entity(entity)
+                    .insert(Failed(Failure::status(output.0.status)));
+                commands.entity(receipt).despawn();
                 continue;
             }
             match purpose.purpose {
                 Purpose::Binary => {
                     *phase = Phase::Archive;
-                    io.request(
+                    commands.spawn(IoBundle::from((
                         entity,
                         Purpose::Archive,
                         WriteArchive {
                             binary: checkout.target.join("aarch64-apple-darwin/release/vmux"),
                             destination: archive.clone(),
                         },
-                    );
+                    )));
                 }
                 Purpose::Signature => {
                     *phase = Phase::Verify;
-                    io.request(entity, Purpose::ArchiveBytes, ReadArchive(archive.clone()));
-                    io.request(
+                    commands.spawn(IoBundle::from((
+                        entity,
+                        Purpose::ArchiveBytes,
+                        ReadArchive(archive.clone()),
+                    )));
+                    commands.spawn(IoBundle::from((
                         entity,
                         Purpose::SignatureBytes,
                         ReadFile(directory.0.path().join(format!("{}.sig", name.as_str()))),
-                    );
+                    )));
                 }
                 _ => continue,
             }
-            io.commands.entity(receipt).despawn();
+            commands.entity(receipt).despawn();
         }
     }
 }
@@ -102,7 +108,7 @@ fn sign_archive(
     staging: Query<&Directory>,
     names: Query<&Name>,
     receipts: Receipts,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, scope, _, mut phase) in &mut requests {
         let Ok((checkout, settings)) = contexts.get(scope.context) else {
@@ -122,12 +128,14 @@ fn sign_archive(
             let key = match settings.0.required("VMUX_UPDATE_PRIVATE_KEY") {
                 Ok(key) => key.to_owned(),
                 Err(error) => {
-                    io.fail(entity, Failure::from_error(error));
+                    commands
+                        .entity(entity)
+                        .insert(Failed(Failure::from_error(error)));
                     continue;
                 }
             };
             *phase = Phase::SignArchive;
-            io.request(
+            commands.spawn(IoBundle::from((
                 entity,
                 Purpose::Signature,
                 Capture {
@@ -153,8 +161,8 @@ fn sign_archive(
                             .to_owned(),
                     ],
                 },
-            );
-            io.commands.entity(receipt).despawn();
+            )));
+            commands.entity(receipt).despawn();
         }
     }
 }
@@ -165,7 +173,7 @@ fn sign_binary(
     staging: Query<&Directory>,
     names: Query<&Name>,
     receipts: Receipts,
-    mut io: Writer,
+    mut commands: Commands,
 ) {
     for (entity, scope, _, phase) in &mut requests {
         let Ok((checkout, settings)) = contexts.get(scope.context) else {
@@ -184,7 +192,9 @@ fn sign_binary(
         let identity = match settings.0.required("APPLE_SIGNING_IDENTITY") {
             Ok(value) => value.to_owned(),
             Err(error) => {
-                io.fail(entity, Failure::from_error(error));
+                commands
+                    .entity(entity)
+                    .insert(Failed(Failure::from_error(error)));
                 continue;
             }
         };
@@ -224,7 +234,7 @@ fn sign_binary(
                 .join("aarch64-apple-darwin/release/vmux")
                 .into_os_string(),
         ]);
-        io.request(
+        commands.spawn(IoBundle::from((
             entity,
             Purpose::Binary,
             Capture {
@@ -233,7 +243,7 @@ fn sign_binary(
                 program: "codesign".into(),
                 arguments,
             },
-        );
+        )));
     }
 }
 

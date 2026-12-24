@@ -81,7 +81,7 @@ fn canceling_a_running_lock_job_drains_while_the_native_holder_remains_locked() 
     drained
         .recv_timeout(Duration::from_secs(1))
         .expect("canceled lock worker still blocks its lane");
-    assert!(!flight.pending());
+    assert!(!FlightPending::from(&flight).0);
     assert!(TargetLock::try_acquire(&root, &target).unwrap().is_none());
     drop(held);
     assert!(TargetLock::try_acquire(&root, &target).unwrap().is_some());
@@ -206,7 +206,10 @@ struct Released {
 impl Wake for Released {
     fn wake(self: Arc<Self>) {
         self.result
-            .send(!self.path.exists() && !self.flight.lock().unwrap().as_ref().unwrap().pending())
+            .send(
+                !self.path.exists()
+                    && !FlightPending::from(self.flight.lock().unwrap().as_ref().unwrap()).0,
+            )
             .unwrap();
     }
 }
@@ -248,8 +251,8 @@ fn discarded_process_result_keeps_its_loan_until_worker_cleanup_finishes() {
     );
     assert!(report.0.is_ok());
     drop(report);
-    assert!(!io.pending());
-    assert!(cleanup.pending());
+    assert!(!FlightPending::from(&io).0);
+    assert!(FlightPending::from(&cleanup).0);
     assert!(path.exists());
     let (_entity, data) = queue
         .receiver
@@ -276,7 +279,7 @@ fn discarded_process_result_keeps_its_loan_until_worker_cleanup_finishes() {
         );
         std::thread::park_timeout(Duration::from_millis(5));
     }
-    assert!(!cleanup.pending());
+    assert!(!FlightPending::from(&cleanup).0);
     assert!(!path.exists());
 }
 
@@ -310,8 +313,8 @@ fn native_result_cleanup_finishes_before_the_completion_notification() {
     );
     assert!(report.0.is_ok());
     assert_eq!(fs::read(&path).unwrap(), b"temporary result");
-    assert!(flight.pending());
+    assert!(FlightPending::from(&flight).0);
     drop(report);
     assert!(receiver.recv_timeout(Duration::from_secs(1)).unwrap());
-    assert!(!flight.pending());
+    assert!(!FlightPending::from(&flight).0);
 }

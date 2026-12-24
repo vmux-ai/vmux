@@ -19,10 +19,9 @@ use super::state::PurposeKind;
 use super::state::Received;
 use super::state::RecoveryFailure;
 use super::state::Submitted;
-use crate::debug::jobs::{Flight, Guard, PendingFlight};
+use crate::debug::jobs::{Flight, FlightPending, Guard};
 use crate::execution::Failure;
 use crate::package::jobs::CleanupCapture;
-use crate::platform::{DxPlatform, Host};
 use crate::storage_runtime::jobs::Payload;
 use bevy_app::App;
 use bevy_app::Update;
@@ -113,13 +112,13 @@ fn cleanup_guards(
             && states
                 .get(scope.context)
                 .is_ok_and(|state| *state == OperationState::Running)
-            && Host::signal_pending().is_none();
+            && crate::platform::SignalPending::from(()).0.is_none();
         if *phase == CleanupPhase::Start && live && !released {
             continue;
         };
         if flights
             .iter()
-            .any(|(witness, flight)| witness.owner == scope.owner && (flight).pending())
+            .any(|(witness, flight)| witness.owner == scope.owner && FlightPending::from(flight).0)
         {
             continue;
         };
@@ -267,9 +266,9 @@ fn retire_guards(
     for (entity, scope, phase, failure, directory) in &guards {
         if *phase != CleanupPhase::Done
             || scopes.contains(scope.owner)
-            || flights
-                .iter()
-                .any(|(witness, flight)| witness.owner == scope.owner && (flight).pending())
+            || flights.iter().any(|(witness, flight)| {
+                witness.owner == scope.owner && FlightPending::from(flight).0
+            })
         {
             continue;
         };
@@ -319,7 +318,7 @@ fn forget_witnesses(
     mut commands: Commands,
 ) {
     for (entity, witness, flight) in &witnesses {
-        if (flight).pending() {
+        if FlightPending::from(flight).0 {
             continue;
         };
         if !scopes.contains(witness.owner)

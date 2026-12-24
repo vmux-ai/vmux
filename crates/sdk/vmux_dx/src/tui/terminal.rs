@@ -8,7 +8,7 @@ use bevy_ecs::prelude::Resource;
 use vmux_ecs::time::Clock;
 use vmux_tui_dom::{ThemePreset, ThemeStore};
 
-use crate::platform::{DxPlatform, Host, RawTerminal};
+use crate::platform::RawTerminal;
 use crate::tui_render::CockpitInput;
 
 pub(crate) struct TerminalProbe {
@@ -30,7 +30,7 @@ impl TerminalProbe {
         let interactive = stdout_tty && stderr_tty && stdin_tty && !ci && !dumb && !disabled;
         let color = interactive && env::var_os("NO_COLOR").is_none();
         let width = if stderr_tty {
-            Host::terminal_size().0
+            crate::platform::TerminalSize::from(()).0.0
         } else {
             80
         };
@@ -86,7 +86,7 @@ pub(super) struct RawTerminalGuard {
 
 impl RawTerminalGuard {
     pub(super) fn new(alt_screen: bool) -> io::Result<Self> {
-        let terminal = Host::enter_raw_terminal()?;
+        let terminal = crate::platform::EnteredRawTerminal::try_from(()).map(|value| value.0)?;
         let mut stderr = io::stderr().lock();
         if alt_screen {
             let _ = stderr.write_all(b"\x1b[?1049h\x1b[2J\x1b[H\x1b[?25l");
@@ -208,7 +208,9 @@ impl KeyReader {
         }
         loop {
             let mut buffer = [0u8; 64];
-            let Some(count) = Host::read_stdin_nonblocking(&mut buffer)? else {
+            let Some(count) = crate::platform::StdinNonblockingRead::try_from(&mut buffer[..])
+                .map(|value| value.0)?
+            else {
                 break;
             };
             if count == 0 {
@@ -280,9 +282,7 @@ impl Drop for RawTerminalSession {
             stop.store(true, Ordering::Release);
         }
         if self.inline_lines > 0 {
-            let mut stderr = io::stderr().lock();
-            let _ = write!(stderr, "\r\x1b[{}A\x1b[J", self.inline_lines);
-            let _ = stderr.flush();
+            FrameOutput::clear_inline(self.inline_lines);
             self.inline_lines = 0;
         }
         self.guard = None;
@@ -354,6 +354,30 @@ impl FrameOutput {
         out.push_str("\x1b[?2026l");
         Self(out).flush();
         count
+    }
+
+    pub(super) fn write_stdout(text: &str) {
+        let mut stdout = io::stdout().lock();
+        let _ = stdout
+            .write_all(text.as_bytes())
+            .and_then(|()| stdout.flush());
+    }
+
+    pub(super) fn write_stderr(text: &str) {
+        Self(text.to_owned()).flush();
+    }
+
+    pub(super) fn clear_transient(lines: usize) {
+        let mut out = String::new();
+        if lines > 1 {
+            out.push_str(&format!("\x1b[{}A", lines - 1));
+        }
+        out.push_str("\r\x1b[J\x1b[?25h");
+        Self(out).flush();
+    }
+
+    pub(super) fn clear_inline(lines: usize) {
+        Self(format!("\r\x1b[{lines}A\x1b[J")).flush();
     }
 
     fn flush(self) {

@@ -10,7 +10,7 @@ use crate::execution::Execution;
 use crate::fs_jobs::{
     CreateDirAll, ReadDir, ReadMetadata, ReadSymlinkMetadata, RemoveDirAll, Rename,
 };
-use crate::platform::{DxPlatform, Host};
+use crate::platform::Host;
 use crate::target_lock::TargetLock;
 use crate::temporary::Temporary;
 
@@ -196,14 +196,14 @@ impl TargetSeeder {
         )?;
         let clone = staging.path().join("target");
         let mut command = self.0.command("cp");
-        command.args(Host::clone_dir_flags());
+        command.args(Host::CLONE_DIR_FLAGS);
         command.arg(&source).arg(&clone);
         Execution::new(command).run()?;
         TargetRelocator {
             staging: clone.clone(),
         }
         .relocate(&source, &self.0.checkout.target)?;
-        Host::check_signal()?;
+        crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
         if self.0.checkout.target.exists() {
             return Err("Target appeared during seed".into());
         }
@@ -249,7 +249,7 @@ impl TargetRelocator {
             }
         }
         for path in files {
-            Host::check_signal()?;
+            crate::platform::SignalChecked::try_from(()).map(|value| value.0)?;
             let name = path.to_string_lossy();
             if path
                 .components()

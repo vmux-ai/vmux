@@ -17,7 +17,6 @@ use super::{
 use crate::Settings;
 use crate::debug::jobs::{AcquireTarget, AcquiredLock, RunProcess};
 use crate::execution::Failure;
-use crate::platform::{DxPlatform, Host};
 use crate::repository::Checkout;
 
 pub(super) struct LifecyclePlugin;
@@ -228,9 +227,9 @@ fn cancel(
         if failure.is_none() {
             let failure = match parent_failure {
                 Some(failure) => failure.clone(),
-                None if Host::signal_pending().is_some() => {
-                    Failed(Failure::interrupted(Host::signal_pending().unwrap()))
-                }
+                None if crate::platform::SignalPending::from(()).0.is_some() => Failed(
+                    Failure::interrupted(crate::platform::SignalPending::from(()).0.unwrap()),
+                ),
                 None => Failed(Failure::message("Debug request owner is no longer active")),
             };
             commands.entity(entity).insert(failure);

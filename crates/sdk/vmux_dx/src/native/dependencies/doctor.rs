@@ -2,7 +2,7 @@ use super::super::Native;
 use super::super::cef::CefManifest;
 use crate::Result;
 use crate::execution::Execution;
-use crate::platform::{DxPlatform, Host};
+use crate::platform::Host;
 use crate::project_config::DxProjectConfig;
 
 pub(crate) struct Doctor(pub(crate) Native);
@@ -46,7 +46,7 @@ impl Doctor {
             };
             results.push((name.clone(), status));
         }
-        if Host::is_macos()
+        if Host::IS_MACOS
             && config
                 .as_ref()
                 .and_then(|c| c.packaging.as_ref().and_then(|pkg| pkg.cef.as_ref()))

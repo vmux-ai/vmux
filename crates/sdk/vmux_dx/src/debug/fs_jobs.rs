@@ -9,7 +9,6 @@ use vmux_job::CancelToken;
 
 use super::jobs::{Guard, Payload};
 use crate::execution::Failure;
-use crate::platform::{DxPlatform, Host};
 use crate::temporary::Temporary;
 
 #[derive(Component, Clone)]
@@ -26,13 +25,15 @@ impl TryFrom<(ReadFile, CancelToken, Arc<Guard>)> for Payload<Vec<u8>> {
         if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
-        let file = Host::open_read_nofollow_nonblock(&job.0).map_err(|error| {
-            if Host::is_symlink_loop_error(&error) {
-                Failure::message("Debug input must be a regular file")
-            } else {
-                Failure::message(error.to_string())
-            }
-        })?;
+        let file = crate::platform::OpenedReadNofollowNonblock::try_from(job.0.as_ref())
+            .map(|value| value.0)
+            .map_err(|error| {
+                if crate::platform::SymlinkLoopError::from(&error).0 {
+                    Failure::message("Debug input must be a regular file")
+                } else {
+                    Failure::message(error.to_string())
+                }
+            })?;
         if !file
             .metadata()
             .map_err(|error| Failure::message(error.to_string()))?
@@ -65,13 +66,15 @@ impl TryFrom<(HashFile, CancelToken, Arc<Guard>)> for Payload<String> {
         if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
-        let mut file = Host::open_read_nofollow_nonblock(&job.0).map_err(|error| {
-            if Host::is_symlink_loop_error(&error) {
-                Failure::message("Debug input must be a regular file")
-            } else {
-                Failure::message(error.to_string())
-            }
-        })?;
+        let mut file = crate::platform::OpenedReadNofollowNonblock::try_from(job.0.as_ref())
+            .map(|value| value.0)
+            .map_err(|error| {
+                if crate::platform::SymlinkLoopError::from(&error).0 {
+                    Failure::message("Debug input must be a regular file")
+                } else {
+                    Failure::message(error.to_string())
+                }
+            })?;
         if !file
             .metadata()
             .map_err(|error| Failure::message(error.to_string()))?
@@ -189,7 +192,7 @@ impl TryFrom<(CloneExecutable, CancelToken, Arc<Guard>)> for Payload<()> {
         }
         let mut options = fs::OpenOptions::new();
         options.read(true);
-        Host::apply_nonblock(&mut options);
+        let _ = crate::platform::Nonblock::from(&mut options);
         let mut source = options
             .open(job.0)
             .map_err(|error| Failure::message(error.to_string()))?;
@@ -198,7 +201,7 @@ impl TryFrom<(CloneExecutable, CancelToken, Arc<Guard>)> for Payload<()> {
             .map_err(|error| Failure::message(error.to_string()))?;
         if !metadata.is_file()
             || metadata.len() > 64 * 1024 * 1024
-            || !Host::is_executable(&metadata)
+            || !crate::platform::ExecutableFile::from(&metadata).0
         {
             return Err(Failure::message(
                 "Workspace snapshot source must be a bounded regular executable",
@@ -213,7 +216,7 @@ impl TryFrom<(CloneExecutable, CancelToken, Arc<Guard>)> for Payload<()> {
         let staging = temporary.path().join("executable");
         let mut dest_options = fs::OpenOptions::new();
         dest_options.write(true).create_new(true);
-        Host::apply_create_mode(&mut dest_options, 0o600);
+        let _ = crate::platform::CreateMode::from((&mut dest_options, 0o600));
         let mut destination = dest_options
             .open(&staging)
             .map_err(|error| Failure::message(error.to_string()))?;
@@ -320,7 +323,8 @@ impl TryFrom<(LinkPath, CancelToken, Arc<Guard>)> for Payload<()> {
         if cancel.is_canceled() {
             return Err(Failure::message("Debug IO canceled"));
         }
-        Host::create_symlink(&job.0, &job.1)
+        crate::platform::SymlinkCreated::try_from((job.0.as_ref(), job.1.as_ref()))
+            .map(|value| value.0)
             .map_err(|error| Failure::message(error.to_string()))?;
         Ok(Self(()))
     }

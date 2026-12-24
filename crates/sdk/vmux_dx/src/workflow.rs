@@ -12,7 +12,6 @@ use crate::environment::Environment;
 use crate::execution::Execution;
 use crate::fs_jobs::{ReadDir, ReadMetadata};
 use crate::host_steps::{NativeReady, NativeRunner};
-use crate::platform::{DxPlatform, Host};
 use crate::policy::Policy;
 use crate::repository::Checkout;
 use crate::routing::Planned;
@@ -289,7 +288,9 @@ impl WorkflowFiles {
         }
         match Execution::new(command).run() {
             Ok(()) => Ok(()),
-            Err(error) if continue_on_error && Host::signal_pending().is_none() => {
+            Err(error)
+                if continue_on_error && crate::platform::SignalPending::from(()).0.is_none() =>
+            {
                 ProgressFeed::global()
                     .push_recent_log(&format!("! step failed (continue-on-error): {error}"));
                 Ok(())

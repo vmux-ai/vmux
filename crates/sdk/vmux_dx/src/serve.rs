@@ -9,9 +9,9 @@ use crate::frontend::{FrontendPlanner, FrontendServePlan};
 use crate::native::Native;
 use crate::native::serve::NativeServe;
 use crate::project_config::DxProjectConfig;
-use crate::project_kind::{ProjectKind, ProjectManifest};
+use crate::project_kind::ProjectKind;
 use crate::repository::Checkout;
-use crate::tailwind::{TailwindConfig, TailwindPlan};
+use crate::tailwind::TailwindPlan;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ServePlatform {
@@ -230,7 +230,7 @@ impl ServePlan {
         release: bool,
         forward: &[OsString],
     ) -> Result<Self> {
-        let project = ProjectManifest::detect(dir)?;
+        let project = ProjectKind::detect(dir)?;
         let work_dir = project.root().to_path_buf();
         let (platform, tailwind, frontend, cargo_args) = match &project {
             ProjectKind::VmuxMonorepo { root } => {
@@ -262,7 +262,7 @@ impl ServePlan {
                 } else {
                     ServePlatform::Service
                 });
-                let tailwind = TailwindConfig::detect(root, release);
+                let tailwind = TailwindPlan::detect(root, release);
                 let declared = project.declared_features();
                 let feature = platform
                     .feature_candidates()

@@ -15,7 +15,6 @@ use super::{
     Capacity, Complete, DecideSet, Failed, Phase, Queued, ReleaseSet, RequestKind, Root, Sent,
     Usage,
 };
-use crate::platform::{DxPlatform, Host};
 
 pub(super) struct StorageCompletionPlugin;
 
@@ -188,7 +187,7 @@ fn finish(
         let result = match failed {
             Some(failed)
                 if matches!(request.kind, RequestKind::Finish)
-                    && Host::signal_pending().is_none() =>
+                    && crate::platform::SignalPending::from(()).0.is_none() =>
             {
                 notices.write(crate::tui::Notice {
                     root: Some(captured.root),

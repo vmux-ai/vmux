@@ -7,9 +7,8 @@ use vmux_ecs::JobWake;
 use vmux_ecs::{Cwd, Operation, OperationState};
 use vmux_job::JobSet;
 
-use crate::debug::jobs::{Flight, PendingFlight};
+use crate::debug::jobs::{Flight, FlightPending};
 use crate::execution::Failure;
-use crate::platform::{DxPlatform, Host};
 use crate::process_observation;
 use crate::storage_runtime::jobs::{DirectoryEntries, Done, PathMetadata};
 use crate::{Attempt, Completion, Settings};
@@ -184,25 +183,26 @@ type Closing<'w, 's> = Query<
     Or<(With<Failed>, With<Complete>)>,
 >;
 
-#[derive(bevy_ecs::system::SystemParam)]
-pub(super) struct Writer<'w, 's> {
-    pub(super) commands: Commands<'w, 's>,
+#[derive(Bundle)]
+pub(super) struct IoBundle<J: Component> {
+    io: Io,
+    owner: Owner,
+    purpose: Purpose,
+    job: J,
+    operation: vmux_ecs::OperationBundle,
+    parent: ChildOf,
 }
 
-impl Writer<'_, '_> {
-    pub(super) fn fail(&mut self, entity: Entity, failure: Failure) {
-        self.commands.entity(entity).insert(Failed(failure));
-    }
-
-    pub(super) fn request<J: Component>(&mut self, owner: Entity, purpose: Purpose, job: J) {
-        self.commands.spawn((
-            Io,
-            Owner(owner),
+impl<J: Component> From<(Entity, Purpose, J)> for IoBundle<J> {
+    fn from((owner, purpose, job): (Entity, Purpose, J)) -> Self {
+        Self {
+            io: Io,
+            owner: Owner(owner),
             purpose,
             job,
-            Operation::bundle("dx.reset.io").unwrap(),
-            ChildOf(owner),
-        ));
+            operation: Operation::bundle("dx.reset.io").unwrap(),
+            parent: ChildOf(owner),
+        }
     }
 }
 
@@ -273,14 +273,18 @@ fn initialize(incoming: Incoming, contexts: Query<&Settings>, mut commands: Comm
             .get("VMUX_BUILD_PROFILE")
             .unwrap_or(OsStr::new("dev"))
             == "dev";
-        let base = match Host::reset_data_base(&settings.0) {
-            Ok(base) => base,
-            Err(error) => {
-                commands
-                    .entity(entity)
-                    .insert(Failed(Failure::from_error(error)));
-                continue;
+        let base = if crate::platform::Host::IS_MACOS {
+            match settings.0.required("HOME") {
+                Ok(home) => PathBuf::from(home).join("Library/Application Support/Vmux"),
+                Err(error) => {
+                    commands
+                        .entity(entity)
+                        .insert(Failed(Failure::from_error(error)));
+                    continue;
+                }
             }
+        } else {
+            std::env::temp_dir().join("Vmux")
         };
         let path = settings
             .0
@@ -309,11 +313,11 @@ fn cancel(
         }) && states
             .get(request.context)
             .is_ok_and(|state| *state == OperationState::Running);
-        if valid && Host::signal_pending().is_none() {
+        if valid && crate::platform::SignalPending::from(()).0.is_none() {
             continue;
         }
         commands.entity(entity).insert(Failed(Failure::interrupted(
-            Host::signal_pending().unwrap_or(15),
+            crate::platform::SignalPending::from(()).0.unwrap_or(15),
         )));
         for (child, owner) in &io {
             if owner.0 == entity {
@@ -364,7 +368,7 @@ fn finish(
         if lifetimes
             .flights
             .iter()
-            .any(|(owner, flight)| owner.0 == entity && (flight).pending())
+            .any(|(owner, flight)| owner.0 == entity && FlightPending::from(flight).0)
         {
             continue;
         }

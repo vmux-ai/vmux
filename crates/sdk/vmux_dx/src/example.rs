@@ -10,7 +10,7 @@ use crate::environment::Environment;
 use crate::native::tailwind::NativeTailwind;
 use crate::native::{Native, NativeCargo};
 use crate::repository::Checkout;
-use crate::tailwind::TailwindConfig;
+use crate::tailwind::TailwindPlan;
 
 #[derive(Deserialize)]
 struct Manifest {
@@ -285,7 +285,7 @@ impl LaunchPlan {
     pub fn execute(&self, checkout: &Checkout, mut environment: Environment) -> Result<()> {
         self.apply_environment(&mut environment);
         let native = Native::new(checkout, environment);
-        if let Some(tailwind) = TailwindConfig::detect(&checkout.root.join("examples"), false) {
+        if let Some(tailwind) = TailwindPlan::detect(&checkout.root.join("examples"), false) {
             NativeTailwind(native.clone()).compile(&tailwind)?;
         }
         NativeCargo(native).tool(OsStr::new("cargo"), &self.args)

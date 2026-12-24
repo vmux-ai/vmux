@@ -6,7 +6,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliInvocation;
 
-use super::super::{Arguments, Completed, Context, Io, Reads, Root, Sequence};
+use super::super::{Completed, Context, ForwardArgs, Io, LatestRead, Reads, Root, Sequence};
 use super::{
     ArtifactStep, BinarySlot, BinaryWriteSlot, Identity, Manifest, ManifestSlot, ManifestWriteSlot,
     PrintSlot, ToolchainSlot, TreeSlot,
@@ -77,7 +77,7 @@ fn publish_start(mut requests: PublishStartRequests<'_, '_>, mut io: Io) {
         if !(invocation.command == "dx.ci.artifact-publish") {
             continue;
         }
-        let values = Arguments::values(invocation);
+        let values = ForwardArgs::from(invocation).0;
         if values.len() != 2 {
             io.fail(entity, "artifact-publish requires binary and directory");
             continue;
@@ -124,7 +124,7 @@ fn install_start(mut requests: InstallStartRequests<'_, '_>, mut io: Io) {
         if !(invocation.command == "dx.ci.artifact-install") {
             continue;
         }
-        let values = Arguments::values(invocation);
+        let values = ForwardArgs::from(invocation).0;
         if values.len() != 1 {
             io.fail(entity, "artifact-install requires directory");
             continue;
@@ -177,14 +177,13 @@ fn install_start(mut requests: InstallStartRequests<'_, '_>, mut io: Io) {
 }
 fn identity(requests: IdentityRequests<'_, '_>, mut io: Io, results: Results) {
     for (entity, settings) in &requests {
-        let Some(tree) = results
-            .tree_slot_captured
-            .get(entity)
+        let Some(tree) = LatestRead::from((&results.tree_slot_captured, entity))
+            .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
-        let Some(toolchain) = results.toolchain_slot_bytes.get(entity) else {
+        let Some(toolchain) = LatestRead::from((&results.toolchain_slot_bytes, entity)).0 else {
             continue;
         };
         let identity =
@@ -203,7 +202,7 @@ fn publish(mut requests: PublishRequests<'_, '_>, mut io: Io, results: Results) 
         if *phase != PublishPhase::Identity {
             continue;
         }
-        let Some(binary) = results.binary_slot_bytes.get(entity) else {
+        let Some(binary) = LatestRead::from((&results.binary_slot_bytes, entity)).0 else {
             continue;
         };
         let checksum = match Identity::checksum(&binary.0) {
@@ -259,10 +258,10 @@ fn install(mut requests: InstallRequests<'_, '_>, mut io: Io, results: Results) 
         if *phase != InstallPhase::Identity {
             continue;
         }
-        let Some(encoded) = results.manifest_slot_bytes.get(entity) else {
+        let Some(encoded) = LatestRead::from((&results.manifest_slot_bytes, entity)).0 else {
             continue;
         };
-        let Some(binary) = results.binary_slot_bytes.get(entity) else {
+        let Some(binary) = LatestRead::from((&results.binary_slot_bytes, entity)).0 else {
             continue;
         };
         let manifest: Manifest = match serde_json::from_slice(&encoded.0) {
@@ -309,15 +308,22 @@ fn finish(
 ) {
     for (entity, mut phase) in &mut publishers {
         if *phase == PublishPhase::Write
-            && results.binary_write_slot_written.get(entity).is_some()
-            && results.manifest_write_slot_written.get(entity).is_some()
+            && LatestRead::from((&results.binary_write_slot_written, entity))
+                .0
+                .is_some()
+            && LatestRead::from((&results.manifest_write_slot_written, entity))
+                .0
+                .is_some()
         {
             *phase = PublishPhase::Done;
             io.commands.entity(entity).insert(Completed(Ok(0)));
         }
     }
     for (entity, mut phase) in &mut installers {
-        if *phase == InstallPhase::Write && results.binary_write_slot_written.get(entity).is_some()
+        if *phase == InstallPhase::Write
+            && LatestRead::from((&results.binary_write_slot_written, entity))
+                .0
+                .is_some()
         {
             *phase = InstallPhase::Done;
             io.commands.entity(entity).insert(Completed(Ok(0)));
@@ -329,7 +335,10 @@ fn flags(mut requests: FlagsRequests<'_, '_>, mut io: Io, results: Results) {
         if !(invocation.command == "dx.ci.fast-rust") {
             continue;
         }
-        if results.print_slot_written.get(entity).is_some() {
+        if LatestRead::from((&results.print_slot_written, entity))
+            .0
+            .is_some()
+        {
             io.commands.entity(entity).insert(Completed(Ok(0)));
             continue;
         }

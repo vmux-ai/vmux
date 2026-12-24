@@ -11,7 +11,7 @@ use super::{Native, NativeCommand};
 use crate::Result;
 use crate::execution::Execution;
 use crate::fs_jobs::{CreateDirAll, OpenAppend, Rename};
-use crate::platform::{DxPlatform, Host};
+use crate::platform::Host;
 use crate::project_config::DxProjectConfig;
 use crate::temporary::Temporary;
 
@@ -106,7 +106,8 @@ impl BinaryInstaller {
         let temporary = Temporary::create(directory, ".vmux-tool")?;
         let binary = temporary.path().join("binary");
         NativeCommand(self.0.clone()).copy(source, &binary)?;
-        Host::set_permissions_mode(&binary, 0o755)?;
+        crate::platform::PermissionsModeSet::try_from((binary.as_ref(), 0o755))
+            .map(|value| value.0)?;
         if !ToolProbe(self.0.clone()).installed_with(binary.as_os_str(), version, probe) {
             let mut command = self.0.command(&binary);
             command.arg(probe);
@@ -126,14 +127,18 @@ impl BinaryInstaller {
             .into());
         }
         Rename::try_from((binary, destination.to_path_buf()))?;
-        Host::clear_quarantine(&self.0.env_snapshot(), &self.0.checkout.root, destination);
+        let _ = crate::platform::QuarantineCleared::from((
+            &self.0.env_snapshot(),
+            self.0.checkout.root.as_path(),
+            destination,
+        ));
         Ok(())
     }
 
     pub(super) fn tool_cache(&self) -> Result<PathBuf> {
         let home = self.0.home()?;
         let xdg_cache = self.0.env_get("XDG_CACHE_HOME").map(PathBuf::from);
-        Ok(Host::tool_cache_dir(&home, xdg_cache.as_deref()))
+        Ok(crate::platform::ToolCacheDir::from((home.as_path(), xdg_cache.as_deref())).0)
     }
 
     pub(super) fn expose_tool(&self, executable: &Path) -> Result<()> {
@@ -171,7 +176,7 @@ impl NativeDependencies {
         if !has_cef {
             return Ok(());
         }
-        if Host::is_macos() {
+        if Host::IS_MACOS {
             CefInstaller(self.0.clone()).install()?;
         } else if !self
             .0
@@ -225,14 +230,14 @@ impl NativeDependencies {
         let version = probe.version("BINARYEN_VERSION")?;
         let home = self.0.home()?;
         let xdg_data = self.0.env_get("XDG_DATA_HOME").map(PathBuf::from);
-        let base = Host::binaryen_home_dir(&home, xdg_data.as_deref());
+        let base = crate::platform::BinaryenHomeDir::from((home.as_path(), xdg_data.as_deref())).0;
         let directory = PathBuf::from(self.0.get("DX_HOME", base))
             .join("tools")
             .join(format!("binaryen-{version}"));
         if probe.installed(directory.join("bin/wasm-opt").as_os_str(), &version) {
             return Ok(());
         }
-        let architecture = Host::binaryen_architecture();
+        let architecture = Host::BINARYEN_ARCHITECTURE;
         let temporary = Temporary::create(&std::env::temp_dir(), "vmux-binaryen")?;
         let archive = temporary.path().join("binaryen.tar.gz");
         probe.download(
@@ -291,7 +296,9 @@ impl CargoEnvironment {
             _ if !self.0.env_eq("CI", "true") => {
                 let home = self.0.home()?;
                 let xdg_cache = self.0.env_get("XDG_CACHE_HOME").map(PathBuf::from);
-                Some(Host::cef_sdk_cache_dir(&home, xdg_cache.as_deref()))
+                Some(
+                    crate::platform::CefSdkCacheDir::from((home.as_path(), xdg_cache.as_deref())).0,
+                )
             }
             _ => None,
         };

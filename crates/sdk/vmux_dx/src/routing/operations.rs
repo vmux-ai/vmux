@@ -1,6 +1,8 @@
 use super::Planned;
 use super::Planning;
-use super::Plans;
+use super::PushPassthroughStep;
+use super::PushRequest;
+use super::PushStep;
 use super::RouteStep;
 use crate::cargo;
 use crate::compiler_lint;
@@ -61,44 +63,47 @@ impl bevy_app::Plugin for OperationsPlugin {
     }
 }
 
-fn plan_cache_status(mut operations: Planning, mut plans: Plans) {
-    for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
+fn plan_cache_status(operations: Planning, mut commands: Commands) {
+    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         if !(dispatch.is_none() && (invocation.command == "dx.cache.status")) {
             continue;
         }
-        plans.step(entity, &mut tail, "Report build storage", StorageStatusStep);
-        plans.commands.entity(entity).insert(Planned);
+        commands.queue(PushStep::from((
+            entity,
+            "Report build storage",
+            StorageStatusStep,
+        )));
+        commands.entity(entity).insert(Planned);
     }
 }
 
-fn plan_cache_clean(mut operations: Planning, mut plans: Plans) {
-    for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
+fn plan_cache_clean(operations: Planning, mut commands: Commands) {
+    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         if !(dispatch.is_none() && (invocation.command == "dx.cache.clean")) {
             continue;
         }
 
-        plans.request(
+        commands.queue(PushRequest {
+            owner: entity,
+            name: "Acquire target lock",
+            passthrough: false,
+            request: debug::Acquire { inherit: true },
+        });
+        commands.queue(PushStep::from((
             entity,
-            &mut tail,
-            "Acquire target lock",
-            debug::Acquire { inherit: true },
-        );
-        plans.step(
-            entity,
-            &mut tail,
             "Clean build cache",
             StorageCleanStep {
                 apply: vmux_ecs::cli::CliFlag::from((invocation, "apply")).0,
                 allowed_targets: None,
             },
-        );
+        )));
 
-        plans.commands.entity(entity).insert(Planned);
+        commands.entity(entity).insert(Planned);
     }
 }
 
-fn plan_ci_scope(mut operations: Planning, mut plans: Plans) {
-    for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
+fn plan_ci_scope(operations: Planning, mut commands: Commands) {
+    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         let forwarded = invocation
             .arguments
             .get("forward")
@@ -107,13 +112,17 @@ fn plan_ci_scope(mut operations: Planning, mut plans: Plans) {
         if !(dispatch.is_none() && (invocation.command == "dx.ci-scope")) {
             continue;
         }
-        plans.step(entity, &mut tail, "Select CI scope", ScopeStep(forwarded));
-        plans.commands.entity(entity).insert(Planned);
+        commands.queue(PushStep::from((
+            entity,
+            "Select CI scope",
+            ScopeStep(forwarded),
+        )));
+        commands.entity(entity).insert(Planned);
     }
 }
 
-fn plan_ci_native(mut operations: Planning, mut plans: Plans) {
-    for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
+fn plan_ci_native(operations: Planning, mut commands: Commands) {
+    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         let forwarded = invocation
             .arguments
             .get("forward")
@@ -122,18 +131,17 @@ fn plan_ci_native(mut operations: Planning, mut plans: Plans) {
         if !(dispatch.is_none() && (invocation.command == "dx.ci-native")) {
             continue;
         }
-        plans.step(
+        commands.queue(PushStep::from((
             entity,
-            &mut tail,
             "Classify native CI inputs",
             NativeInputsStep(forwarded),
-        );
-        plans.commands.entity(entity).insert(Planned);
+        )));
+        commands.entity(entity).insert(Planned);
     }
 }
 
-fn plan_example(mut operations: Planning, mut plans: Plans) {
-    for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
+fn plan_example(operations: Planning, mut commands: Commands) {
+    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         if !(dispatch.is_none() && (invocation.command == "dx.example")) {
             continue;
         }
@@ -147,23 +155,22 @@ fn plan_example(mut operations: Planning, mut plans: Plans) {
             .get("forward")
             .cloned()
             .unwrap_or_default();
-        plans.passthrough_step(
-            entity,
-            &mut tail,
-            "Run example",
-            ExampleStep {
+        commands.queue(PushPassthroughStep {
+            owner: entity,
+            name: "Run example",
+            work: ExampleStep {
                 name,
                 list,
                 headless,
                 forward,
             },
-        );
-        plans.commands.entity(entity).insert(Planned);
+        });
+        commands.entity(entity).insert(Planned);
     }
 }
 
-fn plan_serve(mut operations: Planning, checkouts: Query<&Checkout>, mut plans: Plans) {
-    for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
+fn plan_serve(operations: Planning, checkouts: Query<&Checkout>, mut commands: Commands) {
+    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         if !(dispatch.is_none() && (invocation.command == "dx.serve")) {
             continue;
         }
@@ -182,22 +189,21 @@ fn plan_serve(mut operations: Planning, checkouts: Query<&Checkout>, mut plans: 
             .get("forward")
             .cloned()
             .unwrap_or_default();
-        plans.passthrough_step(
-            entity,
-            &mut tail,
-            "Serve app",
-            ServeStep {
+        commands.queue(PushPassthroughStep {
+            owner: entity,
+            name: "Serve app",
+            work: ServeStep {
                 platform,
                 release,
                 forward,
             },
-        );
-        plans.commands.entity(entity).insert(Planned);
+        });
+        commands.entity(entity).insert(Planned);
     }
 }
 
-fn plan_bundle(mut operations: Planning, mut plans: Plans) {
-    for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
+fn plan_bundle(operations: Planning, mut commands: Commands) {
+    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         if !(dispatch.is_none() && (invocation.command == "dx.bundle")) {
             continue;
         }
@@ -205,45 +211,43 @@ fn plan_bundle(mut operations: Planning, mut plans: Plans) {
             .0
             .map(str::to_owned);
         let debug = vmux_ecs::cli::CliFlag::from((invocation, "debug")).0;
-        plans.passthrough_step(
-            entity,
-            &mut tail,
-            "Bundle app",
-            BundleStep { platform, debug },
-        );
-        plans.commands.entity(entity).insert(Planned);
+        commands.queue(PushPassthroughStep {
+            owner: entity,
+            name: "Bundle app",
+            work: BundleStep { platform, debug },
+        });
+        commands.entity(entity).insert(Planned);
     }
 }
 
-fn plan_checks(mut operations: Planning, mut plans: Plans) {
-    for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
+fn plan_checks(operations: Planning, mut commands: Commands) {
+    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         if !(dispatch.is_none() && (invocation.command == "dx.checks.test")) {
             continue;
         }
-        plans.step(
+        commands.queue(PushStep::from((
             entity,
-            &mut tail,
             "Run external integration",
             InternalStep {
                 task: "pre-push".into(),
                 arguments: Vec::new(),
             },
-        );
-        plans.request(
-            entity,
-            &mut tail,
-            "Check compiler lint fixtures and source",
-            compiler_lint::Run {
+        )));
+        commands.queue(PushRequest {
+            owner: entity,
+            name: "Check compiler lint fixtures and source",
+            passthrough: false,
+            request: compiler_lint::Run {
                 fixtures: true,
                 arguments: Some(Vec::new()),
             },
-        );
-        plans.commands.entity(entity).insert(Planned);
+        });
+        commands.entity(entity).insert(Planned);
     }
 }
 
-fn plan_sdk(mut operations: Planning, mut plans: Plans) {
-    for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
+fn plan_sdk(operations: Planning, mut commands: Commands) {
+    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         if !(dispatch.is_none() && (invocation.command == "dx.checks.sdk")) {
             continue;
         }
@@ -253,24 +257,23 @@ fn plan_sdk(mut operations: Planning, mut plans: Plans) {
                 arguments.push(format!("--{flag}").into());
             }
         }
-        plans.request(
+        commands.queue(PushRequest {
+            owner: entity,
+            name: "Acquire target lock",
+            passthrough: false,
+            request: debug::Acquire { inherit: true },
+        });
+        commands.queue(PushStep::from((
             entity,
-            &mut tail,
-            "Acquire target lock",
-            debug::Acquire { inherit: true },
-        );
-        plans.step(
-            entity,
-            &mut tail,
             "Validate public SDK",
             ConsumerStep(arguments),
-        );
-        plans.commands.entity(entity).insert(Planned);
+        )));
+        commands.entity(entity).insert(Planned);
     }
 }
 
-fn plan_screenshot(mut operations: Planning, mut plans: Plans) {
-    for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
+fn plan_screenshot(operations: Planning, mut commands: Commands) {
+    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         if !(dispatch.is_none() && (invocation.command == "dx.checks.screenshot")) {
             continue;
         }
@@ -279,63 +282,58 @@ fn plan_screenshot(mut operations: Planning, mut plans: Plans) {
             let plan = match vmux_demo::StudioScreenshotPlan::try_from(invocation) {
                 Ok(plan) => plan,
                 Err(error) => {
-                    plans
-                        .commands
+                    commands
                         .entity(entity)
                         .insert((OperationState::Failed, CliResult(Err(error.to_string()))));
                     continue;
                 }
             };
-            plans.passthrough_step(
-                entity,
-                &mut tail,
-                "Capture studio screenshot",
-                StudioScreenshotStep(plan),
-            );
+            commands.queue(PushPassthroughStep {
+                owner: entity,
+                name: "Capture studio screenshot",
+                work: StudioScreenshotStep(plan),
+            });
         }
         #[cfg(not(feature = "demo"))]
         {
-            plans.passthrough_step(
-                entity,
-                &mut tail,
-                "Capture studio screenshot",
-                DemoDelegateStep,
-            );
+            commands.queue(PushPassthroughStep {
+                owner: entity,
+                name: "Capture studio screenshot",
+                work: DemoDelegateStep,
+            });
         }
-        plans.commands.entity(entity).insert(Planned);
+        commands.entity(entity).insert(Planned);
     }
 }
 
-fn plan_demo(mut operations: Planning, mut plans: Plans) {
-    for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
+fn plan_demo(operations: Planning, mut commands: Commands) {
+    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         if !(dispatch.is_none() && (invocation.command == "dx.checks.demo")) {
             continue;
         }
         #[cfg(feature = "demo")]
         {
             let step = DemoRecordStep(vmux_demo::DemoOptions::from(invocation));
-            plans.passthrough_step(
-                entity,
-                &mut tail,
-                "Run declarative website demo pipeline",
-                step,
-            );
+            commands.queue(PushPassthroughStep {
+                owner: entity,
+                name: "Run declarative website demo pipeline",
+                work: step,
+            });
         }
         #[cfg(not(feature = "demo"))]
         {
-            plans.passthrough_step(
-                entity,
-                &mut tail,
-                "Run declarative website demo pipeline",
-                DemoDelegateStep,
-            );
+            commands.queue(PushPassthroughStep {
+                owner: entity,
+                name: "Run declarative website demo pipeline",
+                work: DemoDelegateStep,
+            });
         }
-        plans.commands.entity(entity).insert(Planned);
+        commands.entity(entity).insert(Planned);
     }
 }
 
-fn plan_cli_release(mut operations: Planning, mut plans: Plans) {
-    for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
+fn plan_cli_release(operations: Planning, mut commands: Commands) {
+    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         if !(dispatch.is_none()
             && (invocation.command == "dx.internal")
             && vmux_ecs::cli::CliArgValue::from((invocation, "task")).0 == Some("cli-release"))
@@ -351,7 +349,7 @@ fn plan_cli_release(mut operations: Planning, mut plans: Plans) {
             [] => false,
             [value] if value == "preview" => true,
             _ => {
-                plans.commands.entity(entity).insert((
+                commands.entity(entity).insert((
                     OperationState::Failed,
                     CliResult(Err(
                         "cli-release accepts only an optional preview channel".into()
@@ -360,43 +358,43 @@ fn plan_cli_release(mut operations: Planning, mut plans: Plans) {
                 continue;
             }
         };
-        plans.step(entity, &mut tail, "Check build storage", StorageCheckStep);
-        plans.request(
+        commands.queue(PushStep::from((
             entity,
-            &mut tail,
-            "Acquire target lock",
-            debug::Acquire { inherit: true },
-        );
-        plans.step(
+            "Check build storage",
+            StorageCheckStep,
+        )));
+        commands.queue(PushRequest {
+            owner: entity,
+            name: "Acquire target lock",
+            passthrough: false,
+            request: debug::Acquire { inherit: true },
+        });
+        commands.queue(PushStep::from((
             entity,
-            &mut tail,
             "Check build storage",
             StoragePreflightStep,
-        );
-        plans.step(
+        )));
+        commands.queue(PushStep::from((
             entity,
-            &mut tail,
             "Build standalone release CLI",
             CliCompileStep,
-        );
-        plans.step(
+        )));
+        commands.queue(PushStep::from((
             entity,
-            &mut tail,
             "Verify and package standalone release CLI",
             CliPackageStep(preview),
-        );
-        plans.step(
+        )));
+        commands.queue(PushStep::from((
             entity,
-            &mut tail,
             "Finish build storage",
             StorageFinishStep("release".into()),
-        );
-        plans.commands.entity(entity).insert(Planned);
+        )));
+        commands.entity(entity).insert(Planned);
     }
 }
 
-fn plan_internal(mut operations: Planning, mut plans: Plans) {
-    for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
+fn plan_internal(operations: Planning, mut commands: Commands) {
+    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         let forwarded = invocation
             .arguments
             .get("forward")
@@ -406,7 +404,7 @@ fn plan_internal(mut operations: Planning, mut plans: Plans) {
             continue;
         }
         let Some(task) = vmux_ecs::cli::CliArgValue::from((invocation, "task")).0 else {
-            plans.commands.entity(entity).insert((
+            commands.entity(entity).insert((
                 OperationState::Failed,
                 CliResult(Err("Missing integration task".into())),
             ));
@@ -416,64 +414,73 @@ fn plan_internal(mut operations: Planning, mut plans: Plans) {
             continue;
         }
         if task == "cargo" {
-            plans.request(
-                entity,
-                &mut tail,
-                "Acquire target lock",
-                debug::Acquire { inherit: true },
-            );
-            plans.step(entity, &mut tail, "Seed target cache", SeedStep);
+            commands.queue(PushRequest {
+                owner: entity,
+                name: "Acquire target lock",
+                passthrough: false,
+                request: debug::Acquire { inherit: true },
+            });
+            commands.queue(PushStep::from((entity, "Seed target cache", SeedStep)));
         }
         match task {
             "ecs-lint" => {
                 let test = forwarded.as_slice() == [OsString::from("--test")];
-                plans.request(
-                    entity,
-                    &mut tail,
-                    "Run compiler ownership lints",
-                    compiler_lint::Run {
+                commands.queue(PushRequest {
+                    owner: entity,
+                    name: "Run compiler ownership lints",
+                    passthrough: false,
+                    request: compiler_lint::Run {
                         fixtures: test,
                         arguments: if test { None } else { Some(forwarded) },
                     },
-                );
+                });
             }
             "cargo" => {
-                plans.request(
-                    entity,
-                    &mut tail,
-                    "Run Cargo",
-                    cargo::Run {
+                commands.queue(PushRequest {
+                    owner: entity,
+                    name: "Run Cargo",
+                    passthrough: false,
+                    request: cargo::Run {
                         arguments: forwarded,
                     },
-                );
+                });
             }
             "ensure-signing" => {
-                plans.request(
-                    entity,
-                    &mut tail,
-                    "Prepare signing identity",
-                    debug::IdentityRequest { print: true },
-                );
+                commands.queue(PushRequest {
+                    owner: entity,
+                    name: "Prepare signing identity",
+                    passthrough: false,
+                    request: debug::IdentityRequest { print: true },
+                });
             }
             "debug-sign" => {
-                plans.request(entity, &mut tail, "Sign debug binaries", debug::Sign);
+                commands.queue(PushRequest {
+                    owner: entity,
+                    name: "Sign debug binaries",
+                    passthrough: false,
+                    request: debug::Sign,
+                });
             }
             "debug-bundle" => {
-                plans.request(entity, &mut tail, "Bundle debug app", debug::Bundle);
+                commands.queue(PushRequest {
+                    owner: entity,
+                    name: "Bundle debug app",
+                    passthrough: false,
+                    request: debug::Bundle,
+                });
             }
             _ => {
-                plans.step(
+                commands.queue(PushStep::from((
                     entity,
-                    &mut tail,
                     "Run external integration",
                     InternalStep {
                         task: task.into(),
                         arguments: forwarded,
                     },
-                );
+                )));
             }
         }
-        plans.commands.entity(entity).insert(Planned);
+        commands.entity(entity).insert(Planned);
     }
 }
 

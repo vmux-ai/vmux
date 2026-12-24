@@ -5,7 +5,6 @@ use super::tailwind::NativeTailwind;
 use crate::Result;
 use crate::execution::Execution;
 use crate::fs_jobs::ReadSymlinkMetadata;
-use crate::platform::{DxPlatform, Host};
 use crate::serve::ServePlan;
 use crate::ts_codegen::TsRustSync;
 
@@ -18,7 +17,7 @@ impl Drop for ChildGuard {
         if self.child.try_wait().ok().flatten().is_some() {
             return;
         }
-        Host::terminate_signal_group(self.child.id());
+        let _ = crate::platform::SignalGroupTerminated::from(self.child.id());
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -38,7 +37,7 @@ impl NativeServe {
             {
                 let mut watch_cmd = self.0.env_command(&binary, &tailwind.target.root);
                 watch_cmd.args(&watch_args).stdin(Stdio::null());
-                Host::configure_process_group(&mut watch_cmd);
+                let _ = crate::platform::ProcessGroupConfigured::from(&mut watch_cmd);
                 let child = watch_cmd.spawn()?;
                 Some(ChildGuard { child })
             } else {
@@ -70,7 +69,7 @@ impl NativeServe {
                         .arg(&codegen.out)
                         .arg("--watch")
                         .stdin(Stdio::null());
-                    Host::configure_process_group(&mut watch);
+                    let _ = crate::platform::ProcessGroupConfigured::from(&mut watch);
                     if let Ok(child) = watch.spawn() {
                         _codegen_watcher = Some(ChildGuard { child });
                     }
@@ -86,7 +85,7 @@ impl NativeServe {
                     .env("NEXT_PUBLIC_VMUX_TOKEN", &frontend.bridge_token)
                     .env("NEXT_PUBLIC_VMUX_URL", &frontend.host_url)
                     .stdin(Stdio::null());
-                Host::configure_process_group(&mut dev);
+                let _ = crate::platform::ProcessGroupConfigured::from(&mut dev);
                 let child = dev.spawn()?;
                 _frontend_dev = Some(ChildGuard { child });
                 println!(

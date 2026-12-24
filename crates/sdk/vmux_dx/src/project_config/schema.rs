@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::platform::{DxPlatform, Host};
+use crate::platform::Host;
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
@@ -36,7 +36,7 @@ pub struct TargetsConfig {
 
 impl TargetsConfig {
     pub fn uses_macos_app_bundle(&self) -> bool {
-        self.uses_macos_app_bundle_for_host(Host::is_macos())
+        self.uses_macos_app_bundle_for_host(Host::IS_MACOS)
     }
 
     pub(crate) fn uses_macos_app_bundle_for_host(&self, is_macos: bool) -> bool {

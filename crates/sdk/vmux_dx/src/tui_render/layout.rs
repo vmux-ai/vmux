@@ -38,7 +38,14 @@ fn render_cockpit(
         mut rendered,
     ) in &mut cockpits
     {
-        let items = worktrees.ordered(entity);
+        let mut rows: Vec<(u32, &str, &CockpitWorktree)> = worktrees
+            .iter()
+            .filter(|(parent, _, _, _)| parent.parent() == entity)
+            .map(|(_, order, name, wt)| (order.0, name.as_str(), wt))
+            .collect();
+        rows.sort_by_key(|(order, _, _)| *order);
+        let items: Vec<(&str, &CockpitWorktree)> =
+            rows.into_iter().map(|(_, name, wt)| (name, wt)).collect();
         let render_mode = TerminalMode {
             width: viewport.cols,
             ..*mode

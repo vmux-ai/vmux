@@ -146,13 +146,13 @@ impl TailwindPlan {
                             minify,
                         });
                     }
-                } else if let Some(plan) = TailwindConfig::detect(&directory, minify) {
+                } else if let Some(plan) = TailwindPlan::detect(&directory, minify) {
                     plans.push(plan);
                 }
             }
             return plans;
         }
-        if let Some(plan) = TailwindConfig::detect(root, minify) {
+        if let Some(plan) = TailwindPlan::detect(root, minify) {
             plans.push(plan);
         }
         plans
@@ -182,14 +182,6 @@ impl TailwindPlan {
     }
 }
 
-pub struct TailwindConfig;
-
-impl TailwindConfig {
-    pub fn detect(project_root: &Path, minify: bool) -> Option<TailwindPlan> {
-        TailwindPlan::detect(project_root, minify)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,7 +198,7 @@ mod tests {
         )
         .unwrap();
 
-        let plan = TailwindConfig::detect(root, false).unwrap();
+        let plan = TailwindPlan::detect(root, false).unwrap();
         assert_eq!(plan.target.root, root);
         assert_eq!(plan.target.input, root.join("assets/index.css"));
         assert_eq!(plan.target.output, root.join("assets/tailwind.out.css"));
@@ -233,7 +225,7 @@ mod tests {
         )
         .unwrap();
 
-        let plan = TailwindConfig::detect(root, true).unwrap();
+        let plan = TailwindPlan::detect(root, true).unwrap();
         assert_eq!(plan.target.input, root.join("tailwind.input.css"));
         assert_eq!(plan.target.output, root.join("public/style.css"));
         assert!(plan.minify);
@@ -260,7 +252,7 @@ mod tests {
         )
         .unwrap();
 
-        let plan = TailwindConfig::detect(root, false).unwrap();
+        let plan = TailwindPlan::detect(root, false).unwrap();
         assert_eq!(plan.target.input, root.join("src/tailwind.css"));
         assert_eq!(plan.target.output, root.join("src/tailwind.out.css"));
     }
@@ -277,7 +269,7 @@ mod tests {
             let root = dir.path();
             fs::write(root.join(config_name), "export default {};\n").unwrap();
 
-            let plan = TailwindConfig::detect(root, true).unwrap();
+            let plan = TailwindPlan::detect(root, true).unwrap();
             assert_eq!(plan.target.config, Some(root.join(config_name)));
             assert_eq!(plan.target.input, root.join("assets/tailwind.css"));
             assert_eq!(plan.target.output, root.join("assets/tailwind.out.css"));
@@ -298,7 +290,7 @@ mod tests {
         fs::write(root.join("tailwind.config.js"), "module.exports = {};\n").unwrap();
         fs::create_dir_all(root.join("assets")).unwrap();
         fs::write(root.join("assets/index.css"), "body { margin: 0; }\n").unwrap();
-        let plan = TailwindConfig::detect(root, false).unwrap();
+        let plan = TailwindPlan::detect(root, false).unwrap();
         assert_eq!(plan.target.config, Some(root.join("tailwind.config.js")));
         assert_eq!(plan.target.input, root.join("assets/index.css"));
         assert_eq!(plan.target.output, root.join("assets/tailwind.out.css"));
@@ -307,7 +299,7 @@ mod tests {
     #[test]
     fn skips_directories_without_tailwind_config_or_directives() {
         let empty = tempfile::tempdir().unwrap();
-        assert_eq!(TailwindConfig::detect(empty.path(), false), None);
+        assert_eq!(TailwindPlan::detect(empty.path(), false), None);
 
         let plain_css = tempfile::tempdir().unwrap();
         fs::create_dir_all(plain_css.path().join("assets")).unwrap();
@@ -316,7 +308,7 @@ mod tests {
             "body { color: inherit; }\n",
         )
         .unwrap();
-        assert_eq!(TailwindConfig::detect(plain_css.path(), true), None);
+        assert_eq!(TailwindPlan::detect(plain_css.path(), true), None);
     }
 
     #[test]

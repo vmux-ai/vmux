@@ -1,8 +1,8 @@
 use std::ffi::OsString;
+use std::marker::PhantomData;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{OperationState, Order};
 
 use crate::Settings;
@@ -125,7 +125,7 @@ pub(super) type Requests<'w, 's> = Query<
     (With<Root>, Without<Io>, Without<Complete>, Without<Failed>),
 >;
 
-type Captures<'w, 's> = Query<
+pub(super) type Outputs<'w, 's> = Query<
     'w,
     's,
     (
@@ -147,15 +147,12 @@ type Captures<'w, 's> = Query<
     ),
 >;
 
-#[derive(SystemParam)]
-pub(super) struct Outputs<'w, 's> {
-    captures: Captures<'w, 's>,
-}
+pub(super) struct OutputText<'a, T>(pub(super) Option<&'a str>, PhantomData<T>);
 
-impl Outputs<'_, '_> {
-    pub(super) fn text<T: Component>(&self, owner: Entity) -> Option<&str> {
+impl<'a, T: Component> From<(&'a Outputs<'_, '_>, Entity)> for OutputText<'a, T> {
+    fn from((captures, owner): (&'a Outputs<'_, '_>, Entity)) -> Self {
         let mut latest = None;
-        for (entity, order, parent, state) in &self.captures {
+        for (entity, order, parent, state) in captures {
             if parent.parent() != owner
                 || *state != OperationState::Succeeded
                 || !entity.contains::<T>()
@@ -169,7 +166,9 @@ impl Outputs<'_, '_> {
                 latest = Some((entity, order.0));
             }
         }
-        let (entity, _) = latest?;
-        std::str::from_utf8(&entity.get::<ToolOutput>()?.0.stdout).ok()
+        let text = latest.and_then(|(entity, _)| {
+            std::str::from_utf8(&entity.get::<ToolOutput>()?.0.stdout).ok()
+        });
+        Self(text, PhantomData)
     }
 }

@@ -12,7 +12,7 @@ use crate::repository::Checkout;
 use crate::tui_render::{CockpitPlugin, CockpitSet, TerminalMode};
 use crate::{Accepted, Completed, ExecutionSet, Running, Settings, Step};
 use cockpit::CockpitSessionPlugin;
-use control::{LiveOutput, TerminalControl};
+use control::TerminalIo;
 use events::HudEventsPlugin;
 use inspect::{InspectOutcome, InspectParent};
 use live::HudLivePlugin;

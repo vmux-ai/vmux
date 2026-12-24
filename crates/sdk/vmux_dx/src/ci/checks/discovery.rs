@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 use vmux_ecs::Order;
 use vmux_ecs::cli::CliInvocation;
 
-use super::super::{Completed, Context, Io, Reads, Root, Sequence};
+use super::super::{Completed, Context, Io, LatestRead, Reads, Root, Sequence};
 use super::reuse::JobsSlot;
 use super::{Candidate, CandidateOwner, CheckStep, Checks, Evidence, Phase, Profile, ProfileOwner};
 use crate::Settings;
@@ -96,9 +96,8 @@ fn fingerprint(
         if *phase != Phase::Tree {
             continue;
         }
-        let Some(result) = results
-            .tree_slot_captured
-            .get(entity)
+        let Some(result) = LatestRead::from((&results.tree_slot_captured, entity))
+            .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
@@ -213,9 +212,8 @@ fn next_run(
         }
         let exists = runs.iter().any(|(_, owner, _)| owner.0 == entity);
         if !exists && checks.cursor == 0 {
-            let Some(result) = results
-                .runs_slot_probed_capture
-                .get(entity)
+            let Some(result) = LatestRead::from((&results.runs_slot_probed_capture, entity))
+                .0
                 .map(|c| ProbedText::try_from(c).map(|text| text.0))
             else {
                 continue;

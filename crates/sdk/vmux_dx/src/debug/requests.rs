@@ -1,5 +1,4 @@
 use super::Request;
-use crate::platform::{DxPlatform, Host};
 use crate::product::ProductMetadata;
 use crate::repository::Checkout;
 use bevy_ecs::prelude::*;
@@ -68,7 +67,7 @@ impl From<(&Inheritance, &Checkout)> for InheritedLockMatch {
             owner != std::process::id()
                 && inheritance.root.as_deref() == Some(checkout.root.as_os_str())
                 && inheritance.target.as_deref() == Some(checkout.target.as_os_str())
-                && Host::signal_alive(owner),
+                && crate::platform::SignalAlive::from(owner).0,
         )
     }
 }

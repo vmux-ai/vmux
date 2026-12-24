@@ -10,7 +10,6 @@ use vmux_job::CancelToken;
 
 use crate::environment::Environment;
 use crate::execution::{Execution, Failure};
-use crate::platform::{DxPlatform, Host};
 
 const MAX_DIRECTORY_ENTRIES: usize = 4096;
 
@@ -191,7 +190,7 @@ impl TryFrom<(ReadFile, CancelToken)> for Payload<Vec<u8>> {
         }
         let mut options = OpenOptions::new();
         options.read(true);
-        Host::apply_nonblock(&mut options);
+        let _ = crate::platform::Nonblock::from(&mut options);
         let file = options
             .open(job.0)
             .map_err(|error| Failure::message(error.to_string()))?;

@@ -1,4 +1,7 @@
-use super::{AutoBuild, Planned, Planning, Plans, RouteStep, desktop_plan::DesktopBundlePlans};
+use super::{
+    AutoBuild, Planned, Planning, PushRequest, PushStep, RouteStep,
+    desktop_plan::PushDesktopDevPlan,
+};
 use crate::cargo;
 use crate::debug;
 use crate::project_config::DxProjectConfig;
@@ -39,102 +42,96 @@ impl bevy_app::Plugin for TargetsPlugin {
 }
 
 fn plan_provider(
-    mut operations: Planning,
+    operations: Planning,
     providers: Query<&workspace::Provider>,
-    mut plans: Plans,
+    mut commands: Commands,
 ) {
-    for (entity, _invocation, dispatch, storage, _auto_build, mut tail) in &mut operations {
-        if dispatch.is_none() {
+    for (entity, _invocation, dispatch, storage, _auto_build, _tail) in &operations {
+        let Some(dispatch) = dispatch else {
             continue;
-        }
-        let dispatch = dispatch.unwrap();
+        };
         let Ok(provider) = providers.get(dispatch.provider) else {
             continue;
         };
-        plans.request(
+        commands.queue(PushRequest::from((
             entity,
-            &mut tail,
             "Check available build space",
             debug::Capacity {
                 minimum: storage.policy.minimum,
             },
-        );
-        plans.request(
+        )));
+        commands.queue(PushRequest::from((
             entity,
-            &mut tail,
             "Acquire target lock",
             debug::Acquire { inherit: false },
-        );
-        plans.request(
+        )));
+        commands.queue(PushRequest::from((
             entity,
-            &mut tail,
             "Check available build space",
             debug::Capacity {
                 minimum: storage.policy.minimum,
             },
-        );
-        plans.request(
+        )));
+        commands.queue(PushRequest::from((
             entity,
-            &mut tail,
             "Build workspace CLI provider",
             debug::Compile {
                 package: provider.package.clone(),
                 binary: provider.binary.clone(),
                 manifest: provider.cargo.clone(),
             },
-        );
-        plans.request(
+        )));
+        commands.queue(PushRequest::from((
             entity,
-            &mut tail,
             "Publish workspace CLI executable snapshot",
             debug::Snapshot {
                 binary: provider.binary.clone(),
             },
-        );
-        plans.request(
+        )));
+        commands.queue(PushRequest::from((
             entity,
-            &mut tail,
             "Run workspace CLI provider",
             debug::Invoke {
                 arguments: dispatch.arguments.clone(),
             },
-        );
-
-        plans.commands.entity(entity).insert(Planned);
+        )));
+        commands.entity(entity).insert(Planned);
     }
 }
 
-fn prepare_build(mut operations: Planning, mut plans: Plans) {
-    for (entity, invocation, dispatch, _storage, auto_build, mut tail) in &mut operations {
+fn prepare_build(operations: Planning, mut commands: Commands) {
+    for (entity, invocation, dispatch, _storage, auto_build, tail) in &operations {
         let fresh_build = (invocation.command == "dx.build") && tail.0.is_none();
         if !(dispatch.is_none() && (fresh_build || auto_build)) {
             continue;
         }
-        plans.step(entity, &mut tail, "Check build storage", StorageCheckStep);
+        commands.queue(PushStep::from((
+            entity,
+            "Check build storage",
+            StorageCheckStep,
+        )));
         if !auto_build {
-            plans.request(
+            commands.queue(PushRequest::from((
                 entity,
-                &mut tail,
                 "Acquire target lock",
                 debug::Acquire { inherit: true },
-            );
+            )));
         }
-        plans.step(entity, &mut tail, "Seed target cache", SeedStep);
-        plans.step(
+        commands.queue(PushStep::from((entity, "Seed target cache", SeedStep)));
+        commands.queue(PushStep::from((
             entity,
-            &mut tail,
             "Check build storage",
             StoragePreflightStep,
-        );
+        )));
     }
 }
 
 fn plan_desktop_dev(
-    mut operations: Planning,
+    operations: Planning,
     configs: Query<&DxProjectConfig>,
-    mut plans: DesktopBundlePlans,
+    mut commands: Commands,
 ) {
-    for (entity, invocation, dispatch, _storage, auto_build, mut tail) in &mut operations {
+    for (entity, invocation, dispatch, _storage, auto_build, _tail) in &operations {
         let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
             .0
             .unwrap_or("dev");
@@ -154,18 +151,19 @@ fn plan_desktop_dev(
         }
         let config = configs.get(entity).cloned().unwrap_or_default();
         if !config.targets.uses_macos_app_bundle() {
-            plans.plans.step(
+            commands.queue(PushStep::from((
                 entity,
-                &mut tail,
                 "Build Tailwind stylesheet",
                 AutoTailwindStep {
                     platform: "desktop".into(),
                     minify: false,
                 },
-            );
-            plans
-                .plans
-                .request(entity, &mut tail, "Invalidate old artifact", debug::Clear);
+            )));
+            commands.queue(PushRequest::from((
+                entity,
+                "Invalidate old artifact",
+                debug::Clear,
+            )));
             let mut args = vec![
                 "build".into(),
                 "-p".into(),
@@ -183,30 +181,33 @@ fn plan_desktop_dev(
                 args.extend(["--features".into(), features.to_owned()]);
             }
             args.append(&mut forwarded);
-            plans.plans.request(
+            commands.queue(PushRequest::from((
                 entity,
-                &mut tail,
                 "Build desktop app",
                 cargo::Run { arguments: args },
-            );
-            plans.plans.request(
+            )));
+            commands.queue(PushRequest::from((
                 entity,
-                &mut tail,
                 "Verify and publish debug artifact",
                 debug::Publish,
-            );
+            )));
             continue;
         }
-        plans.desktop_bundle_dev(entity, invocation, &config, &mut forwarded, &mut tail);
+        commands.queue(PushDesktopDevPlan {
+            entity,
+            invocation: invocation.clone(),
+            config,
+            forwarded,
+        });
     }
 }
 
 fn plan_desktop_package(
-    mut operations: Planning,
+    operations: Planning,
     configs: Query<&DxProjectConfig>,
-    mut plans: Plans,
+    mut commands: Commands,
 ) {
-    for (entity, invocation, dispatch, _storage, auto_build, mut tail) in &mut operations {
+    for (entity, invocation, dispatch, _storage, auto_build, _tail) in &operations {
         let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
             .0
             .unwrap_or("dev");
@@ -221,15 +222,14 @@ fn plan_desktop_package(
         }
         let config = configs.get(entity).cloned().unwrap_or_default();
         if !config.targets.uses_macos_app_bundle() {
-            plans.step(
+            commands.queue(PushStep::from((
                 entity,
-                &mut tail,
                 "Build Tailwind stylesheet",
                 AutoTailwindStep {
                     platform: "desktop".into(),
                     minify: true,
                 },
-            );
+            )));
             let mut args = vec![
                 OsString::from("build"),
                 "--release".into(),
@@ -239,48 +239,47 @@ fn plan_desktop_package(
             if let Some(features) = vmux_ecs::cli::CliArgOsValue::from((invocation, "features")).0 {
                 args.extend(["--features".into(), features.to_owned()]);
             }
-            plans.request(
+            commands.queue(PushRequest::from((
                 entity,
-                &mut tail,
                 "Build release app",
                 cargo::Run { arguments: args },
-            );
+            )));
             continue;
         }
 
-        plans.step(entity, &mut tail, "Prepare native tools", NativeToolsStep);
-        plans.step(
+        commands.queue(PushStep::from((
             entity,
-            &mut tail,
+            "Prepare native tools",
+            NativeToolsStep,
+        )));
+        commands.queue(PushStep::from((
+            entity,
             "Build Tailwind stylesheet",
             AutoTailwindStep {
                 platform: "desktop".into(),
                 minify: true,
             },
-        );
-        plans.step(
+        )));
+        commands.queue(PushStep::from((
             entity,
-            &mut tail,
             "Prepare packaging tools",
             PackageToolsStep,
-        );
-        plans.request(
+        )));
+        commands.queue(PushRequest::from((
             entity,
-            &mut tail,
             "Prepare signing identity",
             debug::IdentityRequest { print: false },
-        );
-        plans.step(
+        )));
+        commands.queue(PushStep::from((
             entity,
-            &mut tail,
             "Package app",
             DesktopPackageStep(profile.into()),
-        );
+        )));
     }
 }
 
-fn plan_mobile_release(mut operations: Planning, mut plans: Plans) {
-    for (entity, invocation, dispatch, _storage, auto_build, mut tail) in &mut operations {
+fn plan_mobile_release(operations: Planning, mut commands: Commands) {
+    for (entity, invocation, dispatch, _storage, auto_build, _tail) in &operations {
         let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
             .0
             .unwrap_or("dev");
@@ -294,27 +293,29 @@ fn plan_mobile_release(mut operations: Planning, mut plans: Plans) {
             continue;
         }
 
-        plans.step(
+        commands.queue(PushStep::from((
             entity,
-            &mut tail,
             "Prepare Dioxus tools",
             DioxusStep("ios".into()),
-        );
-        plans.step(
+        )));
+        commands.queue(PushStep::from((
             entity,
-            &mut tail,
             "Build Tailwind stylesheet",
             AutoTailwindStep {
                 platform: "ios".into(),
                 minify: true,
             },
-        );
-        plans.step(entity, &mut tail, "Sign and package iOS", ReleaseIosStep);
+        )));
+        commands.queue(PushStep::from((
+            entity,
+            "Sign and package iOS",
+            ReleaseIosStep,
+        )));
     }
 }
 
-fn plan_mobile(mut operations: Planning, configs: Query<&DxProjectConfig>, mut plans: Plans) {
-    for (entity, invocation, dispatch, _storage, auto_build, mut tail) in &mut operations {
+fn plan_mobile(operations: Planning, configs: Query<&DxProjectConfig>, mut commands: Commands) {
+    for (entity, invocation, dispatch, _storage, auto_build, _tail) in &operations {
         let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
             .0
             .unwrap_or("dev");
@@ -344,21 +345,19 @@ fn plan_mobile(mut operations: Planning, configs: Query<&DxProjectConfig>, mut p
                     .unwrap_or_default()
             });
 
-        plans.step(
+        commands.queue(PushStep::from((
             entity,
-            &mut tail,
             "Prepare Dioxus tools",
             DioxusStep(platform.into()),
-        );
-        plans.step(
+        )));
+        commands.queue(PushStep::from((
             entity,
-            &mut tail,
             "Build Tailwind stylesheet",
             AutoTailwindStep {
                 platform: platform.into(),
                 minify: profile != "dev",
             },
-        );
+        )));
         let mut args = vec![
             "build".into(),
             format!("--{platform}").into(),
@@ -369,24 +368,31 @@ fn plan_mobile(mut operations: Planning, configs: Query<&DxProjectConfig>, mut p
             args.push("--release".into());
         }
         args.append(&mut forwarded);
-        plans.request(
+        commands.queue(PushRequest::from((
             entity,
-            &mut tail,
             "Run tool",
             debug::Tool {
                 program: "dx".into(),
                 arguments: args,
             },
-        );
+        )));
         if platform == "ios" {
-            plans.step(entity, &mut tail, "Inject iOS resources", ResourcesIosStep);
-            plans.step(entity, &mut tail, "Verify iOS bundle", VerifyIosStep(false));
+            commands.queue(PushStep::from((
+                entity,
+                "Inject iOS resources",
+                ResourcesIosStep,
+            )));
+            commands.queue(PushStep::from((
+                entity,
+                "Verify iOS bundle",
+                VerifyIosStep(false),
+            )));
         }
     }
 }
 
-fn plan_web(mut operations: Planning, mut plans: Plans) {
-    for (entity, invocation, dispatch, _storage, auto_build, mut tail) in &mut operations {
+fn plan_web(operations: Planning, mut commands: Commands) {
+    for (entity, invocation, dispatch, _storage, auto_build, _tail) in &operations {
         let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
             .0
             .unwrap_or("dev");
@@ -405,42 +411,47 @@ fn plan_web(mut operations: Planning, mut plans: Plans) {
             continue;
         }
 
-        plans.step(
+        commands.queue(PushStep::from((
             entity,
-            &mut tail,
             "Prepare Dioxus tools",
             DioxusStep(platform.into()),
-        );
-        plans.step(entity, &mut tail, "Prepare wasm optimizer", BinaryenStep);
-        plans.step(
+        )));
+        commands.queue(PushStep::from((
             entity,
-            &mut tail,
+            "Prepare wasm optimizer",
+            BinaryenStep,
+        )));
+        commands.queue(PushStep::from((
+            entity,
             "Prepare stylesheet compiler",
             TailwindStep,
-        );
-        plans.step(entity, &mut tail, "Build stylesheet", CssStep);
+        )));
+        commands.queue(PushStep::from((entity, "Build stylesheet", CssStep)));
         let mut args = vec!["build".into(), "--platform".into(), "web".into()];
         if profile != "dev" {
             args.extend(["--ssg".into(), "--release".into()]);
         }
         args.append(&mut forwarded);
-        plans.request(
+        commands.queue(PushRequest::from((
             entity,
-            &mut tail,
             "Run tool",
             debug::Tool {
                 program: "dx".into(),
                 arguments: args,
             },
-        );
+        )));
         if profile != "dev" {
-            plans.step(entity, &mut tail, "Publish web artifact", FlattenWebStep);
+            commands.queue(PushStep::from((
+                entity,
+                "Publish web artifact",
+                FlattenWebStep,
+            )));
         }
     }
 }
 
-fn refuse_build(mut operations: Planning, mut plans: Plans) {
-    for (entity, invocation, dispatch, _storage, auto_build, _tail) in &mut operations {
+fn refuse_build(operations: Planning, mut commands: Commands) {
+    for (entity, invocation, dispatch, _storage, auto_build, _tail) in &operations {
         let platform = vmux_ecs::cli::CliArgValue::from((invocation, "platform"))
             .0
             .unwrap_or("desktop");
@@ -451,7 +462,7 @@ fn refuse_build(mut operations: Planning, mut plans: Plans) {
             continue;
         }
 
-        plans.commands.entity(entity).insert((
+        commands.entity(entity).insert((
             OperationState::Failed,
             CliResult(Err("Unsupported build platform".into())),
         ));
@@ -459,8 +470,8 @@ fn refuse_build(mut operations: Planning, mut plans: Plans) {
     }
 }
 
-fn finish_build_plan(mut operations: Planning, mut plans: Plans) {
-    for (entity, invocation, dispatch, _storage, auto_build, mut tail) in &mut operations {
+fn finish_build_plan(operations: Planning, mut commands: Commands) {
+    for (entity, invocation, dispatch, _storage, auto_build, _tail) in &operations {
         let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
             .0
             .unwrap_or("dev");
@@ -470,30 +481,28 @@ fn finish_build_plan(mut operations: Planning, mut plans: Plans) {
         if !(dispatch.is_none() && ((invocation.command == "dx.build") || auto_build)) {
             continue;
         }
-        plans.step(
+        commands.queue(PushStep::from((
             entity,
-            &mut tail,
             "Finish build storage",
             StorageFinishStep(profile.into()),
-        );
+        )));
         if auto_build {
             let run_label = if platform == "desktop" {
                 "Launch desktop app"
             } else {
                 "Run artifact"
             };
-            plans.request(
+            commands.queue(PushRequest::from((
                 entity,
-                &mut tail,
                 run_label,
                 debug::Run {
                     profile: profile.into(),
                     platform: platform.into(),
                     allow_build: false,
                 },
-            );
-            plans.commands.entity(entity).remove::<AutoBuild>();
+            )));
+            commands.entity(entity).remove::<AutoBuild>();
         }
-        plans.commands.entity(entity).insert(Planned);
+        commands.entity(entity).insert(Planned);
     }
 }

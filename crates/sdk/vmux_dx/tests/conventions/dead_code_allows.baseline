@@ -9,10 +9,6 @@ crates/sdk/vmux_capture/src/platform.rs|1
 crates/sdk/vmux_capture/src/recording.rs|2
 crates/sdk/vmux_capture/src/recording/gif_encode.rs|4
 crates/sdk/vmux_capture/src/recording/ports.rs|5
-crates/sdk/vmux_dx/src/compiler_inputs.rs|1
-crates/sdk/vmux_dx/src/lib.rs|1
-crates/sdk/vmux_dx/src/source.rs|2
-crates/sdk/vmux_dx/src/storage_runtime.rs|1
 crates/sdk/vmux_ecs/src/platform/clipboard.rs|1
 crates/sdk/vmux_job/src/lib.rs|1
 crates/sdk/vmux_tool/src/lib.rs|2

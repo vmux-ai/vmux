@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use serde_json::Value;
 use vmux_ecs::Order;
 
-use super::super::{Completed, Context, Io, Reads, Root, Sequence};
+use super::super::{Completed, Context, Io, LatestRead, Reads, Root, Sequence};
 use super::{CheckStep, Checks, Evidence, Phase, Profile, ProfileOwner};
 use crate::Settings;
 use crate::ci::io::fs::{Print, Written};
@@ -52,9 +52,8 @@ fn jobs(
         if *phase != Phase::Jobs {
             continue;
         }
-        let Some(result) = results
-            .jobs_slot_probed_capture
-            .get(entity)
+        let Some(result) = LatestRead::from((&results.jobs_slot_probed_capture, entity))
+            .0
             .map(|c| ProbedText::try_from(c).map(|text| text.0))
         else {
             continue;
@@ -146,9 +145,8 @@ fn artifacts(
         if *phase != Phase::Artifacts {
             continue;
         }
-        let Some(result) = results
-            .artifacts_slot_probed_capture
-            .get(entity)
+        let Some(result) = LatestRead::from((&results.artifacts_slot_probed_capture, entity))
+            .0
             .map(|c| ProbedText::try_from(c).map(|text| text.0))
         else {
             continue;
@@ -236,7 +234,11 @@ fn emit(mut roots: EmitRoots<'_, '_>, profiles: EmitProfiles<'_, '_>, mut io: Io
 }
 fn printed(roots: PrintedRoots<'_, '_>, mut io: Io, results: Results) {
     for (entity, phase) in &roots {
-        if *phase == Phase::Printed && results.print_slot_written.get(entity).is_some() {
+        if *phase == Phase::Printed
+            && LatestRead::from((&results.print_slot_written, entity))
+                .0
+                .is_some()
+        {
             io.commands.entity(entity).insert(Completed(Ok(0)));
         }
     }

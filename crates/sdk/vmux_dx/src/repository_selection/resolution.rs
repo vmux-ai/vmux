@@ -7,7 +7,6 @@ use vmux_ecs::cli::CliResult;
 
 use super::{Choice, Input, Inspected, Location, Scan, Scanned, Step, Worktree};
 use crate::Completed;
-use crate::platform::{DxPlatform, Host};
 use crate::project_config::ProjectConfigLoader;
 use crate::project_kind::ProjectKind;
 use crate::repository::Checkout;
@@ -66,7 +65,7 @@ fn choose(
     worktrees: Query<(Entity, &Cwd, &Worktree, &ChildOf)>,
     mut commands: Commands,
 ) {
-    if Host::signal_pending().is_some() {
+    if crate::platform::SignalPending::from(()).0.is_some() {
         return;
     }
     for (request, input, location) in &requests {
@@ -127,7 +126,7 @@ type Finishing<'w, 's> = Query<
 >;
 
 fn finish(requests: Finishing, folders: Query<&Cwd>, mut commands: Commands) {
-    if Host::signal_pending().is_some() {
+    if crate::platform::SignalPending::from(()).0.is_some() {
         return;
     }
     for (entity, input, choice) in &requests {

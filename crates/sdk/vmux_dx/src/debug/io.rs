@@ -16,10 +16,10 @@ use vmux_job::{
 use super::jobs::{
     AcquireTarget, AcquiredLock, CaptureOutput, CleanupFlight, CleanupQueue, CleanupRoute,
     CloneExecutable, CopyFile, CreateDirectory, CreateTemporary, DirectoryEntries, Done, FileBytes,
-    FileDigest, Flight, Guard, HashFile, HashInput, InspectPath, IoValue, LinkPath, PathMetadata,
-    Payload, Pending, PendingValue, ProbeOutput, ProbeProcess, Process, ProcessValue,
-    ReadDirectory, ReadFile, RemoveDirectory, RemoveFile, RenamePath, RunProcess, SpawnProcess,
-    TemporaryValue, ToolOutput, WriteFile,
+    FileDigest, Flight, Guard, HashFile, HashInput, InspectPath, LinkPath, PathMetadata, Payload,
+    Pending, PendingValue, ProbeOutput, ProbeProcess, Process, ProcessValue, ReadDirectory,
+    ReadFile, RemoveDirectory, RemoveFile, RenamePath, RunProcess, SpawnProcess, TemporaryValue,
+    ToolOutput, WriteFile,
 };
 use super::queries::Scope;
 use super::state::{CleanupWitness, Optional, Submitted};
@@ -169,7 +169,7 @@ fn collect<J, V, D>(
 ) where
     J: Component,
     V: Send + Sync + 'static + Clone,
-    D: IoValue + From<V>,
+    D: Component + TryFrom<(V, bool), Error = Failure>,
 {
     for (entity, outcome, failed_task, submitted_parent, parent, optional) in &receipts {
         let Ok((request, root, failed)) = roots.get(parent.parent()) else {
@@ -193,8 +193,8 @@ fn collect<J, V, D>(
             (None, Some(failed)) => Err(Failure::message(failed.error.to_string())),
             (None, None) => continue,
         };
-        let value = match result {
-            Ok(value) => D::from(value),
+        let value = match result.and_then(|value| D::try_from((value, optional))) {
+            Ok(value) => value,
             Err(error) => {
                 commands.entity(request).insert(Failed(error));
                 commands
@@ -204,14 +204,6 @@ fn collect<J, V, D>(
                 continue;
             }
         };
-        if let Err(error) = value.validate(optional) {
-            commands.entity(request).insert(Failed(error));
-            commands
-                .entity(entity)
-                .insert(OperationState::Failed)
-                .try_remove::<(Outcome<J, V>, BlockingTaskFailed<Outcome<J, V>>)>();
-            continue;
-        }
         commands
             .entity(entity)
             .insert((value, OperationState::Succeeded))

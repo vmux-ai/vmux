@@ -16,7 +16,7 @@ use super::state::Purpose;
 use super::state::PurposeKind;
 use crate::Settings;
 use crate::execution::Failure;
-use crate::platform::{DxPlatform, Host};
+use crate::platform::Host;
 use crate::repository::Checkout;
 use crate::storage_runtime::jobs::ReadFile;
 use crate::tooling::jobs::CreateDirectory;
@@ -61,7 +61,7 @@ fn prepare_desktop(
         let Ok((checkout, settings)) = contexts.get(scope.context) else {
             continue;
         };
-        if !Host::is_macos() {
+        if !Host::IS_MACOS {
             io.fail(entity, Failure::message("Desktop packaging requires macOS"));
             continue;
         };

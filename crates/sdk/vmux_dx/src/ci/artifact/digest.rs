@@ -4,7 +4,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliInvocation;
 
-use super::super::{Completed, Context, Io, Reads, Root, Sequence};
+use super::super::{Completed, Context, Io, LatestRead, Reads, Root, Sequence};
 use super::{ArtifactStep, Identity, Key, PrintSlot, ToolchainSlot, TreeSlot};
 use crate::Settings;
 use crate::ci::io::fs::{Bytes, CapturedSources, Print, Publish, ReadFile, SourceFacts, Written};
@@ -102,9 +102,8 @@ fn key_start(mut requests: KeyStartRequests<'_, '_>, mut io: Io) {
 fn key_capture(mut requests: KeyCaptureRequests<'_, '_>, mut io: Io, results: Results) {
     for (entity, context, settings, mut phase, mut sequence) in &mut requests {
         if *phase == KeyPhase::Compiler {
-            let Some(compiler) = results
-                .compiler_slot_captured
-                .get(entity)
+            let Some(compiler) = LatestRead::from((&results.compiler_slot_captured, entity))
+                .0
                 .map(|c| CapturedText::try_from(c).map(|text| text.0))
             else {
                 continue;
@@ -164,10 +163,10 @@ fn key_capture(mut requests: KeyCaptureRequests<'_, '_>, mut io: Io, results: Re
         if *phase != KeyPhase::Probes {
             continue;
         }
-        let Some(listed) = results.files_slot_captured.get(entity) else {
+        let Some(listed) = LatestRead::from((&results.files_slot_captured, entity)).0 else {
             continue;
         };
-        let Some(graph) = results.graph_slot_captured.get(entity) else {
+        let Some(graph) = LatestRead::from((&results.graph_slot_captured, entity)).0 else {
             continue;
         };
         let listed = CapturedText::try_from(listed).map(|text| text.0);
@@ -204,38 +203,35 @@ fn key_encode(mut requests: KeyEncodeRequests<'_, '_>, mut io: Io, results: Resu
         if *phase != KeyPhase::Capture {
             continue;
         }
-        let Some(facts) = results.key_facts_slot_captured_sources.get(entity) else {
+        let Some(facts) = LatestRead::from((&results.key_facts_slot_captured_sources, entity)).0
+        else {
             continue;
         };
-        let Some(compiler) = results
-            .compiler_slot_captured
-            .get(entity)
+        let Some(compiler) = LatestRead::from((&results.compiler_slot_captured, entity))
+            .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
-        let Some(cargo) = results
-            .cargo_slot_captured
-            .get(entity)
+        let Some(cargo) = LatestRead::from((&results.cargo_slot_captured, entity))
+            .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
-        let Some(graph) = results
-            .graph_slot_captured
-            .get(entity)
+        let Some(graph) = LatestRead::from((&results.graph_slot_captured, entity))
+            .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
-        let Some(tree) = results
-            .tree_slot_captured
-            .get(entity)
+        let Some(tree) = LatestRead::from((&results.tree_slot_captured, entity))
+            .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
         };
-        let Some(toolchain) = results.toolchain_slot_bytes.get(entity) else {
+        let Some(toolchain) = LatestRead::from((&results.toolchain_slot_bytes, entity)).0 else {
             continue;
         };
         let current =
@@ -281,8 +277,12 @@ fn key_encode(mut requests: KeyEncodeRequests<'_, '_>, mut io: Io, results: Resu
 fn key_finish(mut requests: KeyFinishRequests<'_, '_>, mut io: Io, results: Results) {
     for (entity, mut phase) in &mut requests {
         if *phase == KeyPhase::Publish
-            && results.key_write_slot_written.get(entity).is_some()
-            && results.print_slot_written.get(entity).is_some()
+            && LatestRead::from((&results.key_write_slot_written, entity))
+                .0
+                .is_some()
+            && LatestRead::from((&results.print_slot_written, entity))
+                .0
+                .is_some()
         {
             *phase = KeyPhase::Done;
             io.commands.entity(entity).insert(Completed(Ok(0)));

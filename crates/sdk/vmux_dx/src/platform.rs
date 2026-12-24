@@ -3,15 +3,8 @@ use std::io;
 use std::path::Path;
 #[cfg(feature = "development")]
 use std::path::PathBuf;
-use std::process::Command;
-#[cfg(any(feature = "development", test))]
-use std::process::ExitStatus;
 
 use crate::Result;
-#[cfg(feature = "development")]
-use crate::bundle::BundlePlatform;
-#[cfg(feature = "development")]
-use crate::environment::Environment;
 use crate::execution::Failure;
 use crate::signals::Group;
 
@@ -28,14 +21,7 @@ mod unix;
 #[cfg(target_os = "windows")]
 mod windows;
 
-#[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
-pub(crate) type Host = fallback::Platform;
-#[cfg(target_os = "linux")]
-pub(crate) type Host = linux::Platform;
-#[cfg(target_os = "macos")]
-pub(crate) type Host = macos::Platform;
-#[cfg(target_os = "windows")]
-pub(crate) type Host = windows::Platform;
+pub(crate) struct Host;
 
 #[cfg(all(
     feature = "development",
@@ -45,292 +31,175 @@ pub(crate) type RawTerminal = other::RawTerminal;
 #[cfg(all(feature = "development", any(target_os = "macos", target_os = "linux")))]
 pub(crate) type RawTerminal = unix::RawTerminal;
 
-pub(super) trait DxOsPlatform {
-    fn apply_nofollow_nonblock(options: &mut OpenOptions);
+#[cfg(feature = "development")]
+pub(crate) struct CefSdkCacheDir(pub(crate) PathBuf);
 
-    #[cfg(feature = "development")]
-    fn apply_nonblock(options: &mut OpenOptions);
+#[cfg(feature = "development")]
+pub(crate) struct CefHelperCacheDir(pub(crate) PathBuf);
 
-    #[cfg(feature = "development")]
-    fn apply_nonblock_cloexec(options: &mut OpenOptions);
+#[cfg(feature = "development")]
+pub(crate) struct ToolCacheDir(pub(crate) PathBuf);
 
-    #[cfg(feature = "development")]
-    fn apply_create_mode(options: &mut OpenOptions, mode: u32);
+#[cfg(feature = "development")]
+pub(crate) struct BinaryenHomeDir(pub(crate) PathBuf);
 
-    fn set_permissions_mode(path: &Path, mode: u32) -> io::Result<()>;
+#[cfg(feature = "development")]
+pub(crate) struct QuarantineCleared(pub(crate) ());
 
-    fn set_file_permissions_mode(file: &File, mode: u32) -> io::Result<()>;
+pub(crate) struct NofollowNonblock(pub(crate) ());
 
-    #[cfg(feature = "development")]
-    fn is_executable(metadata: &Metadata) -> bool;
+#[cfg(feature = "development")]
+pub(crate) struct Nonblock(pub(crate) ());
 
-    #[cfg(feature = "development")]
-    fn permissions_mode(metadata: &Metadata) -> u32;
+#[cfg(feature = "development")]
+pub(crate) struct NonblockCloexec(pub(crate) ());
 
-    fn file_source_stats(metadata: &Metadata) -> (u32, i128, i128);
+#[cfg(feature = "development")]
+pub(crate) struct CreateMode(pub(crate) ());
 
-    fn create_symlink(original: &Path, link: &Path) -> io::Result<()>;
+pub(crate) struct PermissionsModeSet(pub(crate) ());
 
-    #[cfg(feature = "development")]
-    fn is_symlink_loop_error(error: &io::Error) -> bool;
+pub(crate) struct FilePermissionsModeSet(pub(crate) ());
 
-    fn configure_process_group(command: &mut Command);
+#[cfg(feature = "development")]
+pub(crate) struct ExecutableFile(pub(crate) bool);
 
-    #[cfg(any(feature = "development", test))]
-    fn exit_status_signal(status: ExitStatus) -> Option<i32>;
+#[cfg(feature = "development")]
+pub(crate) struct PermissionsMode(pub(crate) u32);
 
-    fn child_exited(pid: u32) -> io::Result<bool>;
+pub(crate) struct FileSourceStats(pub(crate) (u32, i128, i128));
 
-    #[cfg(feature = "development")]
-    fn apply_download_rlimits(command: &mut Command);
+pub(crate) struct SymlinkCreated(pub(crate) ());
 
-    #[cfg(feature = "development")]
-    fn exec_replace(command: &mut Command) -> io::Error;
+#[cfg(feature = "development")]
+pub(crate) struct SymlinkLoopError(pub(crate) bool);
 
-    #[cfg(any(feature = "development", test))]
-    fn signal_active() -> bool;
+pub(crate) struct ProcessGroupConfigured(pub(crate) ());
 
-    fn install_signal_handlers() -> Result<([usize; 3], usize)>;
+#[cfg(any(feature = "development", test))]
+pub(crate) struct ExitStatusSignal(pub(crate) Option<i32>);
 
-    fn restore_signal_handlers(previous: [usize; 3], installed: usize);
+pub(crate) struct ChildExited(pub(crate) bool);
 
-    fn terminate_all_children();
+#[cfg(feature = "development")]
+pub(crate) struct DownloadRlimits(pub(crate) ());
 
-    fn track_signal_group(pid: u32) -> Group;
+#[cfg(feature = "development")]
+pub(crate) struct ExecReplaced(pub(crate) io::Error);
 
-    fn disarm_signal_slot(index: usize, pid: u32);
+pub(crate) struct SignalHandlersInstalled(pub(crate) ([usize; 3], usize));
 
-    #[cfg(test)]
-    fn is_signal_tracked(pid: u32) -> bool;
+pub(crate) struct SignalHandlersRestored(pub(crate) ());
 
-    fn signal_pending() -> Option<i32>;
+pub(crate) struct ChildrenTerminated(pub(crate) ());
 
-    fn request_signal_interrupt();
+pub(crate) struct TrackedSignalGroup(pub(crate) Group);
 
-    #[cfg(feature = "development")]
-    fn terminal_size() -> (u16, u16);
+pub(crate) struct SignalSlotDisarmed(pub(crate) ());
 
-    #[cfg(feature = "development")]
-    fn enter_raw_terminal() -> io::Result<RawTerminal>;
+#[cfg(test)]
+pub(crate) struct SignalTracked(pub(crate) bool);
 
-    #[cfg(feature = "development")]
-    fn read_stdin_nonblocking(buffer: &mut [u8]) -> io::Result<Option<usize>>;
+pub(crate) struct SignalPending(pub(crate) Option<i32>, pub(crate) bool);
 
-    #[cfg(feature = "development")]
-    fn poll_stdin_ready(timeout_ms: i32) -> bool;
+pub(crate) struct SignalInterruptRequested(pub(crate) ());
+
+#[cfg(feature = "development")]
+pub(crate) struct TerminalSize(pub(crate) (u16, u16));
+
+#[cfg(feature = "development")]
+pub(crate) struct EnteredRawTerminal(pub(crate) RawTerminal);
+
+#[cfg(feature = "development")]
+pub(crate) struct StdinNonblockingRead(pub(crate) Option<usize>);
+
+#[cfg(feature = "development")]
+pub(crate) struct StdinReadyPoll(pub(crate) bool);
+
+#[cfg(any(feature = "development", test))]
+pub(crate) struct SignalAlive(pub(crate) bool);
+
+#[cfg(any(feature = "development", test))]
+impl From<u32> for SignalAlive {
+    fn from(pid: u32) -> Self {
+        Self(i32::try_from(pid).is_ok_and(vmux_job::process::ProcessGroup::alive))
+    }
 }
 
-pub(crate) trait DxPlatform: DxOsPlatform {
-    fn is_macos() -> bool;
+pub(crate) struct SignalGroupTerminated(pub(crate) ());
 
-    #[cfg(feature = "development")]
-    fn is_macos_arm64() -> bool;
-
-    #[cfg(feature = "development")]
-    fn bundle_default() -> BundlePlatform;
-
-    #[cfg(feature = "development")]
-    fn cef_sdk_cache_dir(home: &Path, xdg_cache_home: Option<&Path>) -> PathBuf;
-
-    #[cfg(feature = "development")]
-    fn cef_helper_cache_dir(home: &Path, xdg_cache_home: Option<&Path>) -> PathBuf;
-
-    #[cfg(feature = "development")]
-    fn tool_cache_dir(home: &Path, xdg_cache_home: Option<&Path>) -> PathBuf;
-
-    #[cfg(feature = "development")]
-    fn binaryen_home_dir(home: &Path, xdg_data_home: Option<&Path>) -> PathBuf;
-
-    #[cfg(feature = "development")]
-    fn reset_data_base(environment: &Environment) -> Result<PathBuf>;
-
-    #[cfg(feature = "development")]
-    fn dioxus_release_asset() -> &'static str;
-
-    #[cfg(feature = "development")]
-    fn binaryen_architecture() -> &'static str;
-
-    #[cfg(feature = "development")]
-    fn tailwind_platform() -> &'static str;
-
-    #[cfg(feature = "development")]
-    fn clone_dir_flags() -> &'static [&'static str];
-
-    #[cfg(feature = "development")]
-    fn clear_quarantine(environment: &Environment, cwd: &Path, path: &Path);
-
-    fn apply_nofollow_nonblock(options: &mut OpenOptions) {
-        <Self as DxOsPlatform>::apply_nofollow_nonblock(options);
-    }
-
-    #[cfg(feature = "development")]
-    fn apply_nonblock(options: &mut OpenOptions) {
-        <Self as DxOsPlatform>::apply_nonblock(options);
-    }
-
-    #[cfg(feature = "development")]
-    fn apply_create_mode(options: &mut OpenOptions, mode: u32) {
-        <Self as DxOsPlatform>::apply_create_mode(options, mode);
-    }
-
-    fn set_permissions_mode(path: &Path, mode: u32) -> io::Result<()> {
-        <Self as DxOsPlatform>::set_permissions_mode(path, mode)
-    }
-
-    fn set_file_permissions_mode(file: &File, mode: u32) -> io::Result<()> {
-        <Self as DxOsPlatform>::set_file_permissions_mode(file, mode)
-    }
-
-    #[cfg(feature = "development")]
-    fn is_executable(metadata: &Metadata) -> bool {
-        <Self as DxOsPlatform>::is_executable(metadata)
-    }
-
-    #[cfg(feature = "development")]
-    fn permissions_mode(metadata: &Metadata) -> u32 {
-        <Self as DxOsPlatform>::permissions_mode(metadata)
-    }
-
-    fn file_source_stats(metadata: &Metadata) -> (u32, i128, i128) {
-        <Self as DxOsPlatform>::file_source_stats(metadata)
-    }
-
-    fn create_symlink(original: &Path, link: &Path) -> io::Result<()> {
-        <Self as DxOsPlatform>::create_symlink(original, link)
-    }
-
-    #[cfg(feature = "development")]
-    fn is_symlink_loop_error(error: &io::Error) -> bool {
-        <Self as DxOsPlatform>::is_symlink_loop_error(error)
-    }
-
-    fn configure_process_group(command: &mut Command) {
-        <Self as DxOsPlatform>::configure_process_group(command);
-    }
-
-    #[cfg(any(feature = "development", test))]
-    fn exit_status_signal(status: ExitStatus) -> Option<i32> {
-        <Self as DxOsPlatform>::exit_status_signal(status)
-    }
-
-    fn child_exited(pid: u32) -> io::Result<bool> {
-        <Self as DxOsPlatform>::child_exited(pid)
-    }
-
-    #[cfg(feature = "development")]
-    fn apply_download_rlimits(command: &mut Command) {
-        <Self as DxOsPlatform>::apply_download_rlimits(command);
-    }
-
-    #[cfg(feature = "development")]
-    fn exec_replace(command: &mut Command) -> io::Error {
-        <Self as DxOsPlatform>::exec_replace(command)
-    }
-
-    #[cfg(any(feature = "development", test))]
-    fn signal_active() -> bool {
-        <Self as DxOsPlatform>::signal_active()
-    }
-
-    fn install_signal_handlers() -> Result<([usize; 3], usize)> {
-        <Self as DxOsPlatform>::install_signal_handlers()
-    }
-
-    fn restore_signal_handlers(previous: [usize; 3], installed: usize) {
-        <Self as DxOsPlatform>::restore_signal_handlers(previous, installed);
-    }
-
-    fn terminate_all_children() {
-        <Self as DxOsPlatform>::terminate_all_children();
-    }
-
-    fn track_signal_group(pid: u32) -> Group {
-        <Self as DxOsPlatform>::track_signal_group(pid)
-    }
-
-    fn disarm_signal_slot(index: usize, pid: u32) {
-        <Self as DxOsPlatform>::disarm_signal_slot(index, pid);
-    }
-
-    #[cfg(test)]
-    fn is_signal_tracked(pid: u32) -> bool {
-        <Self as DxOsPlatform>::is_signal_tracked(pid)
-    }
-
-    fn signal_pending() -> Option<i32> {
-        <Self as DxOsPlatform>::signal_pending()
-    }
-
-    fn request_signal_interrupt() {
-        <Self as DxOsPlatform>::request_signal_interrupt();
-    }
-
-    #[cfg(any(feature = "development", test))]
-    fn signal_alive(pid: u32) -> bool {
-        i32::try_from(pid).is_ok_and(vmux_job::process::ProcessGroup::alive)
-    }
-
-    fn terminate_signal_group(pid: u32) {
+impl From<u32> for SignalGroupTerminated {
+    fn from(pid: u32) -> Self {
         vmux_job::process::ProcessGroup::kill_pid(pid);
+        Self(())
     }
+}
 
-    fn check_signal() -> Result<()> {
-        <Self as DxOsPlatform>::signal_pending()
-            .map_or(Ok(()), |signal| Err(Failure::interrupted(signal).into()))
+pub(crate) struct SignalChecked(pub(crate) ());
+
+impl TryFrom<()> for SignalChecked {
+    type Error = Box<dyn std::error::Error + Send + Sync>;
+
+    fn try_from((): ()) -> Result<Self> {
+        SignalPending::from(()).0.map_or(Ok(Self(())), |signal| {
+            Err(Failure::interrupted(signal).into())
+        })
     }
+}
 
-    #[cfg(feature = "development")]
-    fn terminal_size() -> (u16, u16) {
-        <Self as DxOsPlatform>::terminal_size()
-    }
+pub(crate) struct OpenedReadNofollowNonblock(pub(crate) File);
 
-    #[cfg(feature = "development")]
-    fn enter_raw_terminal() -> io::Result<RawTerminal> {
-        <Self as DxOsPlatform>::enter_raw_terminal()
-    }
+impl TryFrom<&Path> for OpenedReadNofollowNonblock {
+    type Error = io::Error;
 
-    #[cfg(feature = "development")]
-    fn read_stdin_nonblocking(buffer: &mut [u8]) -> io::Result<Option<usize>> {
-        <Self as DxOsPlatform>::read_stdin_nonblocking(buffer)
-    }
-
-    #[cfg(feature = "development")]
-    fn poll_stdin_ready(timeout_ms: i32) -> bool {
-        <Self as DxOsPlatform>::poll_stdin_ready(timeout_ms)
-    }
-
-    fn open_read_nofollow_nonblock(path: impl AsRef<Path>) -> io::Result<File> {
+    fn try_from(path: &Path) -> io::Result<Self> {
         let mut options = OpenOptions::new();
         options.read(true);
-        <Self as DxOsPlatform>::apply_nofollow_nonblock(&mut options);
-        options.open(path)
+        let _ = NofollowNonblock::from(&mut options);
+        options.open(path).map(Self)
     }
+}
 
-    fn open_read_nofollow_nonblock_with_metadata(
-        path: impl AsRef<Path>,
-    ) -> io::Result<(File, Metadata)> {
-        let file = <Self as DxPlatform>::open_read_nofollow_nonblock(path)?;
+pub(crate) struct OpenedReadNofollowNonblockWithMetadata(pub(crate) (File, Metadata));
+
+impl TryFrom<&Path> for OpenedReadNofollowNonblockWithMetadata {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
+        let file = OpenedReadNofollowNonblock::try_from(path)?.0;
         let metadata = file.metadata()?;
-        Ok((file, metadata))
+        Ok(Self((file, metadata)))
     }
+}
 
-    #[cfg(feature = "development")]
-    fn open_read_nonblock_cloexec_with_metadata(
-        path: impl AsRef<Path>,
-    ) -> io::Result<(File, Metadata)> {
+#[cfg(feature = "development")]
+pub(crate) struct OpenedReadNonblockCloexecWithMetadata(pub(crate) (File, Metadata));
+
+#[cfg(feature = "development")]
+impl TryFrom<&Path> for OpenedReadNonblockCloexecWithMetadata {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
         let mut options = OpenOptions::new();
         options.read(true);
-        <Self as DxOsPlatform>::apply_nonblock_cloexec(&mut options);
+        let _ = NonblockCloexec::from(&mut options);
         let file = options.open(path)?;
         let metadata = file.metadata()?;
-        Ok((file, metadata))
+        Ok(Self((file, metadata)))
     }
+}
 
-    #[cfg(feature = "development")]
-    fn open_lock_nofollow(path: impl AsRef<Path>) -> io::Result<File> {
+#[cfg(feature = "development")]
+pub(crate) struct OpenedLockNofollow(pub(crate) File);
+
+#[cfg(feature = "development")]
+impl TryFrom<&Path> for OpenedLockNofollow {
+    type Error = io::Error;
+
+    fn try_from(path: &Path) -> io::Result<Self> {
         let mut options = OpenOptions::new();
         options.create(true).write(true).truncate(false);
-        <Self as DxOsPlatform>::apply_nofollow_nonblock(&mut options);
+        let _ = NofollowNonblock::from(&mut options);
         let file = options.open(path)?;
         if !file.metadata()?.file_type().is_file() {
             return Err(io::Error::new(
@@ -338,6 +207,6 @@ pub(crate) trait DxPlatform: DxOsPlatform {
                 "lock path must be a regular file",
             ));
         }
-        Ok(file)
+        Ok(Self(file))
     }
 }

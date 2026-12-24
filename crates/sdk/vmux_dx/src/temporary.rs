@@ -8,7 +8,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::Result;
 use crate::fs_jobs::CreateDir;
-use crate::platform::{DxPlatform, Host};
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
@@ -35,7 +34,8 @@ impl Temporary {
         let seq = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let path = parent.join(format!("{name}-{}-{time}-{seq}", std::process::id()));
         CreateDir::try_from(path.clone())?;
-        Host::set_permissions_mode(&path, 0o700)?;
+        crate::platform::PermissionsModeSet::try_from((path.as_ref(), 0o700))
+            .map(|value| value.0)?;
         Ok(Self {
             guard: TemporaryGuard {
                 path,

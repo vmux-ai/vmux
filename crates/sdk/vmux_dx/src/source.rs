@@ -4,17 +4,14 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 
 use crate::fs_jobs::{ReadDir, ReadSymlinkMetadata};
-use crate::platform::{DxPlatform, Host};
 
 pub struct Source(PathBuf);
 
 impl Source {
-    #[allow(dead_code)]
     pub fn bootstrap_dirs(root: &Path) -> Vec<String> {
         BootstrapDirs(root).read()
     }
 
-    #[allow(dead_code)]
     pub fn paths(root: &Path, canceled: &impl Fn() -> bool) -> std::io::Result<Vec<PathBuf>> {
         BootstrapDirs(root).paths(canceled)
     }
@@ -26,7 +23,7 @@ impl Source {
     fn digest(&self, canceled: &impl Fn() -> bool) -> std::io::Result<String> {
         let mut hash = Sha256::new();
         let mut total = 0usize;
-        for path in BootstrapDirs(&self.0).paths(canceled)? {
+        for path in Self::paths(&self.0, canceled)? {
             if canceled() {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::Interrupted,
@@ -42,7 +39,9 @@ impl Source {
                     .as_encoded_bytes(),
             );
             hash.update([0]);
-            let (file, metadata) = Host::open_read_nofollow_nonblock_with_metadata(&path)?;
+            let (file, metadata) =
+                crate::platform::OpenedReadNofollowNonblockWithMetadata::try_from(path.as_ref())
+                    .map(|value| value.0)?;
             if !metadata.is_file() {
                 return Err(std::io::Error::other(
                     "CLI compiler input must be a regular file",
@@ -82,7 +81,10 @@ struct BootstrapDirs<'a>(&'a Path);
 impl BootstrapDirs<'_> {
     fn read(&self) -> Vec<String> {
         let Ok((file, metadata)) =
-            Host::open_read_nofollow_nonblock_with_metadata(self.0.join("vmux.toml"))
+            crate::platform::OpenedReadNofollowNonblockWithMetadata::try_from(
+                self.0.join("vmux.toml").as_ref(),
+            )
+            .map(|value| value.0)
         else {
             return Vec::new();
         };
@@ -133,7 +135,7 @@ impl BootstrapDirs<'_> {
             paths.push(vmux_toml);
         }
         let mut directories = 0usize;
-        for relative in self.read() {
+        for relative in Source::bootstrap_dirs(self.0) {
             let mut components = Path::new(&relative).components();
             let valid = components.clone().next().is_some()
                 && components.all(|component| matches!(component, std::path::Component::Normal(_)));

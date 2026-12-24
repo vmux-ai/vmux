@@ -4,7 +4,7 @@ use bevy_ecs::system::SystemParam;
 use vmux_ecs::{JobWake, OperationState};
 
 use super::jobs::{
-    AcquiredLock, CleanupFlight, CleanupQueue, Flight, PendingFlight, PendingValue, ProcessValue,
+    AcquiredLock, CleanupFlight, CleanupQueue, Flight, FlightPending, PendingValue, ProcessValue,
     ReapRequest, TemporaryValue,
 };
 use super::queries::{Finishing, Scope};
@@ -89,7 +89,7 @@ fn release(
         };
         if flights
             .iter()
-            .any(|(root, flight)| root.0 == owner.0 && flight.pending())
+            .any(|(root, flight)| root.0 == owner.0 && FlightPending::from(flight).0)
         {
             continue;
         }
@@ -163,10 +163,10 @@ fn released(
         };
         if flights
             .iter()
-            .any(|(root, flight)| root.0 == owner.0 && flight.pending())
+            .any(|(root, flight)| root.0 == owner.0 && FlightPending::from(flight).0)
             || cleanups
                 .iter()
-                .any(|(root, flight)| root.0 == owner.0 && flight.pending())
+                .any(|(root, flight)| root.0 == owner.0 && FlightPending::from(flight).0)
         {
             continue;
         }
@@ -183,7 +183,7 @@ type Drained<'w, 's> = Query<
 
 fn forget_cleanups(witnesses: Drained, mut commands: Commands) {
     for (entity, io, output) in &witnesses {
-        if !io.pending() && !output.pending() {
+        if !FlightPending::from(io).0 && !FlightPending::from(output).0 {
             commands.entity(entity).despawn();
         }
     }
@@ -213,7 +213,7 @@ fn finish(
         }
         if flights
             .iter()
-            .any(|(root, flight)| root.0 == captured.root && flight.pending())
+            .any(|(root, flight)| root.0 == captured.root && FlightPending::from(flight).0)
         {
             continue;
         }

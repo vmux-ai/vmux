@@ -32,9 +32,8 @@ use super::state::Owner;
 use super::state::Phase;
 use crate::Attempt;
 use crate::Completion;
-use crate::debug::jobs::{Flight, PendingFlight};
+use crate::debug::jobs::{Flight, FlightPending};
 use crate::execution::Failure;
-use crate::platform::{DxPlatform, Host};
 use crate::publication;
 use crate::steps::ProducedArtifacts;
 use crate::storage_runtime::jobs::ToolOutput;
@@ -117,7 +116,7 @@ fn cancel(
     mut commands: Commands,
 ) {
     for (entity, scope, parent) in &requests {
-        if Host::signal_pending().is_none()
+        if crate::platform::SignalPending::from(()).0.is_none()
             && parent.is_some_and(|parent| parent.parent() == scope.context)
             && owners
                 .get(entity)
@@ -130,7 +129,7 @@ fn cancel(
         };
         if !failures.contains(entity) {
             commands.entity(entity).insert(Failed(Failure::interrupted(
-                Host::signal_pending().unwrap_or(15),
+                crate::platform::SignalPending::from(()).0.unwrap_or(15),
             )));
         }
         for (child, owner) in &io {
@@ -187,7 +186,7 @@ impl Waiting<'_, '_> {
         }
         self.flights
             .iter()
-            .any(|(witness, flight)| witness.owner == entity && (flight).pending())
+            .any(|(witness, flight)| witness.owner == entity && FlightPending::from(flight).0)
     }
 }
 

@@ -2,7 +2,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::CliInvocation;
 
-use super::super::{Arguments, Completed, Context, Io, Reads, Root, Sequence};
+use super::super::{Completed, Context, ForwardArgs, Io, LatestRead, Reads, Root, Sequence};
 use super::{
     ArtifactStep, BinarySlot, BinaryWriteSlot, CacheIdentity, CachedManifest, Identity,
     ManifestSlot, ManifestWriteSlot,
@@ -66,7 +66,7 @@ fn reuse_start(mut requests: ReuseStartRequests<'_, '_>, mut io: Io) {
         if !(invocation.command == "dx.ci.cli-reuse") {
             continue;
         }
-        let values = Arguments::values(invocation);
+        let values = ForwardArgs::from(invocation).0;
         if values != [std::ffi::OsString::from(".vmux/cli-cache")] {
             io.fail(entity, "CLI cache must be runner-owned");
             continue;
@@ -109,13 +109,14 @@ fn reuse_validate(mut requests: ReuseValidateRequests<'_, '_>, mut io: Io, resul
         if *phase != ReusePhase::Read {
             continue;
         }
-        let Some(expected) = results.expected_slot_bytes.get(entity) else {
+        let Some(expected) = LatestRead::from((&results.expected_slot_bytes, entity)).0 else {
             continue;
         };
-        let Some(manifest) = results.manifest_slot_probed_bytes.get(entity) else {
+        let Some(manifest) = LatestRead::from((&results.manifest_slot_probed_bytes, entity)).0
+        else {
             continue;
         };
-        let Some(binary) = results.binary_slot_probed_bytes.get(entity) else {
+        let Some(binary) = LatestRead::from((&results.binary_slot_probed_bytes, entity)).0 else {
             continue;
         };
         let expected: CacheIdentity = match serde_json::from_slice(&expected.0) {
@@ -163,7 +164,10 @@ fn reuse_validate(mut requests: ReuseValidateRequests<'_, '_>, mut io: Io, resul
 }
 fn reuse_finish(mut requests: ReuseFinishRequests<'_, '_>, mut io: Io, results: Results) {
     for (entity, mut phase, mut sequence) in &mut requests {
-        if *phase == ReusePhase::Install && results.binary_write_slot_written.get(entity).is_some()
+        if *phase == ReusePhase::Install
+            && LatestRead::from((&results.binary_write_slot_written, entity))
+                .0
+                .is_some()
         {
             io.emit(
                 entity,
@@ -173,7 +177,9 @@ fn reuse_finish(mut requests: ReuseFinishRequests<'_, '_>, mut io: Io, results: 
             );
             *phase = ReusePhase::Print;
         } else if *phase == ReusePhase::Print
-            && results.reuse_print_slot_written.get(entity).is_some()
+            && LatestRead::from((&results.reuse_print_slot_written, entity))
+                .0
+                .is_some()
         {
             *phase = ReusePhase::Done;
             io.commands.entity(entity).insert(Completed(Ok(0)));
@@ -203,7 +209,7 @@ fn cache_publish_start(mut requests: CachePublishStartRequests<'_, '_>, mut io: 
         if !(invocation.command == "dx.ci.cli-publish") {
             continue;
         }
-        let values = Arguments::values(invocation);
+        let values = ForwardArgs::from(invocation).0;
         if values != [std::ffi::OsString::from(".vmux/cli-cache")] {
             io.fail(entity, "CLI cache must be runner-owned");
             continue;
@@ -247,7 +253,9 @@ fn cache_publish_repair(
 ) {
     for (entity, context, mut phase, mut sequence) in &mut requests {
         if *phase == CachePublishPhase::Directory
-            && results.repair_directory_slot_written.get(entity).is_some()
+            && LatestRead::from((&results.repair_directory_slot_written, entity))
+                .0
+                .is_some()
         {
             io.request(
                 entity,
@@ -269,8 +277,12 @@ fn cache_publish_repair(
             );
             *phase = CachePublishPhase::Leaves;
         } else if *phase == CachePublishPhase::Leaves
-            && results.repair_binary_slot_written.get(entity).is_some()
-            && results.repair_manifest_slot_written.get(entity).is_some()
+            && LatestRead::from((&results.repair_binary_slot_written, entity))
+                .0
+                .is_some()
+            && LatestRead::from((&results.repair_manifest_slot_written, entity))
+                .0
+                .is_some()
         {
             *phase = CachePublishPhase::Read;
         }
@@ -285,10 +297,10 @@ fn cache_publish_write(
         if *phase != CachePublishPhase::Read {
             continue;
         }
-        let Some(expected) = results.expected_slot_bytes.get(entity) else {
+        let Some(expected) = LatestRead::from((&results.expected_slot_bytes, entity)).0 else {
             continue;
         };
-        let Some(binary) = results.binary_slot_bytes.get(entity) else {
+        let Some(binary) = LatestRead::from((&results.binary_slot_bytes, entity)).0 else {
             continue;
         };
         let identity: CacheIdentity = match serde_json::from_slice(&expected.0) {
@@ -339,8 +351,12 @@ fn cache_publish_finish(
     results: Results,
 ) {
     for entity in &requests {
-        if results.binary_write_slot_written.get(entity).is_some()
-            && results.manifest_write_slot_written.get(entity).is_some()
+        if LatestRead::from((&results.binary_write_slot_written, entity))
+            .0
+            .is_some()
+            && LatestRead::from((&results.manifest_write_slot_written, entity))
+                .0
+                .is_some()
         {
             io.commands.entity(entity).insert(Completed(Ok(0)));
         }

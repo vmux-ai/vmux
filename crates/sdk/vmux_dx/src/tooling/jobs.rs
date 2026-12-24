@@ -9,7 +9,6 @@ use bevy_ecs::prelude::Component;
 use vmux_job::CancelToken;
 
 use crate::execution::Failure;
-use crate::platform::{DxPlatform, Host};
 use crate::source::Source;
 use crate::storage_runtime::jobs::Payload;
 use crate::target_lock::TargetLock;
@@ -99,7 +98,7 @@ impl TryFrom<(Handoff, CancelToken)> for Payload<()> {
         if job.expanded {
             command.env("VMUX_DX_TUI_EXPANDED", "1");
         }
-        let error = Host::exec_replace(&mut command);
+        let error = crate::platform::ExecReplaced::from(&mut command).0;
         Err(Failure::message(error.to_string()))
     }
 }

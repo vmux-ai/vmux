@@ -9,8 +9,7 @@ use vmux_ecs::{Cwd, Operation, OperationState, Order};
 use vmux_job::{BlockingTaskPlugin, JobSet};
 
 use crate::Completed;
-use crate::debug::jobs::{Flight, PendingFlight};
-use crate::platform::{DxPlatform, Host};
+use crate::debug::jobs::{Flight, FlightPending};
 use crate::project_config::ProjectConfigLoader;
 use crate::project_kind::ProjectKind;
 use crate::repository::Checkout;
@@ -313,11 +312,12 @@ fn cancel(
     flights: Query<&Flight>,
     mut commands: Commands,
 ) {
-    let Some(signal) = Host::signal_pending() else {
+    let pending = crate::platform::SignalPending::from(());
+    let Some(signal) = pending.0 else {
         return;
     };
     for entity in &requests {
-        if !Host::signal_active() && !flights.iter().any(|flight| (flight).pending()) {
+        if !pending.1 && !flights.iter().any(|flight| FlightPending::from(flight).0) {
             commands
                 .entity(entity)
                 .insert(CliResult(Ok((128 + signal) as u8)));

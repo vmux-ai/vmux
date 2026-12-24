@@ -4,7 +4,6 @@ use std::thread;
 use std::time::Duration;
 
 use crate::Result;
-use crate::platform::{DxPlatform, Host};
 
 struct SignalsGuard {
     previous: [usize; 3],
@@ -13,7 +12,7 @@ struct SignalsGuard {
 
 impl Drop for SignalsGuard {
     fn drop(&mut self) {
-        Host::restore_signal_handlers(self.previous, self.installed);
+        let _ = crate::platform::SignalHandlersRestored::from((self.previous, self.installed));
     }
 }
 
@@ -24,7 +23,8 @@ pub struct Signals {
 
 impl Signals {
     pub fn install() -> Result<Self> {
-        let (previous, installed) = Host::install_signal_handlers()?;
+        let (previous, installed) =
+            crate::platform::SignalHandlersInstalled::try_from(()).map(|value| value.0)?;
         Ok(Self {
             _guard: SignalsGuard {
                 previous,
@@ -43,10 +43,10 @@ struct GroupGuard {
 impl Drop for GroupGuard {
     fn drop(&mut self) {
         if self.armed {
-            Host::terminate_signal_group(self.pid);
+            let _ = crate::platform::SignalGroupTerminated::from(self.pid);
             self.armed = false;
             if let Some(index) = self.slot.take() {
-                Host::disarm_signal_slot(index, self.pid);
+                let _ = crate::platform::SignalSlotDisarmed::from((index, self.pid));
             }
         }
     }
@@ -70,13 +70,13 @@ impl Group {
     pub fn disarm(&mut self) {
         self.guard.armed = false;
         if let Some(index) = self.guard.slot.take() {
-            Host::disarm_signal_slot(index, self.guard.pid);
+            let _ = crate::platform::SignalSlotDisarmed::from((index, self.guard.pid));
         }
     }
 
     pub fn terminate_and_disarm(&mut self) {
         if self.guard.armed {
-            Host::terminate_signal_group(self.guard.pid);
+            let _ = crate::platform::SignalGroupTerminated::from(self.guard.pid);
             self.disarm();
         }
     }
@@ -88,7 +88,7 @@ impl Group {
         cancel: &vmux_job::CancelToken,
     ) -> io::Result<ExitStatus> {
         loop {
-            if Host::child_exited(child.id())? {
+            if crate::platform::ChildExited::try_from(child.id()).map(|value| value.0)? {
                 if kill_stragglers {
                     self.terminate_and_disarm();
                 } else {
@@ -96,7 +96,11 @@ impl Group {
                 }
                 return child.wait();
             }
-            if Host::check_signal().is_err() || cancel.is_canceled() {
+            if crate::platform::SignalChecked::try_from(())
+                .map(|value| value.0)
+                .is_err()
+                || cancel.is_canceled()
+            {
                 self.terminate_and_disarm();
                 return child.wait();
             }
@@ -107,7 +111,6 @@ impl Group {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use std::os::unix::process::CommandExt;
     use std::process::Command;
 
@@ -126,26 +129,26 @@ mod tests {
             .unwrap();
         let first_pid = first.id();
         let second_pid = second.id();
-        let mut first_group = Host::track_signal_group(first_pid);
-        let mut second_group = Host::track_signal_group(second_pid);
+        let mut first_group = crate::platform::TrackedSignalGroup::from(first_pid).0;
+        let mut second_group = crate::platform::TrackedSignalGroup::from(second_pid).0;
 
-        assert!(Host::is_signal_tracked(first_pid));
-        assert!(Host::is_signal_tracked(second_pid));
-        assert!(Host::signal_active());
+        assert!(crate::platform::SignalTracked::from(first_pid).0);
+        assert!(crate::platform::SignalTracked::from(second_pid).0);
+        assert!(crate::platform::SignalPending::from(()).1);
 
         first_group.disarm();
         drop(first_group);
 
-        assert!(!Host::is_signal_tracked(first_pid));
-        assert!(Host::is_signal_tracked(second_pid));
-        assert!(Host::signal_alive(first_pid));
-        assert!(Host::signal_alive(second_pid));
+        assert!(!crate::platform::SignalTracked::from(first_pid).0);
+        assert!(crate::platform::SignalTracked::from(second_pid).0);
+        assert!(crate::platform::SignalAlive::from(first_pid).0);
+        assert!(crate::platform::SignalAlive::from(second_pid).0);
 
         let _ = first.kill();
         let _ = first.wait();
         second_group.terminate_and_disarm();
         let _ = second.wait();
-        assert!(!Host::is_signal_tracked(second_pid));
+        assert!(!crate::platform::SignalTracked::from(second_pid).0);
     }
 
     #[test]
@@ -157,13 +160,13 @@ mod tests {
             .spawn()
             .unwrap();
         let pid = child.id();
-        let mut group = Host::track_signal_group(pid);
+        let mut group = crate::platform::TrackedSignalGroup::from(pid).0;
         let status = group
             .wait(&mut child, true, &vmux_job::CancelToken::none())
             .unwrap();
         assert!(status.success());
         assert!(!group.guard.armed);
         assert!(group.guard.slot.is_none());
-        assert!(!Host::is_signal_tracked(pid));
+        assert!(!crate::platform::SignalTracked::from(pid).0);
     }
 }

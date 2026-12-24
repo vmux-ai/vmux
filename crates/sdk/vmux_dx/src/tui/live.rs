@@ -7,17 +7,13 @@ use bevy_ecs::system::SystemParam;
 use vmux_ecs::OperationState;
 use vmux_job::JobWake;
 
-use crate::platform::{DxPlatform, Host};
 use crate::tui_render::live_expanded::ExpandedLiveView;
 use crate::tui_render::progress::{LiveBoxRenderer, LiveStepRow, LiveStepState};
 use crate::tui_render::{CleanPrompt, Cockpit, CockpitInput, CompactPath, TerminalMode};
 use crate::{Completed, Predecessor, Predecessors, Running, Step};
 
 use super::progress_feed::ProgressFeed;
-use super::{
-    Hud, HudSession, LiveOutput, LockWaitTiming, PassthroughStep, PresentSet, StepTiming,
-    TerminalControl,
-};
+use super::{Hud, HudSession, LockWaitTiming, PassthroughStep, PresentSet, StepTiming, TerminalIo};
 
 pub(super) struct HudLivePlugin;
 
@@ -68,7 +64,6 @@ fn poll_input(
     sessions: Query<(Entity, &HudSession), Without<vmux_ecs::cli::CliResult>>,
     mode: Res<TerminalMode>,
     mut target: LiveTarget,
-    mut session: TerminalControl,
 ) {
     if !mode.interactive || !modals.is_empty() {
         return;
@@ -96,7 +91,7 @@ fn poll_input(
         .is_some_and(|(_, s)| s.silent);
     if !has_live || silent {
         if target.hud.live_session_active {
-            session.deactivate();
+            target.io.deactivate();
             (target.hud.live_session_active, target.hud.expanded) = (false, false);
         }
         return;
@@ -104,7 +99,8 @@ fn poll_input(
     if cfg!(test) {
         return;
     }
-    if session
+    if target
+        .io
         .ensure_active(target.hud.expanded, target.wake.0.clone())
         .is_err()
     {
@@ -112,15 +108,15 @@ fn poll_input(
         target.hud.expanded = false;
         return;
     }
-    target.output.stop_ticker();
+    target.io.stop_ticker();
     target.hud.live_session_active = true;
-    let Ok(polled) = session.poll_keys() else {
+    let Ok(polled) = target.io.poll_keys() else {
         return;
     };
     if polled.is_empty() {
         return;
     }
-    let visible = usize::from(Host::terminal_size().1)
+    let visible = usize::from(crate::platform::TerminalSize::from(()).0.1)
         .saturating_sub(6)
         .max(1);
     let max_scroll = ProgressFeed::global()
@@ -130,7 +126,7 @@ fn poll_input(
     let key_controller = LiveKeyController(max_scroll);
     for input in polled {
         if let Some(alt_screen) = key_controller.apply(input, &mut target.hud) {
-            let _ = session.ensure_active(alt_screen, target.wake.0.clone());
+            let _ = target.io.ensure_active(alt_screen, target.wake.0.clone());
         }
     }
 }
@@ -193,7 +189,9 @@ impl LiveKeyController {
                     hud.log_scroll = self.0;
                 }
             }
-            CockpitInput::Interrupt => Host::request_signal_interrupt(),
+            CockpitInput::Interrupt => {
+                let _ = crate::platform::SignalInterruptRequested::from(());
+            }
             _ => {}
         }
         None
@@ -201,13 +199,12 @@ impl LiveKeyController {
 }
 
 fn render(
-    step_rows: StepOrderCollector,
+    all_steps: AllSteps,
     pending_locks: Query<(), With<LockWaitTiming>>,
     modals: BlockingModals,
     sessions: Query<(Entity, &HudSession)>,
     mode: Res<TerminalMode>,
     mut target: LiveTarget,
-    mut session: TerminalControl,
 ) {
     if !mode.interactive || target.hud.active_passthrough || !modals.is_empty() {
         return;
@@ -217,7 +214,7 @@ fn render(
         target.hud.last_tick = Instant::now();
     }
     let first_session = sessions.iter().next().map(|(entity, _)| entity);
-    let first_active_root = step_rows.first_active_root();
+    let first_active_root = FirstActiveRoot::from(&all_steps).0;
     let (root_opt, active_banner) =
         target.resolve(first_active_root, pending_locks.is_empty(), first_session);
     if root_opt.is_none() && active_banner.is_none() {
@@ -227,9 +224,9 @@ fn render(
     if hud_session.is_some_and(|s| s.silent) {
         return;
     }
-    let (done, total) = root_opt.map_or((0, 0), |root| step_rows.counts(root));
-    let steps_vec = step_rows.collect(root_opt);
-    let (cols, rows) = Host::terminal_size();
+    let (done, total) = root_opt.map_or((0, 0), |root| StepCounts::from((&all_steps, root)).0);
+    let steps_vec = OrderedLiveSteps::from((&all_steps, root_opt)).0;
+    let (cols, rows) = crate::platform::TerminalSize::from(()).0;
     let rmode = TerminalMode {
         width: cols,
         ..*mode
@@ -271,7 +268,7 @@ fn render(
             ),
         }
         .render();
-        session.flush_screen(&frame);
+        target.io.flush_screen(&frame);
         return;
     }
     let block = LiveBoxRenderer {
@@ -291,9 +288,9 @@ fn render(
     }
     .render();
     if target.hud.live_session_active {
-        session.flush_inline(&format!("{block}\n"));
+        target.io.flush_inline(&format!("{block}\n"));
     } else {
-        target.output.draw_transient(&block);
+        target.io.draw_transient(&block);
     }
 }
 
@@ -302,7 +299,7 @@ type LiveBanner = (&'static str, Option<String>, Duration);
 #[derive(SystemParam)]
 struct LiveTarget<'w> {
     hud: ResMut<'w, Hud>,
-    output: LiveOutput<'w>,
+    io: TerminalIo<'w>,
     wake: Res<'w, JobWake>,
 }
 
@@ -320,7 +317,7 @@ impl LiveTarget<'_> {
             .map(|(_, target, started)| (CompactPath(target).fit(32), started.elapsed()));
         if let Some((compact, elapsed)) = lock_info {
             if !self.hud.live_session_active {
-                self.output.start_ticker(self.wake.0.clone());
+                self.io.start_ticker(self.wake.0.clone());
             }
             let detail = ProgressFeed::global().lock_holder().unwrap_or(compact);
             return (
@@ -330,7 +327,7 @@ impl LiveTarget<'_> {
         }
         if let Some((_, started)) = self.hud.bootstrap_compile {
             if !self.hud.live_session_active {
-                self.output.start_ticker(self.wake.0.clone());
+                self.io.start_ticker(self.wake.0.clone());
             }
             return (
                 first_session,
@@ -347,9 +344,9 @@ impl LiveTarget<'_> {
             }
             if !self.hud.live_session_active {
                 if pending_locks_empty {
-                    self.output.stop_ticker();
+                    self.io.stop_ticker();
                 }
-                self.output.clear_transient();
+                self.io.clear_transient();
             }
             return (None, None);
         };
@@ -357,25 +354,26 @@ impl LiveTarget<'_> {
     }
 }
 
-#[derive(SystemParam)]
-struct StepOrderCollector<'w, 's> {
-    all_steps: AllSteps<'w, 's>,
-}
+struct FirstActiveRoot(Option<Entity>);
 
-impl StepOrderCollector<'_, '_> {
-    fn first_active_root(&self) -> Option<Entity> {
-        self.all_steps.iter().find_map(
+impl From<&AllSteps<'_, '_>> for FirstActiveRoot {
+    fn from(all_steps: &AllSteps<'_, '_>) -> Self {
+        Self(all_steps.iter().find_map(
             |(_, name, parent, _, _, running, _, passthrough, _, timing)| {
                 (name.is_some() && running && !passthrough && timing.is_some())
                     .then_some(parent.parent())
             },
-        )
+        ))
     }
+}
 
-    fn counts(&self, root: Entity) -> (usize, usize) {
+struct StepCounts((usize, usize));
+
+impl From<(&AllSteps<'_, '_>, Entity)> for StepCounts {
+    fn from((all_steps, root): (&AllSteps<'_, '_>, Entity)) -> Self {
         let mut done = 0usize;
         let mut total = 0usize;
-        for (_, _, parent, _, _, _, completed, _, _, _) in &self.all_steps {
+        for (_, _, parent, _, _, _, completed, _, _, _) in all_steps {
             if parent.parent() == root {
                 total += 1;
                 if completed {
@@ -383,20 +381,22 @@ impl StepOrderCollector<'_, '_> {
                 }
             }
         }
-        (done, total)
+        Self((done, total))
     }
+}
 
-    fn collect(&self, root: Option<Entity>) -> Vec<LiveStepRow> {
+struct OrderedLiveSteps(Vec<LiveStepRow>);
+
+impl From<(&AllSteps<'_, '_>, Option<Entity>)> for OrderedLiveSteps {
+    fn from((all_steps, root): (&AllSteps<'_, '_>, Option<Entity>)) -> Self {
         let Some(root) = root else {
-            return Vec::new();
+            return Self(Vec::new());
         };
         let live_detail = ProgressFeed::global().current();
         let mut indegree: HashMap<Entity, usize> = HashMap::new();
         let mut dependents: HashMap<Entity, Vec<Entity>> = HashMap::new();
         let mut rows: HashMap<Entity, LiveStepRow> = HashMap::new();
-        for (entity, name, parent, pred, preds, running, completed, _, state, timing) in
-            &self.all_steps
-        {
+        for (entity, name, parent, pred, preds, running, completed, _, state, timing) in all_steps {
             if parent.parent() != root {
                 continue;
             }
@@ -442,6 +442,6 @@ impl StepOrderCollector<'_, '_> {
             }
         }
         ordered.extend(rows.into_values());
-        ordered
+        Self(ordered)
     }
 }

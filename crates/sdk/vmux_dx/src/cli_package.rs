@@ -4,9 +4,8 @@ use vmux_ecs::JobWake;
 use vmux_ecs::{Operation, OperationState, Ready};
 use vmux_job::JobSet;
 
-use crate::debug::jobs::{Flight, PendingFlight};
+use crate::debug::jobs::{Flight, FlightPending};
 use crate::execution::Failure;
-use crate::platform::{DxPlatform, Host};
 use crate::publication;
 use crate::storage_runtime::jobs::{Done, FileBytes, ToolOutput};
 use crate::{Attempt, Completion};
@@ -136,23 +135,12 @@ pub(super) struct AcceptedIo {
 }
 
 #[derive(Component)]
-pub(super) struct Witness {
+pub(crate) struct Witness {
     pub(super) owner: Entity,
-    pub(super) context: Entity,
+    pub(crate) context: Entity,
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-pub(crate) struct Drains<'w, 's> {
-    witnesses: Query<'w, 's, &'static Witness>,
-}
-
-impl Drains<'_, '_> {
-    pub(crate) fn pending(&self, context: Entity) -> bool {
-        self.witnesses
-            .iter()
-            .any(|witness| witness.context == context)
-    }
-}
+pub(crate) type Drains<'w, 's> = Query<'w, 's, &'static Witness>;
 
 #[derive(Component)]
 pub(super) struct Submitted;
@@ -203,24 +191,24 @@ type Closing<'w, 's> = Query<
     Or<(With<Failed>, With<Complete>)>,
 >;
 
-#[derive(bevy_ecs::system::SystemParam)]
-pub(super) struct Writer<'w, 's> {
-    pub(super) commands: Commands<'w, 's>,
+#[derive(Bundle)]
+pub(super) struct IoBundle<J: Component> {
+    io: Io,
+    owner: Owner,
+    job: J,
+    operation: vmux_ecs::OperationBundle,
+    parent: ChildOf,
 }
 
-impl Writer<'_, '_> {
-    pub(super) fn fail(&mut self, entity: Entity, failure: Failure) {
-        self.commands.entity(entity).insert(Failed(failure));
-    }
-
-    pub(super) fn request<J: Component>(&mut self, root: Entity, purpose: Purpose, job: J) {
-        self.commands.spawn((
-            Io { purpose },
-            Owner(root),
+impl<J: Component> From<(Entity, Purpose, J)> for IoBundle<J> {
+    fn from((root, purpose, job): (Entity, Purpose, J)) -> Self {
+        Self {
+            io: Io { purpose },
+            owner: Owner(root),
             job,
-            Operation::bundle("dx.cli-package.io").unwrap(),
-            ChildOf(root),
-        ));
+            operation: Operation::bundle("dx.cli-package.io").unwrap(),
+            parent: ChildOf(root),
+        }
     }
 }
 
@@ -296,7 +284,7 @@ fn cancel(
     mut commands: Commands,
 ) {
     for (entity, scope, parent) in &requests {
-        if Host::signal_pending().is_none()
+        if crate::platform::SignalPending::from(()).0.is_none()
             && parent.is_some_and(|parent| parent.parent() == scope.context)
             && owners
                 .get(entity)
@@ -308,7 +296,7 @@ fn cancel(
             continue;
         }
         commands.entity(entity).insert(Failed(Failure::interrupted(
-            Host::signal_pending().unwrap_or(15),
+            crate::platform::SignalPending::from(()).0.unwrap_or(15),
         )));
         for (child, owner) in &io {
             if owner.0 == entity {
@@ -331,7 +319,7 @@ fn forget(
     mut commands: Commands,
 ) {
     for (entity, witness, flight) in &witnesses {
-        if (flight).pending() {
+        if FlightPending::from(flight).0 {
             continue;
         };
         if !scopes.contains(witness.owner) && !completed.contains(witness.owner) {
@@ -387,7 +375,7 @@ fn finish(
         if lifetimes
             .flights
             .iter()
-            .any(|(owner, flight)| owner.0 == entity && (flight).pending())
+            .any(|(owner, flight)| owner.0 == entity && FlightPending::from(flight).0)
         {
             continue;
         }

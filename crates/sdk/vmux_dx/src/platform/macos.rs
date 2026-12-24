@@ -1,94 +1,84 @@
 #[cfg(feature = "development")]
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use super::DxPlatform;
+use super::Host;
 #[cfg(feature = "development")]
-use crate::Result;
+use super::{BinaryenHomeDir, CefHelperCacheDir, CefSdkCacheDir, QuarantineCleared, ToolCacheDir};
 #[cfg(feature = "development")]
 use crate::bundle::BundlePlatform;
 #[cfg(feature = "development")]
 use crate::environment::Environment;
 
-pub(crate) struct Platform;
-
-impl DxPlatform for Platform {
-    fn is_macos() -> bool {
-        true
-    }
+impl Host {
+    pub(crate) const IS_MACOS: bool = true;
 
     #[cfg(feature = "development")]
-    fn is_macos_arm64() -> bool {
-        cfg!(target_arch = "aarch64")
-    }
+    pub(crate) const IS_MACOS_ARM64: bool = cfg!(target_arch = "aarch64");
 
     #[cfg(feature = "development")]
-    fn bundle_default() -> BundlePlatform {
-        BundlePlatform::Macos
-    }
+    pub(crate) const BUNDLE_DEFAULT: BundlePlatform = BundlePlatform::Macos;
 
     #[cfg(feature = "development")]
-    fn cef_sdk_cache_dir(home: &Path, _xdg_cache_home: Option<&Path>) -> PathBuf {
-        home.join("Library/Caches/Vmux/cef-sdk")
-    }
+    pub(crate) const DIOXUS_RELEASE_ASSET: &'static str = if cfg!(target_arch = "aarch64") {
+        "dx-aarch64-apple-darwin.tar.gz"
+    } else {
+        "dx-x86_64-apple-darwin.tar.gz"
+    };
 
     #[cfg(feature = "development")]
-    fn cef_helper_cache_dir(home: &Path, _xdg_cache_home: Option<&Path>) -> PathBuf {
-        home.join("Library/Caches/Vmux/cef-debug-render-process")
-    }
+    pub(crate) const BINARYEN_ARCHITECTURE: &'static str = if cfg!(target_arch = "aarch64") {
+        "arm64-macos"
+    } else {
+        "x86_64-macos"
+    };
 
     #[cfg(feature = "development")]
-    fn tool_cache_dir(home: &Path, _xdg_cache_home: Option<&Path>) -> PathBuf {
-        home.join("Library/Caches/Vmux/tools")
-    }
+    pub(crate) const TAILWIND_PLATFORM: &'static str = if cfg!(target_arch = "aarch64") {
+        "macos-arm64"
+    } else {
+        "macos-x64"
+    };
 
     #[cfg(feature = "development")]
-    fn binaryen_home_dir(home: &Path, _xdg_data_home: Option<&Path>) -> PathBuf {
-        home.join(".dx")
-    }
+    pub(crate) const CLONE_DIR_FLAGS: &'static [&'static str] = &["-cR"];
+}
 
-    #[cfg(feature = "development")]
-    fn reset_data_base(environment: &Environment) -> Result<PathBuf> {
-        Ok(PathBuf::from(environment.required("HOME")?).join("Library/Application Support/Vmux"))
+#[cfg(feature = "development")]
+impl From<(&Path, Option<&Path>)> for CefSdkCacheDir {
+    fn from((home, _xdg_cache_home): (&Path, Option<&Path>)) -> Self {
+        Self(home.join("Library/Caches/Vmux/cef-sdk"))
     }
+}
 
-    #[cfg(feature = "development")]
-    fn dioxus_release_asset() -> &'static str {
-        if cfg!(target_arch = "aarch64") {
-            "dx-aarch64-apple-darwin.tar.gz"
-        } else {
-            "dx-x86_64-apple-darwin.tar.gz"
-        }
+#[cfg(feature = "development")]
+impl From<(&Path, Option<&Path>)> for CefHelperCacheDir {
+    fn from((home, _xdg_cache_home): (&Path, Option<&Path>)) -> Self {
+        Self(home.join("Library/Caches/Vmux/cef-debug-render-process"))
     }
+}
 
-    #[cfg(feature = "development")]
-    fn binaryen_architecture() -> &'static str {
-        if cfg!(target_arch = "aarch64") {
-            "arm64-macos"
-        } else {
-            "x86_64-macos"
-        }
+#[cfg(feature = "development")]
+impl From<(&Path, Option<&Path>)> for ToolCacheDir {
+    fn from((home, _xdg_cache_home): (&Path, Option<&Path>)) -> Self {
+        Self(home.join("Library/Caches/Vmux/tools"))
     }
+}
 
-    #[cfg(feature = "development")]
-    fn tailwind_platform() -> &'static str {
-        if cfg!(target_arch = "aarch64") {
-            "macos-arm64"
-        } else {
-            "macos-x64"
-        }
+#[cfg(feature = "development")]
+impl From<(&Path, Option<&Path>)> for BinaryenHomeDir {
+    fn from((home, _xdg_data_home): (&Path, Option<&Path>)) -> Self {
+        Self(home.join(".dx"))
     }
+}
 
-    #[cfg(feature = "development")]
-    fn clone_dir_flags() -> &'static [&'static str] {
-        &["-cR"]
-    }
-
-    #[cfg(feature = "development")]
-    fn clear_quarantine(environment: &Environment, cwd: &Path, path: &Path) {
+#[cfg(feature = "development")]
+impl From<(&Environment, &Path, &Path)> for QuarantineCleared {
+    fn from((environment, cwd, path): (&Environment, &Path, &Path)) -> Self {
         let _ = environment
             .command("xattr", cwd)
             .args(["-d", "com.apple.quarantine"])
             .arg(path)
             .status();
+        Self(())
     }
 }

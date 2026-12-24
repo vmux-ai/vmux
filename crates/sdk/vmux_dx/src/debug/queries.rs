@@ -68,7 +68,6 @@ use crate::debug::jobs::ProbeOutput;
 use crate::debug::jobs::ProcessValue;
 use crate::debug::jobs::TemporaryValue;
 use crate::debug::jobs::ToolOutput;
-use crate::platform::{DxPlatform, Host};
 use crate::repository::Checkout;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
@@ -188,7 +187,7 @@ pub(super) struct Scope<'w, 's> {
 
 impl Scope<'_, '_> {
     pub(super) fn live(&self, mut entity: Entity) -> bool {
-        if Host::signal_pending().is_some() {
+        if crate::platform::SignalPending::from(()).0.is_some() {
             return false;
         }
         loop {

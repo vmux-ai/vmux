@@ -199,6 +199,7 @@ pub(crate) struct Sequence(pub(super) u32);
 #[derive(SystemParam)]
 pub(crate) struct IoWriter<'w, 's> {
     pub commands: Commands<'w, 's>,
+    pub wake: Option<Res<'w, vmux_ecs::JobWake>>,
 }
 
 impl IoWriter<'_, '_> {
@@ -227,6 +228,9 @@ impl IoWriter<'_, '_> {
             child.insert(Optional);
         }
         *previous = Some(child.id());
+        if let Some(wake) = &self.wake {
+            wake.0.wake_by_ref();
+        }
     }
 }
 

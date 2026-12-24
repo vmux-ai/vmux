@@ -11,8 +11,7 @@ use vmux_ecs::{Operation, OperationState, Order};
 use vmux_job::{BlockingSubmit, JobWake, Lane};
 use vmux_tui_dom::{ThemePreset, ThemeStore};
 
-use crate::debug::jobs::{Flight, Guard, PendingFlight};
-use crate::platform::{DxPlatform, Host};
+use crate::debug::jobs::{Flight, FlightPending, Guard};
 use crate::tui_render::{
     CleanPrompt, Cockpit, CockpitAction, CockpitDecided, CockpitFocus, CockpitFrame, CockpitLayout,
     CockpitPanel, CockpitProfile, CockpitSelection, CockpitStatus, CockpitStorage, CockpitViewport,
@@ -22,7 +21,7 @@ use crate::tui_render::{
 use super::inspect::{CockpitFacts, InspectCockpit, InspectOutcome, InspectParent};
 use super::{
     CleanConfirming, CockpitActive, FailedDiagnostic, FinishedInspections, FlushSet, Hud,
-    HudSession, IncomingCockpits, InspectJob, LiveOutput, PromptActive, TerminalControl, TuiSet,
+    HudSession, IncomingCockpits, InspectJob, PromptActive, TerminalIo, TuiSet,
 };
 
 pub(super) struct CockpitSessionPlugin;
@@ -47,7 +46,7 @@ fn start(
     requests: IncomingCockpits,
     mut mode: ResMut<TerminalMode>,
     mut hud: ResMut<Hud>,
-    mut output: LiveOutput,
+    mut output: TerminalIo,
     wake: Res<JobWake>,
     mut commands: Commands,
     mut submit: BlockingSubmit,
@@ -166,7 +165,7 @@ fn open(
             }
             (None, None) => continue,
         };
-        let (cols, rows) = Host::terminal_size();
+        let (cols, rows) = crate::platform::TerminalSize::from(()).0;
         let current = facts.worktrees.iter().position(|e| e.3).unwrap_or(0);
         let cockpit = commands
             .spawn((
@@ -213,10 +212,10 @@ fn cancel(
     inspecting: Query<(Entity, &InspectJob), Without<CliResult>>,
     mut jobs: Query<(&Flight, &mut OperationState), With<InspectCockpit>>,
     active: Query<(Entity, &CockpitActive), Without<CliResult>>,
-    mut session: TerminalControl,
+    mut session: TerminalIo,
     mut commands: Commands,
 ) {
-    let Some(signal) = Host::signal_pending() else {
+    let Some(signal) = crate::platform::SignalPending::from(()).0 else {
         return;
     };
     for (entity, handle) in &inspecting {
@@ -224,7 +223,7 @@ fn cancel(
             continue;
         };
         *state = OperationState::Canceled;
-        if !flight.pending() {
+        if !FlightPending::from(flight).0 {
             commands.entity(handle.0).despawn();
             let code = (128 + signal) as u8;
             commands
@@ -266,7 +265,7 @@ fn drive_terminal(
         interactive.fail(format!("Failed to initialize TUI: {error}"));
         return;
     }
-    let (cols, rows) = Host::terminal_size();
+    let (cols, rows) = crate::platform::TerminalSize::from(()).0;
     mode.width = cols;
     for (_, _, mut viewport, mut frame) in &mut interactive.cockpits {
         viewport.cols = cols;
@@ -302,7 +301,7 @@ struct InteractivePanels<'w, 's> {
         With<Cockpit>,
     >,
     prompts: Query<'w, 's, (Entity, &'static ChildOf, &'static mut PromptFrame), With<CleanPrompt>>,
-    session: TerminalControl<'w>,
+    session: TerminalIo<'w>,
     commands: Commands<'w, 's>,
 }
 
@@ -349,7 +348,7 @@ fn persist_theme(
 fn flush_interactive(
     cockpits: Query<&RenderedFrame, With<Cockpit>>,
     prompts: Query<&RenderedFrame, With<CleanPrompt>>,
-    mut session: TerminalControl,
+    mut session: TerminalIo,
 ) {
     if let Some(frame) = cockpits.iter().next() {
         session.flush_screen(&frame.0);
@@ -365,22 +364,21 @@ fn finish(
         Without<CliResult>,
     >,
     mut mode: ResMut<TerminalMode>,
-    mut output: LiveOutput,
-    mut session: TerminalControl,
+    mut io: TerminalIo,
     mut commands: Commands,
 ) {
     for decision in decisions.read() {
         let Ok((mut invocation, handle, hud_session)) = requests.get_mut(decision.root) else {
             continue;
         };
-        session.deactivate();
+        io.deactivate();
         commands.entity(handle.0).despawn();
         commands.entity(decision.root).remove::<CockpitActive>();
         mode.theme = decision.theme;
         let Some(command_id) = decision.action.command_id() else {
             if mode.interactive {
                 let theme = crate::tui_render::TerminalModeOps(*mode).theme();
-                output.write_block(&format!(
+                io.write_stderr(&format!(
                     "  {}  {}\n",
                     theme.accent("✦"),
                     theme.muted("See you next build.")

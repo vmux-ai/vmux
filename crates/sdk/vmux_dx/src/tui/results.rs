@@ -8,7 +8,7 @@ use crate::Artifact;
 use crate::tui_render::{ErrorHint, PromptRenderer, SummaryRenderer, TerminalMode};
 
 use super::progress_feed::ProgressFeed;
-use super::{Hud, LiveOutput, PresentSet, ResultOperations, ResultPresented, TerminalControl};
+use super::{Hud, PresentSet, ResultOperations, ResultPresented, TerminalIo};
 
 pub(super) struct HudResultsPlugin;
 
@@ -23,8 +23,7 @@ fn present(
     artifacts: Query<&Artifact, With<vmux_ecs::Ready>>,
     mode: Res<TerminalMode>,
     mut hud: ResMut<Hud>,
-    mut output: LiveOutput,
-    mut session: TerminalControl,
+    mut output: TerminalIo,
     mut commands: Commands,
 ) {
     for (entity, mut result, hud_session, diagnostic, children) in &mut results {
@@ -32,7 +31,7 @@ fn present(
         ProgressFeed::global().set_quiet(false);
         ProgressFeed::global().clear();
         if hud.live_session_active {
-            session.deactivate();
+            output.deactivate();
             (hud.live_session_active, hud.expanded) = (false, false);
         }
         output.stop_ticker();
@@ -80,18 +79,18 @@ fn present(
                         s.free_bytes,
                         Clock::real().elapsed_since(s.started),
                     );
-                    output.write_block(&card);
+                    output.write_stderr(&card);
                 }
             }
             Ok(_) => {
                 if let Some(d) = diagnostic {
                     let card = PromptRenderer(*mode).error_card(&d.0, ErrorHint(&d.0).suggest());
-                    output.write_block(&card);
+                    output.write_stderr(&card);
                 }
             }
             Err(error) => {
                 let card = PromptRenderer(*mode).error_card(error, ErrorHint(error).suggest());
-                output.write_block(&card);
+                output.write_stderr(&card);
                 result.0 = Ok(1);
             }
         }

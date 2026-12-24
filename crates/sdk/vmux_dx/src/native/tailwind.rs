@@ -6,7 +6,6 @@ use super::dependencies::TailwindInstaller;
 use crate::Result;
 use crate::execution::Execution;
 use crate::fs_jobs::{CreateDirAll, ReadMetadata};
-use crate::platform::{DxPlatform, Host};
 use crate::tailwind::TailwindPlan;
 
 pub(crate) struct NativeTailwind(pub(crate) Native);
@@ -16,9 +15,9 @@ impl NativeTailwind {
         let path_env = self.0.env_get("PATH")?;
         for directory in std::env::split_paths(&path_env) {
             let candidate = directory.join(program);
-            if ReadMetadata::try_from(candidate.clone())
-                .is_ok_and(|metadata| metadata.0.is_file() && Host::is_executable(&metadata.0))
-            {
+            if ReadMetadata::try_from(candidate.clone()).is_ok_and(|metadata| {
+                metadata.0.is_file() && crate::platform::ExecutableFile::from(&metadata.0).0
+            }) {
                 return Some(candidate);
             }
         }

@@ -7,7 +7,6 @@ use bevy_ecs::prelude::Component;
 use vmux_job::CancelToken;
 
 use crate::execution::Failure;
-use crate::platform::{DxPlatform, Host};
 use crate::storage_runtime::jobs::Payload;
 use crate::temporary::Temporary;
 
@@ -56,7 +55,7 @@ impl TryFrom<(WriteArchive, CancelToken)> for Payload<()> {
         }
         let mut options = OpenOptions::new();
         options.read(true);
-        Host::apply_nofollow_nonblock(&mut options);
+        let _ = crate::platform::NofollowNonblock::from(&mut options);
         let binary = options
             .open(job.binary)
             .map_err(|error| Failure::message(error.to_string()))?;
@@ -104,7 +103,7 @@ impl TryFrom<(ReadArchive, CancelToken)> for Payload<Vec<u8>> {
         }
         let mut options = OpenOptions::new();
         options.read(true);
-        Host::apply_nofollow_nonblock(&mut options);
+        let _ = crate::platform::NofollowNonblock::from(&mut options);
         let file = options
             .open(job.0)
             .map_err(|error| Failure::message(error.to_string()))?;

@@ -9,7 +9,6 @@ use super::{Directory, Original, Phase, ProbeSlot, Requests, Slot, Step};
 use crate::debug::jobs::{CreateDirectory, ProbeOutput, ProbeProcess, RunProcess};
 use crate::debug::{Facts, Failed, Io, IoWriter};
 use crate::execution::Failure;
-use crate::platform::{DxPlatform, Host};
 use crate::tui::progress_feed::ProgressFeed;
 
 pub(super) struct InvocationPlugin;
@@ -97,10 +96,13 @@ fn cache(mut requests: Requests, mut io: IoWriter, wake: Res<JobWake>) {
                         continue;
                     }
                 };
-                Some(Host::cef_sdk_cache_dir(
-                    &home,
-                    settings.0.get("XDG_CACHE_HOME").map(Path::new),
-                ))
+                Some(
+                    crate::platform::CefSdkCacheDir::from((
+                        home.as_path(),
+                        settings.0.get("XDG_CACHE_HOME").map(Path::new),
+                    ))
+                    .0,
+                )
             }
             _ => None,
         };

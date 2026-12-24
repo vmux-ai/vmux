@@ -12,7 +12,6 @@ use super::state::Purpose;
 use super::state::PurposeKind;
 use crate::Settings;
 use crate::execution::Failure;
-use crate::platform::{DxPlatform, Host};
 use crate::repository::Checkout;
 use crate::storage_runtime::jobs::DirectoryEntries;
 use crate::storage_runtime::jobs::Inspect;
@@ -157,10 +156,9 @@ fn validate_cef(
             {
                 continue;
             };
-            executable = value
-                .0
-                .as_ref()
-                .is_some_and(|metadata| metadata.is_file() && Host::is_executable(metadata));
+            executable = value.0.as_ref().is_some_and(|metadata| {
+                metadata.is_file() && crate::platform::ExecutableFile::from(metadata).0
+            });
             io.commands.entity(receipt).despawn();
         }
         let mut arm64 = false;

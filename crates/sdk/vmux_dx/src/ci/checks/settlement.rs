@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use serde_json::Value;
 use vmux_ecs::cli::CliInvocation;
 
-use super::super::{Arguments, Completed, Context, Io, Reads, Root, Sequence};
+use super::super::{Completed, Context, EnvText, Io, LatestRead, Reads, Root, Sequence};
 use super::{CheckStep, Matrix};
 use crate::Settings;
 use crate::ci::io::fs::{Publish, Written};
@@ -83,29 +83,29 @@ fn record_start(mut requests: RecordStartRequests<'_, '_>, mut io: Io) {
         if !(invocation.command == "dx.ci.checks-record") {
             continue;
         }
-        let name = match Arguments::text(&settings.0, "VMUX_CHECK_NAME") {
-            Ok(value) => value,
+        let name = match EnvText::try_from((&settings.0, "VMUX_CHECK_NAME")) {
+            Ok(value) => value.0,
             Err(error) => {
                 io.fail(entity, error);
                 continue;
             }
         };
-        let tree = match Arguments::text(&settings.0, "VMUX_CHECK_TREE") {
-            Ok(value) => value,
+        let tree = match EnvText::try_from((&settings.0, "VMUX_CHECK_TREE")) {
+            Ok(value) => value.0,
             Err(error) => {
                 io.fail(entity, error);
                 continue;
             }
         };
-        let run = match Arguments::text(&settings.0, "GITHUB_RUN_ID") {
-            Ok(value) => value,
+        let run = match EnvText::try_from((&settings.0, "GITHUB_RUN_ID")) {
+            Ok(value) => value.0,
             Err(error) => {
                 io.fail(entity, error);
                 continue;
             }
         };
-        let attempt = match Arguments::text(&settings.0, "GITHUB_RUN_ATTEMPT") {
-            Ok(value) => value,
+        let attempt = match EnvText::try_from((&settings.0, "GITHUB_RUN_ATTEMPT")) {
+            Ok(value) => value.0,
             Err(error) => {
                 io.fail(entity, error);
                 continue;
@@ -143,9 +143,8 @@ fn record_start(mut requests: RecordStartRequests<'_, '_>, mut io: Io) {
 }
 fn record_write(mut requests: RecordWriteRequests<'_, '_>, mut io: Io, results: Results) {
     for (entity, context, record, mut sequence) in &mut requests {
-        let Some(actual) = results
-            .record_tree_slot_captured
-            .get(entity)
+        let Some(actual) = LatestRead::from((&results.record_tree_slot_captured, entity))
+            .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
             continue;
@@ -177,7 +176,10 @@ fn record_write(mut requests: RecordWriteRequests<'_, '_>, mut io: Io, results: 
 }
 fn record_finish(requests: RecordFinishRequests<'_, '_>, mut io: Io, results: Results) {
     for entity in &requests {
-        if results.record_write_slot_written.get(entity).is_some() {
+        if LatestRead::from((&results.record_write_slot_written, entity))
+            .0
+            .is_some()
+        {
             io.commands.entity(entity).insert(Completed(Ok(0)));
         }
     }
@@ -187,8 +189,8 @@ fn gate(requests: GateRequests<'_, '_>, mut io: Io) {
         if !(invocation.command == "dx.ci.checks-gate") {
             continue;
         }
-        let results = match Arguments::text(&settings.0, "VMUX_CI_RESULTS").and_then(|value| {
-            serde_json::from_str::<Value>(&value).map_err(|error| error.to_string())
+        let results = match EnvText::try_from((&settings.0, "VMUX_CI_RESULTS")).and_then(|value| {
+            serde_json::from_str::<Value>(&value.0).map_err(|error| error.to_string())
         }) {
             Ok(value) => value,
             Err(error) => {
@@ -196,9 +198,9 @@ fn gate(requests: GateRequests<'_, '_>, mut io: Io) {
                 continue;
             }
         };
-        let distribution = match Arguments::text(&settings.0, "VMUX_CI_DISTRIBUTION") {
-            Ok(value) if value == "true" => true,
-            Ok(value) if value == "false" => false,
+        let distribution = match EnvText::try_from((&settings.0, "VMUX_CI_DISTRIBUTION")) {
+            Ok(value) if value.0 == "true" => true,
+            Ok(value) if value.0 == "false" => false,
             _ => {
                 io.fail(entity, "Invalid distribution policy");
                 continue;

@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_ecs::Order;
 
-use super::{Arguments, Stage};
+use super::{EnvText, Stage};
 use crate::Settings;
 
 mod discovery;
@@ -116,7 +116,7 @@ impl Checks {
             .and_then(OsStr::to_str)
             .unwrap_or("")
             .to_owned();
-        let repository = Arguments::text(&settings.0, "GITHUB_REPOSITORY")?;
+        let repository = EnvText::try_from((&settings.0, "GITHUB_REPOSITORY"))?.0;
         let branch = settings
             .0
             .get("VMUX_CHECK_BRANCH")
@@ -130,7 +130,8 @@ impl Checks {
             .unwrap_or("0")
             .parse::<u64>()
             .map_err(|error| error.to_string())?;
-        let run_id = Arguments::text(&settings.0, "GITHUB_RUN_ID")?
+        let run_id = EnvText::try_from((&settings.0, "GITHUB_RUN_ID"))?
+            .0
             .parse()
             .map_err(|error: std::num::ParseIntError| error.to_string())?;
         let source_repository = settings
@@ -411,7 +412,6 @@ impl From<(&Settings, &BTreeMap<String, Vec<String>>, &str)> for ResolvedProfile
 #[cfg(test)]
 mod tests {
     use crate::ci::tests::Fixture;
-    use crate::platform::{DxPlatform, Host};
     use serde_json::{Value, json};
     use std::collections::BTreeSet;
     #[cfg(test)]
@@ -555,7 +555,7 @@ mod tests {
                 .unwrap_err()
                 .contains("canceled")
         );
-        assert!(!Host::signal_alive(pid));
+        assert!(!crate::platform::SignalAlive::from(pid).0);
     }
     #[test]
     fn the_gate_rejects_failures_duplicates_unknown_suites_and_unneeded_jobs() {

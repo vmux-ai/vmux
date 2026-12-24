@@ -8,7 +8,7 @@ use super::{
     Aborting, Backup, DecideStep, Drained, Failed, Io, Moves, Owner, Purpose, PurposeKind, Replies,
     Request, State, Writer,
 };
-use crate::debug::jobs::{Flight, PendingFlight};
+use crate::debug::jobs::{Flight, FlightPending};
 use crate::execution::Failure;
 use crate::reset::jobs::Rename;
 use crate::storage_runtime::jobs::{Done, Inspect, PathMetadata, Remove};
@@ -166,16 +166,13 @@ fn inspect(
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct Selection<'w, 's> {
-    moves: Moves<'w, 's>,
-}
+struct NextMove(Option<Entity>);
 
-impl Selection<'_, '_> {
-    fn next(&self, root: Entity, rollback: bool) -> Option<Entity> {
+impl From<(&Moves<'_, '_>, Entity, bool)> for NextMove {
+    fn from((moves, root, rollback): (&Moves<'_, '_>, Entity, bool)) -> Self {
         let mut candidate = None;
         let mut candidate_order = None;
-        for item in &self.moves {
+        for item in moves {
             if item.1.parent() != root {
                 continue;
             }
@@ -201,7 +198,7 @@ impl Selection<'_, '_> {
                 candidate_order = Some(item.4.0);
             }
         }
-        candidate.map(|item| item.0)
+        Self(candidate.map(|item| item.0))
     }
 }
 
@@ -213,7 +210,7 @@ type Advancing<'w, 's> =
 
 fn rollback(
     requests: Rollbacks,
-    selection: Selection,
+    moves: Moves,
     io_rows: Query<(Entity, &Owner, &OperationState), With<Io>>,
     flights: Query<(&Owner, &Flight)>,
     wake: Res<JobWake>,
@@ -227,7 +224,7 @@ fn rollback(
         }
         if flights
             .iter()
-            .any(|(owner, flight)| owner.0 == root && (flight).pending())
+            .any(|(owner, flight)| owner.0 == root && FlightPending::from(flight).0)
         {
             continue;
         }
@@ -237,9 +234,10 @@ fn rollback(
             }
         }
         let rollback = true;
-        let Some((entity, _, _source, destination, _, state, backup)) = selection
-            .next(root, rollback)
-            .and_then(|entity| selection.moves.get(entity).ok())
+        let Some((entity, _, _source, destination, _, state, backup)) =
+            NextMove::from((&moves, root, rollback))
+                .0
+                .and_then(|entity| moves.get(entity).ok())
         else {
             io.commands.entity(root).insert(Drained);
             if !rollback {
@@ -318,7 +316,7 @@ fn rollback(
 
 fn advance(
     requests: Advancing,
-    selection: Selection,
+    moves: Moves,
     io_rows: Query<(Entity, &Owner, &OperationState), With<Io>>,
     flights: Query<(&Owner, &Flight)>,
     wake: Res<JobWake>,
@@ -332,7 +330,7 @@ fn advance(
         }
         if flights
             .iter()
-            .any(|(owner, flight)| owner.0 == root && (flight).pending())
+            .any(|(owner, flight)| owner.0 == root && FlightPending::from(flight).0)
         {
             continue;
         }
@@ -342,9 +340,10 @@ fn advance(
             }
         }
         let rollback = false;
-        let Some((entity, _, source, destination, _, state, _backup)) = selection
-            .next(root, rollback)
-            .and_then(|entity| selection.moves.get(entity).ok())
+        let Some((entity, _, source, destination, _, state, _backup)) =
+            NextMove::from((&moves, root, rollback))
+                .0
+                .and_then(|entity| moves.get(entity).ok())
         else {
             io.commands.entity(root).insert(Drained);
             if !rollback {

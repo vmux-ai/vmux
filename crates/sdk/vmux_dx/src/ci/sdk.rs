@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use super::{Arguments, Completed, Context, Io, Root, Sequence, Stage};
+use super::{Completed, Context, ForwardArgs, Io, LatestRead, Root, Sequence, Stage};
 use crate::Settings;
 use crate::ci::io::fs::{Print, Written};
 use crate::ci::io::process::{Capture, Captured, CapturedText};
@@ -65,7 +65,7 @@ fn start(requests: StartRequests<'_, '_>, mut io: Io) {
         if !(invocation.command == "dx.ci.sdk-test") {
             continue;
         }
-        let arguments = Arguments::values(invocation);
+        let arguments = ForwardArgs::from(invocation).0;
         let [suite] = arguments else {
             io.fail(entity, "sdk-test requires one suite");
             continue;
@@ -249,7 +249,7 @@ fn advance(
 ) {
     for (entity, context, mut sdk, mut sequence) in &mut requests {
         if sdk.next > 0 {
-            let Some(captured) = captures.get(entity) else {
+            let Some(captured) = LatestRead::from((&captures, entity)).0 else {
                 continue;
             };
             let text = match CapturedText::try_from(captured).map(|text| text.0) {
@@ -300,7 +300,7 @@ fn advance(
 
 fn finish(requests: FinishRequests<'_, '_>, prints: super::Reads<Written, PrintSlot>, mut io: Io) {
     for entity in &requests {
-        if prints.get(entity).is_some() {
+        if LatestRead::from((&prints, entity)).0.is_some() {
             io.commands.entity(entity).insert(Completed(Ok(0)));
         }
     }

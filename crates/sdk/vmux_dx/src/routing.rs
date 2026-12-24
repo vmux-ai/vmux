@@ -1,6 +1,5 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::cli::{CliInvocation, CliResult};
 use vmux_ecs::{CreatedAt, OperationState};
 
@@ -44,69 +43,106 @@ pub(super) enum RouteStep {
     Operations,
 }
 
-#[derive(SystemParam)]
-pub(super) struct Plans<'w, 's> {
-    pub(super) commands: Commands<'w, 's>,
+pub(super) struct PushStep<B: Bundle> {
+    pub(super) owner: Entity,
+    pub(super) bundle: B,
 }
 
-impl Plans<'_, '_> {
-    pub(super) fn push<B: Bundle>(&mut self, owner: Entity, tail: &mut Tail, bundle: B) -> Entity {
-        let mut step = self.commands.spawn((
+impl<B: Bundle> Command for PushStep<B> {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let previous = world.get::<Tail>(self.owner).and_then(|tail| tail.0);
+        let mut step = world.spawn((
             Step,
             OperationState::Pending,
             CreatedAt::now(),
-            ChildOf(owner),
+            ChildOf(self.owner),
             Attempt(1),
-            bundle,
+            self.bundle,
         ));
-        if let Some(previous) = tail.0 {
+        if let Some(previous) = previous {
             step.insert(Predecessor(previous));
         }
         let entity = step.id();
-        tail.0 = Some(entity);
-        entity
+        if let Some(mut tail) = world.get_mut::<Tail>(self.owner) {
+            tail.0 = Some(entity);
+        }
     }
+}
 
-    pub(super) fn step<W: Component>(
-        &mut self,
-        owner: Entity,
-        tail: &mut Tail,
-        name: &'static str,
-        work: W,
-    ) {
-        self.push(owner, tail, (Name::new(name), work));
+impl<W: Component> From<(Entity, &'static str, W)> for PushStep<(Name, W)> {
+    fn from((owner, name, work): (Entity, &'static str, W)) -> Self {
+        Self {
+            owner,
+            bundle: (Name::new(name), work),
+        }
     }
+}
 
-    pub(super) fn passthrough_step<W: Component>(
-        &mut self,
-        owner: Entity,
-        tail: &mut Tail,
-        name: &'static str,
-        work: W,
-    ) {
-        self.push(owner, tail, (Name::new(name), tui::PassthroughStep, work));
+pub(super) struct PushPassthroughStep<W: Component> {
+    pub(super) owner: Entity,
+    pub(super) name: &'static str,
+    pub(super) work: W,
+}
+
+impl<W: Component> Command for PushPassthroughStep<W> {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        PushStep {
+            owner: self.owner,
+            bundle: (Name::new(self.name), tui::PassthroughStep, self.work),
+        }
+        .apply(world);
     }
+}
 
-    pub(super) fn request<T: Component + Clone>(
-        &mut self,
-        owner: Entity,
-        tail: &mut Tail,
-        name: &'static str,
-        request: T,
-    ) {
-        let entity = self.push(owner, tail, Name::new(name));
-        self.commands.trigger(debug::Requested { entity, request });
+pub(super) struct PushRequest<T: Component + Clone> {
+    pub(super) owner: Entity,
+    pub(super) name: &'static str,
+    pub(super) passthrough: bool,
+    pub(super) request: T,
+}
+
+impl<T: Component + Clone> From<(Entity, &'static str, T)> for PushRequest<T> {
+    fn from((owner, name, request): (Entity, &'static str, T)) -> Self {
+        Self {
+            owner,
+            name,
+            passthrough: false,
+            request,
+        }
     }
+}
 
-    pub(super) fn passthrough_request<T: Component + Clone>(
-        &mut self,
-        owner: Entity,
-        tail: &mut Tail,
-        name: &'static str,
-        request: T,
-    ) {
-        let entity = self.push(owner, tail, (Name::new(name), tui::PassthroughStep));
-        self.commands.trigger(debug::Requested { entity, request });
+impl<T: Component + Clone> Command for PushRequest<T> {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let previous = world.get::<Tail>(self.owner).and_then(|tail| tail.0);
+        let mut step = world.spawn((
+            Step,
+            OperationState::Pending,
+            CreatedAt::now(),
+            ChildOf(self.owner),
+            Attempt(1),
+            Name::new(self.name),
+        ));
+        if self.passthrough {
+            step.insert(tui::PassthroughStep);
+        }
+        if let Some(previous) = previous {
+            step.insert(Predecessor(previous));
+        }
+        let entity = step.id();
+        if let Some(mut tail) = world.get_mut::<Tail>(self.owner) {
+            tail.0 = Some(entity);
+        }
+        world.trigger(debug::Requested {
+            entity,
+            request: self.request,
+        });
     }
 }
 
@@ -125,7 +161,7 @@ pub(super) type Planning<'w, 's> = Query<
         Option<&'static workspace::Dispatch>,
         &'static Storage,
         Has<AutoBuild>,
-        &'static mut Tail,
+        &'static Tail,
     ),
     (With<Accepted>, Without<Planned>, Without<CliResult>),
 >;

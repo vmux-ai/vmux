@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use crate::Result;
 use crate::fs_jobs::ReadSymlinkMetadata;
 use crate::project_config::{DxProjectConfig, ProjectConfigLoader};
-use crate::tailwind::{TailwindConfig, TailwindPlan};
+use crate::tailwind::TailwindPlan;
 
 const UI_FEATURES: &[&str] = &[
     "desktop",
@@ -89,7 +89,7 @@ impl ProjectKind {
     }
 
     fn from_app_config(root: &Path, config: &DxProjectConfig) -> Self {
-        let tailwind = TailwindConfig::detect(root, false);
+        let tailwind = TailwindPlan::detect(root, false);
         let has_ui = tailwind.is_some()
             || !config.assets.tailwind.is_empty()
             || ParsedManifest::load(root)
@@ -113,14 +113,6 @@ impl ProjectKind {
             has_ui,
             tailwind,
         }
-    }
-}
-
-pub struct ProjectManifest;
-
-impl ProjectManifest {
-    pub fn detect(dir: &Path) -> Result<ProjectKind> {
-        ProjectKind::detect(dir)
     }
 }
 
@@ -166,7 +158,7 @@ impl ParsedManifest {
         {
             return Ok(None);
         }
-        let tailwind = TailwindConfig::detect(dir, false);
+        let tailwind = TailwindPlan::detect(dir, false);
         let has_ui = tailwind.is_some() || Self::tables_have_ui(&deps);
         let bin = manifest
             .table
@@ -272,14 +264,14 @@ mod tests {
         )
         .unwrap();
 
-        let from_root = ProjectManifest::detect(&root).unwrap();
+        let from_root = ProjectKind::detect(&root).unwrap();
         assert_eq!(
             from_root,
             ProjectKind::VmuxMonorepo {
                 root: root.canonicalize().unwrap()
             }
         );
-        let from_nested = ProjectManifest::detect(&root.join("crates/feature/demo/src")).unwrap();
+        let from_nested = ProjectKind::detect(&root.join("crates/feature/demo/src")).unwrap();
         assert_eq!(from_nested, from_root);
     }
 
@@ -308,7 +300,7 @@ vmux_sdk = { version = "0.0.35", features = ["window"] }
         )
         .unwrap();
 
-        let detected = ProjectManifest::detect(&root.join("src")).unwrap();
+        let detected = ProjectKind::detect(&root.join("src")).unwrap();
         let canonical = root.canonicalize().unwrap();
         match detected {
             ProjectKind::ExternalVmuxApp {
@@ -352,7 +344,7 @@ vmux_app = { version = "0.0.35", features = ["http-server"] }
         )
         .unwrap();
 
-        let detected = ProjectManifest::detect(&root).unwrap();
+        let detected = ProjectKind::detect(&root).unwrap();
         match detected {
             ProjectKind::ExternalVmuxApp {
                 package,
@@ -373,7 +365,7 @@ vmux_app = { version = "0.0.35", features = ["http-server"] }
     #[test]
     fn rejects_non_vmux_cargo_project_and_empty_directories() {
         let empty = tempfile::tempdir().unwrap();
-        assert!(ProjectManifest::detect(empty.path()).is_err());
+        assert!(ProjectKind::detect(empty.path()).is_err());
 
         let plain = tempfile::tempdir().unwrap();
         fs::write(
@@ -381,9 +373,7 @@ vmux_app = { version = "0.0.35", features = ["http-server"] }
             "[package]\nname = \"plain\"\nversion = \"0.1.0\"\n\n[dependencies]\nserde = \"1\"\n",
         )
         .unwrap();
-        let error = ProjectManifest::detect(plain.path())
-            .unwrap_err()
-            .to_string();
+        let error = ProjectKind::detect(plain.path()).unwrap_err().to_string();
         assert!(error.contains("vmux.toml"), "{error}");
     }
 }

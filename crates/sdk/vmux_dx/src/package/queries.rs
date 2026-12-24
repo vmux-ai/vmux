@@ -36,7 +36,7 @@ use super::state::Submitted;
 use crate::Lease;
 use crate::Settings;
 use crate::cli_package::jobs::Directory as TemporaryDirectory;
-use crate::debug::jobs::{Flight, PendingFlight};
+use crate::debug::jobs::{Flight, FlightPending};
 use crate::execution::Failure;
 use crate::package::jobs::Copy;
 use crate::package::jobs::Fingerprint;
@@ -223,7 +223,7 @@ impl Lifetimes<'_, '_> {
         if self
             .flights
             .iter()
-            .any(|(owner, flight)| owner.0 == entity && (flight).pending())
+            .any(|(owner, flight)| owner.0 == entity && FlightPending::from(flight).0)
         {
             return false;
         };
@@ -289,6 +289,7 @@ impl Outcomes<'_, '_> {
 #[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct Writer<'w, 's> {
     pub(super) commands: Commands<'w, 's>,
+    wake: Option<Res<'w, vmux_ecs::JobWake>>,
 }
 
 impl Writer<'_, '_> {
@@ -342,7 +343,8 @@ impl Writer<'_, '_> {
         purpose: Purpose,
         job: J,
     ) -> Entity {
-        self.commands
+        let entity = self
+            .commands
             .spawn((
                 Io,
                 Owner(root),
@@ -351,7 +353,11 @@ impl Writer<'_, '_> {
                 Operation::bundle("dx.package.io").unwrap(),
                 ChildOf(root),
             ))
-            .id()
+            .id();
+        if let Some(wake) = &self.wake {
+            wake.0.wake_by_ref();
+        }
+        entity
     }
 
     pub(super) fn capture(

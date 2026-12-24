@@ -6,7 +6,6 @@ use vmux_job::CancelToken;
 use super::Payload;
 use super::fs::Location;
 use crate::fs_jobs::{CreateDirAll, HardLink, ReadLink};
-use crate::platform::{DxPlatform, Host};
 use crate::temporary::Temporary;
 
 #[derive(Component, Clone)]
@@ -149,7 +148,9 @@ impl CacheTransfer {
                     }
                 }
             }
-            Host::create_symlink(&link, destination).map_err(|error| error.to_string())?;
+            crate::platform::SymlinkCreated::try_from((link.as_ref(), destination))
+                .map(|value| value.0)
+                .map_err(|error| error.to_string())?;
         } else if metadata.is_file() {
             HardLink::try_from((source.to_path_buf(), destination.to_path_buf()))
                 .map_err(|error| error.to_string())?;

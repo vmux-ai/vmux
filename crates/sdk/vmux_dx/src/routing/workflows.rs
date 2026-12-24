@@ -1,6 +1,8 @@
 use super::Planned;
 use super::Planning;
-use super::Plans;
+use super::PushPassthroughStep;
+use super::PushRequest;
+use super::PushStep;
 use super::RouteStep;
 use crate::cargo;
 use crate::compiler_lint;
@@ -53,8 +55,8 @@ impl bevy_app::Plugin for WorkflowsPlugin {
     }
 }
 
-fn plan_run(mut operations: Planning, checkouts: Query<&Checkout>, mut plans: Plans) {
-    for (entity, invocation, dispatch, _storage, auto_build, mut tail) in &mut operations {
+fn plan_run(operations: Planning, checkouts: Query<&Checkout>, mut commands: Commands) {
+    for (entity, invocation, dispatch, _storage, auto_build, _tail) in &operations {
         let website_serve = checkouts
             .get(entity)
             .is_ok_and(|checkout| ServePlan::is_monorepo_website_serve(invocation, &checkout.root));
@@ -80,7 +82,7 @@ fn plan_run(mut operations: Planning, checkouts: Query<&Checkout>, mut plans: Pl
         }
         let no_build = vmux_ecs::cli::CliFlag::from((invocation, "no-build")).0;
         if platform != "desktop" && no_build {
-            plans.commands.entity(entity).insert((
+            commands.entity(entity).insert((
                 OperationState::Failed,
                 CliResult(Err(format!(
                     "--no-build is only supported for desktop runs, not {platform}"
@@ -89,94 +91,104 @@ fn plan_run(mut operations: Planning, checkouts: Query<&Checkout>, mut plans: Pl
             continue;
         }
 
-        plans.request(
-            entity,
-            &mut tail,
-            "Acquire target lock",
-            debug::Acquire { inherit: true },
-        );
+        commands.queue(PushRequest {
+            owner: entity,
+            name: "Acquire target lock",
+            passthrough: false,
+            request: debug::Acquire { inherit: true },
+        });
         if platform != "desktop" {
-            plans.step(
+            commands.queue(PushStep::from((
                 entity,
-                &mut tail,
                 "Prepare Dioxus tools",
                 DioxusStep(platform.into()),
-            );
+            )));
             if platform == "web" {
-                plans.step(entity, &mut tail, "Prepare wasm optimizer", BinaryenStep);
-                plans.step(
+                commands.queue(PushStep::from((
                     entity,
-                    &mut tail,
+                    "Prepare wasm optimizer",
+                    BinaryenStep,
+                )));
+                commands.queue(PushStep::from((
+                    entity,
                     "Prepare stylesheet compiler",
                     TailwindStep,
-                );
-                plans.step(entity, &mut tail, "Build stylesheet", CssStep);
+                )));
+                commands.queue(PushStep::from((entity, "Build stylesheet", CssStep)));
             }
             if platform == "ios" {
-                plans.step(entity, &mut tail, "Prepare simulator", SimulatorStep);
+                commands.queue(PushStep::from((entity, "Prepare simulator", SimulatorStep)));
             }
             if platform == "ios" || platform == "android" {
-                plans.step(
+                commands.queue(PushStep::from((
                     entity,
-                    &mut tail,
                     "Build Tailwind stylesheet",
                     AutoTailwindStep {
                         platform: platform.into(),
                         minify: profile != "dev",
                     },
-                );
+                )));
             }
         }
         if platform == "desktop" {
-            plans.request(
-                entity,
-                &mut tail,
-                "Launch desktop app",
-                debug::Run {
+            commands.queue(PushRequest {
+                owner: entity,
+                name: "Launch desktop app",
+                passthrough: false,
+                request: debug::Run {
                     profile: profile.into(),
                     platform: platform.into(),
                     allow_build: !no_build,
                 },
-            );
+            });
         } else {
-            plans.passthrough_request(
-                entity,
-                &mut tail,
-                "Run artifact",
-                debug::Run {
+            commands.queue(PushRequest {
+                owner: entity,
+                name: "Run artifact",
+                passthrough: true,
+                request: debug::Run {
                     profile: profile.into(),
                     platform: platform.into(),
                     allow_build: false,
                 },
-            );
+            });
         }
 
-        plans.commands.entity(entity).insert(Planned);
+        commands.entity(entity).insert(Planned);
     }
 }
 
-fn plan_stop(mut operations: Planning, mut plans: Plans) {
-    for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
+fn plan_stop(operations: Planning, mut commands: Commands) {
+    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         if !(dispatch.is_none() && (invocation.command == "dx.stop")) {
             continue;
         }
-        plans.request(entity, &mut tail, "Stop development service", debug::Stop);
-        plans.commands.entity(entity).insert(Planned);
+        commands.queue(PushRequest {
+            owner: entity,
+            name: "Stop development service",
+            passthrough: false,
+            request: debug::Stop,
+        });
+        commands.entity(entity).insert(Planned);
     }
 }
 
-fn plan_reset_layout(mut operations: Planning, mut plans: Plans) {
-    for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
+fn plan_reset_layout(operations: Planning, mut commands: Commands) {
+    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         if !(dispatch.is_none() && (invocation.command == "dx.reset-layout")) {
             continue;
         }
-        plans.step(entity, &mut tail, "Reset layout files", ResetLayoutStep);
-        plans.commands.entity(entity).insert(Planned);
+        commands.queue(PushStep::from((
+            entity,
+            "Reset layout files",
+            ResetLayoutStep,
+        )));
+        commands.entity(entity).insert(Planned);
     }
 }
 
-fn plan_release(mut operations: Planning, mut plans: Plans) {
-    for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
+fn plan_release(operations: Planning, mut commands: Commands) {
+    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         let is_release =
             (invocation.command == "dx.release") || (invocation.command == "dx.checks.release");
         if !(dispatch.is_none() && is_release) {
@@ -187,41 +199,40 @@ fn plan_release(mut operations: Planning, mut plans: Plans) {
             .map(str::to_owned);
         let skip_checks = vmux_ecs::cli::CliFlag::from((invocation, "skip-checks")).0;
         if !skip_checks {
-            plans.request(
-                entity,
-                &mut tail,
-                "Acquire target lock",
-                debug::Acquire { inherit: true },
-            );
-            plans.step(entity, &mut tail, "Seed target cache", SeedStep);
-            plans.passthrough_request(
-                entity,
-                &mut tail,
-                "Check formatting",
-                cargo::Run::new(&["fmt", "--all", "--", "--check"]),
-            );
-            plans.passthrough_request(
-                entity,
-                &mut tail,
-                "Run workspace tests",
-                cargo::Run::new(&["test", "--workspace"]),
-            );
+            commands.queue(PushRequest {
+                owner: entity,
+                name: "Acquire target lock",
+                passthrough: false,
+                request: debug::Acquire { inherit: true },
+            });
+            commands.queue(PushStep::from((entity, "Seed target cache", SeedStep)));
+            commands.queue(PushRequest {
+                owner: entity,
+                name: "Check formatting",
+                passthrough: true,
+                request: cargo::Run::new(&["fmt", "--all", "--", "--check"]),
+            });
+            commands.queue(PushRequest {
+                owner: entity,
+                name: "Run workspace tests",
+                passthrough: true,
+                request: cargo::Run::new(&["test", "--workspace"]),
+            });
         }
-        plans.passthrough_step(
-            entity,
-            &mut tail,
-            "Bundle release artifact",
-            BundleStep {
+        commands.queue(PushPassthroughStep {
+            owner: entity,
+            name: "Bundle release artifact",
+            work: BundleStep {
                 platform,
                 debug: false,
             },
-        );
-        plans.commands.entity(entity).insert(Planned);
+        });
+        commands.entity(entity).insert(Planned);
     }
 }
 
-fn plan_test(mut operations: Planning, configs: Query<&DxProjectConfig>, mut plans: Plans) {
-    for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
+fn plan_test(operations: Planning, configs: Query<&DxProjectConfig>, mut commands: Commands) {
+    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
             .0
             .unwrap_or("dev");
@@ -234,13 +245,13 @@ fn plan_test(mut operations: Planning, configs: Query<&DxProjectConfig>, mut pla
             continue;
         }
 
-        plans.request(
-            entity,
-            &mut tail,
-            "Acquire target lock",
-            debug::Acquire { inherit: true },
-        );
-        plans.step(entity, &mut tail, "Seed target cache", SeedStep);
+        commands.queue(PushRequest {
+            owner: entity,
+            name: "Acquire target lock",
+            passthrough: false,
+            request: debug::Acquire { inherit: true },
+        });
+        commands.queue(PushStep::from((entity, "Seed target cache", SeedStep)));
         let mut args = vec!["test".into(), "--workspace".into()];
         if let Ok(config) = configs.get(entity) {
             for excluded in &config.lint.test_exclude {
@@ -254,19 +265,19 @@ fn plan_test(mut operations: Planning, configs: Query<&DxProjectConfig>, mut pla
             args.extend(["--features".into(), features.to_owned()]);
         }
         args.append(&mut forwarded);
-        plans.passthrough_request(
-            entity,
-            &mut tail,
-            "Run Cargo",
-            cargo::Run { arguments: args },
-        );
+        commands.queue(PushRequest {
+            owner: entity,
+            name: "Run Cargo",
+            passthrough: true,
+            request: cargo::Run { arguments: args },
+        });
 
-        plans.commands.entity(entity).insert(Planned);
+        commands.entity(entity).insert(Planned);
     }
 }
 
-fn plan_lint(mut operations: Planning, configs: Query<&DxProjectConfig>, mut plans: Plans) {
-    for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
+fn plan_lint(operations: Planning, configs: Query<&DxProjectConfig>, mut commands: Commands) {
+    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
             .0
             .unwrap_or("dev");
@@ -279,19 +290,19 @@ fn plan_lint(mut operations: Planning, configs: Query<&DxProjectConfig>, mut pla
             continue;
         }
 
-        plans.request(
-            entity,
-            &mut tail,
-            "Acquire target lock",
-            debug::Acquire { inherit: true },
-        );
-        plans.step(entity, &mut tail, "Seed target cache", SeedStep);
-        plans.passthrough_request(
-            entity,
-            &mut tail,
-            "Check formatting",
-            cargo::Run::new(&["fmt", "--all", "--", "--check"]),
-        );
+        commands.queue(PushRequest {
+            owner: entity,
+            name: "Acquire target lock",
+            passthrough: false,
+            request: debug::Acquire { inherit: true },
+        });
+        commands.queue(PushStep::from((entity, "Seed target cache", SeedStep)));
+        commands.queue(PushRequest {
+            owner: entity,
+            name: "Check formatting",
+            passthrough: true,
+            request: cargo::Run::new(&["fmt", "--all", "--", "--check"]),
+        });
         let mut args = vec![
             "clippy".into(),
             "--workspace".into(),
@@ -306,49 +317,53 @@ fn plan_lint(mut operations: Planning, configs: Query<&DxProjectConfig>, mut pla
         args.append(&mut forwarded);
         let compiler_arguments = args[1..].to_vec();
         args.extend(["--".into(), "-D".into(), "warnings".into()]);
-        plans.passthrough_request(
-            entity,
-            &mut tail,
-            "Run Clippy",
-            cargo::Run { arguments: args },
-        );
+        commands.queue(PushRequest {
+            owner: entity,
+            name: "Run Clippy",
+            passthrough: true,
+            request: cargo::Run { arguments: args },
+        });
 
         if configs
             .get(entity)
             .is_ok_and(|config| config.lint.dylint_path.is_some())
         {
-            plans.passthrough_request(
-                entity,
-                &mut tail,
-                "Run compiler ownership lints",
-                compiler_lint::Run {
+            commands.queue(PushRequest {
+                owner: entity,
+                name: "Run compiler ownership lints",
+                passthrough: true,
+                request: compiler_lint::Run {
                     fixtures: false,
                     arguments: Some(compiler_arguments),
                 },
-            );
+            });
         }
 
-        plans.commands.entity(entity).insert(Planned);
+        commands.entity(entity).insert(Planned);
     }
 }
 
-fn plan_doctor(mut operations: Planning, mut plans: Plans) {
-    for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
+fn plan_doctor(operations: Planning, mut commands: Commands) {
+    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         if !(dispatch.is_none() && (invocation.command == "dx.doctor")) {
             continue;
         }
-        plans.passthrough_step(entity, &mut tail, "Inspect tools", DoctorStep);
-        plans.commands.entity(entity).insert(Planned);
+        commands.queue(PushPassthroughStep {
+            owner: entity,
+            name: "Inspect tools",
+            work: DoctorStep,
+        });
+        commands.entity(entity).insert(Planned);
     }
 }
 
 fn plan_setup(
-    mut operations: Planning,
+    operations: Planning,
     onboarding: Query<&SetupOnboarding>,
     configs: Query<&DxProjectConfig>,
-    mut plans: Plans,
+    mut commands: Commands,
 ) {
-    for (entity, invocation, dispatch, _storage, _auto_build, mut tail) in &mut operations {
+    for (entity, invocation, dispatch, _storage, _auto_build, _tail) in &operations {
         let profile = vmux_ecs::cli::CliArgValue::from((invocation, "build-profile"))
             .0
             .unwrap_or("dev");
@@ -361,33 +376,39 @@ fn plan_setup(
         let config = configs.get(entity).cloned().unwrap_or_default();
 
         if platform == "desktop" {
-            plans.step(entity, &mut tail, "Check build storage", StorageCheckStep);
-            plans.request(
+            commands.queue(PushStep::from((
                 entity,
-                &mut tail,
-                "Acquire target lock",
-                debug::Acquire { inherit: true },
-            );
-            plans.step(entity, &mut tail, "Prepare native tools", NativeToolsStep);
-            plans.step(
+                "Check build storage",
+                StorageCheckStep,
+            )));
+            commands.queue(PushRequest {
+                owner: entity,
+                name: "Acquire target lock",
+                passthrough: false,
+                request: debug::Acquire { inherit: true },
+            });
+            commands.queue(PushStep::from((
                 entity,
-                &mut tail,
+                "Prepare native tools",
+                NativeToolsStep,
+            )));
+            commands.queue(PushStep::from((
+                entity,
                 "Prepare stylesheet compiler",
                 TailwindStep,
-            );
+            )));
             if config.targets.uses_macos_app_bundle() {
-                plans.step(
+                commands.queue(PushStep::from((
                     entity,
-                    &mut tail,
                     "Prepare packaging tools",
                     PackageToolsStep,
-                );
-                plans.request(
-                    entity,
-                    &mut tail,
-                    "Prepare signing identity",
-                    debug::IdentityRequest { print: false },
-                );
+                )));
+                commands.queue(PushRequest {
+                    owner: entity,
+                    name: "Prepare signing identity",
+                    passthrough: false,
+                    request: debug::IdentityRequest { print: false },
+                });
             }
             if config
                 .packaging
@@ -395,49 +416,49 @@ fn plan_setup(
                 .and_then(|pkg| pkg.cef.as_ref())
                 .is_some()
             {
-                plans.step(entity, &mut tail, "Prepare CEF helper", HelperStep);
+                commands.queue(PushStep::from((entity, "Prepare CEF helper", HelperStep)));
             }
         } else {
-            plans.step(
+            commands.queue(PushStep::from((
                 entity,
-                &mut tail,
                 "Prepare Dioxus tools",
                 DioxusStep(platform.into()),
-            );
+            )));
             if platform == "web" {
-                plans.step(entity, &mut tail, "Prepare wasm optimizer", BinaryenStep);
-                plans.step(
+                commands.queue(PushStep::from((
                     entity,
-                    &mut tail,
+                    "Prepare wasm optimizer",
+                    BinaryenStep,
+                )));
+                commands.queue(PushStep::from((
+                    entity,
                     "Prepare stylesheet compiler",
                     TailwindStep,
-                );
+                )));
             }
         }
 
         if let Ok(state) = onboarding.get(entity)
             && state.interactive
         {
-            plans.step(
+            commands.queue(PushStep::from((
                 entity,
-                &mut tail,
                 "Install Git pre-push hook",
                 SetupHooksStep,
-            );
-            plans.passthrough_step(
-                entity,
-                &mut tail,
-                "Verify development environment",
-                SetupHealthStep {
+            )));
+            commands.queue(PushPassthroughStep {
+                owner: entity,
+                name: "Verify development environment",
+                work: SetupHealthStep {
                     platform: platform.into(),
                     profile: profile.into(),
                     worktree: state.worktree.clone(),
                     branch: state.branch.clone(),
                     switched_worktree: state.switched_worktree,
                 },
-            );
+            });
         }
 
-        plans.commands.entity(entity).insert(Planned);
+        commands.entity(entity).insert(Planned);
     }
 }

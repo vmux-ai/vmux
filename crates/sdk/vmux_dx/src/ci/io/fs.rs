@@ -11,7 +11,6 @@ use vmux_job::CancelToken;
 
 use super::Payload;
 use crate::fs_jobs::ReadSymlinkMetadata;
-use crate::platform::{DxPlatform, Host};
 
 mod directory;
 mod sources;
@@ -74,7 +73,7 @@ impl TryFrom<(ReadFile, CancelToken)> for Payload<Vec<u8>> {
         let path = job.location.resolve()?;
         let mut options = OpenOptions::new();
         options.read(true);
-        Host::apply_nofollow_nonblock(&mut options);
+        let _ = crate::platform::NofollowNonblock::from(&mut options);
         let mut file = options.open(path).map_err(|error| error.to_string())?;
         let metadata = file.metadata().map_err(|error| error.to_string())?;
         if !metadata.is_file() {
@@ -136,7 +135,7 @@ impl TryFrom<(Publish, CancelToken)> for Payload<()> {
                 parent.join(format!(".vmux-ci-{}-{seq}-{fragment}", std::process::id()));
             let mut options = OpenOptions::new();
             options.write(true).create_new(true);
-            Host::apply_nofollow_nonblock(&mut options);
+            let _ = crate::platform::NofollowNonblock::from(&mut options);
             match options.open(&candidate) {
                 Ok(file) => {
                     opened = Some((candidate, file));
@@ -152,7 +151,9 @@ impl TryFrom<(Publish, CancelToken)> for Payload<()> {
         file.write_all(&job.bytes)
             .map_err(|error| error.to_string())?;
         let mode = if job.executable { 0o755 } else { 0o600 };
-        Host::set_file_permissions_mode(&file, mode).map_err(|error| error.to_string())?;
+        crate::platform::FilePermissionsModeSet::try_from((&file, mode))
+            .map(|value| value.0)
+            .map_err(|error| error.to_string())?;
         file.sync_all().map_err(|error| error.to_string())?;
         drop(file);
         job.location.resolve()?;
