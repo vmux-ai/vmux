@@ -18,8 +18,8 @@ use vmux_page::{
 #[cfg(feature = "native")]
 pub use backdrop::WindowBackdropPlugin;
 pub use backdrop::{
-    BackdropOutcome, DetectedSystemAppearance, SurfaceRgb, SystemAppearance, WindowBackdropConfig,
-    WindowBackdropState, WindowCornerStyle, WindowGlassStyle,
+    BackdropEnvConfig, BackdropOutcome, DetectedSystemAppearance, SurfaceRgb, SystemAppearance,
+    WindowBackdropConfig, WindowBackdropState, WindowCornerStyle, WindowGlassStyle,
 };
 #[cfg(feature = "diagnostics")]
 pub use diagnostics::{DiagnosticsConfig, DiagnosticsPlugin};
@@ -298,7 +298,7 @@ impl Plugin for DesktopPlugin {
             );
         #[cfg(all(feature = "native", feature = "menu-native"))]
         if !self.config.headless && Host::needs_native_menu_window() {
-            app.add_systems(Update, attach_native_menu_window);
+            app.add_systems(Update, attach_native_menu);
         }
     }
 
@@ -470,7 +470,7 @@ fn show_all(mut requests: MessageReader<ShowAllWindowsRequest>, mut windows: Que
 }
 
 #[cfg(all(feature = "native", feature = "menu-native"))]
-fn attach_native_menu_window(
+fn attach_native_menu(
     _main_thread: bevy_ecs::system::NonSendMarker,
     primary: Query<Entity, With<PrimaryWindow>>,
     bars: Query<

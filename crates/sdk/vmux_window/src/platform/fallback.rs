@@ -18,7 +18,7 @@ use super::unix::UnixRelaunch;
 #[cfg(all(unix, feature = "shutdown-signal"))]
 use super::unix::UnixShutdownSignal;
 #[cfg(feature = "native")]
-use crate::backdrop::{BackdropOutcome, SystemAppearance, WindowBackdropConfig};
+use crate::backdrop::{BackdropEnvConfig, BackdropOutcome, SystemAppearance, WindowBackdropConfig};
 #[cfg(feature = "shutdown-signal")]
 use crate::shutdown_signal::ShutdownRequested;
 
@@ -50,19 +50,25 @@ impl WindowPlatform for Platform {
     }
 
     #[cfg(feature = "relaunch")]
-    fn spawn_relaunch(exe: &Path, profile: &str, data_dir: Option<&str>) -> Result<(), String> {
+    fn spawn_relaunch(
+        exe: &Path,
+        profile: &str,
+        data_dir: Option<&str>,
+        dyld_library_path: Option<&str>,
+    ) -> Result<(), String> {
         #[cfg(unix)]
         {
             UnixRelaunch {
                 exe,
                 profile,
                 data_dir,
+                dyld_library_path,
             }
             .spawn()
         }
         #[cfg(not(unix))]
         {
-            let _ = (exe, profile, data_dir);
+            let _ = (exe, profile, data_dir, dyld_library_path);
             Err("relaunch is unsupported on this platform".to_string())
         }
     }
@@ -97,7 +103,12 @@ impl WindowPlatform for Platform {
     }
 
     #[cfg(feature = "native")]
-    fn detect_system_appearance() -> SystemAppearance {
+    fn read_backdrop_env() -> BackdropEnvConfig {
+        BackdropEnvConfig::default()
+    }
+
+    #[cfg(feature = "native")]
+    fn detect_system_appearance(_env: &BackdropEnvConfig) -> SystemAppearance {
         SystemAppearance::Unknown
     }
 
@@ -105,6 +116,7 @@ impl WindowPlatform for Platform {
     fn apply_window_backdrop(
         _window_entity: Entity,
         _config: WindowBackdropConfig,
+        _env: &BackdropEnvConfig,
     ) -> BackdropOutcome {
         BackdropOutcome::SolidFallback
     }

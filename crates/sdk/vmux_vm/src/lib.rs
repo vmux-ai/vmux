@@ -5,7 +5,7 @@ pub use docker::{
 };
 pub use engine::{Engine, EnginePlugin, Failure, Phase};
 use platform::{Platform, VmPlatform};
-pub use process::{Executable, NetworkProxy, ParentWatch};
+pub use process::{Executable, NetworkProxy, ParentWatch, VmEnvConfig};
 pub use settings::{Settings, SettingsPaths};
 pub use storage::settings::SettingsIo;
 

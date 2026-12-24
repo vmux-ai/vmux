@@ -17,7 +17,7 @@ use vmux_ecs::channel::MessageSender;
 use vmux_ecs::notify::OsNotify;
 
 #[cfg(feature = "native")]
-use crate::backdrop::{BackdropOutcome, SystemAppearance, WindowBackdropConfig};
+use crate::backdrop::{BackdropEnvConfig, BackdropOutcome, SystemAppearance, WindowBackdropConfig};
 #[cfg(feature = "dialog")]
 use crate::dialog::{MessageDialogRequest, MessageDialogResult};
 #[cfg(feature = "shutdown-signal")]
@@ -156,7 +156,12 @@ pub(crate) trait WindowPlatform {
     fn set_tray_icon(tray: &TrayIcon, icon: Icon, as_template: bool) -> Result<(), String>;
 
     #[cfg(feature = "relaunch")]
-    fn spawn_relaunch(exe: &Path, profile: &str, data_dir: Option<&str>) -> Result<(), String>;
+    fn spawn_relaunch(
+        exe: &Path,
+        profile: &str,
+        data_dir: Option<&str>,
+        dyld_library_path: Option<&str>,
+    ) -> Result<(), String>;
 
     #[cfg(feature = "shutdown-signal")]
     fn run_shutdown_signal_loop(
@@ -171,11 +176,15 @@ pub(crate) trait WindowPlatform {
     fn native_menu_window_handle(window_entity: Entity) -> Option<isize>;
 
     #[cfg(feature = "native")]
-    fn detect_system_appearance() -> SystemAppearance;
+    fn read_backdrop_env() -> BackdropEnvConfig;
+
+    #[cfg(feature = "native")]
+    fn detect_system_appearance(env: &BackdropEnvConfig) -> SystemAppearance;
 
     #[cfg(feature = "native")]
     fn apply_window_backdrop(
         window_entity: Entity,
         config: WindowBackdropConfig,
+        env: &BackdropEnvConfig,
     ) -> BackdropOutcome;
 }

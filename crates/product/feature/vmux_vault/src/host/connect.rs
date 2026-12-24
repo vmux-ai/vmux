@@ -42,6 +42,14 @@ enum ConnectPhase {
 
 impl Plugin for ConnectionPlugin {
     fn build(&self, app: &mut App) {
+        if !app
+            .world()
+            .contains_resource::<crate::platform::VaultEnvConfig>()
+        {
+            app.insert_resource(
+                <crate::platform::Platform as crate::platform::VaultPlatform>::read_env_config(),
+            );
+        }
         app.add_plugins(NativeDialogPlugin)
             .configure_sets(
                 Update,

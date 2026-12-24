@@ -36,8 +36,9 @@ impl PathPlatform for Host {
     }
 
     fn home_dir() -> Option<PathBuf> {
-        std::env::var_os("HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
+        ["HOME", "USERPROFILE"]
+            .into_iter()
+            .find_map(|key| std::env::var_os(key).filter(|value| !value.is_empty()))
             .map(PathBuf::from)
     }
 

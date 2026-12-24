@@ -1,4 +1,4 @@
-pub use demo::{DemoOptions, DemoPlugin, DemoRunCompleted, DemoRunRequest};
+pub use demo::{DemoEnvConfig, DemoOptions, DemoPlugin, DemoRunCompleted, DemoRunRequest};
 pub use screenshot::{ScreenshotOptions, ScreenshotRequest, StudioScreenshotPlan};
 
 pub mod demo;

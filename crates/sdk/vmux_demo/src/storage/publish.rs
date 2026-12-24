@@ -2,11 +2,57 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use bevy_ecs::prelude::Resource;
+
 use crate::Result;
 use crate::demo::publish::{DemoCdnManifest, R2Credentials, SigV4Signer};
 use crate::demo::sync::RecordedDemo;
 
 use super::media::MediaStore;
+
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct DemoEnvConfig {
+    pub home_dir: Option<PathBuf>,
+    pub gemini_model: Option<String>,
+    pub rustup_home: Option<String>,
+    pub cargo_home: Option<String>,
+    pub github_step_summary: Option<PathBuf>,
+    pub r2_account_id: Option<String>,
+    pub cloudflare_account_id: Option<String>,
+    pub r2_access_key_id: Option<String>,
+    pub r2_secret_access_key: Option<String>,
+    pub r2_bucket: Option<String>,
+    pub media_base_url: Option<String>,
+}
+
+pub(crate) struct ProcessDemoEnv;
+
+impl From<ProcessDemoEnv> for DemoEnvConfig {
+    fn from(_: ProcessDemoEnv) -> Self {
+        let mut config = Self {
+            home_dir: vmux_path::UserHome::current().map(PathBuf::from),
+            ..Self::default()
+        };
+        for (key, value) in std::env::vars() {
+            match key.as_str() {
+                "GEMINI_MODEL" => config.gemini_model = Some(value),
+                "RUSTUP_HOME" => config.rustup_home = Some(value),
+                "CARGO_HOME" => config.cargo_home = Some(value),
+                "GITHUB_STEP_SUMMARY" if !value.trim().is_empty() => {
+                    config.github_step_summary = Some(PathBuf::from(value));
+                }
+                "VMUX_MEDIA_R2_ACCOUNT_ID" => config.r2_account_id = Some(value),
+                "CLOUDFLARE_ACCOUNT_ID" => config.cloudflare_account_id = Some(value),
+                "VMUX_MEDIA_R2_ACCESS_KEY_ID" => config.r2_access_key_id = Some(value),
+                "VMUX_MEDIA_R2_SECRET_ACCESS_KEY" => config.r2_secret_access_key = Some(value),
+                "VMUX_MEDIA_R2_BUCKET" => config.r2_bucket = Some(value),
+                "VMUX_MEDIA_BASE_URL" => config.media_base_url = Some(value),
+                _ => {}
+            }
+        }
+        config
+    }
+}
 
 pub(crate) struct R2EnvDefaults<'a> {
     pub(crate) bucket: &'a str,
@@ -14,22 +60,30 @@ pub(crate) struct R2EnvDefaults<'a> {
 }
 
 impl R2EnvDefaults<'_> {
-    pub(crate) fn load_credentials(&self) -> Result<R2Credentials> {
-        let account_id = std::env::var("VMUX_MEDIA_R2_ACCOUNT_ID")
-            .or_else(|_| std::env::var("CLOUDFLARE_ACCOUNT_ID"))
-            .map_err(|_| "missing VMUX_MEDIA_R2_ACCOUNT_ID (or CLOUDFLARE_ACCOUNT_ID)")?;
-        let access_key_id = std::env::var("VMUX_MEDIA_R2_ACCESS_KEY_ID")
-            .map_err(|_| "missing VMUX_MEDIA_R2_ACCESS_KEY_ID")?;
-        let secret_access_key = std::env::var("VMUX_MEDIA_R2_SECRET_ACCESS_KEY")
-            .map_err(|_| "missing VMUX_MEDIA_R2_SECRET_ACCESS_KEY")?;
-        let bucket = std::env::var("VMUX_MEDIA_R2_BUCKET")
-            .ok()
+    pub(crate) fn load_credentials(&self, env_config: &DemoEnvConfig) -> Result<R2Credentials> {
+        let account_id = env_config
+            .r2_account_id
+            .as_deref()
+            .or(env_config.cloudflare_account_id.as_deref())
+            .ok_or("missing VMUX_MEDIA_R2_ACCOUNT_ID (or CLOUDFLARE_ACCOUNT_ID)")?;
+        let access_key_id = env_config
+            .r2_access_key_id
+            .as_deref()
+            .ok_or("missing VMUX_MEDIA_R2_ACCESS_KEY_ID")?;
+        let secret_access_key = env_config
+            .r2_secret_access_key
+            .as_deref()
+            .ok_or("missing VMUX_MEDIA_R2_SECRET_ACCESS_KEY")?;
+        let bucket = env_config
+            .r2_bucket
+            .as_deref()
             .filter(|v| !v.trim().is_empty())
-            .unwrap_or_else(|| self.bucket.to_owned());
-        let media_base_url = std::env::var("VMUX_MEDIA_BASE_URL")
-            .ok()
+            .unwrap_or(self.bucket);
+        let media_base_url = env_config
+            .media_base_url
+            .as_deref()
             .filter(|v| !v.trim().is_empty())
-            .unwrap_or_else(|| self.media_base_url.to_owned());
+            .unwrap_or(self.media_base_url);
         if bucket.trim().is_empty() || media_base_url.trim().is_empty() {
             return Err("R2 bucket and media_base_url must be configured".into());
         }

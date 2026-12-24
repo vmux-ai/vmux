@@ -67,7 +67,7 @@ pub(crate) struct Platform;
 
 impl ProfilePlatform for Platform {
     fn native_home() -> PathBuf {
-        std::env::var_os("HOME").map_or_else(|| PathBuf::from("/"), PathBuf::from)
+        vmux_path::UserHome::current().map_or_else(|| PathBuf::from("/"), PathBuf::from)
     }
 
     fn data_base(home: PathBuf) -> PathBuf {
@@ -75,7 +75,7 @@ impl ProfilePlatform for Platform {
     }
 
     fn remote_app_data_base() -> Option<PathBuf> {
-        Some(PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support"))
+        Some(PathBuf::from(vmux_path::UserHome::current()?).join("Library/Application Support"))
     }
 
     #[cfg(feature = "logging")]

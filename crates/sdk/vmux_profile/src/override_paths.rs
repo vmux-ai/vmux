@@ -1,22 +1,21 @@
 use std::path::{Path, PathBuf};
 
 use crate::platform::{Platform, ProfilePlatform};
-use crate::{BUILD_PROFILE, PlatformDataBase, Product, Profile, ProfilePaths, SessionEnvironment};
+use crate::{BUILD_PROFILE, PlatformDataBase, Product, Profile, ProfileEnvironment, ProfilePaths};
 
 struct ResolvedProfileData {
     data: PathBuf,
     isolated: bool,
     test: bool,
     cargo_test_isolated: bool,
+    profile_raw: Option<String>,
 }
 
 impl ResolvedProfileData {
     fn resolve() -> Self {
-        let env_test = SessionEnvironment::is_test();
-        if let Some(override_dir) = std::env::var_os("VMUX_DATA_DIR")
-            && !override_dir.is_empty()
-        {
-            let mut data = PathBuf::from(override_dir);
+        let env = ProfileEnvironment::current();
+        let env_test = env.test;
+        if let Some(mut data) = env.data_dir {
             assert!(data.is_absolute(), "VMUX_DATA_DIR must be an absolute path");
             if env_test {
                 data = data.join("test");
@@ -26,9 +25,12 @@ impl ResolvedProfileData {
                 isolated: true,
                 test: env_test,
                 cargo_test_isolated: false,
+                profile_raw: env.profile_raw,
             };
         }
-        if Self::is_cargo_test_process() && !Self::has_explicit_non_personal_profile() {
+        if Self::is_cargo_test_process(env.cargo_test_env)
+            && !Self::has_explicit_non_personal_profile(env.profile_raw.as_deref())
+        {
             let mut data = std::env::temp_dir().join(format!("vmux-test-{}", std::process::id()));
             if env_test {
                 data = data.join("test");
@@ -43,6 +45,7 @@ impl ResolvedProfileData {
                 isolated: true,
                 test: true,
                 cargo_test_isolated: true,
+                profile_raw: env.profile_raw,
             };
         }
         let base = PlatformDataBase(Platform::native_home()).resolve();
@@ -60,6 +63,7 @@ impl ResolvedProfileData {
             isolated: env_test,
             test: env_test,
             cargo_test_isolated: false,
+            profile_raw: env.profile_raw,
         }
     }
 
@@ -67,21 +71,18 @@ impl ResolvedProfileData {
         if self.cargo_test_isolated {
             Profile::named("test")
         } else {
-            Profile::current()
+            Profile::named(self.profile_raw.as_deref().unwrap_or_default())
         }
     }
 
-    fn has_explicit_non_personal_profile() -> bool {
-        let Ok(raw) = std::env::var("VMUX_PROFILE") else {
+    fn has_explicit_non_personal_profile(profile_raw: Option<&str>) -> bool {
+        let Some(raw) = profile_raw else {
             return false;
         };
-        !raw.trim().is_empty() && Profile::named(&raw).id() != "personal"
+        !raw.trim().is_empty() && Profile::named(raw).id() != "personal"
     }
 
-    fn is_cargo_test_process() -> bool {
-        let has_cargo_env = std::env::var_os("CARGO_MANIFEST_DIR")
-            .is_some_and(|value| !value.is_empty())
-            || std::env::var_os("NEXTEST_RUN_ID").is_some_and(|value| !value.is_empty());
+    fn is_cargo_test_process(has_cargo_env: bool) -> bool {
         if !has_cargo_env {
             return false;
         }
@@ -114,8 +115,7 @@ impl ResolvedProfileData {
 impl ProfilePaths {
     pub fn current() -> Self {
         let resolved = ResolvedProfileData::resolve();
-        let profile = resolved.current_profile();
-        Self::from_resolved(profile, resolved)
+        Self::from_resolved(resolved.current_profile(), resolved)
     }
 
     pub fn for_profile(profile: Profile) -> Self {
@@ -137,14 +137,12 @@ impl ProfilePaths {
 
     pub fn isolated_at(profile: Profile, data: PathBuf) -> Self {
         assert!(data.is_absolute(), "profile data root must be absolute");
-        let config = data.join("config");
-        let home = data.join("home");
         Self {
             build: BUILD_PROFILE,
             profile,
+            config: data.join("config"),
+            home: data.join("home"),
             data,
-            config,
-            home,
             store_override: None,
             test: true,
         }

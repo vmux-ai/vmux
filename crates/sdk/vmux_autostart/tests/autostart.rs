@@ -6,10 +6,10 @@ use bevy_ecs::message::{MessageCursor, MessageReader, Messages};
 use bevy_ecs::resource::Resource;
 use bevy_ecs::system::ResMut;
 use vmux_autostart::{
-    AutostartBackend, AutostartBackendKind, AutostartChanged, AutostartConfig, AutostartError,
-    AutostartPlugin, AutostartState, AutostartStatus, CodecError, DesktopEntry, DesktopFileName,
-    DisableAutostartRequest, EnableAutostartRequest, LaunchAgentFileName, LaunchAgentPlist,
-    QueryAutostartRequest, SecondInstanceArgsReceived, WindowsRunEntry,
+    AutostartBackend, AutostartBackendKind, AutostartChanged, AutostartConfig, AutostartEnvConfig,
+    AutostartError, AutostartPlugin, AutostartState, AutostartStatus, CodecError, DesktopEntry,
+    DesktopFileName, DisableAutostartRequest, EnableAutostartRequest, LaunchAgentFileName,
+    LaunchAgentPlist, QueryAutostartRequest, SecondInstanceArgsReceived, WindowsRunEntry,
 };
 
 #[derive(Resource, Default)]
@@ -349,4 +349,35 @@ fn second_instance_args_received_dispatches_through_bevy_messages() {
 
     let recorded = app.world().resource::<RecordedSecondInstances>();
     assert_eq!(recorded.0, vec![payload]);
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn native_backend_uses_injected_autostart_env_config_without_mutating_env() {
+    let temp = tempfile::tempdir().expect("create tempdir");
+    let mut app = App::new();
+    app.insert_resource(AutostartEnvConfig {
+        default_root: Some(temp.path().to_path_buf()),
+    })
+    .add_plugins(AutostartPlugin)
+    .insert_resource(sample_config());
+
+    app.world_mut().write_message(EnableAutostartRequest);
+    app.update();
+    assert_eq!(
+        app.world().resource::<AutostartStatus>(),
+        &AutostartStatus {
+            state: AutostartState::Enabled,
+            last_error: None,
+        }
+    );
+    assert_eq!(fs::read_dir(temp.path()).expect("read tempdir").count(), 1);
+
+    app.world_mut().write_message(DisableAutostartRequest);
+    app.update();
+    assert_eq!(
+        app.world().resource::<AutostartStatus>().state,
+        AutostartState::Disabled
+    );
+    assert_eq!(fs::read_dir(temp.path()).expect("read tempdir").count(), 0);
 }

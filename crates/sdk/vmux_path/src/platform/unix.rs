@@ -51,7 +51,9 @@ impl PathPlatform for Host {
     }
 
     fn home_dir() -> Option<PathBuf> {
-        std::env::var_os("HOME").map(PathBuf::from)
+        std::env::var_os("HOME")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
     }
 
     fn fallback_executable_dirs() -> &'static [&'static str] {

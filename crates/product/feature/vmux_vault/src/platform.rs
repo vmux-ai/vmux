@@ -1,6 +1,7 @@
 use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 
+use bevy_ecs::prelude::Resource;
 use zeroize::Zeroizing;
 
 use crate::storage::keys::KeyWriteReceipt;
@@ -27,6 +28,14 @@ mod windows;
 
 pub(crate) type VaultKeyContext = <Platform as VaultKeyPlatform>::Context;
 
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct VaultEnvConfig {
+    pub home_dir: Option<PathBuf>,
+    pub onedrive: Option<PathBuf>,
+    pub onedrive_commercial: Option<PathBuf>,
+    pub onedrive_consumer: Option<PathBuf>,
+}
+
 pub(crate) trait VaultPlatform {
     fn file_mode(metadata: &Metadata) -> u32;
 
@@ -35,6 +44,13 @@ pub(crate) trait VaultPlatform {
     fn create_symlink(path: &Path, target: &[u8]) -> Result<(), String>;
 
     fn hostname() -> Option<String>;
+
+    fn read_env_config() -> VaultEnvConfig {
+        VaultEnvConfig {
+            home_dir: vmux_path::UserHome::current().map(PathBuf::from),
+            ..VaultEnvConfig::default()
+        }
+    }
 
     fn conflict_label() -> String {
         let device = Self::hostname().unwrap_or_else(|| "device".to_string());
@@ -61,8 +77,8 @@ pub(crate) trait VaultPlatform {
         )
     }
 
-    fn cloud_storage_roots(provider: &str) -> Vec<PathBuf> {
-        let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+    fn cloud_storage_roots(provider: &str, env: &VaultEnvConfig) -> Vec<PathBuf> {
+        let Some(home) = env.home_dir.as_deref() else {
             return Vec::new();
         };
         let prefixes: &[&str] = match provider {

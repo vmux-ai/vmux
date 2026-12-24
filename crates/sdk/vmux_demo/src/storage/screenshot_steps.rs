@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use serde_json::json;
 
+use super::publish::DemoEnvConfig;
 use super::runner::ConfigSeeder;
 use super::seed::{DataDirSeeder, WorkspaceSeeder};
 use crate::Result;
@@ -22,10 +23,11 @@ impl ScreenshotDataDir {
         &self,
         shot: &ScreenshotSpec,
         catalog: &ScenarioCatalog,
+        env_config: &DemoEnvConfig,
     ) -> Result<PathBuf> {
         let _ = fs::remove_dir_all(&self.0);
         fs::create_dir_all(&self.0)?;
-        ConfigSeeder(self.0.clone()).seed(catalog, None)?;
+        ConfigSeeder(self.0.clone()).seed(catalog, None, env_config)?;
         let seeder = DataDirSeeder(self.0.clone());
         if shot.seed_extensions {
             seeder.seed_extensions(&catalog.defaults.profile)?;

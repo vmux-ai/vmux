@@ -7,6 +7,7 @@ use flate2::write::ZlibEncoder;
 use serde_json::{Value, json};
 
 use crate::Result;
+use crate::storage::publish::DemoEnvConfig;
 
 use super::spec::{PaneSpec, StepSpec};
 
@@ -21,7 +22,12 @@ impl DemoPaths<'_> {
         }
     }
 
-    pub(crate) fn build_env(&self, profile: &str, wallpaper: &Path) -> BTreeMap<String, String> {
+    pub(crate) fn build_env(
+        &self,
+        profile: &str,
+        wallpaper: &Path,
+        env_config: &DemoEnvConfig,
+    ) -> BTreeMap<String, String> {
         let mut env_map = BTreeMap::new();
         env_map.insert("VMUX_DATA_DIR".into(), self.0.display().to_string());
         env_map.insert("VMUX_PROFILE".into(), profile.to_owned());
@@ -42,8 +48,10 @@ impl DemoPaths<'_> {
             "VIBE_HOME".into(),
             agent_home.join(".vibe").display().to_string(),
         );
-        let gemini_model =
-            std::env::var("GEMINI_MODEL").unwrap_or_else(|_| "gemini-4-neon".to_string());
+        let gemini_model = env_config
+            .gemini_model
+            .clone()
+            .unwrap_or_else(|| "gemini-4-neon".to_string());
         env_map.insert("GEMINI_MODEL".into(), gemini_model);
         env_map.insert(
             "VMUX_BACKGROUND_WALLPAPER".into(),
@@ -52,12 +60,15 @@ impl DemoPaths<'_> {
         env_map.insert("LANG".into(), "en_US.UTF-8".into());
         env_map.insert("LC_ALL".into(), "en_US.UTF-8".into());
         env_map.insert("GEMINI_CLI_TRUST_WORKSPACE".into(), "true".into());
-        if let Some(home) = std::env::var_os("HOME") {
-            let home_dir = PathBuf::from(home);
-            let rustup_home = std::env::var("RUSTUP_HOME")
-                .unwrap_or_else(|_| home_dir.join(".rustup").display().to_string());
-            let cargo_home = std::env::var("CARGO_HOME")
-                .unwrap_or_else(|_| home_dir.join(".cargo").display().to_string());
+        if let Some(home_dir) = &env_config.home_dir {
+            let rustup_home = env_config
+                .rustup_home
+                .clone()
+                .unwrap_or_else(|| home_dir.join(".rustup").display().to_string());
+            let cargo_home = env_config
+                .cargo_home
+                .clone()
+                .unwrap_or_else(|| home_dir.join(".cargo").display().to_string());
             env_map.insert("RUSTUP_HOME".into(), rustup_home);
             env_map.insert("CARGO_HOME".into(), cargo_home);
         }

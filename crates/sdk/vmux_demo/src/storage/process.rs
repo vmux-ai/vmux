@@ -73,11 +73,15 @@ pub(crate) struct IsolatedVmBoot {
 }
 
 impl IsolatedVmBoot {
-    pub(crate) fn boot(&self, env_map: &BTreeMap<String, String>) -> Result<PathBuf> {
+    pub(crate) fn boot(
+        &self,
+        env_map: &BTreeMap<String, String>,
+        home_dir: Option<&Path>,
+    ) -> Result<PathBuf> {
         let cdir = self.data_dir.join("test").join("containers");
         fs::create_dir_all(&cdir)?;
-        if let Some(home) = std::env::var_os("HOME") {
-            let src = PathBuf::from(&home)
+        if let Some(home) = home_dir {
+            let src = home
                 .join("Library")
                 .join("Application Support")
                 .join("Vmux")
@@ -104,7 +108,7 @@ impl IsolatedVmBoot {
             let settings = format!(
                 "(\n    directory: {:?},\n    shared_directory: {:?},\n    cpus: 2,\n    memory_mib: 2048,\n    disk_gib: 32,\n)\n",
                 cdir.display().to_string(),
-                PathBuf::from(&home).display().to_string(),
+                home.display().to_string(),
             );
             vmux_path::AtomicFile::write_with_mode(
                 cdir.join("settings.ron"),

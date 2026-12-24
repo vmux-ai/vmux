@@ -54,11 +54,12 @@ impl VaultPlatform for Platform {
         }
         #[cfg(not(unix))]
         {
-            std::env::var("COMPUTERNAME")
-                .or_else(|_| std::env::var("HOSTNAME"))
-                .ok()
-                .map(|device| device.trim().to_string())
-                .filter(|device| !device.is_empty())
+            ["COMPUTERNAME", "HOSTNAME"].into_iter().find_map(|key| {
+                std::env::var(key)
+                    .ok()
+                    .map(|device| device.trim().to_string())
+                    .filter(|device| !device.is_empty())
+            })
         }
     }
 }

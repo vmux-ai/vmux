@@ -6,10 +6,32 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, TryRecvError};
 use std::time::{Duration, Instant};
 
-use bevy_ecs::prelude::Component;
+use bevy_ecs::prelude::{Component, Resource};
 
 use crate::storage::fs::ProcessFs;
 use crate::{Settings, SettingsPaths};
+
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct VmEnvConfig {
+    pub engine_owner: Option<PathBuf>,
+    pub engine_parent: Option<String>,
+}
+
+pub(crate) struct ProcessVmEnv;
+
+impl From<ProcessVmEnv> for VmEnvConfig {
+    fn from(_: ProcessVmEnv) -> Self {
+        let mut config = Self::default();
+        for (key, value) in std::env::vars_os() {
+            if key == "VMUX_ENGINE_OWNER" {
+                config.engine_owner = Some(PathBuf::from(value));
+            } else if key == "VMUX_ENGINE_PARENT" {
+                config.engine_parent = Some(value.to_string_lossy().into_owned());
+            }
+        }
+        config
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Executable(PathBuf);
@@ -139,13 +161,10 @@ pub struct ParentWatch(pub Settings);
 
 impl ParentWatch {
     pub fn monitor(self) -> io::Result<()> {
-        let Some(parent) = std::env::var_os("VMUX_ENGINE_PARENT") else {
+        let Some(parent) = VmEnvConfig::from(ProcessVmEnv).engine_parent else {
             return Ok(());
         };
-        let parent = parent
-            .to_string_lossy()
-            .parse::<u32>()
-            .map_err(io::Error::other)?;
+        let parent = parent.parse::<u32>().map_err(io::Error::other)?;
         let settings = self.0;
         std::thread::Builder::new()
             .name("vmux-machine-parent".into())

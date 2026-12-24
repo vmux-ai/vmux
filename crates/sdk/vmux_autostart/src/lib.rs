@@ -23,6 +23,11 @@ pub struct AutostartPlugin;
 
 impl Plugin for AutostartPlugin {
     fn build(&self, app: &mut App) {
+        if !app.world().contains_resource::<AutostartEnvConfig>() {
+            app.insert_resource(AutostartEnvConfig {
+                default_root: Host::default_root(),
+            });
+        }
         app.init_resource::<AutostartConfig>()
             .init_resource::<AutostartStatus>()
             .init_resource::<AutostartBackend>()
@@ -51,6 +56,11 @@ pub enum AutostartSet {
     Enable,
     Disable,
     Query,
+}
+
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutostartEnvConfig {
+    pub default_root: Option<PathBuf>,
 }
 
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -160,6 +170,7 @@ pub struct SecondInstanceArgsReceived {
 fn enable(
     mut requests: MessageReader<EnableAutostartRequest>,
     config: Res<AutostartConfig>,
+    env_config: Res<AutostartEnvConfig>,
     mut backend: ResMut<AutostartBackend>,
     mut status: ResMut<AutostartStatus>,
     mut changed: MessageWriter<AutostartChanged>,
@@ -168,7 +179,7 @@ fn enable(
         return;
     }
     let outcome = match backend.kind {
-        AutostartBackendKind::Native => Host::enable(&config, None),
+        AutostartBackendKind::Native => Host::enable(&config, env_config.default_root.as_deref()),
         AutostartBackendKind::Directory => match backend.root.as_deref() {
             Some(root) => Host::enable(&config, Some(root)),
             None => Err(AutostartError::MissingDirectoryRoot),
@@ -203,6 +214,7 @@ fn enable(
 fn disable(
     mut requests: MessageReader<DisableAutostartRequest>,
     config: Res<AutostartConfig>,
+    env_config: Res<AutostartEnvConfig>,
     mut backend: ResMut<AutostartBackend>,
     mut status: ResMut<AutostartStatus>,
     mut changed: MessageWriter<AutostartChanged>,
@@ -211,7 +223,7 @@ fn disable(
         return;
     }
     let outcome = match backend.kind {
-        AutostartBackendKind::Native => Host::disable(&config, None),
+        AutostartBackendKind::Native => Host::disable(&config, env_config.default_root.as_deref()),
         AutostartBackendKind::Directory => match backend.root.as_deref() {
             Some(root) => Host::disable(&config, Some(root)),
             None => Err(AutostartError::MissingDirectoryRoot),
@@ -246,6 +258,7 @@ fn disable(
 fn query(
     mut requests: MessageReader<QueryAutostartRequest>,
     config: Res<AutostartConfig>,
+    env_config: Res<AutostartEnvConfig>,
     backend: Res<AutostartBackend>,
     mut status: ResMut<AutostartStatus>,
     mut changed: MessageWriter<AutostartChanged>,
@@ -254,7 +267,7 @@ fn query(
         return;
     }
     let outcome = match backend.kind {
-        AutostartBackendKind::Native => Host::query(&config, None),
+        AutostartBackendKind::Native => Host::query(&config, env_config.default_root.as_deref()),
         AutostartBackendKind::Directory => match backend.root.as_deref() {
             Some(root) => Host::query(&config, Some(root)),
             None => Err(AutostartError::MissingDirectoryRoot),

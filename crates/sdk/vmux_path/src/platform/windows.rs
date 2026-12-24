@@ -9,6 +9,14 @@ use crate::windows_path::{WindowsHomeEnv, WindowsPathExt, WindowsPathValidator};
 const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x0000_0010;
 
+struct WindowsEnvVar(&'static str);
+
+impl WindowsEnvVar {
+    fn read(self) -> Option<String> {
+        std::env::var(self.0).ok()
+    }
+}
+
 pub(crate) struct Host;
 
 impl PathPlatform for Host {
@@ -43,20 +51,20 @@ impl PathPlatform for Host {
         if metadata.file_attributes() & FILE_ATTRIBUTE_DIRECTORY != 0 {
             return false;
         }
-        let pathext = std::env::var("PATHEXT").ok();
+        let pathext = WindowsEnvVar("PATHEXT").read();
         WindowsPathExt::new(pathext.as_deref()).matches_path(path)
     }
 
     fn executable_candidates(directory: &Path, command: &str) -> Vec<PathBuf> {
-        let pathext = std::env::var("PATHEXT").ok();
+        let pathext = WindowsEnvVar("PATHEXT").read();
         WindowsPathExt::new(pathext.as_deref()).candidates(directory, command)
     }
 
     fn home_dir() -> Option<PathBuf> {
-        let userprofile = std::env::var("USERPROFILE").ok();
-        let homedrive = std::env::var("HOMEDRIVE").ok();
-        let homepath = std::env::var("HOMEPATH").ok();
-        let home = std::env::var("HOME").ok();
+        let userprofile = WindowsEnvVar("USERPROFILE").read();
+        let homedrive = WindowsEnvVar("HOMEDRIVE").read();
+        let homepath = WindowsEnvVar("HOMEPATH").read();
+        let home = WindowsEnvVar("HOME").read();
         WindowsHomeEnv {
             userprofile: userprofile.as_deref(),
             homedrive: homedrive.as_deref(),

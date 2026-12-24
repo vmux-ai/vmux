@@ -22,6 +22,31 @@ mod storage;
 mod url_presentation;
 mod windows_path;
 
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct UserHome(PathBuf);
+
+impl UserHome {
+    pub fn current() -> Option<Self> {
+        Host::home_dir().map(Self)
+    }
+
+    pub fn as_path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl AsRef<Path> for UserHome {
+    fn as_ref(&self) -> &Path {
+        self.as_path()
+    }
+}
+
+impl From<UserHome> for PathBuf {
+    fn from(home: UserHome) -> Self {
+        home.0
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DisplayPath(String);
 

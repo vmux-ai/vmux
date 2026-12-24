@@ -8,6 +8,7 @@ use serde_json::json;
 
 use super::media::MediaStore;
 use super::process::ProcessControl;
+use super::publish::DemoEnvConfig;
 use super::screenshot_steps::{
     ScreenshotDataDir, ScreenshotFrameSink, ScreenshotLogAudit, ScreenshotStepRunner,
 };
@@ -85,6 +86,7 @@ impl ScreenshotRunner {
         batch_id: &str,
         shots: &[ScreenshotSpec],
         catalog: &ScenarioCatalog,
+        env_config: &DemoEnvConfig,
     ) -> Result<()> {
         let Some(first) = shots.first() else {
             return Ok(());
@@ -99,7 +101,8 @@ impl ScreenshotRunner {
             .join("Contents/MacOS")
             .join(&catalog.defaults.desktop_binary);
         let data_dir = PathBuf::from(format!("/tmp/vmux-demo-batch-{batch_id}"));
-        let workspace_dir = ScreenshotDataDir(data_dir.clone()).stage(first, catalog)?;
+        let workspace_dir =
+            ScreenshotDataDir(data_dir.clone()).stage(first, catalog, env_config)?;
         let app_cwd = (first.seed_git_repo || !first.seed_tasks.is_empty())
             .then_some(workspace_dir.as_path());
         let is_dark = first
@@ -126,7 +129,8 @@ impl ScreenshotRunner {
             .as_ref()
             .map(|server| server.url.clone())
             .unwrap_or_default();
-        let env_map = DemoPaths(&data_dir).build_env(&catalog.defaults.profile, &shot_wallpaper);
+        let env_map =
+            DemoPaths(&data_dir).build_env(&catalog.defaults.profile, &shot_wallpaper, env_config);
         let app = ProcessControl::spawn_app_in(&app_bin, &env_map, app_cwd)?;
         let log_audit = ScreenshotLogAudit {
             data_dir: data_dir.clone(),

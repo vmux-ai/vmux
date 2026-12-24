@@ -1,6 +1,6 @@
 use std::fs;
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use vmux_path::AtomicFile;
@@ -11,6 +11,10 @@ use crate::{AutostartConfig, AutostartError, AutostartState, WindowsRunEntry};
 pub(crate) struct Platform;
 
 impl AutostartPlatform for Platform {
+    fn default_root() -> Option<PathBuf> {
+        None
+    }
+
     fn enable(
         config: &AutostartConfig,
         root_override: Option<&Path>,

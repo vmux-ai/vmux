@@ -24,8 +24,8 @@ impl McpClient {
             .filter(|value| !value.is_empty())
             .map(str::to_owned)
             .or_else(|| {
-                env::var("VMUX_PROFILE")
-                    .ok()
+                vmux_profile::ProfileEnvironment::current()
+                    .profile_raw
                     .map(|value| value.trim().to_owned())
                     .filter(|value| !value.is_empty())
             })
@@ -154,7 +154,7 @@ impl McpEnvironment {
     }
 
     pub(crate) fn available_acp_agents(&self) -> Vec<String> {
-        let Some(paths) = env::var_os("PATH") else {
+        let Some(paths) = vmux_path::Executable::system_path_env() else {
             return self
                 .candidates
                 .iter()
