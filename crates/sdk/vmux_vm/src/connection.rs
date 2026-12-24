@@ -11,9 +11,9 @@ use bevy_tasks::{IoTaskPool, Task, TaskPoolBuilder};
 use crate::client::EngineClient;
 use crate::control::GuestControl;
 use crate::engine::{Deadline, Engine, EngineSet, Failure, ForcedShutdown, Machine, Phase};
-use crate::platform::SshConfig;
 use crate::ports::PortForwarder;
 use crate::process::Process;
+use crate::storage::ssh::SshConfig;
 use crate::{Settings, SettingsPaths};
 
 pub(crate) struct ConnectionPlugin;

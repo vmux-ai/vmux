@@ -87,8 +87,6 @@ impl GeneratedRecoveryKey {
 }
 
 impl VaultRecovery {
-    const RECOVERY_AAD_PREFIX: &'static [u8] = b"vmux-vault-recovery-v1\0";
-    const RECOVERY_KDF_PREFIX: &'static [u8] = b"vmux-vault-recovery-kdf-v1\0";
     const MANIFEST_VERSION: u32 = 3;
 
     pub fn current() -> Self {
@@ -127,12 +125,7 @@ impl VaultRecovery {
         let manifest = vault.manifest()?;
         let envelope = RecoveryEnvelope::read(&self.repository)?
             .ok_or_else(|| "This Vault has no Recovery Key".to_string())?;
-        let wrapping_key = Self::derive_recovery_wrapping_key(&recovery_key, &manifest.vault_id)?;
-        let key = VaultCrypto::new(&*wrapping_key)?.decrypt(
-            &Self::recovery_aad(&manifest.vault_id),
-            &envelope.wrapped_key,
-        )?;
-        VaultCrypto::new(&key)?;
+        let key = envelope.open(&manifest.vault_id, &recovery_key)?;
         let (_, remote_files) = vault.load_encrypted_snapshot(&key)?;
         Ok((manifest, key, remote_files))
     }
@@ -157,22 +150,9 @@ impl VaultRecovery {
         let mut manifest = vault.manifest()?;
         let previous_manifest = manifest.clone();
         let key = RepositoryKey::new(&self.repository, keys).load(&manifest.vault_id)?;
-        VaultCrypto::new(recovery_key)?;
-        let wrapping_key = Self::derive_recovery_wrapping_key(recovery_key, &manifest.vault_id)?;
-        let wrapping_crypto = VaultCrypto::new(&*wrapping_key)?;
-        let envelope = RecoveryEnvelope {
-            version: RecoveryEnvelope::FORMAT_VERSION,
-            wrapped_key: wrapping_crypto.encrypt(&Self::recovery_aad(&manifest.vault_id), &key)?,
-        };
-        let source = ron::ser::to_string_pretty(&envelope, ron::ser::PrettyConfig::new())
-            .map_err(|error| error.to_string())?;
+        let envelope = RecoveryEnvelope::seal(&manifest.vault_id, recovery_key, &key)?;
         let directory = self.repository.join(RECOVERY_DIR);
-        std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
-        vmux_path::AtomicFile::write(
-            directory.join(RECOVERY_FILE),
-            format!("{source}\n").as_bytes(),
-        )
-        .map_err(|error| error.to_string())?;
+        envelope.write(&directory)?;
         let finalization = (|| {
             manifest.version = Self::MANIFEST_VERSION;
             vault.write_manifest(&manifest)?;
@@ -201,8 +181,40 @@ impl VaultRecovery {
         }
         Ok(RecoveryKeyCreation { pending_upload })
     }
+}
 
-    fn derive_recovery_wrapping_key(
+impl RecoveryEnvelope {
+    const FORMAT_VERSION: u32 = 1;
+    const RECOVERY_AAD_PREFIX: &'static [u8] = b"vmux-vault-recovery-v1\0";
+    const RECOVERY_KDF_PREFIX: &'static [u8] = b"vmux-vault-recovery-kdf-v1\0";
+
+    fn seal(vault_id: &str, recovery_key: &[u8], key: &[u8]) -> Result<Self, String> {
+        VaultCrypto::new(recovery_key)?;
+        let wrapping_key = Self::derive_wrapping_key(recovery_key, vault_id)?;
+        let wrapping_crypto = VaultCrypto::new(&*wrapping_key)?;
+        Ok(Self {
+            version: Self::FORMAT_VERSION,
+            wrapped_key: wrapping_crypto.encrypt(&Self::aad(vault_id), key)?,
+        })
+    }
+
+    fn open(&self, vault_id: &str, recovery_key: &[u8]) -> Result<Zeroizing<Vec<u8>>, String> {
+        let wrapping_key = Self::derive_wrapping_key(recovery_key, vault_id)?;
+        let key =
+            VaultCrypto::new(&*wrapping_key)?.decrypt(&Self::aad(vault_id), &self.wrapped_key)?;
+        VaultCrypto::new(&key)?;
+        Ok(key)
+    }
+
+    fn write(&self, directory: &Path) -> Result<(), String> {
+        vmux_path::AtomicFile::write_encoded(directory.join(RECOVERY_FILE), self, |envelope| {
+            ron::ser::to_string_pretty(envelope, ron::ser::PrettyConfig::new())
+                .map(|source| format!("{source}\n"))
+        })
+        .map_err(|error| error.to_string())
+    }
+
+    fn derive_wrapping_key(
         recovery_key: &[u8],
         vault_id: &str,
     ) -> Result<Zeroizing<[u8; KEY_LEN]>, String> {
@@ -220,24 +232,29 @@ impl VaultRecovery {
         Ok(key)
     }
 
-    fn recovery_aad(vault_id: &str) -> Vec<u8> {
+    fn aad(vault_id: &str) -> Vec<u8> {
         let mut aad = Vec::with_capacity(Self::RECOVERY_AAD_PREFIX.len() + vault_id.len());
         aad.extend_from_slice(Self::RECOVERY_AAD_PREFIX);
         aad.extend_from_slice(vault_id.as_bytes());
         aad
     }
-}
-
-impl RecoveryEnvelope {
-    const FORMAT_VERSION: u32 = 1;
 
     pub(crate) fn read(repository: &Path) -> Result<Option<Self>, String> {
         let path = repository.join(RECOVERY_DIR).join(RECOVERY_FILE);
-        let Some(source) = crate::storage::VaultFile(&path).read_regular_utf8_optional()? else {
+        let Some(envelope) = vmux_path::BoundedFile::read_optional_decoded_str(
+            &path,
+            crate::storage::VaultFile::MAX_FILE_BYTES,
+            |source| ron::from_str::<Self>(source),
+        )
+        .map_err(|error| match error {
+            vmux_path::FileCodecError::Decode(error) => {
+                format!("invalid Vault Recovery Key recipient: {error}")
+            }
+            other => other.to_string(),
+        })?
+        else {
             return Ok(None);
         };
-        let envelope = ron::from_str::<Self>(&source)
-            .map_err(|error| format!("invalid Vault Recovery Key recipient: {error}"))?;
         if envelope.version != Self::FORMAT_VERSION {
             return Err("unsupported Vault Recovery Key recipient".to_string());
         }

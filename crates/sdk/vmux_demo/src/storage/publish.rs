@@ -56,8 +56,10 @@ impl PublishStore {
         creds: &R2Credentials,
         fingerprints: &BTreeMap<String, String>,
     ) -> Result<()> {
-        let raw = vmux_path::BoundedFile::read_regular_to_string(manifest_path, 4 * 1024 * 1024)?;
-        let mut entries: Vec<RecordedDemo> = serde_json::from_str(&raw)?;
+        let mut entries: Vec<RecordedDemo> =
+            vmux_path::BoundedFile::read_decoded_str(manifest_path, 4 * 1024 * 1024, |raw| {
+                serde_json::from_str(raw)
+            })?;
         if entries.is_empty() {
             return Err("manifest contains zero recorded demos".into());
         }

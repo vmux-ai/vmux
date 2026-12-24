@@ -129,7 +129,6 @@ pub mod menu {
 }
 #[cfg(feature = "mobile")]
 mod mobile;
-pub mod platform;
 mod plugin;
 pub mod prelude;
 #[cfg(all(feature = "runtime", not(target_os = "ios")))]

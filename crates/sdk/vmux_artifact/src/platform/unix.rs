@@ -1,6 +1,6 @@
-use std::fs::{File, Metadata, OpenOptions, Permissions};
+use std::fs::{File, Metadata, OpenOptions};
 use std::io;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
 
 use super::ArtifactPlatform;
@@ -22,8 +22,7 @@ impl ArtifactPlatform for Host {
     }
 
     fn set_archive_mode(path: &Path, mode: u32) -> Result<(), String> {
-        std::fs::set_permissions(path, Permissions::from_mode(mode & 0o777))
-            .map_err(|error| error.to_string())
+        vmux_path::SecurePath::set_mode(path, mode & 0o777).map_err(|error| error.to_string())
     }
 
     fn verify_same_file(first: &File, second: &File) -> Result<(), String> {
@@ -36,10 +35,8 @@ impl ArtifactPlatform for Host {
     }
 
     #[cfg(feature = "jobs")]
-    fn make_executable(path: &Path, metadata: &Metadata) -> Result<(), String> {
-        let mut permissions = metadata.permissions();
-        permissions.set_mode(0o755);
-        std::fs::set_permissions(path, permissions).map_err(|error| error.to_string())
+    fn make_executable(path: &Path, _metadata: &Metadata) -> Result<(), String> {
+        vmux_path::SecurePath::set_mode(path, 0o755).map_err(|error| error.to_string())
     }
 
     fn stage_bin_link(target: &Path, temporary: &Path) -> io::Result<()> {

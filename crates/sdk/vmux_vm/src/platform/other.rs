@@ -1,6 +1,4 @@
 use std::io;
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
@@ -18,18 +16,6 @@ impl VmPlatform for Platform {
         let mut command = Command::new(helper);
         command.arg("native").arg(configuration);
         Ok(command)
-    }
-
-    fn set_owner_only_permissions(path: &Path) -> io::Result<()> {
-        #[cfg(unix)]
-        {
-            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = path;
-            Ok(())
-        }
     }
 
     fn require_native_backend() -> io::Result<()> {

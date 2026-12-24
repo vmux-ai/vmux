@@ -1,8 +1,7 @@
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use super::vault::{MarkdownPath, VaultIo};
-use crate::platform::{Host, KnowledgePlatform};
+use super::vault::MarkdownPath;
 
 pub struct MemoriesDir(pub(super) PathBuf);
 
@@ -34,7 +33,7 @@ impl MemoriesDir {
                 break;
             }
             let limit = (remaining as u64).min(Self::MAX_MEMORY_BYTES);
-            let Ok(body) = VaultIo::read_regular_text(&path, limit) else {
+            let Ok(body) = vmux_path::BoundedFile::read_regular_to_string(&path, limit) else {
                 continue;
             };
             embedded += body.len();
@@ -123,8 +122,7 @@ impl ExternalMemories {
     }
 
     pub(super) fn import(&self) -> io::Result<usize> {
-        std::fs::create_dir_all(&self.destination)?;
-        VaultIo::apply_privacy(&self.destination, 0o700)?;
+        vmux_path::SecurePath::ensure_private_dir(&self.destination)?;
 
         let mut imported = self.import_claude()?;
         imported += MemoryTree {
@@ -207,27 +205,8 @@ impl MemoryTree {
     fn fill(&self, relative: &Path, output: &mut std::fs::File) -> io::Result<()> {
         const MAX_IMPORT_MEMORY_BYTES: u64 = 16 * 1024 * 1024;
         let path = self.source.join(relative);
-        let mut options = std::fs::OpenOptions::new();
-        options.read(true);
-        Host::apply_import_read_flags(&mut options);
-        let input = options.open(path)?;
-        let meta = input.metadata()?;
-        if !meta.file_type().is_file() || meta.len() > MAX_IMPORT_MEMORY_BYTES {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "memory file is not a regular file within size limit",
-            ));
-        }
-        let copied = io::copy(
-            &mut io::Read::take(input, MAX_IMPORT_MEMORY_BYTES + 1),
-            output,
-        )?;
-        if copied > MAX_IMPORT_MEMORY_BYTES {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "memory file exceeds size limit",
-            ));
-        }
+        let bytes = vmux_path::BoundedFile::read_regular(&path, MAX_IMPORT_MEMORY_BYTES)?;
+        output.write_all(&bytes)?;
         output.flush()
     }
 }

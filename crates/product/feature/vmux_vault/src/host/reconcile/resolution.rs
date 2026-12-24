@@ -83,7 +83,8 @@ fn submit_text_merge(
             }
             let directory =
                 std::env::temp_dir().join(format!("vmux-vault-merge-{}", Hex::random(8)?));
-            Platform::create_private_dir(&directory)?;
+            vmux_path::SecurePath::ensure_private_dir(&directory)
+                .map_err(|error| error.to_string())?;
             let baseline_path = directory.join("baseline");
             let local_path = directory.join("local");
             let remote_path = directory.join("remote");
@@ -95,7 +96,7 @@ fn submit_text_merge(
                 ] {
                     let mut options = std::fs::OpenOptions::new();
                     options.write(true).create_new(true);
-                    Platform::apply_private_file_mode(&mut options);
+                    vmux_path::SecurePath::apply_private_create_mode(&mut options);
                     let mut file = options.open(path).map_err(|error| error.to_string())?;
                     file.write_all(bytes).map_err(|error| error.to_string())?;
                 }

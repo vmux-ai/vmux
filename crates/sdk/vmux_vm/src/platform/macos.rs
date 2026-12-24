@@ -3,7 +3,6 @@ use std::ffi::CString;
 use std::io;
 #[cfg(target_arch = "aarch64")]
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -84,10 +83,6 @@ impl VmPlatform for Platform {
             .arg("native")
             .arg(configuration);
         Ok(command)
-    }
-
-    fn set_owner_only_permissions(path: &Path) -> io::Result<()> {
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
     }
 
     fn require_native_backend() -> io::Result<()> {

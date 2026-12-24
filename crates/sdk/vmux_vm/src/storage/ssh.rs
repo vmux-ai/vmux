@@ -1,7 +1,8 @@
 use std::io;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+
+use vmux_path::{BoundedFile, SecurePath};
 
 use crate::client::Preparation;
 use crate::http::UnixHttp;
@@ -34,7 +35,7 @@ impl SshConfig {
                     "engine SSH key is not a regular file",
                 ));
             }
-            std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600))?;
+            SecurePath::restrict_file(&key)?;
         }
         if !Self::derive(&key, &derived, preparation)? {
             let staging = tempfile::tempdir_in(&self.directory)?;
@@ -72,10 +73,10 @@ impl SshConfig {
         root.directory("root/.ssh", 0o700)?;
         root.write(
             "root/.ssh/authorized_keys",
-            &vmux_path::BoundedFile::read_regular(&public, 64 * 1024)?,
+            &BoundedFile::read_regular(&public, 64 * 1024)?,
             0o600,
         )?;
-        std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600))?;
+        SecurePath::restrict_file(&key)?;
         root.write("etc/ssh/sshd_config", b"Port 22\nListenAddress 192.168.127.2\nPermitRootLogin prohibit-password\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPubkeyAuthentication yes\nAuthorizedKeysFile /run/vmux-authorized-keys\nAllowUsers root\n", 0o600)?;
         Ok(())
     }

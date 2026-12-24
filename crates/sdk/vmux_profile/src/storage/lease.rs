@@ -1,7 +1,9 @@
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+use vmux_path::FileLock;
 
 use crate::platform::{Platform, ProfilePlatform};
 
@@ -13,29 +15,11 @@ impl LeaseFile {
     const SHARED_LOCK_RETRY_DELAY: Duration = Duration::from_millis(5);
 
     fn try_lock_exclusive(&self) -> Result<(), std::fs::TryLockError> {
-        loop {
-            match self.0.try_lock() {
-                Err(std::fs::TryLockError::Error(error))
-                    if error.kind() == std::io::ErrorKind::Interrupted =>
-                {
-                    continue;
-                }
-                result => return result,
-            }
-        }
+        FileLock::try_lock_exclusive(&self.0)
     }
 
     fn try_lock_shared(&self) -> Result<(), std::fs::TryLockError> {
-        loop {
-            match self.0.try_lock_shared() {
-                Err(std::fs::TryLockError::Error(error))
-                    if error.kind() == std::io::ErrorKind::Interrupted =>
-                {
-                    continue;
-                }
-                result => return result,
-            }
-        }
+        FileLock::try_lock_shared(&self.0)
     }
 
     fn write_owner_and_downgrade(&self, owner: &str) -> std::io::Result<()> {
@@ -104,20 +88,7 @@ pub(crate) struct LeaseStorage(PathBuf);
 impl LeaseStorage {
     pub(crate) fn open(path: &Path) -> std::io::Result<File> {
         let target = Self(path.to_path_buf());
-        if let Some(parent) = target.0.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        let mut options = OpenOptions::new();
-        options.create(true).read(true).write(true).truncate(false);
-        Platform::apply_nofollow_nonblock(&mut options);
-        let file = options.open(&target.0)?;
-        if !file.metadata()?.is_file() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "Vmux data leases require a regular file",
-            ));
-        }
-        Ok(file)
+        FileLock::open_regular(&target.0)
     }
 
     pub(crate) fn exclusive(path: &Path) -> std::io::Result<File> {

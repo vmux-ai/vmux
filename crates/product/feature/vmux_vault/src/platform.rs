@@ -1,4 +1,4 @@
-use std::fs::{Metadata, OpenOptions};
+use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 
 use zeroize::Zeroizing;
@@ -28,12 +28,6 @@ mod windows;
 pub(crate) type VaultKeyContext = <Platform as VaultKeyPlatform>::Context;
 
 pub(crate) trait VaultPlatform {
-    fn apply_regular_read_flags(options: &mut OpenOptions);
-
-    fn create_private_dir(path: &Path) -> Result<(), String>;
-
-    fn apply_private_file_mode(options: &mut OpenOptions);
-
     fn file_mode(metadata: &Metadata) -> u32;
 
     fn symlink_target(path: &Path) -> Result<Vec<u8>, String>;

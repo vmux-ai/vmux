@@ -180,10 +180,11 @@ impl DataDirSeeder {
                 "host_permissions": host_permissions,
                 "background": { "service_worker": "bg.js" }
             });
-            vmux_path::AtomicFile::write_with_mode(
+            vmux_path::AtomicFile::write_encoded_with_mode(
                 source_dir.join("manifest.json"),
-                serde_json::to_string_pretty(&manifest)?.as_bytes(),
+                &manifest,
                 0o644,
+                serde_json::to_string_pretty,
             )?;
             vmux_path::AtomicFile::write_with_mode(source_dir.join("bg.js"), b"\n", 0o644)?;
             let mut profile_enabled = serde_json::Map::new();
@@ -220,10 +221,11 @@ impl DataDirSeeder {
             .ok_or("missing extensions_index storage catalog entry")?;
         let index_path = self.0.join("test").join(index_rel);
         let index = serde_json::json!({ "version": 3, "entries": entries });
-        vmux_path::AtomicFile::write_with_mode(
+        vmux_path::AtomicFile::write_encoded_with_mode(
             index_path,
-            serde_json::to_string_pretty(&index)?.as_bytes(),
+            &index,
             0o644,
+            serde_json::to_string_pretty,
         )?;
         Ok(())
     }

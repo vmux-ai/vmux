@@ -2,10 +2,9 @@ use std::path::Path;
 
 use bevy_app::prelude::*;
 use tokio::sync::mpsc;
-use vmux_app::platform::{Host, ServiceHostPlatform};
 use vmux_app::runner::{AppRunner, HeadlessTokioRunner};
 use vmux_ecs::service::{Executor, Wake};
-use vmux_path::AtomicFile;
+use vmux_path::{AtomicFile, SecurePath};
 use vmux_profile::driver::logging::{PanicHook, RollingLog};
 use vmux_profile::driver::service::ServiceRuntimeFiles;
 use vmux_profile::{DataLease, ServicePaths};
@@ -54,7 +53,7 @@ async fn start_daemon(signal_tx: mpsc::Sender<()>) -> tokio::net::UnixListener {
     let paths = ServicePaths::current();
     let dir = ServicePaths::dir();
     std::fs::create_dir_all(&dir).expect("failed to create service dir");
-    Host::restrict_service_dir(&dir);
+    let _ = SecurePath::restrict_dir(&dir);
 
     RollingLog::for_service(&paths).init_subscriber("info", false);
 
@@ -68,7 +67,7 @@ async fn start_daemon(signal_tx: mpsc::Sender<()>) -> tokio::net::UnixListener {
         .expect("failed to write service identity file");
 
     let listener = tokio::net::UnixListener::bind(&socket).expect("failed to bind Unix socket");
-    Host::restrict_service_socket(&socket);
+    let _ = SecurePath::restrict_file(&socket);
 
     tracing::info!(
         target: "vmux_service::startup",

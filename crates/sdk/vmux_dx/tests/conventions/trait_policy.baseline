@@ -33,7 +33,6 @@ crates/product/feature/vmux_vault/src/platform.rs::VaultKeyPlatform
 crates/product/feature/vmux_vault/src/platform.rs::VaultPlatform
 crates/product/feature/vmux_vault/src/storage/keys.rs::KeyStore
 crates/product/feature/vmux_workflow/src/platform.rs::WorkflowPlatform
-crates/product/vmux_app/src/platform.rs::ServiceHostPlatform
 crates/product/vmux_browser/src/platform.rs::BrowserPlatform
 crates/product/vmux_tui/src/platform.rs::TuiHostOs
 crates/product/vmux_tui/src/platform.rs::TuiPlatform

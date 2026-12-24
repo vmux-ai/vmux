@@ -1,12 +1,14 @@
 use std::ffi::CString;
-use std::fs::{File, OpenOptions, Permissions};
+use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Component, Path};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+use vmux_path::SecurePath;
 
 use crate::Settings;
 
@@ -39,7 +41,7 @@ impl Root {
             let name = CString::new(part.as_bytes()).map_err(io::Error::other)?;
             directory = directory.child(&name, true)?;
         }
-        directory.0.set_permissions(Permissions::from_mode(mode))
+        SecurePath::set_file_mode(&directory.0, mode)
     }
 
     pub(crate) fn write(&self, path: &str, bytes: &[u8], mode: u32) -> io::Result<()> {
@@ -65,6 +67,34 @@ impl Root {
             .file_name()
             .ok_or_else(|| io::Error::other("missing guest filename"))?;
         let name = CString::new(name.as_bytes()).map_err(io::Error::other)?;
+        StagedWrite(directory.0).write(&name, bytes, mode)
+    }
+
+    fn child(&self, name: &std::ffi::CStr, create: bool) -> io::Result<Self> {
+        if create && unsafe { libc::mkdirat(self.0.as_raw_fd(), name.as_ptr(), 0o755) } < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::AlreadyExists {
+                return Err(error);
+            }
+        }
+        let fd = unsafe {
+            libc::openat(
+                self.0.as_raw_fd(),
+                name.as_ptr(),
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
+        };
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self(unsafe { File::from_raw_fd(fd) }))
+    }
+}
+
+struct StagedWrite(File);
+
+impl StagedWrite {
+    fn write(&self, name: &std::ffi::CStr, bytes: &[u8], mode: u32) -> io::Result<()> {
         let nonce = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(io::Error::other)?
@@ -77,7 +107,7 @@ impl Root {
                     .map_err(io::Error::other)?;
                 let fd = unsafe {
                     libc::openat(
-                        directory.0.as_raw_fd(),
+                        self.0.as_raw_fd(),
                         candidate.as_ptr(),
                         libc::O_WRONLY
                             | libc::O_CREAT
@@ -101,13 +131,13 @@ impl Root {
         let mut file = unsafe { File::from_raw_fd(fd) };
         let result = (|| {
             file.write_all(bytes)?;
-            file.set_permissions(Permissions::from_mode(mode))?;
+            SecurePath::set_file_mode(&file, mode)?;
             file.sync_all()?;
             if unsafe {
                 libc::renameat(
-                    directory.0.as_raw_fd(),
+                    self.0.as_raw_fd(),
                     temporary.as_ptr(),
-                    directory.0.as_raw_fd(),
+                    self.0.as_raw_fd(),
                     name.as_ptr(),
                 )
             } < 0
@@ -117,29 +147,9 @@ impl Root {
             Ok(())
         })();
         if result.is_err() {
-            unsafe { libc::unlinkat(directory.0.as_raw_fd(), temporary.as_ptr(), 0) };
+            unsafe { libc::unlinkat(self.0.as_raw_fd(), temporary.as_ptr(), 0) };
         }
         result
-    }
-
-    fn child(&self, name: &std::ffi::CStr, create: bool) -> io::Result<Self> {
-        if create && unsafe { libc::mkdirat(self.0.as_raw_fd(), name.as_ptr(), 0o755) } < 0 {
-            let error = io::Error::last_os_error();
-            if error.kind() != io::ErrorKind::AlreadyExists {
-                return Err(error);
-            }
-        }
-        let fd = unsafe {
-            libc::openat(
-                self.0.as_raw_fd(),
-                name.as_ptr(),
-                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-            )
-        };
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(Self(unsafe { File::from_raw_fd(fd) }))
     }
 }
 

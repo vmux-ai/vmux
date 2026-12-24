@@ -8,9 +8,10 @@ use super::Status;
 use super::preparation::{Owner, Preparation};
 use super::shutdown::EngineProbe;
 use crate::engine::Phase;
-use crate::platform::{Platform, SshConfig, VmPlatform};
+use crate::platform::{Platform, VmPlatform};
 use crate::storage::fs::{ProcessFs, RegularFile, Timeout};
 use crate::storage::image::GuestImage;
+use crate::storage::ssh::SshConfig;
 use crate::{Settings, SettingsIo, SettingsPaths};
 
 pub(super) struct EngineStartup {
@@ -32,7 +33,7 @@ impl EngineStartup {
         preparation.check()?;
         let mut settings = self.settings.clone();
         SettingsIo::validate(&mut settings)?;
-        Platform::set_owner_only_permissions(&settings.directory)?;
+        vmux_path::SecurePath::restrict_dir(&settings.directory)?;
         let locks = EngineLocks::new(&self.settings.directory);
         let _lock = locks.lock_retry()?;
         let _machine = locks.lock_named("machine.lock")?;

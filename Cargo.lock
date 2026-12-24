@@ -12216,7 +12216,6 @@ dependencies = [
  "chrono",
  "crossbeam-channel",
  "dioxus",
- "libc",
  "ring",
  "rkyv",
  "ron",

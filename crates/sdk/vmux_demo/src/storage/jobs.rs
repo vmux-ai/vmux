@@ -407,11 +407,11 @@ fn submit_finalize_manifest(
                 let manifest_path = job.out_dir.join("manifest.json");
                 let mut merged: BTreeMap<String, RecordedDemo> = BTreeMap::new();
                 if manifest_path.is_file()
-                    && let Ok(text) = vmux_path::BoundedFile::read_regular_to_string(
+                    && let Ok(items) = vmux_path::BoundedFile::read_decoded_str(
                         &manifest_path,
                         4 * 1024 * 1024,
+                        |text| serde_json::from_str::<Vec<RecordedDemo>>(text),
                     )
-                    && let Ok(items) = serde_json::from_str::<Vec<RecordedDemo>>(&text)
                 {
                     for item in items {
                         merged.insert(item.slug.clone(), item);
@@ -421,9 +421,13 @@ fn submit_finalize_manifest(
                     merged.insert(item.slug.clone(), item);
                 }
                 let list: Vec<&RecordedDemo> = merged.values().collect();
-                let json = serde_json::to_string_pretty(&list).map_err(|e| e.to_string())?;
-                vmux_path::AtomicFile::write_with_mode(&manifest_path, json.as_bytes(), 0o644)
-                    .map_err(|e| e.to_string())?;
+                vmux_path::AtomicFile::write_encoded_with_mode(
+                    &manifest_path,
+                    &list,
+                    0o644,
+                    serde_json::to_string_pretty,
+                )
+                .map_err(|e| e.to_string())?;
                 for item in &list {
                     if let Some(telemetry) = &item.telemetry {
                         println!("{}", telemetry.summary_line(&item.slug));

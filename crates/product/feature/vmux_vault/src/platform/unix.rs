@@ -1,7 +1,7 @@
 use std::ffi::OsStr;
-use std::fs::{DirBuilder, Metadata, OpenOptions};
+use std::fs::Metadata;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
@@ -10,21 +10,6 @@ use super::VaultPlatform;
 pub(super) struct UnixPlatform;
 
 impl VaultPlatform for UnixPlatform {
-    fn apply_regular_read_flags(options: &mut OpenOptions) {
-        options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_CLOEXEC);
-    }
-
-    fn create_private_dir(path: &Path) -> Result<(), String> {
-        DirBuilder::new()
-            .mode(0o700)
-            .create(path)
-            .map_err(|error| error.to_string())
-    }
-
-    fn apply_private_file_mode(options: &mut OpenOptions) {
-        options.mode(0o600);
-    }
-
     fn file_mode(metadata: &Metadata) -> u32 {
         metadata.permissions().mode() & 0o777
     }

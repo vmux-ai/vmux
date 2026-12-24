@@ -1,18 +1,22 @@
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use std::ffi::CString;
-use std::fs::{File, OpenOptions, Permissions};
-use std::io::{self, Read};
+use std::fs::{File, OpenOptions};
+use std::io;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use vmux_path::{BoundedFile, FileLock, SecurePath};
+
 use crate::account_credentials::AccountCredentialsError;
 
+#[cfg(feature = "logging")]
 pub(super) struct UnixOpenFlags(libc::c_int);
 
+#[cfg(feature = "logging")]
 impl UnixOpenFlags {
     pub(super) const NOFOLLOW_NONBLOCK: Self = Self(libc::O_NOFOLLOW | libc::O_NONBLOCK);
 
@@ -33,10 +37,6 @@ impl UnixPath {
             return Ok(());
         };
         std::os::unix::fs::symlink(name, destination)
-    }
-
-    pub(super) fn restrict_directory(&self) -> io::Result<()> {
-        std::fs::set_permissions(&self.0, Permissions::from_mode(0o700))
     }
 }
 
@@ -93,25 +93,18 @@ impl UnixAccountFile {
                 Err(error) => return Err(error.into()),
             }
         }
-        let held = match OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(&self.path)
-        {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error.into()),
-        };
-        let metadata = held.metadata()?;
-        if !metadata.is_file() || metadata.len() > 4096 {
-            return Err(AccountCredentialsError::InvalidEnvelopeFile);
+        match BoundedFile::read_optional_regular(&self.path, 4096) {
+            Ok(envelope) => Ok(envelope),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::InvalidInput | io::ErrorKind::InvalidData
+                ) =>
+            {
+                Err(AccountCredentialsError::InvalidEnvelopeFile)
+            }
+            Err(error) => Err(error.into()),
         }
-        let mut envelope = Vec::new();
-        held.take(4097).read_to_end(&mut envelope)?;
-        if envelope.len() > 4096 {
-            return Err(AccountCredentialsError::InvalidEnvelopeFile);
-        }
-        Ok(Some(envelope))
     }
 
     pub(super) fn acquire_lock(&self) -> Result<File, AccountCredentialsError> {
@@ -126,28 +119,23 @@ impl UnixAccountFile {
                 return Err(AccountCredentialsError::SymlinkDirectory);
             }
         }
-        std::fs::create_dir_all(parent)?;
-        std::fs::set_permissions(parent, Permissions::from_mode(0o700))?;
-        let held = OpenOptions::new()
+        SecurePath::ensure_private_dir(parent)?;
+        let mut options = OpenOptions::new();
+        options
             .read(true)
             .write(true)
             .create(true)
             .truncate(false)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(&self.path)?;
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        SecurePath::apply_private_create_mode(&mut options);
+        let held = options.open(&self.path)?;
         if !held.metadata()?.is_file() {
             return Err(AccountCredentialsError::InvalidLockFile);
         }
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
-            match held.try_lock() {
+            match FileLock::try_lock_exclusive(&held) {
                 Ok(()) => break,
-                Err(std::fs::TryLockError::Error(error))
-                    if error.kind() == io::ErrorKind::Interrupted =>
-                {
-                    continue;
-                }
                 Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
                     std::thread::sleep(Duration::from_millis(10));
                 }

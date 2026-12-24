@@ -49,7 +49,7 @@ impl DemoPlatform for Host {
         fs::create_dir_all(&temp_dir)?;
         let temp = ScratchDir(temp_dir);
         let script_path = temp.0.join("capture.swift");
-        vmux_path::AtomicFile::write_with_mode(&script_path, CAPTURE_SCRIPT.as_bytes(), 0o600)?;
+        vmux_path::AtomicFile::write_private(&script_path, CAPTURE_SCRIPT.as_bytes())?;
         let wallpaper_arg = request
             .wallpaper
             .as_ref()
