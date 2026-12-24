@@ -1,6 +1,5 @@
 use bevy_app::prelude::{App, Plugin};
-use bevy_ecs::prelude::{Component, Query};
-use bevy_ecs::system::SystemParam;
+use bevy_ecs::prelude::Component;
 use preview::PreviewPlugin;
 use vmux_ecs::page::HostedUiPlugin;
 use vmux_ecs::{UiIpcEventPlugin, UiState};
@@ -14,7 +13,7 @@ use crate::{
     GalleryPasteRequest, GalleryPermissionRequest, GalleryPresetRequest, GalleryProgressRequest,
     GalleryProjectRequest, GalleryRemoveAttachmentRequest, GalleryResetRequest,
     GallerySidebarFilterRequest, GalleryStatusRequest, GalleryStopRequest, GallerySubmitRequest,
-    GalleryTextRequest, GalleryUiState, Story, StoryDefinition,
+    GalleryTextRequest, GalleryUiState, Story,
 };
 
 mod args;
@@ -140,37 +139,8 @@ impl Default for Preview {
     }
 }
 
-#[derive(SystemParam)]
-pub(super) struct PreviewMutation<'w, 's> {
-    pub(super) previews: Query<'w, 's, &'static mut Preview>,
-}
-
-impl PreviewMutation<'_, '_> {
-    pub(super) fn definition(story: Story) -> StoryDefinition {
-        story.definition()
-    }
-
-    pub(super) fn reset(preview: &mut Preview, story: Story) {
-        let revision = preview.revision.wrapping_add(1);
-        let sidebar_filter = std::mem::take(&mut preview.sidebar_filter);
-        *preview = Preview::default();
-        preview.story = story;
-        preview.revision = revision;
-        preview.sidebar_filter = sidebar_filter;
-        let defaults = Self::definition(preview.story).defaults;
-        Self::apply_args(preview, &defaults);
-    }
-
-    pub(super) fn record(preview: &mut Preview, event: &str) {
-        preview.interaction_count = preview.interaction_count.saturating_add(1);
-        preview.last_event = event.to_string();
-    }
-
-    pub(super) fn accepts(preview: &Preview, revision: u64) -> bool {
-        preview.revision == revision && !preview.disabled
-    }
-
-    pub(super) fn apply_args(preview: &mut Preview, args: &ArgsPatch) {
+impl From<(Preview, &ArgsPatch)> for Preview {
+    fn from((mut preview, args): (Preview, &ArgsPatch)) -> Self {
         if let Some(value) = args.disabled {
             preview.disabled = value;
             if value {
@@ -231,5 +201,18 @@ impl PreviewMutation<'_, '_> {
         if let Some(value) = &args.button_size {
             preview.button_size = value.clone();
         }
+        preview
+    }
+}
+
+impl From<(Preview, Story)> for Preview {
+    fn from((mut previous, story): (Preview, Story)) -> Self {
+        let next = Self {
+            story,
+            revision: previous.revision.wrapping_add(1),
+            sidebar_filter: std::mem::take(&mut previous.sidebar_filter),
+            ..Self::default()
+        };
+        Self::from((next, &story.definition().defaults))
     }
 }

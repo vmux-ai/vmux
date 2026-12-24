@@ -1,7 +1,6 @@
-use super::{Preview, PreviewMutation};
+use super::Preview;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{On, Query};
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::UiEvent;
 
 use crate::{ArgsPatch, GalleryConfigureRequest, GalleryPresetRequest};
@@ -14,13 +13,11 @@ impl Plugin for PreviewArgsPlugin {
     }
 }
 
-#[derive(SystemParam)]
-pub(super) struct ArgsAccess<'w, 's> {
-    previews: Query<'w, 's, &'static mut Preview>,
-}
+pub(super) struct ArgsValidator<'a>(pub(super) &'a ArgsPatch);
 
-impl ArgsAccess<'_, '_> {
-    pub(super) fn allows_args(args: &ArgsPatch) -> bool {
+impl ArgsValidator<'_> {
+    pub(super) fn is_valid(&self) -> bool {
+        let args = self.0;
         if args.progress.is_some_and(|value| !value.is_finite())
             || args.cursor.is_some_and(|value| value > 16)
         {
@@ -95,33 +92,37 @@ impl ArgsAccess<'_, '_> {
     }
 }
 
-fn configure(event: On<UiEvent<GalleryConfigureRequest>>, mut access: ArgsAccess) {
-    let Ok(mut preview) = access.previews.get_mut(event.page) else {
+fn configure(event: On<UiEvent<GalleryConfigureRequest>>, mut previews: Query<&mut Preview>) {
+    let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
-    if preview.revision != event.payload.revision || !ArgsAccess::allows_args(&event.payload.args) {
+    if preview.revision != event.payload.revision || !ArgsValidator(&event.payload.args).is_valid()
+    {
         return;
     }
-    PreviewMutation::apply_args(&mut preview, &event.payload.args);
-    PreviewMutation::record(&mut preview, "GalleryConfigureRequest");
+    let current = std::mem::take(&mut *preview);
+    *preview = Preview::from((current, &event.payload.args));
+    preview.interaction_count = preview.interaction_count.saturating_add(1);
+    preview.last_event = "GalleryConfigureRequest".into();
 }
 
-fn preset(event: On<UiEvent<GalleryPresetRequest>>, mut access: ArgsAccess) {
-    let Ok(mut preview) = access.previews.get_mut(event.page) else {
+fn preset(event: On<UiEvent<GalleryPresetRequest>>, mut previews: Query<&mut Preview>) {
+    let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
     if preview.revision != event.payload.revision {
         return;
     }
-    let definition = PreviewMutation::definition(preview.story);
+    let definition = preview.story.definition();
     let Some(selected) = definition.presets.get(event.payload.index) else {
         return;
     };
-    if !ArgsAccess::allows_args(&selected.args) {
+    if !ArgsValidator(&selected.args).is_valid() {
         return;
     }
     let story = preview.story;
-    PreviewMutation::reset(&mut preview, story);
-    PreviewMutation::apply_args(&mut preview, &selected.args);
-    PreviewMutation::record(&mut preview, "GalleryPresetRequest");
+    let reset = Preview::from((std::mem::take(&mut *preview), story));
+    *preview = Preview::from((reset, &selected.args));
+    preview.interaction_count = preview.interaction_count.saturating_add(1);
+    preview.last_event = "GalleryPresetRequest".into();
 }

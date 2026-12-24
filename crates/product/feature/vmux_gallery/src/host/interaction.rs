@@ -1,4 +1,4 @@
-use super::{Preview, PreviewMutation};
+use super::Preview;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{On, Query};
 use vmux_ecs::UiEvent;
@@ -59,29 +59,31 @@ fn edit(event: On<UiEvent<GalleryTextRequest>>, mut previews: Query<&mut Preview
     let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
-    if !PreviewMutation::accepts(&preview, event.payload.revision) {
+    if preview.revision != event.payload.revision || preview.disabled {
         return;
     }
     preview.text = event.payload.text.chars().take(4096).collect();
-    PreviewMutation::record(&mut preview, "GalleryTextRequest");
+    preview.interaction_count = preview.interaction_count.saturating_add(1);
+    preview.last_event = "GalleryTextRequest".into();
 }
 
 fn check(event: On<UiEvent<GalleryCheckedRequest>>, mut previews: Query<&mut Preview>) {
     let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
-    if !PreviewMutation::accepts(&preview, event.payload.revision) {
+    if preview.revision != event.payload.revision || preview.disabled {
         return;
     }
     preview.checked = event.payload.checked;
-    PreviewMutation::record(&mut preview, "GalleryCheckedRequest");
+    preview.interaction_count = preview.interaction_count.saturating_add(1);
+    preview.last_event = "GalleryCheckedRequest".into();
 }
 
 fn choose(event: On<UiEvent<GalleryChoiceRequest>>, mut previews: Query<&mut Preview>) {
     let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
-    if !PreviewMutation::accepts(&preview, event.payload.revision) {
+    if preview.revision != event.payload.revision || preview.disabled {
         return;
     }
     if !matches!(
@@ -91,7 +93,8 @@ fn choose(event: On<UiEvent<GalleryChoiceRequest>>, mut previews: Query<&mut Pre
         return;
     }
     preview.choice = event.payload.choice.clone();
-    PreviewMutation::record(&mut preview, "GalleryChoiceRequest");
+    preview.interaction_count = preview.interaction_count.saturating_add(1);
+    preview.last_event = "GalleryChoiceRequest".into();
 }
 
 fn open(event: On<UiEvent<GalleryDialogRequest>>, mut previews: Query<&mut Preview>) {
@@ -102,7 +105,8 @@ fn open(event: On<UiEvent<GalleryDialogRequest>>, mut previews: Query<&mut Previ
         return;
     }
     preview.dialog_open = event.payload.open;
-    PreviewMutation::record(&mut preview, "GalleryDialogRequest");
+    preview.interaction_count = preview.interaction_count.saturating_add(1);
+    preview.last_event = "GalleryDialogRequest".into();
 }
 
 fn progress(event: On<UiEvent<GalleryProgressRequest>>, mut previews: Query<&mut Preview>) {
@@ -116,31 +120,30 @@ fn progress(event: On<UiEvent<GalleryProgressRequest>>, mut previews: Query<&mut
         return;
     }
     preview.progress = event.payload.value.clamp(0.0, 100.0);
-    PreviewMutation::record(&mut preview, "GalleryProgressRequest");
+    preview.interaction_count = preview.interaction_count.saturating_add(1);
+    preview.last_event = "GalleryProgressRequest".into();
 }
 
 fn click(event: On<UiEvent<GalleryClickRequest>>, mut previews: Query<&mut Preview>) {
     let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
-    if !PreviewMutation::accepts(&preview, event.payload.revision) {
+    if preview.revision != event.payload.revision || preview.disabled {
         return;
     }
-    PreviewMutation::record(
-        &mut preview,
-        &format!(
-            "GalleryClickRequest: {}",
-            event.payload.label.chars().take(64).collect::<String>()
-        ),
+    preview.interaction_count = preview.interaction_count.saturating_add(1);
+    preview.last_event = format!(
+        "GalleryClickRequest: {}",
+        event.payload.label.chars().take(64).collect::<String>()
     );
 }
 
-fn reset(event: On<UiEvent<GalleryResetRequest>>, mut previews: PreviewMutation) {
-    let Ok(mut preview) = previews.previews.get_mut(event.page) else {
+fn reset(event: On<UiEvent<GalleryResetRequest>>, mut previews: Query<&mut Preview>) {
+    let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
     let story = preview.story;
-    PreviewMutation::reset(&mut preview, story);
+    *preview = Preview::from((std::mem::take(&mut *preview), story));
 }
 
 fn menu(event: On<UiEvent<GalleryMenuRequest>>, mut previews: Query<&mut Preview>) {
@@ -182,7 +185,7 @@ fn cursor(event: On<UiEvent<GalleryCursorRequest>>, mut previews: Query<&mut Pre
     let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
-    if !PreviewMutation::accepts(&preview, event.payload.revision) || event.payload.cursor > 16 {
+    if preview.revision != event.payload.revision || preview.disabled || event.payload.cursor > 16 {
         return;
     }
     preview.cursor = event.payload.cursor;
@@ -192,63 +195,72 @@ fn agent(event: On<UiEvent<GalleryAgentRequest>>, mut previews: Query<&mut Previ
     let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
-    if !PreviewMutation::accepts(&preview, event.payload.revision)
+    if preview.revision != event.payload.revision
+        || preview.disabled
         || !matches!(event.payload.value.as_str(), "codex" | "claude")
     {
         return;
     }
     preview.agent = event.payload.value.clone();
     preview.menu.clear();
-    PreviewMutation::record(&mut preview, "GalleryAgentRequest");
+    preview.interaction_count = preview.interaction_count.saturating_add(1);
+    preview.last_event = "GalleryAgentRequest".into();
 }
 
 fn model(event: On<UiEvent<GalleryModelRequest>>, mut previews: Query<&mut Preview>) {
     let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
-    if !PreviewMutation::accepts(&preview, event.payload.revision)
+    if preview.revision != event.payload.revision
+        || preview.disabled
         || !matches!(event.payload.value.as_str(), "balanced" | "fast")
     {
         return;
     }
     preview.model = event.payload.value.clone();
     preview.menu.clear();
-    PreviewMutation::record(&mut preview, "GalleryModelRequest");
+    preview.interaction_count = preview.interaction_count.saturating_add(1);
+    preview.last_event = "GalleryModelRequest".into();
 }
 
 fn effort(event: On<UiEvent<GalleryEffortRequest>>, mut previews: Query<&mut Preview>) {
     let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
-    if !PreviewMutation::accepts(&preview, event.payload.revision)
+    if preview.revision != event.payload.revision
+        || preview.disabled
         || !matches!(event.payload.value.as_str(), "" | "low" | "medium" | "high")
     {
         return;
     }
     preview.effort = event.payload.value.clone();
     preview.menu.clear();
-    PreviewMutation::record(&mut preview, "GalleryEffortRequest");
+    preview.interaction_count = preview.interaction_count.saturating_add(1);
+    preview.last_event = "GalleryEffortRequest".into();
 }
 
 fn permission(event: On<UiEvent<GalleryPermissionRequest>>, mut previews: Query<&mut Preview>) {
     let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
-    if !PreviewMutation::accepts(&preview, event.payload.revision)
+    if preview.revision != event.payload.revision
+        || preview.disabled
         || !matches!(event.payload.value.as_str(), "default" | "plan")
     {
         return;
     }
     preview.permission = event.payload.value.clone();
     preview.menu.clear();
-    PreviewMutation::record(&mut preview, "GalleryPermissionRequest");
+    preview.interaction_count = preview.interaction_count.saturating_add(1);
+    preview.last_event = "GalleryPermissionRequest".into();
 }
 
 fn project(event: On<UiEvent<GalleryProjectRequest>>, mut previews: Query<&mut Preview>) {
     let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
-    if !PreviewMutation::accepts(&preview, event.payload.revision)
+    if preview.revision != event.payload.revision
+        || preview.disabled
         || !matches!(
             event.payload.value.as_str(),
             "/example/vmux" | "/example/library"
@@ -258,28 +270,32 @@ fn project(event: On<UiEvent<GalleryProjectRequest>>, mut previews: Query<&mut P
     }
     preview.project = event.payload.value.clone();
     preview.menu.clear();
-    PreviewMutation::record(&mut preview, "GalleryProjectRequest");
+    preview.interaction_count = preview.interaction_count.saturating_add(1);
+    preview.last_event = "GalleryProjectRequest".into();
 }
 
 fn branch(event: On<UiEvent<GalleryBranchRequest>>, mut previews: Query<&mut Preview>) {
     let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
-    if !PreviewMutation::accepts(&preview, event.payload.revision)
+    if preview.revision != event.payload.revision
+        || preview.disabled
         || !matches!(event.payload.value.as_str(), "main" | "feature/ui")
     {
         return;
     }
     preview.branch = event.payload.value.clone();
     preview.menu.clear();
-    PreviewMutation::record(&mut preview, "GalleryBranchRequest");
+    preview.interaction_count = preview.interaction_count.saturating_add(1);
+    preview.last_event = "GalleryBranchRequest".into();
 }
 
 fn submit(event: On<UiEvent<GallerySubmitRequest>>, mut previews: Query<&mut Preview>) {
     let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
-    if !PreviewMutation::accepts(&preview, event.payload.revision)
+    if preview.revision != event.payload.revision
+        || preview.disabled
         || preview.running
         || preview.text.trim().is_empty()
     {
@@ -289,30 +305,33 @@ fn submit(event: On<UiEvent<GallerySubmitRequest>>, mut previews: Query<&mut Pre
     preview.text.clear();
     preview.running = true;
     preview.status = "streaming".into();
-    PreviewMutation::record(&mut preview, "GallerySubmitRequest");
+    preview.interaction_count = preview.interaction_count.saturating_add(1);
+    preview.last_event = "GallerySubmitRequest".into();
 }
 
 fn stop(event: On<UiEvent<GalleryStopRequest>>, mut previews: Query<&mut Preview>) {
     let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
-    if !PreviewMutation::accepts(&preview, event.payload.revision) || !preview.running {
+    if preview.revision != event.payload.revision || preview.disabled || !preview.running {
         return;
     }
     preview.running = false;
     preview.status = "idle".into();
-    PreviewMutation::record(&mut preview, "GalleryStopRequest");
+    preview.interaction_count = preview.interaction_count.saturating_add(1);
+    preview.last_event = "GalleryStopRequest".into();
 }
 
 fn attach(event: On<UiEvent<GalleryAttachRequest>>, mut previews: Query<&mut Preview>) {
     let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
-    if !PreviewMutation::accepts(&preview, event.payload.revision) {
+    if preview.revision != event.payload.revision || preview.disabled {
         return;
     }
     preview.has_attachment = true;
-    PreviewMutation::record(&mut preview, "GalleryAttachRequest");
+    preview.interaction_count = preview.interaction_count.saturating_add(1);
+    preview.last_event = "GalleryAttachRequest".into();
 }
 
 fn remove_attachment(
@@ -322,32 +341,36 @@ fn remove_attachment(
     let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
-    if !PreviewMutation::accepts(&preview, event.payload.revision)
+    if preview.revision != event.payload.revision
+        || preview.disabled
         || event.payload.index != 0
         || !preview.has_attachment
     {
         return;
     }
     preview.has_attachment = false;
-    PreviewMutation::record(&mut preview, "GalleryRemoveAttachmentRequest");
+    preview.interaction_count = preview.interaction_count.saturating_add(1);
+    preview.last_event = "GalleryRemoveAttachmentRequest".into();
 }
 
 fn paste(event: On<UiEvent<GalleryPasteRequest>>, mut previews: Query<&mut Preview>) {
     let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
-    if !PreviewMutation::accepts(&preview, event.payload.revision) {
+    if preview.revision != event.payload.revision || preview.disabled {
         return;
     }
     preview.text = "Example clipboard content".into();
-    PreviewMutation::record(&mut preview, "GalleryPasteRequest");
+    preview.interaction_count = preview.interaction_count.saturating_add(1);
+    preview.last_event = "GalleryPasteRequest".into();
 }
 
 fn status(event: On<UiEvent<GalleryStatusRequest>>, mut previews: Query<&mut Preview>) {
     let Ok(mut preview) = previews.get_mut(event.page) else {
         return;
     };
-    if !PreviewMutation::accepts(&preview, event.payload.revision)
+    if preview.revision != event.payload.revision
+        || preview.disabled
         || !matches!(
             event.payload.status.as_str(),
             "idle" | "streaming" | "awaiting" | "installing" | "errored" | "in_use"

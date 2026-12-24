@@ -1,7 +1,6 @@
 use super::device::{Axe, SimulatorDevice};
 use crate::platform::{Host, SimulatorPlatform};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
@@ -17,8 +16,8 @@ pub struct StreamServer {
     pub(super) layout: BgraFrameLayout,
     stop: Arc<AtomicBool>,
     frames: Option<Arc<EncodedFrameExchange>>,
-    capture: Option<Arc<Mutex<Option<Child>>>>,
-    active: AtomicBool,
+    pub(super) capture: Option<Arc<Mutex<Option<Child>>>>,
+    pub(super) active: AtomicBool,
 }
 
 impl StreamServer {
@@ -62,36 +61,6 @@ impl StreamServer {
             capture,
             active: AtomicBool::new(true),
         })
-    }
-}
-
-#[derive(SystemParam)]
-pub(super) struct StreamControl<'w, 's> {
-    streams: Query<'w, 's, &'static StreamServer>,
-}
-
-impl StreamControl<'_, '_> {
-    pub(super) fn set_active(&self, entity: Entity, active: bool) {
-        let Ok(stream) = self.streams.get(entity) else {
-            return;
-        };
-        if stream.active.swap(active, Ordering::AcqRel) == active {
-            return;
-        }
-        let Some(mut slot) = stream.capture.as_ref().and_then(|c| c.lock().ok()) else {
-            return;
-        };
-        let Some(child) = slot.as_mut() else {
-            return;
-        };
-        if matches!(child.try_wait(), Ok(Some(_))) {
-            *slot = None;
-            return;
-        }
-        if let Ok(pid) = i32::try_from(child.id()) {
-            let signal = if active { libc::SIGCONT } else { libc::SIGSTOP };
-            unsafe { libc::kill(pid, signal) };
-        }
     }
 }
 
@@ -667,10 +636,19 @@ mod tests {
                 active: AtomicBool::new(true),
             })
             .id();
-        let mut state = bevy_ecs::system::SystemState::<StreamControl>::new(&mut world);
-        let control = state.get(&world).unwrap();
-        control.set_active(entity, false);
-        control.set_active(entity, true);
+        bevy_ecs::system::RunSystemOnce::run_system_once(
+            &mut world,
+            super::super::sync_stream_activity,
+        )
+        .unwrap();
+        world
+            .entity_mut(entity)
+            .insert(crate::host::ActiveSimulatorView);
+        bevy_ecs::system::RunSystemOnce::run_system_once(
+            &mut world,
+            super::super::sync_stream_activity,
+        )
+        .unwrap();
         assert!(capture.lock().unwrap().is_none());
     }
 

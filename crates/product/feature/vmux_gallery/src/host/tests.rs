@@ -18,9 +18,9 @@ fn registered_ron_definitions_decode_and_accept_every_named_preset() {
             ))
             .id();
         let preview = app.world().get::<Preview>(page).unwrap();
-        let definition = PreviewMutation::definition(preview.story);
+        let definition = preview.story.definition();
         assert!(
-            args::ArgsAccess::allows_args(&definition.defaults),
+            args::ArgsValidator(&definition.defaults).is_valid(),
             "{}",
             story.name()
         );
@@ -59,7 +59,7 @@ fn colocated_ron_presets_apply_typed_conditions_and_reset_prior_args() {
             },
         },
     });
-    let definition = PreviewMutation::definition(app.world().get::<Preview>(page).unwrap().story);
+    let definition = app.world().get::<Preview>(page).unwrap().story.definition();
     let index = definition
         .presets
         .iter()

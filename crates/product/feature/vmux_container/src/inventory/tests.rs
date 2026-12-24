@@ -43,7 +43,7 @@ fn offline_host_restores_saved_containers_and_fresh_inventory_replaces_the_cache
     }
     let rows = app
         .world_mut()
-        .run_system_once(move |catalog: Catalog| catalog.snapshot(engine))
+        .run_system_once(move |entries: Entries| Catalog(&entries).snapshot(engine))
         .unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].name, "account");
@@ -171,7 +171,7 @@ fn stopping_an_engine_retains_known_container_configuration() {
     assert!(app.world().get::<Inventory>(engine).unwrap().ready);
     let rows = app
         .world_mut()
-        .run_system_once(move |catalog: Catalog| catalog.snapshot(engine))
+        .run_system_once(move |entries: Entries| Catalog(&entries).snapshot(engine))
         .unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].image, "account:dev");

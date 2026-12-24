@@ -316,10 +316,11 @@ fn restored(activations: RestoredActivations<'_, '_>, mut commands: Commands) {
             (None, None) => continue,
         };
         let failure = format!("{}; package backup restore failed: {error}", original.0);
-        commands.entity(entity).insert((
-            RestoreFailed,
-            vmux_ecs::OperationError::new(failure).unwrap(),
-        ));
+        let operation_error = vmux_ecs::OperationError::new(failure)
+            .unwrap_or_else(|_| vmux_ecs::OperationError("package backup restore failed".into()));
+        commands
+            .entity(entity)
+            .insert((RestoreFailed, operation_error));
     }
 }
 

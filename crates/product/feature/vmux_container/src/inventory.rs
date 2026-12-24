@@ -4,7 +4,6 @@ use std::time::{Duration, Instant};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use bevy_tasks::{IoTaskPool, Task};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{JobWake, Revision, TaskPoll, UiIpcEventPlugin};
@@ -83,31 +82,31 @@ struct PendingSave(Vec<DockerContainer>);
 struct SaveTask(Task<io::Result<()>>);
 
 #[derive(Component)]
-struct Entry;
+pub(crate) struct Entry;
 
 #[derive(Component)]
 #[component(immutable)]
-struct Id(String);
+pub(crate) struct Id(String);
 
 #[derive(Component)]
-struct Image(String);
+pub(crate) struct Image(String);
 
 #[derive(Component)]
-struct State {
+pub(crate) struct State {
     state: String,
     status: String,
 }
 
 #[derive(Component)]
-struct Compose {
+pub(crate) struct Compose {
     project: String,
     service: String,
 }
 
 #[derive(Component)]
-struct Ports(Vec<DockerPort>);
+pub(crate) struct Ports(Vec<DockerPort>);
 
-type Entries<'w, 's> = Query<
+pub(crate) type Entries<'w, 's> = Query<
     'w,
     's,
     (
@@ -122,15 +121,12 @@ type Entries<'w, 's> = Query<
     With<Entry>,
 >;
 
-#[derive(SystemParam)]
-pub(crate) struct Catalog<'w, 's> {
-    entries: Entries<'w, 's>,
-}
+pub(crate) struct Catalog<'a, 'w, 's>(pub(crate) &'a Entries<'w, 's>);
 
-impl Catalog<'_, '_> {
+impl Catalog<'_, '_, '_> {
     pub(crate) fn snapshot(&self, engine: Entity) -> Vec<ContainerEntry> {
         let mut rows = Vec::new();
-        for (id, name, image, state, compose, ports, parent) in &self.entries {
+        for (id, name, image, state, compose, ports, parent) in self.0 {
             if parent.parent() != engine {
                 continue;
             }
@@ -161,8 +157,8 @@ impl Catalog<'_, '_> {
         rows
     }
 
-    fn contains(&self, engine: Entity, id: &str) -> bool {
-        self.entries
+    pub(crate) fn contains(&self, engine: Entity, id: &str) -> bool {
+        self.0
             .iter()
             .any(|(entry, _, _, _, _, _, parent)| parent.parent() == engine && entry.0 == id)
     }

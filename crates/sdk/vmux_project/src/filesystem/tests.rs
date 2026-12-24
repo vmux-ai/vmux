@@ -79,7 +79,7 @@ fn pending_io_completion_wakes_the_registered_host_after_publication() {
         gate.await;
         true
     });
-    assert!(FileWakePoll::poll_with(&wake, &mut task).is_none());
+    assert!(FileWakePoller::poll_with(&wake, &mut task).is_none());
     let before = counter.0.load(Ordering::SeqCst);
     signal.release();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
@@ -88,7 +88,7 @@ fn pending_io_completion_wakes_the_registered_host_after_publication() {
         std::thread::yield_now();
     }
     assert!(task.is_finished());
-    assert!(FileWakePoll::poll_with(&wake, &mut task).is_some());
+    assert!(FileWakePoller::poll_with(&wake, &mut task).is_some());
 }
 
 #[test]

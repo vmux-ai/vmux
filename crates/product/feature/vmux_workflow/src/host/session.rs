@@ -1,14 +1,12 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
-use std::task::Waker;
 
 use bevy_app::prelude::{App, Last, Plugin, Update};
 use bevy_ecs::prelude::{
     Add, Changed, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, On, Query, Remove,
     Res,
 };
-use bevy_ecs::system::SystemParam;
 use vmux_api::address::{AddressOption, PageAddress};
 use vmux_ecs::{
     JobWake, PageMetadata, UiEvent, UiIpcSet, UiState, UiStateEmitSet, UiStatePlugin, UiStateWrite,
@@ -83,92 +81,52 @@ impl Default for WorkflowSession {
     }
 }
 
-#[derive(SystemParam)]
-struct WorkflowSessions<'w, 's> {
-    sessions: Query<'w, 's, &'static mut WorkflowSession>,
-}
-
-impl WorkflowSessions<'_, '_> {
-    fn reload(session: &mut WorkflowSession) {
-        session.workflows = WorkflowPlanner(&session.root).discover();
-        let canonical = session.selected_workflow.as_deref().and_then(|id| {
-            session
-                .workflows
-                .iter()
-                .find(|w| w.id.eq_ignore_ascii_case(id))
-                .map(|w| w.id.clone())
-        });
-        if let Some(id) = canonical {
-            session.selected_workflow = Some(id);
-        } else {
-            session.selected_workflow = session.workflows.first().map(|w| w.id.clone());
-            session.selected_job = None;
-        }
+fn on_add(add: On<Add<WorkflowSession>>, mut sessions: Query<&mut WorkflowSession>) {
+    let Ok(mut session) = sessions.get_mut(add.event_target()) else {
+        return;
+    };
+    session.workflows = WorkflowPlanner(&session.root).discover();
+    let canonical = session.selected_workflow.as_deref().and_then(|id| {
+        session
+            .workflows
+            .iter()
+            .find(|w| w.id.eq_ignore_ascii_case(id))
+            .map(|w| w.id.clone())
+    });
+    if let Some(id) = canonical {
+        session.selected_workflow = Some(id);
+    } else {
+        session.selected_workflow = session.workflows.first().map(|w| w.id.clone());
+        session.selected_job = None;
+    }
+    if session.active_run_workflow != session.selected_workflow || session.rx.is_none() {
         if session.active_run_workflow != session.selected_workflow {
             session.logs.clear();
             session.active_run_status = WorkflowStatus::Idle;
-            Self::load_selected_dag(session);
-        } else if session.rx.is_none() {
-            Self::load_selected_dag(session);
-        } else if session.active_run_workflow.is_some() {
-            session.jobs = session.active_run_jobs.clone();
-            session.logs = session.active_run_logs.clone();
-            session.active_run_status = session.active_run_live_status;
-            session.status_error = None;
         }
-        session.dirty = true;
-    }
-
-    fn load_selected_dag(session: &mut WorkflowSession) {
         session.status_error = None;
-        let Some(id) = session.selected_workflow.as_deref() else {
+        if let Some(id) = session.selected_workflow.as_deref() {
+            match WorkflowPlanner(&session.root).build_dag(id, None) {
+                Ok((views, _)) => session.jobs = views,
+                Err(err) => {
+                    session.jobs.clear();
+                    session.status_error = Some(err);
+                }
+            }
+        } else {
             session.jobs.clear();
-            return;
-        };
-        match WorkflowPlanner(&session.root).build_dag(id, None) {
-            Ok((views, _)) => session.jobs = views,
-            Err(err) => {
-                session.jobs.clear();
-                session.status_error = Some(err);
-            }
         }
-    }
-
-    fn start_run(
-        session: &mut WorkflowSession,
-        workflow_id: String,
-        job_id: Option<String>,
-        waker: Option<Waker>,
-    ) {
-        Self::stop_run(session);
-        session.selected_workflow = Some(workflow_id.clone());
-        session.selected_job = job_id.clone();
-        session.logs.clear();
+    } else if session.active_run_workflow.is_some() {
+        session.jobs = session.active_run_jobs.clone();
+        session.logs = session.active_run_logs.clone();
+        session.active_run_status = session.active_run_live_status;
         session.status_error = None;
-        match WorkflowPlanner(&session.root).build_dag(&workflow_id, job_id.as_deref()) {
-            Ok((views, specs)) => {
-                let (tx, rx) = mpsc::channel();
-                let cancel = Arc::new(AtomicBool::new(false));
-                session.active_run_jobs = views.clone();
-                session.active_run_logs.clear();
-                session.active_run_live_status = WorkflowStatus::Running;
-                session.jobs = views;
-                session.active_run_workflow = Some(workflow_id);
-                session.active_run_status = WorkflowStatus::Running;
-                session.cancel_flag = Some(Arc::clone(&cancel));
-                session.rx = Some(Mutex::new(rx));
-                StageExecutor::spawn(session.root.clone(), specs, cancel, tx, waker);
-            }
-            Err(err) => {
-                session.jobs.clear();
-                session.status_error = Some(err);
-                session.active_run_status = WorkflowStatus::Failed;
-            }
-        }
-        session.dirty = true;
     }
+    session.dirty = true;
+}
 
-    fn stop_run(session: &mut WorkflowSession) {
+fn on_remove(remove: On<Remove<WorkflowSession>>, mut sessions: Query<&mut WorkflowSession>) {
+    if let Ok(mut session) = sessions.get_mut(remove.event_target()) {
         if let Some(flag) = session.cancel_flag.take() {
             flag.store(true, Ordering::Release);
         }
@@ -177,20 +135,11 @@ impl WorkflowSessions<'_, '_> {
     }
 }
 
-fn on_add(add: On<Add<WorkflowSession>>, mut sessions: WorkflowSessions) {
-    if let Ok(mut session) = sessions.sessions.get_mut(add.event_target()) {
-        WorkflowSessions::reload(&mut session);
-    }
-}
-
-fn on_remove(remove: On<Remove<WorkflowSession>>, mut sessions: WorkflowSessions) {
-    if let Ok(mut session) = sessions.sessions.get_mut(remove.event_target()) {
-        WorkflowSessions::stop_run(&mut session);
-    }
-}
-
-fn on_refresh(event: On<UiEvent<WorkflowRefreshRequest>>, mut sessions: WorkflowSessions) {
-    let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) else {
+fn on_refresh(
+    event: On<UiEvent<WorkflowRefreshRequest>>,
+    mut sessions: Query<&mut WorkflowSession>,
+) {
+    let Ok(mut session) = sessions.get_mut(event.event_target()) else {
         return;
     };
     if let Some(root) = event
@@ -201,17 +150,58 @@ fn on_refresh(event: On<UiEvent<WorkflowRefreshRequest>>, mut sessions: Workflow
     {
         let next_root = PathBuf::from(root.trim());
         if session.root != next_root {
-            WorkflowSessions::stop_run(&mut session);
+            if let Some(flag) = session.cancel_flag.take() {
+                flag.store(true, Ordering::Release);
+            }
+            session.rx = None;
+            session.active_run_workflow = None;
             session.logs.clear();
             session.active_run_status = WorkflowStatus::Idle;
             session.root = next_root;
         }
     }
-    WorkflowSessions::reload(&mut session);
+    session.workflows = WorkflowPlanner(&session.root).discover();
+    let canonical = session.selected_workflow.as_deref().and_then(|id| {
+        session
+            .workflows
+            .iter()
+            .find(|w| w.id.eq_ignore_ascii_case(id))
+            .map(|w| w.id.clone())
+    });
+    if let Some(id) = canonical {
+        session.selected_workflow = Some(id);
+    } else {
+        session.selected_workflow = session.workflows.first().map(|w| w.id.clone());
+        session.selected_job = None;
+    }
+    if session.active_run_workflow != session.selected_workflow || session.rx.is_none() {
+        if session.active_run_workflow != session.selected_workflow {
+            session.logs.clear();
+            session.active_run_status = WorkflowStatus::Idle;
+        }
+        session.status_error = None;
+        if let Some(id) = session.selected_workflow.as_deref() {
+            match WorkflowPlanner(&session.root).build_dag(id, None) {
+                Ok((views, _)) => session.jobs = views,
+                Err(err) => {
+                    session.jobs.clear();
+                    session.status_error = Some(err);
+                }
+            }
+        } else {
+            session.jobs.clear();
+        }
+    } else if session.active_run_workflow.is_some() {
+        session.jobs = session.active_run_jobs.clone();
+        session.logs = session.active_run_logs.clone();
+        session.active_run_status = session.active_run_live_status;
+        session.status_error = None;
+    }
+    session.dirty = true;
 }
 
-fn on_select(event: On<UiEvent<WorkflowSelectRequest>>, mut sessions: WorkflowSessions) {
-    let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) else {
+fn on_select(event: On<UiEvent<WorkflowSelectRequest>>, mut sessions: Query<&mut WorkflowSession>) {
+    let Ok(mut session) = sessions.get_mut(event.event_target()) else {
         return;
     };
     if session.selected_workflow.as_deref() == Some(event.payload.workflow_id.as_str()) {
@@ -229,7 +219,18 @@ fn on_select(event: On<UiEvent<WorkflowSelectRequest>>, mut sessions: WorkflowSe
     } else {
         session.logs.clear();
         session.active_run_status = WorkflowStatus::Idle;
-        WorkflowSessions::load_selected_dag(&mut session);
+        session.status_error = None;
+        if let Some(id) = session.selected_workflow.as_deref() {
+            match WorkflowPlanner(&session.root).build_dag(id, None) {
+                Ok((views, _)) => session.jobs = views,
+                Err(err) => {
+                    session.jobs.clear();
+                    session.status_error = Some(err);
+                }
+            }
+        } else {
+            session.jobs.clear();
+        }
     }
     session.dirty = true;
 }
@@ -248,17 +249,49 @@ fn on_select_job(
 fn on_run(
     event: On<UiEvent<WorkflowRunRequest>>,
     wake: Option<Res<JobWake>>,
-    mut sessions: WorkflowSessions,
+    mut sessions: Query<&mut WorkflowSession>,
 ) {
-    let Ok(mut session) = sessions.sessions.get_mut(event.event_target()) else {
+    let Ok(mut session) = sessions.get_mut(event.event_target()) else {
         return;
     };
-    WorkflowSessions::start_run(
-        &mut session,
-        event.payload.workflow_id.clone(),
-        event.payload.job_id.clone(),
-        wake.as_deref().map(|wake: &JobWake| wake.0.clone()),
-    );
+    if let Some(flag) = session.cancel_flag.take() {
+        flag.store(true, Ordering::Release);
+    }
+    session.rx = None;
+    session.active_run_workflow = None;
+    let workflow_id = event.payload.workflow_id.clone();
+    let job_id = event.payload.job_id.clone();
+    session.selected_workflow = Some(workflow_id.clone());
+    session.selected_job = job_id.clone();
+    session.logs.clear();
+    session.status_error = None;
+    match WorkflowPlanner(&session.root).build_dag(&workflow_id, job_id.as_deref()) {
+        Ok((views, specs)) => {
+            let (tx, rx) = mpsc::channel();
+            let cancel = Arc::new(AtomicBool::new(false));
+            session.active_run_jobs = views.clone();
+            session.active_run_logs.clear();
+            session.active_run_live_status = WorkflowStatus::Running;
+            session.jobs = views;
+            session.active_run_workflow = Some(workflow_id);
+            session.active_run_status = WorkflowStatus::Running;
+            session.cancel_flag = Some(Arc::clone(&cancel));
+            session.rx = Some(Mutex::new(rx));
+            StageExecutor::spawn(
+                session.root.clone(),
+                specs,
+                cancel,
+                tx,
+                wake.as_deref().map(|wake: &JobWake| wake.0.clone()),
+            );
+        }
+        Err(err) => {
+            session.jobs.clear();
+            session.status_error = Some(err);
+            session.active_run_status = WorkflowStatus::Failed;
+        }
+    }
+    session.dirty = true;
 }
 
 fn on_cancel(event: On<UiEvent<WorkflowCancelRequest>>, mut sessions: Query<&mut WorkflowSession>) {
@@ -297,7 +330,18 @@ fn sync_url(mut pages: Query<(&PageMetadata, &mut WorkflowSession), Changed<Page
             } else {
                 session.logs.clear();
                 session.active_run_status = WorkflowStatus::Idle;
-                WorkflowSessions::load_selected_dag(&mut session);
+                session.status_error = None;
+                if let Some(id) = session.selected_workflow.as_deref() {
+                    match WorkflowPlanner(&session.root).build_dag(id, None) {
+                        Ok((views, _)) => session.jobs = views,
+                        Err(err) => {
+                            session.jobs.clear();
+                            session.status_error = Some(err);
+                        }
+                    }
+                } else {
+                    session.jobs.clear();
+                }
             }
             session.dirty = true;
         }

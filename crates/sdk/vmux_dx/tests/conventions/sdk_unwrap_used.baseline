@@ -1,10 +1,6 @@
 # Shrink-only baseline of production `.unwrap()` calls under `crates/sdk/*/src/`
 # (excluding `#[cfg(test)]` items/blocks, test files, and `crates/sdk/vmux_test/`).
 # Format: <rel_path>|<count>, sorted lexicographically. Never add or increase counts (VMX-1013).
-crates/sdk/vmux_artifact/src/activation.rs|1
-crates/sdk/vmux_artifact/src/storage/archive.rs|1
-crates/sdk/vmux_artifact/src/storage/temporary.rs|3
-crates/sdk/vmux_demo/src/demo/quality.rs|3
 crates/sdk/vmux_dx/src/ci.rs|2
 crates/sdk/vmux_dx/src/ci/artifact/digest.rs|2
 crates/sdk/vmux_dx/src/ci/artifact/store.rs|2
@@ -65,4 +61,3 @@ crates/sdk/vmux_dx/src/workspace/projection.rs|3
 crates/sdk/vmux_git/src/ui/branches/tree.rs|1
 crates/sdk/vmux_git/src/ui/shared/layout.rs|1
 crates/sdk/vmux_git/src/ui/shared/layout_update.rs|1
-crates/sdk/vmux_vm/src/docker.rs|1

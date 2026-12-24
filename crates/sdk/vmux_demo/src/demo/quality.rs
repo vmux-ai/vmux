@@ -281,7 +281,12 @@ impl PngDecoder<'_> {
         let (mut offset, mut width, mut height, mut channels) = (8usize, 0usize, 0usize, 0usize);
         let mut idat = Vec::new();
         while offset + 12 <= bytes.len() {
-            let len = u32::from_be_bytes(bytes[offset..offset + 4].try_into().unwrap()) as usize;
+            let len = u32::from_be_bytes([
+                bytes[offset],
+                bytes[offset + 1],
+                bytes[offset + 2],
+                bytes[offset + 3],
+            ]) as usize;
             let tag = &bytes[offset + 4..offset + 8];
             let Some(end) = offset
                 .checked_add(8)
@@ -297,8 +302,8 @@ impl PngDecoder<'_> {
             }
             let chunk = &bytes[offset + 8..end];
             if tag == b"IHDR" && chunk.len() >= 13 {
-                width = u32::from_be_bytes(chunk[0..4].try_into().unwrap()) as usize;
-                height = u32::from_be_bytes(chunk[4..8].try_into().unwrap()) as usize;
+                width = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]) as usize;
+                height = u32::from_be_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]) as usize;
                 channels = match (chunk[8], chunk[9]) {
                     (8, 2) => 3,
                     (8, 6) => 4,

@@ -229,12 +229,9 @@ impl FileOwners<'_, '_> {
     }
 }
 
-#[derive(SystemParam)]
-struct FileWakePoll<'w> {
-    wake: Option<Res<'w, FileWake>>,
-}
+struct FileWakePoller<'a>(Option<&'a FileWake>);
 
-impl FileWakePoll<'_> {
+impl FileWakePoller<'_> {
     fn poll_waker<T>(waker: &Waker, task: &mut Task<T>) -> Option<T> {
         let mut context = std::task::Context::from_waker(waker);
         match std::future::Future::poll(std::pin::Pin::new(task), &mut context) {
@@ -249,7 +246,7 @@ impl FileWakePoll<'_> {
     }
 
     fn poll<T>(&self, task: &mut Task<T>) -> Option<T> {
-        let waker = self.wake.as_ref().map_or(Waker::noop(), |wake| &wake.0);
+        let waker = self.0.map_or(Waker::noop(), |wake| &wake.0);
         Self::poll_waker(waker, task)
     }
 }
@@ -333,11 +330,12 @@ fn start(
 fn finish_reads(
     mut tasks: Query<(Entity, &mut ReadTask)>,
     mut results: MessageWriter<LoadCompleted>,
-    wake: FileWakePoll,
+    wake: Option<Res<FileWake>>,
     mut commands: WorldCommands,
 ) {
+    let poller = FileWakePoller(wake.as_deref());
     for (entity, mut task) in &mut tasks {
-        let Some(result) = wake.poll(&mut task.task) else {
+        let Some(result) = poller.poll(&mut task.task) else {
             continue;
         };
         results.write(LoadCompleted {
@@ -351,11 +349,12 @@ fn finish_reads(
 fn finish_writes(
     mut tasks: Query<(Entity, &mut WriteTask)>,
     mut results: MessageWriter<WriteResult>,
-    wake: FileWakePoll,
+    wake: Option<Res<FileWake>>,
     mut commands: WorldCommands,
 ) {
+    let poller = FileWakePoller(wake.as_deref());
     for (entity, mut task) in &mut tasks {
-        let Some(result) = wake.poll(&mut task.task) else {
+        let Some(result) = poller.poll(&mut task.task) else {
             continue;
         };
         results.write(WriteResult {
@@ -369,11 +368,12 @@ fn finish_writes(
 fn finish_aliases(
     mut tasks: Query<(Entity, &mut AliasTask)>,
     mut results: MessageWriter<AliasCompleted>,
-    wake: FileWakePoll,
+    wake: Option<Res<FileWake>>,
     mut commands: WorldCommands,
 ) {
+    let poller = FileWakePoller(wake.as_deref());
     for (entity, mut task) in &mut tasks {
-        let Some(result) = wake.poll(&mut task.task) else {
+        let Some(result) = poller.poll(&mut task.task) else {
             continue;
         };
         results.write(AliasCompleted {

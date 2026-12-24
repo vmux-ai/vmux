@@ -9,8 +9,8 @@ use vmux_ecs::{IoTask, OperationRetained, OperationState, TaskError};
 
 use super::BranchPhase;
 use super::bridge::{
-    BranchRead, BranchRef, BranchRequest, BranchSubscriber, CancelWork, Discovered,
-    DiscoveryOutput, LookupFailure, Observation, ReadRetired, RefsComplete, RefsOutput,
+    BranchRead, BranchRef, BranchRequest, BranchSubscriber, CurrentRequestCheck, CurrentRequests,
+    Discovered, DiscoveryOutput, LookupFailure, Observation, ReadRetired, RefsComplete, RefsOutput,
     Registration, RegistrationsComplete, RegistrationsOutput, RequestRefused, RequestRetired,
 };
 
@@ -37,13 +37,12 @@ type DiscoveryResults<'w, 's> = Query<
         Option<&'static DiscoveryOutput>,
         Option<&'static TaskError<DiscoveryOutput>>,
         Has<ReadRetired>,
-        Option<&'static CancelWork>,
     ),
     Or<(With<DiscoveryOutput>, With<TaskError<DiscoveryOutput>>)>,
 >;
 
 fn discover(outputs: DiscoveryResults, mut commands: Commands) {
-    for (entity, read, output, error, retired, work) in &outputs {
+    for (entity, read, output, error, retired) in &outputs {
         commands
             .entity(entity)
             .remove::<(DiscoveryOutput, TaskError<DiscoveryOutput>)>();
@@ -51,9 +50,6 @@ fn discover(outputs: DiscoveryResults, mut commands: Commands) {
             continue;
         }
         if let Some(error) = error {
-            if let Some(work) = work {
-                super::bridge::BranchRequestCheck::cancel(work);
-            }
             commands
                 .entity(entity)
                 .insert((ReadRetired, LookupFailure(error.to_string())));
@@ -66,9 +62,6 @@ fn discover(outputs: DiscoveryResults, mut commands: Commands) {
                     source: output.source.clone(),
                 });
             } else {
-                if let Some(work) = work {
-                    super::bridge::BranchRequestCheck::cancel(work);
-                }
                 commands.entity(entity).insert((
                     ReadRetired,
                     LookupFailure("Git repository source changed".into()),
@@ -86,13 +79,12 @@ type RefsResults<'w, 's> = Query<
         Option<&'static RefsOutput>,
         Option<&'static TaskError<RefsOutput>>,
         Has<ReadRetired>,
-        Option<&'static CancelWork>,
     ),
     Or<(With<RefsOutput>, With<TaskError<RefsOutput>>)>,
 >;
 
 fn materialize_refs(outputs: RefsResults, mut commands: Commands) {
-    for (read, output, error, retired, work) in &outputs {
+    for (read, output, error, retired) in &outputs {
         commands
             .entity(read)
             .remove::<(RefsOutput, TaskError<RefsOutput>)>();
@@ -100,9 +92,6 @@ fn materialize_refs(outputs: RefsResults, mut commands: Commands) {
             continue;
         }
         if let Some(error) = error {
-            if let Some(work) = work {
-                super::bridge::BranchRequestCheck::cancel(work);
-            }
             commands
                 .entity(read)
                 .insert((ReadRetired, LookupFailure(error.to_string())));
@@ -128,7 +117,6 @@ type RegistrationsResults<'w, 's> = Query<
         Option<&'static RegistrationsOutput>,
         Option<&'static TaskError<RegistrationsOutput>>,
         Has<ReadRetired>,
-        Option<&'static CancelWork>,
     ),
     Or<(
         With<RegistrationsOutput>,
@@ -137,7 +125,7 @@ type RegistrationsResults<'w, 's> = Query<
 >;
 
 fn materialize_registrations(outputs: RegistrationsResults, mut commands: Commands) {
-    for (read, output, error, retired, work) in &outputs {
+    for (read, output, error, retired) in &outputs {
         commands
             .entity(read)
             .remove::<(RegistrationsOutput, TaskError<RegistrationsOutput>)>();
@@ -145,9 +133,6 @@ fn materialize_registrations(outputs: RegistrationsResults, mut commands: Comman
             continue;
         }
         if let Some(error) = error {
-            if let Some(work) = work {
-                super::bridge::BranchRequestCheck::cancel(work);
-            }
             commands
                 .entity(read)
                 .insert((ReadRetired, LookupFailure(error.to_string())));
@@ -203,11 +188,12 @@ fn publish(
         ),
         Without<RequestRetired>,
     >,
-    current: super::bridge::BranchRequestCheck,
+    current: CurrentRequests,
     refs: Query<(&Observation, &Name, &vmux_ecs::Order), With<BranchRef>>,
     registrations: Query<(&Observation, &Registration, &vmux_ecs::Order)>,
     mut commands: Commands,
 ) {
+    let check = CurrentRequestCheck(&current);
     for (read, state, discovered, failure, retired) in &reads {
         let mut ordered = Vec::new();
         for (owner, name, order) in &refs {
@@ -255,7 +241,7 @@ fn publish(
             if subscriber.0 != read {
                 continue;
             }
-            let current = current.is_current(request);
+            let current = check.is_current(request);
             let accepted = !refused
                 && !retired
                 && failure.is_none()

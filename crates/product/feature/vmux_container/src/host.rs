@@ -15,7 +15,7 @@ use crate::event::{
     ContainerLogsRequest, ContainerSettingsRequest, ContainerStartRequest, ContainerStopRequest,
     ContainerUiState,
 };
-use crate::inventory::{Catalog, Inventory, InventoryPlugin, Output};
+use crate::inventory::{Catalog, Entries, Inventory, InventoryPlugin, Output};
 use crate::platform::{ContainerPlatform, Host};
 
 use self::completion::HostCompletionPlugin;
@@ -224,7 +224,7 @@ type ProjectedPages<'w, 's> = Query<
 fn project(
     pages: ProjectedPages,
     engines: ProjectedEngines,
-    catalog: Catalog,
+    entries: Entries,
     mut commands: Commands,
 ) {
     let Ok((settings, observed, logs, error, busy, engine, inventory, revision, engine_revision)) =
@@ -241,7 +241,7 @@ fn project(
         Phase::Stopped => "stopped",
         Phase::Failed => "failed",
     };
-    let mut containers = catalog.snapshot(engine);
+    let mut containers = Catalog(&entries).snapshot(engine);
     if !(observed.0.docker_ready || observed.0.running && observed.0.phase == Phase::Ready) {
         for container in &mut containers {
             container.state = "exited".into();

@@ -30,9 +30,6 @@ mod media_tools;
 mod stream;
 mod tool;
 
-type ActiveStreamQuery<'w, 's> =
-    Query<'w, 's, (Entity, Has<ActiveSimulatorView>), (With<StreamServer>, Without<Attempt>)>;
-
 #[vmux_api::contract(Copy, Eq)]
 pub enum SimulatorButton {
     Home,
@@ -429,9 +426,31 @@ fn announce(
     }
 }
 
-fn sync_stream_activity(streams: ActiveStreamQuery, control: stream::StreamControl) {
-    for (entity, active) in &streams {
-        control.set_active(entity, active);
+fn sync_stream_activity(
+    streams: Query<(&StreamServer, Has<ActiveSimulatorView>), Without<Attempt>>,
+) {
+    for (stream, active) in &streams {
+        if stream
+            .active
+            .swap(active, std::sync::atomic::Ordering::AcqRel)
+            == active
+        {
+            continue;
+        }
+        let Some(mut slot) = stream.capture.as_ref().and_then(|c| c.lock().ok()) else {
+            continue;
+        };
+        let Some(child) = slot.as_mut() else {
+            continue;
+        };
+        if matches!(child.try_wait(), Ok(Some(_))) {
+            *slot = None;
+            continue;
+        }
+        if let Ok(pid) = i32::try_from(child.id()) {
+            let signal = if active { libc::SIGCONT } else { libc::SIGSTOP };
+            unsafe { libc::kill(pid, signal) };
+        }
     }
 }
 
