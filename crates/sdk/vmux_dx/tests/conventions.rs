@@ -65,6 +65,8 @@ mod plugin_bootstrap;
 mod plugin_structure;
 #[path = "conventions/pure_data_debt.rs"]
 mod pure_data_debt;
+#[path = "conventions/query_type_alias.rs"]
+mod query_type_alias;
 #[path = "conventions/resource_hygiene.rs"]
 mod resource_hygiene;
 #[path = "conventions/safety_guards.rs"]

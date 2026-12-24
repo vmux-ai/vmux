@@ -16,6 +16,7 @@ repository = "https://github.com/vmux-ai/vmux"
 disallowed_methods = "deny"
 let_underscore_future = "deny"
 string_slice = "deny"
+type_complexity = "allow"
 
 [workspace.dependencies]
 web-time = "1.1"
