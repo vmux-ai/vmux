@@ -1848,3 +1848,16 @@ editor-config-parse-error = Popraw składnię w edytorze, aby wrócić do edycji
 editor-config-add-item = Dodaj element
 editor-config-empty = Nie znaleziono edytowalnych pól w tym pliku.
 editor-config-open-code = Otwórz w edytorze
+
+settings-flags-title = Laboratorium i flagi funkcji
+settings-flags-description = Przeglądaj i lokalnie nadpisuj zarejestrowane flagi funkcji. Nadpisania środowiskowe mają pierwszeństwo i są tylko do odczytu.
+settings-flags-search-placeholder = Filtruj flagi funkcji…
+settings-flags-empty = Brak pasujących flag funkcji.
+settings-flags-source-env = Środowisko
+settings-flags-source-local = Lokalne
+settings-flags-source-cloud = Chmura
+settings-flags-source-default = Domyślne
+settings-flags-owner = Właściciel: { $owner }
+settings-flags-requires = Wymaga: { $requires }
+settings-flags-env-locked = Zablokowane przez zmienną środowiskową VMUX_FLAG
+settings-flags-reset = Resetuj

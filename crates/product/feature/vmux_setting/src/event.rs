@@ -48,6 +48,22 @@ pub struct SettingsResetRequest {
     pub path: String,
 }
 
+#[vmux_api::ui_event(Default, Eq)]
+pub struct SettingsFlagsFilterUiEvent {
+    pub query: String,
+}
+
+#[vmux_api::ui_event(Default, Eq)]
+pub struct SetFlagOverrideUiEvent {
+    pub key: String,
+    pub value: crate::state::FlagRowValue,
+}
+
+#[vmux_api::ui_event(Default, Eq)]
+pub struct ClearFlagOverrideUiEvent {
+    pub key: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

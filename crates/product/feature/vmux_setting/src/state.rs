@@ -120,6 +120,104 @@ pub enum SettingsRenderItem {
     },
 }
 
+#[vmux_api::ui_state(Default, version = 1)]
+pub struct SettingsFlagsUiState {
+    pub query: String,
+    pub total_count: u32,
+    pub rows: Vec<FlagRowSnapshot>,
+}
+
+#[vmux_api::contract(Copy, Default, Eq)]
+pub enum FlagRowSource {
+    #[default]
+    Default,
+    Cloud,
+    Local,
+    Env,
+}
+
+#[vmux_api::contract(Eq)]
+#[serde(untagged)]
+pub enum FlagRowValue {
+    Bool(bool),
+    Int(i64),
+    String(String),
+}
+
+impl Default for FlagRowValue {
+    fn default() -> Self {
+        Self::Bool(false)
+    }
+}
+
+#[vmux_api::contract(Default, Eq)]
+pub struct FlagRowSnapshot {
+    pub key: String,
+    pub value: FlagRowValue,
+    pub default: FlagRowValue,
+    pub source: FlagRowSource,
+    pub owner: String,
+    pub description: String,
+    pub locked_by_env: bool,
+    pub requires: Vec<String>,
+}
+
+#[cfg(feature = "host")]
+impl From<vmux_flag::FlagSource> for FlagRowSource {
+    fn from(source: vmux_flag::FlagSource) -> Self {
+        match source {
+            vmux_flag::FlagSource::Default => Self::Default,
+            vmux_flag::FlagSource::Cloud => Self::Cloud,
+            vmux_flag::FlagSource::Local => Self::Local,
+            vmux_flag::FlagSource::Env => Self::Env,
+        }
+    }
+}
+
+#[cfg(feature = "host")]
+impl From<&vmux_flag::FlagValue> for FlagRowValue {
+    fn from(value: &vmux_flag::FlagValue) -> Self {
+        match value {
+            vmux_flag::FlagValue::Bool(flag) => Self::Bool(*flag),
+            vmux_flag::FlagValue::Int(number) => Self::Int(*number),
+            vmux_flag::FlagValue::String(text) => Self::String(text.clone()),
+        }
+    }
+}
+
+#[cfg(feature = "host")]
+impl From<&FlagRowValue> for vmux_flag::FlagValue {
+    fn from(value: &FlagRowValue) -> Self {
+        match value {
+            FlagRowValue::Bool(flag) => Self::Bool(*flag),
+            FlagRowValue::Int(number) => Self::Int(*number),
+            FlagRowValue::String(text) => Self::String(text.clone()),
+        }
+    }
+}
+
+#[cfg(feature = "host")]
+impl From<(&vmux_flag::FlagDefinition, &vmux_flag::FlagState, bool)> for FlagRowSnapshot {
+    fn from(
+        (definition, state, locked_by_env): (
+            &vmux_flag::FlagDefinition,
+            &vmux_flag::FlagState,
+            bool,
+        ),
+    ) -> Self {
+        Self {
+            key: definition.key.0.clone(),
+            value: FlagRowValue::from(&state.value),
+            default: FlagRowValue::from(&definition.default),
+            source: FlagRowSource::from(state.source),
+            owner: definition.owner.clone(),
+            description: definition.description.clone(),
+            locked_by_env,
+            requires: definition.requires.clone(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1848,3 +1848,16 @@ editor-config-parse-error = أصلح الخطأ النحوي في المحرر �
 editor-config-add-item = إضافة عنصر
 editor-config-empty = لم يتم العثور على حقول قابلة للتحرير في هذا الملف.
 editor-config-open-code = فتح في المحرر
+
+settings-flags-title = المختبر وأعلام الميزات
+settings-flags-description = افحص أعلام الميزات المسجلة وتجاوزها محليًا. تتفوق تجاوزات البيئة وتكون للقراءة فقط.
+settings-flags-search-placeholder = تصفية أعلام الميزات…
+settings-flags-empty = لا توجد أعلام ميزات مطابقة.
+settings-flags-source-env = البيئة
+settings-flags-source-local = محلي
+settings-flags-source-cloud = السحابة
+settings-flags-source-default = افتراضي
+settings-flags-owner = المالك: { $owner }
+settings-flags-requires = يتطلب: { $requires }
+settings-flags-env-locked = مقفل بواسطة متغير البيئة VMUX_FLAG
+settings-flags-reset = إعادة تعيين

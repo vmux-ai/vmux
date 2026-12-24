@@ -1836,3 +1836,16 @@ editor-config-parse-error = Fix syntax in Editor view to resume visual form edit
 editor-config-add-item = Add item
 editor-config-empty = No editable fields found in this file.
 editor-config-open-code = Open in Editor
+
+settings-flags-title = Labs & Feature Flags
+settings-flags-description = Inspect and locally override registered feature flags. Environment overrides take precedence and are read-only.
+settings-flags-search-placeholder = Filter feature flags…
+settings-flags-empty = No matching feature flags.
+settings-flags-source-env = Env
+settings-flags-source-local = Local
+settings-flags-source-cloud = Cloud
+settings-flags-source-default = Default
+settings-flags-owner = Owner: { $owner }
+settings-flags-requires = Requires: { $requires }
+settings-flags-env-locked = Locked by VMUX_FLAG environment variable
+settings-flags-reset = Reset

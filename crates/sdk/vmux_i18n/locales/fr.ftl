@@ -1848,3 +1848,16 @@ editor-config-parse-error = Corrigez la syntaxe dans l’éditeur pour reprendre
 editor-config-add-item = Ajouter un élément
 editor-config-empty = Aucun champ modifiable trouvé dans ce fichier.
 editor-config-open-code = Ouvrir dans l’éditeur
+
+settings-flags-title = Labs et drapeaux de fonctionnalités
+settings-flags-description = Inspectez et remplacez localement les drapeaux de fonctionnalités enregistrés. Les surcharges d’environnement sont prioritaires et en lecture seule.
+settings-flags-search-placeholder = Filtrer les drapeaux…
+settings-flags-empty = Aucun drapeau de fonctionnalité correspondant.
+settings-flags-source-env = Env
+settings-flags-source-local = Local
+settings-flags-source-cloud = Cloud
+settings-flags-source-default = Par défaut
+settings-flags-owner = Responsable : { $owner }
+settings-flags-requires = Requiert : { $requires }
+settings-flags-env-locked = Verrouillé par la variable d’environnement VMUX_FLAG
+settings-flags-reset = Réinitialiser

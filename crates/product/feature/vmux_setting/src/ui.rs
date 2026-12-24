@@ -4,11 +4,12 @@ use std::rc::Rc;
 
 use crate::event::SettingsFilterRequest;
 use crate::state::{
-    SettingsRenderField, SettingsRenderFieldId, SettingsRenderItem, SettingsRenderItemId,
-    SettingsSection, SettingsUiState,
+    SettingsFlagsUiState, SettingsRenderField, SettingsRenderFieldId, SettingsRenderItem,
+    SettingsRenderItemId, SettingsSection, SettingsUiState,
 };
 use dioxus::prelude::*;
 use fields::RenderFields;
+use flags::FlagsSection;
 use vmux_api::BuiltinIcon;
 use vmux_api::address::{AddressCrumb, AddressIntent, AddressOption, PageAddress};
 use vmux_api::page_location::PageLocationUiState;
@@ -24,13 +25,14 @@ use vmux_ui::scroll::{ScrollIntoView, SectionNavigation};
 
 mod controls;
 mod fields;
+mod flags;
 
 const SETTINGS_SCROLL_ID: &str = "settings-scroll-viewport";
 
 #[cfg(feature = "host")]
 #[vmux_page::page(
     component = Page,
-    states = [vmux_api::address::PageAddressUiState, vmux_api::page_location::PageLocationUiState, vmux_ui::theme::ThemeUiState, crate::state::SettingsUiState]
+    states = [vmux_api::address::PageAddressUiState, vmux_api::page_location::PageLocationUiState, vmux_ui::theme::ThemeUiState, crate::state::SettingsUiState, crate::state::SettingsFlagsUiState]
 )]
 pub(crate) struct SettingsPage;
 
@@ -52,6 +54,7 @@ impl SettingsRenderCatalog {
             "editor" => BuiltinIcon::Code,
             "recording" => BuiltinIcon::Activity,
             "spaces" => BuiltinIcon::Planet,
+            "labs" => BuiltinIcon::Puzzle,
             _ => BuiltinIcon::Settings,
         }
     }
@@ -69,43 +72,61 @@ impl SettingsRenderCatalog {
 pub fn Page() -> Element {
     use_theme();
     let state = use_ui_state::<SettingsUiState>().state;
+    let flags_signal = use_ui_state::<SettingsFlagsUiState>().state;
     let SettingsUiState {
         query,
         sections,
         fields,
         items,
     } = state();
-    let navigation = SettingsSectionNavigation::use_state(state);
+    let flags_state = flags_signal();
+    let top_query = query.trim().to_ascii_lowercase();
+    let flags_title = translate("settings-flags-title");
+    let flags_matches_top_query = top_query.is_empty()
+        || flags_title.to_ascii_lowercase().contains(&top_query)
+        || flags_state.rows.iter().any(|row| {
+            row.key.to_ascii_lowercase().contains(&top_query)
+                || row.description.to_ascii_lowercase().contains(&top_query)
+                || row.owner.to_ascii_lowercase().contains(&top_query)
+        });
+    let show_flags =
+        (flags_state.total_count > 0 || !flags_state.rows.is_empty()) && flags_matches_top_query;
+    let navigation = SettingsSectionNavigation::use_state(state, flags_signal);
     let active_section = navigation.navigation.active;
 
     let catalog = SettingsRenderCatalog {
         fields: Rc::new(fields),
         items: Rc::new(items),
     };
-    let current_section = sections
+    let mut section_entries = sections
         .iter()
-        .find(|section| section.id == active_section())
-        .or_else(|| sections.first())
+        .map(|section| (section.id.clone(), section.title.clone()))
+        .collect::<Vec<_>>();
+    if show_flags {
+        section_entries.push(("labs".to_string(), flags_title.clone()));
+    }
+    let current_section = section_entries
+        .iter()
+        .find(|(id, _)| *id == active_section())
+        .or_else(|| section_entries.first())
         .cloned();
-    let section_options = sections
+    let section_options = section_entries
         .iter()
-        .map(|section| AddressOption {
-            label: section.title.clone(),
-            icon: Some(SettingsRenderCatalog::section_icon(&section.id)),
-            intent: Some(AddressIntent::Section {
-                id: section.id.clone(),
-            }),
+        .map(|(id, title)| AddressOption {
+            label: title.clone(),
+            icon: Some(SettingsRenderCatalog::section_icon(id)),
+            intent: Some(AddressIntent::Section { id: id.clone() }),
             ..Default::default()
         })
         .collect::<Vec<_>>();
     let mut address = PageAddress::default();
-    if let Some(section) = current_section {
-        let icon = SettingsRenderCatalog::section_icon(&section.id);
+    if let Some((id, title)) = current_section {
+        let icon = SettingsRenderCatalog::section_icon(&id);
         address.fixed.push(AddressCrumb {
             entry: AddressOption {
-                label: section.title,
+                label: title,
                 icon: Some(icon),
-                intent: Some(AddressIntent::Section { id: section.id }),
+                intent: Some(AddressIntent::Section { id }),
                 ..Default::default()
             },
             options: section_options,
@@ -113,6 +134,7 @@ pub fn Page() -> Element {
             ..Default::default()
         });
     }
+    let labs_index = sections.len();
     rsx! {
         div { class: "flex h-full min-h-0 flex-col bg-background text-foreground",
             PageBreadcrumbs {
@@ -142,17 +164,17 @@ pub fn Page() -> Element {
                 },
                 sidebar: rsx! {
                     nav { class: "flex flex-col gap-0.5 py-4",
-                        for section in &sections {
+                        for (id, title) in &section_entries {
                             ManagerSidebarItem {
-                                key: "{section.id}",
-                                label: section.title.clone(),
-                                selected: section.id == active_section(),
+                                key: "{id}",
+                                label: title.clone(),
+                                selected: *id == active_section(),
                                 count: 0,
                                 show_count: false,
                                 text_class: "text-sm".to_string(),
-                                builtin_icon: Some(SettingsRenderCatalog::section_icon(&section.id)),
+                                builtin_icon: Some(SettingsRenderCatalog::section_icon(id)),
                                 onclick: {
-                                    let id = section.id.clone();
+                                    let id = id.clone();
                                     move |_| navigation.select(id.clone())
                                 },
                             }
@@ -166,7 +188,7 @@ pub fn Page() -> Element {
                     onscroll: move |_| navigation.measure(),
                     onresize: move |_| navigation.measure(),
                     div { class: "mx-auto max-w-3xl px-4 py-5 sm:px-6 sm:py-6 lg:px-10",
-                        if sections.is_empty() {
+                        if sections.is_empty() && !show_flags {
                             if query.is_empty() {
                                 ManagerSkeleton {}
                             } else {
@@ -188,6 +210,12 @@ pub fn Page() -> Element {
                                     index,
                                     section,
                                     catalog: catalog.clone(),
+                                }
+                            }
+                            if show_flags {
+                                FlagsSection {
+                                    index: labs_index,
+                                    state: flags_state,
                                 }
                             }
                         }
@@ -236,11 +264,15 @@ struct SettingsSectionNavigation {
 }
 
 impl SettingsSectionNavigation {
-    fn use_state(state: Signal<SettingsUiState>) -> Self {
+    fn use_state(state: Signal<SettingsUiState>, flags: Signal<SettingsFlagsUiState>) -> Self {
         let section_ids = use_memo(move || {
             let mut ids = Vec::new();
             for section in &state.read().sections {
                 ids.push(section.id.clone());
+            }
+            let flags_state = flags.read();
+            if flags_state.total_count > 0 || !flags_state.rows.is_empty() {
+                ids.push("labs".to_string());
             }
             ids
         });

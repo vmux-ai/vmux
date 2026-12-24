@@ -1848,3 +1848,16 @@ editor-config-parse-error = Herstel de syntaxis in de editor om het formulier we
 editor-config-add-item = Item toevoegen
 editor-config-empty = Geen bewerkbare velden gevonden in dit bestand.
 editor-config-open-code = Openen in editor
+
+settings-flags-title = Labs en functievlaggen
+settings-flags-description = Inspecteer geregistreerde functievlaggen en overschrijf ze lokaal. Omgevingsvariabelen hebben voorrang en zijn alleen-lezen.
+settings-flags-search-placeholder = Functievlaggen filteren…
+settings-flags-empty = Geen overeenkomende functievlaggen.
+settings-flags-source-env = Omgeving
+settings-flags-source-local = Lokaal
+settings-flags-source-cloud = Cloud
+settings-flags-source-default = Standaard
+settings-flags-owner = Eigenaar: { $owner }
+settings-flags-requires = Vereist: { $requires }
+settings-flags-env-locked = Vergrendeld door de omgevingsvariabele VMUX_FLAG
+settings-flags-reset = Herstellen

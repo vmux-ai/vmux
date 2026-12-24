@@ -1848,3 +1848,16 @@ editor-config-parse-error = Corrija a sintaxe no editor para retomar a edição 
 editor-config-add-item = Adicionar item
 editor-config-empty = Nenhum campo editável encontrado neste arquivo.
 editor-config-open-code = Abrir no editor
+
+settings-flags-title = Labs e sinalizadores de recursos
+settings-flags-description = Inspecione e substitua localmente os sinalizadores de recursos registrados. As substituições de ambiente têm prioridade e são somente leitura.
+settings-flags-search-placeholder = Filtrar sinalizadores…
+settings-flags-empty = Nenhum sinalizador de recurso correspondente.
+settings-flags-source-env = Ambiente
+settings-flags-source-local = Local
+settings-flags-source-cloud = Nuvem
+settings-flags-source-default = Padrão
+settings-flags-owner = Responsável: { $owner }
+settings-flags-requires = Requer: { $requires }
+settings-flags-env-locked = Bloqueado pela variável de ambiente VMUX_FLAG
+settings-flags-reset = Redefinir

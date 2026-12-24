@@ -12,13 +12,14 @@ use crate::event::{
     CheckForUpdatesEvent, CheckForUpdatesRequest, SettingsEditRequest, SettingsFilterRequest,
     SettingsRequest, SettingsResetRequest,
 };
-use crate::state::SettingsUiState;
+use crate::state::{SettingsFlagsUiState, SettingsUiState};
 use crate::{
     AppearanceSettings, SettingsDefaults, SettingsDocument, SettingsPatch, SettingsRegistry,
     SettingsSaveRequest, SettingsSyncSet,
 };
 use vmux_ui::i18n::{Locale, TranslationValue};
 
+use super::flags::{SettingsFlagsProjection, SettingsFlagsViewState};
 use super::projection::SettingsRenderProjection;
 use crate::schema::SettingsSchema;
 
@@ -62,9 +63,12 @@ struct LocalEditApplied(bool);
 #[derive(Component, Default)]
 #[require(
     UiState<SettingsUiState>,
+    UiState<SettingsFlagsUiState>,
     SettingsSchema,
     SettingsRenderProjection,
-    SettingsViewState
+    SettingsViewState,
+    SettingsFlagsProjection,
+    SettingsFlagsViewState
 )]
 pub struct Settings;
 

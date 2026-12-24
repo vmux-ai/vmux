@@ -1828,3 +1828,16 @@ editor-config-parse-error = エディタ表示で構文エラーを修正する�
 editor-config-add-item = 項目を追加
 editor-config-empty = 編集可能なフィールドが見つかりません。
 editor-config-open-code = エディタで開く
+
+settings-flags-title = Labs と機能フラグ
+settings-flags-description = 登録済みの機能フラグを確認し、ローカルで上書きできます。環境変数による上書きが優先され、読み取り専用になります。
+settings-flags-search-placeholder = 機能フラグを絞り込み…
+settings-flags-empty = 一致する機能フラグはありません。
+settings-flags-source-env = 環境変数
+settings-flags-source-local = ローカル
+settings-flags-source-cloud = クラウド
+settings-flags-source-default = デフォルト
+settings-flags-owner = オーナー: { $owner }
+settings-flags-requires = 依存フラグ: { $requires }
+settings-flags-env-locked = 環境変数 VMUX_FLAG によりロックされています
+settings-flags-reset = リセット

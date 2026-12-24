@@ -2,6 +2,8 @@ pub use appearance::{ColorSchemeChanged, ResolvedColorScheme, ResolvedScheme, Sy
 use bevy_app::prelude::*;
 use bevy_ecs::message::MessageReader;
 use bevy_ecs::prelude::*;
+pub use flag_tool::FlagToolPlugin;
+pub use flags::SettingsFlagsPlugin;
 pub use state::Settings;
 pub use tool::SettingToolPlugin;
 use vmux_ecs::{DomainSet, PageOpenRequest, PageOpenTarget, PipelinePlugin};
@@ -12,6 +14,8 @@ pub(crate) use crate::runtime::{
 
 mod agent;
 mod appearance;
+mod flag_tool;
+mod flags;
 mod projection;
 mod state;
 mod tool;
@@ -28,6 +32,7 @@ impl Plugin for SettingsPlugin {
             agent::AgentSettingsPlugin,
             SettingsRuntimePlugin,
             SettingToolPlugin,
+            SettingsFlagsPlugin,
             state::StatePlugin,
             projection::ProjectionPlugin,
             appearance::AppearancePlugin,

@@ -116,11 +116,15 @@
                 "ThemeUiState",
                 "OpenRequest",
                 "SettingsUiState",
+                "SettingsFlagsUiState",
                 "CheckForUpdatesEvent",
                 "SettingsRequest",
                 "SettingsEditRequest",
                 "SettingsFilterRequest",
                 "SettingsResetRequest",
+                "SettingsFlagsFilterUiEvent",
+                "SetFlagOverrideUiEvent",
+                "ClearFlagOverrideUiEvent",
             ],
         ),
     ],
@@ -141,6 +145,37 @@
                     properties: {
                         "path": (type: String),
                         "value": (description: "JSON-compatible setting value."),
+                    },
+                ),
+            ),
+            (
+                name: "flags_list",
+                description: "List all registered feature flags with their current value, default, source, owner, description, env-lock status, and prerequisites.",
+                group: "flags",
+                input_schema: (type: Object),
+            ),
+            (
+                name: "flags_set",
+                description: "Set a local override for a registered feature flag. Rejects unknown keys, type mismatches, or flags locked by VMUX_FLAG environment overrides.",
+                group: "flags",
+                input_schema: (
+                    type: Object,
+                    required: ["key", "value"],
+                    properties: {
+                        "key": (type: String, description: "Feature flag key."),
+                        "value": (description: "Override value matching the flag's declared type (boolean, integer, or string)."),
+                    },
+                ),
+            ),
+            (
+                name: "flags_reset",
+                description: "Clear the local override for a registered feature flag and return its updated evaluated state.",
+                group: "flags",
+                input_schema: (
+                    type: Object,
+                    required: ["key"],
+                    properties: {
+                        "key": (type: String, description: "Feature flag key."),
                     },
                 ),
             ),

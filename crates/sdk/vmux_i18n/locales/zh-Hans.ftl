@@ -1845,3 +1845,16 @@ editor-config-parse-error = 请在编辑器视图中修复语法错误以恢复�
 editor-config-add-item = 添加项
 editor-config-empty = 此文件中未找到可编辑字段。
 editor-config-open-code = 在编辑器中打开
+
+settings-flags-title = 实验室与功能开关
+settings-flags-description = 查看并在本地覆盖已注册的功能开关。环境变量覆盖具有最高优先级且为只读。
+settings-flags-search-placeholder = 筛选功能开关…
+settings-flags-empty = 没有匹配的功能开关。
+settings-flags-source-env = 环境变量
+settings-flags-source-local = 本地
+settings-flags-source-cloud = 云端
+settings-flags-source-default = 默认
+settings-flags-owner = 负责人：{ $owner }
+settings-flags-requires = 依赖开关：{ $requires }
+settings-flags-env-locked = 已被 VMUX_FLAG 环境变量锁定
+settings-flags-reset = 重置

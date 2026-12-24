@@ -1848,3 +1848,16 @@ editor-config-parse-error = Beheben Sie die Syntax im Editor, um die Formularbea
 editor-config-add-item = Eintrag hinzufügen
 editor-config-empty = Keine bearbeitbaren Felder in dieser Datei gefunden.
 editor-config-open-code = Im Editor öffnen
+
+settings-flags-title = Labs & Feature-Flags
+settings-flags-description = Registrierte Feature-Flags prüfen und lokal überschreiben. Umgebungs-Overrides haben Vorrang und sind schreibgeschützt.
+settings-flags-search-placeholder = Feature-Flags filtern…
+settings-flags-empty = Keine passenden Feature-Flags.
+settings-flags-source-env = Umgebung
+settings-flags-source-local = Lokal
+settings-flags-source-cloud = Cloud
+settings-flags-source-default = Standard
+settings-flags-owner = Verantwortlich: { $owner }
+settings-flags-requires = Erfordert: { $requires }
+settings-flags-env-locked = Durch die Umgebungsvariable VMUX_FLAG gesperrt
+settings-flags-reset = Zurücksetzen
