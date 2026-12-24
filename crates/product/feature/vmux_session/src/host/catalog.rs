@@ -118,18 +118,21 @@ struct PendingDirectoryPicker {
     webview: Entity,
 }
 
-struct DirectoryPicker;
+struct DirectoryPicker<'a> {
+    requested: &'a str,
+    projects: Option<&'a Path>,
+}
 
-impl DirectoryPicker {
-    fn initial_directory(requested: &str, projects: Option<&Path>) -> PathBuf {
-        let mut requested = PathBuf::from(requested);
+impl From<DirectoryPicker<'_>> for PathBuf {
+    fn from(picker: DirectoryPicker<'_>) -> Self {
+        let mut requested = PathBuf::from(picker.requested);
         while !requested.as_os_str().is_empty() && !requested.is_dir() {
             requested.pop();
         }
         if requested.is_dir() {
             return requested;
         }
-        if let Some(projects) = projects.filter(|path| path.is_dir()) {
+        if let Some(projects) = picker.projects.filter(|path| path.is_dir()) {
             return projects.to_path_buf();
         }
         std::env::current_dir()
@@ -144,38 +147,48 @@ impl DirectoryPicker {
     }
 }
 
-struct SessionProject;
+struct SessionProject<'a> {
+    path: &'a Path,
+    managed: bool,
+}
 
-impl SessionProject {
-    fn root(path: &Path, managed: bool) -> PathBuf {
-        if managed {
-            for ancestor in path.ancestors() {
+impl SessionProject<'_> {
+    fn root(&self) -> PathBuf {
+        if self.managed {
+            for ancestor in self.path.ancestors() {
                 if ancestor
                     .file_name()
                     .is_some_and(|name| name == ".worktrees")
                 {
-                    return ancestor.parent().unwrap_or(path).to_path_buf();
+                    return ancestor.parent().unwrap_or(self.path).to_path_buf();
                 }
             }
         }
-        path.to_path_buf()
+        self.path.to_path_buf()
     }
 
-    fn fallback(path: &Path, managed: bool) -> String {
-        if !managed {
+    fn fallback(&self) -> String {
+        if !self.managed {
             return String::new();
         }
-        Self::root(path, managed)
+        self.root()
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default()
     }
+}
 
-    fn url(root: Option<&Path>, path: &Path) -> String {
-        let Some(root) = root else {
+struct ProjectUrl<'a> {
+    root: Option<&'a Path>,
+    path: &'a Path,
+}
+
+impl From<ProjectUrl<'_>> for String {
+    fn from(input: ProjectUrl<'_>) -> Self {
+        let Some(root) = input.root else {
             return String::new();
         };
-        let Ok(relative) = path.strip_prefix(root) else {
+        let Ok(relative) = input.path.strip_prefix(root) else {
             return String::new();
         };
         let Ok(mut url) = url::Url::parse("vmux://projects/") else {
@@ -241,10 +254,10 @@ fn choose_directory(
         return;
     }
     let project_root = projects.path().ok().map(Path::to_path_buf);
-    let initial = DirectoryPicker::initial_directory(
-        &trigger.event().payload.current_dir,
-        project_root.as_deref(),
-    );
+    let initial = PathBuf::from(DirectoryPicker {
+        requested: &trigger.event().payload.current_dir,
+        projects: project_root.as_deref(),
+    });
     commands.spawn((
         OperationBundle::named("session.directory_picker"),
         OperationTarget::new(webview),
@@ -360,26 +373,34 @@ impl RepositoryProjection<'_, '_> {
                     project_identity: info.main_worktree_root().to_string_lossy().into_owned(),
                     id: session.id.clone(),
                     project: info.main_worktree_name(),
-                    project_url: SessionProject::url(projects_root, info.main_worktree_root()),
+                    project_url: String::from(ProjectUrl {
+                        root: projects_root,
+                        path: info.main_worktree_root(),
+                    }),
                     branch: info.branch,
                     url: vmux_git::GitUrl::from_path(&info.repo_root).unwrap_or_default(),
                 },
-                None => SessionRepository {
-                    project_identity: SessionProject::root(path, session.managed)
-                        .to_string_lossy()
-                        .into_owned(),
-                    id: session.id.clone(),
-                    project: SessionProject::fallback(path, session.managed),
-                    project_url: SessionProject::url(
-                        projects_root,
-                        &SessionProject::root(path, session.managed),
-                    ),
-                    branch: String::new(),
-                    url: (!session.cwd.is_empty())
-                        .then(|| vmux_git::GitUrl::from_path(path))
-                        .flatten()
-                        .unwrap_or_default(),
-                },
+                None => {
+                    let project = SessionProject {
+                        path,
+                        managed: session.managed,
+                    };
+                    let root = project.root();
+                    SessionRepository {
+                        project_identity: root.to_string_lossy().into_owned(),
+                        id: session.id.clone(),
+                        project: project.fallback(),
+                        project_url: String::from(ProjectUrl {
+                            root: projects_root,
+                            path: &root,
+                        }),
+                        branch: String::new(),
+                        url: (!session.cwd.is_empty())
+                            .then(|| vmux_git::GitUrl::from_path(path))
+                            .flatten()
+                            .unwrap_or_default(),
+                    }
+                }
             };
             directories.insert(key, repository.clone());
             sessions.push(repository);

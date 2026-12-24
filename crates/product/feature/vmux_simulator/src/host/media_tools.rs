@@ -7,7 +7,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationBundle};
 
-use super::media::{MediaPathGenerator, SimulatorRecordingState};
+use super::media::{SimulatorRecordingState, TempMediaPath};
 use super::media_jobs::{
     CONSOLE_LOG_TIMEOUT, MAX_LOG_STDERR_BYTES, MAX_LOG_STDOUT_BYTES, PendingBoundedCommand,
     PendingStopRecording, PendingVisualDiff, UI_CONFIG_TIMEOUT,
@@ -170,7 +170,7 @@ fn handle_record_tool(
                 )
                 .and_then(|opt| {
                     let path =
-                        opt.unwrap_or_else(|| MediaPathGenerator::temp_file("recording", "mp4"));
+                        opt.unwrap_or_else(|| PathBuf::from(TempMediaPath("recording", "mp4")));
                     let raw = path.to_string_lossy();
                     if raw.is_empty() || raw.starts_with('-') {
                         return Err("invalid simulator recording output path".to_string());

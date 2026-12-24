@@ -2,11 +2,11 @@ use crate::HistorySwipe;
 use vmux_ui::components::popup::Surface;
 use vmux_ui::motion::Motion;
 
-pub(super) struct Shim;
+pub(super) struct Shim(pub(super) &'static str);
 
-impl Shim {
-    pub(super) fn source() -> String {
-        WRY_HOST_SHIM
+impl From<Shim> for String {
+    fn from(shim: Shim) -> Self {
+        shim.0
             .replace(
                 "__VMUX_HISTORY_SWIPE__",
                 &HistorySwipe::script("postMessage('history:' + direction);"),
@@ -48,7 +48,7 @@ mod tests {
                 .stdin
                 .take()
                 .unwrap()
-                .write_all(Shim::source().as_bytes())
+                .write_all(String::from(Shim(WRY_HOST_SHIM)).as_bytes())
                 .unwrap();
             let result = child.wait_with_output().unwrap();
             assert!(

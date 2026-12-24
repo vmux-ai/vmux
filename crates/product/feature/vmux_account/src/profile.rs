@@ -47,16 +47,26 @@ impl From<&Binding> for BindingState {
 #[reflect(Component, Serialize, Deserialize, Stored, @Format::new("profile_sync", 1))]
 pub struct SyncEnabled(pub bool);
 
-impl Account {
-    pub(crate) fn bundle(id: Uuid) -> impl Bundle {
-        (
-            Self,
-            Id(id.to_string()),
-            Name::new("Local account"),
-            Scope(id),
-            Revision(1),
-            Persisted(0),
-        )
+#[derive(Bundle)]
+pub(crate) struct AccountBundle {
+    account: Account,
+    id: Id,
+    name: Name,
+    scope: Scope,
+    revision: Revision,
+    persisted: Persisted,
+}
+
+impl From<Uuid> for AccountBundle {
+    fn from(id: Uuid) -> Self {
+        Self {
+            account: Account,
+            id: Id(id.to_string()),
+            name: Name::new("Local account"),
+            scope: Scope(id),
+            revision: Revision(1),
+            persisted: Persisted(0),
+        }
     }
 }
 
@@ -64,24 +74,30 @@ impl Account {
 #[reflect(Component, Serialize, Deserialize, Stored, @Format::new("profile", 1))]
 pub struct Profile;
 
-impl Profile {
-    pub(crate) fn bundle(
-        scope: Uuid,
-        id: Uuid,
-        directory: &str,
-        name: &str,
-        owner: Entity,
-    ) -> impl Bundle {
-        (
-            Self,
-            Id(id.to_string()),
-            ProfileId(directory.to_string()),
-            Name::new(name.to_string()),
-            Scope(scope),
-            Revision(1),
-            Persisted(0),
-            Owner(owner),
-        )
+#[derive(Bundle)]
+pub(crate) struct ProfileBundle {
+    profile: Profile,
+    id: Id,
+    directory: ProfileId,
+    name: Name,
+    scope: Scope,
+    revision: Revision,
+    persisted: Persisted,
+    owner: Owner,
+}
+
+impl From<(Uuid, Uuid, &str, &str, Entity)> for ProfileBundle {
+    fn from((scope, id, directory, name, owner): (Uuid, Uuid, &str, &str, Entity)) -> Self {
+        Self {
+            profile: Profile,
+            id: Id(id.to_string()),
+            directory: ProfileId(directory.to_string()),
+            name: Name::new(name.to_string()),
+            scope: Scope(scope),
+            revision: Revision(1),
+            persisted: Persisted(0),
+            owner: Owner(owner),
+        }
     }
 }
 

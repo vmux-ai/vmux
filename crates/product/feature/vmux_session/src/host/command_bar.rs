@@ -55,7 +55,10 @@ fn query(
 ) {
     let event = trigger.event();
     results.clear(event.target);
-    let Some(filter) = ResumeQuery::parse(&event.query).filter(|_| event.start) else {
+    let Some(ResumeQuery(filter)) = ResumeQuery::try_from(event.query.as_str())
+        .ok()
+        .filter(|_| event.start)
+    else {
         results
             .commands
             .entity(event.target)
@@ -230,7 +233,7 @@ impl ResumeResults<'_, '_> {
     ) {
         let mut rank = 0i32;
         let mut counts = std::collections::HashMap::<String, usize>::new();
-        let all = ResumeRows::rows(sessions, filter);
+        let all = ResumeRows::new(sessions, filter).rows();
         for (_, session) in &all {
             *counts.entry(ResumeSection::of(session).key()).or_default() += 1;
         }
@@ -294,16 +297,19 @@ impl ResumeResults<'_, '_> {
     }
 }
 
-struct ResumeQuery;
+struct ResumeQuery<'a>(&'a str);
 
-impl ResumeQuery {
-    fn parse(query: &str) -> Option<&str> {
+impl<'a> TryFrom<&'a str> for ResumeQuery<'a> {
+    type Error = ();
+
+    fn try_from(query: &'a str) -> Result<Self, Self::Error> {
         let query = query.trim();
-        let command = query.strip_prefix('/')?;
+        let command = query.strip_prefix('/').ok_or(())?;
         let (name, rest) = command.split_once(' ').unwrap_or((command, ""));
         "resume"
             .starts_with(&name.to_ascii_lowercase())
-            .then_some(rest.trim())
+            .then_some(Self(rest.trim()))
+            .ok_or(())
     }
 }
 
@@ -316,23 +322,24 @@ struct ResumeSection {
     count: usize,
 }
 
-pub(super) struct ResumeRows;
+pub(super) struct ResumeRows<'a> {
+    sessions: &'a [ResumableSessionEntry],
+    filter: &'a str,
+}
 
-impl ResumeRows {
-    pub(super) fn project(sessions: &[ResumableSessionEntry]) -> Vec<CommandBarResultItem> {
-        Self::rows(sessions, "")
-            .into_iter()
-            .map(|(row, _)| row)
-            .collect()
+impl<'a> ResumeRows<'a> {
+    pub(super) fn new(sessions: &'a [ResumableSessionEntry], filter: &'a str) -> Self {
+        Self { sessions, filter }
     }
 
-    fn rows(
-        sessions: &[ResumableSessionEntry],
-        filter: &str,
-    ) -> Vec<(CommandBarResultItem, ResumableSessionEntry)> {
-        let needle = filter.to_ascii_lowercase();
+    pub(super) fn project(&self) -> Vec<CommandBarResultItem> {
+        self.rows().into_iter().map(|(row, _)| row).collect()
+    }
+
+    fn rows(&self) -> Vec<(CommandBarResultItem, ResumableSessionEntry)> {
+        let needle = self.filter.to_ascii_lowercase();
         let mut groups: Vec<(ResumeSection, Vec<ResumableSessionEntry>)> = Vec::new();
-        for session in sessions {
+        for session in self.sessions {
             if !needle.is_empty() && !ResumeRow(session).matches(&needle) {
                 continue;
             }
@@ -418,9 +425,7 @@ impl ResumeRow<'_> {
             key: format!("resume:{}:{}", session.kind, session.sid),
             leading: "\u{21ba}".to_string(),
             title: session.title.clone(),
-            subtitle: ResumePreview::after_title(&session.title, &session.latest)
-                .unwrap_or_default()
-                .to_string(),
+            subtitle: self.preview_after_title().unwrap_or_default().to_string(),
             trailing: SessionWhen::new(session.age_seconds, &session.updated_at).label(),
             badge: if session.stage_name.is_empty() {
                 String::new()
@@ -443,14 +448,9 @@ impl ResumeRow<'_> {
             ..Default::default()
         }
     }
-}
-
-struct ResumePreview;
-
-impl ResumePreview {
-    fn after_title<'a>(title: &str, latest: &'a str) -> Option<&'a str> {
-        let title = title.trim();
-        let latest = latest.trim();
+    fn preview_after_title(&self) -> Option<&str> {
+        let title = self.0.title.trim();
+        let latest = self.0.latest.trim();
         if latest.is_empty() || latest == title {
             return None;
         }

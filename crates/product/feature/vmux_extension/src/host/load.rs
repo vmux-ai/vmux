@@ -98,7 +98,7 @@ impl PreparedRuntimeLoader<'_> {
         } else {
             unsafe { std::env::set_var("VMUX_LOAD_EXTENSIONS", directories.join(",")) };
         }
-        FileStore::write_loaded_ids(&source_root, &profile, &loaded)?;
+        FileStore(&source_root).write_loaded_ids(&profile, &loaded)?;
         Ok((PreparedExtensions(prepared), evidence))
     }
 
@@ -160,8 +160,7 @@ impl CatalogPermissionsMigration<'_> {
             let source = if expected.exists() {
                 expected
             } else {
-                FileStore::migrate_legacy_package(
-                    self.0,
+                crate::filesystem::LegacyPackageMigration(self.0).migrate(
                     &entry.id,
                     &entry.version,
                     &entry.source_hash,
@@ -392,7 +391,7 @@ mod tests {
             .to_string(),
         )
         .unwrap();
-        let index = FileStore::read(root.path()).unwrap();
+        let index = FileStore(root.path()).read().unwrap();
         let mut app = App::new();
         app.add_plugins((vmux_ecs::OperationPlugin, CorePlugin));
         let owner = app

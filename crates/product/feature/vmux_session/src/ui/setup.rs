@@ -21,7 +21,7 @@ use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 pub(super) fn Turn(#[props(default)] agent_name: String, children: Element) -> Element {
     rsx! {
         MessageFrame {
-            name: if agent_name.is_empty() { Identity::name() } else { translate_with("onboarding-setup-agent", &[("agent", TranslationValue::String(&agent_name))]) },
+            name: if agent_name.is_empty() { translate(Identity::NAME_KEY) } else { translate_with("onboarding-setup-agent", &[("agent", TranslationValue::String(&agent_name))]) },
             name_icon: (!agent_name.is_empty()).then(|| rsx! { AgentThumbnail { src: None, seed: agent_name.clone(), background: String::new(), alt: String::new(), class: "size-3.5".to_string() } }),
             seed: "vmux-setup-agent".to_string(),
             reserve_metadata: false,
@@ -429,10 +429,7 @@ pub(super) struct Identity;
 
 impl Identity {
     pub(super) const COLOR: &str = "#6366f1";
-
-    pub(super) fn name() -> String {
-        translate("onboarding-guide")
-    }
+    pub(super) const NAME_KEY: &str = "onboarding-guide";
 }
 
 #[cfg(test)]

@@ -125,14 +125,16 @@ pub(super) struct SimulatorVisualDiffState {
     pub(super) diff_status: String,
 }
 
-pub(super) struct MediaPathGenerator;
+pub(super) struct TempMediaPath(pub(super) &'static str, pub(super) &'static str);
 
-impl MediaPathGenerator {
-    pub(super) fn temp_file(prefix: &str, ext: &str) -> PathBuf {
+impl From<TempMediaPath> for PathBuf {
+    fn from(spec: TempMediaPath) -> Self {
         std::env::temp_dir().join(format!(
-            "vmux-simulator-{prefix}-{}-{}.{ext}",
+            "vmux-simulator-{}-{}-{}.{}",
+            spec.0,
             std::process::id(),
-            uuid::Uuid::new_v4().simple()
+            uuid::Uuid::new_v4().simple(),
+            spec.1,
         ))
     }
 }
@@ -191,7 +193,7 @@ fn on_record_toggle(
         return;
     }
     commands.entity(entity).insert(RecordStartPending);
-    let path = MediaPathGenerator::temp_file("recording", "mp4");
+    let path = PathBuf::from(TempMediaPath("recording", "mp4"));
     let raw = path.to_string_lossy();
     let started = if raw.is_empty() || raw.starts_with('-') {
         Err("invalid simulator recording output path".to_string())
@@ -249,7 +251,7 @@ fn on_save_baseline(
     let Ok((device, axe)) = devices.get(entity) else {
         return;
     };
-    let path = MediaPathGenerator::temp_file("baseline", "png");
+    let path = PathBuf::from(TempMediaPath("baseline", "png"));
     commands.spawn((
         OperationBundle::named("simulator-save-baseline-ui"),
         MediaUiTarget {

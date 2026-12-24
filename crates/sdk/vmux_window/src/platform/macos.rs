@@ -36,8 +36,10 @@ use vmux_ecs::channel::MessageSender;
 #[cfg(feature = "notify")]
 use vmux_ecs::notify::OsNotify;
 
-#[cfg(any(feature = "relaunch", feature = "shutdown-signal"))]
-use super::unix::UnixPlatform;
+#[cfg(feature = "relaunch")]
+use super::unix::UnixRelaunch;
+#[cfg(feature = "shutdown-signal")]
+use super::unix::UnixShutdownSignal;
 #[cfg(all(
     feature = "native",
     any(
@@ -86,17 +88,29 @@ mod splash;
 pub(crate) struct Platform;
 
 #[cfg(feature = "notify")]
-impl Platform {
-    fn current_center() -> Option<Retained<UNUserNotificationCenter>> {
-        NSBundle::mainBundle().bundleIdentifier()?;
-        Some(UNUserNotificationCenter::currentNotificationCenter())
-    }
+struct NotificationCenter(Retained<UNUserNotificationCenter>);
 
-    fn osascript_notify(title: &str, body: &str) {
+#[cfg(feature = "notify")]
+impl NotificationCenter {
+    fn current() -> Option<Self> {
+        NSBundle::mainBundle().bundleIdentifier()?;
+        Some(Self(UNUserNotificationCenter::currentNotificationCenter()))
+    }
+}
+
+#[cfg(feature = "notify")]
+struct OsascriptNotification<'a> {
+    title: &'a str,
+    body: &'a str,
+}
+
+#[cfg(feature = "notify")]
+impl OsascriptNotification<'_> {
+    fn send(self) {
         let script = format!(
             "display notification \"{}\" with title \"{}\" sound name \"default\"",
-            Self::escape(body),
-            Self::escape(title)
+            Self::escape(self.body),
+            Self::escape(self.title)
         );
         if let Ok(mut child) = std::process::Command::new("osascript")
             .arg("-e")
@@ -129,11 +143,11 @@ impl Platform {
 impl WindowPlatform for Platform {
     #[cfg(feature = "notify")]
     fn request_notification_auth() {
-        let Some(center) = Self::current_center() else {
+        let Some(center) = NotificationCenter::current() else {
             return;
         };
         let handler = RcBlock::new(|_granted: Bool, _error: *mut NSError| {});
-        center.requestAuthorizationWithOptions_completionHandler(
+        center.0.requestAuthorizationWithOptions_completionHandler(
             UNAuthorizationOptions::Alert | UNAuthorizationOptions::Sound,
             &handler,
         );
@@ -141,7 +155,7 @@ impl WindowPlatform for Platform {
 
     #[cfg(feature = "notify")]
     fn post_notifications(events: &[OsNotify], mut next_id: impl FnMut() -> String) {
-        match Self::current_center() {
+        match NotificationCenter::current() {
             Some(center) => {
                 for ev in events {
                     let content = UNMutableNotificationContent::new();
@@ -154,13 +168,19 @@ impl WindowPlatform for Platform {
                     let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
                         &id, &content, None,
                     );
-                    center.addNotificationRequest_withCompletionHandler(&request, None);
+                    center
+                        .0
+                        .addNotificationRequest_withCompletionHandler(&request, None);
                 }
             }
             None => {
                 for ev in events {
                     let _ = next_id();
-                    Self::osascript_notify(&ev.title, &ev.body);
+                    OsascriptNotification {
+                        title: &ev.title,
+                        body: &ev.body,
+                    }
+                    .send();
                 }
             }
         }
@@ -182,7 +202,12 @@ impl WindowPlatform for Platform {
 
     #[cfg(feature = "relaunch")]
     fn spawn_relaunch(exe: &Path, profile: &str, data_dir: Option<&str>) -> Result<(), String> {
-        UnixPlatform::spawn_relaunch(exe, profile, data_dir)
+        UnixRelaunch {
+            exe,
+            profile,
+            data_dir,
+        }
+        .spawn()
     }
 
     #[cfg(feature = "shutdown-signal")]
@@ -190,7 +215,7 @@ impl WindowPlatform for Platform {
         sender: MessageSender<ShutdownRequested>,
         wake: impl FnOnce() + Send,
     ) -> impl Future<Output = ()> + Send {
-        UnixPlatform::run_shutdown_signal_loop(sender, wake)
+        UnixShutdownSignal { sender, wake }.run()
     }
 
     #[cfg(all(feature = "native", feature = "menu-native"))]

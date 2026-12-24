@@ -28,16 +28,21 @@ impl Plugin for CoreSimulatorPlugin {
     }
 }
 
-impl CoreSimulatorPlugin {
-    pub(super) fn exit_helper_if_requested() {
+pub(super) struct CoreSimulatorKeyboardHelper {
+    udid: String,
+    enabled: bool,
+}
+
+impl CoreSimulatorKeyboardHelper {
+    pub(super) fn exit_if_requested() {
         if !Host::supports_core_simulator() {
             return;
         }
-        let Some(request) = Self::helper_request() else {
+        let Some(request) = Self::from_args() else {
             return;
         };
         let result =
-            request.and_then(|(udid, enabled)| Host::set_hardware_keyboard(&udid, enabled));
+            request.and_then(|helper| Host::set_hardware_keyboard(&helper.udid, helper.enabled));
         match result {
             Ok(()) => std::process::exit(0),
             Err(error) => {
@@ -47,13 +52,13 @@ impl CoreSimulatorPlugin {
         }
     }
 
-    fn request_hardware_keyboard(udid: &str, enabled: bool) -> Result<(), String> {
+    fn request(&self) -> Result<(), String> {
         let executable =
             std::env::current_exe().map_err(|error| format!("could not locate Vmux: {error}"))?;
         let output = Command::new(executable)
             .arg("--vmux-core-simulator-keyboard")
-            .arg(udid)
-            .arg(if enabled { "enabled" } else { "disabled" })
+            .arg(&self.udid)
+            .arg(if self.enabled { "enabled" } else { "disabled" })
             .output()
             .map_err(|error| format!("could not start CoreSimulator keyboard helper: {error}"))?;
         if output.status.success() {
@@ -69,7 +74,7 @@ impl CoreSimulatorPlugin {
         Err(error)
     }
 
-    fn helper_request() -> Option<Result<(String, bool), String>> {
+    fn from_args() -> Option<Result<Self, String>> {
         let mut arguments = std::env::args().skip(1);
         if arguments.next().as_deref() != Some("--vmux-core-simulator-keyboard") {
             return None;
@@ -93,7 +98,7 @@ impl CoreSimulatorPlugin {
                 "CoreSimulator keyboard helper received unexpected arguments".to_string(),
             ));
         }
-        Some(Ok((udid, enabled)))
+        Some(Ok(Self { udid, enabled }))
     }
 }
 
@@ -181,7 +186,7 @@ fn update_hardware_keyboard(
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
         let udid = device.udid.clone();
         let task = IoTaskPool::get().spawn(async move {
-            let result = CoreSimulatorPlugin::request_hardware_keyboard(&udid, enabled);
+            let result = CoreSimulatorKeyboardHelper { udid, enabled }.request();
             if let Some(wake) = wake {
                 wake.wake();
             }

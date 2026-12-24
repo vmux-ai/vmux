@@ -51,17 +51,38 @@ impl Plugin for CorePlugin {
 #[derive(Component)]
 struct Pending;
 
-impl Pending {
-    fn parts(ticket: Ticket, profile: String) -> impl Bundle {
-        (Self, Scope(ticket), ProfileId(profile))
-    }
+#[derive(Bundle)]
+struct PendingParts {
+    pending: Pending,
+    scope: Scope,
+    profile: ProfileId,
+}
 
-    fn bundle(ticket: Ticket, profile: String, kind: &str) -> impl Bundle {
-        (
-            Operation::bundle(kind).unwrap(),
-            OperationTarget::new(ticket.owner),
-            Self::parts(ticket, profile),
-        )
+impl From<(Ticket, String)> for PendingParts {
+    fn from((ticket, profile): (Ticket, String)) -> Self {
+        Self {
+            pending: Pending,
+            scope: Scope(ticket),
+            profile: ProfileId(profile),
+        }
+    }
+}
+
+#[derive(Bundle)]
+struct PendingBundle {
+    operation: vmux_ecs::OperationBundle,
+    target: OperationTarget,
+    parts: PendingParts,
+}
+
+impl From<(Ticket, String, &'static str)> for PendingBundle {
+    fn from((ticket, profile, kind): (Ticket, String, &'static str)) -> Self {
+        let owner = ticket.owner;
+        Self {
+            operation: Operation::bundle(kind).unwrap(),
+            target: OperationTarget::new(owner),
+            parts: PendingParts::from((ticket, profile)),
+        }
     }
 }
 
@@ -74,7 +95,7 @@ pub struct Toggle {
 impl Toggle {
     pub fn bundle(ticket: Ticket, profile: String, request: ExtToggleRequest) -> impl Bundle {
         (
-            Pending::bundle(ticket, profile, "extension.toggle"),
+            PendingBundle::from((ticket, profile, "extension.toggle")),
             Self {
                 enabled: request.enabled,
                 approve_permissions: request.approve_permissions,
@@ -90,7 +111,7 @@ pub struct Pin(bool);
 impl Pin {
     pub fn bundle(ticket: Ticket, profile: String, request: ExtPinRequest) -> impl Bundle {
         (
-            Pending::bundle(ticket, profile, "extension.pin"),
+            PendingBundle::from((ticket, profile, "extension.pin")),
             Self(request.pinned),
             Id(request.id),
         )
@@ -100,75 +121,118 @@ impl Pin {
 #[derive(Component)]
 pub struct Uninstall;
 
-impl Uninstall {
-    pub fn bundle(ticket: Ticket, profile: String, request: ExtUninstallRequest) -> impl Bundle {
-        (
-            Pending::bundle(ticket, profile, "extension.remove"),
-            Self,
-            Id(request.id),
-        )
+#[derive(Bundle)]
+pub struct UninstallBundle {
+    pending: PendingBundle,
+    uninstall: Uninstall,
+    id: Id,
+}
+
+impl From<(Ticket, String, ExtUninstallRequest)> for UninstallBundle {
+    fn from((ticket, profile, request): (Ticket, String, ExtUninstallRequest)) -> Self {
+        Self {
+            pending: PendingBundle::from((ticket, profile, "extension.remove")),
+            uninstall: Uninstall,
+            id: Id(request.id),
+        }
     }
 }
 
 #[derive(Component)]
 pub struct Grant;
 
-impl Grant {
-    pub fn bundle(
-        ticket: Ticket,
-        profile: String,
-        id: String,
-        grants: ExtensionGrants,
-    ) -> impl Bundle {
-        (
-            Pending::bundle(ticket, profile, "extension.grant"),
-            Self,
-            Id(id),
-            Grants(grants),
-        )
+#[derive(Bundle)]
+pub struct GrantBundle {
+    pending: PendingBundle,
+    grant: Grant,
+    id: Id,
+    grants: Grants,
+}
+
+impl From<(Ticket, String, String, ExtensionGrants)> for GrantBundle {
+    fn from((ticket, profile, id, grants): (Ticket, String, String, ExtensionGrants)) -> Self {
+        Self {
+            pending: PendingBundle::from((ticket, profile, "extension.grant")),
+            grant: Grant,
+            id: Id(id),
+            grants: Grants(grants),
+        }
     }
 }
 
 #[derive(Component)]
 pub struct Save;
 
-impl Save {
-    pub fn bundle(ticket: Ticket) -> impl Bundle {
-        (
-            Pending::bundle(ticket, String::new(), "extension.save"),
-            Self,
-        )
+#[derive(Bundle)]
+pub struct SaveBundle {
+    pending: PendingBundle,
+    save: Save,
+}
+
+impl From<Ticket> for SaveBundle {
+    fn from(ticket: Ticket) -> Self {
+        Self {
+            pending: PendingBundle::from((ticket, String::new(), "extension.save")),
+            save: Save,
+        }
     }
 }
 
 #[derive(Component)]
 pub struct Install;
 
-impl Install {
-    pub fn bundle(ticket: Ticket, profile: String, entry: ExtEntry) -> impl Bundle {
-        (
-            Operation::bundle("extension.install").unwrap(),
-            OperationTarget::new(ticket.owner),
-            Self::prepared(ticket, profile, entry),
-        )
-    }
+#[derive(Bundle)]
+pub struct PreparedInstallBundle {
+    parts: PendingParts,
+    install: Install,
+    id: Id,
+    name: Name,
+    version: Version,
+    popup: Popup,
+    icon: Icon,
+    permissions: Permissions,
+    optional_permissions: OptionalPermissions,
+    host_permissions: HostPermissions,
+    optional_host_permissions: OptionalHostPermissions,
+    source_hash: SourceHash,
+    public_key: PublicKey,
+}
 
-    pub(crate) fn prepared(ticket: Ticket, profile: String, entry: ExtEntry) -> impl Bundle {
-        (
-            Pending::parts(ticket, profile),
-            Self,
-            Id(entry.id),
-            Name::new(entry.name),
-            Version(entry.version),
-            Popup(entry.popup),
-            Icon(entry.icon),
-            Permissions(entry.permissions),
-            OptionalPermissions(entry.optional_permissions),
-            HostPermissions(entry.host_permissions),
-            OptionalHostPermissions(entry.optional_host_permissions),
-            SourceHash(entry.source_hash),
-            PublicKey(entry.public_key_b64),
-        )
+impl From<(Ticket, String, ExtEntry)> for PreparedInstallBundle {
+    fn from((ticket, profile, entry): (Ticket, String, ExtEntry)) -> Self {
+        Self {
+            parts: PendingParts::from((ticket, profile)),
+            install: Install,
+            id: Id(entry.id),
+            name: Name::new(entry.name),
+            version: Version(entry.version),
+            popup: Popup(entry.popup),
+            icon: Icon(entry.icon),
+            permissions: Permissions(entry.permissions),
+            optional_permissions: OptionalPermissions(entry.optional_permissions),
+            host_permissions: HostPermissions(entry.host_permissions),
+            optional_host_permissions: OptionalHostPermissions(entry.optional_host_permissions),
+            source_hash: SourceHash(entry.source_hash),
+            public_key: PublicKey(entry.public_key_b64),
+        }
+    }
+}
+
+#[derive(Bundle)]
+pub struct InstallBundle {
+    operation: vmux_ecs::OperationBundle,
+    target: OperationTarget,
+    prepared: PreparedInstallBundle,
+}
+
+impl From<(Ticket, String, ExtEntry)> for InstallBundle {
+    fn from((ticket, profile, entry): (Ticket, String, ExtEntry)) -> Self {
+        let owner = ticket.owner;
+        Self {
+            operation: Operation::bundle("extension.install").unwrap(),
+            target: OperationTarget::new(owner),
+            prepared: PreparedInstallBundle::from((ticket, profile, entry)),
+        }
     }
 }
 

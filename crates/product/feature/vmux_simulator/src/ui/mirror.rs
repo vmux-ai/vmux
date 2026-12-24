@@ -1,5 +1,5 @@
 use super::waiting::{SimulatorFrame, SimulatorScreenSkeleton};
-use super::{CanvasStream, ClipboardShortcut, Keystroke, PointerSession, SoftwareKeyboardShortcut};
+use super::{CanvasStream, PointerSession, SimulatorKeyEvent};
 use crate::event::{
     HardwareButton, SimulatorInputHardwareButtonRequest, SimulatorRecordToggleRequest,
     SimulatorSaveBaselineRequest, SimulatorSoftwareKeyboard, SimulatorToggleLogsRequest,
@@ -77,16 +77,17 @@ pub(super) fn Mirror(
                 });
             },
             onkeydown: move |event| {
-                if SoftwareKeyboardShortcut::matches(&event) {
+                let key_event = SimulatorKeyEvent::from(&event);
+                if key_event.is_software_keyboard_shortcut() {
                     event.prevent_default();
                     let _ = send(&SimulatorSoftwareKeyboard);
                     return;
                 }
-                if ClipboardShortcut::send(&event) {
+                if key_event.send_clipboard() {
                     event.prevent_default();
                     return;
                 }
-                if !Keystroke::send(&event) {
+                if !key_event.send_keystroke() {
                     return;
                 }
                 event.prevent_default();

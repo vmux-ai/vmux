@@ -3,35 +3,48 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::event::ChatSnapshot;
 use crate::tab::Accent;
 
-pub(super) struct ChatPresentation;
+pub(super) struct ChatPresentation<'a> {
+    pub(super) snapshot: &'a mut ChatSnapshot,
+    pub(super) transcript_empty: bool,
+}
 
-impl ChatPresentation {
-    const MAX_TITLE_GRAPHEMES: usize = 64;
-
-    pub(super) fn apply(snapshot: &mut ChatSnapshot, transcript_empty: bool) {
-        snapshot.header_name = if snapshot.agent_name.is_empty() {
-            snapshot.agent_id.clone()
-        } else {
-            snapshot.agent_name.clone()
-        };
-        snapshot.page_title = Self::title(&snapshot.conversation_title, &snapshot.header_name);
-        let accent = Accent::for_agent(&snapshot.accent_color, &snapshot.agent_id);
-        snapshot.accent_color = accent.css;
-        snapshot.accent_rgb = accent.rgb;
-        snapshot.installing = snapshot.status == "installing";
-        snapshot.installing_splash = snapshot.installing && transcript_empty;
-        snapshot.streaming = matches!(snapshot.status.as_str(), "streaming" | "awaiting");
-        snapshot.choice_pending =
-            !snapshot.choice_options.is_empty() || snapshot.approval.is_some();
-    }
-
-    fn title(generated: &str, agent_name: &str) -> String {
-        let title = Self::normalize(generated);
-        if title.is_empty() {
-            return Self::normalize(agent_name);
+impl<'a> ChatPresentation<'a> {
+    pub(super) fn apply(snapshot: &'a mut ChatSnapshot, transcript_empty: bool) {
+        Self {
+            snapshot,
+            transcript_empty,
         }
-        title
+        .run();
     }
+
+    fn run(self) {
+        self.snapshot.header_name = if self.snapshot.agent_name.is_empty() {
+            self.snapshot.agent_id.clone()
+        } else {
+            self.snapshot.agent_name.clone()
+        };
+        self.snapshot.page_title = String::from(PresentationTitle {
+            generated: &self.snapshot.conversation_title,
+            fallback: &self.snapshot.header_name,
+        });
+        let accent = Accent::for_agent(&self.snapshot.accent_color, &self.snapshot.agent_id);
+        self.snapshot.accent_color = accent.css;
+        self.snapshot.accent_rgb = accent.rgb;
+        self.snapshot.installing = self.snapshot.status == "installing";
+        self.snapshot.installing_splash = self.snapshot.installing && self.transcript_empty;
+        self.snapshot.streaming = matches!(self.snapshot.status.as_str(), "streaming" | "awaiting");
+        self.snapshot.choice_pending =
+            !self.snapshot.choice_options.is_empty() || self.snapshot.approval.is_some();
+    }
+}
+
+struct PresentationTitle<'a> {
+    generated: &'a str,
+    fallback: &'a str,
+}
+
+impl PresentationTitle<'_> {
+    const MAX_GRAPHEMES: usize = 64;
 
     fn normalize(value: &str) -> String {
         let mut title = String::new();
@@ -52,7 +65,7 @@ impl ChatPresentation {
                 continue;
             }
             if pending_space {
-                if graphemes_written >= Self::MAX_TITLE_GRAPHEMES {
+                if graphemes_written >= Self::MAX_GRAPHEMES {
                     truncated = true;
                     break;
                 }
@@ -60,7 +73,7 @@ impl ChatPresentation {
                 graphemes_written += 1;
                 pending_space = false;
             }
-            if graphemes_written >= Self::MAX_TITLE_GRAPHEMES {
+            if graphemes_written >= Self::MAX_GRAPHEMES {
                 truncated = true;
                 break;
             }
@@ -96,6 +109,16 @@ impl ChatPresentation {
     }
 }
 
+impl From<PresentationTitle<'_>> for String {
+    fn from(title: PresentationTitle<'_>) -> Self {
+        let normalized = PresentationTitle::normalize(title.generated);
+        if normalized.is_empty() {
+            return PresentationTitle::normalize(title.fallback);
+        }
+        normalized
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -123,14 +146,26 @@ mod tests {
 
     #[test]
     fn presentation_sanitizes_and_truncates_generated_titles() {
-        let generated = "a".repeat(ChatPresentation::MAX_TITLE_GRAPHEMES + 10);
-        assert!(ChatPresentation::title(&generated, "Codex").ends_with('…'));
+        let generated = "a".repeat(PresentationTitle::MAX_GRAPHEMES + 10);
+        assert!(
+            String::from(PresentationTitle {
+                generated: &generated,
+                fallback: "Codex",
+            })
+            .ends_with('…')
+        );
         assert_eq!(
-            ChatPresentation::title("Fix \u{202E}\x1b title", "Codex"),
+            String::from(PresentationTitle {
+                generated: "Fix \u{202E}\x1b title",
+                fallback: "Codex",
+            }),
             "Fix title"
         );
         assert_eq!(
-            ChatPresentation::title("Keep 👩‍💻 and فارسی\u{200C}", "Codex"),
+            String::from(PresentationTitle {
+                generated: "Keep 👩‍💻 and فارسی\u{200C}",
+                fallback: "Codex",
+            }),
             "Keep 👩‍💻 and فارسی\u{200C}"
         );
     }

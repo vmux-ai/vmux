@@ -1,4 +1,5 @@
-pub struct HistorySwipe;
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HistorySwipe(String);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HistoryDirection {
@@ -18,12 +19,20 @@ impl HistoryDirection {
 
 impl HistorySwipe {
     pub fn script(callback: &str) -> String {
-        SCRIPT
-            .replace("__VMUX_HISTORY_CALLBACK__", callback)
-            .replace(
-                "__VMUX_HISTORY_FEEDBACK_MS__",
-                &vmux_ui::motion::Motion::FEEDBACK_MS.to_string(),
-            )
+        Self::from(callback).0
+    }
+}
+
+impl From<&str> for HistorySwipe {
+    fn from(callback: &str) -> Self {
+        Self(
+            SCRIPT
+                .replace("__VMUX_HISTORY_CALLBACK__", callback)
+                .replace(
+                    "__VMUX_HISTORY_FEEDBACK_MS__",
+                    &vmux_ui::motion::Motion::FEEDBACK_MS.to_string(),
+                ),
+        )
     }
 }
 

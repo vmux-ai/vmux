@@ -1,6 +1,14 @@
 use std::collections::HashMap;
-use vmux_api::chat::{ChatActivityKind, ChatBlock, ChatItem, ChatPlanItem, ChatTurn, ChatTurnRow};
+use vmux_api::chat::{
+    ChatActivityKind, ChatBlock, ChatDiff, ChatItem, ChatPlanItem, ChatPlanStatus,
+    ChatSubagentState, ChatToolCall, ChatTurn, ChatTurnRow,
+};
 use vmux_ui::LanguageIconPath;
+
+use classify::ToolClassification;
+use kind::ToolDescriptor;
+use subagent::{DiffProjection, StatusText, SubagentProjection};
+use tool::ToolCallProjection;
 
 mod arguments;
 mod classify;
@@ -9,10 +17,15 @@ mod paths;
 mod subagent;
 mod tool;
 
-pub(super) struct ChatTurnProjection;
+pub(super) struct ChatTurnProjection<'a>(pub(super) &'a mut ChatTurn);
 
-impl ChatTurnProjection {
-    pub(super) fn apply(turn: &mut ChatTurn) {
+impl<'a> ChatTurnProjection<'a> {
+    pub(super) fn apply(turn: &'a mut ChatTurn) {
+        Self(turn).project();
+    }
+
+    fn project(self) {
+        let turn = self.0;
         let mut copy_text = Vec::new();
         let mut active_subagents = 0u32;
         let mut active_tasks = 0u32;
@@ -38,7 +51,7 @@ impl ChatTurnProjection {
         turn.activity = if turn.running {
             turn.blocks
                 .last()
-                .map(ChatTurnProjection::activity_for_block)
+                .map(|block| ChatActivityKind::from(BlockActivity(block)))
                 .unwrap_or(ChatActivityKind::Thinking)
         } else {
             ChatActivityKind::None
@@ -69,14 +82,14 @@ impl ChatTurnProjection {
             if parents.roots[index].is_some() {
                 continue;
             }
-            let Some(row) = ChatTurnProjection::project_row(
+            let Some(row) = Option::<ChatTurnRow>::from(TurnRowProjection {
                 turn,
                 index,
                 block,
                 block_count,
                 latest_tool,
-                &parents.children[index],
-            ) else {
+                children: &parents.children[index],
+            }) else {
                 continue;
             };
             let ChatTurnRow::Tool(call) = row else {
@@ -97,11 +110,15 @@ impl ChatTurnProjection {
         }
         turn.rows = rows;
     }
+}
 
-    pub(super) fn activity_counts(items: &[ChatItem]) -> (u32, u32) {
+pub(super) struct ChatActivityCounts<'a>(pub(super) &'a [ChatItem]);
+
+impl From<ChatActivityCounts<'_>> for (u32, u32) {
+    fn from(items: ChatActivityCounts<'_>) -> Self {
         let mut subagents = 0u32;
         let mut tasks = 0u32;
-        for item in items {
+        for item in items.0 {
             let ChatItem::Turn(turn) = item else {
                 continue;
             };
@@ -110,17 +127,21 @@ impl ChatTurnProjection {
         }
         (subagents, tasks)
     }
+}
 
-    fn project_row(
-        turn: &ChatTurn,
-        index: usize,
-        block: &ChatBlock,
-        block_count: usize,
-        latest_tool: Option<usize>,
-        children: &[usize],
-    ) -> Option<ChatTurnRow> {
-        let index = u32::try_from(index).unwrap_or(u32::MAX);
-        match block {
+struct TurnRowProjection<'a> {
+    turn: &'a ChatTurn,
+    index: usize,
+    block: &'a ChatBlock,
+    block_count: usize,
+    latest_tool: Option<usize>,
+    children: &'a [usize],
+}
+
+impl From<TurnRowProjection<'_>> for Option<ChatTurnRow> {
+    fn from(input: TurnRowProjection<'_>) -> Self {
+        let index = u32::try_from(input.index).unwrap_or(u32::MAX);
+        match input.block {
             ChatBlock::Text(text) => Some(ChatTurnRow::Text {
                 index,
                 text: text.clone(),
@@ -128,40 +149,45 @@ impl ChatTurnProjection {
             ChatBlock::Thinking(text) => Some(ChatTurnRow::Thinking {
                 index,
                 text: text.clone(),
-                latest: index as usize + 1 == block_count,
+                latest: index as usize + 1 == input.block_count,
             }),
             ChatBlock::ToolUse {
                 name, args, kind, ..
-            } => Some(ChatTurnRow::Tool(ChatTurnProjection::project_tool(
-                turn,
+            } => Some(ChatTurnRow::Tool(ChatToolCall::from(ToolCallProjection {
+                turn: input.turn,
                 index,
                 name,
                 args,
-                *kind,
-                latest_tool == Some(index as usize),
-                children,
+                kind: *kind,
+                live: input.latest_tool == Some(index as usize),
+                children: input.children,
+            }))),
+            ChatBlock::Subagent(subagent) => Some(ChatTurnRow::Subagent(ChatSubagentState::from(
+                SubagentProjection {
+                    turn: input.turn,
+                    index,
+                    subagent,
+                    children: input.children,
+                },
             ))),
-            ChatBlock::Subagent(subagent) => Some(ChatTurnRow::Subagent(
-                ChatTurnProjection::project_subagent(turn, index, subagent, children),
-            )),
             ChatBlock::Diff {
                 path,
                 old_text,
                 new_text,
                 ..
-            } => Some(ChatTurnRow::Diff(ChatTurnProjection::project_diff(
+            } => Some(ChatTurnRow::Diff(ChatDiff::from(DiffProjection {
                 index,
                 path,
-                old_text.as_deref().unwrap_or_default(),
+                old_text: old_text.as_deref().unwrap_or_default(),
                 new_text,
-            ))),
+            }))),
             ChatBlock::Plan { steps } => Some(ChatTurnRow::Plan {
                 index,
                 steps: steps
                     .iter()
                     .map(|step| ChatPlanItem {
                         content: step.content.clone(),
-                        status: ChatTurnProjection::plan_status(&step.status),
+                        status: ChatPlanStatus::from(StatusText(&step.status)),
                     })
                     .collect(),
             }),
@@ -179,16 +205,23 @@ impl ChatTurnProjection {
             }),
         }
     }
+}
 
-    fn activity_for_block(block: &ChatBlock) -> ChatActivityKind {
-        match block {
+struct BlockActivity<'a>(&'a ChatBlock);
+
+impl From<BlockActivity<'_>> for ChatActivityKind {
+    fn from(input: BlockActivity<'_>) -> Self {
+        match input.0 {
             ChatBlock::Text(_) => ChatActivityKind::Writing,
             ChatBlock::Thinking(_) => ChatActivityKind::Thinking,
             ChatBlock::ToolUse {
                 name, args, kind, ..
-            } => kind
-                .and_then(|kind| Self::classified_activity(kind, name))
-                .unwrap_or_else(|| Self::activity_for_tool(name, args)),
+            } => ToolClassification {
+                kind: *kind,
+                name,
+                args,
+            }
+            .activity(),
             ChatBlock::Subagent(_) => ChatActivityKind::Subagent,
             ChatBlock::Diff { path, .. } => {
                 if let Some(path) = LanguageIconPath::from_hint(path) {
@@ -226,7 +259,10 @@ impl ToolParents {
         let mut direct = Vec::with_capacity(blocks.len());
         let mut adjacent = None;
         for (index, block) in blocks.iter().enumerate() {
-            let guardian = matches!(block, ChatBlock::ToolUse { name, .. } if ChatTurnProjection::is_guardian(name));
+            let guardian = matches!(
+                block,
+                ChatBlock::ToolUse { name, args, .. } if ToolDescriptor { name, args }.is_guardian()
+            );
             let parent = match block {
                 ChatBlock::ToolUse {
                     parent_call_id: Some(parent),

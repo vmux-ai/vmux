@@ -5,10 +5,12 @@ use vmux_api::protocol::ClientMessage;
 use vmux_profile::{DataLease, ProfilePaths};
 use vmux_transport::service::ServiceCodec;
 
-use super::service::ServiceFsIo;
+use super::service::{ServiceFs, ServiceLockFile};
 use crate::platform::{Host, ServicePlatform};
 
-pub struct RuntimeHandoff;
+pub struct RuntimeHandoff {
+    deadline: Instant,
+}
 
 impl RuntimeHandoff {
     pub(crate) fn shutdown_runtime(
@@ -16,19 +18,29 @@ impl RuntimeHandoff {
         lock: &Path,
         timeout: Duration,
     ) -> std::io::Result<()> {
-        let deadline = Instant::now() + timeout;
-        let Some(lock) = ServiceFsIo::open_nonblocking_lock(lock)? else {
-            return Self::shutdown(socket, deadline);
+        let handoff = Self {
+            deadline: Instant::now() + timeout,
         };
-        if !ServiceFsIo::lock_is_file(&lock)? {
+        let Some(lock) = ServiceFs(lock).open_nonblocking_lock()? else {
+            return SocketShutdown {
+                socket,
+                deadline: handoff.deadline,
+            }
+            .send();
+        };
+        if !ServiceLockFile(&lock).is_file()? {
             return Err(std::io::Error::other("invalid service lock"));
         }
-        Self::shutdown(socket, deadline)?;
+        SocketShutdown {
+            socket,
+            deadline: handoff.deadline,
+        }
+        .send()?;
         loop {
-            if ServiceFsIo::try_lock_and_unlock(&lock)? {
+            if ServiceLockFile(&lock).try_lock_and_unlock()? {
                 return Ok(());
             }
-            if Instant::now() >= deadline {
+            if Instant::now() >= handoff.deadline {
                 return Err(std::io::Error::new(
                     std::io::ErrorKind::TimedOut,
                     "Vmux service did not finish shutdown",
@@ -48,13 +60,15 @@ impl RuntimeHandoff {
         let build = lease.active_build()?;
         let data = ProfilePaths::current().shared_data();
         let directory = ProfilePaths::runtime_data_for(&data, &build).join("services");
-        let deadline = Instant::now() + Duration::from_secs(5);
-        Self::shutdown_services(&directory, &build, deadline)?;
+        let handoff = Self {
+            deadline: Instant::now() + Duration::from_secs(5),
+        };
+        handoff.shutdown_services(&directory, &build)?;
         loop {
             match lease.activate_runtime() {
                 Ok(()) => return Ok(lease),
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    if Instant::now() >= deadline {
+                    if Instant::now() >= handoff.deadline {
                         return Err(std::io::Error::new(
                             std::io::ErrorKind::TimedOut,
                             "The previous Vmux service did not release its data",
@@ -67,12 +81,12 @@ impl RuntimeHandoff {
         }
     }
 
-    fn shutdown_services(directory: &Path, build: &str, deadline: Instant) -> std::io::Result<()> {
+    fn shutdown_services(&self, directory: &Path, build: &str) -> std::io::Result<()> {
         if !directory.exists() {
             return Ok(());
         }
         let prefix = format!("vmux-{build}");
-        for path in ServiceFsIo::read_dir_paths(directory)? {
+        for path in ServiceFs(directory).read_dir_paths()? {
             if path.extension().and_then(|extension| extension.to_str()) != Some("sock") {
                 continue;
             }
@@ -82,18 +96,29 @@ impl RuntimeHandoff {
             if stem != prefix && !stem.starts_with(&format!("{prefix}-")) {
                 continue;
             }
-            Self::shutdown(&path, deadline)?;
+            SocketShutdown {
+                socket: &path,
+                deadline: self.deadline,
+            }
+            .send()?;
         }
         Ok(())
     }
+}
 
-    fn shutdown(socket: &Path, deadline: Instant) -> std::io::Result<()> {
-        match Host::is_socket(socket)? {
+struct SocketShutdown<'a> {
+    socket: &'a Path,
+    deadline: Instant,
+}
+
+impl SocketShutdown<'_> {
+    fn send(&self) -> std::io::Result<()> {
+        match Host::is_socket(self.socket)? {
             Some(true) => {}
             Some(false) => return Err(std::io::Error::other("invalid service socket")),
             None => return Ok(()),
         }
-        let remaining = deadline.saturating_duration_since(Instant::now());
+        let remaining = self.deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
@@ -101,7 +126,7 @@ impl RuntimeHandoff {
             ));
         }
         let mut stream =
-            match Host::connect_local_timeout(socket, remaining.min(Duration::from_secs(1))) {
+            match Host::connect_local_timeout(self.socket, remaining.min(Duration::from_secs(1))) {
                 Ok(stream) => stream,
                 Err(error)
                     if matches!(
@@ -113,7 +138,7 @@ impl RuntimeHandoff {
                 }
                 Err(error) => return Err(error),
             };
-        let remaining = deadline.saturating_duration_since(Instant::now());
+        let remaining = self.deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
@@ -132,7 +157,7 @@ impl RuntimeHandoff {
             }
             return Err(error);
         }
-        let remaining = deadline.saturating_duration_since(Instant::now());
+        let remaining = self.deadline.saturating_duration_since(Instant::now());
         if !remaining.is_zero() {
             Host::set_local_read_timeout(&stream, Some(remaining))?;
             let _ = ServiceCodec::read_service_blocking(&mut std::io::BufReader::new(&mut stream));
@@ -251,11 +276,10 @@ mod tests {
             let message = rkyv::from_bytes::<ClientMessage, rkyv::rancor::Error>(&payload).unwrap();
             assert!(matches!(message, ClientMessage::Shutdown));
         });
-        RuntimeHandoff::shutdown_services(
-            directory.path(),
-            "local",
-            Instant::now() + Duration::from_secs(1),
-        )
+        RuntimeHandoff {
+            deadline: Instant::now() + Duration::from_secs(1),
+        }
+        .shutdown_services(directory.path(), "local")
         .unwrap();
         worker.join().unwrap();
         assert!(

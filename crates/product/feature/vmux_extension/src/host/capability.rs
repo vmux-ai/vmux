@@ -91,7 +91,7 @@ impl From<(&CapabilityMatrix, &crate::protocol::ApiRequest)>
     for crate::protocol::ExtensionApiError
 {
     fn from((matrix, request): (&CapabilityMatrix, &crate::protocol::ApiRequest)) -> Self {
-        let platform = super::broker::ExtensionEnvironment::platform();
+        let platform = super::broker::ExtensionEnvironment::PLATFORM;
         let member = format!("{}.{}", request.namespace, request.method);
         let Some(capability) = matrix.entries.iter().find(|entry| {
             entry.platform == platform

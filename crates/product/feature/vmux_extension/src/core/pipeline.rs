@@ -129,7 +129,7 @@ fn repair(
         {
             continue;
         }
-        commands.spawn(Save::bundle(scope.0.clone()));
+        commands.spawn(super::SaveBundle::from(scope.0.clone()));
     }
 }
 

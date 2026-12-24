@@ -68,10 +68,8 @@ impl DaemonIdentity {
     }
 
     pub fn record(binary: &DaemonBinary) -> std::io::Result<()> {
-        crate::storage::service::ServiceFsIo::write(
-            &ServicePaths::current().identity(),
-            Self::try_from(binary.0.as_path())?.as_str(),
-        )
+        crate::storage::service::ServiceFs(&ServicePaths::current().identity())
+            .write(Self::try_from(binary.0.as_path())?.as_str())
     }
 
     pub fn matches(&self, other: &Self) -> bool {

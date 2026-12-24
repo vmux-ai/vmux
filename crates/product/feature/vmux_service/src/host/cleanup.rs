@@ -18,7 +18,7 @@ impl LegacyRegistrations {
         if !dir.exists() {
             return Ok(Self(paths));
         }
-        for path in crate::storage::service::ServiceFsIo::read_dir_paths(dir)? {
+        for path in crate::storage::service::ServiceFs(dir).read_dir_paths()? {
             let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
                 continue;
             };
@@ -57,7 +57,7 @@ impl LegacyRegistrations {
     pub fn remove_files(self) -> std::io::Result<usize> {
         let count = self.0.len();
         for path in self.0 {
-            match crate::storage::service::ServiceFsIo::remove_file(&path) {
+            match crate::storage::service::ServiceFs(&path).remove_file() {
                 Ok(_) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                 Err(error) => return Err(error),

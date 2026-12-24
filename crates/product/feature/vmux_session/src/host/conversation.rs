@@ -373,7 +373,7 @@ fn project_transcript(
         }
     }
     let (active_subagents, active_tasks) =
-        super::projection::ChatTurnProjection::activity_counts(&items);
+        <(u32, u32)>::from(super::projection::ChatActivityCounts(&items));
     transcript.state = ChatTranscriptState {
         generation,
         items,

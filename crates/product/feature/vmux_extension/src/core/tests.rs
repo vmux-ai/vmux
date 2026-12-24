@@ -179,13 +179,13 @@ fn failed_atomic_write_preserves_committed_state_and_a_new_request_can_retry() {
 #[test]
 fn removing_one_profile_retains_the_shared_package_and_other_associations() {
     let mut fixture = Fixture::new();
-    fixture.submit(Uninstall::bundle(
+    fixture.submit(UninstallBundle::from((
         fixture.ticket.clone(),
         "personal".into(),
         ExtUninstallRequest {
             id: PACKAGE_ID.into(),
         },
-    ));
+    )));
     let write = fixture.write();
     fixture.finish(&write, Ok(()));
     let snapshot = fixture.snapshot();
@@ -200,13 +200,13 @@ fn removing_one_profile_retains_the_shared_package_and_other_associations() {
         .next()
         .unwrap();
     assert!(!cleanup.package);
-    fixture.submit(Uninstall::bundle(
+    fixture.submit(UninstallBundle::from((
         fixture.ticket.clone(),
         "work".into(),
         ExtUninstallRequest {
             id: PACKAGE_ID.into(),
         },
-    ));
+    )));
     let write = fixture.write();
     fixture.finish(&write, Ok(()));
     assert!(fixture.snapshot().entries.is_empty());
@@ -239,11 +239,11 @@ fn package_update_narrows_grants_and_disables_a_profile_missing_new_permissions(
     let mut update = fixture.snapshot().entries.remove(0);
     update.version = "2".into();
     update.permissions = vec!["tabs".into()];
-    fixture.submit(Install::bundle(
+    fixture.submit(InstallBundle::from((
         fixture.ticket.clone(),
         "personal".into(),
         update,
-    ));
+    )));
     let write = fixture.write();
     fixture.finish(&write, Ok(()));
     let entry = &fixture.snapshot().entries[0];
@@ -539,11 +539,11 @@ fn removing_a_provisional_association_cancels_install_without_publishing_metadat
             .iter()
             .any(|entry| entry.id == id)
     );
-    fixture.submit(Uninstall::bundle(
+    fixture.submit(UninstallBundle::from((
         fixture.ticket.clone(),
         "personal".into(),
         ExtUninstallRequest { id: id.into() },
-    ));
+    )));
     fixture.app.update();
     assert_eq!(
         fixture.app.world().get::<OperationState>(operation),
@@ -597,13 +597,13 @@ fn unrelated_metadata_commit_keeps_a_provisional_install_alive() {
 #[test]
 fn removing_the_last_committed_profile_preserves_another_profiles_pending_install() {
     let mut fixture = Fixture::new();
-    fixture.submit(Uninstall::bundle(
+    fixture.submit(UninstallBundle::from((
         fixture.ticket.clone(),
         "personal".into(),
         ExtUninstallRequest {
             id: PACKAGE_ID.into(),
         },
-    ));
+    )));
     let write = fixture.write();
     fixture.finish(&write, Ok(()));
     let mut replacement = fixture.snapshot().entries.remove(0);
@@ -621,13 +621,13 @@ fn removing_the_last_committed_profile_preserves_another_profiles_pending_instal
         ))
         .id();
     fixture.app.update();
-    fixture.submit(Uninstall::bundle(
+    fixture.submit(UninstallBundle::from((
         fixture.ticket.clone(),
         "work".into(),
         ExtUninstallRequest {
             id: PACKAGE_ID.into(),
         },
-    ));
+    )));
     let write = fixture.write();
     fixture.finish(&write, Ok(()));
     fixture.app.update();
@@ -648,11 +648,11 @@ fn removing_the_last_committed_profile_preserves_another_profiles_pending_instal
         .app
         .world_mut()
         .entity_mut(operation)
-        .insert(Install::prepared(
+        .insert(PreparedInstallBundle::from((
             fixture.ticket.clone(),
             "new-profile".into(),
             replacement,
-        ));
+        )));
     fixture.app.update();
     let write = fixture.write();
     fixture.finish(&write, Ok(()));

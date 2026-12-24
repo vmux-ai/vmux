@@ -43,7 +43,7 @@ impl Plugin for ExtensionPlugin {
         );
         let profile = String::from(vmux_ecs::profile::Profile::current());
         let root_path = vmux_ecs::profile::ProfilePaths::current().extensions();
-        let seed = crate::filesystem::FileStore::read(&root_path);
+        let seed = crate::filesystem::FileStore(&root_path).read();
         let needs_migration = seed
             .as_ref()
             .is_ok_and(crate::snapshot::Index::requires_save);

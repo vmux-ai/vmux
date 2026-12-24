@@ -178,18 +178,19 @@ impl ServiceStartWait {
     }
 }
 
-struct ServiceStop;
+#[derive(Clone, Copy)]
+struct ServiceStop(Duration);
 
 impl ServiceStop {
     fn current() -> std::io::Result<()> {
+        Self(Duration::from_secs(5)).stop()
+    }
+
+    fn stop(self) -> std::io::Result<()> {
         let paths = ServicePaths::current();
         let _desktop = vmux_profile::DataLease::reserve_desktop()?;
         Host::cli_before_stop()?;
-        super::RuntimeHandoff::shutdown_runtime(
-            &paths.socket(),
-            &paths.daemon_lock(),
-            Duration::from_secs(5),
-        )
+        super::RuntimeHandoff::shutdown_runtime(&paths.socket(), &paths.daemon_lock(), self.0)
     }
 }
 
@@ -322,13 +323,15 @@ impl StatusInfo {
     }
 
     fn pid() -> Option<i32> {
-        crate::storage::service::ServiceFsIo::read_to_string(&ServicePaths::current().pid())
+        crate::storage::service::ServiceFs(&ServicePaths::current().pid())
+            .read_to_string()
             .ok()
             .and_then(|value| value.trim().parse().ok())
     }
 
     fn identity_short() -> Option<String> {
-        crate::storage::service::ServiceFsIo::read_to_string(&ServicePaths::current().identity())
+        crate::storage::service::ServiceFs(&ServicePaths::current().identity())
+            .read_to_string()
             .ok()
             .map(|value| {
                 let mut hash: u64 = 5381;

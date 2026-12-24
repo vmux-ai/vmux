@@ -35,8 +35,9 @@ impl TranscriptTailMerger<'_, '_> {
         transcript.state.loaded_start = tail.start;
         transcript.state.total = tail.total;
         transcript.state.loading = false;
-        let (subagents, tasks) =
-            crate::host::projection::ChatTurnProjection::activity_counts(&transcript.state.items);
+        let (subagents, tasks) = <(u32, u32)>::from(crate::host::projection::ChatActivityCounts(
+            &transcript.state.items,
+        ));
         transcript.state.active_subagents = subagents;
         transcript.state.active_tasks = tasks;
         true
@@ -103,8 +104,9 @@ impl TranscriptTailMerger<'_, '_> {
         if transcript.state.loaded_start == 0 {
             transcript.state.loading = false;
         }
-        let (subagents, tasks) =
-            crate::host::projection::ChatTurnProjection::activity_counts(&transcript.state.items);
+        let (subagents, tasks) = <(u32, u32)>::from(crate::host::projection::ChatActivityCounts(
+            &transcript.state.items,
+        ));
         transcript.state.active_subagents = subagents;
         transcript.state.active_tasks = tasks;
         true

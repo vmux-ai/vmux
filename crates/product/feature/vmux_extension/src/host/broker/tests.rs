@@ -374,7 +374,7 @@ fn rejects_untested_api_request() {
                 "unsupported_api",
                 format!(
                     "runtime.sendMessage is Untested for Chromium 148 on {}",
-                    ExtensionEnvironment::platform()
+                    ExtensionEnvironment::PLATFORM
                 )
             )
         ))

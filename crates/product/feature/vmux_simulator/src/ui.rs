@@ -199,28 +199,40 @@ streams?.delete("{}");
     }
 }
 
-struct SoftwareKeyboardShortcut;
+struct SimulatorKeyEvent {
+    key: String,
+    code: String,
+    modifiers: Modifiers,
+}
 
-impl SoftwareKeyboardShortcut {
-    fn matches(event: &Event<KeyboardData>) -> bool {
-        let modifiers = event.modifiers();
-        modifiers.meta()
-            && !modifiers.ctrl()
-            && !modifiers.alt()
-            && !modifiers.shift()
-            && event.key().to_string().eq_ignore_ascii_case("k")
+impl From<&Event<KeyboardData>> for SimulatorKeyEvent {
+    fn from(event: &Event<KeyboardData>) -> Self {
+        Self {
+            key: event.key().to_string(),
+            code: event.code().to_string(),
+            modifiers: event.modifiers(),
+        }
     }
 }
 
-struct ClipboardShortcut;
+impl SimulatorKeyEvent {
+    fn is_software_keyboard_shortcut(&self) -> bool {
+        self.modifiers.meta()
+            && !self.modifiers.ctrl()
+            && !self.modifiers.alt()
+            && !self.modifiers.shift()
+            && self.key.eq_ignore_ascii_case("k")
+    }
 
-impl ClipboardShortcut {
-    fn send(event: &Event<KeyboardData>) -> bool {
-        let modifiers = event.modifiers();
-        if !modifiers.meta() || modifiers.ctrl() || modifiers.alt() || modifiers.shift() {
+    fn send_clipboard(&self) -> bool {
+        if !self.modifiers.meta()
+            || self.modifiers.ctrl()
+            || self.modifiers.alt()
+            || self.modifiers.shift()
+        {
             return false;
         }
-        match event.key().to_string().to_ascii_lowercase().as_str() {
+        match self.key.to_ascii_lowercase().as_str() {
             "a" => {
                 let _ = send(&SimulatorClipboardSelectAllRequest);
             }
@@ -237,16 +249,14 @@ impl ClipboardShortcut {
         }
         true
     }
-}
 
-struct Keystroke;
-
-impl Keystroke {
-    fn send(event: &Event<KeyboardData>) -> bool {
-        let modifiers = event.modifiers();
-        let key = event.key().to_string();
-        if modifiers.meta() && !modifiers.ctrl() && !modifiers.alt() && !modifiers.shift() {
-            let button = match key.to_ascii_lowercase().as_str() {
+    fn send_keystroke(&self) -> bool {
+        if self.modifiers.meta()
+            && !self.modifiers.ctrl()
+            && !self.modifiers.alt()
+            && !self.modifiers.shift()
+        {
+            let button = match self.key.to_ascii_lowercase().as_str() {
                 "h" => Some(HardwareButton::Home),
                 "l" => Some(HardwareButton::Lock),
                 "s" => Some(HardwareButton::Siri),
@@ -257,15 +267,20 @@ impl Keystroke {
                 return true;
             }
         }
-        let modifiers = Self::modifiers(event);
+        let modifiers = SimulatorKeyModifiers {
+            control: self.modifiers.ctrl(),
+            shift: self.modifiers.shift(),
+            alt: self.modifiers.alt(),
+            meta: self.modifiers.meta(),
+        };
         if !modifiers.is_empty() {
-            let Some(code) = BrowserCode::new(event.code().to_string()).hid_code() else {
+            let Some(code) = BrowserCode::new(self.code.clone()).hid_code() else {
                 return false;
             };
             let _ = send(&SimulatorInputModifiedKeyRequest { code, modifiers });
             return true;
         }
-        let browser_key = BrowserKey::new(key);
+        let browser_key = BrowserKey::new(self.key.clone());
         if let Some(code) = browser_key.hid_code() {
             let _ = send(&SimulatorInputKeyRequest { code });
             return true;
@@ -275,16 +290,6 @@ impl Keystroke {
         };
         let _ = send(&SimulatorInputTextRequest { text });
         true
-    }
-
-    fn modifiers(event: &Event<KeyboardData>) -> SimulatorKeyModifiers {
-        let modifiers = event.modifiers();
-        SimulatorKeyModifiers {
-            control: modifiers.ctrl(),
-            shift: modifiers.shift(),
-            alt: modifiers.alt(),
-            meta: modifiers.meta(),
-        }
     }
 }
 

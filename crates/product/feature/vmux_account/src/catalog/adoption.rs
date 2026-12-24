@@ -120,13 +120,13 @@ fn reconcile(
                 .and_then(|name| crate::profile::ProfileName(name.as_str()).validate().ok())
                 .unwrap_or_else(|| crate::profile::ProfileName(&directory.0).label());
             let entity = commands
-                .spawn(Profile::bundle(
+                .spawn(crate::profile::ProfileBundle::from((
                     scope,
                     Uuid::new_v4(),
-                    &directory.0,
-                    &label,
+                    directory.0.as_str(),
+                    label.as_str(),
                     account,
-                ))
+                )))
                 .id();
             captured.push(entity);
             selected |= directory.0 == selection.0;
@@ -136,14 +136,15 @@ fn reconcile(
             continue;
         }
         if !selected {
+            let label = crate::profile::ProfileName(&selection.0).label();
             let entity = commands
-                .spawn(Profile::bundle(
+                .spawn(crate::profile::ProfileBundle::from((
                     scope,
                     Uuid::new_v4(),
-                    &selection.0,
-                    &crate::profile::ProfileName(&selection.0).label(),
+                    selection.0.as_str(),
+                    label.as_str(),
                     account,
-                ))
+                )))
                 .id();
             captured.push(entity);
             commands

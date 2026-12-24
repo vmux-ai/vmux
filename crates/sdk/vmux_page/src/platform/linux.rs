@@ -11,7 +11,7 @@ pub(crate) struct Host;
 impl PagePlatform for Host {
     #[cfg(any(feature = "hot-reload", native_host))]
     fn apply_regular_read_flags(options: &mut OpenOptions) {
-        super::unix::UnixPlatform::apply_regular_read_flags(options);
+        super::unix::UnixRegularReadFlags::NOFOLLOW_NONBLOCK.apply(options);
     }
 
     fn ensure_webview_runtime() -> Result<(), wry::Error> {

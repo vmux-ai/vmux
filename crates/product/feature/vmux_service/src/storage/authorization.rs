@@ -259,19 +259,21 @@ impl RemoteAuthorizationStoreIo<'_> {
     }
 }
 
-pub(crate) struct AuthorizationFile;
+pub(crate) struct AuthorizationFile(PathBuf);
 
 impl AuthorizationFile {
     pub(crate) fn with_lock<T>(
         path: &Path,
         operation: impl FnOnce() -> std::io::Result<T>,
     ) -> std::io::Result<T> {
-        let _lock = Host::lock_authorization_file(path)?;
+        let target = Self(path.to_path_buf());
+        let _lock = Host::lock_authorization_file(&target.0)?;
         operation()
     }
 
     pub(crate) fn read(path: &Path) -> std::io::Result<Option<(u64, StoredAuthorizations)>> {
-        let bytes = match RemoteFs::read_bounded(path, RemoteFs::MAX_READ_BYTES, false) {
+        let target = Self(path.to_path_buf());
+        let bytes = match RemoteFs::read_bounded(&target.0, RemoteFs::MAX_READ_BYTES, false) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error),
@@ -286,13 +288,14 @@ impl AuthorizationFile {
     pub(crate) fn read_or_migrate_locked(
         path: &Path,
     ) -> std::io::Result<Option<(u64, StoredAuthorizations)>> {
-        if let Some(loaded) = Self::read(path)? {
+        let target = Self(path.to_path_buf());
+        if let Some(loaded) = Self::read(&target.0)? {
             return Ok(Some(loaded));
         }
-        if path.extension().and_then(|ext| ext.to_str()) != Some("ron") {
+        if target.0.extension().and_then(|ext| ext.to_str()) != Some("ron") {
             return Ok(None);
         }
-        for legacy in [path.with_extension(""), path.with_extension("json")] {
+        for legacy in [target.0.with_extension(""), target.0.with_extension("json")] {
             let bytes = match RemoteFs::read_bounded(&legacy, RemoteFs::MAX_READ_BYTES, false) {
                 Ok(bytes) => bytes,
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
@@ -300,7 +303,7 @@ impl AuthorizationFile {
             };
             let parsed: StoredAuthorizations = serde_json::from_slice(&bytes)
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-            let fingerprint = Self::write(path, &parsed)?;
+            let fingerprint = Self::write(&target.0, &parsed)?;
             let mut backup = legacy.as_os_str().to_os_string();
             backup.push(".migrated");
             let _ = std::fs::rename(&legacy, Path::new(&backup));
@@ -310,6 +313,7 @@ impl AuthorizationFile {
     }
 
     pub(crate) fn write(path: &Path, file: &StoredAuthorizations) -> std::io::Result<u64> {
+        let target = Self(path.to_path_buf());
         let pretty = ron::ser::PrettyConfig::new()
             .struct_names(false)
             .separate_tuple_members(true);
@@ -317,15 +321,16 @@ impl AuthorizationFile {
             "{}\n",
             ron::ser::to_string_pretty(file, pretty).map_err(std::io::Error::other)?
         );
-        PrivateFile::new(path.to_path_buf()).write(text.as_bytes())?;
+        PrivateFile::new(target.0).write(text.as_bytes())?;
         Ok(Self::fingerprint(text.as_bytes()))
     }
 
     pub(crate) fn remove(path: &Path) -> std::io::Result<()> {
+        let target = Self(path.to_path_buf());
         for candidate in [
-            path.to_path_buf(),
-            path.with_extension(""),
-            path.with_extension("json"),
+            target.0.clone(),
+            target.0.with_extension(""),
+            target.0.with_extension("json"),
         ] {
             if let Err(error) = std::fs::remove_file(&candidate)
                 && error.kind() != std::io::ErrorKind::NotFound
@@ -343,15 +348,16 @@ impl AuthorizationFile {
     }
 }
 
-pub(crate) struct Token;
+pub(crate) struct Token(pub(crate) String);
 
 impl Token {
     pub(crate) fn generate() -> String {
-        format!(
+        Self(format!(
             "{}{}",
             uuid::Uuid::new_v4().simple(),
             uuid::Uuid::new_v4().simple()
-        )
+        ))
+        .0
     }
 
     pub(crate) fn secure_eq(left: &str, right: &str) -> bool {

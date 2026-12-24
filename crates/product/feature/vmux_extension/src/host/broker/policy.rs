@@ -42,7 +42,7 @@ impl
             )
         })?;
         if request.namespace == CONFORMANCE_NAMESPACE {
-            if ExtensionEnvironment::conformance_enabled() && authorization.conformance {
+            if ExtensionEnvironment::current().conformance && authorization.conformance {
                 return Ok(Self);
             }
             return Err(ExtensionApiError::new(

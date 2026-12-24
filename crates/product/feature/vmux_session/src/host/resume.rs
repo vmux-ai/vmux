@@ -412,7 +412,8 @@ fn query(
             && projection.0.active
         {
             projection.0.sessions.clone_from(&response.sessions);
-            projection.0.rows = super::command_bar::ResumeRows::project(&response.sessions);
+            projection.0.rows =
+                super::command_bar::ResumeRows::new(&response.sessions, "").project();
             projection.0.total = response.total;
             projection.0.loading = false;
         }

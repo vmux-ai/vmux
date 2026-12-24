@@ -104,7 +104,7 @@ fn spawn_bridge_pages(
     {
         return;
     }
-    let conformance = super::broker::ExtensionEnvironment::conformance_enabled();
+    let conformance = super::broker::ExtensionEnvironment::current().conformance;
     let roles: &[ExtensionBridgeRole] = if conformance {
         &[
             ExtensionBridgeRole::Transport,

@@ -25,11 +25,11 @@ impl ExtensionStore {
     }
 
     pub fn loaded_ids(&self, profile: &str) -> Vec<String> {
-        crate::filesystem::FileStore::read_loaded_ids(&self.root, profile)
+        crate::filesystem::FileStore(&self.root).read_loaded_ids(profile)
     }
 
     pub fn save_loaded_ids(&self, profile: &str, ids: &[String]) -> Result<(), String> {
-        crate::filesystem::FileStore::write_loaded_ids(&self.root, profile, ids)
+        crate::filesystem::FileStore(&self.root).write_loaded_ids(profile, ids)
     }
 
     pub fn packages_dir(&self) -> PathBuf {
@@ -49,15 +49,15 @@ impl ExtensionStore {
     }
 
     pub fn source_hash(&self, source: &Path) -> Result<String, String> {
-        crate::filesystem::FileStore::source_hash(source)
+        crate::filesystem::SourceDigest(source).hash()
     }
 
     pub fn load_index(&self) -> Result<Index, String> {
-        crate::filesystem::FileStore::read(&self.root)
+        crate::filesystem::FileStore(&self.root).read()
     }
 
     pub fn save_index(&self, index: &Index) -> Result<(), String> {
-        crate::filesystem::FileStore::write(&self.root, index)
+        crate::filesystem::FileStore(&self.root).write(index)
     }
 }
 

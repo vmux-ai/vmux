@@ -11,23 +11,6 @@ impl Plugin for DisplayRelocationPlugin {
     }
 }
 
-impl DisplayRelocationPlugin {
-    fn monitor_rect(monitor: &Monitor) -> IRect {
-        let min = monitor.physical_position;
-        let size = IVec2::new(
-            monitor.physical_width as i32,
-            monitor.physical_height as i32,
-        );
-        IRect::from_corners(min, min + size)
-    }
-
-    fn window_off_all_monitors(window: IRect, monitors: &[IRect]) -> bool {
-        monitors
-            .iter()
-            .all(|monitor| monitor.intersect(window).is_empty())
-    }
-}
-
 fn relocate(
     monitors_added: Query<(), Added<Monitor>>,
     mut monitors_removed: RemovedComponents<Monitor>,
@@ -44,7 +27,14 @@ fn relocate(
     }
     let monitor_rects: Vec<IRect> = monitors
         .iter()
-        .map(DisplayRelocationPlugin::monitor_rect)
+        .map(|monitor| {
+            let min = monitor.physical_position;
+            let size = IVec2::new(
+                monitor.physical_width as i32,
+                monitor.physical_height as i32,
+            );
+            IRect::from_corners(min, min + size)
+        })
         .collect();
     for mut window in &mut windows {
         let WindowPosition::At(position) = window.position else {
@@ -52,7 +42,10 @@ fn relocate(
         };
         let size = window.resolution.physical_size().as_ivec2();
         let window_rect = IRect::from_corners(position, position + size);
-        if DisplayRelocationPlugin::window_off_all_monitors(window_rect, &monitor_rects) {
+        if monitor_rects
+            .iter()
+            .all(|monitor| monitor.intersect(window_rect).is_empty())
+        {
             window.position = WindowPosition::Centered(MonitorSelection::Primary);
         }
     }

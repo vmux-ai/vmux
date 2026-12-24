@@ -55,11 +55,10 @@ use super::SystemAppearance;
     )
 ))]
 use super::WindowPlatform;
-#[cfg(all(
-    target_os = "linux",
-    any(feature = "relaunch", feature = "shutdown-signal")
-))]
-use super::unix::UnixPlatform;
+#[cfg(all(target_os = "linux", feature = "relaunch"))]
+use super::unix::UnixRelaunch;
+#[cfg(all(target_os = "linux", feature = "shutdown-signal"))]
+use super::unix::UnixShutdownSignal;
 #[cfg(all(
     target_os = "linux",
     feature = "native",
@@ -261,7 +260,12 @@ impl WindowPlatform for Platform {
 
     #[cfg(feature = "relaunch")]
     fn spawn_relaunch(exe: &Path, profile: &str, data_dir: Option<&str>) -> Result<(), String> {
-        UnixPlatform::spawn_relaunch(exe, profile, data_dir)
+        UnixRelaunch {
+            exe,
+            profile,
+            data_dir,
+        }
+        .spawn()
     }
 
     #[cfg(feature = "shutdown-signal")]
@@ -269,7 +273,7 @@ impl WindowPlatform for Platform {
         sender: MessageSender<ShutdownRequested>,
         wake: impl FnOnce() + Send,
     ) -> impl Future<Output = ()> + Send {
-        UnixPlatform::run_shutdown_signal_loop(sender, wake)
+        UnixShutdownSignal { sender, wake }.run()
     }
 
     #[cfg(all(feature = "native", feature = "menu-native"))]

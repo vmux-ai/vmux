@@ -72,7 +72,7 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
     use_effect(move || {
         let opened = state();
         if !is_start && input.refocus(opened.open_id) {
-            CommandBarField::focus(&opened);
+            CommandBarField::DEFAULT.focus(&opened);
         }
     });
 
@@ -188,7 +188,7 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
         let query = q.clone();
         move |e: KeyboardEvent| {
             if let Some(edited) =
-                Readline::chord(&e, keys, &query, &projection.ghost, PROMPT_INPUT_ID)
+                Readline::new(PROMPT_INPUT_ID).chord(&e, keys, &query, &projection.ghost)
             {
                 let _ = send(&CommandPaletteDraftRequest {
                     open_id: state().open_id,
@@ -206,7 +206,7 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
             if !ctrl
                 && projection.numbered
                 && query.trim().is_empty()
-                && let Some(digit) = TypedDigit::from_event(&e)
+                && let Ok(TypedDigit(digit)) = TypedDigit::try_from(&e)
                 && digit < projection.numbered_count as usize
             {
                 e.prevent_default();
@@ -354,7 +354,7 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
                 return;
             }
             if let Some(edited) =
-                Readline::chord(&e, keys, &query, &ghost, CommandBarField::INPUT_ID)
+                Readline::new(CommandBarField::INPUT_ID).chord(&e, keys, &query, &ghost)
             {
                 let _ = send(&CommandPaletteDraftRequest {
                     open_id: state().open_id,
@@ -372,7 +372,7 @@ pub fn CommandPalette(props: PaletteProps) -> Element {
             if !ctrl
                 && projection.numbered
                 && query.trim().is_empty()
-                && let Some(digit) = TypedDigit::from_event(&e)
+                && let Ok(TypedDigit(digit)) = TypedDigit::try_from(&e)
                 && digit < projection.numbered_count as usize
             {
                 e.prevent_default();

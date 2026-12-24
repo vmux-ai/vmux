@@ -112,10 +112,7 @@ mod tests {
     use super::super::runtime::PreparedRuntime;
     use super::*;
     use crate::snapshot::{ExtEntry, ExtensionGrants, Index};
-    use crate::{
-        CorePlugin, Grant, Install, Root, Seed, Ticket, Toggle, Uninstall, WriteCompleted,
-        WriteTaskRequest,
-    };
+    use crate::{CorePlugin, Root, Seed, Ticket, Toggle, WriteCompleted, WriteTaskRequest};
     use bevy::ecs::system::SystemState;
     use vmux_api::extension::{ExtToggleRequest, ExtUninstallRequest};
 
@@ -235,7 +232,7 @@ mod tests {
                 .permissions
                 .contains("history")
         );
-        fixture.apply(Grant::bundle(
+        fixture.apply(crate::GrantBundle::from((
             fixture.ticket.clone(),
             "personal".into(),
             ID.into(),
@@ -243,7 +240,7 @@ mod tests {
                 permissions: vec!["storage".into()],
                 host_permissions: Vec::new(),
             },
-        ));
+        )));
         assert!(
             fixture
                 .authorization()
@@ -258,11 +255,11 @@ mod tests {
                 .permissions
                 .contains("history")
         );
-        fixture.apply(Uninstall::bundle(
+        fixture.apply(crate::UninstallBundle::from((
             fixture.ticket.clone(),
             "personal".into(),
             ExtUninstallRequest { id: ID.into() },
-        ));
+        )));
         assert!(fixture.authorization().is_none());
         let mut state = SystemState::<Catalog>::new(fixture.app.world_mut());
         assert!(
@@ -281,11 +278,11 @@ mod tests {
             .unwrap()
             .entries
             .remove(0);
-        fixture.apply(Install::bundle(
+        fixture.apply(crate::InstallBundle::from((
             fixture.ticket.clone(),
             "personal".into(),
             entry,
-        ));
+        )));
         fixture.apply(Toggle::bundle(
             fixture.ticket.clone(),
             "personal".into(),

@@ -310,7 +310,7 @@ fn accept(
                 session_id,
                 request: request.clone(),
                 authorization: authorization.clone(),
-                conformance_enabled: ExtensionEnvironment::conformance_enabled(),
+                conformance_enabled: ExtensionEnvironment::current().conformance,
                 send_to_bridge: true,
             },
         ));

@@ -173,9 +173,11 @@ fn SessionsManagerActions(
         move |view| controls.set_view(view),
     ));
     toolbar.push(
-        ToolbarControl::button(translate("common-add"), move |_| StartPage::open())
-            .icon(LineIcon::Plus)
-            .primary(),
+        ToolbarControl::button(translate("common-add"), move |_| {
+            PageNavigation::replace("vmux://start/");
+        })
+        .icon(LineIcon::Plus)
+        .primary(),
     );
     rsx! {
         PageBreadcrumbs { state: location,
@@ -361,14 +363,6 @@ impl SessionLocationBreadcrumb {
             return vmux_api::BuiltinIcon::Clock;
         }
         vmux_api::BuiltinIcon::Activity
-    }
-}
-
-struct StartPage;
-
-impl StartPage {
-    fn open() {
-        PageNavigation::replace("vmux://start/");
     }
 }
 

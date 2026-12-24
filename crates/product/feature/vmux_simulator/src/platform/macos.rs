@@ -9,7 +9,7 @@ use objc2::{msg_send, sel};
 use objc2_foundation::{NSArray, NSError, NSString, NSUUID};
 
 use super::SimulatorPlatform;
-use super::unix::UnixHost;
+use super::unix::{UnixChild, UnixExitStatus, UnixProcessGroup};
 
 pub(crate) struct Host;
 
@@ -27,8 +27,9 @@ impl SimulatorPlatform for Host {
 
     fn set_hardware_keyboard(udid: &str, enabled: bool) -> Result<(), String> {
         autoreleasepool(|_| {
-            Self::load_framework()?;
-            let device = Self::find_device(udid)?;
+            let lookup = CoreSimulatorDevice { udid };
+            lookup.load_framework()?;
+            let device = lookup.find()?;
             let selector = sel!(setHardwareKeyboardEnabled:keyboardType:error:);
             if !device.class().responds_to(selector) {
                 return Err("CoreSimulator hardware keyboard control is unavailable".to_string());
@@ -46,24 +47,28 @@ impl SimulatorPlatform for Host {
     }
 
     fn interrupt_child(child: &Child) {
-        UnixHost::interrupt_child(child);
+        UnixChild(child).interrupt();
     }
 
     fn was_interrupted(status: ExitStatus) -> bool {
-        UnixHost::was_interrupted(status)
+        UnixExitStatus(status).was_interrupted()
     }
 
     fn kill_process_group(child: &Child) {
-        UnixHost::kill_process_group(child);
+        UnixChild(child).kill_process_group();
     }
 
     fn configure_process_group(command: &mut Command) {
-        UnixHost::configure_process_group(command);
+        UnixProcessGroup::OWN.configure(command);
     }
 }
 
-impl Host {
-    fn find_device(udid: &str) -> Result<Retained<AnyObject>, String> {
+struct CoreSimulatorDevice<'a> {
+    udid: &'a str,
+}
+
+impl CoreSimulatorDevice<'_> {
+    fn find(&self) -> Result<Retained<AnyObject>, String> {
         let class = AnyClass::get(c"SimServiceContext")
             .ok_or_else(|| "CoreSimulator service context is unavailable".to_string())?;
         if class
@@ -105,11 +110,12 @@ impl Host {
                 continue;
             }
             let identifier: Option<Retained<NSUUID>> = unsafe { msg_send![&*device, UDID] };
-            if identifier.is_some_and(|identifier| identifier.UUIDString().to_string() == udid) {
+            if identifier.is_some_and(|identifier| identifier.UUIDString().to_string() == self.udid)
+            {
                 return Ok(device.clone());
             }
         }
-        Err(format!("iOS Simulator {udid} is unavailable"))
+        Err(format!("iOS Simulator {} is unavailable", self.udid))
     }
 
     fn developer_directory() -> Result<String, String> {
@@ -135,7 +141,7 @@ impl Host {
         Ok(path)
     }
 
-    fn load_framework() -> Result<(), String> {
+    fn load_framework(&self) -> Result<(), String> {
         static LOADED: OnceLock<Result<(), String>> = OnceLock::new();
         LOADED
             .get_or_init(|| {
