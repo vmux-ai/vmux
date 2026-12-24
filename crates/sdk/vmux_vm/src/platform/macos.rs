@@ -4,9 +4,7 @@ use std::io;
 #[cfg(target_arch = "aarch64")]
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
-#[cfg(target_arch = "aarch64")]
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 #[cfg(target_arch = "aarch64")]
@@ -21,14 +19,28 @@ use crate::process::{Lease, ParentWatch};
 
 pub(crate) struct Platform;
 
-impl Platform {
-    fn profile(helper: &Path, settings: &Settings) -> io::Result<String> {
+struct SeatbeltProfile {
+    helper: PathBuf,
+    directory: PathBuf,
+    shared_directory: PathBuf,
+}
+
+impl SeatbeltProfile {
+    fn new(helper: &Path, settings: &Settings) -> Self {
+        Self {
+            helper: helper.to_path_buf(),
+            directory: settings.directory.clone(),
+            shared_directory: settings.shared_directory.clone(),
+        }
+    }
+
+    fn render(&self) -> io::Result<String> {
         Ok(format!(
             "(version 1)\n(allow default)\n(deny file-read-data)\n(deny file-write*)\n(allow file-read-data (literal \"/\") (subpath \"/System\") (subpath \"/usr\") (subpath \"/Library\") (subpath \"/opt/homebrew\") (subpath \"/dev\") (subpath {data}) (subpath {project}) (literal {binary}))\n(allow file-write* (subpath {data}) (subpath {project}) (literal \"/dev/null\"))\n(deny file-read* (literal {key}))\n(deny file-write* (literal {key}))\n(deny file-link (literal {key}))\n(deny file-clone (literal {key}))\n",
-            data = Self::literal(&settings.directory)?,
-            project = Self::literal(&settings.shared_directory)?,
-            binary = Self::literal(helper)?,
-            key = Self::literal(&settings.directory.join("ssh-key"))?,
+            data = Self::literal(&self.directory)?,
+            project = Self::literal(&self.shared_directory)?,
+            binary = Self::literal(&self.helper)?,
+            key = Self::literal(&self.directory.join("ssh-key"))?,
         ))
     }
 
@@ -62,7 +74,7 @@ impl VmPlatform for Platform {
         configuration: &Path,
     ) -> io::Result<Command> {
         let helper = helper.canonicalize()?;
-        let profile = Self::profile(&helper, settings)?;
+        let profile = SeatbeltProfile::new(&helper, settings).render()?;
         let mut command = Command::new("/usr/bin/sandbox-exec");
         command.env("TMPDIR", &settings.directory);
         command
@@ -405,8 +417,8 @@ mod tests {
             directory.path().join("share"),
         );
 
-        let profile = Platform::profile(&helper, &settings).unwrap();
-        let key = Platform::literal(&settings.directory.join("ssh-key")).unwrap();
+        let profile = SeatbeltProfile::new(&helper, &settings).render().unwrap();
+        let key = SeatbeltProfile::literal(&settings.directory.join("ssh-key")).unwrap();
         let allow_write_pos = profile
             .find("(allow file-write*")
             .expect("profile allows data/project writes");

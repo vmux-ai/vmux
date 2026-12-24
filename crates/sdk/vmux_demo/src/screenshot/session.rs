@@ -7,7 +7,7 @@ use crate::Result;
 use crate::screenshot::StagedLayout;
 use crate::screenshot::preset::{CaptureTrigger, ConversationStage, DEFAULT_PROFILE};
 use crate::screenshot::stage::LayoutSnapshot;
-use crate::storage::screenshot_mcp::{McpClient, McpTransport};
+use crate::storage::screenshot_mcp::{McpClient, McpEnvironment, McpToolCall};
 
 struct LayoutRestoreGuard {
     mcp: McpClient,
@@ -21,10 +21,18 @@ impl Drop for LayoutRestoreGuard {
             return;
         };
         if let Some(url) = self.original_anchor_url.take() {
-            let _ =
-                McpTransport.call_tool(&mut self.mcp, "browser_navigate", json!({ "url": url }));
+            let _ = McpToolCall {
+                name: "browser_navigate",
+                arguments: json!({ "url": url }),
+            }
+            .run(&mut self.mcp);
         }
-        if let Err(error) = McpTransport.call_tool(&mut self.mcp, "update_layout", original) {
+        if let Err(error) = (McpToolCall {
+            name: "update_layout",
+            arguments: original,
+        })
+        .run(&mut self.mcp)
+        {
             eprintln!("vmux dx screenshot: failed to restore original layout: {error}");
         }
     }
@@ -50,11 +58,11 @@ impl ScreenshotSession {
     }
 
     pub(super) fn available_acp_agents(&self) -> Vec<String> {
-        McpTransport.available_acp_agents(&self.guard.mcp)
+        McpEnvironment::default().available_acp_agents()
     }
 
     pub(super) fn default_seed(&self) -> u64 {
-        McpTransport.default_seed(&self.guard.mcp)
+        McpEnvironment::default().default_seed()
     }
 
     pub(super) fn stage_conversation(
@@ -63,18 +71,20 @@ impl ScreenshotSession {
         agent: &str,
     ) -> Result<String> {
         let wire = ConversationStageWire(stage);
-        let sid = wire.parse_started_sid(&McpTransport.call_tool(
-            &mut self.guard.mcp,
-            "start_session",
-            wire.args(agent),
-        )?)?;
+        let sid = wire.parse_started_sid(
+            &(McpToolCall {
+                name: "start_session",
+                arguments: wire.args(agent),
+            })
+            .run(&mut self.guard.mcp)?,
+        )?;
         let deadline = SystemTime::now().checked_add(Duration::from_millis(stage.timeout_ms));
         while deadline.is_none_or(|deadline| SystemTime::now() < deadline) {
-            let status_raw = McpTransport.call_tool(
-                &mut self.guard.mcp,
-                "session_status",
-                json!({ "sid": sid }),
-            )?;
+            let status_raw = McpToolCall {
+                name: "session_status",
+                arguments: json!({ "sid": sid }),
+            }
+            .run(&mut self.guard.mcp)?;
             if wire.is_ready(&sid, &status_raw)?
                 && (stage.capture_on == CaptureTrigger::AwaitingApproval
                     || !LayoutSnapshot(&self.read_layout()?).is_loading())
@@ -92,11 +102,11 @@ impl ScreenshotSession {
 
     pub(super) fn stage(&mut self, layout: &StagedLayout, timeout_ms: u64) -> Result<bool> {
         if let Some(url) = layout.navigate_url() {
-            let _ = McpTransport.call_tool(
-                &mut self.guard.mcp,
-                "browser_navigate",
-                json!({ "url": url }),
-            )?;
+            let _ = McpToolCall {
+                name: "browser_navigate",
+                arguments: json!({ "url": url }),
+            }
+            .run(&mut self.guard.mcp)?;
         }
         LayoutStageRetry(self).run(layout)?;
         let deadline = SystemTime::now().checked_add(Duration::from_millis(timeout_ms));
@@ -114,19 +124,27 @@ impl ScreenshotSession {
             return Ok(());
         };
         if let Some(url) = self.guard.original_anchor_url.clone() {
-            let _ = McpTransport.call_tool(
-                &mut self.guard.mcp,
-                "browser_navigate",
-                json!({ "url": url }),
-            );
+            let _ = McpToolCall {
+                name: "browser_navigate",
+                arguments: json!({ "url": url }),
+            }
+            .run(&mut self.guard.mcp);
         }
-        let _ = McpTransport.call_tool(&mut self.guard.mcp, "update_layout", original)?;
+        let _ = McpToolCall {
+            name: "update_layout",
+            arguments: original,
+        }
+        .run(&mut self.guard.mcp)?;
         self.guard.saved_layout = None;
         Ok(())
     }
 
     fn read_layout(&mut self) -> Result<Value> {
-        let text = McpTransport.call_tool(&mut self.guard.mcp, "read_layout", json!({}))?;
+        let text = McpToolCall {
+            name: "read_layout",
+            arguments: json!({}),
+        }
+        .run(&mut self.guard.mcp)?;
         serde_json::from_str(&text)
             .map_err(|error| format!("Failed to parse read_layout snapshot: {error}").into())
     }
@@ -195,7 +213,12 @@ impl LayoutStageRetry<'_> {
             }
             let current = self.0.read_layout()?;
             let staged = layout.build(&current)?;
-            match McpTransport.call_tool(&mut self.0.guard.mcp, "update_layout", staged) {
+            match (McpToolCall {
+                name: "update_layout",
+                arguments: staged,
+            })
+            .run(&mut self.0.guard.mcp)
+            {
                 Ok(_) => return Ok(()),
                 Err(error) => last_error = Some(error),
             }

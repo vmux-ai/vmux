@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 
 use zeroize::Zeroizing;
 
-use super::unix::{DirectoryAnchor, UnixPlatform};
+use super::unix::{DirectoryAnchor, UnixAccountFile, UnixFileDescriptor, UnixOpenFlags, UnixPath};
 use super::{McpCredentialPlatform, ProfilePlatform};
 use crate::account_credentials::AccountCredentialsError;
 use crate::linux_layout::LinuxProfileLayout;
@@ -170,19 +170,19 @@ impl ProfilePlatform for Platform {
     }
 
     fn apply_nofollow_nonblock(options: &mut OpenOptions) {
-        UnixPlatform::apply_nofollow_nonblock(options);
+        UnixOpenFlags::NOFOLLOW_NONBLOCK.apply(options);
     }
 
     fn create_browser_profile_link(source: &Path, destination: &Path) -> io::Result<()> {
-        UnixPlatform::create_browser_profile_link(source, destination)
+        UnixPath::new(source).create_browser_profile_link(destination)
     }
 
     fn restrict_directory(path: &Path) -> io::Result<()> {
-        UnixPlatform::restrict_directory(path)
+        UnixPath::new(path).restrict_directory()
     }
 
     fn downgrade_lock_to_shared(file: &File) -> io::Result<bool> {
-        UnixPlatform::downgrade_lock_to_shared(file)
+        UnixFileDescriptor::of(file).downgrade_lock_to_shared()
     }
 
     fn relocate_no_replace(source: &Path, target: &Path) -> io::Result<()> {
@@ -208,14 +208,14 @@ impl ProfilePlatform for Platform {
         context_dir: &Path,
         file_path: &Path,
     ) -> Result<Option<Vec<u8>>, AccountCredentialsError> {
-        UnixPlatform::read_existing_account_envelope(context_dir, file_path)
+        UnixAccountFile::new(context_dir, file_path).read_existing_envelope()
     }
 
     fn acquire_account_lock(
         context_dir: &Path,
         lock_path: &Path,
     ) -> Result<File, AccountCredentialsError> {
-        UnixPlatform::acquire_account_lock(context_dir, lock_path)
+        UnixAccountFile::new(context_dir, lock_path).acquire_lock()
     }
 
     fn read_safe_storage_root(

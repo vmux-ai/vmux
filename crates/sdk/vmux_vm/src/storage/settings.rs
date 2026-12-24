@@ -1,10 +1,11 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use super::fs::ProcessFs;
+use super::fs::RegularFile;
 use crate::{Settings, SettingsPaths};
 
-pub struct SettingsIo;
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SettingsIo(PathBuf);
 
 impl SettingsIo {
     pub fn validate(settings: &mut Settings) -> io::Result<()> {
@@ -52,18 +53,19 @@ impl SettingsIo {
     }
 
     pub fn save(settings: &Settings) -> io::Result<PathBuf> {
-        let path = settings.directory.join("settings.ron");
+        let target = Self(settings.directory.join("settings.ron"));
         let pretty = ron::ser::PrettyConfig::new()
             .struct_names(false)
             .separate_tuple_members(true);
         let mut text = ron::ser::to_string_pretty(settings, pretty).map_err(io::Error::other)?;
         text.push('\n');
-        vmux_path::AtomicFile::write(&path, text.as_bytes())?;
-        Ok(path)
+        vmux_path::AtomicFile::write(&target.0, text.as_bytes())?;
+        Ok(target.0)
     }
 
     pub(crate) fn load(path: &Path) -> io::Result<Settings> {
-        match ProcessFs::read_regular_bounded(path, 64 * 1024) {
+        let target = Self(path.to_path_buf());
+        match RegularFile::new(&target.0).read_bounded(64 * 1024) {
             Ok(bytes) => {
                 let text = std::str::from_utf8(&bytes)
                     .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
@@ -71,10 +73,10 @@ impl SettingsIo {
             }
             Err(error)
                 if error.kind() == io::ErrorKind::NotFound
-                    && path.extension().and_then(|ext| ext.to_str()) == Some("ron") =>
+                    && target.0.extension().and_then(|ext| ext.to_str()) == Some("ron") =>
             {
-                let legacy = path.with_extension("json");
-                let bytes = ProcessFs::read_regular_bounded(&legacy, 64 * 1024)?;
+                let legacy = target.0.with_extension("json");
+                let bytes = RegularFile::new(&legacy).read_bounded(64 * 1024)?;
                 let settings: Settings =
                     serde_json::from_slice(&bytes).map_err(io::Error::other)?;
                 let _ = Self::save(&settings);

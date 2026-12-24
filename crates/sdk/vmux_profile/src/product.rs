@@ -1,11 +1,23 @@
-pub struct Product;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Product {
+    pub build_profile: &'static str,
+    pub git_hash: &'static str,
+}
 
 impl Product {
+    pub const fn current() -> Self {
+        Self {
+            build_profile: crate::BUILD_PROFILE,
+            git_hash: crate::GIT_HASH,
+        }
+    }
+
     pub fn display_name() -> String {
-        match crate::BUILD_PROFILE {
+        let current = Self::current();
+        match current.build_profile {
             "release" => Self::name().into(),
-            "local" => format!("{} ({})", Self::name(), crate::GIT_HASH),
-            "dev" => format!("{} Dev ({})", Self::name(), crate::GIT_HASH),
+            "local" => format!("{} ({})", Self::name(), current.git_hash),
+            "dev" => format!("{} Dev ({})", Self::name(), current.git_hash),
             other => format!("{} ({other})", Self::name()),
         }
     }

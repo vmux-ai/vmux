@@ -8,7 +8,7 @@ use std::sync::{
 };
 
 use crate::platform::{Platform, VmPlatform};
-use crate::storage::fs::ProcessFs;
+use crate::storage::fs::RegularFile;
 
 #[derive(Clone)]
 pub struct Owner {
@@ -77,7 +77,7 @@ impl<'a> Preparation<'a> {
 
     pub(super) fn watch(mut self, directory: &Path) -> io::Result<Self> {
         let path = directory.join("stop.request");
-        let previous = ProcessFs::open_regular_optional(&path)?;
+        let previous = RegularFile::new(&path).open_optional()?;
         self.stop = Some((path, previous));
         Ok(self)
     }
@@ -87,7 +87,7 @@ impl<'a> Preparation<'a> {
             owner.check()?;
         }
         if let Some((path, previous)) = &self.stop {
-            let current = ProcessFs::regular_dev_ino(path)?;
+            let current = RegularFile::new(path).dev_ino()?;
             let previous = previous.as_ref().map(Platform::file_dev_ino).transpose()?;
             if current != previous {
                 return Err(io::Error::new(

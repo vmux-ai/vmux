@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use crate::Result;
-use crate::storage::preset::PresetCatalogStore;
 
 pub const DEFAULT_PADDING: u32 = 0;
 pub const MAX_PADDING: u32 = 400;
@@ -241,7 +240,13 @@ pub struct ScreenshotCatalog {
 
 impl ScreenshotCatalog {
     pub fn load(path: &Path) -> Result<Self> {
-        let content = PresetCatalogStore::read(path)?;
+        let content = vmux_path::BoundedFile::read_regular_to_string(path, 4 * 1024 * 1024)
+            .map_err(|error| {
+                format!(
+                    "Failed to read screenshot preset catalog {}: {error}",
+                    path.display()
+                )
+            })?;
         Self::parse(&content)
     }
 

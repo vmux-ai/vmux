@@ -7,9 +7,9 @@ use std::thread;
 use std::time::Duration;
 
 use super::media::{EncodeJob, MediaStore};
-use super::process::ProcessControl;
-use super::publish::PublishStore;
-use super::seed::SeedStore;
+use super::process::{IsolatedVmBoot, ProcessControl};
+use super::publish::{PublishStore, R2EnvDefaults};
+use super::seed::{AgentHomeSeeder, WorkspaceSeeder};
 use crate::Result;
 use crate::demo::DemoOptions;
 use crate::demo::batch::DemoSessionConnector;
@@ -21,11 +21,11 @@ use crate::demo::steps::DemoRecorder;
 use crate::demo::sync::RecordedDemo;
 use crate::demo::telemetry::{ProcessSample, ResourceBudget, StepLatency};
 
-pub(crate) struct DemoRunner;
+pub(crate) struct DemoRunner(pub(crate) PathBuf);
 
 impl DemoRunner {
-    pub(crate) fn execute_utility(root: &Path, options: &DemoOptions) -> Result<()> {
-        let paths = DemoPaths(root);
+    pub(crate) fn execute_utility(&self, options: &DemoOptions) -> Result<()> {
+        let paths = DemoPaths(&self.0);
         let spec_path = paths.resolve(&options.spec);
         let demos_ron_path = paths.resolve(&options.demos_ron);
         let catalog = Self::load_and_validate(&spec_path, &demos_ron_path)?;
@@ -35,42 +35,32 @@ impl DemoRunner {
             catalog.screenshots.len(),
             spec_path.display()
         );
+        let hasher = WatchHasher(self.0.clone());
         if options.check_stale {
-            return Self::run_stale_check(root, &catalog, &demos_ron_path, options.warn_only);
+            return hasher.run_stale_check(&catalog, &demos_ron_path, options.warn_only);
         }
         if let Some(manifest_path) = options.publish_manifest.as_deref() {
             let resolved = paths.resolve(manifest_path);
-            let creds = PublishStore::credentials_from_env(
-                &catalog.defaults.r2_bucket,
-                &catalog.defaults.media_base_url,
-            )?;
-            let mut groups: Vec<(&str, &[String])> =
-                vec![("", catalog.defaults.watch_paths.as_slice())];
-            for demo in &catalog.demos {
-                if !demo.watch_paths.is_empty() {
-                    groups.push((demo.slug.as_str(), demo.watch_paths.as_slice()));
-                }
+            let creds = R2EnvDefaults {
+                bucket: &catalog.defaults.r2_bucket,
+                media_base_url: &catalog.defaults.media_base_url,
             }
-            let mut hashes = Self::hash_watch_groups(root, &groups)?;
+            .load_credentials()?;
+            let groups = Self::watch_groups(&catalog);
+            let mut hashes = hasher.hash_watch_groups(&groups)?;
             let ui_hash = hashes.remove("").unwrap_or_default();
             let fps = StaleAuditor(&catalog).fingerprints(&ui_hash, &hashes);
-            return PublishStore::publish_manifest(&resolved, &demos_ron_path, &creds, &fps);
+            return PublishStore::new(&demos_ron_path).publish_manifest(&resolved, &creds, &fps);
         }
         if options.verify_cdn {
-            return PublishStore::verify_cdn(&demos_ron_path);
+            return PublishStore::new(&demos_ron_path).verify_cdn();
         }
         if let Some(manifest_path) = options.sync_manifest.as_deref() {
             let resolved = paths.resolve(manifest_path);
             let raw = vmux_path::BoundedFile::read_regular_to_string(&resolved, 4 * 1024 * 1024)?;
             let mut entries: Vec<RecordedDemo> = serde_json::from_str(&raw)?;
-            let mut groups: Vec<(&str, &[String])> =
-                vec![("", catalog.defaults.watch_paths.as_slice())];
-            for demo in &catalog.demos {
-                if !demo.watch_paths.is_empty() {
-                    groups.push((demo.slug.as_str(), demo.watch_paths.as_slice()));
-                }
-            }
-            let mut hashes = Self::hash_watch_groups(root, &groups)?;
+            let groups = Self::watch_groups(&catalog);
+            let mut hashes = hasher.hash_watch_groups(&groups)?;
             let ui_hash = hashes.remove("").unwrap_or_default();
             let fps = StaleAuditor(&catalog).fingerprints(&ui_hash, &hashes);
             for entry in &mut entries {
@@ -78,7 +68,7 @@ impl DemoRunner {
                     entry.ui_fingerprint = fps.get(&entry.slug).cloned();
                 }
             }
-            MediaStore::sync_demos_ron(&demos_ron_path, &entries)?;
+            MediaStore::new(&demos_ron_path).sync_demos_ron(&entries)?;
             println!(
                 "Synced {} entries into {}",
                 entries.len(),
@@ -88,8 +78,39 @@ impl DemoRunner {
         Ok(())
     }
 
+    pub(super) fn load_and_validate(spec: &Path, demos_ron: &Path) -> Result<ScenarioCatalog> {
+        let raw = vmux_path::BoundedFile::read_regular_to_string(spec, 4 * 1024 * 1024)
+            .map_err(|error| format!("Failed to read {}: {error}", spec.display()))?;
+        let catalog: ScenarioCatalog = raw
+            .parse()
+            .map_err(|error| format!("Failed to parse {}: {error}", spec.display()))?;
+        let manifest = if demos_ron.is_file() {
+            let text = vmux_path::BoundedFile::read_regular_to_string(demos_ron, 4 * 1024 * 1024)?;
+            ManifestSummary::parse_ron(&text)
+        } else {
+            ManifestSummary::default()
+        };
+        catalog.validate(&manifest)?;
+        Ok(catalog)
+    }
+
+    fn watch_groups(catalog: &ScenarioCatalog) -> Vec<(&str, &[String])> {
+        let mut groups: Vec<(&str, &[String])> =
+            vec![("", catalog.defaults.watch_paths.as_slice())];
+        for demo in &catalog.demos {
+            if !demo.watch_paths.is_empty() {
+                groups.push((demo.slug.as_str(), demo.watch_paths.as_slice()));
+            }
+        }
+        groups
+    }
+}
+
+pub(super) struct WatchHasher(pub(super) PathBuf);
+
+impl WatchHasher {
     fn run_stale_check(
-        root: &Path,
+        &self,
         catalog: &ScenarioCatalog,
         demos_ron_path: &Path,
         warn_only: bool,
@@ -102,14 +123,8 @@ impl DemoRunner {
         } else {
             ManifestSummary::default()
         };
-        let mut groups: Vec<(&str, &[String])> =
-            vec![("", catalog.defaults.watch_paths.as_slice())];
-        for demo in &catalog.demos {
-            if !demo.watch_paths.is_empty() {
-                groups.push((demo.slug.as_str(), demo.watch_paths.as_slice()));
-            }
-        }
-        let mut hashes = Self::hash_watch_groups(root, &groups)?;
+        let groups = DemoRunner::watch_groups(catalog);
+        let mut hashes = self.hash_watch_groups(&groups)?;
         let ui_hash = hashes.remove("").unwrap_or_default();
         let report = StaleAuditor(catalog).audit(&ui_hash, &hashes, &manifest);
         println!(
@@ -147,7 +162,7 @@ impl DemoRunner {
     }
 
     pub(super) fn hash_watch_groups(
-        root: &Path,
+        &self,
         groups: &[(&str, &[String])],
     ) -> Result<BTreeMap<String, String>> {
         let mut file_cache = BTreeMap::<PathBuf, (String, Vec<u8>)>::new();
@@ -157,7 +172,7 @@ impl DemoRunner {
             for raw in watch_paths {
                 let trimmed = raw.trim();
                 if !trimmed.is_empty() {
-                    stack.push(root.join(trimmed));
+                    stack.push(self.0.join(trimmed));
                 }
             }
             let mut files = Vec::<PathBuf>::new();
@@ -176,7 +191,7 @@ impl DemoRunner {
             for path in files {
                 if !file_cache.contains_key(&path) {
                     let rel = path
-                        .strip_prefix(root)
+                        .strip_prefix(&self.0)
                         .unwrap_or(&path)
                         .to_string_lossy()
                         .replace('\\', "/");
@@ -191,36 +206,24 @@ impl DemoRunner {
         }
         Ok(out)
     }
+}
 
-    pub(super) fn load_and_validate(spec: &Path, demos_ron: &Path) -> Result<ScenarioCatalog> {
-        let raw = vmux_path::BoundedFile::read_regular_to_string(spec, 4 * 1024 * 1024)
-            .map_err(|error| format!("Failed to read {}: {error}", spec.display()))?;
-        let catalog: ScenarioCatalog = raw
-            .parse()
-            .map_err(|error| format!("Failed to parse {}: {error}", spec.display()))?;
-        let manifest = if demos_ron.is_file() {
-            let text = vmux_path::BoundedFile::read_regular_to_string(demos_ron, 4 * 1024 * 1024)?;
-            ManifestSummary::parse_ron(&text)
-        } else {
-            ManifestSummary::default()
-        };
-        catalog.validate(&manifest)?;
-        Ok(catalog)
-    }
+pub(super) struct BundleStager(pub(super) PathBuf);
 
+impl BundleStager {
     pub(super) fn stage_app_bundle(
-        root: &Path,
+        &self,
         app_bundle: Option<&Path>,
         web_dist: Option<&Path>,
         demo_app: &Path,
     ) -> Result<()> {
-        let paths = DemoPaths(root);
+        let paths = DemoPaths(&self.0);
         let src_app = app_bundle
             .map(|path| paths.resolve(path))
-            .unwrap_or_else(|| root.join("target/debug/Vmux Dev.app"));
+            .unwrap_or_else(|| self.0.join("target/debug/Vmux Dev.app"));
         let dist_dir = web_dist
             .map(|path| paths.resolve(path))
-            .unwrap_or_else(|| root.join("crates/sdk/vmux_ui/dist"));
+            .unwrap_or_else(|| self.0.join("crates/sdk/vmux_ui/dist"));
         let index_css = dist_dir.join("assets/index.css");
         let css_text = vmux_path::BoundedFile::read_regular_to_string(&index_css, 8 * 1024 * 1024)
             .map_err(|error| {
@@ -253,13 +256,13 @@ impl DemoRunner {
         }
         Ok(())
     }
+}
 
-    pub(super) fn seed_config(
-        data_dir: &Path,
-        catalog: &ScenarioCatalog,
-        demo: Option<&DemoSpec>,
-    ) -> Result<()> {
-        let cfg_dir = data_dir.join("test/config");
+pub(super) struct ConfigSeeder(pub(super) PathBuf);
+
+impl ConfigSeeder {
+    pub(super) fn seed(&self, catalog: &ScenarioCatalog, demo: Option<&DemoSpec>) -> Result<()> {
+        let cfg_dir = self.0.join("test/config");
         fs::create_dir_all(&cfg_dir)?;
         let engine = demo.and_then(|item| item.search_engine.as_deref());
         vmux_path::AtomicFile::write_with_mode(
@@ -267,7 +270,8 @@ impl DemoRunner {
             catalog.settings_ron(engine).as_bytes(),
             0o644,
         )?;
-        let nu_dir = data_dir
+        let nu_dir = self
+            .0
             .join("test/profiles")
             .join(&catalog.defaults.profile)
             .join("home/Library/Application Support/nushell");
@@ -285,7 +289,7 @@ impl DemoRunner {
         if let Some(home) = std::env::var_os("HOME") {
             let home_dir = PathBuf::from(home);
             let src_agents = home_dir.join("Library/Application Support/Vmux/agents");
-            let dst_agents = data_dir.join("test/agents");
+            let dst_agents = self.0.join("test/agents");
             if src_agents.is_dir() && !dst_agents.exists() {
                 let _ = Command::new("cp")
                     .args(["-c", "-R"])
@@ -293,7 +297,11 @@ impl DemoRunner {
                     .arg(&dst_agents)
                     .status();
             }
-            SeedStore::seed_demo_agent_home(&home_dir, &data_dir.join("demo-agent-home"))?;
+            AgentHomeSeeder {
+                home_dir,
+                agent_home: self.0.join("demo-agent-home"),
+            }
+            .seed()?;
         }
         let knowledge_dir = cfg_dir.join("knowledge");
         fs::create_dir_all(&knowledge_dir)?;
@@ -313,33 +321,41 @@ impl DemoRunner {
         }
         Ok(())
     }
+}
 
-    pub(super) fn capture_raw_demo(
-        demo: &DemoSpec,
-        catalog: &ScenarioCatalog,
-        demo_app: &Path,
-        root: &Path,
-        wallpaper: &Path,
-        raw_dir: &Path,
-    ) -> Result<EncodeJob> {
+pub(super) struct RawDemoCapture {
+    pub(super) demo_app: PathBuf,
+    pub(super) root: PathBuf,
+    pub(super) wallpaper: PathBuf,
+    pub(super) raw_dir: PathBuf,
+}
+
+impl RawDemoCapture {
+    pub(super) fn capture(&self, demo: &DemoSpec, catalog: &ScenarioCatalog) -> Result<EncodeJob> {
         ProcessControl::ensure_display_unlocked()?;
         let data_dir = PathBuf::from(format!("/tmp/vmux-demo-run-{}", demo.slug));
         let _ = fs::remove_dir_all(&data_dir);
         fs::create_dir_all(&data_dir)?;
-        Self::seed_config(&data_dir, catalog, Some(demo))?;
-        let mut env_map = DemoPaths(&data_dir).build_env(&catalog.defaults.profile, wallpaper);
-        let macos_dir = demo_app.join("Contents/MacOS");
+        ConfigSeeder(data_dir.clone()).seed(catalog, Some(demo))?;
+        let mut env_map =
+            DemoPaths(&data_dir).build_env(&catalog.defaults.profile, &self.wallpaper);
+        let macos_dir = self.demo_app.join("Contents/MacOS");
         let (cli_bin, app_bin) = (
             macos_dir.join(&catalog.defaults.cli_binary),
             macos_dir.join(&catalog.defaults.desktop_binary),
         );
 
-        let raw_mp4 = raw_dir.join(format!("{}.mp4", demo.slug));
+        let raw_mp4 = self.raw_dir.join(format!("{}.mp4", demo.slug));
         let step_result = (|| -> Result<_> {
             let docker_sock = if demo.boot_vm {
-                let sock = ProcessControl::boot_isolated_vm(&cli_bin, &data_dir, root, &env_map)?
-                    .display()
-                    .to_string();
+                let sock = IsolatedVmBoot {
+                    cli_bin: cli_bin.clone(),
+                    data_dir: data_dir.clone(),
+                    repo_root: self.root.clone(),
+                }
+                .boot(&env_map)?
+                .display()
+                .to_string();
                 env_map.insert("DOCKER_HOST".into(), format!("unix://{sock}"));
                 sock
             } else {
@@ -353,18 +369,23 @@ impl DemoRunner {
             let workspace_dir = data_dir.join("projects").join(project_name);
             fs::create_dir_all(&workspace_dir)?;
             if demo.seed_git_repo {
-                SeedStore::seed_git_workspace(&workspace_dir)?;
+                WorkspaceSeeder(workspace_dir.clone()).seed_git_workspace()?;
             }
             let builder = LayoutBuilder {
-                repo: root,
+                repo: &self.root,
                 workspace: workspace_dir,
                 docker_sock: &docker_sock,
             };
             let app_cwd = demo.seed_git_repo.then_some(builder.workspace.as_path());
-            Self::run_live_app(
-                demo, catalog, demo_app, &data_dir, &cli_bin, &app_bin, &env_map, app_cwd,
-                &raw_mp4, raw_dir, &builder,
-            )
+            LiveDemoApp {
+                demo_app: self.demo_app.clone(),
+                data_dir: data_dir.clone(),
+                cli_bin: cli_bin.clone(),
+                app_bin,
+                raw_mp4: raw_mp4.clone(),
+                raw_dir: self.raw_dir.clone(),
+            }
+            .run(demo, catalog, &env_map, app_cwd, &builder)
         })();
         if demo.boot_vm {
             let _ = Command::new(&cli_bin)
@@ -402,19 +423,25 @@ impl DemoRunner {
             telemetry: Some(telemetry),
         })
     }
+}
 
-    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-    fn run_live_app(
+struct LiveDemoApp {
+    demo_app: PathBuf,
+    data_dir: PathBuf,
+    cli_bin: PathBuf,
+    app_bin: PathBuf,
+    raw_mp4: PathBuf,
+    raw_dir: PathBuf,
+}
+
+impl LiveDemoApp {
+    #[allow(clippy::type_complexity)]
+    fn run(
+        &self,
         demo: &DemoSpec,
         catalog: &ScenarioCatalog,
-        demo_app: &Path,
-        data_dir: &Path,
-        cli_bin: &Path,
-        app_bin: &Path,
         env_map: &BTreeMap<String, String>,
         app_cwd: Option<&Path>,
-        raw_mp4: &Path,
-        raw_dir: &Path,
         builder: &LayoutBuilder<'_>,
     ) -> Result<(
         Vec<f64>,
@@ -423,25 +450,22 @@ impl DemoRunner {
         Vec<ProcessSample>,
         Vec<u32>,
     )> {
-        let app = ProcessControl::spawn_app_in(app_bin, env_map, app_cwd)?;
+        let control = ProcessControl::new(&self.demo_app, &self.data_dir);
+        let app = ProcessControl::spawn_app_in(&self.app_bin, env_map, app_cwd)?;
         let app_pid = app.id();
-        let _ = fs::remove_file(raw_mp4);
+        let _ = fs::remove_file(&self.raw_mp4);
         let mut samples: Vec<ProcessSample> = Vec::new();
         let outcome = DemoSessionConnector {
             catalog,
-            cli_bin,
+            cli_bin: &self.cli_bin,
             env_map,
         }
         .connect_until_ready(96)
         .and_then(|mut session| {
             let mut sampler = |phase| {
-                if let Some(sample) = ProcessControl::sample_processes(
-                    app_pid,
-                    demo_app,
-                    data_dir,
-                    &catalog.defaults.desktop_binary,
-                    phase,
-                ) {
+                if let Some(sample) =
+                    control.sample_processes(app_pid, &catalog.defaults.desktop_binary, phase)
+                {
                     samples.push(sample);
                 }
             };
@@ -450,11 +474,11 @@ impl DemoRunner {
                 builder,
                 internal_scheme: &catalog.defaults.internal_scheme,
             }
-            .record(demo, raw_dir, &mut sampler)
+            .record(demo, &self.raw_dir, &mut sampler)
         });
-        ProcessControl::stop_app(app, demo_app, data_dir);
+        control.stop_app(app);
         thread::sleep(Duration::from_millis(200));
-        let leaked_pids = ProcessControl::matching_pids(demo_app, data_dir);
+        let leaked_pids = control.matching_pids();
         outcome
             .map(|(marks, segments, latencies)| (marks, segments, latencies, samples, leaked_pids))
     }

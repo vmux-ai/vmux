@@ -83,7 +83,7 @@ impl Invocation {
         }
         if self.command == "native" || self.command == "run" {
             if self.command == "native" {
-                return NativeVm::run(settings);
+                return NativeVm::new(settings).run();
             }
             return EngineClient::new(settings).foreground(&std::env::current_exe()?);
         }

@@ -22,10 +22,14 @@ mod process;
 mod settings;
 mod storage;
 
-pub struct NativeVm;
+pub struct NativeVm(Settings);
 
 impl NativeVm {
-    pub fn run(settings: Settings) -> std::io::Result<()> {
-        Platform::run_native(settings)
+    pub fn new(settings: Settings) -> Self {
+        Self(settings)
+    }
+
+    pub fn run(self) -> std::io::Result<()> {
+        Platform::run_native(self.0)
     }
 }

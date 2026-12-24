@@ -1,10 +1,10 @@
 pub(crate) mod jobs;
 pub(crate) mod mcp;
 pub(crate) mod media;
-pub(crate) mod preset;
 pub(crate) mod process;
 pub(crate) mod publish;
 pub(crate) mod runner;
 pub(crate) mod screenshot_mcp;
+mod screenshot_steps;
 pub(crate) mod screenshots;
 pub(crate) mod seed;

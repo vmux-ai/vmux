@@ -6,32 +6,50 @@ use std::io::{self, Read};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::io::AsRawFd;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::account_credentials::AccountCredentialsError;
 
-pub(super) struct UnixPlatform;
+pub(super) struct UnixOpenFlags(libc::c_int);
 
-impl UnixPlatform {
-    pub(super) fn apply_nofollow_nonblock(options: &mut OpenOptions) {
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+impl UnixOpenFlags {
+    pub(super) const NOFOLLOW_NONBLOCK: Self = Self(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+
+    pub(super) fn apply(self, options: &mut OpenOptions) {
+        options.custom_flags(self.0);
+    }
+}
+
+pub(super) struct UnixPath(PathBuf);
+
+impl UnixPath {
+    pub(super) fn new(path: &Path) -> Self {
+        Self(path.to_path_buf())
     }
 
-    pub(super) fn create_browser_profile_link(source: &Path, destination: &Path) -> io::Result<()> {
-        let Some(name) = source.file_name() else {
+    pub(super) fn create_browser_profile_link(&self, destination: &Path) -> io::Result<()> {
+        let Some(name) = self.0.file_name() else {
             return Ok(());
         };
         std::os::unix::fs::symlink(name, destination)
     }
 
-    pub(super) fn restrict_directory(path: &Path) -> io::Result<()> {
-        std::fs::set_permissions(path, Permissions::from_mode(0o700))
+    pub(super) fn restrict_directory(&self) -> io::Result<()> {
+        std::fs::set_permissions(&self.0, Permissions::from_mode(0o700))
+    }
+}
+
+pub(super) struct UnixFileDescriptor(libc::c_int);
+
+impl UnixFileDescriptor {
+    pub(super) fn of(file: &File) -> Self {
+        Self(file.as_raw_fd())
     }
 
-    pub(super) fn downgrade_lock_to_shared(file: &File) -> io::Result<bool> {
+    pub(super) fn downgrade_lock_to_shared(self) -> io::Result<bool> {
         loop {
-            let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) };
+            let rc = unsafe { libc::flock(self.0, libc::LOCK_SH | libc::LOCK_NB) };
             if rc == 0 {
                 return Ok(true);
             }
@@ -45,15 +63,29 @@ impl UnixPlatform {
             return Err(error);
         }
     }
+}
 
-    pub(super) fn read_existing_account_envelope(
-        context_dir: &Path,
-        file_path: &Path,
+pub(super) struct UnixAccountFile {
+    context_dir: PathBuf,
+    path: PathBuf,
+}
+
+impl UnixAccountFile {
+    pub(super) fn new(context_dir: &Path, path: &Path) -> Self {
+        Self {
+            context_dir: context_dir.to_path_buf(),
+            path: path.to_path_buf(),
+        }
+    }
+
+    pub(super) fn read_existing_envelope(
+        &self,
     ) -> Result<Option<Vec<u8>>, AccountCredentialsError> {
-        let parent = file_path
+        let parent = self
+            .path
             .parent()
             .ok_or(AccountCredentialsError::InvalidPath)?;
-        for directory in [context_dir, parent] {
+        for directory in [self.context_dir.as_path(), parent] {
             match directory.symlink_metadata() {
                 Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {}
                 Ok(_) => return Err(AccountCredentialsError::SymlinkDirectory),
@@ -64,7 +96,7 @@ impl UnixPlatform {
         let held = match OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(file_path)
+            .open(&self.path)
         {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -82,14 +114,12 @@ impl UnixPlatform {
         Ok(Some(envelope))
     }
 
-    pub(super) fn acquire_account_lock(
-        context_dir: &Path,
-        lock_path: &Path,
-    ) -> Result<File, AccountCredentialsError> {
-        let parent = lock_path
+    pub(super) fn acquire_lock(&self) -> Result<File, AccountCredentialsError> {
+        let parent = self
+            .path
             .parent()
             .ok_or(AccountCredentialsError::InvalidPath)?;
-        for path in [context_dir, parent] {
+        for path in [self.context_dir.as_path(), parent] {
             if let Ok(metadata) = path.symlink_metadata()
                 && (!metadata.is_dir() || metadata.file_type().is_symlink())
             {
@@ -105,7 +135,7 @@ impl UnixPlatform {
             .truncate(false)
             .mode(0o600)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(lock_path)?;
+            .open(&self.path)?;
         if !held.metadata()?.is_file() {
             return Err(AccountCredentialsError::InvalidLockFile);
         }

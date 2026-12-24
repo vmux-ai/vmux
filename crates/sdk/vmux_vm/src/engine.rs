@@ -45,19 +45,6 @@ impl Plugin for EnginePlugin {
 #[require(Phase)]
 pub struct Engine;
 
-impl Engine {
-    pub fn bundle(settings: Settings, helper: PathBuf) -> impl Bundle {
-        (
-            Name::new("Container engine"),
-            Self,
-            settings,
-            Launch(helper),
-            Phase::Created,
-            Deadline(Instant::now() + Duration::from_secs(240)),
-        )
-    }
-}
-
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Phase {
@@ -94,14 +81,10 @@ impl StateFile<'_> {
     pub(crate) fn path(self) -> PathBuf {
         self.0.join("engine-state.json")
     }
-}
 
-struct PublishedIo;
-
-impl PublishedIo {
-    fn write(state: &State, settings: &Settings) -> io::Result<()> {
+    fn write(self, state: &State) -> io::Result<()> {
         let bytes = serde_json::to_vec(state).map_err(io::Error::other)?;
-        vmux_path::AtomicFile::write(StateFile(&settings.directory).path(), &bytes)
+        vmux_path::AtomicFile::write(self.path(), &bytes)
     }
 }
 
@@ -136,19 +119,35 @@ pub(crate) struct Deadline(pub(crate) Instant);
 #[derive(Component)]
 struct ResultSink(Sender<io::Result<()>>);
 
-pub(crate) struct Runtime;
+pub(crate) struct Runtime {
+    settings: Settings,
+    helper: PathBuf,
+}
 
 impl Runtime {
-    pub(crate) fn run(settings: Settings, helper: PathBuf) -> io::Result<()> {
+    pub(crate) fn new(settings: Settings, helper: PathBuf) -> Self {
+        Self { settings, helper }
+    }
+
+    fn bundle(self) -> impl Bundle {
+        (
+            Name::new("Container engine"),
+            Engine,
+            self.settings,
+            Launch(self.helper),
+            Phase::Created,
+            Deadline(Instant::now() + Duration::from_secs(240)),
+        )
+    }
+
+    pub(crate) fn run(self) -> io::Result<()> {
         let (sender, receiver) = channel();
         let mut app = App::new();
         app.add_plugins((
             ScheduleRunnerPlugin::run_loop(Duration::from_millis(50)),
             EnginePlugin,
         ));
-        let mut engine = app
-            .world_mut()
-            .spawn((Engine::bundle(settings, helper), ResultSink(sender)));
+        let mut engine = app.world_mut().spawn((self.bundle(), ResultSink(sender)));
         if let Some(owner) = std::env::var_os("VMUX_ENGINE_OWNER") {
             engine.insert(ApplicationOwner(PathBuf::from(owner)));
         }
@@ -195,7 +194,8 @@ fn initialize(mut engines: InitializingEngines, mut commands: Commands) {
             }
         };
         commands.entity(entity).insert(lease);
-        if let Err(error) = ProcessFs::retired(&settings.directory) {
+        let process_fs = ProcessFs::new(&settings.directory);
+        if let Err(error) = process_fs.retired() {
             *phase = Phase::Failed;
             commands.entity(entity).insert(Failure(error.to_string()));
             continue;
@@ -215,7 +215,7 @@ fn initialize(mut engines: InitializingEngines, mut commands: Commands) {
             failure: None,
             owner: owner.map(|owner| owner.0.clone()),
         });
-        if let Err(error) = PublishedIo::write(&published.0, &settings) {
+        if let Err(error) = StateFile(&settings.directory).write(&published.0) {
             *phase = Phase::Failed;
             commands
                 .entity(entity)
@@ -225,14 +225,10 @@ fn initialize(mut engines: InitializingEngines, mut commands: Commands) {
         commands.entity(entity).insert(published);
         let network = ProcessFs::reserve_loopback_port().and_then(|ssh_port| {
             Process::new(
-                Command::new(ProcessFs::named_helper(
-                    &launcher.0,
-                    &settings,
-                    " - Network",
-                )?)
-                .arg("network")
-                .arg(settings.directory.join("settings.ron"))
-                .arg(ssh_port.to_string()),
+                Command::new(process_fs.named_helper(&launcher.0, " - Network")?)
+                    .arg("network")
+                    .arg(settings.directory.join("settings.ron"))
+                    .arg(ssh_port.to_string()),
                 true,
             )
         });
@@ -270,8 +266,9 @@ fn launch(
             continue;
         }
         let configuration = settings.directory.join("settings.ron");
-        let machine =
-            ProcessFs::named_helper(&launcher.0, settings, " - Linux").and_then(|helper| {
+        let machine = ProcessFs::new(&settings.directory)
+            .named_helper(&launcher.0, " - Linux")
+            .and_then(|helper| {
                 let mut command = Platform::machine_command(&helper, settings, &configuration)?;
                 command.env("VMUX_ENGINE_PARENT", std::process::id().to_string());
                 Process::new(&mut command, false)
@@ -508,7 +505,7 @@ fn publish(mut engines: PublishedEngines, mut commands: Commands) {
             continue;
         }
         let published = Published(state);
-        if let Err(error) = PublishedIo::write(&published.0, settings) {
+        if let Err(error) = StateFile(&settings.directory).write(&published.0) {
             if !matches!(*phase, Phase::Stopped | Phase::Failed) {
                 *phase = Phase::Stopping;
             }
@@ -629,7 +626,7 @@ mod tests {
         let engine = app
             .world_mut()
             .spawn((
-                Engine::bundle(settings, PathBuf::from("unused")),
+                Runtime::new(settings, PathBuf::from("unused")).bundle(),
                 ApplicationOwner(directory.path().join("profile")),
             ))
             .id();

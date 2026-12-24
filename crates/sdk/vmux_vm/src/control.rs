@@ -1,6 +1,7 @@
 use std::future::Future;
 use std::io::{self, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::task::{Context, Poll, Waker};
 
@@ -27,14 +28,15 @@ struct Listener(UnixListener);
 #[derive(Component)]
 struct Request(Task<io::Result<UnixStream>>);
 
-pub(crate) struct GuestControl;
+pub(crate) struct GuestControl(PathBuf);
 
 impl GuestControl {
-    pub(crate) fn stop(settings: &Settings) -> io::Result<()> {
-        Platform::send_stop_command(
-            &SettingsPaths::from(settings).guest_control,
-            "guest refused shutdown",
-        )
+    pub(crate) fn for_settings(settings: &Settings) -> Self {
+        Self(SettingsPaths::from(settings).guest_control)
+    }
+
+    pub(crate) fn stop(&self) -> io::Result<()> {
+        Platform::send_stop_command(&self.0, "guest refused shutdown")
     }
 }
 

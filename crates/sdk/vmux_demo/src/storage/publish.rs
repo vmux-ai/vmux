@@ -8,13 +8,13 @@ use crate::demo::sync::RecordedDemo;
 
 use super::media::MediaStore;
 
-pub(crate) struct PublishStore;
+pub(crate) struct R2EnvDefaults<'a> {
+    pub(crate) bucket: &'a str,
+    pub(crate) media_base_url: &'a str,
+}
 
-impl PublishStore {
-    pub(crate) fn credentials_from_env(
-        default_bucket: &str,
-        default_media_base: &str,
-    ) -> Result<R2Credentials> {
+impl R2EnvDefaults<'_> {
+    pub(crate) fn load_credentials(&self) -> Result<R2Credentials> {
         let account_id = std::env::var("VMUX_MEDIA_R2_ACCOUNT_ID")
             .or_else(|_| std::env::var("CLOUDFLARE_ACCOUNT_ID"))
             .map_err(|_| "missing VMUX_MEDIA_R2_ACCOUNT_ID (or CLOUDFLARE_ACCOUNT_ID)")?;
@@ -25,11 +25,11 @@ impl PublishStore {
         let bucket = std::env::var("VMUX_MEDIA_R2_BUCKET")
             .ok()
             .filter(|v| !v.trim().is_empty())
-            .unwrap_or_else(|| default_bucket.to_owned());
+            .unwrap_or_else(|| self.bucket.to_owned());
         let media_base_url = std::env::var("VMUX_MEDIA_BASE_URL")
             .ok()
             .filter(|v| !v.trim().is_empty())
-            .unwrap_or_else(|| default_media_base.to_owned());
+            .unwrap_or_else(|| self.media_base_url.to_owned());
         if bucket.trim().is_empty() || media_base_url.trim().is_empty() {
             return Err("R2 bucket and media_base_url must be configured".into());
         }
@@ -41,10 +41,18 @@ impl PublishStore {
             media_base_url: media_base_url.trim().trim_end_matches('/').to_owned(),
         })
     }
+}
+
+pub(crate) struct PublishStore(PathBuf);
+
+impl PublishStore {
+    pub(crate) fn new(demos_ron_path: impl Into<PathBuf>) -> Self {
+        Self(demos_ron_path.into())
+    }
 
     pub(crate) fn publish_manifest(
+        &self,
         manifest_path: &Path,
-        demos_ron_path: &Path,
         creds: &R2Credentials,
         fingerprints: &BTreeMap<String, String>,
     ) -> Result<()> {
@@ -59,6 +67,7 @@ impl PublishStore {
             }
         }
         let base_dir = manifest_path.parent().unwrap_or_else(|| Path::new("."));
+        let client = R2ObjectClient(creds.media_base_url.clone());
         for entry in &entries {
             let local_mp4 = base_dir.join(format!("{}.mp4", entry.slug));
             let mp4 = if local_mp4.is_file() {
@@ -81,32 +90,33 @@ impl PublishStore {
                 )
                 .into());
             }
-            Self::upload_object(creds, &mp4, &entry.r2_key, "video/mp4", &mp4_sha)?;
+            R2ObjectClient::upload(creds, &mp4, &entry.r2_key, "video/mp4", &mp4_sha)?;
             let jpg_bytes = vmux_path::BoundedFile::read_regular(&jpg, 32 * 1024 * 1024)?;
             let jpg_sha = SigV4Signer::sha256_hex(&jpg_bytes);
-            Self::upload_object(creds, &jpg, &entry.poster_r2_key, "image/jpeg", &jpg_sha)?;
-            Self::verify_object(&creds.media_base_url, &entry.r2_key, "video/mp4")?;
-            Self::verify_object(&creds.media_base_url, &entry.poster_r2_key, "image/jpeg")?;
+            R2ObjectClient::upload(creds, &jpg, &entry.poster_r2_key, "image/jpeg", &jpg_sha)?;
+            client.verify(&entry.r2_key, "video/mp4")?;
+            client.verify(&entry.poster_r2_key, "image/jpeg")?;
             println!(
                 "  [publish] {} -> {} & {} verified live",
                 entry.slug, entry.r2_key, entry.poster_r2_key
             );
         }
-        MediaStore::sync_demos_ron(demos_ron_path, &entries)?;
+        MediaStore::new(&self.0).sync_demos_ron(&entries)?;
         println!(
             "Published {} demo(s) to R2 and synced {}",
             entries.len(),
-            demos_ron_path.display()
+            self.0.display()
         );
         Ok(())
     }
 
-    pub(crate) fn verify_cdn(demos_ron_path: &Path) -> Result<()> {
-        let raw = vmux_path::BoundedFile::read_regular_to_string(demos_ron_path, 4 * 1024 * 1024)?;
+    pub(crate) fn verify_cdn(&self) -> Result<()> {
+        let raw = vmux_path::BoundedFile::read_regular_to_string(&self.0, 4 * 1024 * 1024)?;
         let manifest = DemoCdnManifest::parse_demos_ron(&raw)?;
+        let client = R2ObjectClient(manifest.media_base_url.clone());
         let mut failures = Vec::new();
         for (key, content_type) in &manifest.assets {
-            if let Err(err) = Self::verify_object(&manifest.media_base_url, key, content_type) {
+            if let Err(err) = client.verify(key, content_type) {
                 failures.push(format!("{key}: {err}"));
             }
         }
@@ -125,8 +135,12 @@ impl PublishStore {
         );
         Ok(())
     }
+}
 
-    fn upload_object(
+struct R2ObjectClient(String);
+
+impl R2ObjectClient {
+    fn upload(
         creds: &R2Credentials,
         file: &Path,
         key: &str,
@@ -154,10 +168,10 @@ impl PublishStore {
         Ok(())
     }
 
-    fn verify_object(base_url: &str, key: &str, expected_type: &str) -> Result<()> {
+    fn verify(&self, key: &str, expected_type: &str) -> Result<()> {
         let url = format!(
             "{}/{}",
-            base_url.trim_end_matches('/'),
+            self.0.trim_end_matches('/'),
             key.trim_start_matches('/')
         );
         let mut cmd = Command::new("curl");
