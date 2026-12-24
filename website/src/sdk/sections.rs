@@ -10,21 +10,25 @@ use crate::site::{CopyButton, FRAMEWORK_DOCS_URL, GITHUB_URL, TryInVmuxButton};
 use super::TargetIcon;
 
 #[derive(PartialEq)]
-struct CuratedExample {
-    target: &'static str,
-    name: &'static str,
-    release_cmd: &'static str,
-    summary_key: &'static str,
-    code: &'static str,
+pub(super) struct CuratedExample {
+    pub(super) target: &'static str,
+    pub(super) name: &'static str,
+    pub(super) lang: &'static str,
+    pub(super) source_path: &'static str,
+    pub(super) release_cmd: &'static str,
+    pub(super) summary_key: &'static str,
+    pub(super) code: &'static str,
 }
 
 pub(super) const SHARED_EXAMPLE_CORE: &str =
     include_str!("../../../examples/tests/sdk_docs/todo.rs");
 
-const CURATED_EXAMPLES: &[CuratedExample] = &[
+pub(super) const CURATED_EXAMPLES: &[CuratedExample] = &[
     CuratedExample {
         target: "Desktop",
         name: "desktop_counter",
+        lang: "rust",
+        source_path: "examples/apps/desktop/counter.rs",
         release_cmd: "vmux release --platform macos",
         summary_key: "dx-ex-desktop",
         code: include_str!("../../../examples/tests/sdk_docs/client_desktop.rs"),
@@ -32,6 +36,8 @@ const CURATED_EXAMPLES: &[CuratedExample] = &[
     CuratedExample {
         target: "Web",
         name: "web",
+        lang: "rust",
+        source_path: "examples/apps/web.rs",
         release_cmd: "vmux release --platform web",
         summary_key: "dx-ex-web",
         code: include_str!("../../../examples/tests/sdk_docs/client_web.rs"),
@@ -39,6 +45,8 @@ const CURATED_EXAMPLES: &[CuratedExample] = &[
     CuratedExample {
         target: "TUI",
         name: "tui",
+        lang: "rust",
+        source_path: "examples/apps/tui.rs",
         release_cmd: "vmux release --platform tui",
         summary_key: "dx-ex-tui",
         code: include_str!("../../../examples/tests/sdk_docs/client_tui.rs"),
@@ -46,6 +54,8 @@ const CURATED_EXAMPLES: &[CuratedExample] = &[
     CuratedExample {
         target: "Mobile",
         name: "mobile",
+        lang: "rust",
+        source_path: "examples/apps/mobile.rs",
         release_cmd: "vmux bundle --platform ios",
         summary_key: "dx-ex-mobile",
         code: include_str!("../../../examples/tests/sdk_docs/client_mobile.rs"),
@@ -53,6 +63,8 @@ const CURATED_EXAMPLES: &[CuratedExample] = &[
     CuratedExample {
         target: "Service",
         name: "service",
+        lang: "rust",
+        source_path: "examples/apps/service.rs",
         release_cmd: "vmux release --platform service",
         summary_key: "dx-ex-service",
         code: include_str!("../../../examples/tests/sdk_docs/client_service.rs"),
@@ -60,9 +72,11 @@ const CURATED_EXAMPLES: &[CuratedExample] = &[
     CuratedExample {
         target: "JS/TS",
         name: "js_todo",
+        lang: "tsx",
+        source_path: "packages/vmux-js/examples/react-vite/src/App.tsx",
         release_cmd: "vmux bundle",
         summary_key: "dx-ex-js",
-        code: include_str!("../../../examples/tests/sdk_docs/client_js.rs"),
+        code: include_str!("../../../packages/vmux-js/examples/react-vite/src/App.tsx"),
     },
 ];
 
@@ -565,17 +579,12 @@ pub fn ExamplesGrid() -> Element {
 #[component]
 fn ExampleCard(example: &'static CuratedExample) -> Element {
     let command = format!("vmux example {}", example.name);
-    let source_path = match example.name {
-        "desktop_counter" => "examples/apps/desktop/counter.rs".to_string(),
-        "js_todo" => "examples/apps/desktop/js_todo.rs".to_string(),
-        other => format!("examples/apps/{other}.rs"),
-    };
-    let highlighted = markdown::highlight_code("rust", example.code.trim_end());
+    let highlighted = markdown::highlight_code(example.lang, example.code.trim_end());
     rsx! {
         div { class: "flex flex-col justify-between overflow-hidden rounded-xl border border-border bg-surface/60",
             div { class: "code-surface group border-b border-border/80 px-4 py-3.5",
                 div { class: "mb-2 flex items-center justify-between font-mono text-[11px] text-[#9ca3af]",
-                    span { "{source_path}" }
+                    span { "{example.source_path}" }
                     CopyButton {
                         text: example.code.trim_end().to_string(),
                         toast_message: t("toast-code-copied").to_string(),

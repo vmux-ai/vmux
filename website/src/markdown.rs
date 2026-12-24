@@ -1,13 +1,27 @@
-use std::collections::HashMap;
-use std::sync::{LazyLock, Mutex};
+include!(concat!(env!("OUT_DIR"), "/generated_highlights.rs"));
 
-use syntect::html::{ClassStyle, ClassedHTMLGenerator};
-use syntect::parsing::SyntaxSet;
-use syntect::util::LinesWithEndings;
+const RUST_KEYWORDS: &[&str] = &[
+    "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
+    "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub",
+    "ref", "return", "self", "Self", "static", "struct", "super", "trait", "true", "type",
+    "unsafe", "use", "where", "while",
+];
 
-static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(two_face::syntax::extra_newlines);
-static HIGHLIGHT_CACHE: LazyLock<Mutex<HashMap<(String, String), String>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+fn snippet_key(lang: &str, code: &str) -> u128 {
+    let token = lang.split([' ', '\t', ',']).next().unwrap_or(lang);
+    let mut hash: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
+    for b in token.bytes() {
+        hash ^= u128::from(b.to_ascii_lowercase());
+        hash = hash.wrapping_mul(0x0000_0000_0100_0000_0000_0000_0000_013b);
+    }
+    hash ^= 0xff;
+    hash = hash.wrapping_mul(0x0000_0000_0100_0000_0000_0000_0000_013b);
+    for b in code.bytes() {
+        hash ^= u128::from(b);
+        hash = hash.wrapping_mul(0x0000_0000_0100_0000_0000_0000_0000_013b);
+    }
+    hash
+}
 
 fn escape_html(s: &str) -> String {
     s.replace('&', "&amp;")
@@ -15,72 +29,117 @@ fn escape_html(s: &str) -> String {
         .replace('>', "&gt;")
 }
 
-fn resolve_syntax_token(token: &str) -> &str {
-    match token.to_ascii_lowercase().as_str() {
-        "ron" => "rs",
-        "mjs" | "cjs" => "js",
-        _ => token,
+fn push_escaped(out: &mut String, s: &str) {
+    for ch in s.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            _ => out.push(ch),
+        }
     }
+}
+
+pub(crate) fn lookup_prehighlighted(lang: &str, code: &str) -> Option<&'static str> {
+    let key = snippet_key(lang, code);
+    PREHIGHLIGHTED
+        .binary_search_by_key(&key, |&(k, _)| k)
+        .ok()
+        .map(|idx| PREHIGHLIGHTED[idx].1)
 }
 
 pub fn highlight_code(lang: &str, code: &str) -> String {
-    let key = (lang.to_owned(), code.to_owned());
-    if let Ok(cache) = HIGHLIGHT_CACHE.lock()
-        && let Some(cached) = cache.get(&key)
-    {
-        return cached.clone();
+    if let Some(html) = lookup_prehighlighted(lang, code) {
+        return html.to_owned();
     }
-    let rendered = render_highlighted_code(lang, code);
-    if let Ok(mut cache) = HIGHLIGHT_CACHE.lock() {
-        cache.insert(key, rendered.clone());
-    }
-    rendered
+    fallback_highlight(lang, code)
 }
 
-fn render_highlighted_code(lang: &str, code: &str) -> String {
-    let token = lang.split([' ', '\t', ',']).next().unwrap_or(lang);
-    let is_shell = matches!(token, "bash" | "sh" | "zsh" | "shell");
-    let mapped = resolve_syntax_token(token);
-    let syntax = SYNTAXES
-        .find_syntax_by_token(token)
-        .or_else(|| SYNTAXES.find_syntax_by_token(mapped))
-        .unwrap_or_else(|| SYNTAXES.find_syntax_plain_text());
-    if is_shell {
-        let mut out = String::new();
-        for line in LinesWithEndings::from(code) {
-            let trimmed = line.trim();
-            if !trimmed.is_empty() && !trimmed.starts_with('#') && !trimmed.starts_with('$') {
-                out.push_str("<span class=\"select-none text-white/40\">$ </span>");
-            }
-            let mut line_gen = ClassedHTMLGenerator::new_with_class_style(
-                syntax,
-                &SYNTAXES,
-                ClassStyle::SpacedPrefixed { prefix: "syn-" },
-            );
-            if line_gen
-                .parse_html_for_line_which_includes_newline(line)
-                .is_err()
-            {
-                return escape_html(code);
-            }
-            out.push_str(&line_gen.finalize());
-        }
-        return out;
+fn fallback_highlight(lang: &str, code: &str) -> String {
+    let token = lang
+        .split([' ', '\t', ','])
+        .next()
+        .unwrap_or(lang)
+        .to_ascii_lowercase();
+    if matches!(token.as_str(), "bash" | "sh" | "zsh" | "shell") {
+        return fallback_shell(code);
     }
-    let mut generator = ClassedHTMLGenerator::new_with_class_style(
-        syntax,
-        &SYNTAXES,
-        ClassStyle::SpacedPrefixed { prefix: "syn-" },
-    );
-    for line in LinesWithEndings::from(code) {
-        if generator
-            .parse_html_for_line_which_includes_newline(line)
-            .is_err()
-        {
-            return escape_html(code);
-        }
+    if matches!(token.as_str(), "rust" | "rs") {
+        return fallback_rust(code);
     }
-    generator.finalize()
+    escape_html(code)
+}
+
+fn fallback_shell(code: &str) -> String {
+    let mut out = String::with_capacity(code.len());
+    for line in code.split_inclusive('\n') {
+        let trimmed = line.trim();
+        if trimmed.starts_with('#') {
+            out.push_str("<span class=\"syn-comment\">");
+            push_escaped(&mut out, line);
+            out.push_str("</span>");
+            continue;
+        }
+        if !trimmed.is_empty() && !trimmed.starts_with('$') {
+            out.push_str("<span class=\"select-none text-white/40\">$ </span>");
+        }
+        push_escaped(&mut out, line);
+    }
+    out
+}
+
+fn fallback_rust(code: &str) -> String {
+    let bytes = code.as_bytes();
+    let mut out = String::with_capacity(code.len() * 2);
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'"' {
+            let start = i;
+            i += 1;
+            while i < bytes.len() {
+                if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                    i += 2;
+                    continue;
+                }
+                i += 1;
+                if bytes[i - 1] == b'"' {
+                    break;
+                }
+            }
+            out.push_str("<span class=\"syn-string\">");
+            push_escaped(&mut out, &code[start..i]);
+            out.push_str("</span>");
+            continue;
+        }
+        if bytes[i].is_ascii_alphabetic() || bytes[i] == b'_' {
+            let start = i;
+            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                i += 1;
+            }
+            let word = &code[start..i];
+            if RUST_KEYWORDS.contains(&word) {
+                out.push_str("<span class=\"syn-keyword\">");
+                out.push_str(word);
+                out.push_str("</span>");
+            } else if word.as_bytes()[0].is_ascii_uppercase() {
+                out.push_str("<span class=\"syn-entity\">");
+                out.push_str(word);
+                out.push_str("</span>");
+            } else {
+                out.push_str(word);
+            }
+            continue;
+        }
+        let ch = code[i..].chars().next().unwrap();
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            _ => out.push(ch),
+        }
+        i += ch.len_utf8();
+    }
+    out
 }
 
 #[cfg(test)]
@@ -101,23 +160,33 @@ mod tests {
     }
 
     #[test]
-    fn highlight_ts_tsx_js_ron_and_toml_emit_syntax_tokens() {
+    fn prehighlighted_table_covers_real_multi_language_snippets_and_app_tsx() {
+        let app_tsx =
+            include_str!("../../packages/vmux-js/examples/react-vite/src/App.tsx").trim_end();
+        let todo_rs = include_str!("../../examples/tests/sdk_docs/todo.rs").trim_end();
         for (lang, sample) in [
+            ("tsx", app_tsx),
+            ("rust", todo_rs),
+            ("sh", "vmux new my_app\nvmux serve --root my_app"),
             (
-                "tsx",
-                "import { useUiState } from \"@vmux/sdk/react\";\nconst App = () => <button>Go</button>;",
+                "toml",
+                "[dependencies]\ndioxus = \"0.7\"\nvmux_ui = \"0.0.35\"",
             ),
-            ("ts", "export const count: number = 42;"),
-            ("js", "const client = createVmuxClient();"),
-            ("ron", "(id: \"button\", controls: [\"disabled\"])"),
-            ("toml", "[targets.desktop]\npackage = \"todo_app\""),
+            (
+                "css",
+                "@import \"vmux_ui/assets/theme.css\";\n@import \"tailwindcss\";\n@source \"./src/**/*.rs\";",
+            ),
         ] {
-            let html = highlight_code(lang, sample);
+            let html = lookup_prehighlighted(lang, sample)
+                .unwrap_or_else(|| panic!("missing pre-highlighted entry for {lang}"));
             assert!(
                 html.contains("syn-keyword")
                     || html.contains("syn-storage")
-                    || html.contains("syn-string"),
-                "{lang} code was not syntax-highlighted: {html}"
+                    || html.contains("syn-string")
+                    || html.contains("syn-entity")
+                    || html.contains("syn-support")
+                    || html.contains("syn-variable"),
+                "{lang} pre-highlighted entry lacks syntax tokens: {html}"
             );
         }
     }
