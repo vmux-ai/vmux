@@ -154,7 +154,7 @@ fn CurrentPagePath(url: String) -> Element {
         return rsx! {};
     }
     let file_path = vmux_path::FileUrl::parse(&url).and_then(|file| file.path());
-    let git_path = vmux_git::GitUrl::parse(&url);
+    let git_path = vmux_git::GitUrl(&url).parse();
     let label = if let Some(path) = file_path {
         let normalized = path.to_string_lossy();
         if let Some((_, relative)) = normalized.split_once("/config/knowledge/") {

@@ -190,10 +190,9 @@ fn complete_sync(
 ) {
     for (entity, sync, servers) in &requests {
         let target_path = sync.agent.config_path(&sync.home);
-        let existing = match vmux_tool::io::LocalFs::read_bounded_regular_to_string(
-            &target_path,
-            vmux_tool::io::LocalFs::MAX_CONFIG_READ_BYTES,
-        ) {
+        let existing = match vmux_tool::io::LocalFs(&target_path)
+            .read_bounded_regular_to_string(vmux_tool::io::LocalFs::MAX_CONFIG_READ_BYTES)
+        {
             Ok(content) => Ok(Some(content)),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(format!("failed to read {}: {error}", target_path.display())),

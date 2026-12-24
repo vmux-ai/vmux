@@ -232,17 +232,19 @@ mod tests {
         let mut connection = AcpServiceConnection::new(service, outbound);
         let request_id = AgentRequestId::new();
         let (mut client, mut server) = tokio::io::duplex(4096);
-        vmux_transport::service::ServiceCodec::write_client(
-            &mut client,
-            &ClientMessage::RebindAcpWorkspaceWithReply {
-                request_id,
-                sid: "missing-session".into(),
-                cwd: std::env::temp_dir().to_string_lossy().into_owned(),
-            },
-        )
-        .await
-        .unwrap();
-        let request = vmux_transport::service::ServiceCodec::read_client(&mut server)
+        vmux_transport::service::ServiceCodec::default()
+            .write_client(
+                &mut client,
+                &ClientMessage::RebindAcpWorkspaceWithReply {
+                    request_id,
+                    sid: "missing-session".into(),
+                    cwd: std::env::temp_dir().to_string_lossy().into_owned(),
+                },
+            )
+            .await
+            .unwrap();
+        let request = vmux_transport::service::ServiceCodec::default()
+            .read_client(&mut server)
             .await
             .unwrap()
             .unwrap();
@@ -255,10 +257,12 @@ mod tests {
         loop {
             app.update();
             if let Ok(message) = received.try_recv() {
-                vmux_transport::service::ServiceCodec::write_service(&mut server, &message)
+                vmux_transport::service::ServiceCodec::default()
+                    .write_service(&mut server, &message)
                     .await
                     .unwrap();
-                let message = vmux_transport::service::ServiceCodec::read_service(&mut client)
+                let message = vmux_transport::service::ServiceCodec::default()
+                    .read_service(&mut client)
                     .await
                     .unwrap()
                     .unwrap();

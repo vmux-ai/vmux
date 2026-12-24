@@ -426,10 +426,11 @@ impl CheckoutInfo {
     }
 }
 
-pub struct LinkedRepoRoot;
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkedRepoRoot(pub PathBuf);
 
 impl LinkedRepoRoot {
-    pub fn find(dir: &Path) -> Option<PathBuf> {
+    pub fn find(dir: &Path) -> Option<Self> {
         let (dirs, _, ok) = GitCommand::read(
             dir,
             &[
@@ -450,13 +451,13 @@ impl LinkedRepoRoot {
             return None;
         }
         let checkout = CheckoutInfo::try_from(dir).ok()?;
-        Some(
+        Some(Self(
             MainWorktreeRoot {
                 checkout: &checkout.root,
                 common: &common_dir,
             }
             .resolve(),
-        )
+        ))
     }
 }
 

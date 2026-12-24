@@ -76,8 +76,9 @@ pub(super) struct RepositoryScan {
 impl RepositoryScan {
     fn read_path(path: &Path) -> Option<(PathBuf, PathBuf)> {
         let checkout = CheckoutInfo::try_from(path).ok()?;
-        let identity =
-            LinkedRepoRoot::find(&checkout.root).unwrap_or_else(|| checkout.root.clone());
+        let identity = LinkedRepoRoot::find(&checkout.root)
+            .map(|root| root.0)
+            .unwrap_or_else(|| checkout.root.clone());
         let identity = identity.canonicalize().unwrap_or(identity);
         Some((checkout.root, identity))
     }
@@ -292,7 +293,7 @@ fn start_repo_root_resolutions(
         let Some(task) = runtime
             .interactive
             .try_spawn(wake.clone(), move || {
-                let root = LinkedRepoRoot::find(Path::new(&dir))?;
+                let root = LinkedRepoRoot::find(Path::new(&dir))?.0;
                 let root = root.to_string_lossy().into_owned();
                 (root != dir && !root.is_empty()).then_some(root)
             })

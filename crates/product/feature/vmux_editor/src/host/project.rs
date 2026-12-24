@@ -290,7 +290,8 @@ impl ProjectImport<'_> {
         }
         let url = ProjectRoute::attach(self.0, &selected)
             .map_err(ProjectRegistrations::localize_error)?;
-        ProjectRoute::route_path(&url, self.0)
+        ProjectRoute(&url)
+            .route_path(self.0)
             .ok_or_else(|| vmux_i18n::translate("project-name-invalid"))?
     }
 }

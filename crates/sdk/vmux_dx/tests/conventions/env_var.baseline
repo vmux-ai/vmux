@@ -56,7 +56,7 @@ crates/sdk/vmux_path/src/platform/fallback.rs|1
 crates/sdk/vmux_path/src/platform/unix.rs|1
 crates/sdk/vmux_path/src/platform/windows.rs|1
 crates/sdk/vmux_path/src/storage/executable.rs|1
-crates/sdk/vmux_process/src/login_shell.rs|5
+crates/sdk/vmux_process/src/login_shell.rs|3
 crates/sdk/vmux_process/src/platform/other.rs|2
 crates/sdk/vmux_process/src/platform/unix.rs|4
 crates/sdk/vmux_process/src/shell_integration.rs|3

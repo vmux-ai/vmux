@@ -18,6 +18,6 @@ impl McpPlatform for Platform {
     }
 
     fn clear_fallback_oauth_credentials(path: &Path) {
-        let _ = vmux_tool::io::LocalFs::remove_file(path);
+        let _ = vmux_tool::io::LocalFs(path).remove_file();
     }
 }

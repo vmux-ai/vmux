@@ -378,7 +378,9 @@ impl RepositoryProjection<'_, '_> {
                         path: info.main_worktree_root(),
                     }),
                     branch: info.branch,
-                    url: vmux_git::GitUrl::from_path(&info.repo_root).unwrap_or_default(),
+                    url: vmux_git::GitPageUrl::from_path(&info.repo_root)
+                        .build()
+                        .unwrap_or_default(),
                 },
                 None => {
                     let project = SessionProject {
@@ -396,7 +398,7 @@ impl RepositoryProjection<'_, '_> {
                         }),
                         branch: String::new(),
                         url: (!session.cwd.is_empty())
-                            .then(|| vmux_git::GitUrl::from_path(path))
+                            .then(|| vmux_git::GitPageUrl::from_path(path).build())
                             .flatten()
                             .unwrap_or_default(),
                     }

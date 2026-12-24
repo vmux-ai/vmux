@@ -13,16 +13,21 @@ mod process_group;
 #[cfg(test)]
 mod tests;
 
-pub struct Descriptors;
+pub struct Descriptors {
+    fallback_limit: i32,
+}
 
 impl Descriptors {
     pub fn isolate(command: &mut Command) -> io::Result<()> {
         let limit = unsafe { libc::sysconf(libc::_SC_OPEN_MAX) };
-        let fallback_limit = if limit < 0 {
-            65_536
-        } else {
-            limit.min(65_536) as i32
+        let spec = Self {
+            fallback_limit: if limit < 0 {
+                65_536
+            } else {
+                limit.min(65_536) as i32
+            },
         };
+        let fallback_limit = spec.fallback_limit;
         unsafe {
             command.pre_exec(move || {
                 #[cfg(target_os = "linux")]
@@ -112,7 +117,9 @@ impl From<Child> for OwnedProcessGroup {
     }
 }
 
-pub struct OwnedProcessGroupIo;
+pub struct OwnedProcessGroupIo {
+    reap_group: bool,
+}
 
 impl OwnedProcessGroupIo {
     pub fn child_mut(group: &mut OwnedProcessGroup) -> &mut Child {
@@ -120,11 +127,16 @@ impl OwnedProcessGroupIo {
     }
 
     pub fn kill_and_reap(group: &mut OwnedProcessGroup) {
-        ProcessGroup::reap_handle(&mut group.child);
+        let io = Self { reap_group: true };
+        if io.reap_group {
+            ProcessGroup::reap_handle(&mut group.child);
+        }
     }
 }
 
-pub struct BoundedProcess;
+pub struct BoundedProcess {
+    options: BoundedProcessOptions,
+}
 
 impl BoundedProcess {
     pub fn run_output(
@@ -147,7 +159,8 @@ impl BoundedProcess {
         if is_canceled() {
             return Err(ProcessError::Canceled);
         }
-        BoundedRunner::try_from((command, options))?.run(is_canceled)
+        let process = Self { options };
+        BoundedRunner::try_from((command, process.options))?.run(is_canceled)
     }
 }
 

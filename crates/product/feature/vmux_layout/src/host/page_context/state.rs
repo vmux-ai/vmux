@@ -214,7 +214,7 @@ impl ProjectActivationContext<'_, '_> {
             return;
         };
         for (page, metadata) in &self.pages {
-            if !GitUrl::is_page(&metadata.url) {
+            if !GitUrl(&metadata.url).is_page() {
                 continue;
             }
             let mut current = page;

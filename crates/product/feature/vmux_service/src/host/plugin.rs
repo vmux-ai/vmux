@@ -471,7 +471,8 @@ mod tests {
             lease.lock().unwrap();
             let listener = std::os::unix::net::UnixListener::bind(socket).unwrap();
             let (mut stream, _) = listener.accept().unwrap();
-            let payload = vmux_transport::service::ServiceCodec::read_raw_blocking(&mut stream)
+            let payload = vmux_transport::service::ServiceCodec::default()
+                .read_raw_blocking(&mut stream)
                 .unwrap()
                 .unwrap();
             assert!(matches!(
@@ -510,10 +511,10 @@ mod tests {
                     );
                 } else {
                     let (mut stream, _) = listener.accept().unwrap();
-                    let payload =
-                        vmux_transport::service::ServiceCodec::read_raw_blocking(&mut stream)
-                            .unwrap()
-                            .unwrap();
+                    let payload = vmux_transport::service::ServiceCodec::default()
+                        .read_raw_blocking(&mut stream)
+                        .unwrap()
+                        .unwrap();
                     let message =
                         rkyv::from_bytes::<ClientMessage, rkyv::rancor::Error>(&payload).unwrap();
                     assert!(matches!(message, ClientMessage::Shutdown));

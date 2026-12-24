@@ -120,7 +120,7 @@ pub(super) fn DiffSection(
     let reveal_path = file_path.clone().unwrap_or_default();
     let height_element = format!(
         "git-diff-section-{}",
-        crate::GitUrl::file_hash(reveal_path.as_bytes())
+        crate::DiffAnchor::from(reveal_path.as_bytes()).0
     );
     let section_class = if file_path.is_some() && section.index > 0 {
         "mt-3 w-full min-w-0 overflow-clip rounded-lg bg-foreground/[0.035]"

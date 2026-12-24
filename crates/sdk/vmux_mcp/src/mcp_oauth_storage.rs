@@ -40,7 +40,7 @@ impl McpOauthStorage {
     }
 
     fn read_fallback(&self, server_id: &str) -> Result<Option<McpOauthCredentials>, String> {
-        match vmux_tool::io::LocalFs::read(&self.fallback_path(server_id)) {
+        match vmux_tool::io::LocalFs(&self.fallback_path(server_id)).read() {
             Ok(bytes) => serde_json::from_slice(&bytes)
                 .map(Some)
                 .map_err(|err| err.to_string()),
@@ -71,7 +71,9 @@ impl McpOauthStorage {
             Err(error) if Self::is_desktop_only_error(&error) => {
                 let path = self.fallback_path(server_id);
                 let bytes = serde_json::to_vec(credentials).map_err(|err| err.to_string())?;
-                vmux_tool::io::LocalFs::write_private(&path, &bytes).map_err(|err| err.to_string())
+                vmux_tool::io::LocalFs(&path)
+                    .write_private(&bytes)
+                    .map_err(|err| err.to_string())
             }
             Err(error) => Err(error.to_string()),
         }
@@ -83,7 +85,7 @@ impl McpOauthStorage {
             Err(error) if Self::is_desktop_only_error(&error) => Ok(()),
             Err(error) => Err(error.to_string()),
         };
-        let fallback = match vmux_tool::io::LocalFs::remove_file(&self.fallback_path(server_id)) {
+        let fallback = match vmux_tool::io::LocalFs(&self.fallback_path(server_id)).remove_file() {
             Ok(()) => Ok(()),
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(err) => Err(err.to_string()),

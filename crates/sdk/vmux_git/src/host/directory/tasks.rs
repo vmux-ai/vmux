@@ -184,9 +184,9 @@ fn poll_loads(
         navigation.selected = output.selected;
         navigation.preview = output.preview;
         if let Ok(mut page) = pages.get_mut(entity)
-            && crate::GitUrl::is_page(&page.url)
+            && crate::GitUrl(&page.url).is_page()
         {
-            if let Some(url) = crate::GitUrl::from_path(&listing.path) {
+            if let Some(url) = crate::GitPageUrl::from_path(&listing.path).build() {
                 page.url = url;
             }
             let name = listing

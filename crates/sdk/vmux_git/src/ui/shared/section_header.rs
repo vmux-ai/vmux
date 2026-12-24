@@ -173,7 +173,7 @@ pub(super) fn DiffSectionHeader(
         vmux_path::FileUrl::from_path(&Path::new(&repo_root()).join(&file_path), None, None, None);
     rsx! {
         div {
-            id: crate::GitUrl::file_hash(file_path.as_bytes()),
+            id: crate::DiffAnchor::from(file_path.as_bytes()).0,
             class: "sticky left-0 top-0 z-10 flex h-9 w-full min-w-0 scroll-mt-2 items-center gap-2 rounded-t-lg bg-inherit px-3 font-sans text-[11px] font-semibold text-foreground backdrop-blur-xl",
             TypeIcon { path: file_path.clone(), is_dir: false, class: "size-3.5 shrink-0" }
             button {

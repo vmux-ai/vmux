@@ -410,7 +410,7 @@ fn folding_and_marking_viewed_retain_the_header_without_an_unconditional_scroll(
             *requests.2.borrow(),
             vec![format!(
                 "git-diff-section-{}",
-                crate::GitUrl::file_hash(b"second.rs")
+                crate::DiffAnchor::from(b"second.rs".as_slice()).0
             )]
         );
     }

@@ -1,41 +1,12 @@
 #[cfg(feature = "filesystem")]
 use crate::platform::{EnsuredDirectory, ImportedDirectoryLink, PathSymlinkStatus};
 
-pub struct ProjectRoute;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProjectRoute<'a>(pub &'a str);
 
-struct ProjectRouteUrl<'a>(&'a str);
+impl ProjectRoute<'_> {
+    pub const ROOT: &'static str = "vmux://projects/";
 
-impl ProjectRouteUrl<'_> {
-    fn resolve_under(&self, root: &std::path::Path) -> Option<Result<std::path::PathBuf, String>> {
-        let root = root.to_path_buf();
-        if ProjectRoute::is_root(self.0) {
-            return Some(Ok(root));
-        }
-        let relative = self.0.strip_prefix(ProjectRoute::ROOT)?;
-        let relative = relative
-            .split(['?', '#'])
-            .next()
-            .unwrap_or_default()
-            .trim_end_matches('/');
-        if relative.is_empty() {
-            return Some(Ok(root));
-        }
-        let mut path = root;
-        for encoded in relative.split('/') {
-            let Ok(decoded) = percent_encoding::percent_decode_str(encoded).decode_utf8() else {
-                return Some(Err("project URL contains invalid UTF-8".to_string()));
-            };
-            let mut components = std::path::Path::new(decoded.as_ref()).components();
-            match (components.next(), components.next()) {
-                (Some(std::path::Component::Normal(component)), None) => path.push(component),
-                _ => return Some(Err("project URL contains an invalid path".to_string())),
-            }
-        }
-        Some(Ok(path))
-    }
-}
-
-impl ProjectRoute {
     #[cfg(feature = "filesystem")]
     pub fn attach(
         root: &std::path::Path,
@@ -58,35 +29,51 @@ impl ProjectRoute {
         Self::from_path(&root, &candidate).ok_or(crate::Error::InvalidName)
     }
 
-    pub const ROOT: &'static str = "vmux://projects/";
-
-    pub fn is_page(value: &str) -> bool {
-        value == "vmux://projects" || value.starts_with(Self::ROOT)
+    pub fn is_page(&self) -> bool {
+        self.0 == "vmux://projects" || self.0.starts_with(Self::ROOT)
     }
 
-    pub fn is_root(value: &str) -> bool {
-        value.trim_end_matches('/') == Self::ROOT.trim_end_matches('/')
+    pub fn is_root(&self) -> bool {
+        self.0.trim_end_matches('/') == Self::ROOT.trim_end_matches('/')
     }
 
-    pub fn route_path(
-        value: &str,
-        root: &std::path::Path,
-    ) -> Option<Result<std::path::PathBuf, String>> {
-        ProjectRouteUrl(value).resolve_under(root)
+    pub fn route_path(&self, root: &std::path::Path) -> Option<Result<std::path::PathBuf, String>> {
+        let root = root.to_path_buf();
+        if self.is_root() {
+            return Some(Ok(root));
+        }
+        let relative = self.0.strip_prefix(Self::ROOT)?;
+        let relative = relative
+            .split(['?', '#'])
+            .next()
+            .unwrap_or_default()
+            .trim_end_matches('/');
+        if relative.is_empty() {
+            return Some(Ok(root));
+        }
+        let mut path = root;
+        for encoded in relative.split('/') {
+            let Ok(decoded) = percent_encoding::percent_decode_str(encoded).decode_utf8() else {
+                return Some(Err("project URL contains invalid UTF-8".to_string()));
+            };
+            let mut components = std::path::Path::new(decoded.as_ref()).components();
+            match (components.next(), components.next()) {
+                (Some(std::path::Component::Normal(component)), None) => path.push(component),
+                _ => return Some(Err("project URL contains an invalid path".to_string())),
+            }
+        }
+        Some(Ok(path))
     }
 
     #[cfg(feature = "filesystem")]
-    pub fn resolve(
-        value: &str,
-        root: &std::path::Path,
-    ) -> Option<Result<std::path::PathBuf, String>> {
+    pub fn resolve(&self, root: &std::path::Path) -> Option<Result<std::path::PathBuf, String>> {
         let root = match root.canonicalize() {
             Ok(root) => root,
             Err(error) => {
                 return Some(Err(format!("projects directory is unavailable: {error}")));
             }
         };
-        let path = match Self::route_path(value, &root)? {
+        let path = match self.route_path(&root)? {
             Ok(path) => path,
             Err(error) => return Some(Err(error)),
         };
@@ -140,7 +127,7 @@ mod tests {
         for path in [&managed, &worktree, &external.path().to_path_buf()] {
             let url = ProjectRoute::attach(root.path(), path).unwrap();
             assert_eq!(
-                ProjectRoute::resolve(&url, root.path()).unwrap().unwrap(),
+                ProjectRoute(&url).resolve(root.path()).unwrap().unwrap(),
                 path.canonicalize().unwrap()
             );
             assert_eq!(ProjectRoute::attach(root.path(), path).unwrap(), url);
@@ -160,7 +147,7 @@ mod tests {
         std::fs::create_dir_all(&project).unwrap();
 
         let url = ProjectRoute::from_path(root.path(), &project).unwrap();
-        let resolved = ProjectRoute::resolve(&url, root.path()).unwrap().unwrap();
+        let resolved = ProjectRoute(&url).resolve(root.path()).unwrap().unwrap();
 
         assert_eq!(url, "vmux://projects/github.com/example/a%20project");
         assert_eq!(resolved, project.canonicalize().unwrap());
@@ -170,7 +157,8 @@ mod tests {
     fn route_rejects_parent_directory_segments() {
         let root = tempfile::tempdir().unwrap();
 
-        let result = ProjectRoute::resolve("vmux://projects/%2E%2E", root.path())
+        let result = ProjectRoute("vmux://projects/%2E%2E")
+            .resolve(root.path())
             .unwrap()
             .unwrap_err();
 
@@ -183,7 +171,8 @@ mod tests {
         let external = tempfile::tempdir().unwrap();
         std::os::unix::fs::symlink(external.path(), root.path().join("external")).unwrap();
 
-        let result = ProjectRoute::resolve("vmux://projects/external", root.path())
+        let result = ProjectRoute("vmux://projects/external")
+            .resolve(root.path())
             .unwrap()
             .unwrap_err();
 

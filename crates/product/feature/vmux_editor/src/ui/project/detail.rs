@@ -196,7 +196,7 @@ fn ProjectGitPanel(root: String) -> Element {
 
 #[component]
 fn ProjectGit(root: String, repository: Option<RepositorySummary>, loading: bool) -> Element {
-    let git_url = vmux_git::GitUrl::from_path(Path::new(&root));
+    let git_url = vmux_git::GitPageUrl::from_path(Path::new(&root)).build();
     rsx! {
         ProjectSection { title: translate("git-title"), count: repository.as_ref().map(|repository| repository.changed_files as usize).unwrap_or_default(),
             if let Some(repository) = repository {

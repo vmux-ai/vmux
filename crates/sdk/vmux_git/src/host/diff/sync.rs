@@ -61,7 +61,7 @@ fn page_targets(
         priority,
     ) in &mut pages
     {
-        if !crate::GitUrl::is_page(&page.url) {
+        if !crate::GitUrl(&page.url).is_page() {
             continue;
         }
         if !state.is_changed()

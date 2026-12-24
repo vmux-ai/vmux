@@ -86,9 +86,9 @@ impl FilePageTarget {
         knowledge_landing: Option<&Path>,
         file_landing: Option<&Path>,
     ) -> Option<Self> {
-        if ProjectRoute::is_page(url) {
+        if ProjectRoute(url).is_page() {
             return Some(match projects {
-                Ok(projects) => match ProjectRoute::resolve(url, projects) {
+                Ok(projects) => match ProjectRoute(url).resolve(projects) {
                     Some(Ok(path)) => Self {
                         path: Some(path),
                         error: String::new(),

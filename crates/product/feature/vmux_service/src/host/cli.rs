@@ -348,9 +348,9 @@ impl StatusInfo {
             let mut stream = Host::connect_local(&ServicePaths::current().socket())?;
             Host::set_local_read_timeout(&stream, Some(Duration::from_secs(2)))?;
             Host::set_local_write_timeout(&stream, Some(Duration::from_secs(2)))?;
-            ServiceCodec::write_client_blocking(&mut stream, &ClientMessage::Status)?;
+            ServiceCodec::default().write_client_blocking(&mut stream, &ClientMessage::Status)?;
             let mut reader = std::io::BufReader::new(&mut stream);
-            ServiceCodec::read_service_blocking(&mut reader)
+            ServiceCodec::default().read_service_blocking(&mut reader)
         })();
         match result {
             Ok(Some(ServiceMessage::StatusResponse {

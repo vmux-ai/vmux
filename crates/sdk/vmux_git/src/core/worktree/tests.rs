@@ -640,7 +640,7 @@ fn submodule_project_roots_use_the_primary_checkout_instead_of_git_modules() {
     );
     let info = RepoInfo::read(&linked).unwrap();
     assert_eq!(info.main_worktree_root(), checkout);
-    assert_eq!(LinkedRepoRoot::find(&linked).unwrap(), checkout);
+    assert_eq!(LinkedRepoRoot::find(&linked).unwrap().0, checkout);
 }
 
 #[test]

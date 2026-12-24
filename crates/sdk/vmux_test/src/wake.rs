@@ -3,12 +3,23 @@ use std::task::{Wake, Waker};
 
 use vmux_ecs::JobWake;
 
-pub struct TestJobWake;
+pub struct TestJobWake {
+    pub wake: JobWake,
+    pub receiver: mpsc::Receiver<()>,
+}
 
 impl TestJobWake {
-    pub fn channel(capacity: usize) -> (JobWake, mpsc::Receiver<()>) {
+    pub fn with_capacity(capacity: usize) -> Self {
         let (sender, receiver) = mpsc::sync_channel(capacity.max(1));
-        (JobWake(Waker::from(Arc::new(Notify(sender)))), receiver)
+        Self {
+            wake: JobWake(Waker::from(Arc::new(Notify(sender)))),
+            receiver,
+        }
+    }
+
+    pub fn channel(capacity: usize) -> (JobWake, mpsc::Receiver<()>) {
+        let test = Self::with_capacity(capacity);
+        (test.wake, test.receiver)
     }
 }
 

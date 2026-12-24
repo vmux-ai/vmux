@@ -175,50 +175,55 @@ mod tests {
             let (read_half, mut write_half) = stream.into_split();
             let mut reader = BufReader::new(read_half);
 
-            let first = ServiceCodec::read_client(&mut reader)
+            let first = ServiceCodec::default()
+                .read_client(&mut reader)
                 .await
                 .unwrap()
                 .unwrap();
             let ClientMessage::AgentRequest { request_id, .. } = first else {
                 panic!("expected AgentRequest");
             };
-            ServiceCodec::write_service(
-                &mut write_half,
-                &ServiceMessage::AgentCommandResult {
-                    request_id: AgentRequestId::new(),
-                    result: AgentCommandResult::Text("stale".into()),
-                },
-            )
-            .await
-            .unwrap();
-            ServiceCodec::write_service(
-                &mut write_half,
-                &ServiceMessage::AgentCommandResult {
-                    request_id,
-                    result: AgentCommandResult::Text("matched".into()),
-                },
-            )
-            .await
-            .unwrap();
+            ServiceCodec::default()
+                .write_service(
+                    &mut write_half,
+                    &ServiceMessage::AgentCommandResult {
+                        request_id: AgentRequestId::new(),
+                        result: AgentCommandResult::Text("stale".into()),
+                    },
+                )
+                .await
+                .unwrap();
+            ServiceCodec::default()
+                .write_service(
+                    &mut write_half,
+                    &ServiceMessage::AgentCommandResult {
+                        request_id,
+                        result: AgentCommandResult::Text("matched".into()),
+                    },
+                )
+                .await
+                .unwrap();
 
-            let second = ServiceCodec::read_client(&mut reader)
+            let second = ServiceCodec::default()
+                .read_client(&mut reader)
                 .await
                 .unwrap()
                 .unwrap();
             let ClientMessage::AgentQuery { request_id, .. } = second else {
                 panic!("expected AgentQuery");
             };
-            ServiceCodec::write_service(
-                &mut write_half,
-                &ServiceMessage::AgentQueryResult(AgentQueryResult {
-                    request_id,
-                    content: "query-ok".into(),
-                    is_error: false,
-                    image: None,
-                }),
-            )
-            .await
-            .unwrap();
+            ServiceCodec::default()
+                .write_service(
+                    &mut write_half,
+                    &ServiceMessage::AgentQueryResult(AgentQueryResult {
+                        request_id,
+                        content: "query-ok".into(),
+                        is_error: false,
+                        image: None,
+                    }),
+                )
+                .await
+                .unwrap();
         });
 
         let stream = Host::connect_socket(&sock).await.unwrap();

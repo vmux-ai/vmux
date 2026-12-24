@@ -13,7 +13,7 @@ impl McpWorkspaceRoot {
         let mut current = if cwd.is_file() { cwd.parent()? } else { cwd };
         loop {
             let dot_git = current.join(".git");
-            if vmux_tool::io::LocalFs::symlink_metadata(&dot_git).is_ok() {
+            if vmux_tool::io::LocalFs(&dot_git).symlink_metadata().is_ok() {
                 let checkout_root = current
                     .canonicalize()
                     .unwrap_or_else(|_| current.to_path_buf());

@@ -528,7 +528,7 @@ fn catalog_excludes_unmanaged_external_symlinks() {
     std::fs::create_dir(external.path().join(".git")).unwrap();
     std::os::unix::fs::symlink(external.path(), root.path().join("external")).unwrap();
 
-    let state = Details::catalog(&FileStore::read(root.path()).unwrap(), &HashMap::new());
+    let state = Details::catalog(&FileStore(root.path()).read().unwrap(), &HashMap::new());
     let ProjectView::Catalog(catalog) = state.view else {
         panic!("expected project catalog");
     };

@@ -18,7 +18,7 @@ use vmux_git::event::{
     GitStashSelectRequest, GitUnstageRequest,
 };
 use vmux_git::state::GitUiState;
-use vmux_git::{GIT_PAGE_URL, GitTuiPlugin, GitUrl};
+use vmux_git::{GIT_PAGE_URL, GitPageUrl, GitTuiPlugin};
 use vmux_tui_dom::prelude::*;
 use vmux_tui_dom::{CellGrid, TuiSession, TuiTerminalInput};
 
@@ -109,7 +109,7 @@ const PERMISSIONS: &[&str] = &[
 #[test]
 fn git_tui_loads_switches_panels_stages_commits_confirms_discard_and_resizes() {
     let repo = init_repo();
-    let page_url = GitUrl::from_path(repo.path()).expect("git url");
+    let page_url = GitPageUrl::from_path(repo.path()).build().expect("git url");
 
     let mut app = App::new();
     app.add_plugins((

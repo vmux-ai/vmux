@@ -247,7 +247,7 @@ fn page_ready(
     };
     let projects = page.url.trim_end_matches('/') == "vmux://projects"
         || page.url.starts_with("vmux://projects/");
-    if !crate::GitUrl::is_page(&page.url) && !projects {
+    if !crate::GitUrl(&page.url).is_page() && !projects {
         return;
     }
     if let Ok(state) = states.get(entity) {
@@ -270,7 +270,7 @@ fn cleanup_inactive_views(
     for (entity, page) in &pages {
         let projects = page.url.trim_end_matches('/') == "vmux://projects"
             || page.url.starts_with("vmux://projects/");
-        if !crate::GitUrl::is_page(&page.url) && !projects {
+        if !crate::GitUrl(&page.url).is_page() && !projects {
             commands
                 .entity(entity)
                 .remove::<(GitState, RepositoryPath, RepositoryName, CheckedOutBranch)>();

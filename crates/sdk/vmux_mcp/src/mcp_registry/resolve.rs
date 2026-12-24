@@ -85,10 +85,10 @@ fn submit_workspace_root(
             let result = if cancel.is_canceled() {
                 Err("workspace root lookup canceled".into())
             } else {
-                let diagnostic =
-                    vmux_tool::storage::LegacyToolsMigration::migrate_config_dir(&job.config_dir)
-                        .err()
-                        .map(|error| error.to_string());
+                let diagnostic = vmux_tool::storage::LegacyToolsMigration(&job.config_dir)
+                    .migrate()
+                    .err()
+                    .map(|error| error.to_string());
                 Ok((
                     job.cwd.as_deref().and_then(McpWorkspaceRoot::resolve),
                     diagnostic,
