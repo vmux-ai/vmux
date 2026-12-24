@@ -66,7 +66,7 @@ fn prepare(
                 .get(&draft.root, &id.0)
                 .map_or(0, |(_, _, _, revision)| revision.0);
             if revision != draft.request.revision {
-                let error = vmux_ui::i18n::translate("project-edit-conflict");
+                let error = vmux_i18n::translate("project-edit-conflict");
                 feedback.finish(
                     draft.webview,
                     &draft.request.request_id,
@@ -85,7 +85,7 @@ fn prepare(
                 result => {
                     let error = result
                         .and_then(Result::err)
-                        .unwrap_or_else(|| vmux_ui::i18n::translate("error-page-not-found"));
+                        .unwrap_or_else(|| vmux_i18n::translate("error-page-not-found"));
                     feedback.finish(
                         draft.webview,
                         &draft.request.request_id,

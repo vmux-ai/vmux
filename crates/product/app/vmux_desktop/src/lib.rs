@@ -6,6 +6,7 @@
 
 use bevy::prelude::*;
 
+pub use bookmark_defaults::BookmarkDefaultsSyncPlugin;
 pub use boot_status::BootStatusPlugin;
 pub use deep_link::{DeepLinkPlugin, ExternalUrlOpened, PendingDeepLink};
 pub use launch::{
@@ -26,6 +27,7 @@ pub use window::WindowPlugin;
 
 #[cfg(test)]
 mod archive_tests;
+mod bookmark_defaults;
 mod boot_status;
 #[cfg(any(feature = "recording", feature = "screenshots"))]
 mod capture;

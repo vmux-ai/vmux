@@ -1,5 +1,3 @@
-#[cfg(feature = "host")]
-use bevy_app::Update;
 use bevy_app::{App, Plugin, PostStartup, Startup};
 use bevy_ecs::prelude::*;
 use bevy_reflect::Reflect;
@@ -46,18 +44,6 @@ impl Plugin for BookmarkStorePlugin {
                 .after(LayoutStartupSet::Store),
         )
         .add_systems(PostStartup, recover_failed_load);
-        #[cfg(feature = "host")]
-        app.add_systems(
-            Startup,
-            sync_defaults
-                .in_set(LayoutStartupSet::Window)
-                .before(LayoutStartupSet::Store)
-                .run_if(resource_exists_and_changed::<vmux_setting::SettingsDocument>),
-        )
-        .add_systems(
-            Update,
-            sync_defaults.run_if(resource_exists_and_changed::<vmux_setting::SettingsDocument>),
-        );
     }
 }
 
@@ -65,28 +51,6 @@ impl Plugin for BookmarkStorePlugin {
 pub struct BookmarkDefaults {
     pub urls: Vec<String>,
     pub folders: Vec<BookmarkFolderSettings>,
-}
-
-#[cfg(feature = "host")]
-fn sync_defaults(
-    document: Res<vmux_setting::SettingsDocument>,
-    mut defaults: ResMut<BookmarkDefaults>,
-) {
-    let Some(browser) = document.values.get("browser") else {
-        return;
-    };
-    let urls = browser
-        .get("bookmarks")
-        .and_then(|value| serde_json::from_value::<Vec<String>>(value.clone()).ok())
-        .unwrap_or_default();
-    let folders = browser
-        .get("bookmark_folders")
-        .and_then(|value| serde_json::from_value::<Vec<BookmarkFolderSettings>>(value.clone()).ok())
-        .unwrap_or_default();
-    let next = BookmarkDefaults { urls, folders };
-    if *defaults != next {
-        *defaults = next;
-    }
 }
 
 pub(super) type BookmarkFilter = Or<(With<Pin>, With<Bookmark>, With<Folder>)>;

@@ -8,7 +8,7 @@ use vmux_api::knowledge::{
     MarkdownRevisionDiffState, MarkdownRevisionRow, MarkdownRevisionRowKind,
 };
 use vmux_ecs::page::PageReady;
-use vmux_ui::i18n::translate;
+use vmux_i18n::translate;
 
 use crate::host::editor::{EditReadOnly, Editor, FileView};
 use crate::host::file_lifecycle::EditorFileLoadedSet;

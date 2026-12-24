@@ -101,13 +101,13 @@ impl SavePlan {
     ) -> Result<Self, String> {
         let name = request.name.trim();
         if name.is_empty() || name.len() > 256 || name.contains(['\0', '\n', '\r']) {
-            return Err(vmux_ui::i18n::translate("project-name-invalid"));
+            return Err(vmux_i18n::translate("project-name-invalid"));
         }
         let root = root.canonicalize().map_err(|error| error.to_string())?;
         let (directory, repository, provision) = match &request.source {
             ProjectSource::New => {
                 if current.is_some() {
-                    return Err(vmux_ui::i18n::translate("project-name-invalid"));
+                    return Err(vmux_i18n::translate("project-name-invalid"));
                 }
                 let operation = ProjectName::parse(name)?.provision(&root)?;
                 let RepositoryProvisionOperation::Initialize { destination, .. } = &operation
@@ -119,7 +119,7 @@ impl SavePlan {
             ProjectSource::Local(path) => {
                 let directory = PathBuf::from(path);
                 if selected.as_ref() != Some(&directory) && current.as_ref() != Some(&directory) {
-                    return Err(vmux_ui::i18n::translate("agent-project-choose"));
+                    return Err(vmux_i18n::translate("agent-project-choose"));
                 }
                 let alias = if current.is_none() {
                     ProjectImport(&root).register(&directory)?
@@ -160,7 +160,7 @@ impl SavePlan {
             .canonicalize()
             .map_err(|error| error.to_string())?;
         if !self.directory.join(".git").exists() {
-            return Err(vmux_ui::i18n::translate("project-import-not-repository"));
+            return Err(vmux_i18n::translate("project-import-not-repository"));
         }
         Ok(self)
     }

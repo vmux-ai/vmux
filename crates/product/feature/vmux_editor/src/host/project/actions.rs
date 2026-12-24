@@ -171,7 +171,7 @@ fn import(
             Operation::bundle("project.import.dialog").unwrap(),
             ChildOf(operation),
             OperationTarget::new(webview),
-            FolderPickRequest::default().titled(vmux_ui::i18n::translate("project-import")),
+            FolderPickRequest::default().titled(vmux_i18n::translate("project-import")),
         ))
         .id();
     commands.entity(operation).insert(ImportDialog(dialog));

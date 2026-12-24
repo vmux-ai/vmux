@@ -29,8 +29,7 @@ fn pick(
     {
         return;
     }
-    let mut request =
-        FolderPickRequest::default().titled(vmux_ui::i18n::translate("project-import"));
+    let mut request = FolderPickRequest::default().titled(vmux_i18n::translate("project-import"));
     if !event.payload.directory.is_empty() {
         request = request.in_directory(event.payload.directory.clone());
     }

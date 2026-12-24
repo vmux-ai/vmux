@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::sync::OnceLock;
 
 use bevy_ecs::prelude::Resource;
 use syntect::easy::HighlightLines;
@@ -109,7 +110,8 @@ impl Highlighter {
     pub(crate) const MAX_HIGHLIGHT_BYTES: u64 = 5 * 1024 * 1024;
 
     pub(crate) fn syntax_set() -> &'static SyntaxSet {
-        vmux_ui::syntax::Palette::syntax_set()
+        static SET: OnceLock<SyntaxSet> = OnceLock::new();
+        SET.get_or_init(two_face::syntax::extra_newlines)
     }
 
     pub(crate) fn syntax(path: &Path) -> &'static SyntaxReference {
@@ -127,15 +129,31 @@ impl Highlighter {
     }
 
     pub(crate) fn theme(dark: bool) -> &'static syntect::highlighting::Theme {
-        vmux_ui::syntax::Palette::cached_theme(dark)
+        #[cfg(feature = "ui")]
+        {
+            vmux_ui::syntax::Palette::cached_theme(dark)
+        }
+        #[cfg(not(feature = "ui"))]
+        {
+            static THEMES: OnceLock<two_face::theme::EmbeddedLazyThemeSet> = OnceLock::new();
+            let themes = THEMES.get_or_init(two_face::theme::extra);
+            themes.get(if dark {
+                two_face::theme::EmbeddedThemeName::Base16OceanDark
+            } else {
+                two_face::theme::EmbeddedThemeName::InspiredGithub
+            })
+        }
     }
 
     pub(crate) fn foreground(theme: &syntect::highlighting::Theme, dark: bool) -> [u8; 3] {
-        theme
-            .settings
-            .foreground
-            .map(|color| [color.r, color.g, color.b])
-            .unwrap_or_else(|| vmux_ui::syntax::Palette::for_scheme(dark).foreground_rgb())
+        theme.settings.foreground.map_or(
+            if dark {
+                [0xe6, 0xed, 0xf3]
+            } else {
+                [0x1f, 0x23, 0x28]
+            },
+            |color| [color.r, color.g, color.b],
+        )
     }
 
     pub(crate) fn span(style: Style, text: &str) -> StyledSpan {

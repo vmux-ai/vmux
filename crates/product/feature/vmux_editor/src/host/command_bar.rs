@@ -40,7 +40,7 @@ fn contribute(
             row: vmux_api::command_bar::CommandBarResultItem {
                 key: "editor".to_string(),
                 leading: "\u{2261}".to_string(),
-                title: vmux_ui::i18n::translate("command-open-editor"),
+                title: vmux_i18n::translate("command-open-editor"),
                 subtitle: path.clone(),
                 file_path: path.clone(),
                 ..Default::default()

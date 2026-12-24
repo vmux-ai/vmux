@@ -49,19 +49,17 @@ fn bookmark_plugin_without_current_profile_writes_nothing_to_disk() {
     let _ = std::fs::remove_file(&isolated_bookmarks);
 
     let mut app = App::new();
-    app.init_resource::<vmux_setting::AppearanceSettings>()
-        .add_message::<vmux_menu::Selection>()
-        .add_plugins((
-            MinimalPlugins,
-            bevy::asset::AssetPlugin::default(),
-            vmux_ecs::time::TimePlugin,
-            vmux_ecs::UiIpcPlugin,
-            vmux_ecs::agent::AgentRequestDispatchPlugin,
-            vmux_feature::RegistryPlugin,
-            vmux_ecs::PrimitivesPlugin,
-            vmux_command::CommandRuntimePlugin,
-            BookmarkPlugin,
-        ));
+    app.add_message::<vmux_menu::Selection>().add_plugins((
+        MinimalPlugins,
+        bevy::asset::AssetPlugin::default(),
+        vmux_ecs::time::TimePlugin,
+        vmux_ecs::UiIpcPlugin,
+        vmux_ecs::agent::AgentRequestDispatchPlugin,
+        vmux_feature::RegistryPlugin,
+        vmux_ecs::PrimitivesPlugin,
+        vmux_command::CommandRuntimePlugin,
+        BookmarkPlugin,
+    ));
     app.update();
     TestRequest::send(&mut app, CreateFolderRequest::root("Work"));
     TestRequest::send(
