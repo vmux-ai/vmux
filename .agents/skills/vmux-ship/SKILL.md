@@ -24,7 +24,7 @@ Write the spec directly in the Linear issue using the template below.
 ### Spec Rules
 
 * **Visual-first**: Use Mermaid diagrams (`flowchart LR`, `flowchart TD`, `stateDiagram-v2`, `sequenceDiagram`), compact tables, and 1-line bullets. Quote Mermaid labels containing parentheses or special characters.
-* **Plain titles & tone**: Use the exact short headings in the template below—no hype adjectives or redundant parentheticals.
+* **Plain titles & naming**: Use the exact short headings in the template below—no hype adjectives or redundant parentheticals. Prefer plain, self-explanatory domain nouns for new crates, plugins, types, and modules over third-party nicknames or clever jargon (e.g., `MultiPathSocket`, `PathProbe`, `PeerDirectory`, `NetworkWatcher` instead of `MagicSock`, `Disco`, `NetMap`, `NetMon`).
 * **Plain language in Section 0**: Write `Capability`, `Before`, `After`, and `Entry Point` for ordinary users—zero protocol, OS, or crate jargon. Put technical terms in Sections 1–7, and add `### Glossary` whenever new domain or protocol terms appear.
 * **Concrete names**: Name real/proposed crates, modules, plugins, entities, components, messages, `UiState`, and `UiEvent` types.
 * **Alignment pause**: Present `## 0. User Impact` and any `Open` items in `## 8. Decisions & Non-Goals` to the user before coding (unless autonomous execution was already approved).
