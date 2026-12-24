@@ -182,7 +182,7 @@ pub(crate) struct SourceInvalidated {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum ConnectionAttemptOrigin {
+pub(super) enum ConnectionAttemptOrigin {
     Restore,
     Pair,
 }

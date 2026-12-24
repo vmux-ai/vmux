@@ -77,7 +77,7 @@ fn finish_start_chat(trigger: On<FinishStartChat>, mut commands: Commands) {
         .remove::<StartChatOperation>()
         .remove::<Deadline<StartChatPoll>>()
         .remove::<OperationRetained>()
-        .insert(event.state);
+        .insert(event.state.clone());
     if let Some(message) = event.error.clone()
         && let Ok(op_error) = OperationError::new(message)
     {
@@ -106,8 +106,7 @@ fn admit_start_chat(
             continue;
         }
         sequence.0 += 1;
-        let client_op_id =
-            ClientOpId::try_from(format!("mobile-op-{}", sequence.0)).expect("valid client op id");
+        let client_op_id = ClientOpId::from(format!("mobile-op-{}", sequence.0));
         commands.spawn((
             Operation::bundle("mobile.session.create")
                 .unwrap()
