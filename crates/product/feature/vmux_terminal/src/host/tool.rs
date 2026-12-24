@@ -177,11 +177,8 @@ fn run(
             }
             if let Some(interpreter) = args.shell.as_ref().filter(|value| !value.trim().is_empty())
             {
-                command = HostQuote::handing_to(
-                    host_shell.map_or("", |shell| shell.0.as_str()),
-                    interpreter,
-                    &command,
-                )?;
+                command = HostQuote(host_shell.map_or("", |shell| shell.0.as_str()))
+                    .hand_to(interpreter, &command)?;
             }
             let direction = args
                 .direction

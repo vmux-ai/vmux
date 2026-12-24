@@ -28,13 +28,13 @@ impl Plugin for CoreSimulatorPlugin {
     }
 }
 
-pub(super) struct CoreSimulatorKeyboardHelper {
+pub struct CoreSimulatorKeyboardHelper {
     udid: String,
     enabled: bool,
 }
 
 impl CoreSimulatorKeyboardHelper {
-    pub(super) fn exit_if_requested() {
+    pub fn exit_if_requested() {
         if !Host::supports_core_simulator() {
             return;
         }

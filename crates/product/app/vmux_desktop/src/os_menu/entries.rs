@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 
-use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_command::{BindCommands, CommandCatalog, CommandDefinition, ResolvedLocale};
 use vmux_i18n::{DEFAULT_LOCALE, Locale, TranslationValue};
@@ -23,14 +22,11 @@ impl Plugin for OsMenuEntriesPlugin {
 #[derive(Component)]
 pub(super) struct LocalizedSubmenu(String);
 
-#[derive(SystemParam)]
-struct MenuLocale<'w, 's> {
-    state: Single<'w, 's, &'static mut OsMenuState>,
-}
+struct MenuLabels<'a>(&'a Locale);
 
-impl MenuLocale<'_, '_> {
-    fn close_product_label(&self) -> String {
-        self.state.locale.translate_with(
+impl MenuLabels<'_> {
+    fn close_product(&self) -> String {
+        self.0.translate_with(
             "menu-close-product",
             &[(
                 "product",
@@ -39,19 +35,21 @@ impl MenuLocale<'_, '_> {
         )
     }
 
-    fn localized_command_leaf(&self, definition: &CommandDefinition) -> String {
-        let name = CommandCatalog::localized_name(definition, self.state.locale.as_str());
+    fn command_leaf(&self, definition: &CommandDefinition) -> String {
+        let name = CommandCatalog::localized_name(definition, self.0.as_str());
         name.rsplit(" > ").next().unwrap_or(&name).to_string()
     }
 }
 
-#[derive(SystemParam)]
-struct MenuSpawner<'w, 's> {
-    commands: Commands<'w, 's>,
+struct SpawnApplicationMenu {
+    bar: Entity,
+    locale: Locale,
 }
 
-impl MenuSpawner<'_, '_> {
-    fn spawn_application_menu(&mut self, bar: Entity, locale: &MenuLocale) {
+impl Command for SpawnApplicationMenu {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
         let app_name = env!("VMUX_BUILD_TITLE").to_string();
         let version = match env!("VMUX_BUILD_PROFILE") {
             "local" | "dev" => {
@@ -59,11 +57,10 @@ impl MenuSpawner<'_, '_> {
             }
             _ => format!("v{}", env!("CARGO_PKG_VERSION")),
         };
-        let app_menu = self
-            .commands
+        let app_menu = world
             .spawn((
                 Submenu::new(app_name),
-                ChildOf(bar),
+                ChildOf(self.bar),
                 children![
                     (
                         Predefined::About,
@@ -76,7 +73,7 @@ impl MenuSpawner<'_, '_> {
                     Separator,
                     (
                         Name::new("Close Vmux menu item"),
-                        Entry::new(locale.close_product_label(), true)
+                        Entry::new(MenuLabels(&self.locale).close_product(), true)
                             .with_id("app_quit")
                             .with_accelerator("super+q"),
                         HideWindowsMenuEntry,
@@ -85,9 +82,9 @@ impl MenuSpawner<'_, '_> {
             ))
             .id();
         #[cfg(feature = "tray")]
-        self.commands.spawn((
+        world.spawn((
             Name::new("Quit Vmux menu item"),
-            Entry::new(locale.state.locale.translate("tray-quit"), true)
+            Entry::new(self.locale.translate("tray-quit"), true)
                 .with_id("app_force_quit")
                 .with_accelerator("alt+super+q"),
             QuitAppMenuEntry,
@@ -99,23 +96,25 @@ impl MenuSpawner<'_, '_> {
 }
 
 fn setup(
-    mut spawner: MenuSpawner,
+    mut commands: Commands,
     definitions: Query<(Entity, &CommandDefinition)>,
     resolved_locale: Option<Res<ResolvedLocale>>,
-    mut menu_locale: MenuLocale,
+    mut menu_state: Single<&mut OsMenuState>,
 ) {
     let locale = resolved_locale
         .as_deref()
         .map(|resolved| resolved.0.clone())
         .unwrap_or_else(Locale::preferred);
     let english = Locale::from(DEFAULT_LOCALE);
-    menu_locale.state.locale = locale;
+    menu_state.locale = locale;
 
-    let bar = spawner
-        .commands
+    let bar = commands
         .spawn((Name::new("Application menu bar"), MenuBar))
         .id();
-    spawner.spawn_application_menu(bar, &menu_locale);
+    commands.queue(SpawnApplicationMenu {
+        bar,
+        locale: menu_state.locale.clone(),
+    });
 
     let mut submenus = HashMap::<(Entity, String), Entity>::new();
     for (command_entity, definition) in &definitions {
@@ -160,12 +159,10 @@ fn setup(
                     }
                 }
                 let title = match &message_id {
-                    Some(id) => menu_locale.state.locale.translate(id),
+                    Some(id) => menu_state.locale.translate(id),
                     None => segment.to_string(),
                 };
-                let mut submenu = spawner
-                    .commands
-                    .spawn((Submenu::new(title), ChildOf(parent)));
+                let mut submenu = commands.spawn((Submenu::new(title), ChildOf(parent)));
                 if let Some(id) = message_id {
                     submenu.insert(LocalizedSubmenu(id));
                 }
@@ -177,8 +174,11 @@ fn setup(
         if !has_group {
             continue;
         }
-        let mut entry = Entry::new(menu_locale.localized_command_leaf(definition), true)
-            .with_id(&definition.id);
+        let mut entry = Entry::new(
+            MenuLabels(&menu_state.locale).command_leaf(definition),
+            true,
+        )
+        .with_id(&definition.id);
         let accelerator = definition.accelerator.as_deref().or_else(|| {
             definition.shortcuts.iter().find_map(|shortcut| {
                 if shortcut.when.is_some() || shortcut.chord {
@@ -190,13 +190,11 @@ fn setup(
         if let Some(accelerator) = accelerator {
             entry = entry.with_accelerator(accelerator);
         }
-        spawner
-            .commands
-            .spawn((entry, CommandMenuEntry(command_entity), ChildOf(parent)));
+        commands.spawn((entry, CommandMenuEntry(command_entity), ChildOf(parent)));
     }
 
-    spawner.commands.spawn((
-        Submenu::standard_edit(menu_locale.state.locale.translate("menu-edit")),
+    commands.spawn((
+        Submenu::standard_edit(menu_state.locale.translate("menu-edit")),
         LocalizedSubmenu("menu-edit".to_string()),
         ChildOf(bar),
     ));
@@ -204,7 +202,7 @@ fn setup(
 
 fn sync_locale(
     resolved_locale: Option<Res<ResolvedLocale>>,
-    mut menu_locale: MenuLocale,
+    mut menu_state: Single<&mut OsMenuState>,
     mut submenus: Query<(&mut Submenu, &LocalizedSubmenu)>,
     mut close_entries: Query<&mut Entry, (With<HideWindowsMenuEntry>, Without<CommandMenuEntry>)>,
     #[cfg(feature = "tray")] mut quit_entries: Query<
@@ -221,27 +219,28 @@ fn sync_locale(
     let Some(resolved) = resolved_locale else {
         return;
     };
-    if !resolved.is_changed() && menu_locale.state.locale == resolved.0 {
+    if !resolved.is_changed() && menu_state.locale == resolved.0 {
         return;
     }
-    menu_locale.state.locale = resolved.0.clone();
+    menu_state.locale = resolved.0.clone();
+    let labels = MenuLabels(&menu_state.locale);
     for (mut submenu, localized) in &mut submenus {
-        submenu.title = menu_locale.state.locale.translate(&localized.0);
+        submenu.title = menu_state.locale.translate(&localized.0);
     }
-    let close_label = menu_locale.close_product_label();
+    let close_label = labels.close_product();
     for mut entry in &mut close_entries {
         entry.label.clone_from(&close_label);
     }
     #[cfg(feature = "tray")]
     {
-        let quit_label = menu_locale.state.locale.translate("tray-quit");
+        let quit_label = menu_state.locale.translate("tray-quit");
         for mut entry in &mut quit_entries {
             entry.label.clone_from(&quit_label);
         }
     }
     for (mut entry, command_entry) in &mut command_entries {
         if let Ok(definition) = definitions.get(command_entry.0) {
-            entry.label = menu_locale.localized_command_leaf(definition);
+            entry.label = labels.command_leaf(definition);
         }
     }
 }

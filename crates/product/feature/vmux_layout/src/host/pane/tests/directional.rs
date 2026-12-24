@@ -49,7 +49,7 @@ fn build_single_pane(app: &mut App) -> (Entity, Entity, Entity) {
         .id();
     let pane = app
         .world_mut()
-        .spawn((Pane::bundle(), LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((PaneBundle::default(), LastActivatedAt::now(), ChildOf(tab)))
         .id();
     let stack = app
         .world_mut()
@@ -81,11 +81,11 @@ fn build_pre_split(app: &mut App) -> (Entity, Entity, Entity, Entity) {
         .id();
     let left = app
         .world_mut()
-        .spawn((Pane::bundle(), LastActivatedAt(10), ChildOf(split)))
+        .spawn((PaneBundle::default(), LastActivatedAt(10), ChildOf(split)))
         .id();
     let right = app
         .world_mut()
-        .spawn((Pane::bundle(), LastActivatedAt(5), ChildOf(split)))
+        .spawn((PaneBundle::default(), LastActivatedAt(5), ChildOf(split)))
         .id();
     app.world_mut()
         .spawn((Stack::default(), LastActivatedAt(10), ChildOf(left)));

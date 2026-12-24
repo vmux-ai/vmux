@@ -48,7 +48,6 @@ fn echo_frames(
     mut frames: MessageReader<QuicFrameReceived>,
     mut disconnected: MessageReader<QuicPeerDisconnected>,
     peers: Query<&QuicPeer>,
-    peer_io: QuicPeerIo,
     mut events: ResMut<PeerEvents>,
     mut shutdown: MessageWriter<ShutdownRequest>,
 ) {
@@ -59,13 +58,17 @@ fn echo_frames(
         }
     }
     for frame in frames.read() {
+        let peer = peers.get(frame.peer).expect("connected peer");
         if frame.payload.as_ref() == b"stop" {
-            assert!(peer_io.send_frame_on(frame.peer, frame.stream_id, Bytes::from_static(b"bye")));
+            assert!(
+                peer.io
+                    .send_frame_on(frame.stream_id, Bytes::from_static(b"bye"))
+            );
             shutdown.write(ShutdownRequest::success());
         } else {
             let mut reply = b"echo:".to_vec();
             reply.extend_from_slice(&frame.payload);
-            assert!(peer_io.send_frame_on(frame.peer, frame.stream_id, Bytes::from(reply)));
+            assert!(peer.io.send_frame_on(frame.stream_id, Bytes::from(reply)));
         }
     }
     for event in disconnected.read() {
@@ -492,24 +495,22 @@ struct OversizedSendChecks {
 
 fn check_oversized_send(
     mut frames: MessageReader<QuicFrameReceived>,
-    peer_io: QuicPeerIo,
+    peers: Query<&QuicPeer>,
     mut checks: ResMut<OversizedSendChecks>,
 ) {
     for frame in frames.read() {
         if !checks.checked {
             checks.checked = true;
-            checks.oversized_on_stream = Some(peer_io.send_frame_on(
-                frame.peer,
-                frame.stream_id,
-                Bytes::from(vec![b'x'; 17]),
-            ));
-            checks.oversized_any_stream =
-                Some(peer_io.send_frame(frame.peer, Bytes::from(vec![b'x'; 17])));
-            checks.within_limit = Some(peer_io.send_frame_on(
-                frame.peer,
-                frame.stream_id,
-                Bytes::from_static(b"0123456789abcdef"),
-            ));
+            let peer = peers.get(frame.peer).expect("connected peer");
+            checks.oversized_on_stream = Some(
+                peer.io
+                    .send_frame_on(frame.stream_id, Bytes::from(vec![b'x'; 17])),
+            );
+            checks.oversized_any_stream = Some(peer.io.send_frame(Bytes::from(vec![b'x'; 17])));
+            checks.within_limit = Some(
+                peer.io
+                    .send_frame_on(frame.stream_id, Bytes::from_static(b"0123456789abcdef")),
+            );
         }
     }
 }

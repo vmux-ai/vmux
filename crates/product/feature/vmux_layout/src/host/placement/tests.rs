@@ -1,4 +1,5 @@
 use super::*;
+use crate::pane::PaneBundle;
 use bevy::window::Window;
 use bevy_cef::prelude::HostWindow;
 use vmux_ecs::LastActivatedAt;
@@ -33,7 +34,7 @@ impl Fixture {
         let pane = app
             .world_mut()
             .spawn((
-                Pane::bundle(),
+                PaneBundle::default(),
                 crate::pane::SpawnSeq(1),
                 ComputedNode {
                     size: Vec2::new(1200.0, 800.0),
@@ -246,7 +247,7 @@ fn a_transferred_stack_is_preserved_and_refused_before_split() {
     let destination = fixture
         .app
         .world_mut()
-        .spawn((Pane::bundle(), ChildOf(tab)))
+        .spawn((PaneBundle::default(), ChildOf(tab)))
         .id();
     fixture
         .app

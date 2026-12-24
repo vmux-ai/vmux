@@ -416,7 +416,7 @@ fn open_beside_splits_the_given_pane() {
     let tab = app.world_mut().spawn(Tab::bundle()).id();
     let anchor_pane = app
         .world_mut()
-        .spawn((Pane::bundle(), LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((PaneBundle::default(), LastActivatedAt::now(), ChildOf(tab)))
         .id();
     app.world_mut().spawn((
         Stack::bundle(),
@@ -453,7 +453,7 @@ fn open_beside_with_focus_false_leaves_new_stack_unactivated() {
     let tab = app.world_mut().spawn(Tab::bundle()).id();
     let anchor_pane = app
         .world_mut()
-        .spawn((Pane::bundle(), LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((PaneBundle::default(), LastActivatedAt::now(), ChildOf(tab)))
         .id();
     app.world_mut().spawn((
         Stack::bundle(),
@@ -493,7 +493,7 @@ fn batched_open_beside_makes_no_empty_panes() {
     let tab = app.world_mut().spawn(Tab::bundle()).id();
     let anchor_pane = app
         .world_mut()
-        .spawn((Pane::bundle(), LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((PaneBundle::default(), LastActivatedAt::now(), ChildOf(tab)))
         .id();
     app.world_mut().spawn((
         Stack::bundle(),

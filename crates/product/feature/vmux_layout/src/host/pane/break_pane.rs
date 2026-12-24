@@ -179,7 +179,7 @@ fn extract(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pane::PaneSplitDirection;
+    use crate::pane::{PaneBundle, PaneSplitDirection};
     use crate::stack::Stack;
     use vmux_ecs::Active;
 
@@ -200,18 +200,18 @@ mod tests {
         let split = app
             .world_mut()
             .spawn((
-                Pane::split_bundle(PaneSplitDirection::Row),
+                PaneSplit::bundle(PaneSplitDirection::Row),
                 LastActivatedAt(1),
                 ChildOf(tab),
             ))
             .id();
         let left = app
             .world_mut()
-            .spawn((Pane::bundle(), LastActivatedAt(1), ChildOf(split)))
+            .spawn((PaneBundle::default(), LastActivatedAt(1), ChildOf(split)))
             .id();
         let right = app
             .world_mut()
-            .spawn((Pane::bundle(), LastActivatedAt(5), ChildOf(split)))
+            .spawn((PaneBundle::default(), LastActivatedAt(5), ChildOf(split)))
             .id();
         let stack_left = app
             .world_mut()
@@ -255,7 +255,7 @@ mod tests {
             .id();
         let pane = app
             .world_mut()
-            .spawn((Pane::bundle(), LastActivatedAt(1), ChildOf(tab)))
+            .spawn((PaneBundle::default(), LastActivatedAt(1), ChildOf(tab)))
             .id();
         app.world_mut()
             .spawn((Stack::bundle(), LastActivatedAt(1), ChildOf(pane)));

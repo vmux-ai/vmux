@@ -265,7 +265,7 @@ fn closing_only_stack_in_split_pane_closes_pane() {
     let split = app
         .world_mut()
         .spawn((
-            Pane::split_bundle(crate::pane::PaneSplitDirection::Row),
+            PaneSplit::bundle(crate::pane::PaneSplitDirection::Row),
             ChildOf(tab),
         ))
         .id();
@@ -322,7 +322,7 @@ fn closing_stack_in_three_way_split_keeps_split_and_does_not_respawn_startup() {
     let split = app
         .world_mut()
         .spawn((
-            Pane::split_bundle(crate::pane::PaneSplitDirection::Row),
+            PaneSplit::bundle(crate::pane::PaneSplitDirection::Row),
             ChildOf(tab),
         ))
         .id();
@@ -409,7 +409,7 @@ fn collapsing_nested_split_on_last_stack_close_preserves_pane_size_flex_grow() {
     let root = app
         .world_mut()
         .spawn((
-            Pane::split_bundle(crate::pane::PaneSplitDirection::Row),
+            PaneSplit::bundle(crate::pane::PaneSplitDirection::Row),
             ChildOf(tab),
         ))
         .id();

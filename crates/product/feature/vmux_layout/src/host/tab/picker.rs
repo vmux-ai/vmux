@@ -507,6 +507,7 @@ fn activate_contribution(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pane::PaneBundle;
     use crate::tab::{TabCustomName, TabPlugin};
 
     #[test]
@@ -574,7 +575,7 @@ mod tests {
             .id();
         let pane_b = app
             .world_mut()
-            .spawn((Pane::bundle(), LastActivatedAt(0), ChildOf(tab_b)))
+            .spawn((PaneBundle::default(), LastActivatedAt(0), ChildOf(tab_b)))
             .id();
         let stack_b = app
             .world_mut()

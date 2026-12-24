@@ -252,6 +252,7 @@ fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pane::PaneBundle;
     use crate::space::Space;
     use crate::stack::Stack;
     use vmux_ecs::Active;
@@ -272,7 +273,7 @@ mod tests {
             .id();
         let pane_a = app
             .world_mut()
-            .spawn((Pane::bundle(), LastActivatedAt(1), ChildOf(tab_a)))
+            .spawn((PaneBundle::default(), LastActivatedAt(1), ChildOf(tab_a)))
             .id();
         app.world_mut()
             .spawn((Stack::bundle(), LastActivatedAt(1), ChildOf(pane_a)));
@@ -283,7 +284,7 @@ mod tests {
             .id();
         let pane_b = app
             .world_mut()
-            .spawn((Pane::bundle(), LastActivatedAt(10), ChildOf(tab_b)))
+            .spawn((PaneBundle::default(), LastActivatedAt(10), ChildOf(tab_b)))
             .id();
         let stack_b = app
             .world_mut()
@@ -324,7 +325,7 @@ mod tests {
             .id();
         let pane_a = app
             .world_mut()
-            .spawn((Pane::bundle(), LastActivatedAt(10), ChildOf(tab_a)))
+            .spawn((PaneBundle::default(), LastActivatedAt(10), ChildOf(tab_a)))
             .id();
         app.world_mut()
             .spawn((Stack::bundle(), LastActivatedAt(10), ChildOf(pane_a)));

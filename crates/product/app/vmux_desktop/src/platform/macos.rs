@@ -1,7 +1,7 @@
 use std::ptr::NonNull;
 use std::time::{Duration, Instant};
 
-use bevy::ecs::system::{NonSendMarker, SystemParam};
+use bevy::ecs::system::NonSendMarker;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy::winit::{EventLoopProxyWrapper, WINIT_WINDOWS, WinitUserEvent};
@@ -52,7 +52,7 @@ pub struct Host;
 
 impl DesktopEntry for Host {
     fn before_panic_hook() {
-        vmux_simulator::SimulatorPlugin::exit_helper_if_requested();
+        vmux_simulator::CoreSimulatorKeyboardHelper::exit_if_requested();
     }
 
     fn after_panic_hook() {}
@@ -159,17 +159,16 @@ struct NativeInputHandles {
     observers: Vec<Retained<AnyObject>>,
 }
 
-#[derive(SystemParam)]
-struct NativeInputObservers<'w> {
-    handles: NonSendMut<'w, NativeInputHandles>,
-}
+struct NotificationToken(Retained<AnyObject>);
 
-impl NativeInputObservers<'_> {
-    fn observe(&mut self, token: Retained<ProtocolObject<dyn NSObjectProtocol>>) {
-        let token = Retained::into_raw(token) as *mut AnyObject;
-        if let Some(token) = unsafe { Retained::from_raw(token) } {
-            self.handles.observers.push(token);
-        }
+impl TryFrom<Retained<ProtocolObject<dyn NSObjectProtocol>>> for NotificationToken {
+    type Error = ();
+
+    fn try_from(
+        token: Retained<ProtocolObject<dyn NSObjectProtocol>>,
+    ) -> Result<Self, Self::Error> {
+        let raw = Retained::into_raw(token) as *mut AnyObject;
+        unsafe { Retained::from_raw(raw) }.map(Self).ok_or(())
     }
 }
 
@@ -198,7 +197,7 @@ fn detach_native_input_handles(mut handles: NonSendMut<NativeInputHandles>) {
 
 fn install_activation_monitor(
     proxy: Option<Res<EventLoopProxyWrapper>>,
-    mut handles: NativeInputObservers,
+    mut handles: NonSendMut<NativeInputHandles>,
     pointers: Res<PointerInbox>,
     windows: NonSend<WindowInputInbox>,
     wheel: Res<WheelInbox>,
@@ -224,7 +223,9 @@ fn install_activation_monitor(
             &block,
         )
     };
-    handles.observe(token);
+    if let Ok(token) = NotificationToken::try_from(token) {
+        handles.observers.push(token.0);
+    }
 }
 
 fn activate_primary_window(primary_window: Query<(Entity, &Window), With<PrimaryWindow>>) {
@@ -465,7 +466,7 @@ fn install_live_resize_monitor(
     proxy: Option<Res<EventLoopProxyWrapper>>,
     pointers: Res<PointerInbox>,
     window_inputs: NonSend<WindowInputInbox>,
-    mut handles: NativeInputObservers,
+    mut handles: NonSendMut<NativeInputHandles>,
 ) {
     let Some(proxy) = proxy else {
         return;
@@ -514,6 +515,9 @@ fn install_live_resize_monitor(
     let end_token = unsafe {
         center.addObserverForName_object_queue_usingBlock(Some(end_name), None, None, &end_block)
     };
-    handles.observe(start_token);
-    handles.observe(end_token);
+    for token in [start_token, end_token] {
+        if let Ok(token) = NotificationToken::try_from(token) {
+            handles.observers.push(token.0);
+        }
+    }
 }

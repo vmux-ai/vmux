@@ -12,27 +12,37 @@ pub struct PaneSplitGaps {
     pub row_gap: Val,
 }
 
-impl Pane {
-    pub fn bundle() -> impl Bundle {
-        (
-            Self,
-            PaneSize::default(),
-            Transform::default(),
-            Node {
+#[derive(Bundle)]
+pub struct PaneBundle {
+    pub pane: Pane,
+    pub size: PaneSize,
+    pub transform: Transform,
+    pub node: Node,
+}
+
+impl Default for PaneBundle {
+    fn default() -> Self {
+        Self {
+            pane: Pane,
+            size: PaneSize::default(),
+            transform: Transform::default(),
+            node: Node {
                 flex_grow: 1.0,
                 flex_basis: Val::Px(0.0),
                 align_items: AlignItems::Stretch,
                 justify_content: JustifyContent::Stretch,
                 ..Default::default()
             },
-        )
+        }
     }
+}
 
-    pub fn split_bundle(direction: PaneSplitDirection) -> impl Bundle {
-        let split = PaneSplit { direction };
+impl PaneSplit {
+    pub fn bundle(direction: PaneSplitDirection) -> impl Bundle {
+        let split = Self { direction };
         let node = direction.split_node(1.0, PANE_GAP_PX);
         (
-            Self,
+            Pane,
             split,
             PaneSize::default(),
             Transform::default(),

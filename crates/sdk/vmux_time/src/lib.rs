@@ -1,6 +1,6 @@
 use std::task::Waker;
 
-use bevy_app::{App, First, Last};
+use bevy_app::{App, First, Last, Plugin};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
@@ -20,12 +20,13 @@ mod deadline;
 mod rate_limit;
 mod scheduler;
 
-#[vmux_macro::plugin(resources(Clock, DeadlineScheduler), configure)]
 pub struct TimePlugin;
 
-impl TimePlugin {
-    fn configure(&self, app: &mut App) {
-        app.configure_sets(First, (DeadlineSet::Wake, DeadlineSet::Fire).chain())
+impl Plugin for TimePlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Clock>()
+            .init_resource::<DeadlineScheduler>()
+            .configure_sets(First, (DeadlineSet::Wake, DeadlineSet::Fire).chain())
             .configure_sets(Last, DeadlineSet::Sync)
             .add_systems(First, sync_wake.in_set(DeadlineSet::Wake));
     }

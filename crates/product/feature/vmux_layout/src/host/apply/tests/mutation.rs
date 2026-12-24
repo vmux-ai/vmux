@@ -3,7 +3,7 @@ use crate::protocol::Tab as TabDto;
 use bevy_app::App;
 use bevy_ecs::prelude::{ChildOf, Children, Entity};
 
-use crate::pane::{Pane, PaneSplit, PaneSplitDirection};
+use crate::pane::{Pane, PaneBundle, PaneSplit, PaneSplitDirection};
 use crate::protocol as proto;
 use crate::stack::Stack;
 use crate::tab::Tab as LayoutTab;
@@ -288,7 +288,11 @@ fn apply_response_reports_the_canonical_focus_after_reduction() {
         .id();
     let first_pane = app
         .world_mut()
-        .spawn((Pane::bundle(), LastActivatedAt(2), ChildOf(first_tab)))
+        .spawn((
+            PaneBundle::default(),
+            LastActivatedAt(2),
+            ChildOf(first_tab),
+        ))
         .id();
     let first_stack = app
         .world_mut()
@@ -305,7 +309,11 @@ fn apply_response_reports_the_canonical_focus_after_reduction() {
         .id();
     let second_pane = app
         .world_mut()
-        .spawn((Pane::bundle(), LastActivatedAt(1), ChildOf(second_tab)))
+        .spawn((
+            PaneBundle::default(),
+            LastActivatedAt(1),
+            ChildOf(second_tab),
+        ))
         .id();
     let second_stack = app
         .world_mut()
@@ -501,7 +509,7 @@ fn new_split_wraps_existing_pane_without_converting_it() {
         .id();
     let existing_pane = app
         .world_mut()
-        .spawn((Pane::bundle(), LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((PaneBundle::default(), LastActivatedAt::now(), ChildOf(tab)))
         .id();
     let stack = app
         .world_mut()
@@ -607,7 +615,7 @@ fn new_root_split_id_none_reuses_existing_root_split_of_tab() {
         .id();
     let existing_leaf = app
         .world_mut()
-        .spawn((Pane::bundle(), ChildOf(existing_root)))
+        .spawn((PaneBundle::default(), ChildOf(existing_root)))
         .id();
     let stack = app
         .world_mut()
@@ -685,7 +693,10 @@ fn serve_snapshot_requests_emits_response() {
             startup_dir: None,
         })
         .id();
-    let _ = app.world_mut().spawn((Pane::bundle(), ChildOf(tab))).id();
+    let _ = app
+        .world_mut()
+        .spawn((PaneBundle::default(), ChildOf(tab)))
+        .id();
 
     app.world_mut()
         .resource_mut::<Messages<LayoutSnapshotRequest>>()
@@ -719,7 +730,10 @@ fn apply_layout_requests_emits_response_with_snapshot() {
             startup_dir: None,
         })
         .id();
-    let pane = app.world_mut().spawn((Pane::bundle(), ChildOf(tab))).id();
+    let pane = app
+        .world_mut()
+        .spawn((PaneBundle::default(), ChildOf(tab)))
+        .id();
 
     let snap = LayoutSnapshot {
         space_id: None,
@@ -756,7 +770,7 @@ fn new_split_preserves_submitted_children_order_with_new_pane_first() {
         .id();
     let existing_pane = app
         .world_mut()
-        .spawn((Pane::bundle(), LastActivatedAt::now(), ChildOf(tab)))
+        .spawn((PaneBundle::default(), LastActivatedAt::now(), ChildOf(tab)))
         .id();
     let stack = app
         .world_mut()

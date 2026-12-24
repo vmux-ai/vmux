@@ -39,7 +39,7 @@ use sync::SynchronizePanesPlugin;
 pub use sync::{SynchronizePanes, ToggleSynchronizePanesRequest};
 pub(crate) use tree::PaneHierarchy;
 use tree::TreePlugin;
-pub use tree::{Pane, PaneSplit, PaneSplitDirection, PaneTree, SplitEntrance};
+pub use tree::{Pane, PaneBundle, PaneSplit, PaneSplitDirection, PaneTree, SplitEntrance};
 use vmux_flex::{Display, Node, Visibility};
 
 mod arrangement;

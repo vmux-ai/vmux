@@ -80,6 +80,7 @@ mod tests {
     use bevy::ecs::message::Messages;
 
     use super::*;
+    use crate::pane::PaneBundle;
 
     #[test]
     fn selecting_existing_stack_tidies_launcher_stack() {
@@ -87,7 +88,7 @@ mod tests {
         app.add_plugins((MinimalPlugins, LayoutRequestPlugin))
             .add_message::<StackInPaneChosen>()
             .add_message::<CloseStackRequest>();
-        let pane = app.world_mut().spawn(Pane::bundle()).id();
+        let pane = app.world_mut().spawn(PaneBundle::default()).id();
         let launcher = app.world_mut().spawn((Stack::bundle(), ChildOf(pane))).id();
         app.world_mut().spawn((Stack::bundle(), ChildOf(pane)));
         let webview = app

@@ -2,7 +2,7 @@ use super::super::*;
 use crate::protocol::Stack as StackDto;
 use bevy_ecs::prelude::{ChildOf, Entity};
 
-use crate::pane::Pane;
+use crate::pane::PaneBundle;
 use crate::protocol as proto;
 use crate::tab::Tab as LayoutTab;
 
@@ -143,7 +143,7 @@ fn foreign_space_identity_refuses_without_touching_either_space() {
     let leaf = fixture
         .app
         .world_mut()
-        .spawn((Pane::bundle(), ChildOf(tab)))
+        .spawn((PaneBundle::default(), ChildOf(tab)))
         .id();
     let mut snapshot = fixture.intent();
     snapshot.tabs[0].name = "Refused".into();

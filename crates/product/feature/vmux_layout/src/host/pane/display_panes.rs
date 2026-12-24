@@ -207,7 +207,7 @@ fn dismiss_or_expire(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pane::PaneSplitDirection;
+    use crate::pane::{PaneBundle, PaneSplit, PaneSplitDirection};
     use crate::space::Space;
     use crate::stack::Stack;
     use crate::tab::Tab;
@@ -225,18 +225,18 @@ mod tests {
         let split = app
             .world_mut()
             .spawn((
-                Pane::split_bundle(PaneSplitDirection::Row),
+                PaneSplit::bundle(PaneSplitDirection::Row),
                 LastActivatedAt(1),
                 ChildOf(tab),
             ))
             .id();
         let p0 = app
             .world_mut()
-            .spawn((Pane::bundle(), LastActivatedAt(5), ChildOf(split)))
+            .spawn((PaneBundle::default(), LastActivatedAt(5), ChildOf(split)))
             .id();
         let p1 = app
             .world_mut()
-            .spawn((Pane::bundle(), LastActivatedAt(1), ChildOf(split)))
+            .spawn((PaneBundle::default(), LastActivatedAt(1), ChildOf(split)))
             .id();
         app.world_mut()
             .spawn((Stack::bundle(), LastActivatedAt(1), ChildOf(p0)));

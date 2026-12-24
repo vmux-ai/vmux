@@ -1,8 +1,8 @@
 use bevy_ecs::prelude::{ChildOf, Entity};
 use vmux_ecs::UiSurface;
 use vmux_http::{
-    HeaderMap, HeaderName, HeaderValue, HttpReply, HttpRequest, HttpResponse, HttpServerPlugin,
-    Method, TokioRuntimePlugin, WebPlugin, WebSessionOps, WebSessionOutbox,
+    HeaderMap, HeaderName, HeaderValue, HttpReplyChannel, HttpRequest, HttpResponse,
+    HttpServerPlugin, Method, TokioRuntimePlugin, WebPlugin, WebSessionOps, WebSessionOutbox,
 };
 
 use crate::TestApp;
@@ -94,7 +94,10 @@ impl TestHttpApp<'_> {
         token: Option<&str>,
         body: Vec<u8>,
     ) -> HttpResponse {
-        let (responder, mut rx) = HttpReply::channel();
+        let HttpReplyChannel {
+            responder,
+            receiver: mut rx,
+        } = HttpReplyChannel::default();
         let request = TestHttpBridge::request(method, uri, token, body);
         let mut entity = self.0.app.world_mut().spawn((request, responder));
         if let Some(parent) = bridge {

@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{BarPosition, ThemePreset};
 
-#[derive(Serialize, Deserialize)]
+#[derive(Default, Serialize, Deserialize)]
 pub(crate) struct StoredPreferences {
     #[serde(default)]
     pub(crate) theme: String,

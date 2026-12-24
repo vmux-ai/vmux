@@ -250,6 +250,7 @@ fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pane::PaneBundle;
     use crate::space::Space;
     use crate::stack::Stack;
     use crate::tab::Tab;
@@ -266,7 +267,7 @@ mod tests {
         let root = app
             .world_mut()
             .spawn((
-                Pane::split_bundle(PaneSplitDirection::Row),
+                PaneSplit::bundle(PaneSplitDirection::Row),
                 LastActivatedAt(1),
                 ChildOf(tab),
             ))
@@ -275,7 +276,11 @@ mod tests {
         for (i, slot) in leaves.iter_mut().enumerate() {
             let pane = app
                 .world_mut()
-                .spawn((Pane::bundle(), LastActivatedAt(i as i64 + 1), ChildOf(root)))
+                .spawn((
+                    PaneBundle::default(),
+                    LastActivatedAt(i as i64 + 1),
+                    ChildOf(root),
+                ))
                 .id();
             app.world_mut()
                 .spawn((Stack::bundle(), LastActivatedAt(1), ChildOf(pane)));

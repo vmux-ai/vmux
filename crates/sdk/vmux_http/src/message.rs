@@ -1,7 +1,6 @@
 use std::net::SocketAddr;
 
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use bytes::Bytes;
 pub use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri};
 use http_body_util::Full;
@@ -127,31 +126,18 @@ impl HttpResponder {
     }
 }
 
-#[derive(SystemParam)]
-pub struct HttpReply<'w, 's> {
-    responders: Query<'w, 's, &'static mut HttpResponder>,
+pub struct HttpReplyChannel {
+    pub responder: HttpResponder,
+    pub receiver: oneshot::Receiver<HttpResponse>,
 }
 
-impl HttpReply<'_, '_> {
-    pub fn channel() -> (HttpResponder, oneshot::Receiver<HttpResponse>) {
-        let (tx, rx) = oneshot::channel();
-        (HttpResponder::new(tx), rx)
-    }
-
-    pub fn respond(&mut self, entity: Entity, response: HttpResponse) -> bool {
-        let Ok(mut responder) = self.responders.get_mut(entity) else {
-            return false;
-        };
-        let Some(tx) = responder.tx.take() else {
-            return false;
-        };
-        tx.send(response).is_ok()
-    }
-
-    pub fn is_responded(&self, entity: Entity) -> bool {
-        self.responders
-            .get(entity)
-            .map_or(true, |responder| responder.tx.is_none())
+impl Default for HttpReplyChannel {
+    fn default() -> Self {
+        let (tx, receiver) = oneshot::channel();
+        Self {
+            responder: HttpResponder::new(tx),
+            receiver,
+        }
     }
 }
 

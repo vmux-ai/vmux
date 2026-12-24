@@ -6,7 +6,7 @@ use vmux_ecs::{Active, PageOpenRequest, PageOpenTarget};
 
 use crate::active_pane::{ActiveStack, FocusedStack, ProfileId};
 use crate::host::target::SiblingDirection;
-use crate::pane::{Pane, PaneSplit};
+use crate::pane::{Pane, PaneBundle, PaneSplit};
 use crate::presentation::Retiring;
 use crate::tab::{CloseTabRequest, Tab};
 
@@ -47,7 +47,7 @@ impl StackNavigationFixture {
             .id();
         let root = app
             .world_mut()
-            .spawn((Pane::bundle(), LastActivatedAt(1), ChildOf(tab)))
+            .spawn((PaneBundle::default(), LastActivatedAt(1), ChildOf(tab)))
             .id();
         Self { app, tab, root }
     }
@@ -62,7 +62,7 @@ impl StackNavigationFixture {
             .app
             .world_mut()
             .spawn((
-                Pane::bundle(),
+                PaneBundle::default(),
                 LastActivatedAt(activated_at),
                 ChildOf(parent),
             ))

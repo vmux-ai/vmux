@@ -3,7 +3,7 @@ use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId, ProcessId};
 use vmux_ecs::AgentPaneDirection;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::agent::{AgentCommandResponse, AgentRequestInput, CommandOrigin};
-use vmux_layout::pane::{Pane, SpawnSeq};
+use vmux_layout::pane::{PaneBundle, SpawnSeq};
 use vmux_layout::stack::Stack;
 use vmux_layout::tab::Tab;
 
@@ -75,7 +75,7 @@ impl PlacementFixture {
             .id();
         let pane = app
             .world_mut()
-            .spawn((Pane::bundle(), SpawnSeq(1), ChildOf(tab)))
+            .spawn((PaneBundle::default(), SpawnSeq(1), ChildOf(tab)))
             .id();
         let stack = spawn_stack_in_pane(&mut app, pane, "vmux://sessions/test");
         let process = ProcessId::new();
