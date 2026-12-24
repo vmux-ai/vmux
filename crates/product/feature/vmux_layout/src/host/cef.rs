@@ -176,34 +176,6 @@ impl CefMetadataUpdate {
 }
 
 impl Browser {
-    pub fn new(url: &str) -> impl Bundle {
-        (
-            Self,
-            WebviewWindowed,
-            WebviewWindowedNativeFocus,
-            WebviewOpaqueWindowedBackground,
-            PageMetadata {
-                title: url.to_string(),
-                url: url.to_string(),
-                icon: PageIcon::None,
-                bg_color: None,
-            },
-            WebviewSource::new(url),
-            ResolvedWebviewUri(url.to_string()),
-            WebviewSize(Vec2::new(1280.0, 720.0)),
-            Transform::default(),
-            Node {
-                position_type: PositionType::Absolute,
-                left: Val::Px(0.0),
-                right: Val::Px(0.0),
-                top: Val::Px(0.0),
-                bottom: Val::Px(0.0),
-                ..default()
-            },
-            Visibility::Visible,
-        )
-    }
-
     pub fn new_with_title(url: &str, title: &str) -> impl Bundle {
         (
             Self,

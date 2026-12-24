@@ -645,28 +645,29 @@ fn snapshot_reports_grouped_imported_item_boundary() {
             is_error: false,
         },
     ];
-    let snapshot = ChatProjection::new(
-        &agent,
-        &[],
-        &[],
-        &RunState::Idle,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        &PromptQueue::default(),
-        Vec::new(),
-        Some(&imported),
-        &imported_messages,
-        None,
-        "",
-        false,
-        None,
-        None,
-        &[],
-    )
+    let queue = PromptQueue::default();
+    let snapshot = ChatProjection::from(ChatProjectionInput {
+        agent_id: &agent,
+        messages: &[],
+        message_times: &[],
+        state: &RunState::Idle,
+        run_approval: None,
+        run_error: None,
+        turn_meta: None,
+        profile: None,
+        user_profile: None,
+        meta: None,
+        queue: &queue,
+        queued: Vec::new(),
+        imported: Some(&imported),
+        imported_messages: &imported_messages,
+        conversation_title: None,
+        fallback_title: "",
+        transcript_loading: false,
+        choice: None,
+        viewport: None,
+        event_ids: &[],
+    })
     .snapshot;
 
     assert_eq!(snapshot.handoff_message_count, 2);
@@ -680,28 +681,29 @@ fn snapshot_includes_approval_tool_and_input() {
         name: "vmux.run".into(),
         args: serde_json::json!({"command": "echo hi", "focus": true}),
     };
-    let snapshot = ChatProjection::new(
-        &agent,
-        &[],
-        &[],
-        &RunState::AwaitingApproval,
-        Some(&approval),
-        None,
-        None,
-        None,
-        None,
-        None,
-        &PromptQueue::default(),
-        Vec::new(),
-        None,
-        &[],
-        None,
-        "",
-        false,
-        None,
-        None,
-        &[],
-    )
+    let queue = PromptQueue::default();
+    let snapshot = ChatProjection::from(ChatProjectionInput {
+        agent_id: &agent,
+        messages: &[],
+        message_times: &[],
+        state: &RunState::AwaitingApproval,
+        run_approval: Some(&approval),
+        run_error: None,
+        turn_meta: None,
+        profile: None,
+        user_profile: None,
+        meta: None,
+        queue: &queue,
+        queued: Vec::new(),
+        imported: None,
+        imported_messages: &[],
+        conversation_title: None,
+        fallback_title: "",
+        transcript_loading: false,
+        choice: None,
+        viewport: None,
+        event_ids: &[],
+    })
     .snapshot;
 
     let approval = snapshot.approval.expect("pending approval");
@@ -716,28 +718,29 @@ fn snapshot_includes_approval_tool_and_input() {
 fn snapshot_includes_model_written_conversation_title() {
     let agent = AgentId("codex".into());
     let title = AgentConversationTitle("Refine generated chat summaries".into());
-    let snapshot = ChatProjection::new(
-        &agent,
-        &[],
-        &[],
-        &RunState::Idle,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        &PromptQueue::default(),
-        Vec::new(),
-        None,
-        &[],
-        Some(&title),
-        "First prompt",
-        false,
-        None,
-        None,
-        &[],
-    )
+    let queue = PromptQueue::default();
+    let snapshot = ChatProjection::from(ChatProjectionInput {
+        agent_id: &agent,
+        messages: &[],
+        message_times: &[],
+        state: &RunState::Idle,
+        run_approval: None,
+        run_error: None,
+        turn_meta: None,
+        profile: None,
+        user_profile: None,
+        meta: None,
+        queue: &queue,
+        queued: Vec::new(),
+        imported: None,
+        imported_messages: &[],
+        conversation_title: Some(&title),
+        fallback_title: "First prompt",
+        transcript_loading: false,
+        choice: None,
+        viewport: None,
+        event_ids: &[],
+    })
     .snapshot;
 
     assert_eq!(
@@ -749,28 +752,29 @@ fn snapshot_includes_model_written_conversation_title() {
 #[test]
 fn snapshot_uses_session_name_until_model_writes_title() {
     let agent = AgentId("codex".into());
-    let snapshot = ChatProjection::new(
-        &agent,
-        &[],
-        &[],
-        &RunState::Idle,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        &PromptQueue::default(),
-        Vec::new(),
-        None,
-        &[],
-        None,
-        "First prompt",
-        false,
-        None,
-        None,
-        &[],
-    )
+    let queue = PromptQueue::default();
+    let snapshot = ChatProjection::from(ChatProjectionInput {
+        agent_id: &agent,
+        messages: &[],
+        message_times: &[],
+        state: &RunState::Idle,
+        run_approval: None,
+        run_error: None,
+        turn_meta: None,
+        profile: None,
+        user_profile: None,
+        meta: None,
+        queue: &queue,
+        queued: Vec::new(),
+        imported: None,
+        imported_messages: &[],
+        conversation_title: None,
+        fallback_title: "First prompt",
+        transcript_loading: false,
+        choice: None,
+        viewport: None,
+        event_ids: &[],
+    })
     .snapshot;
 
     assert_eq!(snapshot.conversation_title, "First prompt");
@@ -780,28 +784,29 @@ fn snapshot_uses_session_name_until_model_writes_title() {
 fn snapshot_uses_the_active_user_profile_avatar() {
     let agent = AgentId("codex".into());
     let profile = Profile::user_named("Personal".into());
-    let snapshot = ChatProjection::new(
-        &agent,
-        &[],
-        &[],
-        &RunState::Idle,
-        None,
-        None,
-        None,
-        None,
-        Some(&profile),
-        None,
-        &PromptQueue::default(),
-        Vec::new(),
-        None,
-        &[],
-        None,
-        "",
-        false,
-        None,
-        None,
-        &[],
-    )
+    let queue = PromptQueue::default();
+    let snapshot = ChatProjection::from(ChatProjectionInput {
+        agent_id: &agent,
+        messages: &[],
+        message_times: &[],
+        state: &RunState::Idle,
+        run_approval: None,
+        run_error: None,
+        turn_meta: None,
+        profile: None,
+        user_profile: Some(&profile),
+        meta: None,
+        queue: &queue,
+        queued: Vec::new(),
+        imported: None,
+        imported_messages: &[],
+        conversation_title: None,
+        fallback_title: "",
+        transcript_loading: false,
+        choice: None,
+        viewport: None,
+        event_ids: &[],
+    })
     .snapshot;
 
     assert_eq!(snapshot.user_name, "Personal");

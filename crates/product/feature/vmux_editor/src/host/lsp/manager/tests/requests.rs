@@ -394,7 +394,7 @@ fn response_envelopes_project_folds_code_actions_and_workspace_edits() {
                 };
                 assert_eq!(command.command, "fix");
             }
-            2 | 3 => {
+            2 => {
                 let edits = fixture
                     .app
                     .world_mut()
@@ -410,6 +410,30 @@ fn response_envelopes_project_folds_code_actions_and_workspace_edits() {
                     assert_eq!(uri.as_str(), "file:///workspace/file.rs");
                     assert_eq!(changes[0].new_text, "replacement");
                 }
+            }
+            3 => {
+                let edits = fixture
+                    .app
+                    .world_mut()
+                    .resource_mut::<Messages<LspRequestedEdit>>()
+                    .drain()
+                    .collect::<Vec<_>>();
+                assert_eq!(edits.len(), 1);
+                assert_eq!(edits[0].entity, fixture.view);
+                assert_eq!(edits[0].root, root);
+                let edit = edits[0].result.as_ref().unwrap();
+                let Some(lsp_types::DocumentChanges::Edits(docs)) = &edit.document_changes else {
+                    panic!("expected document_changes edits");
+                };
+                assert_eq!(docs.len(), 1);
+                assert_eq!(
+                    docs[0].text_document.uri.as_str(),
+                    "file:///workspace/file.rs"
+                );
+                let lsp_types::OneOf::Left(text_edit) = &docs[0].edits[0] else {
+                    panic!("expected plain text edit");
+                };
+                assert_eq!(text_edit.new_text, "replacement");
             }
             _ => unreachable!(),
         }

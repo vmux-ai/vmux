@@ -103,8 +103,7 @@ impl WebSessionOps<'_> {
         format!("{first}{second}")
     }
 
-    #[allow(clippy::new_ret_no_self)]
-    pub fn new(page: Entity, page_url: impl Into<String>) -> WebSession {
+    pub fn create(page: Entity, page_url: impl Into<String>) -> WebSession {
         WebSession {
             page,
             page_url: page_url.into(),
@@ -150,16 +149,15 @@ impl WebSessionOps<'_> {
         LoopbackHost(host_header).is_valid()
     }
 
-    #[allow(clippy::result_unit_err)]
-    pub fn resolve_origin(self, request: &HttpRequest) -> Result<Option<String>, ()> {
+    pub fn resolve_origin(self, request: &HttpRequest) -> Result<Option<String>, &'static str> {
         let mut origins = request.headers.get_all(http::header::ORIGIN).iter();
         let Some(first) = origins.next() else {
             return Ok(None);
         };
         if origins.next().is_some() {
-            return Err(());
+            return Err("multiple origin headers");
         }
-        let origin = first.to_str().map_err(|_| ())?.trim();
+        let origin = first.to_str().map_err(|_| "invalid origin header")?.trim();
         if self
             .0
             .allowed_origins
@@ -186,7 +184,7 @@ impl WebSessionOps<'_> {
         {
             return Ok(Some(origin.to_string()));
         }
-        Err(())
+        Err("forbidden origin")
     }
 }
 
@@ -238,7 +236,7 @@ pub(crate) fn attach_session(
             ));
         }
     }
-    let mut session = WebSessionOps::new(page, config.page_url);
+    let mut session = WebSessionOps::create(page, config.page_url);
     if let Some(token) = &config.token
         && !token.is_empty()
     {

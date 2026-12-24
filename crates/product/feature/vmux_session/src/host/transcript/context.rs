@@ -1,31 +1,35 @@
 use bevy_ecs::prelude::*;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::team::Profile;
-use vmux_session::{AgentConversationTitle, AgentId, AgentTurnMeta, PromptQueue, RunState};
+use vmux_session::{AgentConversationTitle, AgentTurnMeta};
 
-use super::ChatProjection;
-use super::push::PushWorld;
+use super::push::{PushWorld, SessionRow};
+use super::{ChatProjection, ChatProjectionInput};
 use crate::host::{ImportedConversation, PendingAgentChoice};
 
 impl PushWorld<'_, '_> {
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn project_session(
         &self,
-        session: Entity,
-        agent_id: &AgentId,
-        name: &Name,
-        state: &RunState,
-        turn_meta: Option<&AgentTurnMeta>,
-        profile: Option<&Profile>,
+        item: &SessionRow<'_>,
         user_profile: Option<&Profile>,
         meta: Option<&PageMetadata>,
-        queue: &PromptQueue,
-        imported: Option<&ImportedConversation>,
-        title: Option<&AgentConversationTitle>,
-        transcript_loading: bool,
         choice: Option<&PendingAgentChoice>,
         initialized: bool,
     ) -> ChatProjection {
+        let (
+            session,
+            agent_id,
+            name,
+            state,
+            turn_meta,
+            profile,
+            queue,
+            imported,
+            title,
+            transcript_loading,
+            _,
+        ) = item;
+        let session = *session;
         let viewport = (!initialized)
             .then(|| self.viewports.get(session).ok())
             .flatten();
@@ -33,28 +37,28 @@ impl PushWorld<'_, '_> {
         let approval = self.approvals.get(session).ok();
         let error = self.errors.get(session).ok();
         let mut projection = self.transcripts.read(session, |conversation| {
-            ChatProjection::new(
+            ChatProjection::from(ChatProjectionInput {
                 agent_id,
-                &conversation.messages,
-                &conversation.created_at,
+                messages: &conversation.messages,
+                message_times: &conversation.created_at,
                 state,
-                approval.as_deref(),
-                error.as_deref(),
-                turn_meta,
-                profile,
+                run_approval: approval.as_deref(),
+                run_error: error.as_deref(),
+                turn_meta: turn_meta.as_deref(),
+                profile: profile.as_deref(),
                 user_profile,
                 meta,
                 queue,
-                self.queued.snapshot(session),
-                imported,
-                &imported_messages,
-                title,
-                name.as_str(),
-                transcript_loading,
+                queued: self.queued.snapshot(session),
+                imported: imported.as_deref(),
+                imported_messages: &imported_messages,
+                conversation_title: title.as_deref(),
+                fallback_title: name.as_str(),
+                transcript_loading: *transcript_loading,
                 choice,
                 viewport,
-                &conversation.event_ids,
-            )
+                event_ids: &conversation.event_ids,
+            })
         });
         if let Ok(preparation) = self.preparation.get(session) {
             projection.prepare(&preparation);
@@ -86,26 +90,17 @@ impl PushWorld<'_, '_> {
         ]
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn context_changed(
-        user_moved: bool,
-        loading_changed: bool,
-        agent_id: &Ref<'_, AgentId>,
-        name: &Ref<'_, Name>,
-        state: &Ref<'_, RunState>,
-        turn_meta: Option<&Ref<'_, AgentTurnMeta>>,
-        profile: Option<&Ref<'_, Profile>>,
-        imported: Option<&Ref<'_, ImportedConversation>>,
-        title: Option<&Ref<'_, AgentConversationTitle>>,
-    ) -> bool {
-        user_moved
-            || loading_changed
+    pub(super) fn context_changed(external_changed: bool, item: &SessionRow<'_>) -> bool {
+        let (_, agent_id, name, state, turn_meta, profile, _, imported, title, _, _) = item;
+        external_changed
             || agent_id.is_changed()
             || name.is_changed()
             || state.is_changed()
-            || turn_meta.is_some_and(|meta| meta.is_changed())
-            || profile.is_some_and(|profile| profile.is_changed())
-            || imported.is_some_and(|imported| imported.is_changed())
-            || title.is_some_and(|title| title.is_changed())
+            || turn_meta.as_ref().is_some_and(|meta| meta.is_changed())
+            || profile.as_ref().is_some_and(|profile| profile.is_changed())
+            || imported
+                .as_ref()
+                .is_some_and(|imported| imported.is_changed())
+            || title.as_ref().is_some_and(|title| title.is_changed())
     }
 }

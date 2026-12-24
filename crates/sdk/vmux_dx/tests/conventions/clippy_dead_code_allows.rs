@@ -33,18 +33,25 @@ struct WorkspaceAllowCounts {
 #[test]
 fn production_sources_do_not_add_or_retain_stale_clippy_allows() {
     let root = Workspace::current().0;
-    let baseline = read_baseline(&root, CLIPPY_BASELINE_REL_PATH);
-    let current = collect_workspace_allows(&root).clippy;
-    let violations = evaluate_source_ratchet(
-        &current,
-        &baseline,
-        "production `#[allow(clippy::...)]` / `#[expect(clippy::...)]` suppression(s)",
-        CLIPPY_BASELINE_REL_PATH,
+    let baseline_path = root.join(CLIPPY_BASELINE_REL_PATH);
+    assert!(
+        !baseline_path.exists(),
+        "{} must remain deleted; production sources are permanently locked at 0 `clippy::*` lint suppressions (VMX-1012)",
+        baseline_path.display()
     );
+    let current = collect_workspace_allows(&root).clippy;
+    let violations: Vec<String> = current
+        .iter()
+        .map(|(rel, count)| {
+            format!(
+                "{rel}: found {count} production `#[allow(clippy::...)]` / `#[expect(clippy::...)]` suppression(s)"
+            )
+        })
+        .collect();
 
     assert!(
-        violations.is_empty(),
-        "production sources in crates/**/src/ must not add new `clippy::*` lint suppressions or retain stale entries in {CLIPPY_BASELINE_REL_PATH} (VMX-1012):\n{}",
+        current.is_empty(),
+        "production sources in crates/**/src/ are permanently locked at 0 `clippy::*` lint suppressions (VMX-1012):\n{}",
         violations.join("\n")
     );
 }
@@ -71,24 +78,28 @@ fn production_sources_do_not_add_or_retain_stale_dead_code_allows() {
 #[test]
 fn clippy_and_dead_code_baselines_are_sorted_valid_and_do_not_grow() {
     let root = Workspace::current().0;
-    for rel_path in [CLIPPY_BASELINE_REL_PATH, DEAD_CODE_BASELINE_REL_PATH] {
-        let current = read_baseline(&root, rel_path);
-        if rel_path == DEAD_CODE_BASELINE_REL_PATH {
-            assert!(
-                current.is_empty(),
-                "{rel_path} is drained and permanently locked at 0; do not re-add entries (VMX-1012)"
-            );
-        }
-        if let Some(base_text) = load_base_file(&root, rel_path) {
-            let base = parse_baseline(&base_text)
-                .unwrap_or_else(|error| panic!("valid base {rel_path}: {error}"));
-            let added = evaluate_baseline_growth(&current, &base);
-            assert!(
-                added.is_empty(),
-                "do not add or increase entries in {rel_path}; this baseline is shrink-only:\n{}",
-                added.join("\n")
-            );
-        }
+    let clippy_baseline_path = root.join(CLIPPY_BASELINE_REL_PATH);
+    assert!(
+        !clippy_baseline_path.exists(),
+        "{} must remain deleted; clippy allows are permanently locked at 0 (VMX-1012)",
+        clippy_baseline_path.display()
+    );
+
+    let rel_path = DEAD_CODE_BASELINE_REL_PATH;
+    let current = read_baseline(&root, rel_path);
+    assert!(
+        current.is_empty(),
+        "{rel_path} is drained and permanently locked at 0; do not re-add entries (VMX-1012)"
+    );
+    if let Some(base_text) = load_base_file(&root, rel_path) {
+        let base = parse_baseline(&base_text)
+            .unwrap_or_else(|error| panic!("valid base {rel_path}: {error}"));
+        let added = evaluate_baseline_growth(&current, &base);
+        assert!(
+            added.is_empty(),
+            "do not add or increase entries in {rel_path}; this baseline is shrink-only:\n{}",
+            added.join("\n")
+        );
     }
 }
 

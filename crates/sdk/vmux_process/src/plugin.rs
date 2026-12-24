@@ -147,13 +147,15 @@ fn create(
         } else {
             SpawnedPty::spawn(
                 &runtime.handle,
-                launch.id,
-                &launch.command,
-                launch.args,
-                &launch.cwd,
-                launch.env,
-                cols,
-                rows,
+                crate::pty::PtySpawnSpec {
+                    id: launch.id,
+                    command: &launch.command,
+                    args: launch.args,
+                    cwd: &launch.cwd,
+                    env: launch.env,
+                    cols,
+                    rows,
+                },
                 wake.0.clone(),
                 delay,
             )

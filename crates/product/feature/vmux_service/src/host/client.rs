@@ -101,15 +101,16 @@ impl ServiceNotifier {
         }
     }
 
-    #[allow(clippy::result_large_err)]
     fn forward(
         &self,
         sender: &tokio::sync::mpsc::UnboundedSender<ServiceMessage>,
         message: ServiceMessage,
-    ) -> Result<(), tokio::sync::mpsc::error::SendError<ServiceMessage>> {
-        sender.send(message)?;
+    ) -> bool {
+        if sender.send(message).is_err() {
+            return false;
+        }
         self.wake();
-        Ok(())
+        true
     }
 
     fn disconnect(&self) {
@@ -140,7 +141,6 @@ impl ServiceNotifier {
     }
 }
 
-#[allow(clippy::result_large_err)]
 impl ServiceHandle {
     const MAX_MESSAGES_PER_DRAIN: usize = 128;
 
@@ -182,7 +182,7 @@ impl ServiceHandle {
             loop {
                 match read_connection.recv().await {
                     Ok(Some(message)) => {
-                        if reader_notifier.forward(&message_sender, message).is_err() {
+                        if !reader_notifier.forward(&message_sender, message) {
                             break;
                         }
                     }
@@ -351,22 +351,18 @@ mod tests {
         let wake = Waker::from(Arc::clone(&wakes));
         let notifier = ServiceNotifier::new(Some(wake));
 
-        notifier
-            .forward(
-                &tx,
-                ServiceMessage::ProcessList {
-                    processes: Vec::new(),
-                },
-            )
-            .expect("message should forward");
-        notifier
-            .forward(
-                &tx,
-                ServiceMessage::ProcessList {
-                    processes: Vec::new(),
-                },
-            )
-            .expect("message should forward");
+        assert!(notifier.forward(
+            &tx,
+            ServiceMessage::ProcessList {
+                processes: Vec::new(),
+            },
+        ));
+        assert!(notifier.forward(
+            &tx,
+            ServiceMessage::ProcessList {
+                processes: Vec::new(),
+            },
+        ));
 
         assert!(matches!(
             rx.try_recv(),
@@ -379,14 +375,12 @@ mod tests {
         assert_eq!(wakes.0.load(Ordering::Relaxed), 1);
 
         assert!(!notifier.drained());
-        notifier
-            .forward(
-                &tx,
-                ServiceMessage::ProcessList {
-                    processes: Vec::new(),
-                },
-            )
-            .expect("message should forward");
+        assert!(notifier.forward(
+            &tx,
+            ServiceMessage::ProcessList {
+                processes: Vec::new(),
+            },
+        ));
 
         assert_eq!(wakes.0.load(Ordering::Relaxed), 2);
     }
@@ -449,14 +443,12 @@ mod tests {
         let notifier = ServiceNotifier::new(None);
         let total = ServiceHandle::MAX_MESSAGES_PER_DRAIN + 10;
         for _ in 0..total {
-            notifier
-                .forward(
-                    &tx,
-                    ServiceMessage::ProcessList {
-                        processes: Vec::new(),
-                    },
-                )
-                .expect("service message should queue");
+            assert!(notifier.forward(
+                &tx,
+                ServiceMessage::ProcessList {
+                    processes: Vec::new(),
+                },
+            ));
         }
         drop(tx);
         notifier.disconnect();

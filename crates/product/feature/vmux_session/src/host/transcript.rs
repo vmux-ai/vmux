@@ -306,30 +306,53 @@ impl QueuedPromptReads<'_, '_> {
     }
 }
 
-impl ChatProjection {
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn new(
-        agent_id: &AgentId,
-        messages: &[vmux_api::session::Message],
-        message_times: &[u64],
-        state: &RunState,
-        run_approval: Option<&crate::RunApproval>,
-        run_error: Option<&crate::RunError>,
-        turn_meta: Option<&AgentTurnMeta>,
-        profile: Option<&Profile>,
-        user_profile: Option<&Profile>,
-        meta: Option<&PageMetadata>,
-        queue: &PromptQueue,
-        queued: Vec<QueuedPromptSnapshot>,
-        imported: Option<&ImportedConversation>,
-        imported_messages: &[vmux_api::session::Message],
-        conversation_title: Option<&AgentConversationTitle>,
-        fallback_title: &str,
-        transcript_loading: bool,
-        choice: Option<&PendingAgentChoice>,
-        viewport: Option<&ChatViewport>,
-        event_ids: &[vmux_api::session::EventId],
-    ) -> Self {
+pub(super) struct ChatProjectionInput<'a> {
+    pub(super) agent_id: &'a AgentId,
+    pub(super) messages: &'a [vmux_api::session::Message],
+    pub(super) message_times: &'a [u64],
+    pub(super) state: &'a RunState,
+    pub(super) run_approval: Option<&'a crate::RunApproval>,
+    pub(super) run_error: Option<&'a crate::RunError>,
+    pub(super) turn_meta: Option<&'a AgentTurnMeta>,
+    pub(super) profile: Option<&'a Profile>,
+    pub(super) user_profile: Option<&'a Profile>,
+    pub(super) meta: Option<&'a PageMetadata>,
+    pub(super) queue: &'a PromptQueue,
+    pub(super) queued: Vec<QueuedPromptSnapshot>,
+    pub(super) imported: Option<&'a ImportedConversation>,
+    pub(super) imported_messages: &'a [vmux_api::session::Message],
+    pub(super) conversation_title: Option<&'a AgentConversationTitle>,
+    pub(super) fallback_title: &'a str,
+    pub(super) transcript_loading: bool,
+    pub(super) choice: Option<&'a PendingAgentChoice>,
+    pub(super) viewport: Option<&'a ChatViewport>,
+    pub(super) event_ids: &'a [vmux_api::session::EventId],
+}
+
+impl From<ChatProjectionInput<'_>> for ChatProjection {
+    fn from(input: ChatProjectionInput<'_>) -> Self {
+        let ChatProjectionInput {
+            agent_id,
+            messages,
+            message_times,
+            state,
+            run_approval,
+            run_error,
+            turn_meta,
+            profile,
+            user_profile,
+            meta,
+            queue,
+            queued,
+            imported,
+            imported_messages,
+            conversation_title,
+            fallback_title,
+            transcript_loading,
+            choice,
+            viewport,
+            event_ids,
+        } = input;
         let durations = turn_meta.map_or(&[][..], |m| m.durations.as_slice());
         let messages = ChatMessages::new(
             imported_messages,
