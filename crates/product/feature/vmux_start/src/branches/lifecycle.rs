@@ -13,9 +13,10 @@ use vmux_git::{GitRuntime, RepositorySource};
 
 use super::BranchPhase;
 use super::bridge::{
-    BranchRead, BranchRequest, BranchSubscriber, CancelWork, CurrentRequest, Discovered,
-    DiscoveryOutput, GitBridge, LookupFailure, Observation, ReadRetired, RefsComplete, RefsOutput,
-    RegistrationsComplete, RegistrationsOutput, RequestRefused, RequestRetired,
+    BranchRead, BranchRequest, BranchSubscriber, CancelWork, CurrentRequest, CurrentRequestCheck,
+    CurrentRequests, Discovered, DiscoveryOutput, GitBridge, LookupFailure, Observation,
+    ReadRetired, RefsComplete, RefsOutput, RegistrationsComplete, RegistrationsOutput,
+    RequestRefused, RequestRetired,
 };
 
 pub(super) struct BranchLifecyclePlugin;
@@ -23,6 +24,7 @@ pub(super) struct BranchLifecyclePlugin;
 impl Plugin for BranchLifecyclePlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(request)
+            .add_observer(cancel_retired)
             .add_systems(Update, retire.in_set(BranchPhase::Retire))
             .add_systems(
                 Update,
@@ -72,23 +74,29 @@ fn request(
     ));
 }
 
+fn cancel_retired(trigger: On<Add<ReadRetired>>, work: Query<&CancelWork>) {
+    let Ok(work) = work.get(trigger.event_target()) else {
+        return;
+    };
+    for task in [&work.discovery, &work.refs, &work.registrations] {
+        if let Some(task) = task
+            && let Ok(mut task) = task.lock()
+        {
+            task.cancel();
+        }
+    }
+}
+
 fn retire(
     requests: Query<(Entity, &BranchRequest), Without<RequestRetired>>,
-    current: super::bridge::BranchRequestCheck,
-    reads: Query<
-        (
-            Entity,
-            &BranchRead,
-            Option<&Discovered>,
-            Option<&CancelWork>,
-        ),
-        Without<ReadRetired>,
-    >,
+    current: CurrentRequests,
+    reads: Query<(Entity, &BranchRead, Option<&Discovered>), Without<ReadRetired>>,
     subscribers: Query<(&BranchSubscriber, Has<RequestRetired>, Has<RequestRefused>)>,
     mut commands: Commands,
 ) {
+    let check = CurrentRequestCheck(&current);
     for (entity, request) in &requests {
-        if !current.is_current(request) {
+        if !check.is_current(request) {
             commands
                 .entity(entity)
                 .insert((RequestRetired, OperationState::Canceled));
@@ -96,14 +104,11 @@ fn retire(
             commands.entity(entity).insert(RequestRefused);
         }
     }
-    for (entity, read, discovered, work) in &reads {
+    for (entity, read, discovered) in &reads {
         if !read.source.matches(read.source.path())
             || discovered
                 .is_some_and(|discovered| !discovered.source.matches(discovered.source.path()))
         {
-            if let Some(work) = work {
-                super::bridge::BranchRequestCheck::cancel(work);
-            }
             commands.entity(entity).insert((
                 ReadRetired,
                 LookupFailure("Git repository source changed".into()),
@@ -112,9 +117,6 @@ fn retire(
             .iter()
             .any(|(subscriber, retired, refused)| !retired && !refused && subscriber.0 == entity)
         {
-            if let Some(work) = work {
-                super::bridge::BranchRequestCheck::cancel(work);
-            }
             commands.entity(entity).insert(ReadRetired);
         }
     }

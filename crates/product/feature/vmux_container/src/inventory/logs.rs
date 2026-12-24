@@ -11,7 +11,7 @@ use vmux_vm::{DockerClient, Settings};
 use crate::event::ContainerInspectRequest;
 use crate::host::{EngineView, Observed, PageView};
 
-use super::{Catalog, InventorySet, Output};
+use super::{Catalog, Entries, InventorySet, Output};
 
 struct LogPollDeadline;
 
@@ -49,7 +49,7 @@ fn select(
     trigger: On<UiEvent<ContainerInspectRequest>>,
     pages: Query<Option<&Output>, With<PageView>>,
     engines: Query<Entity, With<EngineView>>,
-    catalog: Catalog,
+    entries: Entries,
     clock: Option<Res<Clock>>,
     mut commands: Commands,
 ) {
@@ -60,7 +60,7 @@ fn select(
     let Ok(engine) = engines.single() else {
         return;
     };
-    if !event.payload.id.is_empty() && !catalog.contains(engine, &event.payload.id) {
+    if !event.payload.id.is_empty() && !Catalog(&entries).contains(engine, &event.payload.id) {
         return;
     }
     let now = clock

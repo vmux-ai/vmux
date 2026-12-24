@@ -1,6 +1,6 @@
 use super::args::PreviewArgsPlugin;
 use super::interaction::PreviewInteractionPlugin;
-use super::{GalleryPlugin, Preview, PreviewMutation};
+use super::{GalleryPlugin, Preview};
 use bevy_app::prelude::{App, Plugin, Update};
 use bevy_ecs::prelude::{
     Add, Changed, Commands, Entity, EntityEvent, IntoScheduleConfigs, On, Or, Query,
@@ -119,14 +119,14 @@ fn initialize(event: On<Add<Preview>>, mut previews: Query<(&PageMetadata, &mut 
         return;
     };
     let story = Story::from_url(&metadata.url).unwrap_or(Story::Button);
-    PreviewMutation::reset(&mut preview, story);
+    *preview = Preview::from((std::mem::take(&mut *preview), story));
 }
 
 fn sync(mut previews: Query<(&PageMetadata, &mut Preview), Changed<PageMetadata>>) {
     for (metadata, mut preview) in &mut previews {
         let story = Story::from_url(&metadata.url).unwrap_or(Story::Button);
         if preview.story != story {
-            PreviewMutation::reset(&mut preview, story);
+            *preview = Preview::from((std::mem::take(&mut *preview), story));
         }
     }
 }

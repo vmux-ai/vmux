@@ -70,7 +70,7 @@ impl ZipEntryMode {
         if header[5] != 19 {
             return Ok(Self(None));
         }
-        let attributes = u32::from_le_bytes(header[38..42].try_into().unwrap());
+        let attributes = u32::from_le_bytes([header[38], header[39], header[40], header[41]]);
         let mode = attributes >> 16;
         Ok(Self((mode != 0).then_some(mode)))
     }

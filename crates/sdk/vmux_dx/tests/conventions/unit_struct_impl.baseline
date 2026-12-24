@@ -16,7 +16,6 @@ crates/product/feature/vmux_terminal/src/host/host_quote.rs|HostQuote|1
 crates/sdk/vmux_api/src/chat.rs|CommandPreview|1
 crates/sdk/vmux_api/src/command.rs|Source|13
 crates/sdk/vmux_api/src/prompt_media.rs|PromptMediaPaths|2
-crates/sdk/vmux_artifact/src/storage/archive.rs|ExpandedSize|2
 crates/sdk/vmux_capture/src/platform/macos.rs|Host|7
 crates/sdk/vmux_dx/src/lib.rs|DxPlugin|1
 crates/sdk/vmux_dx/src/updates.rs|UpdatesPlugin|1
@@ -33,7 +32,7 @@ crates/sdk/vmux_job/src/platform/unix.rs|OwnedProcessGroupIo|2
 crates/sdk/vmux_mcp/src/protocol.rs|McpResponse|4
 crates/sdk/vmux_process/src/login_shell.rs|LoginShellEnvironment|11
 crates/sdk/vmux_process/src/platform/unix.rs|Platform|3
-crates/sdk/vmux_project/src/filesystem.rs|FileStore|3
+crates/sdk/vmux_project/src/filesystem.rs|FileStore|2
 crates/sdk/vmux_project/src/route.rs|ProjectRoute|6
 crates/sdk/vmux_test/src/wake.rs|TestJobWake|1
 crates/sdk/vmux_time/src/lib.rs|TimePlugin|1

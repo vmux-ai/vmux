@@ -106,7 +106,11 @@ fn submit_create(
                     .prefix("vmux-staging")
                     .tempdir_in(root)
                     .map_err(|error| error.to_string())?;
-                *transfer.0.lock().unwrap() = Some(TemporaryDirectory::from(directory));
+                *transfer
+                    .0
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+                    Some(TemporaryDirectory::from(directory));
                 Ok(())
             })();
             CreateTemporaryOutcome(result)
@@ -121,14 +125,6 @@ fn submit_create(
 
 #[derive(Component, Clone, Default)]
 pub struct TemporaryTransfer(pub Arc<Mutex<Option<TemporaryDirectory>>>);
-
-pub struct TemporaryTransferIo<'a>(pub &'a TemporaryTransfer);
-
-impl TemporaryTransferIo<'_> {
-    pub fn take(&self) -> Option<TemporaryDirectory> {
-        self.0.0.lock().unwrap().take()
-    }
-}
 
 #[derive(Component, Clone)]
 pub struct TemporaryDirectory {
@@ -164,7 +160,12 @@ struct Directory {
 
 impl Directory {
     fn close(&self) -> Result<(), String> {
-        if let Some(directory) = self.directory.lock().unwrap().take() {
+        if let Some(directory) = self
+            .directory
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take()
+        {
             return directory.close().map_err(|error| error.to_string());
         }
         match std::fs::remove_dir_all(&self.path) {

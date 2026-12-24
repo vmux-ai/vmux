@@ -339,7 +339,9 @@ impl TryFrom<(&[u8], bool)> for Output {
                     "invalid Docker log frame",
                 ));
             }
-            let length = u32::from_be_bytes(remaining[4..8].try_into().unwrap()) as usize;
+            let length =
+                u32::from_be_bytes([remaining[4], remaining[5], remaining[6], remaining[7]])
+                    as usize;
             if length > remaining.len() - 8 {
                 return Err(io::Error::new(
                     io::ErrorKind::UnexpectedEof,

@@ -13,7 +13,7 @@ use crate::event::{
 };
 use crate::host::{EngineView, Observed, PageView};
 
-use super::Catalog;
+use super::{Catalog, Entries};
 
 pub(super) struct InventoryControlPlugin;
 
@@ -30,7 +30,7 @@ impl Plugin for InventoryControlPlugin {
 struct ControlInputs<'w, 's> {
     pages: Query<'w, 's, (), With<PageView>>,
     engines: Query<'w, 's, (Entity, &'static Settings, &'static Observed), With<EngineView>>,
-    catalog: Catalog<'w, 's>,
+    entries: Entries<'w, 's>,
     commands: Commands<'w, 's>,
 }
 
@@ -60,7 +60,7 @@ impl ControlInputs<'_, '_> {
             return None;
         }
         for id in ids {
-            if !self.catalog.contains(entity, id) {
+            if !Catalog(&self.entries).contains(entity, id) {
                 self.commands.trigger(Finished::<Changed> {
                     entity,
                     result: Err(format!("container {id} is no longer present")),

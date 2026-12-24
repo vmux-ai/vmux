@@ -8,13 +8,7 @@ crates/product/app/vmux_desktop/src/window.rs::LiveMonitors
 crates/product/feature/vmux_command/src/core/descriptor.rs::CommandCatalog
 crates/product/feature/vmux_command/src/host/snapshot.rs::ClaimedUrls
 crates/product/feature/vmux_command/src/host/snapshot.rs::ContributedPages
-crates/product/feature/vmux_container/src/inventory.rs::Catalog
-crates/product/feature/vmux_gallery/src/host.rs::PreviewMutation
-crates/product/feature/vmux_gallery/src/host/args.rs::ArgsAccess
 crates/product/feature/vmux_session/src/host/handoff.rs::HandoffMessages
-crates/product/feature/vmux_simulator/src/host/stream.rs::StreamControl
-crates/product/feature/vmux_start/src/branches/bridge.rs::BranchRequestCheck
-crates/product/feature/vmux_workflow/src/host/session.rs::WorkflowSessions
 crates/sdk/vmux_display/src/query.rs::Displays
 crates/sdk/vmux_ecs/src/overlay.rs::Overlay
 crates/sdk/vmux_ecs/src/page/manifest.rs::PageMetadataCatalog
@@ -23,7 +17,6 @@ crates/sdk/vmux_ecs/src/page/manifest.rs::StartupPageUrl
 crates/sdk/vmux_ecs/src/profile.rs::CurrentProfile
 crates/sdk/vmux_http/src/message.rs::HttpReply
 crates/sdk/vmux_job/src/lib.rs::ActiveJobCaptures
-crates/sdk/vmux_project/src/filesystem.rs::FileWakePoll
 crates/sdk/vmux_query/src/mutation.rs::MutationClient
 crates/sdk/vmux_quic/src/peer.rs::QuicPeerIo
 crates/sdk/vmux_store/src/file_store/types.rs::StoreTicketIssuer
