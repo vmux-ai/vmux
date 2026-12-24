@@ -143,7 +143,7 @@ impl QueuedCatalogFixture {
                         generation: 1,
                         wire_id: index as u64 + 1,
                     },
-                    vmux_ecs::Operation::bundle("fixture.blocking.catalog")
+                    vmux_ecs::OperationBundle::try_new("fixture.blocking.catalog")
                         .unwrap()
                         .running(),
                     CatalogStarted(Instant::now()),
@@ -183,7 +183,7 @@ impl QueuedCatalogFixture {
                     generation: 1,
                     wire_id: 99,
                 },
-                vmux_ecs::Operation::bundle("fixture.queued.catalog").unwrap(),
+                vmux_ecs::OperationBundle::try_new("fixture.queued.catalog").unwrap(),
                 ChildOf(source),
             ))
             .id();
@@ -262,7 +262,7 @@ impl ImportFixture {
                     wire_id: 0,
                 },
                 ChildOf(source),
-                vmux_ecs::Operation::bundle("provider catalog")
+                vmux_ecs::OperationBundle::try_new("provider catalog")
                     .unwrap()
                     .running(),
             ))
@@ -357,7 +357,7 @@ impl CatalogFixture {
                     wire_id: 0,
                 },
                 CatalogReadStarted(Instant::now()),
-                vmux_ecs::Operation::bundle("provider catalog")
+                vmux_ecs::OperationBundle::try_new("provider catalog")
                     .unwrap()
                     .running(),
                 ChildOf(source),

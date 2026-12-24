@@ -7,7 +7,7 @@ use vmux_api::control::{
     CredentialReply, CredentialWithdraw,
 };
 use vmux_ecs::service::{Protocols, Register, Wake};
-use vmux_ecs::{Operation, Revision, TokioTask};
+use vmux_ecs::{OperationBundle, Revision, TokioTask};
 use vmux_feature::http::{Credential, CredentialSource, Endpoint};
 use vmux_feature::{InstallationScope, ReleaseProvider, Set};
 
@@ -302,21 +302,22 @@ fn receive(mut sources: Query<(Entity, &mut Inbox), With<ControlSource>>, mut co
     for (source, mut inbox) in &mut sources {
         while let Ok(input) = inbox.hello.try_recv() {
             commands.spawn((
-                Operation::bundle("control.hello").expect("Control hello kind"),
+                OperationBundle::try_new("control.hello").expect("Control hello kind"),
                 ChildOf(source),
                 input,
             ));
         }
         while let Ok(input) = inbox.offer.try_recv() {
             commands.spawn((
-                Operation::bundle("control.credential.offer").expect("Control offer kind"),
+                OperationBundle::try_new("control.credential.offer").expect("Control offer kind"),
                 ChildOf(source),
                 input,
             ));
         }
         while let Ok(input) = inbox.withdraw.try_recv() {
             commands.spawn((
-                Operation::bundle("control.credential.withdraw").expect("Control withdraw kind"),
+                OperationBundle::try_new("control.credential.withdraw")
+                    .expect("Control withdraw kind"),
                 ChildOf(source),
                 input,
             ));

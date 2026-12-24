@@ -3,7 +3,7 @@ pub use admin::FeatureFlagsPlugin;
 use bevy_app::{App, Startup, Update};
 use bevy_ecs::prelude::*;
 use vmux_feature::http::{Endpoint, HttpPlugin};
-use vmux_feature::{FeaturePlugin, InstallationScope, Provider, ReleaseProvider};
+use vmux_feature::{FeaturePlugin, InstallationScope, ReleaseProvider};
 
 #[cfg(feature = "feature-flags")]
 mod admin;
@@ -142,7 +142,7 @@ fn configure_release(
     }
     let provider = commands
         .spawn((
-            Provider::bundle(&environment),
+            vmux_feature::ProviderBundle::new(&environment),
             ReleaseProvider,
             vmux_feature::http::RequireAuthorization,
         ))

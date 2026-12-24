@@ -63,9 +63,18 @@ pub struct ReleaseProvider;
 #[derive(Component)]
 pub struct InstallationScope;
 
-impl Provider {
-    pub fn bundle(environment: &str) -> impl Bundle {
-        (Self, Name::new(environment.to_string()))
+#[derive(Bundle)]
+pub struct ProviderBundle {
+    pub provider: Provider,
+    pub name: Name,
+}
+
+impl ProviderBundle {
+    pub fn new(environment: &str) -> Self {
+        Self {
+            provider: Provider,
+            name: Name::new(environment.to_string()),
+        }
     }
 }
 

@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use bevy_app::App;
 use bevy_ecs::system::SystemState;
 use vmux_api::extension::{ExtPinRequest, ExtUninstallRequest};
-use vmux_ecs::{Operation, OperationState};
+use vmux_ecs::{OperationBundle, OperationState};
 use vmux_test::{TestAppExt, TestCorePlugins, TestJobWake, TestTempDir};
 
 use crate::core::{
@@ -150,7 +150,9 @@ impl Host {
             .app
             .world_mut()
             .spawn((
-                Operation::bundle("extension.install").unwrap().running(),
+                OperationBundle::try_new("extension.install")
+                    .unwrap()
+                    .running(),
                 InstallRequest {
                     ticket: ticket.clone(),
                     profile: "personal".into(),
@@ -259,7 +261,7 @@ fn read_priority_and_directory_serialization_survive_distinct_job_types() {
     let operation = host
         .app
         .world_mut()
-        .spawn(Operation::bundle("extension.write").unwrap())
+        .spawn(OperationBundle::try_new("extension.write").unwrap())
         .id();
     let (blocker, release) = host.hold_file_jobs();
     host.app.world_mut().write_message(WriteTaskRequest {
@@ -330,7 +332,9 @@ fn materialization_retains_source_ownership_until_io_completion() {
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("extension.install").unwrap().running(),
+            OperationBundle::try_new("extension.install")
+                .unwrap()
+                .running(),
             InstallRequest {
                 ticket: ticket.clone(),
                 profile: "personal".into(),

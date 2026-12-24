@@ -17,7 +17,7 @@ use std::process::Output;
 use std::task::Waker;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{
-    EntityTarget, JobWake, Operation, OperationCompleted, OperationRetained, OperationState,
+    EntityTarget, JobWake, OperationBundle, OperationCompleted, OperationRetained, OperationState,
     OperationTarget, PageMetadata, TaskPoll, UiState,
 };
 
@@ -371,7 +371,9 @@ fn admit(
         }
         let operation = commands
             .spawn((
-                Operation::bundle("simulator.attach").unwrap().running(),
+                OperationBundle::try_new("simulator.attach")
+                    .unwrap()
+                    .running(),
                 OperationTarget::new(view),
                 OperationRetained,
                 Attempt,

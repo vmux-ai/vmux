@@ -14,7 +14,9 @@ fn run_job<In: EcsComponent, Out: EcsComponent>(input: In) -> Out {
     let entity = app
         .world_mut()
         .spawn((
-            vmux_ecs::Operation::bundle("test.link").unwrap().running(),
+            vmux_ecs::OperationBundle::try_new("test.link")
+                .unwrap()
+                .running(),
             vmux_ecs::OperationRetained,
             input,
         ))

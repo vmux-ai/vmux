@@ -8,7 +8,6 @@ use vmux_ecs::{
     PageOpenHandled, PageOpenSet, PageOpenTask,
 };
 use vmux_flex::prelude::Visibility;
-use vmux_layout::Browser;
 use vmux_layout::hosted_page::SurfaceBlocked;
 use vmux_layout::stack::Stack;
 use vmux_ui::i18n::translate;
@@ -206,7 +205,7 @@ fn spawn_cef(
             .try_insert(metadata.clone());
         let browser = commands
             .spawn((
-                Browser::new_with_title(&attachment.url, &metadata.title),
+                vmux_layout::BrowserBundle::with_title(&attachment.url, &metadata.title),
                 ChildOf(attachment.stack),
             ))
             .id();
@@ -280,7 +279,7 @@ fn spawn_error(
             .try_insert(metadata.clone());
         let browser = commands
             .spawn((
-                Browser::hosted_page(vmux_layout::ErrorPage::url(), &title),
+                vmux_layout::HostedPageBundle::new(vmux_layout::ErrorPage::url(), &title),
                 ErrorPageData::from(attachment),
                 ChildOf(attachment.stack),
             ))

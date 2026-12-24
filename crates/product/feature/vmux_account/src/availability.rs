@@ -106,7 +106,7 @@ mod tests {
 
     use vmux_feature::flag::{Configuration, Context, Source};
     use vmux_feature::snapshot::Document;
-    use vmux_feature::{FeaturePlugin, Provider, Receive, RefreshFailed, Tick};
+    use vmux_feature::{FeaturePlugin, Receive, RefreshFailed, Tick};
 
     use super::*;
 
@@ -122,7 +122,10 @@ mod tests {
             app.add_plugins((FeaturePlugin, crate::AccountPlugin, AvailabilityPlugin));
             let provider = app
                 .world_mut()
-                .spawn((Provider::bundle("production"), ReleaseProvider))
+                .spawn((
+                    vmux_feature::ProviderBundle::new("production"),
+                    ReleaseProvider,
+                ))
                 .id();
             app.world_mut().spawn((
                 Name::new("Installation flags"),

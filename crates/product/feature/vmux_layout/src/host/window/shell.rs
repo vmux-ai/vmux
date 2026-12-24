@@ -1,6 +1,5 @@
 use crate::{
     Header, LayoutStartupSet, TabLayoutSpawnContent, TabLayoutSpawnRequest,
-    cef::LayoutCef,
     settings::LayoutSettings,
     side_sheet::{SideSheet, SideSheetPosition},
 };
@@ -136,8 +135,10 @@ impl WindowShellSpawner<'_, '_> {
             pad_top,
             pad_bottom,
         });
-        self.commands
-            .spawn((LayoutCef::bundle(window_entity), ChildOf(root)));
+        self.commands.spawn((
+            crate::cef::LayoutCefBundle::new(window_entity),
+            ChildOf(root),
+        ));
         main
     }
 }
@@ -263,7 +264,7 @@ fn setup(
                 crate::space::EffectiveStartupDir(startup_dir.clone()),
                 EffectiveStartupUrl(startup_url.clone().unwrap_or_default()),
                 LastActivatedAt::now(),
-                crate::space::Space::bundle(),
+                crate::space::SpaceBundle::default(),
                 ChildOf(main),
             ));
             if let Some(expanded_sections) = expanded_sections {

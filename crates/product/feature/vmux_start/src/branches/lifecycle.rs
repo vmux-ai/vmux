@@ -5,8 +5,8 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::command_bar::StartBranchesRequest;
 use vmux_ecs::{
-    IoTask, Operation, OperationRetained, OperationState, OperationTarget, PageMetadata, TaskError,
-    UiEvent,
+    IoTask, OperationBundle, OperationRetained, OperationState, OperationTarget, PageMetadata,
+    TaskError, UiEvent,
 };
 use vmux_git::worktree::CheckoutInfo;
 use vmux_git::{GitRuntime, RepositorySource};
@@ -60,7 +60,7 @@ fn request(
     commands.spawn((
         Name::new("start.branch.request"),
         vmux_ecs::Active,
-        Operation::bundle("start.branches").unwrap(),
+        OperationBundle::try_new("start.branches").unwrap(),
         OperationTarget::new(owner),
         OperationRetained,
         BranchRequest {

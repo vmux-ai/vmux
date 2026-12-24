@@ -1,7 +1,7 @@
 use super::*;
 use crate::dotfiles::ImportedDotfiles;
 use std::time::{Duration, Instant};
-use vmux_ecs::Operation;
+use vmux_ecs::OperationBundle;
 use vmux_ecs::cli::{CliInvocation, CliResult};
 use vmux_tool::ToolOperationSucceeded;
 
@@ -53,7 +53,7 @@ impl Fixture {
         self.app
             .world_mut()
             .spawn((
-                Operation::bundle("test.physical.import").unwrap(),
+                OperationBundle::try_new("test.physical.import").unwrap(),
                 ToolStoreTarget::new(self.source),
                 ImportDotfiles::new(path),
             ))

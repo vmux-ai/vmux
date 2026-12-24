@@ -114,7 +114,7 @@ fn source_despawn_retains_running_native_write_until_drain_and_reports_once() {
     let operation = app
         .world_mut()
         .spawn((
-            vmux_ecs::Operation::bundle("provider archive")
+            vmux_ecs::OperationBundle::try_new("provider archive")
                 .unwrap()
                 .running(),
             vmux_ecs::OperationRetained,
@@ -215,7 +215,7 @@ fn source_despawn_retains_native_archive_read_until_receipt_drain() {
     let operation = app
         .world_mut()
         .spawn((
-            vmux_ecs::Operation::bundle("provider archive read")
+            vmux_ecs::OperationBundle::try_new("provider archive read")
                 .unwrap()
                 .running(),
             vmux_ecs::OperationRetained,

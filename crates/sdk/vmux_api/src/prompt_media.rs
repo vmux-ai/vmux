@@ -112,10 +112,11 @@ impl TryFrom<FileUrlToken<'_>> for String {
     }
 }
 
-pub struct PromptMediaPaths;
+pub struct PromptMediaPaths<'a>(pub &'a str);
 
-impl PromptMediaPaths {
-    pub fn videos(text: &str) -> Vec<String> {
+impl PromptMediaPaths<'_> {
+    pub fn videos(&self) -> Vec<String> {
+        let text = self.0;
         let mut paths = Vec::new();
         let mut chars = text.char_indices().peekable();
         while let Some((start, character)) = chars.next() {
@@ -158,8 +159,8 @@ impl PromptMediaPaths {
         paths
     }
 
-    pub fn append_videos(text: &str, attachments: &mut Vec<ChatAttachment>) {
-        for path in Self::videos(text) {
+    pub fn append_videos(&self, attachments: &mut Vec<ChatAttachment>) {
+        for path in self.videos() {
             if !attachments.iter().any(|attachment| attachment.path == path) {
                 attachments.push(ChatAttachment {
                     name: path.rsplit('/').next().unwrap_or(&path).to_string(),
@@ -282,7 +283,7 @@ mod tests {
     fn prompt_video_paths_handle_shell_escapes_quotes_and_file_urls() {
         let text = r#"animate /Users/test/Screen\ Recording\ 2026-11-10.mov and \"unrelated\" '/tmp/a clip.webm' ~/Movies/clip.mp4 file:///tmp/second%20clip.mov https://example.com/remote.mov"#;
         assert_eq!(
-            PromptMediaPaths::videos(text),
+            PromptMediaPaths(text).videos(),
             vec![
                 "/Users/test/Screen Recording 2026-11-10.mov",
                 "/tmp/a clip.webm",
@@ -294,10 +295,8 @@ mod tests {
             path: "/tmp/a clip.webm".into(),
             ..Default::default()
         }];
-        PromptMediaPaths::append_videos(
-            "'/tmp/a clip.webm' /tmp/b.mov /tmp/b.mov",
-            &mut attachments,
-        );
+        PromptMediaPaths("'/tmp/a clip.webm' /tmp/b.mov /tmp/b.mov")
+            .append_videos(&mut attachments);
         assert_eq!(attachments.len(), 2);
         assert_eq!(attachments[1].path, "/tmp/b.mov");
     }
@@ -305,9 +304,13 @@ mod tests {
     #[test]
     fn remote_file_url_authorities_are_rejected() {
         assert!(String::try_from(FileUrlToken("file://other-host/tmp/clip.mp4")).is_err());
-        assert!(PromptMediaPaths::videos("watch file://other-host/tmp/clip.mp4").is_empty());
+        assert!(
+            PromptMediaPaths("watch file://other-host/tmp/clip.mp4")
+                .videos()
+                .is_empty()
+        );
         assert_eq!(
-            PromptMediaPaths::videos("watch file://localhost/tmp/local%20clip.mp4"),
+            PromptMediaPaths("watch file://localhost/tmp/local%20clip.mp4").videos(),
             vec!["/tmp/local clip.mp4"]
         );
     }

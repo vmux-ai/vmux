@@ -5,7 +5,7 @@ use std::time::Duration;
 use super::*;
 use bevy::tasks::{IoTaskPool, TaskPoolBuilder, futures_lite::future};
 use vmux_ecs::profile::mcp_credentials::McpCredentialAccess;
-use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
+use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 
 #[test]
 fn pkce_challenge_matches_the_rfc7636_example_without_base64_padding() {
@@ -76,7 +76,7 @@ fn ui_oauth_discovery_falls_back_to_root_well_known_endpoints() {
     let operation = app
         .world_mut()
         .spawn((
-            Operation::bundle("mcp.connect").unwrap().running(),
+            OperationBundle::try_new("mcp.connect").unwrap().running(),
             OperationRetained,
             EntityTarget::<McpCatalogServer>::new(server),
             super::super::McpConnectionOperation,
@@ -204,7 +204,7 @@ fn profile_removal_refuses_pending_connect_and_disconnect_and_releases_claims() 
         let operation = app
             .world_mut()
             .spawn((
-                Operation::bundle(if disconnect {
+                OperationBundle::try_new(if disconnect {
                     "mcp.disconnect"
                 } else {
                     "mcp.connect"
@@ -284,7 +284,7 @@ fn retained_credentials_do_not_replace_the_profile_during_commit() {
     let operation = app
         .world_mut()
         .spawn((
-            Operation::bundle("mcp.connect").unwrap().running(),
+            OperationBundle::try_new("mcp.connect").unwrap().running(),
             OperationRetained,
             EntityTarget::<McpCatalogServer>::new(catalog),
             super::super::McpConnectionOperation,
@@ -365,7 +365,7 @@ fn callback_denial_after_an_empty_poll_retires_authentication_without_exchange()
     let operation = app
         .world_mut()
         .spawn((
-            Operation::bundle("mcp.connect").unwrap().running(),
+            OperationBundle::try_new("mcp.connect").unwrap().running(),
             OperationRetained,
             EntityTarget::<McpCatalogServer>::new(server),
             super::super::McpConnectionOperation,
@@ -451,7 +451,7 @@ fn accepted_io_retains_credential_lease_after_page_removal_until_completion() {
     let operation = app
         .world_mut()
         .spawn((
-            Operation::bundle("mcp.connect").unwrap().running(),
+            OperationBundle::try_new("mcp.connect").unwrap().running(),
             OperationRetained,
             OperationTarget::new(page),
             EntityTarget::<McpCatalogServer>::new(server),
@@ -538,7 +538,7 @@ fn missing_native_issuer_refuses_authentication_before_http_registration() {
     let operation = app
         .world_mut()
         .spawn((
-            Operation::bundle("mcp.connect").unwrap().running(),
+            OperationBundle::try_new("mcp.connect").unwrap().running(),
             OperationRetained,
             EntityTarget::<McpCatalogServer>::new(server),
             super::super::McpConnectionOperation,
@@ -630,7 +630,7 @@ fn failed_manifest_write_restores_the_original_before_releasing_the_transaction(
     let operation = app
         .world_mut()
         .spawn((
-            Operation::bundle("mcp.connect").unwrap().running(),
+            OperationBundle::try_new("mcp.connect").unwrap().running(),
             OperationRetained,
             EntityTarget::<McpCatalogServer>::new(server),
             super::super::McpConnectionOperation,
@@ -732,7 +732,7 @@ fn cancellation_during_acquire_completes_without_writing_credentials() {
     let operation = app
         .world_mut()
         .spawn((
-            Operation::bundle("mcp.connect").unwrap().running(),
+            OperationBundle::try_new("mcp.connect").unwrap().running(),
             OperationRetained,
             EntityTarget::<McpCatalogServer>::new(server),
             super::super::McpConnectionOperation,

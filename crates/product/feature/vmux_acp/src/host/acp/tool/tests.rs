@@ -6,7 +6,7 @@ use bevy_ecs::prelude::{Add, Entity, Name, On, ResMut, Resource};
 use vmux_artifact::package_path::PackageName;
 use vmux_artifact::store::PackageStore;
 use vmux_ecs::profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
-use vmux_ecs::{Operation, OperationRetained};
+use vmux_ecs::{OperationBundle, OperationRetained};
 use vmux_tool::state::ToolAdoptRequest;
 use vmux_tool::{ToolOperationFailed, ToolOperationSucceeded};
 
@@ -212,7 +212,7 @@ impl Fixture {
         let operation = app
             .world_mut()
             .spawn((
-                Operation::bundle("test.acp.tool").unwrap(),
+                OperationBundle::try_new("test.acp.tool").unwrap(),
                 ToolOperationRequest(ToolInstallRequest {
                     provider: vmux_tool::state::ToolProvider::new("acp"),
                     id: "agent".into(),
@@ -456,7 +456,7 @@ fn revoked_acp_configuration_preserves_manifest_and_native_lease_until_drain() {
             .app
             .world_mut()
             .spawn((
-                Operation::bundle("test.acp.configuration.wait").unwrap(),
+                OperationBundle::try_new("test.acp.configuration.wait").unwrap(),
                 OperationRetained,
                 package::RemoveRequest {
                     store: PackageStore::at(agents),

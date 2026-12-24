@@ -157,7 +157,8 @@ fn start(
         let operation = commands
             .spawn((
                 Name::new("Restore saved tab checkout"),
-                vmux_ecs::Operation::bundle("tab.checkout.restore").expect("fixed restore kind"),
+                vmux_ecs::OperationBundle::try_new("tab.checkout.restore")
+                    .expect("fixed restore kind"),
                 vmux_ecs::OperationTarget::new(entity),
                 vmux_ecs::OperationTargetRevision(revision),
             ))

@@ -14,7 +14,7 @@ use super::{
 use crate::storage::{RecoveryEnvelope, VaultLocalState, VaultRepositoryPath};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Operation, OperationRetained};
+use vmux_ecs::{OperationBundle, OperationRetained};
 use zeroize::Zeroizing;
 
 pub(super) struct PreflightPlugin;
@@ -246,7 +246,9 @@ fn submit_key_load(
     for (entity, port, manifest, wake) in &ops {
         let request = commands
             .spawn((
-                Operation::bundle("vault.key.load").unwrap().running(),
+                OperationBundle::try_new("vault.key.load")
+                    .unwrap()
+                    .running(),
                 OperationRetained,
                 KeyRequester(port.origin),
                 VaultId(manifest.0.vault_id.clone()),

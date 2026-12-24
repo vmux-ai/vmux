@@ -59,19 +59,6 @@ impl std::error::Error for RevisionRecordError {}
 pub struct Record;
 
 #[cfg(feature = "store")]
-impl Record {
-    pub fn bundle(
-        owner: Entity,
-        id: Uuid,
-        base: Revision,
-        committed: Revision,
-        at: CreatedAt,
-    ) -> Result<RecordBundle, RevisionRecordError> {
-        RecordBundle::try_new(owner, id, base, committed, at)
-    }
-}
-
-#[cfg(feature = "store")]
 #[derive(Bundle)]
 pub struct RecordBundle {
     record: Record,
@@ -85,7 +72,7 @@ pub struct RecordBundle {
 
 #[cfg(feature = "store")]
 impl RecordBundle {
-    fn try_new(
+    pub fn try_new(
         owner: Entity,
         id: Uuid,
         base: Revision,

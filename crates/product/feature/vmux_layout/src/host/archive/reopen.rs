@@ -154,7 +154,7 @@ fn start(mut params: ReopenRequest, mut commands: Commands) {
     let operation = commands
         .spawn((
             Name::new("Restore archived layout"),
-            vmux_ecs::Operation::bundle("archive.restore").unwrap(),
+            vmux_ecs::OperationBundle::try_new("archive.restore").unwrap(),
             vmux_ecs::OperationRetained,
         ))
         .id();
@@ -183,7 +183,7 @@ fn finish(pending: Query<(Entity, &PendingReopen)>, layout: ReopenLayout, mut co
         let operation = commands
             .spawn((
                 Name::new("Restore archived layout"),
-                vmux_ecs::Operation::bundle("archive.restore").unwrap(),
+                vmux_ecs::OperationBundle::try_new("archive.restore").unwrap(),
                 vmux_ecs::OperationRetained,
             ))
             .id();

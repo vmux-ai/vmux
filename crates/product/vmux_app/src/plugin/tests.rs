@@ -153,7 +153,7 @@ mod composition_tests {
         ));
         let root = app
             .world_mut()
-            .spawn(vmux_account::Root::at(data.path(), "personal"))
+            .spawn(vmux_account::RootBundle::at(data.path(), "personal"))
             .id();
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
@@ -183,7 +183,8 @@ mod profile_tests {
     use bevy_app::Update;
     use bevy_ecs::prelude::*;
     use vmux_ecs::{
-        ActivateRequest, LastActivatedAt, Operation, OperationCompleted, OperationState,
+        ActivateRequest, LastActivatedAt, Operation, OperationBundle, OperationCompleted,
+        OperationState,
     };
     use vmux_feature::manifest::FeatureManifest;
 
@@ -295,7 +296,7 @@ mod profile_tests {
             );
             let operation = app
                 .world_mut()
-                .spawn(Operation::bundle("profile.work").unwrap())
+                .spawn(OperationBundle::try_new("profile.work").unwrap())
                 .id();
             app.world_mut().trigger(OperationCompleted {
                 entity: operation,
@@ -340,7 +341,7 @@ mod account_tests {
         app.finish();
         app.cleanup();
         app.world_mut()
-            .spawn(vmux_feature::Provider::bundle("production"));
+            .spawn(vmux_feature::ProviderBundle::new("production"));
         let root = app
             .world_mut()
             .spawn((vmux_account::Root, vmux_account::CloudAvailable))
@@ -402,7 +403,7 @@ mod account_tests {
             .remove::<vmux_feature::http::Endpoint>();
         let other = app
             .world_mut()
-            .spawn(vmux_feature::Provider::bundle("administration-only"))
+            .spawn(vmux_feature::ProviderBundle::new("administration-only"))
             .id();
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)

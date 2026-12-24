@@ -5,7 +5,7 @@ use super::store::{PackageStore, Receipt};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::collections::HashSet;
-use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
+use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 use vmux_job::BlockingTaskFailed;
 use vmux_tool::io::{ReadFile, ReadFileOutcome};
 
@@ -167,7 +167,9 @@ fn read(
             for (name, file) in &receipt.bin {
                 commands.spawn((
                     UnlinkFor(entity),
-                    Operation::bundle("lsp.package.unlink").unwrap().running(),
+                    OperationBundle::try_new("lsp.package.unlink")
+                        .unwrap()
+                        .running(),
                     OperationRetained,
                     OperationTarget::new(entity),
                     Unlink {
@@ -374,7 +376,7 @@ mod tests {
             let operation = app
                 .world_mut()
                 .spawn((
-                    Operation::bundle("lsp.removal.fixture").unwrap(),
+                    OperationBundle::try_new("lsp.removal.fixture").unwrap(),
                     OperationRetained,
                     Request {
                         store: store.clone(),

@@ -191,7 +191,9 @@ done
         let first = app
             .world_mut()
             .spawn((
-                Operation::bundle("simulator.attach").unwrap().running(),
+                OperationBundle::try_new("simulator.attach")
+                    .unwrap()
+                    .running(),
                 Attempt,
                 Phase::Pixels,
                 AttemptAxe { path: path.clone() },
@@ -205,7 +207,9 @@ done
         let second = app
             .world_mut()
             .spawn((
-                Operation::bundle("simulator.attach").unwrap().running(),
+                OperationBundle::try_new("simulator.attach")
+                    .unwrap()
+                    .running(),
                 Attempt,
                 Phase::Pixels,
                 AttemptAxe { path },

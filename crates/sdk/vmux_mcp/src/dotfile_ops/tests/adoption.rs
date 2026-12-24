@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use vmux_ecs::cli::{CliInvocation, CliResult};
-use vmux_ecs::{Operation, OperationState};
+use vmux_ecs::{OperationBundle, OperationState};
 
 use super::super::*;
 use super::Fixture;
@@ -21,7 +21,7 @@ fn adoption_moves_and_links_before_committing_configuration() {
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("test.dotfile.adoption").unwrap(),
+            OperationBundle::try_new("test.dotfile.adoption").unwrap(),
             ToolStoreTarget::new(fixture.source),
             AdoptDotfile::new(&source, "shell"),
         ))
@@ -73,7 +73,7 @@ fn adoption_cancellation_after_move_restores_the_original_file_and_configuration
             .app
             .world_mut()
             .spawn((
-                Operation::bundle("test.dotfile.adoption.cancel").unwrap(),
+                OperationBundle::try_new("test.dotfile.adoption.cancel").unwrap(),
                 ToolStoreTarget::new(fixture.source),
                 AdoptDotfile::new(&source, "shell"),
             ))
@@ -217,7 +217,7 @@ fn adoption_refuses_an_occupied_destination_without_replacing_either_file() {
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("test.dotfile.adoption.refusal").unwrap(),
+            OperationBundle::try_new("test.dotfile.adoption.refusal").unwrap(),
             ToolStoreTarget::new(fixture.source),
             AdoptDotfile::new(&source, "shell"),
         ))
@@ -254,7 +254,7 @@ fn available_import_commits_selected_packages_and_is_idempotent() {
             .app
             .world_mut()
             .spawn((
-                Operation::bundle("test.dotfile.available.import").unwrap(),
+                OperationBundle::try_new("test.dotfile.available.import").unwrap(),
                 ToolStoreTarget::new(fixture.source),
                 ImportAvailableDotfiles,
             ))
@@ -291,7 +291,7 @@ fn queued_available_import_refuses_retired_owners_without_changing_configuration
             .app
             .world_mut()
             .spawn((
-                Operation::bundle("test.dotfile.available.refusal").unwrap(),
+                OperationBundle::try_new("test.dotfile.available.refusal").unwrap(),
                 ToolStoreTarget::new(fixture.source),
                 ImportAvailableDotfiles,
             ))
@@ -345,7 +345,7 @@ fn link_and_disable_commit_only_after_native_links_complete() {
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("test.dotfile.link").unwrap(),
+            OperationBundle::try_new("test.dotfile.link").unwrap(),
             ToolStoreTarget::new(fixture.source),
             LinkDotfilePackage::new("shell"),
         ))
@@ -375,7 +375,7 @@ fn link_and_disable_commit_only_after_native_links_complete() {
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("test.dotfile.disable").unwrap(),
+            OperationBundle::try_new("test.dotfile.disable").unwrap(),
             ToolStoreTarget::new(fixture.source),
             DisableDotfilePackage::new("shell"),
         ))
@@ -419,7 +419,7 @@ fn interrupted_linking_rolls_back_owned_paths_before_releasing_the_store() {
             .app
             .world_mut()
             .spawn((
-                Operation::bundle("test.dotfile.interrupted.link").unwrap(),
+                OperationBundle::try_new("test.dotfile.interrupted.link").unwrap(),
                 ToolStoreTarget::new(fixture.source),
                 LinkDotfilePackage::new("shell"),
             ))
@@ -502,7 +502,7 @@ fn conflicting_link_plans_preserve_configuration_and_foreign_targets() {
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("test.dotfile.conflict").unwrap(),
+            OperationBundle::try_new("test.dotfile.conflict").unwrap(),
             ToolStoreTarget::new(fixture.source),
             LinkDotfilePackage::new("shell"),
         ))
@@ -604,7 +604,7 @@ fn enabled_packages_are_all_preflighted_before_any_link_is_created() {
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("test.dotfile.apply.enabled").unwrap(),
+            OperationBundle::try_new("test.dotfile.apply.enabled").unwrap(),
             ToolStoreTarget::new(fixture.source),
             ApplyEnabledDotfiles,
         ))
@@ -668,7 +668,7 @@ fn overridden_data_root_keeps_configuration_and_link_effects_in_the_copy() {
         let request = app
             .world_mut()
             .spawn((
-                Operation::bundle("test.copied.dotfile.link").unwrap(),
+                OperationBundle::try_new("test.copied.dotfile.link").unwrap(),
                 ToolStoreTarget::new(owner),
                 LinkDotfilePackage::new("qa"),
             ))

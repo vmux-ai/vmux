@@ -393,8 +393,7 @@ fn write(
             .or_else(|| active_pane.local().pane);
         let result = match target_pane {
             None => AgentCommandResult::Error("agent pane not found".to_string()),
-            Some(pane) => match VaultIo::write_note(
-                &KnowledgeVault::user().root,
+            Some(pane) => match VaultIo(&KnowledgeVault::user().root).write_note(
                 command.path.as_deref(),
                 &command.title,
                 &command.content,
@@ -430,8 +429,7 @@ fn patch(
             .anchor
             .and_then(|anchor| agents.find(anchor))
             .or_else(|| active_pane.local().pane);
-        let result = match VaultIo::patch_note(
-            &KnowledgeVault::user().root,
+        let result = match VaultIo(&KnowledgeVault::user().root).patch_note(
             &command.path,
             command.section.as_deref(),
             &command.content,

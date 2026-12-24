@@ -68,7 +68,10 @@ impl Fixture {
                 },
             ))
             .id();
-        let provider = app.world_mut().spawn(Provider::bundle("production")).id();
+        let provider = app
+            .world_mut()
+            .spawn(ProviderBundle::new("production"))
+            .id();
         let flag = app
             .world_mut()
             .spawn(Definition::bundle(

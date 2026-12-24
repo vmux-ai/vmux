@@ -238,7 +238,7 @@ fn start(
                 let entity = starter
                     .commands
                     .spawn((
-                        vmux_ecs::Operation::bundle("session.start").unwrap(),
+                        vmux_ecs::OperationBundle::try_new("session.start").unwrap(),
                         request.clone(),
                     ))
                     .id();
@@ -264,7 +264,7 @@ fn start(
             let entity = starter
                 .commands
                 .spawn((
-                    vmux_ecs::Operation::bundle("session.start")
+                    vmux_ecs::OperationBundle::try_new("session.start")
                         .unwrap()
                         .running(),
                     request.clone(),

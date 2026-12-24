@@ -22,7 +22,7 @@ pub(crate) struct StartPage;
 #[component]
 pub fn Page() -> Element {
     use_theme();
-    let state: Signal<vmux_api::command_bar::CommandBarUiState> = CommandBarUi::use_state();
+    let state: Signal<vmux_api::command_bar::CommandBarUiState> = CommandBarUi::use_state().state;
     let readiness =
         vmux_ui::hooks::use_ui_state::<vmux_api::session::SetupReadinessUiState>().state;
     let composer = state.read().palette.projection.composer.clone();

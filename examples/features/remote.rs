@@ -123,7 +123,10 @@ fn seed_provider(
     mut commands: Commands,
 ) {
     let provider = commands
-        .spawn((Provider::bundle("production"), ReleaseProvider))
+        .spawn((
+            vmux_feature::ProviderBundle::new("production"),
+            ReleaseProvider,
+        ))
         .id();
     commands.spawn((
         Name::new("Installation"),

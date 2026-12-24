@@ -2,7 +2,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use uuid::Uuid;
-use vmux_ecs::{Operation, Order, Ready, Revision, Uuid as Id};
+use vmux_ecs::{Operation, OperationBundle, Order, Ready, Revision, Uuid as Id};
 
 use super::{
     CreateRequest, Creation, ExpectedBinding, ImportProfileRequest, LinkRequest, MutationCompleted,
@@ -97,7 +97,7 @@ fn create(
         };
         commands
             .spawn((
-                Operation::bundle("account.create").unwrap(),
+                OperationBundle::try_new("account.create").unwrap(),
                 Creation,
                 ChildOf(request.root),
                 Name::new(name),
@@ -132,7 +132,7 @@ fn rename(
         };
         commands
             .spawn((
-                Operation::bundle("account.rename").unwrap(),
+                OperationBundle::try_new("account.rename").unwrap(),
                 Target(request.profile_id),
                 ChildOf(request.root),
                 Name::new(name),
@@ -173,7 +173,7 @@ fn import_profile(
             }
         };
         let mut entity = commands.spawn((
-            Operation::bundle("account.profile-import").unwrap(),
+            OperationBundle::try_new("account.profile-import").unwrap(),
             Creation,
             NoUpload,
             Target(request.profile_id),
@@ -209,7 +209,7 @@ fn remote_rename(
             }
         };
         let mut entity = commands.spawn((
-            Operation::bundle("account.profile-adopt").unwrap(),
+            OperationBundle::try_new("account.profile-adopt").unwrap(),
             NoUpload,
             Target(request.profile_id),
             Name::new(name),
@@ -272,7 +272,7 @@ fn link(
         };
         commands
             .spawn((
-                Operation::bundle("account.link").unwrap(),
+                OperationBundle::try_new("account.link").unwrap(),
                 ChildOf(request.root),
                 request.binding.clone(),
                 order,
@@ -328,7 +328,7 @@ fn select_sync(
         };
         commands
             .spawn((
-                Operation::bundle("account.sync-preference").unwrap(),
+                OperationBundle::try_new("account.sync-preference").unwrap(),
                 Target(request.profile_id),
                 ChildOf(request.root),
                 SyncEnabled(request.enabled),

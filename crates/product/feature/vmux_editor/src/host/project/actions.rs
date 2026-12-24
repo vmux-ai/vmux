@@ -7,7 +7,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
 use vmux_ecs::page::PrewarmPage;
-use vmux_ecs::{JobWake, Operation, OperationTarget, UiEvent};
+use vmux_ecs::{JobWake, OperationBundle, OperationTarget, UiEvent};
 use vmux_git::RepositoryProvisionRequest;
 use vmux_window::dialog::FolderPickRequest;
 
@@ -130,7 +130,9 @@ fn create(
     ));
     let requester = commands
         .spawn((
-            Operation::bundle("project.create").unwrap().running(),
+            OperationBundle::try_new("project.create")
+                .unwrap()
+                .running(),
             PendingSource::for_provision(root, &operation),
             ChildOf(webview),
             pending,
@@ -161,14 +163,16 @@ fn import(
     ));
     let operation = commands
         .spawn((
-            Operation::bundle("project.import").unwrap().running(),
+            OperationBundle::try_new("project.import")
+                .unwrap()
+                .running(),
             ChildOf(webview),
             pending,
         ))
         .id();
     let dialog = commands
         .spawn((
-            Operation::bundle("project.import.dialog").unwrap(),
+            OperationBundle::try_new("project.import.dialog").unwrap(),
             ChildOf(operation),
             OperationTarget::new(webview),
             FolderPickRequest::default().titled(vmux_i18n::translate("project-import")),
@@ -212,7 +216,7 @@ fn clone(
     ));
     let requester = commands
         .spawn((
-            Operation::bundle("project.clone").unwrap().running(),
+            OperationBundle::try_new("project.clone").unwrap().running(),
             PendingSource::for_provision(root, &operation),
             ChildOf(webview),
             pending,
@@ -237,7 +241,7 @@ fn archive(
     let Some(Ok(_)) = ProjectRegistrations(&registrations).resolve(&request.url, root) else {
         return;
     };
-    let Ok(operation) = Operation::bundle("project-archive") else {
+    let Ok(operation) = OperationBundle::try_new("project-archive") else {
         return;
     };
     commands.spawn((
@@ -280,7 +284,9 @@ fn delete(
             &pages.pending_state(webview),
         ));
         commands.spawn((
-            Operation::bundle("project.delete").unwrap().running(),
+            OperationBundle::try_new("project.delete")
+                .unwrap()
+                .running(),
             Deletion,
             pending,
             RemoveProjectRequest {
@@ -321,7 +327,9 @@ fn delete(
         result
     });
     commands.spawn((
-        Operation::bundle("project.delete").unwrap().running(),
+        OperationBundle::try_new("project.delete")
+            .unwrap()
+            .running(),
         Deletion,
         ChildOf(webview),
         pending,

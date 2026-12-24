@@ -7,7 +7,7 @@ use vmux_api::protocol::{AgentCommandResult, AgentRequestId, ClientMessage};
 use vmux_ecs::agent::AgentRequestGate;
 use vmux_ecs::service::{ServiceConnected, ServiceRequest};
 use vmux_ecs::{
-    Operation, OperationRetained, OperationState, OperationTarget, OperationTargetRevision,
+    OperationBundle, OperationRetained, OperationState, OperationTarget, OperationTargetRevision,
 };
 use vmux_layout::worktree::{
     CancelCheckout, CheckoutFailed, CheckoutPrepared, CheckoutTargetRevision, CommitCheckout,
@@ -59,7 +59,7 @@ fn submit_create(
         let checkout = commands
             .spawn((
                 Name::new("Agent generated checkout"),
-                Operation::bundle("agent.checkout.create").expect("fixed checkout kind"),
+                OperationBundle::try_new("agent.checkout.create").expect("fixed checkout kind"),
                 OperationRetained,
                 OperationTarget::new(input.tab),
                 OperationTargetRevision(revision),
@@ -101,7 +101,7 @@ fn submit_branch(
         let checkout = commands
             .spawn((
                 Name::new("Agent named checkout"),
-                Operation::bundle("agent.checkout.branch").expect("fixed checkout kind"),
+                OperationBundle::try_new("agent.checkout.branch").expect("fixed checkout kind"),
                 OperationRetained,
                 OperationTarget::new(input.tab),
                 OperationTargetRevision(revision),

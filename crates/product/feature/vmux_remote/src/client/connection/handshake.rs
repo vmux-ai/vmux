@@ -5,7 +5,7 @@ use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Query, Res};
 use vmux_ecs::time::Clock;
-use vmux_ecs::{Operation, OperationRetained, OperationState};
+use vmux_ecs::{OperationBundle, OperationRetained, OperationState};
 use vmux_ui::i18n::translate;
 
 use super::{
@@ -306,7 +306,7 @@ fn adopt_attempt_failure(
                 }
                 if let Some(upgraded) = upgraded {
                     commands.spawn((
-                        Operation::bundle("mobile.credentials.persist")
+                        OperationBundle::try_new("mobile.credentials.persist")
                             .unwrap()
                             .running(),
                         OperationRetained,

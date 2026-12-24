@@ -36,37 +36,34 @@ impl AttachWorld<'_, '_> {
                 0,
                 self.time.elapsed(),
             );
+            let mut bundle =
+                vmux_layout::HostedPageBundle::with_icon(url, session_name, icon.clone());
+            bundle.visibility = Visibility::Hidden;
             self.commands
                 .spawn((
-                    vmux_layout::Browser::hosted_page_with_icon(url, session_name, icon.clone()),
+                    bundle,
                     handoff,
                     vmux_session::host::SessionView,
                     ChildOf(stack),
                     anchor,
                 ))
-                .insert(Visibility::Hidden)
                 .id()
         } else {
             self.commands
                 .spawn((
-                    vmux_layout::Browser::hosted_page_with_icon(url, session_name, icon.clone()),
+                    vmux_layout::HostedPageBundle::with_icon(url, session_name, icon.clone()),
                     vmux_session::host::SessionView,
                     ChildOf(stack),
                     anchor,
                 ))
                 .id()
         };
-        self.commands
-            .entity(view)
-            .insert((page_metadata, anchor, vmux_session::host::SessionView));
+        let mut entity = self.commands.entity(view);
+        entity.insert((page_metadata, anchor, vmux_session::host::SessionView));
         if setup {
-            self.commands
-                .entity(view)
-                .insert(vmux_session::host::SetupView);
+            entity.insert(vmux_session::host::SetupView);
         } else {
-            self.commands
-                .entity(view)
-                .remove::<vmux_session::host::SetupView>();
+            entity.remove::<vmux_session::host::SetupView>();
             self.commands
                 .entity(stack)
                 .remove::<vmux_session::host::SetupTarget>();

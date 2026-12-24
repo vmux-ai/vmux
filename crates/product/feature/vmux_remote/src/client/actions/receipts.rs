@@ -6,7 +6,7 @@ use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Query, Res};
 use vmux_api::session::{RemoteEvent, RemoteStatus, SessionId};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_ecs::{Operation, OperationRetained, OperationState};
+use vmux_ecs::{OperationBundle, OperationRetained, OperationState};
 use vmux_session::host::{Models, Reported};
 
 use super::{
@@ -230,7 +230,9 @@ fn poll_models(
     poll.attempts_remaining -= 1;
     poll.in_flight = true;
     commands.spawn((
-        Operation::bundle("mobile.chat.models").unwrap().running(),
+        OperationBundle::try_new("mobile.chat.models")
+            .unwrap()
+            .running(),
         OperationRetained,
         ModelsReadOp {
             source,

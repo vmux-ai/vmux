@@ -2,7 +2,7 @@ use std::os::fd::AsRawFd;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use vmux_ecs::{Operation, OperationState, OperationTarget};
+use vmux_ecs::{OperationBundle, OperationState, OperationTarget};
 
 use super::super::*;
 use super::fixture::CheckoutFixture;
@@ -136,7 +136,7 @@ fn native_cleanup_hold_survives_target_removal_until_its_owner_releases_it() {
     let owner = fixture
         .app
         .world_mut()
-        .spawn(Operation::bundle("native-rebind").unwrap().running())
+        .spawn(OperationBundle::try_new("native-rebind").unwrap().running())
         .id();
     fixture.app.world_mut().write_message(HoldCheckout {
         operation: fixture.operation,
@@ -173,7 +173,7 @@ fn a_lost_native_hold_owner_retains_the_checkout_and_its_branch() {
     let owner = fixture
         .app
         .world_mut()
-        .spawn(Operation::bundle("native-rebind").unwrap().running())
+        .spawn(OperationBundle::try_new("native-rebind").unwrap().running())
         .id();
     fixture.app.world_mut().write_message(HoldCheckout {
         operation: fixture.operation,
@@ -205,7 +205,7 @@ fn same_frame_native_hold_and_release_do_not_block_cleanup() {
     let owner = fixture
         .app
         .world_mut()
-        .spawn(Operation::bundle("native-rebind").unwrap().running())
+        .spawn(OperationBundle::try_new("native-rebind").unwrap().running())
         .id();
     fixture.app.world_mut().write_message(HoldCheckout {
         operation: fixture.operation,

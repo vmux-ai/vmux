@@ -2,7 +2,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
 use vmux_ecs::record::{Graph, RestoreRequest, Restored, StoreOwner};
-use vmux_ecs::{Operation, OperationCompleted, ProfileId, Ready};
+use vmux_ecs::{OperationBundle, OperationCompleted, ProfileId, Ready};
 
 use super::{
     Error, Fresh, Load, Loading, Observed, ReadCompleted, ReadGeneration, ReadRequest,
@@ -59,7 +59,7 @@ fn load(
     for root in &roots {
         let entity = commands
             .spawn((
-                Operation::bundle("account.load").unwrap(),
+                OperationBundle::try_new("account.load").unwrap(),
                 Load,
                 ChildOf(root),
             ))

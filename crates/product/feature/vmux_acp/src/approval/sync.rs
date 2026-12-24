@@ -4,7 +4,9 @@ use bevy_ecs::system::RunSystemOnce;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tracing::warn;
-use vmux_ecs::{Active, BaseRevision, Cwd, EntityTarget, Operation, OperationState, Revision};
+use vmux_ecs::{
+    Active, BaseRevision, Cwd, EntityTarget, Operation, OperationBundle, OperationState, Revision,
+};
 use vmux_job::{BlockingTaskFailed, JobSet};
 
 use super::codec::{Codec, Content};
@@ -66,7 +68,7 @@ fn read(mut files: Query<(Entity, &mut File)>, mut commands: Commands) {
         };
         let operation = commands
             .spawn((
-                Operation::bundle("approval.read").unwrap(),
+                OperationBundle::try_new("approval.read").unwrap(),
                 PendingFileIo(FileJob::read(path)),
                 ExpectedOwner(None),
                 EntityTarget::<File>::new(file),
@@ -134,7 +136,7 @@ fn write(
         };
         let operation = commands
             .spawn((
-                Operation::bundle("approval.write").unwrap(),
+                OperationBundle::try_new("approval.write").unwrap(),
                 PendingFileIo(FileJob::write(path, bytes, state.fingerprint)),
                 ExpectedOwner(None),
                 EntityTarget::<File>::new(file),
@@ -398,7 +400,9 @@ impl Command for FlushFile {
         let revision = world.get::<Revision>(file).unwrap().0;
         let operation = world
             .spawn((
-                Operation::bundle("approval.exit-write").unwrap().running(),
+                OperationBundle::try_new("approval.exit-write")
+                    .unwrap()
+                    .running(),
                 EntityTarget::<File>::new(file),
                 BaseRevision(revision),
             ))
@@ -456,7 +460,9 @@ impl Command for FlushRead {
         } = self;
         let operation = world
             .spawn((
-                Operation::bundle("approval.exit-read").unwrap().running(),
+                OperationBundle::try_new("approval.exit-read")
+                    .unwrap()
+                    .running(),
                 EntityTarget::<File>::new(file),
             ))
             .id();

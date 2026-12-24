@@ -184,7 +184,7 @@ mod tests {
         let entity = app
             .world_mut()
             .spawn((
-                Operation::bundle("test.bytes").unwrap(),
+                vmux_ecs::OperationBundle::try_new("test.bytes").unwrap(),
                 Bytes { path, maximum },
             ))
             .id();

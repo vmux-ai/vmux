@@ -8,7 +8,10 @@ fn retained_operation_survives_expiry_until_its_work_is_released() {
     app.add_plugins(OperationPlugin);
     let entity = app
         .world_mut()
-        .spawn((Operation::bundle("test.write").unwrap(), OperationRetained))
+        .spawn((
+            OperationBundle::try_new("test.write").unwrap(),
+            OperationRetained,
+        ))
         .id();
     let child = app.world_mut().spawn(ChildOf(entity)).id();
     app.world_mut()
@@ -37,11 +40,11 @@ fn completed_work_keeps_its_result_and_late_completion_cannot_revive_cancellatio
     app.add_plugins(OperationPlugin);
     let failed = app
         .world_mut()
-        .spawn(Operation::bundle("test.write").unwrap())
+        .spawn(OperationBundle::try_new("test.write").unwrap())
         .id();
     let canceled = app
         .world_mut()
-        .spawn(Operation::bundle("test.cancel").unwrap())
+        .spawn(OperationBundle::try_new("test.cancel").unwrap())
         .id();
     app.world_mut()
         .entity_mut(canceled)
@@ -138,7 +141,7 @@ fn serialize_per_target_admits_strict_fifo_even_after_despawn_and_runs_targets_i
     let a1 = app
         .world_mut()
         .spawn((
-            Operation::bundle("work").unwrap(),
+            OperationBundle::try_new("work").unwrap(),
             OperationTarget::new(target_a),
             OperationPolicy::SerializePerTarget,
         ))
@@ -146,7 +149,7 @@ fn serialize_per_target_admits_strict_fifo_even_after_despawn_and_runs_targets_i
     let a2 = app
         .world_mut()
         .spawn((
-            Operation::bundle("work").unwrap(),
+            OperationBundle::try_new("work").unwrap(),
             OperationTarget::new(target_a),
             OperationPolicy::SerializePerTarget,
         ))
@@ -154,7 +157,7 @@ fn serialize_per_target_admits_strict_fifo_even_after_despawn_and_runs_targets_i
     let a3 = app
         .world_mut()
         .spawn((
-            Operation::bundle("work").unwrap(),
+            OperationBundle::try_new("work").unwrap(),
             OperationTarget::new(target_a),
             OperationPolicy::SerializePerTarget,
         ))
@@ -162,7 +165,7 @@ fn serialize_per_target_admits_strict_fifo_even_after_despawn_and_runs_targets_i
     let b1 = app
         .world_mut()
         .spawn((
-            Operation::bundle("work").unwrap(),
+            OperationBundle::try_new("work").unwrap(),
             OperationTarget::new(target_b),
             OperationPolicy::SerializePerTarget,
         ))
@@ -227,7 +230,7 @@ fn supersede_previous_cancels_older_same_target_and_kind_only() {
     let running = app
         .world_mut()
         .spawn((
-            Operation::bundle("sync").unwrap().running(),
+            OperationBundle::try_new("sync").unwrap().running(),
             OperationTarget::new(target_a),
             OperationPolicy::SupersedePrevious,
         ))
@@ -235,7 +238,7 @@ fn supersede_previous_cancels_older_same_target_and_kind_only() {
     let other_kind = app
         .world_mut()
         .spawn((
-            Operation::bundle("fetch").unwrap().running(),
+            OperationBundle::try_new("fetch").unwrap().running(),
             OperationTarget::new(target_a),
             OperationPolicy::SupersedePrevious,
         ))
@@ -243,7 +246,7 @@ fn supersede_previous_cancels_older_same_target_and_kind_only() {
     let other_target = app
         .world_mut()
         .spawn((
-            Operation::bundle("sync").unwrap().running(),
+            OperationBundle::try_new("sync").unwrap().running(),
             OperationTarget::new(target_b),
             OperationPolicy::SupersedePrevious,
         ))
@@ -252,7 +255,7 @@ fn supersede_previous_cancels_older_same_target_and_kind_only() {
     let replacement = app
         .world_mut()
         .spawn((
-            Operation::bundle("sync").unwrap(),
+            OperationBundle::try_new("sync").unwrap(),
             OperationTarget::new(target_a),
             OperationPolicy::SupersedePrevious,
         ))
@@ -278,7 +281,7 @@ fn supersede_previous_cancels_older_same_target_and_kind_only() {
     let late_target = app
         .world_mut()
         .spawn((
-            Operation::bundle("sync").unwrap(),
+            OperationBundle::try_new("sync").unwrap(),
             OperationPolicy::SupersedePrevious,
         ))
         .id();
@@ -305,14 +308,14 @@ fn timeout_fails_expired_operations_and_cleans_up_early_completions() {
     let timed_out = app
         .world_mut()
         .spawn((
-            Operation::bundle("slow").unwrap().running(),
+            OperationBundle::try_new("slow").unwrap().running(),
             OperationTimeout::from_secs(5),
         ))
         .id();
     let finished_early = app
         .world_mut()
         .spawn((
-            Operation::bundle("fast").unwrap().running(),
+            OperationBundle::try_new("fast").unwrap().running(),
             OperationTimeout::from_secs(5),
         ))
         .id();
@@ -371,7 +374,7 @@ fn retry_reschedules_with_exponential_backoff_and_fails_when_exhausted() {
     let operation = app
         .world_mut()
         .spawn((
-            Operation::bundle("upload").unwrap(),
+            OperationBundle::try_new("upload").unwrap(),
             OperationTarget::new(target),
             OperationPolicy::SerializePerTarget,
             OperationTimeout::from_secs(10),
@@ -505,7 +508,7 @@ fn target_despawn_cancels_policy_operations_and_preserves_unmanaged_operations()
     let managed = app
         .world_mut()
         .spawn((
-            Operation::bundle("managed").unwrap(),
+            OperationBundle::try_new("managed").unwrap(),
             OperationTarget::new(target),
             OperationPolicy::SerializePerTarget,
             OperationTimeout::from_secs(10),
@@ -514,7 +517,7 @@ fn target_despawn_cancels_policy_operations_and_preserves_unmanaged_operations()
     let unmanaged = app
         .world_mut()
         .spawn((
-            Operation::bundle("cleanup").unwrap().running(),
+            OperationBundle::try_new("cleanup").unwrap().running(),
             OperationTarget::new(target),
         ))
         .id();
@@ -556,7 +559,7 @@ fn canceled_retry_backoff_cannot_revive_and_older_supersede_does_not_cancel_newe
     let older = app
         .world_mut()
         .spawn((
-            Operation::bundle("sync").unwrap().running(),
+            OperationBundle::try_new("sync").unwrap().running(),
             OperationTarget::new(target),
             OperationPolicy::SupersedePrevious,
         ))
@@ -564,7 +567,7 @@ fn canceled_retry_backoff_cannot_revive_and_older_supersede_does_not_cancel_newe
     let newer_unmanaged = app
         .world_mut()
         .spawn((
-            Operation::bundle("sync").unwrap().running(),
+            OperationBundle::try_new("sync").unwrap().running(),
             OperationTarget::new(target),
         ))
         .id();
@@ -581,7 +584,7 @@ fn canceled_retry_backoff_cannot_revive_and_older_supersede_does_not_cancel_newe
     let retried = app
         .world_mut()
         .spawn((
-            Operation::bundle("push").unwrap().running(),
+            OperationBundle::try_new("push").unwrap().running(),
             OperationRetry::exponential(Duration::from_secs(2), Duration::from_secs(8))
                 .with_max_attempts(3),
         ))

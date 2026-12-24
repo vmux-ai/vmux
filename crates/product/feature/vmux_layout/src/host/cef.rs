@@ -22,23 +22,31 @@ pub struct Browser;
 )]
 pub struct LayoutCef;
 
-impl LayoutCef {
-    fn metadata() -> PageMetadata {
-        PageMetadata {
-            title: "vmux".to_string(),
-            url: "vmux://layout/".to_string(),
-            ..Default::default()
-        }
-    }
+#[derive(Bundle)]
+pub struct LayoutCefBundle {
+    pub cef: LayoutCef,
+    pub hosts_page: HostsPage,
+    pub renders_launcher: RendersLauncherPanel,
+    pub metadata: PageMetadata,
+    pub host_window: HostWindow,
+    pub node: Node,
+    pub transform: Transform,
+    pub visibility: Visibility,
+}
 
-    pub fn bundle(host_window: Entity) -> impl Bundle {
-        (
-            Self,
-            HostsPage,
-            RendersLauncherPanel,
-            Self::metadata(),
-            HostWindow(host_window),
-            Node {
+impl LayoutCefBundle {
+    pub fn new(host_window: Entity) -> Self {
+        Self {
+            cef: LayoutCef,
+            hosts_page: HostsPage,
+            renders_launcher: RendersLauncherPanel,
+            metadata: PageMetadata {
+                title: "vmux".to_string(),
+                url: "vmux://layout/".to_string(),
+                ..Default::default()
+            },
+            host_window: HostWindow(host_window),
+            node: Node {
                 width: Val::Percent(100.0),
                 height: Val::Percent(100.0),
                 position_type: PositionType::Absolute,
@@ -46,9 +54,9 @@ impl LayoutCef {
                 top: Val::Px(0.0),
                 ..default()
             },
-            Transform::default(),
-            Visibility::Visible,
-        )
+            transform: Transform::default(),
+            visibility: Visibility::Visible,
+        }
     }
 }
 
@@ -175,24 +183,43 @@ impl CefMetadataUpdate {
     }
 }
 
-impl Browser {
-    pub fn new_with_title(url: &str, title: &str) -> impl Bundle {
-        (
-            Self,
-            WebviewWindowed,
-            WebviewWindowedNativeFocus,
-            WebviewOpaqueWindowedBackground,
-            PageMetadata {
+#[derive(Bundle)]
+pub struct BrowserBundle {
+    pub browser: Browser,
+    pub windowed: WebviewWindowed,
+    pub native_focus: WebviewWindowedNativeFocus,
+    pub opaque_background: WebviewOpaqueWindowedBackground,
+    pub metadata: PageMetadata,
+    pub source: WebviewSource,
+    pub resolved_uri: ResolvedWebviewUri,
+    pub size: WebviewSize,
+    pub transform: Transform,
+    pub node: Node,
+    pub visibility: Visibility,
+}
+
+impl BrowserBundle {
+    pub fn new(url: &str) -> Self {
+        Self::with_title(url, url)
+    }
+
+    pub fn with_title(url: &str, title: &str) -> Self {
+        Self {
+            browser: Browser,
+            windowed: WebviewWindowed,
+            native_focus: WebviewWindowedNativeFocus,
+            opaque_background: WebviewOpaqueWindowedBackground,
+            metadata: PageMetadata {
                 title: title.to_string(),
                 url: url.to_string(),
                 icon: PageIcon::None,
                 bg_color: None,
             },
-            WebviewSource::new(url),
-            ResolvedWebviewUri(url.to_string()),
-            WebviewSize(Vec2::new(1280.0, 720.0)),
-            Transform::default(),
-            Node {
+            source: WebviewSource::new(url),
+            resolved_uri: ResolvedWebviewUri(url.to_string()),
+            size: WebviewSize(Vec2::new(1280.0, 720.0)),
+            transform: Transform::default(),
+            node: Node {
                 position_type: PositionType::Absolute,
                 left: Val::Px(0.0),
                 right: Val::Px(0.0),
@@ -200,30 +227,46 @@ impl Browser {
                 bottom: Val::Px(0.0),
                 ..default()
             },
-            Visibility::Visible,
-        )
+            visibility: Visibility::Visible,
+        }
+    }
+}
+
+#[derive(Bundle)]
+pub struct HostedPageBundle {
+    pub browser: Browser,
+    pub(crate) surface: crate::hosted_page::Surface,
+    pub windowed: WebviewWindowed,
+    pub opaque_background: WebviewOpaqueWindowedBackground,
+    pub hosts_page: HostsPage,
+    pub metadata: PageMetadata,
+    pub size: WebviewSize,
+    pub transform: Transform,
+    pub node: Node,
+    pub visibility: Visibility,
+}
+
+impl HostedPageBundle {
+    pub fn new(url: &str, title: &str) -> Self {
+        Self::with_icon(url, title, PageIcon::None)
     }
 
-    pub fn hosted_page(url: &str, title: &str) -> impl Bundle {
-        Self::hosted_page_with_icon(url, title, PageIcon::None)
-    }
-
-    pub fn hosted_page_with_icon(url: &str, title: &str, icon: PageIcon) -> impl Bundle {
-        (
-            Self,
-            crate::hosted_page::Surface::new(url),
-            WebviewWindowed,
-            WebviewOpaqueWindowedBackground,
-            HostsPage,
-            PageMetadata {
+    pub fn with_icon(url: &str, title: &str, icon: PageIcon) -> Self {
+        Self {
+            browser: Browser,
+            surface: crate::hosted_page::Surface::new(url),
+            windowed: WebviewWindowed,
+            opaque_background: WebviewOpaqueWindowedBackground,
+            hosts_page: HostsPage,
+            metadata: PageMetadata {
                 title: title.to_string(),
                 url: url.to_string(),
                 icon,
                 bg_color: None,
             },
-            WebviewSize(Vec2::new(1280.0, 720.0)),
-            Transform::default(),
-            Node {
+            size: WebviewSize(Vec2::new(1280.0, 720.0)),
+            transform: Transform::default(),
+            node: Node {
                 position_type: PositionType::Absolute,
                 left: Val::Px(0.0),
                 right: Val::Px(0.0),
@@ -231,8 +274,8 @@ impl Browser {
                 bottom: Val::Px(0.0),
                 ..default()
             },
-            Visibility::Visible,
-        )
+            visibility: Visibility::Visible,
+        }
     }
 }
 

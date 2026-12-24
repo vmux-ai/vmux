@@ -11,7 +11,7 @@ use vmux_ecs::{PageIdentity, PageMetadata, PageNavigation, PageOpenId, PageTrans
 use vmux_flex::prelude::Visibility;
 use vmux_ui::i18n;
 
-use crate::cef::Browser;
+use crate::cef::HostedPageBundle;
 use crate::page_slot::{Current, PageSlotSet, Phase, SurfaceOpacity, Transition};
 use crate::presentation::PresentationSettleSet;
 use crate::{ErrorPage, PendingWebviewReveal};
@@ -395,7 +395,7 @@ impl Command for HandoffErrorSpawn {
         }
         world
             .spawn((
-                Browser::hosted_page(ErrorPage::url(), &title),
+                HostedPageBundle::new(ErrorPage::url(), &title),
                 ErrorPageData {
                     title_message_id: FAILED_TO_LOAD.to_string(),
                     message: String::new(),

@@ -2,7 +2,7 @@ use super::*;
 use crate::steps::ResolvedIdentity;
 use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
-use vmux_ecs::{Cwd, Operation};
+use vmux_ecs::{Cwd, OperationBundle};
 
 mod cargo_steps;
 mod workflows;
@@ -34,7 +34,7 @@ impl Fixture {
             .world_mut()
             .spawn((
                 Accepted,
-                Operation::bundle("dx.fixture").unwrap().running(),
+                OperationBundle::try_new("dx.fixture").unwrap().running(),
                 Name::new("DX fixture"),
                 checkout,
                 Settings(Environment::current()),
@@ -290,7 +290,7 @@ fn reparented_completion_cannot_mutate_an_unrelated_command() {
         .world_mut()
         .spawn((
             Accepted,
-            Operation::bundle("dx.unrelated").unwrap().running(),
+            OperationBundle::try_new("dx.unrelated").unwrap().running(),
             Settings(environment),
         ))
         .id();

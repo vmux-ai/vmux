@@ -82,7 +82,7 @@ impl CheckoutFixture {
             .world_mut()
             .spawn((
                 Name::new("Fixture checkout request"),
-                vmux_ecs::Operation::bundle("fixture.checkout").unwrap(),
+                vmux_ecs::OperationBundle::try_new("fixture.checkout").unwrap(),
                 vmux_ecs::OperationTarget::new(self.target),
                 vmux_ecs::OperationTargetRevision(self.revision),
             ))

@@ -344,7 +344,7 @@ fn commit(event: On<Request>, journal: Journal, mut replies: Replies, mut mutato
     };
     mutator.change(request, entity);
     mutator.commands.entity(entity).insert(next);
-    let record = Record::bundle(
+    let record = vmux_ecs::revision::RecordBundle::try_new(
         entity,
         Uuid(request.operation.clone()),
         current,

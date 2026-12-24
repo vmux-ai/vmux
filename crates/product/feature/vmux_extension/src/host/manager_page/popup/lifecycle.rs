@@ -3,7 +3,7 @@ use vmux_api::extension::{ExtRow, ExtensionPopupEvent, ExtensionPopupSizeEvent};
 use vmux_ecs::UiStateWrite;
 use vmux_ecs::overlay::WindowOverlay;
 use vmux_flex::prelude::Visibility;
-use vmux_layout::{Browser, state::LayoutUiState};
+use vmux_layout::{BrowserBundle, state::LayoutUiState};
 
 use super::super::super::model::{ExtensionPopup, ExtensionWindowId};
 use super::PopupHost;
@@ -20,10 +20,10 @@ impl PopupHost<'_, '_> {
         let Ok((_, host)) = self.layouts.get(owner) else {
             return false;
         };
-        let mut entity = self
-            .commands
-            .spawn(Browser::new_with_title(url, &entry.name));
-        entity.insert((
+        let mut bundle = BrowserBundle::with_title(url, &entry.name);
+        bundle.visibility = Visibility::Hidden;
+        let mut entity = self.commands.spawn((
+            bundle,
             Name::new(format!("Extension popup: {}", entry.name)),
             WindowOverlay,
             vmux_ecs::FixedWindowOverlay,
@@ -33,7 +33,6 @@ impl PopupHost<'_, '_> {
             },
             ExtensionWindowId(id),
             vmux_browser::PopupWebview,
-            Visibility::Hidden,
         ));
         if let Some(host) = host {
             entity.insert(bevy_cef::prelude::HostWindow(host.0));

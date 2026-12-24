@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 
 use bevy_app::App;
 use vmux_ecs::cli::CliResult;
-use vmux_ecs::{Operation as WorkOperation, OperationState};
+use vmux_ecs::{OperationBundle, OperationState};
 
 use super::*;
 use crate::Settings;
@@ -90,7 +90,7 @@ impl Fixture {
             .world_mut()
             .spawn((
                 crate::Accepted,
-                WorkOperation::bundle("dx.storage.fixture")
+                OperationBundle::try_new("dx.storage.fixture")
                     .unwrap()
                     .running(),
                 self.checkout.clone(),

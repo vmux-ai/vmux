@@ -5,7 +5,7 @@ use crate::host::lsp::install_io::{
 use vmux_artifact::temporary::{
     CloseTemporary, CloseTemporaryOutcome, TemporaryDirectory, TemporaryTransfer,
 };
-use vmux_ecs::{Operation, OperationTarget};
+use vmux_ecs::{OperationBundle, OperationTarget};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -148,7 +148,7 @@ fn receipted(
             (Some(WriteReceiptOutcome(Ok(()))), _) => {
                 let activation = commands
                     .spawn((
-                        Operation::bundle("lsp.package.activation")
+                        OperationBundle::try_new("lsp.package.activation")
                             .unwrap()
                             .running(),
                         OperationRetained,
@@ -217,7 +217,9 @@ fn activated(
         for (name, file) in &receipt.bin {
             commands.spawn((
                 LinkFor(entity),
-                Operation::bundle("lsp.package.link").unwrap().running(),
+                OperationBundle::try_new("lsp.package.link")
+                    .unwrap()
+                    .running(),
                 OperationRetained,
                 OperationTarget::new(entity),
                 Link {
@@ -394,7 +396,9 @@ fn drain(
             }
             commands.spawn((
                 CleanupFor(entity),
-                Operation::bundle("lsp.package.cleanup").unwrap().running(),
+                OperationBundle::try_new("lsp.package.cleanup")
+                    .unwrap()
+                    .running(),
                 OperationRetained,
                 staging.clone(),
                 CloseTemporary {

@@ -58,11 +58,12 @@ fn initialize(env: Res<KnowledgeEnvConfig>, mut commands: Commands) {
             vault.clone(),
         ))
         .id();
-    if let Err(error) = crate::VaultIo::ensure(&vault.root) {
+    let io = crate::VaultIo(&vault.root);
+    if let Err(error) = io.ensure() {
         tracing::warn!("knowledge vault initialization failed: {error}");
         return;
     }
-    if let Err(error) = crate::VaultIo::ensure_repository(&vault.root) {
+    if let Err(error) = io.ensure_repository() {
         tracing::warn!("knowledge Git initialization failed: {error}");
     }
     if let Err(error) = crate::storage::AgentConfigPaths::sync_vault(&vault, &env) {

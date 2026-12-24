@@ -73,7 +73,7 @@ impl CliParser {
         let mut command = Command::new("vmux")
             .version(env!("CARGO_PKG_VERSION"))
             .about("Vmux command-line interface")
-            .styles(HelpTheme::styles())
+            .styles(Self::help_styles())
             .arg(
                 Arg::new("inspect-snapshot")
                     .long("inspect-snapshot")
@@ -112,12 +112,8 @@ impl CliParser {
             missing,
         ))
     }
-}
 
-struct HelpTheme;
-
-impl HelpTheme {
-    fn styles() -> Styles {
+    fn help_styles() -> Styles {
         let palette = Theme::new(ThemeStore::load(), false).palette();
         let rgb = |color: Rgb| Color::Rgb(RgbColor(color.0, color.1, color.2));
         Styles::styled()

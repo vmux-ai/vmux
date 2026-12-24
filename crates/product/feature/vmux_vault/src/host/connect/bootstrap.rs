@@ -12,7 +12,7 @@ use super::{
 use crate::storage::{Hex, RecoveryEnvelope, VaultRepositoryPath};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Operation, OperationRetained};
+use vmux_ecs::{OperationBundle, OperationRetained};
 use zeroize::Zeroizing;
 
 pub(super) struct BootstrapPlugin;
@@ -135,7 +135,9 @@ fn submit_init_key(
         let request = if creating {
             commands
                 .spawn((
-                    Operation::bundle("vault.key.create").unwrap().running(),
+                    OperationBundle::try_new("vault.key.create")
+                        .unwrap()
+                        .running(),
                     OperationRetained,
                     KeyRequester(port.origin),
                     VaultId(vault_id.0.clone()),
@@ -146,7 +148,9 @@ fn submit_init_key(
         } else {
             commands
                 .spawn((
-                    Operation::bundle("vault.key.load").unwrap().running(),
+                    OperationBundle::try_new("vault.key.load")
+                        .unwrap()
+                        .running(),
                     OperationRetained,
                     KeyRequester(port.origin),
                     VaultId(vault_id.0.clone()),

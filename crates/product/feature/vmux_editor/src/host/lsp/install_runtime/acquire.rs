@@ -1,7 +1,7 @@
 use super::Preparing;
 use crate::host::lsp::store::Receipt;
 use std::collections::BTreeMap;
-use vmux_ecs::{Operation, OperationRetained, OperationTarget};
+use vmux_ecs::{OperationBundle, OperationRetained, OperationTarget};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -400,7 +400,7 @@ fn executable(
         for file in links.values() {
             commands.spawn((
                 ExecutableFor(entity),
-                Operation::bundle("lsp.package.executable")
+                OperationBundle::try_new("lsp.package.executable")
                     .unwrap()
                     .running(),
                 OperationRetained,

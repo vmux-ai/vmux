@@ -49,7 +49,7 @@ fn removing_a_package_preserves_foreign_or_replaced_bin_entries() {
         let operation = app
             .world_mut()
             .spawn((
-                Operation::bundle("test.package.remove").unwrap(),
+                OperationBundle::try_new("test.package.remove").unwrap(),
                 OperationRetained,
                 RemoveRequest {
                     store: store.clone(),
@@ -188,7 +188,7 @@ fn cached_binary_reuse_is_bound_to_the_current_archive_and_digest() {
             .app
             .world_mut()
             .spawn((
-                Operation::bundle("test.binary.reuse").unwrap(),
+                OperationBundle::try_new("test.binary.reuse").unwrap(),
                 OperationRetained,
                 request,
             ))
@@ -482,7 +482,7 @@ fn canceled_download_keeps_its_staging_and_lease_until_native_io_drains() {
             .app
             .world_mut()
             .spawn((
-                Operation::bundle("test.acp.remove").unwrap(),
+                OperationBundle::try_new("test.acp.remove").unwrap(),
                 OperationRetained,
                 RemoveRequest {
                     store: PackageStore::at(fixture.directory.path()),

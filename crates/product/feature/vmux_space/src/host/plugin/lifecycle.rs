@@ -8,7 +8,9 @@ use vmux_ecs::{
     ActivateRequest, Active, DomainSet, EffectiveStartupUrl, LastActivatedAt, Order, PageMetadata,
     PageOpenRequest, PageOpenTarget, PipelinePlugin, RenameRequest, UiEvent,
 };
-use vmux_layout::space::{EffectiveStartupDir, FocusedSpace, Space, SpaceId, SpaceOfflineMode};
+use vmux_layout::space::{
+    EffectiveStartupDir, FocusedSpace, Space, SpaceBundle, SpaceId, SpaceOfflineMode,
+};
 use vmux_layout::stack::{FocusedStack, Stack};
 use vmux_layout::tab::Tab;
 use vmux_layout::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
@@ -89,7 +91,7 @@ impl SpaceGraph<'_, '_> {
             Order(template.2),
             Active,
             LastActivatedAt::now(),
-            Space::bundle(),
+            SpaceBundle::default(),
             ChildOf(main),
         )
     }
@@ -436,7 +438,7 @@ fn create(
             Order::END,
             Active,
             LastActivatedAt::now(),
-            Space::bundle(),
+            SpaceBundle::default(),
             ChildOf(main),
         ))
         .id();
@@ -479,7 +481,7 @@ fn handle_open_in_new(
                 Order::END,
                 Active,
                 LastActivatedAt::now(),
-                Space::bundle(),
+                SpaceBundle::default(),
                 ChildOf(main),
             ))
             .id();

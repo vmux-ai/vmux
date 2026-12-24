@@ -1,6 +1,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
+use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 use vmux_job::BlockingTaskFailed;
 
 use super::jobs::{CloseStaging, CloseStagingOutcome, CreateStaging, Staging, StagingTransfer};
@@ -33,7 +33,9 @@ fn adopt(
         if let Some(staging) = transfer.0.lock().unwrap().take() {
             commands.spawn((
                 Name::new("ACP staging custody"),
-                Operation::bundle("acp.package.staging").unwrap().running(),
+                OperationBundle::try_new("acp.package.staging")
+                    .unwrap()
+                    .running(),
                 OperationRetained,
                 staging.clone(),
                 StagingFor(entity),

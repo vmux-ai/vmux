@@ -19,7 +19,7 @@ fn main() -> AppExit {
         return app.run();
     }
     #[cfg(feature = "dx")]
-    if let Some(code) = vmux_dx::updates::UpdatesPlugin::automatic() {
+    if let Some(code) = vmux_dx::updates::AutoUpdateSession::from_env().run() {
         return if code == 0 {
             AppExit::Success
         } else {
@@ -29,7 +29,7 @@ fn main() -> AppExit {
     #[cfg(feature = "dx")]
     {
         let args = std::env::args_os().skip(1);
-        if vmux_dx::DxPlugin::selected(args) {
+        if vmux_dx::DxSelection::selected(args.collect()) {
             let mut app = App::new();
             app.add_plugins((
                 vmux_ecs::time::TimePlugin,
@@ -114,7 +114,7 @@ impl CliEntrypoint {
     }
 
     fn run(self) -> AppExit {
-        vmux_cli::CliRuntime::block_on(async {
+        vmux_ecs::TokioRuntime::new().handle.block_on(async {
             let mut app = App::new();
             app.world_mut().spawn((
                 bevy_ecs::name::Name::new("CLI runtime"),

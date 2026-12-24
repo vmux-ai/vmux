@@ -131,7 +131,9 @@ fn spawn_word_count(
                 text: text.clone(),
                 words: None,
             },
-            Operation::bundle("text.word_count").unwrap().running(),
+            OperationBundle::try_new("text.word_count")
+                .unwrap()
+                .running(),
         ))
         .id();
     let _ = submit.spawn(entity, Lane::Short, move || {

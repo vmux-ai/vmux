@@ -7,7 +7,7 @@ use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Query, Res};
 use vmux_api::session::SessionId;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_ecs::{Operation, OperationRetained, OperationState};
+use vmux_ecs::{OperationBundle, OperationRetained, OperationState};
 use vmux_session::host::Browsed;
 use vmux_team::roster::Members;
 
@@ -72,7 +72,9 @@ fn poll_media(
     };
     media.dirty = false;
     commands.spawn((
-        Operation::bundle("mobile.chat.media").unwrap().running(),
+        OperationBundle::try_new("mobile.chat.media")
+            .unwrap()
+            .running(),
         OperationRetained,
         MediaReadOp {
             source,
@@ -202,7 +204,9 @@ fn poll_team(
     };
     poll.in_flight_epoch = Some(epoch.0);
     commands.spawn((
-        Operation::bundle("mobile.team.read").unwrap().running(),
+        OperationBundle::try_new("mobile.team.read")
+            .unwrap()
+            .running(),
         OperationRetained,
         TeamReadOp {
             source,

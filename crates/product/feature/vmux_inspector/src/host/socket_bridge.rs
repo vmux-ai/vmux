@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::inspect::{PostMortemSnapshot, RuntimeTargetRow, TraceQuery, WorldInspectQuery};
-use vmux_ecs::{Operation, OperationTarget, UiEvent, UiIpcSet};
+use vmux_ecs::{OperationBundle, OperationTarget, UiEvent, UiIpcSet};
 use vmux_inspect::InspectWatchers;
 #[cfg(test)]
 use vmux_inspect::PostMortemArchive;
@@ -83,7 +83,7 @@ fn discover_local_sockets(
         .sockets_dir
         .clone()
         .unwrap_or_else(ServicePaths::inspect_sockets_dir);
-    if let Ok(bundle) = Operation::bundle("inspector.socket.discover") {
+    if let Ok(bundle) = OperationBundle::try_new("inspector.socket.discover") {
         commands.spawn((bundle, PendingSocketDiscovery { dir }));
     }
 }
@@ -154,7 +154,7 @@ fn on_load_snapshot_file(
         return;
     };
     let path = PathBuf::from(event.payload.path.trim());
-    if let Ok(bundle) = Operation::bundle("inspector.snapshot.load_file") {
+    if let Ok(bundle) = OperationBundle::try_new("inspector.snapshot.load_file") {
         commands.spawn((
             bundle,
             OperationTarget::new(page),
@@ -280,7 +280,7 @@ fn sync_external_sessions(
             selected_entity: session.selected_entity,
             selected_resource: session.selected_resource.clone(),
         };
-        if let Ok(bundle) = Operation::bundle("inspector.socket.query") {
+        if let Ok(bundle) = OperationBundle::try_new("inspector.socket.query") {
             commands.spawn((
                 bundle,
                 OperationTarget::new(page),

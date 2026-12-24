@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemState;
-use vmux_app::ecs::{Operation, OperationState};
+use vmux_app::ecs::{Operation, OperationBundle, OperationState};
 use vmux_app::project::contract::ProjectArchiveRequest;
 use vmux_app::project::{
     AliasCompleted, AliasRequest, ArchiveProjectRequest, Error, LoadCompleted, LoadRequest,
@@ -45,7 +45,7 @@ impl Consumer {
     }
 
     fn submit(&mut self, request: impl Bundle) -> Entity {
-        let operation = Operation::bundle("consumer-project").unwrap();
+        let operation = OperationBundle::try_new("consumer-project").unwrap();
         let entity = self.0.world_mut().spawn((operation, request)).id();
         self.0.update();
         entity

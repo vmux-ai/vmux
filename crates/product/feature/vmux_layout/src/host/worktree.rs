@@ -44,7 +44,8 @@ fn recover_checkouts(
     let operation = commands
         .spawn((
             Name::new("Managed checkout journal recovery"),
-            vmux_ecs::Operation::bundle("checkout.recovery").expect("fixed checkout recovery kind"),
+            vmux_ecs::OperationBundle::try_new("checkout.recovery")
+                .expect("fixed checkout recovery kind"),
         ))
         .id();
     requests.write(RecoverCheckouts {

@@ -269,7 +269,7 @@ fn import(
         .spawn((
             bundle,
             request.agent.clone(),
-            vmux_ecs::Operation::bundle("provider import")
+            vmux_ecs::OperationBundle::try_new("provider import")
                 .expect("import operation kind")
                 .running(),
         ))

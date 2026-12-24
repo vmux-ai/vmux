@@ -8,7 +8,7 @@ use crate::CommandPaletteSurface;
 
 #[component]
 pub fn CommandBarPanel() -> Element {
-    let state = CommandBarUi::use_state();
+    let state = CommandBarUi::use_state().state;
     let close = EventHandler::new(move |()| {
         let _ = send(&DismissRequest);
     });

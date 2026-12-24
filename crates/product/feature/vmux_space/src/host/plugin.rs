@@ -15,7 +15,7 @@ use vmux_ecs::{
     PageOpenRequest, PageOpenTarget, PipelinePlugin, RenamePlugin, UiStatePlugin,
 };
 use vmux_layout::profile::Profile;
-use vmux_layout::space::{EffectiveStartupDir, Space, SpaceId, SpaceOfflineMode};
+use vmux_layout::space::{EffectiveStartupDir, Space, SpaceBundle, SpaceId, SpaceOfflineMode};
 use vmux_layout::window::{FocusedWindow, Main, WindowHierarchy};
 use vmux_layout::{LayoutContractPlugin, LayoutRestoreRequest};
 use vmux_setting::SettingsSectionPlugin;
@@ -232,7 +232,7 @@ fn ensure_bootstrap(
     }
     for (space_id, display, order, is_active) in initial {
         let mut space = commands.spawn((
-            Space::bundle(),
+            SpaceBundle::default(),
             space_id,
             Name::new(display),
             Order(order),

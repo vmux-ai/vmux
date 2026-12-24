@@ -197,8 +197,7 @@ fn knowledge_link_open(
             path
         } else {
             let relative = relative.to_string_lossy();
-            match vmux_knowledge::VaultIo::write_note(
-                &vmux_knowledge::KnowledgeVault::user().root,
+            match vmux_knowledge::VaultIo(&vmux_knowledge::KnowledgeVault::user().root).write_note(
                 Some(&relative),
                 &request.title,
                 &format!("# {}", request.title),

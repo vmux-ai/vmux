@@ -1,6 +1,7 @@
 use std::sync::mpsc;
 use std::time::Duration;
 
+use vmux_ecs::Operation;
 use vmux_ecs::profile::ActiveProfile;
 use vmux_job::blocking::{BlockingPool, BlockingRuntime, BlockingTask, Lane};
 use vmux_test::{TestJobWake, TestTempDir};
@@ -282,7 +283,7 @@ fn file_growth_is_refused_by_the_accepted_native_read_limit() {
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("test.file.read").unwrap(),
+            OperationBundle::try_new("test.file.read").unwrap(),
             Bytes {
                 path: path.clone(),
                 maximum: 4,

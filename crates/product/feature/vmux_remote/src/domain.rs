@@ -102,7 +102,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::time::Duration;
     use vmux_feature::flag::{Configuration, Context, Source};
-    use vmux_feature::{Generation, Provider, Receive, Tick};
+    use vmux_feature::{Generation, Receive, Tick};
     use vmux_test::{TestAppExt, TestTempDir};
 
     struct Fixture {
@@ -135,7 +135,10 @@ mod tests {
                 .add_systems(Update, consume.after(LiveDecisionSet));
             let provider = app
                 .world_mut()
-                .spawn((Provider::bundle("production"), ReleaseProvider))
+                .spawn((
+                    vmux_feature::ProviderBundle::new("production"),
+                    ReleaseProvider,
+                ))
                 .id();
             app.world_mut().spawn((
                 Name::new("Installation"),
@@ -295,7 +298,7 @@ mod tests {
         let other = fixture
             .app
             .world_mut()
-            .spawn(Provider::bundle("other"))
+            .spawn(vmux_feature::ProviderBundle::new("other"))
             .id();
         fixture.app.world_mut().write_message(Receive {
             receipt: None,

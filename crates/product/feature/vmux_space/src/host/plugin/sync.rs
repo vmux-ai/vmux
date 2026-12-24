@@ -9,7 +9,7 @@ use vmux_ecs::profile::ActiveProfileQuery;
 use vmux_ecs::store::WorkspaceRestore;
 use vmux_ecs::{Active, Order};
 use vmux_layout::profile::Profile;
-use vmux_layout::space::{EffectiveStartupDir, Space, SpaceId};
+use vmux_layout::space::{EffectiveStartupDir, Space, SpaceBundle, SpaceId};
 use vmux_layout::tab::Tab;
 use vmux_layout::window::Main;
 use vmux_layout::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
@@ -224,7 +224,7 @@ impl SpaceActivator<'_, '_> {
                 let spawned = self
                     .commands
                     .spawn((
-                        Space::bundle(),
+                        SpaceBundle::default(),
                         SpaceId((*space_id).clone()),
                         Name::new(configured_name.unwrap_or(space_id.as_str()).to_owned()),
                         Order(order),

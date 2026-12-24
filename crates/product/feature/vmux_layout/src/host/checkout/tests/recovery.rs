@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use vmux_ecs::{Cwd, Operation, OperationState, OperationTarget, OperationTargetRevision};
+use vmux_ecs::{Cwd, OperationBundle, OperationState, OperationTarget, OperationTargetRevision};
 
 use super::super::*;
 use super::fixture::CheckoutFixture;
@@ -19,7 +19,7 @@ fn competing_checkout_requests_do_not_exhaust_the_native_worker_pool() {
             .spawn((
                 Name::new("Competing checkout request"),
                 vmux_ecs::Active,
-                Operation::bundle("checkout-contention-test").unwrap(),
+                OperationBundle::try_new("checkout-contention-test").unwrap(),
                 OperationTarget::new(target),
                 OperationTargetRevision(1),
             ))

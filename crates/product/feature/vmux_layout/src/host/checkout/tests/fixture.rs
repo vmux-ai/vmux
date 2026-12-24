@@ -4,7 +4,7 @@ use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 
 use vmux_ecs::{
-    Operation, OperationPlugin, OperationState, OperationTarget, OperationTargetRevision,
+    OperationBundle, OperationPlugin, OperationState, OperationTarget, OperationTargetRevision,
 };
 
 use super::super::*;
@@ -77,7 +77,7 @@ impl CheckoutFixture {
             .spawn((
                 Name::new("Checkout request"),
                 vmux_ecs::Active,
-                Operation::bundle("checkout-test").unwrap(),
+                OperationBundle::try_new("checkout-test").unwrap(),
                 OperationTarget::new(target),
                 OperationTargetRevision(1),
             ))
@@ -256,7 +256,7 @@ impl CheckoutFixture {
             .spawn((
                 Name::new("Checkout selection"),
                 vmux_ecs::Active,
-                Operation::bundle("checkout-select-test").unwrap(),
+                OperationBundle::try_new("checkout-select-test").unwrap(),
                 OperationTarget::new(target),
                 OperationTargetRevision(2),
             ))
@@ -313,7 +313,7 @@ impl CheckoutFixture {
             .spawn((
                 Name::new("Persisted checkout restore"),
                 vmux_ecs::Active,
-                Operation::bundle("checkout-restore-test").unwrap(),
+                OperationBundle::try_new("checkout-restore-test").unwrap(),
                 OperationTarget::new(target),
                 OperationTargetRevision(3),
             ))
@@ -344,7 +344,7 @@ impl CheckoutFixture {
             .world_mut()
             .spawn((
                 Name::new("Checkout journal recovery"),
-                Operation::bundle("checkout-recovery-test").unwrap(),
+                OperationBundle::try_new("checkout-recovery-test").unwrap(),
             ))
             .id();
         self.app.world_mut().write_message(RecoverCheckouts {

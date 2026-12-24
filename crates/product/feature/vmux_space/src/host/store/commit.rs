@@ -7,7 +7,7 @@ use vmux_ecs::store::{
     WorkspaceRestore, WorkspaceStore,
 };
 use vmux_ecs::{
-    EntityTarget, Operation, OperationCompleted, OperationRetained, OperationState, Uuid,
+    EntityTarget, OperationBundle, OperationCompleted, OperationRetained, OperationState, Uuid,
 };
 
 use super::commit_validation::{CommitAdmission, CommitSchema};
@@ -148,7 +148,9 @@ fn admit(
         let revision = state.dirty.unwrap();
         commands.spawn((
             Name::new("Accepted workspace commit"),
-            Operation::bundle("workspace.commit").unwrap().running(),
+            OperationBundle::try_new("workspace.commit")
+                .unwrap()
+                .running(),
             OperationRetained,
             Commit {
                 request: request.clone(),

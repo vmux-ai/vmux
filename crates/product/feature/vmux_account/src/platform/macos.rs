@@ -97,7 +97,11 @@ fn configure_endpoints(
             commands.entity(entity).insert(public);
         }
         None => {
-            commands.spawn((Provider::bundle("production"), public, snapshot));
+            commands.spawn((
+                vmux_feature::ProviderBundle::new("production"),
+                public,
+                snapshot,
+            ));
         }
     }
     if !matches!(vmux_profile::BUILD_PROFILE, "dev" | "local") {
@@ -139,5 +143,9 @@ fn configure_endpoints(
         commands.entity(entity).insert(endpoint);
         return;
     }
-    commands.spawn((Provider::bundle(&environment), endpoint, snapshot));
+    commands.spawn((
+        vmux_feature::ProviderBundle::new(&environment),
+        endpoint,
+        snapshot,
+    ));
 }

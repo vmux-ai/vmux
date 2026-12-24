@@ -5,7 +5,8 @@ use std::sync::atomic::Ordering;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{
-    AtGeneration, Cwd, EntityTarget, Generation, Operation, OperationRetained, OperationTarget,
+    AtGeneration, Cwd, EntityTarget, Generation, OperationBundle, OperationRetained,
+    OperationTarget,
 };
 use zeroize::Zeroizing;
 
@@ -159,7 +160,9 @@ fn receive_load(ingress: Query<&KeyIngress>, mut commands: Commands) {
     for ingress in &ingress {
         for request in ingress.load.try_iter() {
             commands.spawn((
-                Operation::bundle("vault.key.load").unwrap().running(),
+                OperationBundle::try_new("vault.key.load")
+                    .unwrap()
+                    .running(),
                 OperationRetained,
                 KeyRequester(request.origin),
                 VaultId(request.vault_id),
@@ -174,7 +177,9 @@ fn receive_observe(ingress: Query<&KeyIngress>, mut commands: Commands) {
     for ingress in &ingress {
         for request in ingress.observe.try_iter() {
             commands.spawn((
-                Operation::bundle("vault.key.observe").unwrap().running(),
+                OperationBundle::try_new("vault.key.observe")
+                    .unwrap()
+                    .running(),
                 OperationRetained,
                 KeyRequester(request.origin),
                 VaultId(request.vault_id),
@@ -321,7 +326,9 @@ fn reads(
         claimed_paths.insert(io.path.clone());
         let job = commands
             .spawn((
-                Operation::bundle("vault.key.read").unwrap().running(),
+                OperationBundle::try_new("vault.key.read")
+                    .unwrap()
+                    .running(),
                 OperationRetained,
                 OperationTarget::new(owner),
                 io,
@@ -381,7 +388,9 @@ fn creates(
             .insert(Generation::<VaultKey>::new(io.generation));
         let job = commands
             .spawn((
-                Operation::bundle("vault.key.generate").unwrap().running(),
+                OperationBundle::try_new("vault.key.generate")
+                    .unwrap()
+                    .running(),
                 OperationRetained,
                 OperationTarget::new(owner),
                 io,
@@ -419,7 +428,9 @@ fn stores(
             .insert(Generation::<VaultKey>::new(io.generation));
         let job = commands
             .spawn((
-                Operation::bundle("vault.key.write").unwrap().running(),
+                OperationBundle::try_new("vault.key.write")
+                    .unwrap()
+                    .running(),
                 OperationRetained,
                 OperationTarget::new(owner),
                 io,

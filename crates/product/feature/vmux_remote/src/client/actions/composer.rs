@@ -6,7 +6,7 @@ use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Query};
 use vmux_api::prompt_media::{ChatAttachment, InlineMediaQuery};
 use vmux_api::session::{AgentAttachment, RemoteEvent, RemoteStatus, SessionId};
-use vmux_ecs::{Operation, OperationRetained};
+use vmux_ecs::{OperationBundle, OperationRetained};
 use vmux_session::host::{
     Attach, Attachments, Browsed, ChatRuntime, Conversation, PublishComposerEffect,
     RemoveAttachment, Reported, Submitted,
@@ -191,7 +191,9 @@ fn admit_submit(
         }
         submitted.write(Submitted);
         commands.spawn((
-            Operation::bundle("mobile.chat.submit").unwrap().running(),
+            OperationBundle::try_new("mobile.chat.submit")
+                .unwrap()
+                .running(),
             OperationRetained,
             PromptSendOp {
                 source,
@@ -231,7 +233,9 @@ fn admit_cancel(
         return;
     };
     commands.spawn((
-        Operation::bundle("mobile.chat.cancel").unwrap().running(),
+        OperationBundle::try_new("mobile.chat.cancel")
+            .unwrap()
+            .running(),
         OperationRetained,
         ScopedActionOp {
             source,
@@ -293,7 +297,9 @@ fn admit_escape(
         return;
     };
     commands.spawn((
-        Operation::bundle("mobile.chat.cancel").unwrap().running(),
+        OperationBundle::try_new("mobile.chat.cancel")
+            .unwrap()
+            .running(),
         OperationRetained,
         ScopedActionOp {
             source,
@@ -329,7 +335,9 @@ fn admit_approve(
     for intent in intents.read() {
         reported.write(Reported(RemoteEvent::Approval { approval: None }));
         commands.spawn((
-            Operation::bundle("mobile.chat.approve").unwrap().running(),
+            OperationBundle::try_new("mobile.chat.approve")
+                .unwrap()
+                .running(),
             OperationRetained,
             ScopedActionOp {
                 source,
@@ -366,7 +374,7 @@ fn admit_select_model(
     };
     for intent in intents.read() {
         commands.spawn((
-            Operation::bundle("mobile.chat.select_model")
+            OperationBundle::try_new("mobile.chat.select_model")
                 .unwrap()
                 .running(),
             OperationRetained,
@@ -404,7 +412,7 @@ fn admit_set_effort(
     };
     for intent in intents.read() {
         commands.spawn((
-            Operation::bundle("mobile.chat.set_effort")
+            OperationBundle::try_new("mobile.chat.set_effort")
                 .unwrap()
                 .running(),
             OperationRetained,

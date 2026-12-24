@@ -143,7 +143,7 @@ fn seed_operations(mut commands: Commands) {
             id: 1,
             kind: "doc.save",
         },
-        Operation::bundle("doc.save").unwrap(),
+        OperationBundle::try_new("doc.save").unwrap(),
         OperationTarget::new(target),
         OperationPolicy::SerializePerTarget,
     ));
@@ -152,7 +152,7 @@ fn seed_operations(mut commands: Commands) {
             id: 2,
             kind: "doc.save",
         },
-        Operation::bundle("doc.save").unwrap(),
+        OperationBundle::try_new("doc.save").unwrap(),
         OperationTarget::new(target),
         OperationPolicy::SerializePerTarget,
     ));
@@ -161,7 +161,7 @@ fn seed_operations(mut commands: Commands) {
             id: 3,
             kind: "doc.sync",
         },
-        Operation::bundle("doc.sync").unwrap().running(),
+        OperationBundle::try_new("doc.sync").unwrap().running(),
         OperationTarget::new(target),
         OperationPolicy::SupersedePrevious,
     ));
@@ -185,7 +185,7 @@ fn on_spawn(
                 id,
                 kind: "doc.save",
             },
-            Operation::bundle("doc.save").unwrap(),
+            OperationBundle::try_new("doc.save").unwrap(),
             OperationTarget::new(target),
             OperationPolicy::SerializePerTarget,
         ));
@@ -195,7 +195,7 @@ fn on_spawn(
                 id,
                 kind: "doc.sync",
             },
-            Operation::bundle("doc.sync").unwrap().running(),
+            OperationBundle::try_new("doc.sync").unwrap().running(),
             OperationTarget::new(target),
             OperationPolicy::SupersedePrevious,
         ));

@@ -56,7 +56,7 @@ impl ProviderFixture {
                     wire_id: 0,
                 },
                 ChildOf(self.source),
-                vmux_ecs::Operation::bundle("provider catalog")
+                vmux_ecs::OperationBundle::try_new("provider catalog")
                     .unwrap()
                     .running(),
             ))

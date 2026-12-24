@@ -149,7 +149,7 @@ fn open(world: &mut World, state: &mut SystemState<(MessageReader<Open>, Authent
                 view: request.view,
             };
             host.commands
-                .spawn(vmux_layout::Browser::new_with_title(
+                .spawn(vmux_layout::BrowserBundle::with_title(
                     &request.url,
                     &request.title,
                 ))

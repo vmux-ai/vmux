@@ -56,13 +56,12 @@ impl AgentConfigPaths {
     const CODEX_PROJECT_DOC_HEADROOM: usize = 256 * 1024;
 
     pub(crate) fn sync_vault(vault: &KnowledgeVault, env: &KnowledgeEnvConfig) -> io::Result<()> {
-        VaultIo::memories(&vault.root).import_external_with(env)?;
-        let skills = VaultIo::skills(&vault.root).into_path();
-        let memories = VaultIo::memories(&vault.root).into_path();
+        let io = VaultIo(&vault.root);
+        io.memories().import_external_with(env)?;
+        let (skills, memories) = (io.skills().into_path(), io.memories().into_path());
         std::fs::create_dir_all(&skills)?;
         std::fs::create_dir_all(&memories)?;
-        let canonical = vault.root.join("AGENTS.md");
-        Self::from_env(env).sync(&skills, &memories, &canonical)
+        Self::from_env(env).sync(&skills, &memories, &vault.root.join("AGENTS.md"))
     }
 
     fn from_env(env: &KnowledgeEnvConfig) -> Self {

@@ -6,7 +6,9 @@ use bevy_ecs::prelude::*;
 use serde_json::Value;
 use vmux_artifact::http::{Authorization, Get, GetOutcome};
 use vmux_ecs::profile::{ActiveProfile, ProfileDirectories, ProfilePaths};
-use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget, ToolOperationSet};
+use vmux_ecs::{
+    OperationBundle, OperationRetained, OperationState, OperationTarget, ToolOperationSet,
+};
 use vmux_job::{BlockingTaskFailed, BlockingTaskRunning};
 use vmux_tool::io::{ReadFile, ReadFileOutcome, WriteFile, WriteFileOutcome};
 
@@ -105,7 +107,7 @@ fn spawn(existing: Query<Entity, With<Catalog>>, mut commands: Commands) {
     commands.spawn((
         Name::new("LSP catalog"),
         Catalog::new(),
-        Operation::bundle("lsp.catalog").unwrap(),
+        OperationBundle::try_new("lsp.catalog").unwrap(),
         OperationRetained,
     ));
 }

@@ -11,7 +11,7 @@ use crate::lsp::registry::{LspRegistry, ResolvedPackage};
 use crate::lsp::{install_runtime, store};
 use vmux_ecs::profile::ActiveProfileQuery;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
-use vmux_ecs::{Operation, OperationRetained, OperationState};
+use vmux_ecs::{OperationBundle, OperationRetained, OperationState};
 
 pub struct ManagerPlugin;
 
@@ -211,7 +211,7 @@ fn start_install_jobs(
         let work = commands
             .spawn((
                 Name::new(format!("LSP install: {name}")),
-                Operation::bundle("lsp.package.install").unwrap(),
+                OperationBundle::try_new("lsp.package.install").unwrap(),
                 OperationRetained,
                 install_runtime::Request {
                     package,

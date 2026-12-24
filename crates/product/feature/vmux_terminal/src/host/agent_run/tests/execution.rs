@@ -92,7 +92,7 @@ fn a_prepared_run_with_a_retired_owner_replies_and_retires() {
         .app
         .world_mut()
         .spawn((
-            vmux_ecs::Operation::bundle("test.prepared-run").unwrap(),
+            vmux_ecs::OperationBundle::try_new("test.prepared-run").unwrap(),
             vmux_ecs::OperationRetained,
             PreparedRun {
                 run: AgentRun {

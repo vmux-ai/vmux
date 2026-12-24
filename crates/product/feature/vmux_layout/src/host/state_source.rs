@@ -61,34 +61,38 @@ impl Plugin for LayoutStateSourcePlugin {
     }
 }
 
-pub struct PagePresentation;
+pub struct PagePresentation<'a> {
+    pub metadata: &'a PageMetadata,
+    pub identity: Option<&'a PageIdentity>,
+    pub title: String,
+}
 
-impl PagePresentation {
-    pub fn title(metadata: &PageMetadata, identity: Option<&PageIdentity>) -> String {
-        match identity.and_then(|identity| identity.title.as_deref()) {
-            Some(title) if !title.is_empty() => title.to_string(),
-            _ => metadata.title.clone(),
-        }
-    }
-
-    pub fn metadata<'a>(
+impl<'a> PagePresentation<'a> {
+    pub fn resolve(
         pending: Option<&'a PageMetadata>,
         presented: Option<&'a PageMetadata>,
-    ) -> Option<&'a PageMetadata> {
-        pending
-            .filter(|metadata| !metadata.url.is_empty())
-            .or(presented)
-    }
-
-    pub fn identity<'a>(
-        metadata: &PageMetadata,
-        presented: Option<&PageMetadata>,
         identity: Option<&'a PageIdentity>,
-    ) -> Option<&'a PageIdentity> {
-        presented
+    ) -> Option<Self> {
+        let metadata = pending
+            .filter(|metadata| !metadata.url.is_empty())
+            .or(presented)?;
+        let identity = presented
             .is_some_and(|presented| presented.url == metadata.url)
             .then_some(identity)
-            .flatten()
+            .flatten();
+        Some(Self::from_metadata(metadata, identity))
+    }
+
+    pub fn from_metadata(metadata: &'a PageMetadata, identity: Option<&'a PageIdentity>) -> Self {
+        let title = match identity.and_then(|identity| identity.title.as_deref()) {
+            Some(title) if !title.is_empty() => title.to_string(),
+            _ => metadata.title.clone(),
+        };
+        Self {
+            metadata,
+            identity,
+            title,
+        }
     }
 }
 

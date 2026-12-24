@@ -168,7 +168,7 @@ mod tests {
     use bevy::tasks::{IoTaskPool, TaskPoolBuilder, futures_lite::future};
     use std::time::{Duration, Instant};
     use vmux_ecs::profile::mcp_credentials::McpCredentialAccess;
-    use vmux_ecs::{Operation, OperationError, OperationRetained, OperationState, TaskError};
+    use vmux_ecs::{OperationBundle, OperationError, OperationRetained, OperationState, TaskError};
 
     #[test]
     fn credential_removal_failure_restores_configuration_and_reports_rollback_failure() {
@@ -218,7 +218,9 @@ mod tests {
         let operation = app
             .world_mut()
             .spawn((
-                Operation::bundle("mcp.disconnect").unwrap().running(),
+                OperationBundle::try_new("mcp.disconnect")
+                    .unwrap()
+                    .running(),
                 OperationRetained,
                 EntityTarget::<McpCatalogServer>::new(catalog),
                 super::super::McpConnectionOperation,
@@ -317,7 +319,7 @@ mod tests {
         let connect = app
             .world_mut()
             .spawn((
-                Operation::bundle("mcp.connect").unwrap().running(),
+                OperationBundle::try_new("mcp.connect").unwrap().running(),
                 EntityTarget::<McpCatalogServer>::new(catalog),
                 PendingMcpOperation {
                     generation: 1,
@@ -330,7 +332,9 @@ mod tests {
         let disconnect = app
             .world_mut()
             .spawn((
-                Operation::bundle("mcp.disconnect").unwrap().running(),
+                OperationBundle::try_new("mcp.disconnect")
+                    .unwrap()
+                    .running(),
                 EntityTarget::<McpCatalogServer>::new(catalog),
                 PendingMcpOperation {
                     generation: 2,

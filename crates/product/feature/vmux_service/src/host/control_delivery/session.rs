@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use std::time::Duration;
 use uuid::Uuid;
 use vmux_api::control::ControlHello;
-use vmux_ecs::{JobWake, Operation, TaskPoll};
+use vmux_ecs::{JobWake, OperationBundle, TaskPoll};
 use vmux_feature::http::Endpoint;
 use vmux_feature::{InstallationScope, ReleaseProvider};
 use vmux_job::BlockingTaskFailed;
@@ -84,7 +84,7 @@ fn prepare(
         };
         let operation = commands
             .spawn((
-                Operation::bundle("control.connect").expect("Control connect kind"),
+                OperationBundle::try_new("control.connect").expect("Control connect kind"),
                 ChildOf(entity),
                 OwnerChannel(entity),
                 input,
@@ -129,7 +129,7 @@ fn connect(
         };
         let operation = commands
             .spawn((
-                Operation::bundle("control.connect").expect("Control connect kind"),
+                OperationBundle::try_new("control.connect").expect("Control connect kind"),
                 ChildOf(entity),
                 OwnerChannel(entity),
                 input,
@@ -203,7 +203,7 @@ fn connected(
         };
         let operation = commands
             .spawn((
-                Operation::bundle("control.hello").expect("Control hello kind"),
+                OperationBundle::try_new("control.hello").expect("Control hello kind"),
                 ChildOf(parent.parent()),
                 OwnerChannel(parent.parent()),
                 input,

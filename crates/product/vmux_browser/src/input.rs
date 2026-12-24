@@ -447,7 +447,7 @@ mod tests {
             ))
             .id();
         app.world_mut().spawn((
-            LayoutCef::bundle(window),
+            vmux_layout::LayoutCefBundle::new(window),
             LayoutOverlayActive::new("test", LayoutOverlayKind::Panel),
         ));
         app.update();
@@ -507,7 +507,10 @@ mod tests {
                 PointerCapture::default(),
             ))
             .id();
-        let layout = app.world_mut().spawn(LayoutCef::bundle(window)).id();
+        let layout = app
+            .world_mut()
+            .spawn(vmux_layout::LayoutCefBundle::new(window))
+            .id();
         app.update();
         app.world_mut()
             .get_mut::<PointerCapture>(window)
@@ -613,7 +616,10 @@ mod tests {
             .world_mut()
             .spawn((Window::default(), vmux_ecs::Active))
             .id();
-        let layout = app.world_mut().spawn(LayoutCef::bundle(window)).id();
+        let layout = app
+            .world_mut()
+            .spawn(vmux_layout::LayoutCefBundle::new(window))
+            .id();
         for (kind, expected) in [
             (LayoutOverlayKind::Popover, 0),
             (LayoutOverlayKind::Panel, 1),

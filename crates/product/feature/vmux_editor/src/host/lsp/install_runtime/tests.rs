@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 use vmux_artifact::http::Get;
 use vmux_artifact::temporary::TemporaryDirectory;
-use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
+use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, Lane};
 use vmux_test::{TestJobWake, TestTempDir};
 use vmux_tool::io::Execute;
@@ -173,7 +173,7 @@ impl Fixture {
         let operation = app
             .world_mut()
             .spawn((
-                Operation::bundle("lsp.install.fixture").unwrap(),
+                OperationBundle::try_new("lsp.install.fixture").unwrap(),
                 OperationRetained,
                 Request {
                     package,
@@ -235,7 +235,9 @@ fn hold(
         let release = input.release.clone();
         let entity = commands
             .spawn((
-                Operation::bundle("lsp.held.fixture").unwrap().running(),
+                OperationBundle::try_new("lsp.held.fixture")
+                    .unwrap()
+                    .running(),
                 OperationRetained,
                 OperationTarget::new(trigger.event_target()),
             ))

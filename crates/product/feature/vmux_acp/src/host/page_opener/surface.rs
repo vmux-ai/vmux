@@ -45,7 +45,7 @@ impl PageOpener<'_, '_> {
             }
             self.commands
                 .spawn((
-                    vmux_layout::Browser::hosted_page(url, title),
+                    vmux_layout::HostedPageBundle::new(url, title),
                     handoff,
                     ChildOf(stack),
                 ))
@@ -80,7 +80,7 @@ impl PageOpener<'_, '_> {
             }
             self.commands
                 .spawn((
-                    vmux_layout::Browser::hosted_page(&task.url, &title),
+                    vmux_layout::HostedPageBundle::new(&task.url, &title),
                     self.new_handoff(previous, task.id),
                     SessionView,
                     ChildOf(task.stack),

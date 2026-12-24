@@ -13,7 +13,7 @@ use super::{
 use crate::storage::{MANIFEST_FILE, RemoteManifest};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Operation, OperationRetained};
+use vmux_ecs::{OperationBundle, OperationRetained};
 use zeroize::Zeroizing;
 
 pub(super) struct InspectPlugin;
@@ -267,7 +267,9 @@ fn submit_remote_key_load(
     for (entity, port, vault_id, wake) in &ops {
         let request = commands
             .spawn((
-                Operation::bundle("vault.key.load").unwrap().running(),
+                OperationBundle::try_new("vault.key.load")
+                    .unwrap()
+                    .running(),
                 OperationRetained,
                 KeyRequester(port.origin),
                 VaultId(vault_id.0.clone()),

@@ -198,7 +198,7 @@ pub fn ChatItemRow(
             ..
         } => {
             let mut attachments = attachments.clone();
-            vmux_api::prompt_media::PromptMediaPaths::append_videos(text, &mut attachments);
+            vmux_api::prompt_media::PromptMediaPaths(text).append_videos(&mut attachments);
             rsx! {
             UserBubble {
                 avatar_name: user_name,

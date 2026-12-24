@@ -2,7 +2,8 @@ use bevy_app::{App, PostUpdate};
 use bevy_ecs::prelude::*;
 use vmux_app::ecs::{
     AtGeneration, Dirty, DirtyPlugin, DirtySet, Generation, GenerationOps, GenerationPlugin,
-    GlobalSequence, LeaseGranted, LeaseMode, LeasePlugin, LeaseRequest, Operation, OperationState,
+    GlobalSequence, LeaseGranted, LeaseMode, LeasePlugin, LeaseRequest, OperationBundle,
+    OperationState,
     OperationTarget, SelectRequest, Selected, SelectionPlugin, SequenceCounter, Stale,
 };
 
@@ -146,7 +147,7 @@ fn sdk_consumer_generation_sequences_and_stale_work_guarding_cancel_outdated_ope
     let child_work = app
         .world_mut()
         .spawn((
-            Operation::bundle("consumer.index").unwrap().running(),
+            OperationBundle::try_new("consumer.index").unwrap().running(),
             ChildOf(owner),
             snapshot,
         ))
@@ -154,7 +155,7 @@ fn sdk_consumer_generation_sequences_and_stale_work_guarding_cancel_outdated_ope
     let targeted_work = app
         .world_mut()
         .spawn((
-            Operation::bundle("consumer.save").unwrap(),
+            OperationBundle::try_new("consumer.save").unwrap(),
             OperationTarget::new(owner),
             snapshot,
         ))

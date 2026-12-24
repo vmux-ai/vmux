@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use vmux_app::VmuxEcsPlugin;
 use vmux_app::ecs::time::{Clock, DeadlineScheduler, DeadlineSchedulerOps};
 use vmux_app::ecs::{
-    Operation, OperationAdmitted, OperationCompleted, OperationError, OperationPolicy,
+    OperationAdmitted, OperationBundle, OperationCompleted, OperationError, OperationPolicy,
     OperationRetry, OperationRetryRequested, OperationRetryWaiting, OperationSet, OperationState,
     OperationTarget, OperationTimeout,
 };
@@ -36,7 +36,7 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
     let first = app
         .world_mut()
         .spawn((
-            Operation::bundle("queue.step").unwrap(),
+            OperationBundle::try_new("queue.step").unwrap(),
             OperationTarget::new(fifo_target),
             OperationPolicy::SerializePerTarget,
             Label("first"),
@@ -45,7 +45,7 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
     let second = app
         .world_mut()
         .spawn((
-            Operation::bundle("queue.step").unwrap(),
+            OperationBundle::try_new("queue.step").unwrap(),
             OperationTarget::new(fifo_target),
             OperationPolicy::SerializePerTarget,
             Label("second"),
@@ -54,7 +54,7 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
     let third = app
         .world_mut()
         .spawn((
-            Operation::bundle("queue.step").unwrap(),
+            OperationBundle::try_new("queue.step").unwrap(),
             OperationTarget::new(fifo_target),
             OperationPolicy::SerializePerTarget,
             Label("third"),
@@ -107,7 +107,7 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
     let older = app
         .world_mut()
         .spawn((
-            Operation::bundle("sync.state").unwrap().running(),
+            OperationBundle::try_new("sync.state").unwrap().running(),
             OperationTarget::new(supersede_target),
             OperationPolicy::SupersedePrevious,
             OperationTimeout::from_secs(30),
@@ -116,7 +116,7 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
     let unrelated = app
         .world_mut()
         .spawn((
-            Operation::bundle("sync.other").unwrap().running(),
+            OperationBundle::try_new("sync.other").unwrap().running(),
             OperationTarget::new(supersede_target),
             OperationPolicy::SupersedePrevious,
         ))
@@ -124,7 +124,7 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
     let newer = app
         .world_mut()
         .spawn((
-            Operation::bundle("sync.state").unwrap(),
+            OperationBundle::try_new("sync.state").unwrap(),
             OperationTarget::new(supersede_target),
             OperationPolicy::SupersedePrevious,
         ))
@@ -150,7 +150,7 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
     let timed = app
         .world_mut()
         .spawn((
-            Operation::bundle("rpc.call").unwrap().running(),
+            OperationBundle::try_new("rpc.call").unwrap().running(),
             OperationTimeout::from_secs(4),
         ))
         .id();
@@ -174,7 +174,7 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
     let retried = app
         .world_mut()
         .spawn((
-            Operation::bundle("sync.push").unwrap().running(),
+            OperationBundle::try_new("sync.push").unwrap().running(),
             OperationRetry::exponential(Duration::from_secs(2), Duration::from_secs(6))
                 .with_max_attempts(2),
         ))
@@ -222,7 +222,7 @@ fn operation_policies_cover_fifo_supersede_timeout_retry_and_target_despawn_via_
     let watched = app
         .world_mut()
         .spawn((
-            Operation::bundle("target.work").unwrap(),
+            OperationBundle::try_new("target.work").unwrap(),
             OperationTarget::new(despawn_target),
             OperationPolicy::SerializePerTarget,
             OperationTimeout::from_secs(10),

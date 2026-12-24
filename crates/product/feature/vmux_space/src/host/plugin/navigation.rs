@@ -190,7 +190,7 @@ mod tests {
             .enumerate()
         {
             let mut entity = app.world_mut().spawn((
-                Space::bundle(),
+                vmux_layout::space::SpaceBundle::default(),
                 SpaceId(id.into()),
                 Name::new(id),
                 Order(idx as u32),

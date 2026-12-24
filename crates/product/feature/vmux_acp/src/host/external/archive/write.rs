@@ -152,7 +152,8 @@ fn write(
                 WriteAttempt::default(),
                 vmux_ecs::OperationRetained,
                 storage.context(),
-                vmux_ecs::Operation::bundle("provider archive").expect("archive operation kind"),
+                vmux_ecs::OperationBundle::try_new("provider archive")
+                    .expect("archive operation kind"),
             ))
             .id();
         if !running {

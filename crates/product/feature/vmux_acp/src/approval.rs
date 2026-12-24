@@ -3,7 +3,9 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ScheduleLabel;
 use std::path::{Path, PathBuf};
 use std::result::Result;
-use vmux_ecs::{Active, BaseRevision, Cwd, Operation, OperationError, OperationState, Revision};
+use vmux_ecs::{
+    Active, BaseRevision, Cwd, OperationBundle, OperationError, OperationState, Revision,
+};
 use vmux_session::{AgentId, Session};
 
 pub use self::grants::Grants;
@@ -236,7 +238,9 @@ fn remember(
         file.read_failed = false;
         file.write_failed = false;
         commands.spawn((
-            Operation::bundle("approval.remember").unwrap().running(),
+            OperationBundle::try_new("approval.remember")
+                .unwrap()
+                .running(),
             ScopeRequest {
                 file: request.file,
                 session: request.session,
@@ -279,7 +283,9 @@ fn prepare(
         }
         let operation = commands
             .spawn((
-                Operation::bundle("approval.scope").unwrap().running(),
+                OperationBundle::try_new("approval.scope")
+                    .unwrap()
+                    .running(),
                 ScopeRequest {
                     file,
                     session,
@@ -557,7 +563,9 @@ mod tests {
             .app
             .world_mut()
             .spawn((
-                Operation::bundle("approval.write").unwrap().running(),
+                OperationBundle::try_new("approval.write")
+                    .unwrap()
+                    .running(),
                 EntityTarget::<File>::new(fixture.file),
                 BaseRevision(revision),
             ))

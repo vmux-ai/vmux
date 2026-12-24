@@ -121,7 +121,7 @@ impl Fixture {
         let provider = app
             .world_mut()
             .spawn((
-                Provider::bundle("production"),
+                crate::ProviderBundle::new("production"),
                 Binding {
                     store,
                     identity: identity.into(),

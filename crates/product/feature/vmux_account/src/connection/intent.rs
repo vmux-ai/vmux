@@ -2,7 +2,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
 use vmux_ecs::record::Scope;
-use vmux_ecs::{EntityTarget, Operation, Ready, Revision};
+use vmux_ecs::{EntityTarget, OperationBundle, Ready, Revision};
 
 #[cfg(any(feature = "cloud", all(test, feature = "local")))]
 use super::OpenRequest;
@@ -117,7 +117,7 @@ fn connect(
         };
         let entity = commands
             .spawn((
-                Operation::bundle("account.connect").unwrap(),
+                OperationBundle::try_new("account.connect").unwrap(),
                 Connection,
                 Phase::Connecting,
                 Scope(id),

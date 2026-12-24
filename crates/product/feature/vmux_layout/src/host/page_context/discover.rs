@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use bevy::prelude::*;
-use vmux_ecs::{Cwd, Operation, OperationTarget, OperationTargetRevision};
+use vmux_ecs::{Cwd, OperationBundle, OperationTarget, OperationTargetRevision};
 
 use crate::host::checkout::{
     BlockingResultData, BlockingResultFilter, Canonicalize, CanonicalizeOutcome, Identify,
@@ -209,7 +209,7 @@ fn choose_checkout(
             .commands
             .spawn((
                 Name::new("Project branch acquisition"),
-                Operation::bundle("project.checkout").expect("fixed project checkout kind"),
+                OperationBundle::try_new("project.checkout").expect("fixed project checkout kind"),
                 OperationTarget::new(target.entity()),
                 OperationTargetRevision(revision.0),
             ))

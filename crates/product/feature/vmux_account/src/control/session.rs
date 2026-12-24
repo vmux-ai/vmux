@@ -1,7 +1,7 @@
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use std::time::Instant;
-use vmux_ecs::{JobWake, Operation};
+use vmux_ecs::{JobWake, OperationBundle};
 use vmux_feature::http::Credential;
 
 use super::{
@@ -96,7 +96,7 @@ fn configure(
         let data = context.data.clone();
         let entity = commands
             .spawn((
-                Operation::bundle("account.control").expect("static operation kind"),
+                OperationBundle::try_new("account.control").expect("static operation kind"),
                 Peer,
                 NativePeer,
                 Step::Key,

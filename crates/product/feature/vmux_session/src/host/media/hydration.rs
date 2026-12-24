@@ -217,7 +217,7 @@ impl AttachmentHydrator<'_, '_> {
         attachments: &mut Vec<ChatAttachment>,
     ) -> bool {
         let previous = attachments.len();
-        vmux_api::prompt_media::PromptMediaPaths::append_videos(text, attachments);
+        vmux_api::prompt_media::PromptMediaPaths(text).append_videos(attachments);
         let mut changed = previous != attachments.len();
         for attachment in attachments {
             let Some(preview) = previews.get(&attachment.path) else {

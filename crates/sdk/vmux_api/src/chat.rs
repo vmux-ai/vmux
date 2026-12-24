@@ -74,7 +74,7 @@ impl ChatToolCall {
 
     pub fn edited_paths(&self) -> Vec<String> {
         if let ChatToolArguments::Raw(raw) = &self.arguments {
-            return Source::edited_paths(raw);
+            return Source(raw).edited_paths();
         }
         Vec::new()
     }
@@ -116,11 +116,11 @@ impl ChatCommand {
         for step in &mut steps {
             match step {
                 ExploreStep::Read { path } | ExploreStep::List { path } => {
-                    *path = CommandPreview::from(path).unwrap_or_default();
+                    *path = CommandPreview(path).render().unwrap_or_default();
                 }
                 ExploreStep::Search { query, path } => {
-                    *query = CommandPreview::from(query).unwrap_or_default();
-                    *path = CommandPreview::from(path).unwrap_or_default();
+                    *query = CommandPreview(query).render().unwrap_or_default();
+                    *path = CommandPreview(path).render().unwrap_or_default();
                 }
             }
         }
@@ -155,7 +155,7 @@ impl ChatCommand {
             }
             ChatToolArguments::Value(value) => (value.text()?.to_string(), ChatToolArguments::None),
             ChatToolArguments::Raw(raw) => {
-                let metadata = match Source::shell(raw) {
+                let metadata = match Source(raw).shell() {
                     Some(shell) => ChatToolArguments::Fields(vec![ChatToolArgument {
                         name: "shell".into(),
                         label: "shell".into(),
@@ -163,10 +163,10 @@ impl ChatCommand {
                     }]),
                     None => ChatToolArguments::None,
                 };
-                (Source::from_raw(raw)?, metadata)
+                (Source(raw).extract()?, metadata)
             }
         };
-        let preview = CommandPreview::from(&source)?;
+        let preview = CommandPreview(&source).render()?;
         Some(Self {
             source,
             preview,
@@ -215,7 +215,7 @@ impl ChatToolChildCall {
 
     pub fn edited_paths(&self) -> Vec<String> {
         if let ChatToolArguments::Raw(raw) = &self.arguments {
-            return Source::edited_paths(raw);
+            return Source(raw).edited_paths();
         }
         Vec::new()
     }
@@ -257,7 +257,8 @@ impl ChatToolKind {
             && let Some(path) = hint
             && !path.trim().is_empty()
         {
-            let script = matches!(arguments, ChatToolArguments::Raw(raw) if Source::is_script(raw));
+            let script =
+                matches!(arguments, ChatToolArguments::Raw(raw) if Source(raw).is_script());
             if !script {
                 paths.push(path.to_string());
             }
@@ -279,9 +280,9 @@ impl ChatToolArguments {
     pub fn file_paths(&self) -> Vec<String> {
         let mut paths = Vec::new();
         if let Self::Raw(raw) = self {
-            paths = Source::edited_paths(raw);
-            for path in Source::file_paths(raw) {
-                let Some(path) = CommandPreview::from(&path) else {
+            paths = Source(raw).edited_paths();
+            for path in Source(raw).file_paths() {
+                let Some(path) = CommandPreview(&path).render() else {
                     continue;
                 };
                 if !paths.contains(&path) {
@@ -336,11 +337,11 @@ impl ChatToolArguments {
     }
 }
 
-struct CommandPreview;
+struct CommandPreview<'a>(&'a str);
 
-impl CommandPreview {
-    fn from(command: &str) -> Option<String> {
-        let command = command.lines().next()?.trim();
+impl CommandPreview<'_> {
+    fn render(&self) -> Option<String> {
+        let command = self.0.lines().next()?.trim();
         if command.is_empty() {
             return None;
         }

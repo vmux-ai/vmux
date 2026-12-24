@@ -396,7 +396,7 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
     use std::time::{Duration, Instant};
-    use vmux_ecs::Operation;
+    use vmux_ecs::OperationBundle;
     use vmux_ecs::Order;
     use vmux_ecs::cli::CliResult;
 
@@ -432,7 +432,9 @@ mod tests {
             .world_mut()
             .spawn((
                 crate::Accepted,
-                Operation::bundle("dx.package.fixture").unwrap().running(),
+                OperationBundle::try_new("dx.package.fixture")
+                    .unwrap()
+                    .running(),
                 Settings(environment.clone()),
             ))
             .id();
@@ -488,7 +490,7 @@ mod tests {
                 program: "worker".into(),
                 arguments: Vec::new(),
             },
-            Operation::bundle("dx.package.io").unwrap(),
+            OperationBundle::try_new("dx.package.io").unwrap(),
             ChildOf(step),
         ));
         let deadline = Instant::now() + Duration::from_secs(10);

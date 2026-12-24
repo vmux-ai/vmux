@@ -8,7 +8,7 @@ use bevy_ecs::prelude::{
 };
 use bevy_ecs::world::DeferredWorld;
 use vmux_api::inspect::{InspectorEffectKind, SnapshotData, SnapshotDiff};
-use vmux_ecs::{JobWake, Operation, OperationState, OperationTarget, UiEvent};
+use vmux_ecs::{JobWake, Operation, OperationBundle, OperationState, OperationTarget, UiEvent};
 use vmux_inspect::{
     InspectDiffPrepareRequest, InspectDiffPrepared, InspectProbeUpdateSet,
     InspectSnapshotCaptureRequest, InspectSnapshotCaptured, InspectSnapshotDeleteRequest,
@@ -411,7 +411,7 @@ fn collect_prepared_diffs(
                 session.diff_pending = true;
                 session.status_error = None;
                 session.dirty = true;
-                if let Ok(bundle) = Operation::bundle("inspector.diff") {
+                if let Ok(bundle) = OperationBundle::try_new("inspector.diff") {
                     commands.spawn((
                         bundle,
                         OperationTarget::new(page),

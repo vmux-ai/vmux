@@ -5,7 +5,7 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 use vmux_app::account::local::LocalPlugin;
 use vmux_app::account::{
-    AccountPlugin, CreateRequest, MutationCompleted, Profile, RenameRequest, Root,
+    AccountPlugin, CreateRequest, MutationCompleted, Profile, RenameRequest, Root, RootBundle,
 };
 use vmux_app::ecs::{ProfileId, Ready, Uuid as RecordId};
 use vmux_app::prelude::*;
@@ -113,7 +113,7 @@ fn AccountsPageView() -> Element {
 
 // Spawns the Root entity that triggers LocalPlugin to open the SQLite database.
 fn spawn_account_root(state: Res<AccountDemoState>, mut commands: Commands) {
-    commands.spawn(Root::at(&state.data_dir, "personal"));
+    commands.spawn(RootBundle::at(&state.data_dir, "personal"));
 }
 
 fn handle_create(

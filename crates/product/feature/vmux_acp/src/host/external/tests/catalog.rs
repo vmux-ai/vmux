@@ -209,7 +209,7 @@ fn catalog_results_preserve_mismatched_requests_and_materialize_source_entries()
                 generation: 1,
                 wire_id: 7,
             },
-            vmux_ecs::Operation::bundle("provider catalog")
+            vmux_ecs::OperationBundle::try_new("provider catalog")
                 .unwrap()
                 .running(),
             ChildOf(source),
@@ -600,7 +600,7 @@ fn a_native_provider_click_survives_pending_acp_discovery() {
                 wire_id: 0,
             },
             ChildOf(source),
-            vmux_ecs::Operation::bundle("provider catalog")
+            vmux_ecs::OperationBundle::try_new("provider catalog")
                 .unwrap()
                 .running(),
         ))
@@ -656,7 +656,7 @@ fn a_waiting_provider_page_resumes_when_its_catalog_result_arrives() {
                 wire_id: 0,
             },
             ChildOf(source),
-            vmux_ecs::Operation::bundle("provider catalog")
+            vmux_ecs::OperationBundle::try_new("provider catalog")
                 .unwrap()
                 .running(),
         ))
@@ -745,7 +745,7 @@ fn provider_waiting_page_retains_catalog_work_without_a_manager() {
                 wire_id: 7,
             },
             CatalogStarted(Instant::now()),
-            vmux_ecs::Operation::bundle("provider catalog")
+            vmux_ecs::OperationBundle::try_new("provider catalog")
                 .unwrap()
                 .running(),
             ChildOf(source),

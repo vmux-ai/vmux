@@ -93,12 +93,14 @@ impl PaneRows<'_, '_> {
                 .is_ok_and(|children| children.contains(&browser))
             && let Ok((metadata, loading, identity, diff, agent)) = self.browsers.get(browser)
         {
-            let projected = PagePresentation::metadata(pending, Some(metadata)).unwrap_or(metadata);
+            let presentation = PagePresentation::resolve(pending, Some(metadata), identity)
+                .unwrap_or_else(|| PagePresentation::from_metadata(metadata, identity));
+            let projected = presentation.metadata;
             let same_page = projected.url == metadata.url;
             return StackNode {
                 id: stack.to_bits(),
                 agent_id: (agent && same_page).then(|| browser.to_bits().to_string()),
-                title: PagePresentation::title(projected, if same_page { identity } else { None }),
+                title: presentation.title,
                 url: projected.url.clone(),
                 icon: projected.icon.clone(),
                 is_active: active,

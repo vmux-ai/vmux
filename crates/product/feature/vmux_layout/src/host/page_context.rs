@@ -5,7 +5,7 @@ use vmux_ecs::UiIpcEventPlugin;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_ecs::event::space::ProjectActivateRequest;
-use vmux_ecs::{Cwd, Operation, OperationState, OperationTarget, OperationTargetRevision};
+use vmux_ecs::{Cwd, OperationBundle, OperationState, OperationTarget, OperationTargetRevision};
 use vmux_path::PathIdentity;
 
 use crate::pane::Pane;
@@ -241,7 +241,7 @@ fn project_activate(
         .insert(CheckoutTargetRevision(revision));
     context.commands.spawn((
         Name::new("Project workspace activation"),
-        Operation::bundle("project.activate")
+        OperationBundle::try_new("project.activate")
             .expect("fixed project activation kind")
             .running(),
         OperationTarget::new(tab_entity),

@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use vmux_artifact::package_path::PackageName;
 use vmux_artifact::store::Receipt;
 use vmux_ecs::profile::{ActiveProfileQuery, ProfilePaths};
-use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState};
+use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState};
 use vmux_job::BlockingTaskFailed;
 use vmux_tool::ToolProviderId;
 use vmux_tool::io::{ReadDirectory, ReadDirectoryOutcome, ReadFile, ReadFileOutcome};
@@ -160,7 +160,7 @@ fn directories(
                 ChildOf(entity),
                 EntityTarget::<Observation>::new(entity),
                 OperationRetained,
-                Operation::bundle("acp.receipt").unwrap().running(),
+                OperationBundle::try_new("acp.receipt").unwrap().running(),
                 ReadFile {
                     path: entry.path.join("vmux-receipt.json"),
                     limit: 1024 * 1024,
@@ -481,7 +481,7 @@ mod tests {
             .world_mut()
             .spawn((
                 Observation,
-                Operation::bundle("tool.provider.observe")
+                OperationBundle::try_new("tool.provider.observe")
                     .unwrap()
                     .running(),
             ))

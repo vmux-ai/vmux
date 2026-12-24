@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use bevy_app::App;
 use bevy_ecs::prelude::{ChildOf, Name, With};
 use vmux_ecs::cli::{CliInvocation, CliResult};
-use vmux_ecs::{Operation, OperationState};
+use vmux_ecs::{OperationBundle, OperationState};
 use vmux_tui_dom::ThemePreset;
 
 use super::SetupOnboarding;
@@ -360,7 +360,7 @@ fn setup_plan_schedules_hooks_and_health_only_for_interactive_onboarding() {
                     created_worktree: interactive,
                     switched_worktree: interactive,
                 },
-                Operation::bundle("dx.setup").unwrap().running(),
+                OperationBundle::try_new("dx.setup").unwrap().running(),
                 Name::new("dx.setup"),
                 checkout,
                 Settings(Environment::current()),
@@ -419,7 +419,7 @@ fn setup_hooks_step_installs_executable_pre_push_hook() {
         .world_mut()
         .spawn((
             Accepted,
-            Operation::bundle("dx.setup").unwrap().running(),
+            OperationBundle::try_new("dx.setup").unwrap().running(),
             Name::new("dx.setup"),
             checkout,
             Settings(Environment::current()),

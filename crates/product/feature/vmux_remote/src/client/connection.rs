@@ -9,7 +9,7 @@ use bevy_ecs::observer::On;
 use bevy_ecs::schedule::SystemSet;
 use bevy_ecs::system::Commands;
 use vmux_ecs::time::{Deadline, DeadlinePlugin};
-use vmux_ecs::{Operation, OperationRetained};
+use vmux_ecs::{OperationBundle, OperationRetained};
 
 use crate::client::credentials::{Credentials, CredentialsPath};
 use crate::client::io::{
@@ -262,7 +262,7 @@ pub(super) struct RemoveCredentialsRequest {
 fn spawn_attempt(trigger: On<SpawnConnectionAttempt>, mut commands: Commands) {
     let request = trigger.event();
     commands.spawn((
-        Operation::bundle("mobile.connection.open")
+        OperationBundle::try_new("mobile.connection.open")
             .unwrap()
             .running(),
         OperationRetained,
@@ -281,7 +281,7 @@ fn spawn_attempt(trigger: On<SpawnConnectionAttempt>, mut commands: Commands) {
 fn spawn_post_connect_reads(trigger: On<SpawnPostConnectReads>, mut commands: Commands) {
     let request = trigger.event();
     commands.spawn((
-        Operation::bundle("mobile.catalog.agents")
+        OperationBundle::try_new("mobile.catalog.agents")
             .unwrap()
             .running(),
         OperationRetained,
@@ -294,7 +294,7 @@ fn spawn_post_connect_reads(trigger: On<SpawnPostConnectReads>, mut commands: Co
         },
     ));
     commands.spawn((
-        Operation::bundle("mobile.credentials.upgrade")
+        OperationBundle::try_new("mobile.credentials.upgrade")
             .unwrap()
             .running(),
         OperationRetained,
@@ -312,7 +312,7 @@ fn schedule_close(trigger: On<CloseConnectionRequest>, mut commands: Commands) {
     let handle = trigger.event().0.clone();
     handle.seal();
     commands.spawn((
-        Operation::bundle("mobile.connection.close")
+        OperationBundle::try_new("mobile.connection.close")
             .unwrap()
             .running(),
         OperationRetained,
@@ -323,7 +323,7 @@ fn schedule_close(trigger: On<CloseConnectionRequest>, mut commands: Commands) {
 
 fn schedule_remove_credentials(trigger: On<RemoveCredentialsRequest>, mut commands: Commands) {
     let request = trigger.event();
-    let bundle = Operation::bundle("mobile.credentials.remove")
+    let bundle = OperationBundle::try_new("mobile.credentials.remove")
         .unwrap()
         .running();
     commands.spawn((

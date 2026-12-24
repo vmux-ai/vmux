@@ -9,7 +9,7 @@ use vmux_flex::prelude::*;
 
 use crate::event::PANE_GAP_PX;
 use crate::pane::{Pane, PaneSize, PaneSplit};
-use crate::space::Space;
+use crate::space::{Space, SpaceBundle};
 use crate::stack::Stack;
 use crate::tab::Tab;
 use crate::window::Main;
@@ -124,26 +124,21 @@ impl PersistedLayout<'_, '_> {
 
     fn restored_page_url(url: &str) -> &str {
         if url == crate::ErrorPage::url() {
-            return "vmux://start/";
+            "vmux://start/"
+        } else {
+            url
         }
-        url
     }
 
     fn restore_spaces_and_tabs(&self, main: Entity, commands: &mut Commands) {
         for space in &self.spaces {
             commands
                 .entity(space)
-                .insert((Space::bundle(), ChildOf(main)));
+                .insert((SpaceBundle::default(), ChildOf(main)));
         }
 
-        let mut tabs = self
-            .tabs
-            .iter()
-            .map(|(entity, order, created)| {
-                (entity, order.map(|order| order.0), created.map(|v| v.0))
-            })
-            .collect::<Vec<_>>();
-        tabs.sort_by_key(|(_, order, created)| (order.unwrap_or(u32::MAX), created.unwrap_or(0)));
+        let mut tabs: Vec<_> = self.tabs.iter().collect();
+        tabs.sort_by_key(|(_, o, c)| (o.map_or(u32::MAX, |v| v.0), c.map_or(0, |v| v.0)));
         for (tab, _, _) in tabs {
             commands.entity(tab).insert((
                 Transform::default(),

@@ -10,7 +10,7 @@ use vmux_ecs::store::{
     AutoSave, AutoSaveSet, Phase, State, StorePath, StoreWriteResult, WorkspaceSaveRequest,
     WorkspaceStore,
 };
-use vmux_ecs::{EntityTarget, Operation, Uuid};
+use vmux_ecs::{EntityTarget, OperationBundle, Uuid};
 
 use super::commit::WorkspaceCommitPlugin;
 use super::hydration::RestoreFailure;
@@ -273,7 +273,7 @@ fn orphaned(mut request: On<Orphaned>, mut commands: Commands) {
         return;
     };
     commands.spawn((
-        Operation::bundle("workspace.orphan-write")
+        OperationBundle::try_new("workspace.orphan-write")
             .unwrap()
             .running(),
         OrphanWrite,
