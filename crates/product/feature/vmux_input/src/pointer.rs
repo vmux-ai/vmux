@@ -3,6 +3,8 @@ use bevy::prelude::*;
 use bevy::window::{CursorMoved, WindowFocused};
 use inbox::PointerOrigin;
 
+pub use vmux_ecs::PointerSet;
+
 use crate::platform::{Host, InputPlatform};
 
 pub use inbox::{PointerInbox, PointerMailbox};
@@ -43,14 +45,6 @@ impl Plugin for PointerPlugin {
             .add_systems(PreUpdate, apply.in_set(PointerSet::Apply))
             .add_systems(PostUpdate, publish.in_set(PointerSet::Publish));
     }
-}
-
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum PointerSet {
-    Receive,
-    Apply,
-    Route,
-    Publish,
 }
 
 fn initialize(

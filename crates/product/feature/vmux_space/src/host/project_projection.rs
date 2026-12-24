@@ -4,13 +4,13 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::space::{ProjectRow, ProjectRowKind};
-use vmux_ecs::UiStateWrite;
+use vmux_ecs::{LayoutProjectionSet, UiStateWrite};
 use vmux_git::RepoInfoCache;
 use vmux_git::worktree::RepoInfo;
 use vmux_layout::LayoutCef;
 use vmux_layout::event::{TabBoundary, TabBoundaryState, WorkspaceBranch};
 use vmux_layout::page_context::PendingWorkspaceSelection;
-use vmux_layout::projection::{LayoutUiProjectionSet, ProjectProjection};
+use vmux_layout::projection::ProjectProjection;
 use vmux_layout::stack::FocusedStack;
 use vmux_layout::state::LayoutUiState;
 use vmux_layout::state_source::{LayoutProjection, ProjectionReceipt, StateRevision};
@@ -23,10 +23,10 @@ pub struct SpaceProjectProjectionPlugin;
 impl Plugin for SpaceProjectProjectionPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(retire_receipt)
-            .add_systems(PostUpdate, mark_dirty.before(LayoutUiProjectionSet::Source))
+            .add_systems(PostUpdate, mark_dirty.before(LayoutProjectionSet::Source))
             .add_systems(
                 PostUpdate,
-                push_projects.in_set(LayoutUiProjectionSet::Source),
+                push_projects.in_set(LayoutProjectionSet::Source),
             );
     }
 }

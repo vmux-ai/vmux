@@ -24,6 +24,10 @@ impl Plugin for MotionPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(DeadlinePlugin::<StackAnimation>::default())
             .add_message::<WindowResized>()
+            .configure_sets(
+                PostUpdate,
+                StackMotionSet.in_set(vmux_ecs::LayoutSet::StackMotion),
+            )
             .add_systems(
                 PostUpdate,
                 (animate_frames, ApplyDeferred)

@@ -48,7 +48,7 @@ impl Plugin for PresentPlugin {
                     RepaintSet,
                 )
                     .chain()
-                    .after(vmux_layout::presentation::StackMotionSet)
+                    .after(vmux_ecs::LayoutSet::StackMotion)
                     .after(LayoutSystems::Layout),
             )
             .configure_sets(
@@ -59,18 +59,16 @@ impl Plugin for PresentPlugin {
                     NativeSyncSet::WindowedFrames,
                 )
                     .chain()
-                    .in_set(vmux_layout::presentation::NativePresentationSet::Sync)
+                    .in_set(vmux_ecs::NativePresentationSet::Sync)
                     .run_if(on_message::<vmux_layout::presentation::NativeSelectionCommitted>),
             )
             .configure_sets(
                 PostUpdate,
-                NativeSurfaceSet::Place
-                    .in_set(vmux_layout::presentation::NativePresentationSet::Place),
+                NativeSurfaceSet::Place.in_set(vmux_ecs::NativePresentationSet::Place),
             )
             .configure_sets(
                 PostUpdate,
-                NativeSurfaceSet::Finalize
-                    .in_set(vmux_layout::presentation::NativePresentationSet::Finalize),
+                NativeSurfaceSet::Finalize.in_set(vmux_ecs::NativePresentationSet::Finalize),
             )
             .add_systems(
                 PostUpdate,

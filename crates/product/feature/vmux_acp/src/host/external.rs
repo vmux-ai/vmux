@@ -3,11 +3,11 @@ use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_ecs::SessionSet;
 use vmux_ecs::watch::{FileWatch, FileWatchEventKind, FileWatchPlugin, FileWatchSet, WatchMode};
 use vmux_path::PathIdentity;
 #[cfg(test)]
 use vmux_session::history::FileFacts;
-use vmux_session::provider::{Prepared as CatalogPrepared, Ready as CatalogReady};
 use vmux_session::{AgentFamily, ProviderKind, ProviderSessionId, Session, SessionDuplicate};
 use vmux_tool::ToolInventoryChanged;
 
@@ -73,8 +73,8 @@ impl bevy_app::prelude::Plugin for ExternalPlugin {
                 ExternalPhase::Scan,
             )
                 .chain()
-                .after(CatalogPrepared)
-                .before(CatalogReady),
+                .after(SessionSet::CatalogPrepared)
+                .before(SessionSet::CatalogReady),
         )
         .configure_sets(
             Update,
@@ -83,7 +83,7 @@ impl bevy_app::prelude::Plugin for ExternalPlugin {
                 ExternalPhase::RefreshConversations,
             )
                 .chain()
-                .after(CatalogReady),
+                .after(SessionSet::CatalogReady),
         )
         .add_systems(
             Update,

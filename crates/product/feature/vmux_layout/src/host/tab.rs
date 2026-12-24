@@ -56,7 +56,7 @@ impl Plugin for TabPlugin {
                     .chain()
                     .in_set(LayoutRequestSet::Handle)
                     .in_set(TabCommandSet)
-                    .after(crate::space::EffectiveStartupSet),
+                    .after(vmux_ecs::LayoutSet::EffectiveStartup),
             )
             .add_systems(Update, (open, create).chain().in_set(TabHandleSet::Open))
             .add_systems(

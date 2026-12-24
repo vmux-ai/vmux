@@ -3,8 +3,8 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::profile::CurrentProfile;
 
 pub(super) use vmux_session::preferences::{
-    AgentPreferences, Kind, ModelSelectionSet, ProfileRequested, RememberMode, RememberModel,
-    RememberModels, RememberModes,
+    AgentPreferences, Kind, ProfileRequested, RememberMode, RememberModel, RememberModels,
+    RememberModes,
 };
 
 pub(super) struct ModelSelectionPlugin;

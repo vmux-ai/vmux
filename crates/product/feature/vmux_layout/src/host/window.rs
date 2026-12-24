@@ -43,7 +43,7 @@ impl Plugin for WindowLayoutPlugin {
             .add_message::<ToggleFullscreenRequest>()
             .configure_sets(
                 Update,
-                vmux_command::ReadCommandRequests.after(WindowFocusSet),
+                vmux_ecs::CommandSet::ReadRequests.after(WindowFocusSet),
             )
             .register_stored::<WindowGeometry>()
             .register_type::<Option<IVec2>>()

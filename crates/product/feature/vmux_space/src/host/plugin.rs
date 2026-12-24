@@ -11,13 +11,11 @@ use vmux_ecs::page::{SpacesPageSpawnRequest, StartupPageUrl};
 use vmux_ecs::profile::CurrentProfile;
 use vmux_ecs::store::WorkspaceRestore;
 use vmux_ecs::{
-    Active, DomainSet, EffectiveStartupUrl, LayoutStartupSet, Order, OrderPlugin, PageOpenRequest,
-    PageOpenTarget, PipelinePlugin, RenamePlugin, UiStatePlugin,
+    Active, DomainSet, EffectiveStartupUrl, LayoutSet, LayoutStartupSet, Order, OrderPlugin,
+    PageOpenRequest, PageOpenTarget, PipelinePlugin, RenamePlugin, UiStatePlugin,
 };
 use vmux_layout::profile::Profile;
-use vmux_layout::space::{
-    CurrentSpaceSet, EffectiveStartupDir, EffectiveStartupSet, Space, SpaceId, SpaceOfflineMode,
-};
+use vmux_layout::space::{EffectiveStartupDir, Space, SpaceId, SpaceOfflineMode};
 use vmux_layout::window::{FocusedWindow, Main, WindowHierarchy};
 use vmux_layout::{LayoutContractPlugin, LayoutRestoreRequest};
 use vmux_setting::SettingsSectionPlugin;
@@ -111,10 +109,10 @@ impl Plugin for SpacePlugin {
         .add_systems(
             Update,
             update_effective_startup
-                .in_set(EffectiveStartupSet)
+                .in_set(LayoutSet::EffectiveStartup)
                 .in_set(SpaceStartupSyncSet)
                 .in_set(DomainSet::Command)
-                .after(CurrentSpaceSet),
+                .after(LayoutSet::CurrentSpace),
         )
         .add_systems(
             Startup,

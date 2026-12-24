@@ -50,20 +50,33 @@ impl Plugin for LayoutUiProjectionPlugin {
         )
         .configure_sets(
             PostUpdate,
-            LayoutUiProjectionSet::SourceFlush.after(vmux_ecs::address::AddressProjectionSet),
+            vmux_ecs::LayoutProjectionSet::SourceFlush
+                .after(vmux_ecs::address::AddressProjectionSet),
         )
         .configure_sets(
             PostUpdate,
             (
-                LayoutUiProjectionSet::Source,
-                LayoutUiProjectionSet::SourceFlush,
-                LayoutUiProjectionSet::Derive,
-                LayoutUiProjectionSet::DeriveFlush,
-                LayoutUiProjectionSet::Publish,
+                vmux_ecs::LayoutProjectionSet::Source,
+                vmux_ecs::LayoutProjectionSet::SourceFlush,
+                vmux_ecs::LayoutProjectionSet::Derive,
+                vmux_ecs::LayoutProjectionSet::DeriveFlush,
+                vmux_ecs::LayoutProjectionSet::Publish,
             )
                 .chain()
                 .after(crate::presentation::PresentationFlushSet)
                 .before(vmux_flex::prelude::LayoutSystems::Layout),
+        )
+        .configure_sets(
+            PostUpdate,
+            (
+                LayoutUiProjectionSet::Source.in_set(vmux_ecs::LayoutProjectionSet::Source),
+                LayoutUiProjectionSet::SourceFlush
+                    .in_set(vmux_ecs::LayoutProjectionSet::SourceFlush),
+                LayoutUiProjectionSet::Derive.in_set(vmux_ecs::LayoutProjectionSet::Derive),
+                LayoutUiProjectionSet::DeriveFlush
+                    .in_set(vmux_ecs::LayoutProjectionSet::DeriveFlush),
+                LayoutUiProjectionSet::Publish.in_set(vmux_ecs::LayoutProjectionSet::Publish),
+            ),
         )
         .add_plugins((
             ActiveSessionPlugin,

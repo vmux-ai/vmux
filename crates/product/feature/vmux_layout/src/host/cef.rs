@@ -78,7 +78,18 @@ impl Plugin for LayoutCefPlugin {
     fn build(&self, app: &mut App) {
         app.configure_sets(
             Update,
-            (LayoutCefStateSet::Apply, LayoutCefStateSet::Mirror).chain(),
+            (
+                vmux_ecs::LayoutSet::CefStateApply,
+                vmux_ecs::LayoutSet::CefStateMirror,
+            )
+                .chain(),
+        )
+        .configure_sets(
+            Update,
+            (
+                LayoutCefStateSet::Apply.in_set(vmux_ecs::LayoutSet::CefStateApply),
+                LayoutCefStateSet::Mirror.in_set(vmux_ecs::LayoutSet::CefStateMirror),
+            ),
         )
         .add_systems(
             Update,

@@ -50,7 +50,7 @@ impl BevyPlugin for ApprovalPlugin {
                 Update,
                 counts
                     .after(Resolve)
-                    .in_set(vmux_session::ApprovalProjectionSet),
+                    .in_set(vmux_ecs::SessionSet::ApprovalProjection),
             )
             .add_observer(remove)
             .init_schedule(Reconcile);

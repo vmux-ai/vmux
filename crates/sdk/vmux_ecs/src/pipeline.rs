@@ -15,8 +15,43 @@ impl Plugin for PipelinePlugin {
                 .chain(),
         )
         .configure_sets(
+            PreUpdate,
+            (PointerSet::Receive, PointerSet::Apply, PointerSet::Route).chain(),
+        )
+        .configure_sets(
             Update,
             (DomainSet::Command, DomainSet::Domain, DomainSet::Reconcile).chain(),
+        )
+        .configure_sets(
+            Update,
+            (CommandSet::WriteBarSnapshots, CommandSet::ReadRequests).chain(),
+        )
+        .configure_sets(
+            Update,
+            CommandSet::WriteBarSnapshots.before(DomainSet::Domain),
+        )
+        .configure_sets(
+            Update,
+            CommandSet::WriteBarRequests
+                .in_set(DomainSet::Domain)
+                .in_set(CommandSet::ReadRequests),
+        )
+        .configure_sets(
+            Update,
+            (SessionSet::CatalogPrepared, SessionSet::CatalogReady).chain(),
+        )
+        .configure_sets(
+            Update,
+            (
+                SessionSet::HistoryPrepare,
+                SessionSet::HistoryReady,
+                SessionSet::TranscriptReady,
+            )
+                .chain(),
+        )
+        .configure_sets(
+            Update,
+            (LayoutSet::CefStateApply, LayoutSet::CefStateMirror).chain(),
         )
         .configure_sets(
             Update,
@@ -47,6 +82,27 @@ impl Plugin for PipelinePlugin {
                 PresentSet::Layout,
                 PresentSet::ProjectUi,
                 PresentSet::Present,
+            )
+                .chain(),
+        )
+        .configure_sets(
+            PostUpdate,
+            (
+                LayoutProjectionSet::Source,
+                LayoutProjectionSet::SourceFlush,
+                LayoutProjectionSet::Derive,
+                LayoutProjectionSet::DeriveFlush,
+                LayoutProjectionSet::Publish,
+            )
+                .chain(),
+        )
+        .configure_sets(
+            PostUpdate,
+            (
+                NativePresentationSet::Place,
+                NativePresentationSet::Settle,
+                NativePresentationSet::Sync,
+                NativePresentationSet::Finalize,
             )
                 .chain(),
         )
@@ -113,6 +169,61 @@ pub enum ToolOperationSet {
     Route,
     Cancel,
     Observe,
+}
+
+#[crate::system_set]
+pub enum PointerSet {
+    Receive,
+    Apply,
+    Route,
+    Publish,
+}
+
+#[crate::system_set]
+pub enum CommandSet {
+    WriteBarSnapshots,
+    ReadRequests,
+    WriteBarRequests,
+}
+
+#[crate::system_set]
+pub enum SessionSet {
+    CatalogPrepared,
+    CatalogReady,
+    HistoryPrepare,
+    HistoryReady,
+    TranscriptReady,
+    ModelSelection,
+    ApprovalProjection,
+}
+
+#[crate::system_set]
+pub enum LayoutSet {
+    CurrentSpace,
+    EffectiveStartup,
+    TabDirectoryRebind,
+    PrewarmPageOpen,
+    PlacementCommit,
+    CefStateApply,
+    CefStateMirror,
+    StackMotion,
+}
+
+#[crate::system_set]
+pub enum LayoutProjectionSet {
+    Source,
+    SourceFlush,
+    Derive,
+    DeriveFlush,
+    Publish,
+}
+
+#[crate::system_set]
+pub enum NativePresentationSet {
+    Place,
+    Settle,
+    Sync,
+    Finalize,
 }
 
 #[cfg(test)]
@@ -226,5 +337,102 @@ mod tests {
         assert!(position("query_route") < position("query_fallback"));
         assert!(position("op_route") < position("op_cancel"));
         assert!(position("op_cancel") < position("op_observe"));
+    }
+
+    #[test]
+    fn pipeline_executes_shared_feature_stage_chains_in_strict_order() {
+        let mut app = App::new();
+        app.add_plugins(PipelinePlugin)
+            .init_resource::<StageTrace>()
+            .add_systems(PreUpdate, record("ptr_route").in_set(PointerSet::Route))
+            .add_systems(PreUpdate, record("ptr_apply").in_set(PointerSet::Apply))
+            .add_systems(PreUpdate, record("ptr_receive").in_set(PointerSet::Receive))
+            .add_systems(Update, record("cmd_read").in_set(CommandSet::ReadRequests))
+            .add_systems(
+                Update,
+                record("cmd_bar_req").in_set(CommandSet::WriteBarRequests),
+            )
+            .add_systems(
+                Update,
+                record("cmd_snap").in_set(CommandSet::WriteBarSnapshots),
+            )
+            .add_systems(Update, record("cat_ready").in_set(SessionSet::CatalogReady))
+            .add_systems(
+                Update,
+                record("cat_prep").in_set(SessionSet::CatalogPrepared),
+            )
+            .add_systems(
+                Update,
+                record("tr_ready").in_set(SessionSet::TranscriptReady),
+            )
+            .add_systems(
+                Update,
+                record("hist_ready").in_set(SessionSet::HistoryReady),
+            )
+            .add_systems(
+                Update,
+                record("hist_prep").in_set(SessionSet::HistoryPrepare),
+            )
+            .add_systems(
+                Update,
+                record("cef_mirror").in_set(LayoutSet::CefStateMirror),
+            )
+            .add_systems(Update, record("cef_apply").in_set(LayoutSet::CefStateApply))
+            .add_systems(
+                PostUpdate,
+                record("proj_publish").in_set(LayoutProjectionSet::Publish),
+            )
+            .add_systems(
+                PostUpdate,
+                record("proj_derive_flush").in_set(LayoutProjectionSet::DeriveFlush),
+            )
+            .add_systems(
+                PostUpdate,
+                record("proj_derive").in_set(LayoutProjectionSet::Derive),
+            )
+            .add_systems(
+                PostUpdate,
+                record("proj_source_flush").in_set(LayoutProjectionSet::SourceFlush),
+            )
+            .add_systems(
+                PostUpdate,
+                record("proj_source").in_set(LayoutProjectionSet::Source),
+            )
+            .add_systems(
+                PostUpdate,
+                record("nat_finalize").in_set(NativePresentationSet::Finalize),
+            )
+            .add_systems(
+                PostUpdate,
+                record("nat_sync").in_set(NativePresentationSet::Sync),
+            )
+            .add_systems(
+                PostUpdate,
+                record("nat_settle").in_set(NativePresentationSet::Settle),
+            )
+            .add_systems(
+                PostUpdate,
+                record("nat_place").in_set(NativePresentationSet::Place),
+            );
+
+        app.update();
+
+        let trace = &app.world().resource::<StageTrace>().0;
+        let position = |label: &str| trace.iter().position(|item| *item == label).unwrap();
+        assert!(position("ptr_receive") < position("ptr_apply"));
+        assert!(position("ptr_apply") < position("ptr_route"));
+        assert!(position("cmd_snap") < position("cmd_read"));
+        assert!(position("cmd_snap") < position("cmd_bar_req"));
+        assert!(position("cat_prep") < position("cat_ready"));
+        assert!(position("hist_prep") < position("hist_ready"));
+        assert!(position("hist_ready") < position("tr_ready"));
+        assert!(position("cef_apply") < position("cef_mirror"));
+        assert!(position("proj_source") < position("proj_source_flush"));
+        assert!(position("proj_source_flush") < position("proj_derive"));
+        assert!(position("proj_derive") < position("proj_derive_flush"));
+        assert!(position("proj_derive_flush") < position("proj_publish"));
+        assert!(position("nat_place") < position("nat_settle"));
+        assert!(position("nat_settle") < position("nat_sync"));
+        assert!(position("nat_sync") < position("nat_finalize"));
     }
 }

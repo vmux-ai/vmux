@@ -58,8 +58,8 @@ impl bevy_app::prelude::Plugin for RuntimePlugin {
                 Update,
                 input
                     .after(ServiceMessageSet)
-                    .after(crate::host::model_selection::ModelSelectionSet)
-                    .before(vmux_session::TranscriptReadySet),
+                    .after(vmux_ecs::SessionSet::ModelSelection)
+                    .before(vmux_ecs::SessionSet::TranscriptReady),
             )
             .add_observer(close_on_remove);
     }

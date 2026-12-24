@@ -20,6 +20,14 @@ impl Plugin for PlacementCommitPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(open)
             .add_observer(place)
+            .configure_sets(
+                Update,
+                PlacementCommitSet.in_set(vmux_ecs::LayoutSet::PlacementCommit),
+            )
+            .configure_sets(
+                PostUpdate,
+                PlacementCommitSet.in_set(vmux_ecs::LayoutSet::PlacementCommit),
+            )
             .add_systems(
                 Update,
                 commit
@@ -32,7 +40,7 @@ impl Plugin for PlacementCommitPlugin {
                 commit
                     .in_set(PlacementCommitSet)
                     .before(crate::presentation::PresentationSettleSet)
-                    .before(crate::projection::LayoutUiProjectionSet::Source),
+                    .before(vmux_ecs::LayoutProjectionSet::Source),
             )
             .add_systems(PostUpdate, retire.after(PlacementCommitSet));
     }

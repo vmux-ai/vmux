@@ -4,9 +4,8 @@ use crate::settings::{TerminalSettings, TerminalTheme};
 use bevy::prelude::*;
 use vmux_api::protocol::ProcessId;
 use vmux_api::service::RUN_OSC;
-use vmux_ecs::AgentPaneDirection;
 use vmux_ecs::agent::{AgentRequestBlocked, AgentRequestInput};
-use vmux_layout::placement::PlacementCommitSet;
+use vmux_ecs::{AgentPaneDirection, LayoutSet};
 
 use crate::TerminalReinputRequest;
 use crate::launch::TerminalLaunch;
@@ -52,7 +51,7 @@ impl Plugin for AgentRunPlugin {
             .add_message::<AgentRequestBlocked>()
             .configure_sets(
                 Update,
-                PlacementCommitSet.before(super::TerminalStackSpawnSet),
+                LayoutSet::PlacementCommit.before(super::TerminalStackSpawnSet),
             )
             .add_plugins((AgentRunDispatchPlugin, AgentRunAllocationPlugin));
     }

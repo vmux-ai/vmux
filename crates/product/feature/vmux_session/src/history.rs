@@ -7,7 +7,7 @@ use bevy_app::{App, Plugin as BevyPlugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::session::{AssistantBlock, Message};
-use vmux_ecs::{CreatedAt, EntityTarget, Order};
+use vmux_ecs::{CreatedAt, EntityTarget, Order, SessionSet};
 
 use crate::{
     ConversationEvent, EventIdentity, MessageContent, ProviderKind, ProviderSessionId,
@@ -19,11 +19,27 @@ pub struct HistoryPlugin;
 impl BevyPlugin for HistoryPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(crate::conversation::ConversationPlugin)
-            .configure_sets(Update, (Prepare, Ready, TranscriptReadySet).chain())
+            .configure_sets(
+                Update,
+                (
+                    SessionSet::HistoryPrepare,
+                    SessionSet::HistoryReady,
+                    SessionSet::TranscriptReady,
+                )
+                    .chain(),
+            )
+            .configure_sets(
+                Update,
+                (
+                    Prepare.in_set(SessionSet::HistoryPrepare),
+                    Ready.in_set(SessionSet::HistoryReady),
+                    TranscriptReadySet.in_set(SessionSet::TranscriptReady),
+                ),
+            )
             .add_message::<Received>()
             .add_message::<Committed>()
             .add_message::<MoreRequest>()
-            .add_systems(Update, cancel.before(Prepare));
+            .add_systems(Update, cancel.before(SessionSet::HistoryPrepare));
     }
 }
 

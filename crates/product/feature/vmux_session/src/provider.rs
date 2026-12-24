@@ -1,5 +1,6 @@
 use bevy_app::{App, Plugin as BevyPlugin, Update};
 use bevy_ecs::prelude::*;
+use vmux_ecs::SessionSet;
 
 pub use entries::Entries;
 pub(crate) use import::ImportLeases;
@@ -30,10 +31,21 @@ impl BevyPlugin for ProviderPlugin {
     fn build(&self, app: &mut App) {
         app.configure_sets(
             Update,
+            (SessionSet::CatalogPrepared, SessionSet::CatalogReady).chain(),
+        )
+        .configure_sets(
+            Update,
+            (
+                Prepared.in_set(SessionSet::CatalogPrepared),
+                Ready.in_set(SessionSet::CatalogReady),
+            ),
+        )
+        .configure_sets(
+            Update,
             (IngestSet, ImportSet)
                 .chain()
                 .in_set(Ready)
-                .after(Prepared)
+                .after(SessionSet::CatalogPrepared)
                 .before(crate::mutation::ReceiveSet),
         )
         .add_plugins((IngestPlugin, ImportPlugin));

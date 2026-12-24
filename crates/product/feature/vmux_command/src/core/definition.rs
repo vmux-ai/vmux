@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use tracing::warn;
 use vmux_api::JsonSchema;
-use vmux_ecs::{DomainSet, JsonArguments, PipelinePlugin};
+use vmux_ecs::{CommandSet, DomainSet, JsonArguments, PipelinePlugin};
 use vmux_feature::manifest::{self, FeatureId, FeatureManifest};
 
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -43,12 +43,19 @@ impl Plugin for CommandRuntimePlugin {
                 (
                     WriteCommandRequests.in_set(DomainSet::Command),
                     DispatchCommandInvocations.after(DomainSet::Command),
-                    WriteCommandBarSnapshots,
-                    ReadCommandRequests,
+                    CommandSet::WriteBarSnapshots,
+                    CommandSet::ReadRequests,
                 )
                     .chain(),
             )
-            .configure_sets(Update, WriteCommandBarSnapshots.before(DomainSet::Domain))
+            .configure_sets(
+                Update,
+                (
+                    CommandSet::WriteBarSnapshots.before(DomainSet::Domain),
+                    WriteCommandBarSnapshots.in_set(CommandSet::WriteBarSnapshots),
+                    ReadCommandRequests.in_set(CommandSet::ReadRequests),
+                ),
+            )
             .add_systems(Startup, (bind, bind_message).in_set(BindCommands))
             .add_systems(
                 Update,

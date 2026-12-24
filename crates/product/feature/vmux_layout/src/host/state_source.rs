@@ -11,7 +11,6 @@ use vmux_ecs::{PageIdentity, PageMetadata};
 use crate::cef::LayoutCef;
 use crate::event::{LayoutGeometry, PaneTreeState, StackNavigationState, TabListState};
 use crate::presentation::PresentationFlushSet;
-use crate::projection::LayoutUiProjectionSet;
 use crate::window::{FocusedWindow, WindowHierarchy};
 
 use bookmarks::BookmarksPlugin;
@@ -48,7 +47,7 @@ impl Plugin for LayoutStateSourcePlugin {
                 PostUpdate,
                 LayoutStateSourceSet::MarkDirty
                     .after(PresentationFlushSet)
-                    .before(LayoutUiProjectionSet::Source),
+                    .before(vmux_ecs::LayoutProjectionSet::Source),
             )
             .add_plugins((
                 DirtyPlugin,

@@ -3,12 +3,9 @@ use std::collections::HashSet;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::page::PageReady;
-use vmux_ecs::{CreatedAt, EntityTarget};
+use vmux_ecs::{CreatedAt, EntityTarget, SessionSet};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, Lane};
-use vmux_session::history::{
-    Prepare as HistoryPrepare, Read as HistoryRead, Ready as HistoryReady,
-    Versions as HistoryVersions,
-};
+use vmux_session::history::{Read as HistoryRead, Versions as HistoryVersions};
 use vmux_session::host::{SessionView, SessionViews};
 use vmux_session::{
     ConversationAppendReceived, ProviderKind, ProviderSessionId, ProviderSessionKey, RunState,
@@ -48,8 +45,8 @@ impl bevy_app::prelude::Plugin for HistoryReadPlugin {
             )
                 .chain()
                 .after(ExternalPhase::RefreshConversations)
-                .after(HistoryPrepare)
-                .before(HistoryReady),
+                .after(SessionSet::HistoryPrepare)
+                .before(SessionSet::HistoryReady),
         )
         .add_systems(
             Update,

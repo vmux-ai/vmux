@@ -12,14 +12,12 @@ use vmux_ecs::event::{
 };
 use vmux_ecs::service::ServiceMessageSet;
 use vmux_ecs::{
-    DomainSet, EntityTarget, PageOpenRequest, PageOpenTarget, PipelinePlugin, ProcessAnchor,
-    ProcessPresentationRequest,
+    DomainSet, EntityTarget, LayoutSet, PageOpenRequest, PageOpenTarget, PipelinePlugin,
+    ProcessAnchor, ProcessPresentationRequest,
 };
 use vmux_layout::OpenBesideRequest;
 use vmux_layout::active_pane::ActivatePane;
-use vmux_layout::worktree::{
-    TabDirectoryObservationKind, TabDirectoryObserved, TabDirectoryRebindSet,
-};
+use vmux_layout::worktree::{TabDirectoryObservationKind, TabDirectoryObserved};
 use vmux_path::FileUrl;
 use vmux_session::{LiveViewPolicy, Session, SessionId};
 
@@ -44,7 +42,7 @@ impl Plugin for FollowPlugin {
                 (
                     (collect_file_touch, file_touch)
                         .chain()
-                        .before(TabDirectoryRebindSet),
+                        .before(LayoutSet::TabDirectoryRebind),
                     file_search,
                 )
                     .chain()

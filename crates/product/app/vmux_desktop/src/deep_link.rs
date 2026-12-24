@@ -56,6 +56,7 @@ impl Plugin for DeepLinkPlugin {
                     .chain()
                     .in_set(DeepLinkProcessSet)
                     .before(ReadCommandRequests)
+                    .before(vmux_ecs::CommandSet::ReadRequests)
                     .before(ShowAllWindowsSet),
             );
     }

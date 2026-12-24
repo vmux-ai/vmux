@@ -12,6 +12,13 @@ impl Plugin for SpaceLayoutPlugin {
         app.add_plugins(crate::active::ActivePlugin)
             .register_stored::<Space>()
             .register_stored::<SpaceId>()
+            .configure_sets(
+                Update,
+                (
+                    CurrentSpaceSet.in_set(vmux_ecs::LayoutSet::CurrentSpace),
+                    EffectiveStartupSet.in_set(vmux_ecs::LayoutSet::EffectiveStartup),
+                ),
+            )
             .add_systems(
                 Update,
                 sync_current

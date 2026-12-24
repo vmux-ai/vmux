@@ -4,7 +4,7 @@ use objc2::{runtime::Sel, sel};
 use objc2_app_kit::{NSApplication, NSMenu, NSMenuItem};
 use objc2_foundation::MainThreadMarker;
 use vmux_browser::{HostFocusIntent, HostFocusTarget};
-use vmux_command::ReadCommandRequests;
+use vmux_ecs::CommandSet;
 use vmux_ecs::page::BindsEditingChords;
 
 pub(crate) struct MacosMenuPlugin;
@@ -13,7 +13,7 @@ impl Plugin for MacosMenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_non_send::<EditMenuHandles>()
             .init_resource::<EditMenuEnabled>()
-            .add_systems(Update, sync_edit_items.after(ReadCommandRequests));
+            .add_systems(Update, sync_edit_items.after(CommandSet::ReadRequests));
     }
 }
 

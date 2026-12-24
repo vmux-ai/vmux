@@ -69,7 +69,7 @@ impl bevy_app::prelude::Plugin for NavigationPlugin {
                     .chain()
                     .in_set(PageOpenSet::HandleKnownPages)
                     .after(super::acp::installed::InstalledSet)
-                    .after(vmux_layout::warm_page::PrewarmPageOpenSet),
+                    .after(vmux_ecs::LayoutSet::PrewarmPageOpen),
             )
             .add_systems(
                 Update,

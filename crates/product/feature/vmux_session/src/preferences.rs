@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin as BevyPlugin, Startup, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::{Active, BaseRevision, Cwd, Description, Order, Revision};
+use vmux_ecs::{Active, BaseRevision, Cwd, Description, Order, Revision, SessionSet};
 
 use crate::AgentId;
 
@@ -32,6 +32,7 @@ pub struct PreferencesPlugin;
 impl BevyPlugin for PreferencesPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((SyncPlugin, ApplyPlugin))
+            .configure_sets(Update, ModelSelectionSet.in_set(SessionSet::ModelSelection))
             .add_message::<ProfileRequested>()
             .add_message::<RememberModel>()
             .add_message::<RememberMode>()

@@ -17,6 +17,10 @@ pub(super) struct ObservationRetireSet;
 impl Plugin for ObservationPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<TabDirectoryObserved>()
+            .configure_sets(
+                Update,
+                TabDirectoryRebindSet.in_set(vmux_ecs::LayoutSet::TabDirectoryRebind),
+            )
             .add_systems(Update, retire.in_set(ObservationRetireSet))
             .add_systems(
                 Update,
