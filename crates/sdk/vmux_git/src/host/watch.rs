@@ -10,14 +10,12 @@ use vmux_ecs::watch::FileWatchPlugin;
 use vmux_path::PathIdentity;
 
 use super::GitUpdateSet;
-#[cfg(test)]
-use super::repository::RepositoryExt;
 use super::runtime::GitRuntime;
 use deadline::{
     GitWatchBatch, GitWatchEvents, GitWatchSender, RepoInfoMaintenanceDeadline, SharedWake,
     SubscriptionDeadline, SubscriptionRetryDeadline,
 };
-pub use info::{RepoInfoCache, RepoInfoLookup};
+pub use info::RepoInfoCache;
 use info_maintenance::RepoInfoPlugin;
 use pipeline::WatchPipelinePlugin;
 pub(crate) use targets::GitWatchSubscription;
@@ -283,7 +281,7 @@ impl GitWatch {
         path: &Path,
     ) -> Result<PathBuf, super::repository::GitError> {
         let repository = super::repository::GitRepository::discover(path)?;
-        let prepared = GitWatchSubscription::read(repository.path())?;
+        let prepared = GitWatchSubscription::read(&repository.0)?;
         self.subscribe_file(entity, path, prepared)
     }
 

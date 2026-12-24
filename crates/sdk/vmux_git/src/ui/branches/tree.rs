@@ -9,7 +9,7 @@ use vmux_ui::scroll::ScrollIntoView;
 
 use crate::event::{GitBranchFileEntry, GitBranchFileSelectRequest};
 
-use super::super::model::GitPathChangeView;
+use super::super::model::PathChangeBadge;
 
 #[component]
 pub(super) fn BranchFileTreeView(
@@ -148,8 +148,9 @@ fn BranchFileRow(
     };
     let path_bytes = entry.path_bytes.clone();
     let path = entry.path.clone();
-    let status_code = entry.change.code();
-    let status_class = entry.change.class();
+    let status = PathChangeBadge::from(entry.change);
+    let status_code = status.code;
+    let status_class = status.class;
     rsx! {
         div { id: "{entry.row_id()}",
             FileTreeRowGroup {

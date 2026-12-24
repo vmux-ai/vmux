@@ -5,45 +5,23 @@ use std::sync::Arc;
 
 use crate::core::command::GitCommand;
 
-use super::branch_diff::{BranchDiffContext, BranchDiffOps};
-use super::branch_paths::BranchPathsOps;
+use super::GitError;
+use super::branch_diff::{BranchDiff, BranchDiffContext};
+use super::branch_paths::BranchPaths;
 use super::review_diff::{DiffSource, ReviewDiffDocument};
-use super::{GitError, GitRepository};
 
-pub(super) trait BranchSpoolOps {
-    fn branch_diff_text_with(
-        &self,
-        branch: &BranchDiffContext,
-        context: u32,
-        prefix: &Path,
-        targets: &[PathBuf],
-    ) -> Result<String, GitError>;
+#[derive(Clone, Copy)]
+pub(super) struct BranchSpool<'a>(pub(super) &'a Path);
 
-    fn branch_diff_command(
-        &self,
-        branch: &BranchDiffContext,
-        context: u32,
-        prefix: &Path,
-        targets: &[PathBuf],
-    ) -> Command;
-
-    fn branch_diff_source_for_paths_at(
-        &self,
-        reference: &str,
-        prefix: &Path,
-        paths: &[PathBuf],
-    ) -> Result<DiffSource, GitError>;
-}
-
-impl BranchSpoolOps for GitRepository {
-    fn branch_diff_text_with(
-        &self,
+impl BranchSpool<'_> {
+    pub(super) fn diff_text_with(
+        self,
         branch: &BranchDiffContext,
         context: u32,
         prefix: &Path,
         targets: &[PathBuf],
     ) -> Result<String, GitError> {
-        let mut command = self.branch_diff_command(branch, context, prefix, targets);
+        let mut command = self.diff_command(branch, context, prefix, targets);
         let output = GitCommand::output(&mut command)?;
         if !output.status.success() {
             return Err(GitCommand::error(
@@ -57,7 +35,7 @@ impl BranchSpoolOps for GitRepository {
         }
         for (path, repository, reference) in &branch.submodules {
             let nested_prefix = prefix.join(path);
-            let nested = repository.branch_diff_text(reference, context, &nested_prefix)?;
+            let nested = BranchDiff(&repository.0).text(reference, context, &nested_prefix)?;
             if nested.trim().is_empty() {
                 continue;
             }
@@ -69,15 +47,15 @@ impl BranchSpoolOps for GitRepository {
         Ok(stdout)
     }
 
-    fn branch_diff_command(
-        &self,
+    pub(super) fn diff_command(
+        self,
         branch: &BranchDiffContext,
         context: u32,
         prefix: &Path,
         targets: &[PathBuf],
     ) -> Command {
         let unified = format!("--unified={context}");
-        let mut command = GitCommand::command(&self.0);
+        let mut command = GitCommand::command(self.0);
         command
             .arg("diff")
             .arg("--no-ext-diff")
@@ -112,15 +90,15 @@ impl BranchSpoolOps for GitRepository {
         command
     }
 
-    fn branch_diff_source_for_paths_at(
-        &self,
+    pub(super) fn diff_source_at(
+        self,
         reference: &str,
         prefix: &Path,
         paths: &[PathBuf],
     ) -> Result<DiffSource, GitError> {
         let mut file = tempfile::NamedTempFile::new()
             .map_err(|error| GitError(format!("failed to create diff spool: {error}")))?;
-        self.branch_diff_spool_for_paths_at(reference, prefix, paths, file.as_file_mut())?;
+        BranchPaths(self.0).spool_at(reference, prefix, paths, file.as_file_mut())?;
         file.as_file_mut()
             .seek(SeekFrom::Start(0))
             .map_err(|error| GitError(format!("failed to rewind diff spool: {error}")))?;

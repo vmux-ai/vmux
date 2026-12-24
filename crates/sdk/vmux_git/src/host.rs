@@ -42,7 +42,7 @@ use vmux_ecs::{CheckUpdatesRequest, PageOpenRequest};
 #[cfg(feature = "ui")]
 use vmux_ecs::{JobWake, PageOpenTarget, UiEvent, UiPlugin};
 use vmux_feature::manifest::FeaturePlugin;
-pub use watch::{RepoInfoCache, RepoInfoLookup};
+pub use watch::RepoInfoCache;
 
 #[cfg(feature = "ui")]
 mod catalog;

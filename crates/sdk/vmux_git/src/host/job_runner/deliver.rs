@@ -15,9 +15,9 @@ use super::super::diff::{
 };
 use super::super::job::{BranchFilesJob, CatalogJob, CommitJob, DiffJob, FetchJob, RepositoryJob};
 use super::super::read::{PageRepositorySource, RepositoryRequestIdentity};
+use super::super::repository::GitRepository;
 #[cfg(test)]
-use super::super::repository::RepositorySummaryLoader;
-use super::super::repository::{GitRepository, RepositoryExt};
+use super::super::repository::RepositorySnapshot;
 use super::super::state::{
     GitCatalogRevision, GitDiffProjectionState, GitDiffRevealRanges, GitState, GitStates,
 };
@@ -446,9 +446,8 @@ fn failure_outputs(
                 states.fail_repository(job.webview, &output.0);
             }
         } else if states.contains(job.webview) {
-            let current = authority.is_some_and(|repository| {
-                states.repository_matches(job.webview, repository.path())
-            });
+            let current = authority
+                .is_some_and(|repository| states.repository_matches(job.webview, &repository.0));
             if !current {
                 if !operation {
                     commands.entity(entity).despawn();
@@ -476,7 +475,7 @@ fn failure_outputs(
             }
         } else if files.contains(job.webview) {
             let current = authority
-                .is_some_and(|repository| files.repository_matches(job.webview, repository.path()));
+                .is_some_and(|repository| files.repository_matches(job.webview, &repository.0));
             if !current {
                 if !operation {
                     commands.entity(entity).despawn();
@@ -506,7 +505,6 @@ mod tests {
     use std::process::Command;
 
     use super::*;
-    use crate::event::GitRepositorySnapshot;
     use crate::host::job::DiffScope;
 
     #[test]
@@ -519,7 +517,8 @@ mod tests {
             .unwrap();
         assert!(status.success());
         let repo_root = dir.path().canonicalize().unwrap();
-        let snapshot = GitRepositorySnapshot::load_summary(&repo_root)
+        let snapshot = RepositorySnapshot(&repo_root)
+            .load_summary()
             .unwrap()
             .snapshot;
 

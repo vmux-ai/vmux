@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::event::RecordVisitRequest;
-use vmux_git::RepoInfoLookup;
 
 use crate::host::viewport::FileViewport;
 
@@ -59,7 +58,7 @@ impl CheckoutContext<'_, '_> {
             .info
             .single()
             .ok()
-            .and_then(|info| info.cached_main_worktree_root(file.as_path()));
+            .and_then(|info| info.store.cached_main_worktree_root(file.as_path()));
         if !file.as_path().starts_with(repository.as_path())
             && known_project.as_deref() != Some(repository.as_path())
         {

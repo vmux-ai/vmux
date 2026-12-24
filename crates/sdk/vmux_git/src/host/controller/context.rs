@@ -16,7 +16,7 @@ use super::super::directory::GitDirectoryNavigation;
 use super::super::job::{GitForegroundRead, RepositoryJob};
 use super::super::job_runner::GitJob;
 use super::super::read::{PageRepositorySource, RepositoryRequestIdentity, SourceIdentity};
-use super::super::repository::{GitRepository, RepositoryExt};
+use super::super::repository::RepositoryQuery;
 use super::super::runtime::{GitRuntime, GitTask};
 use super::super::state::{
     CachedGitPage, GitDiffRevealRanges, GitRepositoryLoadRevision, GitState, GitStates,
@@ -362,7 +362,7 @@ fn start_repository_probes(
         let Some(task) = runtime
             .interactive
             .try_spawn(wake.clone(), move || {
-                GitRepository::has_repository(Path::new(&probe_path))
+                RepositoryQuery(Path::new(&probe_path)).has_repository()
             })
             .ok()
         else {

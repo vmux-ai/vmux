@@ -4,7 +4,7 @@ use std::os::unix::fs::symlink;
 use super::*;
 use crate::event::{DiffKind, DiffLine};
 use crate::host::job_runner::GitJob;
-use crate::host::repository::{RepositorySummaryLoader, test_repo};
+use crate::host::repository::{RepositorySnapshot, test_repo};
 use crate::host::watch::{GitWatch, GitWatchSubscription};
 use crate::state::GitCatalogProgress;
 
@@ -28,7 +28,7 @@ impl CachedPages {
     }
 
     fn state(path: &Path) -> GitState {
-        let repository = GitRepositorySnapshot::load_summary(path).unwrap().snapshot;
+        let repository = RepositorySnapshot(path).load_summary().unwrap().snapshot;
         GitState {
             snapshot: GitPageSnapshot {
                 workspace: path.to_string_lossy().into_owned(),
@@ -340,7 +340,8 @@ fn repository_status_refresh_advances_diff_epoch_and_preserves_loaded_catalogs()
     test_repo::write(repo.path(), "file.txt", "content\n");
     test_repo::run(repo.path(), &["add", "."]);
     test_repo::run(repo.path(), &["commit", "-qm", "base"]);
-    let repository = GitRepositorySnapshot::load_summary(repo.path())
+    let repository = RepositorySnapshot(repo.path())
+        .load_summary()
         .unwrap()
         .snapshot;
     let mut state = GitState {
@@ -354,7 +355,7 @@ fn repository_status_refresh_advances_diff_epoch_and_preserves_loaded_catalogs()
             ..Default::default()
         },
     };
-    let next = GitRepositorySnapshot::load_summary(repo.path()).unwrap();
+    let next = RepositorySnapshot(repo.path()).load_summary().unwrap();
 
     let _ = GitRepositoryPatch::from((&mut state.snapshot, next.snapshot, false));
 
@@ -368,7 +369,8 @@ fn repository_ref_refresh_preserves_initialized_catalogs() {
     test_repo::write(repo.path(), "file.txt", "content\n");
     test_repo::run(repo.path(), &["add", "."]);
     test_repo::run(repo.path(), &["commit", "-qm", "base"]);
-    let repository = GitRepositorySnapshot::load_summary(repo.path())
+    let repository = RepositorySnapshot(repo.path())
+        .load_summary()
         .unwrap()
         .snapshot;
     let mut state = GitState {
@@ -382,7 +384,7 @@ fn repository_ref_refresh_preserves_initialized_catalogs() {
             ..Default::default()
         },
     };
-    let next = GitRepositorySnapshot::load_summary(repo.path()).unwrap();
+    let next = RepositorySnapshot(repo.path()).load_summary().unwrap();
 
     let _ = GitRepositoryPatch::from((&mut state.snapshot, next.snapshot, true));
 

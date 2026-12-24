@@ -2,7 +2,6 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::IntoScheduleConfigs;
 use vmux_job::Lane;
 
-use crate::core::repository::RepositoryExt;
 use crate::core::repository::operations::GitRepositoryActions;
 
 use super::super::super::job::{
@@ -43,7 +42,7 @@ fn amend(jobs: PendingGitJobs<AmendJob>, mut spawner: GitTaskSpawner) {
             OperationOutput::from_result(
                 &repository,
                 "amend",
-                GitRepositoryActions(repository.path()).amend(),
+                GitRepositoryActions(&repository.0).amend(),
             )
         });
     }
@@ -55,7 +54,7 @@ fn checkout_commit(jobs: PendingGitJobs<CheckoutCommitJob>, mut spawner: GitTask
             OperationOutput::from_result(
                 &repository,
                 "checkout commit",
-                GitRepositoryActions(repository.path()).checkout_commit(&job.commit),
+                GitRepositoryActions(&repository.0).checkout_commit(&job.commit),
             )
         });
     }
@@ -67,7 +66,7 @@ fn cherry_pick(jobs: PendingGitJobs<CherryPickJob>, mut spawner: GitTaskSpawner)
             OperationOutput::from_result(
                 &repository,
                 "cherry-pick",
-                GitRepositoryActions(repository.path()).cherry_pick(&job.commit),
+                GitRepositoryActions(&repository.0).cherry_pick(&job.commit),
             )
         });
     }
@@ -79,8 +78,7 @@ fn create_branch(jobs: PendingGitJobs<CreateBranchJob>, mut spawner: GitTaskSpaw
             OperationOutput::from_result(
                 &repository,
                 "new branch",
-                GitRepositoryActions(repository.path())
-                    .create_branch(&job.branch, &job.start_point),
+                GitRepositoryActions(&repository.0).create_branch(&job.branch, &job.start_point),
             )
         });
     }
@@ -92,7 +90,7 @@ fn delete_branch(jobs: PendingGitJobs<DeleteBranchJob>, mut spawner: GitTaskSpaw
             OperationOutput::from_result(
                 &repository,
                 "delete branch",
-                GitRepositoryActions(repository.path()).delete_branch(&job.branch),
+                GitRepositoryActions(&repository.0).delete_branch(&job.branch),
             )
         });
     }
@@ -104,7 +102,7 @@ fn fast_forward(jobs: PendingGitJobs<FastForwardJob>, mut spawner: GitTaskSpawne
             OperationOutput::from_result(
                 &repository,
                 "fast-forward",
-                GitRepositoryActions(repository.path()).fast_forward(&job.branch),
+                GitRepositoryActions(&repository.0).fast_forward(&job.branch),
             )
         });
     }
@@ -116,7 +114,7 @@ fn merge(jobs: PendingGitJobs<MergeJob>, mut spawner: GitTaskSpawner) {
             OperationOutput::from_result(
                 &repository,
                 "merge",
-                GitRepositoryActions(repository.path()).merge(&job.branch),
+                GitRepositoryActions(&repository.0).merge(&job.branch),
             )
         });
     }
@@ -128,7 +126,7 @@ fn rebase(jobs: PendingGitJobs<RebaseJob>, mut spawner: GitTaskSpawner) {
             OperationOutput::from_result(
                 &repository,
                 "rebase",
-                GitRepositoryActions(repository.path()).rebase(&job.branch),
+                GitRepositoryActions(&repository.0).rebase(&job.branch),
             )
         });
     }
@@ -140,7 +138,7 @@ fn revert(jobs: PendingGitJobs<RevertJob>, mut spawner: GitTaskSpawner) {
             OperationOutput::from_result(
                 &repository,
                 "revert",
-                GitRepositoryActions(repository.path()).revert(&job.commit),
+                GitRepositoryActions(&repository.0).revert(&job.commit),
             )
         });
     }
@@ -152,7 +150,7 @@ fn stash_drop(jobs: PendingGitJobs<StashDropJob>, mut spawner: GitTaskSpawner) {
             OperationOutput::from_result(
                 &repository,
                 "stash drop",
-                GitRepositoryActions(repository.path()).stash_drop(&job.reference),
+                GitRepositoryActions(&repository.0).stash_drop(&job.reference),
             )
         });
     }
@@ -164,7 +162,7 @@ fn stash_pop(jobs: PendingGitJobs<StashPopJob>, mut spawner: GitTaskSpawner) {
             OperationOutput::from_result(
                 &repository,
                 "stash pop",
-                GitRepositoryActions(repository.path()).stash_pop(&job.reference),
+                GitRepositoryActions(&repository.0).stash_pop(&job.reference),
             )
         });
     }
@@ -176,7 +174,7 @@ fn stash_push(jobs: PendingGitJobs<StashPushJob>, mut spawner: GitTaskSpawner) {
             OperationOutput::from_result(
                 &repository,
                 "stash",
-                GitRepositoryActions(repository.path()).stash_push(),
+                GitRepositoryActions(&repository.0).stash_push(),
             )
         });
     }

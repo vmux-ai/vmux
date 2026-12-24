@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use vmux_job::Job;
 
-use crate::core::repository::{GitCatalogPage, GitCatalogSnapshot, RepositoryExt};
+use crate::core::repository::{GitCatalogPage, GitCatalogSnapshot};
 use crate::event::{GitCatalog, GitOperationError};
 
 use super::super::job::CatalogJob;
@@ -27,7 +27,7 @@ impl Job for CatalogPageExec {
             revision: self.job.revision,
             generation: self.job.generation,
             result: GitCatalogPage::load(
-                self.repository.path(),
+                &self.repository.0,
                 self.job.catalog,
                 &self.job.current_branch,
                 self.job.offset,
@@ -50,7 +50,7 @@ impl Job for CatalogSnapshotExec {
 
     fn run(self) -> Self::Output {
         let result =
-            GitCatalogSnapshot::load(self.repository.path(), self.catalog, &self.current_branch)
+            GitCatalogSnapshot::load(&self.repository.0, self.catalog, &self.current_branch)
                 .map_err(|error| GitOperationError { message: error.0 })
                 .and_then(|snapshot| {
                     snapshot.ok_or_else(|| GitOperationError {

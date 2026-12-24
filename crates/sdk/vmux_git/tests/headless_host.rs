@@ -9,8 +9,8 @@ use bevy_ecs::prelude::*;
 use vmux_git::event::DiffKind;
 use vmux_git::worktree::CheckoutInfo;
 use vmux_git::{
-    GitHostPlugin, GitRepository, RepoInfoCache, RepositoryDiffExt, RepositoryExt,
-    RepositoryProvisionCompleted, RepositoryProvisionOperation, RepositoryProvisionRequest,
+    GitHostPlugin, GitRepository, RepoInfoCache, RepositoryDiff, RepositoryProvisionCompleted,
+    RepositoryProvisionOperation, RepositoryProvisionRequest,
 };
 
 #[derive(Resource, Default)]
@@ -85,10 +85,7 @@ fn headless_git_host_provisions_watches_and_diffs_without_ui() {
 
     let discovered = GitRepository::discover(&repo_dir).expect("discover provisioned repo");
     assert_eq!(
-        discovered
-            .path()
-            .canonicalize()
-            .expect("canonical discovered"),
+        discovered.0.canonicalize().expect("canonical discovered"),
         repo_dir.canonicalize().expect("canonical target")
     );
     let checkout = CheckoutInfo::try_from(repo_dir.as_path()).expect("checkout info");
@@ -99,8 +96,8 @@ fn headless_git_host_provisions_watches_and_diffs_without_ui() {
     run_git(&repo_dir, &["add", "lib.rs"]);
     run_git(&repo_dir, &["commit", "-qm", "initial"]);
 
-    let commit_lines = discovered
-        .commit_diff_lines("HEAD")
+    let commit_lines = RepositoryDiff(&discovered.0)
+        .commit_lines("HEAD")
         .expect("commit diff lines");
     let added = commit_lines
         .iter()

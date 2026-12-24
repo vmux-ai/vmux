@@ -4,43 +4,50 @@ use vmux_ui::i18n::translate;
 
 use crate::event::{FileStatus, GitBranchFileEntry, GitFileEntry, GitPathChange};
 
-pub(super) trait FileStatusView {
-    fn label(self) -> String;
-    fn code(self) -> &'static str;
-    fn class(self) -> &'static str;
+pub(super) struct FileStatusBadge {
+    pub(super) label: String,
+    pub(super) code: &'static str,
+    pub(super) class: &'static str,
 }
 
-impl FileStatusView for FileStatus {
-    fn label(self) -> String {
-        match self {
-            Self::Clean => translate("git-status-clean"),
-            Self::Modified => translate("git-status-modified"),
-            Self::Staged => translate("git-status-staged"),
-            Self::StagedModified => translate("git-status-staged-modified"),
-            Self::Untracked => translate("git-status-untracked"),
-            Self::Deleted => translate("git-status-deleted"),
-            Self::Conflicted => translate("git-status-conflict"),
-        }
-    }
-
-    fn code(self) -> &'static str {
-        match self {
-            Self::Clean => "·",
-            Self::Modified => "M",
-            Self::Staged => "A",
-            Self::StagedModified => "M",
-            Self::Untracked => "U",
-            Self::Deleted => "D",
-            Self::Conflicted => "!",
-        }
-    }
-
-    fn class(self) -> &'static str {
-        match self {
-            Self::Staged | Self::StagedModified => "text-success",
-            Self::Conflicted | Self::Deleted => "text-destructive",
-            Self::Modified | Self::Untracked => "text-warning",
-            Self::Clean => "text-muted-foreground",
+impl From<FileStatus> for FileStatusBadge {
+    fn from(status: FileStatus) -> Self {
+        match status {
+            FileStatus::Clean => Self {
+                label: translate("git-status-clean"),
+                code: "·",
+                class: "text-muted-foreground",
+            },
+            FileStatus::Modified => Self {
+                label: translate("git-status-modified"),
+                code: "M",
+                class: "text-warning",
+            },
+            FileStatus::Staged => Self {
+                label: translate("git-status-staged"),
+                code: "A",
+                class: "text-success",
+            },
+            FileStatus::StagedModified => Self {
+                label: translate("git-status-staged-modified"),
+                code: "M",
+                class: "text-success",
+            },
+            FileStatus::Untracked => Self {
+                label: translate("git-status-untracked"),
+                code: "U",
+                class: "text-warning",
+            },
+            FileStatus::Deleted => Self {
+                label: translate("git-status-deleted"),
+                code: "D",
+                class: "text-destructive",
+            },
+            FileStatus::Conflicted => Self {
+                label: translate("git-status-conflict"),
+                code: "!",
+                class: "text-destructive",
+            },
         }
     }
 }
@@ -68,29 +75,42 @@ impl GitFileEntry {
     }
 }
 
-pub(super) trait GitPathChangeView {
-    fn code(self) -> &'static str;
-    fn class(self) -> &'static str;
+pub(super) struct PathChangeBadge {
+    pub(super) code: &'static str,
+    pub(super) class: &'static str,
 }
 
-impl GitPathChangeView for GitPathChange {
-    fn code(self) -> &'static str {
-        match self {
-            Self::Added => "A",
-            Self::Modified => "M",
-            Self::Deleted => "D",
-            Self::Renamed => "R",
-            Self::Copied => "C",
-            Self::TypeChanged => "T",
-            Self::Unmerged => "!",
-        }
-    }
-
-    fn class(self) -> &'static str {
-        match self {
-            Self::Added | Self::Copied => "text-success",
-            Self::Deleted | Self::Unmerged => "text-destructive",
-            Self::Modified | Self::Renamed | Self::TypeChanged => "text-warning",
+impl From<GitPathChange> for PathChangeBadge {
+    fn from(change: GitPathChange) -> Self {
+        match change {
+            GitPathChange::Added => Self {
+                code: "A",
+                class: "text-success",
+            },
+            GitPathChange::Modified => Self {
+                code: "M",
+                class: "text-warning",
+            },
+            GitPathChange::Deleted => Self {
+                code: "D",
+                class: "text-destructive",
+            },
+            GitPathChange::Renamed => Self {
+                code: "R",
+                class: "text-warning",
+            },
+            GitPathChange::Copied => Self {
+                code: "C",
+                class: "text-success",
+            },
+            GitPathChange::TypeChanged => Self {
+                code: "T",
+                class: "text-warning",
+            },
+            GitPathChange::Unmerged => Self {
+                code: "!",
+                class: "text-destructive",
+            },
         }
     }
 }

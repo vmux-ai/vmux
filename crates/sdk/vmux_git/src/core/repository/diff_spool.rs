@@ -4,27 +4,20 @@ use std::process::Command;
 
 use crate::core::command::GitCommand;
 
+use super::GitError;
 use super::review_diff::DiffFileContent;
-use super::{GitError, GitRepository};
 
-pub(super) trait DiffSpoolOps {
-    fn diff_text(&self, target: &Path, cached: bool, context: u32) -> Result<String, GitError>;
+#[derive(Clone, Copy)]
+pub(super) struct DiffSpool<'a>(pub(super) &'a Path);
 
-    fn diff_spool(
-        &self,
+impl DiffSpool<'_> {
+    pub(super) fn text(
+        self,
         target: &Path,
         cached: bool,
         context: u32,
-    ) -> Result<tempfile::NamedTempFile, GitError>;
-
-    fn diff_command(&self, target: &Path, cached: bool, context: u32) -> Command;
-
-    fn staged_lines(&self, target: &Path) -> HashSet<u32>;
-}
-
-impl DiffSpoolOps for GitRepository {
-    fn diff_text(&self, target: &Path, cached: bool, context: u32) -> Result<String, GitError> {
-        let mut command = self.diff_command(target, cached, context);
+    ) -> Result<String, GitError> {
+        let mut command = self.command(target, cached, context);
         let output = GitCommand::output(&mut command)?;
         if output.status.success() {
             return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
@@ -34,19 +27,19 @@ impl DiffSpoolOps for GitRepository {
         ))
     }
 
-    fn diff_spool(
-        &self,
+    pub(super) fn spool(
+        self,
         target: &Path,
         cached: bool,
         context: u32,
     ) -> Result<tempfile::NamedTempFile, GitError> {
-        let mut command = self.diff_command(target, cached, context);
+        let mut command = self.command(target, cached, context);
         GitCommand::spool(&mut command)
     }
 
-    fn diff_command(&self, target: &Path, cached: bool, context: u32) -> Command {
+    pub(super) fn command(self, target: &Path, cached: bool, context: u32) -> Command {
         let unified = format!("--unified={context}");
-        let mut command = GitCommand::literal(&self.0);
+        let mut command = GitCommand::literal(self.0);
         command
             .arg("diff")
             .arg("--no-ext-diff")
@@ -58,9 +51,9 @@ impl DiffSpoolOps for GitRepository {
         command
     }
 
-    fn staged_lines(&self, target: &Path) -> HashSet<u32> {
+    pub(super) fn staged_lines(self, target: &Path) -> HashSet<u32> {
         let Ok(ranges) = self
-            .diff_spool(target, true, 0)
+            .spool(target, true, 0)
             .and_then(DiffFileContent::read_hunk_ranges)
         else {
             return HashSet::new();

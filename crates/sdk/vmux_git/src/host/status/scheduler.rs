@@ -12,7 +12,7 @@ use crate::event::{FileStatus, GitFileStatus};
 
 use super::super::GitDiffSource;
 use super::super::diff::FileDiffRefresh;
-use super::super::repository::{GitRepository, RepositoryExt};
+use super::super::repository::{GitRepository, RepositoryQuery};
 use super::super::runtime::{GitRuntime, GitTask};
 use super::super::watch::{GitWatch, GitWatchSubscription};
 use super::debounce::{GitStatusScheduler, ScheduledGitStatusWake};
@@ -85,7 +85,7 @@ impl GitStatusRequestInput {
     }
 
     fn non_repository(self) -> GitStatusResult {
-        let status = GitRepository::non_repository_status(&self.path);
+        let status = RepositoryQuery(&self.path).non_repository_status();
         GitStatusResult {
             identity: self.identity(),
             status: Ok(status),
@@ -138,14 +138,14 @@ impl GitStatusResults {
             };
             match repository {
                 Ok(repository) => {
-                    let key = PathBuf::from(PathIdentity::resolve(repository.path()));
+                    let key = PathBuf::from(PathIdentity::resolve(&repository.0));
                     repositories
                         .entry(key)
                         .or_insert_with(|| (repository, Vec::new()))
                         .1
                         .push(request);
                 }
-                Err(error) if GitRepository::has_repository(&request.path) => {
+                Err(error) if RepositoryQuery(&request.path).has_repository() => {
                     values.push(request.failed(error.0));
                 }
                 Err(_) => values.push(request.non_repository()),
@@ -163,7 +163,7 @@ impl GitStatusResults {
     ) -> Vec<GitStatusResult> {
         let prepare_watch = requests.iter().any(|request| request.prepare_watch);
         let watch = if prepare_watch {
-            GitWatchSubscription::read(repository.path())
+            GitWatchSubscription::read(&repository.0)
                 .map(Some)
                 .map_err(|error| error.0)
         } else {
@@ -173,7 +173,7 @@ impl GitStatusResults {
             .iter()
             .map(|request| request.path.clone())
             .collect::<Vec<_>>();
-        match crate::core::repository::GitCatalogPage::statuses(repository.path(), &paths) {
+        match crate::core::repository::GitCatalogPage::statuses(&repository.0, &paths) {
             Ok(events) => requests
                 .into_iter()
                 .zip(events)

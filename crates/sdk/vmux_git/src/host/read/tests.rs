@@ -4,7 +4,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use super::*;
-use crate::event::GitRepositoryRequest;
+use crate::event::{GitRepositoryRequest, GitRepositorySnapshot};
 use crate::host::controller::ControllerPlugin;
 use crate::host::job_runner::JobPlugin;
 use crate::host::repository::test_repo;
@@ -89,7 +89,8 @@ impl ReadPages {
                 started_tx.send(()).unwrap();
                 release_rx.recv().unwrap();
                 RepositoryOutput(
-                    GitRepositorySnapshot::load_summary(&path)
+                    RepositorySnapshot(&path)
+                        .load_summary()
                         .map(Arc::new)
                         .map_err(|error| GitOperationError { message: error.0 }),
                 )
@@ -368,8 +369,8 @@ fn a_replaced_discovered_git_marker_refuses_read_admission() {
         .query_filtered::<Entity, With<RepositoryJob>>()
         .single(pages.0.world())
         .unwrap();
-    let (repository, is_worktree) = GitRepository::discover_with_worktree(&nested).unwrap();
-    let source = SourceIdentity::capture(repository.path());
+    let (repository, is_worktree) = RepositoryQuery(&nested).discover_with_worktree().unwrap();
+    let source = SourceIdentity::capture(&repository.0);
     pages.0.world_mut().entity_mut(job).insert((
         GitJobRunning,
         RepositoryDiscovery {

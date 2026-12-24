@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::IntoScheduleConfigs;
 use vmux_job::Lane;
 
-use crate::core::repository::{BranchFilesOps, RepositoryExt, RepositoryOperations};
+use crate::core::repository::{BranchFiles, WorkingTreeOperations};
 use crate::event::GitOperationError;
 
 use super::super::super::job::{
@@ -43,8 +43,8 @@ fn branch_files(jobs: PendingGitJobs<BranchFilesJob>, mut spawner: GitTaskSpawne
             BranchFilesOutput {
                 generation: job.generation,
                 reference: job.reference.clone(),
-                result: repository
-                    .branch_files_catalog(&job.reference)
+                result: BranchFiles(&repository.0)
+                    .catalog(&job.reference)
                     .map_err(|error| GitOperationError { message: error.0 }),
             }
         });
@@ -65,11 +65,11 @@ fn stage(jobs: PendingGitJobs<StageJob>, mut spawner: GitTaskSpawner) {
             entity,
             Lane::Short,
             OperationTask,
-            move || match repository.stage(&job.path) {
+            move || match WorkingTreeOperations(&repository.0).stage(&job.path) {
                 Ok(()) => {
                     OperationOutput::success_with_status(&repository, &job.path, "stage", "ok")
                 }
-                Err(error) => OperationOutput::failure(repository.path(), "stage", error),
+                Err(error) => OperationOutput::failure(&repository.0, "stage", error),
             },
         );
     }
@@ -77,23 +77,33 @@ fn stage(jobs: PendingGitJobs<StageJob>, mut spawner: GitTaskSpawner) {
 
 fn unstage(jobs: PendingGitJobs<UnstageJob>, mut spawner: GitTaskSpawner) {
     for (entity, job, repository) in jobs.ready_with_repository() {
-        spawner.spawn(entity, Lane::Short, OperationTask, move || match repository
-            .unstage(&job.path)
-        {
-            Ok(()) => OperationOutput::success_with_status(&repository, &job.path, "unstage", "ok"),
-            Err(error) => OperationOutput::failure(repository.path(), "unstage", error),
-        });
+        spawner.spawn(
+            entity,
+            Lane::Short,
+            OperationTask,
+            move || match WorkingTreeOperations(&repository.0).unstage(&job.path) {
+                Ok(()) => {
+                    OperationOutput::success_with_status(&repository, &job.path, "unstage", "ok")
+                }
+                Err(error) => OperationOutput::failure(&repository.0, "unstage", error),
+            },
+        );
     }
 }
 
 fn discard(jobs: PendingGitJobs<DiscardJob>, mut spawner: GitTaskSpawner) {
     for (entity, job, repository) in jobs.ready_with_repository() {
-        spawner.spawn(entity, Lane::Short, OperationTask, move || match repository
-            .discard(&job.path)
-        {
-            Ok(()) => OperationOutput::success_with_status(&repository, &job.path, "discard", "ok"),
-            Err(error) => OperationOutput::failure(repository.path(), "discard", error),
-        });
+        spawner.spawn(
+            entity,
+            Lane::Short,
+            OperationTask,
+            move || match WorkingTreeOperations(&repository.0).discard(&job.path) {
+                Ok(()) => {
+                    OperationOutput::success_with_status(&repository, &job.path, "discard", "ok")
+                }
+                Err(error) => OperationOutput::failure(&repository.0, "discard", error),
+            },
+        );
     }
 }
 
@@ -104,14 +114,14 @@ fn stage_all(jobs: PendingGitJobs<StageAllJob>, mut spawner: GitTaskSpawner) {
             Lane::Short,
             OperationTask,
             move || match GitRepository::discover(&job.path) {
-                Ok(repository) => match repository.stage_all() {
+                Ok(repository) => match WorkingTreeOperations(&repository.0).stage_all() {
                     Ok(()) => OperationOutput::success_with_status(
                         &repository,
                         &job.path,
                         "stage all",
                         "staged",
                     ),
-                    Err(error) => OperationOutput::failure(repository.path(), "stage all", error),
+                    Err(error) => OperationOutput::failure(&repository.0, "stage all", error),
                 },
                 Err(error) => OperationOutput::failure(job.path, "stage all", error),
             },
@@ -121,17 +131,22 @@ fn stage_all(jobs: PendingGitJobs<StageAllJob>, mut spawner: GitTaskSpawner) {
 
 fn hunk(jobs: PendingGitJobs<HunkJob>, mut spawner: GitTaskSpawner) {
     for (entity, job, repository) in jobs.ready_with_repository() {
-        spawner.spawn(entity, Lane::Short, OperationTask, move || match repository
-            .apply_hunk(&job.path, job.hunk, job.accept)
-        {
-            Ok(()) => OperationOutput::success_with_status(
-                &repository,
-                &job.path,
-                if job.accept { "accept" } else { "reject" },
-                "ok",
-            ),
-            Err(error) => OperationOutput::failure(repository.path(), "hunk", error),
-        });
+        spawner.spawn(
+            entity,
+            Lane::Short,
+            OperationTask,
+            move || match WorkingTreeOperations(&repository.0)
+                .apply_hunk(&job.path, job.hunk, job.accept)
+            {
+                Ok(()) => OperationOutput::success_with_status(
+                    &repository,
+                    &job.path,
+                    if job.accept { "accept" } else { "reject" },
+                    "ok",
+                ),
+                Err(error) => OperationOutput::failure(&repository.0, "hunk", error),
+            },
+        );
     }
 }
 
@@ -142,14 +157,14 @@ fn commit(jobs: PendingGitJobs<CommitJob>, mut spawner: GitTaskSpawner) {
             Lane::Process,
             OperationTask,
             move || match GitRepository::discover(&job.path) {
-                Ok(repository) => match repository.commit(&job.message) {
+                Ok(repository) => match WorkingTreeOperations(&repository.0).commit(&job.message) {
                     Ok(()) => OperationOutput::success_with_status(
                         &repository,
                         &job.path,
                         "commit",
                         "committed",
                     ),
-                    Err(error) => OperationOutput::failure(repository.path(), "commit", error),
+                    Err(error) => OperationOutput::failure(&repository.0, "commit", error),
                 },
                 Err(error) => OperationOutput::failure(job.path, "commit", error),
             },
@@ -164,14 +179,14 @@ fn fetch(jobs: PendingGitJobs<FetchJob>, mut spawner: GitTaskSpawner) {
             Lane::Process,
             OperationTask,
             move || match GitRepository::discover(&job.path) {
-                Ok(repository) => match repository.fetch() {
+                Ok(repository) => match WorkingTreeOperations(&repository.0).fetch() {
                     Ok(()) => OperationOutput::success_with_status(
                         &repository,
                         &job.path,
                         "fetch",
                         "fetched",
                     ),
-                    Err(error) => OperationOutput::failure(repository.path(), "fetch", error),
+                    Err(error) => OperationOutput::failure(&repository.0, "fetch", error),
                 },
                 Err(error) => OperationOutput::failure(job.path, "fetch", error),
             },
@@ -186,14 +201,14 @@ fn pull(jobs: PendingGitJobs<PullJob>, mut spawner: GitTaskSpawner) {
             Lane::Process,
             OperationTask,
             move || match GitRepository::discover(&job.path) {
-                Ok(repository) => match repository.pull() {
+                Ok(repository) => match WorkingTreeOperations(&repository.0).pull() {
                     Ok(()) => OperationOutput::success_with_status(
                         &repository,
                         &job.path,
                         "pull",
                         "pulled",
                     ),
-                    Err(error) => OperationOutput::failure(repository.path(), "pull", error),
+                    Err(error) => OperationOutput::failure(&repository.0, "pull", error),
                 },
                 Err(error) => OperationOutput::failure(job.path, "pull", error),
             },
@@ -208,14 +223,14 @@ fn push(jobs: PendingGitJobs<PushJob>, mut spawner: GitTaskSpawner) {
             Lane::Process,
             OperationTask,
             move || match GitRepository::discover(&job.path) {
-                Ok(repository) => match repository.push() {
+                Ok(repository) => match WorkingTreeOperations(&repository.0).push() {
                     Ok(()) => OperationOutput::success_with_status(
                         &repository,
                         &job.path,
                         "push",
                         "pushed",
                     ),
-                    Err(error) => OperationOutput::failure(repository.path(), "push", error),
+                    Err(error) => OperationOutput::failure(&repository.0, "push", error),
                 },
                 Err(error) => OperationOutput::failure(job.path, "push", error),
             },

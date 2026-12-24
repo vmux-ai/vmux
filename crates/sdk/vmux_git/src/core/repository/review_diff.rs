@@ -7,10 +7,10 @@ use crate::core::highlight::{FileHighlight, Highlighter};
 use crate::core::parse;
 use crate::event::{DiffKind, DiffLine};
 
-use super::branch_highlight::BranchHighlightOps;
-use super::diff_spool::DiffSpoolOps;
-use super::review_index::ContentDiffOps;
-use super::{GitError, GitRepository, RepositoryExt};
+use super::branch_highlight::BranchCheckout;
+use super::diff_spool::DiffSpool;
+use super::review_index::ContentDiff;
+use super::{GitError, GitRepository};
 
 pub(super) struct DiffFileContent {
     pub(super) text: Option<String>,
@@ -103,12 +103,12 @@ impl DiffSource {
             Self::ReadyLines(lines) => Ok(parse::DiffParser::window(lines, top_line, rows)),
             #[cfg(test)]
             Self::SourceLines(lines) => Ok(Self::highlight_diff_window(
-                repository.path(),
+                &repository.0,
                 lines,
                 top_line,
                 rows,
             )),
-            Self::Review(document) => document.window(repository.path(), top_line, rows),
+            Self::Review(document) => document.window(&repository.0, top_line, rows),
         }
     }
 
@@ -137,24 +137,24 @@ impl DiffSource {
     }
 
     pub(super) fn staged_only(
-        repository: &GitRepository,
+        repository: &Path,
         file: &Path,
         target: &Path,
         staged: HashSet<u32>,
     ) -> Result<Self, GitError> {
-        let staged_diff = repository.diff_spool(target, true, 100_000)?;
+        let staged_diff = DiffSpool(repository).spool(target, true, 100_000)?;
         let document = ReviewDiffDocument::read(staged_diff, true)?;
         if document.is_empty() {
             return Ok(Self::Review(Arc::new(document)));
         }
-        let Some(content) = repository
+        let Some(content) = BranchCheckout(repository)
             .read_diff_file(target)
             .ok()
             .and_then(DiffFileContent::text)
         else {
             return Ok(Self::Review(Arc::new(document)));
         };
-        repository.content_diff_source(file, &content, &content, staged)
+        ContentDiff(repository).source(file, &content, &content, staged)
     }
 }
 

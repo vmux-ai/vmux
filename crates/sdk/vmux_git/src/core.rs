@@ -1,6 +1,6 @@
 pub use repository::{
-    GitError, GitRepository, RepositoryDiffExt, RepositoryExt, RepositoryOperations,
-    RepositorySnapshotExt,
+    GitError, GitRepository, RepositoryDiff, RepositoryQuery, RepositorySnapshot,
+    WorkingTreeOperations,
 };
 
 pub(crate) mod command;

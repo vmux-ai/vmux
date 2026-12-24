@@ -6,10 +6,10 @@ use crate::core::worktree::BaseRef;
 use crate::event::DiffLine;
 use crate::event::GitBranchFileEntry;
 
-use super::branch_files::BranchFilesOps;
-use super::branch_highlight::BranchHighlightOps;
-use super::branch_paths::BranchPathsOps;
-use super::branch_spool::BranchSpoolOps;
+use super::branch_files::BranchFiles;
+use super::branch_highlight::BranchCheckout;
+use super::branch_paths::BranchPaths;
+use super::branch_spool::BranchSpool;
 use super::{GitError, GitRepository, GitRepositoryCmd};
 
 pub(super) struct BranchDiffContext {
@@ -23,72 +23,40 @@ pub(super) struct BranchBase {
     pub(super) merge_base: String,
 }
 
-pub(super) trait BranchDiffOps {
+#[derive(Clone, Copy)]
+pub(super) struct BranchDiff<'a>(pub(super) &'a Path);
+
+impl BranchDiff<'_> {
     #[cfg(test)]
-    fn branch_diff_lines_for_paths(
-        &self,
-        reference: &str,
-        paths: &[Vec<u8>],
-    ) -> Result<Vec<DiffLine>, GitError>;
-
-    fn branch_files(
-        &self,
-        reference: &str,
-        prefix: &Path,
-    ) -> Result<Vec<GitBranchFileEntry>, GitError>;
-
-    fn branch_base(&self, reference: &str) -> Result<BranchBase, GitError>;
-
-    fn branch_diff_text(
-        &self,
-        reference: &str,
-        context: u32,
-        prefix: &Path,
-    ) -> Result<String, GitError>;
-
-    fn branch_diff_spool_at(
-        &self,
-        reference: &str,
-        context: u32,
-        prefix: &Path,
-        output: &mut std::fs::File,
-    ) -> Result<(), GitError>;
-
-    fn branch_diff_context(&self, reference: &str) -> Result<BranchDiffContext, GitError>;
-
-    fn branch_diff_context_against(&self, reference: &str, merge_base: String)
-    -> BranchDiffContext;
-}
-
-impl BranchDiffOps for GitRepository {
-    #[cfg(test)]
-    fn branch_diff_lines_for_paths(
-        &self,
+    pub(super) fn lines_for_paths(
+        self,
         reference: &str,
         paths: &[Vec<u8>],
     ) -> Result<Vec<DiffLine>, GitError> {
-        let source = self.branch_diff_source_for_paths(reference, paths)?;
-        source.window(self, 0, u32::MAX).map(|(_, lines)| lines)
+        let source = BranchPaths(self.0).diff_source(reference, paths)?;
+        source
+            .window(&GitRepository::at(self.0), 0, u32::MAX)
+            .map(|(_, lines)| lines)
     }
 
-    fn branch_files(
-        &self,
+    pub(super) fn files(
+        self,
         reference: &str,
         prefix: &Path,
     ) -> Result<Vec<GitBranchFileEntry>, GitError> {
-        let repository = self
-            .branch_checkout(reference)
-            .unwrap_or_else(|| self.clone());
-        let base = repository.branch_base(reference)?;
-        repository.branch_files_against(reference, prefix, &base.merge_base)
+        let repository = BranchCheckout(self.0)
+            .worktree_for(reference)
+            .unwrap_or_else(|| GitRepository::at(self.0));
+        let base = BranchDiff(&repository.0).base(reference)?;
+        BranchFiles(&repository.0).entries_against(reference, prefix, &base.merge_base)
     }
 
-    fn branch_base(&self, reference: &str) -> Result<BranchBase, GitError> {
-        let reference = GitRepositoryCmd(&self.0).revision(reference)?;
-        let base = BaseRef::resolve_for(&self.0, reference)
+    pub(super) fn base(self, reference: &str) -> Result<BranchBase, GitError> {
+        let reference = GitRepositoryCmd(self.0).revision(reference)?;
+        let base = BaseRef::resolve_for(self.0, reference)
             .ok_or_else(|| GitError("no base branch found".to_string()))?;
         let (merge_base, stderr, ok) =
-            GitCommand::read(&self.0, &["merge-base", reference, base.as_str()])?;
+            GitCommand::read(self.0, &["merge-base", reference, base.as_str()])?;
         if !ok {
             return Err(GitCommand::error(&merge_base, &stderr));
         }
@@ -98,57 +66,53 @@ impl BranchDiffOps for GitRepository {
         })
     }
 
-    fn branch_diff_text(
-        &self,
+    pub(super) fn text(
+        self,
         reference: &str,
         context: u32,
         prefix: &Path,
     ) -> Result<String, GitError> {
-        let reference = GitRepositoryCmd(&self.0).revision(reference)?;
-        if let Some(checkout) = self.branch_checkout(reference) {
-            return checkout.branch_diff_text(reference, context, prefix);
+        let reference = GitRepositoryCmd(self.0).revision(reference)?;
+        if let Some(checkout) = BranchCheckout(self.0).worktree_for(reference) {
+            return BranchDiff(&checkout.0).text(reference, context, prefix);
         }
-        let branch = self.branch_diff_context(reference)?;
-        self.branch_diff_text_with(&branch, context, prefix, &[])
+        let branch = self.context(reference)?;
+        BranchSpool(self.0).diff_text_with(&branch, context, prefix, &[])
     }
 
-    fn branch_diff_spool_at(
-        &self,
+    pub(super) fn spool_at(
+        self,
         reference: &str,
         context: u32,
         prefix: &Path,
         output: &mut std::fs::File,
     ) -> Result<(), GitError> {
-        let reference = GitRepositoryCmd(&self.0).revision(reference)?;
-        if let Some(checkout) = self.branch_checkout(reference) {
-            return checkout.branch_diff_spool_at(reference, context, prefix, output);
+        let reference = GitRepositoryCmd(self.0).revision(reference)?;
+        if let Some(checkout) = BranchCheckout(self.0).worktree_for(reference) {
+            return BranchDiff(&checkout.0).spool_at(reference, context, prefix, output);
         }
-        let branch = self.branch_diff_context(reference)?;
-        Self::separate_diff_spool(output)?;
-        let mut command = self.branch_diff_command(&branch, context, prefix, &[]);
+        let branch = self.context(reference)?;
+        BranchPaths::separate_spool(output)?;
+        let mut command = BranchSpool(self.0).diff_command(&branch, context, prefix, &[]);
         GitCommand::spool_into(&mut command, output)?;
         for (path, repository, reference) in &branch.submodules {
-            repository.branch_diff_spool_at(reference, context, &prefix.join(path), output)?;
+            BranchDiff(&repository.0).spool_at(reference, context, &prefix.join(path), output)?;
         }
         Ok(())
     }
 
-    fn branch_diff_context(&self, reference: &str) -> Result<BranchDiffContext, GitError> {
-        let base = self.branch_base(reference)?;
-        Ok(self.branch_diff_context_against(reference, base.merge_base))
+    pub(super) fn context(self, reference: &str) -> Result<BranchDiffContext, GitError> {
+        let base = self.base(reference)?;
+        Ok(self.context_against(reference, base.merge_base))
     }
 
-    fn branch_diff_context_against(
-        &self,
-        reference: &str,
-        merge_base: String,
-    ) -> BranchDiffContext {
-        let current = GitRepositoryCmd(&self.0).branch_is_current(reference);
+    pub(super) fn context_against(self, reference: &str, merge_base: String) -> BranchDiffContext {
+        let current = GitRepositoryCmd(self.0).branch_is_current(reference);
         BranchDiffContext {
             merge_base,
             selected: (!current).then(|| reference.to_string()),
             submodules: if current {
-                self.branch_submodules()
+                BranchCheckout(self.0).submodules()
             } else {
                 Vec::new()
             },

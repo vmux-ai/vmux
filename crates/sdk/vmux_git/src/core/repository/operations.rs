@@ -4,33 +4,16 @@ use crate::core::command::GitCommand;
 use crate::core::parse;
 use crate::core::worktree::CheckoutInfo;
 
-use super::diff_spool::DiffSpoolOps;
-use super::{GitError, GitRepository, GitRepositoryCmd};
+use super::diff_spool::DiffSpool;
+use super::{GitError, GitRepositoryCmd};
 
-pub trait RepositoryOperations {
-    fn apply_hunk(&self, file: &Path, index: u32, accept: bool) -> Result<(), GitError>;
+#[derive(Clone, Copy)]
+pub struct WorkingTreeOperations<'a>(pub &'a Path);
 
-    fn stage(&self, file: &Path) -> Result<(), GitError>;
-
-    fn unstage(&self, file: &Path) -> Result<(), GitError>;
-
-    fn discard(&self, file: &Path) -> Result<(), GitError>;
-
-    fn commit(&self, message: &str) -> Result<(), GitError>;
-
-    fn fetch(&self) -> Result<(), GitError>;
-
-    fn pull(&self) -> Result<(), GitError>;
-
-    fn push(&self) -> Result<(), GitError>;
-
-    fn stage_all(&self) -> Result<(), GitError>;
-}
-
-impl RepositoryOperations for GitRepository {
-    fn apply_hunk(&self, file: &Path, index: u32, accept: bool) -> Result<(), GitError> {
-        let target = GitRepositoryCmd(&self.0).relative_path(file);
-        let diff = self.diff_text(&target, false, 0)?;
+impl WorkingTreeOperations<'_> {
+    pub fn apply_hunk(self, file: &Path, index: u32, accept: bool) -> Result<(), GitError> {
+        let target = GitRepositoryCmd(self.0).relative_path(file);
+        let diff = DiffSpool(self.0).text(&target, false, 0)?;
         if diff.trim().is_empty() {
             return Err(GitError("no unstaged changes for this file".into()));
         }
@@ -38,55 +21,55 @@ impl RepositoryOperations for GitRepository {
         let body = hunks
             .get(index as usize)
             .ok_or_else(|| GitError("hunk index out of range".into()))?;
-        GitRepositoryCmd(&self.0).apply_patch(&format!("{header}{body}"), !accept)
+        GitRepositoryCmd(self.0).apply_patch(&format!("{header}{body}"), !accept)
     }
 
-    fn stage(&self, file: &Path) -> Result<(), GitError> {
-        GitRepositoryCmd(&self.0).file_operation(file, &["add", "--"])
+    pub fn stage(self, file: &Path) -> Result<(), GitError> {
+        GitRepositoryCmd(self.0).file_operation(file, &["add", "--"])
     }
 
-    fn unstage(&self, file: &Path) -> Result<(), GitError> {
-        match GitRepositoryCmd(&self.0).file_operation(file, &["restore", "--staged", "--"]) {
+    pub fn unstage(self, file: &Path) -> Result<(), GitError> {
+        match GitRepositoryCmd(self.0).file_operation(file, &["restore", "--staged", "--"]) {
             Ok(()) => Ok(()),
             Err(error) => {
                 let (_, _, has_head) =
-                    GitCommand::read(&self.0, &["rev-parse", "--verify", "HEAD"])?;
+                    GitCommand::read(self.0, &["rev-parse", "--verify", "HEAD"])?;
                 if has_head {
                     return Err(error);
                 }
-                GitRepositoryCmd(&self.0).file_operation(file, &["rm", "--cached", "--"])
+                GitRepositoryCmd(self.0).file_operation(file, &["rm", "--cached", "--"])
             }
         }
     }
 
-    fn discard(&self, file: &Path) -> Result<(), GitError> {
-        GitRepositoryCmd(&self.0).file_operation(file, &["restore", "--"])
+    pub fn discard(self, file: &Path) -> Result<(), GitError> {
+        GitRepositoryCmd(self.0).file_operation(file, &["restore", "--"])
     }
 
-    fn commit(&self, message: &str) -> Result<(), GitError> {
-        GitRepositoryCmd(&self.0)
+    pub fn commit(self, message: &str) -> Result<(), GitError> {
+        GitRepositoryCmd(self.0)
             .run(&["commit", "-m", message])
             .map(drop)
     }
 
-    fn fetch(&self) -> Result<(), GitError> {
-        GitRepositoryCmd(&self.0)
+    pub fn fetch(self) -> Result<(), GitError> {
+        GitRepositoryCmd(self.0)
             .run(&["fetch", "--prune"])
             .map(drop)
     }
 
-    fn pull(&self) -> Result<(), GitError> {
-        GitRepositoryCmd(&self.0)
+    pub fn pull(self) -> Result<(), GitError> {
+        GitRepositoryCmd(self.0)
             .run(&["pull", "--ff-only"])
             .map(drop)
     }
 
-    fn push(&self) -> Result<(), GitError> {
-        GitRepositoryCmd(&self.0).run(&["push"]).map(drop)
+    pub fn push(self) -> Result<(), GitError> {
+        GitRepositoryCmd(self.0).run(&["push"]).map(drop)
     }
 
-    fn stage_all(&self) -> Result<(), GitError> {
-        GitRepositoryCmd(&self.0).run(&["add", "--all"]).map(drop)
+    pub fn stage_all(self) -> Result<(), GitError> {
+        GitRepositoryCmd(self.0).run(&["add", "--all"]).map(drop)
     }
 }
 
