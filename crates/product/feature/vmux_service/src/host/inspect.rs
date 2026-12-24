@@ -185,7 +185,11 @@ type UnregisteredDaemons<'w, 's> = Query<
 fn register(mut daemons: UnregisteredDaemons, mut commands: Commands) {
     for (entity, wake, mut protocols) in &mut daemons {
         let (driver, inbox) = InspectDriver::new(wake.0.clone());
-        protocols.0.push(Arc::new(driver));
+        protocols
+            .0
+            .push(vmux_transport::service::ServiceProtocolHandle(Arc::new(
+                driver,
+            )));
         commands.entity(entity).insert(inbox);
     }
 }

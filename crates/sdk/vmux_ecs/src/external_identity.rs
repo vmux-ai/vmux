@@ -34,7 +34,7 @@ impl<P: Component + Clone + Eq + Hash, I: Component + Clone + Eq + Hash, M: Comp
 #[vmux_ecs::system_set(typed)]
 pub struct ExternalIdentityIndexSet(TypeId, TypeId, TypeId);
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct ExternalIdentity<P, I> {
     pub provider: P,
     pub id: I,

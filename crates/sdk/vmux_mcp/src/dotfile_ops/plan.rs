@@ -3,9 +3,9 @@ use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState};
 use vmux_job::{JobRequest, JobResult};
 
 use super::{
-    Adopting, Before, Captured, Directory, DirectoryDone, Disable, Discovery, DiscoveryOutput,
-    Enable, EntryCount, Failure, File, ImportedCount, LinkState, Loaded, Mutation, Names,
-    NativePaths, Package, PackageRoot, Ready, RemoveLinks, Selected, Source, Stage, Target,
+    Adopting, Before, CapturedKind, CapturedPackage, Directory, DirectoryDone, Disable, Discovery,
+    DiscoveryOutput, Enable, EntryCount, Failure, File, ImportedCount, LinkState, Loaded, Mutation,
+    Names, NativePaths, Package, PackageRoot, Ready, RemoveLinks, Selected, Source, Stage, Target,
 };
 use crate::dotfiles::{
     ApplyEnabledDotfiles, DisableDotfilePackage, DiscoverDotfilePackages, DotfileLink,
@@ -46,34 +46,55 @@ impl Plugin for PlanPlugin {
 }
 
 fn select_inspect(
-    work: Query<(Entity, &Captured<PlanDotfilePackage>), (With<Loaded>, Without<Names>)>,
+    work: Query<
+        (Entity, &CapturedPackage),
+        (
+            With<CapturedKind<PlanDotfilePackage>>,
+            With<Loaded>,
+            Without<Names>,
+        ),
+    >,
     mut commands: Commands,
 ) {
     for (entity, request) in &work {
         commands
             .entity(entity)
-            .insert(Names(vec![request.0.package.clone()]));
+            .insert(Names(vec![request.0.clone()]));
     }
 }
 
 fn select_link(
-    work: Query<(Entity, &Captured<LinkDotfilePackage>), (With<Loaded>, Without<Names>)>,
+    work: Query<
+        (Entity, &CapturedPackage),
+        (
+            With<CapturedKind<LinkDotfilePackage>>,
+            With<Loaded>,
+            Without<Names>,
+        ),
+    >,
     mut commands: Commands,
 ) {
     for (entity, request) in &work {
         commands
             .entity(entity)
-            .insert((Names(vec![request.0.package.clone()]), Mutation, Enable));
+            .insert((Names(vec![request.0.clone()]), Mutation, Enable));
     }
 }
 
 fn select_disable(
-    work: Query<(Entity, &Captured<DisableDotfilePackage>), (With<Loaded>, Without<Names>)>,
+    work: Query<
+        (Entity, &CapturedPackage),
+        (
+            With<CapturedKind<DisableDotfilePackage>>,
+            With<Loaded>,
+            Without<Names>,
+        ),
+    >,
     mut commands: Commands,
 ) {
     for (entity, request) in &work {
         commands.entity(entity).insert((
-            Names(vec![request.0.package.clone()]),
+            Names(vec![request.0.clone()]),
             Mutation,
             RemoveLinks,
             Disable,
@@ -82,15 +103,20 @@ fn select_disable(
 }
 
 fn select_unlink(
-    work: Query<(Entity, &Captured<UnlinkDotfilePackage>), (With<Loaded>, Without<Names>)>,
+    work: Query<
+        (Entity, &CapturedPackage),
+        (
+            With<CapturedKind<UnlinkDotfilePackage>>,
+            With<Loaded>,
+            Without<Names>,
+        ),
+    >,
     mut commands: Commands,
 ) {
     for (entity, request) in &work {
-        commands.entity(entity).insert((
-            Names(vec![request.0.package.clone()]),
-            Mutation,
-            RemoveLinks,
-        ));
+        commands
+            .entity(entity)
+            .insert((Names(vec![request.0.clone()]), Mutation, RemoveLinks));
     }
 }
 
@@ -98,7 +124,7 @@ fn select_apply(
     work: Query<
         (Entity, &Before),
         (
-            With<Captured<ApplyEnabledDotfiles>>,
+            With<CapturedKind<ApplyEnabledDotfiles>>,
             With<Loaded>,
             Without<Names>,
         ),
@@ -169,12 +195,12 @@ fn discover(
             Entity,
             &NativePaths,
             &OperationState,
-            Has<Captured<ImportAvailableDotfiles>>,
+            Has<CapturedKind<ImportAvailableDotfiles>>,
         ),
         (
             Or<(
-                With<Captured<DiscoverDotfilePackages>>,
-                With<Captured<ImportAvailableDotfiles>>,
+                With<CapturedKind<DiscoverDotfilePackages>>,
+                With<CapturedKind<ImportAvailableDotfiles>>,
             )>,
             With<Loaded>,
             Without<Selected>,
@@ -442,7 +468,10 @@ fn discovered(
 fn import_available(
     work: Query<
         (Entity, &DiscoveryOutput, &Before, &OperationState),
-        (With<Captured<ImportAvailableDotfiles>>, Without<Mutation>),
+        (
+            With<CapturedKind<ImportAvailableDotfiles>>,
+            Without<Mutation>,
+        ),
     >,
     mut commands: Commands,
 ) {

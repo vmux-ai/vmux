@@ -34,13 +34,6 @@ pub struct AgentBrowserResolve<'w, 's> {
     tabs: vmux_layout::tab::TabHierarchy<'w, 's>,
 }
 
-#[allow(unknown_lints, vmux_ecs_ownership)]
-pub(super) struct AgentBrowserPaneClaim {
-    pub(super) pane: Entity,
-    pub(super) stack: Option<Entity>,
-    pub(super) activation: vmux_layout::active_pane::ActivatePane,
-}
-
 pub struct AgentBrowserPaneResolution {
     pub pane: Option<String>,
     pub activation: Option<vmux_layout::active_pane::ActivatePane>,
@@ -70,7 +63,11 @@ impl AgentBrowserResolve<'_, '_> {
     pub(super) fn claim_browser_pane(
         &self,
         anchor: vmux_ecs::ProcessId,
-    ) -> Option<AgentBrowserPaneClaim> {
+    ) -> Option<(
+        Entity,
+        Option<Entity>,
+        vmux_layout::active_pane::ActivatePane,
+    )> {
         let pane = self.browser_pane_for(self.agent_pane(anchor)?)?;
         let profile =
             vmux_layout::active_pane::ProfileId::agent(BrowserPaneLookup(self).profile_key(anchor));
@@ -83,10 +80,10 @@ impl AgentBrowserResolve<'_, '_> {
                 self.stack_q.contains(*stack)
                     && self.child_of.get(*stack).is_ok_and(|co| co.get() == pane)
             });
-        Some(AgentBrowserPaneClaim {
+        Some((
             pane,
             stack,
-            activation: vmux_layout::active_pane::ActivatePane {
+            vmux_layout::active_pane::ActivatePane {
                 profile,
                 active: vmux_layout::active_pane::ActiveStack {
                     tab: None,
@@ -94,7 +91,7 @@ impl AgentBrowserResolve<'_, '_> {
                     stack,
                 },
             },
-        })
+        ))
     }
 
     pub fn resolve_pane(
@@ -126,15 +123,15 @@ impl AgentBrowserResolve<'_, '_> {
                 activation: None,
             });
         };
-        let claim = self.claim_browser_pane(anchor)?;
-        let pane = if let Some(stack) = claim.stack {
+        let (claimed_pane, stack, activation) = self.claim_browser_pane(anchor)?;
+        let pane = if let Some(stack) = stack {
             NodeKind::Stack.id(stack.to_bits())
         } else {
-            NodeKind::Pane.id(claim.pane.to_bits())
+            NodeKind::Pane.id(claimed_pane.to_bits())
         };
         Some(AgentBrowserPaneResolution {
             pane: Some(pane),
-            activation: Some(claim.activation),
+            activation: Some(activation),
         })
     }
 

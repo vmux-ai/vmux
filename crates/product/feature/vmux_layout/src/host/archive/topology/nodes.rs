@@ -34,10 +34,14 @@ impl From<&Split> for SplitAxis {
     }
 }
 
-impl super::Materializer<'_, '_> {
-    pub(super) fn ordered_children(world: &World, parent: Entity) -> Vec<Entity> {
+pub(super) struct OrderedChildren(pub(super) Entity);
+
+impl Command for OrderedChildren {
+    type Out = Result<Vec<Entity>, std::convert::Infallible>;
+
+    fn apply(self, world: &mut World) -> Self::Out {
         let mut children = world
-            .get::<Children>(parent)
+            .get::<Children>(self.0)
             .map(|children| children.iter().collect::<Vec<_>>())
             .unwrap_or_default();
         children.sort_by_key(|child| {
@@ -46,20 +50,26 @@ impl super::Materializer<'_, '_> {
                 child.to_bits(),
             )
         });
-        children
+        Ok(children)
     }
+}
 
-    pub(super) fn validate_slot_replacement(
-        world: &World,
-        parent: Entity,
-        order: u32,
-        node: Option<Entity>,
-    ) -> Result<(), String> {
-        for child in Self::ordered_children(world, parent) {
+pub(super) struct ValidateSlotReplacement {
+    pub(super) parent: Entity,
+    pub(super) order: u32,
+    pub(super) node: Option<Entity>,
+}
+
+impl Command for ValidateSlotReplacement {
+    type Out = Result<(), String>;
+
+    fn apply(self, world: &mut World) -> Self::Out {
+        let Ok(children) = OrderedChildren(self.parent).apply(world);
+        for child in children {
             if world
                 .get::<Order>(child)
-                .is_some_and(|value| value.0 == order)
-                && Some(child) != node
+                .is_some_and(|value| value.0 == self.order)
+                && Some(child) != self.node
                 && world.get::<Slot>(child).is_none()
             {
                 return Err("archive siblings have conflicting identity or order".into());
@@ -67,46 +77,66 @@ impl super::Materializer<'_, '_> {
         }
         Ok(())
     }
+}
 
-    pub(super) fn ensure_slot(
-        world: &mut World,
-        parent: Entity,
-        order: u32,
-        weight: f32,
-    ) -> Result<(), String> {
+pub(super) struct EnsureSlot {
+    pub(super) parent: Entity,
+    pub(super) order: u32,
+    pub(super) weight: f32,
+}
+
+impl Command for EnsureSlot {
+    type Out = Result<(), String>;
+
+    fn apply(self, world: &mut World) -> Self::Out {
         let children = world
-            .get::<Children>(parent)
+            .get::<Children>(self.parent)
             .map(|children| children.iter().collect::<Vec<_>>())
             .unwrap_or_default();
         for child in children {
             if world
                 .get::<Order>(child)
-                .is_some_and(|value| value.0 == order)
+                .is_some_and(|value| value.0 == self.order)
             {
                 if world
                     .get::<Weight>(child)
-                    .is_some_and(|value| value.0 != weight)
+                    .is_some_and(|value| value.0 != self.weight)
                 {
                     return Err("archive sibling weight conflicts".into());
                 }
                 return Ok(());
             }
         }
-        world.spawn((Slot, Order(order), Weight(weight), ChildOf(parent)));
+        world.spawn((
+            Slot,
+            Order(self.order),
+            Weight(self.weight),
+            ChildOf(self.parent),
+        ));
         Ok(())
     }
+}
 
-    pub(super) fn replace_slot(world: &mut World, parent: Entity, order: u32, node: Entity) {
+pub(super) struct ReplaceSlot {
+    pub(super) parent: Entity,
+    pub(super) order: u32,
+    pub(super) node: Entity,
+}
+
+impl Command for ReplaceSlot {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
         let children = world
-            .get::<Children>(parent)
+            .get::<Children>(self.parent)
             .map(|children| children.iter().collect::<Vec<_>>())
             .unwrap_or_default();
         for child in children {
-            if child != node
+            if child != self.node
                 && world.get::<Slot>(child).is_some()
                 && world
                     .get::<Order>(child)
-                    .is_some_and(|value| value.0 == order)
+                    .is_some_and(|value| value.0 == self.order)
             {
                 world.despawn(child);
             }

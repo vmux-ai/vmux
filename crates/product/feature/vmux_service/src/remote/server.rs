@@ -385,7 +385,7 @@ fn dispatch(
             device_id: state.device_id.clone(),
             relay_token: Arc::clone(&state.relay_token),
             authorizations: authorizations.clone(),
-            remote: Arc::clone(remote),
+            remote: Arc::clone(&remote.0),
             sessions: publisher.0.clone(),
         };
         let dial_liveness = liveness.0.clone();

@@ -112,8 +112,8 @@ fn receive_cleanups(cleanup: Res<CleanupQueue>, mut commands: Commands) {
         } else {
             commands.spawn((
                 Root(data.retained.route.root),
-                data.retained.io.clone(),
-                data.retained.route.flight.clone(),
+                Flight(data.retained.io.clone()),
+                CleanupFlight(data.retained.route.flight.clone()),
                 CleanupWitness,
                 ReapRequest::new(data),
             ));

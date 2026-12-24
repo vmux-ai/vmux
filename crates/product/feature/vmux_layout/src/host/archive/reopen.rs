@@ -1,4 +1,7 @@
-use bevy::ecs::system::{SystemParam, SystemState};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use vmux_command::CommandDispatch;
@@ -18,7 +21,8 @@ impl Plugin for ReopenPlugin {
             .add_observer(issue)
             .add_systems(
                 Update,
-                handle
+                (start, ApplyDeferred, finish, ApplyDeferred)
+                    .chain()
                     .in_set(RestoreAdmissionSet)
                     .in_set(LayoutRequestSet::Handle),
             );
@@ -41,8 +45,13 @@ fn issue(
     }
 }
 
+#[derive(Component)]
+struct PendingReopen {
+    handled: Arc<AtomicBool>,
+    candidate: Option<(Entity, String)>,
+}
+
 #[derive(SystemParam)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
 struct ReopenLayout<'w, 's> {
     active_tab: ActiveTabParam<'w, 's>,
     focus: crate::stack::LayoutFocus<'w, 's>,
@@ -91,7 +100,6 @@ impl ReopenLayout<'_, '_> {
 }
 
 #[derive(SystemParam)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
 struct ReopenRequest<'w, 's> {
     reader: MessageReader<'w, 's, ReopenClosedPage>,
     archived: Query<
@@ -107,58 +115,50 @@ struct ReopenRequest<'w, 's> {
     layout: ReopenLayout<'w, 's>,
 }
 
-fn handle(world: &mut World, state: &mut SystemState<ReopenRequest>) {
-    let (candidate, latest, item_page) = {
-        let Ok(mut params) = state.get_mut(world) else {
-            return;
-        };
-        if params.reader.read().count() == 0 {
-            return;
-        }
-        let candidate = params
-            .archived
-            .iter()
-            .max_by_key(|(root, closed_at, _)| (closed_at.0, root.to_bits()))
-            .map(|(root, closed_at, origin)| (root, closed_at.0, origin.space_id.clone()));
-        let latest = candidate.as_ref().map_or(0, |(_, closed_at, _)| *closed_at);
-        let (_, _, stack) = params.layout.focus.resolve(params.layout.active_tab.get());
-        let item_page = stack
-            .and_then(|stack| params.layout.surfaces.current(stack))
-            .filter(|page| {
-                params
-                    .layout
-                    .item_history
-                    .get(*page)
-                    .is_ok_and(|history| history.closed_at >= latest)
-            });
-        (candidate, latest, item_page)
-    };
+fn start(mut params: ReopenRequest, mut commands: Commands) {
+    if params.reader.read().count() == 0 {
+        return;
+    }
+    let candidate = params
+        .archived
+        .iter()
+        .max_by_key(|(root, closed_at, _)| (closed_at.0, root.to_bits()))
+        .map(|(root, closed_at, origin)| (root, closed_at.0, origin.space_id.clone()));
+    let latest = candidate.as_ref().map_or(0, |(_, closed_at, _)| *closed_at);
+    let (_, _, stack) = params.layout.focus.resolve(params.layout.active_tab.get());
+    let item_page = stack
+        .and_then(|stack| params.layout.surfaces.current(stack))
+        .filter(|page| {
+            params
+                .layout
+                .item_history
+                .get(*page)
+                .is_ok_and(|history| history.closed_at >= latest)
+        });
     if let Some(page) = item_page {
         let request = vmux_ecs::page::ReopenItemRequest::new(page, latest);
-        world.trigger(request.clone());
-        world.flush();
-        if request.handled.load(std::sync::atomic::Ordering::Acquire) {
-            return;
-        }
+        let handled = Arc::clone(&request.handled);
+        commands.trigger(request);
+        commands.spawn(PendingReopen {
+            handled,
+            candidate: candidate.map(|(root, _, space_id)| (root, space_id)),
+        });
+        return;
     }
     let Some((root, _, space_id)) = candidate else {
         return;
     };
-    let target = state
-        .get(world)
-        .ok()
-        .and_then(|params| params.layout.target(root, &space_id));
-    let Some(target) = target else {
+    let Some(target) = params.layout.target(root, &space_id) else {
         return;
     };
-    let operation = world
+    let operation = commands
         .spawn((
             Name::new("Restore archived layout"),
             vmux_ecs::Operation::bundle("archive.restore").unwrap(),
             vmux_ecs::OperationRetained,
         ))
         .id();
-    world.trigger(RestoreRequest {
+    commands.trigger(RestoreRequest {
         operation,
         root,
         space: target.space,
@@ -166,5 +166,34 @@ fn handle(world: &mut World, state: &mut SystemState<ReopenRequest>) {
         origin_matches: target.origin_matches,
         window_bound: target.window_bound,
     });
-    world.flush();
+}
+
+fn finish(pending: Query<(Entity, &PendingReopen)>, layout: ReopenLayout, mut commands: Commands) {
+    for (entity, reopen) in &pending {
+        commands.entity(entity).despawn();
+        if reopen.handled.load(Ordering::Acquire) {
+            continue;
+        }
+        let Some((root, space_id)) = &reopen.candidate else {
+            continue;
+        };
+        let Some(target) = layout.target(*root, space_id) else {
+            continue;
+        };
+        let operation = commands
+            .spawn((
+                Name::new("Restore archived layout"),
+                vmux_ecs::Operation::bundle("archive.restore").unwrap(),
+                vmux_ecs::OperationRetained,
+            ))
+            .id();
+        commands.trigger(RestoreRequest {
+            operation,
+            root: *root,
+            space: target.space,
+            window: target.window,
+            origin_matches: target.origin_matches,
+            window_bound: target.window_bound,
+        });
+    }
 }

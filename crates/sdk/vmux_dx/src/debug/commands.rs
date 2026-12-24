@@ -26,7 +26,6 @@ use crate::debug::jobs::RunProcess;
 use crate::debug::jobs::TemporaryValue;
 use crate::execution::Failure;
 use crate::platform::{DxPlatform, Host};
-use crate::steps::ResolvedExecutable;
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
@@ -251,9 +250,7 @@ fn snapshot(mut requests: SnapshotRequests, facts: Facts, wake: Res<JobWake>, mu
                     temporary.path().join("provider"),
                     temporary.clone(),
                 );
-                io.commands
-                    .entity(entity)
-                    .insert((Complete, ResolvedExecutable(executable)));
+                io.commands.entity(entity).insert((Complete, executable));
             }
         }
 

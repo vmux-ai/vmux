@@ -92,6 +92,39 @@ pub trait RemoteOperationStore: Send + Sync {
     fn release(&self, id: ClientOpId) -> RemoteFuture<'_, ()>;
 }
 
+#[derive(Clone)]
+pub struct ServiceProtocolHandle(pub std::sync::Arc<dyn ServiceProtocolDriver>);
+
+impl std::ops::Deref for ServiceProtocolHandle {
+    type Target = std::sync::Arc<dyn ServiceProtocolDriver>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+#[derive(Clone)]
+pub struct RemoteDriverHandle(pub std::sync::Arc<dyn RemoteDriver>);
+
+impl std::ops::Deref for RemoteDriverHandle {
+    type Target = std::sync::Arc<dyn RemoteDriver>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+#[derive(Clone)]
+pub struct RemoteOperationHandle(pub std::sync::Arc<dyn RemoteOperationStore>);
+
+impl std::ops::Deref for RemoteOperationHandle {
+    type Target = std::sync::Arc<dyn RemoteOperationStore>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
 pub struct ServiceConnection {
     peer: LocalPeer,
     reader: Mutex<BufReader<LocalReadHalf>>,

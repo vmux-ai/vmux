@@ -15,7 +15,7 @@ use crate::target::LayoutTargets;
 
 use super::archive::TabArchiveLayout;
 use current::CurrentLayout;
-use mutation::Topology;
+use mutation::{ApplyLayoutFocus, ApplyLayoutTabs};
 
 mod current;
 mod intent;
@@ -145,11 +145,19 @@ fn cancel(
 fn commit(
     world: &mut World,
     operations: &mut QueryState<(Entity, &Order), (With<Reconcile>, Without<Completed>)>,
-    params: &mut SystemState<(CurrentLayout, TabArchiveLayout, Topology)>,
+    params: &mut SystemState<(
+        CurrentLayout,
+        TabArchiveLayout,
+        crate::window::WindowHierarchy,
+        Commands,
+    )>,
 ) {
     let mut pending = Vec::new();
     for (entity, order) in operations.iter(world) {
         pending.push((order.0, entity));
+    }
+    if pending.is_empty() {
+        return;
     }
     pending.sort_by_key(|(order, _)| *order);
     for (_, entity) in pending {
@@ -159,7 +167,7 @@ fn commit(
             .map(|target| target.entity());
         let revision = *world.get::<OperationTargetRevision>(entity).unwrap();
         let (validated, previous) = {
-            let (layout, _, _) = params.get_mut(world).unwrap();
+            let (layout, _, _, _) = params.get_mut(world).unwrap();
             (
                 layout.preflight(&intent, scope, revision),
                 layout.entities(scope),
@@ -172,42 +180,27 @@ fn commit(
                 continue;
             }
         };
-        {
-            let (layout, archive, mut topology) = params.get_mut(world).unwrap();
+        let window = {
+            let (layout, archive, windows, mut commands) = params.get_mut(world).unwrap();
             for &target in &previous {
                 if !retained.contains(&target) && layout.is_stack(target) {
-                    archive.capture_stack(target, &mut topology.commands);
+                    archive.capture_stack(target, &mut commands);
                 }
             }
-        }
+            scope.and_then(|scope| windows.get(scope))
+        };
         params.apply(world);
         world.flush();
         for &target in &retained {
             world.entity_mut(target).remove::<ChildOf>();
         }
-        let mut active = None;
-        let all_tabs;
-        {
-            let (_, _, mut topology) = params.get_mut(world).unwrap();
-            let window = topology.window(scope);
-            let mut tabs = Vec::new();
-            for tab in &intent.snapshot.tabs {
-                let target = topology.tab(tab, scope);
-                let (root, zoomed, hidden) =
-                    topology.node(&tab.root, target, roots.get(&target).copied(), true, window);
-                topology.children(target, &[root]);
-                topology.zoom(target, zoomed, hidden);
-                tabs.push(target);
-                if tab.is_active {
-                    active = Some(target);
-                }
-            }
-            if let Some(scope) = scope {
-                topology.children(scope, &tabs);
-            }
-            all_tabs = tabs;
-        }
-        params.apply(world);
+        let Ok((active, all_tabs)) = (ApplyLayoutTabs {
+            tabs: intent.snapshot.tabs.clone(),
+            scope,
+            window,
+            roots,
+        })
+        .apply(world);
         world.flush();
         for target in previous.into_iter().rev() {
             if !retained.contains(&target) && world.get_entity(target).is_ok() {
@@ -220,11 +213,7 @@ fn commit(
             focused: intent.snapshot.focused.clone(),
         }
         .apply(world);
-        {
-            let (_, _, mut topology) = params.get_mut(world).unwrap();
-            topology.focus(&intent.snapshot.focused);
-        }
-        params.apply(world);
+        ApplyLayoutFocus(intent.snapshot.focused.clone()).apply(world);
         world.flush();
         world.entity_mut(entity).insert(Completed(Ok(())));
     }

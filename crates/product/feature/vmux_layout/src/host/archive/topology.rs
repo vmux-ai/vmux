@@ -1,4 +1,3 @@
-use bevy::ecs::system::{SystemParam, SystemState};
 use bevy::prelude::*;
 use moonshine_save::prelude::Save;
 use vmux_ecs::store::StoreAppExt;
@@ -6,6 +5,9 @@ use vmux_ecs::{ArchivedPage, ArchivedPagePosition, ArchivedTabPage, CreatedAt, O
 
 pub(super) use metadata::{InvalidTopology, Materialized, Origin, TabDirectory, TabGroup};
 pub(super) use nodes::{Id, Leaf, Slot, Split, Weight};
+
+use metadata::ValidateMembership;
+use nodes::{EnsureSlot, OrderedChildren, ReplaceSlot, ValidateSlotReplacement};
 
 mod metadata;
 mod nodes;
@@ -45,44 +47,40 @@ impl Plugin for TopologyPlugin {
 #[type_path = "vmux_layout::archive"]
 pub(super) struct Root;
 
-#[derive(SystemParam)]
-#[allow(unknown_lints, vmux_ecs_ownership)]
-pub(super) struct Materializer<'w, 's> {
-    pages: Query<
-        'w,
-        's,
-        (Entity, &'static ArchivedPage),
-        (Without<Materialized>, Without<InvalidTopology>),
-    >,
-    details: Query<
-        'w,
-        's,
-        (
-            Option<&'static ArchivedTabPage>,
-            Option<&'static ArchivedPagePosition>,
-        ),
-    >,
-}
+type PendingPages = QueryState<
+    (
+        Entity,
+        &'static ArchivedPage,
+        Option<&'static ArchivedTabPage>,
+        Option<&'static ArchivedPagePosition>,
+    ),
+    (
+        With<ArchivedPage>,
+        Without<Materialized>,
+        Without<InvalidTopology>,
+    ),
+>;
 
-fn materialize(world: &mut World) {
-    let mut state = SystemState::<Materializer>::new(world);
-    let Ok(materializer) = state.get(world) else {
-        return;
-    };
-    let pending = materializer
-        .pages
-        .iter()
-        .map(|(page, metadata)| {
-            let (tab, position) = materializer
-                .details
-                .get(page)
-                .map(|(tab, position)| (tab.cloned(), position.cloned()))
-                .unwrap_or((None, None));
-            (page, metadata.clone(), tab, position.unwrap_or_default())
+fn materialize(world: &mut World, pages: &mut PendingPages) {
+    let pending = pages
+        .iter(world)
+        .map(|(page, metadata, tab, position)| {
+            (
+                page,
+                metadata.clone(),
+                tab.cloned(),
+                position.cloned().unwrap_or_default(),
+            )
         })
         .collect::<Vec<_>>();
     for (page, metadata, tab, position) in pending {
-        Materializer::materialize_page(world, page, metadata, tab, position);
+        MaterializePage {
+            page,
+            metadata,
+            tab,
+            position,
+        }
+        .apply(world);
         world.flush();
     }
 }
@@ -128,15 +126,19 @@ impl TryFrom<&ArchivedPagePosition> for ValidatedArchivedPosition {
     }
 }
 
-impl Materializer<'_, '_> {
-    fn materialize_page(
-        world: &mut World,
-        page: Entity,
-        metadata: ArchivedPage,
-        tab: Option<ArchivedTabPage>,
-        position: ArchivedPagePosition,
-    ) {
-        let group_id = tab
+struct MaterializePage {
+    page: Entity,
+    metadata: ArchivedPage,
+    tab: Option<ArchivedTabPage>,
+    position: ArchivedPagePosition,
+}
+
+impl Command for MaterializePage {
+    type Out = ();
+
+    fn apply(self, world: &mut World) {
+        let group_id = self
+            .tab
             .as_ref()
             .map(|tab| tab.group_id.as_str())
             .filter(|id| !id.is_empty());
@@ -156,19 +158,20 @@ impl Materializer<'_, '_> {
                             .map(str::to_owned)
                             .unwrap_or_else(|| uuid::Uuid::new_v4().to_string())),
                         Name::new(
-                            tab.as_ref()
+                            self.tab
+                                .as_ref()
                                 .map(|tab| tab.tab_name.clone())
-                                .unwrap_or_else(|| metadata.title.clone()),
+                                .unwrap_or_else(|| self.metadata.title.clone()),
                         ),
-                        CreatedAt(metadata.closed_at),
+                        CreatedAt(self.metadata.closed_at),
                         Origin {
-                            space_id: metadata.space_id.clone(),
-                            tab_index: metadata.tab_index,
+                            space_id: self.metadata.space_id.clone(),
+                            tab_index: self.metadata.tab_index,
                         },
                         Materialized,
                     ))
                     .id();
-                if let Some(tab) = &tab {
+                if let Some(tab) = &self.tab {
                     world
                         .entity_mut(root)
                         .insert((TabGroup, TabDirectory(tab.tab_startup_dir.clone())));
@@ -176,42 +179,69 @@ impl Materializer<'_, '_> {
                 root
             }
         };
-        let leaf = match ValidatedArchivedPosition::try_from(&position)
-            .and_then(|_| Self::validate_membership(world, root, &metadata, tab.as_ref()))
-            .and_then(|()| Self::validate_existing(world, root, &position))
-            .and_then(|()| Self::materialize_position(world, root, &position))
-        {
+        let leaf = match ValidatedArchivedPosition::try_from(&self.position)
+            .and_then(|_| {
+                ValidateMembership {
+                    root,
+                    page: self.metadata.clone(),
+                    tab: self.tab.clone(),
+                }
+                .apply(world)
+            })
+            .and_then(|()| {
+                ValidateExistingTopology {
+                    root,
+                    position: self.position.clone(),
+                }
+                .apply(world)
+            })
+            .and_then(|()| {
+                MaterializePosition {
+                    root,
+                    position: self.position.clone(),
+                }
+                .apply(world)
+            }) {
             Ok(leaf) => leaf,
             Err(error) => {
                 world
                     .entity_mut(root)
                     .insert(InvalidTopology(error.clone()));
                 world
-                    .entity_mut(page)
+                    .entity_mut(self.page)
                     .insert((ChildOf(root), InvalidTopology(error)));
                 return;
             }
         };
-        let mut target = world.entity_mut(page);
+        let mut target = world.entity_mut(self.page);
         target.insert((
             ChildOf(leaf),
-            Order(position.stack_index as u32),
+            Order(self.position.stack_index as u32),
             Materialized,
         ));
-        if tab.as_ref().is_none_or(|tab| tab.active) {
+        if self.tab.as_ref().is_none_or(|tab| tab.active) {
             target.insert(vmux_ecs::Active);
         }
         target.remove::<(ArchivedPagePosition, ArchivedTabPage)>();
     }
+}
 
-    fn validate_existing(
-        world: &mut World,
-        root: Entity,
-        position: &ArchivedPagePosition,
-    ) -> Result<(), String> {
-        let mut parent = Some(root);
-        for (depth, step) in position.pane_path.iter().enumerate() {
-            let existing = Self::find_id(world, root, &step.split_id);
+struct ValidateExistingTopology {
+    root: Entity,
+    position: ArchivedPagePosition,
+}
+
+impl Command for ValidateExistingTopology {
+    type Out = Result<(), String>;
+
+    fn apply(self, world: &mut World) -> Self::Out {
+        let mut parent = Some(self.root);
+        for (depth, step) in self.position.pane_path.iter().enumerate() {
+            let Ok(existing) = (FindArchiveId {
+                root: self.root,
+                id: step.split_id.clone(),
+            })
+            .apply(world);
             if let Some(split) = existing {
                 if world
                     .get::<Split>(split)
@@ -224,7 +254,7 @@ impl Materializer<'_, '_> {
                     return Err("archive split has conflicting axis or parent".into());
                 }
                 if depth > 0 {
-                    let previous = &position.pane_path[depth - 1];
+                    let previous = &self.position.pane_path[depth - 1];
                     if world
                         .get::<Order>(split)
                         .is_none_or(|order| order.0 != previous.child_index as u32)
@@ -232,7 +262,7 @@ impl Materializer<'_, '_> {
                         return Err("archive split order conflicts".into());
                     }
                 }
-                let children = Self::ordered_children(world, split);
+                let Ok(children) = OrderedChildren(split).apply(world);
                 if children.len() != step.flex_weights.len() {
                     return Err("archive split child count conflicts".into());
                 }
@@ -254,19 +284,48 @@ impl Materializer<'_, '_> {
             if let Some(parent) = parent {
                 let order = depth
                     .checked_sub(1)
-                    .map_or(0, |i| position.pane_path[i].child_index as u32);
-                Self::validate_slot_replacement(world, parent, order, existing)?;
+                    .map_or(0, |i| self.position.pane_path[i].child_index as u32);
+                ValidateSlotReplacement {
+                    parent,
+                    order,
+                    node: existing,
+                }
+                .apply(world)?;
             }
             parent = existing;
         }
-        let existing = Self::find_id(world, root, &position.leaf_pane_id);
+        ValidateExistingLeaf {
+            root: self.root,
+            parent,
+            position: self.position,
+        }
+        .apply(world)
+    }
+}
+
+struct ValidateExistingLeaf {
+    root: Entity,
+    parent: Option<Entity>,
+    position: ArchivedPagePosition,
+}
+
+impl Command for ValidateExistingLeaf {
+    type Out = Result<(), String>;
+
+    fn apply(self, world: &mut World) -> Self::Out {
+        let Ok(existing) = (FindArchiveId {
+            root: self.root,
+            id: self.position.leaf_pane_id.clone(),
+        })
+        .apply(world);
         if let Some(leaf) = existing {
             if world.get::<Leaf>(leaf).is_none()
-                || world.get::<ChildOf>(leaf).map(|relation| relation.parent()) != parent
+                || world.get::<ChildOf>(leaf).map(|relation| relation.parent()) != self.parent
             {
                 return Err("archive leaf has conflicting identity or parent".into());
             }
-            let order = position
+            let order = self
+                .position
                 .pane_path
                 .last()
                 .map_or(0, |step| step.child_index as u32);
@@ -276,32 +335,48 @@ impl Materializer<'_, '_> {
             {
                 return Err("archive leaf order conflicts".into());
             }
-            if Self::ordered_children(world, leaf).iter().any(|page| {
+            let Ok(leaf_children) = OrderedChildren(leaf).apply(world);
+            if leaf_children.iter().any(|page| {
                 world
                     .get::<Order>(*page)
-                    .is_some_and(|order| order.0 == position.stack_index as u32)
+                    .is_some_and(|order| order.0 == self.position.stack_index as u32)
             }) {
                 return Err("archive page order conflicts".into());
             }
         }
-        if let Some(parent) = parent {
-            let order = position
+        if let Some(parent) = self.parent {
+            let order = self
+                .position
                 .pane_path
                 .last()
                 .map_or(0, |step| step.child_index as u32);
-            Self::validate_slot_replacement(world, parent, order, existing)?;
+            ValidateSlotReplacement {
+                parent,
+                order,
+                node: existing,
+            }
+            .apply(world)?;
         }
         Ok(())
     }
+}
 
-    fn materialize_position(
-        world: &mut World,
-        root: Entity,
-        position: &ArchivedPagePosition,
-    ) -> Result<Entity, String> {
-        let mut parent = root;
-        for (depth, step) in position.pane_path.iter().enumerate() {
-            let split = Self::find_id(world, root, &step.split_id);
+struct MaterializePosition {
+    root: Entity,
+    position: ArchivedPagePosition,
+}
+
+impl Command for MaterializePosition {
+    type Out = Result<Entity, String>;
+
+    fn apply(self, world: &mut World) -> Self::Out {
+        let mut parent = self.root;
+        for (depth, step) in self.position.pane_path.iter().enumerate() {
+            let Ok(split) = (FindArchiveId {
+                root: self.root,
+                id: step.split_id.clone(),
+            })
+            .apply(world);
             let split = match split {
                 Some(split) => {
                     if world
@@ -325,24 +400,39 @@ impl Materializer<'_, '_> {
                     .id(),
             };
             if depth > 0 {
-                let previous = &position.pane_path[depth - 1];
-                Self::replace_slot(world, parent, previous.child_index as u32, split);
+                let previous = &self.position.pane_path[depth - 1];
+                ReplaceSlot {
+                    parent,
+                    order: previous.child_index as u32,
+                    node: split,
+                }
+                .apply(world);
                 world.entity_mut(split).insert((
                     Order(previous.child_index as u32),
                     Weight(previous.flex_weights[previous.child_index]),
                 ));
             }
             for (index, weight) in step.flex_weights.iter().enumerate() {
-                Self::ensure_slot(world, split, index as u32, *weight)?;
+                EnsureSlot {
+                    parent: split,
+                    order: index as u32,
+                    weight: *weight,
+                }
+                .apply(world)?;
             }
             parent = split;
         }
-        let id = if position.leaf_pane_id.is_empty() {
+        let id = if self.position.leaf_pane_id.is_empty() {
             uuid::Uuid::new_v4().to_string()
         } else {
-            position.leaf_pane_id.clone()
+            self.position.leaf_pane_id.clone()
         };
-        let leaf = match Self::find_id(world, root, &id) {
+        let Ok(existing_leaf) = (FindArchiveId {
+            root: self.root,
+            id: id.clone(),
+        })
+        .apply(world);
+        let leaf = match existing_leaf {
             Some(leaf) => {
                 if world.get::<Leaf>(leaf).is_none()
                     || world
@@ -357,8 +447,13 @@ impl Materializer<'_, '_> {
                 .spawn((Id(id), Leaf, ChildOf(parent), Order(0), Weight::default()))
                 .id(),
         };
-        if let Some(step) = position.pane_path.last() {
-            Self::replace_slot(world, parent, step.child_index as u32, leaf);
+        if let Some(step) = self.position.pane_path.last() {
+            ReplaceSlot {
+                parent,
+                order: step.child_index as u32,
+                node: leaf,
+            }
+            .apply(world);
             world.entity_mut(leaf).insert((
                 Order(step.child_index as u32),
                 Weight(step.flex_weights[step.child_index]),
@@ -366,12 +461,21 @@ impl Materializer<'_, '_> {
         }
         Ok(leaf)
     }
+}
 
-    fn find_id(world: &mut World, root: Entity, id: &str) -> Option<Entity> {
+struct FindArchiveId {
+    root: Entity,
+    id: String,
+}
+
+impl Command for FindArchiveId {
+    type Out = Result<Option<Entity>, std::convert::Infallible>;
+
+    fn apply(self, world: &mut World) -> Self::Out {
         let mut nodes = world.query::<(Entity, &Id)>();
         let candidates = nodes
             .iter(world)
-            .filter_map(|(node, value)| (value.0 == id && node != root).then_some(node))
+            .filter_map(|(node, value)| (value.0 == self.id && node != self.root).then_some(node))
             .collect::<Vec<_>>();
         for node in candidates {
             let mut current = node;
@@ -380,11 +484,11 @@ impl Materializer<'_, '_> {
                     break;
                 };
                 current = parent.parent();
-                if current == root {
-                    return Some(node);
+                if current == self.root {
+                    return Ok(Some(node));
                 }
             }
         }
-        None
+        Ok(None)
     }
 }

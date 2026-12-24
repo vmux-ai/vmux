@@ -89,10 +89,11 @@ impl CheckoutInfo {
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RepoInfo {
     pub name: String,
     pub branch: String,
+    #[serde(skip)]
     pub branches: Arc<[BranchHolder]>,
     pub base_ref: String,
     pub is_worktree: bool,

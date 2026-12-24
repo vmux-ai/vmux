@@ -13,7 +13,8 @@ use vmux_ecs::TokioRuntime;
 use vmux_ecs::service::{Executor, Operations, Protocols, Remote, Wake};
 use vmux_process::{ProcessPlugin, ProcessRuntime, ProcessRuntimeHandle, ProcessService};
 use vmux_transport::service::{
-    RemoteFuture, RemoteOperationStore, ServiceProtocolConnection, ServiceProtocolDriver,
+    RemoteFuture, RemoteOperationHandle, RemoteOperationStore, ServiceProtocolConnection,
+    ServiceProtocolDriver,
 };
 
 use super::bridge::{ServiceDriver, WakerSlot};
@@ -154,7 +155,9 @@ impl EmbeddedWorker {
                     Executor(handle.clone()),
                     Wake(wake_tx),
                     ProcessRuntimeHandle(process_runtime),
-                    Operations(Arc::new(EmbeddedOperations::default())),
+                    Operations(RemoteOperationHandle(Arc::new(
+                        EmbeddedOperations::default(),
+                    ))),
                     Protocols::default(),
                     Remote::default(),
                     bundle,
@@ -166,7 +169,7 @@ impl EmbeddedWorker {
             let protocols = app
                 .world()
                 .get::<Protocols>(server)
-                .map(|registered| registered.0.clone())
+                .map(|registered| registered.0.iter().map(|handle| handle.0.clone()).collect())
                 .unwrap_or_default();
             let _ = proto_tx.send(protocols);
             while !stop.load(Ordering::Acquire) {

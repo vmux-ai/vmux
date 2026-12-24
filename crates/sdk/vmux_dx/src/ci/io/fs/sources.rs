@@ -314,25 +314,21 @@ impl GitReferenceCapture {
 
 #[derive(Component, Clone)]
 pub(crate) struct CapturedSources {
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     pub(crate) files: Vec<SourceFile>,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     pub(crate) directories: BTreeMap<String, SourceDirectory>,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     pub(crate) entries: Vec<SourceEntry>,
     pub(crate) links: Vec<String>,
-    #[allow(unknown_lints, vmux_ecs_ownership)]
     pub(crate) git_references: Vec<SourceFile>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct SourceEntry {
     pub(crate) name: PathBuf,
     pub(crate) directory: bool,
     pub(crate) modified: i128,
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct SourceFile {
     pub(crate) name: String,
     pub(crate) hash: String,
@@ -341,14 +337,14 @@ pub(crate) struct SourceFile {
     pub(crate) modified: i128,
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct SourceDirectory {
     pub(crate) accessed: i128,
     pub(crate) modified: i128,
     pub(crate) children: Vec<DirectoryChild>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct DirectoryChild {
     pub(crate) name: String,
     pub(crate) file: bool,

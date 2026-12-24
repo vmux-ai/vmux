@@ -45,11 +45,11 @@ impl Fixture {
             ))
             .id();
         app.update();
-        app.world_mut()
-            .entity_mut(root)
-            .insert(Remote(Some(Arc::new(
+        app.world_mut().entity_mut(root).insert(Remote(Some(
+            vmux_transport::service::RemoteDriverHandle(Arc::new(
                 crate::remote::quic::live::ClosedRemote,
-            ))));
+            )),
+        )));
         app.update();
         assert!(
             app.world().get::<ObservationSource>(root).is_some(),

@@ -59,10 +59,13 @@ fn start_loads(mut repo_info: Single<&mut RepoInfoCache>, runtime: Res<GitRuntim
     let mut started = 0usize;
     for path in paths {
         repo_info.store.dirty.remove(&path);
-        let Some(entry) = repo_info.store.entries.get_mut(&path) else {
+        if repo_info.store.pending_tasks.contains_key(&path) {
+            continue;
+        }
+        let Some(&entry) = repo_info.store.entries.get(&path) else {
             continue;
         };
-        if entry.pending.is_some() || (!entry.dirty && entry.loaded) {
+        if !entry.dirty && entry.loaded {
             continue;
         }
         let wake = wake.clone();
@@ -70,7 +73,11 @@ fn start_loads(mut repo_info: Single<&mut RepoInfoCache>, runtime: Res<GitRuntim
         let cached_branches = if refresh_branches {
             None
         } else {
-            entry.info.as_ref().map(|info| info.branches.clone())
+            repo_info
+                .store
+                .infos
+                .get(&path)
+                .map(|info| info.branches.clone())
         };
         let task_path = path.clone();
         let Ok(task) = runtime.background.try_spawn(wake, move || {
@@ -79,9 +86,11 @@ fn start_loads(mut repo_info: Single<&mut RepoInfoCache>, runtime: Res<GitRuntim
             repo_info.store.dirty.insert(path);
             continue;
         };
-        entry.dirty = false;
-        entry.branches_dirty &= !refresh_branches;
-        entry.pending = Some(task);
+        if let Some(entry) = repo_info.store.entries.get_mut(&path) {
+            entry.dirty = false;
+            entry.branches_dirty &= !refresh_branches;
+        }
+        repo_info.store.pending_tasks.insert(path.clone(), task);
         repo_info.store.pending.insert(path);
         started += 1;
     }
@@ -101,11 +110,7 @@ fn poll_loads(mut repo_info: Single<&mut RepoInfoCache>) {
         let mut repositories = Vec::new();
         let paths = repo_info.store.pending.iter().cloned().collect::<Vec<_>>();
         for path in paths {
-            let Some(entry) = repo_info.store.entries.get_mut(&path) else {
-                repo_info.store.pending.remove(&path);
-                continue;
-            };
-            let Some(task) = entry.pending.as_mut() else {
+            let Some(task) = repo_info.store.pending_tasks.get_mut(&path) else {
                 repo_info.store.pending.remove(&path);
                 continue;
             };
@@ -113,18 +118,26 @@ fn poll_loads(mut repo_info: Single<&mut RepoInfoCache>) {
                 continue;
             };
             completed = true;
+            repo_info.store.pending_tasks.remove(&path);
+            repo_info.store.pending.remove(&path);
+            let Some(entry) = repo_info.store.entries.get_mut(&path) else {
+                continue;
+            };
             let info = output.unwrap_or(None);
-            changed |= entry.info != info;
-            entry.info = info;
+            changed |= repo_info.store.infos.get(&path) != info.as_ref();
+            match info {
+                Some(info) => {
+                    repositories.push((path.clone(), info.clone()));
+                    repo_info.store.infos.insert(path.clone(), info);
+                }
+                None => {
+                    repo_info.store.infos.remove(&path);
+                }
+            }
             entry.loaded = true;
             entry.watch_attempted = false;
-            entry.pending = None;
-            repo_info.store.pending.remove(&path);
             if entry.dirty {
-                repo_info.store.dirty.insert(path.clone());
-            }
-            if let Some(info) = entry.info.as_ref() {
-                repositories.push((path, info.clone()));
+                repo_info.store.dirty.insert(path);
             }
         }
         (changed, repositories, completed)
@@ -132,13 +145,15 @@ fn poll_loads(mut repo_info: Single<&mut RepoInfoCache>) {
     let store = &mut repo_info.bypass_change_detection().store;
     for (path, info) in repositories {
         if let Some(canonical) = store.index.remember_repository(path.clone(), &info) {
-            for lease in store.leases.values_mut() {
-                if lease.paths.remove(&path) {
-                    lease.paths.insert(canonical.clone());
+            for (lease_paths, _) in store.leases.values_mut() {
+                if lease_paths.remove(&path) {
+                    lease_paths.insert(canonical.clone());
                     store.maintenance_dirty = true;
                 }
             }
             store.entries.remove(&path);
+            store.infos.remove(&path);
+            store.pending_tasks.remove(&path);
             store.dirty.remove(&path);
             store.pending.remove(&path);
         }
@@ -182,21 +197,21 @@ fn sync_leases(
     let (cache_entity, ref mut repo_info) = *repo_info;
     let repo_info = repo_info.bypass_change_detection();
     let now = Instant::now();
-    repo_info.store.leases.retain(|owner, lease| {
-        entities.contains(*owner) && (!lease.active_only || active_owners.contains(*owner))
+    repo_info.store.leases.retain(|owner, (_, active_only)| {
+        entities.contains(*owner) && (!*active_only || active_owners.contains(*owner))
     });
     let active = repo_info
         .store
         .leases
         .values()
-        .flat_map(|lease| lease.paths.iter().cloned())
+        .flat_map(|(paths, _)| paths.iter().cloned())
         .collect::<HashSet<_>>();
     let inactive: Vec<_> = repo_info
         .store
         .entries
         .iter()
         .filter(|(path, entry)| {
-            entry.pending.is_none()
+            !repo_info.store.pending_tasks.contains_key(*path)
                 && !active.contains(*path)
                 && now.saturating_duration_since(entry.last_accessed) >= RepoInfoCache::IDLE_TTL
         })
@@ -229,11 +244,7 @@ fn sync_leases(
             repo_info.watch_cursor = start + REPO_INFO_WATCH_BUDGET;
         }
         for path in paths.into_iter().take(REPO_INFO_WATCH_BUDGET) {
-            let info = repo_info
-                .store
-                .entries
-                .get(&path)
-                .and_then(|entry| entry.info.clone());
+            let info = repo_info.store.infos.get(&path).cloned();
             let subscribed = watch.subscribe_repo_info(&path, info.as_ref());
             if let Some(entry) = repo_info.store.entries.get_mut(&path) {
                 entry.watch_attempted = subscribed;
@@ -249,7 +260,9 @@ fn sync_leases(
         .store
         .entries
         .iter()
-        .filter(|(path, entry)| !active.contains(*path) && entry.pending.is_none())
+        .filter(|(path, _)| {
+            !active.contains(*path) && !repo_info.store.pending_tasks.contains_key(*path)
+        })
         .map(|(_, entry)| entry.last_accessed + RepoInfoCache::IDLE_TTL)
         .min()
         .unwrap_or(now + RepoInfoCache::IDLE_TTL);

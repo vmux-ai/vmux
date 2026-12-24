@@ -3,11 +3,11 @@ use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Cwd, JobWake};
+use vmux_ecs::{Cwd, JobWake, OperationState, Order};
 
 use super::{Directory, Original, Phase, ProbeSlot, Requests, Slot, Step};
 use crate::debug::jobs::{CreateDirectory, ProbeOutput, ProbeProcess, RunProcess};
-use crate::debug::{Facts, Failed, IoWriter};
+use crate::debug::{Facts, Failed, Io, IoWriter};
 use crate::execution::Failure;
 use crate::platform::{DxPlatform, Host};
 use crate::tui::progress_feed::ProgressFeed;
@@ -139,12 +139,37 @@ fn cache(mut requests: Requests, mut io: IoWriter, wake: Res<JobWake>) {
     }
 }
 
-fn probe_version(mut requests: Requests, facts: Facts, mut io: IoWriter, wake: Res<JobWake>) {
+type ProbeResults<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static ProbeOutput,
+        &'static Order,
+        &'static ChildOf,
+        &'static OperationState,
+    ),
+    (With<Io>, With<Slot>, With<ProbeSlot>),
+>;
+
+fn probe_version(
+    mut requests: Requests,
+    facts: Facts,
+    probes: ProbeResults,
+    mut io: IoWriter,
+    wake: Res<JobWake>,
+) {
     for (entity, _, checkout, settings, mut phase, mut sequence) in &mut requests {
         if *phase != Phase::VersionProbe || facts.pending(entity) {
             continue;
         }
-        let Some(ProbeOutput(output)) = facts.get::<_, ProbeSlot>(entity) else {
+        let Some(ProbeOutput(output)) = probes
+            .iter()
+            .filter(|(_, _, parent, state)| {
+                parent.parent() == entity && **state == OperationState::Succeeded
+            })
+            .max_by_key(|(_, order, _, _)| order.0)
+            .map(|(output, _, _, _)| output)
+        else {
             continue;
         };
         if output.as_ref().is_ok_and(|output| output.status.success()) {
@@ -174,12 +199,19 @@ fn probe_version(mut requests: Requests, facts: Facts, mut io: IoWriter, wake: R
     }
 }
 
-fn probe_compiler(mut requests: Requests, facts: Facts, wake: Res<JobWake>) {
+fn probe_compiler(mut requests: Requests, facts: Facts, probes: ProbeResults, wake: Res<JobWake>) {
     for (entity, _, _, mut settings, mut phase, _) in &mut requests {
         if *phase != Phase::CompilerProbe || facts.pending(entity) {
             continue;
         }
-        let Some(ProbeOutput(output)) = facts.get::<_, ProbeSlot>(entity) else {
+        let Some(ProbeOutput(output)) = probes
+            .iter()
+            .filter(|(_, _, parent, state)| {
+                parent.parent() == entity && **state == OperationState::Succeeded
+            })
+            .max_by_key(|(_, order, _, _)| order.0)
+            .map(|(output, _, _, _)| output)
+        else {
             continue;
         };
         if output.as_ref().is_ok_and(|output| output.status.success()) {

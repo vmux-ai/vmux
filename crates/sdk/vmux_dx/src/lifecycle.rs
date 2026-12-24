@@ -25,7 +25,6 @@ use crate::signals;
 use crate::steps::ConfiguredToolPath;
 use crate::steps::MissingArtifact;
 use crate::steps::ProducedArtifacts;
-use crate::steps::ResolvedExecutable;
 use crate::steps::ResolvedIdentity;
 use crate::tui;
 use bevy_app::App;
@@ -247,7 +246,7 @@ type StepOutputs<'w, 's> = Query<
     'w,
     's,
     (
-        Option<&'static ResolvedExecutable>,
+        Option<&'static crate::workspace::Executable>,
         Option<&'static ResolvedIdentity>,
         Option<&'static ProducedArtifacts>,
         Option<&'static ConfiguredToolPath>,
@@ -304,7 +303,7 @@ fn apply(
                         replies
                             .commands
                             .entity(parent.parent())
-                            .insert(executable.0.clone())
+                            .insert(executable.clone())
                             .remove::<Lease>();
                     }
                     if let Some(identity) = identity {

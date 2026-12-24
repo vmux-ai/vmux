@@ -77,7 +77,7 @@ impl SubmoduleCheckout {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BranchHolder {
     pub branch: String,
     pub checkout: Option<PathBuf>,
@@ -103,7 +103,7 @@ impl BranchHolder {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BranchChange {
     pub changed_files: u32,
     pub insertions: u32,

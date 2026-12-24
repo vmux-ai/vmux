@@ -73,7 +73,9 @@ impl RemoteFixture {
                 inbox,
                 vmux_ecs::service::Executor(Handle::current()),
                 vmux_ecs::service::Wake(wake),
-                vmux_ecs::service::Operations(operations.clone()),
+                vmux_ecs::service::Operations(vmux_transport::service::RemoteOperationHandle(
+                    operations.clone(),
+                )),
             ))
             .id();
         let (outbound, received) = mpsc::unbounded_channel();

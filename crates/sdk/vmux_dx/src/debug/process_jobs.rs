@@ -8,8 +8,7 @@ use vmux_job::blocking::Lane;
 use vmux_job::{CancelToken, Job};
 
 use super::jobs::{
-    CleanupData, Done, Flight, Guard, IoJob, IoValue, ProbeOutput, ProcessValue, Retained,
-    ToolOutput,
+    CleanupData, Done, Guard, IoJob, IoValue, ProbeOutput, ProcessValue, Retained, ToolOutput,
 };
 use crate::environment::Environment;
 use crate::execution::{Execution, Failure};
@@ -259,7 +258,7 @@ impl IoJob for SpawnProcess {
             self.retained = Some(Retained {
                 target: guard.target.clone(),
                 temporary: guard.temporary.clone(),
-                io: Flight(guard.complete.clone()),
+                io: guard.complete.clone(),
                 route: route.clone(),
             });
         }
@@ -280,7 +279,7 @@ impl Job for SpawnProcess {
             .spawn()
             .map_err(|error| Failure::message(error.to_string()))?;
         if let Some(retained) = &self.retained {
-            retained.route.flight.0.store(false, Ordering::Release);
+            retained.route.flight.store(false, Ordering::Release);
         }
         Ok(ProcessValue {
             _lease: Arc::new(Process {

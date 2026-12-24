@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use vmux_ecs::{OperationRetained, OperationState, OperationTarget};
 
 use super::{
-    Captured, CleanupFailed, Disable, DiscoveryOutput, Enable, Failure, File, ImportedCount,
+    CapturedKind, CleanupFailed, Disable, DiscoveryOutput, Enable, Failure, File, ImportedCount,
     MovingFile, Mutation, MutationFinished, Ready, Relocated, RemoveLinks, ReturnedFile, Source,
     Work,
 };
@@ -117,8 +117,8 @@ fn mutations(
         (
             With<Mutation>,
             Without<CleanupFailed>,
-            Without<Captured<ImportAvailableDotfiles>>,
-            Without<Captured<AdoptDotfile>>,
+            Without<CapturedKind<ImportAvailableDotfiles>>,
+            Without<CapturedKind<AdoptDotfile>>,
         ),
     >,
     mut commands: Commands,
@@ -175,7 +175,7 @@ fn adoption(
     work: Query<
         (Entity, &Work, Option<&Children>, Option<&Failure>),
         (
-            With<Captured<AdoptDotfile>>,
+            With<CapturedKind<AdoptDotfile>>,
             With<MutationFinished>,
             Without<CleanupFailed>,
         ),
@@ -241,7 +241,7 @@ fn available(
     work: Query<
         (Entity, &Work, &ImportedCount, Option<&Failure>),
         (
-            With<Captured<ImportAvailableDotfiles>>,
+            With<CapturedKind<ImportAvailableDotfiles>>,
             With<MutationFinished>,
             Without<CleanupFailed>,
         ),
