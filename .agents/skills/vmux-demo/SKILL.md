@@ -5,7 +5,7 @@ description: Use when adding, recording, auditing, or updating Vmux /features, /
 
 # Vmux Demo & Showcase Production Skill
 
-All website demos and feature captures are **declarative RON** driven natively in Rust by **`vmux dx demo`** (`crates/sdk/vmux_dx/src/demo.rs`, consistent with `vmux.ron`, `website/demos.ron`, and `website/screenshots.ron`). Never write ad-hoc Python or TOML scripts when updating `/`, `/features`, `/use-cases`, or `/framework`.
+All website demos and feature captures are **declarative RON** driven natively in Rust by **`vmux demo`** (`check | record | review | publish`, with backwards-compatible `vmux dx demo` flags in `crates/sdk/vmux_dx/src/demo_cli.rs` and `crates/sdk/vmux_demo/src/demo/review.rs`, consistent with `vmux.ron`, `website/demos.ron`, and `website/screenshots.ron`). Never write ad-hoc Python or TOML scripts when updating `/`, `/features`, `/use-cases`, or `/framework`.
 
 ## 1. End-to-End Pipeline (With Two Mandatory QA Gates)
 
@@ -15,26 +15,31 @@ All website demos and feature captures are **declarative RON** driven natively i
    - Declarative capture scenario: `website/demo-scenarios.ron` (`demos: [...]` and `screenshots: [...]`)
 2. **MANDATORY — QA Gate 1 (Post-Metadata QA — BEFORE shooting any video)**:
    - Run the complete **Section 2 Post-Metadata QA Checklist** below on every new or edited workflow, use-case, or demo metadata entry.
-   - Run automated Gate 1 validation:
+   - Run automated Gate 1 validation (and check stale captures with `--stale`):
      ```bash
-     vmux dx demo --validate-only
+     vmux demo check [--stale] [--json]
+     vmux check i18n
      cd website && cargo test --lib --tests
      ```
    - **STOP and fix or prune** any irrelevant, redundant, off-topic, or mismatched demo BEFORE recording a single frame.
 3. **Record selected or all demos** against a built feature worktree (never touch the user's running app or default profile):
    ```bash
-   vmux dx demo --out-dir /tmp/vmux-demos-out --only containers,shopping
+   vmux demo record containers,shopping --out-dir /tmp/vmux-demos-out
    ```
 4. **MANDATORY — QA Gate 2 (Independent Adversarial Critic — AFTER recording, BEFORE upload or manifest sync)**:
-   - The producing agent **MUST NOT self-approve** Gate 2. Launch a fresh read-only `research` subagent instructed to follow `.agents/skills/demo-critic/SKILL.md` on EVERY recorded video (`audit_<slug>.png` + poster), screenshot, and metadata entry.
+   - Generate the deterministic review pack (`review-pack.json`, extracted chapter keyframes, poster/screenshot inventory, and User Impact checklist):
+     ```bash
+     vmux demo review [slug] --out /tmp/vmux-demos-review --json
+     ```
+   - The producing agent **MUST NOT self-approve** Gate 2. Launch a fresh read-only `research` subagent instructed to follow `.agents/skills/demo-critic/SKILL.md` on the generated `review-pack.json`, extracted chapter keyframes, `audit_<slug>.png` + poster, screenshots, and metadata entries.
    - Any axis scored `< 4/5` by the independent critic is an automatic **`REJECT`** (must reshoot or prune; never argue past a failing axis).
    - File Linear UX tickets for any real Vmux product friction surfaced by the critic's Axis 5 report instead of hiding product rough edges in demo scripts.
-   - Never upload to R2 or run `--sync-manifest` for any demo without a recorded critic **`PASS`**.
-5. **Publish immutable content-hashed MP4 + JPG objects** to Cloudflare R2 (`vmux-media`) and verify `HTTP/1.1 206 Partial Content`.
-6. **Sync `website/demos.ron`** directly from the generated manifest (`website/src/features.rs` reads chapter timestamps directly from `website/demos.ron`—zero duplicated `*_VIDEO_STARTS` constants):
+   - Never upload to R2 or sync `website/demos.ron` for any demo without a recorded critic **`PASS`**.
+5. **Publish immutable content-hashed MP4 + JPG objects**, sync `website/demos.ron`, and verify live CDN delivery (`HTTP/1.1 206 Partial Content`):
    ```bash
-   vmux dx demo --sync-manifest /tmp/vmux-demos-out/manifest.json
+   vmux demo publish [slug] --manifest /tmp/vmux-demos-out/manifest.json
    ```
+   (Use `vmux demo publish --verify-cdn` to re-verify live R2 assets, or legacy `vmux dx demo --sync-manifest <path>` when syncing locally.)
 
 ## 2. QA Gate 1 — Post-Metadata QA (After Authoring Workflow / Use-Case / Demo Metadata)
 
@@ -55,7 +60,8 @@ Run this gate immediately after creating or modifying any workflow, use-case, `v
    - Zero duplicate slugs, zero orphaned scenarios (every slug in `demo-scenarios.ron` exists in `demos.ron` and vice versa), zero empty prompts on agentic demos, and every step has `hold_sec > 0.0`.
 4. **Automated Gate 1 Verification (Must Exit 0)**:
    ```bash
-   vmux dx demo --validate-only
+   vmux demo check
+   vmux check i18n
    cd website && cargo test --lib --tests
    ```
 
@@ -157,7 +163,8 @@ Run this gate immediately after `vmux dx demo` finishes recording — **before u
   - Use **`デバイス`** (or concrete `Mac` / `iPhone`) — never `端末` — for physical devices. Enforced by `japanese_locale_uses_consistent_terminal_and_device_terms`.
 - **Concise, Apple-like copy**: Plain user-focused wording (zero internal jargon), flexible 2–4 TL;DR steps, real `<kbd>` shortcut badges, `Try in Vmux →` deep links on every action, and 15-locale Fluent parity verified with:
   ```bash
-  vmux dx demo --validate-only
+  vmux demo check
+  vmux check i18n
   cd website && cargo fmt --check && cargo test --lib --tests && cargo check --target wasm32-unknown-unknown --lib
   ```
 

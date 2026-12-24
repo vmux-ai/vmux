@@ -27,6 +27,7 @@ Write the spec directly in the Linear issue using the template below.
 * **Plain titles & naming**: Use the exact short headings in the template below—no hype adjectives or redundant parentheticals. Prefer plain, self-explanatory domain nouns for new crates, plugins, types, and modules over third-party nicknames or clever jargon (e.g., `MultiPathSocket`, `PathProbe`, `PeerDirectory`, `NetworkWatcher` instead of `MagicSock`, `Disco`, `NetMap`, `NetMon`).
 * **Plain language in Section 0**: Write `Capability`, `Before`, `After`, and `Entry Point` for ordinary users—zero protocol, OS, or crate jargon. Put technical terms in Sections 1–7, and add `### Glossary` whenever new domain or protocol terms appear.
 * **Concrete names**: Name real/proposed crates, modules, plugins, entities, components, messages, `UiState`, and `UiEvent` types.
+* **Automated spec gate**: Validate the draft spec with `vmux check spec <file> [--json]` (verifies all 9 sections + `Acceptance Criteria`, strict 2-word `vmux_<noun>` crate naming, Mermaid `flowchart` DAG acyclicity, and plain-language Section 0 with zero Rust/Bevy jargon).
 * **Alignment pause**: Present `## 0. User Impact` and any `Open` items in `## 8. Decisions & Non-Goals` to the user before coding (unless autonomous execution was already approved).
 
 ### Spec Template
@@ -127,28 +128,37 @@ stateDiagram-v2
 
 1. Create an isolated worktree (never edit the primary checkout):
    ```bash
-   git worktree add ~/.vmux/worktrees/vmux-ai/vmux/<name> -b jun/<branch> origin/main
+   vmux wt new <name> -b jun/<branch>
+   vmux wt list
    ```
    Use `vmx-<issue>` as `<name>` for Linear work.
-2. **Contracts first**: Land schema (`Component`/`Resource`/`Message`/`EntityEvent`), `Plugin` composition, `SystemSet` ordering, `Cargo.toml`, and `src/vmux.ron` first so Cargo DAG, `policy`, and `conventions` pass before business logic grows.
-3. **Follow repo invariants**:
+2. **Scaffold cleanly**: Use the verb-first generators when adding new targets instead of hand-writing boilerplate:
+   ```bash
+   vmux new app <name>
+   vmux new crate <vmux_noun> --sdk|--feature
+   vmux new plugin <name> --dir <crate-dir>
+   ```
+3. **Contracts first**: Land schema (`Component`/`Resource`/`Message`/`EntityEvent`), `Plugin` composition, `SystemSet` ordering, `Cargo.toml`, and `src/vmux.ron` first so Cargo DAG, `policy`, and `conventions` pass before business logic grows.
+4. **Follow repo invariants**:
    * ECS data types carry data only (zero inherent methods); zero `src/driver/`; 1 `impl Plugin` per file.
    * Private systems named by local operation (`load`, `sync`, `apply`), `<= 100` prod token lines/system, `<= 8` params, `<= 2` `MessageReader`s.
    * Zero Rust comments (`//`, `///`, `//!`), zero `macro_rules!`, zero `.unwrap()` in `crates/sdk/`, structured `thiserror` errors in `crates/sdk/`.
    * File budgets: `<= 500` prod token lines/file, `<= 300` inline test token lines/file, `<= 1,000` standalone test lines/file.
    * UI: PascalCase `#[component]` with owned props, skeletons/matrix rain instead of loading text, all 15 Fluent locales.
-4. Update `docs/ux/` for observable user changes; update `docs/dx/architecture.md` only for major boundary changes.
+5. Update `docs/ux/` for observable user changes; update `docs/dx/architecture.md` only for major boundary changes.
 
 ---
 
 ## Stage 4: Tests & Checks
 
 1. Add `BevyApp` tests from Section 7 (register the production plugin rather than exporting private systems).
-2. Run changed-crate checks:
+2. Run scoped verification gates (and i18n/spec checks when relevant):
    ```bash
-   scripts/check-changed.sh
+   vmux check
+   vmux check i18n
+   vmux check spec <spec-file>
    ```
-   When declarations, crates, or boundaries change, also run `vmux_dx` `conventions` and `policy` tests.
+   Use `vmux check --all` for full-workspace runs or `--json` for machine-readable gate output (`scripts/check-changed.sh` remains available as a lightweight shell fallback).
 3. Confirm clean `git status` (no temporary target dirs or unintended `Cargo.lock` edits).
 
 ---
@@ -159,12 +169,12 @@ Skip only for internal/SDK/DX changes with no user-visible surface; note the rea
 
 1. Run `.agents/skills/vmux-demo/SKILL.md`:
    * Update `src/vmux.ron` `demos`, `website/demos.ron`, and `website/demo-scenarios.ron`.
-   * Pass **QA Gate 1** (`vmux dx demo --validate-only` + `cd website && cargo test --lib --tests`).
-   * Capture in isolation (isolated `VMUX_DATA_DIR` / demo profile; never touch user's `personal` profile or OS cursor; terminate spawned processes on exit).
-   * Pass **QA Gate 2** visual audit.
+   * Pass **QA Gate 1** (`vmux demo check` + `cd website && cargo test --lib --tests`).
+   * Capture in isolation (`vmux demo record [slug]`; isolated `VMUX_DATA_DIR` / demo profile; never touch user's `personal` profile or OS cursor; terminate spawned processes on exit).
+   * Build the deterministic review pack (`vmux demo review [slug] [--out <dir>] [--json]`) and pass **QA Gate 2** visual audit.
 2. Run `.agents/skills/demo-critic/SKILL.md` in a fresh read-only subagent:
-   * Require `>= 4/5` on all 5 axes, verifying every row in `## 0. User Impact`.
-   * Fix product or framing issues until `PASS`.
+   * Require `>= 4/5` on all 5 axes, verifying every row in `## 0. User Impact` and the generated `review-pack.json`.
+   * Fix product or framing issues until `PASS`, then publish with `vmux demo publish [slug]`.
 
 ---
 
@@ -181,4 +191,4 @@ Skip only for internal/SDK/DX changes with no user-visible surface; note the rea
    gh pr merge --auto --squash
    ```
 4. Address CodeRabbit/review findings and monitor CI until squash-merged.
-5. Verify the head landed on `origin/main`, remove the worktree (`git worktree remove <path>`), delete the merged local branch, prune worktrees, and confirm the Linear issue is **Done**.
+5. Verify the head landed on `origin/main`, inspect and clean merged worktrees (`vmux wt list`, `vmux wt clean --apply`), delete the merged local branch, and confirm the Linear issue is **Done**.

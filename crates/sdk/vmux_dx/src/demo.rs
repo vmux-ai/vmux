@@ -57,8 +57,15 @@ fn start_demo(steps: NativeReady<DemoRecordStep>, mut commands: Commands) {
 }
 
 #[cfg(feature = "demo")]
-fn complete_demo(mut completed: MessageReader<vmux_demo::DemoRunCompleted>, mailbox: Res<Mailbox>) {
+fn complete_demo(
+    mut completed: MessageReader<vmux_demo::DemoRunCompleted>,
+    submitted: Query<(), With<DemoRecordStep>>,
+    mailbox: Res<Mailbox>,
+) {
     for event in completed.read() {
+        if !submitted.contains(event.entity) {
+            continue;
+        }
         let result = event.result.clone().map_err(Failure::message);
         let _ = mailbox.sender.send(Completion {
             entity: event.entity,

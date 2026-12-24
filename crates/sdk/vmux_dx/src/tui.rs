@@ -324,6 +324,7 @@ impl From<(&CliInvocation, bool)> for HudCommandMeta {
             )
             || invocation.command.starts_with("dx.ci.")
             || invocation.command.starts_with("dx.check.")
+            || invocation.command.starts_with("dx.demo.")
             || invocation.command.starts_with("dx.wt.")
             || invocation.command.starts_with("dx.worktree.")
             || invocation.command.starts_with("dx.new.");

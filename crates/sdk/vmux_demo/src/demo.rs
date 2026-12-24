@@ -12,6 +12,7 @@ pub(crate) mod knowledge_actions;
 pub(crate) mod publish;
 pub(crate) mod qa;
 pub(crate) mod quality;
+pub mod review;
 mod scheduler;
 pub(crate) mod session;
 pub(crate) mod spec;
@@ -26,7 +27,7 @@ pub struct DemoPlugin;
 
 impl bevy_app::Plugin for DemoPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(scheduler::DemoSchedulerPlugin);
+        app.add_plugins((scheduler::DemoSchedulerPlugin, review::DemoReviewPlugin));
     }
 }
 

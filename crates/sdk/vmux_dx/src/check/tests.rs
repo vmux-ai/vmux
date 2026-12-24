@@ -301,3 +301,198 @@ fn check_i18n_flags_missing_keys_and_variable_mismatches() {
             .all(|catalog| catalog.locales_checked == 15)
     );
 }
+
+#[test]
+fn check_spec_and_i18n_flag_violations() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+
+    let valid_spec = root.join("valid-spec.md");
+    std::fs::write(
+        &valid_spec,
+        "## 0. User Impact\n\
+         | Capability | Before | After | Entry Point | Proof |\n\
+         | :--- | :--- | :--- | :--- | :--- |\n\
+         | Fast spec checks | Manual review | One command validates specs | `vmux check spec` | `check_spec_and_i18n_flag_violations` |\n\
+         \n\
+         ## 1. Crates & Dependencies\n\
+         ```mermaid\n\
+         flowchart LR\n\
+           A[\"vmux_alpha (sdk)\"] --> B[\"vmux_beta (sdk)\"]\n\
+         ```\n\
+         Placement: `crates/sdk/vmux_alpha`, `crates/sdk/vmux_beta`.\n\
+         \n\
+         ## 2. Plugins & Schedule\n\
+         ```mermaid\n\
+         flowchart LR\n\
+           Parse --> Execute --> Report\n\
+         ```\n\
+         \n\
+         ## 3. ECS Schema\n\
+         Pure data components.\n\
+         \n\
+         ## 4. Contracts\n\
+         Typed messages.\n\
+         \n\
+         ## 5. Lifecycle & Failures\n\
+         Explicit error states.\n\
+         \n\
+         ## 6. Phases\n\
+         Phase 1: `vmux_alpha`.\n\
+         \n\
+         ## 7. Tests & Demo\n\
+         `check_spec_and_i18n_flag_violations`.\n\
+         \n\
+         ## 8. Decisions & Non-Goals\n\
+         Decided: pure data ECS.\n\
+         \n\
+         ## Acceptance Criteria\n\
+         - Passes `vmux check spec`.\n",
+    )
+    .expect("write valid spec");
+
+    let clean = super::spec::SpecAuditReport::try_from(valid_spec.as_path()).expect("read valid");
+    assert!(clean.ok, "unexpected violations: {:?}", clean.violations);
+    assert_eq!(clean.mermaid_graphs_checked, 2);
+    assert!(clean.crate_names_checked.contains(&"vmux_alpha".to_owned()));
+    assert!(clean.crate_names_checked.contains(&"vmux_beta".to_owned()));
+
+    let broken_spec = root.join("broken-spec.md");
+    std::fs::write(
+        &broken_spec,
+        "## 0. User Impact\n\
+         Adds a `SystemParam` with `Query<&Foo>`, `ResMut<Bar>`, `#[derive(Component)]`, and `impl Plugin`.\n\
+         \n\
+         ## 1. Crates & Dependencies\n\
+         ```mermaid\n\
+         flowchart LR\n\
+           A[\"vmux_bad_name (sdk)\"] --> B[\"vmux_beta (sdk)\"]\n\
+           B --> A\n\
+         ```\n\
+         Placement: `crates/sdk/vmux_bad_name`.\n",
+    )
+    .expect("write broken spec");
+
+    let broken =
+        super::spec::SpecAuditReport::try_from(broken_spec.as_path()).expect("read broken");
+    assert!(!broken.ok);
+    assert!(
+        broken
+            .violations
+            .iter()
+            .any(|v| v.rule == super::spec::SpecRuleKind::MissingSection
+                && v.message.contains("Acceptance Criteria"))
+    );
+    assert!(
+        broken
+            .violations
+            .iter()
+            .any(|v| v.rule == super::spec::SpecRuleKind::MissingSection
+                && v.message.contains("8. Decisions & Non-Goals"))
+    );
+    assert!(
+        broken
+            .violations
+            .iter()
+            .any(|v| v.rule == super::spec::SpecRuleKind::CrateName
+                && v.message.contains("vmux_bad_name"))
+    );
+    assert!(broken.violations.iter().any(
+        |v| v.rule == super::spec::SpecRuleKind::DagCycle && v.message.contains("A -> B -> A")
+    ));
+    for jargon in ["SystemParam", "Query<", "ResMut", "#[derive", "impl Plugin"] {
+        assert!(
+            broken
+                .violations
+                .iter()
+                .any(|v| v.rule == super::spec::SpecRuleKind::UserImpactJargon
+                    && v.message.contains(jargon)),
+            "expected Section 0 jargon `{jargon}` to be flagged: {:?}",
+            broken.violations
+        );
+    }
+
+    let locales = root.join("locales");
+    std::fs::create_dir_all(&locales).expect("locales dir");
+    std::fs::write(locales.join("en-US.ftl"), "hello = Hello { $name }\n").expect("en-US");
+    std::fs::write(locales.join("de.ftl"), "hello = Hallo { $user }\n").expect("de");
+
+    let mut app = App::new();
+    app.add_plugins(CheckPlugin);
+    let spec_ok_entity = app
+        .world_mut()
+        .spawn(CliInvocation {
+            command: "dx.check.spec".into(),
+            arguments: BTreeMap::from([
+                ("root".into(), vec![root.as_os_str().to_os_string()]),
+                ("file".into(), vec!["valid-spec.md".into()]),
+                ("json".into(), vec!["true".into()]),
+            ]),
+        })
+        .id();
+    let spec_fail_entity = app
+        .world_mut()
+        .spawn(CliInvocation {
+            command: "dx.check.spec".into(),
+            arguments: BTreeMap::from([
+                ("root".into(), vec![root.as_os_str().to_os_string()]),
+                ("file".into(), vec!["broken-spec.md".into()]),
+                ("json".into(), vec!["true".into()]),
+            ]),
+        })
+        .id();
+    let i18n_fail_entity = app
+        .world_mut()
+        .spawn(CliInvocation {
+            command: "dx.check.i18n".into(),
+            arguments: BTreeMap::from([
+                ("root".into(), vec![locales.as_os_str().to_os_string()]),
+                ("json".into(), vec!["true".into()]),
+            ]),
+        })
+        .id();
+    app.update();
+
+    assert_eq!(
+        app.world()
+            .get::<CliResult>(spec_ok_entity)
+            .expect("ok result")
+            .0,
+        Ok(0)
+    );
+    assert_eq!(
+        app.world()
+            .get::<CliResult>(spec_fail_entity)
+            .expect("fail result")
+            .0,
+        Ok(1)
+    );
+    let spec_report: CheckJsonReport = serde_json::from_str(
+        &app.world()
+            .get::<CheckReportOutput>(spec_fail_entity)
+            .expect("spec json")
+            .0,
+    )
+    .expect("valid spec json");
+    assert!(!spec_report.ok);
+    assert_eq!(spec_report.mode, "spec");
+    assert_eq!(spec_report.gates[0].gate, GateKind::Spec);
+    assert_eq!(spec_report.gates[0].status, GateStatus::Failed);
+
+    assert_eq!(
+        app.world()
+            .get::<CliResult>(i18n_fail_entity)
+            .expect("i18n result")
+            .0,
+        Ok(1)
+    );
+    let i18n_report: CheckJsonReport = serde_json::from_str(
+        &app.world()
+            .get::<CheckReportOutput>(i18n_fail_entity)
+            .expect("i18n json")
+            .0,
+    )
+    .expect("valid i18n json");
+    assert!(!i18n_report.ok);
+    assert_eq!(i18n_report.gates[0].gate, GateKind::I18n);
+}
