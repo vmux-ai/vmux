@@ -3,7 +3,7 @@ use dioxus::prelude::*;
 use crate::demos;
 use crate::i18n::{t, t_or};
 use crate::sdk::{
-    ArchitectureDepthSwitcher, ArchitectureDiagram, CodeBlock, DebugCards, ExamplesGrid,
+    ArchitectureDiagram, ArchitectureGuide, CodeBlock, DebugCards, ExamplesGrid,
     ExtendWorkflowSteps, FooterLinks, HostDiagram, HostUiTrackSwitcher, IpcFlowDiagram,
     LicenseCards, QuickstartTrackSwitcher, ShipWorkflowDiagram, TutorialFigure,
 };
@@ -235,7 +235,7 @@ fn MdxTagView(tag: MdxTag) -> Element {
                 rsx! {}
             }
         }
-        "ArchitectureDepthSwitcher" => rsx! { ArchitectureDepthSwitcher {} },
+        "ArchitectureGuide" => rsx! { ArchitectureGuide {} },
         "ArchitectureDiagram" => rsx! {
             div { class: "mt-6 overflow-x-auto rounded-2xl border border-border bg-surface/60 p-4 sm:p-6",
                 ArchitectureDiagram {}

@@ -788,7 +788,11 @@ mod tests {
         assert!(sdk_html.contains("Declarative UI"));
         assert!(!sdk_html.contains("External Drivers"));
         assert!(sdk_html.contains("Platform / Async Channels"));
-        assert!(sdk_html.contains("data-arch-depth-switcher"));
+        assert!(sdk_html.contains("data-arch-guide"));
+        assert!(sdk_html.contains("id=\"arch-overview\""));
+        assert!(sdk_html.contains("id=\"arch-app-dev\""));
+        assert!(sdk_html.contains("id=\"arch-ecs-crates\""));
+        assert!(sdk_html.contains("id=\"arch-specs-checks\""));
         assert!(sdk_html.contains("id=\"ship-workflow\""));
         assert!(sdk_html.contains("data-ship-workflow-diagram"));
         assert!(sdk_html.contains("Host ↔ UI"));
