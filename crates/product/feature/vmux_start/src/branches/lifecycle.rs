@@ -5,17 +5,18 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::command_bar::StartBranchesRequest;
 use vmux_ecs::{
-    IoTask, OperationBundle, OperationRetained, OperationState, OperationTarget, PageMetadata,
-    TaskError, UiEvent,
+    JobWake, OperationBundle, OperationRetained, OperationState, OperationTarget, PageMetadata,
+    UiEvent,
 };
 use vmux_git::worktree::CheckoutInfo;
 use vmux_git::{GitRuntime, RepositorySource};
 
 use super::BranchPhase;
 use super::bridge::{
-    BranchRead, BranchRequest, BranchSubscriber, CancelWork, CurrentRequest, CurrentRequestCheck,
-    Discovered, DiscoveryOutput, GitBridge, LookupFailure, Observation, ReadRetired, RefsComplete,
-    RefsOutput, RegistrationsComplete, RegistrationsOutput, RequestRefused, RequestRetired,
+    BranchRead, BranchRequest, BranchSubscriber, BranchTask, BranchTaskError, CurrentRequest,
+    CurrentRequestCheck, Discovered, DiscoveryOutput, LookupFailure, Observation, ReadRetired,
+    RefsComplete, RefsOutput, RegistrationsComplete, RegistrationsOutput, RequestRefused,
+    RequestRetired,
 };
 
 pub(super) struct BranchLifecyclePlugin;
@@ -24,6 +25,15 @@ impl Plugin for BranchLifecyclePlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(request)
             .add_observer(cancel_retired)
+            .add_systems(
+                Update,
+                (
+                    poll_task::<DiscoveryOutput>,
+                    poll_task::<RefsOutput>,
+                    poll_task::<RegistrationsOutput>,
+                )
+                    .in_set(BranchPhase::Poll),
+            )
             .add_systems(Update, retire.in_set(BranchPhase::Retire))
             .add_systems(
                 Update,
@@ -31,6 +41,43 @@ impl Plugin for BranchLifecyclePlugin {
                     .chain()
                     .in_set(BranchPhase::Dispatch),
             );
+    }
+}
+
+fn poll_task<T: Component>(
+    mut tasks: Query<(Entity, &mut BranchTask<T>, Has<ReadRetired>)>,
+    mut commands: Commands,
+) {
+    for (entity, mut task, retired) in &mut tasks {
+        let finished = task.0.is_finished();
+        if let Some(outcome) = task.0.poll() {
+            commands.entity(entity).remove::<BranchTask<T>>();
+            if retired {
+                continue;
+            }
+            match outcome {
+                Ok(Ok(value)) => {
+                    commands.entity(entity).insert(value);
+                }
+                Ok(Err(error)) => {
+                    commands
+                        .entity(entity)
+                        .insert(BranchTaskError::<T>::from(error));
+                }
+                Err(_) => {
+                    commands.entity(entity).insert(BranchTaskError::<T>::from(
+                        "Start branch lookup worker failed".to_string(),
+                    ));
+                }
+            }
+        } else if finished {
+            commands.entity(entity).remove::<BranchTask<T>>();
+            if !retired {
+                commands.entity(entity).insert(BranchTaskError::<T>::from(
+                    "Start branch lookup worker failed".to_string(),
+                ));
+            }
+        }
     }
 }
 
@@ -73,16 +120,25 @@ fn request(
     ));
 }
 
-fn cancel_retired(trigger: On<Add<ReadRetired>>, work: Query<&CancelWork>) {
-    let Ok(work) = work.get(trigger.event_target()) else {
+fn cancel_retired(
+    trigger: On<Add<ReadRetired>>,
+    mut tasks: Query<(
+        Option<&mut BranchTask<DiscoveryOutput>>,
+        Option<&mut BranchTask<RefsOutput>>,
+        Option<&mut BranchTask<RegistrationsOutput>>,
+    )>,
+) {
+    let Ok((discovery, refs, registrations)) = tasks.get_mut(trigger.event_target()) else {
         return;
     };
-    for task in [&work.discovery, &work.refs, &work.registrations] {
-        if let Some(task) = task
-            && let Ok(mut task) = task.lock()
-        {
-            task.cancel();
-        }
+    if let Some(mut task) = discovery {
+        task.0.cancel();
+    }
+    if let Some(mut task) = refs {
+        task.0.cancel();
+    }
+    if let Some(mut task) = registrations {
+        task.0.cancel();
     }
 }
 
@@ -126,9 +182,9 @@ fn cleanup(
     reads: Query<
         (
             Entity,
-            Has<IoTask<DiscoveryOutput>>,
-            Has<IoTask<RefsOutput>>,
-            Has<IoTask<RegistrationsOutput>>,
+            Has<BranchTask<DiscoveryOutput>>,
+            Has<BranchTask<RefsOutput>>,
+            Has<BranchTask<RegistrationsOutput>>,
         ),
         With<BranchRead>,
     >,
@@ -171,22 +227,24 @@ fn cleanup(
 }
 
 fn read_refs(
-    mut reads: Query<
-        (Entity, &Discovered, &mut CancelWork),
+    reads: Query<
+        (Entity, &Discovered),
         (
             Without<ReadRetired>,
             Without<RefsComplete>,
             Without<RefsOutput>,
-            Without<TaskError<RefsOutput>>,
-            Without<IoTask<RefsOutput>>,
+            Without<BranchTaskError<RefsOutput>>,
+            Without<BranchTask<RefsOutput>>,
         ),
     >,
     runtime: Res<GitRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    for (entity, discovered, mut work) in &mut reads {
+    let waker = wake.as_deref().map(|wake| wake.0.clone());
+    for (entity, discovered) in &reads {
         let checkout = discovered.checkout.clone();
-        let Some((task, handle)) = GitBridge::spawn(&runtime, move || {
+        let Ok(task) = runtime.background.try_spawn(waker.clone(), move || {
             checkout
                 .local_branches()
                 .map(RefsOutput)
@@ -194,28 +252,29 @@ fn read_refs(
         }) else {
             continue;
         };
-        work.refs = Some(handle);
-        commands.entity(entity).insert(task);
+        commands.entity(entity).insert(BranchTask(task));
     }
 }
 
 fn read_registrations(
-    mut reads: Query<
-        (Entity, &Discovered, &mut CancelWork),
+    reads: Query<
+        (Entity, &Discovered),
         (
             Without<ReadRetired>,
             Without<RegistrationsComplete>,
             Without<RegistrationsOutput>,
-            Without<TaskError<RegistrationsOutput>>,
-            Without<IoTask<RegistrationsOutput>>,
+            Without<BranchTaskError<RegistrationsOutput>>,
+            Without<BranchTask<RegistrationsOutput>>,
         ),
     >,
     runtime: Res<GitRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    for (entity, discovered, mut work) in &mut reads {
+    let waker = wake.as_deref().map(|wake| wake.0.clone());
+    for (entity, discovered) in &reads {
         let checkout = discovered.checkout.clone();
-        let Some((task, handle)) = GitBridge::spawn(&runtime, move || {
+        let Ok(task) = runtime.background.try_spawn(waker.clone(), move || {
             checkout
                 .worktree_registrations()
                 .map(RegistrationsOutput)
@@ -223,8 +282,7 @@ fn read_registrations(
         }) else {
             continue;
         };
-        work.registrations = Some(handle);
-        commands.entity(entity).insert(task);
+        commands.entity(entity).insert(BranchTask(task));
     }
 }
 
@@ -238,8 +296,10 @@ fn start(
         Has<RegistrationsComplete>,
     )>,
     runtime: Res<GitRuntime>,
+    wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
+    let waker = wake.as_deref().map(|wake| wake.0.clone());
     let mut admitted = Vec::new();
     for (entity, request) in &requests {
         let mut selected = None;
@@ -288,7 +348,7 @@ fn start(
         let source = request.source.clone();
         let path = source.path().to_path_buf();
         let started = Instant::now();
-        let Some((task, handle)) = GitBridge::spawn(&runtime, move || {
+        let Ok(task) = runtime.background.try_spawn(waker.clone(), move || {
             CheckoutInfo::try_from(path.as_path())
                 .map(|checkout| {
                     let observed = RepositorySource::capture(&checkout.root);
@@ -308,12 +368,7 @@ fn start(
                     source: source.clone(),
                     started,
                 },
-                CancelWork {
-                    discovery: Some(handle),
-                    refs: None,
-                    registrations: None,
-                },
-                task,
+                BranchTask(task),
             ))
             .id();
         admitted.push((read, source, started));

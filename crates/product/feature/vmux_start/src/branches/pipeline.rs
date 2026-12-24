@@ -5,13 +5,14 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::command_bar::{CommandBarUiState, StartProjectBranches};
 use vmux_api::space::ProjectBranch;
-use vmux_ecs::{IoTask, OperationRetained, OperationState, PageMetadata, TaskError};
+use vmux_ecs::{OperationRetained, OperationState, PageMetadata};
 
 use super::BranchPhase;
 use super::bridge::{
-    BranchRead, BranchRef, BranchRequest, BranchSubscriber, CurrentRequest, CurrentRequestCheck,
-    Discovered, DiscoveryOutput, LookupFailure, Observation, ReadRetired, RefsComplete, RefsOutput,
-    Registration, RegistrationsComplete, RegistrationsOutput, RequestRefused, RequestRetired,
+    BranchRead, BranchRef, BranchRequest, BranchSubscriber, BranchTask, BranchTaskError,
+    CurrentRequest, CurrentRequestCheck, Discovered, DiscoveryOutput, LookupFailure, Observation,
+    ReadRetired, RefsComplete, RefsOutput, Registration, RegistrationsComplete,
+    RegistrationsOutput, RequestRefused, RequestRetired,
 };
 
 pub(super) struct BranchPipelinePlugin;
@@ -34,24 +35,27 @@ fn discover(
             Entity,
             &BranchRead,
             Option<&DiscoveryOutput>,
-            Option<&TaskError<DiscoveryOutput>>,
+            Option<&BranchTaskError<DiscoveryOutput>>,
             Has<ReadRetired>,
         ),
-        Or<(With<DiscoveryOutput>, With<TaskError<DiscoveryOutput>>)>,
+        Or<(
+            With<DiscoveryOutput>,
+            With<BranchTaskError<DiscoveryOutput>>,
+        )>,
     >,
     mut commands: Commands,
 ) {
     for (entity, read, output, error, retired) in &outputs {
         commands
             .entity(entity)
-            .remove::<(DiscoveryOutput, TaskError<DiscoveryOutput>)>();
+            .remove::<(DiscoveryOutput, BranchTaskError<DiscoveryOutput>)>();
         if retired {
             continue;
         }
         if let Some(error) = error {
             commands
                 .entity(entity)
-                .insert((ReadRetired, LookupFailure(error.to_string())));
+                .insert((ReadRetired, LookupFailure(error.message.clone())));
         } else if let Some(output) = output {
             if read.source.matches(read.source.path())
                 && output.source.matches(output.source.path())
@@ -75,24 +79,24 @@ fn materialize_refs(
         (
             Entity,
             Option<&RefsOutput>,
-            Option<&TaskError<RefsOutput>>,
+            Option<&BranchTaskError<RefsOutput>>,
             Has<ReadRetired>,
         ),
-        Or<(With<RefsOutput>, With<TaskError<RefsOutput>>)>,
+        Or<(With<RefsOutput>, With<BranchTaskError<RefsOutput>>)>,
     >,
     mut commands: Commands,
 ) {
     for (read, output, error, retired) in &outputs {
         commands
             .entity(read)
-            .remove::<(RefsOutput, TaskError<RefsOutput>)>();
+            .remove::<(RefsOutput, BranchTaskError<RefsOutput>)>();
         if retired {
             continue;
         }
         if let Some(error) = error {
             commands
                 .entity(read)
-                .insert((ReadRetired, LookupFailure(error.to_string())));
+                .insert((ReadRetired, LookupFailure(error.message.clone())));
         } else if let Some(output) = output {
             for (index, branch) in output.0.iter().enumerate() {
                 commands.spawn((
@@ -112,12 +116,12 @@ fn materialize_registrations(
         (
             Entity,
             Option<&RegistrationsOutput>,
-            Option<&TaskError<RegistrationsOutput>>,
+            Option<&BranchTaskError<RegistrationsOutput>>,
             Has<ReadRetired>,
         ),
         Or<(
             With<RegistrationsOutput>,
-            With<TaskError<RegistrationsOutput>>,
+            With<BranchTaskError<RegistrationsOutput>>,
         )>,
     >,
     mut commands: Commands,
@@ -125,14 +129,14 @@ fn materialize_registrations(
     for (read, output, error, retired) in &outputs {
         commands
             .entity(read)
-            .remove::<(RegistrationsOutput, TaskError<RegistrationsOutput>)>();
+            .remove::<(RegistrationsOutput, BranchTaskError<RegistrationsOutput>)>();
         if retired {
             continue;
         }
         if let Some(error) = error {
             commands
                 .entity(read)
-                .insert((ReadRetired, LookupFailure(error.to_string())));
+                .insert((ReadRetired, LookupFailure(error.message.clone())));
         } else if let Some(output) = output {
             for (index, registration) in output.0.iter().enumerate() {
                 commands.spawn((
@@ -163,9 +167,9 @@ fn publish(
         ),
         (
             With<BranchRead>,
-            Without<IoTask<DiscoveryOutput>>,
-            Without<IoTask<RefsOutput>>,
-            Without<IoTask<RegistrationsOutput>>,
+            Without<BranchTask<DiscoveryOutput>>,
+            Without<BranchTask<RefsOutput>>,
+            Without<BranchTask<RegistrationsOutput>>,
             Or<(
                 With<ReadRetired>,
                 (With<RefsComplete>, With<RegistrationsComplete>),

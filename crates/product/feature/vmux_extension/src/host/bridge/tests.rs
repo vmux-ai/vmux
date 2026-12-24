@@ -82,7 +82,7 @@ impl BridgeTest {
     fn recv_inbound(server: &ExtensionBridgeServer) -> BridgeInbound {
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
-            if let Ok(inbound) = server.inbound_rx.try_recv() {
+            if let Some(inbound) = server.inbound_rx.try_recv() {
                 return inbound;
             }
             assert!(
@@ -167,11 +167,24 @@ fn inbound_message_wakes_host() {
         &BridgeTest::hello(&identity, identity.token.clone()),
     );
     let _: BridgeServerMessage = BridgeTest::read_json(&mut socket);
+    struct CountWake(Arc<AtomicUsize>);
+
+    impl std::task::Wake for CountWake {
+        fn wake(self: Arc<Self>) {
+            self.0.fetch_add(1, Ordering::AcqRel);
+        }
+
+        fn wake_by_ref(self: &Arc<Self>) {
+            self.0.fetch_add(1, Ordering::AcqRel);
+        }
+    }
+
     let wakes = Arc::new(AtomicUsize::new(0));
-    let wake_counter = Arc::clone(&wakes);
-    server.inbound_queue.arm(BridgeWake(Arc::new(move || {
-        wake_counter.fetch_add(1, Ordering::AcqRel);
-    })));
+    server
+        .inbound_queue
+        .arm(std::task::Waker::from(Arc::new(CountWake(Arc::clone(
+            &wakes,
+        )))));
     let request = ApiRequest {
         request_id: "wake".into(),
         namespace: "tabs".into(),
@@ -306,7 +319,7 @@ fn replacement_session_cancels_old_inbound_route() {
             .into(),
     ));
     std::thread::sleep(Duration::from_millis(20));
-    if let Ok(stale) = server.inbound_rx.try_recv() {
+    if let Some(stale) = server.inbound_rx.try_recv() {
         assert!(
             !server
                 .sessions

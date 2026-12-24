@@ -5,26 +5,34 @@ use std::task::Waker;
 use std::time::Instant;
 
 use bevy_ecs::prelude::*;
-use crossbeam_channel::Receiver;
+use vmux_ecs::channel::{AsyncChannel, ChannelSender};
 
 use crate::CropRect;
 pub(crate) use crate::platform::Completion;
 
 #[derive(Component)]
 pub(crate) struct CapturePorts {
-    pub(crate) opened: Receiver<Opened>,
-    pub(crate) encoded: Receiver<Encoded>,
+    pub(crate) opened: AsyncChannel<Opened>,
+    pub(crate) encoded: AsyncChannel<Encoded>,
     pub(crate) completion: Completion,
+    pub(crate) wake: Option<Waker>,
 }
 
 impl From<Option<Waker>> for CapturePorts {
     fn from(wake: Option<Waker>) -> Self {
-        let (opened_tx, opened) = crossbeam_channel::unbounded();
-        let (encoded_tx, encoded) = crossbeam_channel::unbounded();
+        let (opened_tx, opened) = match wake.clone() {
+            Some(waker) => ChannelSender::unbounded_with_waker(waker),
+            None => ChannelSender::unbounded(),
+        };
+        let (encoded_tx, encoded) = match wake.clone() {
+            Some(waker) => ChannelSender::unbounded_with_waker(waker),
+            None => ChannelSender::unbounded(),
+        };
         Self {
             opened,
             encoded,
-            completion: Completion::from((opened_tx, encoded_tx, wake)),
+            completion: Completion::from((opened_tx, encoded_tx)),
+            wake,
         }
     }
 }

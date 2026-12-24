@@ -79,6 +79,8 @@ mod sdk_publish;
 mod sdk_result_string;
 #[path = "conventions/sdk_unwrap_used.rs"]
 mod sdk_unwrap_used;
+#[path = "conventions/shared_lock.rs"]
+mod shared_lock;
 #[path = "conventions/storage_layout.rs"]
 mod storage_layout;
 #[path = "conventions/system_composability.rs"]
