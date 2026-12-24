@@ -1,114 +1,184 @@
 ---
 name: vmux-ship
-description: End-to-end Pure ECS feature delivery workflow (idea -> visual ECS-native spec -> contract-first impl -> deterministic tests -> vmux-demo + demo-critic -> auto-merge). Use when turning a product idea, Linear issue, or SDK capability into a scannable, compilable Pure ECS specification and shipping it all the way to merged main.
+description: End-to-end feature delivery workflow for Vmux (idea -> visual ECS spec -> contract-first impl -> tests -> demo + critic -> merge). Use when turning a product idea, Linear issue, or SDK capability into a scannable ECS specification and shipping it to main.
 ---
 
-# Vmux Spec-to-Merge Skill (`idea -> spec -> impl -> test -> demo -> merge`)
+# Vmux Ship Workflow (`idea -> spec -> impl -> test -> demo -> merge`)
 
-Treat architecture as source code—and make it **scannable in 30 seconds**. Because Vmux enforces Pure Data-Oriented ECS, strict Cargo DAG layering, typed UI contracts, and automated DX lints, a visual, table-driven **ECS-Native Spec** compiles almost mechanically into Rust crates, plugins, tests, demos, and merged PRs.
-
-Every stage below is mandatory unless explicitly marked conditional. Never skip Section 0 (Unlocked Capabilities) or jump straight into code before the Spec is written to the Linear issue.
+Write the architecture as a short, visual spec before writing code. Keep headings and prose plain and concrete—no marketing language, no filler, no walls of text.
 
 ---
 
 ## Stage 1: Idea -> Scope
 
-1. **Read authoritative guidance**: Start at `docs/README.md`, the relevant `docs/ux/` topic, `docs/dx/architecture.md`, and `docs/dx/feature-development.md`.
-2. **Audit existing crates first**: Search `crates/sdk/` and `crates/product/` so you extend canonical owners instead of duplicating state, helpers, or plugins.
-3. **Create or claim the Linear issue**: Move it to **In Progress** before any implementation work.
+1. Read `docs/README.md`, the relevant `docs/ux/` topic, `docs/dx/architecture.md`, and `docs/dx/feature-development.md`.
+2. Search `crates/sdk/` and `crates/product/` so you extend existing owners instead of duplicating state or plugins.
+3. Create or claim the Linear issue and move it to **In Progress** before editing code.
 
 ---
 
-## Stage 2: Visual ECS-Native Spec (Spec-as-Source)
+## Stage 2: Spec
 
-Write the complete specification directly into the Linear issue description before creating code.
+Write the spec directly in the Linear issue using the template below.
 
-### Visual-First Formatting Rule (Mandatory)
+### Spec Rules
 
-**Prefer Mermaid diagrams, compact Markdown tables, and short bullets over prose paragraphs.** A human reviewer should grasp the entire feature—what it unlocks, crate boundaries, plugins, schema, contracts, and failure transitions—in under 30 seconds without reading walls of text.
+* **Visual-first**: Use Mermaid diagrams (`flowchart LR`, `flowchart TD`, `stateDiagram-v2`, `sequenceDiagram`), compact tables, and 1-line bullets. Quote Mermaid labels containing parentheses or special characters.
+* **Plain titles & tone**: Use the exact short headings in the template below—no hype adjectives or redundant parentheticals.
+* **Plain language in Section 0**: Write `Capability`, `Before`, `After`, and `Entry Point` for ordinary users—zero protocol, OS, or crate jargon. Put technical terms in Sections 1–7, and add `### Glossary` whenever new domain or protocol terms appear.
+* **Concrete names**: Name real/proposed crates, modules, plugins, entities, components, messages, `UiState`, and `UiEvent` types.
+* **Alignment pause**: Present `## 0. User Impact` and any `Open` items in `## 8. Decisions & Non-Goals` to the user before coding (unless autonomous execution was already approved).
 
-* **Never** write multi-sentence prose paragraphs when a table, diagram, or 1-line bullet works.
-* Use **only** supported Mermaid types (`flowchart LR`, `flowchart TD`, `stateDiagram-v2`, `sequenceDiagram`) and quote node labels containing parentheses or special characters.
-* Always use **concrete proposed crate, module, plugin, entity, component, message, and UI type names**.
+### Spec Template
 
-### Required Spec Blocks
+```markdown
+## 0. User Impact
 
-| Block | Required Format | Must Specify |
+| Capability | Before | After | Entry Point | Proof |
+| :--- | :--- | :--- | :--- | :--- |
+| Plain user outcome | Current friction | New behavior | Where user sees/uses it | Demo / test name |
+
+### Glossary
+*(Include only when Sections 1–7 introduce unfamiliar domain, protocol, or OS terms.)*
+
+| Term | Meaning |
+| :--- | :--- |
+| `Term` | One-sentence plain explanation |
+
+## 1. Crates & Dependencies
+
+```mermaid
+flowchart LR
+  A["vmux_foo (sdk)"] --> B["vmux_bar (sdk)"]
+  C["vmux_baz (product)"] --> A
+```
+
+* Placement (`crates/sdk/`, `crates/product/feature/`, `crates/product/app/`), 2-word crate names, 0 cycles, 0 `sdk -> product` edges, 0 sibling feature edges, filename modules only (`src/vmux.ron` if feature), memory/platform budgets if any.
+
+## 2. Plugins & Schedule
+
+```mermaid
+flowchart TD
+  Root["RootPlugin"] --> Child["ChildPlugin"]
+  Child --> Plat["PlatformPlugin (#[cfg(target_os = ...)])"]
+```
+
+```mermaid
+flowchart LR
+  Ingest["FooSet::Ingest"] --> Reconcile["FooSet::Reconcile"] --> Apply["FooSet::Apply"] --> Project["PostUpdate::Project"]
+```
+
+## 3. ECS Schema
+
+| Entity / Resource | Components / Fields | Ownership / Storage |
 | :--- | :--- | :--- |
-| **`## 0. Unlocked Capabilities (Before -> After)`** *(Mandatory Gate)* | **Markdown Table**: `What You Can Do \| Before \| After \| Where You Use It \| Proof` + optional **Plain-English Glossary** (`Term \| Plain Meaning`) | Plain everyday language an ordinary user understands—**zero protocol or internal jargon** (no `QUIC`, `UDP`, `127.0.0.1`, `ECS`, OS APIs, or crate names in the first 4 columns; save technical names for Sections 1–7). Whenever Sections 1–7 introduce domain, protocol, or OS terms outside standard Vmux/ECS vocabulary, add a compact `### Plain-English Glossary` table directly under Section 0 defining each term in one plain sentence. Pure SDK/DX work must trace to the downstream user or developer outcome unblocked (no orphan abstractions). |
-| **`## 1. Crate DAG & Footprint`** | **`mermaid` `flowchart LR`** + compact bullet/table | 2-word crate names (`vmux_<noun>`), `sdk/` vs `product/feature/` vs `product/app/`, `Cargo.toml` edges (0 cycles, 0 `sdk -> product`, 0 sibling feature edges), filename modules (no `mod.rs`), `src/vmux.ron`, and any mobile/memory budget. |
-| **`## 2. Plugin Tree & Pipeline`** | **2 `mermaid` diagrams**: `flowchart TD` (Plugin Tree) + `flowchart LR` (`SystemSet` phases) | Root/Child `Plugin` hierarchy, OS-gated `platform/{macos,linux,windows,ios,android}.rs` plugins, 1 `impl Plugin` per file, chained `#[vmux_ecs::system_set]` phases connected to `vmux_ecs`. |
-| **`## 3. Pure Data ECS Schema`** | **Markdown Table**: `Archetype / Resource \| Components / Fields \| Storage / Ownership` | Canonical entities reusing `Name`, IDs, `Active`, `Order`, timestamps; `#[relationship]` edges; `SparseSet` on high-churn components; global `Resource`s; ultra-thin external handles (`#[component(on_remove)]`). Zero inherent methods on ECS types; zero `src/driver/`. |
-| **`## 4. Typed Contracts (Sender -> Receiver)`** | **2 Markdown Tables**: ECS Messages/EntityEvents (`Message \| Sender \| Receiver \| Action`) + Dumb UI (`Kind \| Type \| Fields`) | Concrete structs (no mega `Action`/`Operation` enum); `UiState` projected in `PostUpdate`; raw `#[vmux_api::ui_event]` intent; zero client fetch hooks or `document::eval`; 15-locale Fluent i18n namespace. |
-| **`## 5. Lifecycle & Failure / Cancel / Rollback`** | **`mermaid` `stateDiagram-v2`** + 3–4 short bullets | Success, failure, cancellation, retry/backoff, rollback, offline/reconnect, OS `platform/` FFI -> `AsyncChannel` + `ChannelWake`, persistence boundary, `ShutdownBarrier`. |
-| **`## 6. Phased PR Plan`** | **Markdown Table**: `Phase \| Crates \| Scope` | Small, coherent, independently mergeable PR slices (1–2 issues per PR). |
-| **`## 7. Deterministic Tests & Demo Gate`** | **Numbered list** + 1-line demo spec | Named `vmux_test` `BevyApp` behavioral tests (contracts, transitions, failures—no CSS/constant tests) + `src/vmux.ron` `demos` & `website/demo-scenarios.ron` target. |
-| **`## 8. Settled Decisions, Open Questions & Non-Goals`** | **Short bullet lists** | Separate settled architecture from open questions needing user alignment, plus explicit non-goals. |
+| Entity archetype | Reuse `Name`, `Active`, `Order` + feature components (`SparseSet` if high-churn) | Owning plugin / `#[relationship]` / `on_remove` cleanup |
+| Global `Resource` | Strictly global facts or derived indexes | Owning plugin |
 
-**Alignment Pause**: Present Section 0 + Open Questions to the user and lock unresolved decisions before starting Stage 3 (unless the user already pre-approved autonomous execution).
+## 4. Contracts
+
+### Messages
+
+| Type | Sender | Receiver | Effect |
+| :--- | :--- | :--- | :--- |
+| `ConcreteEvent` | `SenderPlugin` | `ReceiverPlugin` | State transition (no mega `Action` enum) |
+
+### UI
+*(Omit if no UI change. Dumb UI only: no client fetch hooks, no `document::eval`, 15-locale Fluent keys.)*
+
+| Kind | Type | Fields |
+| :--- | :--- | :--- |
+| `UiState` (`PostUpdate`) | `FooUiState` | Projected snapshot fields |
+| `#[vmux_api::ui_event]` | `FooRequested` | Intent payload fields |
+
+## 5. Lifecycle & Failures
+
+```mermaid
+stateDiagram-v2
+  [*] --> Active
+  Active --> Failed: error
+  Failed --> Active: retry
+  Active --> [*]: cancel / shutdown
+```
+
+* Off-thread I/O (`TokioTask`/`IoTask`/`BlockingSubmit`), OS shims (`platform/` -> `AsyncChannel` + `ChannelWake`), persistence scope, retry/rollback, `ShutdownBarrier`.
+
+## 6. Phases
+
+| Phase | Crates | Scope |
+| :--- | :--- | :--- |
+| Phase 1 | `vmux_foo` | Small, independently mergeable PR slice |
+
+## 7. Tests & Demo
+
+* **Tests (`vmux_test`)**: Named `BevyApp` behavioral tests (contracts, transitions, failures, persistence—no CSS/constant tests).
+* **Demo (`vmux-demo` + `demo-critic`)**: `src/vmux.ron` `demos` + `website/demo-scenarios.ron` target (or reason not applicable).
+
+## 8. Decisions & Non-Goals
+
+* **Decided**: Settled technical choices.
+* **Open**: Questions for user alignment before implementation.
+* **Non-goals**: Explicitly out of scope.
+```
 
 ---
 
-## Stage 3: Contract-First Implementation
+## Stage 3: Implementation
 
-1. **Create an isolated worktree** (never edit the primary checkout):
+1. Create an isolated worktree (never edit the primary checkout):
    ```bash
    git worktree add ~/.vmux/worktrees/vmux-ai/vmux/<name> -b jun/<branch> origin/main
    ```
    Use `vmx-<issue>` as `<name>` for Linear work.
-2. **Compile contracts first**: Write pure-data schema (`Component`/`Resource`/`Message`/`EntityEvent`), `Plugin` composition, `SystemSet` ordering, `Cargo.toml`, and `src/vmux.ron` first so Cargo DAG, `policy`, and `conventions` pass before business logic grows.
-3. **Implement private systems & dumb UI**:
-   - Private systems named by local operation (`load`, `sync`, `apply`), `<= 100` prod token lines/system, `<= 8` params, `<= 2` `MessageReader`s.
-   - No Rust comments (`//`, `///`, `//!`), no `macro_rules!`, no `.unwrap()` in `crates/sdk/`, structured `thiserror` errors instead of `Result<_, String>` in `crates/sdk/`.
-   - Localize every user-facing string across all 15 Fluent locales; use skeletons/matrix rain instead of literal loading text; PascalCase `#[component]` with owned props for every `Element`.
-   - File budgets: `<= 500` prod token lines/file, `<= 300` inline `#[cfg(test)]` token lines/file, `<= 1,000` standalone test file lines.
-4. **Update docs**: Update `docs/ux/` when observable user behavior changes; update `docs/dx/architecture.md` only for substantial boundary/ownership changes.
+2. **Contracts first**: Land schema (`Component`/`Resource`/`Message`/`EntityEvent`), `Plugin` composition, `SystemSet` ordering, `Cargo.toml`, and `src/vmux.ron` first so Cargo DAG, `policy`, and `conventions` pass before business logic grows.
+3. **Follow repo invariants**:
+   * ECS data types carry data only (zero inherent methods); zero `src/driver/`; 1 `impl Plugin` per file.
+   * Private systems named by local operation (`load`, `sync`, `apply`), `<= 100` prod token lines/system, `<= 8` params, `<= 2` `MessageReader`s.
+   * Zero Rust comments (`//`, `///`, `//!`), zero `macro_rules!`, zero `.unwrap()` in `crates/sdk/`, structured `thiserror` errors in `crates/sdk/`.
+   * File budgets: `<= 500` prod token lines/file, `<= 300` inline test token lines/file, `<= 1,000` standalone test lines/file.
+   * UI: PascalCase `#[component]` with owned props, skeletons/matrix rain instead of loading text, all 15 Fluent locales.
+4. Update `docs/ux/` for observable user changes; update `docs/dx/architecture.md` only for major boundary changes.
 
 ---
 
-## Stage 4: Test & DX Gate
+## Stage 4: Tests & Checks
 
-1. **Write deterministic `BevyApp` tests** covering every scenario in Spec Section 7 (add the production plugin rather than exporting private systems).
-2. **Run local validation** on changed crates:
+1. Add `BevyApp` tests from Section 7 (register the production plugin rather than exporting private systems).
+2. Run changed-crate checks:
    ```bash
    scripts/check-changed.sh
    ```
    When declarations, crates, or boundaries change, also run `vmux_dx` `conventions` and `policy` tests.
-3. **Verify zero regressions**: Ensure `git status` has no temporary target directories, untracked artifacts, or `Cargo.lock` churn unless dependencies actually changed.
+3. Confirm clean `git status` (no temporary target dirs or unintended `Cargo.lock` edits).
 
 ---
 
-## Stage 5: Demo & Adversarial QA *(Mandatory for User-Facing Changes)*
+## Stage 5: Demo & Critic *(User-Facing Changes)*
 
-Skip only for pure internal/SDK/DX changes with no user-visible surface; state the concrete reason in the PR body.
+Skip only for internal/SDK/DX changes with no user-visible surface; note the reason in the PR body.
 
-1. Follow `.agents/skills/vmux-demo/SKILL.md`:
-   - Update owning crate's `src/vmux.ron` `demos`, `website/demos.ron`, and `website/demo-scenarios.ron`.
-   - Pass **QA Gate 1** (`vmux dx demo --validate-only` + `cd website && cargo test --lib --tests`).
-   - Record captures in strict isolation (isolated `VMUX_DATA_DIR` / demo profile; never touch user's `personal` profile or hijack OS cursor; kill spawned processes on exit).
-   - Pass **QA Gate 2** visual & semantic audit.
-2. Invoke `.agents/skills/demo-critic/SKILL.md` in a **fresh read-only subagent**:
-   - Every asset must score `>= 4/5` on all 5 axes, explicitly proving every capability listed in **Spec Section 0**.
-   - Fix any product UX friction or framing defect exposed by the critic and re-audit until `PASS`.
+1. Run `.agents/skills/vmux-demo/SKILL.md`:
+   * Update `src/vmux.ron` `demos`, `website/demos.ron`, and `website/demo-scenarios.ron`.
+   * Pass **QA Gate 1** (`vmux dx demo --validate-only` + `cd website && cargo test --lib --tests`).
+   * Capture in isolation (isolated `VMUX_DATA_DIR` / demo profile; never touch user's `personal` profile or OS cursor; terminate spawned processes on exit).
+   * Pass **QA Gate 2** visual audit.
+2. Run `.agents/skills/demo-critic/SKILL.md` in a fresh read-only subagent:
+   * Require `>= 4/5` on all 5 axes, verifying every row in `## 0. User Impact`.
+   * Fix product or framing issues until `PASS`.
 
 ---
 
-## Stage 6: Ship, Review & Auto-Merge
+## Stage 6: Merge & Cleanup
 
-1. **Self-review the full diff** against `origin/main` (new files, callers, ownership, persistence, platform/security boundaries, failure/cancellation paths).
-2. **Commit & push** (no `.claude/*`, `Co-Authored-By`, or `Generated by` trailers):
+1. Self-review the full diff against `origin/main` (ownership, persistence, platform/security boundaries, failure/cancellation paths).
+2. Commit and push (no `.claude/*`, `Co-Authored-By`, or `Generated by` trailers):
    ```bash
    git push -u origin HEAD --force-with-lease
    ```
-3. **Open PR & enable auto-merge**:
+3. Open PR and enable auto-merge (`Closes VMX-<id>` on the final PR only):
    ```bash
    gh pr create --title "..." --body "..."
    gh pr merge --auto --squash
    ```
-   Include `Closes VMX-<id>` only on the final PR that completes the issue's acceptance criteria.
-4. **Drive CI & review to merge**:
-   - Inspect CodeRabbit and human review comments; fix valid findings and re-push.
-   - Monitor CI until all required checks pass and GitHub squash-merges the PR.
-5. **Harvest & close**:
-   - Confirm the approved head landed on `origin/main`.
-   - Remove the worktree (`git worktree remove <path>`), delete the merged local branch, prune worktrees, and confirm the Linear issue is **Done**.
+4. Address CodeRabbit/review findings and monitor CI until squash-merged.
+5. Verify the head landed on `origin/main`, remove the worktree (`git worktree remove <path>`), delete the merged local branch, prune worktrees, and confirm the Linear issue is **Done**.
