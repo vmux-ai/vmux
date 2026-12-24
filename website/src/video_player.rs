@@ -1,9 +1,9 @@
 use dioxus::prelude::*;
 
 use crate::demos::{DemoChapter, DemoEntry};
-use crate::framework::{ClientSwitcherBar, ClientVariantStage};
 use crate::i18n::{t, t_or};
 use crate::lightbox::{ExpandVideoButton, LightboxMedia};
+use crate::sdk::{ClientSwitcherBar, ClientVariantStage};
 use crate::video_hooks::{
     current_time_of, seek_to, set_rate, toggle_play, use_player_sync, use_viewport_activation,
 };

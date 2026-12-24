@@ -199,9 +199,9 @@
                 ),
             ],
             links: [
-                (label: "Extend Vmux", icon: "feature-development", href: "/framework#extend-vmux"),
-                (label: "Framework quickstart", icon: "framework-quickstart", href: "/framework#quickstart"),
-                (label: "Examples", icon: "framework-examples", href: "/framework#examples"),
+                (label: "Extend Vmux", icon: "feature-development", href: "/sdk#extend-vmux"),
+                (label: "Framework quickstart", icon: "framework-quickstart", href: "/sdk#quickstart"),
+                (label: "Examples", icon: "framework-examples", href: "/sdk#examples"),
             ],
         ),
         (

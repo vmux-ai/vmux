@@ -3,7 +3,6 @@ use dioxus::prelude::*;
 use crate::Route;
 use crate::demos;
 use crate::feature_catalog::{FeatureGroup, FeatureItem, FeatureStage, StepMedia, all_features};
-use crate::framework::{ClientSwitcherBar, ClientVariantStage};
 use crate::hooks::{use_section_spy, use_video_chapters};
 use crate::i18n::{t, t_or};
 use crate::icons::DocIcon;
@@ -11,6 +10,7 @@ use crate::layout_guide::{FeatureChapterVideo, LayoutLayerGuide};
 use crate::lightbox::{ExpandVideoButton, ExpandableImage};
 use crate::live_components::LiveFeatureComponent;
 use crate::mdx::render::{InlineText, MdxBlocks};
+use crate::sdk::{ClientSwitcherBar, ClientVariantStage};
 use crate::sidebar::{DocSidebar, SidebarGroup, SidebarItem, SidebarSubgroup};
 use crate::site::{
     CopyButton, DownloadButton, SectionAnchorButton, SiteFooter, SiteNav, TryInVmuxButton,

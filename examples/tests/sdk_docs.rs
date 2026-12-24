@@ -50,9 +50,9 @@ fn extract_rust_fences(raw: &str) -> Vec<String> {
 }
 
 #[test]
-fn website_framework_mdx_rust_blocks_match_compiled_examples_exactly() {
+fn website_sdk_mdx_rust_blocks_match_compiled_examples_exactly() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let docs_dir = root.join("../website/content/framework");
+    let docs_dir = root.join("../website/content/sdk");
     let expected: &[(&str, &[&str])] = &[
         (
             "04-ecs-architecture.mdx",

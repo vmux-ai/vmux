@@ -26,7 +26,6 @@ pub fn related_link_label_for(locale: i18n::Locale, href: &str, fallback: &str) 
         Some(format!("demo-{slug}-title"))
     } else {
         href.strip_prefix("/sdk#")
-            .or_else(|| href.strip_prefix("/framework#"))
             .map(|slug| format!("fw-nav-{slug}"))
     };
     if let Some(key) = key {
@@ -70,7 +69,7 @@ pub fn SiteNav() -> Element {
     let mobile_menu = crate::hooks::use_popup("mobile-nav-root");
     let use_cases_active = route.is_use_cases();
     let features_active = route.is_features() || route.is_products();
-    let framework_active = route.is_framework();
+    let sdk_active = route.is_sdk();
     let ui_active = route.is_ui();
     let active_pill = "action-spring rounded-full bg-text/[0.1] px-3 py-1 text-text no-underline active:scale-[0.97]";
     let idle_pill = "action-spring rounded-full px-3 py-1 text-text-muted no-underline hover:bg-text/[0.06] hover:text-text active:scale-[0.97]";
@@ -101,8 +100,8 @@ pub fn SiteNav() -> Element {
                                 "{t(\"nav-features\")}"
                             }
                             Link {
-                                class: if framework_active { active_pill } else { idle_pill },
-                                to: Route::framework(current),
+                                class: if sdk_active { active_pill } else { idle_pill },
+                                to: Route::sdk(current),
                                 "{t(\"nav-framework\")}"
                             }
                             Link {
@@ -178,8 +177,8 @@ pub fn SiteNav() -> Element {
                             "{t(\"nav-features\")}"
                         }
                         Link {
-                            class: if framework_active { mobile_row_active } else { mobile_row_idle },
-                            to: Route::framework(current),
+                            class: if sdk_active { mobile_row_active } else { mobile_row_idle },
+                            to: Route::sdk(current),
                             onclick: move |_| mobile_menu.close(),
                             "{t(\"nav-framework\")}"
                         }
@@ -688,12 +687,12 @@ pub fn SiteFooter() -> Element {
                     div {
                         p { class: "{heading_cls}", "{t(\"footer-developers\")}" }
                         ul { class: "mt-4 space-y-2.5",
-                            li { Link { class: "{link_cls}", to: Route::framework(current), "{t(\"nav-framework\")}" } }
-                            li { a { class: "{link_cls}", href: "{i18n::localize_href(\"/framework#quickstart\")}", "{t(\"dx-quickstart\")}" } }
+                            li { Link { class: "{link_cls}", to: Route::sdk(current), "{t(\"nav-framework\")}" } }
+                            li { a { class: "{link_cls}", href: "{i18n::localize_href(\"/sdk#quickstart\")}", "{t(\"dx-quickstart\")}" } }
                             li { a { class: "{link_cls}", href: "{i18n::localize_href(\"/features#code-editor\")}", "{t(\"feat-code-editor-title\")}" } }
                             li { a { class: "{link_cls}", href: "{i18n::localize_href(\"/features#git\")}", "{t(\"feat-git-title\")}" } }
                             li { a { class: "{link_cls}", href: "{i18n::localize_href(\"/features#linux-vm\")}", "{t(\"feat-linux-vm-title\")}" } }
-                            li { a { class: "{link_cls}", href: "{i18n::localize_href(\"/framework#extend-vmux\")}", "{t(\"fw-nav-extend\")}" } }
+                            li { a { class: "{link_cls}", href: "{i18n::localize_href(\"/sdk#extend-vmux\")}", "{t(\"fw-nav-extend\")}" } }
                             li {
                                 a {
                                     class: "{link_cls}",
@@ -745,7 +744,7 @@ pub fn SiteFooter() -> Element {
                                     "{t(\"footer-issues\")}"
                                 }
                             }
-                            li { a { class: "{link_cls}", href: "{i18n::localize_href(\"/framework#licensing\")}", "SDK: MIT / Apache-2.0" } }
+                            li { a { class: "{link_cls}", href: "{i18n::localize_href(\"/sdk#licensing\")}", "SDK: MIT / Apache-2.0" } }
                             li {
                                 a {
                                     class: "{link_cls}",
@@ -774,7 +773,7 @@ pub fn SiteFooter() -> Element {
                         }
                         a {
                             class: "text-text-faint no-underline transition-colors duration-200 hover:text-text",
-                            href: "{i18n::localize_href(\"/framework#licensing\")}",
+                            href: "{i18n::localize_href(\"/sdk#licensing\")}",
                             "SDK: MIT / Apache-2.0"
                         }
                         a {

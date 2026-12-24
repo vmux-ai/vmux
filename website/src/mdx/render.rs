@@ -1,12 +1,12 @@
 use dioxus::prelude::*;
 
 use crate::demos;
-use crate::framework::{
+use crate::i18n::{t, t_or};
+use crate::sdk::{
     ArchitectureDepthSwitcher, ArchitectureDiagram, CodeBlock, DebugCards, ExamplesGrid,
     ExtendWorkflowSteps, FooterLinks, HostDiagram, HostUiTrackSwitcher, IpcFlowDiagram,
     LicenseCards, QuickstartTrackSwitcher, ShipWorkflowDiagram, TutorialFigure,
 };
-use crate::i18n::{t, t_or};
 use crate::site::{TryInVmuxButton, run_prompt_deep_link};
 use crate::video_player::ChapterVideoPlayer;
 

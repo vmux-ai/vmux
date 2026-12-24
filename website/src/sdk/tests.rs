@@ -3,9 +3,7 @@ use dioxus::prelude::*;
 use crate::i18n::Locale;
 use crate::mdx::MdxBlock;
 
-use super::{
-    ArchitectureDepthSwitcher, FRAMEWORK_DOCS, ShipWorkflowDiagram, depth, sections, tracks,
-};
+use super::{ArchitectureDepthSwitcher, SDK_DOCS, ShipWorkflowDiagram, depth, sections, tracks};
 
 const COMPILED_MDX_EXAMPLES: &[(&str, &[&str])] = &[
     (
@@ -49,9 +47,9 @@ const COMPILED_MDX_EXAMPLES: &[(&str, &[&str])] = &[
 ];
 
 #[test]
-fn all_framework_mdx_sections_parse_and_render_blocks() {
-    assert_eq!(FRAMEWORK_DOCS.len(), 13);
-    for section in FRAMEWORK_DOCS.iter() {
+fn all_sdk_mdx_sections_parse_and_render_blocks() {
+    assert_eq!(SDK_DOCS.len(), 13);
+    for section in SDK_DOCS.iter() {
         assert!(!section.slug.is_empty());
         let nav_key = format!("fw-nav-{}", section.slug);
         assert!(
@@ -64,17 +62,17 @@ fn all_framework_mdx_sections_parse_and_render_blocks() {
             section.slug
         );
     }
-    let extend_idx = FRAMEWORK_DOCS
+    let extend_idx = SDK_DOCS
         .iter()
         .position(|doc| doc.slug == "extend-vmux")
         .expect("missing extend-vmux section");
-    let ship_idx = FRAMEWORK_DOCS
+    let ship_idx = SDK_DOCS
         .iter()
         .position(|doc| doc.slug == "ship-workflow")
         .expect("missing ship-workflow section");
     assert_eq!(ship_idx, extend_idx + 1);
     assert!(
-        FRAMEWORK_DOCS[ship_idx]
+        SDK_DOCS[ship_idx]
             .try_prompt
             .as_deref()
             .is_some_and(|prompt| prompt.contains("vmux-ship")),
@@ -212,8 +210,8 @@ fn progressive_architecture_and_ship_keys_are_localized_in_all_15_locales() {
 }
 
 #[test]
-fn every_framework_rust_example_matches_compiled_sdk_docs_source() {
-    for section in FRAMEWORK_DOCS.iter() {
+fn every_sdk_rust_example_matches_compiled_sdk_docs_source() {
+    for section in SDK_DOCS.iter() {
         let rust_blocks: Vec<&str> = section
             .doc
             .blocks
@@ -231,7 +229,7 @@ fn every_framework_rust_example_matches_compiled_sdk_docs_source() {
         assert_eq!(
             rust_blocks.len(),
             expected.len(),
-            "framework section `{}` has {} Rust blocks but {} compiled examples mapped",
+            "sdk section `{}` has {} Rust blocks but {} compiled examples mapped",
             section.slug,
             rust_blocks.len(),
             expected.len()
@@ -240,7 +238,7 @@ fn every_framework_rust_example_matches_compiled_sdk_docs_source() {
             assert_eq!(
                 actual.trim(),
                 compiled.trim(),
-                "framework/{} Rust block #{} drifted from its compiled examples/tests/sdk_docs file",
+                "sdk/{} Rust block #{} drifted from its compiled examples/tests/sdk_docs file",
                 section.slug,
                 idx + 1
             );

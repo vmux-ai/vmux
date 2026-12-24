@@ -1,9 +1,9 @@
 use dioxus::prelude::*;
 use vmux_ui::components::segmented_control::{SegmentedControl, SegmentedControlItem};
 
-use crate::framework::CodeBlock;
 use crate::i18n::t;
 use crate::mdx::render::InlineText;
+use crate::sdk::CodeBlock;
 use crate::site::SectionAnchorButton;
 
 pub(super) use self::forms::{

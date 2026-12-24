@@ -684,12 +684,12 @@ fn FrameworkSection() -> Element {
                     div { class: "mt-6 flex flex-wrap items-center gap-4 text-sm",
                         Link {
                             class: "action-spring rounded-full border border-border-strong bg-surface/60 px-4 py-2 font-medium text-text no-underline hover:-translate-y-0.5 hover:border-text-muted hover:bg-surface active:translate-y-0 active:scale-[0.97]",
-                            to: Route::framework(crate::i18n::current_locale()),
+                            to: Route::sdk(crate::i18n::current_locale()),
                             "{t(\"framework-cta\")}"
                         }
                         a {
                             class: "action-spring group inline-flex items-center gap-1.5 px-2 py-2 text-link no-underline hover:text-link-hover active:scale-[0.98]",
-                            href: "{crate::i18n::localize_href(\"/framework#quickstart\")}",
+                            href: "{crate::i18n::localize_href(\"/sdk#quickstart\")}",
                             "{t(\"framework-quickstart\")}"
                             span { class: "inline-block transition-transform duration-200 group-hover:translate-x-1", "→" }
                         }
