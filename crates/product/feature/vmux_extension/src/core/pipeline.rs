@@ -3,8 +3,8 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::store::{State, StoreWriteRequest, StoreWriteResult};
 use vmux_ecs::{
-    Operation, OperationCompleted, OperationState, OperationTarget, OperationTargetRevision,
-    Revision,
+    Operation, OperationBundle, OperationCompleted, OperationState, OperationTarget,
+    OperationTargetRevision, Revision,
 };
 
 use crate::snapshot::Index;
@@ -211,7 +211,9 @@ fn write_autosave(
     }
     let operation = commands
         .spawn((
-            Operation::bundle("extension.save").unwrap().running(),
+            OperationBundle::try_new("extension.save")
+                .unwrap()
+                .running(),
             OperationTarget::new(owner),
             OperationTargetRevision(request.revision),
         ))

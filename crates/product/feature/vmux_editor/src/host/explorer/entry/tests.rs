@@ -10,7 +10,7 @@ use std::sync::{
     mpsc,
 };
 use std::time::{Duration, Instant};
-use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget, Order};
+use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget, Order};
 use vmux_knowledge::KnowledgeIndex;
 
 struct RenameFixture {
@@ -43,7 +43,7 @@ impl RenameFixture {
         let operation = app
             .world_mut()
             .spawn((
-                Operation::bundle("file.rename").unwrap().running(),
+                OperationBundle::try_new("file.rename").unwrap().running(),
                 OperationTarget::new(view),
                 OperationRetained,
                 RenamePending {
@@ -223,7 +223,7 @@ impl QueuedRenames {
         self.app
             .world_mut()
             .spawn((
-                Operation::bundle("file.rename").unwrap().running(),
+                OperationBundle::try_new("file.rename").unwrap().running(),
                 OperationRetained,
                 Order(order),
                 RenamePending {
@@ -358,7 +358,7 @@ fn native_move_paths_reconcile_even_when_link_rewriting_reports_failure() {
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("file.rename").unwrap().running(),
+            OperationBundle::try_new("file.rename").unwrap().running(),
             OperationTarget::new(view),
             OperationRetained,
         ))

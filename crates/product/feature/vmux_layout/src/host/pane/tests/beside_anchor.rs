@@ -282,7 +282,7 @@ fn spiral_test_sys(input: Res<SpiralInput>, mut commands: Commands) {
         })
         .id();
     let operation = commands
-        .spawn(vmux_ecs::Operation::bundle("test.placement.spiral").unwrap())
+        .spawn(vmux_ecs::OperationBundle::try_new("test.placement.spiral").unwrap())
         .id();
     commands.trigger(crate::placement::PlaceStackRequest {
         operation,

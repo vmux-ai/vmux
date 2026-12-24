@@ -285,7 +285,12 @@ fn submit_fetch(
         }
         let job = job.clone();
         if submit.spawn(entity, Lane::Long, move || {
-            let entropy = Entropy::sample();
+            let mut entropy_bytes = [0u8; 8];
+            let entropy = if getrandom::fill(&mut entropy_bytes).is_ok() {
+                u64::from_be_bytes(entropy_bytes)
+            } else {
+                0
+            };
             let result = (|| {
                 let mut url = job.url;
                 url.query_pairs_mut()
@@ -346,16 +351,4 @@ struct Response {
     status: u16,
     etag: Option<String>,
     bytes: Vec<u8>,
-}
-
-struct Entropy;
-
-impl Entropy {
-    fn sample() -> u64 {
-        let mut bytes = [0u8; 8];
-        if getrandom::fill(&mut bytes).is_err() {
-            return 0;
-        }
-        u64::from_be_bytes(bytes)
-    }
 }

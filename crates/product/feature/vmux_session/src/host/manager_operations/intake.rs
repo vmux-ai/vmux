@@ -3,7 +3,8 @@ use std::time::Duration;
 use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use vmux_ecs::{
-    EntityTarget, Operation, OperationPolicy, OperationRetained, OperationState, OperationTarget,
+    EntityTarget, OperationBundle, OperationPolicy, OperationRetained, OperationState,
+    OperationTarget,
 };
 
 use super::super::catalog::{CatalogEntities, CatalogViews};
@@ -64,7 +65,7 @@ fn stage_local(
             stage: StageId(event.payload.stage.clone()),
             source_updated_at: 0,
         },
-        Operation::bundle("session.stage").unwrap(),
+        OperationBundle::try_new("session.stage").unwrap(),
         OperationRetained,
         order,
         OperationTarget::new(local.entity),
@@ -124,7 +125,7 @@ fn stage_provider(
             stage: StageId(event.payload.stage.clone()),
             source_updated_at: provider.source_updated_at(),
         },
-        Operation::bundle("session.stage").unwrap(),
+        OperationBundle::try_new("session.stage").unwrap(),
         OperationPolicy::SupersedePrevious,
         OperationRetained,
         order,
@@ -198,7 +199,7 @@ fn archive_local(
                 accepted_at,
                 native,
             },
-            Operation::bundle("session.archive").unwrap(),
+            OperationBundle::try_new("session.archive").unwrap(),
             OperationRetained,
             order,
             OperationTarget::new(local.entity),
@@ -277,7 +278,7 @@ fn archive_provider(
                 accepted_at,
                 native: provider.archive_observed_at.is_some(),
             },
-            Operation::bundle("session.archive").unwrap(),
+            OperationBundle::try_new("session.archive").unwrap(),
             OperationRetained,
             order,
             OperationTarget::new(provider.entity),
@@ -335,7 +336,7 @@ fn cleanup_local(
             CleanupOperation {
                 requester: event.page,
             },
-            Operation::bundle("session.cleanup").unwrap(),
+            OperationBundle::try_new("session.cleanup").unwrap(),
             OperationRetained,
             order,
             OperationTarget::new(local.entity),
@@ -389,7 +390,7 @@ fn cleanup_provider(
             CleanupOperation {
                 requester: event.page,
             },
-            Operation::bundle("session.cleanup").unwrap(),
+            OperationBundle::try_new("session.cleanup").unwrap(),
             OperationRetained,
             order,
             OperationTarget::new(provider.entity),
@@ -435,7 +436,7 @@ fn restore(
         }
         commands.spawn((
             RestoreOperation,
-            Operation::bundle("session.restore").unwrap(),
+            OperationBundle::try_new("session.restore").unwrap(),
             OperationRetained,
             EntityTarget::<crate::ProviderSessionTombstone>::new(entity),
             kind.clone(),

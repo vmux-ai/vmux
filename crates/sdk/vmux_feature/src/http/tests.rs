@@ -6,7 +6,7 @@ use crate::flag::{Configuration, Context as FlagContext, Subject, SubjectKind};
 use crate::manifest::FeatureManifestSource;
 use crate::runtime::Lease;
 use crate::snapshot::Document;
-use crate::{Current, Definition, Provider, Tick};
+use crate::{Current, Definition, Tick};
 use vmux_test::{MockHttpRequests, MockHttpServer, TestAppExt, TestJobWake};
 
 struct FixtureFeature;
@@ -83,7 +83,7 @@ impl Fixture {
         let provider = app
             .world_mut()
             .spawn((
-                Provider::bundle("production"),
+                crate::ProviderBundle::new("production"),
                 Endpoint::new(&server.url).unwrap(),
             ))
             .id();

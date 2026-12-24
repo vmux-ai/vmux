@@ -185,7 +185,9 @@ fn start_scan(
     }
     let entity = commands
         .spawn((
-            vmux_ecs::Operation::bundle("vault.scan").unwrap().running(),
+            vmux_ecs::OperationBundle::try_new("vault.scan")
+                .unwrap()
+                .running(),
             vmux_ecs::OperationRetained,
             vmux_ecs::OperationTarget::new(namespace),
             vmux_ecs::OperationTargetRevision(namespace_generation.value),

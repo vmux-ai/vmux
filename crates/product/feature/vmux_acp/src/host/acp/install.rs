@@ -99,7 +99,7 @@ fn prepare(
             let package = commands
                 .spawn((
                     Name::new(format!("Prepare ACP package {}", request.agent_id)),
-                    vmux_ecs::Operation::bundle("acp.package.prepare").unwrap(),
+                    vmux_ecs::OperationBundle::try_new("acp.package.prepare").unwrap(),
                     vmux_ecs::OperationRetained,
                     vmux_ecs::OperationTarget::new(entity),
                     package::Request {

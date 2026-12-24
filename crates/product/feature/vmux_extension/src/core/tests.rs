@@ -415,7 +415,9 @@ fn simultaneous_provisional_installs_share_one_package_and_release_old_epochs() 
                 .app
                 .world_mut()
                 .spawn((
-                    Operation::bundle("extension.install").unwrap().running(),
+                    OperationBundle::try_new("extension.install")
+                        .unwrap()
+                        .running(),
                     InstallRequest {
                         ticket: fixture.ticket.clone(),
                         profile: profile.into(),
@@ -481,7 +483,9 @@ fn a_replacement_install_invalidates_the_older_package_operation() {
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("extension.install").unwrap().running(),
+            OperationBundle::try_new("extension.install")
+                .unwrap()
+                .running(),
             InstallRequest {
                 ticket: fixture.ticket.clone(),
                 profile: "personal".into(),
@@ -494,7 +498,9 @@ fn a_replacement_install_invalidates_the_older_package_operation() {
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("extension.install").unwrap().running(),
+            OperationBundle::try_new("extension.install")
+                .unwrap()
+                .running(),
             InstallRequest {
                 ticket: fixture.ticket.clone(),
                 profile: "personal".into(),
@@ -522,7 +528,9 @@ fn removing_a_provisional_association_cancels_install_without_publishing_metadat
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("extension.install").unwrap().running(),
+            OperationBundle::try_new("extension.install")
+                .unwrap()
+                .running(),
             InstallRequest {
                 ticket: fixture.ticket.clone(),
                 profile: "personal".into(),
@@ -567,7 +575,9 @@ fn unrelated_metadata_commit_keeps_a_provisional_install_alive() {
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("extension.install").unwrap().running(),
+            OperationBundle::try_new("extension.install")
+                .unwrap()
+                .running(),
             InstallRequest {
                 ticket: fixture.ticket.clone(),
                 profile: "new-profile".into(),
@@ -612,7 +622,9 @@ fn removing_the_last_committed_profile_preserves_another_profiles_pending_instal
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("extension.install").unwrap().running(),
+            OperationBundle::try_new("extension.install")
+                .unwrap()
+                .running(),
             InstallRequest {
                 ticket: fixture.ticket.clone(),
                 profile: "new-profile".into(),

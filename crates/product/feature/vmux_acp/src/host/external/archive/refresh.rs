@@ -64,7 +64,7 @@ fn refresh(
                 EntityTarget::<Source>::new(source),
                 vmux_ecs::OperationRetained,
                 storage.context(),
-                vmux_ecs::Operation::bundle("provider archive read")
+                vmux_ecs::OperationBundle::try_new("provider archive read")
                     .expect("archive read operation kind")
                     .running(),
             ))

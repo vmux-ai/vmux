@@ -424,7 +424,7 @@ mod tests {
                 .app
                 .world_mut()
                 .spawn((
-                    vmux_ecs::Operation::bundle("test.native.file")
+                    vmux_ecs::OperationBundle::try_new("test.native.file")
                         .unwrap()
                         .running(),
                     vmux_ecs::OperationRetained,

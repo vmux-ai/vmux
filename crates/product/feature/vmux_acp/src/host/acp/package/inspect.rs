@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_artifact::http::{Get, GetOutcome};
 use vmux_artifact::package_path::{PackageName, Sha256Digest};
 use vmux_artifact::store::Receipt;
-use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
+use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 use vmux_job::BlockingTaskFailed;
 use vmux_tool::io::{ReadFile, ReadFileOutcome};
 
@@ -59,7 +59,7 @@ fn observe(
             ChildOf(entity),
             OperationRetained,
             OperationTarget::new(entity),
-            Operation::bundle("acp.package.receipt.read")
+            OperationBundle::try_new("acp.package.receipt.read")
                 .unwrap()
                 .running(),
             ReadFile {
@@ -73,7 +73,7 @@ fn observe(
                 ChildOf(entity),
                 OperationRetained,
                 OperationTarget::new(entity),
-                Operation::bundle("acp.package.file.observe")
+                OperationBundle::try_new("acp.package.file.observe")
                     .unwrap()
                     .running(),
                 Exists {

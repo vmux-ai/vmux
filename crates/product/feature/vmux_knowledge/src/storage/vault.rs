@@ -10,42 +10,42 @@ pub struct KnowledgeVault {
     pub root: PathBuf,
 }
 
-pub struct VaultIo;
+pub struct VaultIo<'a>(pub &'a Path);
 
-impl VaultIo {
-    pub(crate) fn ensure(root: &Path) -> io::Result<()> {
-        vmux_path::SecurePath::ensure_private_dir(root)?;
+impl VaultIo<'_> {
+    pub(crate) fn ensure(&self) -> io::Result<()> {
+        vmux_path::SecurePath::ensure_private_dir(self.0)?;
         for directory in KnowledgeVault::KNOWLEDGE_SECTIONS {
-            let path = root.join(directory);
+            let path = self.0.join(directory);
             vmux_path::SecurePath::ensure_private_dir(&path)?;
         }
         for directory in KnowledgeVault::LEGACY_KNOWLEDGE_SECTIONS {
-            let _ = std::fs::remove_dir(root.join(directory));
+            let _ = std::fs::remove_dir(self.0.join(directory));
         }
         Ok(())
     }
 
     #[cfg(feature = "host")]
-    pub(crate) fn ensure_repository(root: &Path) -> Result<(), String> {
-        if std::fs::metadata(root.join(".git")).is_err() {
-            vmux_git::worktree::CheckoutInfo::initialize(root).map_err(|error| error.0)?;
+    pub(crate) fn ensure_repository(&self) -> Result<(), String> {
+        if std::fs::metadata(self.0.join(".git")).is_err() {
+            vmux_git::worktree::CheckoutInfo::initialize(self.0).map_err(|error| error.0)?;
         }
-        vmux_git::worktree::CheckoutInfo::try_from(root)
+        vmux_git::worktree::CheckoutInfo::try_from(self.0)
             .map_err(|error| error.0)?
             .ensure_initial_snapshot("Initialize Knowledge vault")
             .map_err(|error| error.0)
     }
 
-    pub fn skills(root: &Path) -> SkillsDir {
-        SkillsDir(root.join("skills"))
+    pub fn skills(&self) -> SkillsDir {
+        SkillsDir(self.0.join("skills"))
     }
 
-    pub fn memories(root: &Path) -> MemoriesDir {
-        MemoriesDir(root.join("memories"))
+    pub fn memories(&self) -> MemoriesDir {
+        MemoriesDir(self.0.join("memories"))
     }
 
     pub fn write_note(
-        root: &Path,
+        &self,
         path: Option<&str>,
         title: &str,
         content: &str,
@@ -62,18 +62,11 @@ impl VaultIo {
             return Err("knowledge content exceeds 2 MiB".to_string());
         }
         let note = NotePath::parse(path, title)?;
-        let destination = Self::create_parents(root, &note)?.join(note.file_name());
-        match std::fs::symlink_metadata(&destination) {
-            Ok(metadata) if metadata.file_type().is_symlink() => {
-                return Err("knowledge file cannot be a symlink".to_string());
-            }
-            Ok(metadata) if !metadata.is_file() => {
-                return Err("knowledge destination is not a file".to_string());
-            }
-            Ok(_) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.to_string()),
+        let destination = NoteDestination {
+            root: self.0,
+            note: &note,
         }
+        .creatable_file()?;
         let source = format!(
             "---\ntitle: {}\n---\n\n{}\n",
             serde_json::to_string(title).map_err(|error| error.to_string())?,
@@ -85,7 +78,7 @@ impl VaultIo {
     }
 
     pub fn patch_note(
-        root: &Path,
+        &self,
         path: &str,
         section: Option<&str>,
         content: &str,
@@ -96,23 +89,11 @@ impl VaultIo {
             return Err("knowledge content is empty".to_string());
         }
         let note = NotePath::parse(Some(path), "note")?;
-        let destination = Self::existing_parents(root, &note, path)?.join(note.file_name());
-        match std::fs::symlink_metadata(&destination) {
-            Ok(metadata) if metadata.file_type().is_symlink() => {
-                return Err("knowledge file cannot be a symlink".to_string());
-            }
-            Ok(metadata) if !metadata.is_file() => {
-                return Err("knowledge destination is not a file".to_string());
-            }
-            Ok(metadata) if metadata.len() > KnowledgeVault::MAX_NOTE_BYTES as u64 => {
-                return Err("knowledge content exceeds 2 MiB".to_string());
-            }
-            Ok(_) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                return Err(format!("knowledge note does not exist: {}", path.trim()));
-            }
-            Err(error) => return Err(error.to_string()),
+        let destination = NoteDestination {
+            root: self.0,
+            note: &note,
         }
+        .existing_file(path)?;
         let existing = vmux_path::BoundedFile::read_regular_to_string(
             &destination,
             KnowledgeVault::MAX_NOTE_BYTES as u64,
@@ -133,11 +114,41 @@ impl VaultIo {
             .map_err(|error| error.to_string())?;
         Ok(destination)
     }
+}
 
-    fn existing_parents(root: &Path, note: &NotePath, raw_path: &str) -> Result<PathBuf, String> {
-        match std::fs::symlink_metadata(root) {
+struct NoteDestination<'a> {
+    root: &'a Path,
+    note: &'a NotePath,
+}
+
+impl NoteDestination<'_> {
+    fn creatable_file(&self) -> Result<PathBuf, String> {
+        let destination = self.parents(true, "")?.join(self.note.file_name());
+        match std::fs::symlink_metadata(&destination) {
             Ok(metadata) if metadata.file_type().is_symlink() => {
-                return Err("knowledge root cannot be a symlink".to_string());
+                return Err("knowledge file cannot be a symlink".to_string());
+            }
+            Ok(metadata) if !metadata.is_file() => {
+                return Err("knowledge destination is not a file".to_string());
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.to_string()),
+        }
+        Ok(destination)
+    }
+
+    fn existing_file(&self, raw_path: &str) -> Result<PathBuf, String> {
+        let destination = self.parents(false, raw_path)?.join(self.note.file_name());
+        match std::fs::symlink_metadata(&destination) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err("knowledge file cannot be a symlink".to_string());
+            }
+            Ok(metadata) if !metadata.is_file() => {
+                return Err("knowledge destination is not a file".to_string());
+            }
+            Ok(metadata) if metadata.len() > KnowledgeVault::MAX_NOTE_BYTES as u64 => {
+                return Err("knowledge content exceeds 2 MiB".to_string());
             }
             Ok(_) => {}
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -148,9 +159,34 @@ impl VaultIo {
             }
             Err(error) => return Err(error.to_string()),
         }
-        let canonical_root = root.canonicalize().map_err(|error| error.to_string())?;
+        Ok(destination)
+    }
+
+    fn parents(&self, create: bool, raw_path: &str) -> Result<PathBuf, String> {
+        match std::fs::symlink_metadata(self.root) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err("knowledge root cannot be a symlink".to_string());
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound && !create => {
+                return Err(format!(
+                    "knowledge note does not exist: {}",
+                    raw_path.trim()
+                ));
+            }
+            Err(_) if create => {}
+            Err(error) => return Err(error.to_string()),
+        }
+        if create {
+            vmux_path::SecurePath::ensure_private_dir(self.root)
+                .map_err(|error| error.to_string())?;
+        }
+        let canonical_root = self
+            .root
+            .canonicalize()
+            .map_err(|error| error.to_string())?;
         let mut parent = canonical_root.clone();
-        for component in note.parents() {
+        for component in self.note.parents() {
             parent.push(component);
             match std::fs::symlink_metadata(&parent) {
                 Ok(metadata) if metadata.file_type().is_symlink() => {
@@ -160,43 +196,16 @@ impl VaultIo {
                     return Err("knowledge parent path is not a directory".to_string());
                 }
                 Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound && create => {
+                    std::fs::create_dir(&parent).map_err(|error| error.to_string())?;
+                    vmux_path::SecurePath::restrict_dir(&parent)
+                        .map_err(|error| error.to_string())?;
+                }
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {
                     return Err(format!(
                         "knowledge note does not exist: {}",
                         raw_path.trim()
                     ));
-                }
-                Err(error) => return Err(error.to_string()),
-            }
-            let canonical = parent.canonicalize().map_err(|error| error.to_string())?;
-            if !canonical.starts_with(&canonical_root) {
-                return Err("knowledge path escapes the knowledge root".to_string());
-            }
-        }
-        Ok(parent)
-    }
-
-    fn create_parents(root: &Path, note: &NotePath) -> Result<PathBuf, String> {
-        if std::fs::symlink_metadata(root).is_ok_and(|metadata| metadata.file_type().is_symlink()) {
-            return Err("knowledge root cannot be a symlink".to_string());
-        }
-        vmux_path::SecurePath::ensure_private_dir(root).map_err(|error| error.to_string())?;
-        let canonical_root = root.canonicalize().map_err(|error| error.to_string())?;
-        let mut parent = canonical_root.clone();
-        for component in note.parents() {
-            parent.push(component);
-            match std::fs::symlink_metadata(&parent) {
-                Ok(metadata) if metadata.file_type().is_symlink() => {
-                    return Err("knowledge path cannot traverse a symlink".to_string());
-                }
-                Ok(metadata) if !metadata.is_dir() => {
-                    return Err("knowledge parent path is not a directory".to_string());
-                }
-                Ok(_) => {}
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                    std::fs::create_dir(&parent).map_err(|error| error.to_string())?;
-                    vmux_path::SecurePath::restrict_dir(&parent)
-                        .map_err(|error| error.to_string())?;
                 }
                 Err(error) => return Err(error.to_string()),
             }
@@ -455,8 +464,9 @@ mod tests {
     #[test]
     fn writes_private_markdown_note_under_projects_by_default() {
         let temp = tempfile::tempdir().unwrap();
-        let path =
-            VaultIo::write_note(temp.path(), None, "YC Startup School", "Useful content").unwrap();
+        let path = VaultIo(temp.path())
+            .write_note(None, "YC Startup School", "Useful content")
+            .unwrap();
         let source = std::fs::read_to_string(&path).unwrap();
 
         assert_eq!(
@@ -475,9 +485,15 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let vault = KnowledgeVault::at(temp.path());
 
-        assert!(VaultIo::write_note(&vault.root, Some("../outside.md"), "Title", "Body").is_err());
         assert!(
-            VaultIo::write_note(&vault.root, Some("projects/note.txt"), "Title", "Body").is_err()
+            VaultIo(&vault.root)
+                .write_note(Some("../outside.md"), "Title", "Body")
+                .is_err()
+        );
+        assert!(
+            VaultIo(&vault.root)
+                .write_note(Some("projects/note.txt"), "Title", "Body")
+                .is_err()
         );
     }
 
@@ -490,13 +506,9 @@ mod tests {
         std::os::unix::fs::symlink(outside.path(), temp.path().join("projects/linked")).unwrap();
 
         assert!(
-            VaultIo::write_note(
-                temp.path(),
-                Some("projects/linked/note.md"),
-                "Title",
-                "Body"
-            )
-            .is_err()
+            VaultIo(temp.path())
+                .write_note(Some("projects/linked/note.md"), "Title", "Body")
+                .is_err()
         );
     }
 
@@ -504,14 +516,14 @@ mod tests {
     fn loads_sorted_skill_bodies_without_file_catalog() {
         let temp = tempfile::tempdir().unwrap();
         let vault = KnowledgeVault::at(temp.path());
-        let skills = VaultIo::skills(&vault.root).into_path();
+        let skills = VaultIo(&vault.root).skills().into_path();
         let beta = skills.join("beta");
         let alpha = skills.join("alpha");
         std::fs::create_dir_all(&beta).unwrap();
         std::fs::create_dir_all(&alpha).unwrap();
         std::fs::write(beta.join("SKILL.md"), "# Beta").unwrap();
         std::fs::write(alpha.join("SKILL.md"), "# Alpha").unwrap();
-        let prompt = VaultIo::skills(&vault.root).prompt();
+        let prompt = VaultIo(&vault.root).skills().prompt();
         assert!(prompt.find("alpha").unwrap() < prompt.find("beta").unwrap());
         assert!(prompt.contains("# Alpha"));
         assert!(prompt.contains("# Beta"));
@@ -568,11 +580,11 @@ mod tests {
     fn embeds_every_migrated_memory_in_sorted_order() {
         let temp = tempfile::tempdir().unwrap();
         let vault = KnowledgeVault::at(temp.path());
-        let memories = VaultIo::memories(&vault.root).into_path();
+        let memories = VaultIo(&vault.root).memories().into_path();
         std::fs::create_dir_all(memories.join("nested")).unwrap();
         std::fs::write(memories.join("z.md"), "Zulu").unwrap();
         std::fs::write(memories.join("nested/a.markdown"), "Alpha").unwrap();
-        let prompt = VaultIo::memories(&vault.root).prompt();
+        let prompt = VaultIo(&vault.root).memories().prompt();
         assert!(prompt.find("nested/a.markdown").unwrap() < prompt.find("z.md").unwrap());
         assert!(prompt.contains("Alpha"));
         assert!(prompt.contains("Zulu"));
@@ -582,13 +594,14 @@ mod tests {
     fn patch_note_rejects_oversized_existing_file() {
         let temp = tempfile::tempdir().unwrap();
         let vault = KnowledgeVault::at(temp.path());
-        VaultIo::ensure(&vault.root).unwrap();
+        VaultIo(&vault.root).ensure().unwrap();
         let path = vault.root.join("projects/big.md");
         let oversized = vec![b'a'; KnowledgeVault::MAX_NOTE_BYTES + 16];
         std::fs::write(&path, oversized).unwrap();
 
-        let err =
-            VaultIo::patch_note(&vault.root, "projects/big.md", None, "append", false).unwrap_err();
+        let err = VaultIo(&vault.root)
+            .patch_note("projects/big.md", None, "append", false)
+            .unwrap_err();
         assert!(err.contains("2 MiB"));
     }
 
@@ -597,12 +610,12 @@ mod tests {
     fn skips_oversized_and_fifo_skills_memories_and_snapshots() {
         let temp = tempfile::tempdir().unwrap();
         let vault = KnowledgeVault::at(temp.path());
-        let skills = VaultIo::skills(&vault.root).into_path();
+        let skills = VaultIo(&vault.root).skills().into_path();
         std::fs::create_dir_all(skills.join("huge")).unwrap();
         std::fs::create_dir_all(skills.join("ok")).unwrap();
         std::fs::write(skills.join("huge/SKILL.md"), "x".repeat(30_000)).unwrap();
         std::fs::write(skills.join("ok/SKILL.md"), "# Ok").unwrap();
-        let prompt = VaultIo::skills(&vault.root).prompt();
+        let prompt = VaultIo(&vault.root).skills().prompt();
         assert!(prompt.contains("# Ok"));
         assert!(!prompt.contains("huge"));
 

@@ -7,7 +7,7 @@ use vmux_api::protocol::{
 };
 use vmux_ecs::service::{Shutdown, ShutdownComplete, ShutdownPending};
 use vmux_ecs::{
-    EntityTarget, Operation, OperationCompleted, OperationRetained, OperationState,
+    EntityTarget, OperationBundle, OperationCompleted, OperationRetained, OperationState,
     OperationTarget, TokioTask, Uuid,
 };
 use vmux_session::SessionId;
@@ -186,7 +186,7 @@ fn receive(
             };
             let mut entity = commands.spawn((
                 Name::new("Accepted remote request"),
-                Operation::bundle(kind).unwrap().running(),
+                OperationBundle::try_new(kind).unwrap().running(),
                 OperationRetained,
                 EntityTarget::<AcpService>::new(owner),
                 Loan {

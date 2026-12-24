@@ -2,7 +2,7 @@ use crate::host::explorer::UsesExplorerTree;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
-use vmux_ecs::{Operation, OperationCompleted, OperationState, OperationTarget};
+use vmux_ecs::{OperationBundle, OperationCompleted, OperationState, OperationTarget};
 
 use super::{
     CreateEntry, DeleteEntry, ExplorerCreateOutcome, ExplorerCreateTask, ExplorerDeleteOutcome,
@@ -61,7 +61,7 @@ fn create(
         outcome
     });
     commands.spawn((
-        Operation::bundle("file.create").unwrap().running(),
+        OperationBundle::try_new("file.create").unwrap().running(),
         OperationTarget::new(entity),
         ChildOf(entity),
         ExplorerCreateTask(task),
@@ -102,7 +102,7 @@ fn delete(
         outcome
     });
     commands.spawn((
-        Operation::bundle("file.delete").unwrap().running(),
+        OperationBundle::try_new("file.delete").unwrap().running(),
         OperationTarget::new(entity),
         ChildOf(entity),
         ExplorerDeleteTask(task),

@@ -37,12 +37,6 @@ impl std::error::Error for OperationValidationError {}
 #[type_path = "vmux_ecs"]
 pub struct Operation;
 
-impl Operation {
-    pub fn bundle(kind: impl Into<String>) -> Result<OperationBundle, OperationValidationError> {
-        OperationBundle::try_new(kind)
-    }
-}
-
 #[derive(Bundle)]
 pub struct OperationBundle {
     operation: Operation,
@@ -52,7 +46,7 @@ pub struct OperationBundle {
 }
 
 impl OperationBundle {
-    fn try_new(kind: impl Into<String>) -> Result<Self, OperationValidationError> {
+    pub fn try_new(kind: impl Into<String>) -> Result<Self, OperationValidationError> {
         Ok(Self {
             operation: Operation,
             id: Uuid(uuid::Uuid::new_v4().to_string()),

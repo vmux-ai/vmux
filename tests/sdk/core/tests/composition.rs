@@ -3,7 +3,7 @@ use std::sync::OnceLock;
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 use sdk_core::{Document, DocumentId, DocumentsPlugin, RenameRequest};
-use vmux_app::ecs::{Operation, OperationState, Revision};
+use vmux_app::ecs::{OperationBundle, OperationState, Revision};
 use vmux_app::manifest::{
     CompositionPlugin, FeatureManifest, FeatureManifestSource, FeaturePlugin, Profile, Registry,
     RegistryPlugin,
@@ -159,7 +159,7 @@ fn public_feature_contributions_compose_without_product_adapters_and_preserve_ty
     let operation = consumer
         .app
         .world_mut()
-        .spawn(Operation::bundle("notes.rename").unwrap())
+        .spawn(OperationBundle::try_new("notes.rename").unwrap())
         .id();
     consumer.app.world_mut().write_message(RenameRequest {
         operation,

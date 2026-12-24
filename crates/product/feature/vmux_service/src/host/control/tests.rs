@@ -52,7 +52,7 @@ impl Fixture {
             TrustedDesktop::for_binary(policy_binary).unwrap(),
         ));
         app.world_mut().spawn((
-            vmux_feature::Provider::bundle("development"),
+            vmux_feature::ProviderBundle::new("development"),
             ReleaseProvider,
             Endpoint::new("http://127.0.0.1:9/v1/flags/snapshot").unwrap(),
         ));

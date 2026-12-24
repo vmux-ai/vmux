@@ -521,7 +521,7 @@ mod tests {
             let operation = self
                 .app
                 .world_mut()
-                .spawn(vmux_ecs::Operation::bundle("archive.restore").unwrap())
+                .spawn(vmux_ecs::OperationBundle::try_new("archive.restore").unwrap())
                 .id();
             let window_bound = self
                 .app

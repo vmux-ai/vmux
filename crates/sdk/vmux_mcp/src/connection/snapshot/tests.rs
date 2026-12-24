@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy::tasks::{IoTaskPool, TaskPoolBuilder, futures_lite::future};
-use vmux_ecs::{EntityTarget, Operation};
+use vmux_ecs::{EntityTarget, OperationBundle};
 use vmux_profile::mcp_credentials::McpCredentialAccess;
 
 use super::super::{McpCatalogServer, McpConfiguredServer, McpServerFacts};
@@ -97,7 +97,7 @@ impl Fixture {
         self.app
             .world_mut()
             .spawn((
-                Operation::bundle("mcp.snapshot").unwrap().running(),
+                OperationBundle::try_new("mcp.snapshot").unwrap().running(),
                 OperationRetained,
                 OperationTarget::new(self.page),
                 SnapshotContext {
@@ -156,7 +156,9 @@ impl Fixture {
             .app
             .world_mut()
             .spawn((
-                Operation::bundle("mcp.credential.read").unwrap().running(),
+                OperationBundle::try_new("mcp.credential.read")
+                    .unwrap()
+                    .running(),
                 OperationRetained,
                 EntityTarget::<SnapshotContext>::new(operation),
                 EntityTarget::<McpCatalogServer>::new(self.server),
@@ -593,7 +595,9 @@ fn canceled_queued_credentials_never_start_native_storage() {
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("mcp.credential.read").unwrap().running(),
+            OperationBundle::try_new("mcp.credential.read")
+                .unwrap()
+                .running(),
             OperationRetained,
             EntityTarget::<SnapshotContext>::new(operation),
             EntityTarget::<McpCatalogServer>::new(fixture.server),

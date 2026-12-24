@@ -164,7 +164,7 @@ fn seed_document(mut commands: Commands) {
         .id();
     commands.spawn((
         IndexOp(1),
-        Operation::bundle("doc.index").unwrap().running(),
+        OperationBundle::try_new("doc.index").unwrap().running(),
         ChildOf(doc),
         epoch.snapshot(),
     ));
@@ -198,7 +198,7 @@ fn on_spawn_op(
         next_id.0 += 1;
         commands.spawn((
             IndexOp(id),
-            Operation::bundle("doc.index").unwrap().running(),
+            OperationBundle::try_new("doc.index").unwrap().running(),
             ChildOf(doc),
             epoch.snapshot(),
         ));

@@ -5,7 +5,7 @@ use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Query, Res};
 use vmux_ecs::time::Clock;
-use vmux_ecs::{Operation, OperationError, OperationRetained, OperationState};
+use vmux_ecs::{OperationBundle, OperationError, OperationRetained, OperationState};
 
 use super::{
     ActiveConnectionHandle, AuthStage, CatalogAgentsOp, CatalogRefresh, CatalogRefreshOp,
@@ -71,7 +71,7 @@ fn schedule_refresh(
         return;
     };
     commands.spawn((
-        Operation::bundle("mobile.catalog.refresh")
+        OperationBundle::try_new("mobile.catalog.refresh")
             .unwrap()
             .running(),
         OperationRetained,
@@ -207,7 +207,7 @@ fn adopt_upgraded_credential(
         }
         if let Some(credentials) = &receipt.0 {
             commands.spawn((
-                Operation::bundle("mobile.credentials.persist")
+                OperationBundle::try_new("mobile.credentials.persist")
                     .unwrap()
                     .running(),
                 OperationRetained,

@@ -25,16 +25,26 @@ impl bevy_app::Plugin for CatalogPlugin {
 #[derive(Component)]
 pub struct Root;
 
-impl Root {
-    pub fn at(data: impl Into<std::path::PathBuf>, active: &str) -> impl Bundle {
-        (
-            Self,
-            Name::new("Account store"),
-            Location(data.into()),
-            Selection(String::from(Directory::named(active))),
-            Revision(0),
-            Order(0),
-        )
+#[derive(Bundle)]
+pub struct RootBundle {
+    pub root: Root,
+    pub name: Name,
+    pub location: Location,
+    pub selection: Selection,
+    pub revision: Revision,
+    pub order: Order,
+}
+
+impl RootBundle {
+    pub fn at(data: impl Into<std::path::PathBuf>, active: &str) -> Self {
+        Self {
+            root: Root,
+            name: Name::new("Account store"),
+            location: Location(data.into()),
+            selection: Selection(String::from(Directory::named(active))),
+            revision: Revision(0),
+            order: Order(0),
+        }
     }
 }
 

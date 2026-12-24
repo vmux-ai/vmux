@@ -2,7 +2,7 @@ use super::dialog::{FolderPicked, InitializeGitRequested, InitializeGitTask, Ini
 use super::*;
 use std::path::Path;
 use std::time::Duration;
-use vmux_ecs::{Operation, OperationTarget, OperationTargetRevision, UiEvent};
+use vmux_ecs::{OperationBundle, OperationTarget, OperationTargetRevision, UiEvent};
 use vmux_layout::worktree::{PreparedCheckout, SelectBranchCheckout};
 use vmux_test::{TestAppExt, TestCorePlugins, TestTempDir};
 
@@ -294,7 +294,7 @@ fn a_pending_worktree_lease_suspends_the_launcher_io_task_until_ready() {
         .world_mut()
         .spawn((
             Name::new("Held branch checkout"),
-            Operation::bundle("held.checkout").unwrap(),
+            OperationBundle::try_new("held.checkout").unwrap(),
             OperationTarget::new(target),
             OperationTargetRevision(1),
         ))
@@ -632,7 +632,7 @@ fn failed_or_despawned_launcher_checkout_clears_pending_selection() {
         .world_mut()
         .spawn((
             LauncherCheckout,
-            Operation::bundle("launcher.checkout").unwrap(),
+            OperationBundle::try_new("launcher.checkout").unwrap(),
             vmux_ecs::OperationRetained,
         ))
         .id();

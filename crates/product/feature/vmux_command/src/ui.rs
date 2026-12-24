@@ -35,10 +35,13 @@ mod readline;
 mod row;
 mod start_input;
 
-pub struct CommandBarUi;
+#[derive(Clone, Copy)]
+pub struct CommandBarUi {
+    pub state: Signal<CommandBarUiState>,
+}
 
 impl CommandBarUi {
-    pub fn use_state() -> Signal<CommandBarUiState> {
+    pub fn use_state() -> Self {
         let ui = use_ui_state::<CommandBarUiState>();
         let state = ui.state;
         use_versioned_effect(
@@ -48,7 +51,7 @@ impl CommandBarUi {
             },
             move |()| PromptFocus::end(PROMPT_INPUT_ID),
         );
-        state
+        Self { state }
     }
 }
 
@@ -465,7 +468,7 @@ mod tests {
 
     #[component]
     fn StartFocusFixture() -> Element {
-        let state = CommandBarUi::use_state();
+        let state = CommandBarUi::use_state().state;
         rsx! { CommandPalette {
             state,
             surface: CommandPaletteSurface::Start,

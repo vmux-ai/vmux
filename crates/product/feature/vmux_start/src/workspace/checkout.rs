@@ -7,7 +7,7 @@ use vmux_api::command_bar::StartGoToBranch;
 use vmux_command::CommandBarWorkDirectory;
 use vmux_ecs::launcher::{HostsLauncher, WorkspaceSelectionError, WorkspaceSelectionState};
 use vmux_ecs::{
-    Operation, OperationRetained, OperationState, OperationTarget, OperationTargetRevision,
+    OperationBundle, OperationRetained, OperationState, OperationTarget, OperationTargetRevision,
     PageMetadata, UiEvent,
 };
 use vmux_i18n::translate;
@@ -72,7 +72,8 @@ fn pick(
                 Name::new("Launcher branch selection"),
                 vmux_ecs::Active,
                 LauncherCheckout,
-                Operation::bundle("launcher.checkout").expect("fixed launcher checkout kind"),
+                OperationBundle::try_new("launcher.checkout")
+                    .expect("fixed launcher checkout kind"),
                 OperationRetained,
                 OperationTarget::new(webview),
                 OperationTargetRevision(revision),

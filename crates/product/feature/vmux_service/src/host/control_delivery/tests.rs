@@ -7,7 +7,6 @@ use tokio::net::UnixListener;
 use tokio::sync::mpsc;
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
 use vmux_ecs::service::{Executor, Wake};
-use vmux_feature::Provider;
 use vmux_test::TestTempDir;
 use vmux_transport::service::ServiceConnection;
 
@@ -50,7 +49,7 @@ impl Fixture {
             TrustedDesktop::for_binary(&binary).unwrap(),
         ));
         daemon.world_mut().spawn((
-            Provider::bundle("development"),
+            vmux_feature::ProviderBundle::new("development"),
             ReleaseProvider,
             Endpoint::new("http://127.0.0.1:9/v1/flags/snapshot").unwrap(),
         ));
@@ -70,7 +69,7 @@ impl Fixture {
         let provider = sender
             .world_mut()
             .spawn((
-                Provider::bundle("development"),
+                vmux_feature::ProviderBundle::new("development"),
                 ReleaseProvider,
                 Endpoint::new("http://127.0.0.1:9/v1/flags/snapshot").unwrap(),
             ))

@@ -878,7 +878,7 @@ fn cold_start_seeds_default_tab_for_window_parented_space() {
                 move |mains: Query<Entity, With<Main>>, mut commands: Commands| {
                     let main = mains.single().expect("primary window main");
                     commands.spawn((
-                        crate::space::Space::bundle(),
+                        crate::space::SpaceBundle::default(),
                         Active,
                         crate::space::EffectiveStartupDir(Some(startup_dir.path().to_path_buf())),
                         EffectiveStartupUrl("vmux://start/".to_string()),

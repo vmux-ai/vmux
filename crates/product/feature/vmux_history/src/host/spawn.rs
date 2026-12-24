@@ -6,7 +6,7 @@ use vmux_api::VmuxRoute;
 #[cfg(feature = "host")]
 use vmux_ecs::page::{PageReady, PrewarmedPage};
 use vmux_ecs::{
-    CreatedAt, LastVisitedAt, Operation, OperationState, Order, PageMetadata, TransitionType,
+    CreatedAt, LastVisitedAt, OperationBundle, OperationState, Order, PageMetadata, TransitionType,
     UnixMillis, Url, Visit, VisitCount, VisitedUrl,
 };
 
@@ -94,7 +94,7 @@ fn committed(
             }
         };
         commands.spawn((
-            Operation::bundle("history.record").expect("history record kind is valid"),
+            OperationBundle::try_new("history.record").expect("history record kind is valid"),
             Name::new("Record history visit"),
             Order(next),
             CreatedAt(UnixMillis::now().0),
@@ -121,7 +121,7 @@ fn requested(
             continue;
         }
         commands.spawn((
-            Operation::bundle("history.record").expect("history record kind is valid"),
+            OperationBundle::try_new("history.record").expect("history record kind is valid"),
             Name::new("Record history visit"),
             Order(next),
             CreatedAt(now),
@@ -188,7 +188,7 @@ fn ready(
             continue;
         }
         commands.spawn((
-            Operation::bundle("history.record").expect("history record kind is valid"),
+            OperationBundle::try_new("history.record").expect("history record kind is valid"),
             Name::new("Record history visit"),
             Order(next),
             CreatedAt(now),

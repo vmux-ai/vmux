@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use vmux_api::extension::{ExtInstallPhase, ExtInstallProgress};
 use vmux_ecs::{
-    JobWake, Operation, OperationCompleted, OperationError, OperationState, OperationTarget,
+    JobWake, OperationBundle, OperationCompleted, OperationError, OperationState, OperationTarget,
 };
 use vmux_job::{BlockingTaskFailed, JobSet};
 
@@ -123,7 +123,9 @@ fn start(
     for request in requests.read() {
         let operation = commands
             .spawn((
-                Operation::bundle("extension.install").unwrap().running(),
+                OperationBundle::try_new("extension.install")
+                    .unwrap()
+                    .running(),
                 OperationTarget::new(*root),
                 Name::new("Extension install"),
                 ExtensionInstallOperation,

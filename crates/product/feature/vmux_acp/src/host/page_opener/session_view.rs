@@ -22,11 +22,7 @@ impl PageOpener<'_, '_> {
         self.retarget_handoff(transition_webview, task.id);
         let setup = Route::parse(&task.url) == Some(Route::Setup);
         let title = if setup {
-            let config = self
-                .settings
-                .acp
-                .iter()
-                .find(|config| config.id == agent_id);
+            let config = self.settings.acp.iter().find(|c| c.id == agent_id);
             let agent = self.catalog.profile_name(agent_id, config);
             let args = [("agent", TranslationValue::String(&agent))];
             translate_with("onboarding-setup-agent", &args)
@@ -36,10 +32,10 @@ impl PageOpener<'_, '_> {
         let url = if setup {
             Route::Setup.url()
         } else {
-            self.sessions
-                .get(session)
-                .map(|(_, id, ..)| Route::Session(id.clone()).url())
-                .unwrap_or_else(|_| Route::Manager.url())
+            self.sessions.get(session).map_or_else(
+                |_| Route::Manager.url(),
+                |(_, id, ..)| Route::Session(id.clone()).url(),
+            )
         };
         let view = transition_webview.unwrap_or_else(|| {
             let previous = self.previous_surfaces(stack, None);
@@ -50,7 +46,7 @@ impl PageOpener<'_, '_> {
             }
             self.commands
                 .spawn((
-                    vmux_layout::Browser::hosted_page(&url, name),
+                    vmux_layout::HostedPageBundle::new(&url, name),
                     self.new_handoff(previous, task.id),
                     SessionView,
                     ChildOf(stack),
@@ -59,25 +55,27 @@ impl PageOpener<'_, '_> {
                 .insert(Visibility::Hidden)
                 .id()
         });
-        self.commands.entity(view).insert((
-            PageMetadata {
-                url,
-                title,
-                bg_color: None,
-                icon: self
-                    .catalog
-                    .icon(agent_id)
-                    .map(PageIcon::favicon)
-                    .unwrap_or_default(),
-            },
-            SessionView,
-            anchor,
-        ));
-        self.commands.entity(view).remove::<SessionManagerView>();
+        let mut entity = self.commands.entity(view);
+        entity
+            .insert((
+                PageMetadata {
+                    url,
+                    title,
+                    bg_color: None,
+                    icon: self
+                        .catalog
+                        .icon(agent_id)
+                        .map(PageIcon::favicon)
+                        .unwrap_or_default(),
+                },
+                SessionView,
+                anchor,
+            ))
+            .remove::<SessionManagerView>();
         if setup {
-            self.commands.entity(view).insert(SetupView);
+            entity.insert(SetupView);
         } else {
-            self.commands.entity(view).remove::<SetupView>();
+            entity.remove::<SetupView>();
             self.commands.entity(stack).remove::<SetupTarget>();
         }
         self.commands

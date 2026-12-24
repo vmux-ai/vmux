@@ -11,7 +11,7 @@ use ignore::WalkBuilder;
 use regex::{Regex, RegexBuilder};
 use vmux_ecs::event::{ExplorerSearchFile, ExplorerSearchMatch, ExplorerSearchRequest};
 use vmux_ecs::{
-    JobWake, Operation, OperationCompleted, OperationState, OperationTarget, TaskPoll,
+    JobWake, OperationBundle, OperationCompleted, OperationState, OperationTarget, TaskPoll,
     UiIpcEventPlugin,
 };
 
@@ -120,7 +120,7 @@ fn start_project(
         output
     });
     commands.spawn((
-        Operation::bundle("editor.search").unwrap().running(),
+        OperationBundle::try_new("editor.search").unwrap().running(),
         OperationTarget::new(view),
         ChildOf(view),
         SearchRun {

@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use vmux_ecs::{
-    Generation, Operation, OperationRetained, OperationTarget, OperationTargetRevision,
+    Generation, OperationBundle, OperationRetained, OperationTarget, OperationTargetRevision,
 };
 use zeroize::Zeroizing;
 
@@ -78,7 +78,7 @@ fn admit(
             .entity(entity)
             .remove::<ReadyVaultOperation>()
             .insert((
-                Operation::bundle("vault.sync").unwrap().running(),
+                OperationBundle::try_new("vault.sync").unwrap().running(),
                 OperationRetained,
                 OperationTarget::new(namespace),
                 OperationTargetRevision(generation.value),
@@ -131,7 +131,7 @@ fn admit_recovery_unlock(
             .entity(entity)
             .remove::<ReadyVaultOperation>()
             .insert((
-                Operation::bundle("vault.unlock_recovery_key")
+                OperationBundle::try_new("vault.unlock_recovery_key")
                     .unwrap()
                     .running(),
                 OperationRetained,
@@ -281,7 +281,9 @@ fn drain_recovery_decrypt(
             Ok((manifest, key, remote_files)) => {
                 let request = commands
                     .spawn((
-                        Operation::bundle("vault.key.store").unwrap().running(),
+                        OperationBundle::try_new("vault.key.store")
+                            .unwrap()
+                            .running(),
                         OperationRetained,
                         KeyRequester(port.origin),
                         VaultId(manifest.vault_id.clone()),

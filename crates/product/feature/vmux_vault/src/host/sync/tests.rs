@@ -8,7 +8,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, TaskPool};
 use vmux_ecs::{
-    Generation, Operation, OperationRetained, OperationTarget, OperationTargetRevision,
+    Generation, OperationBundle, OperationRetained, OperationTarget, OperationTargetRevision,
 };
 use vmux_test::{TestAppExt, TestTempDir};
 use zeroize::Zeroizing;
@@ -149,7 +149,7 @@ impl VaultHarness {
             .app
             .world_mut()
             .spawn((
-                Operation::bundle(name).unwrap().running(),
+                OperationBundle::try_new(name).unwrap().running(),
                 OperationRetained,
                 OperationTarget::new(self.namespace),
                 ActiveVaultOperation,

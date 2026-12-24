@@ -5,7 +5,7 @@ use super::*;
 use crate::cache::{CachePlugin, Location, Store};
 use crate::flag::{Context, Source};
 use crate::manifest::{FeatureManifestOwner, FeatureManifestSource};
-use crate::{EvaluationFailure, Generation, Provider, Receive, Tick};
+use crate::{EvaluationFailure, Generation, Receive, Tick};
 
 struct Feature;
 
@@ -64,7 +64,7 @@ impl Fixture {
         let provider = app
             .world_mut()
             .spawn((
-                Provider::bundle("development"),
+                crate::ProviderBundle::new("development"),
                 Binding {
                     store,
                     identity: "account-a".into(),

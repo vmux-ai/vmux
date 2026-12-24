@@ -129,7 +129,7 @@ mod tests {
         let entity = app
             .world_mut()
             .spawn((
-                vmux_ecs::Operation::bundle("test.execute")
+                vmux_ecs::OperationBundle::try_new("test.execute")
                     .unwrap()
                     .running(),
                 vmux_ecs::OperationRetained,

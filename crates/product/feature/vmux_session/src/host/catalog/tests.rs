@@ -223,7 +223,7 @@ fn stage_changes_use_the_canonical_target_instead_of_client_identity_fields() {
                 wire_id: 0,
             },
             ChildOf(source),
-            vmux_ecs::Operation::bundle("provider catalog")
+            vmux_ecs::OperationBundle::try_new("provider catalog")
                 .unwrap()
                 .running(),
         ))

@@ -945,7 +945,10 @@ fn tab_select_mru_toggles_previous_active_tab_and_index_nine_ten_select_tabs() {
     .add_message::<TabLayoutSpawnRequest>();
     let space = app
         .world_mut()
-        .spawn((crate::space::Space::bundle(), crate::space::CurrentSpace))
+        .spawn((
+            crate::space::SpaceBundle::default(),
+            crate::space::CurrentSpace,
+        ))
         .id();
     let tabs: Vec<Entity> = (0..10)
         .map(|idx| {

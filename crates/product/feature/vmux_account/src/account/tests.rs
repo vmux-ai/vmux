@@ -11,7 +11,7 @@ use crate::{
     Binding, CancelConnectRequest, ConnectRequest, Connection, DisconnectRequest, Disconnecting,
     LinkRequest, Phase, Server, SyncEnabled, SyncRequest,
 };
-use crate::{CreateRequest, Error, Failure, MutationCompleted, RenameRequest, Root};
+use crate::{CreateRequest, Error, Failure, MutationCompleted, RenameRequest, RootBundle};
 use crate::{Owner, Profile};
 #[cfg(feature = "profile-sync")]
 use bevy_ecs::system::RunSystemOnce;
@@ -136,7 +136,7 @@ impl Fixture {
             AccountPlugin,
             crate::local::LocalPlugin,
         ));
-        let root = app.world_mut().spawn(Root::at(data, "personal")).id();
+        let root = app.world_mut().spawn(RootBundle::at(data, "personal")).id();
         let mut fixture = Self { app, root };
         fixture.ready();
         fixture
@@ -152,7 +152,7 @@ impl Fixture {
             .app
             .world_mut()
             .spawn((
-                vmux_feature::Provider::bundle("development"),
+                vmux_feature::ProviderBundle::new("development"),
                 vmux_feature::ReleaseProvider,
             ))
             .id();

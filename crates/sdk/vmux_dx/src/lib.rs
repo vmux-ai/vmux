@@ -9,9 +9,9 @@ pub use project_config::{
 };
 #[cfg(feature = "ci-runtime")]
 pub use vmux_job::JobsPlugin;
-
 #[cfg(feature = "development")]
-use std::ffi::OsString;
+pub use workspace::Host as DxSelection;
+
 #[cfg(feature = "development")]
 use std::sync::{Arc, Mutex, mpsc};
 #[cfg(feature = "development")]
@@ -285,13 +285,6 @@ impl bevy_app::Plugin for DxPlugin {
             )
             .insert_resource(Mailbox::new())
             .add_message::<Completion>();
-    }
-}
-
-#[cfg(feature = "development")]
-impl DxPlugin {
-    pub fn selected(arguments: impl Iterator<Item = OsString>) -> bool {
-        workspace::Host::selected(arguments.collect())
     }
 }
 

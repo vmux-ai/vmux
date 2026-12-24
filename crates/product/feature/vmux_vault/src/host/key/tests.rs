@@ -2,7 +2,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
-use vmux_ecs::{Cwd, Operation, OperationRetained};
+use vmux_ecs::{Cwd, OperationBundle, OperationRetained};
 use vmux_test::{TestAppExt, TestTempDir};
 
 use crate::storage::keys::{KeyWriteReceipt, NativeKeyFixture};
@@ -124,7 +124,9 @@ impl Scenario {
             .app
             .world_mut()
             .spawn((
-                Operation::bundle("test.vault.caller").unwrap().running(),
+                OperationBundle::try_new("test.vault.caller")
+                    .unwrap()
+                    .running(),
                 OperationRetained,
                 KeyCanceled(Arc::new(AtomicBool::new(false))),
                 KeyPermissions {
@@ -170,7 +172,9 @@ impl Scenario {
         self.app
             .world_mut()
             .spawn((
-                Operation::bundle("vault.key.create").unwrap().running(),
+                OperationBundle::try_new("vault.key.create")
+                    .unwrap()
+                    .running(),
                 OperationRetained,
                 KeyRequester(origin),
                 VaultId(vault_id.to_string()),
@@ -184,7 +188,9 @@ impl Scenario {
         self.app
             .world_mut()
             .spawn((
-                Operation::bundle("vault.key.store").unwrap().running(),
+                OperationBundle::try_new("vault.key.store")
+                    .unwrap()
+                    .running(),
                 OperationRetained,
                 KeyRequester(origin),
                 VaultId(vault_id.to_string()),

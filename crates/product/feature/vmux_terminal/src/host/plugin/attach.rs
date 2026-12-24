@@ -69,7 +69,7 @@ fn present(
         let operation = commands
             .spawn((
                 Name::new("Place process presentation"),
-                vmux_ecs::Operation::bundle("terminal.presentation.placement")
+                vmux_ecs::OperationBundle::try_new("terminal.presentation.placement")
                     .expect("fixed presentation placement operation"),
                 vmux_ecs::OperationRetained,
                 PendingPresentationPlacement {

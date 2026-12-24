@@ -12,7 +12,7 @@ use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Query, Res};
 use vmux_api::session::{ClientOpId, SessionId};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_ecs::{Operation, OperationError, OperationRetained, OperationState};
+use vmux_ecs::{OperationBundle, OperationError, OperationRetained, OperationState};
 use vmux_ui::i18n::translate;
 
 use super::{OpenSession, SessionAdmitPhase, StartChatRequest};
@@ -108,7 +108,7 @@ fn admit_start_chat(
         sequence.0 += 1;
         let client_op_id = ClientOpId::from(format!("mobile-op-{}", sequence.0));
         commands.spawn((
-            Operation::bundle("mobile.session.create")
+            OperationBundle::try_new("mobile.session.create")
                 .unwrap()
                 .running(),
             OperationRetained,

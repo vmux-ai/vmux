@@ -6,7 +6,7 @@ use bevy_ecs::query::With;
 use bevy_ecs::schedule::IntoScheduleConfigs;
 use bevy_ecs::system::{Commands, Query, Res};
 use vmux_ecs::time::Clock;
-use vmux_ecs::{Operation, OperationRetained};
+use vmux_ecs::{OperationBundle, OperationRetained};
 use vmux_ui::i18n::translate;
 
 use super::{
@@ -110,7 +110,7 @@ fn spawn_root(
         }
     };
     commands.spawn((
-        Operation::bundle("mobile.credentials.load")
+        OperationBundle::try_new("mobile.credentials.load")
             .unwrap()
             .running(),
         OperationRetained,

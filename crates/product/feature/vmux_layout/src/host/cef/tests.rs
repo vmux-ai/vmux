@@ -150,10 +150,7 @@ fn external_url_url_change_clears_favicon() {
 struct DeliveredLayoutStates(usize);
 
 fn build_test_page(mut commands: Commands) {
-    commands.spawn(Browser::new_with_title(
-        "https://example.com",
-        "https://example.com",
-    ));
+    commands.spawn(BrowserBundle::new("https://example.com"));
 }
 
 fn record(trigger: On<vmux_ecs::UiEmitEvent>, mut delivered: ResMut<DeliveredLayoutStates>) {
@@ -176,7 +173,7 @@ fn layout_surface_delivers_state_through_its_authoritative_channel() {
     .add_observer(record);
     let entity = app
         .world_mut()
-        .spawn(LayoutCef::bundle(Entity::PLACEHOLDER))
+        .spawn(LayoutCefBundle::new(Entity::PLACEHOLDER))
         .id();
     app.world_mut().entity_mut(entity).insert((
         vmux_ecs::UiIpcGeneration(1),

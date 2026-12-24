@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::event::FileEncoding;
-use vmux_ecs::{JobWake, Operation, OperationState, OperationTarget};
+use vmux_ecs::{JobWake, OperationBundle, OperationState, OperationTarget};
 use vmux_job::{BlockingTaskFailed, BlockingTaskRunning, JobSet};
 
 use super::edit::highlight_cache::HighlightCache;
@@ -177,7 +177,9 @@ fn accept(
         }
         let operation = commands
             .spawn((
-                Operation::bundle("editor.file.load").unwrap().running(),
+                OperationBundle::try_new("editor.file.load")
+                    .unwrap()
+                    .running(),
                 Name::new("Load editor file"),
                 Load,
                 Source(path.clone()),
@@ -188,7 +190,7 @@ fn accept(
             commands.entity(operation).insert(Encoding(encoding));
         }
         commands.spawn((
-            Operation::bundle("editor.file.inspect").unwrap(),
+            OperationBundle::try_new("editor.file.inspect").unwrap(),
             Name::new("Inspect editor file"),
             ChildOf(operation),
             Inspect { path: path.clone() },
@@ -289,7 +291,7 @@ fn classify(
         };
         if metadata.0.as_ref().is_ok_and(|metadata| metadata.is_dir()) {
             commands.spawn((
-                Operation::bundle("editor.file.directory").unwrap(),
+                OperationBundle::try_new("editor.file.directory").unwrap(),
                 Name::new("Read editor directory"),
                 ChildOf(operation),
                 Directory {
@@ -367,7 +369,7 @@ fn prepare(
             commands.entity(operation).insert(Heavy);
         }
         commands.spawn((
-            Operation::bundle("editor.file.bytes").unwrap(),
+            OperationBundle::try_new("editor.file.bytes").unwrap(),
             Name::new("Read editor file bytes"),
             ChildOf(operation),
             Bytes {

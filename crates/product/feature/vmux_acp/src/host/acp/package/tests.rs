@@ -10,7 +10,7 @@ use vmux_artifact::activation_io::{
     Activate, ActivateOutcome, ActivationIoPlugin, BackupOutcome, Restore,
 };
 use vmux_artifact::http::{ArtifactHttpPlugin, Get, GetOutcome};
-use vmux_ecs::{Operation, OperationRetained};
+use vmux_ecs::{OperationBundle, OperationRetained};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, Lane};
 
 use super::super::registry::{BinaryTarget, Distribution, PackageDist};
@@ -134,7 +134,7 @@ impl Fixture {
             .world_mut()
             .spawn((
                 Name::new("Test package"),
-                Operation::bundle("test.acp.package").unwrap(),
+                OperationBundle::try_new("test.acp.package").unwrap(),
                 OperationRetained,
                 Request {
                     agent,

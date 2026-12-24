@@ -11,7 +11,7 @@ use vmux_artifact::http::{LoopbackGet, LoopbackGetOutcome};
 use vmux_command::{ContributedAgentModels, ContributedPage};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{
-    DomainSet, EntityTarget, Operation, OperationRetained, OperationState, OperationTarget,
+    DomainSet, EntityTarget, OperationBundle, OperationRetained, OperationState, OperationTarget,
     PipelinePlugin,
 };
 use vmux_i18n::{TranslationValue, translate, translate_with};
@@ -277,7 +277,9 @@ fn schedule_probes(
             .remove::<Deadline<LocalModelProbeDeadline>>();
         commands.spawn((
             Name::new(format!("Probe local models {}", endpoint.id)),
-            Operation::bundle("acp.local_models").unwrap().running(),
+            OperationBundle::try_new("acp.local_models")
+                .unwrap()
+                .running(),
             OperationRetained,
             OperationTarget::new(entity),
             LocalModelProbe,

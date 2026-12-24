@@ -4,7 +4,7 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
 use vmux_ecs::record::{Deleted, Record};
-use vmux_ecs::{JobWake, Operation, Revision, Uuid as Id};
+use vmux_ecs::{JobWake, Operation, OperationBundle, Revision, Uuid as Id};
 
 use super::inventory::OutboxLoading;
 use super::settlement::{PendingSaveConflict, SaveConflict};
@@ -142,7 +142,7 @@ fn enumerate(
         }
         let entity = commands
             .spawn((
-                Operation::bundle("account.profile-list").unwrap(),
+                OperationBundle::try_new("account.profile-list").unwrap(),
                 Reading,
                 origin,
                 SentOn {

@@ -8,7 +8,9 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_tasks::{IoTaskPool, Task, TaskPoolBuilder};
 use vmux_ecs::service::{Restarting, ShutdownSet};
-use vmux_ecs::{JobWake, Operation, OperationCompleted, OperationState, OperationTarget, TaskPoll};
+use vmux_ecs::{
+    JobWake, OperationBundle, OperationCompleted, OperationState, OperationTarget, TaskPoll,
+};
 use vmux_vm::{EngineClient, Owner, Settings, Status};
 
 use self::containers::ContainerOperationsPlugin;
@@ -262,7 +264,7 @@ impl Admission<'_, '_> {
                 return None;
             }
         };
-        let operation = match Operation::bundle(name) {
+        let operation = match OperationBundle::try_new(name) {
             Ok(operation) => operation,
             Err(error) => {
                 self.commands.trigger(Finished::<R> {
@@ -376,7 +378,7 @@ mod tests {
         let old = app
             .world_mut()
             .spawn((
-                Operation::bundle("container.start").unwrap(),
+                OperationBundle::try_new("container.start").unwrap(),
                 OperationTarget::new(target),
                 Target {
                     reply: target,

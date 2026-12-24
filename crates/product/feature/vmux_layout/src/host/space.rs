@@ -51,26 +51,30 @@ pub struct CurrentSpaceSet;
 )]
 pub struct Space;
 
-impl Space {
-    pub fn bundle() -> impl Bundle {
-        (
-            Self,
-            Self::container_node(),
-            Transform::default(),
-            Visibility::default(),
-        )
-    }
+#[derive(Bundle)]
+pub struct SpaceBundle {
+    pub space: Space,
+    pub node: Node,
+    pub transform: Transform,
+    pub visibility: Visibility,
+}
 
-    fn container_node() -> Node {
-        Node {
-            position_type: PositionType::Absolute,
-            left: Val::Px(0.0),
-            right: Val::Px(0.0),
-            top: Val::Px(0.0),
-            bottom: Val::Px(0.0),
-            width: Val::Percent(100.0),
-            height: Val::Percent(100.0),
-            ..default()
+impl Default for SpaceBundle {
+    fn default() -> Self {
+        Self {
+            space: Space,
+            node: Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(0.0),
+                right: Val::Px(0.0),
+                top: Val::Px(0.0),
+                bottom: Val::Px(0.0),
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                ..default()
+            },
+            transform: Transform::default(),
+            visibility: Visibility::default(),
         }
     }
 }
@@ -426,7 +430,7 @@ mod tests {
     #[test]
     fn space_container_bundle_is_absolute_fill_node() {
         assert_eq!(
-            Space::container_node().position_type,
+            SpaceBundle::default().node.position_type,
             PositionType::Absolute
         );
     }
@@ -449,14 +453,9 @@ mod tests {
             .add_systems(Update, sync_container_visibility);
         let active = app
             .world_mut()
-            .spawn((
-                Space,
-                vmux_ecs::Active,
-                Space::container_node(),
-                Visibility::default(),
-            ))
+            .spawn((SpaceBundle::default(), vmux_ecs::Active))
             .id();
-        let bg = app.world_mut().spawn(Space::bundle()).id();
+        let bg = app.world_mut().spawn(SpaceBundle::default()).id();
         app.update();
         assert_eq!(
             app.world().get::<Node>(active).unwrap().display,

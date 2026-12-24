@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use vmux_ecs::Operation;
+use vmux_ecs::OperationBundle;
 
 use super::Fixture;
 use crate::steps::*;
@@ -40,7 +40,7 @@ fn native_receipts_cannot_cross_their_captured_operation_when_a_step_is_reparent
             .world_mut()
             .spawn((
                 Accepted,
-                Operation::bundle("dx.fixture").unwrap().running(),
+                OperationBundle::try_new("dx.fixture").unwrap().running(),
                 Settings(environment),
             ))
             .id();
@@ -114,7 +114,7 @@ fn native_receipts_cannot_cross_their_captured_operation_when_a_step_is_reparent
             .world_mut()
             .spawn((
                 Accepted,
-                Operation::bundle("dx.fixture").unwrap().running(),
+                OperationBundle::try_new("dx.fixture").unwrap().running(),
                 checkout,
                 settings,
                 storage,

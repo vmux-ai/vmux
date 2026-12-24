@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_artifact::activation::Request as Activation;
-use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
+use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 use vmux_job::BlockingTaskFailed;
 
 use super::jobs::{
@@ -227,7 +227,7 @@ fn extracted(
                 ChildOf(entity),
                 OperationRetained,
                 OperationTarget::new(entity),
-                Operation::bundle("acp.package.executable")
+                OperationBundle::try_new("acp.package.executable")
                     .unwrap()
                     .running(),
                 MakeExecutable {
@@ -365,7 +365,7 @@ fn receipted(
                 let activation = commands
                     .spawn((
                         Name::new("ACP package activation"),
-                        Operation::bundle("acp.package.activation")
+                        OperationBundle::try_new("acp.package.activation")
                             .unwrap()
                             .running(),
                         OperationRetained,

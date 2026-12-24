@@ -12,7 +12,7 @@ use serde::de::DeserializeSeed;
 use vmux_ecs::profile::{Profile, ProfileDirectories};
 use vmux_ecs::store::{State, StoreAppExt, WorkspaceCommitCompleted, WorkspaceCommitRequest};
 use vmux_ecs::time::Clock;
-use vmux_ecs::{Operation, OperationState};
+use vmux_ecs::{OperationBundle, OperationState};
 use vmux_test::{TestAppExt, TestTempDir};
 
 use super::super::persistence::{OrphanWrite, WriteCompleted};
@@ -99,7 +99,11 @@ impl CommitFixture {
             .id();
         let requester = app
             .world_mut()
-            .spawn(Operation::bundle("fixture.commit").unwrap().running())
+            .spawn(
+                OperationBundle::try_new("fixture.commit")
+                    .unwrap()
+                    .running(),
+            )
             .id();
         app.world_mut().spawn((Save, Space, Name::new("Workspace")));
         let value = app

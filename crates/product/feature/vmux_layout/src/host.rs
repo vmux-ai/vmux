@@ -1,8 +1,8 @@
 use bevy::prelude::*;
 
 pub use cef::{
-    Browser, LayoutCef, LayoutCefPlugin, LayoutCefStateSet, Loading, NavigationState,
-    ReloadRevision,
+    Browser, BrowserBundle, HostedPageBundle, LayoutCef, LayoutCefBundle, LayoutCefPlugin,
+    LayoutCefStateSet, Loading, NavigationState, ReloadRevision,
 };
 pub use contract::LayoutContractPlugin;
 pub use pane::OpenBesideRequest;

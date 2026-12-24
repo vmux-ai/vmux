@@ -5,7 +5,7 @@ use super::*;
 use crate::EditorSettings;
 use crate::lsp::PathDiagnostics;
 use bevy_cef::prelude::Browsers;
-use vmux_ecs::Operation;
+use vmux_ecs::OperationBundle;
 use vmux_ecs::event::FileLine;
 use vmux_ecs::event::StyledSpan;
 use vmux_lsp::{ServerBinding, Transport};
@@ -83,7 +83,7 @@ impl DocumentFixture {
         let stamp = manager.request_stamp(owner, path).unwrap();
         let snapshot = manager.buffer_snapshot(stamp.core.server);
         let operation = world
-            .spawn((Operation::bundle("lsp.test.edit").unwrap(), snapshot))
+            .spawn((OperationBundle::try_new("lsp.test.edit").unwrap(), snapshot))
             .id();
         LspOrigin {
             owner,

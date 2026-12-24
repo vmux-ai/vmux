@@ -219,24 +219,20 @@ impl TreePickerSources<'_, '_> {
             .and_then(|(_, _, cwd, _)| cwd)
             .map(|cwd| cwd.0.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let Some(metadata) =
-            PagePresentation::metadata(pending, presented.map(|(meta, _, _, _)| meta))
-        else {
-            return ("Pane".to_string(), String::new(), cwd);
-        };
-        let identity = PagePresentation::identity(
-            metadata,
+        let Some(page) = PagePresentation::resolve(
+            pending,
             presented.map(|(meta, _, _, _)| meta),
             presented.and_then(|(_, identity, _, _)| identity),
-        );
-        let title = PagePresentation::title(metadata, identity);
+        ) else {
+            return ("Pane".to_string(), String::new(), cwd);
+        };
         (
-            if title.is_empty() {
+            if page.title.is_empty() {
                 "Pane".to_string()
             } else {
-                title
+                page.title
             },
-            metadata.url.clone(),
+            page.metadata.url.clone(),
             cwd,
         )
     }

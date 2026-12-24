@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin as BevyPlugin, PreUpdate};
 use bevy_ecs::prelude::*;
 use vmux_api::session::SessionId;
 use vmux_ecs::time::Clock;
-use vmux_ecs::{Operation, OperationRetained};
+use vmux_ecs::{OperationBundle, OperationRetained};
 
 use crate::client::DecideSet;
 use crate::client::catalog::RemoteSessionItem;
@@ -119,7 +119,9 @@ fn advance(
                 continue;
             }
             commands.spawn((
-                Operation::bundle("mobile.stream.reset").unwrap().running(),
+                OperationBundle::try_new("mobile.stream.reset")
+                    .unwrap()
+                    .running(),
                 OperationRetained,
                 StreamResetOp {
                     owner,
@@ -139,7 +141,9 @@ fn advance(
             }
             let cancel = StreamCancel::default();
             commands.spawn((
-                Operation::bundle("mobile.stream.read").unwrap().running(),
+                OperationBundle::try_new("mobile.stream.read")
+                    .unwrap()
+                    .running(),
                 OperationRetained,
                 StreamReadOp {
                     owner,
@@ -166,7 +170,9 @@ fn advance(
             commands.entity(owner).remove::<StreamReconnectDeadline>();
         }
         commands.spawn((
-            Operation::bundle("mobile.stream.open").unwrap().running(),
+            OperationBundle::try_new("mobile.stream.open")
+                .unwrap()
+                .running(),
             OperationRetained,
             StreamOpenOp {
                 owner,

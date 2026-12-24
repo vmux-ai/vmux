@@ -11,7 +11,7 @@ use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{PageIdentity, PageNavigation, PageOpenSet, PageOpenTask};
 use vmux_flex::prelude::*;
 
-use crate::cef::{Browser, LayoutCef};
+use crate::cef::{HostedPageBundle, LayoutCef};
 use crate::hosted_page::{
     SurfaceHandoffFailed, SurfacePaintReady, SurfacePresentationReady, SurfaceTransitionReady,
 };
@@ -261,7 +261,7 @@ impl PagePoolReconciler<'_, '_> {
                     .0;
             let webview = self
                 .commands
-                .spawn(Browser::hosted_page_with_icon(
+                .spawn(HostedPageBundle::with_icon(
                     page.url,
                     &page_metadata.title,
                     page_metadata.icon,

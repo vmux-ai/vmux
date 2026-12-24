@@ -215,7 +215,7 @@ impl Fixture {
             .app
             .world_mut()
             .spawn((
-                vmux_ecs::Operation::bundle("fixture.catalog").unwrap(),
+                vmux_ecs::OperationBundle::try_new("fixture.catalog").unwrap(),
                 vmux_ecs::OperationRetained,
                 vmux_session::provider::Read {
                     generation: 1,
@@ -227,7 +227,7 @@ impl Fixture {
             .app
             .world_mut()
             .spawn((
-                vmux_ecs::Operation::bundle("fixture.catalog.prepare").unwrap(),
+                vmux_ecs::OperationBundle::try_new("fixture.catalog.prepare").unwrap(),
                 vmux_ecs::OperationRetained,
                 OperationTarget::new(read),
                 super::super::installed_launch::Request {
@@ -456,7 +456,7 @@ fn canceled_queued_catalog_write_retains_lease_until_drain_and_blocks_removal() 
         .app
         .world_mut()
         .spawn((
-            vmux_ecs::Operation::bundle("fixture.remove").unwrap(),
+            vmux_ecs::OperationBundle::try_new("fixture.remove").unwrap(),
             vmux_ecs::OperationRetained,
             super::super::package::RemoveRequest {
                 store,
@@ -517,7 +517,7 @@ fn native_package_pin_commit_reconciles_readiness_without_session_notification()
         .app
         .world_mut()
         .spawn((
-            vmux_ecs::Operation::bundle("fixture.pin").unwrap(),
+            vmux_ecs::OperationBundle::try_new("fixture.pin").unwrap(),
             vmux_ecs::OperationRetained,
             super::super::package::Request {
                 agent,
@@ -745,7 +745,7 @@ fn same_frame_package_removal_excludes_probe_and_catalog_launch_leases() {
             .app
             .world_mut()
             .spawn((
-                vmux_ecs::Operation::bundle("fixture.remove").unwrap(),
+                vmux_ecs::OperationBundle::try_new("fixture.remove").unwrap(),
                 vmux_ecs::OperationRetained,
                 super::super::package::RemoveRequest {
                     store,

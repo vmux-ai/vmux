@@ -34,7 +34,7 @@ fn begin(request: On<SnapshotReceived>, history: SessionHistory, mut commands: C
     let stale = index.snapshot_events.remove(&session).unwrap_or_default();
     let operation = commands
         .spawn((
-            vmux_ecs::Operation::bundle("conversation.snapshot")
+            vmux_ecs::OperationBundle::try_new("conversation.snapshot")
                 .unwrap()
                 .running(),
             Reconciliation { index },

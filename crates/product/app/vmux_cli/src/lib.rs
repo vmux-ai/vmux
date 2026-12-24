@@ -2,7 +2,7 @@
 pub use command::CliPostMortem;
 pub use command::CliRuntimePlugin;
 #[cfg(feature = "runtime")]
-pub use plugin::{CliPlugin, CliRuntime};
+pub use plugin::CliPlugin;
 #[cfg(feature = "dx")]
 pub use product_dx::ProductDxPlugin;
 

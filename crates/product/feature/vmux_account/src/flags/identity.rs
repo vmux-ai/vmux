@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use bevy_app::{App, Startup, Update};
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
-use vmux_ecs::{Operation, OperationState};
+use vmux_ecs::{Operation, OperationBundle, OperationState};
 use vmux_feature::flag::{Attribute, Context, ContextFailure as Failure, Value};
 use vmux_feature::{InstallationScope, Set};
 use vmux_job::{
@@ -196,7 +196,7 @@ fn start(
         };
         commands.entity(entity).insert(Location(path.clone()));
         commands.spawn((
-            Operation::bundle("flags.identity.read").expect("identity read kind"),
+            OperationBundle::try_new("flags.identity.read").expect("identity read kind"),
             ChildOf(entity),
             Read { path },
             PendingRead,
@@ -276,7 +276,8 @@ fn read(
             Ok(None) if !retried => {
                 let identity = Uuid::new_v4().to_string();
                 commands.spawn((
-                    Operation::bundle("flags.identity.create").expect("identity create kind"),
+                    OperationBundle::try_new("flags.identity.create")
+                        .expect("identity create kind"),
                     ChildOf(scope),
                     Candidate(identity.clone()),
                     Create {
@@ -357,7 +358,7 @@ fn created(
             }
             Ok(false) | Err(_) => {
                 commands.spawn((
-                    Operation::bundle("flags.identity.read").expect("identity reread kind"),
+                    OperationBundle::try_new("flags.identity.read").expect("identity reread kind"),
                     ChildOf(scope),
                     Retried,
                     Read {

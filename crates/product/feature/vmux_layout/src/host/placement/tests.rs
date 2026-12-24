@@ -76,7 +76,7 @@ impl Fixture {
         let operation = self
             .app
             .world_mut()
-            .spawn(Operation::bundle("test.place-stack").unwrap())
+            .spawn(OperationBundle::try_new("test.place-stack").unwrap())
             .id();
         self.app.world_mut().trigger(PlaceStackRequest {
             operation,
@@ -443,7 +443,7 @@ fn automatic_stack_placement_avoids_splitting_narrow_tab() {
     let operation = fixture
         .app
         .world_mut()
-        .spawn(Operation::bundle("test.place-narrow").unwrap())
+        .spawn(OperationBundle::try_new("test.place-narrow").unwrap())
         .id();
     fixture.app.world_mut().trigger(PlaceStackRequest {
         operation,

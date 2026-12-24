@@ -337,7 +337,7 @@ fn drain_collect_before(
                 let session = tasks
                     .commands
                     .spawn((
-                        vmux_ecs::Operation::bundle("vault.reconcile")
+                        vmux_ecs::OperationBundle::try_new("vault.reconcile")
                             .unwrap()
                             .running(),
                         vmux_ecs::OperationRetained,

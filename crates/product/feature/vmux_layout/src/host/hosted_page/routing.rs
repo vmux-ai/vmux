@@ -17,7 +17,7 @@ use vmux_ecs::{
 use vmux_flex::prelude::Visibility;
 
 use crate::PendingWebviewReveal;
-use crate::cef::Browser;
+use crate::cef::{Browser, HostedPageBundle};
 use crate::page_slot::{Current, PageSlotPlugin};
 use crate::stack::Stack;
 use crate::warm_page::PrewarmPageOpenSet;
@@ -253,7 +253,7 @@ fn open(
             writer
                 .commands
                 .spawn((
-                    Browser::hosted_page_with_icon(&task.url, &next.title, next.icon.clone()),
+                    HostedPageBundle::with_icon(&task.url, &next.title, next.icon.clone()),
                     SurfaceHandoff::new(previous, task.id, 0, time.elapsed()),
                     ChildOf(task.stack),
                 ))

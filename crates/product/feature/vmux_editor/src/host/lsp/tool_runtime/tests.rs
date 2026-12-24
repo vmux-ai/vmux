@@ -10,7 +10,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::time::{Duration, Instant};
 use vmux_ecs::OperationState;
 use vmux_ecs::profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
-use vmux_ecs::{Operation, OperationRetained};
+use vmux_ecs::{OperationBundle, OperationRetained};
 use vmux_tool::io::Execute;
 use vmux_tool::state::ToolProvider;
 use vmux_tool::state::{
@@ -187,7 +187,7 @@ binary.write_text("#!/bin/sh\nprintf language-ready")
         self.app
             .world_mut()
             .spawn((
-                Operation::bundle("lsp.tool.fixture").unwrap(),
+                OperationBundle::try_new("lsp.tool.fixture").unwrap(),
                 ToolOperationRequest(request),
                 ToolStoreTarget::new(self.source),
                 ToolProviderTarget::new(self.provider),
@@ -455,7 +455,7 @@ fn a_pending_configuration_holds_the_package_scope_against_another_native_mutati
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("lsp.competing.removal").unwrap(),
+            OperationBundle::try_new("lsp.competing.removal").unwrap(),
             OperationRetained,
             removal::Request {
                 store: fixture.packages.clone(),

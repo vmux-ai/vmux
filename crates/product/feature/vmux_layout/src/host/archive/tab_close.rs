@@ -111,7 +111,7 @@ fn handle_requests(mut reader: MessageReader<CloseTabRequest>, mut layout: TabCl
         if let Some((incoming, transition)) = layout.presentation.retaining(request.tab) {
             let transition = transition.with_retired(request.tab);
             layout.commands.spawn((
-                vmux_ecs::Operation::bundle("archive.capture-tab").unwrap(),
+                vmux_ecs::OperationBundle::try_new("archive.capture-tab").unwrap(),
                 vmux_ecs::OperationRetained,
                 TabCaptureIntent { tab: request.tab },
             ));
@@ -181,7 +181,7 @@ fn handle_requests(mut reader: MessageReader<CloseTabRequest>, mut layout: TabCl
         }
 
         layout.commands.spawn((
-            vmux_ecs::Operation::bundle("archive.capture-tab").unwrap(),
+            vmux_ecs::OperationBundle::try_new("archive.capture-tab").unwrap(),
             vmux_ecs::OperationRetained,
             TabCaptureIntent { tab: request.tab },
         ));

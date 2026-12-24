@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::profile::{ActiveProfile, ProfileDirectories};
 use vmux_ecs::{Active, ProfileId, Ready};
 
-use crate::{Account, Owner, Profile, Root, Server, Set};
+use crate::{Account, Owner, Profile, Root, RootBundle, Server, Set};
 
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct AccountEnvConfig {
@@ -94,7 +94,7 @@ fn configure(
         default_port
     };
     commands.spawn((
-        Root::at(directories.0.shared_data(), profile.0.id()),
+        RootBundle::at(directories.0.shared_data(), profile.0.id()),
         Active,
         Server { host, port },
     ));

@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use rusqlite::{Connection, params};
 use uuid::Uuid;
 use vmux_ecs::record::Deleted;
-use vmux_ecs::{JobWake, Operation, OperationState, Revision, Uuid as Id};
+use vmux_ecs::{JobWake, Operation, OperationBundle, OperationState, Revision, Uuid as Id};
 use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
 };
@@ -270,7 +270,7 @@ fn load(
             inventory,
         };
         commands.spawn((
-            Operation::bundle("account.profile-outbox-read").unwrap(),
+            OperationBundle::try_new("account.profile-outbox-read").unwrap(),
             ChildOf(root),
             request,
             PendingLoad,
@@ -374,7 +374,7 @@ fn restore_outbound(
                 continue;
             }
             let mut entity = commands.spawn((
-                Operation::bundle("account.profile-transfer").unwrap(),
+                OperationBundle::try_new("account.profile-transfer").unwrap(),
                 Outbound,
                 Target(entry.profile_id),
                 entry.origin.clone(),
@@ -495,7 +495,7 @@ pub(super) fn run_load_for_test(request: Load) -> Result<Loaded, String> {
     let entity = app
         .world_mut()
         .spawn((
-            Operation::bundle("account.profile-outbox-read").unwrap(),
+            OperationBundle::try_new("account.profile-outbox-read").unwrap(),
             request,
             PendingLoad,
         ))

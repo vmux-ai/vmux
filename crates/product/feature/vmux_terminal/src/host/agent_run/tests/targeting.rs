@@ -305,7 +305,7 @@ fn split_run_pane(input: Res<SplitRunPaneInput>, mut commands: Commands) {
         })
         .id();
     let operation = commands
-        .spawn(vmux_ecs::Operation::bundle("test.run.split").unwrap())
+        .spawn(vmux_ecs::OperationBundle::try_new("test.run.split").unwrap())
         .id();
     commands.trigger(PlaceStackRequest {
         operation,

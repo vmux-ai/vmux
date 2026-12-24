@@ -456,7 +456,7 @@ mod tests {
         let entity = app
             .world_mut()
             .spawn((
-                vmux_ecs::Operation::bundle("test.read.file")
+                vmux_ecs::OperationBundle::try_new("test.read.file")
                     .unwrap()
                     .running(),
                 vmux_ecs::OperationRetained,

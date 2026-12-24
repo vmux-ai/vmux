@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use std::time::Duration;
 use uuid::Uuid;
 use vmux_api::control::{CredentialOffer, CredentialWithdraw};
-use vmux_ecs::{JobWake, Operation};
+use vmux_ecs::{JobWake, OperationBundle};
 use vmux_job::BlockingTaskFailed;
 
 use super::jobs::{Offer, OfferOutcome, Withdraw, WithdrawOutcome};
@@ -214,7 +214,7 @@ fn offer(
         };
         let operation = commands
             .spawn((
-                Operation::bundle("control.credential.offer").expect("Control offer kind"),
+                OperationBundle::try_new("control.credential.offer").expect("Control offer kind"),
                 ChildOf(entity),
                 OwnerChannel(entity),
                 captured,
@@ -282,7 +282,8 @@ fn withdraw(
         };
         let operation = commands
             .spawn((
-                Operation::bundle("control.credential.withdraw").expect("Control withdraw kind"),
+                OperationBundle::try_new("control.credential.withdraw")
+                    .expect("Control withdraw kind"),
                 ChildOf(entity),
                 OwnerChannel(entity),
                 captured,

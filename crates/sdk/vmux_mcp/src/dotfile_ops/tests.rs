@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use vmux_ecs::Operation;
+use vmux_ecs::OperationBundle;
 
 use super::*;
 use crate::dotfiles::PlanDotfilePackage;
@@ -56,7 +56,7 @@ impl Fixture {
         self.app
             .world_mut()
             .spawn((
-                Operation::bundle("test.dotfile.plan").unwrap(),
+                OperationBundle::try_new("test.dotfile.plan").unwrap(),
                 ToolStoreTarget::new(self.source),
                 PlanDotfilePackage::new(name),
             ))

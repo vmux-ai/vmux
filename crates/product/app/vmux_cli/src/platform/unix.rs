@@ -5,18 +5,24 @@ use std::os::unix::io::AsRawFd;
 
 use vmux_tui_dom::theme::{Rgb, Theme, ThemeStore};
 
+use super::{CliEnvConfig, CliPlatform};
+
 pub(super) struct UnixPlatform;
 
-impl UnixPlatform {
-    pub(super) fn select_interactive(
-        label: &str,
-        values: &[String],
-    ) -> Option<Result<String, String>> {
+impl CliPlatform for UnixPlatform {
+    fn select_interactive(label: &str, values: &[String]) -> Option<Result<String, String>> {
         RawSelector::new(label, values).run().ok()
     }
 
-    pub(super) fn apply_nonblocking_read_flags(options: &mut OpenOptions) {
+    fn apply_nonblocking_read_flags(options: &mut OpenOptions) {
         options.custom_flags(libc::O_NONBLOCK);
+    }
+
+    fn open_app(_env: &CliEnvConfig) -> io::Result<()> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "launching the Vmux app is not supported on this platform yet",
+        ))
     }
 }
 

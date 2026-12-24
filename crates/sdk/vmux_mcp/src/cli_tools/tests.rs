@@ -438,7 +438,7 @@ fn status_holds_one_store_read_until_all_link_counts_are_reported() {
     let disable = app
         .world_mut()
         .spawn((
-            vmux_ecs::Operation::bundle("test.status.concurrent.disable").unwrap(),
+            vmux_ecs::OperationBundle::try_new("test.status.concurrent.disable").unwrap(),
             store.clone(),
             DisableDotfilePackage::new("shell"),
         ))

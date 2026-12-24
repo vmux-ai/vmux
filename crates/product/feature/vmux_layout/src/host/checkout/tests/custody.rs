@@ -3,7 +3,7 @@ use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::fs::MetadataExt;
 use std::time::{Duration, Instant};
 
-use vmux_ecs::{Cwd, Operation, OperationState, OperationTarget};
+use vmux_ecs::{Cwd, OperationBundle, OperationState, OperationTarget};
 
 use super::super::*;
 use super::fixture::CheckoutFixture;
@@ -408,7 +408,7 @@ fn native_cleanup_holds_delay_adoption_and_protect_canceled_waiters() {
         let owner = fixture
             .app
             .world_mut()
-            .spawn(Operation::bundle("native-rebind").unwrap().running())
+            .spawn(OperationBundle::try_new("native-rebind").unwrap().running())
             .id();
         fixture.app.world_mut().write_message(HoldCheckout {
             operation: original,

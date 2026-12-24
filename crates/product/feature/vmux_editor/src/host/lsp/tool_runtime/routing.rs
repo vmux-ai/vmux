@@ -4,7 +4,9 @@ use std::marker::PhantomData;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget, ToolOperationSet};
+use vmux_ecs::{
+    OperationBundle, OperationRetained, OperationState, OperationTarget, ToolOperationSet,
+};
 use vmux_tool::state::{
     ToolInstallRequest, ToolOperationKey, ToolOperationKind, ToolUninstallRequest,
     ToolUpdateRequest,
@@ -112,7 +114,7 @@ fn install<R: Clone + Send + Sync + 'static>(
         let native = commands
             .spawn((
                 Name::new(format!("Prepare LSP tool {id}")),
-                Operation::bundle("lsp.tool.prepare").unwrap(),
+                OperationBundle::try_new("lsp.tool.prepare").unwrap(),
                 OperationRetained,
                 OperationTarget::new(entity),
                 package::ConfigurationPending,
@@ -213,7 +215,7 @@ fn uninstall(
         let native = commands
             .spawn((
                 Name::new(format!("Remove LSP tool {}", name.as_str())),
-                Operation::bundle("lsp.tool.remove").unwrap(),
+                OperationBundle::try_new("lsp.tool.remove").unwrap(),
                 OperationRetained,
                 OperationTarget::new(entity),
                 package::ConfigurationPending,

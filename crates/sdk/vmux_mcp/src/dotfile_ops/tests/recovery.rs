@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use vmux_ecs::cli::{CliInvocation, CliResult};
-use vmux_ecs::{Operation, OperationState};
+use vmux_ecs::{OperationBundle, OperationState};
 
 use super::super::*;
 use super::Fixture;
@@ -27,7 +27,7 @@ fn dotfile_changes_preserve_brewfile_bytes() {
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("test.dotfile.brewfile.link").unwrap(),
+            OperationBundle::try_new("test.dotfile.brewfile.link").unwrap(),
             ToolStoreTarget::new(fixture.source),
             LinkDotfilePackage::new("shell"),
         ))
@@ -45,7 +45,7 @@ fn dotfile_changes_preserve_brewfile_bytes() {
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("test.dotfile.brewfile.disable").unwrap(),
+            OperationBundle::try_new("test.dotfile.brewfile.disable").unwrap(),
             ToolStoreTarget::new(fixture.source),
             DisableDotfilePackage::new("shell"),
         ))
@@ -84,7 +84,7 @@ fn disable_clears_a_package_replaced_by_an_ordinary_file() {
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("test.dotfile.file-root.disable").unwrap(),
+            OperationBundle::try_new("test.dotfile.file-root.disable").unwrap(),
             ToolStoreTarget::new(fixture.source),
             DisableDotfilePackage::new("shell"),
         ))
@@ -136,7 +136,7 @@ fn relative_store_paths_share_one_absolute_native_context() {
     let request = app
         .world_mut()
         .spawn((
-            Operation::bundle("test.dotfile.relative.link").unwrap(),
+            OperationBundle::try_new("test.dotfile.relative.link").unwrap(),
             store.clone(),
             LinkDotfilePackage::new("shell"),
         ))
@@ -188,7 +188,7 @@ fn linking_revalidates_previously_linked_targets_before_commit() {
             .app
             .world_mut()
             .spawn((
-                Operation::bundle("test.dotfile.preflight.revalidation").unwrap(),
+                OperationBundle::try_new("test.dotfile.preflight.revalidation").unwrap(),
                 ToolStoreTarget::new(fixture.source),
                 LinkDotfilePackage::new("shell"),
             ))
@@ -248,7 +248,7 @@ fn failed_manifest_publication_restores_links_without_another_configuration_writ
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("test.dotfile.failed-save.setup").unwrap(),
+            OperationBundle::try_new("test.dotfile.failed-save.setup").unwrap(),
             ToolStoreTarget::new(fixture.source),
             LinkDotfilePackage::new("shell"),
         ))
@@ -264,7 +264,7 @@ fn failed_manifest_publication_restores_links_without_another_configuration_writ
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("test.dotfile.failed-save.disable").unwrap(),
+            OperationBundle::try_new("test.dotfile.failed-save.disable").unwrap(),
             ToolStoreTarget::new(fixture.source),
             DisableDotfilePackage::new("shell"),
         ))
@@ -295,7 +295,7 @@ fn failed_rollback_retries_when_the_waiter_was_already_queued() {
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("test.dotfile.retry.setup").unwrap(),
+            OperationBundle::try_new("test.dotfile.retry.setup").unwrap(),
             ToolStoreTarget::new(fixture.source),
             LinkDotfilePackage::new("shell"),
         ))
@@ -315,7 +315,7 @@ fn failed_rollback_retries_when_the_waiter_was_already_queued() {
             std::fs::write(&target, b"rollback obstruction").unwrap();
             let request = commands
                 .spawn((
-                    Operation::bundle("test.dotfile.retry.waiter").unwrap(),
+                    OperationBundle::try_new("test.dotfile.retry.waiter").unwrap(),
                     store.clone(),
                     PlanDotfilePackage::new("shell"),
                 ))
@@ -326,7 +326,7 @@ fn failed_rollback_retries_when_the_waiter_was_already_queued() {
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("test.dotfile.retry.disable").unwrap(),
+            OperationBundle::try_new("test.dotfile.retry.disable").unwrap(),
             ToolStoreTarget::new(fixture.source),
             DisableDotfilePackage::new("shell"),
         ))
@@ -389,7 +389,7 @@ fn queued_path_cleanup_survives_cancellation_and_suppressed_native_results() {
             .app
             .world_mut()
             .spawn((
-                Operation::bundle("test.cleanup.setup").unwrap(),
+                OperationBundle::try_new("test.cleanup.setup").unwrap(),
                 ToolStoreTarget::new(fixture.source),
                 LinkDotfilePackage::new("shell"),
             ))
@@ -512,7 +512,7 @@ fn published_configuration_failure_does_not_block_link_restoration() {
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("test.dotfile.config-recovery.setup").unwrap(),
+            OperationBundle::try_new("test.dotfile.config-recovery.setup").unwrap(),
             ToolStoreTarget::new(fixture.source),
             LinkDotfilePackage::new("shell"),
         ))
@@ -538,7 +538,7 @@ fn published_configuration_failure_does_not_block_link_restoration() {
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("test.dotfile.config-recovery.disable").unwrap(),
+            OperationBundle::try_new("test.dotfile.config-recovery.disable").unwrap(),
             ToolStoreTarget::new(fixture.source),
             DisableDotfilePackage::new("shell"),
         ))
@@ -599,7 +599,7 @@ fn discovery_distinguishes_a_missing_catalog_from_a_non_directory() {
             .app
             .world_mut()
             .spawn((
-                Operation::bundle("test.dotfile.catalog.type").unwrap(),
+                OperationBundle::try_new("test.dotfile.catalog.type").unwrap(),
                 ToolStoreTarget::new(fixture.source),
                 DiscoverDotfilePackages,
             ))
@@ -655,7 +655,7 @@ fn discovery_materializes_only_valid_native_package_directories() {
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("test.dotfile.discover").unwrap(),
+            OperationBundle::try_new("test.dotfile.discover").unwrap(),
             ToolStoreTarget::new(fixture.source),
             DiscoverDotfilePackages,
         ))

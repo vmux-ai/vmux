@@ -434,7 +434,7 @@ mod tests {
         let entity = app
             .world_mut()
             .spawn((
-                vmux_ecs::Operation::bundle("account.profile-transfer").unwrap(),
+                vmux_ecs::OperationBundle::try_new("account.profile-transfer").unwrap(),
                 ChildOf(root),
                 Outbound,
                 Busy,

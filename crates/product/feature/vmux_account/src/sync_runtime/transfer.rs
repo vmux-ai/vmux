@@ -457,7 +457,7 @@ pub(super) fn run_seal_for_test(request: Seal) -> Result<Pending, String> {
     let entity = app
         .world_mut()
         .spawn((
-            Operation::bundle("account.profile-transfer").unwrap(),
+            vmux_ecs::OperationBundle::try_new("account.profile-transfer").unwrap(),
             request,
         ))
         .id();

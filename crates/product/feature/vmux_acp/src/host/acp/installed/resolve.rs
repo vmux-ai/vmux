@@ -2,7 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use sha2::{Digest, Sha256};
 use vmux_artifact::store::{PackageStore, Receipt};
-use vmux_ecs::{Operation, OperationRetained, OperationState};
+use vmux_ecs::{OperationBundle, OperationRetained, OperationState};
 
 use super::{
     Binary, Checked, File, Finished, InstalledLaunch, InstalledPhase, Node, Probe, Selected, Uv,
@@ -81,7 +81,9 @@ fn binary(
             Name::new("Installed ACP executable"),
             File,
             ChildOf(entity),
-            Operation::bundle("acp.installed.file").unwrap().running(),
+            OperationBundle::try_new("acp.installed.file")
+                .unwrap()
+                .running(),
             OperationRetained,
             Exists { path },
         ));
@@ -136,7 +138,9 @@ fn node(
                 Name::new("Installed ACP executable"),
                 File,
                 ChildOf(entity),
-                Operation::bundle("acp.installed.file").unwrap().running(),
+                OperationBundle::try_new("acp.installed.file")
+                    .unwrap()
+                    .running(),
                 OperationRetained,
                 Exists { path },
             ));
@@ -200,7 +204,9 @@ fn uv(
             Name::new("Installed ACP executable"),
             File,
             ChildOf(entity),
-            Operation::bundle("acp.installed.file").unwrap().running(),
+            OperationBundle::try_new("acp.installed.file")
+                .unwrap()
+                .running(),
             OperationRetained,
             Exists { path },
         ));

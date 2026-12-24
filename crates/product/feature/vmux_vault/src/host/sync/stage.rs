@@ -261,7 +261,7 @@ fn drain_collect_before(
                     local,
                     remote: remote.0.clone(),
                 };
-                let op = vmux_ecs::Operation::bundle("vault.reconcile").unwrap();
+                let op = vmux_ecs::OperationBundle::try_new("vault.reconcile").unwrap();
                 let session = cmds
                     .spawn((
                         op.running(),

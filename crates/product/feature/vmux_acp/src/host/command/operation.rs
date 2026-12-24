@@ -5,7 +5,7 @@ use vmux_api::protocol::{
     AgentPayload, AgentTurnEnded,
 };
 use vmux_ecs::agent::{AgentCommandResponse, AgentReply, AgentRequestReady};
-use vmux_ecs::{Operation, PageOpenTarget};
+use vmux_ecs::{OperationBundle, PageOpenTarget};
 use vmux_session::host::StartRequest;
 use vmux_session::{Created, SessionId};
 
@@ -153,7 +153,7 @@ fn create_session(
                 let id = create.create.id.clone();
                 session_requests.write(create);
                 commands.spawn((
-                    Operation::bundle("acp.command.create-session")
+                    OperationBundle::try_new("acp.command.create-session")
                         .unwrap()
                         .running(),
                     id,

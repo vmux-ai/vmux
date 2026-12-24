@@ -68,9 +68,8 @@ impl CommandText<'_> {
 
 impl ExploreStep {
     pub(crate) fn commands(source: &str) -> Option<Vec<Self>> {
-        let mut steps = Vec::new();
-        let mut directory = std::path::PathBuf::new();
-        for command in Source::parts(source) {
+        let (mut steps, mut directory) = (Vec::new(), std::path::PathBuf::new());
+        for command in Source(source).parts() {
             Self::parse_command(command, &mut directory, &mut steps)?;
         }
         (!steps.is_empty()).then_some(steps)
@@ -215,26 +214,18 @@ impl ExploreStep {
     }
 }
 
-pub(crate) struct Source;
+pub(crate) struct Source<'a>(pub(crate) &'a str);
 
-#[derive(Default)]
-struct ScriptCalls {
-    commands: Vec<String>,
-    shells: Vec<Option<String>>,
-    edits: Vec<String>,
-    files: Vec<String>,
-}
-
-impl Source {
-    pub(crate) fn shell(raw: &str) -> Option<String> {
-        let raw = raw.trim();
+impl<'a> Source<'a> {
+    pub(crate) fn shell(&self) -> Option<String> {
+        let raw = self.0.trim();
         if raw.starts_with('{') {
-            return Self::string_property(raw, &["shell"]);
+            return JsLiteral(raw).string_property(&["shell"]);
         }
-        if !Self::is_script(raw) {
+        if !Self(raw).is_script() {
             return None;
         }
-        let calls = Self::script(raw);
+        let calls = ScriptCalls::parse(raw);
         let shell = calls.shells.first()?.as_ref()?;
         if calls
             .shells
@@ -246,18 +237,18 @@ impl Source {
         None
     }
 
-    pub(crate) fn from_raw(raw: &str) -> Option<String> {
-        let raw = raw.trim();
+    pub(crate) fn extract(&self) -> Option<String> {
+        let raw = self.0.trim();
         if raw.is_empty() {
             return None;
         }
         if raw.starts_with('{')
-            && let Some(command) = Self::object(raw)
+            && let Some(command) = JsLiteral(raw).object()
         {
             return Some(command);
         }
-        if Self::is_script(raw) {
-            let calls = Self::script(raw);
+        if Self(raw).is_script() {
+            let calls = ScriptCalls::parse(raw);
             if !calls.commands.is_empty() {
                 return Some(calls.commands.join("\n"));
             }
@@ -265,224 +256,40 @@ impl Source {
         Some(raw.to_string())
     }
 
-    pub(crate) fn edited_paths(raw: &str) -> Vec<String> {
-        Self::script(raw).edits
+    pub(crate) fn edited_paths(&self) -> Vec<String> {
+        ScriptCalls::parse(self.0).edits
     }
 
-    pub(crate) fn is_script(raw: &str) -> bool {
+    pub(crate) fn is_script(&self) -> bool {
         ["const ", "let ", "await ", "text(", "//"]
             .iter()
-            .any(|prefix| raw.trim_start().starts_with(prefix))
+            .any(|prefix| self.0.trim_start().starts_with(prefix))
     }
 
-    pub(crate) fn file_paths(raw: &str) -> Vec<String> {
-        let raw = raw.trim();
-        if Self::is_script(raw) {
-            return Self::script(raw).files;
+    pub(crate) fn file_paths(&self) -> Vec<String> {
+        let raw = self.0.trim();
+        if Self(raw).is_script() {
+            return ScriptCalls::parse(raw).files;
         }
         if raw.starts_with('{') {
-            let Some(command) = Self::object(raw) else {
+            let Some(command) = JsLiteral(raw).object() else {
                 return Vec::new();
             };
-            let directory = Self::string_property(raw, &["workdir", "cwd"]);
-            return Self::command_files(&command, directory.as_deref());
+            let directory = JsLiteral(raw).string_property(&["workdir", "cwd"]);
+            return ScriptCalls::command_files(&command, directory.as_deref());
         }
-        Self::command_files(raw, None)
+        ScriptCalls::command_files(raw, None)
     }
 
-    fn command_files(command: &str, directory: Option<&str>) -> Vec<String> {
-        let mut files = Vec::new();
-        if Self::is_script(command) {
-            for path in Self::file_paths(command) {
-                let mut step = ExploreStep::Read { path };
-                if let Some(directory) = directory {
-                    step.in_directory(std::path::Path::new(directory));
-                }
-                if let ExploreStep::Read { path } = step {
-                    files.push(path);
-                }
-            }
-            return files;
-        }
-        let Some(steps) = ExploreStep::commands(command) else {
-            return files;
-        };
-        for mut step in steps {
-            if let Some(directory) = directory {
-                step.in_directory(std::path::Path::new(directory));
-            }
-            if let ExploreStep::Read { path } = step {
-                files.push(path);
-            }
-        }
-        files
-    }
-
-    fn script(raw: &str) -> ScriptCalls {
-        let mut calls = ScriptCalls::default();
-        let mut cursor = 0;
-        while let Some(remaining) = raw.get(cursor..)
-            && let Some(character) = remaining.chars().next()
-        {
-            if remaining.starts_with("//") {
-                cursor += remaining.find('\n').unwrap_or(remaining.len());
-                continue;
-            }
-            if let Some(length) = Self::quoted_length(remaining) {
-                cursor += length;
-                continue;
-            }
-            if let Some(arguments) = remaining.strip_prefix("tools.apply_patch(") {
-                let arguments = arguments.trim_start();
-                if let Some(length) = Self::quoted_length(arguments) {
-                    if let Some(patch) = arguments.get(..length).and_then(Self::string) {
-                        for line in patch.lines() {
-                            for prefix in
-                                ["*** Update File: ", "*** Add File: ", "*** Delete File: "]
-                            {
-                                if let Some(path) = line.strip_prefix(prefix) {
-                                    calls.edits.push(path.to_string());
-                                }
-                            }
-                        }
-                    }
-                    cursor = raw.len() - arguments.len() + length;
-                    continue;
-                }
-            }
-            if let Some(arguments) = remaining.strip_prefix("tools.exec_command(") {
-                let arguments = arguments.trim_start();
-                if arguments.starts_with('{') {
-                    let length = Self::value_length(arguments);
-                    let arg_obj = arguments.get(..length).unwrap_or_default();
-                    if let Some(command) = Self::object(arg_obj) {
-                        calls
-                            .shells
-                            .push(Self::string_property(arg_obj, &["shell"]));
-                        let directory = Self::string_property(arg_obj, &["workdir", "cwd"]);
-                        calls
-                            .files
-                            .extend(Self::command_files(&command, directory.as_deref()));
-                        calls.commands.push(command);
-                    }
-                    cursor = raw.len() - arguments.len() + length;
-                    continue;
-                }
-            }
-            cursor += character.len_utf8();
-        }
-        calls
-    }
-
-    fn object(raw: &str) -> Option<String> {
-        Self::string_property(raw, &["cmd", "command", "script"])
-    }
-
-    fn string_property(raw: &str, names: &[&str]) -> Option<String> {
-        let mut remaining = raw.strip_prefix('{')?.trim_start();
-        while !remaining.is_empty() && !remaining.starts_with('}') {
-            let key_length = Self::quoted_length(remaining)
-                .unwrap_or_else(|| remaining.find(':').unwrap_or(remaining.len()));
-            let (raw_key, after_key) = remaining.split_at_checked(key_length)?;
-            let key = raw_key.trim().trim_matches(['\'', '"']);
-            remaining = after_key.trim_start().strip_prefix(':')?.trim_start();
-            let length = Self::value_length(remaining);
-            let (raw_value, after_value) = remaining.split_at_checked(length)?;
-            if names.contains(&key) {
-                return Self::string(raw_value);
-            }
-            remaining = after_value.trim_start().strip_prefix(',')?.trim_start();
-        }
-        None
-    }
-
-    fn quoted_length(raw: &str) -> Option<usize> {
-        let quote = raw.chars().next()?;
-        if !matches!(quote, '\'' | '"' | '`') {
-            return None;
-        }
-        let mut escaped = false;
-        for (index, character) in raw.char_indices().skip(1) {
-            if escaped {
-                escaped = false;
-                continue;
-            }
-            if character == '\\' {
-                escaped = true;
-                continue;
-            }
-            if character == quote {
-                return Some(index + character.len_utf8());
-            }
-        }
-        None
-    }
-
-    fn value_length(raw: &str) -> usize {
-        if let Some(length) = Self::quoted_length(raw) {
-            return length;
-        }
-        let mut depth = 0usize;
-        let mut cursor = 0;
-        while let Some(remaining) = raw.get(cursor..)
-            && let Some(character) = remaining.chars().next()
-        {
-            if let Some(length) = Self::quoted_length(remaining) {
-                cursor += length;
-                continue;
-            }
-            match character {
-                '{' | '[' | '(' => depth += 1,
-                '}' | ']' | ')' if depth == 0 => break,
-                '}' | ']' | ')' => {
-                    depth -= 1;
-                    if depth == 0 {
-                        cursor += 1;
-                        break;
-                    }
-                }
-                ',' if depth == 0 => break,
-                _ => {}
-            }
-            cursor += character.len_utf8();
-        }
-        cursor
-    }
-
-    fn string(raw: &str) -> Option<String> {
-        if raw.starts_with('"') {
-            return serde_json::from_str(raw).ok();
-        }
-        let content = raw.strip_prefix('\'')?.strip_suffix('\'')?;
-        let mut characters = content.chars();
-        let mut value = String::new();
-        while let Some(character) = characters.next() {
-            if character != '\\' {
-                value.push(character);
-                continue;
-            }
-            let escaped = characters.next()?;
-            value.push(match escaped {
-                'n' => '\n',
-                'r' => '\r',
-                't' => '\t',
-                '\'' => '\'',
-                '"' => '"',
-                '\\' => '\\',
-                _ => return None,
-            });
-        }
-        Some(value)
-    }
-
-    fn parts(source: &str) -> Vec<&str> {
+    fn parts(&self) -> Vec<&'a str> {
+        let source = self.0;
         let mut parts = Vec::new();
         let mut start = 0;
         let mut cursor = 0;
         while let Some(remaining) = source.get(cursor..)
             && let Some(character) = remaining.chars().next()
         {
-            if let Some(length) = Self::quoted_length(remaining) {
+            if let Some(length) = JsLiteral(remaining).quoted_length() {
                 cursor += length;
                 continue;
             }
@@ -510,6 +317,208 @@ impl Source {
     }
 }
 
+#[derive(Default)]
+struct ScriptCalls {
+    commands: Vec<String>,
+    shells: Vec<Option<String>>,
+    edits: Vec<String>,
+    files: Vec<String>,
+}
+
+impl ScriptCalls {
+    fn command_files(command: &str, directory: Option<&str>) -> Vec<String> {
+        let mut files = Vec::new();
+        if Source(command).is_script() {
+            for path in Source(command).file_paths() {
+                let mut step = ExploreStep::Read { path };
+                if let Some(directory) = directory {
+                    step.in_directory(std::path::Path::new(directory));
+                }
+                if let ExploreStep::Read { path } = step {
+                    files.push(path);
+                }
+            }
+            return files;
+        }
+        let Some(steps) = ExploreStep::commands(command) else {
+            return files;
+        };
+        for mut step in steps {
+            if let Some(directory) = directory {
+                step.in_directory(std::path::Path::new(directory));
+            }
+            if let ExploreStep::Read { path } = step {
+                files.push(path);
+            }
+        }
+        files
+    }
+
+    fn parse(raw: &str) -> Self {
+        let mut calls = Self::default();
+        let mut cursor = 0;
+        while let Some(remaining) = raw.get(cursor..)
+            && let Some(character) = remaining.chars().next()
+        {
+            if remaining.starts_with("//") {
+                cursor += remaining.find('\n').unwrap_or(remaining.len());
+                continue;
+            }
+            if let Some(length) = JsLiteral(remaining).quoted_length() {
+                cursor += length;
+                continue;
+            }
+            if let Some(arguments) = remaining.strip_prefix("tools.apply_patch(") {
+                let arguments = arguments.trim_start();
+                if let Some(length) = JsLiteral(arguments).quoted_length() {
+                    if let Some(patch) = arguments
+                        .get(..length)
+                        .and_then(|slice| JsLiteral(slice).string())
+                    {
+                        for line in patch.lines() {
+                            for prefix in
+                                ["*** Update File: ", "*** Add File: ", "*** Delete File: "]
+                            {
+                                if let Some(path) = line.strip_prefix(prefix) {
+                                    calls.edits.push(path.to_string());
+                                }
+                            }
+                        }
+                    }
+                    cursor = raw.len() - arguments.len() + length;
+                    continue;
+                }
+            }
+            if let Some(arguments) = remaining.strip_prefix("tools.exec_command(") {
+                let arguments = arguments.trim_start();
+                if arguments.starts_with('{') {
+                    let length = JsLiteral(arguments).value_length();
+                    let arg_obj = arguments.get(..length).unwrap_or_default();
+                    let literal = JsLiteral(arg_obj);
+                    if let Some(command) = literal.object() {
+                        calls.shells.push(literal.string_property(&["shell"]));
+                        let directory = literal.string_property(&["workdir", "cwd"]);
+                        calls
+                            .files
+                            .extend(Self::command_files(&command, directory.as_deref()));
+                        calls.commands.push(command);
+                    }
+                    cursor = raw.len() - arguments.len() + length;
+                    continue;
+                }
+            }
+            cursor += character.len_utf8();
+        }
+        calls
+    }
+}
+
+struct JsLiteral<'a>(&'a str);
+
+impl JsLiteral<'_> {
+    fn object(&self) -> Option<String> {
+        self.string_property(&["cmd", "command", "script"])
+    }
+
+    fn string_property(&self, names: &[&str]) -> Option<String> {
+        let mut remaining = self.0.strip_prefix('{')?.trim_start();
+        while !remaining.is_empty() && !remaining.starts_with('}') {
+            let key_length = JsLiteral(remaining)
+                .quoted_length()
+                .unwrap_or_else(|| remaining.find(':').unwrap_or(remaining.len()));
+            let (raw_key, after_key) = remaining.split_at_checked(key_length)?;
+            let key = raw_key.trim().trim_matches(['\'', '"']);
+            remaining = after_key.trim_start().strip_prefix(':')?.trim_start();
+            let length = JsLiteral(remaining).value_length();
+            let (raw_value, after_value) = remaining.split_at_checked(length)?;
+            if names.contains(&key) {
+                return JsLiteral(raw_value).string();
+            }
+            remaining = after_value.trim_start().strip_prefix(',')?.trim_start();
+        }
+        None
+    }
+
+    fn quoted_length(&self) -> Option<usize> {
+        let quote = self.0.chars().next()?;
+        if !matches!(quote, '\'' | '"' | '`') {
+            return None;
+        }
+        let mut escaped = false;
+        for (index, character) in self.0.char_indices().skip(1) {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            if character == '\\' {
+                escaped = true;
+                continue;
+            }
+            if character == quote {
+                return Some(index + character.len_utf8());
+            }
+        }
+        None
+    }
+
+    fn value_length(&self) -> usize {
+        if let Some(length) = self.quoted_length() {
+            return length;
+        }
+        let mut depth = 0usize;
+        let mut cursor = 0;
+        while let Some(remaining) = self.0.get(cursor..)
+            && let Some(character) = remaining.chars().next()
+        {
+            if let Some(length) = JsLiteral(remaining).quoted_length() {
+                cursor += length;
+                continue;
+            }
+            match character {
+                '{' | '[' | '(' => depth += 1,
+                '}' | ']' | ')' if depth == 0 => break,
+                '}' | ']' | ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        cursor += 1;
+                        break;
+                    }
+                }
+                ',' if depth == 0 => break,
+                _ => {}
+            }
+            cursor += character.len_utf8();
+        }
+        cursor
+    }
+
+    fn string(&self) -> Option<String> {
+        if self.0.starts_with('"') {
+            return serde_json::from_str(self.0).ok();
+        }
+        let content = self.0.strip_prefix('\'')?.strip_suffix('\'')?;
+        let mut characters = content.chars();
+        let mut value = String::new();
+        while let Some(character) = characters.next() {
+            if character != '\\' {
+                value.push(character);
+                continue;
+            }
+            let escaped = characters.next()?;
+            value.push(match escaped {
+                'n' => '\n',
+                'r' => '\r',
+                't' => '\t',
+                '\'' => '\'',
+                '"' => '"',
+                '\\' => '\\',
+                _ => return None,
+            });
+        }
+        Some(value)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -519,7 +528,7 @@ mod tests {
         let raw = r#"const example = "tools.exec_command({cmd:'cargo build'})";
 text(await tools.exec_command({workdir: directory, cmd:"sed -n '1,20p' 'a file.rs'; rg -n 'foo|bar' src -g '*.rs'"}));
 text(await tools.exec_command({cmd:'ls tests'}));"#;
-        let source = Source::from_raw(raw).unwrap();
+        let source = Source(raw).extract().unwrap();
         assert_eq!(
             source,
             "sed -n '1,20p' 'a file.rs'; rg -n 'foo|bar' src -g '*.rs'\nls tests"
@@ -565,7 +574,7 @@ text(await tools.exec_command({cmd:'ls tests'}));"#;
     #[test]
     fn identifies_files_changed_by_a_wrapped_patch_without_executing_the_script() {
         let raw = r#"text(await tools.apply_patch("*** Begin Patch\n*** Update File: a.rs\n@@\n-old\n+new\n*** Add File: b.rs\n+new\n*** End Patch"));"#;
-        assert_eq!(Source::edited_paths(raw), ["a.rs", "b.rs"]);
+        assert_eq!(Source(raw).edited_paths(), ["a.rs", "b.rs"]);
     }
 
     #[test]

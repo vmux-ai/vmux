@@ -24,8 +24,8 @@ pub use registry::RegistryPlugin;
 #[cfg(feature = "ecs")]
 pub use runtime::{
     Changed, Current, Decided, Definition, DevelopmentOverride, EvaluationFailure, Failure,
-    FeaturePlugin, Generation, InstallationScope, OverridePolicy, Provider, Receive, RefreshFailed,
-    ReleaseProvider, Set, SnapshotAccepted, Tick,
+    FeaturePlugin, Generation, InstallationScope, OverridePolicy, Provider, ProviderBundle,
+    Receive, RefreshFailed, ReleaseProvider, Set, SnapshotAccepted, Tick,
 };
 
 #[cfg(all(feature = "page", not(target_os = "ios")))]

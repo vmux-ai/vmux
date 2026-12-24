@@ -732,10 +732,11 @@ fn pending_stack_metadata_wins_before_the_surface_commits() {
     };
     let identity = PageIdentity::from("Old page identity");
 
-    let projected = PagePresentation::metadata(Some(&pending), Some(&presented)).unwrap();
+    let projected =
+        PagePresentation::resolve(Some(&pending), Some(&presented), Some(&identity)).unwrap();
 
-    assert_eq!(projected.url, "vmux://projects/");
-    assert!(PagePresentation::identity(projected, Some(&presented), Some(&identity)).is_none());
+    assert_eq!(projected.metadata.url, "vmux://projects/");
+    assert!(projected.identity.is_none());
 }
 
 #[test]

@@ -280,7 +280,7 @@ fn attaching_a_shared_space_creates_a_window_local_view() {
         Name::new("shared"),
         Order(0),
         Active,
-        Space::bundle(),
+        vmux_layout::space::SpaceBundle::default(),
         ChildOf(first_main),
     ));
     let previous = app
@@ -290,7 +290,7 @@ fn attaching_a_shared_space_creates_a_window_local_view() {
             Name::new("second"),
             Order(0),
             Active,
-            Space::bundle(),
+            vmux_layout::space::SpaceBundle::default(),
             ChildOf(second_main),
         ))
         .id();
@@ -348,7 +348,7 @@ fn deleting_a_shared_space_removes_every_view_and_activates_local_fallbacks() {
             Name::new("shared"),
             Order(0),
             Active,
-            Space::bundle(),
+            vmux_layout::space::SpaceBundle::default(),
             ChildOf(main),
         ));
     }
@@ -356,7 +356,7 @@ fn deleting_a_shared_space_removes_every_view_and_activates_local_fallbacks() {
         SpaceId("fallback".to_string()),
         Name::new("fallback"),
         Order(1),
-        Space::bundle(),
+        vmux_layout::space::SpaceBundle::default(),
         ChildOf(first_main),
     ));
     let webview = app.world_mut().spawn(HostWindow(second_window)).id();

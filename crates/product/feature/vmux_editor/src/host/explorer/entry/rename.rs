@@ -6,8 +6,8 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::IoTaskPool;
 use vmux_ecs::{
-    JobWake, Operation, OperationCompleted, OperationRetained, OperationState, OperationTarget,
-    Order, TaskPoll,
+    JobWake, Operation, OperationBundle, OperationCompleted, OperationRetained, OperationState,
+    OperationTarget, Order, TaskPoll,
 };
 use vmux_knowledge::{
     ApplyKnowledgeRename, KnowledgeIndex, KnowledgeReady, KnowledgeRenameComplete,
@@ -69,7 +69,7 @@ fn rename(
     sequence.0 = sequence.0.wrapping_add(1);
     let entity = commands
         .spawn((
-            Operation::bundle("file.rename").unwrap().running(),
+            OperationBundle::try_new("file.rename").unwrap().running(),
             OperationTarget::new(view),
             OperationRetained,
             Order(sequence.0),

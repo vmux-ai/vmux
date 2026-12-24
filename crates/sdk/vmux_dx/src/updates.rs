@@ -57,16 +57,14 @@ pub(super) enum Step {
     Start,
 }
 
-impl UpdatesPlugin {
-    pub fn automatic() -> Option<u8> {
-        AutoUpdateSession(std::env::args_os().skip(1).collect()).run()
-    }
-}
-
-struct AutoUpdateSession(Vec<std::ffi::OsString>);
+pub struct AutoUpdateSession(Vec<std::ffi::OsString>);
 
 impl AutoUpdateSession {
-    fn run(self) -> Option<u8> {
+    pub fn from_env() -> Self {
+        Self(std::env::args_os().skip(1).collect())
+    }
+
+    pub fn run(self) -> Option<u8> {
         for argument in &self.0 {
             if argument == "--" {
                 break;

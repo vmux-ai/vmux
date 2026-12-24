@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use vmux_artifact::http::{Get, GetOutcome};
 use vmux_ecs::profile::{ActiveProfile, ProfileDirectories, ProfilePaths};
 use vmux_ecs::{
-    DomainSet, Operation, OperationRetained, OperationState, OperationTarget, PipelinePlugin,
+    DomainSet, OperationBundle, OperationRetained, OperationState, OperationTarget, PipelinePlugin,
 };
 use vmux_job::BlockingTaskFailed;
 use vmux_tool::io::{ReadFile, ReadFileOutcome, WriteFile, WriteFileOutcome};
@@ -101,7 +101,7 @@ fn spawn(existing: Query<Entity, With<Catalog>>, mut commands: Commands) {
     commands.spawn((
         Name::new("ACP registry"),
         Catalog::new(),
-        Operation::bundle("acp.registry").unwrap(),
+        OperationBundle::try_new("acp.registry").unwrap(),
         OperationRetained,
     ));
 }

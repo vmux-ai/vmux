@@ -16,7 +16,7 @@ use std::thread;
 use std::time::Duration;
 use vmux_ecs::JobWake;
 use vmux_ecs::cli::{CliInvocation, CliResult, CliWake};
-use vmux_ecs::{CreatedAt, Cwd, Operation, OperationState, Order};
+use vmux_ecs::{CreatedAt, Cwd, OperationBundle, OperationState, Order};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_job::JobSet;
 mod artifact;
@@ -225,8 +225,8 @@ impl Io<'_, '_> {
                 ChildOf(root),
                 Order(sequence.0),
                 slot,
-                Operation::bundle("dx.ci.io")
-                    .unwrap_or_else(|_| vmux_ecs::OperationBundle::named("dx.ci.io"))
+                OperationBundle::try_new("dx.ci.io")
+                    .unwrap_or_else(|_| OperationBundle::named("dx.ci.io"))
                     .running(),
             ))
             .id()
@@ -317,7 +317,7 @@ fn admit(
             .0
             .map(PathBuf::from)
             .unwrap_or_else(|| input.root.clone());
-        let Ok(operation) = Operation::bundle(&invocation.command) else {
+        let Ok(operation) = OperationBundle::try_new(&invocation.command) else {
             commands
                 .entity(entity)
                 .insert(CliResult(Err("Invalid CI operation".into())));

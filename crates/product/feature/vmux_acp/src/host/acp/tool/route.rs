@@ -4,7 +4,9 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_artifact::package_path::PackageName;
 use vmux_artifact::store::PackageStore;
-use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget, ToolOperationSet};
+use vmux_ecs::{
+    OperationBundle, OperationRetained, OperationState, OperationTarget, ToolOperationSet,
+};
 use vmux_tool::state::{
     ToolInstallRequest, ToolOperationKey, ToolOperationKind, ToolUninstallRequest,
     ToolUpdateRequest,
@@ -97,7 +99,7 @@ fn install<R: Clone + Send + Sync + 'static>(
         let native = commands
             .spawn((
                 Name::new(format!("Prepare ACP tool {id}")),
-                Operation::bundle("acp.tool.prepare").unwrap(),
+                OperationBundle::try_new("acp.tool.prepare").unwrap(),
                 OperationRetained,
                 OperationTarget::new(entity),
                 package::ConfigurationPending,
@@ -197,7 +199,7 @@ fn uninstall(
         let native = commands
             .spawn((
                 Name::new(format!("Remove ACP tool {}", name.as_str())),
-                Operation::bundle("acp.tool.remove").unwrap(),
+                OperationBundle::try_new("acp.tool.remove").unwrap(),
                 OperationRetained,
                 OperationTarget::new(entity),
                 package::ConfigurationPending,

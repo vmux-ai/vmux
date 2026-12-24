@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use bevy_app::App;
 use sha2::{Digest, Sha256};
 use vmux_ecs::cli::CliResult;
-use vmux_ecs::{Operation, OperationState, Order};
+use vmux_ecs::{OperationBundle, OperationState, Order};
 
 use super::requests::*;
 use super::state::*;
@@ -426,7 +426,7 @@ fn replaced_signature_inputs_do_not_adopt_an_old_entitys_digest_at_the_same_orde
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("dx.debug.io").unwrap(),
+            OperationBundle::try_new("dx.debug.io").unwrap(),
             Io,
             HashFile(first),
             ForInput(previous),
@@ -438,7 +438,7 @@ fn replaced_signature_inputs_do_not_adopt_an_old_entitys_digest_at_the_same_orde
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("dx.debug.io").unwrap(),
+            OperationBundle::try_new("dx.debug.io").unwrap(),
             Io,
             HashFile(fixture.root.join("packaging/macos/VmuxDev.entitlements")),
             EntitlementsSlot,
@@ -465,7 +465,7 @@ fn replaced_signature_inputs_do_not_adopt_an_old_entitys_digest_at_the_same_orde
         "an old digest started signing the replacement input"
     );
     fixture.app.world_mut().spawn((
-        Operation::bundle("dx.debug.io").unwrap(),
+        OperationBundle::try_new("dx.debug.io").unwrap(),
         Io,
         HashFile(current),
         ForInput(input),
@@ -757,7 +757,7 @@ fn typed_io_preserves_dependency_order_and_releases_temporary_files_before_compl
     let world = fixture.app.world_mut();
     let write = world
         .spawn((
-            Operation::bundle("dx.debug.io").unwrap(),
+            OperationBundle::try_new("dx.debug.io").unwrap(),
             Io,
             WriteFile(path.clone(), b"updated".to_vec()),
             (),
@@ -767,7 +767,7 @@ fn typed_io_preserves_dependency_order_and_releases_temporary_files_before_compl
         .id();
     let read = world
         .spawn((
-            Operation::bundle("dx.debug.io").unwrap(),
+            OperationBundle::try_new("dx.debug.io").unwrap(),
             Io,
             ReadFile(path.clone()),
             (),
@@ -778,7 +778,7 @@ fn typed_io_preserves_dependency_order_and_releases_temporary_files_before_compl
         .id();
     let hash = world
         .spawn((
-            Operation::bundle("dx.debug.io").unwrap(),
+            OperationBundle::try_new("dx.debug.io").unwrap(),
             Io,
             HashFile(path.clone()),
             BinarySlot,

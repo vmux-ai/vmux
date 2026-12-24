@@ -14,7 +14,7 @@ use vmux_ecs::{
 use vmux_flex::prelude::*;
 
 use crate::PendingWebviewReveal;
-use crate::cef::Browser;
+use crate::cef::{Browser, HostedPageBundle};
 use crate::hosted_page::{
     SurfaceBlocked, SurfaceHandoff, SurfaceHandoffFailed, SurfacePaintReady,
     SurfacePresentationReady, SurfaceTransitionReady,
@@ -149,7 +149,7 @@ impl WarmPageOpener<'_, '_> {
             let webview = self
                 .commands
                 .spawn((
-                    Browser::hosted_page_with_icon(&task.url, &next.title, next.icon.clone()),
+                    HostedPageBundle::with_icon(&task.url, &next.title, next.icon.clone()),
                     SurfaceHandoff::new(previous, task.id, 0, now),
                 ))
                 .id();

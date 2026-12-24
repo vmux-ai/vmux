@@ -122,7 +122,7 @@ struct DocumentStore;
 mod tests {
     use super::*;
     use vmux_app::ecs::store::Types;
-    use vmux_app::ecs::{IdentityLookupError, Operation};
+    use vmux_app::ecs::{IdentityLookupError, OperationBundle};
 
     #[test]
     fn independent_roots_share_components_and_complete_operations_without_a_ui() {
@@ -161,7 +161,7 @@ mod tests {
             .id();
         let operation = app
             .world_mut()
-            .spawn(Operation::bundle("document.rename").unwrap().running())
+            .spawn(OperationBundle::try_new("document.rename").unwrap().running())
             .id();
         app.world_mut().write_message(RenameRequest {
             operation,

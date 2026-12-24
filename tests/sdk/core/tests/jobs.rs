@@ -5,7 +5,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_app::VmuxEcsPlugin;
 use vmux_app::ecs::{
-    Operation, OperationCompleted, OperationError, OperationState, OperationTarget,
+    Operation, OperationBundle, OperationCompleted, OperationError, OperationState, OperationTarget,
 };
 use vmux_app::job::blocking::{BlockingPool, BlockingRuntime};
 use vmux_app::job::{
@@ -142,7 +142,7 @@ impl Consumer {
         self.app
             .world_mut()
             .spawn((
-                Operation::bundle("rename").unwrap(),
+                OperationBundle::try_new("rename").unwrap(),
                 PendingRename(name.into()),
                 ChildOf(self.owner),
             ))
@@ -313,7 +313,7 @@ impl HeldConsumer {
         let release_rx = Arc::new(Mutex::new(release_rx));
         let operation = app
             .world_mut()
-            .spawn((Operation::bundle("held").unwrap().running(), ChildOf(owner)))
+            .spawn((OperationBundle::try_new("held").unwrap().running(), ChildOf(owner)))
             .id();
         bevy_ecs::system::RunSystemOnce::run_system_once(
             app.world_mut(),

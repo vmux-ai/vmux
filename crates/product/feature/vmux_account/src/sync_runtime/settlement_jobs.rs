@@ -215,7 +215,7 @@ pub(super) fn run_acknowledge_for_test(request: Acknowledge) -> Result<Checkpoin
     let entity = app
         .world_mut()
         .spawn((
-            Operation::bundle("account.profile-transfer").unwrap(),
+            vmux_ecs::OperationBundle::try_new("account.profile-transfer").unwrap(),
             request,
             PendingAcknowledge,
         ))
@@ -244,7 +244,7 @@ pub(super) fn run_save_conflict_for_test(request: SaveConflict) -> Result<(), St
     let entity = app
         .world_mut()
         .spawn((
-            Operation::bundle("account.profile-transfer").unwrap(),
+            vmux_ecs::OperationBundle::try_new("account.profile-transfer").unwrap(),
             request,
             PendingSaveConflict,
         ))

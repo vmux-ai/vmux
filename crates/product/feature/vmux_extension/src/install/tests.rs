@@ -186,7 +186,9 @@ fn unpack_refuses_download_from_a_replaced_install_context() {
     let entity = app
         .world_mut()
         .spawn((
-            Operation::bundle("extension.install").unwrap().running(),
+            OperationBundle::try_new("extension.install")
+                .unwrap()
+                .running(),
             PendingUnpack {
                 downloaded: DownloadedInstall {
                     id: fixture_id.clone(),
@@ -259,7 +261,9 @@ fn requester_completion_waits_for_materialization_and_the_core_metadata_commit()
     let operation = app
         .world_mut()
         .spawn((
-            Operation::bundle("extension.install").unwrap().running(),
+            OperationBundle::try_new("extension.install")
+                .unwrap()
+                .running(),
             ExtensionInstallOperation,
             ExtensionInstallRequest {
                 source: id.into(),
@@ -330,7 +334,9 @@ fn requester_completion_waits_for_materialization_and_the_core_metadata_commit()
     let canceled = app
         .world_mut()
         .spawn((
-            Operation::bundle("extension.install").unwrap().running(),
+            OperationBundle::try_new("extension.install")
+                .unwrap()
+                .running(),
             ExtensionInstallOperation,
             ExtensionInstallRequest {
                 source: id.into(),

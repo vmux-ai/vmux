@@ -7,7 +7,7 @@ use std::time::Duration;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, TaskPool};
-use vmux_ecs::{Operation, OperationRetained, OperationTarget};
+use vmux_ecs::{OperationBundle, OperationRetained, OperationTarget};
 use vmux_test::{TestAppExt, TestTempDir};
 
 use crate::host::connect::{ConnectActive, ConnectPendingClaim, ConnectRemoteMode};
@@ -312,7 +312,9 @@ fn concurrent_local_edit_is_preserved_without_overwrite() {
     let session = app
         .world_mut()
         .spawn((
-            Operation::bundle("vault.reconcile").unwrap().running(),
+            OperationBundle::try_new("vault.reconcile")
+                .unwrap()
+                .running(),
             OperationRetained,
             OperationTarget::new(owner),
             ReconcileSession,

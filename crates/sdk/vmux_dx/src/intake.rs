@@ -13,7 +13,7 @@ use crate::{
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use vmux_ecs::cli::{CliInvocation, CliResult};
-use vmux_ecs::{CreatedAt, Cwd, Operation, OperationState};
+use vmux_ecs::{CreatedAt, Cwd, OperationBundle, OperationState};
 
 pub(crate) struct IntakePlugin;
 
@@ -468,7 +468,7 @@ fn accept(
                 continue;
             }
         };
-        let Ok(operation) = Operation::bundle(&invocation.command) else {
+        let Ok(operation) = OperationBundle::try_new(&invocation.command) else {
             commands
                 .entity(entity)
                 .insert(CliResult(Err("Invalid development command".into())));

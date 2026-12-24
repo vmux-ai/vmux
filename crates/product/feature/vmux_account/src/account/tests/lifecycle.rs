@@ -213,7 +213,7 @@ fn a_current_off_cancels_cloud_work_and_preserves_accepted_local_writes_after_re
         .app
         .world_mut()
         .spawn((
-            vmux_feature::Provider::bundle("production"),
+            vmux_feature::ProviderBundle::new("production"),
             vmux_feature::ReleaseProvider,
         ))
         .id();

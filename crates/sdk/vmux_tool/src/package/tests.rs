@@ -1,7 +1,7 @@
 use std::os::unix::process::ExitStatusExt;
 
 use bevy::prelude::{App, Commands, Entity, Query, Res, Resource, Update};
-use vmux_ecs::Operation;
+use vmux_ecs::OperationBundle;
 use vmux_job::{BlockingSubmit, Lane};
 
 use super::*;
@@ -64,7 +64,7 @@ impl ForgetFixture {
         self.app
             .world_mut()
             .spawn((
-                Operation::bundle("test.npm.forget").unwrap(),
+                OperationBundle::try_new("test.npm.forget").unwrap(),
                 ToolStoreTarget::new(self.source),
                 ToolProviderTarget::new(self.provider),
                 ToolOperationRequest(ToolForgetRequest {

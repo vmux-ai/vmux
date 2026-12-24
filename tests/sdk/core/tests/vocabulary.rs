@@ -4,7 +4,7 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use vmux_app::ecs::{
     Busy, Collapsed, ContentDigest, Description, Disabled, Failure, FilePath, Icon, Loading,
-    Operation, OperationPlugin, OperationState, OperationTarget, Order, OrderPlugin, Pin,
+    Operation, OperationBundle, OperationPlugin, OperationState, OperationTarget, Order, OrderPlugin, Pin,
     PrimitivesPlugin, ProfileId, Progress, Ready, RenamePlugin, RenameRequest, Renamed,
     ReorderRequest, Reordered, Retired, StatusPlugin, Toggle, TogglePlugin, Toggled, TogglesPlugin,
 };
@@ -198,14 +198,14 @@ fn status_hooks_and_resource_addressing_compose_without_host_features() {
     let child_op = app
         .world_mut()
         .spawn((
-            Operation::bundle("doc.sync").unwrap().running(),
+            OperationBundle::try_new("doc.sync").unwrap().running(),
             ChildOf(document),
         ))
         .id();
     let targeted_op = app
         .world_mut()
         .spawn((
-            Operation::bundle("doc.index").unwrap(),
+            OperationBundle::try_new("doc.index").unwrap(),
             OperationTarget::new(document),
         ))
         .id();

@@ -106,7 +106,7 @@ fn spawn_inspect(repo: &mut GitDemoRepo, submit: &mut BlockingSubmit, commands: 
     let root = repo.root.clone();
     let entity = commands
         .spawn(
-            Operation::bundle("git.inspect")
+            OperationBundle::try_new("git.inspect")
                 .expect("valid operation kind")
                 .running(),
         )

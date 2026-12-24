@@ -5,7 +5,7 @@ use std::sync::Arc;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use sha2::{Digest, Sha256};
-use vmux_ecs::Operation;
+use vmux_ecs::OperationBundle;
 use vmux_ecs::time::{Clock, Deadline};
 use vmux_git::worktree::CheckoutInfo;
 
@@ -363,7 +363,7 @@ impl Effects<'_, '_> {
             .spawn((
                 Name::new("Managed checkout IO"),
                 vmux_ecs::Active,
-                Operation::bundle("managed-checkout-io").expect("fixed checkout IO kind"),
+                OperationBundle::try_new("managed-checkout-io").expect("fixed checkout IO kind"),
                 request,
                 ChildOf(owner),
             ))

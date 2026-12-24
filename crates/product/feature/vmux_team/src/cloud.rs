@@ -493,7 +493,7 @@ mod tests {
         let root = app
             .world_mut()
             .spawn((
-                Root::at("/tmp/vmux-team-sync-test", "default"),
+                vmux_account::RootBundle::at("/tmp/vmux-team-sync-test", "default"),
                 Active,
                 Ready,
             ))

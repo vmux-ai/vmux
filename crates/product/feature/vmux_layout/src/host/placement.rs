@@ -1,7 +1,7 @@
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use vmux_api::open_target::PaneDirection;
-use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState, Order};
+use vmux_ecs::{EntityTarget, OperationBundle, OperationRetained, OperationState, Order};
 
 use crate::pane::{OpenBesideRequest, Pane};
 use crate::stack::Stack;
@@ -137,7 +137,7 @@ fn admit_open(
             .expect("placement admission sequence exhausted");
         commands.spawn((
             Name::new("Place opened page"),
-            Operation::bundle("layout.place-page").expect("fixed placement operation"),
+            OperationBundle::try_new("layout.place-page").expect("fixed placement operation"),
             OperationRetained,
             EntityTarget::<Pane>::new(request.pane),
             scope,

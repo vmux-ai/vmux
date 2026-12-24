@@ -6,7 +6,7 @@ use bevy_ecs::system::SystemParam;
 use vmux_artifact::package_path::PackageName;
 use vmux_artifact::store::{PackageStore, Receipt};
 use vmux_ecs::profile::ActiveProfileQuery;
-use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
+use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 use vmux_job::BlockingTaskFailed;
 use vmux_tool::ToolInventoryChanged;
 use vmux_tool::io::{ReadFile, ReadFileOutcome};
@@ -279,7 +279,7 @@ fn queue(
         }
         commands.spawn((
             Name::new(format!("Observe installed ACP {}", agent.id)),
-            Operation::bundle("acp.installed").unwrap(),
+            OperationBundle::try_new("acp.installed").unwrap(),
             OperationRetained,
             OperationTarget::new(entity),
             Selected(agent.clone()),

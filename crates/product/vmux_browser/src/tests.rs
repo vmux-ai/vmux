@@ -150,18 +150,22 @@ fn reported_title_wins_unless_it_is_absent_or_blank() {
         title: "host".to_string(),
         ..Default::default()
     };
-    assert_eq!(crate::state::PagePresentation::title(&meta, None), "host");
     assert_eq!(
-        crate::state::PagePresentation::title(&meta, Some(&PageIdentity::from("reported"))),
+        crate::state::PagePresentation::from_metadata(&meta, None).title,
+        "host"
+    );
+    assert_eq!(
+        crate::state::PagePresentation::from_metadata(&meta, Some(&PageIdentity::from("reported")))
+            .title,
         "reported"
     );
     assert_eq!(
-        crate::state::PagePresentation::title(&meta, Some(&PageIdentity::from(""))),
+        crate::state::PagePresentation::from_metadata(&meta, Some(&PageIdentity::from(""))).title,
         "host",
         "a page that blanks its own title has nothing to say, so the host name stands"
     );
     assert_eq!(
-        crate::state::PagePresentation::title(&meta, Some(&PageIdentity::default())),
+        crate::state::PagePresentation::from_metadata(&meta, Some(&PageIdentity::default())).title,
         "host",
         "an identity reporting only an icon must not blank the title"
     );

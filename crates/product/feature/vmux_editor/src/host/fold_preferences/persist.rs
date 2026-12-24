@@ -2,7 +2,9 @@ use std::collections::HashSet;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Operation, OperationCompleted, OperationTarget, OperationTargetRevision, Revision};
+use vmux_ecs::{
+    OperationBundle, OperationCompleted, OperationTarget, OperationTargetRevision, Revision,
+};
 
 use super::{
     Accepted, Collapsed, FileId, FoldSet, Loaded, Record, Retry, Root, SaveCompleted, SaveRequest,
@@ -220,7 +222,7 @@ fn save(
         let ticket = scope.0.clone();
         let operation = commands
             .spawn((
-                Operation::bundle("fold.save").unwrap().running(),
+                OperationBundle::try_new("fold.save").unwrap().running(),
                 OperationTarget::new(owner),
                 OperationTargetRevision(revision),
                 Accepted(ticket.clone()),

@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use uuid::Uuid;
-use vmux_ecs::{JobWake, Operation};
+use vmux_ecs::{JobWake, OperationBundle};
 
 use crate::availability::SecureCredentials;
 use crate::catalog::Catalog;
@@ -194,7 +194,7 @@ fn configure(
         let data = context.data.clone();
         let entity = commands
             .spawn((
-                Operation::bundle("account.relay_assertion").expect("static operation kind"),
+                OperationBundle::try_new("account.relay_assertion").expect("static operation kind"),
                 Peer,
                 NativePeer,
                 Step::Key,
@@ -536,7 +536,7 @@ mod tests {
         let root = app
             .world_mut()
             .spawn((
-                Root::at(data.clone(), "default"),
+                crate::RootBundle::at(data.clone(), "default"),
                 server.clone(),
                 SecureCredentials,
             ))
@@ -629,7 +629,7 @@ mod tests {
         let root = app
             .world_mut()
             .spawn((
-                Root::at(data.clone(), "default"),
+                crate::RootBundle::at(data.clone(), "default"),
                 server.clone(),
                 SecureCredentials,
             ))

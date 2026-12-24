@@ -553,7 +553,7 @@ fn serialize_per_target_admits_blocking_tasks_in_fifo_order() {
     let first = app
         .world_mut()
         .spawn((
-            Operation::bundle("test.serial").unwrap(),
+            OperationBundle::try_new("test.serial").unwrap(),
             OperationTarget::new(target),
             OperationPolicy::SerializePerTarget,
             PendingSerial {
@@ -566,7 +566,7 @@ fn serialize_per_target_admits_blocking_tasks_in_fifo_order() {
     let second = app
         .world_mut()
         .spawn((
-            Operation::bundle("test.serial").unwrap(),
+            OperationBundle::try_new("test.serial").unwrap(),
             OperationTarget::new(target),
             OperationPolicy::SerializePerTarget,
             PendingSerial {

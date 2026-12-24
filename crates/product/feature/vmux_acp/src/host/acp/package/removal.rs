@@ -1,7 +1,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_artifact::store::Receipt;
-use vmux_ecs::{Operation, OperationRetained, OperationState, OperationTarget};
+use vmux_ecs::{OperationBundle, OperationRetained, OperationState, OperationTarget};
 use vmux_job::BlockingTaskFailed;
 use vmux_tool::io::{InspectLink, InspectLinkOutcome, ReadFile};
 
@@ -42,7 +42,7 @@ fn remove(
             ChildOf(entity),
             OperationRetained,
             OperationTarget::new(entity),
-            Operation::bundle("acp.package.removal.receipt")
+            OperationBundle::try_new("acp.package.removal.receipt")
                 .unwrap()
                 .running(),
             ReadFile {
@@ -104,7 +104,7 @@ fn links(
                     .package_dir(&request.name)
                     .join(binary.as_path());
                 commands.spawn((
-                    Operation::bundle("acp.package.bin.inspect")
+                    OperationBundle::try_new("acp.package.bin.inspect")
                         .unwrap()
                         .running(),
                     OperationRetained,

@@ -4,7 +4,9 @@ use std::path::PathBuf;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::profile::{ActiveProfileQuery, ProfilePaths};
-use vmux_ecs::{EntityTarget, Operation, OperationRetained, OperationState, ToolOperationSet};
+use vmux_ecs::{
+    EntityTarget, OperationBundle, OperationRetained, OperationState, ToolOperationSet,
+};
 use vmux_job::BlockingTaskFailed;
 use vmux_tool::ToolProviderId;
 use vmux_tool::io::{
@@ -175,7 +177,7 @@ fn directories(
                 ChildOf(entity),
                 EntityTarget::<Observation>::new(entity),
                 OperationRetained,
-                Operation::bundle("lsp.receipt").unwrap().running(),
+                OperationBundle::try_new("lsp.receipt").unwrap().running(),
                 ReadFile {
                     path: entry.path.join("vmux-receipt.json"),
                     limit: 1024 * 1024,
@@ -266,7 +268,9 @@ fn candidates(
                     ChildOf(candidate),
                     EntityTarget::<Observation>::new(entity),
                     OperationRetained,
-                    Operation::bundle("lsp.executable").unwrap().running(),
+                    OperationBundle::try_new("lsp.executable")
+                        .unwrap()
+                        .running(),
                     FindExecutable {
                         command: command.as_str().to_string(),
                         explicit: Some(paths.0.join("bin").join(command.as_str())),
@@ -283,7 +287,7 @@ fn candidates(
                     ChildOf(candidate),
                     EntityTarget::<Observation>::new(entity),
                     OperationRetained,
-                    Operation::bundle("lsp.toolchain").unwrap().running(),
+                    OperationBundle::try_new("lsp.toolchain").unwrap().running(),
                     FindExecutable {
                         command: command.to_string(),
                         explicit: None,
@@ -637,7 +641,9 @@ mod tests {
                 .world_mut()
                 .spawn((
                     Observation,
-                    Operation::bundle("test.lsp.observe").unwrap().running(),
+                    OperationBundle::try_new("test.lsp.observe")
+                        .unwrap()
+                        .running(),
                     OperationRetained,
                 ))
                 .id();

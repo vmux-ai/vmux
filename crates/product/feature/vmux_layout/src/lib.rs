@@ -35,16 +35,17 @@ pub use workspace::{
 
 #[cfg(feature = "host")]
 pub use host::{
-    Browser, BrowserGoBackRequest, BrowserGoForwardRequest, BrowserNavigateRequest,
+    Browser, BrowserBundle, BrowserGoBackRequest, BrowserGoForwardRequest, BrowserNavigateRequest,
     CloseRequiresConfirmation, CloseStackReason, CloseStackRequest, ContributedCommandChosen,
-    ErrorPage, Header, LauncherDismissRequest, LayoutCef, LayoutCefPlugin, LayoutCefStateSet,
-    LayoutContractPlugin, LayoutRestoreCommitted, LayoutRestoreRequest, LayoutRuntimePlugin,
-    LayoutStoreSet, LayoutUiStateUpdates, Loading, NavigationState, Open, OpenBesideRequest,
-    OpenInNewStackRequest, PendingWebviewReveal, ReloadRevision, TabLayoutSpawnContent,
-    TabLayoutSpawnRequest, TerminalLayoutSpawnRequest, active, active_pane, apply, archive, cef,
-    contract, hosted_page, overlay, page_context, page_slot, pane, placement, plugin, presentation,
-    profile, projection, side_sheet, snapshot, space, stack, state_source, tab, target, toggle,
-    tool, warm_page, window, workspace_snapshot, workspace_snapshot_publish, worktree, zen_peek,
+    ErrorPage, Header, HostedPageBundle, LauncherDismissRequest, LayoutCef, LayoutCefBundle,
+    LayoutCefPlugin, LayoutCefStateSet, LayoutContractPlugin, LayoutRestoreCommitted,
+    LayoutRestoreRequest, LayoutRuntimePlugin, LayoutStoreSet, LayoutUiStateUpdates, Loading,
+    NavigationState, Open, OpenBesideRequest, OpenInNewStackRequest, PendingWebviewReveal,
+    ReloadRevision, TabLayoutSpawnContent, TabLayoutSpawnRequest, TerminalLayoutSpawnRequest,
+    active, active_pane, apply, archive, cef, contract, hosted_page, overlay, page_context,
+    page_slot, pane, placement, plugin, presentation, profile, projection, side_sheet, snapshot,
+    space, stack, state_source, tab, target, toggle, tool, warm_page, window, workspace_snapshot,
+    workspace_snapshot_publish, worktree, zen_peek,
 };
 
 pub const PANE_GAP_PX: f32 = 4.0;

@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 use vmux_api::protocol::AgentPromptEnvelope;
 use vmux_api::session::Message;
-use vmux_ecs::{Operation, OperationState};
+use vmux_ecs::{Operation, OperationBundle, OperationState};
 use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
 };
@@ -257,7 +257,7 @@ fn request_load(
     for (session, agent_id, session_id) in &sessions {
         let path = HandoffRecord::path(&root.0, &agent_id.0, &session_id.0);
         commands.spawn((
-            Operation::bundle("acp.handoff.load").unwrap(),
+            OperationBundle::try_new("acp.handoff.load").unwrap(),
             LoadHandoff {
                 session,
                 agent_id: agent_id.0.clone(),
@@ -361,7 +361,7 @@ fn request_save(
         let path = HandoffRecord::path(&root.0, &agent_id.0, remote_id);
         commands.entity(session).insert(HandoffSaved);
         commands.spawn((
-            Operation::bundle("acp.handoff.save").unwrap(),
+            OperationBundle::try_new("acp.handoff.save").unwrap(),
             SaveHandoff,
             PendingSaveHandoff {
                 path,

@@ -186,7 +186,7 @@ fn refused_restore_retains_the_backup_and_lease_until_a_new_request_retries() {
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("test.activation.retry").unwrap(),
+            OperationBundle::try_new("test.activation.retry").unwrap(),
             OperationRetained,
             request,
         ))
@@ -437,7 +437,7 @@ fn failed_staging_cleanup_keeps_ownership_until_a_new_request_retries_it() {
         .app
         .world_mut()
         .spawn((
-            Operation::bundle("test.cleanup.retry").unwrap(),
+            OperationBundle::try_new("test.cleanup.retry").unwrap(),
             OperationRetained,
             RemoveRequest {
                 store: PackageStore::at(fixture.directory.path()),
@@ -520,7 +520,7 @@ fn cancellation_before_staging_adoption_keeps_the_directory_until_cleanup() {
     let operation = app
         .world_mut()
         .spawn((
-            Operation::bundle("test.staging.creation")
+            OperationBundle::try_new("test.staging.creation")
                 .unwrap()
                 .running(),
             OperationRetained,

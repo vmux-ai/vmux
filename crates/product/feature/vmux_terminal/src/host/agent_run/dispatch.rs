@@ -111,7 +111,7 @@ fn run_agent_commands(
         let operation = world
             .spawn((
                 Name::new("Agent terminal placement"),
-                vmux_ecs::Operation::bundle("terminal.agent.placement")
+                vmux_ecs::OperationBundle::try_new("terminal.agent.placement")
                     .expect("fixed agent placement operation"),
                 vmux_ecs::OperationRetained,
                 ReceivedRun(request),

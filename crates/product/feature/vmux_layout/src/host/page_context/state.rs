@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use vmux_ecs::{Operation, PageMetadata, UiStateWrite};
+use vmux_ecs::{OperationBundle, PageMetadata, UiStateWrite};
 use vmux_git::GitUrl;
 use vmux_git::state::{GitUiState, GitWorkspaceChanged};
 use vmux_git::worktree::CheckoutInfo;
@@ -130,7 +130,7 @@ impl ResolutionEffects<'_, '_> {
         self.commands
             .spawn((
                 Name::new("Workspace resolution IO"),
-                Operation::bundle("workspace.resolve.io").expect("fixed resolution IO kind"),
+                OperationBundle::try_new("workspace.resolve.io").expect("fixed resolution IO kind"),
                 request,
                 ChildOf(operation),
             ))

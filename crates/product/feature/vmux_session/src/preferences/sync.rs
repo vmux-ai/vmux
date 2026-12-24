@@ -2,8 +2,8 @@ use bevy_app::{App, AppExit, Last, Plugin as BevyPlugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use std::time::{Duration, Instant};
 use vmux_ecs::{
-    Active, BaseRevision, EntityTarget, Operation, OperationError, OperationState, Revision,
-    SessionSet,
+    Active, BaseRevision, EntityTarget, Operation, OperationBundle, OperationError, OperationState,
+    Revision, SessionSet,
 };
 use vmux_job::{BlockingTaskFailed, JobSet};
 
@@ -116,7 +116,7 @@ fn read(
         }
         let operation = commands
             .spawn((
-                Operation::bundle("agent-preferences.read").unwrap(),
+                OperationBundle::try_new("agent-preferences.read").unwrap(),
                 PendingPreferenceIo {
                     job: FileJob::read(path, *kind),
                 },
@@ -163,7 +163,7 @@ fn write(
         };
         let operation = commands
             .spawn((
-                Operation::bundle("agent-preferences.write").unwrap(),
+                OperationBundle::try_new("agent-preferences.write").unwrap(),
                 PendingPreferenceIo {
                     job: FileJob::write(path, *kind, update),
                 },
