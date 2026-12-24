@@ -1,8 +1,9 @@
 use std::sync::atomic::AtomicUsize;
 use std::sync::{Mutex, mpsc};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use vmux_ecs::{Cwd, Operation, OperationRetained};
+use vmux_test::{TestAppExt, TestTempDir};
 
 use crate::storage::keys::{KeyWriteReceipt, NativeKeyFixture};
 
@@ -86,13 +87,13 @@ impl NativeKeyFixture for KeyFiles {
 struct Scenario {
     app: App,
     namespace: Entity,
-    _temp: tempfile::TempDir,
+    _temp: TestTempDir,
     callers: Vec<std::thread::JoinHandle<()>>,
 }
 
 impl Scenario {
     fn new(files: Arc<KeyFiles>) -> Self {
-        let temp = tempfile::tempdir().unwrap();
+        let temp = TestTempDir::new("vmux-vault-key").unwrap();
         let mut app = App::new();
         app.add_plugins((
             vmux_ecs::GenerationPlugin::<VaultNamespace>::default(),
@@ -195,53 +196,42 @@ impl Scenario {
     }
 
     fn ecs_result(&mut self, request: Entity) -> Result<Zeroizing<Vec<u8>>, String> {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            self.app.update();
-            if let Some(outcome) = self
-                .app
-                .world_mut()
-                .entity_mut(request)
-                .take::<KeyOutcome>()
-            {
-                self.app.world_mut().despawn(request);
-                return outcome.result;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "canonical key response did not complete"
-            );
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        self.app
+            .drive_until(Duration::from_secs(5), |world| {
+                world.get::<KeyOutcome>(request).is_some()
+            })
+            .expect("canonical key response did not complete");
+        let outcome = self
+            .app
+            .world_mut()
+            .entity_mut(request)
+            .take::<KeyOutcome>()
+            .unwrap();
+        self.app.world_mut().despawn(request);
+        outcome.result
     }
 
     fn result<T>(&mut self, receiver: &mpsc::Receiver<T>) -> T {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            self.app.update();
-            match receiver.try_recv() {
-                Ok(result) => return result,
+        let mut received = None;
+        self.app
+            .drive_until(Duration::from_secs(5), |_| match receiver.try_recv() {
+                Ok(result) => {
+                    received = Some(result);
+                    true
+                }
                 Err(mpsc::TryRecvError::Disconnected) => panic!("native caller disappeared"),
-                Err(mpsc::TryRecvError::Empty) => {}
-            }
-            assert!(
-                Instant::now() < deadline,
-                "canonical key response did not complete"
-            );
-            std::thread::sleep(Duration::from_millis(1));
-        }
+                Err(mpsc::TryRecvError::Empty) => false,
+            })
+            .expect("canonical key response did not complete");
+        received.unwrap()
     }
 
     fn entered(&mut self, counter: &AtomicUsize) {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while counter.load(Ordering::SeqCst) == 0 {
-            self.app.update();
-            assert!(
-                Instant::now() < deadline,
-                "native request was not submitted"
-            );
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        self.app
+            .drive_until(Duration::from_secs(5), |_| {
+                counter.load(Ordering::SeqCst) > 0
+            })
+            .expect("native request was not submitted");
     }
 
     fn owner(&mut self) -> Entity {
@@ -264,7 +254,7 @@ impl Drop for Scenario {
 
 #[test]
 fn concurrent_accepted_loads_share_one_native_read() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = TestTempDir::new("vmux-vault-key").unwrap();
     std::fs::write(temp.path().join("vault"), vec![7; 32]).unwrap();
     let files = Arc::new(KeyFiles::new(temp.path().to_path_buf()));
     let reads = files.reads.clone();
@@ -277,9 +267,7 @@ fn concurrent_accepted_loads_share_one_native_read() {
         replies.push(scenario.request(port, |p| KeyPortIo(&p).load("vault")));
     }
     scenario.entered(&reads);
-    for _ in 0..3 {
-        scenario.app.update();
-    }
+    scenario.app.update_n(3);
     release.send(()).unwrap();
     for reply in replies {
         assert_eq!(*scenario.result(&reply).unwrap(), vec![7; 32]);
@@ -289,7 +277,7 @@ fn concurrent_accepted_loads_share_one_native_read() {
 
 #[test]
 fn explicit_lock_refuses_silent_reopening_and_preserves_accepted_loans() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = TestTempDir::new("vmux-vault-key").unwrap();
     std::fs::write(temp.path().join("vault"), vec![7; 32]).unwrap();
     let files = Arc::new(KeyFiles::new(temp.path().to_path_buf()));
     let reads = files.reads.clone();
@@ -313,7 +301,7 @@ fn explicit_lock_refuses_silent_reopening_and_preserves_accepted_loans() {
 
 #[test]
 fn canceled_before_admission_never_reads_native_storage() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = TestTempDir::new("vmux-vault-key").unwrap();
     let files = Arc::new(KeyFiles::new(temp.path().to_path_buf()));
     let reads = files.reads.clone();
     let mut scenario = Scenario::new(files);
@@ -332,7 +320,7 @@ fn canceled_before_admission_never_reads_native_storage() {
 
 #[test]
 fn retired_namespace_drains_native_context_before_release() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = TestTempDir::new("vmux-vault-key").unwrap();
     std::fs::write(temp.path().join("vault"), vec![7; 32]).unwrap();
     let files = Arc::new(KeyFiles::new(temp.path().to_path_buf()));
     let reads = files.reads.clone();
@@ -347,15 +335,10 @@ fn retired_namespace_drains_native_context_before_release() {
     assert!(scenario.result(&reply).is_err());
     assert!(weak.upgrade().is_some());
     release.send(()).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while weak.upgrade().is_some() {
-        scenario.app.update();
-        assert!(
-            Instant::now() < deadline,
-            "native context remained after drain"
-        );
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    scenario
+        .app
+        .drive_until(Duration::from_secs(5), |_| weak.upgrade().is_none())
+        .expect("native context remained after drain");
     assert!(
         scenario
             .app
@@ -369,7 +352,7 @@ fn retired_namespace_drains_native_context_before_release() {
 
 #[test]
 fn failed_durable_creation_never_grants_an_unlocked_key() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = TestTempDir::new("vmux-vault-key").unwrap();
     let files = Arc::new(KeyFiles::new(temp.path().to_path_buf()));
     files.fail_write.store(true, Ordering::SeqCst);
     let mut scenario = Scenario::new(files);
@@ -384,7 +367,7 @@ fn failed_durable_creation_never_grants_an_unlocked_key() {
 
 #[test]
 fn generated_key_is_published_after_durable_write_only() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = TestTempDir::new("vmux-vault-key").unwrap();
     let files = Arc::new(KeyFiles::new(temp.path().to_path_buf()));
     let writes = files.writes.clone();
     let (release, gate) = mpsc::channel();
@@ -408,7 +391,7 @@ fn generated_key_is_published_after_durable_write_only() {
 
 #[test]
 fn namespace_replacement_serializes_the_physical_key_path_until_drain() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = TestTempDir::new("vmux-vault-key").unwrap();
     std::fs::write(temp.path().join("vault"), vec![7; 32]).unwrap();
     let files = Arc::new(KeyFiles::new(temp.path().to_path_buf()));
     let reads = files.reads.clone();
@@ -430,9 +413,7 @@ fn namespace_replacement_serializes_the_physical_key_path_until_drain() {
     let port = scenario.caller();
     let replacement = scenario.request(port, |p| KeyPortIo(&p).load("vault"));
     assert!(scenario.result(&first).is_err());
-    for _ in 0..3 {
-        scenario.app.update();
-    }
+    scenario.app.update_n(3);
     assert_eq!(reads.load(Ordering::SeqCst), 1);
     release.send(()).unwrap();
     assert_eq!(*scenario.result(&replacement).unwrap(), vec![7; 32]);
@@ -441,7 +422,7 @@ fn namespace_replacement_serializes_the_physical_key_path_until_drain() {
 
 #[test]
 fn a_revoked_store_permission_refuses_without_native_write() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = TestTempDir::new("vmux-vault-key").unwrap();
     let files = Arc::new(KeyFiles::new(temp.path().to_path_buf()));
     let writes = files.writes.clone();
     let mut scenario = Scenario::new(files);
@@ -459,7 +440,7 @@ fn a_revoked_store_permission_refuses_without_native_write() {
 
 #[test]
 fn locking_during_native_read_discards_the_late_key() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = TestTempDir::new("vmux-vault-key").unwrap();
     std::fs::write(temp.path().join("vault"), vec![7; 32]).unwrap();
     let files = Arc::new(KeyFiles::new(temp.path().to_path_buf()));
     let reads = files.reads.clone();
@@ -473,12 +454,12 @@ fn locking_during_native_read_discards_the_late_key() {
     scenario.app.world_mut().write_message(LockVault(owner));
     assert!(scenario.result(&reply).is_err());
     release.send(()).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while scenario.app.world().get::<KeyLoading>(owner).is_some() {
-        scenario.app.update();
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    scenario
+        .app
+        .drive_until(Duration::from_secs(5), |world| {
+            world.get::<KeyLoading>(owner).is_none()
+        })
+        .unwrap();
     let port = scenario.caller();
     let reply = scenario.request(port, |p| KeyPortIo(&p).observe("vault"));
     assert!(scenario.result(&reply).is_err());
@@ -487,7 +468,7 @@ fn locking_during_native_read_discards_the_late_key() {
 
 #[test]
 fn a_fresh_manifest_identity_cannot_receive_an_old_native_completion() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = TestTempDir::new("vmux-vault-key").unwrap();
     std::fs::write(temp.path().join("vault"), vec![7; 32]).unwrap();
     std::fs::write(temp.path().join("replacement"), vec![8; 32]).unwrap();
     let files = Arc::new(KeyFiles::new(temp.path().to_path_buf()));
@@ -524,7 +505,7 @@ fn a_fresh_manifest_identity_cannot_receive_an_old_native_completion() {
 
 #[test]
 fn lock_cutoff_refuses_pre_lock_port_even_after_later_unlock() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = TestTempDir::new("vmux-vault-key").unwrap();
     std::fs::write(temp.path().join("vault"), vec![7; 32]).unwrap();
     let files = Arc::new(KeyFiles::new(temp.path().to_path_buf()));
     let mut scenario = Scenario::new(files);
@@ -544,7 +525,7 @@ fn lock_cutoff_refuses_pre_lock_port_even_after_later_unlock() {
 
 #[test]
 fn fresh_load_after_lock_waits_for_stale_read_drain_and_succeeds() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = TestTempDir::new("vmux-vault-key").unwrap();
     std::fs::write(temp.path().join("vault"), vec![7; 32]).unwrap();
     let files = Arc::new(KeyFiles::new(temp.path().to_path_buf()));
     let reads = files.reads.clone();
@@ -559,9 +540,7 @@ fn fresh_load_after_lock_waits_for_stale_read_drain_and_succeeds() {
     assert!(scenario.result(&old_reply).is_err());
     let fresh_port = scenario.caller();
     let fresh_reply = scenario.request(fresh_port, |p| KeyPortIo(&p).load("vault"));
-    for _ in 0..3 {
-        scenario.app.update();
-    }
+    scenario.app.update_n(3);
     assert_eq!(reads.load(Ordering::SeqCst), 1);
     release.send(()).unwrap();
     assert_eq!(*scenario.result(&fresh_reply).unwrap(), vec![7; 32]);
@@ -570,7 +549,7 @@ fn fresh_load_after_lock_waits_for_stale_read_drain_and_succeeds() {
 
 #[test]
 fn canceled_creator_with_load_only_waiter_refuses_native_write() {
-    let temp = tempfile::tempdir().unwrap();
+    let temp = TestTempDir::new("vmux-vault-key").unwrap();
     let files = Arc::new(KeyFiles::new(temp.path().to_path_buf()));
     let generates = files.generates.clone();
     let writes = files.writes.clone();
@@ -595,9 +574,7 @@ fn canceled_creator_with_load_only_waiter_refuses_native_write() {
         .unwrap()
         .store = false;
     let load_reply = scenario.request(reader, |p| KeyPortIo(&p).load("vault"));
-    for _ in 0..3 {
-        scenario.app.update();
-    }
+    scenario.app.update_n(3);
     scenario
         .app
         .world()

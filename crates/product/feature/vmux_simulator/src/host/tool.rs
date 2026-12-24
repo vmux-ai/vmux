@@ -636,11 +636,9 @@ mod tests {
 
     #[test]
     fn path_check_rejects_filesystem_root_cwd_bypass() {
-        let base = std::env::temp_dir().join(format!("vmux-sim-path-{}", uuid::Uuid::new_v4()));
-        let temp_root = base.join("temp");
-        let outside = base.join("outside");
-        std::fs::create_dir_all(&temp_root).unwrap();
-        std::fs::create_dir_all(&outside).unwrap();
+        let base = vmux_test::TestTempDir::new("vmux-sim-path").unwrap();
+        let temp_root = base.create_dir("temp").unwrap();
+        let outside = base.create_dir("outside").unwrap();
         let outside_file = outside.join("secret.txt");
         let root = std::path::Path::new("/");
 
@@ -660,6 +658,5 @@ mod tests {
                 .validate_with_roots("output", &temp_root, Some(root))
                 .is_ok()
         );
-        let _ = std::fs::remove_dir_all(&base);
     }
 }

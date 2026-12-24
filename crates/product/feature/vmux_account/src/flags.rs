@@ -339,10 +339,11 @@ mod cache_context_tests {
     use vmux_ecs::Revision;
     use vmux_feature::flag::{Attribute, Context, Value};
     use vmux_feature::http::{Credential, CredentialSource};
+    use vmux_test::TestTempDir;
 
     #[test]
     fn daemon_cache_context_tracks_its_own_credential_replacement_and_withdrawal() {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = TestTempDir::new("vmux-account-flags").unwrap();
         let mut app = App::new();
         app.insert_resource(WriterRole::Daemon);
         app.add_plugins((vmux_job::JobsPlugin, ReleaseFlagsPlugin));

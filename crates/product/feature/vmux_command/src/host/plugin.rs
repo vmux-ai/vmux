@@ -214,76 +214,51 @@ fn log(mut reader: MessageReader<CommandInvocation>, profiles: Query<(&Profile, 
 
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, Instant};
+
     use bevy_ecs::message::Messages;
     use bevy_input::keyboard::KeyCode;
     use vmux_api::input::KeyModifiers;
+    use vmux_test::{TestAppExt, TestJobWake};
 
     use super::*;
     use crate::host::shortcut::{Binding, Modifiers, Shortcut, Source, When};
 
-    #[derive(Default)]
-    struct SettleWake(std::sync::atomic::AtomicUsize);
-
-    impl SettleWake {
-        fn new(app: &mut App) -> std::sync::Arc<Self> {
-            let observed = std::sync::Arc::new(Self::default());
-            app.insert_resource(vmux_ecs::JobWake(std::task::Waker::from(observed.clone())));
-            observed
-        }
-    }
-
-    impl std::task::Wake for SettleWake {
-        fn wake(self: std::sync::Arc<Self>) {
-            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        }
-    }
-
     #[test]
     fn command_settlement_wakes_on_paced_timers_and_then_becomes_idle() {
         let mut app = Seam::app();
-        let observed = SettleWake::new(&mut app);
+        let (wake, wakes) = TestJobWake::channel(64);
+        app.insert_resource(wake);
         app.world_mut()
             .write_message(CommandInvocation::new(Entity::PLACEHOLDER, "settle-test"));
         app.update();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
-        while observed.0.load(std::sync::atomic::Ordering::SeqCst) == 0 {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "settlement timer never woke"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
-        assert_eq!(observed.0.load(std::sync::atomic::Ordering::SeqCst), 1);
-        let mut consumed = 0;
+        wakes
+            .recv_timeout(Duration::from_secs(1))
+            .expect("settlement timer never woke");
+        assert!(wakes.try_recv().is_err());
+        app.update();
+
+        let deadline = Instant::now() + Duration::from_secs(1);
+        let mut total_wakes = 1usize;
         while app.world().resource::<Settle>().until.is_some() {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "settlement did not finish"
-            );
-            while observed.0.load(std::sync::atomic::Ordering::SeqCst) == consumed {
-                assert!(
-                    std::time::Instant::now() < deadline,
-                    "settlement completion lost its wake"
-                );
-                std::thread::sleep(std::time::Duration::from_millis(2));
-            }
-            consumed = observed.0.load(std::sync::atomic::Ordering::SeqCst);
+            let remaining = deadline
+                .checked_duration_since(Instant::now())
+                .expect("settlement did not finish");
+            wakes
+                .recv_timeout(remaining)
+                .expect("settlement completion lost its wake");
+            total_wakes += 1 + wakes.try_iter().count();
             app.update();
         }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        let finished = observed.0.load(std::sync::atomic::Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(20));
+        total_wakes += wakes.try_iter().count();
         assert!(
-            finished < 20,
-            "settlement requested {finished} unpaced updates"
+            total_wakes < 20,
+            "settlement requested {total_wakes} unpaced updates"
         );
-        for _ in 0..10 {
-            app.update();
-        }
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        assert_eq!(
-            observed.0.load(std::sync::atomic::Ordering::SeqCst),
-            finished
-        );
+        app.update_n(10);
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(wakes.try_recv().is_err());
     }
 
     struct Seam;

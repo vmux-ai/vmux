@@ -470,9 +470,10 @@ fn collect_reset_connection(
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use vmux_ecs::TokioRuntimePlugin;
+    use vmux_test::{TestAppExt, TestTempDir};
     use vmux_transport::{ClientCredential, DeviceId};
 
     use super::*;
@@ -485,22 +486,17 @@ mod tests {
     }
 
     fn wait_component<T: Component>(app: &mut App, entity: Entity) -> &T {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            app.update();
-            if app.world().get::<T>(entity).is_some() {
-                return app.world().get::<T>(entity).unwrap();
-            }
-            assert!(Instant::now() < deadline, "credentials job timed out");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        app.drive_until(Duration::from_secs(5), |world| {
+            world.get::<T>(entity).is_some()
+        })
+        .expect("credentials job timed out");
+        app.world().get::<T>(entity).unwrap()
     }
 
     #[test]
     fn credential_write_and_remove_failures_are_observable() {
-        let dir = tempfile::tempdir().unwrap();
-        let directory_target = dir.path().join("as-dir");
-        std::fs::create_dir_all(&directory_target).unwrap();
+        let dir = TestTempDir::new("vmux-remote-cred-fail").unwrap();
+        let directory_target = dir.create_dir("as-dir").unwrap();
         let credentials = Credentials {
             base_url: "https://mac.example.ts.net".to_string(),
             relay_token: "relay".to_string(),
@@ -539,9 +535,8 @@ mod tests {
 
     #[test]
     fn legacy_pairing_json_migrates_to_ron_with_backup() {
-        let dir = tempfile::tempdir().unwrap();
-        let legacy = dir.path().join("pairing.json");
-        let canonical = dir.path().join("pairing.ron");
+        let dir = TestTempDir::new("vmux-remote-cred-migrate").unwrap();
+        let canonical = dir.join("pairing.ron");
         let original = Credentials {
             base_url: "https://mac.example.ts.net".to_string(),
             relay_token: "relay-tok".to_string(),
@@ -550,7 +545,9 @@ mod tests {
             fingerprint: "abcd".to_string(),
             device: "mac-1".to_string(),
         };
-        std::fs::write(&legacy, serde_json::to_string(&original).unwrap()).unwrap();
+        let legacy = dir
+            .write_file("pairing.json", serde_json::to_string(&original).unwrap())
+            .unwrap();
 
         let mut app = test_app();
         let load_entity = app
@@ -567,19 +564,19 @@ mod tests {
         assert_eq!(loaded, original);
         assert!(canonical.is_file());
         assert!(!legacy.exists());
-        assert!(dir.path().join("pairing.json.migrated").is_file());
+        assert!(dir.join("pairing.json.migrated").is_file());
     }
 
     #[cfg(unix)]
     #[test]
     fn load_rejects_symlinks_fifos_and_oversized_files() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = TestTempDir::new("vmux-remote-cred-reject").unwrap();
         let mut app = test_app();
 
         let missing = app
             .world_mut()
             .spawn(LoadCredentialsJob {
-                path: Some(dir.path().join("missing")),
+                path: Some(dir.join("missing")),
             })
             .id();
         assert_eq!(
@@ -587,8 +584,9 @@ mod tests {
             Ok(None)
         );
 
-        let big = dir.path().join("big.json");
-        std::fs::write(&big, "x".repeat(64 * 1024 + 16)).unwrap();
+        let big = dir
+            .write_file("big.json", "x".repeat(64 * 1024 + 16))
+            .unwrap();
         let big_entity = app
             .world_mut()
             .spawn(LoadCredentialsJob { path: Some(big) })
@@ -599,9 +597,8 @@ mod tests {
                 .is_err()
         );
 
-        let secret = dir.path().join("secret.json");
-        std::fs::write(&secret, "{}").unwrap();
-        let link = dir.path().join("link.json");
+        let secret = dir.write_file("secret.json", "{}").unwrap();
+        let link = dir.join("link.json");
         std::os::unix::fs::symlink(&secret, &link).unwrap();
         let link_entity = app
             .world_mut()
@@ -613,7 +610,7 @@ mod tests {
                 .is_err()
         );
 
-        let fifo = dir.path().join("pipe.json");
+        let fifo = dir.join("pipe.json");
         let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
         let fifo_entity = app

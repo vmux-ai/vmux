@@ -20,8 +20,10 @@ use ring::rand::SecureRandom;
 use ring::signature::KeyPair;
 #[cfg(feature = "profile-sync")]
 use std::io::{Read, Write};
+use std::time::Duration;
 use uuid::Uuid;
 use vmux_ecs::{ProfileId, Ready, Revision, Uuid as Id};
+use vmux_test::{TestAppExt, TestCorePlugins, TestTempDir};
 
 mod lifecycle;
 mod sync;
@@ -60,27 +62,31 @@ impl Fixture {
     }
 
     fn phase(&mut self, expected: Phase) -> Entity {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
-        loop {
-            self.app.update();
-            if let Some(entity) = self.connection()
-                && self.app.world().get::<Phase>(entity) == Some(&expected)
-            {
-                return entity;
-            }
-            if let Some(error) = self.app.world().get::<crate::ConnectionError>(self.root) {
-                panic!("connection failed: {:?}", error.0);
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "connection timed out waiting for {:?}; current: {:?}",
-                std::mem::discriminant(&expected),
-                self.connection()
-                    .and_then(|entity| self.app.world().get::<Phase>(entity))
-                    .map(std::mem::discriminant)
-            );
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
+        let root = self.root;
+        self.app
+            .drive_until(Duration::from_secs(12), |world| {
+                if let Some(error) = world.get::<crate::ConnectionError>(root) {
+                    panic!("connection failed: {:?}", error.0);
+                }
+                world
+                    .get::<Children>(root)
+                    .and_then(|children| {
+                        children
+                            .iter()
+                            .find(|&entity| world.get::<Connection>(entity).is_some())
+                    })
+                    .is_some_and(|entity| world.get::<Phase>(entity) == Some(&expected))
+            })
+            .unwrap_or_else(|_| {
+                panic!(
+                    "connection timed out waiting for {:?}; current: {:?}",
+                    std::mem::discriminant(&expected),
+                    self.connection()
+                        .and_then(|entity| self.app.world().get::<Phase>(entity))
+                        .map(std::mem::discriminant)
+                )
+            });
+        self.connection().unwrap()
     }
 
     fn gateway(&mut self, account: Uuid, approved: bool) {
@@ -125,8 +131,7 @@ impl Fixture {
     fn at(data: &std::path::Path) -> Self {
         let mut app = App::new();
         app.add_plugins((
-            vmux_ecs::time::TimePlugin,
-            vmux_ecs::OperationPlugin,
+            TestCorePlugins,
             vmux_job::JobsPlugin,
             AccountPlugin,
             crate::local::LocalPlugin,
@@ -199,24 +204,18 @@ impl Fixture {
 
     #[cfg(feature = "profile-sync")]
     fn upload(&mut self) -> crate::sync::UploadRequest {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
-        loop {
-            self.app.update();
-            let request = self
-                .app
-                .world_mut()
-                .resource_mut::<Messages<crate::sync::UploadRequest>>()
-                .drain()
-                .next();
-            if let Some(request) = request {
-                return request;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "selected Profile was not dispatched"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
+        self.app
+            .drive_until(Duration::from_secs(8), |world| {
+                !world
+                    .resource::<Messages<crate::sync::UploadRequest>>()
+                    .is_empty()
+            })
+            .expect("selected Profile was not dispatched");
+        self.app
+            .drain_messages::<crate::sync::UploadRequest>()
+            .into_iter()
+            .next()
+            .unwrap()
     }
 
     #[cfg(feature = "profile-sync")]
@@ -226,31 +225,29 @@ impl Fixture {
 
     #[cfg(feature = "profile-sync")]
     fn page(&mut self, records: Vec<vmux_ecs::record::Record>, next: Option<Uuid>) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
-        loop {
-            self.app.update();
-            let request = self
-                .app
-                .world_mut()
-                .resource_mut::<Messages<crate::sync::ListRequest>>()
-                .drain()
-                .next();
-            if let Some(request) = request {
-                self.app.world_mut().entity_mut(request.entity).insert(
-                    crate::cloud::transport::Reply(Some(Ok(crate::wire::Response::Entities {
-                        entities: records,
-                        next,
-                    }))),
-                );
-                self.app.update();
-                return;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "remote Profile enumeration did not start"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
+        self.app
+            .drive_until(Duration::from_secs(8), |world| {
+                !world
+                    .resource::<Messages<crate::sync::ListRequest>>()
+                    .is_empty()
+            })
+            .expect("remote Profile enumeration did not start");
+        let request = self
+            .app
+            .drain_messages::<crate::sync::ListRequest>()
+            .into_iter()
+            .next()
+            .unwrap();
+        self.app
+            .world_mut()
+            .entity_mut(request.entity)
+            .insert(crate::cloud::transport::Reply(Some(Ok(
+                crate::wire::Response::Entities {
+                    entities: records,
+                    next,
+                },
+            ))));
+        self.app.update();
     }
 
     #[cfg(feature = "profile-sync")]
@@ -310,59 +307,45 @@ impl Fixture {
 
     #[cfg(feature = "profile-sync")]
     fn synced(&mut self, profile: Uuid, remote_revision: u64) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
-        loop {
-            self.app.update();
-            let world = self.app.world_mut();
-            let committed = world
-                .query_filtered::<(
-                    &Id,
-                    &Revision,
-                    &crate::RemoteRevision,
-                    &crate::SyncedRevision,
-                ), (With<Profile>, Without<crate::mutations::Proposal>)>()
-                .iter(world)
-                .any(|(id, local, remote, synced)| {
-                    id.0 == profile.to_string()
-                        && remote.0 == remote_revision
-                        && synced.0 == local.0
-                });
-            if committed {
-                return;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "native Profile synchronization did not commit"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
+        let target = profile.to_string();
+        self.app
+            .drive_until(Duration::from_secs(12), |world| {
+                world.iter_entities().any(|entity| {
+                    entity.contains::<Profile>()
+                        && !entity.contains::<crate::mutations::Proposal>()
+                        && entity.get::<Id>().is_some_and(|id| id.0 == target)
+                        && entity
+                            .get::<crate::RemoteRevision>()
+                            .is_some_and(|remote| remote.0 == remote_revision)
+                        && entity
+                            .get::<Revision>()
+                            .zip(entity.get::<crate::SyncedRevision>())
+                            .is_some_and(|(local, synced)| synced.0 == local.0)
+                })
+            })
+            .expect("native Profile synchronization did not commit");
     }
 
     #[cfg(feature = "profile-sync")]
     fn remote(&mut self, profile: Uuid, revision: u64) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
-        loop {
-            self.app.update();
-            let world = self.app.world_mut();
-            let found = world
-                .query_filtered::<(&Id, &Revision), With<crate::RemoteProfile>>()
-                .iter(world)
-                .any(|(id, current)| id.0 == profile.to_string() && current.0 == revision);
-            if found {
-                return;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "native remote Profile enumeration did not complete"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
+        let target = profile.to_string();
+        self.app
+            .drive_until(Duration::from_secs(12), |world| {
+                world.iter_entities().any(|entity| {
+                    entity.contains::<crate::RemoteProfile>()
+                        && entity.get::<Id>().is_some_and(|id| id.0 == target)
+                        && entity
+                            .get::<Revision>()
+                            .is_some_and(|current| current.0 == revision)
+                })
+            })
+            .expect("native remote Profile enumeration did not complete");
     }
 
     #[cfg(feature = "profile-sync")]
     fn conflict(&mut self, profile: Uuid) -> Uuid {
         let root = self.root;
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+        let deadline = std::time::Instant::now() + Duration::from_secs(8);
         loop {
             self.app.update();
             let current = self
@@ -383,7 +366,7 @@ impl Fixture {
                 std::time::Instant::now() < deadline,
                 "Profile conflict did not settle"
             );
-            std::thread::sleep(std::time::Duration::from_millis(2));
+            std::thread::sleep(Duration::from_millis(2));
         }
     }
 
@@ -407,44 +390,38 @@ impl Fixture {
 
     #[cfg(feature = "profile-sync")]
     fn imported(&mut self, id: Uuid, name: &str) -> (Entity, String) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
-        loop {
-            self.app.update();
-            let world = self.app.world_mut();
-            let found = world
-                .query_filtered::<(Entity, &Id, &Name, &ProfileId), (With<Profile>, Without<crate::mutations::Proposal>)>()
-                .iter(world)
-                .find(|(_, current, current_name, _)| {
-                    current.0 == id.to_string() && current_name.as_str() == name
-                })
-                .map(|(entity, _, _, directory)| (entity, directory.0.clone()));
-            if let Some(found) = found {
-                return found;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "remote Profile name was not committed"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
+        let target = id.to_string();
+        let mut found = None;
+        self.app
+            .drive_until(Duration::from_secs(8), |world| {
+                found = world.iter_entities().find_map(|entity| {
+                    if !entity.contains::<Profile>()
+                        || entity.contains::<crate::mutations::Proposal>()
+                    {
+                        return None;
+                    }
+                    let current = entity.get::<Id>()?;
+                    let current_name = entity.get::<Name>()?;
+                    let directory = entity.get::<ProfileId>()?;
+                    (current.0 == target && current_name.as_str() == name)
+                        .then(|| (entity.id(), directory.0.clone()))
+                });
+                found.is_some()
+            })
+            .expect("remote Profile name was not committed");
+        found.unwrap()
     }
 
     fn ready(&mut self) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        loop {
-            self.app.update();
-            if self.app.world().get::<Ready>(self.root).is_some() {
-                return;
-            }
-            if let Some(error) = self.app.world().get::<Error>(self.root) {
-                panic!("account load failed: {:?}", error.0)
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "account load timed out"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
+        let root = self.root;
+        self.app
+            .drive_until(Duration::from_secs(5), |world| {
+                if let Some(error) = world.get::<Error>(root) {
+                    panic!("account load failed: {:?}", error.0);
+                }
+                world.get::<Ready>(root).is_some()
+            })
+            .expect("account load timed out");
     }
 
     fn profile(&mut self, directory_id: &str) -> (Uuid, String, Uuid, u64) {
@@ -509,26 +486,20 @@ impl Fixture {
     }
 
     fn result(&mut self, id: Uuid) -> MutationCompleted {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        loop {
-            self.app.update();
-            let results: Vec<_> = self
-                .app
-                .world_mut()
-                .resource_mut::<Messages<MutationCompleted>>()
-                .drain()
-                .collect();
-            for result in results {
-                if result.operation_id == id {
-                    return result;
-                }
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "profile mutation timed out"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
+        self.app
+            .drive_until(Duration::from_secs(5), |world| {
+                let messages = world.resource::<Messages<MutationCompleted>>();
+                messages
+                    .get_cursor()
+                    .read(messages)
+                    .any(|result| result.operation_id == id)
+            })
+            .expect("profile mutation timed out");
+        self.app
+            .drain_messages::<MutationCompleted>()
+            .into_iter()
+            .find(|result| result.operation_id == id)
+            .unwrap()
     }
 }
 
@@ -544,14 +515,14 @@ impl NativeHttp {
     fn request(port: u16, method: &str, path: &str, body: &str) -> String {
         let mut stream = std::net::TcpStream::connect_timeout(
             &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
-            std::time::Duration::from_secs(5),
+            Duration::from_secs(5),
         )
         .unwrap();
         stream
-            .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+            .set_read_timeout(Some(Duration::from_secs(10)))
             .unwrap();
         stream
-            .set_write_timeout(Some(std::time::Duration::from_secs(10)))
+            .set_write_timeout(Some(Duration::from_secs(10)))
             .unwrap();
         write!(stream, "{method} {path} HTTP/1.1\r\nHost: localhost:{port}\r\nOrigin: http://localhost:{port}\r\nConnection: close\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
         let mut output = String::new();
@@ -663,7 +634,7 @@ fn respond(
                     },
                     Grant {
                         code: "private-grant".into(),
-                        expires: std::time::Instant::now() + std::time::Duration::from_secs(60),
+                        expires: std::time::Instant::now() + Duration::from_secs(60),
                         interval: 5,
                     },
                 ));

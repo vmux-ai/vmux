@@ -89,11 +89,9 @@ fn project_log_filter_ui(
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::task::{Wake, Waker};
 
     use bevy_ecs::system::RunSystemOnce;
-    use vmux_ecs::{JobWake, OperationBundle};
+    use vmux_ecs::OperationBundle;
 
     use super::*;
     use http::RawHttpResponse;
@@ -188,24 +186,14 @@ mod tests {
 
     #[test]
     fn poll_http_tasks_registers_job_wake_on_pending_task() {
-        struct CountWake(AtomicUsize);
-
-        impl Wake for CountWake {
-            fn wake(self: Arc<Self>) {
-                self.0.fetch_add(1, Ordering::SeqCst);
-            }
-        }
-
-        let wakes = Arc::new(CountWake(AtomicUsize::new(0)));
+        let (wake, wakes) = vmux_test::TestJobWake::channel(8);
         let mut app = App::new();
         app.add_plugins((
-            vmux_ecs::time::TimePlugin,
-            vmux_ecs::OperationPlugin,
+            vmux_test::TestCorePlugins,
             vmux_job::JobsPlugin,
-            vmux_ecs::UiIpcPlugin,
             ExplorerPlugin,
         ))
-        .insert_resource(JobWake(Waker::from(Arc::clone(&wakes))));
+        .insert_resource(wake);
         let page = app
             .world_mut()
             .spawn(HttpExplorerState {
@@ -240,13 +228,11 @@ mod tests {
             .unwrap();
         app.update();
         assert!(app.world().get::<HttpExplorerState>(page).unwrap().loading);
-        wakes.0.store(0, Ordering::SeqCst);
+        let _ = wakes.try_iter().count();
         gate.wait();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        while wakes.0.load(Ordering::SeqCst) == 0 && std::time::Instant::now() < deadline {
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        assert!(wakes.0.load(Ordering::SeqCst) > 0);
+        wakes
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .expect("pending HTTP task should fire job wake");
         app.update();
         let state = app.world().get::<HttpExplorerState>(page).unwrap();
         assert!(!state.loading);

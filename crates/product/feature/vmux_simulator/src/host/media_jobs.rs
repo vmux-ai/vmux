@@ -401,6 +401,7 @@ fn submit_bounded_command(
 mod tests {
     use super::*;
     use vmux_ecs::OperationBundle;
+    use vmux_test::{TestAppExt, TestTempDir};
 
     fn run_bounded_command(cmd: PendingBoundedCommand) -> Result<(Vec<u8>, Vec<u8>, bool), String> {
         let mut app = App::new();
@@ -413,26 +414,21 @@ mod tests {
             .world_mut()
             .spawn((OperationBundle::named("test-bounded-command"), cmd))
             .id();
-        let deadline = Clock::real().now() + Duration::from_secs(10);
-        loop {
-            app.update();
-            if let Some(outcome) = app.world().get::<BoundedCommandOutcome>(entity) {
-                return outcome.0.clone();
-            }
-            assert!(Clock::real().now() < deadline, "bounded command timed out");
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        app.drive_until(Duration::from_secs(10), |world| {
+            world.get::<BoundedCommandOutcome>(entity).is_some()
+        })
+        .expect("bounded command timed out");
+        app.world()
+            .get::<BoundedCommandOutcome>(entity)
+            .unwrap()
+            .0
+            .clone()
     }
 
     #[test]
     fn read_bytes_rejects_symlinks_and_fifos() {
-        let dir = std::env::temp_dir().join(format!(
-            "vmux-sim-media-test-{}",
-            uuid::Uuid::new_v4().simple()
-        ));
-        fs::create_dir_all(&dir).unwrap();
-        let target = dir.join("target.bin");
-        fs::write(&target, b"hello").unwrap();
+        let dir = TestTempDir::new("vmux-sim-media-test").unwrap();
+        let target = dir.write_file("target.bin", b"hello").unwrap();
         let link = dir.join("link.bin");
         std::os::unix::fs::symlink(&target, &link).unwrap();
         assert!(vmux_path::BoundedFile::read_regular(&link, MAX_MEDIA_READ_BYTES).is_err());
@@ -441,7 +437,6 @@ mod tests {
         let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
         assert!(vmux_path::BoundedFile::read_regular(&fifo, MAX_MEDIA_READ_BYTES).is_err());
-        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

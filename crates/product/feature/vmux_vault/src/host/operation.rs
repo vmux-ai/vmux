@@ -440,6 +440,7 @@ mod tests {
 
     use crate::state::VaultOperationKind;
     use crate::storage::GeneratedRecoveryKey;
+    use vmux_test::{TestAppExt, TestJobWake, TestTempDir};
 
     use super::*;
 
@@ -597,28 +598,16 @@ mod tests {
         assert!(app.world().get_entity(auto_sync).is_ok());
     }
 
-    struct CounterWake(std::sync::atomic::AtomicUsize);
-
-    impl std::task::Wake for CounterWake {
-        fn wake(self: Arc<Self>) {
-            self.0.fetch_add(1, Ordering::Relaxed);
-        }
-
-        fn wake_by_ref(self: &Arc<Self>) {
-            self.0.fetch_add(1, Ordering::Relaxed);
-        }
-    }
-
     #[test]
     fn invalid_create_cloud_folder_completes_through_drain_outcomes_and_wakes() {
-        let counter = Arc::new(CounterWake(std::sync::atomic::AtomicUsize::new(0)));
-        let root = tempfile::tempdir().unwrap();
+        let (wake, wakes) = TestJobWake::channel(8);
+        let root = TestTempDir::new("vmux-vault-op-folder").unwrap();
         let storage = crate::storage::VaultStorage {
             root: root.path().to_path_buf(),
-            repository: root.path().join(".vmux-vault"),
+            repository: root.join(".vmux-vault"),
         };
         let mut app = App::new();
-        app.insert_resource(JobWake(std::task::Waker::from(counter.clone())))
+        app.insert_resource(wake)
             .add_message::<vmux_ecs::OpenRequest>()
             .add_plugins((
                 vmux_ecs::GenerationPlugin::<VaultNamespace>::default(),
@@ -671,15 +660,15 @@ mod tests {
         };
         assert!(!completion.success);
         assert!(completion.message.contains("invalid Vault cloud folder"));
-        assert!(counter.0.load(Ordering::Relaxed) > 0);
+        assert!(wakes.try_recv().is_ok());
     }
 
     #[test]
     fn drain_wakes_job_loop_when_operation_finishes() {
         IoTaskPool::get_or_init(bevy_tasks::TaskPool::new);
-        let counter = Arc::new(CounterWake(std::sync::atomic::AtomicUsize::new(0)));
+        let (wake, wakes) = TestJobWake::channel(8);
         let mut app = App::new();
-        app.insert_resource(JobWake(std::task::Waker::from(counter.clone())))
+        app.insert_resource(wake)
             .add_message::<vmux_ecs::OpenRequest>()
             .add_systems(Update, drain);
         let namespace = app
@@ -715,14 +704,12 @@ mod tests {
             ))
             .id();
 
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while app.world().get_entity(op).is_ok() {
-            app.update();
-            assert!(std::time::Instant::now() < deadline);
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
+        app.drive_until(std::time::Duration::from_secs(5), |world| {
+            world.get_entity(op).is_err()
+        })
+        .unwrap();
 
         assert!(app.world().get::<VaultRegistry>(namespace).unwrap().dirty);
-        assert!(counter.0.load(Ordering::Relaxed) > 0);
+        assert!(wakes.try_recv().is_ok());
     }
 }

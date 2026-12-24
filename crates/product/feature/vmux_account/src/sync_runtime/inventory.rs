@@ -11,6 +11,8 @@ use vmux_ecs::{JobWake, Operation, OperationState, Revision, Uuid as Id};
 use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
 };
+#[cfg(test)]
+use vmux_test::TestAppExt;
 
 use super::store::SyncDb;
 use super::{
@@ -498,13 +500,15 @@ pub(super) fn run_load_for_test(request: Load) -> Result<Loaded, String> {
             PendingLoad,
         ))
         .id();
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        app.update();
-        if let Some(mut outcome) = app.world_mut().get_mut::<LoadOutcome>(entity) {
-            return outcome.0.take().unwrap().map(Loaded::from);
-        }
-        assert!(std::time::Instant::now() < deadline, "load timed out");
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    app.drive_until(Duration::from_secs(5), |world| {
+        world.get::<LoadOutcome>(entity).is_some()
+    })
+    .expect("load timed out");
+    app.world_mut()
+        .get_mut::<LoadOutcome>(entity)
+        .unwrap()
+        .0
+        .take()
+        .unwrap()
+        .map(Loaded::from)
 }

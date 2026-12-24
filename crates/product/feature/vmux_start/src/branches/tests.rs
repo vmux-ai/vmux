@@ -5,12 +5,16 @@ use super::*;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use vmux_api::command_bar::{CommandBarUiState, StartProjectBranches};
 use vmux_ecs::{OperationState, PageMetadata, UiEvent};
 use vmux_git::GitTask;
+use vmux_test::{TestAppExt, TestTempDir};
 
-struct Repository(tempfile::TempDir);
+struct Repository {
+    _root: TestTempDir,
+    path: PathBuf,
+}
 
 impl Repository {
     fn new() -> Self {
@@ -18,7 +22,13 @@ impl Repository {
     }
 
     fn with_suffix(suffix: &str) -> Self {
-        let repo = Self(tempfile::Builder::new().suffix(suffix).tempdir().unwrap());
+        let root = TestTempDir::new("vmux-start-repo").unwrap();
+        let path = if suffix.is_empty() {
+            root.path().to_path_buf()
+        } else {
+            root.create_dir(format!("repo{suffix}")).unwrap()
+        };
+        let repo = Self { _root: root, path };
         repo.run(&["init", "-qb", "main"]);
         repo.run(&["config", "user.name", "Fixture"]);
         repo.run(&["config", "user.email", "fixture@example.test"]);
@@ -35,7 +45,7 @@ impl Repository {
     }
 
     fn path(&self) -> &Path {
-        self.0.path()
+        &self.path
     }
 
     fn run(&self, args: &[&str]) {
@@ -136,22 +146,24 @@ impl BranchPages {
     }
 
     fn wait(&mut self, owner: Entity, request_id: u64) -> StartProjectBranches {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            self.0.update();
-            if let Some((_, output)) = self
-                .0
-                .world()
-                .resource::<Received>()
-                .0
-                .iter()
-                .find(|(target, output)| *target == owner && output.request_id == request_id)
-            {
-                return output.clone();
-            }
-            assert!(Instant::now() < deadline, "branch request did not complete");
-            std::thread::sleep(Duration::from_millis(1));
-        }
+        self.0
+            .drive_until(Duration::from_secs(5), |world| {
+                world
+                    .resource::<Received>()
+                    .0
+                    .iter()
+                    .any(|(target, output)| *target == owner && output.request_id == request_id)
+            })
+            .expect("branch request did not complete");
+        self.0
+            .world()
+            .resource::<Received>()
+            .0
+            .iter()
+            .find(|(target, output)| *target == owner && output.request_id == request_id)
+            .unwrap()
+            .1
+            .clone()
     }
 
     fn blocked(&self) -> BlockedWorkers {
@@ -245,8 +257,8 @@ fn a_temporarily_retargeted_alias_stays_refused_after_native_drain() {
     let repo = Repository::new();
     let other = Repository::new();
     let path = repo.path().to_path_buf();
-    let temporary = tempfile::tempdir().unwrap();
-    let alias = temporary.path().join("project");
+    let temporary = TestTempDir::new("vmux-start-alias").unwrap();
+    let alias = temporary.join("project");
     std::os::unix::fs::symlink(&path, &alias).unwrap();
     let mut pages = BranchPages::new(repo);
     let blocked = pages.blocked();
@@ -274,8 +286,8 @@ fn refusing_one_alias_does_not_refuse_its_shared_repository_subscriber() {
     let repo = Repository::new();
     let other = Repository::new();
     let path = repo.path().to_path_buf();
-    let temporary = tempfile::tempdir().unwrap();
-    let alias = temporary.path().join("project");
+    let temporary = TestTempDir::new("vmux-start-alias").unwrap();
+    let alias = temporary.join("project");
     std::os::unix::fs::symlink(&path, &alias).unwrap();
     let mut pages = BranchPages::new(repo);
     let blocked = pages.blocked();
@@ -327,8 +339,8 @@ fn repository_metadata_replacement_before_publication_refuses_subdirectory_refs(
 #[test]
 fn both_repository_subscribers_receive_actual_refs_and_checkout_holders() {
     let repo = Repository::new();
-    let linked = tempfile::tempdir().unwrap();
-    let path = linked.path().join("linked");
+    let linked = TestTempDir::new("vmux-start-linked").unwrap();
+    let path = linked.join("linked");
     repo.run(&[
         "worktree",
         "add",
@@ -450,17 +462,16 @@ fn the_last_closed_owner_retains_native_work_until_drain() {
         .single(pages.0.world())
         .unwrap();
     pages.0.world_mut().despawn(page);
-    pages.0.update();
-    pages.0.update();
+    pages.0.update_n(2);
     assert!(pages.0.world().get_entity(read).is_ok());
     assert!(pages.0.world().get_entity(operation).is_ok());
     drop(blocked);
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while pages.0.world().get_entity(read).is_ok() {
-        pages.0.update();
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    pages
+        .0
+        .drive_until(Duration::from_secs(5), |world| {
+            world.get_entity(read).is_err()
+        })
+        .unwrap();
     assert!(pages.0.world().resource::<Received>().0.is_empty());
     assert_eq!(
         pages.0.world().get::<OperationState>(operation),
@@ -474,8 +485,8 @@ fn retargeting_an_accepted_alias_refuses_foreign_ref_publication() {
     let first = Repository::new();
     let second = Repository::new();
     second.run(&["branch", "foreign"]);
-    let temporary = tempfile::tempdir().unwrap();
-    let alias = temporary.path().join("project");
+    let temporary = TestTempDir::new("vmux-start-alias").unwrap();
+    let alias = temporary.join("project");
     std::os::unix::fs::symlink(first.path(), &alias).unwrap();
     let mut pages = BranchPages::new(first);
     let page = pages.page();
@@ -509,21 +520,13 @@ fn a_replaced_page_does_not_receive_an_old_branch_response() {
         .url = "vmux://knowledge/".into();
     pages.0.update();
     drop(blocked);
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        pages.0.update();
-        if pages
-            .0
-            .world_mut()
-            .query_filtered::<Entity, With<BranchRead>>()
-            .iter(pages.0.world())
-            .next()
-            .is_none()
-        {
-            break;
-        }
-        assert!(Instant::now() < deadline);
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    pages
+        .0
+        .drive_until(Duration::from_secs(5), |world| {
+            !world
+                .iter_entities()
+                .any(|entity| entity.contains::<BranchRead>())
+        })
+        .unwrap();
     assert!(pages.0.world().resource::<Received>().0.is_empty());
 }

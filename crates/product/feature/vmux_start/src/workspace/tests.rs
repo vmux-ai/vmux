@@ -1,8 +1,10 @@
 use super::dialog::{FolderPicked, InitializeGitRequested, InitializeGitTask, InitializePrompt};
 use super::*;
 use std::path::Path;
-use vmux_ecs::{Operation, OperationPlugin, OperationTarget, OperationTargetRevision, UiEvent};
+use std::time::Duration;
+use vmux_ecs::{Operation, OperationTarget, OperationTargetRevision, UiEvent};
 use vmux_layout::worktree::{PreparedCheckout, SelectBranchCheckout};
+use vmux_test::{TestAppExt, TestCorePlugins, TestTempDir};
 
 #[derive(Resource, Default)]
 struct Published(CommandBarWorkspaceSelection);
@@ -20,24 +22,23 @@ struct Composers {
     tab: Entity,
     first: Entity,
     second: Entity,
-    original: tempfile::TempDir,
-    other: tempfile::TempDir,
+    original: TestTempDir,
+    other: TestTempDir,
 }
 
 impl Composers {
     fn new() -> Self {
-        let original = tempfile::tempdir().unwrap();
-        let other = tempfile::tempdir().unwrap();
+        let original = TestTempDir::new("vmux-start-orig").unwrap();
+        let other = TestTempDir::new("vmux-start-other").unwrap();
         let mut app = App::new();
         app.add_plugins((
             bevy_app::TaskPoolPlugin::default(),
-            vmux_ecs::time::TimePlugin,
-            OperationPlugin,
+            TestCorePlugins,
             vmux_layout::worktree::JobsPlugin,
             CheckoutPlugin,
             WorkspacePlugin,
         ))
-        .insert_resource(ManagedWorktreeRoot(other.path().join("worktrees")))
+        .insert_resource(ManagedWorktreeRoot(other.join("worktrees")))
         .init_resource::<Published>()
         .add_observer(Published::record);
         let tab = app
@@ -116,16 +117,22 @@ impl Composers {
     }
 
     fn settle(&mut self, page: Entity) {
+        self.app
+            .drive_until(Duration::from_secs(5), |world| {
+                world.get::<Selection>(page).is_none()
+            })
+            .expect("branch selection did not finish");
+    }
+
+    fn drain_git_init(&mut self, message: &str) {
+        self.app
+            .drive_until(Duration::from_secs(5), |world| {
+                !world
+                    .iter_entities()
+                    .any(|entity| entity.contains::<InitializeGitTask>())
+            })
+            .expect(message);
         self.app.update();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while self.app.world().get::<Selection>(page).is_some() {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "branch selection did not finish"
-            );
-            self.app.update();
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
     }
 }
 
@@ -301,20 +308,12 @@ fn a_pending_worktree_lease_suspends_the_launcher_io_task_until_ready() {
             managed_root: root.clone(),
             branch: "held".into(),
         });
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while composers
+    composers
         .app
-        .world()
-        .get::<PreparedCheckout>(held)
-        .is_none()
-    {
-        composers.app.update();
-        assert!(
-            std::time::Instant::now() < deadline,
-            "held checkout was not prepared"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+        .drive_until(Duration::from_secs(5), |world| {
+            world.get::<PreparedCheckout>(held).is_some()
+        })
+        .expect("held checkout was not prepared");
     let repository = vmux_git::worktree::CheckoutInfo::try_from(composers.original.path()).unwrap();
     let checkout = repository
         .worktree_registrations()
@@ -345,7 +344,7 @@ fn a_pending_worktree_lease_suspends_the_launcher_io_task_until_ready() {
                 )
         );
         assert_eq!(composers.cwd(composers.first), composers.original.path());
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(10));
     }
     composers
         .app
@@ -468,7 +467,7 @@ fn prewarmed_pages_bind_only_after_they_are_attached_to_a_tab() {
 fn folder_picked_refuses_stale_and_navigated_pages_without_mutating_workspace() {
     let mut composers = Composers::new();
     composers.app.update();
-    let uninitialized = tempfile::tempdir().unwrap();
+    let uninitialized = TestTempDir::new("vmux-start-uninit").unwrap();
     composers
         .app
         .world_mut()
@@ -520,7 +519,7 @@ fn folder_picked_refuses_stale_and_navigated_pages_without_mutating_workspace() 
 fn confirmed_git_initialization_runs_asynchronously_and_selects_directory() {
     let mut composers = Composers::new();
     composers.app.update();
-    let target = tempfile::tempdir().unwrap();
+    let target = TestTempDir::new("vmux-start-init-target").unwrap();
     composers
         .app
         .world_mut()
@@ -542,23 +541,7 @@ fn confirmed_git_initialization_runs_asynchronously_and_selects_directory() {
             .count(),
         1
     );
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while composers
-        .app
-        .world_mut()
-        .query::<&InitializeGitTask>()
-        .iter(composers.app.world())
-        .count()
-        > 0
-    {
-        composers.app.update();
-        assert!(
-            std::time::Instant::now() < deadline,
-            "async git initialization never completed"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    composers.app.update();
+    composers.drain_git_init("async git initialization never completed");
 
     assert!(target.path().join(".git").exists());
     assert_eq!(
@@ -574,7 +557,7 @@ fn confirmed_git_initialization_runs_asynchronously_and_selects_directory() {
 fn superseded_git_initialization_drains_without_overwriting_newer_selection() {
     let mut composers = Composers::new();
     composers.app.update();
-    let stale = tempfile::tempdir().unwrap();
+    let stale = TestTempDir::new("vmux-start-stale").unwrap();
     let newer = composers.other.path().to_path_buf();
     composers
         .app
@@ -598,23 +581,7 @@ fn superseded_git_initialization_drains_without_overwriting_newer_selection() {
         1
     );
     composers.choose(composers.first, &newer);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while composers
-        .app
-        .world_mut()
-        .query::<&InitializeGitTask>()
-        .iter(composers.app.world())
-        .count()
-        > 0
-    {
-        composers.app.update();
-        assert!(
-            std::time::Instant::now() < deadline,
-            "superseded git initialization task never drained"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    composers.app.update();
+    composers.drain_git_init("superseded git initialization task never drained");
 
     assert_eq!(
         composers.cwd(composers.first),
@@ -648,23 +615,7 @@ fn failed_git_initialization_surfaces_error_without_selecting_directory() {
             .count(),
         1
     );
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while composers
-        .app
-        .world_mut()
-        .query::<&InitializeGitTask>()
-        .iter(composers.app.world())
-        .count()
-        > 0
-    {
-        composers.app.update();
-        assert!(
-            std::time::Instant::now() < deadline,
-            "failed git initialization task never settled"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    composers.app.update();
+    composers.drain_git_init("failed git initialization task never settled");
 
     let published = &composers.app.world().resource::<Published>().0;
     assert!(!published.pending);

@@ -4,8 +4,8 @@ use super::*;
 #[test]
 #[ignore = "requires an explicitly selected isolated local Account and approval service"]
 fn two_native_clients_sync_through_the_local_account_without_application_launch() {
-    let first_data = tempfile::tempdir().unwrap();
-    let second_data = tempfile::tempdir().unwrap();
+    let first_data = TestTempDir::new("vmux-account-sync").unwrap();
+    let second_data = TestTempDir::new("vmux-account-sync").unwrap();
     let mut first = Fixture::at(first_data.path());
     first.transfer();
     first.native();
@@ -73,7 +73,7 @@ fn two_native_clients_sync_through_the_local_account_without_application_launch(
 
 #[test]
 fn synchronized_names_refuse_oversized_utf8_without_losing_offline_edits() {
-    let data = tempfile::tempdir().unwrap();
+    let data = TestTempDir::new("vmux-account-sync").unwrap();
     let mut fixture = Fixture::at(data.path());
     fixture.gateway(Uuid::from_u128(99), true);
     fixture.connect();
@@ -126,7 +126,7 @@ fn malformed_remote_pages_are_rejected_before_any_profile_or_cursor_is_published
         "name",
         "tombstone",
     ] {
-        let data = tempfile::tempdir().unwrap();
+        let data = TestTempDir::new("vmux-account-sync").unwrap();
         let mut fixture = Fixture::at(data.path());
         fixture.transfer();
         fixture.gateway(Uuid::from_u128(99), true);
@@ -187,7 +187,7 @@ fn malformed_remote_pages_are_rejected_before_any_profile_or_cursor_is_published
 #[cfg(feature = "profile-sync")]
 #[test]
 fn enabling_transfer_honors_saved_consent_without_uploading_unselected_profiles() {
-    let data = tempfile::tempdir().unwrap();
+    let data = TestTempDir::new("vmux-account-sync").unwrap();
     let mut fixture = Fixture::at(data.path());
     fixture.gateway(Uuid::from_u128(99), true);
     fixture.connect();
@@ -222,7 +222,7 @@ fn enabling_transfer_honors_saved_consent_without_uploading_unselected_profiles(
 #[cfg(feature = "profile-sync")]
 #[test]
 fn restart_reaches_a_later_profile_without_reseeding_a_truncated_outbox() {
-    let data = tempfile::tempdir().unwrap();
+    let data = TestTempDir::new("vmux-account-sync").unwrap();
     let mut fixture = Fixture::at(data.path());
     fixture.transfer();
     fixture.gateway(Uuid::from_u128(99), true);
@@ -283,27 +283,26 @@ fn restart_reaches_a_later_profile_without_reseeding_a_truncated_outbox() {
 #[cfg(feature = "profile-sync")]
 #[test]
 fn enabling_admission_again_restarts_remote_listing_on_the_same_connection() {
-    let data = tempfile::tempdir().unwrap();
+    let data = TestTempDir::new("vmux-account-sync").unwrap();
     let mut fixture = Fixture::at(data.path());
     fixture.transfer();
     fixture.gateway(Uuid::from_u128(99), true);
     fixture.connect();
     let connection = fixture.phase(Phase::Connected);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    let request = loop {
-        fixture.app.update();
-        if let Some(request) = fixture
-            .app
-            .world_mut()
-            .resource_mut::<Messages<crate::sync::ListRequest>>()
-            .drain()
-            .next()
-        {
-            break request;
-        }
-        assert!(std::time::Instant::now() < deadline);
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    };
+    fixture
+        .app
+        .drive_until(Duration::from_secs(5), |world| {
+            !world
+                .resource::<Messages<crate::sync::ListRequest>>()
+                .is_empty()
+        })
+        .unwrap();
+    let request = fixture
+        .app
+        .drain_messages::<crate::sync::ListRequest>()
+        .into_iter()
+        .next()
+        .unwrap();
     fixture.flag(2, false);
     fixture
         .app
@@ -338,7 +337,7 @@ fn development_approval_accepts_ipv6_loopback_and_refuses_remote_plaintext() {
         ("::1", "http://user:secret@[::1]:18791/devices", false),
         ("accounts.example", "https://accounts.example/devices", true),
     ] {
-        let data = tempfile::tempdir().unwrap();
+        let data = TestTempDir::new("vmux-account-sync").unwrap();
         let mut fixture = Fixture::at(data.path());
         fixture.gateway(Uuid::from_u128(99), false);
         fixture
@@ -363,23 +362,19 @@ fn development_approval_accepts_ipv6_loopback_and_refuses_remote_plaintext() {
                 interval: 1,
             },
         ));
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        let actual = loop {
-            fixture.app.update();
-            if fixture
-                .app
-                .world()
-                .get::<crate::ConnectionError>(fixture.root)
-                .is_some()
-            {
-                break false;
-            }
-            if fixture.app.world().get::<Phase>(connection) == Some(&Phase::AwaitingApproval) {
-                break true;
-            }
-            assert!(std::time::Instant::now() < deadline, "{uri}");
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        };
+        let root = fixture.root;
+        fixture
+            .app
+            .drive_until(Duration::from_secs(5), |world| {
+                world.get::<crate::ConnectionError>(root).is_some()
+                    || world.get::<Phase>(connection) == Some(&Phase::AwaitingApproval)
+            })
+            .expect(uri);
+        let actual = fixture
+            .app
+            .world()
+            .get::<crate::ConnectionError>(root)
+            .is_none();
         let development = matches!(vmux_profile::BUILD_PROFILE, "dev" | "local");
         let expected = accepted && (development || uri.starts_with("https://"));
         assert_eq!(actual, expected, "{host} {uri}");
@@ -389,7 +384,7 @@ fn development_approval_accepts_ipv6_loopback_and_refuses_remote_plaintext() {
 #[cfg(feature = "profile-sync")]
 #[test]
 fn conflict_resolution_waits_for_failed_conflict_writes_to_recover() {
-    let data = tempfile::tempdir().unwrap();
+    let data = TestTempDir::new("vmux-account-sync").unwrap();
     let mut fixture = Fixture::at(data.path());
     fixture.transfer();
     fixture.gateway(Uuid::from_u128(99), true);
@@ -455,7 +450,7 @@ fn conflict_resolution_waits_for_failed_conflict_writes_to_recover() {
 #[cfg(feature = "profile-sync")]
 #[test]
 fn remote_conflict_resolution_rejects_stale_intent_and_rolls_back_a_failed_checkpoint() {
-    let data = tempfile::tempdir().unwrap();
+    let data = TestTempDir::new("vmux-account-sync").unwrap();
     let mut fixture = Fixture::at(data.path());
     fixture.transfer();
     fixture.gateway(Uuid::from_u128(99), true);
@@ -526,24 +521,17 @@ fn remote_conflict_resolution_rejects_stale_intent_and_rolls_back_a_failed_check
             remote_revision: 4,
             conflict_id: conflict,
         });
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
-    loop {
-        fixture.app.update();
-        let failed = fixture
-            .app
-            .world_mut()
-            .resource_mut::<Messages<MutationCompleted>>()
-            .drain()
-            .any(|result| result.result.is_err());
-        if failed {
-            break;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "failed adoption was not reported"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
+    fixture
+        .app
+        .drive_until(Duration::from_secs(8), |world| {
+            let messages = world.resource::<Messages<MutationCompleted>>();
+            messages
+                .get_cursor()
+                .read(messages)
+                .any(|result| result.result.is_err())
+        })
+        .expect("failed adoption was not reported");
+    let _ = fixture.app.drain_messages::<MutationCompleted>();
     assert_eq!(fixture.profile("personal"), current);
     assert_eq!(fixture.conflict(profile), conflict);
     let retained: Vec<String> = database
@@ -581,7 +569,7 @@ fn remote_conflict_resolution_rejects_stale_intent_and_rolls_back_a_failed_check
 #[cfg(feature = "profile-sync")]
 #[test]
 fn edits_during_a_send_use_the_acknowledged_base_and_keep_the_committed_local_name() {
-    let data = tempfile::tempdir().unwrap();
+    let data = TestTempDir::new("vmux-account-sync").unwrap();
     let mut fixture = Fixture::at(data.path());
     fixture.transfer();
     fixture.gateway(Uuid::from_u128(99), true);
@@ -615,7 +603,7 @@ fn edits_during_a_send_use_the_acknowledged_base_and_keep_the_committed_local_na
 #[cfg(feature = "profile-sync")]
 #[test]
 fn revoking_consent_closes_the_dispatch_of_an_already_prepared_frame() {
-    let data = tempfile::tempdir().unwrap();
+    let data = TestTempDir::new("vmux-account-sync").unwrap();
     let mut fixture = Fixture::at(data.path());
     fixture.transfer();
     fixture.gateway(Uuid::from_u128(99), true);
@@ -651,7 +639,7 @@ fn revoking_consent_closes_the_dispatch_of_an_already_prepared_frame() {
 #[cfg(feature = "profile-sync")]
 #[test]
 fn remote_import_updates_and_tombstones_preserve_local_account_identity_and_files() {
-    let data = tempfile::tempdir().unwrap();
+    let data = TestTempDir::new("vmux-account-sync").unwrap();
     let mut fixture = Fixture::at(data.path());
     let local_account = fixture.account().1;
     fixture.transfer();
@@ -677,20 +665,14 @@ fn remote_import_updates_and_tombstones_preserve_local_account_identity_and_file
     fixture.listed(vec![fixture.received(profile, 2, Some("Changed remotely"))]);
     assert_eq!(fixture.imported(profile, "Changed remotely").1, directory);
     fixture.listed(vec![fixture.received(profile, 3, None)]);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
-    while fixture
+    fixture
         .app
-        .world()
-        .get::<SyncEnabled>(entity)
-        .is_some_and(|enabled| enabled.0)
-    {
-        fixture.app.update();
-        assert!(
-            std::time::Instant::now() < deadline,
-            "remote deletion did not close transfer"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
+        .drive_until(Duration::from_secs(8), |world| {
+            !world
+                .get::<SyncEnabled>(entity)
+                .is_some_and(|enabled| enabled.0)
+        })
+        .expect("remote deletion did not close transfer");
     assert_eq!(fixture.account().1, local_account);
     assert_eq!(std::fs::read(file).unwrap(), b"retained local contents");
     drop(fixture);

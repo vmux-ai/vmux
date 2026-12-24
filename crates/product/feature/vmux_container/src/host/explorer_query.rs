@@ -169,19 +169,22 @@ fn init_sql_from_url(
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use vmux_test::{TestAppExt, TestCorePlugins, TestTempDir};
+
     use super::*;
     use crate::host::explorer::ExplorerPlugin;
 
+    fn explorer_app() -> App {
+        let mut app = App::new();
+        app.add_plugins((TestCorePlugins, vmux_job::JobsPlugin, ExplorerPlugin));
+        app
+    }
+
     #[test]
     fn sql_query_url_auto_executes_on_memory_database() {
-        let mut app = App::new();
-        app.add_plugins((
-            vmux_ecs::time::TimePlugin,
-            vmux_ecs::OperationPlugin,
-            vmux_job::JobsPlugin,
-            vmux_ecs::UiIpcPlugin,
-            ExplorerPlugin,
-        ));
+        let mut app = explorer_app();
         let non_hosted = app
             .world_mut()
             .spawn(PageMetadata {
@@ -201,17 +204,12 @@ mod tests {
                 },
             ))
             .id();
-        for _ in 0..40 {
-            app.update();
-            if app
-                .world()
+        app.drive_until(Duration::from_secs(2), |world| {
+            world
                 .get::<SqlExplorerState>(page)
                 .is_some_and(|s| !s.columns.is_empty())
-            {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
+        })
+        .unwrap();
         assert!(app.world().get::<SqlExplorerState>(non_hosted).is_none());
         let state = app.world().get::<SqlExplorerState>(page).unwrap();
         assert_eq!(state.columns, vec!["ok"]);
@@ -221,10 +219,8 @@ mod tests {
     #[test]
     fn sql_query_url_auto_executes_readonly_select_on_sqlite_file_and_blocks_writes() {
         let _ = bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new);
-        let dir = std::env::temp_dir().join(format!("vmux-sql-ro-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
+        let dir = TestTempDir::new("vmux-sql-ro").unwrap();
         let db = dir.join("metrics.sqlite");
-        let _ = std::fs::remove_file(&db);
         let conn = rusqlite::Connection::open(&db).unwrap();
         conn.execute("CREATE TABLE t (name TEXT, ms INTEGER)", [])
             .unwrap();
@@ -232,14 +228,7 @@ mod tests {
             .unwrap();
         drop(conn);
 
-        let mut app = App::new();
-        app.add_plugins((
-            vmux_ecs::time::TimePlugin,
-            vmux_ecs::OperationPlugin,
-            vmux_job::JobsPlugin,
-            vmux_ecs::UiIpcPlugin,
-            ExplorerPlugin,
-        ));
+        let mut app = explorer_app();
         let encoded_db = db.display().to_string();
         let read_page = app
             .world_mut()
@@ -267,17 +256,12 @@ mod tests {
                 },
             ))
             .id();
-        for _ in 0..40 {
-            app.update();
-            if app
-                .world()
+        app.drive_until(Duration::from_secs(2), |world| {
+            world
                 .get::<SqlExplorerState>(read_page)
                 .is_some_and(|s| !s.columns.is_empty())
-            {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
+        })
+        .unwrap();
         let read_state = app.world().get::<SqlExplorerState>(read_page).unwrap();
         assert_eq!(read_state.columns, vec!["name", "ms"]);
         assert_eq!(read_state.rows, vec![vec!["pulse-api", "18"]]);
@@ -287,6 +271,5 @@ mod tests {
         let write_state = app.world().get::<SqlExplorerState>(write_page).unwrap();
         assert!(!write_state.loading);
         assert!(write_state.columns.is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

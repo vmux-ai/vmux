@@ -2,12 +2,21 @@ use super::*;
 use bevy_app::{PostUpdate, Update};
 use vmux_api::PageIcon;
 use vmux_api::bookmark::BookmarkFolderSettings;
-use vmux_ecs::time::Clock;
+use vmux_test::{TestAppExt, TestCorePlugins, TestTempDir};
+
+fn store_app() -> App {
+    let mut app = App::new();
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        bevy_asset::AssetPlugin::default(),
+        TestCorePlugins,
+    ));
+    app
+}
 
 #[test]
 fn unsupported_icons_do_not_prevent_saved_bookmarks_from_loading() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("bookmarks.ron");
+    let directory = TestTempDir::new("vmux-bm-icons").unwrap();
     let body = r#"(resources: {}, entities: { 1: (components: {
         "vmux_ecs::Pin": (),
         "vmux_ecs::Uuid": ("retained"),
@@ -19,21 +28,14 @@ fn unsupported_icons_do_not_prevent_saved_bookmarks_from_loading() {
             bg_color: None,
         ),
     }) })"#;
-    std::fs::write(&path, body).unwrap();
-    let mut app = App::new();
-    app.add_plugins((
-        bevy_app::TaskPoolPlugin::default(),
-        bevy_asset::AssetPlugin::default(),
-        vmux_ecs::time::TimePlugin,
-        vmux_ecs::PrimitivesPlugin,
-    ))
-    .add_plugins(SchemaPlugin::<BookmarkStore>::default())
-    .insert_resource(OfferedBookmarkDefaults::default())
-    .add_observer(load_on::<LoadWorld<BookmarkFilter>>);
+    let path = directory.write_file("bookmarks.ron", body).unwrap();
+    let mut app = store_app();
+    app.add_plugins(SchemaPlugin::<BookmarkStore>::default())
+        .insert_resource(OfferedBookmarkDefaults::default())
+        .add_observer(load_on::<LoadWorld<BookmarkFilter>>);
     let load = BookmarkFile(&path).load().unwrap();
     app.world_mut().commands().trigger_load(load);
-    app.update();
-    app.update();
+    app.update_n(2);
     let mut pins = app
         .world_mut()
         .query_filtered::<(&Uuid, &PageMetadata), With<Pin>>();
@@ -46,19 +48,15 @@ fn unsupported_icons_do_not_prevent_saved_bookmarks_from_loading() {
 
 #[test]
 fn failed_bookmark_write_retries_after_storage_recovers_without_a_new_edit() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("bookmarks.ron");
-    std::fs::create_dir(&path).unwrap();
-    let clock = Clock::fake(1_700_000_000_000);
+    let directory = TestTempDir::new("vmux-bm-retry").unwrap();
+    let path = directory.create_dir("bookmarks.ron").unwrap();
     let mut app = App::new();
-    app.insert_resource(clock.clone())
-        .add_plugins((
-            bevy_app::TaskPoolPlugin::default(),
-            bevy_asset::AssetPlugin::default(),
-            vmux_ecs::time::TimePlugin,
-            vmux_ecs::PrimitivesPlugin,
-        ))
-        .add_plugins(BookmarkStorePlugin);
+    app.init_test_harness(1_700_000_000_000);
+    app.add_plugins((
+        bevy_app::TaskPoolPlugin::default(),
+        bevy_asset::AssetPlugin::default(),
+        BookmarkStorePlugin,
+    ));
     let store = app
         .world_mut()
         .spawn((
@@ -90,8 +88,7 @@ fn failed_bookmark_write_retries_after_storage_recovers_without_a_new_edit() {
             .is_some()
     );
     std::fs::remove_dir(&path).unwrap();
-    clock.advance(Duration::from_secs(60));
-    app.update();
+    app.advance(Duration::from_secs(60));
     assert!(path.is_file());
     let state = app.world().get::<State>(store).unwrap();
     assert!(state.dirty.is_none());
@@ -101,19 +98,11 @@ fn failed_bookmark_write_retries_after_storage_recovers_without_a_new_edit() {
 
 #[test]
 fn save_then_load_round_trips_bookmarks_and_excludes_save_entities() {
-    let dir = std::env::temp_dir().join(format!("vmux-bm-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TestTempDir::new("vmux-bm-roundtrip").unwrap();
     let path = dir.join("bookmarks.ron");
 
-    let mut save_app = App::new();
+    let mut save_app = store_app();
     save_app
-        .add_plugins((
-            bevy_app::TaskPoolPlugin::default(),
-            bevy_asset::AssetPlugin::default(),
-            vmux_ecs::time::TimePlugin,
-            vmux_ecs::PrimitivesPlugin,
-        ))
         .add_plugins(SchemaPlugin::<BookmarkStore>::default())
         .insert_resource(OfferedBookmarkDefaults {
             urls: vec!["vmux://start/".into()],
@@ -149,22 +138,15 @@ fn save_then_load_round_trips_bookmarks_and_excludes_save_entities() {
             c.trigger_save(s);
         },
     );
-    save_app.update();
-    save_app.update();
+    save_app.update_n(2);
 
     assert!(path.exists(), "bookmarks.ron written");
     let ron = std::fs::read_to_string(&path).unwrap();
     assert!(ron.contains("b1"), "bookmark uuid persisted");
     assert!(ron.contains("PRs"), "folder name persisted");
 
-    let mut load_app = App::new();
+    let mut load_app = store_app();
     load_app
-        .add_plugins((
-            bevy_app::TaskPoolPlugin::default(),
-            bevy_asset::AssetPlugin::default(),
-            vmux_ecs::time::TimePlugin,
-            vmux_ecs::PrimitivesPlugin,
-        ))
         .add_plugins(SchemaPlugin::<BookmarkStore>::default())
         .init_resource::<BookmarkDefaults>()
         .init_resource::<OfferedBookmarkDefaults>()
@@ -173,8 +155,7 @@ fn save_then_load_round_trips_bookmarks_and_excludes_save_entities() {
     load_app.add_systems(Update, move |mut c: Commands| {
         c.trigger_load(LoadWorld::<BookmarkFilter>::from_file(p2.clone()));
     });
-    load_app.update();
-    load_app.update();
+    load_app.update_n(2);
 
     let bookmarks = load_app
         .world_mut()
@@ -210,13 +191,11 @@ fn save_then_load_round_trips_bookmarks_and_excludes_save_entities() {
             .folders
             .is_empty()
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn an_unavailable_icon_does_not_hide_other_bookmarks_or_rewrite_the_source() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("bookmarks.ron");
+    let directory = TestTempDir::new("vmux-bm-unavailable-icon").unwrap();
     let body = r#"(
         resources: {},
         entities: {
@@ -240,18 +219,12 @@ fn an_unavailable_icon_does_not_hide_other_bookmarks_or_rewrite_the_source() {
             }),
         },
     )"#;
-    std::fs::write(&path, body).unwrap();
-    let mut app = App::new();
-    app.add_plugins((
-        bevy_app::TaskPoolPlugin::default(),
-        bevy_asset::AssetPlugin::default(),
-        vmux_ecs::time::TimePlugin,
-        vmux_ecs::PrimitivesPlugin,
-    ))
-    .add_plugins(SchemaPlugin::<BookmarkStore>::default())
-    .init_resource::<BookmarkDefaults>()
-    .init_resource::<OfferedBookmarkDefaults>()
-    .add_observer(load_on::<LoadWorld<BookmarkFilter>>);
+    let path = directory.write_file("bookmarks.ron", body).unwrap();
+    let mut app = store_app();
+    app.add_plugins(SchemaPlugin::<BookmarkStore>::default())
+        .init_resource::<BookmarkDefaults>()
+        .init_resource::<OfferedBookmarkDefaults>()
+        .add_observer(load_on::<LoadWorld<BookmarkFilter>>);
     let load = BookmarkFile(&path).load().unwrap();
     app.world_mut().commands().trigger_load(load);
     app.update();
@@ -280,20 +253,14 @@ fn migration_preserves_distinct_existing_vm_and_containers_pins() {
         urls: vec!["vmux://vm/".into(), "vmux://vm/docker/containers".into()],
         folders: Vec::new(),
     };
-    let mut app = App::new();
-    app.add_plugins((
-        bevy_app::TaskPoolPlugin::default(),
-        bevy_asset::AssetPlugin::default(),
-        vmux_ecs::time::TimePlugin,
-        vmux_ecs::PrimitivesPlugin,
-        BookmarkStorePlugin,
-    ))
-    .insert_resource(defaults)
-    .insert_resource(OfferedBookmarkDefaults {
-        urls: vec!["vmux://vm/".into(), "vmux://vm/docker/containers".into()],
-        pin_order_revision: 5,
-        ..Default::default()
-    });
+    let mut app = store_app();
+    app.add_plugins(BookmarkStorePlugin)
+        .insert_resource(defaults)
+        .insert_resource(OfferedBookmarkDefaults {
+            urls: vec!["vmux://vm/".into(), "vmux://vm/docker/containers".into()],
+            pin_order_revision: 5,
+            ..Default::default()
+        });
     app.world_mut().spawn(AutoSave::<BookmarkStore>::default());
     for (order, url) in ["vmux://vm/", "vmux://vm/docker/containers"]
         .into_iter()
@@ -333,20 +300,14 @@ fn legacy_container_pin_moves_after_simulator_without_reordering_other_pins() {
         urls: vec!["vmux://simulator/".into(), "vmux://vm/".into()],
         folders: Vec::new(),
     };
-    let mut app = App::new();
-    app.add_plugins((
-        bevy_app::TaskPoolPlugin::default(),
-        bevy_asset::AssetPlugin::default(),
-        vmux_ecs::time::TimePlugin,
-        vmux_ecs::PrimitivesPlugin,
-    ))
-    .add_plugins(BookmarkStorePlugin)
-    .insert_resource(defaults)
-    .insert_resource(OfferedBookmarkDefaults {
-        urls: vec!["vmux://simulator/".into(), "vmux://containers/".into()],
-        pin_order_revision: 4,
-        ..Default::default()
-    });
+    let mut app = store_app();
+    app.add_plugins(BookmarkStorePlugin)
+        .insert_resource(defaults)
+        .insert_resource(OfferedBookmarkDefaults {
+            urls: vec!["vmux://simulator/".into(), "vmux://containers/".into()],
+            pin_order_revision: 4,
+            ..Default::default()
+        });
     app.world_mut().spawn(AutoSave::<BookmarkStore>::default());
     let mut container = Entity::PLACEHOLDER;
     for (order, url) in [
@@ -429,20 +390,14 @@ fn new_folders_follow_root_bookmarks_after_vm_pin_migration() {
             smart: None,
         }],
     };
-    let mut app = App::new();
-    app.add_plugins((
-        bevy_app::TaskPoolPlugin::default(),
-        bevy_asset::AssetPlugin::default(),
-        vmux_ecs::time::TimePlugin,
-        vmux_ecs::PrimitivesPlugin,
-        BookmarkStorePlugin,
-    ))
-    .insert_resource(defaults)
-    .insert_resource(OfferedBookmarkDefaults {
-        urls: vec!["vmux://simulator/".into()],
-        pin_order_revision: 4,
-        ..Default::default()
-    });
+    let mut app = store_app();
+    app.add_plugins(BookmarkStorePlugin)
+        .insert_resource(defaults)
+        .insert_resource(OfferedBookmarkDefaults {
+            urls: vec!["vmux://simulator/".into()],
+            pin_order_revision: 4,
+            ..Default::default()
+        });
     app.world_mut().spawn(AutoSave::<BookmarkStore>::default());
     app.world_mut().spawn((
         Pin,
@@ -486,16 +441,10 @@ fn new_folders_follow_root_bookmarks_after_vm_pin_migration() {
 
 #[test]
 fn existing_bookmark_store_receives_missing_defaults() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let path = dir.path().join("bookmarks.ron");
-    let mut save_app = App::new();
+    let dir = TestTempDir::new("vmux-bm-defaults").expect("tempdir");
+    let path = dir.join("bookmarks.ron");
+    let mut save_app = store_app();
     save_app
-        .add_plugins((
-            bevy_app::TaskPoolPlugin::default(),
-            bevy_asset::AssetPlugin::default(),
-            vmux_ecs::time::TimePlugin,
-            vmux_ecs::PrimitivesPlugin,
-        ))
         .add_plugins(SchemaPlugin::<BookmarkStore>::default())
         .add_observer(save_on::<SaveWorld<BookmarkFilter>>);
     save_app.world_mut().spawn((
@@ -518,8 +467,7 @@ fn existing_bookmark_store_receives_missing_defaults() {
             commands.trigger_save(save);
         },
     );
-    save_app.update();
-    save_app.update();
+    save_app.update_n(2);
 
     let defaults = BookmarkDefaults {
         urls: vec!["vmux://start/".into(), "vmux://terminal/".into()],
@@ -534,17 +482,13 @@ fn existing_bookmark_store_receives_missing_defaults() {
             },
         ],
     };
-    let mut load_app = App::new();
+    let mut load_app = store_app();
     let store = load_app
         .world_mut()
         .spawn((AutoSave::<BookmarkStore>::default(), Loading))
         .id();
     load_app
         .add_plugins((
-            bevy_app::TaskPoolPlugin::default(),
-            bevy_asset::AssetPlugin::default(),
-            vmux_ecs::time::TimePlugin,
-            vmux_ecs::PrimitivesPlugin,
             SchemaPlugin::<BookmarkStore>::default(),
             bootstrap::BookmarkBootstrapPlugin,
         ))
@@ -556,8 +500,7 @@ fn existing_bookmark_store_receives_missing_defaults() {
         .world_mut()
         .commands()
         .trigger_load(LoadWorld::<BookmarkFilter>::from_file(path));
-    load_app.update();
-    load_app.update();
+    load_app.update_n(2);
 
     assert!(load_app.world().get::<Ready>(store).is_some());
     assert!(load_app.world().get::<Loading>(store).is_none());
@@ -633,18 +576,13 @@ fn existing_bookmark_store_receives_missing_defaults() {
 
 #[test]
 fn failed_bookmark_deserialization_recovers_store_to_ready_on_post_startup() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("bookmarks.ron");
-    std::fs::write(&path, "not valid ron {{{").unwrap();
+    let directory = TestTempDir::new("vmux-bm-recover").unwrap();
+    let path = directory
+        .write_file("bookmarks.ron", "not valid ron {{{")
+        .unwrap();
 
-    let mut app = App::new();
+    let mut app = store_app();
     app.add_plugins((
-        bevy_app::TaskPoolPlugin::default(),
-        bevy_asset::AssetPlugin::default(),
-        vmux_ecs::time::TimePlugin,
-        vmux_ecs::PrimitivesPlugin,
-    ))
-    .add_plugins((
         SchemaPlugin::<BookmarkStore>::default(),
         AutoSavePlugin::<BookmarkStore>::default(),
     ))
@@ -691,21 +629,15 @@ fn failed_bookmark_deserialization_recovers_store_to_ready_on_post_startup() {
 
 #[test]
 fn startup_load_seeds_default_bookmarks_in_test_mode_without_writing_to_disk() {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("bookmarks.ron");
+    let directory = TestTempDir::new("vmux-bm-startup").unwrap();
+    let path = directory.join("bookmarks.ron");
     let defaults = BookmarkDefaults {
         urls: vec!["vmux://start/".into(), "vmux://knowledge/".into()],
         folders: Vec::new(),
     };
 
-    let mut app = App::new();
+    let mut app = store_app();
     app.add_plugins((
-        bevy_app::TaskPoolPlugin::default(),
-        bevy_asset::AssetPlugin::default(),
-        vmux_ecs::time::TimePlugin,
-        vmux_ecs::PrimitivesPlugin,
-    ))
-    .add_plugins((
         SchemaPlugin::<BookmarkStore>::default(),
         AutoSavePlugin::<BookmarkStore>::default(),
         bootstrap::BookmarkBootstrapPlugin,

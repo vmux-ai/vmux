@@ -213,40 +213,25 @@ pub(crate) enum StreamReadOutcome {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::task::{Wake, Waker};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     use bevy_app::{App, PreUpdate};
     use bevy_ecs::schedule::IntoScheduleConfigs;
-    use vmux_ecs::JobWake;
+    use vmux_test::{TestAppExt, TestJobWake};
     use vmux_transport::{ClientCredential, DeviceId};
 
     use super::*;
     use crate::client::credentials::Credentials;
     use crate::client::{CollectSet, SubmitSet};
 
-    struct CountWake(AtomicUsize);
-
-    impl Wake for CountWake {
-        fn wake(self: Arc<Self>) {
-            self.0.fetch_add(1, Ordering::SeqCst);
-        }
-
-        fn wake_by_ref(self: &Arc<Self>) {
-            self.0.fetch_add(1, Ordering::SeqCst);
-        }
-    }
-
     #[test]
     fn remote_client_io_runs_quic_sessions_outside_any_tokio_runtime() {
         assert!(tokio::runtime::Handle::try_current().is_err());
         vmux_ui::i18n::Locale::from("en-US").make_current();
 
-        let wakes = Arc::new(CountWake(AtomicUsize::new(0)));
+        let (wake, wakes) = TestJobWake::channel(16);
         let mut app = App::new();
-        app.insert_resource(JobWake(Waker::from(wakes.clone())))
+        app.insert_resource(wake)
             .configure_sets(PreUpdate, (CollectSet, SubmitSet).chain())
             .add_plugins(RemoteClientIoPlugin);
 
@@ -262,28 +247,32 @@ mod tests {
             .world_mut()
             .spawn(OpenConnectionJob { credentials })
             .id();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        let handle = loop {
-            app.update();
-            if let Some(receipt) = app.world().get::<OpenConnectionReceipt>(open_entity) {
-                break receipt.0.clone().expect("open connection handle");
-            }
-            assert!(Instant::now() < deadline, "open connection timed out");
-            std::thread::sleep(Duration::from_millis(5));
-        };
+        app.drive_until(Duration::from_secs(5), |world| {
+            world.get::<OpenConnectionReceipt>(open_entity).is_some()
+        })
+        .expect("open connection timed out");
+        let handle = app
+            .world()
+            .get::<OpenConnectionReceipt>(open_entity)
+            .unwrap()
+            .0
+            .clone()
+            .expect("open connection handle");
 
-        let wakes_before = wakes.0.load(Ordering::SeqCst);
+        let _ = wakes.try_iter().count();
         let sessions_entity = app.world_mut().spawn(ReadSessionsJob { handle }).id();
-        let outcome = loop {
-            app.update();
-            if let Some(receipt) = app.world().get::<ReadSessionsReceipt>(sessions_entity) {
-                break receipt.0.clone();
-            }
-            assert!(Instant::now() < deadline, "sessions request timed out");
-            std::thread::sleep(Duration::from_millis(5));
-        };
+        app.drive_until(Duration::from_secs(5), |world| {
+            world.get::<ReadSessionsReceipt>(sessions_entity).is_some()
+        })
+        .expect("sessions request timed out");
+        let outcome = app
+            .world()
+            .get::<ReadSessionsReceipt>(sessions_entity)
+            .unwrap()
+            .0
+            .clone();
 
         assert!(matches!(outcome, Err(ApiError::Message(_))));
-        assert!(wakes.0.load(Ordering::SeqCst) > wakes_before);
+        assert!(wakes.try_recv().is_ok());
     }
 }

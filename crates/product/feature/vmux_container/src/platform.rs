@@ -154,14 +154,15 @@ pub(crate) trait ContainerPlatform {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vmux_test::TestTempDir;
 
     #[test]
     fn read_caps_tail_to_64kib() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = TestTempDir::new("vmux-container-tail").unwrap();
         let settings = Settings::new(dir.path(), dir.path());
         let mut payload = vec![b'a'; 128 * 1024];
         payload.extend_from_slice(b"TAIL");
-        std::fs::write(dir.path().join("guest.log"), payload).unwrap();
+        dir.write_file("guest.log", payload).unwrap();
         let logs = Host::read_engine_logs(&settings).unwrap();
         assert_eq!(logs.len(), 65536);
         assert!(logs.ends_with("TAIL"));
@@ -170,10 +171,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn read_rejects_symlinks_and_fifos() {
-        let dir = tempfile::tempdir().unwrap();
-        let secret = dir.path().join("secret.txt");
-        std::fs::write(&secret, "top-secret").unwrap();
-        let link = dir.path().join("guest.log");
+        let dir = TestTempDir::new("vmux-container-symlink").unwrap();
+        let secret = dir.write_file("secret.txt", "top-secret").unwrap();
+        let link = dir.join("guest.log");
         std::os::unix::fs::symlink(&secret, &link).unwrap();
         let settings = Settings::new(dir.path(), dir.path());
         assert!(Host::read_engine_logs(&settings).is_err());
@@ -187,9 +187,10 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn load_rejects_symlinks_and_fifos() {
-        let dir = tempfile::tempdir().unwrap();
-        let target = dir.path().join("other.json");
-        std::fs::write(&target, "{\"version\":1,\"containers\":[]}").unwrap();
+        let dir = TestTempDir::new("vmux-container-cache-link").unwrap();
+        let target = dir
+            .write_file("other.json", "{\"version\":1,\"containers\":[]}")
+            .unwrap();
         let settings = Settings::new(dir.path(), dir.path());
         let cache_path = Host::inventory_cache_path(&settings);
         std::os::unix::fs::symlink(&target, &cache_path).unwrap();
