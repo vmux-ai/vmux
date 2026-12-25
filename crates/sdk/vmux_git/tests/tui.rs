@@ -11,11 +11,11 @@ use vmux_ecs::{PagePresented, UiReceiveRaw, UiSurface};
 use vmux_git::event::{
     GitBranchCollectionSelectRequest, GitBranchDraftRequest, GitBranchFileSelectRequest,
     GitBranchPromptCloseRequest, GitBranchPromptOpenRequest, GitBranchSelectRequest,
-    GitBranchSubmitRequest, GitCatalogNextRequest, GitCommitDraftRequest, GitCommitRequest,
-    GitCommitSelectRequest, GitCommitSubmitRequest, GitDiffNextRequest, GitDiffRetryRequest,
-    GitDiscardFileRequest, GitDiscardRequest, GitFileSelectRequest, GitHunkRequest, GitKeyRequest,
-    GitPanelSelectRequest, GitRepositoryRequest, GitShortcutHelpRequest, GitStageRequest,
-    GitStashSelectRequest, GitUnstageRequest,
+    GitBranchSubmitRequest, GitCatalogNextRequest, GitCatalogRetryRequest, GitCommitDraftRequest,
+    GitCommitRequest, GitCommitSelectRequest, GitCommitSubmitRequest, GitDiffNextRequest,
+    GitDiffRetryRequest, GitDiscardFileRequest, GitDiscardRequest, GitFileSelectRequest,
+    GitHunkRequest, GitKeyRequest, GitPanelSelectRequest, GitRepositoryRequest,
+    GitShortcutHelpRequest, GitStageRequest, GitStashSelectRequest, GitUnstageRequest,
 };
 use vmux_git::state::GitUiState;
 use vmux_git::{GIT_PAGE_URL, GitPageUrl, GitTuiPlugin};
@@ -90,6 +90,7 @@ const PERMISSIONS: &[&str] = &[
     GitCommitSelectRequest::PERMISSION,
     GitStashSelectRequest::PERMISSION,
     GitCatalogNextRequest::PERMISSION,
+    GitCatalogRetryRequest::PERMISSION,
     GitDiffNextRequest::PERMISSION,
     GitDiffRetryRequest::PERMISSION,
     GitStageRequest::PERMISSION,

@@ -11,10 +11,6 @@ use vmux_ui::icon::{LineIcon, LineIconView};
 
 use crate::event::{DiffKind, DiffLine, GitDiffRevealRequest, GitHunkRequest, StyledSpan};
 
-use super::DiffViewState;
-use super::section_body::{DiffSectionBody, VisibleDiffSection};
-use super::section_header::DiffSectionHeader;
-
 pub(super) struct DiffPresentation(DiffKind);
 
 impl From<DiffKind> for DiffPresentation {
@@ -83,101 +79,6 @@ impl DiffPresentation {
             DiffKind::Staged => "bg-git-staged-gutter",
             DiffKind::Hunk => "bg-git-hunk-gutter",
             DiffKind::Context => "bg-foreground/[0.025]",
-        }
-    }
-}
-
-#[component]
-pub(super) fn DiffSection(
-    state: DiffViewState,
-    section: VisibleDiffSection,
-    identity: String,
-    repo_root: ReadSignal<String>,
-    path: ReadSignal<String>,
-    path_bytes: Vec<u8>,
-    rows: Vec<DiffLine>,
-    generation: u64,
-    revision: u64,
-    total_rows: u32,
-    gutter_width: usize,
-    onviewedchange: Option<EventHandler<usize>>,
-) -> Element {
-    let collapsed_snapshot = state.collapsed_files.read();
-    let viewed_snapshot = state.viewed_files.read();
-    let file_path = section.file_path.clone();
-    let placeholder = section.placeholder;
-    let collapse_key = file_path
-        .as_ref()
-        .map(|file_path| format!("{identity}\0{file_path}"));
-    let collapsed = collapse_key
-        .as_ref()
-        .is_some_and(|key| collapsed_snapshot.contains(key));
-    let viewed = collapse_key
-        .as_ref()
-        .is_some_and(|key| viewed_snapshot.contains(key, section.fingerprint));
-    drop(collapsed_snapshot);
-    drop(viewed_snapshot);
-    let reveal_path = file_path.clone().unwrap_or_default();
-    let height_element = format!(
-        "git-diff-section-{}",
-        crate::DiffAnchor::from(reveal_path.as_bytes()).0
-    );
-    let section_class = if file_path.is_some() && section.index > 0 {
-        "mt-3 w-full min-w-0 overflow-clip rounded-lg bg-foreground/[0.035]"
-    } else if file_path.is_some() {
-        "w-full min-w-0 overflow-clip rounded-lg bg-foreground/[0.035]"
-    } else {
-        "contents"
-    };
-    let scroll_anchor_id = if file_path.is_some() {
-        height_element.clone()
-    } else {
-        format!("git-diff-scroll-anchor-{}", section.index)
-    };
-    let (fingerprint, header_key) = (section.fingerprint, collapse_key.unwrap_or_default());
-    let (viewed_key, viewed_height, viewed_identity, collapse_identity) = (
-        header_key.clone(),
-        height_element.clone(),
-        identity.clone(),
-        identity,
-    );
-    let (viewed_reveal, collapse_reveal, viewed_state, collapse_state) = (
-        reveal_path.clone(),
-        reveal_path.clone(),
-        state.clone(),
-        state,
-    );
-    rsx! {
-        section {
-            id: scroll_anchor_id,
-            class: section_class,
-            aria_busy: placeholder,
-            style: "overflow-anchor:none;",
-            "data-vmux-scroll-anchor": reveal_path,
-            if let Some(header_path) = file_path {
-                DiffSectionHeader {
-                    file_path: header_path,
-                    repo_root,
-                    placeholder,
-                    collapsed,
-                    viewed,
-                    on_viewed_change: move |checked| viewed_state.toggle_viewed(viewed_key.clone(), fingerprint, checked, &viewed_height, &viewed_identity, &viewed_reveal, onviewedchange),
-                    on_toggle_collapse: move |_| collapse_state.toggle_collapsed(&header_key, &height_element, &collapse_identity, &collapse_reveal),
-                }
-            }
-            DiffSectionBody {
-                section,
-                placeholder,
-                collapsed,
-                rows,
-                repo_root,
-                path,
-                path_bytes,
-                generation,
-                revision,
-                total_rows,
-                gutter_width,
-            }
         }
     }
 }
@@ -333,39 +234,12 @@ fn DiffHunkActions(
 }
 
 #[component]
-pub(super) fn DiffVirtualSpacer(height: f64) -> Element {
-    rsx! {
-        div { class: "relative w-full min-w-0", style: "height:{height}px;overflow-anchor:none;",
-            div { class: "pointer-events-none sticky top-0", DiffPlaceholderLines {} }
-        }
-    }
-}
-
-#[component]
-pub(super) fn DiffLoadingSurface(height: f64) -> Element {
-    rsx! {
-        div { class: "min-h-full overflow-hidden", style: "height:{height}px;", "data-vmux-loading-surface": "", aria_busy: true,
-            DiffPlaceholderLines {}
-        }
-    }
-}
-
-#[component]
 pub(super) fn DiffPlaceholderLines() -> Element {
     rsx! {
-        div { class: "flex flex-col gap-1.5 px-3 py-3",
+        div { class: "flex flex-col gap-1.5 rounded-b-lg bg-foreground/[0.035] px-3 py-3",
             for width in ["w-3/5", "w-[54%]", "w-[57%]", "w-3/4"] {
                 Skeleton { class: "h-2.5 {width} rounded-sm bg-foreground/[0.055]" }
             }
-        }
-    }
-}
-
-#[component]
-pub(super) fn DiffVirtualRows(height: f64) -> Element {
-    rsx! {
-        div { class: "pointer-events-none relative w-full", style: "height:{height}px;overflow-anchor:none;",
-            div { class: "sticky top-9", DiffPlaceholderLines {} }
         }
     }
 }

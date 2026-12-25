@@ -2,7 +2,6 @@ use std::path::PathBuf;
 
 use bevy_ecs::prelude::Component;
 
-use crate::event::GitCatalog;
 use crate::host::repository::DiffSource;
 
 #[derive(Component, Default)]
@@ -17,17 +16,6 @@ pub(super) struct RepositoryJob {
     pub(super) path: PathBuf,
     pub(super) refresh_catalogs: bool,
     pub(super) revision: u64,
-}
-
-#[derive(Clone, Component)]
-#[require(GitReadJob)]
-pub(super) struct CatalogJob {
-    pub(super) catalog: GitCatalog,
-    pub(super) current_branch: String,
-    pub(super) offset: usize,
-    pub(super) limit: usize,
-    pub(super) revision: u32,
-    pub(super) generation: u64,
 }
 
 #[derive(Clone, Component)]

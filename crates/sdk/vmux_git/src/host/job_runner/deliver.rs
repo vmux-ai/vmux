@@ -13,7 +13,7 @@ use super::super::controller::PendingBranchCheckout;
 use super::super::diff::{
     BranchDiffs, GitBranchFilesQuery, GitDiffQuery, PendingGitDiffSeek, PrefetchBudget,
 };
-use super::super::job::{BranchFilesJob, CatalogJob, CommitJob, DiffJob, FetchJob, RepositoryJob};
+use super::super::job::{BranchFilesJob, CommitJob, DiffJob, FetchJob, RepositoryJob};
 use super::super::read::{PageRepositorySource, RepositoryRequestIdentity};
 use super::super::repository::GitRepository;
 #[cfg(test)]
@@ -405,7 +405,6 @@ struct FailedJobOutput {
     job: &'static GitJob,
     output: &'static FailureOutput,
     repository: Option<&'static RepositoryJob>,
-    catalog: Option<&'static CatalogJob>,
     branch_files: Option<&'static BranchFilesJob>,
     diff: Option<&'static DiffJob>,
     commit: Option<&'static CommitJob>,
@@ -462,9 +461,7 @@ fn failure_outputs(
                 }
                 continue;
             }
-            if let Some(catalog) = item.catalog {
-                states.fail_catalog(job.webview, catalog.catalog, catalog.generation, &output.0);
-            } else if let Some(branch_files) = item.branch_files
+            if let Some(branch_files) = item.branch_files
                 && branch_queries.get(job.webview).is_ok_and(|query| {
                     query.generation == branch_files.generation
                         && query.reference == branch_files.reference
@@ -478,7 +475,7 @@ fn failure_outputs(
                 query.loading = false;
                 query.revision = query.revision.wrapping_add(1).max(1);
                 states.fail_diff(job.webview, diff.generation, &output.0);
-            } else if item.catalog.is_none() && item.branch_files.is_none() && item.diff.is_none() {
+            } else if item.branch_files.is_none() && item.diff.is_none() {
                 states.apply_error(job.webview, &output.0);
             }
         } else if files.files.contains(job.webview) {

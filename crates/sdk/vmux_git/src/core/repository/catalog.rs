@@ -115,58 +115,6 @@ impl GitCatalogPage {
     }
 }
 
-#[cfg(feature = "ui")]
-#[derive(Clone)]
-pub(crate) enum GitCatalogSnapshot {
-    LocalBranches(Vec<GitBranchEntry>),
-    RemoteBranches(Vec<GitBranchEntry>),
-    Tags(Vec<GitTagEntry>),
-    Stashes(Vec<GitStashEntry>),
-}
-
-#[cfg(feature = "ui")]
-impl GitCatalogSnapshot {
-    pub(crate) fn load(
-        path: &Path,
-        catalog: GitCatalog,
-        current_branch: &str,
-    ) -> Result<Option<Self>, GitError> {
-        match catalog {
-            GitCatalog::LocalBranches => Ok(Some(Self::LocalBranches(GitBranchEntry::local(
-                path,
-                current_branch,
-            )?))),
-            GitCatalog::RemoteBranches => {
-                Ok(Some(Self::RemoteBranches(GitBranchEntry::remote(path)?)))
-            }
-            GitCatalog::Tags => Ok(Some(Self::Tags(GitTagEntry::list(path)?))),
-            GitCatalog::Stashes => Ok(Some(Self::Stashes(GitStashEntry::list(path)?))),
-            GitCatalog::Commits => Ok(None),
-        }
-    }
-
-    pub(crate) fn page(&self, offset: usize, limit: usize) -> GitCatalogPage {
-        match self {
-            Self::LocalBranches(entries) => {
-                let page = CatalogPage::from_slice(entries, offset, limit);
-                GitCatalogPage::LocalBranches(page.entries, page.has_more)
-            }
-            Self::RemoteBranches(entries) => {
-                let page = CatalogPage::from_slice(entries, offset, limit);
-                GitCatalogPage::RemoteBranches(page.entries, page.has_more)
-            }
-            Self::Tags(entries) => {
-                let page = CatalogPage::from_slice(entries, offset, limit);
-                GitCatalogPage::Tags(page.entries, page.has_more)
-            }
-            Self::Stashes(entries) => {
-                let page = CatalogPage::from_slice(entries, offset, limit);
-                GitCatalogPage::Stashes(page.entries, page.has_more)
-            }
-        }
-    }
-}
-
 pub(super) struct CatalogPage<T> {
     pub(super) entries: Vec<T>,
     #[cfg(feature = "ui")]
@@ -179,17 +127,6 @@ impl<T> CatalogPage<T> {
         let has_more = offset.saturating_add(limit) < entries.len();
         let entries = entries.into_iter().skip(offset).take(limit).collect();
         Self { entries, has_more }
-    }
-
-    fn from_slice(entries: &[T], offset: usize, limit: usize) -> Self
-    where
-        T: Clone,
-    {
-        let end = offset.saturating_add(limit).min(entries.len());
-        Self {
-            entries: entries.get(offset..end).unwrap_or_default().to_vec(),
-            has_more: end < entries.len(),
-        }
     }
 }
 

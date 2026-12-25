@@ -6,7 +6,7 @@ use bevy_ecs::system::SystemParam;
 use vmux_path::PathIdentity;
 
 use crate::event::{
-    GitCatalog, GitDiffViewport, GitOperationError, GitOperationResult, GitRepositoryRequest,
+    GitDiffViewport, GitOperationError, GitOperationResult, GitRepositoryRequest,
     GitRepositorySnapshot,
 };
 use crate::state::{
@@ -18,8 +18,8 @@ use super::directory::GitDirectoryNavigation;
 use super::read::{PageRepositorySource, SourceMatch};
 use projection::ProjectionPlugin;
 pub(super) use projection::{
-    CatalogRevisionAccepts, CatalogRevisionFinished, CatalogRevisionStarted, GitCatalogRevision,
-    GitDiffProjectionState, GitDiffRevealRanges, GitRepositoryLoadRevision, GitRepositoryRevision,
+    GitCatalogRevision, GitDiffProjectionState, GitDiffRevealRanges, GitRepositoryLoadRevision,
+    GitRepositoryRevision,
 };
 use retention::RetentionPlugin;
 pub(super) use retention::{CachedGitPage, RetainedPageData, RetainedPages};
@@ -51,6 +51,7 @@ impl Plugin for StatePlugin {
     GitDiffRevealRanges,
     GitDiffProjectionState,
     GitCatalogRevision,
+    super::catalog::CatalogSyncState,
     GitRepositoryLoadRevision,
     GitRepositoryRevision,
     super::controller::LocationCursor
@@ -339,28 +340,6 @@ impl GitStates<'_, '_> {
 
     pub(super) fn apply_error(&mut self, entity: Entity, event: &GitOperationError) {
         self.apply_workspace_error(entity, event.message.clone());
-    }
-
-    pub(super) fn fail_catalog(
-        &mut self,
-        entity: Entity,
-        catalog: GitCatalog,
-        generation: u64,
-        event: &GitOperationError,
-    ) {
-        let Ok(mut revision) = self.catalog_revisions.get_mut(entity) else {
-            return;
-        };
-        if !CatalogRevisionFinished::from((&mut *revision, catalog, generation)).0 {
-            return;
-        }
-        let Ok(mut state) = self.states.get_mut(entity) else {
-            return;
-        };
-        let progress = state.snapshot.catalog_mut(catalog);
-        progress.loading = false;
-        progress.failed = true;
-        state.snapshot.message.clone_from(&event.message);
     }
 
     pub(super) fn fail_branch_files(&mut self, entity: Entity, event: &GitOperationError) {

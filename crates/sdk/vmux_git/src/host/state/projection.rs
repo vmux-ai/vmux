@@ -5,9 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::{UiEvent, UiPlugin};
 
-use crate::event::{
-    GitCatalog, GitDiffRevealRequest, GitDiffRow, GitDiffViewport, GitRepositoryRequest,
-};
+use crate::event::{GitDiffRevealRequest, GitDiffRow, GitDiffViewport, GitRepositoryRequest};
 use crate::state::{
     CheckedOutBranch, GitDiffRowsPatch, GitDirectoryState, GitPageControllerState, GitPageSnapshot,
     GitUiState, RepositoryName, RepositoryPath,
@@ -53,56 +51,6 @@ impl Plugin for ProjectionPlugin {
 #[derive(Component, Default)]
 pub(in crate::host) struct GitCatalogRevision {
     pub(in crate::host) sequence: u64,
-    active: [u64; 5],
-}
-
-struct CatalogSlot(usize);
-
-impl From<GitCatalog> for CatalogSlot {
-    fn from(catalog: GitCatalog) -> Self {
-        Self(match catalog {
-            GitCatalog::LocalBranches => 0,
-            GitCatalog::RemoteBranches => 1,
-            GitCatalog::Tags => 2,
-            GitCatalog::Commits => 3,
-            GitCatalog::Stashes => 4,
-        })
-    }
-}
-
-pub(in crate::host) struct CatalogRevisionAccepts(pub(in crate::host) bool);
-
-impl From<(&GitCatalogRevision, GitCatalog, u64)> for CatalogRevisionAccepts {
-    fn from((revision, catalog, generation): (&GitCatalogRevision, GitCatalog, u64)) -> Self {
-        Self(revision.active[CatalogSlot::from(catalog).0] == generation)
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(in crate::host) struct CatalogRevisionStarted(pub(in crate::host) u64);
-
-impl From<(&mut GitCatalogRevision, GitCatalog)> for CatalogRevisionStarted {
-    fn from((revision, catalog): (&mut GitCatalogRevision, GitCatalog)) -> Self {
-        revision.sequence = revision.sequence.wrapping_add(1).max(1);
-        let generation = revision.sequence;
-        revision.active[CatalogSlot::from(catalog).0] = generation;
-        Self(generation)
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(in crate::host) struct CatalogRevisionFinished(pub(in crate::host) bool);
-
-impl From<(&mut GitCatalogRevision, GitCatalog, u64)> for CatalogRevisionFinished {
-    fn from((revision, catalog, generation): (&mut GitCatalogRevision, GitCatalog, u64)) -> Self {
-        let active = &mut revision.active[CatalogSlot::from(catalog).0];
-        if *active != generation {
-            return Self(false);
-        }
-        *active = 0;
-        revision.sequence = revision.sequence.wrapping_add(1).max(1);
-        Self(true)
-    }
 }
 
 #[derive(Component, Default)]

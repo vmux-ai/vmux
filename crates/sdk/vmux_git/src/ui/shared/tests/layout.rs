@@ -1,14 +1,18 @@
 use std::collections::HashSet;
 
+use vmux_ui::components::virtual_list::VirtualRangePlan;
+
 use crate::event::{DiffKind, DiffLine, GitDiffRow, GitDiffViewport, StyledSpan};
 
-use super::super::geometry::DiffGeometry;
+use super::super::geometry::{
+    DIFF_FILE_HEADER_HEIGHT, DIFF_LINE_HEIGHT, DIFF_SECTION_GAP, DiffVirtualModel,
+};
 use super::super::layout::{DiffLayout, DiffLayoutCache, DiffSection};
 use super::super::layout_update::{
     DiffDerivedCache, DiffFingerprint, DiffFingerprints, ViewedFiles,
 };
 use super::super::section::DiffGapRange;
-use super::super::section_body::{DiffNextRequest, DiffNextRequestKey, DiffRenderWindow};
+use super::super::section_body::{DiffNextRequest, DiffNextRequestKey};
 
 #[test]
 fn editable_hunk_controls_contribute_height_but_read_only_diffs_do_not() {
@@ -26,12 +30,9 @@ fn editable_hunk_controls_contribute_height_but_read_only_diffs_do_not() {
     let fingerprints = DiffFingerprints::default();
     let read_only = DiffLayout::group(&lines, &rows, &[], &fingerprints, false);
     let editable = DiffLayout::group(&lines, &rows, &[], &fingerprints, true);
-    let read_geometry = DiffGeometry::new(&read_only, "read", &HashSet::new());
-    let edit_geometry = DiffGeometry::new(&editable, "edit", &HashSet::new());
-    assert_eq!(
-        edit_geometry.total_height - read_geometry.total_height,
-        72.0
-    );
+    let read_model = DiffVirtualModel::from((&read_only, "read", &HashSet::new()));
+    let edit_model = DiffVirtualModel::from((&editable, "edit", &HashSet::new()));
+    assert_eq!(edit_model.total_height() - read_model.total_height(), 72.0);
     assert_eq!(
         editable.sections[0].row_offsets.as_slice(),
         [0.0, 20.0, 76.0, 96.0, 152.0]
@@ -67,26 +68,11 @@ fn diff_prefetches_when_a_placeholder_approaches_the_render_window() {
             DiffSection::placeholder("src/pending.rs".to_string()),
         ],
     };
-    let geometry = DiffGeometry::new(&layout, "branch", &HashSet::new());
+    let model = DiffVirtualModel::from((&layout, "branch", &HashSet::new()));
 
+    assert_eq!(model.prioritized_placeholder_at(0.0, 800.0), None);
     assert_eq!(
-        layout.placeholder_path(
-            &geometry,
-            DiffRenderWindow {
-                top: 0.0,
-                height: 800.0,
-            },
-        ),
-        None
-    );
-    assert_eq!(
-        layout.placeholder_path(
-            &geometry,
-            DiffRenderWindow {
-                top: 4_000.0,
-                height: 800.0,
-            },
-        ),
+        model.prioritized_placeholder_at(5_200.0, 800.0),
         Some("src/pending.rs".to_string())
     );
 }
@@ -100,14 +86,11 @@ fn the_visible_placeholder_has_priority_over_an_earlier_overscan_file() {
             DiffSection::placeholder("after.rs".to_string()),
         ],
     };
-    let geometry = DiffGeometry::new(&layout, "branch", &HashSet::new());
-    let window = DiffRenderWindow {
-        top: geometry.starts[1] + 1.0,
-        height: 100.0,
-    };
+    let model = DiffVirtualModel::from((&layout, "branch", &HashSet::new()));
+    let visible_top = model.file_offset("visible.rs").expect("visible offset") + 1.0;
 
     assert_eq!(
-        layout.placeholder_path(&geometry, window),
+        model.prioritized_placeholder_at(visible_top, 100.0),
         Some("visible.rs".to_string())
     );
 }
@@ -315,7 +298,7 @@ fn edge_gap_only_expands_toward_the_file_edge() {
 }
 
 #[test]
-fn virtualized_diff_keeps_the_full_scroll_height() {
+fn virtualized_diff_keeps_the_full_scroll_height_and_sticky_header() {
     let mut section = DiffSection::new(Some("src/lib.rs".to_string()), None);
     for index in 0..500 {
         section.push(GitDiffRow::Line(index), false);
@@ -323,29 +306,21 @@ fn virtualized_diff_keeps_the_full_scroll_height() {
     let layout = DiffLayout {
         sections: vec![section],
     };
-    let geometry = DiffGeometry::new(&layout, "branch", &HashSet::new());
-    let visible = layout.visible(
-        "branch",
-        &HashSet::new(),
-        &geometry,
-        DiffRenderWindow {
-            top: 5_000.0,
-            height: 800.0,
-        },
-        true,
-    );
-    let section = &visible.sections[0];
-    let rendered = section.rows.len() as f64 * DiffRenderWindow::LINE_HEIGHT;
+    let model = DiffVirtualModel::from((&layout, "branch", &HashSet::new()));
+    let (extracted, rows) = VirtualRangePlan {
+        layout: &model.virtual_layout,
+        scroll_top: 5_000.0,
+        viewport_height: 800.0,
+        sticky_indices: &model.sticky_indices,
+        pinned_indices: &[],
+    }
+    .rows();
 
-    assert!(section.rows.len() < 500);
+    assert!(rows.len() < 120);
+    assert_eq!(extracted.active_sticky, Some(0));
     assert_eq!(
-        visible.top_spacer
-            + DiffRenderWindow::FILE_HEADER_HEIGHT
-            + section.top_spacer
-            + rendered
-            + section.bottom_spacer
-            + visible.bottom_spacer,
-        500.0 * DiffRenderWindow::LINE_HEIGHT + DiffRenderWindow::FILE_HEADER_HEIGHT,
+        extracted.range.total_height,
+        500.0 * DIFF_LINE_HEIGHT + DIFF_FILE_HEADER_HEIGHT,
     );
 }
 
@@ -358,20 +333,12 @@ fn scroll_offset_resolves_the_active_file() {
     let layout = DiffLayout {
         sections: vec![first, second],
     };
-    let geometry = DiffGeometry::new(&layout, "branch", &HashSet::new());
+    let model = DiffVirtualModel::from((&layout, "branch", &HashSet::new()));
 
+    assert_eq!(model.file_at_offset(0.0).as_deref(), Some("src/first.rs"));
     assert_eq!(
-        geometry.file_at(&layout, 0.0).as_deref(),
-        Some("src/first.rs")
-    );
-    assert_eq!(
-        geometry
-            .file_at(
-                &layout,
-                DiffRenderWindow::FILE_HEADER_HEIGHT
-                    + DiffRenderWindow::LINE_HEIGHT
-                    + DiffRenderWindow::SECTION_GAP,
-            )
+        model
+            .file_at_offset(DIFF_FILE_HEADER_HEIGHT + DIFF_LINE_HEIGHT + DIFF_SECTION_GAP)
             .as_deref(),
         Some("src/second.rs")
     );
@@ -382,9 +349,9 @@ fn scroll_offset_without_diff_sections_has_no_active_file() {
     let layout = DiffLayout {
         sections: Vec::new(),
     };
-    let geometry = DiffGeometry::new(&layout, "branch", &HashSet::new());
+    let model = DiffVirtualModel::from((&layout, "branch", &HashSet::new()));
 
-    assert_eq!(geometry.file_at(&layout, 0.0), None);
+    assert_eq!(model.file_at_offset(0.0), None);
 }
 
 #[test]
@@ -413,21 +380,11 @@ fn a_window_past_the_diff_clamps_to_the_last_section() {
     let layout = DiffLayout {
         sections: vec![section],
     };
-    let geometry = DiffGeometry::new(&layout, "branch", &HashSet::new());
-    let visible = layout.visible(
-        "branch",
-        &HashSet::new(),
-        &geometry,
-        DiffRenderWindow {
-            top: 10_000.0,
-            height: 1.0,
-        },
-        true,
-    );
+    let model = DiffVirtualModel::from((&layout, "branch", &HashSet::new()));
+    let range = model.virtual_layout.visible_range(10_000.0, 1.0);
 
-    assert_eq!(visible.sections.len(), 1);
-    assert_eq!(visible.top_spacer, 0.0);
-    assert_eq!(visible.bottom_spacer, 0.0);
+    assert_eq!(range.start, 0);
+    assert_eq!(range.end, 2);
 }
 
 struct DiffFixture {

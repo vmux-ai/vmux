@@ -4,7 +4,7 @@ use crate::event::{DiffLine, GitDiffRow, GitDiffViewport};
 
 use super::layout_update::{DiffFingerprint, DiffFingerprints};
 use super::section::DiffPresentation;
-use super::section_body::{DiffRenderWindow, DiffRowHeight};
+use super::section_body::DiffRowHeight;
 
 #[derive(Clone, Default, PartialEq)]
 pub(super) struct DiffLayout {
@@ -250,33 +250,9 @@ impl DiffSection {
         self.source_end = self.source_end.max(row.end());
     }
 
-    pub(super) fn margin(&self, index: usize) -> f64 {
-        if self.file_path.is_some() && index > 0 {
-            DiffRenderWindow::SECTION_GAP
-        } else {
-            0.0
-        }
-    }
-
     pub(super) fn collapsed(&self, identity: &str, collapsed: &HashSet<String>) -> bool {
         self.file_path
             .as_ref()
             .is_some_and(|path| collapsed.contains(&format!("{identity}\0{path}")))
-    }
-
-    pub(super) fn height(&self, index: usize, identity: &str, collapsed: &HashSet<String>) -> f64 {
-        if self.placeholder {
-            return self.margin(index) + DiffRenderWindow::PLACEHOLDER_HEIGHT;
-        }
-        let header = self
-            .file_path
-            .as_ref()
-            .map_or(0.0, |_| DiffRenderWindow::FILE_HEADER_HEIGHT);
-        let rows = if self.collapsed(identity, collapsed) {
-            0.0
-        } else {
-            self.row_offsets.last().copied().unwrap_or_default()
-        };
-        self.margin(index) + header + rows
     }
 }

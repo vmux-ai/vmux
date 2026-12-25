@@ -1,7 +1,7 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use vmux_ecs::{JobWake, Operation, OperationRetained};
+use vmux_ecs::{JobWake, OperationRetained};
 use vmux_job::{BlockingRuntime, BlockingTask, Lane, SpawnError};
 
 use crate::event::GitOperationError;
@@ -45,9 +45,7 @@ pub(super) struct OperationTask(pub(super) BlockingTask<OperationOutput>);
 pub(super) struct PendingGitJobs<'w, 's, J: Component> {
     queues: Query<'w, 's, (Entity, &'static GitJobs)>,
     pending: Query<'w, 's, &'static J, Without<FailureOutput>>,
-    owners: Query<'w, 's, &'static GitJob>,
     repositories: Query<'w, 's, &'static GitRepository>,
-    operations: Query<'w, 's, (), With<Operation>>,
     running: Query<'w, 's, (), With<GitJobRunning>>,
     reads: Query<'w, 's, (), With<GitReadJob>>,
     presented: Query<'w, 's, (), With<vmux_ecs::PagePresented>>,
@@ -56,14 +54,6 @@ pub(super) struct PendingGitJobs<'w, 's, J: Component> {
 }
 
 impl<J: Component + Clone> PendingGitJobs<'_, '_, J> {
-    pub(super) fn owner(&self, entity: Entity) -> Option<Entity> {
-        self.owners.get(entity).ok().map(|job| job.webview)
-    }
-
-    pub(super) fn has_operation(&self, entity: Entity) -> bool {
-        self.operations.contains(entity)
-    }
-
     fn owner_accepts_reads(&self, owner: Entity) -> bool {
         self.presented.contains(owner)
             || self.transitioning.contains(owner)

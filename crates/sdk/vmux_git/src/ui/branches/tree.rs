@@ -3,28 +3,65 @@
 use std::collections::{BTreeMap, HashSet};
 
 use dioxus::prelude::*;
-use vmux_ui::components::tree_row::{FileTreeChildren, FileTreeRow, FileTreeRowGroup};
+use vmux_ui::components::tree_row::{FileTreeRow, FileTreeRowGroup};
+use vmux_ui::components::virtual_list::{VirtualList, VirtualListRow, VirtualScrollAlign};
 use vmux_ui::hooks::send;
-use vmux_ui::scroll::ScrollIntoView;
 
-use crate::event::{GitBranchFileEntry, GitBranchFileSelectRequest};
+use crate::event::{GitBranchFileEntry, GitBranchFileSelectRequest, GitBranchFilesNextRequest};
 
 use super::super::model::PathChangeBadge;
+
+const BRANCH_TREE_ROW_HEIGHT: f64 = 28.0;
+
+#[derive(Clone, PartialEq)]
+enum FlatBranchRow {
+    Directory {
+        path: String,
+        label: String,
+        depth: u32,
+        expanded: bool,
+    },
+    File {
+        entry: GitBranchFileEntry,
+        depth: u32,
+    },
+}
 
 #[component]
 pub(super) fn BranchFileTreeView(
     tree: BranchFileTree,
+    files_ready: bool,
+    files_loading: bool,
+    files_has_more: bool,
     selected_path_bytes: Vec<u8>,
     active_path: Signal<String>,
+    empty: Option<Element>,
+    footer: Option<Element>,
     onfileselect: EventHandler<String>,
 ) -> Element {
     let mut collapsed = use_signal(HashSet::<String>::new);
     let mut revealed_path = use_signal(String::new);
+    let mut scroll_target = use_signal(|| None::<usize>);
+    let collapsed_snapshot = collapsed.read().clone();
+    let flat_rows = tree.flatten(&collapsed_snapshot);
+    let current_path = active_path();
+    let selected_index = flat_rows.iter().position(|row| match row {
+        FlatBranchRow::File { entry, .. } => {
+            if current_path.is_empty() {
+                selected_path_bytes == entry.path_bytes
+            } else {
+                current_path == entry.path
+            }
+        }
+        FlatBranchRow::Directory { .. } => false,
+    });
+    let pinned_indices = selected_index.into_iter().collect::<Vec<_>>();
     let follow_tree = tree.clone();
     use_effect(move || {
         let path = active_path();
         if path.is_empty() {
             revealed_path.set(String::new());
+            scroll_target.set(None);
             return;
         }
         if *revealed_path.peek() == path {
@@ -44,90 +81,86 @@ pub(super) fn BranchFileTreeView(
                 collapsed.remove(&parent);
             }
         }
-        let Some(row_id) = follow_tree.row_id(&path) else {
-            return;
-        };
-        revealed_path.set(path.clone());
-        spawn(async move {
-            vmux_ui::platform::Platform::sleep(0).await;
-            if *active_path.peek() != path {
-                return;
-            }
-            ScrollIntoView::nearest_vertical(&row_id);
-        });
-    });
-    rsx! {
-        div { class: "flex min-w-0 flex-col",
-            BranchFileTreeNodes {
-                nodes: tree.roots,
-                depth: 0,
-                collapsed,
-                selected_path_bytes,
-                active_path,
-                onfileselect,
-            }
+        let rows = follow_tree.flatten(&collapsed.peek());
+        let index = rows
+            .iter()
+            .position(|row| matches!(row, FlatBranchRow::File { entry, .. } if entry.path == path));
+        if let Some(index) = index {
+            revealed_path.set(path);
+            scroll_target.set(Some(index));
         }
-    }
-}
+    });
+    let item_count = flat_rows.len();
+    let list_class = if files_ready {
+        "min-h-0 flex-1 max-h-none! px-2 pb-2"
+    } else {
+        "min-h-0 flex-1 max-h-none! pointer-events-none px-2 pb-2 opacity-45"
+    };
 
-#[component]
-fn BranchFileTreeNodes(
-    nodes: Vec<BranchFileNode>,
-    depth: u32,
-    collapsed: Signal<HashSet<String>>,
-    selected_path_bytes: Vec<u8>,
-    active_path: Signal<String>,
-    onfileselect: EventHandler<String>,
-) -> Element {
     rsx! {
-        for node in nodes {
-            match node {
-                BranchFileNode::Directory(directory) => {
-                    let path = directory.path.clone();
-                    let expanded = !collapsed.read().contains(&path);
-                    rsx! {
-                        div { key: "branch-dir-{path}",
+        VirtualList {
+            id: "git-branch-files-list".to_string(),
+            role: "tree".to_string(),
+            item_role: "treeitem".to_string(),
+            class: list_class.to_string(),
+            item_count,
+            item_height: BRANCH_TREE_ROW_HEIGHT,
+            viewport_height: 640.0,
+            overscan: 6,
+            scroll_to_index: scroll_target(),
+            scroll_align: VirtualScrollAlign::Nearest,
+            pinned_indices,
+            has_more: files_has_more,
+            loading_more: files_loading,
+            skeleton_tail_count: 4,
+            on_load_more: move |_| {
+                let _ = send(&GitBranchFilesNextRequest);
+            },
+            empty,
+            footer,
+            render_row: move |vrow: VirtualListRow| {
+                let Some(row) = flat_rows.get(vrow.index) else {
+                    return rsx! {};
+                };
+                match row {
+                    FlatBranchRow::Directory {
+                        path,
+                        label,
+                        depth,
+                        expanded,
+                    } => {
+                        let toggle_path = path.clone();
+                        rsx! {
                             FileTreeRowGroup {
                                 FileTreeRow {
-                                    path: directory.path.clone(),
-                                    label: directory.label,
+                                    path: path.clone(),
+                                    label: label.clone(),
                                     is_dir: true,
-                                    expanded,
+                                    expanded: *expanded,
                                     show_dir_icon: true,
-                                    depth,
-                                    title: directory.path.clone(),
+                                    depth: *depth,
+                                    title: path.clone(),
                                     on_activate: move |_| {
                                         let mut collapsed = collapsed.write();
-                                        if !collapsed.remove(&path) {
-                                            collapsed.insert(path.clone());
+                                        if !collapsed.remove(&toggle_path) {
+                                            collapsed.insert(toggle_path.clone());
                                         }
                                     },
                                 }
                             }
-                            FileTreeChildren { expanded,
-                                BranchFileTreeNodes {
-                                    nodes: directory.children,
-                                    depth: depth + 1,
-                                    collapsed,
-                                    selected_path_bytes: selected_path_bytes.clone(),
-                                    active_path,
-                                    onfileselect,
-                                }
-                            }
                         }
                     }
+                    FlatBranchRow::File { entry, depth } => rsx! {
+                        BranchFileRow {
+                            entry: entry.clone(),
+                            depth: *depth,
+                            selected_path_bytes: selected_path_bytes.clone(),
+                            active_path,
+                            onfileselect,
+                        }
+                    },
                 }
-                BranchFileNode::File(entry) => rsx! {
-                    BranchFileRow {
-                        key: "branch-file-{entry.path_bytes:?}",
-                        entry,
-                        depth,
-                        selected_path_bytes: selected_path_bytes.clone(),
-                        active_path,
-                        onfileselect,
-                    }
-                },
-            }
+            },
         }
     }
 }
@@ -196,8 +229,10 @@ impl BranchFileTree {
         self.roots.is_empty()
     }
 
-    fn row_id(&self, path: &str) -> Option<String> {
-        BranchFileNode::row_id(&self.roots, path)
+    fn flatten(&self, collapsed: &HashSet<String>) -> Vec<FlatBranchRow> {
+        let mut out = Vec::new();
+        BranchFileNode::flatten(&self.roots, 0, collapsed, &mut out);
+        out
     }
 }
 
@@ -215,19 +250,34 @@ impl BranchFileNode {
         }
     }
 
-    fn row_id(nodes: &[Self], path: &str) -> Option<String> {
+    fn flatten(
+        nodes: &[Self],
+        depth: u32,
+        collapsed: &HashSet<String>,
+        out: &mut Vec<FlatBranchRow>,
+    ) {
         for node in nodes {
             match node {
                 Self::Directory(directory) => {
-                    if let Some(row_id) = Self::row_id(&directory.children, path) {
-                        return Some(row_id);
+                    let expanded = !collapsed.contains(&directory.path);
+                    out.push(FlatBranchRow::Directory {
+                        path: directory.path.clone(),
+                        label: directory.label.clone(),
+                        depth,
+                        expanded,
+                    });
+                    if expanded {
+                        Self::flatten(&directory.children, depth + 1, collapsed, out);
                     }
                 }
-                Self::File(entry) if entry.path == path => return Some(entry.row_id()),
-                Self::File(_) => {}
+                Self::File(entry) => {
+                    out.push(FlatBranchRow::File {
+                        entry: entry.clone(),
+                        depth,
+                    });
+                }
             }
         }
-        None
     }
 }
 

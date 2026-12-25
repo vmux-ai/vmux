@@ -281,7 +281,8 @@ fn cache_removed_page(
             LocationCursor,
             GitDiffRevealRanges,
             PageRepositorySource,
-        )>();
+        )>()
+        .try_remove::<super::super::catalog::CatalogPageCleanup>();
     for (entity, job, running, operation) in &jobs {
         if job.webview != owner {
             continue;
