@@ -18,7 +18,7 @@ impl Default for CredentialsPath {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub(crate) struct Credentials {
     pub(crate) base_url: String,
     #[serde(alias = "token")]

@@ -24,6 +24,11 @@ pub(crate) use commands::{
     SelectRemoteModelReceipt, SendPromptJob, SendPromptReceipt, SetRemoteEffortJob,
     SetRemoteEffortReceipt,
 };
+use credentials::CredentialsIoPlugin;
+pub(crate) use credentials::{
+    LoadCredentialsJob, LoadCredentialsReceipt, PersistCredentialsJob, PersistCredentialsReceipt,
+    RemoveCredentialsJob, RemoveCredentialsReceipt,
+};
 use queries::IoQueriesPlugin;
 pub(crate) use queries::{
     ReadMediaJob, ReadMediaReceipt, ReadModelsJob, ReadModelsReceipt, ReadTeamJob, ReadTeamReceipt,
@@ -34,13 +39,13 @@ pub(crate) use rpc::ApiError;
 use rpc::QuicRpc;
 use transport::IoTransportPlugin;
 pub(crate) use transport::{
-    CloseConnectionJob, CloseConnectionReceipt, LoadCredentialsJob, LoadCredentialsReceipt,
-    OpenConnectionJob, OpenConnectionReceipt, PersistCredentialsJob, PersistCredentialsReceipt,
-    RemoveCredentialsJob, RemoveCredentialsReceipt, ResetConnectionJob, ResetConnectionReceipt,
+    CloseConnectionJob, CloseConnectionReceipt, OpenConnectionJob, OpenConnectionReceipt,
+    ResetConnectionJob, ResetConnectionReceipt,
 };
 
 mod catalog;
 mod commands;
+mod credentials;
 mod queries;
 mod quic;
 mod rpc;
@@ -52,6 +57,7 @@ impl BevyPlugin for RemoteClientIoPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             TokioRuntimePlugin::default(),
+            CredentialsIoPlugin,
             IoTransportPlugin,
             IoCatalogPlugin,
             IoCommandsPlugin,

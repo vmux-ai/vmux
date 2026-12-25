@@ -13,7 +13,7 @@ categories = ["config", "data-structures"]
 [features]
 default = ["ecs", "sync"]
 ecs = ["dep:bevy_app", "dep:bevy_ecs", "dep:vmux_ecs"]
-sync = ["ecs", "dep:serde_json", "dep:tracing", "dep:vmux_path", "vmux_ecs/watch"]
+sync = ["ecs", "dep:serde_json", "dep:tracing", "dep:vmux_path", "vmux_ecs/store", "vmux_ecs/watch"]
 profile = ["sync", "vmux_ecs/headless-host"]
 
 [dependencies]

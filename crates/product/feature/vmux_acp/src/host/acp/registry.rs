@@ -1,20 +1,20 @@
 use std::collections::BTreeMap;
 
 use bevy_ecs::prelude::*;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use vmux_artifact::package_path::Sha256Digest;
 
 pub(in crate::host) use super::registry_catalog::RegistryPlugin;
 pub(in crate::host::acp) use super::registry_catalog::Source as CatalogSource;
 pub(super) use super::registry_catalog::{Catalog, RefreshRequest};
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Registry {
     #[serde(default)]
     pub agents: Vec<RegistryAgent>,
 }
 
-#[derive(Component, Debug, Clone, Deserialize)]
+#[derive(Component, Debug, Clone, Serialize, Deserialize)]
 pub struct RegistryAgent {
     pub id: String,
     pub name: String,
@@ -27,7 +27,7 @@ pub struct RegistryAgent {
     pub distribution: Distribution,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Distribution {
     #[serde(default)]
     pub binary: Option<BTreeMap<String, BinaryTarget>>,
@@ -37,11 +37,15 @@ pub struct Distribution {
     pub uvx: Option<PackageDist>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BinaryTarget {
     pub archive: String,
     pub cmd: String,
-    #[serde(default, deserialize_with = "BinaryTarget::deserialize_sha256")]
+    #[serde(
+        default,
+        deserialize_with = "BinaryTarget::deserialize_sha256",
+        serialize_with = "BinaryTarget::serialize_sha256"
+    )]
     pub sha256: Option<Sha256Digest>,
     #[serde(default)]
     pub args: Vec<String>,
@@ -49,7 +53,7 @@ pub struct BinaryTarget {
     pub env: BTreeMap<String, String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PackageDist {
     pub package: String,
     #[serde(default)]
