@@ -158,10 +158,10 @@ pub(super) struct LoadedSnapshot<S: FileStoreCodec>(pub(super) S::Snapshot);
 pub(super) struct SavedSnapshot<S: FileStoreCodec>(pub(super) PhantomData<fn() -> S>);
 
 #[derive(Component, Clone)]
-pub(super) struct CanonicalStorePath(pub(super) PathBuf);
+pub(crate) struct CanonicalStorePath(pub(crate) PathBuf);
 
 #[derive(Component)]
-pub(super) struct InFlightStoreIo;
+pub(crate) struct InFlightStoreIo;
 
 #[derive(Resource, Default)]
-pub(super) struct ActiveStorePaths(pub(super) HashSet<PathBuf>);
+pub(crate) struct ActiveStorePaths(pub(crate) HashSet<PathBuf>);

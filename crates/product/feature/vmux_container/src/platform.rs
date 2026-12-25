@@ -5,9 +5,8 @@ use std::process::Command;
 
 use bevy_app::App;
 use bevy_ecs::prelude::Resource;
-use vmux_path::{AtomicFile, BoundedFile};
 use vmux_profile::storage::STORAGE_CATALOG;
-use vmux_vm::{Container as DockerContainer, Settings, SettingsPaths};
+use vmux_vm::{Settings, SettingsPaths};
 
 use runtime_discovery::DiscoveredRuntime;
 
@@ -29,12 +28,6 @@ mod macos;
 mod runtime_discovery;
 #[cfg(target_os = "windows")]
 mod windows;
-
-#[derive(serde::Serialize, serde::Deserialize)]
-struct SavedInventory {
-    version: u32,
-    containers: Vec<DockerContainer>,
-}
 
 #[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
 pub struct ContainerEnvConfig {
@@ -112,43 +105,6 @@ pub(crate) trait ContainerPlatform {
             .expect("container_inventory is registered in vmux_profile::storage");
         settings.directory.join(file_name)
     }
-
-    fn load_inventory_cache(settings: &Settings) -> io::Result<Vec<DockerContainer>> {
-        let path = Self::inventory_cache_path(settings);
-        let bytes = BoundedFile::read_regular(&path, Self::MAX_CACHE_BYTES)?;
-        let saved: SavedInventory = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
-        if saved.version != 1 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "unsupported inventory cache version",
-            ));
-        }
-        Ok(saved.containers)
-    }
-
-    fn save_inventory_cache(
-        settings: &Settings,
-        mut containers: Vec<DockerContainer>,
-    ) -> io::Result<()> {
-        let path = Self::inventory_cache_path(settings);
-        for container in &mut containers {
-            container.status.clear();
-        }
-        let saved = SavedInventory {
-            version: 1,
-            containers,
-        };
-        let bytes = serde_json::to_vec(&saved).map_err(io::Error::other)?;
-        if BoundedFile::read_regular(&path, Self::MAX_CACHE_BYTES)
-            .is_ok_and(|current| current == bytes)
-        {
-            return Ok(());
-        }
-        if path.parent().is_none() {
-            return Err(io::Error::other("missing inventory cache directory"));
-        }
-        AtomicFile::write(&path, &bytes)
-    }
 }
 
 #[cfg(test)]
@@ -182,23 +138,5 @@ mod tests {
         let c_fifo = std::ffi::CString::new(link.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
         assert!(Host::read_engine_logs(&settings).is_err());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn load_rejects_symlinks_and_fifos() {
-        let dir = TestTempDir::new("vmux-container-cache-link").unwrap();
-        let target = dir
-            .write_file("other.json", "{\"version\":1,\"containers\":[]}")
-            .unwrap();
-        let settings = Settings::new(dir.path(), dir.path());
-        let cache_path = Host::inventory_cache_path(&settings);
-        std::os::unix::fs::symlink(&target, &cache_path).unwrap();
-        assert!(Host::load_inventory_cache(&settings).is_err());
-
-        std::fs::remove_file(&cache_path).unwrap();
-        let c_fifo = std::ffi::CString::new(cache_path.to_str().unwrap()).unwrap();
-        assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
-        assert!(Host::load_inventory_cache(&settings).is_err());
     }
 }

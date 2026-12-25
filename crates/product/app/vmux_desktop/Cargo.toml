@@ -38,7 +38,6 @@ path = "src/main.rs"
 [dependencies]
 bevy = { workspace = true }
 bevy_cef = { workspace = true }
-ron = { workspace = true }
 serde = { workspace = true }
 tokio = { workspace = true }
 url = { workspace = true }

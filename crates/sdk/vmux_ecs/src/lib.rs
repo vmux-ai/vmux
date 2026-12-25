@@ -219,13 +219,16 @@ pub mod store {
     };
     pub use vmux_store::{
         App, AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, Dirty,
-        FileLoadRequest, FileLoadResult, FileSaveRequest, FileSaveResult, FileStoreCodec,
-        FileStoreError, FileStorePlugin, FileStoreSet, Phase, ReflectStoreValidator,
-        RegisterDomainPlugin, RestoreValidationError, RestoreValidator, RestoreValidatorKind,
-        RestoreValidatorOps, Save, Schema, SchemaPlugin, State, StoreDomain, StorePath, StoreScope,
-        StoreTicket, StoreTicketClock, StoreValidator, StoreValidatorPlugin, StoreValidators,
-        StoreWriteRequest, StoreWriteResult, TrackDomainPlugin, TypeRegistry, Types, With,
-        WorldFilter,
+        DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentRecovered,
+        DocumentReloadRequest, DocumentSaved, DocumentStoreConfig, DocumentStoreError,
+        DocumentStorePhase, DocumentStorePlugin, DocumentStoreSet, DocumentStoreState,
+        DocumentWriteMode, FileLoadRequest, FileLoadResult, FileSaveRequest, FileSaveResult,
+        FileStoreCodec, FileStoreError, FileStorePlugin, FileStoreSet, Phase,
+        ReflectStoreValidator, RegisterDomainPlugin, RestoreValidationError, RestoreValidator,
+        RestoreValidatorKind, RestoreValidatorOps, Save, Schema, SchemaPlugin, State, StoreDomain,
+        StorePath, StoreScope, StoreTicket, StoreTicketClock, StoreValidator, StoreValidatorPlugin,
+        StoreValidators, StoreWriteRequest, StoreWriteResult, TrackDomainPlugin, TypeRegistry,
+        Types, With, WorldFilter,
     };
 }
 #[cfg(feature = "contracts")]

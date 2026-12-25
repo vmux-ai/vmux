@@ -11,6 +11,11 @@ pub use autosave::{
     AutoSave, AutoSavePaused, AutoSavePlugin, AutoSavePolicy, AutoSaveSet, Dirty, StorePath,
     StoreWriteRequest, StoreWriteResult,
 };
+pub use document::{
+    DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentRecovered, DocumentReloadRequest,
+    DocumentSaved, DocumentStoreConfig, DocumentStoreError, DocumentStorePhase,
+    DocumentStorePlugin, DocumentStoreSet, DocumentStoreState, DocumentWriteMode,
+};
 pub use file_store::{
     FileLoadRequest, FileLoadResult, FileSaveRequest, FileSaveResult, FileStoreCodec,
     FileStoreError, FileStorePlugin, FileStoreSet, StoreScope, StoreTicket, StoreTicketClock,
@@ -25,10 +30,12 @@ pub use validate::{
 };
 
 mod autosave;
+mod document;
 mod file_store;
 mod register;
 mod schema;
 mod state;
+mod storage;
 #[cfg(test)]
 mod tests;
 mod track;
