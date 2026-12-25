@@ -19,9 +19,9 @@ pub(super) struct PollingPlugin;
 
 impl bevy_app::Plugin for PollingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.add_observer(remove).add_systems(
             Update,
-            (remove, reset, authorization, poll)
+            (reset, authorization, poll)
                 .chain()
                 .in_set(Set::Prepare)
                 .before(JobSet::Submit),
@@ -100,22 +100,25 @@ fn authorization(
 }
 
 fn remove(
-    mut providers: Query<(Entity, &PollState, &mut Lease), Without<Endpoint>>,
+    trigger: On<Remove<Endpoint>>,
+    mut providers: Query<(&PollState, &mut Lease)>,
     mut commands: Commands,
 ) {
-    for (entity, poll, mut lease) in &mut providers {
-        if let Some(pending) = poll.pending {
-            commands.entity(pending).try_despawn();
-        }
-        lease.available = false;
-        commands
-            .entity(entity)
-            .remove::<(PollState, Candidate, Deadline, Authentication)>();
+    let entity = trigger.entity;
+    let Ok((poll, mut lease)) = providers.get_mut(entity) else {
+        return;
+    };
+    if let Some(pending) = poll.pending {
+        commands.entity(pending).try_despawn();
     }
+    lease.available = false;
+    commands
+        .entity(entity)
+        .try_remove::<(PollState, Candidate, Deadline, Authentication)>();
 }
 
 fn reset(
-    mut providers: Query<
+    mut providers: Populated<
         (&mut Generation, &mut Lease, &mut Revision, Ref<Name>),
         (
             With<Provider>,

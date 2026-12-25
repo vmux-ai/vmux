@@ -11,9 +11,10 @@ impl Plugin for MetadataPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<RenameRequest>()
             .add_message::<DescriptionUpdateRequest>()
+            .add_observer(sync_conversation_title)
             .add_systems(
                 Update,
-                (sync_conversation_title, rename, update_description)
+                (rename, update_description)
                     .chain()
                     .in_set(crate::mutation::ReceiveSet),
             );
@@ -21,20 +22,19 @@ impl Plugin for MetadataPlugin {
 }
 
 fn sync_conversation_title(
-    sessions: Query<
-        (&SessionId, &AgentConversationTitle, &Name),
-        (With<Session>, Changed<AgentConversationTitle>),
-    >,
+    trigger: On<Insert<AgentConversationTitle>>,
+    sessions: Query<(&SessionId, &AgentConversationTitle, &Name), With<Session>>,
     mut mutations: MessageWriter<crate::mutation::Request>,
 ) {
-    for (id, title, name) in &sessions {
-        let title = title.0.trim();
-        if !title.is_empty() && name.as_str() != title {
-            mutations.write(crate::mutation::Request::local(
-                id.clone(),
-                crate::mutation::Mutation::rename(title.to_string()),
-            ));
-        }
+    let Ok((id, title, name)) = sessions.get(trigger.entity) else {
+        return;
+    };
+    let title = title.0.trim();
+    if !title.is_empty() && name.as_str() != title {
+        mutations.write(crate::mutation::Request::local(
+            id.clone(),
+            crate::mutation::Mutation::rename(title.to_string()),
+        ));
     }
 }
 

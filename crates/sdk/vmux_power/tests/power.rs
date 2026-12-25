@@ -186,11 +186,10 @@ fn mutating_sleep_blocker_replaces_assertion_guard() {
         .id();
     app.update();
 
-    app.world_mut()
-        .entity_mut(entity)
-        .get_mut::<SleepBlocker>()
-        .unwrap()
-        .kind = SleepBlockKind::PreventDisplaySleep;
+    app.world_mut().entity_mut(entity).insert(SleepBlocker {
+        reason: "phase-1".to_string(),
+        kind: SleepBlockKind::PreventDisplaySleep,
+    });
     app.update();
 
     let backend = app.world().resource::<MockPowerBackend>();

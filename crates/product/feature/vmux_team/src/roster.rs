@@ -11,22 +11,17 @@ impl bevy_app::Plugin for RosterPlugin {
         app.add_message::<Members>()
             .add_message::<RepublishTeam>()
             .add_message::<UiStateEmit>()
+            .add_observer(project)
             .add_systems(Startup, spawn)
             .add_systems(
                 Update,
-                (
-                    receive.before(Projection).run_if(on_message::<Members>),
-                    project.in_set(Projection),
-                    emit.after(Projection),
-                ),
+                (receive.run_if(on_message::<Members>), ApplyDeferred, emit).chain(),
             );
     }
 }
 
-#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-struct Projection;
-
 #[derive(Component, Message, Clone, Default, PartialEq)]
+#[component(immutable)]
 pub struct Members(pub Vec<TeamMemberRow>);
 
 #[derive(Component, Default)]
@@ -42,19 +37,30 @@ fn spawn(mut commands: Commands) {
     commands.spawn((Runtime, Members::default(), Team::default()));
 }
 
-fn receive(mut messages: MessageReader<Members>, mut runtimes: Query<&mut Members, With<Runtime>>) {
-    let Ok(mut members) = runtimes.single_mut() else {
+fn receive(
+    mut messages: MessageReader<Members>,
+    runtimes: Query<(Entity, &Members), With<Runtime>>,
+    mut commands: Commands,
+) {
+    let Ok((entity, current)) = runtimes.single() else {
         return;
     };
+    let mut latest = None;
     for update in messages.read() {
-        if *members != *update {
-            *members = update.clone();
-        }
+        latest = Some(update);
+    }
+    if let Some(update) = latest
+        && current != update
+    {
+        commands.entity(entity).insert(update.clone());
     }
 }
 
-fn project(mut runtimes: Query<(&Members, &mut Team), (With<Runtime>, Changed<Members>)>) {
-    let Ok((members, mut team)) = runtimes.single_mut() else {
+fn project(
+    trigger: On<Insert<Members>>,
+    mut runtimes: Query<(&Members, &mut Team), With<Runtime>>,
+) {
+    let Ok((members, mut team)) = runtimes.get_mut(trigger.entity) else {
         return;
     };
     *team = Team::from((members.0.clone(), Vec::new()));

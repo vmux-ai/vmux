@@ -36,10 +36,14 @@ impl bevy_app::Plugin for FeaturePlugin {
                 )
                     .chain(),
             )
+            .add_observer(project)
             .add_systems(Update, advance.in_set(Set::Clock))
             .add_systems(Update, (accept, fail, expire).chain().in_set(Set::Accept))
             .add_systems(Update, evaluate.in_set(Set::Evaluate))
-            .add_systems(Update, (install, project).chain().in_set(Set::Publish));
+            .add_systems(
+                Update,
+                (install, ApplyDeferred).chain().in_set(Set::Publish),
+            );
     }
 }
 
@@ -422,8 +426,16 @@ impl Bindings<'_, '_> {
     }
 }
 
+type TypedDecisions = (
+    Decision<bool>,
+    Decision<String>,
+    Decision<i64>,
+    Decision<f64>,
+    Decision<serde_json::Value>,
+);
+
 fn install(
-    evaluations: Query<
+    evaluations: Populated<
         (
             Entity,
             Option<&EvaluatedDecision>,
@@ -453,14 +465,7 @@ fn install(
             if failure == Some(&error) {
                 continue;
             }
-            target.remove::<(
-                Decision<Value>,
-                Decision<bool>,
-                Decision<String>,
-                Decision<i64>,
-                Decision<f64>,
-                Decision<serde_json::Value>,
-            )>();
+            target.remove::<(Decision<Value>, TypedDecisions)>();
             target.insert((Current(false), Revision(0), error));
             changes.write(Changed {
                 entity,
@@ -472,70 +477,55 @@ fn install(
 }
 
 fn project(
-    decisions: Query<(Entity, &Decision<Value>), bevy_ecs::query::Changed<Decision<Value>>>,
+    trigger: On<Insert<Decision<Value>>>,
+    decisions: Query<&Decision<Value>>,
     mut changes: MessageWriter<Changed>,
     mut decided: MessageWriter<Decided>,
     mut commands: Commands,
 ) {
-    for (entity, decision) in &decisions {
-        let revision = decision
-            .details
-            .snapshot
-            .as_ref()
-            .map_or(0, |snapshot| snapshot.revision);
-        let mut target = commands.entity(entity);
-        target.remove::<(
-            Decision<bool>,
-            Decision<String>,
-            Decision<i64>,
-            Decision<f64>,
-            Decision<serde_json::Value>,
-        )>();
-        let enabled = match &decision.value {
-            Value::Boolean(value) => {
-                target.insert(
-                    Decision::<bool>::try_from(decision.clone()).expect("typed boolean decision"),
-                );
-                *value
-            }
-            Value::String(_) => {
-                target.insert(
-                    Decision::<String>::try_from(decision.clone()).expect("typed string decision"),
-                );
-                false
-            }
-            Value::Integer(_) => {
-                target.insert(
-                    Decision::<i64>::try_from(decision.clone()).expect("typed integer decision"),
-                );
-                false
-            }
-            Value::Float(_) => {
-                target.insert(
-                    Decision::<f64>::try_from(decision.clone())
-                        .expect("typed finite float decision"),
-                );
-                false
-            }
-            Value::Json(_) => {
-                target.insert(
-                    Decision::<serde_json::Value>::try_from(decision.clone())
-                        .expect("typed JSON decision"),
-                );
-                false
-            }
-        };
-        target.insert((Current(enabled), Revision(revision)));
-        changes.write(Changed {
-            entity,
-            enabled,
-            revision,
-        });
-        decided.write(Decided {
-            entity,
-            decision: decision.clone(),
-        });
-    }
+    let entity = trigger.entity;
+    let Ok(decision) = decisions.get(entity) else {
+        return;
+    };
+    let revision = decision.details.snapshot.as_ref().map_or(0, |s| s.revision);
+    let mut target = commands.entity(entity);
+    target.try_remove::<TypedDecisions>();
+    let enabled = match &decision.value {
+        Value::Boolean(value) => {
+            target.try_insert(Decision::<bool>::try_from(decision.clone()).expect("bool decision"));
+            *value
+        }
+        Value::String(_) => {
+            target.try_insert(
+                Decision::<String>::try_from(decision.clone()).expect("string decision"),
+            );
+            false
+        }
+        Value::Integer(_) => {
+            target.try_insert(Decision::<i64>::try_from(decision.clone()).expect("i64 decision"));
+            false
+        }
+        Value::Float(_) => {
+            target.try_insert(Decision::<f64>::try_from(decision.clone()).expect("f64 decision"));
+            false
+        }
+        Value::Json(_) => {
+            target.try_insert(
+                Decision::<serde_json::Value>::try_from(decision.clone()).expect("json decision"),
+            );
+            false
+        }
+    };
+    target.try_insert((Current(enabled), Revision(revision)));
+    changes.write(Changed {
+        entity,
+        enabled,
+        revision,
+    });
+    decided.write(Decided {
+        entity,
+        decision: decision.clone(),
+    });
 }
 
 #[cfg(test)]

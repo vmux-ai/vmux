@@ -88,11 +88,10 @@ impl Plugin for ConversationPlugin {
             .register_stored::<ProviderKind>()
             .register_stored::<ProviderSessionId>()
             .register_stored::<Order>()
+            .add_observer(sync_agent)
             .add_systems(
                 Update,
-                (ensure, sync_agent)
-                    .after(index)
-                    .before(SessionSet::HistoryPrepare),
+                ensure.after(index).before(SessionSet::HistoryPrepare),
             )
             .add_systems(
                 Update,
@@ -155,7 +154,7 @@ fn cache_transcripts(
 }
 
 fn ensure(
-    sessions: Query<(Entity, &SessionId, Option<&Children>), Added<Session>>,
+    sessions: Populated<(Entity, &SessionId, Option<&Children>), Added<Session>>,
     members: Query<&MemberKind, With<Member>>,
     documents: Query<(), With<Document>>,
     mut commands: Commands,
@@ -196,34 +195,37 @@ fn ensure(
 }
 
 fn sync_agent(
-    sessions: Query<(Entity, &SessionId, &AgentId, Option<&Children>), Changed<AgentId>>,
+    trigger: On<Insert<AgentId>>,
+    sessions: Query<(&SessionId, &AgentId, Option<&Children>)>,
     mut members: Query<(&mut MemberId, &mut Name, &mut MemberRole, &MemberKind), With<Member>>,
     mut commands: Commands,
 ) {
-    for (session, session_id, agent_id, children) in &sessions {
-        let mut found = false;
-        for child in children.into_iter().flat_map(|children| children.iter()) {
-            let Ok((mut id, mut name, mut role, kind)) = members.get_mut(child) else {
-                continue;
-            };
-            if *kind != MemberKind::Agent {
-                continue;
-            }
-            *id = MemberId::agent(session_id);
-            *name = Name::new(agent_id.0.clone());
-            *role = MemberRole::Participant;
-            found = true;
+    let session = trigger.entity;
+    let Ok((session_id, agent_id, children)) = sessions.get(session) else {
+        return;
+    };
+    let mut found = false;
+    for child in children.into_iter().flat_map(|children| children.iter()) {
+        let Ok((mut id, mut name, mut role, kind)) = members.get_mut(child) else {
+            continue;
+        };
+        if *kind != MemberKind::Agent {
+            continue;
         }
-        if !found {
-            commands.spawn((
-                Member,
-                MemberId::agent(session_id),
-                Name::new(agent_id.0.clone()),
-                MemberRole::Participant,
-                MemberKind::Agent,
-                ChildOf(session),
-            ));
-        }
+        *id = MemberId::agent(session_id);
+        *name = Name::new(agent_id.0.clone());
+        *role = MemberRole::Participant;
+        found = true;
+    }
+    if !found {
+        commands.spawn((
+            Member,
+            MemberId::agent(session_id),
+            Name::new(agent_id.0.clone()),
+            MemberRole::Participant,
+            MemberKind::Agent,
+            ChildOf(session),
+        ));
     }
 }
 

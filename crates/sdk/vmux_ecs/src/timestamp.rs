@@ -1,4 +1,4 @@
-use bevy_app::{App, First, Last, Plugin};
+use bevy_app::{App, First, Plugin};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
@@ -23,10 +23,10 @@ impl Plugin for TimestampPlugin {
             .add_observer(touch)
             .add_observer(archive)
             .add_observer(unarchive)
+            .add_observer(arm_expiry)
             .add_observer(on_expiry)
             .add_observer(cancel_expiry)
-            .add_systems(First, sweep_expired.after(DeadlineSet::Fire))
-            .add_systems(Last, arm_expiry.before(DeadlineSet::Sync));
+            .add_systems(First, sweep_expired.after(DeadlineSet::Fire));
     }
 
     fn finish(&self, app: &mut App) {
@@ -132,6 +132,7 @@ impl ArchivedAt {
 }
 
 #[derive(Component, Clone, Copy, Debug, Reflect, Default, PartialEq, Eq)]
+#[component(immutable)]
 #[reflect(Component, Default)]
 #[type_path = "vmux_ecs"]
 pub struct ExpiresAt(pub i64);
@@ -278,20 +279,26 @@ fn unarchive(trigger: On<UnarchiveRequest>, mut commands: Commands) {
 }
 
 fn arm_expiry(
-    clock: Res<Clock>,
-    changed: Query<(Entity, &ExpiresAt), Changed<ExpiresAt>>,
+    trigger: On<Insert<ExpiresAt>>,
+    clock: Option<Res<Clock>>,
+    expires: Query<&ExpiresAt>,
     mut commands: Commands,
 ) {
-    for (entity, expires) in &changed {
-        match ExpiresAtOps(*expires).remaining(&clock) {
-            Some(remaining) => {
-                commands
-                    .entity(entity)
-                    .try_insert(Deadline::<Expiry>::after(&clock, remaining));
-            }
-            None => {
-                commands.entity(entity).try_despawn();
-            }
+    let Some(clock) = clock else {
+        return;
+    };
+    let entity = trigger.entity;
+    let Ok(expires) = expires.get(entity) else {
+        return;
+    };
+    match ExpiresAtOps(*expires).remaining(&clock) {
+        Some(remaining) => {
+            commands
+                .entity(entity)
+                .try_insert(Deadline::<Expiry>::after(&clock, remaining));
+        }
+        None => {
+            commands.entity(entity).try_despawn();
         }
     }
 }
@@ -324,7 +331,11 @@ fn cancel_expiry(removed: On<Remove<ExpiresAt>>, mut commands: Commands) {
         .try_remove::<Deadline<Expiry>>();
 }
 
-fn sweep_expired(clock: Res<Clock>, entities: Query<(Entity, &ExpiresAt)>, mut commands: Commands) {
+fn sweep_expired(
+    clock: Res<Clock>,
+    entities: Populated<(Entity, &ExpiresAt)>,
+    mut commands: Commands,
+) {
     for (entity, expires) in &entities {
         if ExpiresAtOps(*expires).is_expired(&clock) {
             commands.entity(entity).try_despawn();

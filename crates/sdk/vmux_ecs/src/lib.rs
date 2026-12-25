@@ -51,8 +51,7 @@ pub use generation::{
     GlobalSequence, SequenceCounter, Stale,
 };
 pub use identity::{
-    IdentityIndex, IdentityIndexPlugin, IdentityIndexSet, IdentityIndexWriter, IdentityLookupError,
-    IdentityMap,
+    IdentityIndex, IdentityIndexPlugin, IdentityIndexSet, IdentityLookupError, IdentityMap,
 };
 pub use job_wake::{JobWake, TaskPoll};
 #[cfg(all(host, feature = "headless-host"))]

@@ -23,12 +23,12 @@ impl Plugin for StatusSchedulerPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<GitStatusScheduler>()
             .add_observer(file_added)
+            .add_observer(start_refreshes)
             .add_systems(
                 Update,
                 (
                     refresh_changed_sources,
                     bevy_ecs::schedule::ApplyDeferred,
-                    start_refreshes,
                     poll_refreshes,
                     cancel_stale_tasks,
                     bevy_ecs::schedule::ApplyDeferred,
@@ -47,6 +47,7 @@ impl Plugin for StatusSchedulerPlugin {
 }
 
 #[derive(Component)]
+#[component(immutable)]
 pub(in crate::host) struct GitStatusRefresh {
     pub(super) revision: u64,
     pub(super) due: Instant,
@@ -220,7 +221,7 @@ fn file_added(
 }
 
 fn refresh_changed_sources(
-    sources: Query<(Entity, Ref<GitDiffSource>), (Changed<GitDiffSource>, With<FileGit>)>,
+    sources: Populated<(Entity, Ref<GitDiffSource>), (Changed<GitDiffSource>, With<FileGit>)>,
     mut files: FileGitStates,
     wake: Option<Res<vmux_ecs::JobWake>>,
 ) {
@@ -238,21 +239,24 @@ fn refresh_changed_sources(
 }
 
 fn start_refreshes(
-    refreshes: Query<(Entity, &GitStatusRefresh), Changed<GitStatusRefresh>>,
+    trigger: On<Insert<GitStatusRefresh>>,
+    refreshes: Query<&GitStatusRefresh>,
     scheduler: Res<GitStatusScheduler>,
 ) {
-    for (entity, refresh) in &refreshes {
-        let _ = scheduler.sender.send(ScheduledGitStatusWake {
-            target: entity,
-            revision: refresh.revision,
-            due: refresh.due,
-            wake: refresh.wake.clone(),
-        });
-    }
+    let entity = trigger.entity;
+    let Ok(refresh) = refreshes.get(entity) else {
+        return;
+    };
+    let _ = scheduler.sender.send(ScheduledGitStatusWake {
+        target: entity,
+        revision: refresh.revision,
+        due: refresh.due,
+        wake: refresh.wake.clone(),
+    });
 }
 
 fn poll_refreshes(
-    refreshes: Query<(Entity, &GitStatusRefresh, Option<&GitDiffSource>), With<FileGit>>,
+    refreshes: Populated<(Entity, &GitStatusRefresh, Option<&GitDiffSource>), With<FileGit>>,
     mut files: FileGitStates,
 ) {
     for (entity, refresh, source) in &refreshes {

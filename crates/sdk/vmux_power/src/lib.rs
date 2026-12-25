@@ -20,7 +20,12 @@ impl Plugin for PowerPlugin {
             .add_message::<ScreenLocked>()
             .add_message::<ScreenUnlocked>()
             .configure_sets(Update, (PowerSet::Poll, PowerSet::SyncBlockers).chain())
-            .add_systems(Startup, sample_state.pipe(apply_state))
+            .add_observer(on_insert_blocker)
+            .add_observer(on_remove_blocker)
+            .add_systems(
+                Startup,
+                (sample_state.pipe(apply_state), acquire_initial_blockers),
+            )
             .add_systems(
                 Update,
                 (
@@ -31,14 +36,7 @@ impl Plugin for PowerPlugin {
                 )
                     .in_set(PowerSet::Poll),
             )
-            .add_systems(
-                Update,
-                (
-                    acquire_blockers.run_if(any_with_component::<SleepBlocker>),
-                    release_blockers.run_if(any_with_component::<SleepAssertionGuard>),
-                )
-                    .in_set(PowerSet::SyncBlockers),
-            );
+            .add_systems(Update, ApplyDeferred.in_set(PowerSet::SyncBlockers));
     }
 }
 
@@ -72,6 +70,7 @@ pub enum SleepBlockKind {
 }
 
 #[derive(Component, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[component(immutable)]
 pub struct SleepBlocker {
     pub reason: String,
     pub kind: SleepBlockKind,
@@ -176,12 +175,52 @@ fn drain_lifecycle(
     }
 }
 
-fn acquire_blockers(
+fn on_insert_blocker(
+    trigger: On<Insert<SleepBlocker>>,
+    blockers: Query<&SleepBlocker>,
     mut commands: Commands,
-    blockers: Query<
-        (Entity, &SleepBlocker),
-        Or<(Without<SleepAssertionGuard>, Changed<SleepBlocker>)>,
-    >,
+    mut mock: Option<ResMut<MockPowerBackend>>,
+) {
+    let entity = trigger.entity;
+    let Ok(blocker) = blockers.get(entity) else {
+        return;
+    };
+    if let Some(backend) = mock.as_deref_mut() {
+        backend.next_assertion_id = backend.next_assertion_id.saturating_add(1);
+        let id = backend.next_assertion_id;
+        backend
+            .acquired
+            .push((id, blocker.kind, blocker.reason.clone()));
+        commands.entity(entity).try_insert(SleepAssertionGuard {
+            native: None,
+            mock: Some(MockAssertionLease {
+                id,
+                released: Arc::clone(&backend.released),
+            }),
+        });
+    } else if let Ok(native) = Host::acquire_assertion(blocker.kind, &blocker.reason) {
+        commands.entity(entity).try_insert(SleepAssertionGuard {
+            native: Some(native),
+            mock: None,
+        });
+    }
+}
+
+fn on_remove_blocker(
+    trigger: On<Remove<SleepBlocker>>,
+    guards: Query<(), With<SleepAssertionGuard>>,
+    mut commands: Commands,
+) {
+    if guards.contains(trigger.entity) {
+        commands
+            .entity(trigger.entity)
+            .try_remove::<SleepAssertionGuard>();
+    }
+}
+
+fn acquire_initial_blockers(
+    mut commands: Commands,
+    blockers: Populated<(Entity, &SleepBlocker), Without<SleepAssertionGuard>>,
     mut mock: Option<ResMut<MockPowerBackend>>,
 ) {
     for (entity, blocker) in &blockers {
@@ -203,18 +242,6 @@ fn acquire_blockers(
                 native: Some(native),
                 mock: None,
             });
-        }
-    }
-}
-
-fn release_blockers(
-    mut commands: Commands,
-    mut removed: RemovedComponents<SleepBlocker>,
-    guards: Query<(), (With<SleepAssertionGuard>, Without<SleepBlocker>)>,
-) {
-    for entity in removed.read() {
-        if guards.contains(entity) {
-            commands.entity(entity).try_remove::<SleepAssertionGuard>();
         }
     }
 }

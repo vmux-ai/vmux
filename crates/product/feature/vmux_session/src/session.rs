@@ -4,6 +4,7 @@ use moonshine_save::prelude::Save;
 use serde::{Deserialize, Serialize};
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq, Reflect, Serialize, Deserialize)]
+#[component(immutable)]
 #[reflect(Component)]
 #[require(Save)]
 #[type_path = "vmux_session"]

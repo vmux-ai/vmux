@@ -36,5 +36,6 @@ mod snapshot;
     feature = "contracts",
     derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
 )]
+#[component(immutable)]
 #[reflect(Component)]
 pub struct ProjectId(pub String);

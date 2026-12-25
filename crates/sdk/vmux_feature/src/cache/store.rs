@@ -18,26 +18,27 @@ pub(super) struct StorePlugin;
 
 impl bevy_app::Plugin for StorePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            (open, ApplyDeferred, reset)
-                .chain()
-                .in_set(Bind)
-                .after(Set::Clock)
-                .before(Set::Prepare),
-        )
-        .add_systems(
-            Update,
-            (opened, restore, retention)
-                .chain()
-                .after(JobSet::Apply)
-                .before(Set::Accept),
-        );
+        app.add_observer(reset)
+            .add_systems(
+                Update,
+                (open, ApplyDeferred)
+                    .chain()
+                    .in_set(Bind)
+                    .after(Set::Clock)
+                    .before(Set::Prepare),
+            )
+            .add_systems(
+                Update,
+                (opened, restore, retention)
+                    .chain()
+                    .after(JobSet::Apply)
+                    .before(Set::Accept),
+            );
     }
 }
 
 fn open(
-    stores: Query<
+    stores: Populated<
         (Entity, &Location),
         (
             With<Store>,
@@ -61,18 +62,21 @@ fn open(
 }
 
 fn reset(
-    mut providers: Query<(Entity, &mut Generation, &mut Lease), (With<Provider>, Changed<Binding>)>,
+    trigger: On<Insert<Binding>>,
+    mut providers: Query<(&mut Generation, &mut Lease), With<Provider>>,
     mut commands: Commands,
 ) {
-    for (entity, mut generation, mut lease) in &mut providers {
-        generation.0 = generation.0.saturating_add(1);
-        lease.available = false;
-        commands.entity(entity).remove::<Restored>();
-    }
+    let entity = trigger.entity;
+    let Ok((mut generation, mut lease)) = providers.get_mut(entity) else {
+        return;
+    };
+    generation.0 = generation.0.saturating_add(1);
+    lease.available = false;
+    commands.entity(entity).try_remove::<Restored>();
 }
 
 fn opened(
-    mut inputs: Query<
+    mut inputs: Populated<
         (
             Entity,
             &ChildOf,
