@@ -832,8 +832,15 @@ impl<'tcx> Ownership<'tcx> {
         let Some(path) = real.local_path() else {
             return true;
         };
+        Self::is_driver_path(path)
+    }
+
+    fn is_driver_path(path: &std::path::Path) -> bool {
         let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-        if stem == "driver" || matches!(stem, "macos" | "linux" | "windows" | "unix") {
+        if matches!(
+            stem,
+            "driver" | "storage" | "macos" | "linux" | "windows" | "unix"
+        ) {
             return true;
         }
         path.parent().is_some_and(|parent| {
@@ -1817,6 +1824,32 @@ mod tests {
             "std",
             "std::net::SocketAddr::new"
         ));
+    }
+
+    #[test]
+    fn driver_path_matcher_covers_storage_module_and_children() {
+        for path in [
+            "src/driver.rs",
+            "src/driver/io.rs",
+            "src/storage.rs",
+            "src/storage/fs.rs",
+            "src/platform/macos.rs",
+        ] {
+            assert!(
+                Ownership::is_driver_path(std::path::Path::new(path)),
+                "expected driver path match for {path}"
+            );
+        }
+        for path in [
+            "src/lib.rs",
+            "src/host/bridge/socket.rs",
+            "src/storage_helper.rs",
+        ] {
+            assert!(
+                !Ownership::is_driver_path(std::path::Path::new(path)),
+                "unexpected driver path match for {path}"
+            );
+        }
     }
 
     #[test]

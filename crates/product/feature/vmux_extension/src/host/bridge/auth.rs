@@ -6,13 +6,13 @@ use std::time::Instant;
 
 use tungstenite::{Message, WebSocket};
 
+use crate::platform::BridgeStream;
 use crate::protocol::{
     BRIDGE_CONTEXT_ID, BRIDGE_MAX_FRAME_SIZE, BRIDGE_PROTOCOL_VERSION, BridgeClientMessage,
     BridgeServerMessage, ExtensionApiError, ExtensionContextKind,
 };
 
 use super::BridgeIdentity;
-use super::socket::BridgeStream;
 
 pub(super) struct BridgeAuth<'a>(pub(super) &'a mut WebSocket<TcpStream>);
 

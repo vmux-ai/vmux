@@ -10,18 +10,17 @@ use vmux_ecs::JobWake;
 use vmux_ecs::channel::{AsyncChannel, ChannelSender};
 
 use crate::match_pattern::ExtensionMatchPattern;
+use crate::platform::BridgeListener;
 use crate::protocol::{
     BRIDGE_MAX_FRAME_SIZE, BridgeClientMessage, BridgeServerMessage, ExtensionContextKind,
 };
 
 use connection::BridgeAcceptLoop;
-use socket::BridgeListener;
 
 mod auth;
 mod connection;
 mod frame;
 mod handshake;
-mod socket;
 #[cfg(test)]
 mod tests;
 
