@@ -118,7 +118,7 @@ pub struct __PASCAL__Plugin;
 
 impl Plugin for __PASCAL__Plugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::<Feature>::default())
+        app.add_plugins(FeaturePlugin::new(Feature::MANIFEST))
             .add_message::<Activated>()
             .add_systems(Update, sync);
     }

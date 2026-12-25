@@ -40,13 +40,10 @@ impl Host {
         app.insert_resource(Input(host.0))
             .insert_resource(Probe)
             .add_plugins(WorkspacePlugin);
-        app.world_mut().spawn(
-            <crate::Feature as vmux_feature::manifest::FeatureManifestSource>::manifest().clone(),
-        );
-        app.world_mut().spawn(
-            <crate::ci::Feature as vmux_feature::manifest::FeatureManifestSource>::manifest()
-                .clone(),
-        );
+        app.world_mut()
+            .spawn(crate::Feature::MANIFEST.manifest().clone());
+        app.world_mut()
+            .spawn(crate::ci::Feature::MANIFEST.manifest().clone());
         app.update();
         app.world().resource::<Admission>().0
     }

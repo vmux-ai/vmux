@@ -122,8 +122,8 @@ pub struct McpToolsPlugin;
 impl Plugin for McpToolsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::<vmux_tool::Feature>::default(),
-            FeaturePlugin::<Feature>::default(),
+            FeaturePlugin::new(vmux_tool::Feature::MANIFEST),
+            FeaturePlugin::new(Feature::MANIFEST),
             ui::ToolsPage::plugin(),
         ));
 

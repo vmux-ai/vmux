@@ -29,7 +29,7 @@ pub struct StartPlugin;
 
 impl Plugin for StartPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default());
+        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
         #[cfg(feature = "ui")]
         app.add_plugins(crate::ui::StartPage::plugin());
         app.add_plugins(

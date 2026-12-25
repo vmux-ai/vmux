@@ -49,10 +49,14 @@ impl Plugin for ChatKeyPlugin {
             )>::default(),
             DispatchPlugin,
             NavigationPlugin,
-            CommandBindingPlugin::<ChatSubmitBinding>::default(),
-            CommandBindingPlugin::<ChatDismissSelectorBinding>::default(),
-            CommandBindingPlugin::<ChatInterruptBinding>::default(),
-            CommandBindingPlugin::<ChatCancelBinding>::default(),
+            CommandBindingPlugin {
+                registrations: &[
+                    ChatSubmitBinding::COMMAND_BINDING,
+                    ChatDismissSelectorBinding::COMMAND_BINDING,
+                    ChatInterruptBinding::COMMAND_BINDING,
+                    ChatCancelBinding::COMMAND_BINDING,
+                ],
+            },
         ))
         .add_systems(Update, project_selector)
         .add_observer(submit)

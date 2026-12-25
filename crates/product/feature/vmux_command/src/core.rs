@@ -1,9 +1,9 @@
 pub use binding_plugin::CommandBindingPlugin;
 pub use definition::{
-    BindCommands, CommandBinding, CommandDefinition, CommandDispatch, CommandInvocation,
-    CommandMcp, CommandMessage, CommandMessageBinding, CommandMessageRegistration,
-    CommandRuntimePlugin, CommandShortcut, DispatchCommandInvocations, ReadCommandRequests,
-    WriteCommandBarSnapshots, WriteCommandRequests,
+    BindCommands, CommandBindingRegistration, CommandDefinition, CommandDispatch,
+    CommandInvocation, CommandMcp, CommandMessage, CommandMessageBinding,
+    CommandMessageRegistration, CommandRuntimePlugin, CommandShortcut, DispatchCommandInvocations,
+    ReadCommandRequests, WriteCommandBarSnapshots, WriteCommandRequests,
 };
 pub use descriptor::LocalizedCommandName;
 pub use message_plugin::CommandMessagePlugin;

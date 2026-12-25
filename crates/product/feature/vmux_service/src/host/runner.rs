@@ -109,15 +109,16 @@ mod tests {
 
     struct Feature;
 
-    impl vmux_feature::manifest::FeatureManifestSource for Feature {
-        const SOURCE: &'static str =
-            "(commands: [(id: \"runner.check\", label: \"Check\", group: \"File\")])";
-
-        fn cache() -> &'static std::sync::OnceLock<vmux_feature::manifest::FeatureManifest> {
-            static CACHE: std::sync::OnceLock<vmux_feature::manifest::FeatureManifest> =
-                std::sync::OnceLock::new();
-            &CACHE
-        }
+    impl Feature {
+        const MANIFEST: vmux_feature::manifest::FeatureDeclaration<Self> =
+            vmux_feature::manifest::FeatureDeclaration::new(
+                "(commands: [(id: \"runner.check\", label: \"Check\", group: \"File\")])",
+                || {
+                    static CACHE: std::sync::OnceLock<vmux_feature::manifest::FeatureManifest> =
+                        std::sync::OnceLock::new();
+                    &CACHE
+                },
+            );
     }
 
     #[derive(bevy_ecs::prelude::Resource)]
@@ -129,10 +130,9 @@ mod tests {
             frozen: bevy_ecs::prelude::Res<Self>,
             mut exits: bevy_ecs::prelude::MessageWriter<AppExit>,
         ) {
-            assert!(registry.is_some_and(|registry| {
-                <Feature as vmux_feature::manifest::FeatureManifestSource>::registered(&registry)
-                    .is_some()
-            }));
+            assert!(
+                registry.is_some_and(|registry| Feature::MANIFEST.registered(&registry).is_some())
+            );
             frozen.0.store(true, Ordering::SeqCst);
             exits.write(AppExit::Success);
         }
@@ -147,7 +147,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins((
             vmux_feature::RegistryPlugin,
-            vmux_feature::manifest::FeaturePlugin::<Feature>::default(),
+            vmux_feature::manifest::FeaturePlugin::new(Feature::MANIFEST),
         ))
         .insert_resource(Frozen(frozen.clone()))
         .add_systems(Update, Frozen::check)

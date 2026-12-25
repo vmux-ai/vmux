@@ -177,15 +177,24 @@ pub(super) fn expand_unit_binding(
     Ok(quote! {
         #input
 
-        impl #impl_generics ::vmux_command::CommandBinding for #ident #type_generics #where_clause {
-            fn for_command(id: &str) -> ::core::option::Option<Self> {
-                (id == #id).then_some(Self)
+        impl #impl_generics ::core::convert::TryFrom<&str> for #ident #type_generics #where_clause {
+            type Error = ();
+
+            fn try_from(id: &str) -> ::core::result::Result<Self, Self::Error> {
+                if id == #id {
+                    ::core::result::Result::Ok(Self)
+                } else {
+                    ::core::result::Result::Err(())
+                }
             }
         }
 
-        impl #impl_generics ::vmux_feature::FeatureCommandBinding for #ident #type_generics #where_clause {
-            const REGISTRATION: ::vmux_feature::CommandBindingRegistration =
-                ::vmux_feature::CommandBindingRegistration::of::<#owner>(::core::option::Option::Some(#id));
+        impl #impl_generics #ident #type_generics #where_clause {
+            pub const COMMAND_BINDING: ::vmux_command::CommandBindingRegistration =
+                ::vmux_command::CommandBindingRegistration::of::<Self, #owner>(
+                    #owner::MANIFEST,
+                    ::core::option::Option::Some(#id),
+                );
         }
     })
 }

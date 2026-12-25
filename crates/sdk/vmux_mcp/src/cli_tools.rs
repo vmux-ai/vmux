@@ -28,7 +28,7 @@ impl Plugin for ToolCliPlugin {
             crate::McpRegistryPlugin,
         ))
         .add_plugins((
-            FeaturePlugin::<crate::Feature>::default(),
+            FeaturePlugin::new(crate::Feature::MANIFEST),
             mcp_dispatch::McpDispatchPlugin,
             status::StatusCliPlugin,
             commands::CommandCliPlugin,

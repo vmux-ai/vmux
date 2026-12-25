@@ -17,7 +17,7 @@ pub struct SimulatorToolPlugin;
 impl Plugin for SimulatorToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::<crate::Feature>::default(),
+            FeaturePlugin::new(crate::Feature::MANIFEST),
             ToolInputPlugin::<SimulatorScreenshot>::default(),
             ToolInputPlugin::<SimulatorTap>::default(),
             ToolInputPlugin::<SimulatorSwipe>::default(),

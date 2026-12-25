@@ -6,7 +6,7 @@ use vmux_ecs::page::{PageManifest, PagePlacement, PageReuse, PageSplitAxis, Page
 
 #[cfg(all(not(target_os = "ios"), feature = "page-binding"))]
 use crate::binding::BindingError;
-use crate::manifest::{FeatureManifestSource, Page};
+use crate::manifest::Page;
 
 type BindingKey = (TypeId, &'static str);
 type ResolvedCell = OnceLock<ResolvedPage>;
@@ -23,9 +23,7 @@ pub(crate) struct ResolvedPage {
 }
 
 impl ResolvedPage {
-    pub(crate) fn for_declaration<M: FeatureManifestSource>(
-        declaration: &'static Page,
-    ) -> &'static Self {
+    pub(crate) fn for_declaration<M: 'static>(declaration: &'static Page) -> &'static Self {
         static PAGES: OnceLock<BindingCache> = OnceLock::new();
         let cell = {
             let mut pages = PAGES
@@ -170,25 +168,27 @@ mod tests {
 
     struct Feature;
 
-    impl FeatureManifestSource for Feature {
-        const SOURCE: &'static str = r#"(pages: [(
-            name: "main", url: "vmux://logical/", title: "Logical",
-            manifest_url: "vmux://document/", manifest_title: "Document", asset_host: "document",
-            owns_subtree: true, permissions: ["Allowed"], keywords: ["find"], icon: "Code",
-            placement: Some((group: "files", reuse: Fragmentless, split: Some((
-                anchor_group: "files", allowed_groups: ["files", "terminal"], axis: Column,
-            )))),
-        )])"#;
-
-        fn cache() -> &'static OnceLock<crate::manifest::FeatureManifest> {
-            static CACHE: OnceLock<crate::manifest::FeatureManifest> = OnceLock::new();
-            &CACHE
-        }
+    impl Feature {
+        const MANIFEST: crate::manifest::FeatureDeclaration<Self> =
+            crate::manifest::FeatureDeclaration::new(
+                r#"(pages: [(
+                    name: "main", url: "vmux://logical/", title: "Logical",
+                    manifest_url: "vmux://document/", manifest_title: "Document", asset_host: "document",
+                    owns_subtree: true, permissions: ["Allowed"], keywords: ["find"], icon: "Code",
+                    placement: Some((group: "files", reuse: Fragmentless, split: Some((
+                        anchor_group: "files", allowed_groups: ["files", "terminal"], axis: Column,
+                    )))),
+                )])"#,
+                || {
+                    static CACHE: OnceLock<crate::manifest::FeatureManifest> = OnceLock::new();
+                    &CACHE
+                },
+            );
     }
 
     #[test]
     fn cached_metadata_preserves_logical_aliases_permissions_and_placement_behavior() {
-        let binding = FeaturePageBinding::<Feature>::new(Some("main"));
+        let binding = FeaturePageBinding::new(Feature::MANIFEST, Some("main"));
         let manifest = binding.manifest().unwrap();
         assert!(std::ptr::eq(manifest, binding.manifest().unwrap()));
         let permissions = binding.permissions().unwrap();

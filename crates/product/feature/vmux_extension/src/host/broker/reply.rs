@@ -6,7 +6,7 @@ use crate::protocol::{ApiResponse, BridgeServerMessage, ExtensionApiError};
 
 use super::super::bridge::ExtensionBridgeServer;
 use super::super::method::{
-    ExtensionApiSet, ExtensionMethodAppExt, ExtensionRequest, ExtensionResponse,
+    ExtensionApiSet, ExtensionMethodPlugin, ExtensionRequest, ExtensionResponse,
 };
 use super::super::model::ExtensionModel;
 use super::{BridgeOrder, CachedBridgeResponse, MAX_CACHED_RESPONSES};
@@ -15,7 +15,7 @@ pub(super) struct ReplyPlugin;
 
 impl Plugin for ReplyPlugin {
     fn build(&self, app: &mut App) {
-        app.register_extension_method::<ConformanceSnapshotMethod>()
+        app.add_plugins(ExtensionMethodPlugin::<ConformanceSnapshotMethod>::default())
             .add_systems(
                 Update,
                 snapshot

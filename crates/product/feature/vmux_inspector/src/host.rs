@@ -42,7 +42,7 @@ pub struct InspectorPlugin;
 impl Plugin for InspectorPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<InspectCorrelationSeq>().add_plugins((
-            FeaturePlugin::<crate::Feature>::default(),
+            FeaturePlugin::new(crate::Feature::MANIFEST),
             HostedUiPlugin::<InspectorSession>::new(Self::manifest()),
             UiIpcEventPlugin::<(
                 InspectorSelectViewRequest,

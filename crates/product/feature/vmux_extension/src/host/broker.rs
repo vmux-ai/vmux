@@ -39,7 +39,7 @@ impl Plugin for ExtensionBrokerPlugin {
             app.insert_resource(super::ExtensionEnvConfig::from(super::ProcessExtensionEnv));
         }
         #[cfg(test)]
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default());
+        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
         app.add_message::<BridgeFatalReply>()
             .add_message::<ResendPendingEvents>()
             .add_plugins((

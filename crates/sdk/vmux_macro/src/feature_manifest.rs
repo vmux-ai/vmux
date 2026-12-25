@@ -66,29 +66,37 @@ impl Declaration {
         }
         .generate();
         let module = generated.module;
-        let cli_commands = if generated.registrations.is_empty() {
-            TokenStream::new()
+        let (cli_commands_const, with_cli_commands) = if generated.registrations.is_empty() {
+            (TokenStream::new(), TokenStream::new())
         } else {
             let registrations = generated.registrations;
-            quote! {
-                const CLI_COMMANDS: &'static [#crate_path::cli::CliCommandRegistration] = &[
-                    #(#registrations,)*
-                ];
-            }
+            (
+                quote! {
+                    pub const CLI_COMMANDS: &'static [#crate_path::cli::CliCommandRegistration] = &[
+                        #(#registrations,)*
+                    ];
+                },
+                quote! {
+                    .with_cli_commands(Self::CLI_COMMANDS)
+                },
+            )
         };
         quote! {
             #item
 
-            impl #crate_path::manifest::FeatureManifestSource for #name {
-                const SOURCE: &'static str = ::core::include_str!(#include_path);
-                #cli_commands
-
-                fn cache() -> &'static ::std::sync::OnceLock<#crate_path::manifest::FeatureManifest>
-                {
-                    static CACHE: ::std::sync::OnceLock<#crate_path::manifest::FeatureManifest> =
-                        ::std::sync::OnceLock::new();
-                    &CACHE
-                }
+            impl #name {
+                pub const SOURCE: &'static str = ::core::include_str!(#include_path);
+                #cli_commands_const
+                pub const MANIFEST: #crate_path::manifest::FeatureDeclaration<Self> =
+                    #crate_path::manifest::FeatureDeclaration::new(
+                        Self::SOURCE,
+                        || {
+                            static CACHE: ::std::sync::OnceLock<#crate_path::manifest::FeatureManifest> =
+                                ::std::sync::OnceLock::new();
+                            &CACHE
+                        },
+                    )
+                    #with_cli_commands;
             }
 
             #module
@@ -167,15 +175,13 @@ mod tests {
             .expand_with_manifest(&empty, &default_lit)
             .to_string();
         assert!(default_output.contains("pub (crate) struct Feature ;"));
-        assert!(
-            default_output
-                .contains("impl :: vmux_feature :: manifest :: FeatureManifestSource for Feature")
-        );
-        assert!(
-            default_output.contains(
-                "const SOURCE : & 'static str = :: core :: include_str ! (\"vmux.ron\") ;"
-            )
-        );
+        assert!(default_output.contains(
+            "pub const MANIFEST : :: vmux_feature :: manifest :: FeatureDeclaration < Self >"
+        ));
+        assert!(default_output.contains(
+            "pub const SOURCE : & 'static str = :: core :: include_str ! (\"vmux.ron\") ;"
+        ));
+        assert!(!default_output.contains("FeatureManifestSource"));
         assert!(!default_output.contains("mod cli_commands"));
 
         let relative_lit = LitStr::new("../feature.ron", Span::call_site());
@@ -201,7 +207,10 @@ mod tests {
         .unwrap()
         .expand_with_manifest(&empty, &ci_lit)
         .to_string();
-        assert!(output.contains("impl crate :: manifest :: FeatureManifestSource for Feature"));
+        assert!(
+            output
+                .contains("pub const MANIFEST : crate :: manifest :: FeatureDeclaration < Self >")
+        );
         assert!(output.contains(":: core :: include_str ! (\"ci/feature.ron\")"));
 
         let span = LitStr::new("vmux.ron", Span::call_site());
@@ -216,9 +225,9 @@ mod tests {
             .expand_with_manifest(&with_cli, &span)
             .to_string();
         assert!(cli_out.contains(
-            "const CLI_COMMANDS : & 'static [:: vmux_feature :: cli :: CliCommandRegistration]"
+            "pub const CLI_COMMANDS : & 'static [:: vmux_feature :: cli :: CliCommandRegistration]"
         ));
-        assert!(cli_out.contains("cli_commands :: SampleRun"));
+        assert!(cli_out.contains("cli_commands :: SampleRun :: REGISTRATION"));
         assert!(!cli_out.contains("inventory"));
     }
 

@@ -12,7 +12,7 @@ pub struct ExtensionToolPlugin;
 impl Plugin for ExtensionToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::<crate::Feature>::default(),
+            FeaturePlugin::new(crate::Feature::MANIFEST),
             ToolInputPlugin::<BrowserInstallExtension>::default(),
         ))
         .add_systems(

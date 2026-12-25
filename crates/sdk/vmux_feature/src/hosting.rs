@@ -6,9 +6,7 @@ use serde::Deserialize;
 use vmux_api::{BinEvent, PageReady, UiEvent};
 use vmux_ecs::{EffectiveStartupUrl, Ready};
 
-use crate::manifest::{
-    FeatureManifest, FeatureManifestOwner, FeatureManifestSource, FeaturePlugin,
-};
+use crate::manifest::{FeatureManifest, FeatureManifestOwner, FeaturePlugin};
 
 pub struct FeatureHostPlugin {
     contract: Contract,
@@ -136,15 +134,6 @@ pub struct HostedApplicationReady {
 }
 
 struct Namespace;
-
-impl FeatureManifestSource for Namespace {
-    const SOURCE: &'static str = "()";
-
-    fn cache() -> &'static std::sync::OnceLock<FeatureManifest> {
-        static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
-        &CACHE
-    }
-}
 
 #[derive(Component)]
 struct Header {

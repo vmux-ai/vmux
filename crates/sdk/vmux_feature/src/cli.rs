@@ -205,29 +205,6 @@ pub struct CliArgumentManifest {
 }
 
 #[cfg(feature = "ecs")]
-pub trait CliCommandInput: bevy_ecs::prelude::Component + Sized {
-    const COMMAND: &'static str;
-    const REGISTRATION: CliCommandRegistration = CliCommandRegistration {
-        command: Self::COMMAND,
-        insert: Self::insert_parsed,
-    };
-
-    fn parse_invocation(
-        invocation: &vmux_ecs::cli::CliInvocation,
-    ) -> Result<Self, CliCommandParseError>;
-
-    fn insert_parsed(
-        entity: bevy_ecs::prelude::Entity,
-        invocation: &vmux_ecs::cli::CliInvocation,
-        commands: &mut bevy_ecs::prelude::Commands,
-    ) -> Result<(), CliCommandParseError> {
-        let parsed = Self::parse_invocation(invocation)?;
-        commands.entity(entity).insert(parsed);
-        Ok(())
-    }
-}
-
-#[cfg(feature = "ecs")]
 #[derive(Clone, Copy)]
 pub struct CliCommandRegistration {
     pub command: &'static str,
@@ -236,6 +213,24 @@ pub struct CliCommandRegistration {
         &vmux_ecs::cli::CliInvocation,
         &mut bevy_ecs::prelude::Commands,
     ) -> Result<(), CliCommandParseError>,
+}
+
+#[cfg(feature = "ecs")]
+impl CliCommandRegistration {
+    pub const fn of<T>(command: &'static str) -> Self
+    where
+        T: bevy_ecs::prelude::Component
+            + for<'a> TryFrom<&'a vmux_ecs::cli::CliInvocation, Error = CliCommandParseError>,
+    {
+        Self {
+            command,
+            insert: |entity, invocation, commands| {
+                let parsed = T::try_from(invocation)?;
+                commands.entity(entity).insert(parsed);
+                Ok(())
+            },
+        }
+    }
 }
 
 #[cfg(feature = "ecs")]
@@ -252,47 +247,47 @@ pub struct RegisteredCliCommand {
 pub struct CliCommandDecodeError(pub String);
 
 #[cfg(feature = "ecs")]
-pub trait CliCommandAppExt {
-    fn register_cli_command<T: CliCommandInput>(&mut self) -> &mut Self;
-    fn register_cli_command_entry(&mut self, registration: CliCommandRegistration) -> &mut Self;
+pub struct CliCommandPlugin {
+    pub registrations: &'static [CliCommandRegistration],
 }
 
 #[cfg(feature = "ecs")]
-impl CliCommandAppExt for bevy_app::App {
-    fn register_cli_command<T: CliCommandInput>(&mut self) -> &mut Self {
-        self.register_cli_command_entry(T::REGISTRATION)
+impl bevy_app::Plugin for CliCommandPlugin {
+    fn is_unique(&self) -> bool {
+        false
     }
 
-    fn register_cli_command_entry(&mut self, registration: CliCommandRegistration) -> &mut Self {
-        let already_registered = self
-            .world_mut()
-            .query::<&RegisteredCliCommand>()
-            .iter(self.world())
-            .any(|entry| entry.command == registration.command);
-        if !already_registered {
-            let insert = registration.insert;
-            let decode = self.world_mut().register_system(
-                move |bevy_ecs::prelude::In((entity, invocation)): bevy_ecs::prelude::In<(
-                    bevy_ecs::prelude::Entity,
-                    vmux_ecs::cli::CliInvocation,
-                )>,
-                      mut commands: bevy_ecs::prelude::Commands| {
-                    if let Err(error) = insert(entity, &invocation, &mut commands) {
-                        commands
-                            .entity(entity)
-                            .insert(CliCommandDecodeError(error.to_string()));
-                    }
-                },
-            );
-            self.world_mut().spawn((
-                bevy_ecs::prelude::Name::new(registration.command),
-                RegisteredCliCommand {
-                    command: registration.command,
-                    decode,
-                },
-            ));
+    fn build(&self, app: &mut bevy_app::App) {
+        for registration in self.registrations {
+            let already_registered = app
+                .world_mut()
+                .query::<&RegisteredCliCommand>()
+                .iter(app.world())
+                .any(|entry| entry.command == registration.command);
+            if !already_registered {
+                let insert = registration.insert;
+                let decode = app.world_mut().register_system(
+                    move |bevy_ecs::prelude::In((entity, invocation)): bevy_ecs::prelude::In<(
+                        bevy_ecs::prelude::Entity,
+                        vmux_ecs::cli::CliInvocation,
+                    )>,
+                          mut commands: bevy_ecs::prelude::Commands| {
+                        if let Err(error) = insert(entity, &invocation, &mut commands) {
+                            commands
+                                .entity(entity)
+                                .insert(CliCommandDecodeError(error.to_string()));
+                        }
+                    },
+                );
+                app.world_mut().spawn((
+                    bevy_ecs::prelude::Name::new(registration.command),
+                    RegisteredCliCommand {
+                        command: registration.command,
+                        decode,
+                    },
+                ));
+            }
         }
-        self
     }
 }
 

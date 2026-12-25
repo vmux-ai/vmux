@@ -110,13 +110,13 @@ impl CefNavigations {
 
 #[test]
 fn browser_mcp_definitions_are_the_dispatchable_command_set() {
-    let mut definitions =
-        <crate::Feature as vmux_feature::manifest::FeatureManifestSource>::manifest()
-            .commands
-            .iter()
-            .cloned()
-            .map(vmux_command::CommandDefinition::from)
-            .collect::<Vec<_>>();
+    let mut definitions = crate::Feature::MANIFEST
+        .manifest()
+        .commands
+        .iter()
+        .cloned()
+        .map(vmux_command::CommandDefinition::from)
+        .collect::<Vec<_>>();
     definitions.retain(|definition| definition.id != "browser_open_history");
     let tools = definitions
         .iter()
@@ -476,7 +476,7 @@ fn command_invocations_dispatch_to_concrete_requests() {
     app.add_plugins((
         MinimalPlugins,
         vmux_feature::RegistryPlugin,
-        FeaturePlugin::<crate::Feature>::default(),
+        FeaturePlugin::new(crate::Feature::MANIFEST),
         vmux_command::CommandRuntimePlugin,
         vmux_command::CommandMessagePlugin {
             registrations: &[

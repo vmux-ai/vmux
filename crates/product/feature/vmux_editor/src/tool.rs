@@ -22,7 +22,7 @@ pub struct FileToolPlugin;
 impl Plugin for FileToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::<crate::Feature>::default(),
+            FeaturePlugin::new(crate::Feature::MANIFEST),
             ToolInputPlugin::<OpenFileTool>::default(),
         ))
         .add_systems(Update, open_file.in_set(ToolCallSet::Dispatch));

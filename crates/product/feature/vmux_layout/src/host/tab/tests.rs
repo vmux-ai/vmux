@@ -14,13 +14,12 @@ use vmux_ecs::{PageOpenRequest, UiEvent};
 
 #[test]
 fn tab_mcp_definition_dispatches_to_the_typed_request() {
-    let definitions =
-        (<crate::Feature as vmux_feature::manifest::FeatureManifestSource>::manifest())
-            .commands
-            .iter()
-            .cloned()
-            .map(vmux_command::CommandDefinition::from)
-            .collect::<Vec<_>>();
+    let definitions = (crate::Feature::MANIFEST.manifest())
+        .commands
+        .iter()
+        .cloned()
+        .map(vmux_command::CommandDefinition::from)
+        .collect::<Vec<_>>();
     let tools = definitions
         .iter()
         .filter_map(|definition| vmux_api::protocol::AgentCommandTool::try_from(definition).ok())

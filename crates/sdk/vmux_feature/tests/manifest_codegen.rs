@@ -6,9 +6,9 @@ use std::ffi::OsString;
 use bevy_app::App;
 use bevy_ecs::prelude::Component;
 use vmux_ecs::cli::CliInvocation;
+use vmux_feature::CliCommandPlugin;
 use vmux_feature::cli::RegisteredCliCommand;
-use vmux_feature::manifest::{FeatureManifestSource, FeaturePlugin};
-use vmux_feature::{CliCommandAppExt, CliCommandInput};
+use vmux_feature::manifest::FeaturePlugin;
 
 #[vmux_feature::manifest("fixtures/codegen.ron")]
 struct CodegenFeature;
@@ -35,7 +35,7 @@ fn invocation(command: &str, pairs: &[(&str, &[&str])]) -> CliInvocation {
 
 #[test]
 fn generated_cli_components_parse_typed_arguments_and_register_per_app() {
-    let manifest = CodegenFeature::manifest();
+    let manifest = CodegenFeature::MANIFEST.manifest();
     assert!(manifest.cli.is_some());
     assert_eq!(
         cli_commands::SampleBookmarkList::COMMAND,
@@ -105,12 +105,13 @@ fn generated_cli_components_parse_typed_arguments_and_register_per_app() {
     );
 
     let mut feature_app = App::new();
-    feature_app
-        .add_plugins((
-            vmux_feature::RegistryPlugin,
-            FeaturePlugin::<CodegenFeature>::default(),
-        ))
-        .register_cli_command::<cli_commands::SampleBookmarkList>();
+    feature_app.add_plugins((
+        vmux_feature::RegistryPlugin,
+        FeaturePlugin::new(CodegenFeature::MANIFEST),
+        CliCommandPlugin {
+            registrations: &[cli_commands::SampleBookmarkList::REGISTRATION],
+        },
+    ));
     let feature_registered: Vec<&'static str> = feature_app
         .world_mut()
         .query::<&RegisteredCliCommand>()
@@ -125,9 +126,14 @@ fn generated_cli_components_parse_typed_arguments_and_register_per_app() {
     assert!(!feature_registered.contains(&"sample.explicit"));
 
     let mut explicit_app = App::new();
-    explicit_app
-        .register_cli_command::<ExplicitSampleCommand>()
-        .register_cli_command::<ExplicitSampleCommand>();
+    explicit_app.add_plugins((
+        CliCommandPlugin {
+            registrations: &[ExplicitSampleCommand::REGISTRATION],
+        },
+        CliCommandPlugin {
+            registrations: &[ExplicitSampleCommand::REGISTRATION],
+        },
+    ));
     let explicit_registered: Vec<&'static str> = explicit_app
         .world_mut()
         .query::<&RegisteredCliCommand>()

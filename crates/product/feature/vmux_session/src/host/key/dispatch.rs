@@ -21,10 +21,12 @@ pub(super) struct DispatchPlugin;
 
 impl Plugin for DispatchPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            CommandBindingPlugin::<ChatListChooseBinding>::default(),
-            CommandBindingPlugin::<ChoiceNumberBinding>::default(),
-        ))
+        app.add_plugins(CommandBindingPlugin {
+            registrations: &[
+                ChatListChooseBinding::COMMAND_BINDING,
+                ChoiceNumberBinding::COMMAND_BINDING,
+            ],
+        })
         .add_observer(choose_shortcut)
         .add_observer(choose_from_ui)
         .add_observer(choose)

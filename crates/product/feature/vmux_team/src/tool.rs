@@ -16,7 +16,7 @@ pub struct TeamToolPlugin;
 impl Plugin for TeamToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::<crate::Feature>::default(),
+            FeaturePlugin::new(crate::Feature::MANIFEST),
             ToolInputPlugin::<RenameProfileTool>::default(),
         ))
         .add_systems(

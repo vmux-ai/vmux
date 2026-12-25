@@ -98,7 +98,7 @@ fn command_id_dispatches_the_typed_bookmark_folder_request() {
     app.add_plugins((
         MinimalPlugins,
         vmux_feature::RegistryPlugin,
-        FeaturePlugin::<crate::Feature>::default(),
+        FeaturePlugin::new(crate::Feature::MANIFEST),
         vmux_command::CommandRuntimePlugin,
         vmux_command::CommandMessagePlugin {
             registrations: &[CreateFolderRequest::COMMAND_MESSAGE],

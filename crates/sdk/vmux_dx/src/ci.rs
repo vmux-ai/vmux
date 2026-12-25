@@ -33,7 +33,7 @@ mod workflow;
 pub struct CiPlugin;
 impl bevy_app::Plugin for CiPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((FeaturePlugin::<Feature>::default(), CiIoPlugin))
+        app.add_plugins((FeaturePlugin::new(Feature::MANIFEST), CiIoPlugin))
             .add_plugins((
                 plan::CiPlanPlugin,
                 artifact::CiArtifactPlugin,
@@ -313,7 +313,8 @@ fn admit(
         if !invocation.command.starts_with("dx.ci.") {
             continue;
         }
-        let recognized = <Feature as vmux_feature::manifest::FeatureManifestSource>::manifest()
+        let recognized = Feature::MANIFEST
+            .manifest()
             .cli
             .as_ref()
             .is_some_and(|cli| {

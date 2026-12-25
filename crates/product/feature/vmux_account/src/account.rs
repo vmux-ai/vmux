@@ -9,7 +9,7 @@ impl bevy_app::Plugin for AccountPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             crate::flag_registry::FlagRegistryPlugin,
-            vmux_feature::manifest::FeaturePlugin::<crate::Feature>::default(),
+            vmux_feature::manifest::FeaturePlugin::new(crate::Feature::MANIFEST),
             vmux_ecs::record::RecordPlugin,
             PipelinePlugin,
             crate::catalog::CatalogPlugin,

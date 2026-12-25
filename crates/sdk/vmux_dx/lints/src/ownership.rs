@@ -53,7 +53,6 @@ impl<'tcx> Ownership<'tcx> {
                 ("vmux_job", "Job") => "job",
                 ("vmux_ecs" | "vmux_store", "Schema") => "schema",
                 ("vmux_page", "Page" | "PageComponent") => "page",
-                ("vmux_feature", "FeatureManifestSource") => "manifest",
                 ("vmux_api", "UiState" | "UiEvent" | "Contract" | "UiStateProjection") => {
                     "contract"
                 }
@@ -898,7 +897,6 @@ impl<'tcx> Ownership<'tcx> {
                 && !self.is_ecs_role(definition)
                 && !self.has_role(definition, "system_set")
             || self.stateless_system_set(cx, definition)
-            || self.stateless_unit_role(cx, definition, "manifest")
             || self.stateless_unit_role(cx, definition, "schema")
             || self.stateless_unit_role(cx, definition, "page")
             || self.concrete_job_struct(cx, definition)

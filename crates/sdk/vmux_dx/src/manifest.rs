@@ -5,6 +5,6 @@ pub struct ManifestPlugin;
 
 impl bevy_app::Plugin for ManifestPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default());
+        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
     }
 }

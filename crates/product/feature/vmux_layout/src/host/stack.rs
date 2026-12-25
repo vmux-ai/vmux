@@ -36,7 +36,7 @@ pub struct StackPlugin;
 impl Plugin for StackPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default());
+        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
         app.add_plugins(vmux_command::CommandMessagePlugin {
             registrations: &[OpenCommandRequest::COMMAND_MESSAGE],
         })

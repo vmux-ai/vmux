@@ -74,7 +74,7 @@ impl Drop for Lifetime {
 impl Plugin for ServicePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::<crate::Feature>::default(),
+            FeaturePlugin::new(crate::Feature::MANIFEST),
             super::control_delivery::ControlDeliveryPlugin,
         ))
         .init_resource::<Lifetime>()

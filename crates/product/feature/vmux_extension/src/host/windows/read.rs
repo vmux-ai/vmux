@@ -9,7 +9,7 @@ use crate::protocol::{ApiRequest, ExtensionApiError};
 
 use super::super::bridge::BridgeAuthorization;
 use super::super::method::{
-    ExtensionApiSet, ExtensionMethodAppExt, ExtensionRequest, ExtensionResponse,
+    ExtensionApiSet, ExtensionMethodPlugin, ExtensionRequest, ExtensionResponse,
 };
 use super::super::model::{ExtensionModel, ExtensionWindowId, ExtensionWindowSnapshot};
 use super::resolve::WindowLookup;
@@ -19,19 +19,21 @@ pub(super) struct ReadPlugin;
 
 impl Plugin for ReadPlugin {
     fn build(&self, app: &mut App) {
-        app.register_extension_method::<GetMethod>()
-            .register_extension_method::<GetCurrentMethod>()
-            .add_systems(
-                Update,
-                (
-                    get.pipe(apply_responses)
-                        .run_if(any_with_component::<GetMethod>),
-                    get_current
-                        .pipe(apply_responses)
-                        .run_if(any_with_component::<GetCurrentMethod>),
-                )
-                    .in_set(ExtensionApiSet::Handle),
-            );
+        app.add_plugins((
+            ExtensionMethodPlugin::<GetMethod>::default(),
+            ExtensionMethodPlugin::<GetCurrentMethod>::default(),
+        ))
+        .add_systems(
+            Update,
+            (
+                get.pipe(apply_responses)
+                    .run_if(any_with_component::<GetMethod>),
+                get_current
+                    .pipe(apply_responses)
+                    .run_if(any_with_component::<GetCurrentMethod>),
+            )
+                .in_set(ExtensionApiSet::Handle),
+        );
     }
 }
 

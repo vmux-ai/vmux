@@ -48,7 +48,7 @@ impl Plugin for ProcessMonitorPlugin {
         #[cfg(feature = "ui")]
         app.add_plugins(crate::ui::monitor::ProcessMonitorPage::plugin());
         #[cfg(test)]
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default());
+        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
         app.add_plugins(vmux_command::CommandMessagePlugin {
             registrations: &[OpenServicesRequest::COMMAND_MESSAGE],
         })

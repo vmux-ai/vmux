@@ -12,8 +12,8 @@ use vmux_ecs::{JsonArguments, ProcessAnchor, ToolCallSet};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::{
     AddedTool, CliRenderedOutput, CliResponder, CliToolCompleted, CliToolRequest, CompletedCliTool,
-    ToolCommand, ToolCommandFallback, ToolInputPlugin, ToolQuery, ToolQueryAppExt,
-    ToolQueryMessage, UnclaimedToolInvocation,
+    ToolCommand, ToolCommandFallback, ToolInputPlugin, ToolQuery, ToolQueryMessage,
+    ToolQueryPlugin, UnclaimedToolInvocation,
 };
 
 use crate::cli_commands::{AgentUi, AgentUiList};
@@ -30,11 +30,11 @@ pub struct CommandToolPlugin;
 impl Plugin for CommandToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::<crate::Feature>::default(),
+            FeaturePlugin::new(crate::Feature::MANIFEST),
             ToolInputPlugin::<OpenCommandBarTool>::default(),
             ToolInputPlugin::<NotifyTool>::default(),
+            ToolQueryPlugin::<AgentListCommands>::default(),
         ))
-        .add_tool_query::<AgentListCommands>()
         .add_systems(
             Update,
             (

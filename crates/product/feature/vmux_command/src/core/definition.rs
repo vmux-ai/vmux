@@ -156,8 +156,31 @@ where
     commands.write_message(message);
 }
 
-pub trait CommandBinding: Bundle + Sized {
-    fn for_command(id: &str) -> Option<Self>;
+#[derive(Clone, Copy)]
+pub struct CommandBindingRegistration {
+    pub(crate) type_id: fn() -> std::any::TypeId,
+    pub(crate) feature: vmux_feature::CommandBindingRegistration,
+    pub(crate) attach: fn(Entity, &CommandDefinition, &mut Commands),
+}
+
+impl CommandBindingRegistration {
+    pub const fn of<T, M: 'static>(
+        declaration: manifest::FeatureDeclaration<M>,
+        selector: Option<&'static str>,
+    ) -> Self
+    where
+        T: Bundle + for<'a> TryFrom<&'a str>,
+    {
+        Self {
+            type_id: std::any::TypeId::of::<T>,
+            feature: vmux_feature::CommandBindingRegistration::of(declaration, selector),
+            attach: |entity, definition, commands| {
+                if let Ok(bundle) = T::try_from(definition.id.as_str()) {
+                    commands.entity(entity).insert(bundle);
+                }
+            },
+        }
+    }
 }
 
 #[derive(Component, Clone, Copy)]
@@ -184,7 +207,7 @@ pub struct CommandMessageRegistration {
 }
 
 impl CommandMessageRegistration {
-    pub const fn of<T, M: manifest::FeatureManifestSource>() -> Self
+    pub const fn of<T, M: 'static>() -> Self
     where
         T: Message + for<'a> TryFrom<&'a CommandInvocation>,
     {
@@ -203,7 +226,7 @@ impl CommandMessageRegistration {
         }
     }
 
-    pub const fn of_ids<T, M: manifest::FeatureManifestSource>(ids: &'static [&'static str]) -> Self
+    pub const fn of_ids<T, M: 'static>(ids: &'static [&'static str]) -> Self
     where
         T: Message + for<'a> TryFrom<&'a CommandInvocation>,
     {

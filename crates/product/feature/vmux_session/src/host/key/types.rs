@@ -1,7 +1,6 @@
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::mcp::McpServersUiState;
-use vmux_command::CommandBinding;
 use vmux_ecs::UiState;
 
 use super::super::model::{ModeProjection, ModelPickerProjection, SlashCommandProjection};
@@ -82,13 +81,15 @@ pub(super) struct DismissSelector {
 #[derive(Component)]
 pub(super) struct ChoiceNumberBinding(pub(super) u32);
 
-impl CommandBinding for ChoiceNumberBinding {
-    fn for_command(id: &str) -> Option<Self> {
+impl TryFrom<&str> for ChoiceNumberBinding {
+    type Error = ();
+
+    fn try_from(id: &str) -> Result<Self, Self::Error> {
         match id {
-            "chat_choice_1" => Some(Self(0)),
-            "chat_choice_2" => Some(Self(1)),
-            "chat_choice_3" => Some(Self(2)),
-            _ => None,
+            "chat_choice_1" => Ok(Self(0)),
+            "chat_choice_2" => Ok(Self(1)),
+            "chat_choice_3" => Ok(Self(2)),
+            _ => Err(()),
         }
     }
 }

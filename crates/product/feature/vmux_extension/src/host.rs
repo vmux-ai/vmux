@@ -23,6 +23,7 @@ mod capability;
 mod load;
 mod manager_page;
 pub(crate) mod method;
+pub(crate) mod method_plugin;
 mod model;
 mod project;
 mod runtime;
@@ -145,7 +146,7 @@ impl Plugin for ExtensionPlugin {
                 bridge::ExtensionBridgePlugin::new(profile, registrations),
                 access::AccessPlugin,
                 bridge_page::ExtensionBridgePagePlugin,
-                method::ExtensionMethodPlugin,
+                method::ExtensionMethodRuntimePlugin,
                 broker::ExtensionBrokerPlugin,
                 project::ExtensionProjectPlugin,
                 tabs::ExtensionTabsPlugin,

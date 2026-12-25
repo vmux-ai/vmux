@@ -212,7 +212,7 @@ impl CliCodegen<'_> {
                     .expand(),
                 );
                 registrations.push(quote! {
-                    <cli_commands::#ident as #crate_path::cli::CliCommandInput>::REGISTRATION
+                    cli_commands::#ident::REGISTRATION
                 });
             }
             self.collect(&command.commands, out, registrations);
@@ -282,16 +282,10 @@ impl CommandCodegen<'_> {
                     #parse_body
                 }
             }
-            impl #crate_path::cli::CliCommandInput for #ident {
-                const COMMAND: &'static str = #command_lit;
-                const REGISTRATION: #crate_path::cli::CliCommandRegistration =
-                    #crate_path::cli::CliCommandRegistration {
-                        command: #command_lit,
-                        insert: <Self as #crate_path::cli::CliCommandInput>::insert_parsed,
-                    };
-                fn parse_invocation(invocation: &#private::CliInvocation) -> ::core::result::Result<Self, #crate_path::cli::CliCommandParseError> {
-                    <Self as ::core::convert::TryFrom<&#private::CliInvocation>>::try_from(invocation)
-                }
+            impl #ident {
+                pub const COMMAND: &'static str = #command_lit;
+                pub const REGISTRATION: #crate_path::cli::CliCommandRegistration =
+                    #crate_path::cli::CliCommandRegistration::of::<Self>(#command_lit);
             }
         }
     }
@@ -466,9 +460,11 @@ mod tests {
         );
         assert!(output.contains(":: vmux_feature :: __private :: CliInvocation"));
         assert!(
-            output
-                .contains("const REGISTRATION : :: vmux_feature :: cli :: CliCommandRegistration")
+            output.contains(
+                "pub const REGISTRATION : :: vmux_feature :: cli :: CliCommandRegistration"
+            )
         );
+        assert!(!output.contains("CliCommandInput"));
         assert!(!output.contains("inventory"));
         assert_eq!(generated.registrations.len(), 3);
         assert!(output.contains("pub struct AgentBookmarkPin"));

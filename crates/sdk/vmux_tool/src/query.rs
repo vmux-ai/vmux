@@ -1,9 +1,10 @@
 use std::collections::HashSet;
 
 use bevy_app::{App, Plugin, Update};
+use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::{
-    AgentPayload, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage, ServiceMessage,
+    AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage, ServiceMessage,
 };
 use vmux_api::service::ServiceMessageVariant;
 use vmux_ecs::ToolQuerySet;
@@ -17,10 +18,20 @@ pub struct AgentWorkingDirectory {
     pub target: Option<String>,
 }
 
-pub struct ToolQueryPlugin;
+pub struct ToolQueryRuntimePlugin;
 
-impl Plugin for ToolQueryPlugin {
+impl Plugin for ToolQueryRuntimePlugin {
+    fn is_unique(&self) -> bool {
+        false
+    }
+
     fn build(&self, app: &mut App) {
+        if app
+            .world()
+            .contains_resource::<Messages<ToolQueryHandled>>()
+        {
+            return;
+        }
         app.add_service_message::<ToolQueryRequest>()
             .add_message::<ToolQueryHandled>()
             .add_message::<ServiceRequest>()
@@ -65,53 +76,6 @@ pub struct ToolQueryMessage<T> {
     pub payload: T,
 }
 
-pub trait ToolQueryAppExt {
-    fn add_tool_query<T>(&mut self) -> &mut Self
-    where
-        T: vmux_api::AgentRequestContract + serde::de::DeserializeOwned + Send + Sync;
-}
-
-impl ToolQueryAppExt for App {
-    fn add_tool_query<T>(&mut self) -> &mut Self
-    where
-        T: vmux_api::AgentRequestContract + serde::de::DeserializeOwned + Send + Sync,
-    {
-        if !self.is_plugin_added::<ToolQueryPlugin>() {
-            self.add_plugins(ToolQueryPlugin);
-        }
-        self.add_message::<ToolQueryMessage<T>>()
-            .add_systems(Update, route_queries::<T>.in_set(ToolQueryRouteSet))
-    }
-}
-
-fn route_queries<T>(
-    mut queries: MessageReader<ToolQueryRequest>,
-    mut handled: MessageWriter<ToolQueryHandled>,
-    mut routed: MessageWriter<ToolQueryMessage<T>>,
-    mut service_requests: MessageWriter<ServiceRequest>,
-) where
-    T: vmux_api::AgentRequestContract + serde::de::DeserializeOwned + Send + Sync,
-{
-    for request in queries.read() {
-        match AgentPayload::<Option<T>>::try_from(&request.query) {
-            Ok(AgentPayload(Some(payload))) => {
-                handled.write(ToolQueryHandled(request.request_id));
-                routed.write(ToolQueryMessage {
-                    request_id: request.request_id,
-                    payload,
-                });
-            }
-            Ok(AgentPayload(None)) => {}
-            Err(message) => {
-                handled.write(ToolQueryHandled(request.request_id));
-                service_requests.write(ServiceRequest(ClientMessage::AgentQueryResult(
-                    AgentQueryResult::text(request.request_id, Err(message)),
-                )));
-            }
-        }
-    }
-}
-
 fn reject_unhandled(
     mut queries: MessageReader<ToolQueryRequest>,
     mut handled: MessageReader<ToolQueryHandled>,
@@ -137,14 +101,15 @@ fn reject_unhandled(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ToolQueryPlugin;
     use vmux_api::ProcessId;
-    use vmux_api::protocol::ServiceMessage;
+    use vmux_api::protocol::{AgentPayload, ServiceMessage};
     use vmux_ecs::service::ServiceInbound;
 
     #[test]
     fn fallback_rejects_only_unhandled_queries() {
         let mut app = App::new();
-        app.add_tool_query::<AgentWorkingDirectory>();
+        app.add_plugins(ToolQueryPlugin::<AgentWorkingDirectory>::default());
         let known = AgentRequestId([1; 16]);
         let unknown = AgentRequestId([2; 16]);
         let anchor = ProcessId([9; 16]);
@@ -180,7 +145,7 @@ mod tests {
     #[test]
     fn typed_queries_are_decoded_without_a_central_catalog() {
         let mut app = App::new();
-        app.add_tool_query::<AgentWorkingDirectory>();
+        app.add_plugins(ToolQueryPlugin::<AgentWorkingDirectory>::default());
         let request_id = AgentRequestId([3; 16]);
         let anchor = ProcessId([7; 16]);
         app.world_mut().write_message(ToolQueryRequest {
@@ -207,7 +172,7 @@ mod tests {
     #[test]
     fn service_queries_enter_through_the_tool_boundary() {
         let mut app = App::new();
-        app.add_plugins(ToolQueryPlugin);
+        app.add_plugins(ToolQueryRuntimePlugin);
         let request_id = AgentRequestId([4; 16]);
         let anchor = ProcessId([8; 16]);
         app.world_mut()

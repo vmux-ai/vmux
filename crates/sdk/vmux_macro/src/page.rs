@@ -47,7 +47,7 @@ impl PageAliases {
             .iter()
             .map(|alias| {
                 quote! {
-                    #alias => ::vmux_feature::FeaturePageBinding::<#owner>::new(Some(#alias))
+                    #alias => ::vmux_feature::FeaturePageBinding::new(#owner::MANIFEST, Some(#alias))
                         .declaration()
                         .expect("valid page alias selector")
                         .url
@@ -71,7 +71,7 @@ impl PageAliases {
             .iter()
             .map(|alias| {
                 quote! {
-                    ::vmux_feature::PageBindingRegistration::of::<#owner>(Some(#alias), &[#(#permissions),*])
+                    ::vmux_feature::PageBindingRegistration::of(#owner::MANIFEST, Some(#alias), &[#(#permissions),*])
                 }
             })
             .collect()
@@ -321,7 +321,7 @@ impl Args {
             #[allow(unexpected_cfgs)]
             impl #ident {
                 pub const PAGE_BINDINGS: &'static [::vmux_feature::PageBindingRegistration] = &[
-                    ::vmux_feature::PageBindingRegistration::of::<#owner>(#selector, &[#(#permissions),*]),
+                    ::vmux_feature::PageBindingRegistration::of(#owner::MANIFEST, #selector, &[#(#permissions),*]),
                     #(#alias_registrations,)*
                 ];
 
@@ -334,7 +334,7 @@ impl Args {
                 fn __vmux_binding() -> ::vmux_feature::FeaturePageBinding<#owner> {
                     #(Self::__vmux_state::<#states>();)*
                     #(Self::__vmux_event::<#events>();)*
-                    ::vmux_feature::FeaturePageBinding::new(#selector)
+                    ::vmux_feature::FeaturePageBinding::new(#owner::MANIFEST, #selector)
                 }
 
                 fn __vmux_state<S: ::vmux_api::UiState>() {}
@@ -384,10 +384,9 @@ impl NativePage {
         let plugin_body = if aliases.is_empty() {
             quote! {
                 (#plugin).with_setup(|app| {
-                    ::vmux_feature::FeatureBindingAppExt::register_page_bindings(
-                        app,
+                    app.add_plugins(::vmux_feature::FeatureBindingPlugin::pages(
                         Self::PAGE_BINDINGS,
-                    );
+                    ));
                 })
             }
         } else {
@@ -397,7 +396,7 @@ impl NativePage {
                 let alias_pages = ALIAS_PAGES.get_or_init(|| {
                     ::std::vec![
                         #(
-                            ::vmux_feature::FeaturePageBinding::<#owner>::new(Some(#aliases))
+                            ::vmux_feature::FeaturePageBinding::new(#owner::MANIFEST, Some(#aliases))
                                 .page(#template, #permission_slice)
                                 .expect("valid page alias binding")
                         ),*
@@ -408,10 +407,9 @@ impl NativePage {
                     plugin = plugin.with_alias(alias);
                 }
                 plugin.with_setup(|app| {
-                    ::vmux_feature::FeatureBindingAppExt::register_page_bindings(
-                        app,
+                    app.add_plugins(::vmux_feature::FeatureBindingPlugin::pages(
                         Self::PAGE_BINDINGS,
-                    );
+                    ));
                 })
             }
         };
@@ -491,16 +489,15 @@ mod tests {
         .to_string();
 
         assert!(output.contains("pub const PAGE_BINDINGS"));
-        assert!(
-            output
-                .contains("PageBindingRegistration :: of :: < crate :: Feature > (Some (\"main\")")
-        );
-        assert!(
-            output
-                .contains("PageBindingRegistration :: of :: < crate :: Feature > (Some (\"alt\")")
-        );
+        assert!(output.contains(
+            "PageBindingRegistration :: of (crate :: Feature :: MANIFEST , Some (\"main\")"
+        ));
+        assert!(output.contains(
+            "PageBindingRegistration :: of (crate :: Feature :: MANIFEST , Some (\"alt\")"
+        ));
         assert!(output.contains("with_setup"));
-        assert!(output.contains("FeatureBindingAppExt :: register_page_bindings"));
+        assert!(output.contains("FeatureBindingPlugin :: pages"));
+        assert!(!output.contains("FeatureBindingAppExt"));
         assert!(!output.contains("inventory"));
     }
 
@@ -512,7 +509,9 @@ mod tests {
         let output = expand(quote!(owner = Feature), input).unwrap().to_string();
 
         assert!(output.contains("pub const PAGE_BINDINGS"));
-        assert!(output.contains("PageBindingRegistration :: of :: < Feature > (None , & [])"));
+        assert!(
+            output.contains("PageBindingRegistration :: of (Feature :: MANIFEST , None , & [])")
+        );
         assert!(!output.contains("inventory"));
     }
 }

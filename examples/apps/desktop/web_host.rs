@@ -1,12 +1,8 @@
-use std::sync::OnceLock;
-
 use bevy_ecs::prelude::*;
 use dioxus::prelude::*;
 use vmux_app::ecs::{EffectiveStartupUrl, UiIpcSet};
 use vmux_app::manifest::hosting::{Contract, FeatureHostPlugin, HostedApplication, Package};
-use vmux_app::manifest::{
-    CompositionPlugin, FeatureManifest, FeatureManifestOwner, FeatureManifestSource, FeaturePlugin,
-};
+use vmux_app::manifest::{CompositionPlugin, FeatureManifestOwner, FeaturePlugin};
 use vmux_app::prelude::*;
 
 fn main() {
@@ -42,7 +38,7 @@ impl Plugin for NativePingPlugin {
     fn build(&self, app: &mut App) {
         app.register_required_components::<FeatureManifestOwner<NativePing>, PingTotal>()
             .add_plugins((
-                FeaturePlugin::<NativePing>::default(),
+                FeaturePlugin::<NativePing>::from_source(NativePing::SOURCE),
                 UiPlugin::<WebHostUiState, PingRequest>::default(),
             ))
             .add_message::<PingRequest>()
@@ -142,14 +138,9 @@ struct PingTotal(u32);
 
 struct NativePing;
 
-impl FeatureManifestSource for NativePing {
+impl NativePing {
     const SOURCE: &'static str =
         r#"(metadata: Some((id: "native.ping", version: "1.0.0", provides: ["native.ping"])))"#;
-
-    fn cache() -> &'static OnceLock<FeatureManifest> {
-        static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
-        &CACHE
-    }
 }
 
 const SDK_REVISION: &str = "1111111111111111111111111111111111111111";

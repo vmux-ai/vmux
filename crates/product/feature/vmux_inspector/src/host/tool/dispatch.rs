@@ -13,7 +13,7 @@ use vmux_inspect::{
     InspectRuntimesRequest, InspectSnapshotCaptureRequest, InspectSnapshotsListRequest,
     InspectTraceControlRequest, InspectTraceQueryRequest, InspectWorldRequest,
 };
-use vmux_tool::{AddedTool, ToolInputPlugin, ToolQuery, ToolQueryAppExt, ToolQueryMessage};
+use vmux_tool::{AddedTool, ToolInputPlugin, ToolQuery, ToolQueryMessage, ToolQueryPlugin};
 
 use super::super::InspectCorrelationSeq;
 use super::PendingToolReply;
@@ -30,14 +30,14 @@ impl Plugin for ToolDispatchPlugin {
             ToolInputPlugin::<InspectSnapshotTool>::default(),
             ToolInputPlugin::<InspectDiffTool>::default(),
             ToolInputPlugin::<InspectTraceTool>::default(),
+            ToolQueryPlugin::<AgentInspectRuntimes>::default(),
+            ToolQueryPlugin::<AgentInspectGraph>::default(),
+            ToolQueryPlugin::<AgentInspectWorld>::default(),
+            ToolQueryPlugin::<AgentInspectEntity>::default(),
+            ToolQueryPlugin::<AgentInspectSnapshot>::default(),
+            ToolQueryPlugin::<AgentInspectDiff>::default(),
+            ToolQueryPlugin::<AgentInspectTrace>::default(),
         ))
-        .add_tool_query::<AgentInspectRuntimes>()
-        .add_tool_query::<AgentInspectGraph>()
-        .add_tool_query::<AgentInspectWorld>()
-        .add_tool_query::<AgentInspectEntity>()
-        .add_tool_query::<AgentInspectSnapshot>()
-        .add_tool_query::<AgentInspectDiff>()
-        .add_tool_query::<AgentInspectTrace>()
         .add_systems(
             Update,
             (runtimes, graph, world, entity, snapshot, diff, trace).in_set(ToolCallSet::Dispatch),

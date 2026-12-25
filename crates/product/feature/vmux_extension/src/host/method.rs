@@ -1,16 +1,17 @@
 use bevy::prelude::*;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::protocol::{ApiRequest, ExtensionApiError};
 
 use super::access::AccessSet;
 use super::bridge::BridgeAuthorization;
 use super::capability::CapabilityMatrix;
+pub use super::method_plugin::ExtensionMethodPlugin;
 use super::{DrainBridgeSet, SyncWindowsSet};
 
-pub(crate) struct ExtensionMethodPlugin;
+pub(crate) struct ExtensionMethodRuntimePlugin;
 
-impl Plugin for ExtensionMethodPlugin {
+impl Plugin for ExtensionMethodRuntimePlugin {
     fn build(&self, app: &mut App) {
         app.configure_sets(
             Update,
@@ -79,96 +80,6 @@ pub trait ExtensionMethod: Component + serde::de::DeserializeOwned {
         namespace: Self::NAMESPACE,
         method: Self::METHOD,
     };
-}
-
-pub trait ExtensionMethodAppExt {
-    fn register_extension_method<T: ExtensionMethod>(&mut self) -> &mut Self;
-}
-
-impl ExtensionMethodAppExt for App {
-    fn register_extension_method<T: ExtensionMethod>(&mut self) -> &mut Self {
-        let registration = T::REGISTRATION;
-        let already_registered = self
-            .world_mut()
-            .query::<&ExtensionMethodRegistration>()
-            .iter(self.world())
-            .any(|entry| *entry == registration);
-        if !already_registered {
-            self.world_mut().spawn(registration);
-            self.add_systems(
-                Update,
-                decode::<T>
-                    .in_set(ExtensionApiSet::Decode)
-                    .run_if(any_with_component::<ExtensionRequest>),
-            );
-        }
-        self
-    }
-}
-
-fn decode<T: ExtensionMethod>(
-    requests: Query<
-        (Entity, &ExtensionRequest),
-        (Added<ExtensionRequest>, Without<ExtensionResponse>),
-    >,
-    mut commands: Commands,
-) {
-    for (entity, pending) in &requests {
-        let request = &pending.request;
-        if request.namespace != T::NAMESPACE || request.method != T::METHOD {
-            continue;
-        }
-        let normalized = if T::POSITIONAL_FIELDS.is_empty() {
-            let candidate = match &request.arguments {
-                Value::Array(items) => items.first(),
-                other => Some(other),
-            };
-            match candidate {
-                None | Some(Value::Null) => Value::Object(Map::new()),
-                Some(Value::Object(map)) => Value::Object(map.clone()),
-                Some(_) => {
-                    commands
-                        .entity(entity)
-                        .insert(ExtensionResponse(Err(ExtensionApiError::new(
-                            T::INVALID_ARGUMENT_CODE,
-                            "options argument must be an object",
-                        ))));
-                    continue;
-                }
-            }
-        } else {
-            let mut map = Map::with_capacity(T::POSITIONAL_FIELDS.len());
-            match &request.arguments {
-                Value::Array(items) => {
-                    for (index, field) in T::POSITIONAL_FIELDS.iter().enumerate() {
-                        if let Some(value) = items.get(index) {
-                            map.insert((*field).to_string(), value.clone());
-                        }
-                    }
-                }
-                value if !value.is_null() => {
-                    if let Some(field) = T::POSITIONAL_FIELDS.first() {
-                        map.insert((*field).to_string(), value.clone());
-                    }
-                }
-                _ => {}
-            }
-            Value::Object(map)
-        };
-        match serde_json::from_value::<T>(normalized) {
-            Ok(parsed) => {
-                commands.entity(entity).insert(parsed);
-            }
-            Err(error) => {
-                commands
-                    .entity(entity)
-                    .insert(ExtensionResponse(Err(ExtensionApiError::new(
-                        T::INVALID_ARGUMENT_CODE,
-                        error.to_string(),
-                    ))));
-            }
-        }
-    }
 }
 
 fn reject_unsupported(
@@ -290,15 +201,19 @@ mod tests {
     fn separate_apps_only_dispatch_their_own_registered_extension_methods() {
         let mut alpha_app = App::new();
         alpha_app
-            .add_plugins(ExtensionMethodPlugin)
-            .register_extension_method::<AlphaPingMethod>()
-            .register_extension_method::<AlphaPingMethod>()
+            .add_plugins((
+                ExtensionMethodRuntimePlugin,
+                ExtensionMethodPlugin::<AlphaPingMethod>::default(),
+                ExtensionMethodPlugin::<AlphaPingMethod>::default(),
+            ))
             .add_systems(Update, handle_alpha.in_set(ExtensionApiSet::Handle));
 
         let mut beta_app = App::new();
         beta_app
-            .add_plugins(ExtensionMethodPlugin)
-            .register_extension_method::<BetaPongMethod>()
+            .add_plugins((
+                ExtensionMethodRuntimePlugin,
+                ExtensionMethodPlugin::<BetaPongMethod>::default(),
+            ))
             .add_systems(Update, handle_beta.in_set(ExtensionApiSet::Handle));
 
         assert_eq!(

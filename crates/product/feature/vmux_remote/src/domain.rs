@@ -15,18 +15,20 @@ pub enum RemoteDomainSet {
 
 impl Plugin for RemoteDomainPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(vmux_feature::manifest::FeaturePlugin::<crate::Feature>::default())
-            .add_systems(
-                Update,
-                define.in_set(RemoteDomainSet::Define).before(Set::Accept),
-            )
-            .add_systems(
-                Update,
-                publish
-                    .in_set(RemoteDomainSet::Publish)
-                    .in_set(LiveDecisionSet)
-                    .after(Set::Publish),
-            );
+        app.add_plugins(vmux_feature::manifest::FeaturePlugin::new(
+            crate::Feature::MANIFEST,
+        ))
+        .add_systems(
+            Update,
+            define.in_set(RemoteDomainSet::Define).before(Set::Accept),
+        )
+        .add_systems(
+            Update,
+            publish
+                .in_set(RemoteDomainSet::Publish)
+                .in_set(LiveDecisionSet)
+                .after(Set::Publish),
+        );
     }
 }
 

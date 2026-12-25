@@ -35,7 +35,7 @@ pub struct WindowLayoutPlugin;
 impl Plugin for WindowLayoutPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default());
+        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
         app.add_plugins((
             LayoutSpawnPlugin,
             WindowShellPlugin,

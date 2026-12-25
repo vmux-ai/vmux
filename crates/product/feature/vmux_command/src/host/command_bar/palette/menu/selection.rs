@@ -24,10 +24,14 @@ impl Plugin for SelectionPlugin {
                 CommandPaletteMenuActivateRequest,
                 CommandPaletteMenuDismissRequest,
             )>::default(),
-            CommandBindingPlugin::<CommandBarMenuNextBinding>::default(),
-            CommandBindingPlugin::<CommandBarMenuPreviousBinding>::default(),
-            CommandBindingPlugin::<CommandBarMenuChooseBinding>::default(),
-            CommandBindingPlugin::<CommandBarMenuDismissBinding>::default(),
+            CommandBindingPlugin {
+                registrations: &[
+                    CommandBarMenuNextBinding::COMMAND_BINDING,
+                    CommandBarMenuPreviousBinding::COMMAND_BINDING,
+                    CommandBarMenuChooseBinding::COMMAND_BINDING,
+                    CommandBarMenuDismissBinding::COMMAND_BINDING,
+                ],
+            },
         ))
         .add_observer(navigate)
         .add_observer(highlight)

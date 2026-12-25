@@ -29,7 +29,7 @@ impl ForgetFixture {
             bevy::app::TaskPoolPlugin::default(),
             vmux_feature::RegistryPlugin,
             vmux_job::JobsPlugin,
-            vmux_feature::manifest::FeaturePlugin::<crate::Feature>::default(),
+            vmux_feature::manifest::FeaturePlugin::new(crate::Feature::MANIFEST),
             crate::ToolRuntimePlugin,
             crate::npm::NpmToolPlugin,
         ));

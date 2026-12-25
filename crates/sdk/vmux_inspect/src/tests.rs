@@ -2,12 +2,9 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_ecs::reflect::{AppTypeRegistry, ReflectComponent, ReflectResource};
 use bevy_reflect::Reflect;
-use std::sync::OnceLock;
 use vmux_api::inspect::{MutationActor, TraceBoundary, WorldInspectQuery};
 use vmux_ecs::Uuid;
-use vmux_feature::manifest::{
-    CompositionPlugin, FeatureManifest, FeatureManifestSource, FeaturePlugin, Profile,
-};
+use vmux_feature::manifest::{CompositionPlugin, FeaturePlugin, Profile};
 
 use crate::{
     DeclaredPlugin, INSPECT_MUTATE_PERMISSION, InspectDiffPrepareRequest, InspectDiffPrepared,
@@ -55,7 +52,7 @@ struct SampleSettings {
 
 struct SampleFeature;
 
-impl FeatureManifestSource for SampleFeature {
+impl SampleFeature {
     const SOURCE: &'static str = r#"(
         metadata: Some((
             id: "example.sample",
@@ -65,11 +62,6 @@ impl FeatureManifestSource for SampleFeature {
         )),
         pages: [(url: "vmux://sample/", title: "Sample")],
     )"#;
-
-    fn cache() -> &'static OnceLock<FeatureManifest> {
-        static CACHE: OnceLock<FeatureManifest> = OnceLock::new();
-        &CACHE
-    }
 }
 
 fn build_app() -> App {
@@ -78,7 +70,7 @@ fn build_app() -> App {
         InspectProbePlugin,
         vmux_feature::RegistryPlugin,
         CompositionPlugin(Profile::new("desktop").permission("inspect.read")),
-        FeaturePlugin::<SampleFeature>::default(),
+        FeaturePlugin::<SampleFeature>::from_source(SampleFeature::SOURCE),
     ));
     app.init_resource::<AppTypeRegistry>();
     {

@@ -29,7 +29,7 @@ pub struct HistoryPlugin;
 #[cfg(feature = "host")]
 impl Plugin for HistoryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default())
+        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST))
             .register_stored::<Visit>()
             .register_stored::<Url>()
             .register_stored::<VisitCount>()

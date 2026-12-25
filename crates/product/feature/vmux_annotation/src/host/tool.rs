@@ -14,7 +14,7 @@ use vmux_api::protocol::{
 use vmux_ecs::ToolCallSet;
 use vmux_ecs::service::ServiceRequest;
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_tool::{AddedTool, ToolInputPlugin, ToolQuery, ToolQueryAppExt, ToolQueryMessage};
+use vmux_tool::{AddedTool, ToolInputPlugin, ToolQuery, ToolQueryMessage, ToolQueryPlugin};
 
 use super::store::{AnnotationRecord, AnnotationRecords, AnnotationState, WallTimestamp};
 
@@ -23,14 +23,14 @@ pub struct AnnotationToolPlugin;
 impl Plugin for AnnotationToolPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::<crate::Feature>::default(),
+            FeaturePlugin::new(crate::Feature::MANIFEST),
             ToolInputPlugin::<AnnotationListTool>::default(),
             ToolInputPlugin::<AnnotationAddTool>::default(),
             ToolInputPlugin::<AnnotationResolveTool>::default(),
+            ToolQueryPlugin::<AgentAnnotationList>::default(),
+            ToolQueryPlugin::<AgentAnnotationAdd>::default(),
+            ToolQueryPlugin::<AgentAnnotationResolve>::default(),
         ))
-        .add_tool_query::<AgentAnnotationList>()
-        .add_tool_query::<AgentAnnotationAdd>()
-        .add_tool_query::<AgentAnnotationResolve>()
         .add_message::<super::capture::AnnotationCaptureRequest>()
         .add_message::<super::enrich::AnnotationDomEnrichRequest>()
         .add_systems(

@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::super::method::{
-    ExtensionApiSet, ExtensionMethodAppExt, ExtensionRequest, ExtensionResponse,
+    ExtensionApiSet, ExtensionMethodPlugin, ExtensionRequest, ExtensionResponse,
 };
 use super::super::model::{ExtensionModel, ExtensionWindowSnapshot};
 use super::read::WindowRead;
@@ -16,20 +16,22 @@ pub(super) struct ListPlugin;
 
 impl Plugin for ListPlugin {
     fn build(&self, app: &mut App) {
-        app.register_extension_method::<GetLastFocusedMethod>()
-            .register_extension_method::<GetAllMethod>()
-            .add_systems(
-                Update,
-                (
-                    get_last_focused
-                        .pipe(apply_responses)
-                        .run_if(any_with_component::<GetLastFocusedMethod>),
-                    get_all
-                        .pipe(apply_responses)
-                        .run_if(any_with_component::<GetAllMethod>),
-                )
-                    .in_set(ExtensionApiSet::Handle),
-            );
+        app.add_plugins((
+            ExtensionMethodPlugin::<GetLastFocusedMethod>::default(),
+            ExtensionMethodPlugin::<GetAllMethod>::default(),
+        ))
+        .add_systems(
+            Update,
+            (
+                get_last_focused
+                    .pipe(apply_responses)
+                    .run_if(any_with_component::<GetLastFocusedMethod>),
+                get_all
+                    .pipe(apply_responses)
+                    .run_if(any_with_component::<GetAllMethod>),
+            )
+                .in_set(ExtensionApiSet::Handle),
+        );
     }
 }
 

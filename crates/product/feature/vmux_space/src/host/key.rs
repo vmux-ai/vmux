@@ -16,13 +16,15 @@ pub(crate) struct SpaceKeyPlugin;
 impl Plugin for SpaceKeyPlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
-        app.add_plugins(FeaturePlugin::<crate::Feature>::default());
-        app.add_plugins((
-            CommandBindingPlugin::<SpaceNextBinding>::default(),
-            CommandBindingPlugin::<SpacePreviousBinding>::default(),
-            CommandBindingPlugin::<SpaceAttachBinding>::default(),
-            CommandBindingPlugin::<SpaceDeleteBinding>::default(),
-        ))
+        app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
+        app.add_plugins(CommandBindingPlugin {
+            registrations: &[
+                SpaceNextBinding::COMMAND_BINDING,
+                SpacePreviousBinding::COMMAND_BINDING,
+                SpaceAttachBinding::COMMAND_BINDING,
+                SpaceDeleteBinding::COMMAND_BINDING,
+            ],
+        })
         .add_observer(select_next)
         .add_observer(select_previous)
         .add_observer(attach_selected)

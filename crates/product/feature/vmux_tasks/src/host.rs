@@ -19,7 +19,7 @@ pub struct TasksPagePlugin;
 impl Plugin for TasksPagePlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            FeaturePlugin::<crate::Feature>::default(),
+            FeaturePlugin::new(crate::Feature::MANIFEST),
             HostedUiPlugin::<board::TasksBoard>::new(Self::manifest()),
             UiIpcEventPlugin::<(
                 TasksRefreshRequest,

@@ -3,7 +3,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentQueryResult, AgentRequestId, ClientMessage};
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{AtGeneration, Generation, GenerationSet, OperationTarget, Stale};
-use vmux_tool::{ToolQueryAppExt, ToolQueryMessage};
+use vmux_tool::{ToolQueryMessage, ToolQueryPlugin};
 
 use crate::host::key::VaultNamespace;
 use crate::tool::{AgentVaultStatus, VaultToolPlugin};
@@ -12,21 +12,23 @@ pub(super) struct VaultAgentPlugin;
 
 impl Plugin for VaultAgentPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(VaultToolPlugin)
-            .add_tool_query::<AgentVaultStatus>()
-            .add_systems(
-                PostUpdate,
-                (
-                    collect_queries
-                        .pipe(send_status_replies)
-                        .run_if(on_message::<ToolQueryMessage<AgentVaultStatus>>),
-                    answer_queries
-                        .pipe(send_status_replies)
-                        .run_if(any_with_component::<PendingVaultStatus>),
-                )
-                    .chain()
-                    .after(GenerationSet::of::<VaultNamespace>()),
-            );
+        app.add_plugins((
+            VaultToolPlugin,
+            ToolQueryPlugin::<AgentVaultStatus>::default(),
+        ))
+        .add_systems(
+            PostUpdate,
+            (
+                collect_queries
+                    .pipe(send_status_replies)
+                    .run_if(on_message::<ToolQueryMessage<AgentVaultStatus>>),
+                answer_queries
+                    .pipe(send_status_replies)
+                    .run_if(any_with_component::<PendingVaultStatus>),
+            )
+                .chain()
+                .after(GenerationSet::of::<VaultNamespace>()),
+        );
     }
 }
 

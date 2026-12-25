@@ -19,7 +19,7 @@ use vmux_layout::{
     BrowserGoBackRequest, BrowserGoForwardRequest, BrowserNavigateRequest, OpenBesideRequest,
     OpenInNewStackRequest,
 };
-use vmux_tool::{AgentWorkingDirectory, ToolQueryAppExt};
+use vmux_tool::{AgentWorkingDirectory, ToolQueryPlugin};
 
 pub(crate) use crate::tool::{
     AgentBrowserClick, AgentBrowserConsoleMessages, AgentBrowserEvaluate, AgentBrowserFill,
@@ -54,19 +54,21 @@ impl Plugin for AgentBrowserPlugin {
             .add_agent_request::<AgentBrowserGoForward>()
             .add_agent_request::<AgentBrowserHistorySearch>()
             .add_agent_request::<AgentOpenInNewStack>()
-            .add_tool_query::<AgentBrowserSnapshot>()
-            .add_tool_query::<AgentBrowserReadPage>()
-            .add_tool_query::<AgentBrowserScroll>()
-            .add_tool_query::<AgentBrowserClick>()
-            .add_tool_query::<AgentBrowserFill>()
-            .add_tool_query::<AgentBrowserPressKey>()
-            .add_tool_query::<AgentBrowserHover>()
-            .add_tool_query::<AgentBrowserSelect>()
-            .add_tool_query::<AgentBrowserWaitFor>()
-            .add_tool_query::<AgentBrowserConsoleMessages>()
-            .add_tool_query::<AgentBrowserNetworkRequests>()
-            .add_tool_query::<AgentBrowserEvaluate>()
-            .add_tool_query::<AgentWorkingDirectory>()
+            .add_plugins((
+                ToolQueryPlugin::<AgentBrowserSnapshot>::default(),
+                ToolQueryPlugin::<AgentBrowserReadPage>::default(),
+                ToolQueryPlugin::<AgentBrowserScroll>::default(),
+                ToolQueryPlugin::<AgentBrowserClick>::default(),
+                ToolQueryPlugin::<AgentBrowserFill>::default(),
+                ToolQueryPlugin::<AgentBrowserPressKey>::default(),
+                ToolQueryPlugin::<AgentBrowserHover>::default(),
+                ToolQueryPlugin::<AgentBrowserSelect>::default(),
+                ToolQueryPlugin::<AgentBrowserWaitFor>::default(),
+                ToolQueryPlugin::<AgentBrowserConsoleMessages>::default(),
+                ToolQueryPlugin::<AgentBrowserNetworkRequests>::default(),
+                ToolQueryPlugin::<AgentBrowserEvaluate>::default(),
+                ToolQueryPlugin::<AgentWorkingDirectory>::default(),
+            ))
             .add_message::<ServiceRequest>()
             .add_message::<BrowserSnapshotRequest>()
             .add_message::<crate::page_read::PageReadRequest>()

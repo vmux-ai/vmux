@@ -41,24 +41,19 @@ mod tests {
     use serde::Deserialize;
     use serde_json::json;
     use vmux_ecs::JsonArguments;
-    use vmux_feature::manifest::{FeatureManifest, FeatureManifestSource, FeaturePlugin};
+    use vmux_feature::manifest::FeaturePlugin;
 
     use crate::registry::{ToolDispatchError, ToolInvocation, ToolRegistryPlugin};
 
     struct TestFeature;
 
-    impl FeatureManifestSource for TestFeature {
+    impl TestFeature {
         const SOURCE: &'static str = r#"(
             tools: [
                 (name: "alpha", description: "Alpha", input_schema: (type: Object)),
                 (name: "beta", description: "Beta", input_schema: (type: Object)),
             ],
         )"#;
-
-        fn cache() -> &'static std::sync::OnceLock<FeatureManifest> {
-            static CACHE: std::sync::OnceLock<FeatureManifest> = std::sync::OnceLock::new();
-            &CACHE
-        }
     }
 
     #[crate::input]
@@ -91,7 +86,7 @@ mod tests {
         let mut alpha_app = App::new();
         alpha_app.add_plugins((
             vmux_feature::RegistryPlugin,
-            FeaturePlugin::<TestFeature>::default(),
+            FeaturePlugin::<TestFeature>::from_source(TestFeature::SOURCE),
             ToolRegistryPlugin,
             ToolInputPlugin::<AlphaTool>::default(),
             ToolInputPlugin::<AlphaTool>::default(),
@@ -101,7 +96,7 @@ mod tests {
         let mut beta_app = App::new();
         beta_app.add_plugins((
             vmux_feature::RegistryPlugin,
-            FeaturePlugin::<TestFeature>::default(),
+            FeaturePlugin::<TestFeature>::from_source(TestFeature::SOURCE),
             ToolRegistryPlugin,
             ToolInputPlugin::<BetaTool>::default(),
         ));
