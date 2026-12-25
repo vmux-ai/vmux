@@ -462,9 +462,7 @@ mod tests {
     use std::{cell::RefCell, rc::Rc};
     use vmux_api::command_bar::{CommandBarFocusEffect, CommandBarOpenEvent};
     use vmux_api::{BinEvent, UiStateFrame};
-    use vmux_ui::transport::{
-        BytesListener, HostBinding, PageHost, event_listener::EventListenerError,
-    };
+    use vmux_ui::transport::{BytesListener, HostBinding, HostEffect, PageHost};
 
     #[component]
     fn StartFocusFixture() -> Element {
@@ -483,24 +481,25 @@ mod tests {
         focused: RefCell<Vec<String>>,
     }
 
-    impl PageHost for FocusHost {
-        fn send(&self, _: &str, _: &[u8]) -> Result<(), EventListenerError> {
-            Ok(())
-        }
-
-        fn listen(&self, id: &str, listener: BytesListener) -> Result<(), EventListenerError> {
-            if id == CommandBarUiState::id() {
-                self.listeners.borrow_mut().push(listener);
-            }
-            Ok(())
-        }
-
-        fn focus_element(&self, element_id: &str) {
-            self.focused.borrow_mut().push(element_id.to_string());
-        }
-    }
-
     impl FocusHost {
+        fn binding(self: &Rc<Self>) -> HostBinding {
+            let listen_host = Rc::clone(self);
+            let effect_host = Rc::clone(self);
+            HostBinding::new(PageHost {
+                listen: Box::new(move |id, listener| {
+                    if id == CommandBarUiState::id() {
+                        listen_host.listeners.borrow_mut().push(listener);
+                    }
+                    Ok(())
+                }),
+                effect: Some(Box::new(move |effect| {
+                    if let HostEffect::Focus { element } = effect {
+                        effect_host.focused.borrow_mut().push(element);
+                    }
+                })),
+                ..PageHost::default()
+            })
+        }
         fn receive(&self, bytes: &[u8]) {
             for listener in &mut *self.listeners.borrow_mut() {
                 listener(bytes);
@@ -537,7 +536,7 @@ mod tests {
         fn new() -> Self {
             let host = Rc::new(FocusHost::default());
             let mut dom = VirtualDom::new(StartFocusFixture);
-            dom.provide_root_context(HostBinding(host.clone()));
+            dom.provide_root_context(host.binding());
             dom.rebuild_in_place();
             dom.render_immediate_to_vec();
             dom.render_immediate_to_vec();

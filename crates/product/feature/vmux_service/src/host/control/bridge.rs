@@ -1,11 +1,12 @@
+use std::sync::Arc;
+
 use bevy_ecs::prelude::Component;
 use tokio::sync::{mpsc, oneshot};
 use vmux_api::control::{
     ControlHello, ControlReady, CredentialOffer, CredentialReply, CredentialWithdraw,
 };
 use vmux_api::protocol::{ClientMessage, ServiceMessage};
-use vmux_transport::service::{RemoteFuture, ServiceProtocolConnection, ServiceProtocolDriver};
-use vmux_transport::service_peer::LocalPeer;
+use vmux_transport::service::{ServiceProtocolConnection, ServiceProtocolHandle};
 
 #[derive(Component)]
 pub(super) struct HelloInput {
@@ -64,30 +65,18 @@ impl Driver {
     }
 }
 
-impl ServiceProtocolDriver for Driver {
-    fn connect_local(
-        &self,
-        client: u64,
-        peer: &LocalPeer,
-        admitted: bool,
-        outbound: mpsc::UnboundedSender<ServiceMessage>,
-    ) -> Box<dyn ServiceProtocolConnection> {
-        let _ = (peer, admitted);
-        Box::new(Connection {
-            client: Some(client),
-            driver: self.clone(),
-            outbound,
-        })
-    }
-
-    fn connect(
-        &self,
-        outbound: mpsc::UnboundedSender<ServiceMessage>,
-    ) -> Box<dyn ServiceProtocolConnection> {
-        Box::new(Connection {
-            client: None,
-            driver: self.clone(),
-            outbound,
+impl From<Driver> for ServiceProtocolHandle {
+    fn from(driver: Driver) -> Self {
+        Self::new(move |local, outbound| {
+            let connection = Arc::new(Connection {
+                client: local.map(|local| local.client),
+                driver: driver.clone(),
+                outbound,
+            });
+            ServiceProtocolConnection::stateless(move |message| {
+                let conn = Arc::clone(&connection);
+                Box::pin(async move { conn.dispatch(message).await })
+            })
         })
     }
 }
@@ -98,55 +87,53 @@ struct Connection {
     outbound: mpsc::UnboundedSender<ServiceMessage>,
 }
 
-impl ServiceProtocolConnection for Connection {
-    fn dispatch(&mut self, message: ClientMessage) -> RemoteFuture<'_, Result<(), ClientMessage>> {
-        Box::pin(async move {
-            match message {
-                ClientMessage::ControlHello(request) => {
-                    let (reply, result) = oneshot::channel();
-                    let input = HelloInput {
-                        client: self.client,
-                        request: Some(*request),
-                        reply: Some(reply),
-                    };
-                    if self.driver.hello.send(input).await.is_ok() {
-                        let _ = self.driver.wake.send(());
-                        if let Ok(reply) = result.await {
-                            let _ = self.outbound.send(ServiceMessage::ControlReady(reply));
-                        }
+impl Connection {
+    async fn dispatch(&self, message: ClientMessage) -> Result<(), ClientMessage> {
+        match message {
+            ClientMessage::ControlHello(request) => {
+                let (reply, result) = oneshot::channel();
+                let input = HelloInput {
+                    client: self.client,
+                    request: Some(*request),
+                    reply: Some(reply),
+                };
+                if self.driver.hello.send(input).await.is_ok() {
+                    let _ = self.driver.wake.send(());
+                    if let Ok(reply) = result.await {
+                        let _ = self.outbound.send(ServiceMessage::ControlReady(reply));
                     }
                 }
-                ClientMessage::CredentialOffer(request) => {
-                    let (reply, result) = oneshot::channel();
-                    let input = OfferInput {
-                        client: self.client,
-                        request: Some(*request),
-                        reply: Some(reply),
-                    };
-                    if self.driver.offer.send(input).await.is_ok() {
-                        let _ = self.driver.wake.send(());
-                        if let Ok(reply) = result.await {
-                            let _ = self.outbound.send(ServiceMessage::CredentialReply(reply));
-                        }
-                    }
-                }
-                ClientMessage::CredentialWithdraw(request) => {
-                    let (reply, result) = oneshot::channel();
-                    let input = WithdrawInput {
-                        client: self.client,
-                        request: Some(*request),
-                        reply: Some(reply),
-                    };
-                    if self.driver.withdraw.send(input).await.is_ok() {
-                        let _ = self.driver.wake.send(());
-                        if let Ok(reply) = result.await {
-                            let _ = self.outbound.send(ServiceMessage::CredentialReply(reply));
-                        }
-                    }
-                }
-                other => return Err(other),
             }
-            Ok(())
-        })
+            ClientMessage::CredentialOffer(request) => {
+                let (reply, result) = oneshot::channel();
+                let input = OfferInput {
+                    client: self.client,
+                    request: Some(*request),
+                    reply: Some(reply),
+                };
+                if self.driver.offer.send(input).await.is_ok() {
+                    let _ = self.driver.wake.send(());
+                    if let Ok(reply) = result.await {
+                        let _ = self.outbound.send(ServiceMessage::CredentialReply(reply));
+                    }
+                }
+            }
+            ClientMessage::CredentialWithdraw(request) => {
+                let (reply, result) = oneshot::channel();
+                let input = WithdrawInput {
+                    client: self.client,
+                    request: Some(*request),
+                    reply: Some(reply),
+                };
+                if self.driver.withdraw.send(input).await.is_ok() {
+                    let _ = self.driver.wake.send(());
+                    if let Ok(reply) = result.await {
+                        let _ = self.outbound.send(ServiceMessage::CredentialReply(reply));
+                    }
+                }
+            }
+            other => return Err(other),
+        }
+        Ok(())
     }
 }

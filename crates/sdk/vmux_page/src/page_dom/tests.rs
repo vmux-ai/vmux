@@ -10,18 +10,16 @@ use std::rc::Rc;
 #[derive(Default)]
 struct BindingHost(Cell<usize>);
 
-impl vmux_ui::transport::PageHost for BindingHost {
-    fn send(&self, _: &str, _: &[u8]) -> Result<(), vmux_ui::hooks::EventListenerError> {
-        self.0.set(self.0.get() + 1);
-        Ok(())
-    }
-
-    fn listen(
-        &self,
-        _: &str,
-        _: vmux_ui::transport::BytesListener,
-    ) -> Result<(), vmux_ui::hooks::EventListenerError> {
-        Ok(())
+impl BindingHost {
+    fn binding(self: &Rc<Self>) -> vmux_ui::transport::HostBinding {
+        let host = Rc::clone(self);
+        vmux_ui::transport::HostBinding::new(vmux_ui::transport::PageHost {
+            send: Box::new(move |_, _| {
+                host.0.set(host.0.get() + 1);
+                Ok(())
+            }),
+            ..vmux_ui::transport::PageHost::default()
+        })
     }
 }
 
@@ -37,11 +35,7 @@ fn BoundPage() -> Element {
 #[component]
 fn MountWithinAnotherPage() -> Element {
     let host = consume_context::<Rc<BindingHost>>();
-    let mut page = PageDom::mount_with_host(
-        BoundPage,
-        crate::Instance::default(),
-        vmux_ui::transport::HostBinding(host),
-    );
+    let mut page = PageDom::mount_with_host(BoundPage, crate::Instance::default(), host.binding());
     page.rebuild();
     rsx! {}
 }
@@ -51,7 +45,7 @@ fn mounting_a_page_binds_its_host_instead_of_the_callers_context() {
     let outer = Rc::new(BindingHost::default());
     let inner = Rc::new(BindingHost::default());
     let mut dom = VirtualDom::new(MountWithinAnotherPage);
-    dom.provide_root_context(vmux_ui::transport::HostBinding(outer.clone()));
+    dom.provide_root_context(outer.binding());
     dom.provide_root_context(inner.clone());
     dom.rebuild_in_place();
     assert_eq!(outer.0.get(), 0);

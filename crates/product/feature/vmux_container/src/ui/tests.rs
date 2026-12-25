@@ -13,7 +13,6 @@ use vmux_api::address::{
 use vmux_api::command_bar::OpenRequest;
 use vmux_api::open_target::OpenTarget;
 use vmux_api::{BinEvent, UiStateFrame};
-use vmux_ui::hooks::EventListenerError;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
 use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
 
@@ -37,60 +36,82 @@ struct Host {
     opens: RefCell<Vec<OpenRequest>>,
 }
 
-impl PageHost for Host {
-    fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
-        if id == OpenRequest::id() {
-            self.opens
-                .borrow_mut()
-                .push(rkyv::from_bytes::<OpenRequest, rkyv::rancor::Error>(bytes).unwrap());
-        } else if id == PageAddressPublish::id() {
-            let request =
-                rkyv::from_bytes::<PageAddressPublish, rkyv::rancor::Error>(bytes).unwrap();
-            self.addresses.borrow_mut().push(request.address);
-        } else if id == ContainerStartRequest::id() {
-            let _ = rkyv::from_bytes::<ContainerStartRequest, rkyv::rancor::Error>(bytes).unwrap();
-            self.starts.set(self.starts.get() + 1);
-        } else if id == ContainerStopRequest::id() {
-            let _ = rkyv::from_bytes::<ContainerStopRequest, rkyv::rancor::Error>(bytes).unwrap();
-            self.stops.set(self.stops.get() + 1);
-        } else if id == ContainerChangeStartRequest::id() {
-            let request =
-                rkyv::from_bytes::<ContainerChangeStartRequest, rkyv::rancor::Error>(bytes)
+impl Host {
+    fn binding(self: &Rc<Self>) -> HostBinding {
+        let send_host = Rc::clone(self);
+        let listen_host = Rc::clone(self);
+        HostBinding::new(PageHost {
+            send: Box::new(move |id, bytes| {
+                if id == OpenRequest::id() {
+                    send_host
+                        .opens
+                        .borrow_mut()
+                        .push(rkyv::from_bytes::<OpenRequest, rkyv::rancor::Error>(bytes).unwrap());
+                } else if id == PageAddressPublish::id() {
+                    let request =
+                        rkyv::from_bytes::<PageAddressPublish, rkyv::rancor::Error>(bytes).unwrap();
+                    send_host.addresses.borrow_mut().push(request.address);
+                } else if id == ContainerStartRequest::id() {
+                    let _ = rkyv::from_bytes::<ContainerStartRequest, rkyv::rancor::Error>(bytes)
+                        .unwrap();
+                    send_host.starts.set(send_host.starts.get() + 1);
+                } else if id == ContainerStopRequest::id() {
+                    let _ = rkyv::from_bytes::<ContainerStopRequest, rkyv::rancor::Error>(bytes)
+                        .unwrap();
+                    send_host.stops.set(send_host.stops.get() + 1);
+                } else if id == ContainerChangeStartRequest::id() {
+                    let request =
+                        rkyv::from_bytes::<ContainerChangeStartRequest, rkyv::rancor::Error>(bytes)
+                            .unwrap();
+                    send_host
+                        .commands
+                        .borrow_mut()
+                        .push((request.ids, ContainerChangeOperation::Start));
+                } else if id == ContainerChangeStopRequest::id() {
+                    let request =
+                        rkyv::from_bytes::<ContainerChangeStopRequest, rkyv::rancor::Error>(bytes)
+                            .unwrap();
+                    send_host
+                        .commands
+                        .borrow_mut()
+                        .push((request.ids, ContainerChangeOperation::Stop));
+                } else if id == ContainerChangeRestartRequest::id() {
+                    let request = rkyv::from_bytes::<
+                        ContainerChangeRestartRequest,
+                        rkyv::rancor::Error,
+                    >(bytes)
                     .unwrap();
-            self.commands
-                .borrow_mut()
-                .push((request.ids, ContainerChangeOperation::Start));
-        } else if id == ContainerChangeStopRequest::id() {
-            let request =
-                rkyv::from_bytes::<ContainerChangeStopRequest, rkyv::rancor::Error>(bytes).unwrap();
-            self.commands
-                .borrow_mut()
-                .push((request.ids, ContainerChangeOperation::Stop));
-        } else if id == ContainerChangeRestartRequest::id() {
-            let request =
-                rkyv::from_bytes::<ContainerChangeRestartRequest, rkyv::rancor::Error>(bytes)
+                    send_host
+                        .commands
+                        .borrow_mut()
+                        .push((request.ids, ContainerChangeOperation::Restart));
+                } else if id == ContainerChangeRemoveRequest::id() {
+                    let request = rkyv::from_bytes::<
+                        ContainerChangeRemoveRequest,
+                        rkyv::rancor::Error,
+                    >(bytes)
                     .unwrap();
-            self.commands
-                .borrow_mut()
-                .push((request.ids, ContainerChangeOperation::Restart));
-        } else if id == ContainerChangeRemoveRequest::id() {
-            let request =
-                rkyv::from_bytes::<ContainerChangeRemoveRequest, rkyv::rancor::Error>(bytes)
-                    .unwrap();
-            self.commands
-                .borrow_mut()
-                .push((request.ids, ContainerChangeOperation::Remove));
-        } else if id == ContainerInspectRequest::id() {
-            self.inspections.borrow_mut().push(
-                rkyv::from_bytes::<ContainerInspectRequest, rkyv::rancor::Error>(bytes).unwrap(),
-            );
-        }
-        Ok(())
-    }
-
-    fn listen(&self, id: &str, listener: BytesListener) -> Result<(), EventListenerError> {
-        self.listeners.borrow_mut().push((id.to_string(), listener));
-        Ok(())
+                    send_host
+                        .commands
+                        .borrow_mut()
+                        .push((request.ids, ContainerChangeOperation::Remove));
+                } else if id == ContainerInspectRequest::id() {
+                    send_host.inspections.borrow_mut().push(
+                        rkyv::from_bytes::<ContainerInspectRequest, rkyv::rancor::Error>(bytes)
+                            .unwrap(),
+                    );
+                }
+                Ok(())
+            }),
+            listen: Box::new(move |id, listener| {
+                listen_host
+                    .listeners
+                    .borrow_mut()
+                    .push((id.to_string(), listener));
+                Ok(())
+            }),
+            ..PageHost::default()
+        })
     }
 }
 
@@ -144,7 +165,7 @@ impl Preview {
         dioxus::html::set_event_converter(Box::new(SerializedHtmlEventConverter));
         let host = Rc::new(Host::default());
         let mut dom = VirtualDom::new(Page);
-        dom.provide_root_context(HostBinding(host.clone()));
+        dom.provide_root_context(host.binding());
         let edits = dom.rebuild_to_vec();
         let mut preview = Self {
             host,

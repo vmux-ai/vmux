@@ -17,9 +17,7 @@ use vmux_ecs::{
 };
 use vmux_page::{AttachHostedPage, HostedPage, Page, PageAppearance, PageRoot, PageStylesheet};
 use vmux_ui::hooks::EventListenerError;
-#[cfg(feature = "mobile-native")]
-use vmux_ui::transport::HostBinding;
-use vmux_ui::transport::{BytesListener, PageHost, TypedListener};
+use vmux_ui::transport::{BytesListener, HostBinding, PageHost, TypedListener};
 
 #[derive(Default)]
 pub struct MobilePlugin {
@@ -201,45 +199,59 @@ impl MobileRuntime {
     }
 }
 
-impl PageHost for MobileRuntime {
-    fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
-        let queued = {
-            let Ok(mut app) = self.0.app.try_borrow_mut() else {
-                return Err(EventListenerError::NoHost);
-            };
-            let Some(handle) = app
-                .world()
-                .get_resource::<MobilePageSlot>()
-                .and_then(|slot| slot.0.clone())
-            else {
-                return Err(EventListenerError::NoHost);
-            };
-            app.world_mut().write_message(UiReceiveRaw {
-                page: handle.entity,
-                id: id.to_string(),
-                payload: bytes.to_vec(),
-                format: UiWireFormat::Binary,
-                page_url: handle.url,
-                generation: 1,
-                navigation_revision: 1,
-                ipc_epoch: 1,
-            });
-            true
-        };
-        if queued {
-            self.tick();
-        }
-        Ok(())
-    }
-
-    fn listen(&self, id: &str, on_bytes: BytesListener) -> Result<(), EventListenerError> {
-        self.0.listeners.borrow_mut().register_bytes(id, on_bytes);
-        Ok(())
-    }
-
-    fn listen_typed(&self, id: &str, on_value: TypedListener) -> Result<bool, EventListenerError> {
-        self.0.listeners.borrow_mut().register_typed(id, on_value);
-        Ok(true)
+impl From<MobileRuntime> for HostBinding {
+    fn from(runtime: MobileRuntime) -> Self {
+        let send_runtime = runtime.clone();
+        let listen_runtime = runtime.clone();
+        let typed_runtime = runtime;
+        HostBinding::new(PageHost {
+            send: Box::new(move |id, bytes| {
+                let queued = {
+                    let Ok(mut app) = send_runtime.0.app.try_borrow_mut() else {
+                        return Err(EventListenerError::NoHost);
+                    };
+                    let Some(handle) = app
+                        .world()
+                        .get_resource::<MobilePageSlot>()
+                        .and_then(|slot| slot.0.clone())
+                    else {
+                        return Err(EventListenerError::NoHost);
+                    };
+                    app.world_mut().write_message(UiReceiveRaw {
+                        page: handle.entity,
+                        id: id.to_string(),
+                        payload: bytes.to_vec(),
+                        format: UiWireFormat::Binary,
+                        page_url: handle.url,
+                        generation: 1,
+                        navigation_revision: 1,
+                        ipc_epoch: 1,
+                    });
+                    true
+                };
+                if queued {
+                    send_runtime.tick();
+                }
+                Ok(())
+            }),
+            listen: Box::new(move |id, on_bytes| {
+                listen_runtime
+                    .0
+                    .listeners
+                    .borrow_mut()
+                    .register_bytes(id, on_bytes);
+                Ok(())
+            }),
+            listen_typed: Some(Box::new(move |id, on_value| {
+                typed_runtime
+                    .0
+                    .listeners
+                    .borrow_mut()
+                    .register_typed(id, on_value);
+                Ok(true)
+            })),
+            ..PageHost::default()
+        })
     }
 }
 
@@ -398,7 +410,7 @@ fn run_mobile(app: App) -> AppExit {
         });
     let mut virtual_dom = VirtualDom::new(MobilePageRoot);
     virtual_dom.insert_any_root_context(Box::new(runtime.clone()));
-    virtual_dom.insert_any_root_context(Box::new(HostBinding(Rc::new(runtime))));
+    virtual_dom.insert_any_root_context(Box::new(HostBinding::from(runtime)));
     dioxus::mobile::launch::launch_virtual_dom(virtual_dom, config)
 }
 

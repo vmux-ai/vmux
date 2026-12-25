@@ -14,8 +14,7 @@ use vmux_inspect::{
     InspectTraceControlRequest, InspectTraceControlResponse, InspectTraceQueryRequest,
     InspectTraceQueryResponse, InspectWorldRequest, InspectWorldResponse, RuntimeIdentity,
 };
-use vmux_transport::service::{RemoteFuture, ServiceProtocolConnection, ServiceProtocolDriver};
-use vmux_transport::service_peer::LocalPeer;
+use vmux_transport::service::{ServiceProtocolConnection, ServiceProtocolHandle};
 
 use super::server::Daemon;
 
@@ -75,29 +74,18 @@ impl InspectDriver {
     }
 }
 
-impl ServiceProtocolDriver for InspectDriver {
-    fn connect_local(
-        &self,
-        _client: u64,
-        _peer: &LocalPeer,
-        _admitted: bool,
-        outbound: mpsc::UnboundedSender<ServiceMessage>,
-    ) -> Box<dyn ServiceProtocolConnection> {
-        Box::new(InspectConnection {
-            local: true,
-            driver: self.clone(),
-            outbound,
-        })
-    }
-
-    fn connect(
-        &self,
-        outbound: mpsc::UnboundedSender<ServiceMessage>,
-    ) -> Box<dyn ServiceProtocolConnection> {
-        Box::new(InspectConnection {
-            local: false,
-            driver: self.clone(),
-            outbound,
+impl From<InspectDriver> for ServiceProtocolHandle {
+    fn from(driver: InspectDriver) -> Self {
+        Self::new(move |local, outbound| {
+            let connection = Arc::new(InspectConnection {
+                local: local.is_some(),
+                driver: driver.clone(),
+                outbound,
+            });
+            ServiceProtocolConnection::stateless(move |message| {
+                let conn = Arc::clone(&connection);
+                Box::pin(async move { conn.dispatch(message).await })
+            })
         })
     }
 }
@@ -108,48 +96,46 @@ struct InspectConnection {
     outbound: mpsc::UnboundedSender<ServiceMessage>,
 }
 
-impl ServiceProtocolConnection for InspectConnection {
-    fn dispatch(&mut self, message: ClientMessage) -> RemoteFuture<'_, Result<(), ClientMessage>> {
-        Box::pin(async move {
-            match message {
-                ClientMessage::InspectRequest {
-                    correlation_id,
-                    payload_json,
-                } => {
-                    if !self.local {
-                        let _ = self.outbound.send(ServiceMessage::InspectResponse {
-                            correlation_id,
-                            payload_json: None,
-                            error: Some("service inspection requires local IPC".to_string()),
-                        });
-                        return Ok(());
-                    }
-                    let (reply, result) = oneshot::channel();
-                    let input = InspectInput {
-                        payload_json,
-                        reply,
-                    };
-                    if self.driver.tx.send(input).await.is_ok() {
-                        let _ = self.driver.wake.send(());
-                        if let Ok((payload_json, error)) = result.await {
-                            let _ = self.outbound.send(ServiceMessage::InspectResponse {
-                                correlation_id,
-                                payload_json,
-                                error,
-                            });
-                        }
-                    } else {
-                        let _ = self.outbound.send(ServiceMessage::InspectResponse {
-                            correlation_id,
-                            payload_json: None,
-                            error: Some("service inspect queue unavailable".to_string()),
-                        });
-                    }
+impl InspectConnection {
+    async fn dispatch(&self, message: ClientMessage) -> Result<(), ClientMessage> {
+        match message {
+            ClientMessage::InspectRequest {
+                correlation_id,
+                payload_json,
+            } => {
+                if !self.local {
+                    let _ = self.outbound.send(ServiceMessage::InspectResponse {
+                        correlation_id,
+                        payload_json: None,
+                        error: Some("service inspection requires local IPC".to_string()),
+                    });
+                    return Ok(());
                 }
-                other => return Err(other),
+                let (reply, result) = oneshot::channel();
+                let input = InspectInput {
+                    payload_json,
+                    reply,
+                };
+                if self.driver.tx.send(input).await.is_ok() {
+                    let _ = self.driver.wake.send(());
+                    if let Ok((payload_json, error)) = result.await {
+                        let _ = self.outbound.send(ServiceMessage::InspectResponse {
+                            correlation_id,
+                            payload_json,
+                            error,
+                        });
+                    }
+                } else {
+                    let _ = self.outbound.send(ServiceMessage::InspectResponse {
+                        correlation_id,
+                        payload_json: None,
+                        error: Some("service inspect queue unavailable".to_string()),
+                    });
+                }
             }
-            Ok(())
-        })
+            other => return Err(other),
+        }
+        Ok(())
     }
 }
 
@@ -181,11 +167,7 @@ fn register(
 ) {
     for (entity, wake, mut protocols) in &mut daemons {
         let (driver, inbox) = InspectDriver::new(wake.0.clone());
-        protocols
-            .0
-            .push(vmux_transport::service::ServiceProtocolHandle(Arc::new(
-                driver,
-            )));
+        protocols.0.push(ServiceProtocolHandle::from(driver));
         commands.entity(entity).insert(inbox);
     }
 }

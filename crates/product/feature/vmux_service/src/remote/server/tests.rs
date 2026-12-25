@@ -47,9 +47,9 @@ impl Fixture {
             .id();
         app.update();
         app.world_mut().entity_mut(root).insert(Remote(Some(
-            vmux_transport::service::RemoteDriverHandle(Arc::new(
+            vmux_transport::service::RemoteDriverHandle::from(
                 crate::remote::quic::live::ClosedRemote,
-            )),
+            ),
         )));
         app.update();
         assert!(

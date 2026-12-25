@@ -3,7 +3,7 @@ use super::*;
 use vmux_api::protocol::{ClientMessage, ProcessId, ServiceMessage};
 use vmux_process::ProcessService;
 use vmux_test::TestTempDir;
-use vmux_transport::service::{ServiceCodec, ServiceProtocolDriver};
+use vmux_transport::service::{ServiceCodec, ServiceProtocolHandle};
 
 #[cfg(target_os = "macos")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -178,7 +178,7 @@ async fn run_test_server(listener: UnixListener, wake: mpsc::UnboundedSender<()>
     let (connections, mut connection_inbox) = mpsc::unbounded_channel();
     let (shutdown, shutdown_inbox) = mpsc::channel(1);
     let (exit, mut exit_inbox) = mpsc::channel(1);
-    let process: Arc<dyn ServiceProtocolDriver> = Arc::new(ProcessService::new(processes.clone()));
+    let process = ServiceProtocolHandle::from(ProcessService::new(processes.clone()));
     let runtime = ConnectionRuntime::new(processes, vec![process], shutdown, Instant::now());
     let listener = tokio::spawn(
         ListenerDriver::new(listener, connections, wake, shutdown_inbox, exit).into_future(),

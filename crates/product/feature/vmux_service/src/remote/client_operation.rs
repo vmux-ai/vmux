@@ -4,7 +4,7 @@ use tokio::sync::{mpsc, oneshot};
 use vmux_api::session::ClientOpId;
 use vmux_ecs::SequenceCounter;
 use vmux_ecs::channel::SpawnSender;
-use vmux_transport::service::{RemoteFuture, RemoteOperationStore};
+use vmux_transport::service::RemoteOperationHandle;
 
 use crate::wake::ServiceWake;
 
@@ -58,13 +58,20 @@ impl ClientOperations {
     }
 }
 
-impl RemoteOperationStore for ClientOperations {
-    fn claim(&self, id: ClientOpId) -> RemoteFuture<'_, bool> {
-        Box::pin(ClientOperations::claim(self, id))
-    }
-
-    fn release(&self, id: ClientOpId) -> RemoteFuture<'_, ()> {
-        Box::pin(ClientOperations::release(self, id))
+impl From<ClientOperations> for RemoteOperationHandle {
+    fn from(operations: ClientOperations) -> Self {
+        let claim_ops = operations.clone();
+        let release_ops = operations;
+        Self::new(
+            move |id| {
+                let ops = claim_ops.clone();
+                Box::pin(async move { ops.claim(id).await })
+            },
+            move |id| {
+                let ops = release_ops.clone();
+                Box::pin(async move { ops.release(id).await })
+            },
+        )
     }
 }
 

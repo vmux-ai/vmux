@@ -7,10 +7,9 @@ use dioxus::core::{AttributeValue, Mutation, Mutations, VirtualDom};
 use dioxus::html::{EventData, SerializedMouseData, SerializedScrollData};
 use dioxus::prelude::*;
 use vmux_api::BinEvent;
-use vmux_ui::hooks::EventListenerError;
 use vmux_ui::i18n::translate;
 use vmux_ui::scroll::Target;
-use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
+use vmux_ui::transport::{HostBinding, HostEffect, PageHost};
 
 use crate::event::{
     DiffKind, DiffLine, GitDiffRow, GitDiffSeekRequest, GitDiffViewport, StyledSpan,
@@ -31,36 +30,33 @@ struct RevealProbe(Rc<RefCell<Option<Signal<Target>>>>);
 #[derive(Default)]
 struct ReadRequests(RefCell<Vec<(String, Vec<u8>)>>);
 
-impl PageHost for ReadRequests {
-    fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
-        self.0.borrow_mut().push((id.to_string(), bytes.to_vec()));
-        Ok(())
-    }
-
-    fn listen(&self, _: &str, _: BytesListener) -> Result<(), EventListenerError> {
-        Ok(())
+impl ReadRequests {
+    fn binding(self: &Rc<Self>) -> HostBinding {
+        let host = Rc::clone(self);
+        HostBinding::new(PageHost {
+            send: Box::new(move |id, bytes| {
+                host.0.borrow_mut().push((id.to_string(), bytes.to_vec()));
+                Ok(())
+            }),
+            ..PageHost::default()
+        })
     }
 }
 
-impl PageHost for ScrollRequests {
-    fn send(&self, _: &str, _: &[u8]) -> Result<(), EventListenerError> {
-        Ok(())
-    }
-
-    fn listen(&self, _: &str, _: BytesListener) -> Result<(), EventListenerError> {
-        Ok(())
-    }
-
-    fn scroll_element_to(&self, element: &str, top: f64) {
-        self.0.borrow_mut().push((element.to_string(), top));
-    }
-
-    fn scroll_element_to_smooth(&self, element: &str, top: f64) {
-        self.1.borrow_mut().push((element.to_string(), top));
-    }
-
-    fn animate_height(&self, element: &str, _: u32) {
-        self.2.borrow_mut().push(element.to_string());
+impl ScrollRequests {
+    fn binding(self: &Rc<Self>) -> HostBinding {
+        let host = Rc::clone(self);
+        HostBinding::new(PageHost {
+            effect: Some(Box::new(move |effect| match effect {
+                HostEffect::ScrollTo { element, top } => host.0.borrow_mut().push((element, top)),
+                HostEffect::ScrollToSmooth { element, top } => {
+                    host.1.borrow_mut().push((element, top))
+                }
+                HostEffect::AnimateHeight { element, .. } => host.2.borrow_mut().push(element),
+                _ => {}
+            })),
+            ..PageHost::default()
+        })
     }
 }
 
@@ -203,7 +199,7 @@ fn known_files_render_pending_bodies_before_the_first_diff_viewport() {
             probe: Rc::clone(&probe),
         },
     );
-    dom.provide_root_context(HostBinding(requests));
+    dom.provide_root_context(requests.binding());
     let initial = dom.rebuild_to_vec();
     for path in ["first.rs", "second.rs"] {
         assert!(DiffScrollFixture::contains_text(&initial, path));
@@ -305,7 +301,7 @@ fn file_selection_scrolls_smoothly_and_can_select_the_same_file_again() {
     let requests = Rc::new(ScrollRequests::default());
     let probe = RevealProbe::default();
     let mut dom = VirtualDom::new(FoldingDiff);
-    dom.provide_root_context(HostBinding(requests.clone()));
+    dom.provide_root_context(requests.binding());
     dom.provide_root_context(probe.clone());
     let initial = dom.rebuild_to_vec();
     let scroll_node = initial
@@ -363,7 +359,7 @@ fn folding_and_marking_viewed_retain_the_header_without_an_unconditional_scroll(
     for label in ["git-viewed", "common-collapse"] {
         let requests = Rc::new(ScrollRequests::default());
         let mut dom = VirtualDom::new(FoldingDiff);
-        dom.provide_root_context(HostBinding(requests.clone()));
+        dom.provide_root_context(requests.binding());
         let initial = dom.rebuild_to_vec();
         let scroll_node = initial
             .edits
@@ -464,7 +460,7 @@ fn growing_an_earlier_file_keeps_the_current_file_in_the_rendered_window() {
             probe: Rc::clone(&probe),
         },
     );
-    dom.provide_root_context(HostBinding(requests));
+    dom.provide_root_context(requests.binding());
     let initial = dom.rebuild_to_vec();
     let scroll_node = initial
         .edits
@@ -556,7 +552,7 @@ fn scrolling_to_a_pending_file_requests_that_file_without_navigation() {
             probe: probe.clone(),
         },
     );
-    dom.provide_root_context(HostBinding(requests.clone()));
+    dom.provide_root_context(requests.binding());
     let initial = dom.rebuild_to_vec();
     let scroll_node = initial
         .edits

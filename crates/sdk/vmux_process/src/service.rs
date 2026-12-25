@@ -1,9 +1,7 @@
-use std::sync::Arc;
-
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::service::{Protocols, Register};
-use vmux_transport::service::{ServiceProtocolDriver, ServiceProtocolHandle};
+use vmux_transport::service::ServiceProtocolHandle;
 
 pub use connection::ProcessService;
 
@@ -29,9 +27,11 @@ fn register(
     mut commands: Commands,
 ) {
     for (entity, processes, mut protocols) in &mut servers {
-        protocols.0.push(ServiceProtocolHandle(
-            Arc::new(ProcessService::new(processes.0.clone())) as Arc<dyn ServiceProtocolDriver>,
-        ));
+        protocols
+            .0
+            .push(ServiceProtocolHandle::from(ProcessService::new(
+                processes.0.clone(),
+            )));
         commands.entity(entity).insert(Registered);
     }
 }

@@ -5,7 +5,6 @@ use vmux_api::protocol::{
     AgentCommandResult, AgentQueryResult, AgentRequest, AgentRequestId, ClientMessage,
     ServiceMessage, SharedMessage,
 };
-use vmux_transport::service::{RemoteFuture, ServiceProtocolConnection};
 
 use super::AgentContent;
 use super::forwarders::{CatalogTasks, SessionForwarders, SessionLauncher};
@@ -142,32 +141,15 @@ impl SharedCommandHandler {
     }
 }
 
-pub(super) struct AcpServiceConnection {
+struct ControlDispatcher<'a> {
     service: AcpService,
-    forwarder: AgentForwarder,
-    launcher: SessionLauncher,
-    streams: SessionForwarders,
-    catalog: CatalogTasks,
+    forwarder: &'a AgentForwarder,
+    streams: &'a mut SessionForwarders,
+    catalog: &'a mut CatalogTasks,
 }
 
-impl AcpServiceConnection {
-    pub(super) fn new(
-        service: AcpService,
-        outbound: mpsc::UnboundedSender<ServiceMessage>,
-    ) -> Self {
-        Self {
-            forwarder: AgentForwarder {
-                service: service.clone(),
-                outbound: outbound.clone(),
-            },
-            launcher: SessionLauncher::new(service.clone(), outbound.clone()),
-            streams: SessionForwarders::new(outbound.clone()),
-            catalog: CatalogTasks::new(outbound),
-            service,
-        }
-    }
-
-    async fn dispatch_control(&mut self, message: ClientMessage) -> Result<(), ClientMessage> {
+impl ControlDispatcher<'_> {
+    async fn dispatch(self, message: ClientMessage) -> Result<(), ClientMessage> {
         match message {
             ClientMessage::SubscribeAgentCommands => {
                 self.streams.subscribe_commands(&self.service).await;
@@ -188,7 +170,7 @@ impl AcpServiceConnection {
                 SharedCommandHandler {
                     service: self.service.clone(),
                 }
-                .dispatch(&mut self.streams, shared)
+                .dispatch(self.streams, shared)
                 .await;
             }
             ClientMessage::DetachAgentSession { sid } => {
@@ -245,16 +227,40 @@ impl AcpServiceConnection {
     }
 }
 
-impl ServiceProtocolConnection for AcpServiceConnection {
-    fn dispatch(&mut self, message: ClientMessage) -> RemoteFuture<'_, Result<(), ClientMessage>> {
+pub(super) struct AcpServiceConnection {
+    service: AcpService,
+    forwarder: AgentForwarder,
+    launcher: SessionLauncher,
+    streams: SessionForwarders,
+    catalog: CatalogTasks,
+}
+
+impl AcpServiceConnection {
+    pub(super) fn new(
+        service: AcpService,
+        outbound: mpsc::UnboundedSender<ServiceMessage>,
+    ) -> Self {
+        Self {
+            forwarder: AgentForwarder {
+                service: service.clone(),
+                outbound: outbound.clone(),
+            },
+            launcher: SessionLauncher::new(service.clone(), outbound.clone()),
+            streams: SessionForwarders::new(outbound.clone()),
+            catalog: CatalogTasks::new(outbound),
+            service,
+        }
+    }
+
+    pub(super) async fn dispatch(&mut self, message: ClientMessage) -> Result<(), ClientMessage> {
         self.catalog.prune();
         match message {
-            ClientMessage::SpawnAcpAgentWithMcp(spawn) => Box::pin(async move {
+            ClientMessage::SpawnAcpAgentWithMcp(spawn) => {
                 self.launcher
                     .spawn_with_mcp(&mut self.streams, *spawn)
                     .await;
                 Ok(())
-            }),
+            }
             ClientMessage::SpawnAcpAgent {
                 sid,
                 agent_id,
@@ -266,7 +272,7 @@ impl ServiceProtocolConnection for AcpServiceConnection {
                 mcp_command,
                 mcp_args,
                 resume_acp_session_id,
-            } => Box::pin(async move {
+            } => {
                 self.launcher
                     .spawn_with_mcp(
                         &mut self.streams,
@@ -286,16 +292,25 @@ impl ServiceProtocolConnection for AcpServiceConnection {
                     )
                     .await;
                 Ok(())
-            }),
+            }
             ClientMessage::RebindAcpWorkspaceWithReply {
                 request_id,
                 sid,
                 cwd,
-            } => Box::pin(async move {
+            } => {
                 self.launcher.rebind_with_reply(request_id, sid, cwd).await;
                 Ok(())
-            }),
-            other => Box::pin(self.dispatch_control(other)),
+            }
+            other => {
+                ControlDispatcher {
+                    service: self.service.clone(),
+                    forwarder: &self.forwarder,
+                    streams: &mut self.streams,
+                    catalog: &mut self.catalog,
+                }
+                .dispatch(other)
+                .await
+            }
         }
     }
 }

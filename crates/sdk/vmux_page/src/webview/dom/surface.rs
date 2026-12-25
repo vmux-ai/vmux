@@ -5,7 +5,10 @@ use std::task::Waker;
 
 use vmux_api::BinEvent;
 use vmux_ui::hooks::EventListenerError;
-use vmux_ui::transport::{BytesListener, DismissAnswer, PageHost, TextOffsetAnswer, TypedListener};
+use vmux_ui::transport::{
+    BytesListener, DismissAnswer, DismissWatch, HostBinding, HostEffect, HostMeasurement, PageHost,
+    TextOffsetAnswer, TypedListener,
+};
 
 use crate::EventRequest;
 use crate::webview::dom_request::{DomRequest, RequestQueue};
@@ -210,60 +213,125 @@ impl SurfaceHost {
     }
 }
 
-impl PageHost for SurfaceHost {
-    fn navigation_revision(&self) -> u64 {
-        self.navigation_revision.get()
-    }
+impl TryFrom<HostEffect> for DomRequest {
+    type Error = HostEffect;
 
-    fn send_deferred(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
-        if !self.blocked.get() || id == vmux_api::PageReady::id() {
-            return self.send(id, bytes);
-        }
-        self.deferred_sends.borrow_mut().push(DeferredSend {
-            id: id.to_string(),
-            bytes: bytes.to_vec(),
-            revision: self.navigation_revision.get(),
-            epoch: self.ipc_epoch.get(),
-        });
-        self.waker.wake_by_ref();
-        Ok(())
+    fn try_from(effect: HostEffect) -> Result<Self, Self::Error> {
+        Ok(match effect {
+            HostEffect::Focus { element } => Self::Focus { element },
+            HostEffect::ShowPopover { element } => Self::ShowPopover { element },
+            HostEffect::ScrollIntoView { element } => Self::ScrollIntoView { element },
+            HostEffect::ScrollIntoViewVertical { element } => {
+                Self::ScrollIntoViewVertical { element }
+            }
+            HostEffect::RevealFirstRendered { elements, centered } => Self::RevealElement {
+                elements,
+                block: if centered { "center" } else { "nearest" },
+            },
+            HostEffect::ScrollTo { element, top } => Self::ScrollTo {
+                element,
+                top,
+                behavior: "instant",
+            },
+            HostEffect::ScrollToSmooth { element, top } => Self::ScrollTo {
+                element,
+                top,
+                behavior: "smooth",
+            },
+            HostEffect::ScrollSection {
+                container,
+                element,
+                behavior,
+            } => Self::ScrollSection {
+                container,
+                element,
+                behavior: if behavior == dioxus_html::ScrollBehavior::Smooth {
+                    "smooth"
+                } else {
+                    "instant"
+                },
+            },
+            HostEffect::AnimateHeight {
+                element,
+                duration_ms,
+            } => Self::AnimateHeight {
+                element,
+                duration_ms: duration_ms.min(vmux_ui::motion::Motion::MAX_MS),
+            },
+            HostEffect::AnimateLayout {
+                element,
+                duration_ms,
+            } => Self::AnimateLayout {
+                element,
+                duration_ms: duration_ms.min(vmux_ui::motion::Motion::MAX_MS),
+            },
+            HostEffect::PreserveScroll => Self::PreserveScroll,
+            HostEffect::SelectText { element } => Self::SelectAll { element },
+            HostEffect::ToggleMedia { element } => Self::ToggleMedia { element },
+            HostEffect::OfferText { element } => Self::OfferText { element },
+            HostEffect::PlaceCaret { element, byte } => Self::PlaceCaret { element, byte },
+            HostEffect::CaretToEnd { element } => Self::CaretToEnd { element },
+            HostEffect::RunScript { script } => Self::RunScript { script },
+            other => return Err(other),
+        })
     }
+}
 
+pub(super) struct SurfaceBridge(pub(super) Rc<SurfaceHost>);
+
+impl SurfaceBridge {
     fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
+        let host = &self.0;
         if id == vmux_api::PageReady::id() {
             tracing::info!(
                 "vmux_page: page ready requested revision={} epoch={}",
-                self.navigation_revision.get(),
-                self.ipc_epoch.get(),
+                host.navigation_revision.get(),
+                host.ipc_epoch.get(),
             );
-            self.ready_requested.set(true);
-            self.waker.wake_by_ref();
+            host.ready_requested.set(true);
+            host.waker.wake_by_ref();
             return Ok(());
         }
-        if self.blocked.get() {
+        if host.blocked.get() {
             return Err(EventListenerError::Unsupported);
         }
-        self.outbox.send(
+        host.outbox.send(
             id,
             bytes,
-            self.navigation_revision.get(),
-            self.ipc_epoch.get(),
+            host.navigation_revision.get(),
+            host.ipc_epoch.get(),
         )
     }
 
+    fn send_deferred(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
+        let host = &self.0;
+        if !host.blocked.get() || id == vmux_api::PageReady::id() {
+            return self.send(id, bytes);
+        }
+        host.deferred_sends.borrow_mut().push(DeferredSend {
+            id: id.to_string(),
+            bytes: bytes.to_vec(),
+            revision: host.navigation_revision.get(),
+            epoch: host.ipc_epoch.get(),
+        });
+        host.waker.wake_by_ref();
+        Ok(())
+    }
+
     fn listen(&self, id: &str, on_bytes: BytesListener) -> Result<(), EventListenerError> {
-        let mut listeners = self
+        let host = &self.0;
+        let mut listeners = host
             .listeners
             .try_borrow_mut()
             .map_err(|_| EventListenerError::Unsupported)?;
         listeners.entry(id.to_string()).or_default().push(on_bytes);
-        self.lifecycle.update(LifecycleUpdate::ListenerRegistered);
-
+        host.lifecycle.update(LifecycleUpdate::ListenerRegistered);
         Ok(())
     }
 
     fn listen_typed(&self, id: &str, on_value: TypedListener) -> Result<bool, EventListenerError> {
         let mut listeners = self
+            .0
             .typed_listeners
             .try_borrow_mut()
             .map_err(|_| EventListenerError::Unsupported)?;
@@ -271,207 +339,99 @@ impl PageHost for SurfaceHost {
         Ok(true)
     }
 
-    fn focus_element(&self, element_id: &str) {
-        self.request(DomRequest::Focus {
-            element: element_id.to_string(),
-        });
-    }
-
-    fn show_element_popover(&self, element_id: &str) {
-        self.request(DomRequest::ShowPopover {
-            element: element_id.to_string(),
-        });
-    }
-
-    fn show_dropdown_popover(&self, element_id: &str) {
-        self.lifecycle.update(LifecycleUpdate::DropdownOpened);
-        self.show_element_popover(element_id);
-    }
-
-    fn scroll_element_into_view(&self, element_id: &str) {
-        self.request(DomRequest::ScrollIntoView {
-            element: element_id.to_string(),
-        });
-    }
-
-    fn scroll_element_into_view_vertical(&self, element_id: &str) {
-        self.request(DomRequest::ScrollIntoViewVertical {
-            element: element_id.to_string(),
-        });
-    }
-
-    fn scroll_element_to(&self, element_id: &str, top: f64) {
-        self.request(DomRequest::ScrollTo {
-            element: element_id.to_string(),
-            top,
-            behavior: "instant",
-        });
-    }
-
-    fn scroll_element_to_smooth(&self, element_id: &str, top: f64) {
-        self.request(DomRequest::ScrollTo {
-            element: element_id.to_string(),
-            top,
-            behavior: "smooth",
-        });
-    }
-
-    fn animate_height(&self, element_id: &str, duration_ms: u32) {
-        let duration_ms = duration_ms.min(vmux_ui::motion::Motion::MAX_MS);
-        self.request(DomRequest::AnimateHeight {
-            element: element_id.to_string(),
-            duration_ms,
-        });
-    }
-
-    fn animate_layout(&self, element_id: &str, duration_ms: u32) {
-        let duration_ms = duration_ms.min(vmux_ui::motion::Motion::MAX_MS);
-        self.request(DomRequest::AnimateLayout {
-            element: element_id.to_string(),
-            duration_ms,
-        });
-    }
-
-    fn preserve_scroll(&self) {
-        self.request(DomRequest::PreserveScroll);
-    }
-
-    fn reveal_first_rendered(&self, element_ids: &[&str], centered: bool) {
-        self.request(DomRequest::RevealElement {
-            elements: element_ids.iter().map(|id| id.to_string()).collect(),
-            block: if centered { "center" } else { "nearest" },
-        });
-    }
-
-    fn text_offset_at(&self, element_id: &str, x: f64, y: f64) -> TextOffsetAnswer {
-        let measurement = self.reads.ask();
-        self.request(DomRequest::TextOffsetAtPoint {
-            element: element_id.to_string(),
-            token: measurement.token,
-            x,
-            y,
-        });
-
-        Box::pin(async move {
-            let [offset, _, _, _] = measurement.await.ok()?;
-
-            Some(offset.max(0.0) as u32)
-        })
-    }
-
-    fn section_at_top(&self, container: &str) -> TextOffsetAnswer {
-        let measurement = self.reads.ask();
-        self.request(DomRequest::SectionAtTop {
-            element: container.to_string(),
-            token: measurement.token,
-        });
-        Box::pin(async move {
-            let [section, _, _, _] = measurement.await.ok()?;
-            Some(section.max(0.0) as u32)
-        })
-    }
-
-    fn scroll_section(
-        &self,
-        container: &str,
-        element: &str,
-        behavior: dioxus_html::ScrollBehavior,
-    ) {
-        self.request(DomRequest::ScrollSection {
-            container: container.to_string(),
-            element: element.to_string(),
-            behavior: if behavior == dioxus_html::ScrollBehavior::Smooth {
-                "smooth"
-            } else {
-                "instant"
+    fn measure(&self, query: HostMeasurement) -> TextOffsetAnswer {
+        let measurement = self.0.reads.ask();
+        let request = match query {
+            HostMeasurement::TextOffsetAt { element, x, y } => DomRequest::TextOffsetAtPoint {
+                element,
+                token: measurement.token,
+                x,
+                y,
             },
-        });
+            HostMeasurement::SectionAtTop { container } => DomRequest::SectionAtTop {
+                element: container,
+                token: measurement.token,
+            },
+        };
+        self.0.request(request);
+        Box::pin(async move {
+            let [value, _, _, _] = measurement.await.ok()?;
+            Some(value.max(0.0) as u32)
+        })
     }
 
-    fn select_element_text(&self, element_id: &str) {
-        self.request(DomRequest::SelectAll {
-            element: element_id.to_string(),
-        });
+    fn watch_dismiss(&self, watch: DismissWatch) -> DismissAnswer {
+        let measurement = self.0.reads.ask_watch();
+        let token = measurement.token;
+        let request = match watch {
+            DismissWatch::Window => DomRequest::WatchWindowDismiss { token },
+            DismissWatch::Outside {
+                element,
+                open_attribute,
+            } => DomRequest::WatchOutsideDismiss {
+                token,
+                element,
+                open_attribute,
+            },
+            DismissWatch::Dropdown { popup, activation } => DomRequest::WatchDropdownDismiss {
+                token,
+                element: popup,
+                activation,
+            },
+        };
+        self.0.request(request);
+        SurfaceHost::wait_dismiss(measurement, self.0.requests.clone())
     }
+}
 
-    fn toggle_media(&self, element_id: &str) {
-        self.request(DomRequest::ToggleMedia {
-            element: element_id.to_string(),
-        });
-    }
-
-    fn offer_element_text(&self, element_id: &str) {
-        self.request(DomRequest::OfferText {
-            element: element_id.to_string(),
-        });
-    }
-
-    fn write_to_clipboard(&self, text: &str) {
-        #[cfg(feature = "host")]
-        vmux_ecs::clipboard::Clipboard::write(text.to_string());
-        #[cfg(not(feature = "host"))]
-        let _ = text;
-    }
-
-    fn event_field_selection(&self, element_id: &str) -> (usize, usize) {
-        self.selection.borrow().in_field(element_id)
-    }
-
-    fn event_document_has_selection(&self) -> bool {
-        self.selection.borrow().in_document()
-    }
-
-    fn resolves_keys(&self) -> bool {
-        true
-    }
-
-    fn place_caret(&self, element_id: &str, byte: usize) {
-        self.request(DomRequest::PlaceCaret {
-            element: element_id.to_string(),
-            byte,
-        });
-    }
-
-    fn caret_to_end(&self, element_id: &str) {
-        self.request(DomRequest::CaretToEnd {
-            element: element_id.to_string(),
-        });
-    }
-
-    fn run_script(&self, script: String) {
-        self.request(DomRequest::RunScript { script });
-    }
-
-    fn watch_window_dismiss(&self) -> DismissAnswer {
-        let measurement = self.reads.ask_watch();
-        self.request(DomRequest::WatchWindowDismiss {
-            token: measurement.token,
-        });
-        Self::wait_dismiss(measurement, self.requests.clone())
-    }
-
-    fn watch_outside_dismiss(
-        &self,
-        element_id: &str,
-        open_attribute: Option<&str>,
-    ) -> DismissAnswer {
-        let measurement = self.reads.ask_watch();
-        self.request(DomRequest::WatchOutsideDismiss {
-            token: measurement.token,
-            element: element_id.to_string(),
-            open_attribute: open_attribute.map(str::to_string),
-        });
-        Self::wait_dismiss(measurement, self.requests.clone())
-    }
-
-    fn watch_dropdown_dismiss(&self, popup_id: &str, activation: u64) -> DismissAnswer {
-        let measurement = self.reads.ask_watch();
-        self.request(DomRequest::WatchDropdownDismiss {
-            token: measurement.token,
-            element: popup_id.to_string(),
-            activation,
-        });
-        Self::wait_dismiss(measurement, self.requests.clone())
+impl From<SurfaceBridge> for HostBinding {
+    fn from(SurfaceBridge(host): SurfaceBridge) -> Self {
+        let send_bridge = SurfaceBridge(Rc::clone(&host));
+        let deferred_bridge = SurfaceBridge(Rc::clone(&host));
+        let listen_bridge = SurfaceBridge(Rc::clone(&host));
+        let typed_bridge = SurfaceBridge(Rc::clone(&host));
+        let effect_host = Rc::clone(&host);
+        let measure_bridge = SurfaceBridge(Rc::clone(&host));
+        let dismiss_bridge = SurfaceBridge(Rc::clone(&host));
+        let revision_host = Rc::clone(&host);
+        let field_host = Rc::clone(&host);
+        let doc_host = host;
+        HostBinding::new(PageHost {
+            send: Box::new(move |id, bytes| send_bridge.send(id, bytes)),
+            send_deferred: Some(Box::new(move |id, bytes| {
+                deferred_bridge.send_deferred(id, bytes)
+            })),
+            listen: Box::new(move |id, on_bytes| listen_bridge.listen(id, on_bytes)),
+            listen_typed: Some(Box::new(move |id, on_value| {
+                typed_bridge.listen_typed(id, on_value)
+            })),
+            effect: Some(Box::new(move |effect| match DomRequest::try_from(effect) {
+                Ok(request) => effect_host.request(request),
+                Err(HostEffect::ShowDropdownPopover { element }) => {
+                    effect_host
+                        .lifecycle
+                        .update(LifecycleUpdate::DropdownOpened);
+                    effect_host.request(DomRequest::ShowPopover { element });
+                }
+                Err(HostEffect::WriteClipboard { text }) => {
+                    #[cfg(feature = "host")]
+                    vmux_ecs::clipboard::Clipboard::write(text);
+                    #[cfg(not(feature = "host"))]
+                    let _ = text;
+                }
+                Err(_) => {}
+            })),
+            measure: Some(Box::new(move |query| measure_bridge.measure(query))),
+            watch_dismiss: Some(Box::new(move |watch| dismiss_bridge.watch_dismiss(watch))),
+            navigation_revision: Some(Box::new(move || revision_host.navigation_revision.get())),
+            field_selection: Some(Box::new(move |element_id| {
+                field_host.selection.borrow().in_field(element_id)
+            })),
+            document_has_selection: Some(Box::new(move || {
+                doc_host.selection.borrow().in_document()
+            })),
+            resolves_keys: true,
+        })
     }
 }
 

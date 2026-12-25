@@ -116,7 +116,7 @@ fn prepare(
         commands.entity(entity).insert((
             Name::new("vmux service"),
             ProcessRuntimeHandle(processes),
-            Operations(RemoteOperationHandle(Arc::new(client_operations))),
+            Operations(RemoteOperationHandle::from(client_operations)),
             Protocols::default(),
             Remote::default(),
             authorizations,
@@ -247,7 +247,7 @@ fn dispatch_clients(
                 .map(|source| source.0.subscribe()),
         );
         for protocol in &protocols.0 {
-            client = client.with_local(entity.to_bits(), protocol.0.clone(), peer.0, admitted);
+            client = client.with_local(entity.to_bits(), protocol.clone(), peer.0, admitted);
         }
         let connection = Connection::new(stream, client);
         let wake = wake.0.clone();

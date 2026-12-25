@@ -9,20 +9,22 @@ impl DomCaret {
     }
 
     pub fn place(self, byte: usize) {
-        let _ = crate::transport::HostBinding::with_current(|host| {
-            host.place_caret(self.element_id, byte)
+        crate::transport::HostBinding::emit_effect(crate::transport::HostEffect::PlaceCaret {
+            element: self.element_id.to_string(),
+            byte,
         });
     }
 
     pub fn select_all_in(element_id: &str) {
-        let _ = crate::transport::HostBinding::with_current(|host| {
-            host.select_element_text(element_id)
+        crate::transport::HostBinding::emit_effect(crate::transport::HostEffect::SelectText {
+            element: element_id.to_string(),
         });
     }
 
     pub fn select_all_in_next_frame(element_id: &str) {
-        let _ =
-            crate::transport::HostBinding::with_current(|host| host.offer_element_text(element_id));
+        crate::transport::HostBinding::emit_effect(crate::transport::HostEffect::OfferText {
+            element: element_id.to_string(),
+        });
     }
 
     pub fn select_all(self) {
@@ -34,8 +36,9 @@ impl DomCaret {
     }
 
     pub fn place_at_end(self) {
-        let _ =
-            crate::transport::HostBinding::with_current(|host| host.caret_to_end(self.element_id));
+        crate::transport::HostBinding::emit_effect(crate::transport::HostEffect::CaretToEnd {
+            element: self.element_id.to_string(),
+        });
     }
 }
 

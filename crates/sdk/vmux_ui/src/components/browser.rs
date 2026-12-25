@@ -27,8 +27,7 @@ pub fn ExternalBrowserMenuItem(url: String, index: usize) -> Element {
 mod tests {
     use super::*;
     use crate::components::context_menu::{ContextMenu, ContextMenuContent, ContextMenuTrigger};
-    use crate::hooks::EventListenerError;
-    use crate::transport::{BytesListener, HostBinding, PageHost};
+    use crate::transport::{HostBinding, PageHost};
     use dioxus::core::{Mutation, VirtualDom};
     use dioxus_html::{
         Code, EventData, Location, Modifiers, SerializedHtmlEventConverter, SerializedKeyboardData,
@@ -43,19 +42,23 @@ mod tests {
         url: RefCell<Option<Signal<String>>>,
     }
 
-    impl PageHost for Host {
-        fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
-            if id == OpenExternalBrowserRequest::id() {
-                let request =
-                    rkyv::from_bytes::<OpenExternalBrowserRequest, rkyv::rancor::Error>(bytes)
+    impl Host {
+        fn binding(self: &Rc<Self>) -> HostBinding {
+            let host = Rc::clone(self);
+            HostBinding::new(PageHost {
+                send: Box::new(move |id, bytes| {
+                    if id == OpenExternalBrowserRequest::id() {
+                        let request = rkyv::from_bytes::<
+                            OpenExternalBrowserRequest,
+                            rkyv::rancor::Error,
+                        >(bytes)
                         .unwrap();
-                self.sent.borrow_mut().push(request.url);
-            }
-            Ok(())
-        }
-
-        fn listen(&self, _: &str, _: BytesListener) -> Result<(), EventListenerError> {
-            Ok(())
+                        host.sent.borrow_mut().push(request.url);
+                    }
+                    Ok(())
+                }),
+                ..PageHost::default()
+            })
         }
     }
 
@@ -81,7 +84,7 @@ mod tests {
         dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
         let host = Rc::new(Host::default());
         let mut dom = VirtualDom::new(BrowserMenu);
-        dom.provide_root_context(HostBinding(host.clone()));
+        dom.provide_root_context(host.binding());
         dom.provide_root_context(host.clone());
         let initial = dom.rebuild_to_vec();
         let trigger = initial

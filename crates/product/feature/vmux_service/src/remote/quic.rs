@@ -14,7 +14,7 @@ use vmux_transport::quic::endpoint::SelfSignedIdentity;
 use vmux_transport::quic::{
     ClientCredential, ClientSetup, CloseCode, MessageType, SessionAccepted,
 };
-use vmux_transport::service::RemoteDriver;
+use vmux_transport::service::RemoteDriverHandle;
 
 mod session;
 mod stream;
@@ -26,7 +26,7 @@ pub(crate) struct RemoteState {
     pub(crate) device_id: DeviceId,
     pub(crate) relay_token: Arc<str>,
     pub(crate) authorizations: RemoteAuthorizations,
-    pub(crate) remote: Arc<dyn RemoteDriver>,
+    pub(crate) remote: RemoteDriverHandle,
     pub(crate) sessions: SessionPublisher,
 }
 

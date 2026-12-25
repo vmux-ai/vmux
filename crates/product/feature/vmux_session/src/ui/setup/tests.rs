@@ -8,8 +8,7 @@ use dioxus_html::{
 };
 use std::{cell::RefCell, rc::Rc};
 use vmux_api::BinEvent;
-use vmux_ui::hooks::EventListenerError;
-use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
+use vmux_ui::transport::{HostBinding, PageHost};
 
 struct Notice<'a>(&'a str);
 
@@ -64,37 +63,44 @@ impl Dom {
 #[derive(Default)]
 struct Host(RefCell<Vec<String>>);
 
-impl PageHost for Host {
-    fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
-        if id == ChatAuthenticate::id() {
-            let request = rkyv::from_bytes::<ChatAuthenticate, rkyv::rancor::Error>(bytes).unwrap();
-            self.0.borrow_mut().push(request.method_id);
-        } else if id == ChatSaveKey::id() {
-            let request = rkyv::from_bytes::<ChatSaveKey, rkyv::rancor::Error>(bytes).unwrap();
-            assert_eq!(request.key.expose(), "private-test-api-key");
-            self.0.borrow_mut().push("key".into());
-        } else if id == crate::event::ChatSubmit::id() || id == crate::event::ChatDraftChanged::id()
-        {
-            panic!("credential input must not enter the chat draft or prompt path");
-        } else if id == crate::event::ChatRetrySession::id() {
-            self.0.borrow_mut().push("retry".into());
-        } else if id == crate::event::ChatStop::id() {
-            self.0.borrow_mut().push("stop".into());
-        } else if id == ChatCancelSetup::id() {
-            self.0.borrow_mut().push("cancel".into());
-        } else if id == OnboardingChooseAgent::id() {
-            self.0.borrow_mut().push("choose-agent".into());
-        } else if id == vmux_api::command_bar::OpenRequest::id() {
-            let request =
-                rkyv::from_bytes::<vmux_api::command_bar::OpenRequest, rkyv::rancor::Error>(bytes)
+impl Host {
+    fn binding(self: &Rc<Self>) -> HostBinding {
+        let host = Rc::clone(self);
+        HostBinding::new(PageHost {
+            send: Box::new(move |id, bytes| {
+                if id == ChatAuthenticate::id() {
+                    let request =
+                        rkyv::from_bytes::<ChatAuthenticate, rkyv::rancor::Error>(bytes).unwrap();
+                    host.0.borrow_mut().push(request.method_id);
+                } else if id == ChatSaveKey::id() {
+                    let request =
+                        rkyv::from_bytes::<ChatSaveKey, rkyv::rancor::Error>(bytes).unwrap();
+                    assert_eq!(request.key.expose(), "private-test-api-key");
+                    host.0.borrow_mut().push("key".into());
+                } else if id == crate::event::ChatSubmit::id()
+                    || id == crate::event::ChatDraftChanged::id()
+                {
+                    panic!("credential input must not enter the chat draft or prompt path");
+                } else if id == crate::event::ChatRetrySession::id() {
+                    host.0.borrow_mut().push("retry".into());
+                } else if id == crate::event::ChatStop::id() {
+                    host.0.borrow_mut().push("stop".into());
+                } else if id == ChatCancelSetup::id() {
+                    host.0.borrow_mut().push("cancel".into());
+                } else if id == OnboardingChooseAgent::id() {
+                    host.0.borrow_mut().push("choose-agent".into());
+                } else if id == vmux_api::command_bar::OpenRequest::id() {
+                    let request = rkyv::from_bytes::<
+                        vmux_api::command_bar::OpenRequest,
+                        rkyv::rancor::Error,
+                    >(bytes)
                     .unwrap();
-            self.0.borrow_mut().push(request.value);
-        }
-        Ok(())
-    }
-
-    fn listen(&self, _: &str, _: BytesListener) -> Result<(), EventListenerError> {
-        Ok(())
+                    host.0.borrow_mut().push(request.value);
+                }
+                Ok(())
+            }),
+            ..PageHost::default()
+        })
     }
 }
 
@@ -173,7 +179,7 @@ fn active_authentication_suspends_the_password_response_and_keeps_stop_available
             persisted_key_entry: true,
         },
     );
-    dom.provide_root_context(HostBinding(Rc::new(Host::default())));
+    dom.provide_root_context(Rc::new(Host::default()).binding());
     dom.rebuild_in_place();
     let html = dioxus_ssr::render(&dom);
     assert!(html.contains(&translate("common-stop")));
@@ -194,7 +200,7 @@ fn persisted_key_entry_reopens_the_password_response_without_authenticating_agai
             persisted_key_entry: true,
         },
     );
-    dom.provide_root_context(HostBinding(host.clone()));
+    dom.provide_root_context(host.binding());
     dom.rebuild_in_place();
     assert!(dioxus_ssr::render(&dom).contains("type=\"password\""));
     assert!(host.0.borrow().is_empty());
@@ -214,7 +220,7 @@ fn authentication_defaults_to_connect_when_a_key_can_also_be_entered() {
             key_available: true,
         },
     );
-    dom.provide_root_context(HostBinding(host.clone()));
+    dom.provide_root_context(host.binding());
     let initial = dom.rebuild_to_vec();
     let button = initial
         .edits
@@ -256,7 +262,7 @@ fn authentication_is_a_guide_message_and_sign_in_is_a_composer_reply() {
             key_available: false,
         },
     );
-    message.provide_root_context(HostBinding(host.clone()));
+    message.provide_root_context(host.binding());
     message.rebuild_in_place();
     let html = dioxus_ssr::render(&message);
     assert!(html.contains(&translate("onboarding-auth-question")));
@@ -272,7 +278,7 @@ fn authentication_is_a_guide_message_and_sign_in_is_a_composer_reply() {
             key_available: false,
         },
     );
-    composer.provide_root_context(HostBinding(host.clone()));
+    composer.provide_root_context(host.binding());
     let initial = composer.rebuild_to_vec();
     let html = dioxus_ssr::render(&composer);
     assert!(!html.contains("role=\"listbox\""));
@@ -323,7 +329,7 @@ fn busy_setup_keeps_disabled_composer_with_shared_stop() {
                 key_available,
             },
         );
-        dom.provide_root_context(HostBinding(host.clone()));
+        dom.provide_root_context(host.binding());
         let initial = dom.rebuild_to_vec();
         let html = dioxus_ssr::render(&dom);
         assert!(html.contains(&translate("common-stop")));
@@ -408,7 +414,7 @@ fn api_key_is_an_optional_choice_with_normal_composer_submission() {
             key_available: true,
         },
     );
-    dom.provide_root_context(HostBinding(host.clone()));
+    dom.provide_root_context(host.binding());
     let initial = dom.rebuild_to_vec();
     let html = dioxus_ssr::render(&dom);
     assert!(!html.contains("type=\"password\""));
@@ -602,7 +608,7 @@ fn setup_failure_offers_resume_on_the_current_step_without_submitting_work() {
     dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
     let host = Rc::new(Host::default());
     let mut dom = VirtualDom::new_with_props(FailedSetup, FailedSetupProps { setup: true });
-    dom.provide_root_context(HostBinding(host.clone()));
+    dom.provide_root_context(host.binding());
     let initial = dom.rebuild_to_vec();
     let html = dioxus_ssr::render(&dom);
     let field = html
@@ -644,7 +650,7 @@ fn setup_failure_offers_resume_on_the_current_step_without_submitting_work() {
 fn ordinary_resume_failure_keeps_the_work_composer() {
     let host = Rc::new(Host::default());
     let mut dom = VirtualDom::new_with_props(FailedSetup, FailedSetupProps { setup: false });
-    dom.provide_root_context(HostBinding(host));
+    dom.provide_root_context(host.binding());
     dom.rebuild_in_place();
     let html = dioxus_ssr::render(&dom);
     let textarea = html
@@ -667,7 +673,7 @@ fn recovery_sends_resume_and_change_intent_without_discarding_the_owned_view() {
     ] {
         let host = Rc::new(Host::default());
         let mut dom = VirtualDom::new_with_props(FailedSetup, FailedSetupProps { setup: true });
-        dom.provide_root_context(HostBinding(host.clone()));
+        dom.provide_root_context(host.binding());
         let initial = dom.rebuild_to_vec();
         assert!(!dioxus_ssr::render(&dom).contains(&translate("common-cancel")));
         let label = translate(label);

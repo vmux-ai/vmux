@@ -2,111 +2,6 @@ use std::rc::Rc;
 
 use crate::transport::event_listener::EventListenerError;
 
-pub trait PageHost {
-    fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError>;
-
-    fn send_deferred(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
-        self.send(id, bytes)
-    }
-
-    fn navigation_revision(&self) -> u64 {
-        0
-    }
-
-    fn listen(&self, id: &str, on_bytes: BytesListener) -> Result<(), EventListenerError>;
-
-    fn listen_typed(
-        &self,
-        _id: &str,
-        _on_value: TypedListener,
-    ) -> Result<bool, EventListenerError> {
-        Ok(false)
-    }
-
-    fn focus_element(&self, _element_id: &str) {}
-
-    fn show_element_popover(&self, _element_id: &str) {}
-
-    fn show_dropdown_popover(&self, element_id: &str) {
-        self.show_element_popover(element_id);
-    }
-
-    fn scroll_element_into_view(&self, _element_id: &str) {}
-
-    fn scroll_element_into_view_vertical(&self, _element_id: &str) {}
-
-    fn reveal_first_rendered(&self, _element_ids: &[&str], _centered: bool) {}
-
-    fn scroll_element_to(&self, _element_id: &str, _top: f64) {}
-
-    fn scroll_element_to_smooth(&self, element_id: &str, top: f64) {
-        self.scroll_element_to(element_id, top);
-    }
-
-    fn section_at_top(&self, _container: &str) -> TextOffsetAnswer {
-        Box::pin(std::future::ready(None))
-    }
-
-    fn scroll_section(
-        &self,
-        _container: &str,
-        _element: &str,
-        _behavior: dioxus::html::ScrollBehavior,
-    ) {
-    }
-
-    fn animate_height(&self, _element_id: &str, _duration_ms: u32) {}
-    fn animate_layout(&self, _element_id: &str, _duration_ms: u32) {}
-
-    fn preserve_scroll(&self) {}
-
-    fn text_offset_at(&self, _element_id: &str, _x: f64, _y: f64) -> TextOffsetAnswer {
-        Box::pin(std::future::ready(None))
-    }
-
-    fn select_element_text(&self, _element_id: &str) {}
-
-    fn toggle_media(&self, _element_id: &str) {}
-
-    fn offer_element_text(&self, _element_id: &str) {}
-
-    fn place_caret(&self, _element_id: &str, _byte: usize) {}
-
-    fn caret_to_end(&self, _element_id: &str) {}
-
-    fn run_script(&self, _script: String) {}
-
-    fn event_field_selection(&self, _element_id: &str) -> (usize, usize) {
-        (0, 0)
-    }
-
-    fn event_document_has_selection(&self) -> bool {
-        false
-    }
-
-    fn write_to_clipboard(&self, _text: &str) {}
-
-    fn resolves_keys(&self) -> bool {
-        false
-    }
-
-    fn watch_window_dismiss(&self) -> DismissAnswer {
-        Box::pin(std::future::ready(false))
-    }
-
-    fn watch_outside_dismiss(
-        &self,
-        _element_id: &str,
-        _open_attribute: Option<&str>,
-    ) -> DismissAnswer {
-        Box::pin(std::future::ready(false))
-    }
-
-    fn watch_dropdown_dismiss(&self, _popup_id: &str, _activation: u64) -> DismissAnswer {
-        Box::pin(std::future::ready(false))
-    }
-}
-
 pub type BytesListener = Box<dyn FnMut(&[u8]) -> bool>;
 
 pub type TypedListener = Box<dyn FnMut(&dyn std::any::Any) -> bool>;
@@ -115,60 +10,209 @@ pub type TextOffsetAnswer = std::pin::Pin<Box<dyn std::future::Future<Output = O
 
 pub type DismissAnswer = std::pin::Pin<Box<dyn std::future::Future<Output = bool>>>;
 
-#[derive(Clone)]
-pub struct HostBinding(pub Rc<dyn PageHost>);
+pub type SendHandler = Box<dyn Fn(&str, &[u8]) -> Result<(), EventListenerError>>;
 
-impl HostBinding {
-    pub fn navigation_revision(&self) -> u64 {
-        self.0.navigation_revision()
-    }
+pub type ListenHandler = Box<dyn Fn(&str, BytesListener) -> Result<(), EventListenerError>>;
 
-    pub fn current() -> Option<Self> {
-        if dioxus::core::Runtime::try_current().is_some() {
-            return dioxus::prelude::try_consume_context::<Self>();
+pub type ListenTypedHandler = Box<dyn Fn(&str, TypedListener) -> Result<bool, EventListenerError>>;
+
+pub type EffectHandler = Box<dyn Fn(HostEffect)>;
+
+pub type MeasureHandler = Box<dyn Fn(HostMeasurement) -> TextOffsetAnswer>;
+
+pub type DismissHandler = Box<dyn Fn(DismissWatch) -> DismissAnswer>;
+
+pub type RevisionHandler = Box<dyn Fn() -> u64>;
+
+pub type FieldSelectionHandler = Box<dyn Fn(&str) -> (usize, usize)>;
+
+pub type DocumentSelectionHandler = Box<dyn Fn() -> bool>;
+
+pub enum HostEffect {
+    Focus {
+        element: String,
+    },
+    ShowPopover {
+        element: String,
+    },
+    ShowDropdownPopover {
+        element: String,
+    },
+    ScrollIntoView {
+        element: String,
+    },
+    ScrollIntoViewVertical {
+        element: String,
+    },
+    RevealFirstRendered {
+        elements: Vec<String>,
+        centered: bool,
+    },
+    ScrollTo {
+        element: String,
+        top: f64,
+    },
+    ScrollToSmooth {
+        element: String,
+        top: f64,
+    },
+    ScrollSection {
+        container: String,
+        element: String,
+        behavior: dioxus::html::ScrollBehavior,
+    },
+    AnimateHeight {
+        element: String,
+        duration_ms: u32,
+    },
+    AnimateLayout {
+        element: String,
+        duration_ms: u32,
+    },
+    PreserveScroll,
+    SelectText {
+        element: String,
+    },
+    ToggleMedia {
+        element: String,
+    },
+    OfferText {
+        element: String,
+    },
+    PlaceCaret {
+        element: String,
+        byte: usize,
+    },
+    CaretToEnd {
+        element: String,
+    },
+    RunScript {
+        script: String,
+    },
+    WriteClipboard {
+        text: String,
+    },
+}
+
+pub enum HostMeasurement {
+    SectionAtTop { container: String },
+    TextOffsetAt { element: String, x: f64, y: f64 },
+}
+
+pub enum DismissWatch {
+    Window,
+    Outside {
+        element: String,
+        open_attribute: Option<String>,
+    },
+    Dropdown {
+        popup: String,
+        activation: u64,
+    },
+}
+
+pub struct PageHost {
+    pub send: SendHandler,
+    pub send_deferred: Option<SendHandler>,
+    pub listen: ListenHandler,
+    pub listen_typed: Option<ListenTypedHandler>,
+    pub effect: Option<EffectHandler>,
+    pub measure: Option<MeasureHandler>,
+    pub watch_dismiss: Option<DismissHandler>,
+    pub navigation_revision: Option<RevisionHandler>,
+    pub field_selection: Option<FieldSelectionHandler>,
+    pub document_has_selection: Option<DocumentSelectionHandler>,
+    pub resolves_keys: bool,
+}
+
+impl Default for PageHost {
+    fn default() -> Self {
+        Self {
+            send: Box::new(|_, _| Ok(())),
+            send_deferred: None,
+            listen: Box::new(|_, _| Ok(())),
+            listen_typed: None,
+            effect: None,
+            measure: None,
+            watch_dismiss: None,
+            navigation_revision: None,
+            field_selection: None,
+            document_has_selection: None,
+            resolves_keys: false,
         }
-        None
+    }
+}
+
+impl PageHost {
+    pub fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
+        (self.send)(id, bytes)
     }
 
-    pub(crate) fn with_current<R>(
-        f: impl FnOnce(&dyn PageHost) -> R,
-    ) -> Result<R, EventListenerError> {
-        Self::current()
-            .map(|binding| f(binding.0.as_ref()))
-            .ok_or(EventListenerError::NoHost)
+    pub fn send_deferred(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
+        match &self.send_deferred {
+            Some(handler) => handler(id, bytes),
+            None => (self.send)(id, bytes),
+        }
     }
 
-    pub(crate) fn run_script(script: String) {
-        let _ = Self::with_current(|host| host.run_script(script));
+    pub fn navigation_revision(&self) -> u64 {
+        self.navigation_revision
+            .as_ref()
+            .map_or(0, |handler| handler())
     }
 
-    pub(crate) fn focus_element(id: &str) {
-        let _ = Self::with_current(|host| host.focus_element(id));
+    pub fn listen(&self, id: &str, on_bytes: BytesListener) -> Result<(), EventListenerError> {
+        (self.listen)(id, on_bytes)
     }
 
-    pub(crate) fn watch_window_dismiss() -> DismissAnswer {
-        Self::with_current(|host| host.watch_window_dismiss())
-            .unwrap_or_else(|_| Box::pin(std::future::ready(false)))
+    pub fn listen_typed(
+        &self,
+        id: &str,
+        on_value: TypedListener,
+    ) -> Result<bool, EventListenerError> {
+        match &self.listen_typed {
+            Some(handler) => handler(id, on_value),
+            None => Ok(false),
+        }
     }
 
-    pub(crate) fn watch_outside_dismiss(
-        element_id: &str,
-        open_attribute: Option<&str>,
-    ) -> DismissAnswer {
-        Self::with_current(|host| host.watch_outside_dismiss(element_id, open_attribute))
-            .unwrap_or_else(|_| Box::pin(std::future::ready(false)))
+    pub fn effect(&self, effect: HostEffect) {
+        if let Some(handler) = &self.effect {
+            handler(effect);
+        }
     }
 
-    pub(crate) fn watch_dropdown_dismiss(popup_id: &str, activation: u64) -> DismissAnswer {
-        Self::with_current(|host| host.watch_dropdown_dismiss(popup_id, activation))
-            .unwrap_or_else(|_| Box::pin(std::future::ready(false)))
+    pub fn measure(&self, query: HostMeasurement) -> TextOffsetAnswer {
+        match &self.measure {
+            Some(handler) => handler(query),
+            None => Box::pin(std::future::ready(None)),
+        }
     }
 
-    pub(crate) fn show_element_popover(element_id: &str) {
-        let _ = Self::with_current(|host| host.show_element_popover(element_id));
+    pub fn watch_dismiss(&self, watch: DismissWatch) -> DismissAnswer {
+        match &self.watch_dismiss {
+            Some(handler) => handler(watch),
+            None => Box::pin(std::future::ready(false)),
+        }
     }
 
-    pub(crate) fn listen_state<T, F>(on_event: F) -> Result<(), EventListenerError>
+    pub fn event_field_selection(&self, element_id: &str) -> (usize, usize) {
+        self.field_selection
+            .as_ref()
+            .map_or((0, 0), |handler| handler(element_id))
+    }
+
+    pub fn event_document_has_selection(&self) -> bool {
+        self.document_has_selection
+            .as_ref()
+            .is_some_and(|handler| handler())
+    }
+
+    pub fn resolves_keys(&self) -> bool {
+        self.resolves_keys
+    }
+
+    pub(crate) fn listen_state<T, F>(&self, on_event: F) -> Result<(), EventListenerError>
     where
         T: vmux_api::UiState + rkyv::Archive + 'static,
         T::Archived: rkyv::Deserialize<T, rkyv::api::high::HighDeserializer<rkyv::rancor::Error>>
@@ -186,35 +230,101 @@ impl HostBinding {
         F: FnMut(vmux_api::UiStateFrame<T, T::Update>) -> bool + 'static,
     {
         let on_event = Rc::new(std::cell::RefCell::new(on_event));
-        let typed_handler = Rc::clone(&on_event);
-        let _ = Self::with_current(|host| {
-            host.listen_typed(
-                T::id(),
-                Box::new(move |value| {
-                    if let Some(msg) = value.downcast_ref::<vmux_api::UiStateFrame<T, T::Update>>()
-                    {
-                        let Ok(mut handler) = typed_handler.try_borrow_mut() else {
-                            return true;
-                        };
-                        return handler(msg.clone());
-                    }
-                    true
-                }),
-            )
-        })??;
-        Self::with_current(|host| {
-            host.listen(
-                T::id(),
-                Box::new(move |bytes| {
-                    if let Ok(HostPayload(msg)) = HostPayload::try_from(bytes)
-                        && let Ok(mut handler) = on_event.try_borrow_mut()
-                    {
-                        return handler(msg);
-                    }
-                    true
-                }),
-            )
-        })?
+        let typed = Rc::clone(&on_event);
+        let _ = self.listen_typed(
+            T::id(),
+            Box::new(move |value| {
+                value
+                    .downcast_ref::<vmux_api::UiStateFrame<T, T::Update>>()
+                    .and_then(|msg| typed.try_borrow_mut().ok().map(|mut f| f(msg.clone())))
+                    .unwrap_or(true)
+            }),
+        )?;
+        self.listen(
+            T::id(),
+            Box::new(move |bytes| {
+                HostPayload::try_from(bytes)
+                    .ok()
+                    .and_then(|HostPayload(msg)| on_event.try_borrow_mut().ok().map(|mut f| f(msg)))
+                    .unwrap_or(true)
+            }),
+        )
+    }
+}
+
+#[derive(Clone)]
+pub struct HostBinding(pub Rc<PageHost>);
+
+impl HostBinding {
+    pub fn new(host: PageHost) -> Self {
+        Self(Rc::new(host))
+    }
+
+    pub fn noop() -> Self {
+        Self::new(PageHost::default())
+    }
+
+    pub fn navigation_revision(&self) -> u64 {
+        self.0.navigation_revision()
+    }
+
+    pub fn current() -> Option<Self> {
+        if dioxus::core::Runtime::try_current().is_some() {
+            return dioxus::prelude::try_consume_context::<Self>();
+        }
+        None
+    }
+
+    pub(crate) fn with_current<R>(f: impl FnOnce(&PageHost) -> R) -> Result<R, EventListenerError> {
+        Self::current()
+            .map(|binding| f(binding.0.as_ref()))
+            .ok_or(EventListenerError::NoHost)
+    }
+
+    pub(crate) fn emit_effect(effect: HostEffect) {
+        let _ = Self::with_current(|host| host.effect(effect));
+    }
+
+    pub(crate) fn run_script(script: String) {
+        Self::emit_effect(HostEffect::RunScript { script });
+    }
+
+    pub(crate) fn focus_element(id: &str) {
+        Self::emit_effect(HostEffect::Focus {
+            element: id.to_string(),
+        });
+    }
+
+    pub(crate) fn watch_dismiss(watch: DismissWatch) -> DismissAnswer {
+        Self::with_current(|host| host.watch_dismiss(watch))
+            .unwrap_or_else(|_| Box::pin(std::future::ready(false)))
+    }
+
+    pub(crate) fn watch_window_dismiss() -> DismissAnswer {
+        Self::watch_dismiss(DismissWatch::Window)
+    }
+
+    pub(crate) fn watch_outside_dismiss(
+        element_id: &str,
+        open_attribute: Option<&str>,
+    ) -> DismissAnswer {
+        Self::watch_dismiss(DismissWatch::Outside {
+            element: element_id.to_string(),
+            open_attribute: open_attribute.map(str::to_string),
+        })
+    }
+
+    pub(crate) fn watch_dropdown_dismiss(popup_id: &str, activation: u64) -> DismissAnswer {
+        Self::watch_dismiss(DismissWatch::Dropdown {
+            popup: popup_id.to_string(),
+            activation,
+        })
+    }
+
+    pub(crate) fn show_element_popover(element_id: &str) {
+        Self::emit_effect(HostEffect::ShowPopover {
+            element: element_id.to_string(),
+        });
     }
 }
 
@@ -256,9 +366,9 @@ mod tests {
 
     use super::*;
 
-    fn with_host<R>(host: Rc<dyn PageHost>, run: impl FnOnce() -> R) -> R {
+    fn with_host<R>(host: HostBinding, run: impl FnOnce() -> R) -> R {
         let dom = VirtualDom::new(VNode::empty);
-        dom.provide_root_context(HostBinding(host));
+        dom.provide_root_context(host);
         dom.runtime().in_scope(ScopeId::ROOT, run)
     }
 
@@ -279,14 +389,6 @@ mod tests {
     }
 
     impl LoopbackHost {
-        fn send_typed(&self, id: &str, value: &dyn std::any::Any) {
-            self.typed_listeners
-                .borrow_mut()
-                .retain_mut(|(registered, on_value)| registered != id || on_value(value));
-        }
-    }
-
-    impl PageHost for LoopbackHost {
         fn send(&self, id: &str, bytes: &[u8]) -> Result<(), EventListenerError> {
             self.listeners
                 .borrow_mut()
@@ -294,26 +396,41 @@ mod tests {
             Ok(())
         }
 
-        fn listen(&self, id: &str, on_bytes: BytesListener) -> Result<(), EventListenerError> {
-            self.listeners.borrow_mut().push((id.to_string(), on_bytes));
-            Ok(())
-        }
-
-        fn listen_typed(
-            &self,
-            id: &str,
-            on_value: TypedListener,
-        ) -> Result<bool, EventListenerError> {
+        fn send_typed(&self, id: &str, value: &dyn std::any::Any) {
             self.typed_listeners
                 .borrow_mut()
-                .push((id.to_string(), on_value));
-            Ok(true)
+                .retain_mut(|(registered, on_value)| registered != id || on_value(value));
+        }
+
+        fn binding(self: &Rc<Self>) -> HostBinding {
+            let send_host = Rc::clone(self);
+            let listen_host = Rc::clone(self);
+            let typed_host = Rc::clone(self);
+            HostBinding::new(PageHost {
+                send: Box::new(move |id, bytes| send_host.send(id, bytes)),
+                listen: Box::new(move |id, on_bytes| {
+                    listen_host
+                        .listeners
+                        .borrow_mut()
+                        .push((id.to_string(), on_bytes));
+                    Ok(())
+                }),
+                listen_typed: Some(Box::new(move |id, on_value| {
+                    typed_host
+                        .typed_listeners
+                        .borrow_mut()
+                        .push((id.to_string(), on_value));
+                    Ok(true)
+                })),
+                ..PageHost::default()
+            })
         }
     }
 
     #[test]
     fn a_payload_reaches_the_listener_registered_for_its_id() {
-        with_host(Rc::new(LoopbackHost::default()), || {
+        let host = Rc::new(LoopbackHost::default());
+        with_host(host.binding(), || {
             let seen = Rc::new(RefCell::new(Vec::<Ping>::new()));
             let sink = seen.clone();
             HostBinding::with_current(|host| {
@@ -345,7 +462,7 @@ mod tests {
     #[test]
     fn an_inactive_listener_is_removed_after_delivery() {
         let host = Rc::new(LoopbackHost::default());
-        with_host(host.clone(), || {
+        with_host(host.binding(), || {
             HostBinding::with_current(|host| host.listen("once", Box::new(|_| false)))
                 .unwrap()
                 .unwrap();
@@ -366,11 +483,14 @@ mod tests {
         let host = Rc::new(LoopbackHost::default());
         let seen = Rc::new(RefCell::new(Vec::new()));
         let sink = seen.clone();
-        with_host(host.clone(), || {
-            HostBinding::listen_state::<SnapshotState, _>(move |frame| {
-                sink.borrow_mut().push(frame);
-                true
+        with_host(host.binding(), || {
+            HostBinding::with_current(|host| {
+                host.listen_state::<SnapshotState, _>(move |frame| {
+                    sink.borrow_mut().push(frame);
+                    true
+                })
             })
+            .unwrap()
             .unwrap();
         });
         let emit = vmux_api::page::UiStateEmit::from_state(&SnapshotState { value: 7 }).unwrap();
@@ -388,11 +508,14 @@ mod tests {
         let host = Rc::new(LoopbackHost::default());
         let seen = Rc::new(RefCell::new(Vec::new()));
         let sink = seen.clone();
-        with_host(host.clone(), || {
-            HostBinding::listen_state::<SnapshotState, _>(move |frame| {
-                sink.borrow_mut().push(frame);
-                true
+        with_host(host.binding(), || {
+            HostBinding::with_current(|host| {
+                host.listen_state::<SnapshotState, _>(move |frame| {
+                    sink.borrow_mut().push(frame);
+                    true
+                })
             })
+            .unwrap()
             .unwrap();
         });
         let frame = vmux_api::UiStateFrame::<
@@ -410,14 +533,16 @@ mod tests {
         sent: RefCell<usize>,
     }
 
-    impl PageHost for CountingHost {
-        fn send(&self, _id: &str, _bytes: &[u8]) -> Result<(), EventListenerError> {
-            *self.sent.borrow_mut() += 1;
-            Ok(())
-        }
-
-        fn listen(&self, _id: &str, _on_bytes: BytesListener) -> Result<(), EventListenerError> {
-            Ok(())
+    impl CountingHost {
+        fn binding(self: &Rc<Self>) -> HostBinding {
+            let host = Rc::clone(self);
+            HostBinding::new(PageHost {
+                send: Box::new(move |_id, _bytes| {
+                    *host.sent.borrow_mut() += 1;
+                    Ok(())
+                }),
+                ..PageHost::default()
+            })
         }
     }
 
@@ -426,11 +551,11 @@ mod tests {
         let first = Rc::new(CountingHost::default());
         let second = Rc::new(CountingHost::default());
 
-        with_host(first.clone(), || {
+        with_host(first.binding(), || {
             HostBinding::with_current(|host| host.send("a", &[]))
                 .unwrap()
                 .unwrap();
-            with_host(second.clone(), || {
+            with_host(second.binding(), || {
                 HostBinding::with_current(|host| host.send("b", &[]))
                     .unwrap()
                     .unwrap();

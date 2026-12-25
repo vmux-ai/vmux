@@ -17,111 +17,201 @@ pub use crate::service_rpc::{ServiceRpc, ServiceRpcError};
 
 pub type RemoteFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-pub trait ServiceProtocolDriver: Send + Sync {
-    fn connect_local(
-        &self,
-        client: u64,
-        peer: &LocalPeer,
-        admitted: bool,
-        outbound: mpsc::UnboundedSender<ServiceMessage>,
-    ) -> Box<dyn ServiceProtocolConnection> {
-        let _ = (client, peer, admitted);
-        self.connect(outbound)
-    }
-
-    fn connect(
-        &self,
-        outbound: mpsc::UnboundedSender<ServiceMessage>,
-    ) -> Box<dyn ServiceProtocolConnection>;
+#[derive(Clone, Copy)]
+pub struct LocalConnection {
+    pub client: u64,
+    pub peer: LocalPeer,
+    pub admitted: bool,
 }
 
-pub struct LocalProtocol {
-    client: u64,
-    driver: std::sync::Arc<dyn ServiceProtocolDriver>,
-    peer: LocalPeer,
-    admitted: bool,
+type DispatchProtocolFn =
+    dyn Fn(ClientMessage) -> RemoteFuture<'static, Result<(), ClientMessage>> + Send + Sync;
+type DisconnectProtocolFn = dyn Fn() -> RemoteFuture<'static, ()> + Send + Sync;
+type ConnectProtocolFn = dyn Fn(Option<LocalConnection>, mpsc::UnboundedSender<ServiceMessage>) -> ServiceProtocolConnection
+    + Send
+    + Sync;
+type DispatchRemoteFn =
+    dyn Fn(SharedMessage) -> RemoteFuture<'static, SharedResponse> + Send + Sync;
+type SubscribeRemoteFn = dyn Fn(String) -> RemoteFuture<'static, Option<broadcast::Receiver<ServiceMessage>>>
+    + Send
+    + Sync;
+type ResolveRemoteFn =
+    dyn Fn(String, SharedEvent) -> RemoteFuture<'static, Option<SharedEvent>> + Send + Sync;
+type SnapshotRemoteFn = dyn Fn(String) -> RemoteFuture<'static, Option<SharedEvent>> + Send + Sync;
+type ClaimOpFn = dyn Fn(ClientOpId) -> RemoteFuture<'static, bool> + Send + Sync;
+type ReleaseOpFn = dyn Fn(ClientOpId) -> RemoteFuture<'static, ()> + Send + Sync;
+
+pub struct ServiceProtocolConnection {
+    dispatch: Box<DispatchProtocolFn>,
+    disconnect: Box<DisconnectProtocolFn>,
 }
 
-impl LocalProtocol {
+impl ServiceProtocolConnection {
     pub fn new(
-        client: u64,
-        driver: std::sync::Arc<dyn ServiceProtocolDriver>,
-        peer: LocalPeer,
-        admitted: bool,
+        dispatch: impl Fn(ClientMessage) -> RemoteFuture<'static, Result<(), ClientMessage>>
+        + Send
+        + Sync
+        + 'static,
+        disconnect: impl Fn() -> RemoteFuture<'static, ()> + Send + Sync + 'static,
     ) -> Self {
         Self {
-            client,
-            driver,
-            peer,
-            admitted,
+            dispatch: Box::new(dispatch),
+            disconnect: Box::new(disconnect),
         }
     }
+
+    pub fn stateless(
+        dispatch: impl Fn(ClientMessage) -> RemoteFuture<'static, Result<(), ClientMessage>>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Self {
+        Self::new(dispatch, || Box::pin(async {}))
+    }
+
+    pub async fn dispatch(&mut self, message: ClientMessage) -> Result<(), ClientMessage> {
+        (self.dispatch)(message).await
+    }
+
+    pub async fn disconnect(&mut self) {
+        (self.disconnect)().await;
+    }
 }
 
-impl ServiceProtocolDriver for LocalProtocol {
-    fn connect(
+#[derive(Clone)]
+pub struct ServiceProtocolHandle(std::sync::Arc<ConnectProtocolFn>);
+
+impl ServiceProtocolHandle {
+    pub fn new(
+        connect: impl Fn(
+            Option<LocalConnection>,
+            mpsc::UnboundedSender<ServiceMessage>,
+        ) -> ServiceProtocolConnection
+        + Send
+        + Sync
+        + 'static,
+    ) -> Self {
+        Self(std::sync::Arc::new(connect))
+    }
+
+    pub fn connect(
         &self,
         outbound: mpsc::UnboundedSender<ServiceMessage>,
-    ) -> Box<dyn ServiceProtocolConnection> {
-        self.driver
-            .connect_local(self.client, &self.peer, self.admitted, outbound)
+    ) -> ServiceProtocolConnection {
+        (self.0)(None, outbound)
     }
-}
 
-pub trait ServiceProtocolConnection: Send {
-    fn dispatch(&mut self, message: ClientMessage) -> RemoteFuture<'_, Result<(), ClientMessage>>;
-
-    fn disconnect(&mut self) -> RemoteFuture<'_, ()> {
-        Box::pin(async {})
-    }
-}
-
-pub trait RemoteDriver: Send + Sync {
-    fn dispatch(&self, request: SharedMessage) -> RemoteFuture<'_, SharedResponse>;
-    fn subscription(&self, request: &SharedMessage) -> Option<String>;
-    fn subscribe(
+    pub fn connect_local(
         &self,
-        sid: String,
-    ) -> RemoteFuture<'_, Option<broadcast::Receiver<ServiceMessage>>>;
-    fn resolve(&self, sid: String, event: SharedEvent) -> RemoteFuture<'_, Option<SharedEvent>>;
-    fn snapshot(&self, sid: String) -> RemoteFuture<'_, Option<SharedEvent>>;
+        client: u64,
+        peer: LocalPeer,
+        admitted: bool,
+        outbound: mpsc::UnboundedSender<ServiceMessage>,
+    ) -> ServiceProtocolConnection {
+        (self.0)(
+            Some(LocalConnection {
+                client,
+                peer,
+                admitted,
+            }),
+            outbound,
+        )
+    }
+
+    pub fn bind_local(&self, client: u64, peer: LocalPeer, admitted: bool) -> Self {
+        let inner = std::sync::Arc::clone(&self.0);
+        let local = LocalConnection {
+            client,
+            peer,
+            admitted,
+        };
+        Self(std::sync::Arc::new(move |_, outbound| {
+            inner(Some(local), outbound)
+        }))
+    }
 }
 
-pub trait RemoteOperationStore: Send + Sync {
-    fn claim(&self, id: ClientOpId) -> RemoteFuture<'_, bool>;
-    fn release(&self, id: ClientOpId) -> RemoteFuture<'_, ()>;
+struct RemoteDriverInner {
+    dispatch: Box<DispatchRemoteFn>,
+    subscribe: Box<SubscribeRemoteFn>,
+    resolve: Box<ResolveRemoteFn>,
+    snapshot: Box<SnapshotRemoteFn>,
 }
 
 #[derive(Clone)]
-pub struct ServiceProtocolHandle(pub std::sync::Arc<dyn ServiceProtocolDriver>);
+pub struct RemoteDriverHandle(std::sync::Arc<RemoteDriverInner>);
 
-impl std::ops::Deref for ServiceProtocolHandle {
-    type Target = std::sync::Arc<dyn ServiceProtocolDriver>;
+impl RemoteDriverHandle {
+    pub fn new(
+        dispatch: impl Fn(SharedMessage) -> RemoteFuture<'static, SharedResponse>
+        + Send
+        + Sync
+        + 'static,
+        subscribe: impl Fn(String) -> RemoteFuture<'static, Option<broadcast::Receiver<ServiceMessage>>>
+        + Send
+        + Sync
+        + 'static,
+        resolve: impl Fn(String, SharedEvent) -> RemoteFuture<'static, Option<SharedEvent>>
+        + Send
+        + Sync
+        + 'static,
+        snapshot: impl Fn(String) -> RemoteFuture<'static, Option<SharedEvent>> + Send + Sync + 'static,
+    ) -> Self {
+        Self(std::sync::Arc::new(RemoteDriverInner {
+            dispatch: Box::new(dispatch),
+            subscribe: Box::new(subscribe),
+            resolve: Box::new(resolve),
+            snapshot: Box::new(snapshot),
+        }))
+    }
 
-    fn deref(&self) -> &Self::Target {
-        &self.0
+    pub async fn dispatch(&self, request: SharedMessage) -> SharedResponse {
+        (self.0.dispatch)(request).await
+    }
+
+    pub fn subscription(&self, request: &SharedMessage) -> Option<String> {
+        let SharedMessage::AgentAttach { sid } = request else {
+            return None;
+        };
+        Some(sid.clone())
+    }
+
+    pub async fn subscribe(&self, sid: String) -> Option<broadcast::Receiver<ServiceMessage>> {
+        (self.0.subscribe)(sid).await
+    }
+
+    pub async fn resolve(&self, sid: String, event: SharedEvent) -> Option<SharedEvent> {
+        (self.0.resolve)(sid, event).await
+    }
+
+    pub async fn snapshot(&self, sid: String) -> Option<SharedEvent> {
+        (self.0.snapshot)(sid).await
     }
 }
 
 #[derive(Clone)]
-pub struct RemoteDriverHandle(pub std::sync::Arc<dyn RemoteDriver>);
-
-impl std::ops::Deref for RemoteDriverHandle {
-    type Target = std::sync::Arc<dyn RemoteDriver>;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
+pub struct RemoteOperationHandle {
+    claim: std::sync::Arc<ClaimOpFn>,
+    release: std::sync::Arc<ReleaseOpFn>,
 }
 
-#[derive(Clone)]
-pub struct RemoteOperationHandle(pub std::sync::Arc<dyn RemoteOperationStore>);
+impl RemoteOperationHandle {
+    pub fn new(
+        claim: impl Fn(ClientOpId) -> RemoteFuture<'static, bool> + Send + Sync + 'static,
+        release: impl Fn(ClientOpId) -> RemoteFuture<'static, ()> + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            claim: std::sync::Arc::new(claim),
+            release: std::sync::Arc::new(release),
+        }
+    }
 
-impl std::ops::Deref for RemoteOperationHandle {
-    type Target = std::sync::Arc<dyn RemoteOperationStore>;
+    pub async fn claim(&self, id: ClientOpId) -> bool {
+        (self.claim)(id).await
+    }
 
-    fn deref(&self) -> &Self::Target {
-        &self.0
+    pub async fn release(&self, id: ClientOpId) {
+        (self.release)(id).await;
     }
 }
 

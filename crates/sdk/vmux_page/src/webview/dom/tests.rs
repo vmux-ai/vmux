@@ -10,11 +10,12 @@ use dioxus_core::ElementId;
 use dioxus_html::{EventData, HtmlEvent, SerializedMouseData};
 use vmux_api::BinEvent;
 use vmux_ui::hooks::EventListenerError;
-use vmux_ui::transport::PageHost;
+use vmux_ui::transport::HostBinding;
 
 use super::{
     DeferredEvent, DeferredEvents, DeliveredFrame, Dom, EventAdmission, FRAME_APPLIED,
-    FRAME_CAPABILITY, FRAME_EPOCH, FRAME_FAILED, FramePoll, NAVIGATION_REVISION, SurfaceHost,
+    FRAME_CAPABILITY, FRAME_EPOCH, FRAME_FAILED, FramePoll, NAVIGATION_REVISION, SurfaceBridge,
+    SurfaceHost,
 };
 use crate::webview::dom_request::{DomRequest, RequestQueue};
 use crate::webview::event_selection::EventSelection;
@@ -103,9 +104,7 @@ fn recording_outbox() -> (Outbox, Rc<RefCell<Vec<SentEvent>>>) {
 
 #[component]
 fn Subscribing() -> Element {
-    let revision = vmux_ui::transport::HostBinding::current()
-        .unwrap()
-        .navigation_revision();
+    let revision = HostBinding::current().unwrap().navigation_revision();
     use_effect(use_reactive!(|revision| {
         let _ = revision;
         vmux_ui::hooks::DeferredSend::new(&vmux_api::address::PageAddressPublish {
@@ -129,7 +128,9 @@ fn initial_subscriptions_reissue_after_navigation_and_preserve_the_input_gate() 
     dom.next_batch();
     assert!(recorded.borrow().is_empty());
     assert_eq!(
-        dom.host.send("mutation@1", &[]),
+        HostBinding::from(SurfaceBridge(dom.host.clone()))
+            .0
+            .send("mutation@1", &[]),
         Err(EventListenerError::Unsupported)
     );
     dom.update_instance(Instance::default());
@@ -352,7 +353,8 @@ fn interaction_epoch_change_preserves_state_listeners_after_an_unacknowledged_fr
     let _ = dom.next_batch().unwrap();
     let delivered = Rc::new(Cell::new(0));
     let observed = delivered.clone();
-    dom.host
+    HostBinding::from(SurfaceBridge(dom.host.clone()))
+        .0
         .listen(
             "state@1",
             Box::new(move |_| {
@@ -681,7 +683,10 @@ fn inactive_listener_does_not_leave_a_deliverable_empty_entry() {
         &embedding(),
         Rc::new(Cell::new(false)),
     );
-    dom.host.listen("state", Box::new(|_| false)).unwrap();
+    HostBinding::from(SurfaceBridge(dom.host.clone()))
+        .0
+        .listen("state", Box::new(|_| false))
+        .unwrap();
 
     assert!(dom.deliver("state", &[]));
     assert!(!dom.host.listeners.borrow().contains_key("state"));
@@ -729,7 +734,7 @@ fn ready_waits_until_the_current_render_has_registered_its_listeners() {
     let lifecycle = ready_lifecycle(ready.clone());
     let ready_requested = Rc::new(Cell::new(false));
     let blocked = Rc::new(Cell::new(true));
-    let host = SurfaceHost {
+    let host = HostBinding::from(SurfaceBridge(Rc::new(SurfaceHost {
         outbox: noop_outbox(),
         listeners: Rc::new(RefCell::new(HashMap::new())),
         typed_listeners: Rc::new(RefCell::new(HashMap::new())),
@@ -743,13 +748,13 @@ fn ready_waits_until_the_current_render_has_registered_its_listeners() {
         ready_requested: ready_requested.clone(),
         deferred_sends: Rc::default(),
         waker: Waker::noop().clone(),
-    };
+    })));
 
     assert!(matches!(
-        host.send("action@1", &[]),
+        host.0.send("action@1", &[]),
         Err(EventListenerError::Unsupported)
     ));
-    host.send(vmux_api::PageReady::id(), &[]).unwrap();
+    host.0.send(vmux_api::PageReady::id(), &[]).unwrap();
 
     assert!(!ready.get());
     assert!(ready_requested.get());
