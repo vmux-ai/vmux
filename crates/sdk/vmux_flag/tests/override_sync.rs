@@ -230,7 +230,14 @@ fn local_override_requests_persist_atomically_without_feedback_loop() {
         key: FlagKey::from("feature.persist"),
         value: FlagValue::Bool(true),
     });
-    app.update();
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(5), |_| {
+            FlagLocalOverrides::try_from(override_path.as_path())
+                .ok()
+                .and_then(|persisted| persisted.0.get("feature.persist").cloned())
+                == Some(FlagValue::Bool(true))
+        })
+        .unwrap();
 
     assert!(override_path.is_file());
     let persisted = FlagLocalOverrides::try_from(override_path.as_path()).expect("read persisted");
@@ -254,7 +261,12 @@ fn local_override_requests_persist_atomically_without_feedback_loop() {
         .write_message(ClearLocalFlagOverrideRequest {
             key: FlagKey::from("feature.persist"),
         });
-    app.update();
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(5), |_| {
+            FlagLocalOverrides::try_from(override_path.as_path())
+                .is_ok_and(|persisted| persisted.0.is_empty())
+        })
+        .unwrap();
 
     let after_clear =
         FlagLocalOverrides::try_from(override_path.as_path()).expect("read after clear");
@@ -320,7 +332,14 @@ fn env_override_beats_local_override() {
         key: FlagKey::from("feature.cloud"),
         value: FlagValue::Bool(true),
     });
-    app.update();
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(5), |_| {
+            FlagLocalOverrides::try_from(override_path.as_path())
+                .ok()
+                .and_then(|persisted| persisted.0.get("feature.cloud").cloned())
+                == Some(FlagValue::Bool(true))
+        })
+        .unwrap();
 
     assert_eq!(
         read_flag(&mut app, "feature.cloud"),
@@ -423,7 +442,14 @@ fn invalid_requests_and_corrupt_override_files_fail_safely_without_losing_state(
         key: FlagKey::from("feature.bool"),
         value: FlagValue::Bool(true),
     });
-    app.update();
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(5), |_| {
+            FlagLocalOverrides::try_from(override_path.as_path())
+                .ok()
+                .and_then(|persisted| persisted.0.get("feature.bool").cloned())
+                == Some(FlagValue::Bool(true))
+        })
+        .unwrap();
     assert!(read_flag(&mut app, "feature.bool").enabled);
 
     app.world_mut().write_message(SetLocalFlagOverrideRequest {

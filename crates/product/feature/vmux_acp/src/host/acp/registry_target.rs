@@ -1,6 +1,3 @@
-use serde::Deserialize;
-use vmux_artifact::package_path::Sha256Digest;
-
 #[cfg(test)]
 use super::registry::RegistryAgent;
 use super::registry::{BinaryTarget, Distribution, Registry, Runtime};
@@ -58,19 +55,5 @@ impl RegistryAgent {
             icon: icon.map(str::to_string),
             distribution: Default::default(),
         }
-    }
-}
-
-impl BinaryTarget {
-    pub(super) fn deserialize_sha256<'de, D>(
-        deserializer: D,
-    ) -> Result<Option<Sha256Digest>, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let value = Option::<String>::deserialize(deserializer)?;
-        value
-            .map(|value| Sha256Digest::parse(&value).map_err(serde::de::Error::custom))
-            .transpose()
     }
 }

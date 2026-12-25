@@ -3,34 +3,59 @@ use std::path::PathBuf;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use serde::{Deserialize, Serialize};
 use vmux_artifact::http::{Get, GetOutcome};
 use vmux_ecs::profile::{ActiveProfile, ProfileDirectories, ProfilePaths};
+use vmux_ecs::store::{
+    DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentReloadRequest, DocumentSaved,
+    DocumentStoreConfig, DocumentStorePlugin, DocumentStoreSet,
+};
 use vmux_ecs::{
     DomainSet, OperationBundle, OperationRetained, OperationState, OperationTarget, PipelinePlugin,
 };
 use vmux_job::BlockingTaskFailed;
-use vmux_tool::io::{ReadFile, ReadFileOutcome, WriteFile, WriteFileOutcome};
 
 use super::registry::{Registry, RegistryAgent};
 use crate::policy::{AcpRegistryPolicy, PolicyLoaded};
+
+const MAX_REGISTRY_BYTES: u64 = 8 * 1024 * 1024;
+
+#[derive(Resource, Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(transparent)]
+struct CachedRegistryDocument(Registry);
 
 pub(in crate::host) struct RegistryPlugin;
 
 impl Plugin for RegistryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(PipelinePlugin)
-            .add_message::<RefreshRequest>()
-            .add_systems(PostUpdate, wake)
-            .add_systems(PostUpdate, restart.after(vmux_job::JobSet::Cleanup))
-            .add_systems(Startup, spawn.after(PolicyLoaded))
-            .add_systems(
-                Update,
-                (request, retire, start, downloaded, cached, written, publish)
-                    .chain()
-                    .after(DomainSet::Command)
-                    .after(vmux_ecs::ToolOperationSet::Observe)
-                    .before(vmux_job::JobSet::Submit),
-            );
+        app.add_plugins((
+            PipelinePlugin,
+            DocumentStorePlugin::<CachedRegistryDocument>::default(),
+        ))
+        .insert_resource(DocumentStoreConfig::<CachedRegistryDocument> {
+            format: DocumentFormat::Json,
+            pretty: false,
+            trailing_newline: false,
+            max_bytes: MAX_REGISTRY_BYTES,
+            recover_corrupt: false,
+            auto_load: false,
+            auto_save_on_change: false,
+            ..Default::default()
+        })
+        .add_message::<RefreshRequest>()
+        .add_systems(PostUpdate, wake)
+        .add_systems(PostUpdate, restart.after(vmux_job::JobSet::Cleanup))
+        .add_systems(Startup, spawn.after(PolicyLoaded))
+        .add_systems(
+            Update,
+            (request, retire, start, downloaded, cached, written, publish)
+                .chain()
+                .after(DocumentStoreSet::Collect)
+                .before(DocumentStoreSet::Sync)
+                .after(DomainSet::Command)
+                .after(vmux_ecs::ToolOperationSet::Observe)
+                .before(vmux_job::JobSet::Submit),
+        );
     }
 }
 
@@ -74,7 +99,7 @@ struct Reading;
 struct Writing;
 #[derive(Component)]
 #[component(storage = "SparseSet")]
-struct Received(Option<Vec<u8>>);
+struct Received(Option<Registry>);
 
 #[derive(Component)]
 #[component(storage = "SparseSet")]
@@ -164,6 +189,8 @@ fn start(
     profiles: Query<(Entity, &ProfileDirectories), With<ActiveProfile>>,
     focused_space: vmux_ecs::layout::space::FocusedSpace,
     spaces: vmux_ecs::space::SpaceWorkspaceRead,
+    mut cache_config: ResMut<DocumentStoreConfig<CachedRegistryDocument>>,
+    mut reload: MessageWriter<DocumentReloadRequest<CachedRegistryDocument>>,
     mut commands: Commands,
 ) {
     let Ok(policy) = policies.single() else {
@@ -191,15 +218,11 @@ fn start(
             profile: profile.map(|(entity, _)| entity),
         };
         if offline_only {
-            commands.entity(entity).insert((
-                OperationState::Running,
-                Reading,
-                source,
-                ReadFile {
-                    path: cache.clone(),
-                    limit: 8 * 1024 * 1024,
-                },
-            ));
+            cache_config.path = Some(cache.clone());
+            reload.write(DocumentReloadRequest::default());
+            commands
+                .entity(entity)
+                .insert((OperationState::Running, Reading, source));
         } else {
             commands.entity(entity).insert((
                 OperationState::Running,
@@ -207,7 +230,7 @@ fn start(
                 source,
                 Get {
                     url: policy.url.clone(),
-                    limit: 8 * 1024 * 1024,
+                    limit: MAX_REGISTRY_BYTES as usize,
                     authorization: None,
                 },
             ));
@@ -229,6 +252,10 @@ fn downloaded(
             Or<(With<GetOutcome>, With<BlockingTaskFailed<GetOutcome>>)>,
         ),
     >,
+    mut cache_config: ResMut<DocumentStoreConfig<CachedRegistryDocument>>,
+    mut cache_doc: ResMut<CachedRegistryDocument>,
+    mut flush: MessageWriter<DocumentFlushRequest<CachedRegistryDocument>>,
+    mut reload: MessageWriter<DocumentReloadRequest<CachedRegistryDocument>>,
     mut commands: Commands,
 ) {
     for (entity, source, state, outcome, _failed) in &requests {
@@ -238,114 +265,64 @@ fn downloaded(
         commands
             .entity(entity)
             .remove::<(Downloading, GetOutcome, BlockingTaskFailed<GetOutcome>)>();
-        let bytes = match outcome {
-            Some(GetOutcome(Ok(bytes))) => bytes.0.as_ref(),
+        let registry = match outcome {
+            Some(GetOutcome(Ok(bytes))) => bytes
+                .0
+                .as_deref()
+                .and_then(|raw| std::str::from_utf8(raw).ok())
+                .and_then(|text| text.parse::<Registry>().ok()),
             _ => None,
         };
-        if let Some(bytes) = bytes
-            && std::str::from_utf8(bytes)
-                .ok()
-                .and_then(|text| text.parse::<Registry>().ok())
-                .is_some()
-        {
-            commands.entity(entity).insert((
-                Received(Some(bytes.clone())),
-                Writing,
-                WriteFile {
-                    path: source.cache.clone(),
-                    bytes: bytes.clone(),
-                },
-            ));
+        cache_config.path = Some(source.cache.clone());
+        if let Some(registry) = registry {
+            cache_doc.0 = registry.clone();
+            flush.write(DocumentFlushRequest::default());
+            commands
+                .entity(entity)
+                .insert((Received(Some(registry)), Writing));
         } else {
-            commands.entity(entity).insert((
-                Reading,
-                ReadFile {
-                    path: source.cache.clone(),
-                    limit: 8 * 1024 * 1024,
-                },
-            ));
+            reload.write(DocumentReloadRequest::default());
+            commands.entity(entity).insert(Reading);
         }
     }
 }
 
 fn cached(
-    requests: Query<
-        (
-            Entity,
-            &OperationState,
-            Option<&ReadFileOutcome>,
-            Option<&BlockingTaskFailed<ReadFileOutcome>>,
-        ),
-        (
-            With<Reading>,
-            Or<(
-                With<ReadFileOutcome>,
-                With<BlockingTaskFailed<ReadFileOutcome>>,
-            )>,
-        ),
-    >,
+    mut loaded: MessageReader<DocumentLoaded<CachedRegistryDocument>>,
+    cache_doc: Res<CachedRegistryDocument>,
+    requests: Query<(Entity, &Source, &OperationState), With<Reading>>,
     mut commands: Commands,
 ) {
-    for (entity, state, outcome, _failed) in &requests {
-        if *state != OperationState::Running {
-            continue;
+    for event in loaded.read() {
+        for (entity, source, state) in &requests {
+            if *state != OperationState::Running || source.cache != event.path {
+                continue;
+            }
+            let registry =
+                matches!(&event.result, Ok(()) if event.existed).then(|| cache_doc.0.clone());
+            commands
+                .entity(entity)
+                .remove::<Reading>()
+                .insert(Received(registry));
         }
-        let bytes = match outcome {
-            Some(ReadFileOutcome(Ok(bytes))) => bytes
-                .0
-                .as_ref()
-                .filter(|bytes| {
-                    std::str::from_utf8(bytes)
-                        .ok()
-                        .and_then(|text| text.parse::<Registry>().ok())
-                        .is_some()
-                })
-                .cloned(),
-            _ => None,
-        };
-        commands
-            .entity(entity)
-            .remove::<(
-                Reading,
-                ReadFileOutcome,
-                BlockingTaskFailed<ReadFileOutcome>,
-            )>()
-            .insert(Received(bytes));
     }
 }
 
 fn written(
-    requests: Query<
-        (
-            Entity,
-            &OperationState,
-            Option<&WriteFileOutcome>,
-            Option<&BlockingTaskFailed<WriteFileOutcome>>,
-        ),
-        (
-            With<Writing>,
-            Or<(
-                With<WriteFileOutcome>,
-                With<BlockingTaskFailed<WriteFileOutcome>>,
-            )>,
-        ),
-    >,
+    mut saved: MessageReader<DocumentSaved<CachedRegistryDocument>>,
+    requests: Query<(Entity, &Source, &OperationState), With<Writing>>,
     mut commands: Commands,
 ) {
-    for (entity, state, outcome, failed) in &requests {
-        if *state != OperationState::Running {
-            continue;
-        }
-        if let Some(WriteFileOutcome(Err(error))) = outcome {
+    for event in saved.read() {
+        if let Err(error) = &event.result {
             tracing::warn!("ACP registry cache write failed: {error}");
-        } else if let Some(failed) = failed {
-            tracing::warn!("ACP registry cache write failed: {}", failed.error);
         }
-        commands.entity(entity).remove::<(
-            Writing,
-            WriteFileOutcome,
-            BlockingTaskFailed<WriteFileOutcome>,
-        )>();
+        for (entity, source, state) in &requests {
+            if *state != OperationState::Running || source.cache != event.path {
+                continue;
+            }
+            commands.entity(entity).remove::<Writing>();
+        }
     }
 }
 
@@ -361,27 +338,21 @@ fn publish(
         if *state != OperationState::Running {
             continue;
         }
-        if let Some(bytes) = &received.0 {
-            let Ok(text) = std::str::from_utf8(bytes) else {
-                continue;
-            };
-            let Ok(registry) = text.parse::<Registry>() else {
-                continue;
-            };
+        if let Some(registry) = &received.0 {
             let mut existing = HashMap::new();
             for (agent, definition, parent) in &current {
                 if parent.is_none_or(|parent| parent.parent() == entity) {
                     existing.insert(definition.id.clone(), agent);
                 }
             }
-            for agent in registry.agents {
+            for agent in &registry.agents {
                 let name = Name::new(format!("ACP agent {}", agent.id));
                 if let Some(existing) = existing.remove(&agent.id) {
                     commands
                         .entity(existing)
-                        .insert((name, agent, ChildOf(entity)));
+                        .insert((name, agent.clone(), ChildOf(entity)));
                 } else {
-                    commands.spawn((name, agent, ChildOf(entity)));
+                    commands.spawn((name, agent.clone(), ChildOf(entity)));
                 }
             }
             for (_, old) in existing {

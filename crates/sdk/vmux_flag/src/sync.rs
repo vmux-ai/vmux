@@ -1,19 +1,26 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use sha2::{Digest, Sha256};
+use bevy_ecs::system::SystemParam;
+use serde::{Deserialize, Serialize};
 use tracing::warn;
+use vmux_ecs::store::{
+    DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentReloadRequest, DocumentSaved,
+    DocumentStoreConfig, DocumentStoreError, DocumentStorePlugin, DocumentStoreSet,
+    DocumentWriteMode,
+};
 use vmux_ecs::watch::{
     FileWatch, FileWatchBatch, FileWatchPlugin, FileWatchSet, SuppressWatchPath, WatchContentHash,
     WatchTargetFile,
 };
-use vmux_path::{AtomicFile, BoundedFile};
+use vmux_path::AtomicFile;
 
 use crate::FlagSet;
 use crate::model::{
-    FlagDefinition, FlagError, FlagIndex, FlagLocalOverrides, FlagType, LocalOverrideDirty,
-    MAX_OVERRIDE_FILE_BYTES,
+    FlagDefinition, FlagError, FlagIndex, FlagKey, FlagLocalOverrides, FlagType, FlagValue,
+    LocalOverrideDirty, MAX_OVERRIDE_FILE_BYTES,
 };
 use crate::requests::FlagOverrideFailed;
 
@@ -29,6 +36,10 @@ pub struct FlagOverrideStore {
     pub path: Option<PathBuf>,
 }
 
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+struct FlagOverrideDocument(BTreeMap<String, FlagValue>);
+
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct FlagOverrideWatch;
 
@@ -37,9 +48,23 @@ struct FlagOverrideSyncState {
     loaded_path: Option<PathBuf>,
     #[cfg(feature = "profile")]
     bound_profile_path: Option<PathBuf>,
-    last_hash: Option<[u8; 32]>,
+    has_file_on_disk: bool,
     write_revision: u64,
     reload_pending: bool,
+}
+
+#[derive(SystemParam)]
+struct FailureSink<'w, 's> {
+    failed: MessageWriter<'w, FlagOverrideFailed>,
+    commands: Commands<'w, 's>,
+}
+
+impl FailureSink<'_, '_> {
+    fn emit(&mut self, error: FlagError) {
+        let failure = FlagOverrideFailed { error };
+        self.failed.write(failure.clone());
+        self.commands.trigger(failure);
+    }
 }
 
 pub struct FlagOverrideSyncPlugin;
@@ -53,39 +78,60 @@ impl Plugin for FlagOverrideSyncPlugin {
         if app.world().contains_resource::<FlagOverrideSyncState>() {
             return;
         }
-        app.add_plugins(FileWatchPlugin)
-            .init_resource::<FlagOverrideStore>()
-            .init_resource::<FlagOverrideSyncState>()
-            .configure_sets(
-                Update,
-                (FlagOverrideSyncSet::Reconcile, FlagOverrideSyncSet::Reload)
-                    .chain()
-                    .before(FlagSet::Register),
-            )
-            .configure_sets(
-                Update,
-                FlagOverrideSyncSet::Persist
-                    .after(FlagSet::Register)
-                    .before(FlagSet::Evaluate),
-            )
-            .add_systems(
-                Update,
-                (reconcile_watch, ApplyDeferred)
-                    .chain()
-                    .in_set(FlagOverrideSyncSet::Reconcile)
-                    .before(FileWatchSet::Reconcile),
-            )
-            .add_systems(
-                Update,
-                detect_watch_events
-                    .after(FileWatchSet::Receive)
-                    .before(FlagOverrideSyncSet::Reload),
-            )
-            .add_systems(Update, reload_from_disk.in_set(FlagOverrideSyncSet::Reload))
-            .add_systems(
-                Update,
-                persist_local_overrides.in_set(FlagOverrideSyncSet::Persist),
-            );
+        app.add_plugins((
+            FileWatchPlugin,
+            DocumentStorePlugin::<FlagOverrideDocument>::default(),
+        ))
+        .insert_resource(DocumentStoreConfig::<FlagOverrideDocument> {
+            format: DocumentFormat::Json,
+            pretty: true,
+            trailing_newline: true,
+            max_bytes: MAX_OVERRIDE_FILE_BYTES,
+            write_mode: DocumentWriteMode::Private,
+            recover_corrupt: false,
+            auto_load: true,
+            auto_save_on_change: false,
+            ..Default::default()
+        })
+        .init_resource::<FlagOverrideStore>()
+        .init_resource::<FlagOverrideSyncState>()
+        .configure_sets(
+            Update,
+            (FlagOverrideSyncSet::Reconcile, FlagOverrideSyncSet::Reload)
+                .chain()
+                .after(DocumentStoreSet::Collect)
+                .before(FlagSet::Register),
+        )
+        .configure_sets(
+            Update,
+            FlagOverrideSyncSet::Persist
+                .after(FlagSet::Register)
+                .before(FlagSet::Evaluate)
+                .before(DocumentStoreSet::Sync),
+        )
+        .add_systems(
+            Update,
+            (reconcile_watch, ApplyDeferred)
+                .chain()
+                .in_set(FlagOverrideSyncSet::Reconcile)
+                .before(FileWatchSet::Reconcile),
+        )
+        .add_systems(
+            Update,
+            detect_watch_events
+                .after(FileWatchSet::Receive)
+                .before(FlagOverrideSyncSet::Reload),
+        )
+        .add_systems(
+            Update,
+            (apply_loaded, apply_saved, dispatch_reload)
+                .chain()
+                .in_set(FlagOverrideSyncSet::Reload),
+        )
+        .add_systems(
+            Update,
+            persist_local_overrides.in_set(FlagOverrideSyncSet::Persist),
+        );
         #[cfg(feature = "profile")]
         app.add_systems(
             Update,
@@ -127,23 +173,24 @@ fn detect_watch_events(
 fn reconcile_watch(
     store: Res<FlagOverrideStore>,
     mut state: ResMut<FlagOverrideSyncState>,
+    mut doc_config: ResMut<DocumentStoreConfig<FlagOverrideDocument>>,
     watches: Query<(Entity, &FlagOverrideWatch)>,
     mut local: ResMut<FlagLocalOverrides>,
-    mut failed: MessageWriter<FlagOverrideFailed>,
-    mut commands: Commands,
+    mut sink: FailureSink,
 ) {
     if state.loaded_path == store.path {
         return;
     }
     let had_previous = state.loaded_path.is_some();
     for (entity, _) in &watches {
-        commands.entity(entity).despawn();
+        sink.commands.entity(entity).despawn();
     }
     state.loaded_path = store.path.clone();
-    state.last_hash = None;
+    state.has_file_on_disk = false;
     state.reload_pending = false;
 
     let Some(path) = store.path.as_deref() else {
+        doc_config.path = None;
         if had_previous && !local.0.is_empty() {
             local.0.clear();
         }
@@ -151,15 +198,13 @@ fn reconcile_watch(
     };
 
     if let Err(error) = AtomicFile::ensure_parent(path) {
-        let failure = FlagOverrideFailed {
-            error: FlagError::ReadFailed {
-                path: path.display().to_string(),
-                reason: error.to_string(),
-            },
+        let error = FlagError::ReadFailed {
+            path: path.display().to_string(),
+            reason: error.to_string(),
         };
-        warn!(path = %path.display(), "flag override directory setup failed: {}", failure.error);
-        failed.write(failure.clone());
-        commands.trigger(failure);
+        warn!(path = %path.display(), "flag override directory setup failed: {error}");
+        sink.emit(error);
+        doc_config.path = None;
         return;
     }
 
@@ -167,137 +212,126 @@ fn reconcile_watch(
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
     {
-        commands.spawn((
+        sink.commands.spawn((
             FlagOverrideWatch,
             FileWatch::non_recursive(parent.to_path_buf()),
             WatchTargetFile::new(path),
         ));
     }
 
-    match BoundedFile::read_optional_regular_to_string(path, MAX_OVERRIDE_FILE_BYTES) {
-        Ok(Some(content)) => {
-            let hash: [u8; 32] = Sha256::digest(content.as_bytes()).into();
-            match FlagLocalOverrides::try_from(content.as_str()) {
-                Ok(parsed) => {
-                    state.last_hash = Some(hash);
-                    if *local != parsed {
-                        *local = parsed;
-                    }
-                }
-                Err(error) => {
-                    let error = match error {
-                        FlagError::ParseFailed { reason, .. } => FlagError::ParseFailed {
-                            path: path.display().to_string(),
-                            reason,
-                        },
-                        other => other,
-                    };
-                    warn!(path = %path.display(), "flag override initial load failed: {error}");
-                    let failure = FlagOverrideFailed { error };
-                    failed.write(failure.clone());
-                    commands.trigger(failure);
-                }
-            }
-        }
-        Ok(None) => {
-            if had_previous && !local.0.is_empty() {
-                local.0.clear();
-            }
-        }
-        Err(error) => {
-            let failure = FlagOverrideFailed {
-                error: FlagError::ReadFailed {
-                    path: path.display().to_string(),
-                    reason: error.to_string(),
-                },
-            };
-            warn!(path = %path.display(), "flag override initial load failed: {}", failure.error);
-            failed.write(failure.clone());
-            commands.trigger(failure);
-        }
+    if had_previous && !local.0.is_empty() {
+        local.0.clear();
     }
+    doc_config.path = Some(path.to_path_buf());
 }
 
-fn reload_from_disk(
+fn dispatch_reload(
     store: Res<FlagOverrideStore>,
     mut state: ResMut<FlagOverrideSyncState>,
-    index: Res<FlagIndex>,
-    definitions: Query<&FlagDefinition>,
-    mut local: ResMut<FlagLocalOverrides>,
-    mut failed: MessageWriter<FlagOverrideFailed>,
-    mut commands: Commands,
+    mut reload: MessageWriter<DocumentReloadRequest<FlagOverrideDocument>>,
 ) {
     if !state.reload_pending {
         return;
     }
     state.reload_pending = false;
-    let Some(path) = store.path.as_deref() else {
-        return;
-    };
-    match BoundedFile::read_optional_regular_to_string(path, MAX_OVERRIDE_FILE_BYTES) {
-        Ok(Some(content)) => {
-            let hash: [u8; 32] = Sha256::digest(content.as_bytes()).into();
-            if state.last_hash == Some(hash) {
-                return;
-            }
-            let parsed = match FlagLocalOverrides::try_from(content.as_str()) {
-                Ok(parsed) => parsed,
-                Err(error) => {
-                    let error = match error {
-                        FlagError::ParseFailed { reason, .. } => FlagError::ParseFailed {
-                            path: path.display().to_string(),
-                            reason,
-                        },
-                        other => other,
-                    };
-                    warn!(path = %path.display(), "flag override reload failed: {error}");
-                    let failure = FlagOverrideFailed { error };
-                    failed.write(failure.clone());
-                    commands.trigger(failure);
-                    return;
-                }
-            };
-            for (key, value) in &parsed.0 {
-                if let Some(&entity) = index.0.get(key)
-                    && let Ok(definition) = definitions.get(entity)
-                {
-                    let expected = FlagType::from(&definition.default);
-                    let actual = FlagType::from(value);
-                    if expected != actual {
-                        let error = FlagError::TypeMismatch {
-                            key: key.clone(),
-                            expected,
-                            actual,
-                        };
-                        warn!(key = %key, "flag override reload rejected: {error}");
-                        let failure = FlagOverrideFailed { error };
-                        failed.write(failure.clone());
-                        commands.trigger(failure);
-                        return;
+    if store.path.is_some() {
+        reload.write(DocumentReloadRequest::default());
+    }
+}
+
+fn apply_loaded(
+    mut loaded: MessageReader<DocumentLoaded<FlagOverrideDocument>>,
+    doc: Res<FlagOverrideDocument>,
+    mut state: ResMut<FlagOverrideSyncState>,
+    index: Res<FlagIndex>,
+    definitions: Query<&FlagDefinition>,
+    mut local: ResMut<FlagLocalOverrides>,
+    mut sink: FailureSink,
+) {
+    for event in loaded.read() {
+        if state.loaded_path.as_ref() != Some(&event.path) {
+            continue;
+        }
+        match &event.result {
+            Ok(()) if !event.existed => {
+                if state.has_file_on_disk {
+                    state.has_file_on_disk = false;
+                    if !local.0.is_empty() {
+                        local.0.clear();
                     }
                 }
             }
-            state.last_hash = Some(hash);
-            if *local != parsed {
-                *local = parsed;
+            Ok(()) => {
+                state.has_file_on_disk = true;
+                let mut validation_error = None;
+                for (key, value) in &doc.0 {
+                    if !FlagKey(key.clone()).is_valid() {
+                        validation_error = Some(FlagError::InvalidKey(key.clone()));
+                        break;
+                    }
+                    if let Some(&entity) = index.0.get(key)
+                        && let Ok(definition) = definitions.get(entity)
+                    {
+                        let expected = FlagType::from(&definition.default);
+                        let actual = FlagType::from(value);
+                        if expected != actual {
+                            validation_error = Some(FlagError::TypeMismatch {
+                                key: key.clone(),
+                                expected,
+                                actual,
+                            });
+                            break;
+                        }
+                    }
+                }
+                if let Some(error) = validation_error {
+                    warn!(path = %event.path.display(), "flag override reload rejected: {error}");
+                    sink.emit(error);
+                    continue;
+                }
+                if local.0 != doc.0 {
+                    local.0 = doc.0.clone();
+                }
             }
-        }
-        Ok(None) => {
-            state.last_hash = None;
-            if !local.0.is_empty() {
-                local.0.clear();
+            Err(DocumentStoreError::Decode(reason)) => {
+                let error = FlagError::ParseFailed {
+                    path: event.path.display().to_string(),
+                    reason: reason.clone(),
+                };
+                warn!(path = %event.path.display(), "flag override load failed: {error}");
+                sink.emit(error);
             }
-        }
-        Err(error) => {
-            let failure = FlagOverrideFailed {
-                error: FlagError::ReadFailed {
-                    path: path.display().to_string(),
+            Err(error) => {
+                let error = FlagError::ReadFailed {
+                    path: event.path.display().to_string(),
                     reason: error.to_string(),
-                },
-            };
-            warn!(path = %path.display(), "flag override reload failed: {}", failure.error);
-            failed.write(failure.clone());
-            commands.trigger(failure);
+                };
+                warn!(path = %event.path.display(), "flag override load failed: {error}");
+                sink.emit(error);
+            }
+        }
+    }
+}
+
+fn apply_saved(
+    mut saved: MessageReader<DocumentSaved<FlagOverrideDocument>>,
+    mut state: ResMut<FlagOverrideSyncState>,
+    mut sink: FailureSink,
+) {
+    for event in saved.read() {
+        match &event.result {
+            Ok(()) => {
+                state.has_file_on_disk = true;
+                state.write_revision = state.write_revision.saturating_add(1);
+            }
+            Err(error) => {
+                let error = FlagError::PersistFailed {
+                    path: event.path.display().to_string(),
+                    reason: error.to_string(),
+                };
+                warn!(path = %event.path.display(), "flag override persist failed: {error}");
+                sink.emit(error);
+            }
         }
     }
 }
@@ -306,10 +340,11 @@ fn persist_local_overrides(
     store: Res<FlagOverrideStore>,
     local: Res<FlagLocalOverrides>,
     mut dirty: ResMut<LocalOverrideDirty>,
-    mut state: ResMut<FlagOverrideSyncState>,
+    mut doc_config: ResMut<DocumentStoreConfig<FlagOverrideDocument>>,
+    mut doc: ResMut<FlagOverrideDocument>,
+    mut flush: MessageWriter<DocumentFlushRequest<FlagOverrideDocument>>,
     mut suppressions: MessageWriter<SuppressWatchPath>,
-    mut failed: MessageWriter<FlagOverrideFailed>,
-    mut commands: Commands,
+    mut sink: FailureSink,
 ) {
     if !dirty.0 {
         return;
@@ -318,30 +353,21 @@ fn persist_local_overrides(
     let Some(path) = store.path.as_deref() else {
         return;
     };
-    let mut digest = [0u8; 32];
-    let mut content_hash = WatchContentHash::default();
-    let outcome = AtomicFile::write_encoded_private(path, &*local, |overrides| {
-        let encoded = String::try_from(overrides)?;
-        digest = Sha256::digest(encoded.as_bytes()).into();
-        content_hash = WatchContentHash::from(encoded.as_bytes());
-        Ok::<String, FlagError>(encoded)
-    });
-    match outcome {
-        Ok(()) => {
-            state.last_hash = Some(digest);
-            state.write_revision = state.write_revision.saturating_add(1);
-            suppressions.write(SuppressWatchPath::new(path).with_content_hash(content_hash));
-        }
+    let encoded = match String::try_from(&*local) {
+        Ok(encoded) => encoded,
         Err(error) => {
-            let failure = FlagOverrideFailed {
-                error: FlagError::PersistFailed {
-                    path: path.display().to_string(),
-                    reason: error.to_string(),
-                },
+            let error = FlagError::PersistFailed {
+                path: path.display().to_string(),
+                reason: error.to_string(),
             };
-            warn!(path = %path.display(), "flag override persist failed: {}", failure.error);
-            failed.write(failure.clone());
-            commands.trigger(failure);
+            warn!(path = %path.display(), "flag override persist failed: {error}");
+            sink.emit(error);
+            return;
         }
-    }
+    };
+    let content_hash = WatchContentHash::from(encoded.as_bytes());
+    suppressions.write(SuppressWatchPath::new(path).with_content_hash(content_hash));
+    doc_config.path = Some(path.to_path_buf());
+    doc.0 = local.0.clone();
+    flush.write(DocumentFlushRequest::default());
 }

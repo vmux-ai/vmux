@@ -389,26 +389,101 @@ fn retired_install_keeps_native_ownership_until_completion() {
 }
 
 #[test]
-fn publish_ignores_non_utf8_received_bytes_without_panicking() {
-    let mut app = App::new();
-    app.add_plugins((
-        vmux_job::JobsPlugin,
-        vmux_tool::io::ObservationIoPlugin,
-        RegistryPlugin,
-    ));
-    let entity = app
-        .world_mut()
-        .spawn((
-            Catalog::new(),
-            Received(Some(vec![0xff, 0xfe, 0x80])),
-            OperationState::Running,
-        ))
-        .id();
+fn cached_registry_roundtrips_and_corrupt_cache_settles_without_panicking() {
+    let dir = vmux_test::TestTempDir::new("vmux-acp-registry-cache").unwrap();
+    let paths = ProfilePaths::at(Profile::named("test"), dir.path().to_path_buf());
+    let cache = paths.agents().join("registry.json");
 
-    app.update();
+    let build_app = |outcome: GetOutcome| -> (App, Entity) {
+        let mut app = App::new();
+        app.add_plugins((vmux_job::JobsPlugin, RegistryPlugin));
+        let profile = app
+            .world_mut()
+            .spawn((
+                Name::new("Test"),
+                ActiveProfile(Profile::named("test")),
+                ProfileDirectories(paths.clone()),
+            ))
+            .id();
+        app.world_mut().spawn(AcpRegistryPolicy {
+            url: "https://example.invalid/registry".into(),
+        });
+        let entity = app
+            .world_mut()
+            .spawn((
+                Catalog {
+                    revision: 0,
+                    ready: false,
+                    loading: true,
+                    requested: false,
+                },
+                Source {
+                    url: "https://example.invalid/registry".into(),
+                    cache: cache.clone(),
+                    profile: Some(profile),
+                },
+                Downloading,
+                OperationState::Running,
+                outcome,
+            ))
+            .id();
+        (app, entity)
+    };
 
+    let (mut app, entity) = build_app(GetOutcome(Ok(vmux_artifact::http::HttpBytes(Some(
+        br#"{"agents":[{"id":"claude-acp","name":"Claude","distribution":{"npx":{"package":"@agentclientprotocol/claude-agent-acp"}}}]}"#
+            .to_vec(),
+    )))));
+
+    TestDriver(&mut app)
+        .drive_until(std::time::Duration::from_secs(5), |world| {
+            world
+                .get::<Catalog>(entity)
+                .is_some_and(|catalog| catalog.ready)
+        })
+        .expect("registry download and cache save timed out");
+    assert!(cache.is_file());
     assert_eq!(
-        app.world().get::<OperationState>(entity),
-        Some(&OperationState::Running)
+        app.world_mut()
+            .query::<&RegistryAgent>()
+            .iter(app.world())
+            .count(),
+        1
+    );
+
+    let (mut offline, offline_entity) = build_app(GetOutcome(Err("offline".into())));
+    TestDriver(&mut offline)
+        .drive_until(std::time::Duration::from_secs(5), |world| {
+            world
+                .get::<Catalog>(offline_entity)
+                .is_some_and(|catalog| catalog.ready)
+        })
+        .expect("registry offline cache reload timed out");
+    assert_eq!(
+        offline
+            .world_mut()
+            .query::<&RegistryAgent>()
+            .iter(offline.world())
+            .map(|agent| agent.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["claude-acp"]
+    );
+
+    std::fs::write(&cache, [0xff, 0xfe, 0x80]).unwrap();
+    let (mut corrupt, corrupt_entity) = build_app(GetOutcome(Err("offline".into())));
+    TestDriver(&mut corrupt)
+        .drive_until(std::time::Duration::from_secs(5), |world| {
+            world
+                .get::<Catalog>(corrupt_entity)
+                .is_some_and(|catalog| catalog.ready)
+        })
+        .expect("corrupt registry cache fallback timed out");
+    assert_eq!(
+        corrupt
+            .world_mut()
+            .query::<&RegistryAgent>()
+            .iter(corrupt.world())
+            .count(),
+        0
     );
 }
