@@ -64,3 +64,5 @@ mod core;
 
 #[cfg(feature = "filesystem")]
 pub mod filesystem;
+#[cfg(feature = "filesystem")]
+pub(crate) mod storage;

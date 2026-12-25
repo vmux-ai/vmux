@@ -9,6 +9,7 @@ use crate::protocol::{
     BRIDGE_CHANNEL, BRIDGE_CONTEXT_ID, BRIDGE_MAX_FRAME_SIZE, BRIDGE_MAX_MESSAGE_SIZE,
     BRIDGE_PROTOCOL_VERSION, KEEPALIVE_CHANNEL,
 };
+use crate::storage::LocalFs;
 use crate::{ExtensionManifest, snapshot};
 
 use super::shim::ExtensionShim;
@@ -100,35 +101,20 @@ impl PreparedRuntime {
         let infra = PrepareRuntimeError::Infrastructure;
         let runtime_hash = Self::runtime_hash(&source_hash, &worker_source).map_err(infra)?;
         let runtime_root = FileStore::runtime_dir(runtime_store_root, profile, &entry.id);
-        std::fs::create_dir_all(&runtime_root).map_err(|error| infra(error.to_string()))?;
+        LocalFs::create_dir_all(&runtime_root).map_err(infra)?;
         let temp_dir = runtime_root.join(format!("current-{runtime_hash}.tmp"));
         let final_dir = runtime_root.join("current");
         if temp_dir.exists() {
-            std::fs::remove_dir_all(&temp_dir).map_err(|error| infra(error.to_string()))?;
+            LocalFs::remove_dir_all(&temp_dir).map_err(infra)?;
         }
-        Self::copy_tree(&source, &temp_dir).map_err(infra)?;
-        if let Some(key) = entry.public_key_b64.as_deref() {
-            ExtensionManifest::prepare_unpacked(&temp_dir, key, entry.popup.as_deref())
-                .map_err(infra)?;
-        }
-        AtomicFile::write(temp_dir.join("vmux_runtime.js"), worker_source.as_bytes())
-            .map_err(|error| infra(error.to_string()))?;
-        AtomicFile::write(
-            temp_dir.join("vmux_bridge.html"),
-            Self::BRIDGE_HTML.as_bytes(),
-        )
-        .map_err(|error| infra(error.to_string()))?;
-        Self::install_content_script(&temp_dir).map_err(infra)?;
-        let loader =
-            ExtensionShim::install_worker_loader(&temp_dir, "vmux_runtime.js").map_err(infra)?;
-        if let Some(popup) = entry.popup.as_deref() {
-            ExtensionShim::install_page_loader(&temp_dir, popup).map_err(infra)?;
-        }
-        Self::validate(&temp_dir, &loader).map_err(infra)?;
+        LocalFs::copy_tree(&source, &temp_dir, "extension source").map_err(infra)?;
+        StagedRuntimeDir(temp_dir.clone())
+            .prepare_files(entry, &worker_source)
+            .map_err(infra)?;
         if final_dir.exists() {
-            std::fs::remove_dir_all(&final_dir).map_err(|error| infra(error.to_string()))?;
+            LocalFs::remove_dir_all(&final_dir).map_err(infra)?;
         }
-        std::fs::rename(&temp_dir, &final_dir).map_err(|error| infra(error.to_string()))?;
+        LocalFs::rename(&temp_dir, &final_dir).map_err(infra)?;
         <()>::try_from(RuntimeSiblingCleanup {
             root: runtime_root,
             keep: final_dir.clone(),
@@ -163,8 +149,41 @@ impl PreparedRuntime {
         ])
     }
 
-    fn install_content_script(dir: &Path) -> Result<(), String> {
-        let manifest_path = dir.join("manifest.json");
+    fn runtime_hash(source_hash: &str, worker_source: &str) -> Result<String, String> {
+        let mut hasher = Sha256::new();
+        hasher.update(source_hash.as_bytes());
+        hasher.update(worker_source.as_bytes());
+        hasher.update(Self::CONTENT_SCRIPT.as_bytes());
+        hasher.update(Self::BRIDGE_HTML.as_bytes());
+        hasher.update(ExtensionShim::patch_source()?.as_bytes());
+        Ok(format!("{:x}", hasher.finalize()))
+    }
+}
+
+struct StagedRuntimeDir(PathBuf);
+
+impl StagedRuntimeDir {
+    fn prepare_files(&self, entry: &snapshot::ExtEntry, worker_source: &str) -> Result<(), String> {
+        if let Some(key) = entry.public_key_b64.as_deref() {
+            ExtensionManifest::prepare_unpacked(&self.0, key, entry.popup.as_deref())?;
+        }
+        AtomicFile::write(self.0.join("vmux_runtime.js"), worker_source.as_bytes())
+            .map_err(|error| error.to_string())?;
+        AtomicFile::write(
+            self.0.join("vmux_bridge.html"),
+            PreparedRuntime::BRIDGE_HTML.as_bytes(),
+        )
+        .map_err(|error| error.to_string())?;
+        self.install_content_script()?;
+        let loader = ExtensionShim::install_worker_loader(&self.0, "vmux_runtime.js")?;
+        if let Some(popup) = entry.popup.as_deref() {
+            ExtensionShim::install_page_loader(&self.0, popup)?;
+        }
+        self.validate(&loader)
+    }
+
+    fn install_content_script(&self) -> Result<(), String> {
+        let manifest_path = self.0.join("manifest.json");
         let mut manifest: Value =
             BoundedFile::read_decoded_str(&manifest_path, MAX_MANIFEST_BYTES, |s| {
                 serde_json::from_str(s)
@@ -183,65 +202,38 @@ impl PreparedRuntime {
             };
             if scripts
                 .iter()
-                .any(|script| script.as_str() == Some(Self::CONTENT_SCRIPT_FILE))
+                .any(|script| script.as_str() == Some(PreparedRuntime::CONTENT_SCRIPT_FILE))
             {
                 continue;
             }
-            scripts.insert(0, Value::String(Self::CONTENT_SCRIPT_FILE.to_string()));
+            scripts.insert(
+                0,
+                Value::String(PreparedRuntime::CONTENT_SCRIPT_FILE.to_string()),
+            );
             installed = true;
         }
         if !installed {
             return Ok(());
         }
         AtomicFile::write(
-            dir.join(Self::CONTENT_SCRIPT_FILE),
-            Self::CONTENT_SCRIPT.as_bytes(),
+            self.0.join(PreparedRuntime::CONTENT_SCRIPT_FILE),
+            PreparedRuntime::CONTENT_SCRIPT.as_bytes(),
         )
         .map_err(|error| error.to_string())?;
         AtomicFile::write_encoded(manifest_path, &manifest, serde_json::to_vec_pretty)
             .map_err(|error| error.to_string())
     }
 
-    fn runtime_hash(source_hash: &str, worker_source: &str) -> Result<String, String> {
-        let mut hasher = Sha256::new();
-        hasher.update(source_hash.as_bytes());
-        hasher.update(worker_source.as_bytes());
-        hasher.update(Self::CONTENT_SCRIPT.as_bytes());
-        hasher.update(Self::BRIDGE_HTML.as_bytes());
-        hasher.update(ExtensionShim::patch_source()?.as_bytes());
-        Ok(format!("{:x}", hasher.finalize()))
-    }
-
-    fn copy_tree(source: &Path, destination: &Path) -> Result<(), String> {
-        std::fs::create_dir_all(destination).map_err(|error| error.to_string())?;
-        for entry in std::fs::read_dir(source).map_err(|error| error.to_string())? {
-            let entry = entry.map_err(|error| error.to_string())?;
-            let file_type = entry.file_type().map_err(|error| error.to_string())?;
-            let target = destination.join(entry.file_name());
-            if file_type.is_dir() {
-                Self::copy_tree(&entry.path(), &target)?;
-            } else if file_type.is_file() {
-                std::fs::copy(entry.path(), target).map_err(|error| error.to_string())?;
-            } else {
-                return Err(format!(
-                    "unsupported extension source entry: {}",
-                    entry.path().display()
-                ));
-            }
-        }
-        Ok(())
-    }
-
-    fn validate(dir: &Path, loader: &str) -> Result<(), String> {
+    fn validate(&self, loader: &str) -> Result<(), String> {
         let manifest: Value =
-            BoundedFile::read_decoded_str(dir.join("manifest.json"), MAX_MANIFEST_BYTES, |s| {
+            BoundedFile::read_decoded_str(self.0.join("manifest.json"), MAX_MANIFEST_BYTES, |s| {
                 serde_json::from_str(s)
             })
             .map_err(|error| error.to_string())?;
         if !manifest.is_object() {
             return Err("runtime manifest is not an object".into());
         }
-        if !dir.join(loader).is_file() {
+        if !self.0.join(loader).is_file() {
             return Err("runtime worker loader is missing".into());
         }
         let has_content_scripts = manifest
@@ -255,7 +247,7 @@ impl PreparedRuntime {
                         .is_some_and(|scripts| !scripts.is_empty())
                 })
             });
-        if has_content_scripts && !dir.join(Self::CONTENT_SCRIPT_FILE).is_file() {
+        if has_content_scripts && !self.0.join(PreparedRuntime::CONTENT_SCRIPT_FILE).is_file() {
             return Err("runtime content script is missing".into());
         }
         Ok(())
@@ -271,16 +263,16 @@ impl TryFrom<RuntimeSiblingCleanup> for () {
     type Error = String;
 
     fn try_from(cleanup: RuntimeSiblingCleanup) -> Result<Self, Self::Error> {
-        for entry in std::fs::read_dir(&cleanup.root).map_err(|error| error.to_string())? {
+        for entry in LocalFs::read_dir(&cleanup.root)? {
             let entry = entry.map_err(|error| error.to_string())?;
             let path = entry.path();
             if path == cleanup.keep {
                 continue;
             }
             if path.is_dir() {
-                std::fs::remove_dir_all(&path).map_err(|error| error.to_string())?;
+                LocalFs::remove_dir_all(&path)?;
             } else {
-                std::fs::remove_file(&path).map_err(|error| error.to_string())?;
+                LocalFs::remove_file(&path)?;
             }
         }
         Ok(())

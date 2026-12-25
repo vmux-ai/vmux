@@ -19,7 +19,6 @@ crates/product/feature/vmux_editor/src/host/knowledge_board.rs|2
 crates/product/feature/vmux_editor/src/host/lsp/lint.rs|1
 crates/product/feature/vmux_editor/src/host/media.rs|1
 crates/product/feature/vmux_editor/src/host/navigation/goto.rs|2
-crates/product/feature/vmux_extension/src/filesystem/fs.rs|8
 crates/product/feature/vmux_layout/src/fingerprint.rs|5
 crates/product/feature/vmux_layout/src/host/checkout/io/filesystem.rs|5
 crates/product/feature/vmux_layout/src/host/checkout/io/process.rs|9
