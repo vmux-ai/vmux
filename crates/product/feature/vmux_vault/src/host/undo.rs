@@ -1,0 +1,321 @@
+use std::path::PathBuf;
+
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use serde::{Deserialize, Serialize};
+use vmux_ecs::{
+    ArchiveItem, ArchivePlugin, ArchiveRestored, ArchiveSet, RecentsPlugin, RecordUndo,
+    RedoApplied, UndoApplied, UndoPlugin, UndoSet,
+};
+
+use crate::storage::{EntryKind, LocalEntry, VaultRoot};
+
+use super::VaultRegistry;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeletedVaultFile {
+    pub root: PathBuf,
+    pub relative_path: String,
+    pub data: Vec<u8>,
+    pub mode: u32,
+}
+
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct DeleteVaultFileRequest {
+    pub root: PathBuf,
+    pub relative_path: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VaultRecentTarget {
+    pub provider: String,
+    pub target: String,
+}
+
+pub(super) struct VaultUndoPlugin;
+
+impl Plugin for VaultUndoPlugin {
+    fn build(&self, app: &mut App) {
+        let undo_set = UndoSet::of::<DeletedVaultFile>();
+        let archive_set = ArchiveSet::of::<DeletedVaultFile>();
+        app.add_plugins((
+            UndoPlugin::<DeletedVaultFile>::default(),
+            ArchivePlugin::<DeletedVaultFile>::default(),
+            RecentsPlugin::<String, VaultRecentTarget>::default(),
+        ))
+        .add_message::<DeleteVaultFileRequest>()
+        .add_systems(
+            Update,
+            delete_file
+                .run_if(on_message::<DeleteVaultFileRequest>)
+                .before(undo_set)
+                .before(archive_set),
+        )
+        .add_systems(
+            Update,
+            (
+                restore_file.run_if(on_message::<UndoApplied<DeletedVaultFile>>),
+                reapply_delete.run_if(on_message::<RedoApplied<DeletedVaultFile>>),
+            )
+                .chain()
+                .after(undo_set),
+        )
+        .add_systems(
+            Update,
+            restore_archived
+                .run_if(on_message::<ArchiveRestored<DeletedVaultFile>>)
+                .after(archive_set),
+        );
+    }
+}
+
+fn delete_file(
+    mut requests: MessageReader<DeleteVaultFileRequest>,
+    mut registries: Query<&mut VaultRegistry>,
+    mut undo: MessageWriter<RecordUndo<DeletedVaultFile>>,
+    mut archive: MessageWriter<ArchiveItem<DeletedVaultFile>>,
+) {
+    let mut changed = false;
+    for request in requests.read() {
+        let root = VaultRoot(&request.root);
+        let Ok(existing) = root.read_entry(&request.relative_path) else {
+            continue;
+        };
+        if root.apply_mutation(&request.relative_path, None).is_err() {
+            continue;
+        }
+        let size_bytes = existing.data.len();
+        let payload = DeletedVaultFile {
+            root: request.root.clone(),
+            relative_path: request.relative_path.clone(),
+            data: existing.data,
+            mode: existing.mode,
+        };
+        undo.write(RecordUndo {
+            label: request.relative_path.clone(),
+            payload: payload.clone(),
+        });
+        archive.write(ArchiveItem {
+            label: request.relative_path.clone(),
+            payload,
+            size_bytes,
+        });
+        changed = true;
+    }
+    if changed {
+        for mut registry in &mut registries {
+            registry.dirty = true;
+            registry.generation = registry.generation.wrapping_add(1);
+        }
+    }
+}
+
+fn restore_file(
+    mut applied: MessageReader<UndoApplied<DeletedVaultFile>>,
+    mut registries: Query<&mut VaultRegistry>,
+) {
+    let mut changed = false;
+    for event in applied.read() {
+        let deleted = &event.entry.payload;
+        let entry = LocalEntry {
+            kind: EntryKind::File,
+            mode: deleted.mode,
+            size: deleted.data.len() as u64,
+            modified_secs: 0,
+            modified_nanos: 0,
+            data: deleted.data.clone(),
+            digest: String::new(),
+        };
+        if VaultRoot(&deleted.root)
+            .apply_mutation(&deleted.relative_path, Some(&entry))
+            .is_ok()
+        {
+            changed = true;
+        }
+    }
+    if changed {
+        for mut registry in &mut registries {
+            registry.dirty = true;
+            registry.generation = registry.generation.wrapping_add(1);
+        }
+    }
+}
+
+fn reapply_delete(
+    mut applied: MessageReader<RedoApplied<DeletedVaultFile>>,
+    mut registries: Query<&mut VaultRegistry>,
+) {
+    let mut changed = false;
+    for event in applied.read() {
+        let deleted = &event.entry.payload;
+        if VaultRoot(&deleted.root)
+            .apply_mutation(&deleted.relative_path, None)
+            .is_ok()
+        {
+            changed = true;
+        }
+    }
+    if changed {
+        for mut registry in &mut registries {
+            registry.dirty = true;
+            registry.generation = registry.generation.wrapping_add(1);
+        }
+    }
+}
+
+fn restore_archived(
+    mut restored: MessageReader<ArchiveRestored<DeletedVaultFile>>,
+    mut registries: Query<&mut VaultRegistry>,
+) {
+    let mut changed = false;
+    for event in restored.read() {
+        let deleted = &event.entry.payload;
+        let entry = LocalEntry {
+            kind: EntryKind::File,
+            mode: deleted.mode,
+            size: deleted.data.len() as u64,
+            modified_secs: 0,
+            modified_nanos: 0,
+            data: deleted.data.clone(),
+            digest: String::new(),
+        };
+        if VaultRoot(&deleted.root)
+            .apply_mutation(&deleted.relative_path, Some(&entry))
+            .is_ok()
+        {
+            changed = true;
+        }
+    }
+    if changed {
+        for mut registry in &mut registries {
+            registry.dirty = true;
+            registry.generation = registry.generation.wrapping_add(1);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vmux_ecs::{
+        ArchivedItems, RecentsList, RedoRequest, RestoreLatestArchived, UiEvent, UndoRequest,
+        UndoToast,
+    };
+    use vmux_test::TestTempDir;
+
+    use super::*;
+    use crate::host::VaultWorkflow;
+    use crate::state::{VaultConnectionProvider, VaultRepositorySelectRequest};
+
+    #[test]
+    fn delete_vault_file_supports_undo_redo_and_archive_restore() {
+        let dir = TestTempDir::new("vmux-vault-undo").unwrap();
+        let secret_path = dir
+            .write_file("secrets/api.env", "TOKEN=top-secret\n")
+            .unwrap();
+
+        let mut app = App::new();
+        app.add_plugins(VaultUndoPlugin);
+        let registry = app
+            .world_mut()
+            .spawn(VaultRegistry {
+                dirty: false,
+                generation: 1,
+                ..Default::default()
+            })
+            .id();
+
+        app.world_mut().write_message(DeleteVaultFileRequest {
+            root: dir.path().to_path_buf(),
+            relative_path: "secrets/api.env".into(),
+        });
+        app.update();
+
+        assert!(!secret_path.exists());
+        assert!(app.world().get::<VaultRegistry>(registry).unwrap().dirty);
+        assert_eq!(
+            app.world()
+                .resource::<UndoToast<DeletedVaultFile>>()
+                .entry
+                .as_ref()
+                .map(|entry| entry.label.as_str()),
+            Some("secrets/api.env")
+        );
+        let archived = app.world().resource::<ArchivedItems<DeletedVaultFile>>();
+        assert_eq!(archived.entries.len(), 1);
+        assert_eq!(archived.total_bytes, "TOKEN=top-secret\n".len());
+
+        app.world_mut()
+            .write_message(UndoRequest::<DeletedVaultFile>::default());
+        app.update();
+
+        assert_eq!(
+            std::fs::read_to_string(&secret_path).unwrap(),
+            "TOKEN=top-secret\n"
+        );
+
+        app.world_mut()
+            .write_message(RedoRequest::<DeletedVaultFile>::default());
+        app.update();
+        assert!(!secret_path.exists());
+
+        app.world_mut()
+            .write_message(RestoreLatestArchived::<DeletedVaultFile>::default());
+        app.update();
+        assert_eq!(
+            std::fs::read_to_string(&secret_path).unwrap(),
+            "TOKEN=top-secret\n"
+        );
+    }
+
+    #[test]
+    fn selecting_vault_repositories_updates_lru_recents() {
+        let mut app = App::new();
+        app.add_plugins((
+            VaultUndoPlugin,
+            super::super::workflow::selection::SelectionPlugin,
+        ));
+        let webview = app.world_mut().spawn(VaultWorkflow::default()).id();
+        app.world_mut()
+            .get_mut::<VaultWorkflow>(webview)
+            .unwrap()
+            .state
+            .provider = Some(VaultConnectionProvider::Github);
+
+        app.world_mut().trigger(UiEvent {
+            page: webview,
+            payload: VaultRepositorySelectRequest {
+                repository: "https://github.com/jun/vault-a.git".into(),
+            },
+        });
+        app.update();
+        app.world_mut().trigger(UiEvent {
+            page: webview,
+            payload: VaultRepositorySelectRequest {
+                repository: "https://github.com/jun/vault-b.git".into(),
+            },
+        });
+        app.update();
+        app.world_mut().trigger(UiEvent {
+            page: webview,
+            payload: VaultRepositorySelectRequest {
+                repository: "https://github.com/jun/vault-a.git".into(),
+            },
+        });
+        app.update();
+
+        let keys: Vec<&str> = app
+            .world()
+            .resource::<RecentsList<String, VaultRecentTarget>>()
+            .entries
+            .iter()
+            .map(|entry| entry.key.as_str())
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                "https://github.com/jun/vault-a.git",
+                "https://github.com/jun/vault-b.git",
+            ]
+        );
+    }
+}

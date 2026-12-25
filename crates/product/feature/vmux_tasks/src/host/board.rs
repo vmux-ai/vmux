@@ -2,10 +2,12 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use bevy_app::prelude::{App, Plugin};
-use bevy_ecs::prelude::{Add, Commands, Component, Entity, EntityEvent, On, Query, Res};
+use bevy_ecs::prelude::{
+    Add, Commands, Component, Entity, EntityEvent, MessageWriter, On, Query, Res,
+};
 use bevy_time::Time;
 use vmux_api::command_bar::PromptRequest;
-use vmux_ecs::{UiEvent, UiState, UiStatePlugin};
+use vmux_ecs::{ArchiveItem, RecordUndo, UiEvent, UiState, UiStatePlugin};
 
 use crate::platform::{Host, TasksPlatform};
 use crate::{
@@ -15,11 +17,13 @@ use crate::{
     TasksUiState, TasksUpdatePriorityRequest, TasksUpdateStatusRequest, TasksViewModeRequest,
 };
 
+use super::undo::{DeletedTask, TasksUndoPlugin};
+
 pub(super) struct BoardPlugin;
 
 impl Plugin for BoardPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiStatePlugin::<TasksUiState>::default())
+        app.add_plugins((UiStatePlugin::<TasksUiState>::default(), TasksUndoPlugin))
             .add_observer(on_add)
             .add_observer(on_refresh)
             .add_observer(on_view_mode)
@@ -312,20 +316,39 @@ fn on_update_priority(
     board.dirty = true;
 }
 
-fn on_delete(trigger: On<UiEvent<TasksDeleteRequest>>, mut boards: Query<&mut TasksBoard>) {
+fn on_delete(
+    trigger: On<UiEvent<TasksDeleteRequest>>,
+    mut boards: Query<&mut TasksBoard>,
+    mut undo: MessageWriter<RecordUndo<DeletedTask>>,
+    mut archive: MessageWriter<ArchiveItem<DeletedTask>>,
+) {
     let Ok(mut board) = boards.get_mut(trigger.event_target()) else {
         return;
     };
     let id = &trigger.event().payload.task_id;
-    if !board.tasks.iter().any(|task| &task.id == id) {
+    let Some(removed) = board.tasks.iter().find(|task| &task.id == id).cloned() else {
         return;
-    }
+    };
     match Host::delete(&board.root, id) {
         Ok(()) => {
             board.tasks.retain(|task| &task.id != id);
             if board.selected_id.as_deref() == Some(id.as_str()) {
                 board.selected_id = board.tasks.first().map(|task| task.id.clone());
             }
+            let size_bytes = removed.title.len() + removed.description.len();
+            let payload = DeletedTask {
+                root: board.root.clone(),
+                task: removed.clone(),
+            };
+            undo.write(RecordUndo {
+                label: removed.title.clone(),
+                payload: payload.clone(),
+            });
+            archive.write(ArchiveItem {
+                label: removed.title,
+                payload,
+                size_bytes,
+            });
             board.error = None;
         }
         Err(error) => {

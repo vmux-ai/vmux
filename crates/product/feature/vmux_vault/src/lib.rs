@@ -1,5 +1,5 @@
 #[cfg(feature = "host")]
-pub use host::VaultPlugin;
+pub use host::{DeleteVaultFileRequest, DeletedVaultFile, VaultPlugin, VaultRecentTarget};
 #[cfg(feature = "host")]
 pub use platform::VaultEnvConfig;
 #[cfg(feature = "host")]

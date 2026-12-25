@@ -12,6 +12,7 @@ use super::{AddRequest, BookmarkPlugin, CreateFolderRequest};
 
 mod entries;
 mod input;
+mod undo;
 
 fn test_app() -> App {
     let mut app = App::new();

@@ -1,12 +1,13 @@
 use bevy::ecs::entity::EntityHashSet;
 use bevy::ecs::system::Commands;
 use bevy::prelude::*;
-use vmux_ecs::{Collapsed, Folder};
+use vmux_ecs::{BookmarkOrder, Collapsed, Folder, RecordUndo, Uuid};
 
 use super::request::{
     CreateFolderRequest, MoveFolderRequest, RemoveFolderRequest, RenameFolderRequest,
     ToggleFolderRequest,
 };
+use super::undo::DeletedFolder;
 use super::{BookmarkEntities, FolderPhase};
 
 pub(super) struct FolderPlugin;
@@ -101,8 +102,9 @@ fn reparent(
 fn remove(
     mut reader: MessageReader<RemoveFolderRequest>,
     entities: BookmarkEntities,
-    folders: Query<(), With<Folder>>,
+    folders: Query<(&Uuid, &Name, Option<&BookmarkOrder>, Has<Collapsed>), With<Folder>>,
     children: Query<&Children>,
+    mut undo: MessageWriter<RecordUndo<DeletedFolder>>,
     mut commands: Commands,
 ) {
     let mut removed = EntityHashSet::new();
@@ -122,10 +124,14 @@ fn remove(
         {
             parent = entities.parent(ancestor);
         }
+        let mut child_uuids = Vec::new();
         if let Ok(folder_children) = children.get(folder_entity) {
             for child in folder_children.iter() {
                 if removed.contains(&child) {
                     continue;
+                }
+                if let Some(child_uuid) = entities.uuid(child) {
+                    child_uuids.push(child_uuid);
                 }
                 if let Some(parent) = parent {
                     commands.entity(child).insert(ChildOf(parent));
@@ -133,6 +139,20 @@ fn remove(
                     commands.entity(child).remove::<ChildOf>();
                 }
             }
+        }
+        if let Ok((uuid, name, order, collapsed)) = folders.get(folder_entity) {
+            let parent_uuid = parent.and_then(|ancestor| entities.uuid(ancestor));
+            undo.write(RecordUndo {
+                label: name.as_str().to_string(),
+                payload: DeletedFolder {
+                    uuid: uuid.0.clone(),
+                    name: name.as_str().to_string(),
+                    order: order.map_or(0, |order| order.0),
+                    parent_uuid,
+                    collapsed,
+                    child_uuids,
+                },
+            });
         }
         commands.entity(folder_entity).remove::<ChildOf>().despawn();
     }

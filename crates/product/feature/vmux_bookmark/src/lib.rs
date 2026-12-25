@@ -2,9 +2,10 @@
 pub use host::{
     AddRequest, BookmarkContextMenuActive, BookmarkMenuKind, BookmarkMenuTarget, BookmarkPlugin,
     BookmarkRequestSet, BookmarkTextInputActive, BookmarkToolPlugin, CreateFolderRequest,
-    MoveFolderRequest, MovePinRequest, MoveRequest, PinRequest, PinUrlRequest, RemoveFolderRequest,
-    RemoveRequest, RenameFolderRequest, RenameRequest, ReorderPinRequest, ShowBookmarkMenuRequest,
-    ToggleFolderRequest, ToggleForUrlRequest, UnpinRequest,
+    DeletedBookmark, DeletedFolder, MoveFolderRequest, MovePinRequest, MoveRequest, PinRequest,
+    PinUrlRequest, RemoveFolderRequest, RemoveRequest, RenameFolderRequest, RenameRequest,
+    ReorderPinRequest, ShowBookmarkMenuRequest, ToggleFolderRequest, ToggleForUrlRequest,
+    UnpinRequest,
 };
 pub use store::{BookmarkDefaults, BookmarkStorePlugin};
 pub use vmux_api::bookmark::SmartBookmarkFolder;
