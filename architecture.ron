@@ -118,6 +118,24 @@
             allow_optional: false,
             retired: true,
         ),
+        (
+            rule_id: "diff_leaf_boundary",
+            from_crate: Some("vmux_diff"),
+            deny_globs: ["crates/product/**"],
+            deny_crates: [
+                "bevy",
+                "bevy_app",
+                "bevy_ecs",
+                "dioxus",
+                "git2",
+                "gix",
+                "vmux_ecs",
+                "vmux_git",
+                "vmux_ui",
+            ],
+            allow_optional: false,
+            retired: true,
+        ),
     ],
     architecture_rules: [
         ForbidCfgFeatures((

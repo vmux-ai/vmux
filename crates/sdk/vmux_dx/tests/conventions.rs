@@ -23,6 +23,8 @@ mod clippy_dead_code_allows;
 mod compiler_inputs;
 #[path = "conventions/crate_boundaries.rs"]
 mod crate_boundaries;
+#[path = "conventions/diff_boundary.rs"]
+mod diff_boundary;
 #[path = "conventions/driver_purity.rs"]
 mod driver_purity;
 #[path = "conventions/drop_handle_purity.rs"]

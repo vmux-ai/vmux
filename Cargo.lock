@@ -10661,6 +10661,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmux_diff"
+version = "0.0.35"
+dependencies = [
+ "similar",
+]
+
+[[package]]
 name = "vmux_display"
 version = "0.0.35"
 dependencies = [
@@ -10771,6 +10778,7 @@ dependencies = [
  "uuid",
  "vmux_api",
  "vmux_cef",
+ "vmux_diff",
  "vmux_ecs",
  "vmux_feature",
  "vmux_flex",
@@ -10950,12 +10958,12 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "similar",
  "syntect",
  "tempfile",
  "tracing",
  "url",
  "vmux_api",
+ "vmux_diff",
  "vmux_ecs",
  "vmux_feature",
  "vmux_job",
@@ -11562,6 +11570,7 @@ dependencies = [
  "vmux_channel",
  "vmux_crash",
  "vmux_dialog",
+ "vmux_diff",
  "vmux_display",
  "vmux_ecs",
  "vmux_feature",
@@ -11663,13 +11672,13 @@ dependencies = [
  "ron",
  "serde",
  "serde_json",
- "similar",
  "tokio",
  "tracing",
  "unicode-segmentation",
  "url",
  "uuid",
  "vmux_api",
+ "vmux_diff",
  "vmux_ecs",
  "vmux_feature",
  "vmux_git",

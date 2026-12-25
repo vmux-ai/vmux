@@ -1,0 +1,20 @@
+[package]
+name = "vmux_diff"
+description = "Line, word, side-by-side, and unified diff engine for Vmux Framework"
+version.workspace = true
+edition.workspace = true
+license = "MIT OR Apache-2.0"
+homepage.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["diff", "patch", "unified-diff", "word-diff", "vmux"]
+categories = ["text-processing", "algorithms"]
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+similar = { version = "2", features = ["inline"] }
+
+[lints]
+workspace = true

@@ -25,6 +25,8 @@ pub use vmux_channel as channel;
 pub use vmux_crash as crash;
 #[cfg(feature = "dialog")]
 pub use vmux_dialog as dialog;
+#[cfg(feature = "diff")]
+pub use vmux_diff as diff;
 #[cfg(feature = "display")]
 pub use vmux_display as display;
 #[cfg(feature = "ecs")]
