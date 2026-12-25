@@ -20,12 +20,10 @@ use super::repository::{
     RepositoryQuery, RepositorySummary, ReviewWindow,
 };
 use super::runtime::GitRuntime;
-use catalog::CatalogRunnerPlugin;
 use deliver::DeliverPlugin;
 use lifecycle::LifecyclePlugin;
 use start::StartPlugin;
 
-mod catalog;
 mod deliver;
 mod lifecycle;
 mod start;
@@ -80,13 +78,7 @@ impl Plugin for JobPlugin {
                     bevy_ecs::schedule::ApplyDeferred.in_set(JobPhaseSet::DeliverFlush),
                 ),
             )
-            .add_plugins((
-                ReadPlugin,
-                LifecyclePlugin,
-                CatalogRunnerPlugin,
-                DeliverPlugin,
-                StartPlugin,
-            ));
+            .add_plugins((ReadPlugin, LifecyclePlugin, DeliverPlugin, StartPlugin));
     }
 
     fn finish(&self, app: &mut App) {

@@ -5,10 +5,9 @@ use vmux_ui::components::button::{Button, ButtonSize, ButtonVariant};
 use vmux_ui::components::dialog::{ConfirmDialog, PromptDialog};
 use vmux_ui::components::error_state::ErrorState;
 use vmux_ui::components::manager::ManagerSearch;
-use vmux_ui::components::tree_row::{FileTree, FileTreeScroller, FileTreeSkeleton};
+use vmux_ui::components::tree_row::FileTree;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
-use vmux_ui::scroll::ScrollPreload;
 
 use crate::event::{
     GitBranchDraftRequest, GitBranchFileEntry, GitBranchFilesNextRequest,
@@ -80,15 +79,56 @@ pub(super) fn BranchesCard(
     file_query: Signal<String>,
     onfileselect: EventHandler<String>,
 ) -> Element {
+    let _ = files_total;
     let mut file_query = file_query;
     let query = file_query().trim().to_lowercase();
-    let files_empty = files.is_empty();
     let visible_files = files
         .into_iter()
         .filter(|entry| query.is_empty() || entry.path.to_lowercase().contains(&query))
         .collect::<Vec<_>>();
-    let visible_file_count = visible_files.len();
     let tree = BranchFileTree::from_files(visible_files);
+    let has_error = !files_error.is_empty();
+    let empty = if !files_loading && has_error {
+        Some(rsx! {
+            ErrorState {
+                class: "min-h-40".to_string(),
+                message: files_error.clone(),
+                on_retry: move |_| {
+                    let _ = send(&GitBranchFilesRetryRequest);
+                },
+            }
+        })
+    } else if !files_loading {
+        Some(rsx! {
+            div { class: "flex flex-col items-center",
+                div { class: "flex min-h-24 items-center justify-center px-3 text-center text-xs text-muted-foreground", {translate("git-no-changes")} }
+                if files_has_more {
+                    Button {
+                        variant: ButtonVariant::Ghost,
+                        size: ButtonSize::Xs,
+                        class: "w-full".to_string(),
+                        onclick: move |_| {
+                            let _ = send(&GitBranchFilesNextRequest);
+                        },
+                        {translate("common-expand")}
+                    }
+                }
+            }
+        })
+    } else {
+        None
+    };
+    let footer = (has_error && !tree.is_empty()).then(|| {
+        rsx! {
+            ErrorState {
+                class: "min-h-24".to_string(),
+                message: files_error,
+                on_retry: move |_| {
+                    let _ = send(&GitBranchFilesRetryRequest);
+                },
+            }
+        }
+    });
     rsx! {
         FileTree {
             vmux_ui::components::manager::ManagerSearchRow {
@@ -104,57 +144,16 @@ pub(super) fn BranchesCard(
                     },
                 }
             }
-            FileTreeScroller {
-                class: "flex-1 px-2 pb-2".to_string(),
-                onscroll: move |event: Event<ScrollData>| {
-                    if ScrollPreload::LIST.reached(&event) && files_has_more && !files_loading {
-                        let _ = send(&GitBranchFilesNextRequest);
-                    }
-                },
-                if files_loading && files_empty {
-                    FileTreeSkeleton { rows: 4, class: "py-2" }
-                } else if !files_error.is_empty() {
-                    ErrorState {
-                        class: "min-h-40".to_string(),
-                        message: files_error,
-                        on_retry: move |_| {
-                            let _ = send(&GitBranchFilesRetryRequest);
-                        },
-                    }
-                } else if tree.is_empty() {
-                    div { class: "flex min-h-24 items-center justify-center px-3 text-center text-xs text-muted-foreground", {translate("git-no-changes")} }
-                    if files_has_more {
-                        Button {
-                            variant: ButtonVariant::Ghost,
-                            size: ButtonSize::Xs,
-                            class: "w-full".to_string(),
-                            onclick: move |_| {
-                                let _ = send(&GitBranchFilesNextRequest);
-                            },
-                            {translate("common-expand")}
-                        }
-                    }
-                } else {
-                    div {
-                        aria_disabled: !files_ready,
-                        class: if files_ready { "" } else { "pointer-events-none opacity-45" },
-                        BranchFileTreeView {
-                            tree,
-                            selected_path_bytes: selected_path_bytes.clone(),
-                            active_path,
-                            onfileselect,
-                        }
-                    }
-                    if !files_loading && files_has_more {
-                        div {
-                            key: "branch-files-next-{visible_file_count}",
-                            class: "h-1",
-                            onvisible: move |_| {
-                                let _ = send(&GitBranchFilesNextRequest);
-                            },
-                        }
-                    }
-                }
+            BranchFileTreeView {
+                tree,
+                files_ready,
+                files_loading,
+                files_has_more: files_has_more && !has_error,
+                selected_path_bytes,
+                active_path,
+                empty,
+                footer,
+                onfileselect,
             }
         }
     }

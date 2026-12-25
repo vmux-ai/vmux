@@ -11,39 +11,11 @@ use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::icon::{LineIcon, LineIconView};
 use vmux_ui::navigation::PageNavigation;
-use vmux_ui::scroll::ScrollPreload;
 
 use crate::event::{FileGitState, GitPushRequest};
 
 use super::DiffViewState;
 use super::layout_update::DiffFingerprint;
-
-const LIST_PAGE_SIZE: usize = 40;
-
-#[derive(Clone, Copy)]
-pub(in crate::ui) struct ListPager(Signal<usize>);
-
-impl ListPager {
-    pub(in crate::ui) fn use_state() -> Self {
-        Self(use_signal(|| LIST_PAGE_SIZE))
-    }
-
-    pub(in crate::ui) fn visible(self, total: usize) -> usize {
-        self.0().min(total)
-    }
-
-    pub(in crate::ui) fn load_more(self, event: Event<ScrollData>, total: usize) {
-        let current = self.0();
-        if current >= total {
-            return;
-        }
-        if !ScrollPreload::LIST.reached(&event) {
-            return;
-        }
-        let mut visible = self.0;
-        visible.set(current.saturating_add(LIST_PAGE_SIZE).min(total));
-    }
-}
 
 #[component]
 pub fn GitFooter(
@@ -119,7 +91,6 @@ impl DiffViewState {
         checked: bool,
         height_element: &str,
         identity: &str,
-        reveal_path: &str,
         onviewedchange: Option<EventHandler<usize>>,
     ) {
         vmux_ui::animation::Height::transition(height_element);
@@ -131,31 +102,15 @@ impl DiffViewState {
         if let Some(handler) = onviewedchange {
             handler.call(viewed.count(identity, self.layout_cache.borrow().layout.file_paths()));
         }
-        self.layout_cache.borrow().layout.reveal(
-            identity,
-            &collapsed,
-            reveal_path,
-            self.render_window,
-        );
     }
 
-    pub(super) fn toggle_collapsed(
-        &self,
-        key: &str,
-        height_element: &str,
-        identity: &str,
-        reveal_path: &str,
-    ) {
+    pub(super) fn toggle_collapsed(&self, key: &str, height_element: &str) {
         vmux_ui::animation::Height::transition(height_element);
         let mut collapsed_files = self.collapsed_files;
         let mut files = collapsed_files.write();
         if !files.remove(key) {
             files.insert(key.to_string());
         }
-        self.layout_cache
-            .borrow()
-            .layout
-            .reveal(identity, &files, reveal_path, self.render_window);
     }
 }
 
@@ -171,17 +126,23 @@ pub(super) fn DiffSectionHeader(
 ) -> Element {
     let file_url =
         vmux_path::FileUrl::from_path(&Path::new(&repo_root()).join(&file_path), None, None, None);
+    let anchor = crate::DiffAnchor::from(file_path.as_bytes()).0;
+    let section_id = format!("git-diff-section-{anchor}");
     rsx! {
         div {
-            id: crate::DiffAnchor::from(file_path.as_bytes()).0,
-            class: "sticky left-0 top-0 z-10 flex h-9 w-full min-w-0 scroll-mt-2 items-center gap-2 rounded-t-lg bg-inherit px-3 font-sans text-[11px] font-semibold text-foreground backdrop-blur-xl",
-            TypeIcon { path: file_path.clone(), is_dir: false, class: "size-3.5 shrink-0" }
-            button {
-                r#type: "button",
-                class: "min-w-0 flex-1 truncate text-left font-mono transition-colors hover:text-primary hover:underline",
-                title: file_path.clone(),
-                onclick: move |_| { PageNavigation::stack(file_url.clone()); },
-                "{file_path}"
+            id: "{section_id}",
+            aria_busy: placeholder,
+            "data-vmux-scroll-anchor": "{file_path}",
+            class: "flex h-9 w-full min-w-0 scroll-mt-2 items-center gap-2 rounded-t-lg bg-card/90 px-3 font-sans text-[11px] font-semibold text-foreground backdrop-blur-xl",
+            div { id: "{anchor}", class: "flex min-w-0 flex-1 items-center gap-2",
+                TypeIcon { path: file_path.clone(), is_dir: false, class: "size-3.5 shrink-0" }
+                button {
+                    r#type: "button",
+                    class: "min-w-0 flex-1 truncate text-left font-mono transition-colors hover:text-primary hover:underline",
+                    title: file_path.clone(),
+                    onclick: move |_| { PageNavigation::stack(file_url.clone()); },
+                    "{file_path}"
+                }
             }
             if !placeholder {
                 label { class: "flex shrink-0 cursor-pointer items-center gap-1.5 font-sans font-normal text-muted-foreground",

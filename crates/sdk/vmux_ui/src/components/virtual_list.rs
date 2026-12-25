@@ -208,6 +208,7 @@ pub fn VirtualList(
         "relative w-full"
     };
     let resize_id = effective_id.clone();
+    let scroll_layout = layout.clone();
 
     rsx! {
         div {
@@ -231,8 +232,20 @@ pub fn VirtualList(
                 } else {
                     f64::from(event.client_height())
                 };
-                if client > 0.0 && (*measured_viewport.peek() - client).abs() >= 1.0 {
-                    measured_viewport.set(client);
+                let effective_viewport = if client > 0.0 {
+                    if (*measured_viewport.peek() - client).abs() >= 1.0 {
+                        measured_viewport.set(client);
+                    }
+                    client
+                } else {
+                    active_viewport
+                };
+                let next_range = scroll_layout.visible_range(next_offset, effective_viewport);
+                if *last_range.peek() != Some(next_range) {
+                    last_range.set(Some(next_range));
+                    if let Some(handler) = on_range_change {
+                        handler.call(next_range);
+                    }
                 }
                 let total_scroll = if horizontal {
                     f64::from(event.scroll_width())

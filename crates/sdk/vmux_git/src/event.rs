@@ -102,6 +102,11 @@ pub struct GitCatalogNextRequest {
 }
 
 #[vmux_api::ui_event(Copy, Eq)]
+pub struct GitCatalogRetryRequest {
+    pub catalog: GitCatalog,
+}
+
+#[vmux_api::ui_event(Copy, Eq)]
 pub struct GitDiffRevealRequest {
     pub generation: u64,
     pub revision: u64,

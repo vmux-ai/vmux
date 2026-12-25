@@ -11,21 +11,18 @@ use vmux_ui::hooks::{send, use_ui_state};
 use crate::event::{DiffLine, GitDiffNextRequest, GitDiffRow, GitDiffSeekRequest, GitDiffViewport};
 use crate::review::{GitReviewRemoteComment, GitReviewUiState};
 
+use super::DiffViewState;
 use super::diff_comments::{DiffInlineDraftComposer, DiffRowAnnotations, DiffRowRemoteComments};
-
-use super::geometry::DiffGeometry;
-use super::layout::DiffLayout;
-use super::layout_update::DiffFingerprint;
-use super::section::{
-    DiffGap, DiffLineRow, DiffPlaceholderLines, DiffPresentation, DiffVirtualRows,
-};
+use super::geometry::{DIFF_GAP_HEIGHT, DIFF_HUNK_ACTIONS_HEIGHT, DIFF_LINE_HEIGHT, DiffFlatItem};
+use super::section::{DiffGap, DiffLineRow, DiffPlaceholderLines, DiffPresentation};
+use super::section_header::DiffSectionHeader;
 
 #[component]
-pub(super) fn DiffSectionBody(
-    section: VisibleDiffSection,
-    placeholder: bool,
-    collapsed: bool,
+pub(super) fn DiffVirtualItemView(
+    state: DiffViewState,
+    item: DiffFlatItem,
     rows: Vec<DiffLine>,
+    identity: String,
     repo_root: ReadSignal<String>,
     path: ReadSignal<String>,
     path_bytes: Vec<u8>,
@@ -33,39 +30,127 @@ pub(super) fn DiffSectionBody(
     revision: u64,
     total_rows: u32,
     gutter_width: usize,
+    onviewedchange: Option<EventHandler<usize>>,
 ) -> Element {
-    let show_hunk_actions = !path().is_empty();
-    let section_file_path = section.file_path.clone();
+    match item {
+        DiffFlatItem::SectionGap { .. } => rsx! {
+            div { class: "h-3 w-full" }
+        },
+        DiffFlatItem::FileHeader {
+            file_path,
+            fingerprint,
+            placeholder,
+            collapsed,
+            ..
+        } => {
+            let collapse_key = format!("{identity}\0{file_path}");
+            let viewed = state
+                .viewed_files
+                .read()
+                .contains(&collapse_key, fingerprint);
+            let height_element = format!(
+                "git-diff-section-{}",
+                crate::DiffAnchor::from(file_path.as_bytes()).0
+            );
+            let viewed_key = collapse_key.clone();
+            let viewed_height = height_element.clone();
+            let viewed_identity = identity;
+            let viewed_state = state.clone();
+            let collapse_state = state;
+            rsx! {
+                DiffSectionHeader {
+                    file_path,
+                    repo_root,
+                    placeholder,
+                    collapsed,
+                    viewed,
+                    on_viewed_change: move |checked| viewed_state.toggle_viewed(
+                        viewed_key.clone(),
+                        fingerprint,
+                        checked,
+                        &viewed_height,
+                        &viewed_identity,
+                        onviewedchange,
+                    ),
+                    on_toggle_collapse: move |_| collapse_state.toggle_collapsed(
+                        &collapse_key,
+                        &height_element,
+                    ),
+                }
+            }
+        }
+        DiffFlatItem::PlaceholderBody { .. } => rsx! {
+            DiffPlaceholderLines {}
+        },
+        DiffFlatItem::Line {
+            file_path,
+            line_index,
+            ..
+        } => {
+            let index = line_index as usize;
+            let Some(line) = rows.get(index) else {
+                return rsx! {};
+            };
+            let show_hunk_actions = !path().is_empty();
+            let hunk = DiffPresentation::hunk_end(&rows, index).filter(|_| show_hunk_actions);
+            rsx! {
+                DiffAnnotatedLine {
+                    line: line.clone(),
+                    gutter_width,
+                    hunk,
+                    repo_root,
+                    path,
+                    section_file_path: file_path,
+                    path_bytes,
+                }
+            }
+        }
+        DiffFlatItem::Gap { start, end, .. } => rsx! {
+            DiffGap {
+                generation,
+                revision,
+                start,
+                end,
+                total: total_rows,
+                gutter_width,
+            }
+        },
+    }
+}
+
+#[component]
+fn DiffAnnotatedLine(
+    line: DiffLine,
+    gutter_width: usize,
+    hunk: Option<u32>,
+    repo_root: ReadSignal<String>,
+    path: ReadSignal<String>,
+    section_file_path: Option<String>,
+    path_bytes: Vec<u8>,
+) -> Element {
     let effective_file = section_file_path
         .clone()
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| path.read().clone());
-    let active_repo = repo_root.read();
+    let active_repo = repo_root.read().clone();
     let normalized_repo = active_repo.trim_end_matches('/');
-    let ann_state = use_ui_state::<AnnotationUiState>().state;
-    let ann_snapshot = ann_state.read().clone();
+    let ann_snapshot = use_ui_state::<AnnotationUiState>().state.read().clone();
     let review_state = use_ui_state::<GitReviewUiState>().state;
-    let remote_comments: Vec<GitReviewRemoteComment> = review_state
+    let row_remote: Vec<GitReviewRemoteComment> = review_state
         .read()
         .remote_comments
         .iter()
-        .filter(|comment| DiffAnnotationPath(&comment.path).matches(&effective_file))
+        .filter(|comment| {
+            DiffAnnotationPath(&comment.path).matches(&effective_file)
+                && if comment.side.eq_ignore_ascii_case("LEFT") {
+                    line.old_no == Some(comment.line)
+                } else {
+                    line.new_no == Some(comment.line)
+                }
+        })
         .cloned()
         .collect();
-    let active_draft = ann_snapshot.draft.filter(|draft| {
-        matches!(
-            &draft.anchor,
-            AnnotationAnchor::DiffLine {
-                repo_root: ann_repo,
-                file_path,
-                ..
-            } if (normalized_repo.is_empty()
-                    || ann_repo.is_empty()
-                    || ann_repo.trim_end_matches('/') == normalized_repo)
-                && DiffAnnotationPath(file_path).matches(&effective_file)
-        )
-    });
-    let file_annotations: Vec<AnnotationItem> = ann_snapshot
+    let row_notes: Vec<AnnotationItem> = ann_snapshot
         .items
         .into_iter()
         .filter(|item| item.status != AnnotationStatus::Resolved)
@@ -75,103 +160,62 @@ pub(super) fn DiffSectionBody(
                 AnnotationAnchor::DiffLine {
                     repo_root: ann_repo,
                     file_path,
+                    side,
+                    start_line,
+                    end_line,
                     ..
                 } if (normalized_repo.is_empty()
                         || ann_repo.is_empty()
                         || ann_repo.trim_end_matches('/') == normalized_repo)
                     && DiffAnnotationPath(file_path).matches(&effective_file)
+                    && match side {
+                        AnnotationDiffSide::Right => line.new_no.is_some_and(|n| n >= *start_line && n <= *end_line),
+                        AnnotationDiffSide::Left => line.old_no.is_some_and(|n| n >= *start_line && n <= *end_line),
+                    }
             )
         })
         .collect();
+    let row_draft = ann_snapshot.draft.filter(|draft| {
+        matches!(
+            &draft.anchor,
+            AnnotationAnchor::DiffLine {
+                repo_root: ann_repo,
+                file_path,
+                side,
+                start_line,
+                ..
+            } if (normalized_repo.is_empty()
+                    || ann_repo.is_empty()
+                    || ann_repo.trim_end_matches('/') == normalized_repo)
+                && DiffAnnotationPath(file_path).matches(&effective_file)
+                && match side {
+                    AnnotationDiffSide::Right => line.new_no == Some(*start_line),
+                    AnnotationDiffSide::Left => line.old_no == Some(*start_line),
+                }
+        )
+    });
     rsx! {
-        div { "data-vmux-height-body": "",
-            if placeholder {
-                DiffPlaceholderLines {}
-            } else if !collapsed {
-                if section.top_spacer > 0.0 {
-                    DiffVirtualRows { height: section.top_spacer }
+        div { class: "bg-foreground/[0.035]",
+            DiffLineRow {
+                line,
+                gutter_width,
+                hunk,
+                repo_root,
+                path,
+                section_file_path,
+                path_bytes,
+            }
+            if !row_remote.is_empty() {
+                DiffRowRemoteComments {
+                    comments: row_remote,
+                    repo_root: active_repo,
                 }
-                for display_row in section.rows {
-                    match display_row {
-                        GitDiffRow::Line(index) => {
-                            let index = index as usize;
-                            let line = &rows[index];
-                            let hunk = DiffPresentation::hunk_end(&rows, index)
-                                .filter(|_| show_hunk_actions);
-                            let row_notes: Vec<AnnotationItem> = file_annotations
-                                .iter()
-                                .filter(|item| matches!(
-                                    &item.anchor,
-                                    AnnotationAnchor::DiffLine { side, start_line, end_line, .. }
-                                        if match side {
-                                            AnnotationDiffSide::Right => line.new_no.is_some_and(|n| n >= *start_line && n <= *end_line),
-                                            AnnotationDiffSide::Left => line.old_no.is_some_and(|n| n >= *start_line && n <= *end_line),
-                                        }
-                                ))
-                                .cloned()
-                                .collect();
-                            let row_remote: Vec<GitReviewRemoteComment> = remote_comments
-                                .iter()
-                                .filter(|comment| {
-                                    if comment.side.eq_ignore_ascii_case("LEFT") {
-                                        line.old_no == Some(comment.line)
-                                    } else {
-                                        line.new_no == Some(comment.line)
-                                    }
-                                })
-                                .cloned()
-                                .collect();
-                            let row_draft = active_draft.as_ref().filter(|draft| {
-                                matches!(
-                                    &draft.anchor,
-                                    AnnotationAnchor::DiffLine { side, start_line, .. }
-                                        if match side {
-                                            AnnotationDiffSide::Right => line.new_no == Some(*start_line),
-                                            AnnotationDiffSide::Left => line.old_no == Some(*start_line),
-                                        }
-                                )
-                            }).cloned();
-                            rsx! {
-                                DiffLineRow {
-                                    key: "line-{index}-{line.kind:?}-{line.old_no:?}-{line.new_no:?}",
-                                    line: line.clone(),
-                                    gutter_width,
-                                    hunk,
-                                    repo_root,
-                                    path,
-                                    section_file_path: section_file_path.clone(),
-                                    path_bytes: path_bytes.clone(),
-                                }
-                                if !row_remote.is_empty() {
-                                    DiffRowRemoteComments {
-                                        comments: row_remote,
-                                        repo_root: active_repo.clone(),
-                                    }
-                                }
-                                if !row_notes.is_empty() {
-                                    DiffRowAnnotations { notes: row_notes }
-                                }
-                                if let Some(draft) = row_draft {
-                                    DiffInlineDraftComposer { draft }
-                                }
-                            }
-                        }
-                        GitDiffRow::Gap { start, end, .. } => rsx! {
-                            DiffGap {
-                                key: "gap-{start}-{end}",
-                                generation,
-                                revision,
-                                start,
-                                end,
-                                total: total_rows,
-                                gutter_width,
-                            }
-                        },
-                    }
-                }
-                if section.bottom_spacer > 0.0 {
-                    DiffVirtualRows { height: section.bottom_spacer }
-                }
+            }
+            if !row_notes.is_empty() {
+                DiffRowAnnotations { notes: row_notes }
+            }
+            if let Some(draft) = row_draft {
+                DiffInlineDraftComposer { draft }
             }
         }
     }
@@ -245,123 +289,22 @@ impl DiffNextRequest {
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq)]
-pub(super) struct DiffRenderWindow {
-    pub(super) top: f64,
-    pub(super) height: f64,
-}
-
-impl DiffRenderWindow {
-    pub(super) const LINE_HEIGHT: f64 = 20.0;
-    pub(super) const GAP_HEIGHT: f64 = 34.0;
-    pub(super) const FILE_HEADER_HEIGHT: f64 = 36.0;
-    pub(super) const SECTION_GAP: f64 = 12.0;
-    pub(super) const PLACEHOLDER_HEIGHT: f64 = 180.0;
-    const OVERSCAN: f64 = 4800.0;
-    const GUARD: f64 = 1600.0;
-    const STEP: f64 = 640.0;
-
-    pub(super) fn at(top: f64, height: f64) -> Self {
-        Self {
-            top: (top.max(0.0) / Self::STEP).floor() * Self::STEP,
-            height: height.max(3200.0),
-        }
-    }
-
-    pub(super) fn from_scroll(top: f64, height: f64) -> Self {
-        Self::at(top, height)
-    }
-
-    pub(super) fn range(self) -> (f64, f64) {
-        (
-            (self.top - Self::OVERSCAN).max(0.0),
-            self.top + self.height + Self::OVERSCAN,
-        )
-    }
-
-    pub(super) fn covers(self, top: f64, height: f64) -> bool {
-        let (start, end) = self.range();
-        let guarded_start = if start == 0.0 {
-            0.0
-        } else {
-            start + Self::GUARD
-        };
-        let guarded_end = (end - Self::GUARD).max(guarded_start);
-        top >= guarded_start && top + height <= guarded_end
-    }
-
-    pub(super) fn clamped(self, total_height: f64) -> Self {
-        Self {
-            top: self.top.min((total_height - self.height).max(0.0)),
-            height: self.height,
-        }
-    }
-}
-
-impl DiffLayout {
-    pub(super) fn placeholder_path(
-        &self,
-        geometry: &DiffGeometry,
-        window: DiffRenderWindow,
-    ) -> Option<String> {
-        if let Some(path) =
-            self.placeholder_between(geometry, window.top, window.top + window.height)
-        {
-            return Some(path);
-        }
-        let (range_start, range_end) = window.range();
-        self.placeholder_between(geometry, range_start, range_end)
-    }
-
-    fn placeholder_between(
-        &self,
-        geometry: &DiffGeometry,
-        range_start: f64,
-        range_end: f64,
-    ) -> Option<String> {
-        let first = geometry
-            .ends
-            .partition_point(|section_end| *section_end < range_start);
-        for (index, section) in self.sections.iter().enumerate().skip(first) {
-            if geometry.starts[index] > range_end {
-                return None;
-            }
-            if section.placeholder {
-                return section.file_path.clone();
-            }
-        }
-        None
-    }
-}
-
 pub(super) struct DiffRowHeight(pub(super) GitDiffRow);
 
 impl DiffRowHeight {
     pub(super) fn px(self, hunk_control: bool) -> f64 {
         match self.0 {
             GitDiffRow::Line(_) => {
-                DiffRenderWindow::LINE_HEIGHT + if hunk_control { 36.0 } else { 0.0 }
+                DIFF_LINE_HEIGHT
+                    + if hunk_control {
+                        DIFF_HUNK_ACTIONS_HEIGHT
+                    } else {
+                        0.0
+                    }
             }
-            GitDiffRow::Gap { .. } => DiffRenderWindow::GAP_HEIGHT,
+            GitDiffRow::Gap { .. } => DIFF_GAP_HEIGHT,
         }
     }
-}
-
-pub(super) struct VisibleDiffLayout {
-    pub(super) top_spacer: f64,
-    pub(super) bottom_spacer: f64,
-    pub(super) sections: Vec<VisibleDiffSection>,
-}
-
-#[derive(Clone, PartialEq)]
-pub(super) struct VisibleDiffSection {
-    pub(super) index: usize,
-    pub(super) file_path: Option<String>,
-    pub(super) fingerprint: Option<DiffFingerprint>,
-    pub(super) placeholder: bool,
-    pub(super) rows: Vec<GitDiffRow>,
-    pub(super) top_spacer: f64,
-    pub(super) bottom_spacer: f64,
 }
 
 struct DiffAnnotationPath<'a>(&'a str);

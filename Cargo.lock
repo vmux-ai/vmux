@@ -10968,6 +10968,7 @@ dependencies = [
  "vmux_job",
  "vmux_page",
  "vmux_path",
+ "vmux_query",
  "vmux_syntax",
  "vmux_test",
  "vmux_tui_dom",

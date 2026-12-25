@@ -6,15 +6,13 @@ use bevy_ecs::prelude::*;
 use vmux_ecs::OperationState;
 
 use crate::event::{
-    DiffKind, DiffLine, FileStatus, GitCatalog, GitDiffViewport, GitLineMarker, GitLineStatus,
+    DiffKind, DiffLine, FileStatus, GitDiffViewport, GitLineMarker, GitLineStatus,
     GitOperationError, GitOperationResult, GitRepositorySnapshot,
 };
-use crate::host::job::{CatalogJob, DiffJob, DiffScope, RepositoryJob, StageJob};
+use crate::host::job::{DiffJob, DiffScope, RepositoryJob, StageJob};
 use crate::host::repository::{GitRepository, RepositorySnapshot, test_repo};
 use crate::state::GitUiState;
 
-use super::catalog::CatalogOutput;
-use super::deliver::DeliverPlugin;
 use super::{
     DiffLineMarkers, DiffOutput, FailureOutput, GitJob, GitJobRunning, GitJobs, JobPhaseSet,
     JobPlugin, OperationOutput, RepositoryOutput,
@@ -395,114 +393,6 @@ fn stale_repository_output_does_not_replace_a_newer_request() {
 }
 
 #[test]
-fn stale_catalog_output_releases_loading_state() {
-    let mut app = app();
-    let webview = owner(&mut app);
-    {
-        let mut state = app
-            .world_mut()
-            .get_mut::<super::super::state::GitState>(webview)
-            .unwrap();
-        state.snapshot.workspace = "/tmp/repository".to_string();
-        state.snapshot.nonce = 2;
-        state.snapshot.local_branches.loading = true;
-    }
-    let generation = super::super::state::CatalogRevisionStarted::from((
-        &mut *app
-            .world_mut()
-            .get_mut::<super::super::state::GitCatalogRevision>(webview)
-            .unwrap(),
-        GitCatalog::LocalBranches,
-    ))
-    .0;
-    let job = app
-        .world_mut()
-        .spawn((
-            GitJob::new(webview),
-            CatalogJob {
-                catalog: GitCatalog::LocalBranches,
-                current_branch: String::new(),
-                offset: 0,
-                limit: 50,
-                revision: 1,
-                generation,
-            },
-            CatalogOutput {
-                catalog: GitCatalog::LocalBranches,
-                repo_root: "/tmp/repository".to_string(),
-                offset: 0,
-                revision: 1,
-                generation,
-                result: Err(GitOperationError {
-                    message: "stale".to_string(),
-                }),
-            },
-        ))
-        .id();
-
-    app.update();
-
-    assert!(app.world().get_entity(job).is_err());
-    let state = app
-        .world()
-        .get::<super::super::state::GitState>(webview)
-        .unwrap();
-    assert!(!state.snapshot.local_branches.loading);
-}
-
-#[test]
-fn stale_catalog_output_does_not_release_a_newer_load() {
-    let mut app = app();
-    let webview = owner(&mut app);
-    {
-        let mut state = app
-            .world_mut()
-            .get_mut::<super::super::state::GitState>(webview)
-            .unwrap();
-        state.snapshot.workspace = "/tmp/repository".to_string();
-        state.snapshot.nonce = 2;
-        state.snapshot.local_branches.loading = true;
-    }
-    let old_generation = {
-        let mut revision = app
-            .world_mut()
-            .get_mut::<super::super::state::GitCatalogRevision>(webview)
-            .unwrap();
-        let old = super::super::state::CatalogRevisionStarted::from((
-            &mut *revision,
-            GitCatalog::LocalBranches,
-        ))
-        .0;
-        let _ = super::super::state::CatalogRevisionStarted::from((
-            &mut *revision,
-            GitCatalog::LocalBranches,
-        ));
-        old
-    };
-    app.world_mut().spawn((
-        GitJob::new(webview),
-        CatalogOutput {
-            catalog: GitCatalog::LocalBranches,
-            repo_root: "/tmp/repository".to_string(),
-            offset: 0,
-            revision: 1,
-            generation: old_generation,
-            result: Err(GitOperationError {
-                message: "stale".to_string(),
-            }),
-        },
-    ));
-
-    app.update();
-
-    let state = app
-        .world()
-        .get::<super::super::state::GitState>(webview)
-        .unwrap();
-    assert!(state.snapshot.local_branches.loading);
-}
-
-#[test]
 fn failed_diff_job_clears_loading_with_visible_error() {
     let mut app = app();
     let webview = owner(&mut app);
@@ -685,73 +575,6 @@ fn removing_a_git_owner_retains_its_canceled_operation() {
         Some(&OperationState::Canceled)
     );
     assert!(app.world().get::<GitJob>(operation).is_none());
-}
-
-#[test]
-fn stale_catalog_failure_does_not_release_a_newer_load() {
-    let repo = test_repo::init();
-    let mut app = App::new();
-    app.add_plugins(DeliverPlugin);
-    let request =
-        crate::event::GitRepositoryRequest::at(repo.path().to_string_lossy().into_owned());
-    let mut repository = GitRepositorySnapshot::loading(&request);
-    repository.path = repo.path().to_string_lossy().into_owned();
-    repository.repo_root = repository.path.clone();
-    let webview = app
-        .world_mut()
-        .spawn(super::super::state::GitState {
-            snapshot: crate::state::GitPageSnapshot {
-                workspace: repository.repo_root.clone(),
-                repository: Some(repository),
-                local_branches: crate::state::GitCatalogProgress {
-                    loading: true,
-                    ..Default::default()
-                },
-                loading: false,
-                ..Default::default()
-            },
-        })
-        .id();
-    let stale = {
-        let mut revision = app
-            .world_mut()
-            .get_mut::<super::super::state::GitCatalogRevision>(webview)
-            .unwrap();
-        let stale = super::super::state::CatalogRevisionStarted::from((
-            &mut *revision,
-            GitCatalog::LocalBranches,
-        ))
-        .0;
-        let _ = super::super::state::CatalogRevisionStarted::from((
-            &mut *revision,
-            GitCatalog::LocalBranches,
-        ));
-        stale
-    };
-    app.world_mut().spawn((
-        GitJob::new(webview),
-        GitRepository::at(repo.path()),
-        CatalogJob {
-            catalog: GitCatalog::LocalBranches,
-            current_branch: "main".to_string(),
-            offset: 0,
-            limit: 40,
-            revision: 1,
-            generation: stale,
-        },
-        FailureOutput(GitOperationError {
-            message: "worker failed".to_string(),
-        }),
-    ));
-
-    app.update();
-
-    let state = app
-        .world()
-        .get::<super::super::state::GitState>(webview)
-        .unwrap();
-    assert!(state.snapshot.local_branches.loading);
-    assert!(state.snapshot.message.is_empty());
 }
 
 #[test]

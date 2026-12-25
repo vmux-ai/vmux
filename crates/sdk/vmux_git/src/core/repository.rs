@@ -17,7 +17,7 @@ pub(crate) use branch_files::BranchFiles;
 pub(crate) use branch_paths::BranchPaths;
 pub(crate) use catalog::GitCatalogPage;
 #[cfg(feature = "ui")]
-pub(crate) use catalog::{BranchFilesCatalog, GitCatalogSnapshot, RepositorySummary};
+pub(crate) use catalog::{BranchFilesCatalog, RepositorySummary};
 pub use operations::WorkingTreeOperations;
 #[cfg(feature = "ui")]
 pub(crate) use review_diff::DiffSource;

@@ -6,19 +6,20 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use vmux_ui::components::error_state::ErrorState;
+use vmux_ui::components::virtual_list::{
+    VirtualList, VirtualListRow, VirtualRange, VirtualScrollAlign,
+};
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::translate;
 use vmux_ui::scroll::{ScrollIntoView, ScrollPreload, Target};
 
 use crate::event::{GitDiffRetryRequest, GitDiffRow, GitDiffViewport};
 
-use geometry::{DiffGeometryCache, ScrollAnchor};
+use geometry::{DIFF_LINE_HEIGHT, DIFF_OVERSCAN, DiffVirtualModelCache, ScrollAnchor};
 use layout::{DiffLayoutCache, DiffLayoutRevision};
 use layout_update::{DiffDerived, DiffDerivedCache, ViewedFiles};
-use section::{DiffLoadingSurface, DiffSection, DiffVirtualSpacer};
-use section_body::{DiffNextRequest, DiffNextRequestKey, DiffRenderWindow, VisibleDiffLayout};
+use section_body::{DiffNextRequest, DiffNextRequestKey, DiffVirtualItemView};
 pub use section_header::GitFooter;
-pub(super) use section_header::ListPager;
 
 mod diff_comments;
 mod geometry;
@@ -28,22 +29,30 @@ mod section;
 mod section_body;
 mod section_header;
 
+#[derive(Clone, Default)]
+struct DiffRangeContext {
+    next_request_key: Option<DiffNextRequestKey>,
+    has_more: bool,
+    loading: bool,
+    has_placeholders: bool,
+    onactivefile: Option<EventHandler<String>>,
+}
+
 #[derive(Clone)]
 pub(super) struct DiffViewState {
     collapsed_files: Signal<HashSet<String>>,
     viewed_files: Signal<ViewedFiles>,
-    scroll_container: Signal<Option<Rc<MountedData>>>,
-    render_window: Signal<DiffRenderWindow>,
     revealed_file: Signal<String>,
     active_file: Signal<String>,
+    scroll_target: Signal<Option<usize>>,
+    anchored_pins: Signal<Vec<usize>>,
     next_request: Rc<DiffNextRequest>,
     derived_cache: Rc<RefCell<DiffDerivedCache>>,
     layout_cache: Rc<RefCell<DiffLayoutCache>>,
-    geometry_cache: Rc<RefCell<DiffGeometryCache>>,
-    scroll_position: Rc<Cell<f64>>,
-    viewport_height: Rc<Cell<f64>>,
-    geometry_window: Rc<Cell<Option<DiffRenderWindow>>>,
+    model_cache: Rc<RefCell<DiffVirtualModelCache>>,
+    visible_range: Rc<Cell<VirtualRange>>,
     pending_anchor: Rc<RefCell<Option<ScrollAnchor>>>,
+    range_context: Rc<RefCell<DiffRangeContext>>,
 }
 
 impl PartialEq for DiffViewState {
@@ -59,18 +68,17 @@ impl DiffViewState {
         Self {
             collapsed_files: use_signal(HashSet::<String>::new),
             viewed_files: use_signal(ViewedFiles::default),
-            scroll_container: use_signal(|| None::<Rc<MountedData>>),
-            render_window: use_signal(DiffRenderWindow::default),
             revealed_file: use_signal(String::new),
             active_file: use_signal(String::new),
+            scroll_target: use_signal(|| None::<usize>),
+            anchored_pins: use_signal(Vec::<usize>::new),
             next_request: use_hook(|| Rc::new(DiffNextRequest::default())),
             derived_cache: use_hook(|| Rc::new(RefCell::new(DiffDerivedCache::default()))),
             layout_cache: use_hook(|| Rc::new(RefCell::new(DiffLayoutCache::default()))),
-            geometry_cache: use_hook(|| Rc::new(RefCell::new(DiffGeometryCache::default()))),
-            scroll_position: use_hook(|| Rc::new(Cell::new(0.0))),
-            viewport_height: use_hook(|| Rc::new(Cell::new(0.0))),
-            geometry_window: use_hook(|| Rc::new(Cell::new(None::<DiffRenderWindow>))),
+            model_cache: use_hook(|| Rc::new(RefCell::new(DiffVirtualModelCache::default()))),
+            visible_range: use_hook(|| Rc::new(Cell::new(VirtualRange::default()))),
             pending_anchor: use_hook(|| Rc::new(RefCell::new(None::<ScrollAnchor>))),
+            range_context: use_hook(|| Rc::new(RefCell::new(DiffRangeContext::default()))),
         }
     }
 
@@ -99,8 +107,8 @@ impl DiffViewState {
     ) -> Memo<DiffLayoutRevision> {
         let derived_cache = Rc::clone(&self.derived_cache);
         let layout_cache = Rc::clone(&self.layout_cache);
-        let geometry_cache = Rc::clone(&self.geometry_cache);
-        let scroll_position = Rc::clone(&self.scroll_position);
+        let model_cache = Rc::clone(&self.model_cache);
+        let visible_range = Rc::clone(&self.visible_range);
         let pending_anchor = Rc::clone(&self.pending_anchor);
         use_memo(use_reactive!(|(expected_paths, identity)| {
             derived.read();
@@ -109,14 +117,14 @@ impl DiffViewState {
             let derived = derived_cache.borrow();
             let anchor = {
                 let layout = layout_cache.borrow();
-                let geometry = geometry_cache.borrow();
+                let model = model_cache.borrow();
                 if layout.has_viewport
                     && viewport
                         .as_ref()
                         .is_some_and(|viewport| viewport.generation == layout.generation)
-                    && geometry.identity == *identity
+                    && model.identity == *identity
                 {
-                    ScrollAnchor::capture(&layout.layout, &geometry.geometry, scroll_position.get())
+                    ScrollAnchor::capture(&model.model, visible_range.get())
                 } else {
                     None
                 }
@@ -138,33 +146,33 @@ impl DiffViewState {
         }))
     }
 
-    fn use_geometry_revision(
+    fn use_model_revision(
         &self,
         layout_revision: Memo<DiffLayoutRevision>,
         identity: String,
     ) -> Memo<u64> {
         let layout_cache = Rc::clone(&self.layout_cache);
-        let geometry_cache = Rc::clone(&self.geometry_cache);
-        let scroll_position = Rc::clone(&self.scroll_position);
+        let model_cache = Rc::clone(&self.model_cache);
         let pending_anchor = Rc::clone(&self.pending_anchor);
-        let geometry_window = Rc::clone(&self.geometry_window);
         let collapsed_files = self.collapsed_files;
-        let render_window = self.render_window;
+        let mut scroll_target = self.scroll_target;
+        let mut anchored_pins = self.anchored_pins;
         use_memo(use_reactive!(|(identity,)| {
             layout_revision.read();
             let layout = layout_cache.borrow();
-            let mut geometry = geometry_cache.borrow_mut();
-            let same_document = geometry.identity == *identity;
-            let revision = geometry.update(&layout, &identity, &collapsed_files.read());
+            let mut cache = model_cache.borrow_mut();
+            let same_document = cache.identity == *identity;
+            let revision = cache.update(&layout, &identity, &collapsed_files.read());
             if !same_document {
-                geometry_window.set(None);
+                scroll_target.set(None);
+                anchored_pins.set(Vec::new());
             }
             if let Some(anchor) = pending_anchor.borrow_mut().take()
                 && same_document
-                && let Some(top) = anchor.restore(&layout.layout, &geometry.geometry)
+                && let Some((target_index, pins)) = anchor.restore(&cache.model)
             {
-                scroll_position.set(top);
-                geometry_window.set(Some(DiffRenderWindow::at(top, render_window.peek().height)));
+                anchored_pins.set(pins);
+                scroll_target.set(Some(target_index));
             }
             revision
         }))
@@ -173,17 +181,16 @@ impl DiffViewState {
     fn use_reveal_effect(
         &self,
         layout_revision: Memo<DiffLayoutRevision>,
-        geometry_revision: Memo<u64>,
+        model_revision: Memo<u64>,
         reveal_path: Option<ReadSignal<Target>>,
         identity: String,
     ) {
-        let layout_cache = Rc::clone(&self.layout_cache);
-        let geometry_cache = Rc::clone(&self.geometry_cache);
+        let model_cache = Rc::clone(&self.model_cache);
         let mut revealed_file = self.revealed_file;
-        let mut render_window = self.render_window;
+        let mut scroll_target = self.scroll_target;
         use_effect(use_reactive!(|(identity,)| {
             layout_revision.read();
-            geometry_revision.read();
+            model_revision.read();
             let Some(reveal_path) = reveal_path else {
                 return;
             };
@@ -196,18 +203,18 @@ impl DiffViewState {
             if *revealed_file.peek() == key {
                 return;
             }
-            let layout = layout_cache.borrow();
-            let geometry = geometry_cache.borrow();
-            let Some(offset) = geometry.geometry.file_offset(&layout.layout, &path) else {
+            let cache = model_cache.borrow();
+            let Some(header_index) = cache.model.file_header_index(&path) else {
+                return;
+            };
+            let Some(offset) = cache.model.file_offset(&path) else {
                 return;
             };
             revealed_file.set(key);
             if request.behavior == ScrollBehavior::Smooth {
                 ScrollIntoView::element_to_smooth("git-diff-viewport", offset);
             } else {
-                let height = render_window.peek().height;
-                render_window.set(DiffRenderWindow::at(offset, height));
-                ScrollIntoView::element_to("git-diff-viewport", offset);
+                scroll_target.set(Some(header_index));
             }
         }));
     }
@@ -233,163 +240,44 @@ impl DiffViewState {
         }));
     }
 
-    fn use_prefetch_effect(
-        &self,
-        layout_revision: Memo<DiffLayoutRevision>,
-        geometry_revision: Memo<u64>,
-        viewport: ReadSignal<Option<GitDiffViewport>>,
-        loading: bool,
-    ) {
-        let next_request = Rc::clone(&self.next_request);
-        let layout_cache = Rc::clone(&self.layout_cache);
-        let geometry_cache = Rc::clone(&self.geometry_cache);
-        let scroll_position = Rc::clone(&self.scroll_position);
-        let viewport_height = Rc::clone(&self.viewport_height);
-        let scroll_container = self.scroll_container;
-        use_effect(move || {
-            layout_revision.read();
-            geometry_revision.read();
-            let viewport = viewport.read();
-            let has_more = viewport.as_ref().is_some_and(|viewport| viewport.has_more);
-            let next_request_key = viewport.as_ref().map(DiffNextRequestKey::from);
-            let row_count = viewport
-                .as_ref()
-                .map(|viewport| viewport.lines.len())
-                .unwrap_or_default();
-            let next_request = Rc::clone(&next_request);
-            let placeholder = {
-                let layout = layout_cache.borrow();
-                let geometry = geometry_cache.borrow();
-                layout.layout.placeholder_path(
-                    &geometry.geometry,
-                    DiffRenderWindow {
-                        top: scroll_position.get(),
-                        height: viewport_height.get(),
-                    },
-                )
-            };
-            if let Some(path) = placeholder
-                && next_request_key.is_some()
-            {
-                next_request.send_seek(next_request_key, path);
-                return;
-            }
-            if loading || !has_more || row_count == 0 {
-                return;
-            }
-            spawn(async move {
-                let Some(container) = scroll_container.peek().clone() else {
-                    return;
-                };
-                let Ok(size) = container.get_scroll_size().await else {
-                    return;
-                };
-                let Ok(rect) = container.get_client_rect().await else {
-                    return;
-                };
-                if size.height <= rect.size.height * 4.0 {
-                    next_request.send_key(next_request_key);
-                }
-            });
-        });
-    }
-
-    fn handle_mounted(&self, event: Event<MountedData>) {
-        self.scroll_position.set(0.0);
-        self.geometry_window.set(None);
-        let element = event.data();
-        let mut scroll_container = self.scroll_container;
-        scroll_container.set(Some(element.clone()));
-        let position = Rc::clone(&self.scroll_position);
-        let height = Rc::clone(&self.viewport_height);
-        let mut render_window = self.render_window;
-        spawn(async move {
-            let Ok(rect) = element.get_client_rect().await else {
-                return;
-            };
-            let top = element
-                .get_scroll_offset()
-                .await
-                .map(|offset| offset.y)
-                .unwrap_or_default();
-            position.set(top);
-            height.set(rect.size.height);
-            render_window.set(DiffRenderWindow::at(top, rect.size.height));
-        });
-    }
-
-    fn handle_scroll(
-        &self,
-        event: Event<ScrollData>,
-        next_request_key: Option<DiffNextRequestKey>,
-        has_more: bool,
-        loading: bool,
-        onactivefile: Option<EventHandler<String>>,
-    ) {
-        self.scroll_position.set(event.scroll_top());
-        self.viewport_height.set(f64::from(event.client_height()));
-        let had_geometry_window = self.geometry_window.replace(None).is_some();
-        let viewport_window =
-            DiffRenderWindow::from_scroll(event.scroll_top(), f64::from(event.client_height()));
-        let current_window = *self.render_window.peek();
-        if had_geometry_window
-            || !current_window.covers(event.scroll_top(), f64::from(event.client_height()))
-                && current_window != viewport_window
+    fn handle_range_change(&self, range: VirtualRange) {
+        self.visible_range.set(range);
+        if !self.anchored_pins.peek().is_empty()
+            && self
+                .scroll_target
+                .peek()
+                .is_some_and(|target| target >= range.start && target < range.end)
         {
-            let mut render_window = self.render_window;
-            render_window.set(viewport_window);
+            let mut anchored_pins = self.anchored_pins;
+            anchored_pins.set(Vec::new());
         }
-        let layout = self.layout_cache.borrow();
-        let geometry = self.geometry_cache.borrow();
-        let placeholder = layout.layout.placeholder_path(
-            &geometry.geometry,
-            DiffRenderWindow {
-                top: event.scroll_top(),
-                height: f64::from(event.client_height()),
-            },
-        );
+        let ctx = self.range_context.borrow().clone();
+        let cache = self.model_cache.borrow();
         let mut active_file = self.active_file;
-        if let Some(path) = geometry
-            .geometry
-            .file_at(&layout.layout, event.scroll_top() + 1.0)
+        if let Some(path) = cache.model.file_at_range(range)
             && *active_file.peek() != path
         {
             active_file.set(path.clone());
-            if let Some(handler) = onactivefile {
+            if let Some(handler) = ctx.onactivefile {
                 handler.call(path);
             }
         }
-        if let Some(path) = placeholder {
-            self.next_request.send_seek(next_request_key, path);
-        } else if has_more && !loading && ScrollPreload::DOCUMENT.reached(&event) {
-            self.next_request.send_key(next_request_key);
+        if let Some(path) = cache.model.prioritized_placeholder(range) {
+            self.next_request.send_seek(ctx.next_request_key, path);
+        } else if ctx.has_more
+            && !ctx.loading
+            && range.end >= cache.model.items.len()
+            && !cache.model.items.is_empty()
+        {
+            self.next_request.send_key(ctx.next_request_key);
         }
     }
 
-    fn visible_layout(
-        &self,
-        identity: &str,
-        collapsed: &HashSet<String>,
-        initial_loading: bool,
-    ) -> VisibleDiffLayout {
-        if initial_loading {
-            return VisibleDiffLayout {
-                top_spacer: 0.0,
-                bottom_spacer: 0.0,
-                sections: Vec::new(),
-            };
+    fn handle_load_more(&self) {
+        let ctx = self.range_context.borrow().clone();
+        if !ctx.has_placeholders {
+            self.next_request.send_key(ctx.next_request_key);
         }
-        let layout = self.layout_cache.borrow();
-        let geometry = self.geometry_cache.borrow();
-        layout.layout.visible(
-            identity,
-            collapsed,
-            &geometry.geometry,
-            self.geometry_window
-                .get()
-                .unwrap_or(*self.render_window.read()),
-            true,
-        )
     }
 }
 
@@ -421,15 +309,14 @@ pub fn DiffView(
         expected_paths,
         identity.clone(),
     );
-    let geometry_revision = state.use_geometry_revision(layout_revision, identity.clone());
+    let model_revision = state.use_model_revision(layout_revision, identity.clone());
     state.use_reveal_effect(
         layout_revision,
-        geometry_revision,
+        model_revision,
         reveal_path,
         identity.clone(),
     );
     state.use_viewed_effect(layout_revision, onviewedchange, identity.clone());
-    state.use_prefetch_effect(layout_revision, geometry_revision, viewport, loading);
 
     let viewport_state = viewport.read();
     let vp = viewport_state.as_ref();
@@ -440,62 +327,103 @@ pub fn DiffView(
     let next_request_key = vp.map(DiffNextRequestKey::from);
     let gw = derived.read().gutter_width;
     let total_rows = u32::try_from(rows.len()).unwrap_or(u32::MAX);
-    let collapsed_snapshot = (state.collapsed_files)();
     layout_revision.read();
-    geometry_revision.read();
+    model_revision.read();
     let initial_loading = loading && vp.is_none() && expected_path_count == 0;
-    let VisibleDiffLayout {
-        top_spacer,
-        bottom_spacer,
-        sections,
-    } = state.visible_layout(&identity, &collapsed_snapshot, initial_loading);
-    let mount_state = state.clone();
-    let scroll_state = state.clone();
+    let has_error = !error.is_empty();
+    let (items, measured_heights, sticky_indices) = if initial_loading || has_error {
+        (Vec::new(), Vec::new(), Vec::new())
+    } else {
+        let cache = state.model_cache.borrow();
+        (
+            cache.model.items.clone(),
+            cache.model.measured_heights.clone(),
+            cache.model.sticky_indices.clone(),
+        )
+    };
+    let item_count = items.len();
+    let pinned_indices = (state.anchored_pins)();
+    let has_placeholders = state.model_cache.borrow().model.has_placeholder();
+    *state.range_context.borrow_mut() = DiffRangeContext {
+        next_request_key,
+        has_more,
+        loading,
+        has_placeholders,
+        onactivefile,
+    };
+    let empty = if has_error {
+        Some(rsx! {
+            ErrorState {
+                class: "min-h-64 font-sans".to_string(),
+                message: error.to_string(),
+                on_retry: move |_| {
+                    let _ = send(&GitDiffRetryRequest);
+                },
+            }
+        })
+    } else if !initial_loading && rows.is_empty() && expected_path_count == 0 {
+        Some(rsx! {
+            div { class: "p-3 text-xs text-muted-foreground", {translate("git-no-changes")} }
+        })
+    } else {
+        None
+    };
+    let list_class = if visible {
+        "min-h-0 flex-1 max-h-none! overflow-x-auto bg-transparent font-mono text-[11px] leading-5"
+    } else {
+        "hidden"
+    };
+    let range_state = state.clone();
+    let load_more_state = state.clone();
+    let render_state = state.clone();
+    let render_rows = rows.to_vec();
+
     rsx! {
-        div {
+        VirtualList {
             key: "{identity}",
-            id: "git-diff-viewport",
-            "data-vmux-preserve-scroll": "",
-            onmounted: move |event: Event<MountedData>| mount_state.handle_mounted(event),
-            class: if visible { "min-h-0 flex-1 overflow-auto bg-transparent font-mono text-[11px] leading-5" } else { "hidden" },
-            style: "overflow-anchor:none;scrollbar-gutter:stable;",
-            onscroll: move |event| scroll_state.handle_scroll(event, next_request_key, has_more, loading, onactivefile),
-            if initial_loading {
-                DiffLoadingSurface { height: state.render_window.read().height.max(360.0) }
-            } else if !error.is_empty() {
-                ErrorState {
-                    class: "min-h-64 font-sans".to_string(),
-                    message: error.to_string(),
-                    on_retry: move |_| {
-                        let _ = send(&GitDiffRetryRequest);
-                    },
+            id: "git-diff-viewport".to_string(),
+            class: list_class.to_string(),
+            item_count,
+            item_height: DIFF_LINE_HEIGHT,
+            viewport_height: 800.0,
+            overscan: DIFF_OVERSCAN,
+            measured_heights,
+            sticky_indices,
+            pinned_indices,
+            scroll_to_index: (state.scroll_target)(),
+            scroll_align: VirtualScrollAlign::Start,
+            has_more: has_more && !initial_loading && !has_error,
+            loading_more: initial_loading || (loading && has_more),
+            skeleton_tail_count: if initial_loading { 6 } else { 3 },
+            preload: Some(ScrollPreload::DOCUMENT),
+            on_load_more: move |_| {
+                load_more_state.handle_load_more();
+            },
+            on_range_change: move |range| {
+                range_state.handle_range_change(range);
+            },
+            empty,
+            render_row: move |vrow: VirtualListRow| {
+                let Some(item) = items.get(vrow.index) else {
+                    return rsx! {};
+                };
+                rsx! {
+                    DiffVirtualItemView {
+                        state: render_state.clone(),
+                        item: item.clone(),
+                        rows: render_rows.clone(),
+                        identity: identity.clone(),
+                        repo_root,
+                        path,
+                        path_bytes: path_bytes.clone(),
+                        generation,
+                        revision,
+                        total_rows,
+                        gutter_width: gw,
+                        onviewedchange,
+                    }
                 }
-            } else if rows.is_empty() && expected_path_count == 0 {
-                div { class: "p-3 text-xs text-muted-foreground", {translate("git-no-changes")} }
-            }
-            if top_spacer > 0.0 {
-                DiffVirtualSpacer { height: top_spacer }
-            }
-            for section in sections {
-                DiffSection {
-                    key: "section-{section.index}-{section.file_path:?}",
-                    state: state.clone(),
-                    section,
-                    identity: identity.clone(),
-                    repo_root,
-                    path,
-                    path_bytes: path_bytes.clone(),
-                    rows: rows.to_vec(),
-                    generation,
-                    revision,
-                    total_rows,
-                    gutter_width: gw,
-                    onviewedchange,
-                }
-            }
-            if bottom_spacer > 0.0 {
-                DiffVirtualSpacer { height: bottom_spacer }
-            }
+            },
         }
     }
 }

@@ -3,6 +3,7 @@
 use dioxus::prelude::*;
 use vmux_ui::components::button::{Button, ButtonVariant};
 use vmux_ui::components::textarea::{Textarea, TextareaVariant};
+use vmux_ui::components::virtual_list::{VirtualList, VirtualListRow};
 use vmux_ui::file_icon::TypeIcon;
 use vmux_ui::hooks::send;
 use vmux_ui::i18n::{TranslationValue, translate, translate_with};
@@ -13,7 +14,92 @@ use crate::state::{GitOperationEligibility, GitPanel};
 
 use super::model::FileStatusBadge;
 use super::operation::HeaderOperationButton;
-use super::shared::ListPager;
+
+const SECTION_HEADER_HEIGHT: f64 = 32.0;
+const FILE_ROW_COMPACT_HEIGHT: f64 = 40.0;
+const FILE_ROW_SUBTITLE_HEIGHT: f64 = 44.0;
+
+#[derive(Clone, PartialEq)]
+enum ChangeListRow {
+    Header {
+        title: String,
+        total: usize,
+    },
+    File {
+        row_index: usize,
+        entry: GitFileEntry,
+        staged_view: bool,
+    },
+}
+
+struct ChangeListModel {
+    rows: Vec<ChangeListRow>,
+    measured_heights: Vec<Option<f64>>,
+    sticky_indices: Vec<usize>,
+    pinned_indices: Vec<usize>,
+    staged_count: u32,
+    has_unstaged: bool,
+}
+
+impl From<(&[GitFileEntry], &[u8])> for ChangeListModel {
+    fn from((files, selected_path_bytes): (&[GitFileEntry], &[u8])) -> Self {
+        let mut staged = Vec::new();
+        let mut unstaged = Vec::new();
+        for (index, entry) in files.iter().enumerate() {
+            if entry.staged {
+                staged.push((index, entry.clone()));
+            }
+            if entry.unstaged {
+                unstaged.push((index, entry.clone()));
+            }
+        }
+        let staged_count = staged.len() as u32;
+        let has_unstaged = !unstaged.is_empty();
+        let mut rows = Vec::with_capacity(staged.len() + unstaged.len() + 2);
+        let mut measured_heights = Vec::with_capacity(staged.len() + unstaged.len() + 2);
+        let mut sticky_indices = Vec::new();
+        let mut pinned_indices = Vec::new();
+
+        for (title_key, staged_view, entries) in [
+            ("git-staged-changes", true, staged),
+            ("git-unstaged-changes", false, unstaged),
+        ] {
+            if entries.is_empty() {
+                continue;
+            }
+            sticky_indices.push(rows.len());
+            rows.push(ChangeListRow::Header {
+                title: translate(title_key),
+                total: entries.len(),
+            });
+            measured_heights.push(Some(SECTION_HEADER_HEIGHT));
+            for (row_index, entry) in entries {
+                if entry.path_bytes == selected_path_bytes && pinned_indices.is_empty() {
+                    pinned_indices.push(rows.len());
+                }
+                let height = if entry.parent().is_empty() {
+                    FILE_ROW_COMPACT_HEIGHT
+                } else {
+                    FILE_ROW_SUBTITLE_HEIGHT
+                };
+                rows.push(ChangeListRow::File {
+                    row_index,
+                    entry,
+                    staged_view,
+                });
+                measured_heights.push(Some(height));
+            }
+        }
+        Self {
+            rows,
+            measured_heights,
+            sticky_indices,
+            pinned_indices,
+            staged_count,
+            has_unstaged,
+        }
+    }
+}
 
 #[component]
 pub(super) fn ChangesCard(
@@ -24,89 +110,92 @@ pub(super) fn ChangesCard(
     commit_pending: String,
     operations: GitOperationEligibility,
 ) -> Element {
-    let mut staged = Vec::new();
-    let mut unstaged = Vec::new();
-    for (index, entry) in repository.files.iter().enumerate() {
-        if entry.staged {
-            staged.push((index, entry.clone()));
+    let ChangeListModel {
+        rows,
+        measured_heights,
+        sticky_indices,
+        pinned_indices,
+        staged_count,
+        has_unstaged,
+    } = ChangeListModel::from((repository.files.as_slice(), selected_path_bytes.as_slice()));
+    let item_count = rows.len();
+    let repo_root = repository.repo_root.clone();
+    let files_empty = repository.files.is_empty();
+    let empty = rsx! {
+        div { class: "flex h-full min-h-16 items-center justify-center gap-2 px-3 text-center text-xs text-muted-foreground",
+            LineIconView { icon: LineIcon::ShieldCheck, class: "h-4 w-4 shrink-0 text-success" }
+            div { class: "truncate font-medium text-foreground", {translate("git-repository-clean")} }
         }
-        if entry.unstaged {
-            unstaged.push((index, entry.clone()));
-        }
-    }
-    let staged_count = staged.len() as u32;
-    let staged_total = staged.len();
-    let unstaged_total = unstaged.len();
-    let total_rows = staged_total + unstaged_total;
-    let pager = ListPager::use_state();
-    let selected_row = staged
-        .iter()
-        .position(|(_, entry)| entry.path_bytes == selected_path_bytes)
-        .or_else(|| {
-            unstaged
-                .iter()
-                .position(|(_, entry)| entry.path_bytes == selected_path_bytes)
-                .map(|index| staged_total + index)
-        });
-    let visible_rows = pager
-        .visible(total_rows)
-        .max(selected_row.map(|index| index + 1).unwrap_or_default());
-    let visible_staged = visible_rows.min(staged_total);
-    let visible_unstaged = visible_rows
-        .saturating_sub(staged_total)
-        .min(unstaged_total);
-    let has_unstaged = !unstaged.is_empty();
+    };
 
     rsx! {
         section { class: "flex h-full min-h-0 flex-col",
             div { class: "flex h-10 shrink-0 items-center justify-end px-3",
                 FileOperationsBar {
-                    repo_root: repository.repo_root.clone(),
+                    repo_root: repo_root.clone(),
                     has_unstaged,
                     operations: operations.clone(),
                 }
             }
-            div {
-                class: "min-h-0 flex-1 overflow-y-auto px-2 py-1.5",
-                onscroll: move |event| pager.load_more(event, total_rows),
-                if repository.files.is_empty() {
-                    div { class: "flex h-full min-h-16 items-center justify-center gap-2 px-3 text-center text-xs text-muted-foreground",
-                        LineIconView { icon: LineIcon::ShieldCheck, class: "h-4 w-4 shrink-0 text-success" }
-                        div { class: "truncate font-medium text-foreground", {translate("git-repository-clean")} }
+            VirtualList {
+                id: "git-changes-list".to_string(),
+                role: "list".to_string(),
+                item_role: "listitem".to_string(),
+                class: "min-h-0 flex-1 max-h-none! px-2 py-1.5".to_string(),
+                item_count,
+                item_height: FILE_ROW_COMPACT_HEIGHT,
+                viewport_height: 640.0,
+                overscan: 6,
+                measured_heights,
+                sticky_indices,
+                pinned_indices,
+                empty: Some(empty),
+                render_row: move |vrow: VirtualListRow| {
+                    let Some(item) = rows.get(vrow.index) else {
+                        return rsx! {};
+                    };
+                    match item {
+                        ChangeListRow::Header { title, total } => rsx! {
+                            FileSectionHeader {
+                                title: title.clone(),
+                                total: *total,
+                            }
+                        },
+                        ChangeListRow::File {
+                            row_index,
+                            entry,
+                            staged_view,
+                        } => rsx! {
+                            FileRow {
+                                row_index: *row_index,
+                                entry: entry.clone(),
+                                repo_root: repo_root.clone(),
+                                staged_view: *staged_view,
+                                selected_path_bytes: selected_path_bytes.clone(),
+                                confirm_discard: confirm_discard.clone(),
+                            }
+                        },
                     }
-                } else {
-                    if !staged.is_empty() {
-                        FileSection {
-                            title: translate("git-staged-changes"),
-                            files: staged.into_iter().take(visible_staged).collect(),
-                            total: staged_total,
-                            repo_root: repository.repo_root.clone(),
-                            staged_view: true,
-                            selected_path_bytes: selected_path_bytes.clone(),
-                            confirm_discard: confirm_discard.clone(),
-                        }
-                    }
-                    if !unstaged.is_empty() {
-                        FileSection {
-                            title: translate("git-unstaged-changes"),
-                            files: unstaged.into_iter().take(visible_unstaged).collect(),
-                            total: unstaged_total,
-                            repo_root: repository.repo_root.clone(),
-                            staged_view: false,
-                            selected_path_bytes: selected_path_bytes.clone(),
-                            confirm_discard: confirm_discard.clone(),
-                        }
-                    }
+                },
+            }
+            if !files_empty || !commit_pending.is_empty() {
+                CommitPanel {
+                    staged_count,
+                    commit_message,
+                    commit_pending,
+                    can_commit: operations.commit,
                 }
             }
-            if !repository.files.is_empty() || !commit_pending.is_empty() {
-            CommitPanel {
-                staged_count,
-                commit_message,
-                commit_pending,
-                can_commit: operations.commit,
-            }
-            }
+        }
+    }
+}
+
+#[component]
+fn FileSectionHeader(title: String, total: usize) -> Element {
+    rsx! {
+        div { class: "flex h-8 items-center justify-between bg-card/85 px-2.5 text-[10px] font-semibold text-muted-foreground backdrop-blur-md",
+            span { "{title}" }
+            span { class: "tabular-nums", "{total}" }
         }
     }
 }
@@ -155,39 +244,6 @@ fn FileOperationsBar(
                     let repo_root = repo_root.clone();
                     move |_| GitOperation::Amend.send(repo_root.clone())
                 },
-            }
-        }
-    }
-}
-
-#[component]
-fn FileSection(
-    title: String,
-    files: Vec<(usize, GitFileEntry)>,
-    total: usize,
-    repo_root: String,
-    staged_view: bool,
-    selected_path_bytes: Vec<u8>,
-    confirm_discard: Vec<u8>,
-) -> Element {
-    rsx! {
-        div { class: "pb-1 last:pb-0",
-            div { class: "flex h-8 items-center justify-between px-2.5 text-[10px] font-semibold text-muted-foreground",
-                span { "{title}" }
-                span { class: "tabular-nums", "{total}" }
-            }
-            div {
-                for (row_index, entry) in files {
-                    FileRow {
-                        key: "{staged_view}-{entry.path_bytes:?}",
-                        row_index,
-                        entry,
-                        repo_root: repo_root.clone(),
-                        staged_view,
-                        selected_path_bytes: selected_path_bytes.clone(),
-                        confirm_discard: confirm_discard.clone(),
-                    }
-                }
             }
         }
     }
