@@ -4,22 +4,24 @@ use std::marker::PhantomData;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use vmux_ecs::{Active, Operation, OperationBundle, OperationState};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet};
 use vmux_time::{Clock, Deadline};
 
 use crate::{
-    QueryGcDeadline, QueryGcTimer, QueryPhase, QueryPolicy, QueryRuntimePlugin, QuerySet,
-    QuerySubscriptionManaged, QueryTags,
+    QueryGcDeadline, QueryGcTimer, QueryPhase, QueryPolicy, QueryRetryTimer, QueryRuntimePlugin,
+    QuerySet, QuerySubscriptionManaged, QueryTags,
 };
 
 use super::collect::InfiniteCollectPlugin;
 use super::invalidate::InfiniteInvalidatePlugin;
+use super::retry::InfiniteRetryPlugin;
 use super::subscription::InfiniteQuerySubscriptionPlugin;
 use super::types::{
-    FetchNextPage, FetchPreviousPage, InfiniteFetchRequest, InfiniteInFlight,
-    InfinitePageDirection, InfinitePageOutput, InfinitePages, InfiniteQueryKey,
-    InfiniteTaskOutcome, PendingInfiniteFetch,
+    FetchNextPage, FetchPreviousPage, InfiniteCancelRequest, InfiniteFetchRequest,
+    InfiniteInFlight, InfinitePageDirection, InfinitePageOutput, InfinitePages, InfiniteQueryKey,
+    InfiniteRetryAt, InfiniteTaskOutcome, PendingInfiniteFetch,
 };
 
 pub type InfinitePageFetchFn<K, C, P, E> = fn(K, Option<C>) -> Result<InfinitePageOutput<P, C>, E>;
@@ -87,10 +89,12 @@ where
             InfiniteQuerySubscriptionPlugin::<Q, K>::default(),
             InfiniteInvalidatePlugin::<Q, K, C, P, E>::default(),
             InfiniteCollectPlugin::<Q, K, C, P, E>::default(),
+            InfiniteRetryPlugin::<Q, K, C, P, E>::default(),
         ))
         .add_message::<InfiniteFetchRequest<Q, K>>()
         .add_message::<FetchNextPage<Q, K>>()
         .add_message::<FetchPreviousPage<Q, K>>()
+        .add_message::<InfiniteCancelRequest<Q, K>>()
         .add_systems(
             Update,
             (
@@ -173,20 +177,74 @@ struct InfiniteQueryDefaults<Q: Send + Sync + 'static> {
     marker: PhantomData<fn() -> Q>,
 }
 
+#[derive(SystemParam)]
+struct PageDispatcher<'w, 's> {
+    clock: Res<'w, Clock>,
+    commands: Commands<'w, 's>,
+}
+
+impl PageDispatcher<'_, '_> {
+    fn spawn_job<Q, K, C>(&mut self, key: K, cursor: Option<C>, lane: vmux_job::Lane) -> Entity
+    where
+        Q: Send + Sync + 'static,
+        K: Clone + Eq + Hash + Send + Sync + 'static,
+        C: Clone + Eq + Send + Sync + 'static,
+    {
+        self.commands
+            .spawn((
+                OperationBundle::named("vmux_query_page"),
+                PendingInfiniteFetch::<Q, K, C> {
+                    key,
+                    cursor,
+                    lane,
+                    marker: PhantomData,
+                },
+            ))
+            .id()
+    }
+
+    fn trim_front<Q, P, C, E>(&self, pages: &mut InfinitePages<Q, P, C, E>)
+    where
+        Q: Send + Sync + 'static,
+        P: Clone + Send + Sync + 'static,
+        C: Clone + Eq + Send + Sync + 'static,
+        E: Clone + Send + Sync + 'static,
+    {
+        let Some(limit) = pages.max_pages else {
+            return;
+        };
+        let cap = limit.max(1);
+        if pages.pages.len() <= cap {
+            return;
+        }
+        let excess = pages.pages.len() - cap;
+        pages.pages.drain(..excess);
+        if pages.page_cursors.len() >= excess {
+            pages.page_cursors.drain(..excess);
+            pages.prev_cursor = pages
+                .page_cursors
+                .first()
+                .and_then(|(prev, _)| prev.clone());
+            pages.next_cursor = pages.page_cursors.last().and_then(|(_, next)| next.clone());
+            pages.has_prev = pages.prev_cursor.is_some();
+            pages.has_next = pages.next_cursor.is_some();
+        }
+    }
+}
+
 fn dispatch_initial<Q, K, C, P, E>(
     mut requests: MessageReader<InfiniteFetchRequest<Q, K>>,
     mut entries: Query<(
         Entity,
         &InfiniteQueryKey<Q, K>,
-        &InfinitePages<Q, P, C, E>,
+        &mut InfinitePages<Q, P, C, E>,
         &mut QueryPhase,
         &mut QueryPolicy,
         &mut QueryTags,
         Option<&InfiniteInFlight>,
     )>,
     defaults: Res<InfiniteQueryDefaults<Q>>,
-    clock: Res<Clock>,
-    mut commands: Commands,
+    mut dispatcher: PageDispatcher,
 ) where
     Q: Send + Sync + 'static,
     K: Clone + Eq + Hash + Send + Sync + 'static,
@@ -194,11 +252,13 @@ fn dispatch_initial<Q, K, C, P, E>(
     P: Clone + Send + Sync + 'static,
     E: Clone + Send + Sync + 'static,
 {
-    let now = clock.unix_millis();
+    let now = dispatcher.clock.unix_millis();
     let (mut spawned_keys, mut dispatched) = (HashSet::<K>::new(), HashSet::<Entity>::new());
     for request in requests.read() {
         let mut matched = false;
-        for (entity, entry_key, pages, mut phase, mut policy, mut tags, in_flight) in &mut entries {
+        for (entity, entry_key, mut pages, mut phase, mut policy, mut tags, in_flight) in
+            &mut entries
+        {
             if entry_key.key != request.key {
                 continue;
             }
@@ -206,14 +266,20 @@ fn dispatch_initial<Q, K, C, P, E>(
             if let Some(override_policy) = request.policy {
                 *policy = override_policy;
             }
+            if request.max_pages.is_some() {
+                pages.max_pages = request.max_pages;
+                dispatcher.trim_front(&mut pages);
+            }
             if !request.tags.is_empty() {
                 tags.tags = request.tags.clone();
             }
-            commands
+            dispatcher
+                .commands
                 .entity(entity)
                 .remove::<(QueryGcDeadline, Deadline<QueryGcTimer>)>();
             if request.managed {
-                commands
+                dispatcher
+                    .commands
                     .entity(entity)
                     .insert((Active, QuerySubscriptionManaged));
             }
@@ -224,52 +290,43 @@ fn dispatch_initial<Q, K, C, P, E>(
                 break;
             }
             if let Some(running) = in_flight {
-                commands.entity(running.job).try_despawn();
+                dispatcher.commands.entity(running.job).try_despawn();
             }
-            let job = commands
-                .spawn((
-                    OperationBundle::named("vmux_query_page"),
-                    PendingInfiniteFetch::<Q, K, C> {
-                        key: request.key.clone(),
-                        cursor: None,
-                        lane: policy.lane,
-                        marker: PhantomData,
-                    },
-                ))
-                .id();
+            let job = dispatcher.spawn_job::<Q, K, C>(request.key.clone(), None, policy.lane);
+            pages.error = None;
+            pages.failed_direction = None;
             *phase = if pages.pages.is_empty() {
                 QueryPhase::Pending
             } else {
                 QueryPhase::Refreshing
             };
-            commands.entity(entity).insert(InfiniteInFlight {
-                job,
-                direction: InfinitePageDirection::Initial,
-                started_at_ms: now,
-            });
+            dispatcher
+                .commands
+                .entity(entity)
+                .remove::<(InfiniteRetryAt, Deadline<QueryRetryTimer>)>()
+                .insert(InfiniteInFlight {
+                    job,
+                    direction: InfinitePageDirection::Initial,
+                    attempt: 1,
+                    started_at_ms: now,
+                });
             break;
         }
         if !matched && spawned_keys.insert(request.key.clone()) {
             let policy = request.policy.unwrap_or(defaults.policy);
-            let job = commands
-                .spawn((
-                    OperationBundle::named("vmux_query_page"),
-                    PendingInfiniteFetch::<Q, K, C> {
-                        key: request.key.clone(),
-                        cursor: None,
-                        lane: policy.lane,
-                        marker: PhantomData,
-                    },
-                ))
-                .id();
-            let spawned = commands
+            let job = dispatcher.spawn_job::<Q, K, C>(request.key.clone(), None, policy.lane);
+            let spawned = dispatcher
+                .commands
                 .spawn((
                     Active,
                     InfiniteQueryKey::<Q, K> {
                         key: request.key.clone(),
                         marker: PhantomData,
                     },
-                    InfinitePages::<Q, P, C, E>::default(),
+                    InfinitePages::<Q, P, C, E> {
+                        max_pages: request.max_pages,
+                        ..InfinitePages::default()
+                    },
                     QueryPhase::Pending,
                     policy,
                     QueryTags {
@@ -278,12 +335,16 @@ fn dispatch_initial<Q, K, C, P, E>(
                     InfiniteInFlight {
                         job,
                         direction: InfinitePageDirection::Initial,
+                        attempt: 1,
                         started_at_ms: now,
                     },
                 ))
                 .id();
             if request.managed {
-                commands.entity(spawned).insert(QuerySubscriptionManaged);
+                dispatcher
+                    .commands
+                    .entity(spawned)
+                    .insert(QuerySubscriptionManaged);
             }
         }
     }
@@ -295,14 +356,13 @@ fn fetch_next<Q, K, C, P, E>(
         (
             Entity,
             &InfiniteQueryKey<Q, K>,
-            &InfinitePages<Q, P, C, E>,
+            &mut InfinitePages<Q, P, C, E>,
             &mut QueryPhase,
             &QueryPolicy,
         ),
         Without<InfiniteInFlight>,
     >,
-    clock: Res<Clock>,
-    mut commands: Commands,
+    mut dispatcher: PageDispatcher,
 ) where
     Q: Send + Sync + 'static,
     K: Clone + Eq + Hash + Send + Sync + 'static,
@@ -310,33 +370,35 @@ fn fetch_next<Q, K, C, P, E>(
     P: Clone + Send + Sync + 'static,
     E: Clone + Send + Sync + 'static,
 {
-    let now = clock.unix_millis();
+    let now = dispatcher.clock.unix_millis();
     let mut started = HashSet::new();
     for request in requests.read() {
-        for (entity, entry_key, pages, mut phase, policy) in &mut entries {
-            if entry_key.key != request.key || !pages.has_next || !started.insert(entity) {
+        for (entity, entry_key, mut pages, mut phase, policy) in &mut entries {
+            if entry_key.key != request.key
+                || !pages.has_next
+                || matches!(*phase, QueryPhase::Pending | QueryPhase::Refreshing)
+                || !started.insert(entity)
+            {
                 continue;
             }
             let Some(cursor) = pages.next_cursor.clone() else {
                 continue;
             };
-            let job = commands
-                .spawn((
-                    OperationBundle::named("vmux_query_page"),
-                    PendingInfiniteFetch::<Q, K, C> {
-                        key: entry_key.key.clone(),
-                        cursor: Some(cursor),
-                        lane: policy.lane,
-                        marker: PhantomData,
-                    },
-                ))
-                .id();
+            pages.error = None;
+            pages.failed_direction = None;
+            let job =
+                dispatcher.spawn_job::<Q, K, C>(entry_key.key.clone(), Some(cursor), policy.lane);
             *phase = QueryPhase::Refreshing;
-            commands.entity(entity).insert(InfiniteInFlight {
-                job,
-                direction: InfinitePageDirection::Next,
-                started_at_ms: now,
-            });
+            dispatcher
+                .commands
+                .entity(entity)
+                .remove::<(InfiniteRetryAt, Deadline<QueryRetryTimer>)>()
+                .insert(InfiniteInFlight {
+                    job,
+                    direction: InfinitePageDirection::Next,
+                    attempt: 1,
+                    started_at_ms: now,
+                });
         }
     }
 }
@@ -347,14 +409,13 @@ fn fetch_previous<Q, K, C, P, E>(
         (
             Entity,
             &InfiniteQueryKey<Q, K>,
-            &InfinitePages<Q, P, C, E>,
+            &mut InfinitePages<Q, P, C, E>,
             &mut QueryPhase,
             &QueryPolicy,
         ),
         Without<InfiniteInFlight>,
     >,
-    clock: Res<Clock>,
-    mut commands: Commands,
+    mut dispatcher: PageDispatcher,
 ) where
     Q: Send + Sync + 'static,
     K: Clone + Eq + Hash + Send + Sync + 'static,
@@ -362,33 +423,35 @@ fn fetch_previous<Q, K, C, P, E>(
     P: Clone + Send + Sync + 'static,
     E: Clone + Send + Sync + 'static,
 {
-    let now = clock.unix_millis();
+    let now = dispatcher.clock.unix_millis();
     let mut started = HashSet::new();
     for request in requests.read() {
-        for (entity, entry_key, pages, mut phase, policy) in &mut entries {
-            if entry_key.key != request.key || !pages.has_prev || !started.insert(entity) {
+        for (entity, entry_key, mut pages, mut phase, policy) in &mut entries {
+            if entry_key.key != request.key
+                || !pages.has_prev
+                || matches!(*phase, QueryPhase::Pending | QueryPhase::Refreshing)
+                || !started.insert(entity)
+            {
                 continue;
             }
             let Some(cursor) = pages.prev_cursor.clone() else {
                 continue;
             };
-            let job = commands
-                .spawn((
-                    OperationBundle::named("vmux_query_page"),
-                    PendingInfiniteFetch::<Q, K, C> {
-                        key: entry_key.key.clone(),
-                        cursor: Some(cursor),
-                        lane: policy.lane,
-                        marker: PhantomData,
-                    },
-                ))
-                .id();
+            pages.error = None;
+            pages.failed_direction = None;
+            let job =
+                dispatcher.spawn_job::<Q, K, C>(entry_key.key.clone(), Some(cursor), policy.lane);
             *phase = QueryPhase::Refreshing;
-            commands.entity(entity).insert(InfiniteInFlight {
-                job,
-                direction: InfinitePageDirection::Previous,
-                started_at_ms: now,
-            });
+            dispatcher
+                .commands
+                .entity(entity)
+                .remove::<(InfiniteRetryAt, Deadline<QueryRetryTimer>)>()
+                .insert(InfiniteInFlight {
+                    job,
+                    direction: InfinitePageDirection::Previous,
+                    attempt: 1,
+                    started_at_ms: now,
+                });
         }
     }
 }

@@ -168,14 +168,15 @@ pub use vmux_power::{
 };
 #[cfg(feature = "query")]
 pub use vmux_query::{
-    FetchNextPage, FetchPreviousPage, InfiniteFetchRequest, InfinitePageDirection,
-    InfinitePageOutput, InfinitePages, InfiniteQueryClient, InfiniteQueryKey, InfiniteQueryPlugin,
-    InfiniteQuerySubscription, MutationCompleted, MutationFailed, MutationPhase, MutationPlugin,
-    MutationRecord, MutationRequest, QueryCacheCancel, QueryCacheClient, QueryCacheFetch,
+    FetchNextPage, FetchPreviousPage, InfiniteCancelRequest, InfiniteFetchRequest,
+    InfinitePageDirection, InfinitePageOutput, InfinitePages, InfiniteQueryClient,
+    InfiniteQueryKey, InfiniteQueryPlugin, InfiniteQuerySubscription, InfiniteRetryAt,
+    MutationCompleted, MutationFailed, MutationPhase, MutationPlugin, MutationRecord,
+    MutationRequest, PagedListSnapshot, QueryCacheCancel, QueryCacheClient, QueryCacheFetch,
     QueryCacheInvalidate, QueryCacheMeta, QueryCachePlugin, QueryCacheSubscription,
     QueryCancelRequest, QueryClient, QueryFetchPending, QueryFetchRequest, QueryInvalidate,
     QueryInvalidateTag, QueryKey, QueryPhase, QueryPlugin, QueryPolicy, QuerySet, QuerySnapshot,
-    QuerySubscription, QueryTags,
+    QuerySubscription, QueryTags, RetryInfinitePage,
 };
 #[cfg(feature = "runner")]
 pub use vmux_runner::{HeadlessRunnerPlugin, TokioRuntime};

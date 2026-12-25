@@ -1,5 +1,7 @@
 use crate::cn::cn;
-use crate::components::virtual_list::{VirtualList, VirtualListRow};
+use crate::components::virtual_list::{
+    VirtualList, VirtualListRow, VirtualRange, VirtualScrollAlign,
+};
 use crate::i18n::translate;
 use crate::icon::{LineIcon, LineIconView};
 use dioxus::prelude::*;
@@ -57,12 +59,61 @@ pub fn TreeView(
     #[props(default)] selected_id: Option<String>,
     on_toggle_expand: EventHandler<String>,
     #[props(default)] on_select: Option<EventHandler<String>>,
+    #[props(default)] on_activate: Option<EventHandler<String>>,
     #[props(default = 30.0)] row_height: f64,
     #[props(default = 300.0)] viewport_height: f64,
+    #[props(default = 4)] overscan: usize,
+    #[props(default)] has_more: bool,
+    #[props(default)] loading_more: bool,
+    #[props(default)] on_load_more: Option<EventHandler<()>>,
+    #[props(default)] on_range_change: Option<EventHandler<VirtualRange>>,
+    #[props(default)] sticky_indices: Vec<usize>,
     #[props(default)] class: String,
 ) -> Element {
     let rows = FlatTreeRow::flatten(&nodes, &expanded_ids);
+    rsx! {
+        VirtualTree {
+            rows,
+            selected_id,
+            on_toggle_expand,
+            on_select,
+            on_activate,
+            row_height,
+            viewport_height,
+            overscan,
+            has_more,
+            loading_more,
+            on_load_more,
+            on_range_change,
+            sticky_indices,
+            class,
+        }
+    }
+}
+
+#[component]
+pub fn VirtualTree(
+    rows: Vec<FlatTreeRow>,
+    #[props(default)] selected_id: Option<String>,
+    on_toggle_expand: EventHandler<String>,
+    #[props(default)] on_select: Option<EventHandler<String>>,
+    #[props(default)] on_activate: Option<EventHandler<String>>,
+    #[props(default)] render_row: Option<Callback<(VirtualListRow, FlatTreeRow), Element>>,
+    #[props(default = 30.0)] row_height: f64,
+    #[props(default = 300.0)] viewport_height: f64,
+    #[props(default = 4)] overscan: usize,
+    #[props(default)] has_more: bool,
+    #[props(default)] loading_more: bool,
+    #[props(default)] on_load_more: Option<EventHandler<()>>,
+    #[props(default)] on_range_change: Option<EventHandler<VirtualRange>>,
+    #[props(default)] sticky_indices: Vec<usize>,
+    #[props(default)] class: String,
+) -> Element {
     let row_count = rows.len();
+    let selected_index = selected_id
+        .as_deref()
+        .and_then(|id| rows.iter().position(|row| row.id == id));
+    let pinned_indices = selected_index.into_iter().collect::<Vec<_>>();
     let nav_rows: Vec<(String, bool, bool)> = rows
         .iter()
         .map(|row| (row.id.clone(), row.has_children, row.expanded))
@@ -115,6 +166,16 @@ pub fn TreeView(
                             handler.call(nav_rows[nav_rows.len() - 1].0.clone());
                         }
                     }
+                    Key::Enter => {
+                        if let Some(idx) = current_idx {
+                            event.prevent_default();
+                            if let Some(handler) = on_activate {
+                                handler.call(nav_rows[idx].0.clone());
+                            } else if nav_rows[idx].1 {
+                                on_toggle_expand.call(nav_rows[idx].0.clone());
+                            }
+                        }
+                    }
                     Key::ArrowRight | Key::ArrowLeft => {
                         let is_rtl = crate::i18n::Locale::current().direction()
                             == unic_langid::CharacterDirection::RTL;
@@ -148,18 +209,35 @@ pub fn TreeView(
                 item_count: row_count,
                 item_height: row_height,
                 viewport_height,
+                overscan,
+                scroll_to_index: selected_index,
+                scroll_align: VirtualScrollAlign::Auto,
+                pinned_indices,
+                sticky_indices,
+                has_more,
+                loading_more,
+                on_load_more,
+                on_range_change,
                 empty: Some(empty),
                 render_row: move |vrow: VirtualListRow| {
                     let Some(row) = rows.get(vrow.index) else {
                         return rsx! {};
                     };
+                    if let Some(custom) = render_row {
+                        return custom.call((vrow, row.clone()));
+                    }
                     let is_selected = selected_id.as_deref() == Some(row.id.as_str());
                     let toggle_id = row.id.clone();
                     let select_id = row.id.clone();
+                    let activate_id = row.id.clone();
                     let indent_px = 12 + row.depth.saturating_mul(16);
+                    let level = row.depth.saturating_add(1);
                     rsx! {
                         div {
                             role: "treeitem",
+                            aria_level: "{level}",
+                            aria_setsize: "{row_count}",
+                            aria_posinset: "{vrow.index + 1}",
                             aria_expanded: if row.has_children { Some(row.expanded) } else { None },
                             aria_selected: is_selected,
                             style: "height: {vrow.height}px; padding-inline-start: {indent_px}px;",
@@ -171,6 +249,11 @@ pub fn TreeView(
                             onclick: move |_| {
                                 if let Some(handler) = on_select {
                                     handler.call(select_id.clone());
+                                }
+                            },
+                            ondoubleclick: move |_| {
+                                if let Some(handler) = on_activate {
+                                    handler.call(activate_id.clone());
                                 }
                             },
                             if row.has_children {
@@ -256,5 +339,46 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![("root", 0), ("a", 1), ("a1", 2), ("b", 1)]
         );
+    }
+
+    #[component]
+    fn VirtualTreeAriaProbe() -> Element {
+        let rows: Vec<FlatTreeRow> = (0..40)
+            .map(|i| FlatTreeRow {
+                id: format!("node-{i}"),
+                label: format!("Node {i}"),
+                badge: None,
+                depth: i % 3,
+                has_children: i % 5 == 0,
+                expanded: false,
+            })
+            .collect();
+        rsx! {
+            VirtualTree {
+                rows,
+                selected_id: Some("node-35".to_string()),
+                row_height: 30.0,
+                viewport_height: 90.0,
+                overscan: 1,
+                on_toggle_expand: move |_| {},
+            }
+        }
+    }
+
+    #[test]
+    fn virtual_tree_pins_selected_row_and_emits_tree_aria_attributes() {
+        let mut dom = VirtualDom::new(VirtualTreeAriaProbe);
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+
+        assert!(html.contains("role=\"tree\""), "{html}");
+        assert!(html.contains("role=\"treeitem\""), "{html}");
+        assert!(html.contains("aria-setsize=\"40\""), "{html}");
+        assert!(html.contains("aria-posinset=\"36\""), "{html}");
+        assert!(
+            html.contains("aria-selected=true") || html.contains("aria-selected=\"true\""),
+            "{html}"
+        );
+        assert!(html.contains("Node 35"), "{html}");
     }
 }

@@ -120,7 +120,7 @@ impl LocationCursor {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScrollPreload {
     viewports: i32,
     minimum: i32,
@@ -139,6 +139,62 @@ impl ScrollPreload {
         viewports: 3,
         minimum: 1200,
     };
+
+    pub const fn new(viewports: i32, minimum: i32) -> Self {
+        Self { viewports, minimum }
+    }
+
+    pub fn threshold(self, viewport_size: f64) -> f64 {
+        let viewport = if viewport_size.is_finite() && viewport_size > 0.0 {
+            viewport_size
+        } else {
+            0.0
+        };
+        (viewport * f64::from(self.viewports.max(0))).max(f64::from(self.minimum.max(0)))
+    }
+
+    pub fn should_load(
+        self,
+        scroll_offset: f64,
+        viewport_size: f64,
+        total_size: f64,
+        has_more: bool,
+        is_loading: bool,
+    ) -> bool {
+        if !has_more || is_loading || !total_size.is_finite() || total_size <= 0.0 {
+            return false;
+        }
+        let offset = if scroll_offset.is_finite() && scroll_offset > 0.0 {
+            scroll_offset
+        } else {
+            0.0
+        };
+        let viewport = if viewport_size.is_finite() && viewport_size > 0.0 {
+            viewport_size
+        } else {
+            0.0
+        };
+        let remaining = (total_size - offset - viewport).max(0.0);
+        remaining <= self.threshold(viewport)
+    }
+
+    pub fn should_load_start(
+        self,
+        scroll_offset: f64,
+        viewport_size: f64,
+        has_more: bool,
+        is_loading: bool,
+    ) -> bool {
+        if !has_more || is_loading {
+            return false;
+        }
+        let offset = if scroll_offset.is_finite() && scroll_offset > 0.0 {
+            scroll_offset
+        } else {
+            0.0
+        };
+        offset <= self.threshold(viewport_size)
+    }
 
     pub fn reached(self, event: &ScrollData) -> bool {
         let remaining = event

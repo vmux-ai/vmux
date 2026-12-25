@@ -8,10 +8,11 @@ pub use cache::{
     QueryCachePlugin, QueryCacheSubscription, QueryFetchPending,
 };
 pub use infinite::{
-    FetchNextPage, FetchPreviousPage, InfiniteFetchRequest, InfiniteInFlight, InfiniteInvalidate,
-    InfinitePageDirection, InfinitePageFetchFn, InfinitePageOutput, InfinitePages,
-    InfinitePagesView, InfiniteQueryClient, InfiniteQueryKey, InfiniteQueryPlugin,
-    InfiniteQuerySubscription,
+    FetchNextPage, FetchPreviousPage, InfiniteCancelRequest, InfiniteFetchRequest,
+    InfiniteInFlight, InfiniteInvalidate, InfinitePageDirection, InfinitePageFetchFn,
+    InfinitePageOutput, InfinitePages, InfinitePagesView, InfiniteQueryClient, InfiniteQueryKey,
+    InfiniteQueryPlugin, InfiniteQuerySubscription, InfiniteRetryAt, PagedListSnapshot,
+    RetryInfinitePage,
 };
 pub use mutation::{
     MutationCompleted, MutationFailed, MutationPhase, MutationPlugin, MutationRecord,
