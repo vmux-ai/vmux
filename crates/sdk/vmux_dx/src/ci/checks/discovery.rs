@@ -1,3 +1,4 @@
+use super::super::{ActiveRoot, CiStepInvocation, CiStepInvocationItem};
 use std::fmt::Write as _;
 
 use bevy_app::{App, Update};
@@ -6,9 +7,8 @@ use globset::GlobBuilder;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use vmux_ecs::Order;
-use vmux_ecs::cli::CliInvocation;
 
-use super::super::{Completed, Context, Io, LatestRead, ReadFilter, ReadRow, Root, Sequence};
+use super::super::{Context, Io, LatestRead, ReadFilter, ReadRow, Sequence};
 use super::reuse::JobsSlot;
 use super::{Candidate, CandidateOwner, CheckStep, Checks, Evidence, Phase, Profile, ProfileOwner};
 use crate::Settings;
@@ -27,34 +27,21 @@ impl bevy_app::Plugin for DiscoveryPlugin {
     }
 }
 
-#[derive(bevy_ecs::system::SystemParam)]
-struct Results<'w, 's> {
-    tree_slot_captured: Query<'w, 's, ReadRow<Captured>, ReadFilter<TreeSlot>>,
-    runs_slot_probed_capture: Query<'w, 's, ReadRow<ProbedCapture>, ReadFilter<RunsSlot>>,
-}
-
 #[derive(Component)]
 struct TreeSlot;
 
 #[derive(Component)]
 struct RunsSlot;
 
-fn start(
-    mut requests: Query<
-        '_,
-        '_,
-        (
-            Entity,
-            &'static CliInvocation,
-            &'static Context,
-            &'static Settings,
-            &'static mut Sequence,
-        ),
-        (With<Root>, Without<Checks>, Without<Completed>),
-    >,
-    mut io: Io,
-) {
-    for (entity, invocation, context, settings, mut sequence) in &mut requests {
+fn start(mut requests: Query<'_, '_, CiStepInvocation, (ActiveRoot, Without<Checks>)>, mut io: Io) {
+    for CiStepInvocationItem {
+        entity,
+        invocation,
+        context,
+        settings,
+        mut sequence,
+    } in &mut requests
+    {
         if !(invocation.command == "dx.ci.checks-plan") {
             continue;
         }
@@ -101,12 +88,7 @@ fn start(
     }
 }
 fn fingerprint(
-    mut roots: Query<
-        '_,
-        '_,
-        (Entity, &'static Checks, &'static mut Phase),
-        (With<Root>, Without<Completed>),
-    >,
+    mut roots: Query<'_, '_, (Entity, &'static Checks, &'static mut Phase), ActiveRoot>,
     mut profiles: Query<
         '_,
         '_,
@@ -118,13 +100,13 @@ fn fingerprint(
         Without<crate::ci::io::Owner>,
     >,
     mut io: Io,
-    results: Results,
+    tree_slot_captured: Query<ReadRow<Captured>, ReadFilter<TreeSlot>>,
 ) {
     for (entity, checks, mut phase) in &mut roots {
         if *phase != Phase::Tree {
             continue;
         }
-        let Some(result) = LatestRead::from((&results.tree_slot_captured, entity))
+        let Some(result) = LatestRead::from((&tree_slot_captured, entity))
             .0
             .map(|c| CapturedText::try_from(c).map(|text| text.0))
         else {
@@ -220,7 +202,7 @@ fn list_runs(
             &'static mut Phase,
             &'static mut Sequence,
         ),
-        (With<Root>, Without<Completed>),
+        ActiveRoot,
     >,
     mut io: Io,
 ) {
@@ -259,11 +241,11 @@ fn next_run(
             &'static mut Phase,
             &'static mut Sequence,
         ),
-        (With<Root>, Without<Completed>),
+        ActiveRoot,
     >,
     runs: Query<'_, '_, (&'static Candidate, &'static CandidateOwner, &'static Order)>,
     mut io: Io,
-    results: Results,
+    runs_slot_probed_capture: Query<ReadRow<ProbedCapture>, ReadFilter<RunsSlot>>,
 ) {
     for (entity, mut checks, context, settings, mut phase, mut sequence) in &mut roots {
         if *phase != Phase::Candidate {
@@ -271,7 +253,7 @@ fn next_run(
         }
         let exists = runs.iter().any(|(_, owner, _)| owner.0 == entity);
         if !exists && checks.cursor == 0 {
-            let Some(result) = LatestRead::from((&results.runs_slot_probed_capture, entity))
+            let Some(result) = LatestRead::from((&runs_slot_probed_capture, entity))
                 .0
                 .map(|c| ProbedText::try_from(c).map(|text| text.0))
             else {

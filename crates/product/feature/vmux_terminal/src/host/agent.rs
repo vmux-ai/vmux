@@ -12,9 +12,9 @@ use vmux_layout::stack::FocusedStack;
 use vmux_layout::target::LayoutTargets;
 use vmux_space::SpaceConfigRead;
 
+use crate::LiveTerminal;
 use crate::host::input_queue::TerminalProcessIndex;
 use crate::settings::TerminalSettings;
-use crate::{ProcessExited, Terminal};
 
 pub use super::ShellMode as AgentShellMode;
 
@@ -146,10 +146,7 @@ fn send_to(
     focus: FocusedStack,
     targets: LayoutTargets,
     process_index: Query<&TerminalProcessIndex>,
-    terminals: Query<
-        (Entity, &vmux_ecs::ProcessId, &ChildOf),
-        (With<Terminal>, Without<ProcessExited>),
-    >,
+    terminals: Query<(Entity, &vmux_ecs::ProcessId, &ChildOf), LiveTerminal>,
     mut send: MessageWriter<super::TerminalSendRequest>,
     mut responses: MessageWriter<AgentCommandResponse>,
 ) {
@@ -295,6 +292,7 @@ fn respond_process_stack_spawn(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Terminal;
     use vmux_ecs::agent::{AgentReply, CommandOrigin};
 
     #[test]

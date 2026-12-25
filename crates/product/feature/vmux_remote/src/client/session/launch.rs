@@ -18,7 +18,7 @@ use vmux_ui::i18n::translate;
 use super::{OpenSession, SessionAdmitPhase, StartChatRequest};
 use crate::client::catalog::{ReconcileSessions, RemoteSessionItem};
 use crate::client::connection::{
-    ActiveConnectionHandle, ClientOperationSequence, ConnectionNotice, ConnectionSource,
+    ActiveConnectionSource, ClientOperationSequence, ConnectionNotice, ConnectionSource,
     MobileRoot, SourceEpoch, SourceUnauthorized,
 };
 use crate::client::io::{
@@ -88,16 +88,16 @@ fn finish_start_chat(trigger: On<FinishStartChat>, mut commands: Commands) {
 fn admit_start_chat(
     mut requests: MessageReader<StartChatRequest>,
     mut roots: Query<&mut ClientOperationSequence, With<MobileRoot>>,
-    sources: Query<(Entity, &SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
+    sources: Query<ActiveConnectionSource, With<ConnectionSource>>,
     mut commands: Commands,
 ) {
     let Ok(mut sequence) = roots.single_mut() else {
         return;
     };
-    let Ok((source, epoch, active_handle)) = sources.single() else {
+    let Ok(source) = sources.single() else {
         return;
     };
-    let Some(handle) = active_handle.0.clone() else {
+    let Some(handle) = source.handle.0.clone() else {
         return;
     };
     for request in requests.read() {
@@ -113,8 +113,8 @@ fn admit_start_chat(
                 .running(),
             OperationRetained,
             StartChatOperation {
-                source,
-                epoch: epoch.0,
+                source: source.entity,
+                epoch: source.epoch.0,
                 created_session_id: None,
                 attempts_remaining: StartChatOperation::POLL_ATTEMPTS,
                 polling: false,
@@ -201,7 +201,7 @@ fn poll_created(
         &mut StartChatOperation,
         Option<&Deadline<StartChatPoll>>,
     )>,
-    sources: Query<(&SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
+    sources: Query<ActiveConnectionSource, With<ConnectionSource>>,
     clock: Res<Clock>,
     mut commands: Commands,
 ) {
@@ -212,7 +212,7 @@ fn poll_created(
         if op.polling || deadline.is_some_and(|deadline| clock.now() < deadline.at) {
             continue;
         }
-        let Ok((epoch, active_handle)) = sources.get(op.source) else {
+        let Ok(source) = sources.get(op.source) else {
             commands.trigger(FinishStartChat {
                 entity,
                 state: OperationState::Canceled,
@@ -220,7 +220,7 @@ fn poll_created(
             });
             continue;
         };
-        if epoch.0 != op.epoch {
+        if source.epoch.0 != op.epoch {
             commands.trigger(FinishStartChat {
                 entity,
                 state: OperationState::Canceled,
@@ -228,7 +228,7 @@ fn poll_created(
             });
             continue;
         }
-        let Some(handle) = active_handle.0.clone() else {
+        let Some(handle) = source.handle.0.clone() else {
             commands.trigger(FinishStartChat {
                 entity,
                 state: OperationState::Canceled,

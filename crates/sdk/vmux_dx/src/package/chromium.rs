@@ -15,6 +15,7 @@ use crate::storage_runtime::jobs::Inspect;
 use crate::storage_runtime::jobs::PathMetadata;
 use crate::storage_runtime::jobs::ReadDirectory;
 use crate::storage_runtime::jobs::ReadFile;
+use crate::{CheckoutSettings, CheckoutSettingsItem};
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
@@ -42,7 +43,7 @@ impl bevy_app::Plugin for ChromiumPlugin {
 
 fn prepare_cef(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     frameworks: Query<&Framework>,
     pending: Query<&super::state::Owner, super::queries::PendingFilter>,
@@ -54,7 +55,7 @@ fn prepare_cef(
         {
             continue;
         };
-        let Ok((checkout, settings)) = contexts.get(scope.context) else {
+        let Ok(CheckoutSettingsItem { checkout, settings }) = contexts.get(scope.context) else {
             continue;
         };
         let framework = if *phase == Phase::Embedded {
@@ -219,7 +220,7 @@ fn validate_cef(
 
 fn inject_web(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     pending: Query<&super::state::Owner, super::queries::PendingFilter>,
     mut io: Writer,
@@ -228,7 +229,7 @@ fn inject_web(
         if *phase != Phase::InjectWeb || pending.iter().any(|owner| owner.0 == entity) {
             continue;
         };
-        let (Ok((checkout, settings)), Ok(bundle)) =
+        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(bundle)) =
             (contexts.get(scope.context), bundles.get(entity))
         else {
             continue;
@@ -248,7 +249,7 @@ fn inject_web(
 
 fn bundle_cef(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     frameworks: Query<&Framework>,
     pending: Query<&super::state::Owner, super::queries::PendingFilter>,
@@ -262,7 +263,7 @@ fn bundle_cef(
         {
             continue;
         };
-        let (Ok((checkout, settings)), Ok(bundle), Ok(_framework)) = (
+        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(bundle), Ok(_framework)) = (
             contexts.get(scope.context),
             bundles.get(entity),
             frameworks.get(entity),
@@ -319,7 +320,7 @@ fn bundle_cef(
 
 fn collect_cef(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     frameworks: Query<&Framework>,
     metadata: Query<super::queries::ReplyRow<PathMetadata>, With<super::state::Received>>,
@@ -334,7 +335,7 @@ fn collect_cef(
         {
             continue;
         };
-        let (Ok((checkout, settings)), Ok(bundle), Ok(framework)) = (
+        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(bundle), Ok(framework)) = (
             contexts.get(scope.context),
             bundles.get(entity),
             frameworks.get(entity),
@@ -446,7 +447,7 @@ impl TryFrom<(&Framework, &Checkout, &Settings, &Bundle)> for FrameworkBundleCal
 
 fn trim_cef(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     entries: Query<super::queries::ReplyRow<DirectoryEntries>, With<super::state::Received>>,
     pending: Query<&super::state::Owner, super::queries::PendingFilter>,
@@ -456,7 +457,8 @@ fn trim_cef(
         if *phase != Phase::Locales || pending.iter().any(|owner| owner.0 == entity) {
             continue;
         };
-        let (Ok((checkout, settings)), Ok(_)) = (contexts.get(scope.context), bundles.get(entity))
+        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(_)) =
+            (contexts.get(scope.context), bundles.get(entity))
         else {
             continue;
         };

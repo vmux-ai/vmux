@@ -1,3 +1,4 @@
+use super::super::{ActiveRoot, CiStepInvocation};
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -5,15 +6,14 @@ use std::path::{Path, PathBuf};
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use serde_json::Value;
-use vmux_ecs::cli::CliInvocation;
 
-use super::super::{
-    Completed, Context, EnvText, Io, LatestRead, ReadFilter, ReadRow, Root, Sequence,
-};
+use super::super::{Completed, Context, EnvText, Io, LatestRead, ReadFilter, ReadRow, Sequence};
 use super::{FactsSlot, Inputs, ListedSlot, PrintSlot, SourceStep};
 use crate::Settings;
-use crate::ci::io::fs::{Bytes, CapturedSources, Print, Publish, ReadFile, SourceFacts, Written};
-use crate::ci::io::process::{Captured, CapturedText};
+use crate::ci::io::fs::{
+    Bytes, CapturedSources, Location, Print, Publish, ReadFile, SourceFacts, Written,
+};
+use crate::ci::io::process::{Capture, Captured, CapturedText};
 
 pub(super) struct PlanPlugin;
 
@@ -61,28 +61,17 @@ struct WorkspaceManifestSlot;
 struct ConfigurationSlot;
 
 fn inputs_start(
-    mut requests: Query<
-        '_,
-        '_,
-        (
-            Entity,
-            &'static CliInvocation,
-            &'static Context,
-            &'static Settings,
-            &'static mut Sequence,
-        ),
-        (With<Root>, Without<Inputs>, Without<Completed>),
-    >,
+    mut requests: Query<'_, '_, CiStepInvocation, (ActiveRoot, Without<Inputs>)>,
     mut io: Io,
 ) {
-    for (entity, invocation, context, settings, mut sequence) in &mut requests {
-        if !(invocation.command == "dx.ci.cache-inputs") {
+    for mut step in &mut requests {
+        if !(step.invocation.command == "dx.ci.cache-inputs") {
             continue;
         }
-        let partition = match EnvText::try_from((&settings.0, "VMUX_CACHE_PARTITION")) {
+        let partition = match EnvText::try_from((&step.settings.0, "VMUX_CACHE_PARTITION")) {
             Ok(value) => value.0,
             Err(error) => {
-                io.fail(entity, error);
+                io.fail(step.entity, error);
                 continue;
             }
         };
@@ -90,60 +79,61 @@ fn inputs_start(
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
         {
-            io.fail(entity, "Invalid CI cache partition");
+            io.fail(step.entity, "Invalid CI cache partition");
             continue;
         }
-        let workspace = settings
+        let workspace = step
+            .settings
             .0
             .get("VMUX_CACHE_WORKSPACE")
             .and_then(OsStr::to_str)
             .filter(|value| !value.is_empty())
             .unwrap_or(".")
             .to_owned();
-        let manifest_scope = match crate::ci::Context::try_from((context, workspace.as_str())) {
+        let manifest_scope = match Context::try_from((step.context, workspace.as_str())) {
             Ok(value) => value,
             Err(error) => {
-                io.fail(entity, error);
+                io.fail(step.entity, error);
                 continue;
             }
         };
-        let scope = context.clone();
-        let target = settings
+        let scope = step.context.clone();
+        let target = step
+            .settings
             .0
             .get("VMUX_CACHE_TARGET")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("target"));
-        if let Err(error) = crate::ci::io::fs::Location::new(&scope.root, target.clone()).resolve()
-        {
-            io.fail(entity, error);
+        if let Err(error) = Location::new(&scope.root, target.clone()).resolve() {
+            io.fail(step.entity, error);
             continue;
         }
         io.request(
-            entity,
-            &mut sequence,
+            step.entity,
+            &mut step.sequence,
             ReadFile {
-                location: crate::ci::io::fs::Location::new(&manifest_scope.root, "Cargo.toml"),
+                location: Location::new(&manifest_scope.root, "Cargo.toml"),
                 limit: 1024 * 1024,
             },
             WorkspaceManifestSlot,
         );
         io.request(
-            entity,
-            &mut sequence,
-            crate::ci::io::process::Capture::git(&scope.root, &settings.0, &["ls-files", "-z"]),
+            step.entity,
+            &mut step.sequence,
+            Capture::git(&scope.root, &step.settings.0, &["ls-files", "-z"]),
             ListedSlot,
         );
         let manifest_path = manifest_scope.root.join("Cargo.toml");
         let Some(manifest_path) = manifest_path.to_str() else {
-            io.fail(entity, "Cargo manifest path must be UTF-8");
+            io.fail(step.entity, "Cargo manifest path must be UTF-8");
             continue;
         };
         io.request(
-            entity,
-            &mut sequence,
-            crate::ci::io::process::Capture::process(
+            step.entity,
+            &mut step.sequence,
+            Capture::process(
                 &scope.root,
-                &settings.0,
+                &step.settings.0,
                 "cargo",
                 &[
                     "metadata",
@@ -157,12 +147,12 @@ fn inputs_start(
             MetadataSlot,
         );
         io.request(
-            entity,
-            &mut sequence,
-            crate::ci::io::process::Capture::process(&scope.root, &settings.0, "rustc", &["-vV"]),
+            step.entity,
+            &mut step.sequence,
+            Capture::process(&scope.root, &step.settings.0, "rustc", &["-vV"]),
             CompilerSlot,
         );
-        io.commands.entity(entity).insert((
+        io.commands.entity(step.entity).insert((
             Inputs {
                 partition,
                 workspace,
@@ -183,7 +173,7 @@ fn inputs_capture(
             &'static mut InputPhase,
             &'static mut Sequence,
         ),
-        (With<Root>, Without<Completed>),
+        ActiveRoot,
     >,
     mut io: Io,
     results: Results,
@@ -258,7 +248,7 @@ fn inputs_encode(
             &'static mut InputPhase,
             &'static mut Sequence,
         ),
-        (With<Root>, Without<Completed>),
+        ActiveRoot,
     >,
     mut io: Io,
     results: Results,
@@ -326,7 +316,7 @@ fn inputs_encode(
             entity,
             &mut sequence,
             Publish {
-                location: crate::ci::io::fs::Location::new(
+                location: Location::new(
                     &(Context {
                         root: inputs.scope_root.clone(),
                     })
@@ -343,12 +333,7 @@ fn inputs_encode(
     }
 }
 fn inputs_finish(
-    mut requests: Query<
-        '_,
-        '_,
-        (Entity, &'static mut InputPhase),
-        (With<Root>, With<Inputs>, Without<Completed>),
-    >,
+    mut requests: Query<'_, '_, (Entity, &'static mut InputPhase), (ActiveRoot, With<Inputs>)>,
     mut io: Io,
     results: Results,
 ) {

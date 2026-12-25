@@ -1,7 +1,7 @@
 use super::super::key::{
     AcceptedStorage, CreateKey, EcsKeyRequest, KeyOutcome, KeyPort, KeyRequester, LoadKey, VaultId,
 };
-use super::super::process::{VaultTasks, VaultWake};
+use super::super::process::{VaultStorageWake, VaultTasks, VaultWake};
 use super::{
     ConnectCanceling, ConnectCollectAfter, ConnectGitAdd, ConnectInitAcquireKey, ConnectInitCheck,
     ConnectInitCreateKey, ConnectInitLoadPrevious, ConnectKeyError, ConnectKeyLoan,
@@ -40,7 +40,7 @@ impl Plugin for BootstrapPlugin {
 
 fn submit_init_check(
     ops: Query<
-        (Entity, &AcceptedStorage, &VaultWake),
+        VaultStorageWake,
         (
             With<ConnectInitCheck>,
             Without<InitCheckTask>,
@@ -50,7 +50,8 @@ fn submit_init_check(
     tasks: VaultTasks,
     mut commands: Commands,
 ) {
-    for (entity, storage, wake) in &ops {
+    for op in &ops {
+        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let repository = storage.0.repository().to_path_buf();
         let task = tasks.spawn(wake, move || {
             let vault = VaultRepositoryPath::at(&repository);

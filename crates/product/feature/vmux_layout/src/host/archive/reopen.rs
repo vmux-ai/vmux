@@ -100,38 +100,32 @@ impl ReopenLayout<'_, '_> {
     }
 }
 
-#[derive(SystemParam)]
-struct ReopenRequest<'w, 's> {
-    reader: MessageReader<'w, 's, ReopenClosedPage>,
+fn start(
+    mut reader: MessageReader<ReopenClosedPage>,
     archived: Query<
-        'w,
-        's,
-        (Entity, &'static CreatedAt, &'static topology::Origin),
+        (Entity, &CreatedAt, &topology::Origin),
         (
             With<topology::Root>,
             Without<Claimed>,
             Without<topology::InvalidTopology>,
         ),
     >,
-    layout: ReopenLayout<'w, 's>,
-}
-
-fn start(mut params: ReopenRequest, mut commands: Commands) {
-    if params.reader.read().count() == 0 {
+    layout: ReopenLayout,
+    mut commands: Commands,
+) {
+    if reader.read().count() == 0 {
         return;
     }
-    let candidate = params
-        .archived
+    let candidate = archived
         .iter()
         .max_by_key(|(root, closed_at, _)| (closed_at.0, root.to_bits()))
         .map(|(root, closed_at, origin)| (root, closed_at.0, origin.space_id.clone()));
     let latest = candidate.as_ref().map_or(0, |(_, closed_at, _)| *closed_at);
-    let (_, _, stack) = params.layout.focus.resolve(params.layout.active_tab.get());
+    let (_, _, stack) = layout.focus.resolve(layout.active_tab.get());
     let item_page = stack
-        .and_then(|stack| params.layout.surfaces.current(stack))
+        .and_then(|stack| layout.surfaces.current(stack))
         .filter(|page| {
-            params
-                .layout
+            layout
                 .item_history
                 .get(*page)
                 .is_ok_and(|history| history.closed_at >= latest)
@@ -149,7 +143,7 @@ fn start(mut params: ReopenRequest, mut commands: Commands) {
     let Some((root, _, space_id)) = candidate else {
         return;
     };
-    let Some(target) = params.layout.target(root, &space_id) else {
+    let Some(target) = layout.target(root, &space_id) else {
         return;
     };
     let operation = commands

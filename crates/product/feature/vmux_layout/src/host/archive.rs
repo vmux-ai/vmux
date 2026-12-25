@@ -13,10 +13,9 @@ use vmux_feature::manifest::FeaturePlugin;
 use super::command::LayoutRequestSet;
 use crate::TabLayoutSpawnRequest;
 use crate::pane::{Pane, PaneId, PaneSize, PaneSplit, PaneSplitDirection};
-use crate::presentation::Retiring;
 use crate::settings::LayoutSettings;
 use crate::space::SpaceHierarchy;
-use crate::stack::{CloseStackRequest, Stack};
+use crate::stack::{CloseStackRequest, LiveStack};
 use crate::tab::{CloseTabRequest, Tab};
 use page_capture::{CapturePage, PageCaptureIntent};
 
@@ -100,13 +99,13 @@ pub(super) struct TabArchiveLayout<'w, 's> {
             Option<&'static LastActivatedAt>,
             Option<&'static WorkspaceKind>,
         ),
-        (With<Stack>, Without<Retiring>),
+        LiveStack,
     >,
     child_of: Query<'w, 's, &'static ChildOf>,
     children_q: Query<'w, 's, &'static Children>,
     space_hierarchy: SpaceHierarchy<'w, 's>,
     tabs: Query<'w, 's, (), With<Tab>>,
-    stacks: Query<'w, 's, (), (With<Stack>, Without<Retiring>)>,
+    stacks: Query<'w, 's, (), LiveStack>,
     pane_ids: Query<'w, 's, &'static PaneId>,
     splits: Query<'w, 's, &'static PaneSplit>,
     pane_sizes: Query<'w, 's, &'static PaneSize>,

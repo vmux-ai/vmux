@@ -164,7 +164,9 @@ impl References<'_> {
                 && owner.parameter_path.as_deref().is_some_and(|path| {
                     inventory
                         .framework_handle(&owner.namespace, path, &mut BTreeSet::new())
-                        .is_some_and(|kind| matches!(kind.as_str(), "SystemParam" | "QueryData"))
+                        .is_some_and(|kind| {
+                            matches!(kind.as_str(), "SystemParam" | "QueryData" | "QueryFilter")
+                        })
                 }))
         {
             if self.visiting.len() >= 64 || !self.visiting.insert(owner.key.clone()) {

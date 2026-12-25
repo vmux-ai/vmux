@@ -4,6 +4,7 @@ use super::reconcile::{ReconcileCounts, ReconcilePlugin, ReconcileSet};
 use crate::storage::{LocalEntry, RemoteManifest};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
 use bevy_ecs::system::SystemParam;
 use bevy_tasks::Task;
 use std::collections::BTreeMap;
@@ -101,6 +102,15 @@ struct RecoveryDecryptTask(
 
 #[derive(Component)]
 struct SyncCanceling;
+
+#[derive(QueryData)]
+#[query_data(mutable)]
+struct SyncGitTask {
+    entity: Entity,
+    wake: &'static super::process::VaultWake,
+    canceling: Has<SyncCanceling>,
+    task: &'static mut super::process::GitProcessTask,
+}
 
 #[derive(Component)]
 struct SyncCheckRepo;

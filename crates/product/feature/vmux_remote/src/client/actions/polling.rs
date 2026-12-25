@@ -17,7 +17,7 @@ use super::{
 };
 use crate::client::catalog::RemoteSessionItem;
 use crate::client::connection::{
-    ActiveConnectionHandle, AuthStage, ConnectionSource, MobileRoot, SourceEpoch,
+    ActiveConnectionSource, AuthStage, ConnectionSource, MobileRoot, SourceEpoch,
     SourceUnauthorized,
 };
 use crate::client::io::{ApiError, ReadMediaJob, ReadMediaReceipt, ReadTeamJob, ReadTeamReceipt};
@@ -49,7 +49,7 @@ fn poll_media(
         With<MobileRoot>,
     >,
     sessions: Query<&SessionId, With<RemoteSessionItem>>,
-    sources: Query<(Entity, &SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
+    sources: Query<ActiveConnectionSource, With<ConnectionSource>>,
     mut commands: Commands,
 ) {
     let Ok((generation, selected, mut media)) = roots.single_mut() else {
@@ -64,10 +64,10 @@ fn poll_media(
     let Ok(session_id) = sessions.get(selected.0) else {
         return;
     };
-    let Ok((source, epoch, active_handle)) = sources.single() else {
+    let Ok(source) = sources.single() else {
         return;
     };
-    let Some(handle) = active_handle.0.clone() else {
+    let Some(handle) = source.handle.0.clone() else {
         return;
     };
     media.dirty = false;
@@ -77,8 +77,8 @@ fn poll_media(
             .running(),
         OperationRetained,
         MediaReadOp {
-            source,
-            source_epoch: epoch.0,
+            source: source.entity,
+            source_epoch: source.epoch.0,
             session_generation: generation.0,
             request_id: media.request_id,
             query: media.query.clone(),
@@ -170,10 +170,7 @@ fn adopt_media(
 
 fn poll_team(
     mut roots: Query<(&mut TeamPollState, Option<&Deadline<TeamPoll>>), With<MobileRoot>>,
-    sources: Query<
-        (Entity, &AuthStage, &SourceEpoch, &ActiveConnectionHandle),
-        With<ConnectionSource>,
-    >,
+    sources: Query<(ActiveConnectionSource, &AuthStage), With<ConnectionSource>>,
     interests: Query<&MountInterest>,
     clock: Res<Clock>,
     mut commands: Commands,
@@ -190,27 +187,27 @@ fn poll_team(
     if deadline.is_some_and(|deadline| clock.now() < deadline.at) {
         return;
     }
-    let Ok((source, auth, epoch, active_handle)) = sources.single() else {
+    let Ok((source, auth)) = sources.single() else {
         return;
     };
     if *auth != AuthStage::Paired
-        || poll.in_flight_epoch == Some(epoch.0)
-        || poll.stopped_for_epoch == Some(epoch.0)
+        || poll.in_flight_epoch == Some(source.epoch.0)
+        || poll.stopped_for_epoch == Some(source.epoch.0)
     {
         return;
     }
-    let Some(handle) = active_handle.0.clone() else {
+    let Some(handle) = source.handle.0.clone() else {
         return;
     };
-    poll.in_flight_epoch = Some(epoch.0);
+    poll.in_flight_epoch = Some(source.epoch.0);
     commands.spawn((
         OperationBundle::try_new("mobile.team.read")
             .unwrap()
             .running(),
         OperationRetained,
         TeamReadOp {
-            source,
-            source_epoch: epoch.0,
+            source: source.entity,
+            source_epoch: source.epoch.0,
         },
         ReadTeamJob { handle },
     ));

@@ -1,10 +1,10 @@
 use super::super::key::AcceptedStorage;
 use super::super::process::{
-    GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultTasks,
-    VaultWake,
+    GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome,
+    VaultStorageWake, VaultTasks, VaultWake,
 };
 use super::{
-    SyncCanceling, SyncCheckMergeBase, SyncDecodeRemote, SyncFetch, SyncKeyLoan,
+    SyncCanceling, SyncCheckMergeBase, SyncDecodeRemote, SyncFetch, SyncGitTask, SyncKeyLoan,
     SyncListRemoteRefs, SyncPhase, SyncRemoteBranch, SyncResolveRemoteHead, SyncValidateLog,
     SyncValidateManifest, SyncVerifyRemoteRef,
 };
@@ -42,7 +42,7 @@ impl Plugin for InspectPlugin {
 
 fn submit_fetch(
     ops: Query<
-        (Entity, &AcceptedStorage, &VaultWake),
+        VaultStorageWake,
         (
             With<SyncFetch>,
             Without<GitProcessTask>,
@@ -52,7 +52,8 @@ fn submit_fetch(
     git: GitProcesses,
     mut commands: Commands,
 ) {
-    for (entity, storage, wake) in &ops {
+    for op in &ops {
+        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
@@ -98,7 +99,7 @@ fn drain_fetch(
 
 fn submit_remote_head(
     ops: Query<
-        (Entity, &AcceptedStorage, &VaultWake),
+        VaultStorageWake,
         (
             With<SyncResolveRemoteHead>,
             Without<GitProcessTask>,
@@ -108,7 +109,8 @@ fn submit_remote_head(
     git: GitProcesses,
     mut commands: Commands,
 ) {
-    for (entity, storage, wake) in &ops {
+    for op in &ops {
+        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
@@ -123,14 +125,12 @@ fn submit_remote_head(
 }
 
 fn drain_remote_head(
-    mut ops: Query<
-        (Entity, &VaultWake, Has<SyncCanceling>, &mut GitProcessTask),
-        With<SyncResolveRemoteHead>,
-    >,
+    mut ops: Query<SyncGitTask, With<SyncResolveRemoteHead>>,
     mut commands: Commands,
     tasks: VaultTasks,
 ) {
-    for (entity, wake, canceling, mut task) in &mut ops {
+    for mut op in &mut ops {
+        let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
         let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
@@ -229,7 +229,7 @@ fn drain_verify_remote_ref(
 
 fn submit_list_remote_refs(
     ops: Query<
-        (Entity, &AcceptedStorage, &VaultWake),
+        VaultStorageWake,
         (
             With<SyncListRemoteRefs>,
             Without<GitProcessTask>,
@@ -239,7 +239,8 @@ fn submit_list_remote_refs(
     git: GitProcesses,
     mut commands: Commands,
 ) {
-    for (entity, storage, wake) in &ops {
+    for op in &ops {
+        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
@@ -254,14 +255,12 @@ fn submit_list_remote_refs(
 }
 
 fn drain_list_remote_refs(
-    mut ops: Query<
-        (Entity, &VaultWake, Has<SyncCanceling>, &mut GitProcessTask),
-        With<SyncListRemoteRefs>,
-    >,
+    mut ops: Query<SyncGitTask, With<SyncListRemoteRefs>>,
     mut commands: Commands,
     tasks: VaultTasks,
 ) {
-    for (entity, wake, canceling, mut task) in &mut ops {
+    for mut op in &mut ops {
+        let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
         let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
@@ -319,14 +318,12 @@ fn submit_validate_log(
 }
 
 fn drain_validate_log(
-    mut ops: Query<
-        (Entity, &VaultWake, Has<SyncCanceling>, &mut GitProcessTask),
-        With<SyncValidateLog>,
-    >,
+    mut ops: Query<SyncGitTask, With<SyncValidateLog>>,
     mut commands: Commands,
     tasks: VaultTasks,
 ) {
-    for (entity, wake, canceling, mut task) in &mut ops {
+    for mut op in &mut ops {
+        let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
         let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
@@ -415,14 +412,12 @@ fn submit_validate_manifest(
 }
 
 fn drain_validate_manifest(
-    mut ops: Query<
-        (Entity, &VaultWake, Has<SyncCanceling>, &mut GitProcessTask),
-        With<SyncValidateManifest>,
-    >,
+    mut ops: Query<SyncGitTask, With<SyncValidateManifest>>,
     mut commands: Commands,
     tasks: VaultTasks,
 ) {
-    for (entity, wake, canceling, mut task) in &mut ops {
+    for mut op in &mut ops {
+        let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
         let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };

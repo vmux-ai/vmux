@@ -3,8 +3,8 @@ use vmux_ecs::{IoTask, OperationCompleted, TaskError};
 
 use super::super::{Cancellation, McpCatalogServer, McpCompletion};
 use super::{
-    AccountLookup, Active, CallbackState, Code, CredentialLease, CredentialRestored,
-    CredentialWritten, Credentials, DevicePollOutcome, DevicePolling, Idle, OriginalCredential,
+    AccountLookup, Active, ActiveIdle, CallbackState, Code, CredentialLease, CredentialRestored,
+    CredentialWritten, Credentials, DevicePollOutcome, DevicePolling, OriginalCredential,
     OriginalManifest, Phase, PhaseState, Pkce, PrimaryFailure, ProposedCredential, Source, Stage,
 };
 use crate::mcp_config::McpServerOverride;
@@ -41,7 +41,7 @@ fn credential_write(
             Option<&CredentialWritten>,
             Option<&TaskError<CredentialWritten>>,
         ),
-        (With<Active>, Idle),
+        ActiveIdle,
     >,
     mut commands: Commands,
 ) {
@@ -84,7 +84,7 @@ fn manifest_write(
             Option<&McpConfigWritten>,
             Option<&TaskError<McpConfigWritten>>,
         ),
-        (With<Active>, Idle),
+        ActiveIdle,
     >,
     mut changed: MessageWriter<ToolInventoryChanged>,
     mut commands: Commands,
@@ -135,7 +135,7 @@ fn rollback(
             Option<&CredentialRestored>,
             Option<&TaskError<CredentialRestored>>,
         ),
-        (With<Active>, Idle),
+        ActiveIdle,
     >,
     mut failures: Query<&mut PrimaryFailure>,
     mut changed: MessageWriter<ToolInventoryChanged>,
@@ -218,7 +218,7 @@ fn rollback(
 }
 
 fn finish(
-    requests: Query<(Entity, &PhaseState, &Source, Option<&PrimaryFailure>), (With<Active>, Idle)>,
+    requests: Query<(Entity, &PhaseState, &Source, Option<&PrimaryFailure>), ActiveIdle>,
     mut commands: Commands,
 ) {
     for (entity, phase, source, failure) in &requests {

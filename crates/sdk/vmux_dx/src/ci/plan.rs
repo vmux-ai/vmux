@@ -2,7 +2,8 @@ use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use serde_json::Value;
 
-use super::{Completed, Context, Root, Sequence, Stage};
+pub(super) use super::ActiveRoot as PlanFilter;
+use super::{Context, Sequence, Stage};
 use crate::Settings;
 
 mod materialize;
@@ -225,8 +226,6 @@ pub(super) type PlanRow = (
     &'static mut Phase,
     &'static mut Sequence,
 );
-
-pub(super) type PlanFilter = (With<Root>, Without<Completed>);
 
 #[cfg(test)]
 mod tests {

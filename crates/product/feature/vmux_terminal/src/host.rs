@@ -2,7 +2,7 @@ pub use agent::{AgentNewTerminalTab, AgentRunShell, AgentShellMode, AgentTermina
 pub use agent_run::{AgentRun, AgentRunWithPlacementOverride, PlacementMode};
 pub use command::PipePaneRequest;
 pub use component::{
-    AgentRunTerminal, ProcessExited, PtyExited, RetainOnProcessExit, Terminal,
+    AgentRunTerminal, LiveTerminal, ProcessExited, PtyExited, RetainOnProcessExit, Terminal,
     TerminalUiStateUpdates,
 };
 pub use contract::TerminalContractPlugin;

@@ -7,15 +7,14 @@ use super::{
     Observation, Owner, Phase, Purpose, PurposeKind, Receipts, Received, Request, Session, Store,
     Submitted, Suffix,
 };
-use crate::Settings;
 use crate::execution::Failure;
 use crate::process_observation;
-use crate::repository::Checkout;
 use crate::reset::jobs::Rename;
 use crate::storage_runtime::jobs::{
     CanonicalPath, Canonicalize, Capture, Done, Inspect, PathMetadata, ReadDirectory, Remove,
     ToolOutput,
 };
+use crate::{CheckoutSettings, CheckoutSettingsItem};
 
 pub(super) struct StepsPlugin;
 
@@ -133,7 +132,7 @@ fn observe(
 
 fn timestamp(
     mut requests: Query<(Entity, &Request, &mut Phase), (Without<Failed>, Without<Complete>)>,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     results: Query<(Entity, &Owner, &Purpose, &ToolOutput)>,
     suffixes: Query<&Suffix>,
     pending: Query<&Owner, (With<Io>, Without<Received>)>,
@@ -174,7 +173,7 @@ fn timestamp(
         {
             continue;
         }
-        let Ok((checkout, settings)) = contexts.get(request.context) else {
+        let Ok(CheckoutSettingsItem { checkout, settings }) = contexts.get(request.context) else {
             continue;
         };
         commands.spawn(IoBundle::from((

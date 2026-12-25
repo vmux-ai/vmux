@@ -6,10 +6,9 @@ use super::state::Complete;
 use super::state::Phase;
 use super::state::Purpose;
 use super::state::PurposeKind;
-use crate::Settings;
 use crate::execution::Failure;
-use crate::repository::Checkout;
 use crate::storage_runtime::jobs::ToolOutput;
+use crate::{CheckoutSettings, CheckoutSettingsItem};
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
@@ -37,7 +36,7 @@ impl bevy_app::Plugin for NotaryPlugin {
 
 fn verify_signature(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     pending: Query<&super::state::Owner, super::queries::PendingFilter>,
     mut io: Writer,
@@ -46,7 +45,7 @@ fn verify_signature(
         if *phase != Phase::Signature || pending.iter().any(|owner| owner.0 == entity) {
             continue;
         };
-        let (Ok((checkout, settings)), Ok(bundle)) =
+        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(bundle)) =
             (contexts.get(scope.context), bundles.get(entity))
         else {
             continue;
@@ -70,7 +69,7 @@ fn verify_signature(
 
 fn notarize(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     outputs: Query<super::queries::ReplyRow<ToolOutput>, With<super::state::Received>>,
     pending: Query<&super::state::Owner, super::queries::PendingFilter>,
@@ -84,7 +83,7 @@ fn notarize(
         {
             continue;
         };
-        let (Ok((checkout, settings)), Ok(bundle)) =
+        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(bundle)) =
             (contexts.get(scope.context), bundles.get(entity))
         else {
             continue;
@@ -170,7 +169,7 @@ fn notarize(
 
 fn staple(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     pending: Query<&super::state::Owner, super::queries::PendingFilter>,
     mut io: Writer,
@@ -179,7 +178,7 @@ fn staple(
         if *phase != Phase::Staple || pending.iter().any(|owner| owner.0 == entity) {
             continue;
         };
-        let (Ok((checkout, settings)), Ok(bundle)) =
+        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(bundle)) =
             (contexts.get(scope.context), bundles.get(entity))
         else {
             continue;
@@ -202,7 +201,7 @@ fn staple(
 
 fn assess(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     pending: Query<&super::state::Owner, super::queries::PendingFilter>,
     mut io: Writer,
@@ -213,7 +212,7 @@ fn assess(
         {
             continue;
         };
-        let (Ok((checkout, settings)), Ok(bundle)) =
+        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(bundle)) =
             (contexts.get(scope.context), bundles.get(entity))
         else {
             continue;

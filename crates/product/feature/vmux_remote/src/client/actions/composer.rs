@@ -19,9 +19,7 @@ use super::{
     RemoveAttachmentIntent, ScopedActionOp, SelectModelIntent, SetEffortIntent, SubmitPromptIntent,
 };
 use crate::client::catalog::RemoteSessionItem;
-use crate::client::connection::{
-    ActiveConnectionHandle, ConnectionSource, MobileRoot, SourceEpoch,
-};
+use crate::client::connection::{ActiveConnectionSource, ConnectionSource, MobileRoot};
 use crate::client::io::{
     ApproveCallJob, CancelChatJob, SelectRemoteModelJob, SendPromptJob, SetRemoteEffortJob,
 };
@@ -146,7 +144,7 @@ fn admit_submit(
         With<MobileRoot>,
     >,
     sessions: Query<&SessionId, With<RemoteSessionItem>>,
-    sources: Query<(Entity, &SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
+    sources: Query<ActiveConnectionSource, With<ConnectionSource>>,
     attachments_query: Query<&Attachments, With<ChatRuntime>>,
     mut submitted: MessageWriter<Submitted>,
     mut effects: MessageWriter<PublishComposerEffect>,
@@ -161,10 +159,10 @@ fn admit_submit(
     let Ok(session_id) = sessions.get(selected.0) else {
         return;
     };
-    let Ok((source, epoch, active_handle)) = sources.single() else {
+    let Ok(source) = sources.single() else {
         return;
     };
-    let Some(handle) = active_handle.0.clone() else {
+    let Some(handle) = source.handle.0.clone() else {
         return;
     };
     for intent in intents.read() {
@@ -196,8 +194,8 @@ fn admit_submit(
                 .running(),
             OperationRetained,
             PromptSendOp {
-                source,
-                source_epoch: epoch.0,
+                source: source.entity,
+                source_epoch: source.epoch.0,
                 session_generation: generation.0,
             },
             SendPromptJob {
@@ -214,7 +212,7 @@ fn admit_cancel(
     mut intents: MessageReader<CancelChatIntent>,
     roots: Query<Option<&SelectedSession>, With<MobileRoot>>,
     sessions: Query<&SessionId, With<RemoteSessionItem>>,
-    sources: Query<(Entity, &SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
+    sources: Query<ActiveConnectionSource, With<ConnectionSource>>,
     mut commands: Commands,
 ) {
     if intents.read().count() == 0 {
@@ -226,10 +224,10 @@ fn admit_cancel(
     let Ok(session_id) = sessions.get(selected.0) else {
         return;
     };
-    let Ok((source, epoch, active_handle)) = sources.single() else {
+    let Ok(source) = sources.single() else {
         return;
     };
-    let Some(handle) = active_handle.0.clone() else {
+    let Some(handle) = source.handle.0.clone() else {
         return;
     };
     commands.spawn((
@@ -238,8 +236,8 @@ fn admit_cancel(
             .running(),
         OperationRetained,
         ScopedActionOp {
-            source,
-            source_epoch: epoch.0,
+            source: source.entity,
+            source_epoch: source.epoch.0,
         },
         CancelChatJob {
             handle,
@@ -259,7 +257,7 @@ fn admit_escape(
         With<MobileRoot>,
     >,
     sessions: Query<&SessionId, With<RemoteSessionItem>>,
-    sources: Query<(Entity, &SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
+    sources: Query<ActiveConnectionSource, With<ConnectionSource>>,
     chats: Query<&Conversation, With<ChatRuntime>>,
     mut effects: MessageWriter<PublishComposerEffect>,
     mut commands: Commands,
@@ -290,10 +288,10 @@ fn admit_escape(
             },
         ));
     }
-    let Ok((source, epoch, active_handle)) = sources.single() else {
+    let Ok(source) = sources.single() else {
         return;
     };
-    let Some(handle) = active_handle.0.clone() else {
+    let Some(handle) = source.handle.0.clone() else {
         return;
     };
     commands.spawn((
@@ -302,8 +300,8 @@ fn admit_escape(
             .running(),
         OperationRetained,
         ScopedActionOp {
-            source,
-            source_epoch: epoch.0,
+            source: source.entity,
+            source_epoch: source.epoch.0,
         },
         CancelChatJob {
             handle,
@@ -316,7 +314,7 @@ fn admit_approve(
     mut intents: MessageReader<ApproveCallIntent>,
     roots: Query<Option<&SelectedSession>, With<MobileRoot>>,
     sessions: Query<&SessionId, With<RemoteSessionItem>>,
-    sources: Query<(Entity, &SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
+    sources: Query<ActiveConnectionSource, With<ConnectionSource>>,
     mut reported: MessageWriter<Reported>,
     mut commands: Commands,
 ) {
@@ -326,10 +324,10 @@ fn admit_approve(
     let Ok(session_id) = sessions.get(selected.0) else {
         return;
     };
-    let Ok((source, epoch, active_handle)) = sources.single() else {
+    let Ok(source) = sources.single() else {
         return;
     };
-    let Some(handle) = active_handle.0.clone() else {
+    let Some(handle) = source.handle.0.clone() else {
         return;
     };
     for intent in intents.read() {
@@ -340,8 +338,8 @@ fn admit_approve(
                 .running(),
             OperationRetained,
             ScopedActionOp {
-                source,
-                source_epoch: epoch.0,
+                source: source.entity,
+                source_epoch: source.epoch.0,
             },
             ApproveCallJob {
                 handle: handle.clone(),
@@ -357,7 +355,7 @@ fn admit_select_model(
     mut intents: MessageReader<SelectModelIntent>,
     roots: Query<Option<&SelectedSession>, With<MobileRoot>>,
     sessions: Query<&SessionId, With<RemoteSessionItem>>,
-    sources: Query<(Entity, &SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
+    sources: Query<ActiveConnectionSource, With<ConnectionSource>>,
     mut commands: Commands,
 ) {
     let Ok(Some(selected)) = roots.single() else {
@@ -366,10 +364,10 @@ fn admit_select_model(
     let Ok(session_id) = sessions.get(selected.0) else {
         return;
     };
-    let Ok((source, epoch, active_handle)) = sources.single() else {
+    let Ok(source) = sources.single() else {
         return;
     };
-    let Some(handle) = active_handle.0.clone() else {
+    let Some(handle) = source.handle.0.clone() else {
         return;
     };
     for intent in intents.read() {
@@ -379,8 +377,8 @@ fn admit_select_model(
                 .running(),
             OperationRetained,
             ScopedActionOp {
-                source,
-                source_epoch: epoch.0,
+                source: source.entity,
+                source_epoch: source.epoch.0,
             },
             SelectRemoteModelJob {
                 handle: handle.clone(),
@@ -395,7 +393,7 @@ fn admit_set_effort(
     mut intents: MessageReader<SetEffortIntent>,
     roots: Query<Option<&SelectedSession>, With<MobileRoot>>,
     sessions: Query<&SessionId, With<RemoteSessionItem>>,
-    sources: Query<(Entity, &SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
+    sources: Query<ActiveConnectionSource, With<ConnectionSource>>,
     mut commands: Commands,
 ) {
     let Ok(Some(selected)) = roots.single() else {
@@ -404,10 +402,10 @@ fn admit_set_effort(
     let Ok(session_id) = sessions.get(selected.0) else {
         return;
     };
-    let Ok((source, epoch, active_handle)) = sources.single() else {
+    let Ok(source) = sources.single() else {
         return;
     };
-    let Some(handle) = active_handle.0.clone() else {
+    let Some(handle) = source.handle.0.clone() else {
         return;
     };
     for intent in intents.read() {
@@ -417,8 +415,8 @@ fn admit_set_effort(
                 .running(),
             OperationRetained,
             ScopedActionOp {
-                source,
-                source_epoch: epoch.0,
+                source: source.entity,
+                source_epoch: source.epoch.0,
             },
             SetRemoteEffortJob {
                 handle: handle.clone(),

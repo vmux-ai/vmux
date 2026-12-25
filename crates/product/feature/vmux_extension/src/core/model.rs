@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::QueryData;
 use bevy_ecs::schedule::ScheduleLabel;
 use vmux_ecs::Revision;
 pub use vmux_ecs::store::State;
@@ -22,6 +23,12 @@ pub enum ExtensionSet {
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 #[require(State, Revision)]
 pub struct Root(pub PathBuf);
+
+#[derive(QueryData)]
+pub(crate) struct RootScope {
+    pub(crate) root: &'static Root,
+    pub(crate) scope: &'static Scope,
+}
 
 #[derive(Component)]
 pub struct Seed(pub Result<Index, String>);

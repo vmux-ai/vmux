@@ -1,9 +1,10 @@
 use super::super::process::{VaultTasks, VaultWake};
 use super::{
     AutomaticMerge, BaselineFile, CapturedLocal, ConflictCopyEntry, ConflictLabel, HostnameTask,
-    LocalTextMergeRequest, MergeProgress, OpaqueConflict, ProposedMutation, ReconcileCanceling,
-    ReconcileDone, ReconcileEntry, ReconcileMerging, ReconcilePhase, ReconcileSession,
-    RelativePath, RemoteFile, RequireValidRon, TextMergeTask, UnionTextMergeRequest,
+    LocalTextMergeRequest, MergeProgress, MergingReconcileSession, OpaqueConflict,
+    ProposedMutation, ReconcileCanceling, ReconcileDone, ReconcileEntry, ReconcileMerging,
+    ReconcilePhase, ReconcileSession, RelativePath, RemoteFile, RequireValidRon, TextMergeTask,
+    UnionTextMergeRequest,
 };
 use crate::platform::{Platform, VaultPlatform};
 use crate::storage::{EntryKind, LocalEntry, SnapshotPath, VaultTextMerge};
@@ -48,7 +49,7 @@ fn submit_text_merge(
             Or<(With<UnionTextMergeRequest>, With<LocalTextMergeRequest>)>,
         ),
     >,
-    sessions: Query<&VaultWake, (With<ReconcileSession>, With<ReconcileMerging>)>,
+    sessions: Query<&VaultWake, MergingReconcileSession>,
     tasks: VaultTasks,
     mut commands: Commands,
 ) {

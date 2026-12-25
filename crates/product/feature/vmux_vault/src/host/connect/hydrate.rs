@@ -1,8 +1,8 @@
 use super::super::VaultOperationOutput;
 use super::super::key::AcceptedStorage;
 use super::super::process::{
-    GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultTasks,
-    VaultWake,
+    GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome,
+    VaultStorageWake, VaultTasks, VaultWake,
 };
 use super::super::reconcile::{
     ReconcileCounts, ReconcileDone, ReconcileInputs, ReconcileRetire, ReconcileRoot,
@@ -11,7 +11,7 @@ use super::super::reconcile::{
 use super::{
     CollectFilesTask, ConnectActive, ConnectAwaitReconcile, ConnectCanceling,
     ConnectCheckoutBranch, ConnectCollectAfter, ConnectCollectBefore, ConnectCommitMessage,
-    ConnectDecodeRemote, ConnectKeyLoan, ConnectLocalBranch, ConnectLocalFiles,
+    ConnectDecodeRemote, ConnectGitTask, ConnectKeyLoan, ConnectLocalBranch, ConnectLocalFiles,
     ConnectLockedRemote, ConnectPhase, ConnectRemoteBranch, ConnectRemoteFiles, ConnectRemoteUrl,
     ConnectResultMessage, ConnectSetUpstream, ConnectWriteSnapshot, FailureRouter, OriginMutation,
     SnapshotLoadTask,
@@ -106,21 +106,13 @@ fn submit_checkout_branch(
 }
 
 fn drain_checkout_branch(
-    mut ops: Query<
-        (
-            Entity,
-            &VaultWake,
-            Has<OriginMutation>,
-            Has<ConnectCanceling>,
-            &mut GitProcessTask,
-        ),
-        With<ConnectCheckoutBranch>,
-    >,
+    mut ops: Query<(ConnectGitTask, Has<OriginMutation>), With<ConnectCheckoutBranch>>,
     mut failures: FailureRouter,
     mut commands: Commands,
     tasks: VaultTasks,
 ) {
-    for (entity, wake, has_origin, canceling, mut task) in &mut ops {
+    for (mut op, has_origin) in &mut ops {
+        let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
         let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
@@ -287,7 +279,7 @@ fn drain_decode_remote(
 
 fn submit_collect_before(
     ops: Query<
-        (Entity, &AcceptedStorage, &VaultWake),
+        VaultStorageWake,
         (
             With<ConnectCollectBefore>,
             Without<CollectFilesTask>,
@@ -297,7 +289,8 @@ fn submit_collect_before(
     tasks: VaultTasks,
     mut commands: Commands,
 ) {
-    for (entity, storage, wake) in &ops {
+    for op in &ops {
+        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let root = storage.0.root().to_path_buf();
         let task = tasks.spawn(wake, move || VaultSync(&root).collect());
         commands.entity(entity).insert(CollectFilesTask(task));
@@ -400,7 +393,7 @@ fn adopt_reconcile(
 
 fn submit_collect_after(
     ops: Query<
-        (Entity, &AcceptedStorage, &VaultWake),
+        VaultStorageWake,
         (
             With<ConnectCollectAfter>,
             Without<CollectFilesTask>,
@@ -410,7 +403,8 @@ fn submit_collect_after(
     tasks: VaultTasks,
     mut commands: Commands,
 ) {
-    for (entity, storage, wake) in &ops {
+    for op in &ops {
+        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let root = storage.0.root().to_path_buf();
         let task = tasks.spawn(wake, move || VaultSync(&root).collect());
         commands.entity(entity).insert(CollectFilesTask(task));

@@ -9,10 +9,9 @@ use crate::cef::Browser;
 use crate::event::{PaneNode, PaneTreeState, StackNode};
 use crate::hosted_page::StackSurface;
 use crate::pane::SideSheetCardCollapsed;
-use crate::presentation::Retiring;
 use crate::projection::{LayoutUiProjectionSet, PaneTreeProjection};
 use crate::side_sheet::SideSheetSections;
-use crate::stack::{FocusedStack, LayoutFocus, Stack};
+use crate::stack::{FocusedStack, LayoutFocus, LiveStack};
 use crate::state::LayoutUiState;
 use crate::tab::Tab;
 
@@ -33,8 +32,8 @@ struct PaneRows<'w, 's> {
     tabs: Query<'w, 's, (), With<Tab>>,
     sections: SideSheetSections<'w, 's>,
     collapsed: Query<'w, 's, (), With<SideSheetCardCollapsed>>,
-    stacks: Query<'w, 's, Entity, (With<Stack>, Without<Retiring>)>,
-    metadata: Query<'w, 's, &'static PageMetadata, (With<Stack>, Without<Retiring>)>,
+    stacks: Query<'w, 's, Entity, LiveStack>,
+    metadata: Query<'w, 's, &'static PageMetadata, LiveStack>,
     children: Query<'w, 's, &'static Children>,
     surfaces: StackSurface<'w, 's>,
     browsers: Query<

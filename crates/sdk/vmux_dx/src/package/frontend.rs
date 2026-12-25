@@ -17,13 +17,13 @@ use super::state::Purpose;
 use super::state::PurposeKind;
 use super::state::Scanned;
 use super::state::Source;
-use crate::Settings;
 use crate::execution::Failure;
 use crate::package::jobs::Hash;
 use crate::repository::Checkout;
 use crate::storage_runtime::jobs::Inspect;
 use crate::storage_runtime::jobs::ReadDirectory;
 use crate::storage_runtime::jobs::ReadFile;
+use crate::{CheckoutSettings, CheckoutSettingsItem};
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
@@ -381,7 +381,7 @@ fn verify_web(
 fn copy_binaries(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     binaries: Query<(), With<Binaries>>,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     pending: Query<&Owner, super::queries::PendingFilter>,
     mut io: Writer,
 ) {
@@ -390,7 +390,8 @@ fn copy_binaries(
             continue;
         };
         if *phase == Phase::Copy {
-            let Ok((checkout, settings)) = contexts.get(scope.context) else {
+            let Ok(CheckoutSettingsItem { checkout, settings }) = contexts.get(scope.context)
+            else {
                 continue;
             };
             let project = match crate::project_config::DxProjectConfig::load(&checkout.root) {

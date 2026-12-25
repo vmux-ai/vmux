@@ -1,3 +1,4 @@
+use bevy::ecs::query::QueryFilter;
 use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
 use bevy::window::{ClosingWindow, PrimaryWindow};
@@ -119,6 +120,12 @@ pub struct Stack {
     pub scroll_y: f32,
 }
 
+#[derive(QueryFilter)]
+pub struct LiveStack {
+    _stack: With<Stack>,
+    _not_retiring: Without<Retiring>,
+}
+
 impl Stack {
     pub fn bundle() -> impl Bundle {
         (
@@ -226,8 +233,8 @@ fn open(
 
 #[derive(SystemParam)]
 struct StackOpenTarget<'w, 's> {
-    metadata: Query<'w, 's, &'static PageMetadata, (With<Stack>, Without<Retiring>)>,
-    currents: Query<'w, 's, &'static crate::page_slot::Current, (With<Stack>, Without<Retiring>)>,
+    metadata: Query<'w, 's, &'static PageMetadata, LiveStack>,
+    currents: Query<'w, 's, &'static crate::page_slot::Current, LiveStack>,
     manifests: Query<'w, 's, &'static PageManifest>,
     presentation: Projection<'w, 's>,
     parents: Query<'w, 's, &'static ChildOf>,

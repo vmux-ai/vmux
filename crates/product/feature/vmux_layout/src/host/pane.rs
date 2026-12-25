@@ -1,3 +1,4 @@
+pub use crate::LeafPane;
 use crate::host::zoom::PaneZoomPlugin;
 pub use crate::host::zoom::Zoomed;
 use crate::stack::Stack;

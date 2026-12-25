@@ -20,16 +20,15 @@ use super::state::Purpose;
 use super::state::PurposeKind;
 use super::state::RecoveryFailure;
 use crate::Lease;
-use crate::Settings;
 use crate::cli_package::jobs::CreateTemporary;
 use crate::cli_package::jobs::Directory as TemporaryDirectory;
 use crate::debug::jobs::{Flight, FlightPending};
 use crate::execution::Failure;
 use crate::publication;
-use crate::repository::Checkout;
 use crate::storage_runtime::jobs::Capture;
 use crate::storage_runtime::jobs::Inspect;
 use crate::storage_runtime::jobs::ReadDirectory;
+use crate::{CheckoutSettings, CheckoutSettingsItem};
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
@@ -57,7 +56,7 @@ fn verify_desktop(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     receipts: Receipts,
     verifications: Query<(), With<Verify>>,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     mut io: Writer,
 ) {
@@ -72,7 +71,7 @@ fn verify_desktop(
         if *phase != Phase::VerifyBundle || pending.iter().any(|owner| owner.0 == entity) {
             continue;
         };
-        let (Ok((checkout, settings)), Ok(bundle)) =
+        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(bundle)) =
             (contexts.get(scope.context), bundles.get(entity))
         else {
             continue;
@@ -151,7 +150,7 @@ fn verify_desktop(
 
 fn extract_certificate(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     bundles: Query<&Bundle>,
     directories: Query<super::queries::ReplyRow<TemporaryDirectory>, With<super::state::Received>>,
     pending: Query<&super::state::Owner, super::queries::PendingFilter>,
@@ -161,7 +160,7 @@ fn extract_certificate(
         if *phase != Phase::Certificate || pending.iter().any(|owner| owner.0 == entity) {
             continue;
         }
-        let (Ok((_checkout, settings)), Ok(bundle)) =
+        let (Ok(CheckoutSettingsItem { settings, .. }), Ok(bundle)) =
             (contexts.get(scope.context), bundles.get(entity))
         else {
             continue;

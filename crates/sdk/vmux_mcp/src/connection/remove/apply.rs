@@ -4,8 +4,8 @@ use vmux_ecs::{IoTask, OperationCompleted, TaskError};
 use super::super::auth::{Credentials, Source};
 use super::super::{McpCatalogServer, McpCompletion};
 use super::{
-    Active, Credential, CredentialLease, CredentialRemoved, CredentialRestored, Failure, Idle,
-    Manifest, Phase, PhaseState, Stage,
+    Active, ActiveIdle, Credential, CredentialLease, CredentialRemoved, CredentialRestored,
+    Failure, Manifest, Phase, PhaseState, Stage,
 };
 use crate::mcp_config::{McpConfigStore, McpConfigWritten};
 use vmux_tool::state::ToolProvider;
@@ -36,7 +36,7 @@ fn write_manifest(
             Option<&McpConfigWritten>,
             Option<&TaskError<McpConfigWritten>>,
         ),
-        (With<Active>, Idle),
+        ActiveIdle,
     >,
     mut changed: MessageWriter<ToolInventoryChanged>,
     mut commands: Commands,
@@ -82,7 +82,7 @@ fn delete(
             Option<&CredentialRemoved>,
             Option<&TaskError<CredentialRemoved>>,
         ),
-        (With<Active>, Idle),
+        ActiveIdle,
     >,
     mut commands: Commands,
 ) {
@@ -125,7 +125,7 @@ fn rollback(
             Option<&CredentialRestored>,
             Option<&TaskError<CredentialRestored>>,
         ),
-        (With<Active>, Idle),
+        ActiveIdle,
     >,
     mut failures: Query<&mut Failure>,
     mut changed: MessageWriter<ToolInventoryChanged>,
@@ -208,7 +208,7 @@ fn rollback(
 }
 
 fn finish(
-    requests: Query<(Entity, &PhaseState, &Source, Option<&Failure>), (With<Active>, Idle)>,
+    requests: Query<(Entity, &PhaseState, &Source, Option<&Failure>), ActiveIdle>,
     mut commands: Commands,
 ) {
     for (entity, phase, source, failure) in &requests {

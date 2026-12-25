@@ -14,9 +14,8 @@ use super::state::Phase;
 use super::state::Purpose;
 use super::state::PurposeKind;
 use crate::Lease;
-use crate::Settings;
 use crate::cli_package::jobs::CreateTemporary;
-use crate::repository::Checkout;
+use crate::{CheckoutSettings, CheckoutSettingsItem};
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
@@ -38,7 +37,7 @@ impl bevy_app::Plugin for ProvisioningPlugin {
 fn create_staging(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     receipts: Receipts,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     names: Query<&Name>,
     mut io: Writer,
 ) {
@@ -52,7 +51,7 @@ fn create_staging(
         if !matches!(*phase, Phase::Staging) || pending.iter().any(|owner| owner.0 == entity) {
             continue;
         };
-        let Ok((checkout, settings)) = contexts.get(scope.context) else {
+        let Ok(CheckoutSettingsItem { checkout, settings }) = contexts.get(scope.context) else {
             continue;
         };
 
@@ -100,7 +99,7 @@ fn provision_keychain(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     receipts: Receipts,
     loans: Query<&Lease>,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     mut io: Writer,
 ) {
     let Receipts {
@@ -113,7 +112,7 @@ fn provision_keychain(
         if !matches!(*phase, Phase::KeychainList) || pending.iter().any(|owner| owner.0 == entity) {
             continue;
         };
-        let Ok((checkout, settings)) = contexts.get(scope.context) else {
+        let Ok(CheckoutSettingsItem { checkout, settings }) = contexts.get(scope.context) else {
             continue;
         };
 
@@ -177,7 +176,7 @@ fn prepare_certificate(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     receipts: Receipts,
     keys: Keys,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     mut io: Writer,
 ) {
     let Receipts {
@@ -192,7 +191,7 @@ fn prepare_certificate(
         {
             continue;
         };
-        let Ok((checkout, settings)) = contexts.get(scope.context) else {
+        let Ok(CheckoutSettingsItem { checkout, settings }) = contexts.get(scope.context) else {
             continue;
         };
         if *phase == Phase::KeychainTemporary {

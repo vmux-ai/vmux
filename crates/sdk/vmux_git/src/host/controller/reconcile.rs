@@ -8,7 +8,7 @@ use crate::state::{
 };
 
 use super::super::state::{GitCatalogRevision, GitRepositoryRevision, GitState};
-use super::{ControllerSet, GitCommitResultSequence, LocationCursor};
+use super::{ControllerSet, GitCommitResultSequence, GitPageController, LocationCursor};
 
 pub(super) struct ReconcilePlugin;
 
@@ -142,7 +142,7 @@ fn reconcile(
 
 fn select_default(
     mut pages: Query<
-        (&GitState, &mut GitPageControllerState),
+        GitPageController,
         Or<(
             Changed<GitState>,
             Changed<GitRepositoryRevision>,
@@ -151,20 +151,22 @@ fn select_default(
         )>,
     >,
 ) {
-    for (state, mut controller) in &mut pages {
-        if state.snapshot.loading || !state.snapshot.commits.loaded {
+    for mut page in &mut pages {
+        if page.state.snapshot.loading || !page.state.snapshot.commits.loaded {
             continue;
         }
-        if controller.focused_panel != GitPanel::Commits || !controller.selected_commit.is_empty() {
+        if page.controller.focused_panel != GitPanel::Commits
+            || !page.controller.selected_commit.is_empty()
+        {
             continue;
         }
-        let Some(repository) = state.snapshot.repository.as_ref() else {
+        let Some(repository) = page.state.snapshot.repository.as_ref() else {
             continue;
         };
         let Some(commit) = repository.commits.first() else {
             continue;
         };
-        controller.selected_commit.clone_from(&commit.sha);
+        page.controller.selected_commit.clone_from(&commit.sha);
     }
 }
 

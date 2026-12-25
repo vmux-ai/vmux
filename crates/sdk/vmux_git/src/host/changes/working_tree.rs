@@ -8,8 +8,8 @@ use crate::event::{
     GitCommitRequest, GitDiscardRequest, GitFetchRequest, GitHunkRequest, GitPullRequest,
     GitPushRequest, GitStageAllRequest, GitStageRequest, GitUnstageRequest,
 };
-use crate::state::GitPageControllerState;
 
+use super::super::controller::GitPageController;
 use super::super::job::{
     CommitJob, DiscardJob, FetchJob, HunkJob, PullJob, PushJob, StageAllJob, StageJob, UnstageJob,
 };
@@ -102,16 +102,16 @@ fn discard_request(
 
 fn commit_request(
     trigger: On<UiEvent<GitCommitRequest>>,
-    mut pages: Query<(&GitState, &mut GitPageControllerState)>,
+    mut pages: Query<GitPageController>,
     mut files: Query<&mut FileGit>,
     mut commands: Commands,
 ) {
     let request = &trigger.event().payload;
     let entity = trigger.event().page;
-    let path = if let Ok((state, mut controller)) = pages.get_mut(entity) {
-        let root = (!state.snapshot.loading)
+    let path = if let Ok(mut page) = pages.get_mut(entity) {
+        let root = (!page.state.snapshot.loading)
             .then(|| {
-                state
+                page.state
                     .snapshot
                     .repository
                     .as_ref()
@@ -119,11 +119,11 @@ fn commit_request(
             })
             .flatten();
         let Some(root) = root else {
-            controller.commit_pending.clear();
+            page.controller.commit_pending.clear();
             return;
         };
-        if !controller.operations.commit {
-            controller.commit_pending.clear();
+        if !page.controller.operations.commit {
+            page.controller.commit_pending.clear();
             return;
         }
         root

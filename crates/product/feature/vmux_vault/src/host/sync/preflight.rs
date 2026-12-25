@@ -2,14 +2,14 @@ use super::super::key::{
     AcceptedStorage, EcsKeyRequest, KeyOutcome, KeyPort, KeyRequester, LoadKey, VaultId,
 };
 use super::super::process::{
-    GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultTasks,
-    VaultWake,
+    GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome,
+    VaultStorageWake, VaultTasks, VaultWake,
 };
 use super::{
     BaselineReadTask, ManifestReadTask, PushAttempt, RecoveryCheckTask, SyncAcquireKey,
     SyncBaseline, SyncBranch, SyncCanceling, SyncCheckBranch, SyncCheckOrigin, SyncCheckRepo,
-    SyncFetch, SyncKeyError, SyncKeyLoan, SyncKeyRequest, SyncLoadBaseline, SyncManifest,
-    SyncPhase,
+    SyncFetch, SyncGitTask, SyncKeyError, SyncKeyLoan, SyncKeyRequest, SyncLoadBaseline,
+    SyncManifest, SyncPhase,
 };
 use crate::storage::{RecoveryEnvelope, VaultLocalState, VaultRepositoryPath};
 use bevy_app::prelude::*;
@@ -44,7 +44,7 @@ impl Plugin for PreflightPlugin {
 
 fn submit_check_repo(
     ops: Query<
-        (Entity, &AcceptedStorage, &VaultWake),
+        VaultStorageWake,
         (
             With<SyncCheckRepo>,
             Without<ManifestReadTask>,
@@ -54,7 +54,8 @@ fn submit_check_repo(
     tasks: VaultTasks,
     mut commands: Commands,
 ) {
-    for (entity, storage, wake) in &ops {
+    for op in &ops {
+        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let repository = storage.0.repository().to_path_buf();
         let task = tasks.spawn(wake, move || {
             if !repository.join(".git").is_dir() {
@@ -106,7 +107,7 @@ fn drain_check_repo(
 
 fn submit_check_origin(
     ops: Query<
-        (Entity, &AcceptedStorage, &VaultWake),
+        VaultStorageWake,
         (
             With<SyncCheckOrigin>,
             Without<GitProcessTask>,
@@ -116,7 +117,8 @@ fn submit_check_origin(
     git: GitProcesses,
     mut commands: Commands,
 ) {
-    for (entity, storage, wake) in &ops {
+    for op in &ops {
+        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
@@ -127,14 +129,12 @@ fn submit_check_origin(
 }
 
 fn drain_check_origin(
-    mut ops: Query<
-        (Entity, &VaultWake, Has<SyncCanceling>, &mut GitProcessTask),
-        With<SyncCheckOrigin>,
-    >,
+    mut ops: Query<SyncGitTask, With<SyncCheckOrigin>>,
     mut commands: Commands,
     tasks: VaultTasks,
 ) {
-    for (entity, wake, canceling, mut task) in &mut ops {
+    for mut op in &mut ops {
+        let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
         let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
@@ -165,7 +165,7 @@ fn drain_check_origin(
 
 fn submit_check_branch(
     ops: Query<
-        (Entity, &AcceptedStorage, &VaultWake),
+        VaultStorageWake,
         (
             With<SyncCheckBranch>,
             Without<GitProcessTask>,
@@ -175,7 +175,8 @@ fn submit_check_branch(
     git: GitProcesses,
     mut commands: Commands,
 ) {
-    for (entity, storage, wake) in &ops {
+    for op in &ops {
+        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
@@ -186,14 +187,12 @@ fn submit_check_branch(
 }
 
 fn drain_check_branch(
-    mut ops: Query<
-        (Entity, &VaultWake, Has<SyncCanceling>, &mut GitProcessTask),
-        With<SyncCheckBranch>,
-    >,
+    mut ops: Query<SyncGitTask, With<SyncCheckBranch>>,
     mut commands: Commands,
     tasks: VaultTasks,
 ) {
-    for (entity, wake, canceling, mut task) in &mut ops {
+    for mut op in &mut ops {
+        let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
         let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };

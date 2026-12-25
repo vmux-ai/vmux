@@ -1,3 +1,4 @@
+use super::super::{ActiveRoot, CiStepInvocation, CiStepInvocationItem};
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 
@@ -5,19 +6,18 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::cli::CliInvocation;
 
 use super::super::{
-    Completed, Context, EnvText, Io, LatestRead, PendingRead, ReadFilter, ReadRow, Root, Sequence,
+    Completed, Context, EnvText, Io, LatestRead, PendingRead, ReadFilter, ReadRow, Sequence,
 };
 use super::hydrate::Receipt;
 use super::{Configuration, FactsSlot, ListedSlot, PrintSlot, Snapshot, SourceStep};
 use crate::Settings;
 use crate::ci::io::fs::{
-    Bytes, CapturedSources, DirectoryFact, DirectoryProbe, OptionalBytes, OptionalRead, Print,
-    Publish, ReadFile, RemoveFile, SourceFacts, Written,
+    Bytes, CapturedSources, DirectoryFact, DirectoryProbe, Location, OptionalBytes, OptionalRead,
+    Print, Publish, ReadFile, RemoveFile, SourceFacts, Written,
 };
-use crate::ci::io::process::{Captured, CapturedText};
+use crate::ci::io::process::{Capture, Captured, CapturedText};
 
 pub(super) struct PublishPlugin;
 
@@ -79,51 +79,40 @@ struct CheckpointWriteSlot;
 #[derive(Component)]
 struct CheckpointRemoveSlot;
 fn checkpoint_start(
-    mut requests: Query<
-        '_,
-        '_,
-        (
-            Entity,
-            &'static CliInvocation,
-            &'static Context,
-            &'static Settings,
-            &'static mut Sequence,
-        ),
-        (With<Root>, Without<Checkpoint>, Without<Completed>),
-    >,
+    mut requests: Query<'_, '_, CiStepInvocation, (ActiveRoot, Without<Checkpoint>)>,
     mut io: Io,
 ) {
-    for (entity, invocation, context, settings, mut sequence) in &mut requests {
-        if !(invocation.command == "dx.ci.cache-checkpoint") {
+    for mut step in &mut requests {
+        if step.invocation.command != "dx.ci.cache-checkpoint" {
             continue;
         }
-        let workspace = if settings.0.present("INPUT_SNAPSHOT") {
-            settings
-                .0
-                .get("INPUT_WORKSPACE")
+        let env = &step.settings.0;
+        let snapshot = env.get("INPUT_SNAPSHOT").and_then(OsStr::to_str);
+        let workspace = if snapshot.is_some() {
+            env.get("INPUT_WORKSPACE")
                 .and_then(OsStr::to_str)
                 .filter(|value| !value.is_empty())
                 .unwrap_or(".")
         } else {
             "."
         };
-        let scope = match crate::ci::Context::try_from((context, workspace)) {
+        let scope = match Context::try_from((step.context, workspace)) {
             Ok(value) => value,
             Err(error) => {
-                io.fail(entity, error);
+                io.fail(step.entity, error);
                 continue;
             }
         };
-        if let Some(snapshot) = settings.0.get("INPUT_SNAPSHOT").and_then(OsStr::to_str) {
-            let configuration = Configuration::direct(settings, workspace, snapshot);
+        if let Some(snapshot) = snapshot {
+            let configuration = Configuration::direct(step.settings, workspace, snapshot);
             if !configuration.save {
                 io.emit(
-                    entity,
-                    &mut sequence,
+                    step.entity,
+                    &mut step.sequence,
                     Print(configuration.output().into_bytes()),
                     PrintSlot,
                 );
-                io.commands.entity(entity).insert((
+                io.commands.entity(step.entity).insert((
                     Checkpoint {
                         scope_root: scope.root,
                         configuration: Some(configuration),
@@ -133,21 +122,21 @@ fn checkpoint_start(
                 continue;
             }
             io.request(
-                entity,
-                &mut sequence,
-                crate::ci::io::process::Capture::git(&scope.root, &settings.0, &["ls-files", "-z"]),
+                step.entity,
+                &mut step.sequence,
+                Capture::git(&scope.root, env, &["ls-files", "-z"]),
                 ListedSlot,
             );
             io.request(
-                entity,
-                &mut sequence,
+                step.entity,
+                &mut step.sequence,
                 OptionalRead {
-                    location: crate::ci::io::fs::Location::new(&scope.root, &configuration.receipt),
+                    location: Location::new(&scope.root, &configuration.receipt),
                     limit: 8 * 1024 * 1024,
                 },
                 CheckpointReceiptSlot,
             );
-            io.commands.entity(entity).insert((
+            io.commands.entity(step.entity).insert((
                 Checkpoint {
                     scope_root: scope.root,
                     configuration: Some(configuration),
@@ -155,10 +144,10 @@ fn checkpoint_start(
                 CheckpointPhase::Listed,
             ));
         } else {
-            let partition = match EnvText::try_from((&settings.0, "VMUX_CACHE_PARTITION")) {
+            let partition = match EnvText::try_from((env, "VMUX_CACHE_PARTITION")) {
                 Ok(value) => value.0,
                 Err(error) => {
-                    io.fail(entity, error);
+                    io.fail(step.entity, error);
                     continue;
                 }
             };
@@ -166,14 +155,14 @@ fn checkpoint_start(
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
             {
-                io.fail(entity, "Invalid checkpoint partition");
+                io.fail(step.entity, "Invalid checkpoint partition");
                 continue;
             }
             io.request(
-                entity,
-                &mut sequence,
+                step.entity,
+                &mut step.sequence,
                 ReadFile {
-                    location: crate::ci::io::fs::Location::new(
+                    location: Location::new(
                         &scope.root,
                         format!(".vmux/source-cache-{partition}.json.inputs"),
                     ),
@@ -181,7 +170,7 @@ fn checkpoint_start(
                 },
                 CheckpointConfigurationSlot,
             );
-            io.commands.entity(entity).insert((
+            io.commands.entity(step.entity).insert((
                 Checkpoint {
                     scope_root: scope.root,
                     configuration: None,
@@ -202,7 +191,7 @@ fn checkpoint_capture(
             &'static mut CheckpointPhase,
             &'static mut Sequence,
         ),
-        (With<Root>, Without<Completed>),
+        ActiveRoot,
     >,
     mut io: Io,
     results: Results,
@@ -238,14 +227,14 @@ fn checkpoint_capture(
             io.request(
                 entity,
                 &mut sequence,
-                crate::ci::io::process::Capture::git(&scope.root, &settings.0, &["ls-files", "-z"]),
+                Capture::git(&scope.root, &settings.0, &["ls-files", "-z"]),
                 ListedSlot,
             );
             io.request(
                 entity,
                 &mut sequence,
                 OptionalRead {
-                    location: crate::ci::io::fs::Location::new(&scope.root, &configuration.receipt),
+                    location: Location::new(&scope.root, &configuration.receipt),
                     limit: 8 * 1024 * 1024,
                 },
                 CheckpointReceiptSlot,
@@ -294,7 +283,7 @@ fn checkpoint_write(
             &'static mut CheckpointPhase,
             &'static mut Sequence,
         ),
-        (With<Root>, Without<Completed>),
+        ActiveRoot,
     >,
     mut io: Io,
     results: Results,
@@ -347,7 +336,7 @@ fn checkpoint_write(
             entity,
             &mut sequence,
             Publish {
-                location: crate::ci::io::fs::Location::new(&scope.root, &configuration.snapshot),
+                location: Location::new(&scope.root, &configuration.snapshot),
                 bytes,
                 executable: false,
             },
@@ -372,7 +361,7 @@ fn checkpoint_finish(
             &'static mut CheckpointPhase,
             &'static mut Sequence,
         ),
-        (With<Root>, Without<Completed>),
+        ActiveRoot,
     >,
     mut io: Io,
     results: Results,
@@ -396,10 +385,7 @@ fn checkpoint_finish(
             io.request(
                 entity,
                 &mut sequence,
-                RemoveFile(crate::ci::io::fs::Location::new(
-                    &scope.root,
-                    &configuration.receipt,
-                )),
+                RemoveFile(Location::new(&scope.root, &configuration.receipt)),
                 CheckpointRemoveSlot,
             );
             *phase = CheckpointPhase::Remove;
@@ -422,21 +408,17 @@ struct Validating;
 #[derive(Component)]
 struct ValidationSlot;
 fn validate(
-    mut requests: Query<
-        '_,
-        '_,
-        (
-            Entity,
-            &'static CliInvocation,
-            &'static Context,
-            &'static Settings,
-            &'static mut Sequence,
-        ),
-        (With<Root>, Without<Validating>, Without<Completed>),
-    >,
+    mut requests: Query<'_, '_, CiStepInvocation, (ActiveRoot, Without<Validating>)>,
     mut io: Io,
 ) {
-    for (entity, invocation, context, settings, mut sequence) in &mut requests {
+    for CiStepInvocationItem {
+        entity,
+        invocation,
+        context,
+        settings,
+        mut sequence,
+    } in &mut requests
+    {
         if !(invocation.command == "dx.ci.cache-validate") {
             continue;
         }
@@ -455,7 +437,7 @@ fn validate(
             io.request(
                 entity,
                 &mut sequence,
-                DirectoryProbe(crate::ci::io::fs::Location::new(&context.root, path)),
+                DirectoryProbe(Location::new(&context.root, path)),
                 ValidationSlot,
             );
         }
@@ -463,7 +445,7 @@ fn validate(
     }
 }
 fn validated(
-    requests: Query<'_, '_, Entity, (With<Root>, With<Validating>, Without<Completed>)>,
+    requests: Query<'_, '_, Entity, (ActiveRoot, With<Validating>)>,
     mut io: Io,
     results: Results,
 ) {

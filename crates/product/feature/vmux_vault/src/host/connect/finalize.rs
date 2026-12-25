@@ -1,15 +1,15 @@
 use super::super::VaultOperationOutput;
 use super::super::key::AcceptedStorage;
 use super::super::process::{
-    GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultTasks,
-    VaultWake,
+    GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome,
+    VaultStorageWake, VaultTasks, VaultWake,
 };
 use super::{
     CollectFilesTask, ConnectActive, ConnectAwaitReconcile, ConnectCanceling,
     ConnectCheckCreateOrigin, ConnectCheckRecipients, ConnectCheckoutBranch, ConnectCollectAfter,
     ConnectCollectBefore, ConnectDecodeRemote, ConnectEnsureRepo, ConnectFetch,
     ConnectFolderCheckBare, ConnectFolderInitBare, ConnectGhRepoCreate, ConnectGitAdd,
-    ConnectGitCommit, ConnectGitStatus, ConnectInitAcquireKey, ConnectInitCheck,
+    ConnectGitCommit, ConnectGitStatus, ConnectGitTask, ConnectInitAcquireKey, ConnectInitCheck,
     ConnectInitCreateKey, ConnectInitLoadPrevious, ConnectInstallOrigin, ConnectKeyLoan,
     ConnectKeyRequest, ConnectListRemoteRefs, ConnectLoadRemoteKey, ConnectLocalBranch,
     ConnectPendingClaim, ConnectPendingFailure, ConnectPhase, ConnectPush,
@@ -77,21 +77,13 @@ fn submit_push(
 }
 
 fn drain_push(
-    mut ops: Query<
-        (
-            Entity,
-            &VaultWake,
-            Has<OriginMutation>,
-            Has<ConnectCanceling>,
-            &mut GitProcessTask,
-        ),
-        With<ConnectPush>,
-    >,
+    mut ops: Query<(ConnectGitTask, Has<OriginMutation>), With<ConnectPush>>,
     mut failures: FailureRouter,
     mut commands: Commands,
     tasks: VaultTasks,
 ) {
-    for (entity, wake, has_origin, canceling, mut task) in &mut ops {
+    for (mut op, has_origin) in &mut ops {
+        let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
         let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
@@ -114,7 +106,7 @@ fn drain_push(
 
 fn submit_local_state(
     ops: Query<
-        (Entity, &AcceptedStorage, &VaultWake),
+        VaultStorageWake,
         (
             With<ConnectWriteLocalState>,
             Without<LocalStateWriteTask>,
@@ -124,7 +116,8 @@ fn submit_local_state(
     tasks: VaultTasks,
     mut commands: Commands,
 ) {
-    for (entity, storage, wake) in &ops {
+    for op in &ops {
+        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let root = storage.0.root().to_path_buf();
         let repository = storage.0.repository().to_path_buf();
         let task = tasks.spawn(wake, move || VaultLocalState(&repository).write(&root));
@@ -183,7 +176,7 @@ fn drain_local_state(
 
 fn submit_restore_origin_check(
     ops: Query<
-        (Entity, &AcceptedStorage, &VaultWake),
+        VaultStorageWake,
         (
             With<ConnectRestoreOriginCheck>,
             Without<GitProcessTask>,
@@ -201,7 +194,8 @@ fn submit_restore_origin_check(
     git: GitProcesses,
     mut commands: Commands,
 ) {
-    for (entity, storage, wake) in &ops {
+    for op in &ops {
+        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),

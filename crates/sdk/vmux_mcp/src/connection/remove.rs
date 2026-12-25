@@ -2,6 +2,7 @@ use super::auth::{Credentials, Source};
 use super::{McpCatalogServer, McpCompletion, PendingMcpOperation};
 use crate::mcp_config::McpConfigFile;
 use crate::mcp_config::{McpConfigLoaded, McpConfigWritten};
+use bevy::ecs::query::QueryFilter;
 use bevy::prelude::*;
 use vmux_ecs::profile::McpCredentials;
 use vmux_ecs::{EntityTarget, IoTask, IoTaskPlugin, IoTaskSet, OperationCompleted};
@@ -60,15 +61,17 @@ enum Phase {
     RestoreCredential,
     Complete,
 }
-type Idle = (
-    Without<IoTask<StoreLease>>,
-    Without<IoTask<CredentialLease>>,
-    Without<IoTask<Credential>>,
-    Without<IoTask<CredentialRemoved>>,
-    Without<IoTask<CredentialRestored>>,
-    Without<IoTask<McpConfigLoaded>>,
-    Without<IoTask<McpConfigWritten>>,
-);
+#[derive(QueryFilter)]
+pub(super) struct ActiveIdle {
+    _active: With<Active>,
+    _store_lease: Without<IoTask<StoreLease>>,
+    _cred_lease: Without<IoTask<CredentialLease>>,
+    _cred: Without<IoTask<Credential>>,
+    _cred_removed: Without<IoTask<CredentialRemoved>>,
+    _cred_restored: Without<IoTask<CredentialRestored>>,
+    _config_loaded: Without<IoTask<McpConfigLoaded>>,
+    _config_written: Without<IoTask<McpConfigWritten>>,
+}
 #[derive(Component)]
 struct Failure(String);
 #[derive(Component)]

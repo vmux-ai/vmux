@@ -15,6 +15,7 @@ use crate::repository::Checkout;
 use crate::storage_runtime::jobs::Capture;
 use crate::storage_runtime::jobs::ToolOutput;
 use crate::tooling::jobs::CreateDirectory;
+use crate::{CheckoutSettings, CheckoutSettingsItem};
 use bevy_app::App;
 use bevy_app::Update;
 use bevy_ecs::prelude::*;
@@ -135,7 +136,7 @@ fn probe_cargo(
             Without<super::state::Complete>,
         ),
     >,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     pending: Query<&Owner, super::queries::PendingFilter>,
     mut io: Writer,
 ) {
@@ -143,7 +144,7 @@ fn probe_cargo(
         if *phase != CargoPhase::Cache || pending.iter().any(|owner| owner.0 == entity) {
             continue;
         };
-        let Ok((checkout, settings)) = contexts.get(scope.context) else {
+        let Ok(CheckoutSettingsItem { checkout, settings }) = contexts.get(scope.context) else {
             continue;
         };
         if settings.0.get("VMUX_DISABLE_SCCACHE") == Some(OsStr::new("1")) {
@@ -240,7 +241,7 @@ fn compile(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     cargo: Query<&CargoPhase>,
     binaries: Query<(), With<Binaries>>,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     outputs: Query<super::queries::ReplyRow<ToolOutput>, With<Received>>,
     pending: Query<&Owner, super::queries::PendingFilter>,
     mut io: Writer,
@@ -275,7 +276,7 @@ fn compile(
                 io.commands.entity(receipt).despawn();
             }
         }
-        let Ok((checkout, settings)) = contexts.get(scope.context) else {
+        let Ok(CheckoutSettingsItem { checkout, settings }) = contexts.get(scope.context) else {
             continue;
         };
         let config = match crate::project_config::DxProjectConfig::load(&checkout.root) {

@@ -1,4 +1,5 @@
 use crate::{TabLayoutSpawnContent, TabLayoutSpawnRequest, host::swap::SiblingOrder};
+use bevy::ecs::query::QueryFilter;
 use bevy::ecs::relationship::Relationship;
 use bevy::ecs::system::{Commands, SystemParam};
 use bevy::prelude::*;
@@ -98,6 +99,12 @@ pub struct CloseTabRequest {
 pub struct Tab {
     pub name: String,
     pub startup_dir: Option<String>,
+}
+
+#[derive(QueryFilter)]
+pub struct LiveTab {
+    _tab: With<Tab>,
+    _not_retiring: Without<crate::presentation::Retiring>,
 }
 
 impl Tab {
@@ -361,10 +368,7 @@ fn focus(
 
 fn track_last_active(
     mut spaces: Query<(Entity, Option<&mut LastActiveTab>), With<crate::space::Space>>,
-    tabs: Query<
-        (Entity, &ChildOf, Option<&LastActivatedAt>),
-        (With<Tab>, Without<crate::presentation::Retiring>),
-    >,
+    tabs: Query<(Entity, &ChildOf, Option<&LastActivatedAt>), LiveTab>,
     mut commands: Commands,
 ) {
     for (space, history) in &mut spaces {
@@ -396,7 +400,7 @@ fn track_last_active(
 fn shift(
     mut requests: MessageReader<MoveRequest>,
     active_tab: crate::stack::ActiveTabParam,
-    tabs: Query<Entity, (With<Tab>, Without<crate::presentation::Retiring>)>,
+    tabs: Query<Entity, LiveTab>,
     child_of: Query<&ChildOf>,
     mut order: SiblingOrder,
 ) {
@@ -504,7 +508,7 @@ fn new(
 
 fn order(
     spaces: Query<&Children, (With<crate::space::Space>, Changed<Children>)>,
-    tab_q: Query<(), (With<Tab>, Without<crate::presentation::Retiring>)>,
+    tab_q: Query<(), LiveTab>,
     mut order_q: Query<&mut Order>,
     mut commands: Commands,
 ) {

@@ -11,7 +11,7 @@ use crate::event::{TabListState, TabRow};
 use crate::hosted_page::StackSurface;
 use crate::presentation::Retiring;
 use crate::projection::LayoutUiProjectionSet;
-use crate::stack::{ActiveTabParam, LayoutFocus, Stack};
+use crate::stack::{ActiveTabParam, LayoutFocus, LiveStack, Stack};
 use crate::state::LayoutUiState;
 use crate::tab::{Tab, TabCustomName, TabHierarchy};
 
@@ -41,8 +41,7 @@ pub struct TabProjectionData<'w, 's> {
     hierarchy: TabHierarchy<'w, 's>,
     active_tab: ActiveTabParam<'w, 's>,
     focus: LayoutFocus<'w, 's>,
-    stack_timestamps:
-        Query<'w, 's, (Entity, &'static LastActivatedAt), (With<Stack>, Without<Retiring>)>,
+    stack_timestamps: Query<'w, 's, (Entity, &'static LastActivatedAt), LiveStack>,
     surfaces: StackSurface<'w, 's>,
     stack_metadata: Query<'w, 's, &'static PageMetadata, With<Stack>>,
     browser_metadata: Query<

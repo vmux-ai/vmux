@@ -6,7 +6,7 @@ use vmux_ecs::service::ServiceRequest;
 use vmux_layout::stack::{ComputeFocusSet, FocusedStack};
 
 use super::state::TerminalMode;
-use crate::{ProcessExited, Terminal};
+use crate::LiveTerminal;
 
 pub(crate) struct FocusReportingPlugin;
 
@@ -30,7 +30,7 @@ fn report(
             &TerminalMode,
             Option<&mut FocusReportState>,
         ),
-        (With<Terminal>, Without<ProcessExited>),
+        LiveTerminal,
     >,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
@@ -61,6 +61,7 @@ fn report(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Terminal;
     use bevy::ecs::message::Messages;
     use vmux_layout::active_pane::ActiveStack;
     use vmux_layout::stack::Stack;

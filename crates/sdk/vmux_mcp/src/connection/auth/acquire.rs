@@ -5,8 +5,8 @@ use vmux_profile::mcp_credentials::McpOauthCredentials;
 
 use super::super::{Cancellation, CatalogServerRule, McpCatalogServer};
 use super::{
-    AccountLookup, Active, CredentialLease, Credentials, Idle, OriginalCredential,
-    OriginalManifest, Phase, PhaseState, PrimaryFailure, ProposedCredential, Source, Stage,
+    AccountLookup, ActiveIdle, CredentialLease, Credentials, OriginalCredential, OriginalManifest,
+    Phase, PhaseState, PrimaryFailure, ProposedCredential, Source, Stage,
 };
 use crate::mcp_config::{McpConfigLoaded, McpConfigStore};
 use crate::oauth::{AuthorizationServer, ClientRegistration, TokenResponse};
@@ -41,7 +41,7 @@ fn store_lock(
             Option<&StoreLease>,
             Option<&TaskError<StoreLease>>,
         ),
-        (With<Active>, Idle),
+        ActiveIdle,
     >,
     mut commands: Commands,
 ) {
@@ -78,7 +78,7 @@ fn credential_lock(
             Option<&CredentialLease>,
             Option<&TaskError<CredentialLease>>,
         ),
-        (With<Active>, Idle),
+        ActiveIdle,
     >,
     mut commands: Commands,
 ) {
@@ -117,7 +117,7 @@ fn original_manifest(
             Option<&McpConfigLoaded>,
             Option<&TaskError<McpConfigLoaded>>,
         ),
-        (With<Active>, Idle),
+        ActiveIdle,
     >,
     mut commands: Commands,
 ) {
@@ -157,7 +157,7 @@ fn original_credential(
             Option<&OriginalCredential>,
             Option<&TaskError<OriginalCredential>>,
         ),
-        (With<Active>, Idle),
+        ActiveIdle,
     >,
     mut commands: Commands,
 ) {
@@ -199,7 +199,7 @@ fn prepare(
             Option<&TokenResponse>,
             Option<&AccountLookup>,
         ),
-        (With<Active>, Idle),
+        ActiveIdle,
     >,
     current: Query<Entity, With<McpCredentials>>,
     mut commands: Commands,

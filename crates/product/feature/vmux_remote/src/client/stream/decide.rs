@@ -6,9 +6,7 @@ use vmux_ecs::{OperationBundle, OperationRetained};
 
 use crate::client::DecideSet;
 use crate::client::catalog::RemoteSessionItem;
-use crate::client::connection::{
-    ActiveConnectionHandle, ConnectionSource, MobileRoot, SourceEpoch,
-};
+use crate::client::connection::{ActiveConnectionSource, ConnectionSource, MobileRoot};
 use crate::client::io::{OpenStreamJob, ReadStreamEventJob, ResetConnectionJob, StreamCancel};
 use crate::client::session::{SelectedSession, SessionGeneration, StreamRestartPending};
 
@@ -38,7 +36,7 @@ fn ensure_active(
         ),
         With<MobileRoot>,
     >,
-    sources: Query<(Entity, &SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
+    sources: Query<ActiveConnectionSource, With<ConnectionSource>>,
     streams: Query<(&StreamSession, &StreamSource)>,
     mut commands: Commands,
 ) {
@@ -48,15 +46,15 @@ fn ensure_active(
     let Some(selected) = selected else {
         return;
     };
-    let Ok((source, epoch, active_handle)) = sources.single() else {
+    let Ok(source) = sources.single() else {
         return;
     };
-    if active_handle.0.is_none() {
+    if source.handle.0.is_none() {
         return;
     }
     let already_exists = streams.iter().any(|(stream, stream_source)| {
-        stream_source.0 == source
-            && stream.source_epoch == epoch.0
+        stream_source.0 == source.entity
+            && stream.source_epoch == source.epoch.0
             && stream.generation == generation.0
             && stream.session == selected.0
     });
@@ -69,9 +67,9 @@ fn ensure_active(
     }
     let mut stream_entity = commands.spawn((
         ChildOf(root),
-        StreamSource(source),
+        StreamSource(source.entity),
         StreamSession {
-            source_epoch: epoch.0,
+            source_epoch: source.epoch.0,
             session: selected.0,
             generation: generation.0,
         },
@@ -93,7 +91,7 @@ fn advance(
         Option<&StreamTerminalRefusal>,
     )>,
     sessions: Query<&SessionId, With<RemoteSessionItem>>,
-    sources: Query<(&SourceEpoch, &ActiveConnectionHandle), With<ConnectionSource>>,
+    sources: Query<ActiveConnectionSource, With<ConnectionSource>>,
     resets: Query<&StreamResetOp>,
     opens: Query<&StreamOpenOp>,
     reads: Query<&StreamReadOp>,
@@ -105,13 +103,13 @@ fn advance(
         if terminal.is_some() {
             continue;
         }
-        let Ok((epoch, active_handle)) = sources.get(stream_source.0) else {
+        let Ok(source) = sources.get(stream_source.0) else {
             continue;
         };
-        if epoch.0 != stream.source_epoch {
+        if source.epoch.0 != stream.source_epoch {
             continue;
         }
-        let Some(conn_handle) = active_handle.0.clone() else {
+        let Some(conn_handle) = source.handle.0.clone() else {
             continue;
         };
         if needs_reset {

@@ -1,7 +1,9 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use vmux_ecs::{Operation, OperationState};
-use vmux_job::{BlockingSubmit, BlockingTaskRunning, JobSet, Lane};
+use vmux_ecs::OperationState;
+use vmux_job::{BlockingSubmit, JobSet, Lane};
+
+use super::IdleShellOperation;
 
 use crate::{
     PendingOpenExternal, PendingRevealPath, PendingTrashPath, ShellError, ShellTaskOutcome,
@@ -19,13 +21,7 @@ impl Plugin for FallbackShellPlatformPlugin {
 }
 
 fn submit_open_external(
-    pending: Query<
-        (Entity, &PendingOpenExternal, &OperationState),
-        (
-            With<Operation>,
-            Without<BlockingTaskRunning<ShellTaskOutcome>>,
-        ),
-    >,
+    pending: Query<(Entity, &PendingOpenExternal, &OperationState), IdleShellOperation>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -58,13 +54,7 @@ fn submit_open_external(
 }
 
 fn submit_reveal_path(
-    pending: Query<
-        (Entity, &PendingRevealPath, &OperationState),
-        (
-            With<Operation>,
-            Without<BlockingTaskRunning<ShellTaskOutcome>>,
-        ),
-    >,
+    pending: Query<(Entity, &PendingRevealPath, &OperationState), IdleShellOperation>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {
@@ -97,13 +87,7 @@ fn submit_reveal_path(
 }
 
 fn submit_trash_path(
-    pending: Query<
-        (Entity, &PendingTrashPath, &OperationState),
-        (
-            With<Operation>,
-            Without<BlockingTaskRunning<ShellTaskOutcome>>,
-        ),
-    >,
+    pending: Query<(Entity, &PendingTrashPath, &OperationState), IdleShellOperation>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

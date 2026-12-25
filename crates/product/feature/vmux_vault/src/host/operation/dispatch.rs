@@ -19,12 +19,12 @@ use crate::state::{
 use crate::storage::GeneratedRecoveryKey;
 
 use super::super::key::{
-    AcceptedStorage, KeyCanceled, KeyNamespace, KeyPermissions, KeyPortAllocator, VaultNamespace,
+    AcceptedStorage, KeyCanceled, KeyPermissions, KeyPortAllocator, VaultNamespace,
 };
 use super::super::process::{ActiveVaultOperation, VaultOperationOutcome};
 use super::super::{
-    ReadyVaultOperation, VaultOperationOutput, VaultOperationRequest, VaultOperationTask,
-    VaultRecoveryState, VaultRegistry, VaultStatusProjection,
+    KeyNamespaceRegistry, ReadyVaultOperation, VaultKeyNamespace, VaultOperationOutput,
+    VaultOperationRequest, VaultOperationTask, VaultRecoveryState, VaultStatusProjection,
 };
 use super::OperationPhase;
 
@@ -63,17 +63,15 @@ fn connect_github(
         (Entity, &VaultOperationRequest<VaultConnectGithubRequest>),
         Added<ReadyVaultOperation>,
     >,
-    namespaces: Query<
-        (Entity, &Generation<VaultNamespace>, &AcceptedStorage),
-        (With<VaultRegistry>, With<KeyNamespace>),
-    >,
+    namespaces: Query<VaultKeyNamespace, KeyNamespaceRegistry>,
     mut ports: KeyPortAllocator,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let Ok((namespace, generation, captured)) = namespaces.single() else {
+    let Ok(ns) = namespaces.single() else {
         return;
     };
+    let (namespace, generation, captured) = (ns.entity, ns.generation, ns.storage);
     for (entity, _request) in &operations {
         let storage = captured.0.clone();
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
@@ -146,17 +144,15 @@ fn generate_recovery_key(
         ),
         Added<ReadyVaultOperation>,
     >,
-    namespaces: Query<
-        (Entity, &Generation<VaultNamespace>, &AcceptedStorage),
-        (With<VaultRegistry>, With<KeyNamespace>),
-    >,
+    namespaces: Query<VaultKeyNamespace, KeyNamespaceRegistry>,
     mut ports: KeyPortAllocator,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let Ok((namespace, generation, captured)) = namespaces.single() else {
+    let Ok(ns) = namespaces.single() else {
         return;
     };
+    let (namespace, generation, captured) = (ns.entity, ns.generation, ns.storage);
     for (entity, _request) in &operations {
         let storage = captured.0.clone();
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
@@ -213,22 +209,15 @@ fn create_recovery_key(
         ),
         Added<ReadyVaultOperation>,
     >,
-    mut namespaces: Query<
-        (
-            Entity,
-            &Generation<VaultNamespace>,
-            &mut VaultRecoveryState,
-            &AcceptedStorage,
-        ),
-        (With<VaultRegistry>, With<KeyNamespace>),
-    >,
+    mut namespaces: Query<(VaultKeyNamespace, &mut VaultRecoveryState), KeyNamespaceRegistry>,
     mut ports: KeyPortAllocator,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let Ok((namespace, generation, mut recovery, captured)) = namespaces.single_mut() else {
+    let Ok((ns, mut recovery)) = namespaces.single_mut() else {
         return;
     };
+    let (namespace, generation, captured) = (ns.entity, ns.generation, ns.storage);
     for (entity, _request) in &operations {
         let storage = captured.0.clone();
         let wake = wake.as_deref().map(|wake: &JobWake| wake.0.clone());
@@ -288,10 +277,7 @@ fn connect_cloud(
         (Entity, &VaultOperationRequest<VaultConnectCloudRequest>),
         Added<ReadyVaultOperation>,
     >,
-    namespaces: Query<
-        (Entity, &Generation<VaultNamespace>),
-        (With<VaultRegistry>, With<KeyNamespace>),
-    >,
+    namespaces: Query<(Entity, &Generation<VaultNamespace>), KeyNamespaceRegistry>,
     env_config: Res<crate::platform::VaultEnvConfig>,
     mut commands: Commands,
 ) {

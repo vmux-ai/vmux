@@ -1,16 +1,15 @@
+use super::super::{ActiveRoot, CiStepInvocation, CiStepInvocationItem};
 use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
-use vmux_ecs::cli::CliInvocation;
 
 use super::super::{
-    Completed, Context, EnvText, Io, LatestRead, PendingRead, ReadFilter, ReadRow, Root, Sequence,
+    Completed, Context, EnvText, Io, LatestRead, PendingRead, ReadFilter, ReadRow, Sequence,
 };
 use super::{FactsSlot, ListedSlot, Snapshot, SourceStep, SourceTimestamp};
-use crate::Settings;
 use crate::ci::io::fs::{
     CapturedSources, OptionalBytes, OptionalRead, Publish, RemoveDirectory, SetTimes, SourceFacts,
     Written,
@@ -82,21 +81,17 @@ struct TimestampSlot;
 #[derive(Component)]
 struct ReceiptSlot;
 fn restore_start(
-    mut requests: Query<
-        '_,
-        '_,
-        (
-            Entity,
-            &'static CliInvocation,
-            &'static Context,
-            &'static Settings,
-            &'static mut Sequence,
-        ),
-        (With<Root>, Without<Restore>, Without<Completed>),
-    >,
+    mut requests: Query<'_, '_, CiStepInvocation, (ActiveRoot, Without<Restore>)>,
     mut io: Io,
 ) {
-    for (entity, invocation, context, settings, mut sequence) in &mut requests {
+    for CiStepInvocationItem {
+        entity,
+        invocation,
+        context,
+        settings,
+        mut sequence,
+    } in &mut requests
+    {
         if !(invocation.command == "dx.ci.cache-restore") {
             continue;
         }
@@ -172,7 +167,7 @@ fn restore_capture(
             &'static mut RestorePhase,
             &'static mut Sequence,
         ),
-        (With<Root>, Without<Completed>),
+        ActiveRoot,
     >,
     mut io: Io,
     results: Results,
@@ -246,7 +241,7 @@ fn restore_apply(
             &'static mut RestorePhase,
             &'static mut Sequence,
         ),
-        (With<Root>, Without<Completed>),
+        ActiveRoot,
     >,
     mut io: Io,
     results: Results,
@@ -360,7 +355,7 @@ fn restore_record(
             &'static mut RestorePhase,
             &'static mut Sequence,
         ),
-        (With<Root>, Without<Completed>),
+        ActiveRoot,
     >,
     mut io: Io,
     results: Results,
@@ -419,12 +414,7 @@ fn restore_record(
     }
 }
 fn restore_finish(
-    mut requests: Query<
-        '_,
-        '_,
-        (Entity, &'static mut RestorePhase),
-        (With<Root>, With<Restore>, Without<Completed>),
-    >,
+    mut requests: Query<'_, '_, (Entity, &'static mut RestorePhase), (ActiveRoot, With<Restore>)>,
     mut io: Io,
     results: Results,
 ) {

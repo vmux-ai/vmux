@@ -272,28 +272,6 @@ fn accept(
 }
 
 #[derive(SystemParam)]
-struct Admission<'w, 's> {
-    writing: Query<'w, 's, (), With<Writing>>,
-    store: ParamSet<
-        'w,
-        's,
-        (
-            Catalog<'w, 's>,
-            Query<
-                'w,
-                's,
-                (
-                    &'static Revision,
-                    &'static mut State,
-                    Has<RepairRequired>,
-                    Has<RepairSuspended>,
-                ),
-            >,
-        ),
-    >,
-}
-
-#[derive(SystemParam)]
 pub(super) struct Provisional<'w, 's> {
     pub(super) packages: Query<'w, 's, (&'static Id, &'static ChildOf)>,
     pub(super) associations: Query<
@@ -372,7 +350,16 @@ fn admit(
         ),
         (With<Pending>, With<Queued>),
     >,
-    mut admission: Admission,
+    writing: Query<(), With<Writing>>,
+    mut store: ParamSet<(
+        Catalog,
+        Query<(
+            &Revision,
+            &mut State,
+            Has<RepairRequired>,
+            Has<RepairSuspended>,
+        )>,
+    )>,
     mut writes: MessageWriter<WriteTaskRequest>,
     mut commands: Commands,
 ) {
@@ -383,7 +370,7 @@ fn admit(
     };
     let owner = scope.0.owner;
     if !matches!(status, OperationState::Pending | OperationState::Running)
-        || admission.writing.contains(owner)
+        || writing.contains(owner)
     {
         return;
     }
@@ -399,7 +386,7 @@ fn admit(
                 return;
             }
         };
-    let catalog = admission.store.p0();
+    let catalog = store.p0();
     if !catalog.ready(&scope.0) || catalog.revision(owner) != Some(event.base) {
         commands.trigger(OperationCompleted {
             entity: operation,
@@ -408,7 +395,7 @@ fn admit(
         commands.entity(operation).remove::<(Pending, Queued)>();
         return;
     }
-    let mut states = admission.store.p1();
+    let mut states = store.p1();
     let (base, mut state, repair_required, repair_suspended) = states.get_mut(owner).unwrap();
     if state.dirty.is_none() && event.before == proposed {
         commands.trigger(OperationCompleted {

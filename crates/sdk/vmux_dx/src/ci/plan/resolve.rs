@@ -1,3 +1,4 @@
+use super::super::ActiveRoot;
 use std::fmt::Write as _;
 
 use bevy_app::{App, Update};
@@ -5,9 +6,7 @@ use bevy_ecs::prelude::*;
 use serde_json::Value;
 use vmux_ecs::cli::CliInvocation;
 
-use super::super::{
-    Completed, EnvText, Io, LatestRead, PendingRead, ReadFilter, ReadRow, Root, Sequence,
-};
+use super::super::{EnvText, Io, LatestRead, PendingRead, ReadFilter, ReadRow, Sequence};
 use super::{Phase, Plan, PlanFilter, PlanRow, PlanStep};
 use crate::Settings;
 use crate::ci::io::fs::{Bytes, Location, ReadFile};
@@ -74,7 +73,7 @@ fn start(
             &'static Settings,
             &'static mut Sequence,
         ),
-        (With<Root>, Without<Plan>, Without<Completed>),
+        (ActiveRoot, Without<Plan>),
     >,
     mut io: Io,
 ) {

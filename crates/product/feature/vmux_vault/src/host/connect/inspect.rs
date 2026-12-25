@@ -1,14 +1,16 @@
 use super::super::key::{
     AcceptedStorage, EcsKeyRequest, KeyOutcome, KeyPort, KeyRequester, LoadKey, VaultId,
 };
-use super::super::process::{GitProcessTask, GitProcesses, ProcessOutcome, VaultTasks, VaultWake};
+use super::super::process::{
+    GitProcessTask, GitProcesses, ProcessOutcome, VaultStorageWake, VaultTasks, VaultWake,
+};
 use super::super::sync::VaultRepoPath;
 use super::{
     ConnectAfterInitPush, ConnectCanceling, ConnectCheckRecipients, ConnectCheckoutBranch,
-    ConnectCommitMessage, ConnectInitCheck, ConnectKeyError, ConnectKeyLoan, ConnectKeyRequest,
-    ConnectListRemoteRefs, ConnectLoadRemoteKey, ConnectLockedRemote, ConnectPhase,
-    ConnectReadRemoteManifest, ConnectRemoteBranch, ConnectValidateLog, ConnectVaultId,
-    FailureRouter, OriginMutation,
+    ConnectCommitMessage, ConnectGitTask, ConnectInitCheck, ConnectKeyError, ConnectKeyLoan,
+    ConnectKeyRequest, ConnectListRemoteRefs, ConnectLoadRemoteKey, ConnectLockedRemote,
+    ConnectPhase, ConnectReadRemoteManifest, ConnectRemoteBranch, ConnectValidateLog,
+    ConnectVaultId, FailureRouter, OriginMutation,
 };
 use crate::storage::{MANIFEST_FILE, RemoteManifest};
 use bevy_app::prelude::*;
@@ -42,7 +44,7 @@ impl Plugin for InspectPlugin {
 
 fn submit_list_remote_refs(
     ops: Query<
-        (Entity, &AcceptedStorage, &VaultWake),
+        VaultStorageWake,
         (
             With<ConnectListRemoteRefs>,
             Without<GitProcessTask>,
@@ -52,7 +54,8 @@ fn submit_list_remote_refs(
     git: GitProcesses,
     mut commands: Commands,
 ) {
-    for (entity, storage, wake) in &ops {
+    for op in &ops {
+        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let task = git.spawn(
             wake,
             storage.0.repository().to_path_buf(),
@@ -67,19 +70,12 @@ fn submit_list_remote_refs(
 }
 
 fn drain_list_remote_refs(
-    mut ops: Query<
-        (
-            Entity,
-            &VaultWake,
-            Has<ConnectCanceling>,
-            &mut GitProcessTask,
-        ),
-        With<ConnectListRemoteRefs>,
-    >,
+    mut ops: Query<ConnectGitTask, With<ConnectListRemoteRefs>>,
     mut commands: Commands,
     tasks: VaultTasks,
 ) {
-    for (entity, wake, canceling, mut task) in &mut ops {
+    for mut op in &mut ops {
+        let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
         let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
@@ -141,21 +137,13 @@ fn submit_validate_log(
 }
 
 fn drain_validate_log(
-    mut ops: Query<
-        (
-            Entity,
-            &VaultWake,
-            Has<OriginMutation>,
-            Has<ConnectCanceling>,
-            &mut GitProcessTask,
-        ),
-        With<ConnectValidateLog>,
-    >,
+    mut ops: Query<(ConnectGitTask, Has<OriginMutation>), With<ConnectValidateLog>>,
     mut failures: FailureRouter,
     mut commands: Commands,
     tasks: VaultTasks,
 ) {
-    for (entity, wake, has_origin, canceling, mut task) in &mut ops {
+    for (mut op, has_origin) in &mut ops {
+        let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
         let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
@@ -212,21 +200,13 @@ fn submit_read_remote_manifest(
 }
 
 fn drain_read_remote_manifest(
-    mut ops: Query<
-        (
-            Entity,
-            &VaultWake,
-            Has<OriginMutation>,
-            Has<ConnectCanceling>,
-            &mut GitProcessTask,
-        ),
-        With<ConnectReadRemoteManifest>,
-    >,
+    mut ops: Query<(ConnectGitTask, Has<OriginMutation>), With<ConnectReadRemoteManifest>>,
     mut failures: FailureRouter,
     mut commands: Commands,
     tasks: VaultTasks,
 ) {
-    for (entity, wake, has_origin, canceling, mut task) in &mut ops {
+    for (mut op, has_origin) in &mut ops {
+        let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
         let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };

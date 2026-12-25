@@ -130,6 +130,22 @@ struct Context {
 struct Sequence(u32);
 #[derive(Component)]
 struct Completed(Result<u8, String>);
+
+#[derive(bevy_ecs::query::QueryFilter)]
+struct ActiveRoot {
+    _root: With<Root>,
+    _pending: Without<Completed>,
+}
+
+#[derive(bevy_ecs::query::QueryData)]
+#[query_data(mutable)]
+struct CiStepInvocation {
+    entity: Entity,
+    invocation: &'static CliInvocation,
+    context: &'static Context,
+    settings: &'static Settings,
+    sequence: &'static mut Sequence,
+}
 #[cfg(test)]
 #[derive(Component)]
 struct Emission(Vec<u8>);

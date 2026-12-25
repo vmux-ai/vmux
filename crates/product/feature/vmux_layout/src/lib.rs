@@ -22,8 +22,8 @@ pub use side_panel::{
     ToggleSidePanel,
 };
 pub use topology::{
-    LayoutPlugin, Pane, PaneId, PaneSet, PaneSize, PaneSplit, PaneSplitDirection, SelectRequest,
-    SelectionChanged, SpawnSeq,
+    LayoutPlugin, LeafPane, Pane, PaneId, PaneSet, PaneSize, PaneSplit, PaneSplitDirection,
+    SelectRequest, SelectionChanged, SpawnSeq,
 };
 #[cfg(feature = "host")]
 pub use vmux_ecs::LayoutStartupSet;

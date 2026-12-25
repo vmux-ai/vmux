@@ -10,7 +10,8 @@ use super::model::{
     Association, CatalogStore, Changed, CleanupRequest, Enabled, ExtensionSchedule, ExtensionSet,
     Grants, HostPermissions, Id, InstallOwner, InstallRequest, Installing, LoadCompleted,
     LoadRequest, Loaded, OptionalHostPermissions, OptionalPermissions, Package, Permissions,
-    PreparedEvidence, ProfileId, Root, Scope, Seed, SourceHash, Ticket, WriteCompleted, WriteError,
+    PreparedEvidence, ProfileId, Root, RootScope, Scope, Seed, SourceHash, Ticket, WriteCompleted,
+    WriteError,
 };
 use super::pipeline::ReleasedInstall;
 use super::reconcile::Reconciler;
@@ -134,7 +135,7 @@ fn begin(
 fn start(
     event: On<Starting>,
     requests: Query<(&InstallRequest, &OperationState), (With<Operation>, Without<InstallOwner>)>,
-    roots: Query<(&Root, &Scope, Has<Loaded>)>,
+    roots: Query<(RootScope, Has<Loaded>)>,
     packages: Query<(Entity, &Id, &ChildOf), With<Package>>,
     associations: Query<(Entity, &ProfileId, &ChildOf), With<Association>>,
     mut commands: Commands,
@@ -147,8 +148,8 @@ fn start(
         return;
     }
     let root = request.ticket.owner;
-    if !roots.get(root).is_ok_and(|(root, scope, loaded)| {
-        root.0 == request.ticket.directory && scope.0 == request.ticket && loaded
+    if !roots.get(root).is_ok_and(|(row, loaded)| {
+        row.root.0 == request.ticket.directory && row.scope.0 == request.ticket && loaded
     }) || request.id.len() != 32
         || !request.id.bytes().all(|byte| (b'a'..=b'p').contains(&byte))
     {
@@ -209,7 +210,7 @@ fn cancel(
         ),
         (With<Operation>, Or<(With<Pending>, With<InstallRequest>)>),
     >,
-    roots: Query<(&Root, &Scope)>,
+    roots: Query<RootScope>,
     installing: Query<&Installing>,
     mut commands: Commands,
 ) {
@@ -221,7 +222,7 @@ fn cancel(
         };
         let current = roots
             .get(ticket.owner)
-            .is_ok_and(|(root, scope)| root.0 == ticket.directory && scope.0 == *ticket);
+            .is_ok_and(|row| row.root.0 == ticket.directory && row.scope.0 == *ticket);
         let owned = owner.is_none_or(|owner| {
             installing
                 .get(owner.package)
@@ -247,16 +248,16 @@ fn cancel(
 
 fn restore(
     mut completed: MessageReader<LoadCompleted>,
-    mut roots: Query<(&Root, &Scope, &mut State, Has<Loaded>)>,
+    mut roots: Query<(RootScope, &mut State, Has<Loaded>)>,
     mut updates: MessageWriter<Reconcile>,
     mut commands: Commands,
 ) {
     for completion in completed.read() {
         let ticket = &completion.ticket;
-        let Ok((root, scope, mut state, loaded)) = roots.get_mut(ticket.owner) else {
+        let Ok((row, mut state, loaded)) = roots.get_mut(ticket.owner) else {
             continue;
         };
-        if loaded || root.0 != ticket.directory || scope.0 != *ticket {
+        if loaded || row.root.0 != ticket.directory || row.scope.0 != *ticket {
             continue;
         }
         let snapshot = match &completion.result {
@@ -319,19 +320,18 @@ impl WriteEffects<'_, '_> {
 
 fn finish(
     mut completed: MessageReader<WriteCompleted>,
-    mut roots: Query<(&Root, &Scope, &Writing, &mut State, &mut Revision)>,
+    mut roots: Query<(RootScope, &Writing, &mut State, &mut Revision)>,
     states: Query<&OperationState>,
     mut effects: WriteEffects,
     mut commands: Commands,
 ) {
     for completion in completed.read() {
         let ticket = &completion.ticket;
-        let Ok((root, scope, writing, mut state, mut revision)) = roots.get_mut(ticket.owner)
-        else {
+        let Ok((row, writing, mut state, mut revision)) = roots.get_mut(ticket.owner) else {
             continue;
         };
-        if root.0 != ticket.directory
-            || scope.0 != *ticket
+        if row.root.0 != ticket.directory
+            || row.scope.0 != *ticket
             || writing.ticket != *ticket
             || writing.operation != completion.operation
             || writing.revision != completion.revision

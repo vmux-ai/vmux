@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use crate::storage::{GeneratedRecoveryKey, VaultRecovery};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::query::{QueryData, QueryFilter};
 use bevy_tasks::Task;
 use vmux_ecs::{UiState, UiStatePlugin};
 
@@ -74,6 +75,19 @@ pub(crate) struct VaultRegistry {
     pub(crate) generation: u64,
     pub(crate) revision: u64,
     pub(crate) snapshot: VaultSnapshot,
+}
+
+#[derive(QueryData)]
+struct VaultKeyNamespace {
+    entity: Entity,
+    generation: &'static vmux_ecs::Generation<key::VaultNamespace>,
+    storage: &'static key::AcceptedStorage,
+}
+
+#[derive(QueryFilter)]
+struct KeyNamespaceRegistry {
+    _registry: With<VaultRegistry>,
+    _key_namespace: With<key::KeyNamespace>,
 }
 
 impl Default for VaultRegistry {

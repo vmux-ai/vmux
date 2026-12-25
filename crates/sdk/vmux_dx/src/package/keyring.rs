@@ -8,10 +8,9 @@ use super::queries::Writer;
 use super::state::Phase;
 use super::state::Purpose;
 use super::state::PurposeKind;
-use crate::Settings;
 use crate::execution::Failure;
 use crate::package::jobs::Write;
-use crate::repository::Checkout;
+use crate::{CheckoutSettings, CheckoutSettingsItem};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use bevy_app::App;
 use bevy_app::Update;
@@ -41,7 +40,7 @@ impl bevy_app::Plugin for KeyringPlugin {
 fn create_keychain(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     receipts: Receipts,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     keys: Keys,
     passwords: Query<&Password>,
     mut io: Writer,
@@ -57,7 +56,7 @@ fn create_keychain(
         {
             continue;
         };
-        let (Ok((checkout, settings)), Ok(directory), Ok(password)) = (
+        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(directory), Ok(password)) = (
             contexts.get(scope.context),
             keys.directory(entity).ok_or(()),
             passwords.get(entity),
@@ -132,7 +131,7 @@ fn create_keychain(
 fn configure_keychain(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     receipts: Receipts,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     keys: Keys,
     passwords: Query<&Password>,
     mut io: Writer,
@@ -150,7 +149,7 @@ fn configure_keychain(
         {
             continue;
         };
-        let (Ok((checkout, settings)), Ok(directory), Ok(password)) = (
+        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(directory), Ok(password)) = (
             contexts.get(scope.context),
             keys.directory(entity).ok_or(()),
             passwords.get(entity),
@@ -225,7 +224,7 @@ fn configure_keychain(
 fn activate_keychain(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     receipts: Receipts,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     keys: Keys,
     passwords: Query<&Password>,
     originals: Query<(&OriginalKeychain, &Order, &ChildOf)>,
@@ -242,7 +241,7 @@ fn activate_keychain(
         {
             continue;
         };
-        let (Ok((checkout, settings)), Ok(directory), Ok(_password)) = (
+        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(directory), Ok(_password)) = (
             contexts.get(scope.context),
             keys.directory(entity).ok_or(()),
             passwords.get(entity),
@@ -301,7 +300,7 @@ fn activate_keychain(
 fn confirm_keychain(
     mut requests: Query<super::queries::RequestRow, super::queries::ActiveRequest>,
     receipts: Receipts,
-    contexts: Query<(&Checkout, &Settings)>,
+    contexts: Query<CheckoutSettings>,
     keys: Keys,
     passwords: Query<&Password>,
     mut io: Writer,
@@ -315,7 +314,7 @@ fn confirm_keychain(
         {
             continue;
         };
-        let (Ok((checkout, settings)), Ok(directory), Ok(_password)) = (
+        let (Ok(CheckoutSettingsItem { checkout, settings }), Ok(directory), Ok(_password)) = (
             contexts.get(scope.context),
             keys.directory(entity).ok_or(()),
             passwords.get(entity),

@@ -1,7 +1,8 @@
+use super::ActiveRoot;
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use super::{Completed, Context, ForwardArgs, Io, LatestRead, Root, Sequence, Stage};
+use super::{Completed, Context, ForwardArgs, Io, LatestRead, Sequence, Stage};
 use crate::Settings;
 use crate::ci::io::fs::{Print, Written};
 use crate::ci::io::process::{Capture, Captured, CapturedText};
@@ -61,12 +62,7 @@ struct Configured;
 struct Finishing;
 
 fn start(
-    requests: Query<
-        '_,
-        '_,
-        (Entity, &'static CliInvocation),
-        (With<Root>, Without<Sdk>, Without<Completed>),
-    >,
+    requests: Query<'_, '_, (Entity, &'static CliInvocation), (ActiveRoot, Without<Sdk>)>,
     mut io: Io,
 ) {
     for (entity, invocation) in &requests {
@@ -105,7 +101,7 @@ fn configure_core(
             &'static Settings,
             &'static mut Sdk,
         ),
-        (With<Root>, Without<Configured>, Without<Completed>),
+        (ActiveRoot, Without<Configured>),
     >,
     mut io: Io,
 ) {
@@ -178,7 +174,7 @@ fn configure_consumer(
             &'static Settings,
             &'static mut Sdk,
         ),
-        (With<Root>, Without<Configured>, Without<Completed>),
+        (ActiveRoot, Without<Configured>),
     >,
     mut io: Io,
 ) {
@@ -286,12 +282,7 @@ fn advance(
             &'static mut Sdk,
             &'static mut Sequence,
         ),
-        (
-            With<Root>,
-            With<Configured>,
-            Without<Finishing>,
-            Without<Completed>,
-        ),
+        (ActiveRoot, With<Configured>, Without<Finishing>),
     >,
     captures: Query<super::ReadRow<Captured>, super::ReadFilter<ExecutionSlot>>,
     mut io: Io,
@@ -348,7 +339,7 @@ fn advance(
 }
 
 fn finish(
-    requests: Query<'_, '_, Entity, (With<Root>, With<Sdk>, With<Finishing>, Without<Completed>)>,
+    requests: Query<'_, '_, Entity, (ActiveRoot, With<Sdk>, With<Finishing>)>,
     prints: Query<super::ReadRow<Written>, super::ReadFilter<PrintSlot>>,
     mut io: Io,
 ) {

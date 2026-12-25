@@ -1,7 +1,7 @@
 use super::super::key::AcceptedStorage;
 use super::super::process::{
-    GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome, VaultTasks,
-    VaultWake,
+    GitProcessTask, GitProcesses, ProcessOutcome, RepoClaim, VaultOperationOutcome,
+    VaultStorageWake, VaultTasks, VaultWake,
 };
 use super::super::reconcile::{
     ReconcileCounts, ReconcileDone, ReconcileInputs, ReconcileRetire, ReconcileRoot,
@@ -10,9 +10,9 @@ use super::super::reconcile::{
 use super::{
     CollectFilesTask, LocalStateWriteTask, RecoveryUnlockMode, SnapshotLoadTask, SnapshotWriteTask,
     SyncActive, SyncAwaitReconcile, SyncBaseline, SyncCanceling, SyncCheckMergeBase,
-    SyncCollectAfter, SyncCollectBefore, SyncDecodeRemote, SyncGitAdd, SyncKeyLoan, SyncLocalFiles,
-    SyncManifest, SyncOutcome, SyncPersistBaseline, SyncPhase, SyncRemoteBranch, SyncRemoteFiles,
-    SyncResetRemote, SyncWriteLocalState, SyncWriteSnapshot,
+    SyncCollectAfter, SyncCollectBefore, SyncDecodeRemote, SyncGitAdd, SyncGitTask, SyncKeyLoan,
+    SyncLocalFiles, SyncManifest, SyncOutcome, SyncPersistBaseline, SyncPhase, SyncRemoteBranch,
+    SyncRemoteFiles, SyncResetRemote, SyncWriteLocalState, SyncWriteSnapshot,
 };
 use crate::storage::{VaultLocalStateFile, VaultRepositoryPath, VaultSync};
 use bevy_app::prelude::*;
@@ -67,14 +67,12 @@ fn submit_merge_base(
 }
 
 fn drain_merge_base(
-    mut ops: Query<
-        (Entity, &VaultWake, Has<SyncCanceling>, &mut GitProcessTask),
-        With<SyncCheckMergeBase>,
-    >,
+    mut ops: Query<SyncGitTask, With<SyncCheckMergeBase>>,
     mut commands: Commands,
     tasks: VaultTasks,
 ) {
-    for (entity, wake, canceling, mut task) in &mut ops {
+    for mut op in &mut ops {
+        let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
         let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
@@ -119,14 +117,12 @@ fn submit_reset_remote(
 }
 
 fn drain_reset_remote(
-    mut ops: Query<
-        (Entity, &VaultWake, Has<SyncCanceling>, &mut GitProcessTask),
-        With<SyncResetRemote>,
-    >,
+    mut ops: Query<SyncGitTask, With<SyncResetRemote>>,
     mut commands: Commands,
     tasks: VaultTasks,
 ) {
-    for (entity, wake, canceling, mut task) in &mut ops {
+    for mut op in &mut ops {
+        let (entity, wake, canceling, task) = (op.entity, op.wake, op.canceling, &mut op.task);
         let Some(result) = tasks.poll(&mut task.0) else {
             continue;
         };
@@ -212,7 +208,7 @@ fn drain_decode_remote(
 
 fn submit_collect(
     ops: Query<
-        (Entity, &AcceptedStorage, &VaultWake),
+        VaultStorageWake,
         (
             Or<(With<SyncCollectBefore>, With<SyncCollectAfter>)>,
             Without<CollectFilesTask>,
@@ -221,7 +217,8 @@ fn submit_collect(
     >,
     mut tasks: VaultTasks,
 ) {
-    for (entity, storage, wake) in &ops {
+    for op in &ops {
+        let (entity, storage, wake) = (op.entity, op.storage, op.wake);
         let root = storage.0.root().to_path_buf();
         let task = tasks.spawn(wake, move || VaultSync(&root).collect());
         tasks.commands.entity(entity).insert(CollectFilesTask(task));

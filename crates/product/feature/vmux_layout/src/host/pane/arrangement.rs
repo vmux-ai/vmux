@@ -5,7 +5,9 @@ use bevy::{
     prelude::*,
 };
 
-use super::{ArrangeRequest, ArrangementSet, Pane, PaneArrangement, PaneSplit, PaneSplitDirection};
+use super::{
+    ArrangeRequest, ArrangementSet, LeafPane, PaneArrangement, PaneSplit, PaneSplitDirection,
+};
 use crate::{
     host::command::LayoutRequestSet,
     stack::{ActiveTabParam, LayoutFocus},
@@ -96,7 +98,7 @@ fn arrange_from_commands(
 #[derive(SystemParam)]
 struct PaneTree<'w, 's> {
     children: Query<'w, 's, &'static Children>,
-    leaves: Query<'w, 's, Entity, (With<Pane>, Without<PaneSplit>)>,
+    leaves: Query<'w, 's, Entity, LeafPane>,
     parents: Query<'w, 's, &'static ChildOf>,
     splits: Query<'w, 's, &'static PaneSplit>,
     commands: Commands<'w, 's>,
@@ -179,6 +181,7 @@ impl PaneTree<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pane::Pane;
     use bevy::ecs::system::RunSystemOnce;
 
     #[test]

@@ -11,13 +11,13 @@ use vmux_ui::i18n::Locale;
 
 use crate::cef::Browser;
 use crate::hosted_page::StackSurface;
-use crate::pane::{Pane, PaneSplit, PaneStacks};
+use crate::pane::{LeafPane, PaneStacks};
 use crate::presentation::Retiring;
 use crate::space::{Space, SpaceId};
 use crate::stack::{LayoutFocus, Stack};
 use crate::state_source::PagePresentation;
 
-use super::{ChooseTreeRequest, FindWindowRequest, RenameTabRequest, Tab, TabHandleSet};
+use super::{ChooseTreeRequest, FindWindowRequest, LiveTab, RenameTabRequest, Tab, TabHandleSet};
 
 pub(super) struct TabPickerPlugin;
 
@@ -71,8 +71,8 @@ const RENAME_TAB_PICKER: &str = "rename_tab";
 fn jump_to_node(
     mut requests: MessageReader<JumpToNodeRequest>,
     spaces: Query<(), With<Space>>,
-    tabs: Query<&ChildOf, (With<Tab>, Without<Retiring>)>,
-    panes: Query<(), (With<Pane>, Without<PaneSplit>)>,
+    tabs: Query<&ChildOf, LiveTab>,
+    panes: Query<(), LeafPane>,
     focus: LayoutFocus,
     pane_stacks: PaneStacks,
     mut commands: Commands,
@@ -197,7 +197,7 @@ struct TreePickerSources<'w, 's> {
         ),
         With<Browser>,
     >,
-    active_panes: Query<'w, 's, Has<Active>, (With<Pane>, Without<PaneSplit>)>,
+    active_panes: Query<'w, 's, Has<Active>, LeafPane>,
 }
 
 impl TreePickerSources<'_, '_> {

@@ -7,7 +7,6 @@ use std::sync::atomic::AtomicBool;
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 use vmux_ecs::{JobWake, OperationState};
 use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, CancelToken, Lane,
@@ -235,7 +234,8 @@ fn submit<J, V>(
         ),
     >,
     scope: Scope,
-    loans: Loans,
+    leases: Query<&Lease>,
+    temporary: Query<(&TemporaryValue, &ChildOf)>,
     wake: Res<JobWake>,
     cleanup: Res<CleanupQueue>,
     mut submit: BlockingSubmit,
@@ -255,14 +255,14 @@ fn submit<J, V>(
         let root = entry.0.0;
         let mut current = parent.parent();
         let mut target = None;
-        let mut temporary = Vec::new();
+        let mut temporary_dirs = Vec::new();
         loop {
-            if let Ok(lease) = loans.leases.get(current) {
+            if let Ok(lease) = leases.get(current) {
                 target = lease.0.clone();
             }
-            for (directory, owner) in &loans.temporary {
+            for (directory, owner) in &temporary {
                 if owner.parent() == current {
-                    temporary.push(directory.0.clone());
+                    temporary_dirs.push(directory.0.clone());
                 }
             }
             let Ok((req_root, owner, _, _, _, _)) = scope.requests.get(current) else {
@@ -282,7 +282,7 @@ fn submit<J, V>(
         let flight = Flight(complete.clone());
         let guard = Arc::new(Guard::new(
             target,
-            temporary,
+            temporary_dirs,
             complete,
             wake.0.clone(),
             Some(route),
@@ -307,10 +307,4 @@ fn submit<J, V>(
             OperationState::Running,
         ));
     }
-}
-
-#[derive(SystemParam)]
-struct Loans<'w, 's> {
-    leases: Query<'w, 's, &'static Lease>,
-    temporary: Query<'w, 's, (&'static TemporaryValue, &'static ChildOf)>,
 }

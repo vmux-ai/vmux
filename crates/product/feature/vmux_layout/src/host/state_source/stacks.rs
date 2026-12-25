@@ -15,7 +15,7 @@ use crate::hosted_page::StackSurface;
 use crate::pane::Zoomed;
 use crate::presentation::Retiring;
 use crate::projection::{LayoutUiProjectionSet, StackProjection};
-use crate::stack::{FocusedStack, Stack};
+use crate::stack::{FocusedStack, LiveStack};
 use crate::state::LayoutUiState;
 
 use super::{LayoutProjection, PagePresentation};
@@ -43,12 +43,7 @@ struct NavigationRows<'w, 's> {
         ),
         With<Browser>,
     >,
-    stacks: Query<
-        'w,
-        's,
-        (&'static PageMetadata, Option<&'static HostHistory>),
-        (With<Stack>, Without<Retiring>),
-    >,
+    stacks: Query<'w, 's, (&'static PageMetadata, Option<&'static HostHistory>), LiveStack>,
     zoomed: Query<'w, 's, (), With<Zoomed>>,
     focus: FocusedStack<'w, 's>,
     surfaces: StackSurface<'w, 's>,

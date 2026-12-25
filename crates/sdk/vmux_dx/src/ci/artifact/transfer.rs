@@ -1,3 +1,4 @@
+use super::super::{ActiveRoot, CiStepInvocation, CiStepInvocationItem};
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::PathBuf;
@@ -75,21 +76,17 @@ enum InstallPhase {
 }
 
 fn publish_start(
-    mut requests: Query<
-        '_,
-        '_,
-        (
-            Entity,
-            &'static CliInvocation,
-            &'static Context,
-            &'static Settings,
-            &'static mut Sequence,
-        ),
-        (With<Root>, Without<Publisher>, Without<Completed>),
-    >,
+    mut requests: Query<'_, '_, CiStepInvocation, (ActiveRoot, Without<Publisher>)>,
     mut io: Io,
 ) {
-    for (entity, invocation, context, settings, mut sequence) in &mut requests {
+    for CiStepInvocationItem {
+        entity,
+        invocation,
+        context,
+        settings,
+        mut sequence,
+    } in &mut requests
+    {
         if !(invocation.command == "dx.ci.artifact-publish") {
             continue;
         }
@@ -136,21 +133,17 @@ fn publish_start(
     }
 }
 fn install_start(
-    mut requests: Query<
-        '_,
-        '_,
-        (
-            Entity,
-            &'static CliInvocation,
-            &'static Context,
-            &'static Settings,
-            &'static mut Sequence,
-        ),
-        (With<Root>, Without<Installer>, Without<Completed>),
-    >,
+    mut requests: Query<'_, '_, CiStepInvocation, (ActiveRoot, Without<Installer>)>,
     mut io: Io,
 ) {
-    for (entity, invocation, context, settings, mut sequence) in &mut requests {
+    for CiStepInvocationItem {
+        entity,
+        invocation,
+        context,
+        settings,
+        mut sequence,
+    } in &mut requests
+    {
         if !(invocation.command == "dx.ci.artifact-install") {
             continue;
         }
@@ -253,7 +246,7 @@ fn publish(
             &'static mut PublishPhase,
             &'static mut Sequence,
         ),
-        (With<Root>, Without<Completed>),
+        ActiveRoot,
     >,
     mut io: Io,
     results: Results,
@@ -324,7 +317,7 @@ fn install(
             &'static mut InstallPhase,
             &'static mut Sequence,
         ),
-        (With<Root>, With<Installer>, Without<Completed>),
+        (ActiveRoot, With<Installer>),
     >,
     mut io: Io,
     results: Results,
@@ -380,13 +373,13 @@ fn finish(
         '_,
         '_,
         (Entity, &'static mut PublishPhase),
-        (With<Root>, With<Publisher>, Without<Completed>),
+        (ActiveRoot, With<Publisher>),
     >,
     mut installers: Query<
         '_,
         '_,
         (Entity, &'static mut InstallPhase),
-        (With<Root>, With<Installer>, Without<Completed>),
+        (ActiveRoot, With<Installer>),
     >,
     mut io: Io,
     results: Results,
@@ -425,7 +418,7 @@ fn flags(
             &'static Settings,
             &'static mut Sequence,
         ),
-        (With<Root>, Without<Completed>),
+        ActiveRoot,
     >,
     mut io: Io,
     results: Results,

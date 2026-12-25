@@ -1,9 +1,8 @@
-use super::super::key::{
-    AcceptedStorage, KeyCanceled, KeyNamespace, KeyPermissions, KeyPortAllocator, VaultNamespace,
-};
+use super::super::key::{AcceptedStorage, KeyCanceled, KeyPermissions, KeyPortAllocator};
 use super::super::process::{ActiveVaultOperation, VaultOperationOutcome, VaultTasks, VaultWake};
 use super::super::{
-    ReadyVaultOperation, VaultOperationRequest, VaultRegistry, VaultStatusProjection,
+    KeyNamespaceRegistry, ReadyVaultOperation, VaultKeyNamespace, VaultOperationRequest,
+    VaultStatusProjection,
 };
 use super::{
     ConnectActive, ConnectCanceling, ConnectCreateMode, ConnectFolderMode, ConnectKeyLoan,
@@ -20,9 +19,7 @@ use bevy_ecs::prelude::*;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use vmux_ecs::{
-    Generation, OperationBundle, OperationRetained, OperationTarget, OperationTargetRevision,
-};
+use vmux_ecs::{OperationBundle, OperationRetained, OperationTarget, OperationTargetRevision};
 use vmux_window::dialog::FolderPickRequest;
 
 pub(super) struct IntakePlugin;
@@ -50,17 +47,15 @@ fn admit_create(
         (Entity, &VaultOperationRequest<VaultCreateRequest>),
         Added<ReadyVaultOperation>,
     >,
-    namespaces: Query<
-        (Entity, &Generation<VaultNamespace>, &AcceptedStorage),
-        (With<VaultRegistry>, With<KeyNamespace>),
-    >,
+    namespaces: Query<VaultKeyNamespace, KeyNamespaceRegistry>,
     mut ports: KeyPortAllocator,
     tasks: VaultTasks,
     mut commands: Commands,
 ) {
-    let Ok((namespace, generation, captured)) = namespaces.single() else {
+    let Ok(ns) = namespaces.single() else {
         return;
     };
+    let (namespace, generation, captured) = (ns.entity, ns.generation, ns.storage);
     let wake = tasks.wake();
     for (entity, request) in &operations {
         let storage = captured.0.clone();
@@ -115,17 +110,15 @@ fn admit_remote(
         (Entity, &VaultOperationRequest<VaultConnectRequest>),
         Added<ReadyVaultOperation>,
     >,
-    namespaces: Query<
-        (Entity, &Generation<VaultNamespace>, &AcceptedStorage),
-        (With<VaultRegistry>, With<KeyNamespace>),
-    >,
+    namespaces: Query<VaultKeyNamespace, KeyNamespaceRegistry>,
     mut ports: KeyPortAllocator,
     tasks: VaultTasks,
     mut commands: Commands,
 ) {
-    let Ok((namespace, generation, captured)) = namespaces.single() else {
+    let Ok(ns) = namespaces.single() else {
         return;
     };
+    let (namespace, generation, captured) = (ns.entity, ns.generation, ns.storage);
     let wake = tasks.wake();
     for (entity, request) in &operations {
         let storage = captured.0.clone();
@@ -169,18 +162,16 @@ fn admit_folder(
             Added<ReadyVaultOperation>,
         ),
     >,
-    namespaces: Query<
-        (Entity, &Generation<VaultNamespace>, &AcceptedStorage),
-        (With<VaultRegistry>, With<KeyNamespace>),
-    >,
+    namespaces: Query<VaultKeyNamespace, KeyNamespaceRegistry>,
     env_config: Res<crate::platform::VaultEnvConfig>,
     mut ports: KeyPortAllocator,
     tasks: VaultTasks,
     mut commands: Commands,
 ) {
-    let Ok((namespace, generation, captured)) = namespaces.single() else {
+    let Ok(ns) = namespaces.single() else {
         return;
     };
+    let (namespace, generation, captured) = (ns.entity, ns.generation, ns.storage);
     let wake = tasks.wake();
     for entity in &operations {
         let storage = captured.0.clone();
@@ -239,17 +230,15 @@ fn admit_create_cloud_folder(
         ),
         Added<ReadyVaultOperation>,
     >,
-    namespaces: Query<
-        (Entity, &Generation<VaultNamespace>, &AcceptedStorage),
-        (With<VaultRegistry>, With<KeyNamespace>),
-    >,
+    namespaces: Query<VaultKeyNamespace, KeyNamespaceRegistry>,
     mut ports: KeyPortAllocator,
     tasks: VaultTasks,
     mut commands: Commands,
 ) {
-    let Ok((namespace, generation, captured)) = namespaces.single() else {
+    let Ok(ns) = namespaces.single() else {
         return;
     };
+    let (namespace, generation, captured) = (ns.entity, ns.generation, ns.storage);
     let wake = tasks.wake();
     for (entity, request) in &operations {
         let folder_name = request.0.folder_name.trim();
@@ -318,17 +307,15 @@ fn admit_choose_cloud_folder(
         ),
         Added<ReadyVaultOperation>,
     >,
-    namespaces: Query<
-        (Entity, &Generation<VaultNamespace>, &AcceptedStorage),
-        (With<VaultRegistry>, With<KeyNamespace>),
-    >,
+    namespaces: Query<VaultKeyNamespace, KeyNamespaceRegistry>,
     mut ports: KeyPortAllocator,
     tasks: VaultTasks,
     mut commands: Commands,
 ) {
-    let Ok((namespace, generation, captured)) = namespaces.single() else {
+    let Ok(ns) = namespaces.single() else {
         return;
     };
+    let (namespace, generation, captured) = (ns.entity, ns.generation, ns.storage);
     let wake = tasks.wake();
     for (entity, request) in &operations {
         let storage = captured.0.clone();

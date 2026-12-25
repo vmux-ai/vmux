@@ -3,9 +3,9 @@ use bevy::prelude::*;
 use vmux_ecs::ProcessId;
 use vmux_ecs::service::ServiceMessageSet;
 
+use crate::LiveTerminal;
 use crate::host::input_queue::{InputQueuePlugin, QueueTerminalInput, TerminalProcessIndex};
 use crate::host::plugin::TerminalStackSpawnRequest;
-use crate::{ProcessExited, Terminal};
 
 pub struct TerminalRequestPlugin;
 
@@ -40,7 +40,7 @@ fn send(
     mut reader: MessageReader<TerminalSendRequest>,
     focus: vmux_layout::stack::FocusedStack,
     process_index: Single<&TerminalProcessIndex>,
-    terminals: Query<(Entity, &ProcessId, &ChildOf), (With<Terminal>, Without<ProcessExited>)>,
+    terminals: Query<(Entity, &ProcessId, &ChildOf), LiveTerminal>,
     mut terminal_inputs: MessageWriter<QueueTerminalInput>,
 ) {
     for request in reader.read() {
@@ -79,14 +79,8 @@ fn send(
 fn shell(
     mut reader: MessageReader<RunShellRequest>,
     focus: vmux_layout::stack::FocusedStack,
-    panes: Query<
-        Entity,
-        (
-            With<vmux_layout::pane::Pane>,
-            Without<vmux_layout::pane::PaneSplit>,
-        ),
-    >,
-    terminals: Query<(Entity, &ProcessId, &ChildOf), (With<Terminal>, Without<ProcessExited>)>,
+    panes: Query<Entity, vmux_layout::LeafPane>,
+    terminals: Query<(Entity, &ProcessId, &ChildOf), LiveTerminal>,
     mut terminal_inputs: MessageWriter<QueueTerminalInput>,
     mut terminal_stack_spawns: Option<MessageWriter<TerminalStackSpawnRequest>>,
 ) {
@@ -137,6 +131,7 @@ fn shell(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Terminal;
 
     #[test]
     fn shell_command_input_appends_carriage_return() {
