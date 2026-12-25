@@ -7,7 +7,7 @@ use vmux_ecs::LastActivatedAt;
 pub use vmux_ecs::NativePresentationSet;
 use vmux_ecs::page::{HostsPage, PageReady};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineSet, TimeWake};
-use vmux_ecs::{Active, PagePresented, PageTransition};
+use vmux_ecs::{Active, CascadeRemovePlugin, PagePresented, PageTransition};
 use vmux_flex::prelude::*;
 
 use crate::PendingWebviewReveal;
@@ -45,55 +45,58 @@ struct PresentationTimeout;
 
 impl Plugin for CommitPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(DeadlinePlugin::<PresentationTimeout>::default())
-            .add_message::<NativeSurfaceReused>()
-            .add_message::<NativeSelectionCommitted>()
-            .configure_sets(
-                PostUpdate,
-                (
-                    NativePresentationSet::Place,
-                    NativePresentationSet::Settle,
-                    NativePresentationSet::Sync,
-                    NativePresentationSet::Finalize,
-                )
-                    .chain(),
+        app.add_plugins((
+            DeadlinePlugin::<PresentationTimeout>::default(),
+            CascadeRemovePlugin::<Transition, Deadline<PresentationTimeout>>::default(),
+        ))
+        .add_message::<NativeSurfaceReused>()
+        .add_message::<NativeSelectionCommitted>()
+        .configure_sets(
+            PostUpdate,
+            (
+                NativePresentationSet::Place,
+                NativePresentationSet::Settle,
+                NativePresentationSet::Sync,
+                NativePresentationSet::Finalize,
             )
-            .add_observer(wake)
-            .add_systems(
-                First,
-                (expire, ApplyDeferred, retire)
-                    .chain()
-                    .after(DeadlineSet::Fire),
-            )
-            .add_systems(Update, schedule_deadline_wake)
-            .add_systems(
-                PostUpdate,
-                settle
-                    .in_set(PresentationSettleSet)
-                    .after(PageSlotSet)
-                    .after(HandoffCommitSet)
-                    .run_if(changed),
-            )
-            .add_systems(
-                PostUpdate,
-                ApplyDeferred
-                    .in_set(PresentationFlushSet)
-                    .after(PresentationSettleSet),
-            )
-            .add_systems(
-                PostUpdate,
-                visibility
-                    .after(PresentationFlushSet)
-                    .before(LayoutSystems::Layout)
-                    .run_if(projection_changed),
-            )
-            .add_systems(
-                PostUpdate,
-                (settle_native, ApplyDeferred, visibility, ApplyDeferred)
-                    .chain()
-                    .in_set(NativePresentationSet::Settle)
-                    .run_if(on_message::<NativeSurfaceReused>),
-            );
+                .chain(),
+        )
+        .add_observer(wake)
+        .add_systems(
+            First,
+            (expire, ApplyDeferred, retire)
+                .chain()
+                .after(DeadlineSet::Fire),
+        )
+        .add_systems(Update, schedule_deadline_wake)
+        .add_systems(
+            PostUpdate,
+            settle
+                .in_set(PresentationSettleSet)
+                .after(PageSlotSet)
+                .after(HandoffCommitSet)
+                .run_if(changed),
+        )
+        .add_systems(
+            PostUpdate,
+            ApplyDeferred
+                .in_set(PresentationFlushSet)
+                .after(PresentationSettleSet),
+        )
+        .add_systems(
+            PostUpdate,
+            visibility
+                .after(PresentationFlushSet)
+                .before(LayoutSystems::Layout)
+                .run_if(projection_changed),
+        )
+        .add_systems(
+            PostUpdate,
+            (settle_native, ApplyDeferred, visibility, ApplyDeferred)
+                .chain()
+                .in_set(NativePresentationSet::Settle)
+                .run_if(on_message::<NativeSurfaceReused>),
+        );
     }
 }
 
@@ -149,16 +152,10 @@ fn schedule_deadline_wake(
         Or<(Changed<Transition>, Without<Deadline<PresentationTimeout>>)>,
     >,
     clock: Option<Res<Clock>>,
-    mut removed: RemovedComponents<Transition>,
     mut commands: Commands,
 ) {
     let fallback = Clock::real();
     let now = (clock.as_deref().unwrap_or(&fallback)).now();
-    for entity in removed.read() {
-        commands
-            .entity(entity)
-            .try_remove::<Deadline<PresentationTimeout>>();
-    }
     for (entity, transition) in &changed {
         if now >= transition.deadline {
             commands

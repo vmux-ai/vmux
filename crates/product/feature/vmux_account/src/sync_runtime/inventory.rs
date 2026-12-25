@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use rusqlite::{Connection, params};
 use uuid::Uuid;
 use vmux_ecs::record::Deleted;
-use vmux_ecs::{JobWake, Operation, OperationBundle, OperationState, Revision, Uuid as Id};
+use vmux_ecs::{Operation, OperationBundle, OperationState, Revision, Uuid as Id, WakeOnAddPlugin};
 use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
 };
@@ -27,30 +27,32 @@ pub(super) struct InventoryPlugin;
 
 impl bevy_app::Plugin for InventoryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(BlockingTaskPlugin::<LoadOutcome>::default())
-            .add_observer(wake::<PendingLoad>)
-            .add_systems(
-                Update,
-                submit_load
-                    .in_set(JobSet::Submit)
-                    .run_if(any_with_component::<PendingLoad>),
+        app.add_plugins((
+            BlockingTaskPlugin::<LoadOutcome>::default(),
+            WakeOnAddPlugin::<PendingLoad>::default(),
+        ))
+        .add_systems(
+            Update,
+            submit_load
+                .in_set(JobSet::Submit)
+                .run_if(any_with_component::<PendingLoad>),
+        )
+        .add_systems(
+            Update,
+            (
+                refresh.run_if(on_message::<MutationCompleted>),
+                load.run_if(any_with_component::<Root>),
+                receive_load.run_if(
+                    any_with_component::<LoadOutcome>
+                        .or_else(any_with_component::<BlockingTaskFailed<LoadOutcome>>),
+                ),
+                restore_outbound.run_if(any_with_component::<Loaded>),
+                restore_checkpoints.run_if(any_with_component::<Loaded>),
+                finish_load.run_if(any_with_component::<Loaded>),
             )
-            .add_systems(
-                Update,
-                (
-                    refresh.run_if(on_message::<MutationCompleted>),
-                    load.run_if(any_with_component::<Root>),
-                    receive_load.run_if(
-                        any_with_component::<LoadOutcome>
-                            .or_else(any_with_component::<BlockingTaskFailed<LoadOutcome>>),
-                    ),
-                    restore_outbound.run_if(any_with_component::<Loaded>),
-                    restore_checkpoints.run_if(any_with_component::<Loaded>),
-                    finish_load.run_if(any_with_component::<Loaded>),
-                )
-                    .chain()
-                    .in_set(SyncPhase::Inventory),
-            );
+                .chain()
+                .in_set(SyncPhase::Inventory),
+        );
     }
 }
 
@@ -209,12 +211,6 @@ fn submit_load(
                     TaskOwner::<LoadOutcome>(parent.map(ChildOf::parent), PhantomData),
                 ));
         }
-    }
-}
-
-fn wake<T: Component>(_input: On<Add<T>>, wake: Option<Res<JobWake>>) {
-    if let Some(wake) = wake {
-        wake.0.wake_by_ref();
     }
 }
 

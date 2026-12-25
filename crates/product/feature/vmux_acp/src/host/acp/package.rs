@@ -8,7 +8,7 @@ use vmux_artifact::install_io::InstallIoPlugin;
 use vmux_artifact::package_path::{PackageName, PackagePath, Sha256Digest};
 use vmux_artifact::store::{PackageStore, Receipt};
 use vmux_artifact::temporary::TemporaryIoPlugin;
-use vmux_ecs::{OperationState, OperationTarget};
+use vmux_ecs::{OperationState, OperationTarget, WakeOnAddPlugin};
 
 use self::jobs::{PackageJobsPlugin, Transferred};
 use super::installer::ResolvedAgent;
@@ -38,8 +38,10 @@ impl Plugin for PackagePreparationPlugin {
                 activate::ActivatePlugin,
                 cleanup::CleanupPlugin,
             ))
-            .add_observer(wake::<Request>)
-            .add_observer(wake::<RemoveRequest>)
+            .add_plugins((
+                WakeOnAddPlugin::<Request>::default(),
+                WakeOnAddPlugin::<RemoveRequest>::default(),
+            ))
             .add_observer(retire)
             .configure_sets(
                 Update,
@@ -246,12 +248,6 @@ struct AgentWriting;
 
 #[derive(Component)]
 struct Transfer(crossbeam_channel::Receiver<Transferred>);
-
-fn wake<R: Component>(_: On<Add<R>>, wake: Option<Res<vmux_ecs::JobWake>>) {
-    if let Some(wake) = wake {
-        wake.0.wake_by_ref();
-    }
-}
 
 fn retire(
     trigger: On<Remove<OperationTarget>>,

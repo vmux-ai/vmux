@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::protocol::AgentAttachment;
-use vmux_ecs::{Order, PendingPrompt, PendingPromptAttachments};
+use vmux_ecs::{DespawnChildrenOnRemovePlugin, Order, PendingPrompt, PendingPromptAttachments};
 
 use crate::Session;
 
@@ -10,7 +10,8 @@ pub struct QueuePlugin;
 
 impl Plugin for QueuePlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(enqueue).add_observer(remove);
+        app.add_plugins(DespawnChildrenOnRemovePlugin::<PromptQueue, With<Root>>::default())
+            .add_observer(enqueue);
     }
 }
 
@@ -124,18 +125,6 @@ fn enqueue(
         PendingPrompt(event.text.clone()),
         PendingPromptAttachments(event.attachments.clone()),
     ));
-}
-
-fn remove(
-    event: On<Remove<PromptQueue>>,
-    roots: Query<(Entity, &ChildOf), With<Root>>,
-    mut commands: Commands,
-) {
-    for (entity, parent) in &roots {
-        if parent.parent() == event.entity {
-            commands.entity(entity).try_despawn();
-        }
-    }
 }
 
 #[derive(SystemParam)]

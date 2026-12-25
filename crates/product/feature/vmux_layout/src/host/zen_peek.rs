@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use bevy_cef::prelude::HostWindow;
-use vmux_ecs::PointerSet;
+use vmux_ecs::{CascadeRemovePlugin, PointerSet};
 use vmux_input::PointerUpdated;
 
 use crate::cef::LayoutCef;
@@ -14,8 +14,9 @@ pub struct ZenPeekPlugin;
 
 impl Plugin for ZenPeekPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<PointerUpdated>()
-            .add_systems(Update, (retire, track).chain().before(PointerSet::Route));
+        app.add_plugins(CascadeRemovePlugin::<LayoutHidden, ZenPeek>::default())
+            .add_message::<PointerUpdated>()
+            .add_systems(Update, track.before(PointerSet::Route));
     }
 }
 
@@ -57,18 +58,6 @@ impl ZenPeek {
             pos.x <= Self::EDGE_TRIGGER_PX && pos.y > Self::EDGE_TRIGGER_PX && !header
         };
         Self { header, side_sheet }
-    }
-}
-
-fn retire(
-    mut removed: RemovedComponents<LayoutHidden>,
-    peeks: Query<(), With<ZenPeek>>,
-    mut commands: Commands,
-) {
-    for window in removed.read() {
-        if peeks.contains(window) {
-            commands.entity(window).remove::<ZenPeek>();
-        }
     }
 }
 

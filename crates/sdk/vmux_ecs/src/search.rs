@@ -3,12 +3,12 @@ use std::time::Duration;
 
 use bevy_app::{App, First, Plugin, Update};
 use bevy_ecs::prelude::{
-    Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, On, Query, Remove, Res,
-    Resource, SystemSet,
+    Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, On, Query, Res, Resource,
+    SystemSet,
 };
 use vmux_time::{Clock, Deadline, DeadlinePlugin, DeadlineSet, TimePlugin, TimeWake};
 
-use crate::JobWake;
+use crate::{CascadeRemovePlugin, JobWake};
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SearchSet;
@@ -29,13 +29,15 @@ impl<M> SearchPlugin<M> {
 
 impl<M: Send + Sync + 'static> Plugin for SearchPlugin<M> {
     fn build(&self, app: &mut App) {
-        app.add_plugins(DeadlinePlugin::<Pending<M>>::default())
-            .insert_resource(Debounce::<M>(self.debounce, PhantomData))
-            .add_observer(request::<M>)
-            .add_observer(cancel::<M>)
-            .add_observer(cleanup::<M>)
-            .add_systems(First, sync_wake.before(DeadlineSet::Wake))
-            .add_systems(Update, publish::<M>.in_set(SearchSet));
+        app.add_plugins((
+            DeadlinePlugin::<Pending<M>>::default(),
+            CascadeRemovePlugin::<State<M>, (Pending<M>, Deadline<Pending<M>>)>::default(),
+        ))
+        .insert_resource(Debounce::<M>(self.debounce, PhantomData))
+        .add_observer(request::<M>)
+        .add_observer(cancel::<M>)
+        .add_systems(First, sync_wake.before(DeadlineSet::Wake))
+        .add_systems(Update, publish::<M>.in_set(SearchSet));
     }
 
     fn finish(&self, app: &mut App) {
@@ -190,12 +192,6 @@ fn cancel<M: Send + Sync + 'static>(
     }
     commands
         .entity(target)
-        .try_remove::<(Pending<M>, Deadline<Pending<M>>)>();
-}
-
-fn cleanup<M: Send + Sync + 'static>(trigger: On<Remove<State<M>>>, mut commands: Commands) {
-    commands
-        .entity(trigger.event_target())
         .try_remove::<(Pending<M>, Deadline<Pending<M>>)>();
 }
 

@@ -6,10 +6,9 @@ pub struct PidPlugin;
 
 impl Plugin for PidPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn_index).add_systems(
-            Update,
-            (track_inserts, track_removals).chain().in_set(PidIndexSet),
-        );
+        app.add_observer(on_remove)
+            .add_systems(Startup, spawn_index)
+            .add_systems(Update, track_inserts.in_set(PidIndexSet));
     }
 }
 
@@ -61,21 +60,16 @@ fn track_inserts(mut map: Single<&mut PidToEntity>, inserted: Query<(Entity, &Pi
     }
 }
 
-fn track_removals(
-    mut map: Single<&mut PidToEntity>,
-    mut removed: RemovedComponents<Pid>,
-    survivors: Query<&Pid>,
-) {
-    for entity in removed.read() {
-        if survivors.get(entity).is_ok() {
-            continue;
-        }
-        let Some(pid) = map.by_entity.remove(&entity) else {
-            continue;
-        };
-        if map.by_pid.get(&pid) == Some(&entity) {
-            map.by_pid.remove(&pid);
-        }
+fn on_remove(removed: On<Remove<Pid>>, mut map: Option<Single<&mut PidToEntity>>) {
+    let Some(ref mut map) = map else {
+        return;
+    };
+    let entity = removed.event_target();
+    let Some(pid) = map.by_entity.remove(&entity) else {
+        return;
+    };
+    if map.by_pid.get(&pid) == Some(&entity) {
+        map.by_pid.remove(&pid);
     }
 }
 

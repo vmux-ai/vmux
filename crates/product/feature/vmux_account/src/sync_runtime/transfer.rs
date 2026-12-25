@@ -7,7 +7,7 @@ use bevy_ecs::prelude::*;
 use rusqlite::{Connection, TransactionBehavior, params};
 use uuid::Uuid;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
-use vmux_ecs::{JobWake, Operation, OperationState, Uuid as Id};
+use vmux_ecs::{JobWake, Operation, OperationState, Uuid as Id, WakeOnAddPlugin};
 use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
 };
@@ -35,8 +35,8 @@ impl bevy_app::Plugin for TransferPlugin {
             DeadlinePlugin::<SyncPause>::default(),
             DeadlinePlugin::<DiscoverySyncPause>::default(),
             BlockingTaskPlugin::<SealOutcome>::default(),
+            WakeOnAddPlugin::<Seal>::default(),
         ))
-        .add_observer(wake::<Seal>)
         .add_systems(
             Update,
             submit_seal
@@ -133,12 +133,6 @@ fn submit_seal(
                 TaskOwner::<SealOutcome>(parent.map(ChildOf::parent), PhantomData),
             ));
         }
-    }
-}
-
-fn wake<T: Component>(_input: On<Add<T>>, wake: Option<Res<JobWake>>) {
-    if let Some(wake) = wake {
-        wake.0.wake_by_ref();
     }
 }
 

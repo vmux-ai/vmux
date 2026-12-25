@@ -7,17 +7,19 @@ use std::marker::PhantomData;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 
+use crate::CascadeRemovePlugin;
+
 #[vmux_ecs::phantom_default]
 pub struct SelectionPlugin<Scope: Send + Sync + 'static = ()>(PhantomData<fn() -> Scope>);
 
 impl<Scope: Send + Sync + 'static> Plugin for SelectionPlugin<Scope> {
     fn build(&self, app: &mut App) {
         let set = SelectionSet::of::<Scope>();
-        app.add_message::<SelectRequest<Scope>>()
+        app.add_plugins(CascadeRemovePlugin::<Selected<Scope>, SelectionParent<Scope>>::default())
+            .add_message::<SelectRequest<Scope>>()
             .add_observer(enforce::<Scope>)
             .add_observer(reparent::<Scope>)
             .add_observer(detach::<Scope>)
-            .add_observer(clear_parent::<Scope>)
             .add_systems(Update, (apply::<Scope>, ApplyDeferred).chain().in_set(set));
     }
 }
@@ -216,15 +218,6 @@ fn detach<Scope: Send + Sync + 'static>(
             .entity(entity)
             .try_remove::<(Selected<Scope>, SelectionParent<Scope>)>();
     }
-}
-
-fn clear_parent<Scope: Send + Sync + 'static>(
-    trigger: On<Remove<Selected<Scope>>>,
-    mut commands: Commands,
-) {
-    commands
-        .entity(trigger.event_target())
-        .try_remove::<SelectionParent<Scope>>();
 }
 
 #[cfg(test)]

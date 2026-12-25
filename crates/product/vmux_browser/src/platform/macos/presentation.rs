@@ -2,6 +2,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::winit::{EventLoopProxyWrapper, WinitUserEvent};
 use bevy_cef::prelude::HostWindow;
+use vmux_ecs::CascadeRemovePlugin;
 use vmux_ecs::page::{HostsPage, PageReady};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_layout::LayoutCef;
@@ -25,33 +26,43 @@ pub(super) struct NativeFinalizeSet;
 
 impl Plugin for SurfacePresentationPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(DeadlinePlugin::<SurfaceSettleDeadline>::default())
-            .add_message::<vmux_layout::presentation::NativeSurfaceReused>()
-            .add_message::<vmux_layout::presentation::NativeSelectionCommitted>()
-            .add_observer(confirm)
-            .add_observer(retire_history::<HostedSurface>)
-            .add_observer(retire_history::<HostedSurfaceGeneration>)
-            .add_systems(
-                PostUpdate,
-                (
-                    initialize,
-                    collect,
-                    place,
-                    bevy::ecs::schedule::ApplyDeferred,
-                )
-                    .chain()
-                    .in_set(NativeSurfaceSet::Place)
-                    .after(vmux_ecs::UiStateFlushSet)
-                    .after(crate::BrowserSystemSet::SyncWindowedFrames),
+        app.add_plugins(
+            (
+                DeadlinePlugin::<SurfaceSettleDeadline>::default(),
+                CascadeRemovePlugin::<
+                    HostedSurface,
+                    (SurfaceHistory, Deadline<SurfaceSettleDeadline>),
+                >::default(),
+                CascadeRemovePlugin::<
+                    HostedSurfaceGeneration,
+                    (SurfaceHistory, Deadline<SurfaceSettleDeadline>),
+                >::default(),
+            ),
+        )
+        .add_message::<vmux_layout::presentation::NativeSurfaceReused>()
+        .add_message::<vmux_layout::presentation::NativeSelectionCommitted>()
+        .add_observer(confirm)
+        .add_systems(
+            PostUpdate,
+            (
+                initialize,
+                collect,
+                place,
+                bevy::ecs::schedule::ApplyDeferred,
             )
-            .add_systems(
-                PostUpdate,
-                (initialize, place, bevy::ecs::schedule::ApplyDeferred)
-                    .chain()
-                    .in_set(NativeSurfaceSet::Finalize)
-                    .in_set(NativeFinalizeSet)
-                    .run_if(on_message::<vmux_layout::presentation::NativeSelectionCommitted>),
-            );
+                .chain()
+                .in_set(NativeSurfaceSet::Place)
+                .after(vmux_ecs::UiStateFlushSet)
+                .after(crate::BrowserSystemSet::SyncWindowedFrames),
+        )
+        .add_systems(
+            PostUpdate,
+            (initialize, place, bevy::ecs::schedule::ApplyDeferred)
+                .chain()
+                .in_set(NativeSurfaceSet::Finalize)
+                .in_set(NativeFinalizeSet)
+                .run_if(on_message::<vmux_layout::presentation::NativeSelectionCommitted>),
+        );
     }
 }
 
@@ -202,12 +213,6 @@ fn initialize(
     for entity in &surfaces {
         commands.entity(entity).insert(SurfaceHistory::default());
     }
-}
-
-fn retire_history<T: Component>(removed: On<Remove<T>>, mut commands: Commands) {
-    commands
-        .entity(removed.event_target())
-        .try_remove::<(SurfaceHistory, Deadline<SurfaceSettleDeadline>)>();
 }
 
 fn collect(

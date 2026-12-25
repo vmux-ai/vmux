@@ -6,15 +6,17 @@ use std::marker::PhantomData;
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 
+use crate::CascadeRemovePlugin;
+
 #[vmux_ecs::phantom_default]
 pub struct LeasePlugin<K: Clone + Eq + Hash + Send + Sync + 'static>(PhantomData<fn() -> K>);
 
 impl<K: Clone + Eq + Hash + Send + Sync + 'static> Plugin for LeasePlugin<K> {
     fn build(&self, app: &mut App) {
         let set = LeaseSet::of::<K>();
-        app.init_resource::<LeaseClock<K>>()
+        app.add_plugins(CascadeRemovePlugin::<LeaseRequest<K>, LeaseTicket<K>>::default())
+            .init_resource::<LeaseClock<K>>()
             .add_observer(stamp::<K>)
-            .add_observer(discard_ticket::<K>)
             .add_observer(release::<K>)
             .add_systems(Update, (arbitrate::<K>, ApplyDeferred).chain().in_set(set))
             .add_systems(
@@ -134,15 +136,6 @@ fn stamp<K: Send + Sync + 'static>(
     commands
         .entity(trigger.event_target())
         .try_insert(LeaseTicket::<K>::new(sequence));
-}
-
-fn discard_ticket<K: Send + Sync + 'static>(
-    trigger: On<Remove<LeaseRequest<K>>>,
-    mut commands: Commands,
-) {
-    commands
-        .entity(trigger.event_target())
-        .try_remove::<LeaseTicket<K>>();
 }
 
 fn release<K: Clone + Eq + Hash + Send + Sync + 'static>(

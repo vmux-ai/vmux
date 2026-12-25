@@ -1,13 +1,30 @@
 use std::future::Future;
+use std::marker::PhantomData;
 use std::pin::Pin;
 use std::task::{Context, Poll, Waker};
 
+use bevy_app::{App, Plugin};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use vmux_task::TaskWake;
 
 use crate::channel::ChannelWake;
+
+#[vmux_ecs::phantom_default]
+pub struct WakeOnAddPlugin<T: Component>(PhantomData<fn() -> T>);
+
+impl<T: Component> Plugin for WakeOnAddPlugin<T> {
+    fn build(&self, app: &mut App) {
+        app.add_observer(on_add::<T>);
+    }
+}
+
+fn on_add<T: Component>(_: On<Add<T>>, wake: Option<Res<JobWake>>) {
+    if let Some(wake) = wake {
+        wake.0.wake_by_ref();
+    }
+}
 
 #[derive(Resource, Clone)]
 #[component(on_insert = sync_wake, on_remove = clear_task_wake)]
@@ -179,5 +196,23 @@ mod tests {
         let mut no_wake = PendingOnce(false);
         assert_eq!(TaskPoll(None).poll(&mut no_wake), None);
         assert_eq!(TaskPoll(None).poll(&mut no_wake), Some(42));
+    }
+
+    #[test]
+    fn wake_on_add_plugin_wakes_job_wake_when_component_is_added() {
+        #[derive(Component)]
+        struct PendingWork;
+
+        let mut app = App::new();
+        let (wake_tx, wake_rx) = mpsc::sync_channel(4);
+        app.add_plugins(WakeOnAddPlugin::<PendingWork>::default())
+            .insert_resource(JobWake(Waker::from(Arc::new(ChannelWakeProbe {
+                output: wake_tx,
+                source: JobWake(Waker::noop().clone()),
+            }))));
+
+        assert!(wake_rx.try_recv().is_err());
+        app.world_mut().spawn(PendingWork);
+        assert!(wake_rx.try_recv().is_ok());
     }
 }

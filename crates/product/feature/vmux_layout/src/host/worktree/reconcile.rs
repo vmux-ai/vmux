@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use bevy::prelude::*;
 use vmux_ecs::{PageOpenDeferred, PageOpenError};
 
-use super::observation::ObservationRetireSet;
 use super::{
     CancelCheckout, CheckoutFailed, CheckoutPrepared, CheckoutTargetRevision, CommitCheckout,
     ManagedWorktreeRoot, PageOpenWaitForWorktree, PreparedCheckout, RestoreCheckout,
@@ -19,20 +18,19 @@ pub(super) struct ReconcileFinishSet;
 
 impl Plugin for ReconcilePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            (
-                ensure_workspaces,
-                queue_added,
-                retire,
-                start,
-                finish.in_set(ReconcileFinishSet),
-                commit,
-                resume_page_open,
-            )
-                .chain()
-                .after(ObservationRetireSet),
-        );
+        app.add_observer(queue_added)
+            .add_observer(commit)
+            .add_systems(
+                Update,
+                (
+                    ensure_workspaces,
+                    retire,
+                    start,
+                    finish.in_set(ReconcileFinishSet),
+                    resume_page_open,
+                )
+                    .chain(),
+            );
     }
 }
 
@@ -70,13 +68,13 @@ fn ensure_workspaces(
 }
 
 fn queue_added(
-    worktrees: Query<(Entity, Option<&TabWorktreeReady>), Added<TabWorktree>>,
+    trigger: On<Add<TabWorktree>>,
+    ready: Query<(), With<TabWorktreeReady>>,
     mut commands: Commands,
 ) {
-    for (entity, ready) in &worktrees {
-        if ready.is_none() {
-            commands.entity(entity).insert(TabWorktreePending);
-        }
+    let entity = trigger.event_target();
+    if !ready.contains(entity) {
+        commands.entity(entity).try_insert(TabWorktreePending);
     }
 }
 
@@ -257,10 +255,12 @@ fn finish(
 }
 
 fn commit(
-    tabs: Query<(Entity, &TabWorktreeTask), Added<ReconcileApplied>>,
+    trigger: On<Add<ReconcileApplied>>,
+    tabs: Query<&TabWorktreeTask>,
     mut commits: MessageWriter<CommitCheckout>,
 ) {
-    for (tab, task) in &tabs {
+    let tab = trigger.event_target();
+    if let Ok(task) = tabs.get(tab) {
         commits.write(CommitCheckout {
             operation: task.operation,
             target: tab,

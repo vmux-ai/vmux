@@ -10,7 +10,8 @@ impl Plugin for SideSheetLayoutPlugin {
     fn build(&self, app: &mut App) {
         app.register_stored::<SideSheetSectionsExpanded>()
             .register_type::<SideSheetPaneExpanded>()
-            .add_systems(PostUpdate, sync_visibility.before(LayoutSystems::Layout));
+            .add_observer(on_open_added)
+            .add_observer(on_open_removed);
         if Host::supports_window_buttons() {
             app.add_plugins(super::window_buttons::WindowButtonsPlugin);
         }
@@ -78,29 +79,27 @@ pub enum SideSheetPosition {
     Bottom,
 }
 
-fn sync_visibility(
-    mut side_sheet_q: Query<
-        (Entity, &SideSheetPosition, &mut Visibility, &mut Node),
-        With<SideSheet>,
-    >,
-    added: Query<Entity, (With<SideSheet>, Added<Open>)>,
-    mut removed: RemovedComponents<Open>,
+fn on_open_added(
+    trigger: On<Add<Open>>,
+    mut side_sheet_q: Query<(&SideSheetPosition, &mut Visibility, &mut Node), With<SideSheet>>,
 ) {
-    for entity in &added {
-        if let Ok((_, pos, mut visibility, mut node)) = side_sheet_q.get_mut(entity)
-            && *pos == SideSheetPosition::Left
-        {
-            *visibility = Visibility::Visible;
-            node.display = Display::Flex;
-        }
+    if let Ok((pos, mut visibility, mut node)) = side_sheet_q.get_mut(trigger.event_target())
+        && *pos == SideSheetPosition::Left
+    {
+        *visibility = Visibility::Visible;
+        node.display = Display::Flex;
     }
-    for entity in removed.read() {
-        if let Ok((_, pos, mut visibility, mut node)) = side_sheet_q.get_mut(entity)
-            && *pos == SideSheetPosition::Left
-        {
-            *visibility = Visibility::Hidden;
-            node.display = Display::None;
-        }
+}
+
+fn on_open_removed(
+    trigger: On<Remove<Open>>,
+    mut side_sheet_q: Query<(&SideSheetPosition, &mut Visibility, &mut Node), With<SideSheet>>,
+) {
+    if let Ok((pos, mut visibility, mut node)) = side_sheet_q.get_mut(trigger.event_target())
+        && *pos == SideSheetPosition::Left
+    {
+        *visibility = Visibility::Hidden;
+        node.display = Display::None;
     }
 }
 
@@ -113,7 +112,8 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .insert_resource(LayoutSettings::default())
-            .add_systems(Update, sync_visibility);
+            .add_observer(on_open_added)
+            .add_observer(on_open_removed);
         let first = app
             .world_mut()
             .spawn((

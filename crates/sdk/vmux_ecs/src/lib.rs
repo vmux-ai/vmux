@@ -29,6 +29,7 @@ pub use appearance::{ColorScheme, ResolvedColorScheme, ResolvedScheme};
 pub use archive::{
     ArchivedPage, ArchivedPagePosition, ArchivedTabPage, PageArchiveRequest, PaneStep, SplitAxis,
 };
+pub use cascade_remove::CascadeRemovePlugin;
 pub use component::{
     Active, Bookmark, BookmarkOrder, CheckUpdatesRequest, Collapsed, CollectionView, Cwd,
     Description, EffectiveStartupUrl, EntityTarget, EntityTargetOps, Folder, GlobalStartupUrl,
@@ -39,6 +40,7 @@ pub use component::{
 };
 #[cfg(feature = "contracts")]
 pub use component::{PendingPromptAttachments, ProcessAnchor, ProcessAnchorError};
+pub use despawn_children::DespawnChildrenOnRemovePlugin;
 pub use dirty::{Dirty, DirtyPlugin, DirtySet};
 pub use error_handler::ErrorHandlerPlugin;
 pub use external_identity::{
@@ -53,7 +55,7 @@ pub use generation::{
 pub use identity::{
     IdentityIndex, IdentityIndexPlugin, IdentityIndexSet, IdentityLookupError, IdentityMap,
 };
-pub use job_wake::{JobWake, TaskPoll};
+pub use job_wake::{JobWake, TaskPoll, WakeOnAddPlugin};
 #[cfg(all(host, feature = "headless-host"))]
 pub use launcher::{
     CommandBarContribution, CommandBarContributionActivated, CommandBarQueryChanged,
@@ -143,9 +145,11 @@ mod archive;
 pub mod bookmark;
 #[cfg(all(host, feature = "headless-host"))]
 pub mod browser;
+mod cascade_remove;
 #[cfg(feature = "cli")]
 pub mod cli;
 mod component;
+mod despawn_children;
 mod dirty;
 mod error_handler;
 #[cfg(feature = "contracts")]

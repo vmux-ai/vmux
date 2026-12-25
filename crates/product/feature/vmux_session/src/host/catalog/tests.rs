@@ -7,7 +7,10 @@ use vmux_test::{TestAppExt, TestCorePlugins, TestTempDir};
 #[test]
 fn removing_manager_authority_revokes_catalog_state_without_navigation() {
     let mut app = App::new();
-    app.add_observer(unpublish);
+    app.add_plugins(CascadeRemovePlugin::<
+        SessionManagerView,
+        SessionCatalogUiStateComponent,
+    >::default());
     let view = app
         .world_mut()
         .spawn((

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use vmux_command::{Binding, ChordLookup, Source, When};
 use vmux_command::{KeyCombo, Keymap, Modifiers, Shortcut};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
-use vmux_ecs::{DomainSet, PipelinePlugin};
+use vmux_ecs::{CascadeRemovePlugin, DomainSet, PipelinePlugin};
 use vmux_input::NativeKeyCapture;
 use vmux_setting::SettingsSectionPlugin;
 
@@ -25,12 +25,19 @@ impl Plugin for ShortcutInputPlugin {
             PipelinePlugin,
             DeadlinePlugin::<ChordPrefixTimeout>::default(),
             DeadlinePlugin::<ChordRepeatTimeout>::default(),
+            CascadeRemovePlugin::<
+                Keymap,
+                (
+                    PendingPrefix,
+                    Deadline<ChordPrefixTimeout>,
+                    Deadline<ChordRepeatTimeout>,
+                ),
+            >::default(),
             SettingsSectionPlugin::<ShortcutSettings>::default(),
         ))
-        .add_observer(retire_prefix)
+        .add_observer(initialize_prefix)
         .add_observer(on_chord_prefix_timeout)
         .add_observer(on_chord_repeat_timeout)
-        .add_systems(PreUpdate, (initialize_prefix, ApplyDeferred).chain())
         .add_systems(PostStartup, sync)
         .add_systems(Update, sync.before(DomainSet::Command))
         .add_systems(
@@ -213,20 +220,14 @@ pub struct PendingPrefix {
 }
 
 fn initialize_prefix(
-    keymaps: Populated<Entity, (With<Keymap>, Without<PendingPrefix>)>,
+    added: On<Add<Keymap>>,
+    existing: Query<(), With<PendingPrefix>>,
     mut commands: Commands,
 ) {
-    for entity in &keymaps {
-        commands.entity(entity).insert(PendingPrefix::default());
+    let entity = added.event_target();
+    if !existing.contains(entity) {
+        commands.entity(entity).try_insert(PendingPrefix::default());
     }
-}
-
-fn retire_prefix(removed: On<Remove<Keymap>>, mut commands: Commands) {
-    commands.entity(removed.event_target()).try_remove::<(
-        PendingPrefix,
-        Deadline<ChordPrefixTimeout>,
-        Deadline<ChordRepeatTimeout>,
-    )>();
 }
 
 fn on_chord_prefix_timeout(

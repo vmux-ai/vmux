@@ -2,6 +2,8 @@ use bevy_app::{App, Plugin};
 use bevy_ecs::prelude::*;
 use vmux_time::{Clock, Deadline, DeadlinePlugin, DeadlineReached, RetryBackoff};
 
+use crate::CascadeRemovePlugin;
+
 use super::components::{
     Operation, OperationAdmitted, OperationError, OperationRetry, OperationRetryRequested,
     OperationRetryWaiting, OperationState, OperationTimeout, RetryDeadline, TimeoutDeadline,
@@ -14,9 +16,9 @@ impl Plugin for OperationRecoveryPlugin {
         app.add_plugins((
             DeadlinePlugin::<TimeoutDeadline>::default(),
             DeadlinePlugin::<RetryDeadline>::default(),
+            CascadeRemovePlugin::<OperationTimeout, Deadline<TimeoutDeadline>>::default(),
         ))
         .add_observer(arm_timeout)
-        .add_observer(clear_timeout)
         .add_observer(on_timeout)
         .add_observer(retry_requested)
         .add_observer(on_retry_due);
@@ -49,12 +51,6 @@ fn arm_timeout(
     commands
         .entity(entity)
         .try_insert(Deadline::<TimeoutDeadline>::after(&clock, timeout.duration));
-}
-
-fn clear_timeout(trigger: On<Remove<OperationTimeout>>, mut commands: Commands) {
-    commands
-        .entity(trigger.event_target())
-        .try_remove::<Deadline<TimeoutDeadline>>();
 }
 
 fn on_timeout(

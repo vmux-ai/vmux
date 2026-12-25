@@ -18,6 +18,8 @@ impl Plugin for InputQueuePlugin {
         app.add_message::<ServiceRequest>()
             .add_message::<TerminalReinputRequest>()
             .add_message::<QueueTerminalInput>()
+            .add_observer(remove_from_process_index::<ProcessId>)
+            .add_observer(remove_from_process_index::<Terminal>)
             .add_systems(Startup, (spawn_process_index, spawn_input_sequence))
             .add_systems(PreUpdate, sync_process_index)
             .add_systems(Update, enqueue_reinput.after(ServiceMessageSet))
@@ -84,31 +86,29 @@ fn spawn_process_index(mut commands: Commands) {
     ));
 }
 
+fn remove_from_process_index<T: Component>(
+    removed: On<Remove<T>>,
+    mut index: Option<Single<&mut TerminalProcessIndex>>,
+) {
+    let Some(ref mut index) = index else {
+        return;
+    };
+    let entity = removed.event_target();
+    let Some(process_id) = index.by_entity.remove(&entity) else {
+        return;
+    };
+    if index.by_process.get(&process_id) == Some(&entity) {
+        index.by_process.remove(&process_id);
+    }
+}
+
 fn sync_process_index(
     mut index: Single<&mut TerminalProcessIndex>,
     changed: Query<
         (Entity, &ProcessId),
         (With<Terminal>, Or<(Changed<ProcessId>, Added<Terminal>)>),
     >,
-    mut removed_process_ids: RemovedComponents<ProcessId>,
-    mut removed_terminals: RemovedComponents<Terminal>,
 ) {
-    for entity in removed_process_ids.read() {
-        let Some(process_id) = index.by_entity.remove(&entity) else {
-            continue;
-        };
-        if index.by_process.get(&process_id) == Some(&entity) {
-            index.by_process.remove(&process_id);
-        }
-    }
-    for entity in removed_terminals.read() {
-        let Some(process_id) = index.by_entity.remove(&entity) else {
-            continue;
-        };
-        if index.by_process.get(&process_id) == Some(&entity) {
-            index.by_process.remove(&process_id);
-        }
-    }
     for (entity, process_id) in &changed {
         if let Some(previous_process_id) = index.by_entity.insert(entity, *process_id) {
             index.by_process.remove(&previous_process_id);
