@@ -1,9 +1,9 @@
 use super::super::device::{Axe, SimulatorDevice};
 use crate::event::{HardwareButton, SimulatorKeyModifiers};
+use crate::storage::axe::AxeProcess;
 use bevy_ecs::prelude::*;
 use std::io;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
 use std::sync::mpsc;
 
 #[derive(Clone)]
@@ -85,26 +85,7 @@ impl SimulatorKeyboardRunner {
     }
 
     fn execute(&self, batch: SimulatorKeyboardBatch) -> Result<(), String> {
-        let mut command = Command::new(&self.axe);
-        command
-            .arg("batch")
-            .args(["--udid", &self.udid])
-            .env("AXE_HID_STABILIZATION_MS", "200")
-            .stdin(Stdio::null());
-        for step in batch.steps() {
-            command.arg("--step").arg(step);
-        }
-        let output = command
-            .output()
-            .map_err(|error| format!("could not start AXe: {error}"))?;
-        if output.status.success() {
-            return Ok(());
-        }
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        if stderr.is_empty() {
-            return Err(format!("AXe exited with {}", output.status));
-        }
-        Err(stderr)
+        AxeProcess(&self.axe).run_batch(&self.udid, &batch.steps())
     }
 }
 

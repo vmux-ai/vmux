@@ -4,14 +4,18 @@ use vmux_ecs::JobWake;
 use vmux_job::BlockingTaskFailed;
 
 use super::{
-    ToolConsoleLogs, ToolStopRecording, ToolUiConfig, ToolVisualDiff, UiConfigStep,
+    ToolConsoleLogs, ToolScreenshot, ToolStopRecording, ToolUiConfig, ToolVisualDiff, UiConfigStep,
     VALID_CONTENT_SIZES,
 };
+use crate::host::device::PngHeader;
 use crate::host::media_jobs::{
-    BoundedCommandOutcome, MAX_LOG_STDERR_BYTES, PendingBoundedCommand, StopRecordingOutcome,
-    UI_CONFIG_TIMEOUT, VisualDiffTaskOutcome,
+    BoundedCommandOutcome, MAX_LOG_STDERR_BYTES, PendingBoundedCommand, ScreenshotOutcome,
+    StopRecordingOutcome, UI_CONFIG_TIMEOUT, VisualDiffTaskOutcome,
 };
-use crate::host::{SimulatorControlResponse, SimulatorToolHandleSet};
+use crate::host::{
+    SimulatorControlResponse, SimulatorScreenshot, SimulatorScreenshotResponse,
+    SimulatorToolHandleSet,
+};
 
 pub(super) struct MediaToolsApplyPlugin;
 
@@ -20,6 +24,10 @@ impl Plugin for MediaToolsApplyPlugin {
         app.add_systems(
             PostUpdate,
             (
+                screenshot.run_if(
+                    any_with_component::<ScreenshotOutcome>
+                        .or_else(any_with_component::<BlockingTaskFailed<ScreenshotOutcome>>),
+                ),
                 stop_recording.pipe(forward).run_if(
                     any_with_component::<StopRecordingOutcome>
                         .or_else(any_with_component::<BlockingTaskFailed<StopRecordingOutcome>>),
@@ -39,6 +47,47 @@ impl Plugin for MediaToolsApplyPlugin {
             )
                 .in_set(SimulatorToolHandleSet),
         );
+    }
+}
+
+fn screenshot(
+    tasks: Query<
+        (
+            Entity,
+            &ToolScreenshot,
+            Option<&ScreenshotOutcome>,
+            Option<&BlockingTaskFailed<ScreenshotOutcome>>,
+        ),
+        Or<(
+            With<ScreenshotOutcome>,
+            With<BlockingTaskFailed<ScreenshotOutcome>>,
+        )>,
+    >,
+    mut responses: MessageWriter<SimulatorScreenshotResponse>,
+    mut commands: Commands,
+) {
+    for (entity, tool, outcome, failed) in &tasks {
+        commands.entity(entity).despawn();
+        let result = match (outcome, failed) {
+            (Some(ScreenshotOutcome(Ok(png))), _) => {
+                match Option::<(u32, u32)>::from(PngHeader(png)) {
+                    Some((width, height)) => Ok(SimulatorScreenshot {
+                        path: tool.path.to_string_lossy().into_owned(),
+                        png: png.clone(),
+                        width,
+                        height,
+                    }),
+                    None => Err("simulator screenshot is not a valid PNG".to_string()),
+                }
+            }
+            (Some(ScreenshotOutcome(Err(error))), _) => Err(error.clone()),
+            (None, Some(failed)) => Err(failed.error.to_string()),
+            (None, None) => continue,
+        };
+        responses.write(SimulatorScreenshotResponse {
+            request_id: tool.request_id,
+            result,
+        });
     }
 }
 

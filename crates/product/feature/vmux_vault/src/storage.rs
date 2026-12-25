@@ -1,8 +1,10 @@
 pub use connect::RepositoryVisibility;
 pub(crate) use files::VaultFile;
 #[cfg(feature = "host")]
-pub(crate) use files::VaultRoot;
+pub(crate) use files::{VaultFingerprintVerifier, VaultRoot};
 pub use keys::{VaultCredentialTarget, VaultKeyBlob};
+#[cfg(feature = "host")]
+pub(crate) use process::{BareFolderInit, VaultGhExec, VaultGitExec, VaultTextMerge};
 pub use recovery::{GeneratedRecoveryKey, VaultRecovery};
 #[cfg(feature = "host")]
 pub(crate) use recovery::{RECOVERY_DIR, RECOVERY_FILE, RecoveryEnvelope};
@@ -23,6 +25,8 @@ mod files;
 #[cfg(feature = "host")]
 pub(crate) mod key_port;
 pub(crate) mod keys;
+#[cfg(feature = "host")]
+mod process;
 mod recovery;
 mod repository;
 mod snapshot;

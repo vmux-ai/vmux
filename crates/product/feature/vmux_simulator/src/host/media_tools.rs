@@ -1,21 +1,22 @@
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_ecs::{JobWake, OperationBundle};
 
+use super::attachment::Attempt;
 use super::media::{SimulatorRecordingState, TempMediaPath};
 use super::media_jobs::{
     CONSOLE_LOG_TIMEOUT, MAX_LOG_STDERR_BYTES, MAX_LOG_STDOUT_BYTES, PendingBoundedCommand,
-    PendingStopRecording, PendingVisualDiff, UI_CONFIG_TIMEOUT,
+    PendingScreenshot, PendingStopRecording, PendingVisualDiff, UI_CONFIG_TIMEOUT,
 };
 use super::{
-    ActiveSimulatorView, Axe, SimulatorControlResponse, SimulatorDevice, SimulatorToolHandleSet,
-    ViewSelector,
+    ActiveSimulatorView, Axe, SimulatorControlResponse, SimulatorDevice,
+    SimulatorScreenshotRequest, SimulatorScreenshotResponse, SimulatorToolHandleSet, ViewSelector,
 };
+use crate::storage::simctl::SimctlProcess;
 
 pub(super) use diff::PngVisualDiff;
 
@@ -42,6 +43,8 @@ pub(super) struct SimulatorMediaToolsPlugin;
 impl Plugin for SimulatorMediaToolsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(apply::MediaToolsApplyPlugin)
+            .add_message::<SimulatorScreenshotRequest>()
+            .add_message::<SimulatorScreenshotResponse>()
             .add_message::<SimulatorRecordVideoRequest>()
             .add_message::<SimulatorVisualDiffToolRequest>()
             .add_message::<SimulatorConsoleLogsToolRequest>()
@@ -49,6 +52,7 @@ impl Plugin for SimulatorMediaToolsPlugin {
             .add_systems(
                 PostUpdate,
                 (
+                    handle_screenshot_tool.run_if(on_message::<SimulatorScreenshotRequest>),
                     handle_record_tool
                         .pipe(send_control_responses)
                         .run_if(on_message::<SimulatorRecordVideoRequest>),
@@ -65,6 +69,12 @@ impl Plugin for SimulatorMediaToolsPlugin {
                     .in_set(SimulatorToolHandleSet),
             );
     }
+}
+
+#[derive(Component)]
+struct ToolScreenshot {
+    request_id: [u8; 16],
+    path: PathBuf,
 }
 
 #[derive(Component)]
@@ -131,6 +141,52 @@ pub struct SimulatorUiConfigToolRequest {
     pub content_size: Option<String>,
 }
 
+fn handle_screenshot_tool(
+    mut requests: MessageReader<SimulatorScreenshotRequest>,
+    mut responses: MessageWriter<SimulatorScreenshotResponse>,
+    active: Query<Entity, With<ActiveSimulatorView>>,
+    attachments: Query<(Entity, &SimulatorDevice, &Axe), Without<Attempt>>,
+    wake: Option<Res<JobWake>>,
+    mut commands: Commands,
+) {
+    let active = active.iter().next();
+    for request in requests.read() {
+        let Some(entity) =
+            ViewSelector(active).select(attachments.iter().map(|(entity, _, _)| entity))
+        else {
+            responses.write(SimulatorScreenshotResponse {
+                request_id: request.request_id,
+                result: Err("no iOS Simulator is attached".to_string()),
+            });
+            continue;
+        };
+        let (_, device, axe) = attachments.get(entity).unwrap();
+        let path = std::env::temp_dir().join(format!(
+            "vmux-simulator-{}-{:02x}{:02x}{:02x}{:02x}.png",
+            std::process::id(),
+            request.request_id[0],
+            request.request_id[1],
+            request.request_id[2],
+            request.request_id[3]
+        ));
+        commands.spawn((
+            OperationBundle::named("simulator-tool-screenshot"),
+            ToolScreenshot {
+                request_id: request.request_id,
+                path: path.clone(),
+            },
+            PendingScreenshot {
+                axe: axe.path.clone(),
+                udid: device.udid.clone(),
+                path,
+            },
+        ));
+        if let Some(wake) = wake.as_ref() {
+            wake.0.wake_by_ref();
+        }
+    }
+}
+
 fn handle_record_tool(
     mut requests: MessageReader<SimulatorRecordVideoRequest>,
     active: Query<Entity, With<ActiveSimulatorView>>,
@@ -171,31 +227,8 @@ fn handle_record_tool(
                 .and_then(|opt| {
                     let path =
                         opt.unwrap_or_else(|| PathBuf::from(TempMediaPath("recording", "mp4")));
-                    let raw = path.to_string_lossy();
-                    if raw.is_empty() || raw.starts_with('-') {
-                        return Err("invalid simulator recording output path".to_string());
-                    }
-                    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-                        std::fs::create_dir_all(parent)
-                            .map_err(|e| format!("could not create recording directory: {e}"))?;
-                    }
-                    let args = [
-                        "simctl",
-                        "io",
-                        &device.udid,
-                        "recordVideo",
-                        "--codec=h264",
-                        "--force",
-                        "--",
-                    ];
-                    let child = Command::new("xcrun")
-                        .args(args)
-                        .arg(&path)
-                        .stdin(Stdio::null())
-                        .stdout(Stdio::null())
-                        .stderr(Stdio::null())
-                        .spawn()
-                        .map_err(|e| format!("could not start simulator video recording: {e}"))?;
+                    let child =
+                        SimctlProcess(Path::new("xcrun")).start_recording(&device.udid, &path)?;
                     let saved = path.to_string_lossy().into_owned();
                     let handle = Arc::new(Mutex::new(Some(child)));
                     started_this_tick.insert(entity, (saved.clone(), Arc::clone(&handle)));

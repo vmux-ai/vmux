@@ -7,7 +7,6 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Commands, Query};
 pub use core_simulator::CoreSimulatorKeyboardHelper;
-use device::PngHeader;
 pub use device::{Axe, SimulatorDevice};
 pub(crate) use input::{HidPrimitive, HidRequest};
 use stream::StreamServer;
@@ -164,12 +163,6 @@ impl Plugin for SimulatorPlugin {
                 .after(AttachmentSet)
                 .after(sync_active_view)
                 .run_if(any_with_component::<StreamServer>),
-        )
-        .add_systems(
-            PostUpdate,
-            handle_screenshot_requests
-                .in_set(SimulatorToolHandleSet)
-                .run_if(on_message::<SimulatorScreenshotRequest>),
         )
         .add_plugins(bridge::SimulatorQueryBridgePlugin)
         .add_plugins(media::SimulatorMediaPlugin)
@@ -445,68 +438,6 @@ fn sync_stream_activity(
             let signal = if active { libc::SIGCONT } else { libc::SIGSTOP };
             unsafe { libc::kill(pid, signal) };
         }
-    }
-}
-
-fn handle_screenshot_requests(
-    mut requests: MessageReader<SimulatorScreenshotRequest>,
-    mut responses: MessageWriter<SimulatorScreenshotResponse>,
-    active: Query<Entity, With<ActiveSimulatorView>>,
-    attachments: Query<(Entity, &SimulatorDevice, &Axe), Without<Attempt>>,
-) {
-    let active = active.iter().next();
-    for request in requests.read() {
-        let result = match ViewSelector(active)
-            .select(attachments.iter().map(|(entity, _, _)| entity))
-        {
-            Some(entity) => {
-                let (_, device, axe) = attachments.get(entity).unwrap();
-                let path = std::env::temp_dir().join(format!(
-                    "vmux-simulator-{}-{:02x}{:02x}{:02x}{:02x}.png",
-                    std::process::id(),
-                    request.request_id[0],
-                    request.request_id[1],
-                    request.request_id[2],
-                    request.request_id[3]
-                ));
-                (|| -> Result<SimulatorScreenshot, String> {
-                    let output = std::process::Command::new(&axe.path)
-                        .stdin(std::process::Stdio::null())
-                        .args(["screenshot", "--udid", &device.udid, "--output"])
-                        .arg(&path)
-                        .output()
-                        .map_err(|error| {
-                            format!("could not capture simulator screenshot: {error}")
-                        })?;
-                    if !output.status.success() {
-                        return Err(format!(
-                            "could not capture simulator screenshot: {}",
-                            String::from_utf8_lossy(&output.stderr).trim()
-                        ));
-                    }
-                    let _ = std::fs::symlink_metadata(&path)
-                        .map_err(|error| format!("could not read simulator screenshot: {error}"))?;
-                    let png = vmux_path::BoundedFile::read_regular(
-                        &path,
-                        media_jobs::MAX_MEDIA_READ_BYTES,
-                    )
-                    .map_err(|error| format!("could not read simulator screenshot: {error}"))?;
-                    let (width, height) = Option::<(u32, u32)>::from(PngHeader(&png))
-                        .ok_or_else(|| "simulator screenshot is not a valid PNG".to_string())?;
-                    Ok(SimulatorScreenshot {
-                        path: path.to_string_lossy().into_owned(),
-                        png,
-                        width,
-                        height,
-                    })
-                })()
-            }
-            None => Err("no iOS Simulator is attached".to_string()),
-        };
-        responses.write(SimulatorScreenshotResponse {
-            request_id: request.request_id,
-            result,
-        });
     }
 }
 

@@ -1,8 +1,9 @@
 use super::super::device::{Axe, SimulatorDevice};
+use crate::storage::axe::AxeProcess;
+use crate::storage::simctl::SimctlProcess;
 use bevy_ecs::prelude::*;
 use std::io;
-use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
 #[derive(Component)]
@@ -65,41 +66,10 @@ impl SimulatorClipboardRunner {
     }
 
     fn key_combo(&self, key: u8) -> Result<(), String> {
-        let output = Command::new(&self.axe)
-            .args([
-                "key-combo",
-                "--modifiers",
-                "227",
-                "--key",
-                &key.to_string(),
-                "--udid",
-                &self.udid,
-            ])
-            .env("AXE_HID_STABILIZATION_MS", "200")
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|error| format!("could not send simulator clipboard shortcut: {error}"))?;
-        if output.status.success() {
-            return Ok(());
-        }
-        Err(format!(
-            "could not send simulator clipboard shortcut: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ))
+        AxeProcess(&self.axe).key_combo(&self.udid, key)
     }
 
     fn sync(&self, source: &str, destination: &str) -> Result<(), String> {
-        let output = Command::new("xcrun")
-            .args(["simctl", "pbsync", source, destination])
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|error| format!("could not sync simulator clipboard: {error}"))?;
-        if output.status.success() {
-            return Ok(());
-        }
-        Err(format!(
-            "could not sync simulator clipboard: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ))
+        SimctlProcess(Path::new("xcrun")).pbsync(source, destination)
     }
 }

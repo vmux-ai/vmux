@@ -1,9 +1,6 @@
 use std::collections::BTreeMap;
 use std::env;
-use std::fs;
 use std::io::Read;
-use std::path::{Component, Path};
-use std::process;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,15 +8,14 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use flate2::read::GzDecoder;
 use minisign_verify::{PublicKey, Signature};
 use semver::Version;
 use serde::Deserialize;
-use tar::Archive;
 use vmux_ecs::{IoTask, JobWake, TaskError};
 use vmux_http::client::{HttpClient, HttpClientConfig, HttpClientRequest, RedirectPolicy};
 
 use super::schedule::UpdateSchedule;
+use super::storage::UpdateBundleInstaller;
 use super::{
     DownloadOutcome, InstallOutcome, ManifestOutcome, PendingDownload, PendingInstall,
     PendingManifestCheck, UpdateChecker, UpdateEndpoint, UpdateRelease, UpdateSet, UpdateStatus,
@@ -342,91 +338,17 @@ fn start_install(
         let archive = std::mem::take(&mut install.archive);
         let signature_b64 = install.signature.clone();
         let pubkey_b64 = install.pubkey.clone();
-        commands.entity(entity).insert(IoTask::spawn(async move {
-            VerifiedSignature::try_from((
-                archive.as_slice(),
-                signature_b64.as_str(),
-                pubkey_b64.as_str(),
-            ))?;
-            let exe = env::current_exe().map_err(|error| format!("install failed: {error}"))?;
-            let target_bundle = exe
-                .ancestors()
-                .find(|ancestor| ancestor.extension().is_some_and(|ext| ext == "app"))
-                .map(Path::to_path_buf)
-                .ok_or_else(|| {
-                    "install failed: cannot locate installed app bundle for self-update".to_string()
-                })?;
-            let parent = target_bundle
-                .parent()
-                .ok_or_else(|| "install failed: app bundle has no parent directory".to_string())?;
-            let stamp = process::id();
-            let stage_dir = parent.join(format!(".vmux-update-stage-{stamp}"));
-            let backup_dir = parent.join(format!(".vmux-update-backup-{stamp}"));
-            let _ = fs::remove_dir_all(&stage_dir);
-            let _ = fs::remove_dir_all(&backup_dir);
-            fs::create_dir_all(&stage_dir).map_err(|error| format!("install failed: {error}"))?;
-            let mut tar_archive = Archive::new(GzDecoder::new(archive.as_slice()));
-            let entries = tar_archive.entries().map_err(|error| {
-                let _ = fs::remove_dir_all(&stage_dir);
-                format!("install failed: {error}")
-            })?;
-            for entry in entries {
-                let mut entry = entry.map_err(|error| {
-                    let _ = fs::remove_dir_all(&stage_dir);
-                    format!("install failed: {error}")
-                })?;
-                let rel = entry.path().map_err(|error| {
-                    let _ = fs::remove_dir_all(&stage_dir);
-                    format!("install failed: {error}")
-                })?;
-                if rel.is_absolute()
-                    || rel
-                        .components()
-                        .any(|component| matches!(component, Component::ParentDir))
-                {
-                    let _ = fs::remove_dir_all(&stage_dir);
-                    return Err("install failed: update archive contains unsafe path".to_string());
-                }
-                entry.unpack_in(&stage_dir).map_err(|error| {
-                    let _ = fs::remove_dir_all(&stage_dir);
-                    format!("install failed: {error}")
-                })?;
-            }
-            let mut staged_bundle = None;
-            for entry in fs::read_dir(&stage_dir).map_err(|error| {
-                let _ = fs::remove_dir_all(&stage_dir);
-                format!("install failed: {error}")
-            })? {
-                let path = entry
-                    .map_err(|error| {
-                        let _ = fs::remove_dir_all(&stage_dir);
-                        format!("install failed: {error}")
-                    })?
-                    .path();
-                if path.is_dir() && path.extension().is_some_and(|ext| ext == "app") {
-                    staged_bundle = Some(path);
-                    break;
-                }
-            }
-            let Some(staged_bundle) = staged_bundle else {
-                let _ = fs::remove_dir_all(&stage_dir);
-                return Err(
-                    "install failed: update archive did not contain a .app bundle".to_string(),
-                );
-            };
-            fs::rename(&target_bundle, &backup_dir).map_err(|error| {
-                let _ = fs::remove_dir_all(&stage_dir);
-                format!("install failed: {error}")
-            })?;
-            if let Err(error) = fs::rename(&staged_bundle, &target_bundle) {
-                let _ = fs::rename(&backup_dir, &target_bundle);
-                let _ = fs::remove_dir_all(&stage_dir);
-                return Err(format!("install failed: {error}"));
-            }
-            let _ = fs::remove_dir_all(&backup_dir);
-            let _ = fs::remove_dir_all(&stage_dir);
-            Ok(InstallOutcome(version))
-        }));
+        commands
+            .entity(entity)
+            .insert(IoTask::<InstallOutcome>::spawn(async move {
+                VerifiedSignature::try_from((
+                    archive.as_slice(),
+                    signature_b64.as_str(),
+                    pubkey_b64.as_str(),
+                ))?;
+                let installed = UpdateBundleInstaller(archive).install(version)?;
+                Ok(InstallOutcome(installed))
+            }));
     }
 }
 

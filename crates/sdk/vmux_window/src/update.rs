@@ -13,6 +13,8 @@ use vmux_ecs::{IoTaskPlugin, IoTaskSet};
 use schedule::UpdateSchedule;
 
 mod schedule;
+#[path = "storage.rs"]
+mod storage;
 #[cfg(test)]
 mod tests;
 mod transfer;

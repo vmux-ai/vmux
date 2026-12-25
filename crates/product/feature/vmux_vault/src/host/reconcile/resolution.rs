@@ -6,14 +6,12 @@ use super::{
     RelativePath, RemoteFile, RequireValidRon, TextMergeTask, UnionTextMergeRequest,
 };
 use crate::platform::{Platform, VaultPlatform};
-use crate::storage::{EntryKind, Hex, LocalEntry, SnapshotPath};
+use crate::storage::{EntryKind, LocalEntry, SnapshotPath, VaultTextMerge};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use std::collections::BTreeSet;
-use std::io::Write;
 use std::path::Path;
-use std::process::Command;
 use vmux_ecs::OperationTarget;
 
 pub(super) struct ResolutionPlugin;
@@ -75,46 +73,13 @@ fn submit_text_merge(
         let remote_bytes = remote_entry.data.clone();
         let flag = if union_strategy { "--union" } else { "--ours" };
         let task = tasks.spawn(wake, move || {
-            if std::str::from_utf8(&baseline_bytes).is_err()
-                || std::str::from_utf8(&local_bytes).is_err()
-                || std::str::from_utf8(&remote_bytes).is_err()
-            {
-                return Err("Vault text merge requires UTF-8 files".to_string());
+            VaultTextMerge {
+                baseline: &baseline_bytes,
+                local: &local_bytes,
+                remote: &remote_bytes,
+                flag,
             }
-            let directory =
-                std::env::temp_dir().join(format!("vmux-vault-merge-{}", Hex::random(8)?));
-            vmux_path::SecurePath::ensure_private_dir(&directory)
-                .map_err(|error| error.to_string())?;
-            let baseline_path = directory.join("baseline");
-            let local_path = directory.join("local");
-            let remote_path = directory.join("remote");
-            let result = (|| {
-                for (path, bytes) in [
-                    (&baseline_path, baseline_bytes.as_slice()),
-                    (&local_path, local_bytes.as_slice()),
-                    (&remote_path, remote_bytes.as_slice()),
-                ] {
-                    let mut options = std::fs::OpenOptions::new();
-                    options.write(true).create_new(true);
-                    vmux_path::SecurePath::apply_private_create_mode(&mut options);
-                    let mut file = options.open(path).map_err(|error| error.to_string())?;
-                    file.write_all(bytes).map_err(|error| error.to_string())?;
-                }
-                let mut command = Command::new("git");
-                vmux_job::process::GitEnv::scrub(&mut command);
-                let output = command
-                    .args(["merge-file", flag, "--stdout"])
-                    .args([&local_path, &baseline_path, &remote_path])
-                    .output()
-                    .map_err(|error| format!("failed to merge Vault text: {error}"))?;
-                if output.status.code().is_some_and(|code| code <= 127) {
-                    Ok(output.stdout)
-                } else {
-                    Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
-                }
-            })();
-            let _ = std::fs::remove_dir_all(directory);
-            result
+            .run()
         });
         commands.entity(entity).insert(TextMergeTask(task));
     }

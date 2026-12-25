@@ -6,9 +6,8 @@ use super::{
     ReconcilePhase, ReconcileRetire, ReconcileRoot, ReconcileSession, ReconcileValidating,
     ReconcileVerifying, RelativePath, RonField, TextMergeTask, TomlField, VerifyFingerprintsTask,
 };
-use crate::platform::{Platform, VaultPlatform};
 use crate::storage::{
-    EntryKind, FileTimestamp, LocalEntry, LocalFingerprint, SnapshotPath, VaultRoot,
+    LocalEntry, LocalFingerprint, SnapshotPath, VaultFingerprintVerifier, VaultRoot,
 };
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -185,47 +184,7 @@ fn submit_verify_fingerprints(
         }
         let root = root.0.clone();
         let task = tasks.spawn(wake, move || {
-            for (relative, expected) in &expected {
-                let path = root.join(relative);
-                let observed = match std::fs::symlink_metadata(&path) {
-                    Ok(metadata) => {
-                        let kind = if metadata.file_type().is_symlink() {
-                            EntryKind::Symlink
-                        } else if metadata.file_type().is_file() {
-                            EntryKind::File
-                        } else {
-                            return Err(format!(
-                                "Vault local file changed during sync: {relative}"
-                            ));
-                        };
-                        let (modified_secs, modified_nanos) = FileTimestamp(&metadata).get();
-                        Some(LocalFingerprint {
-                            kind,
-                            mode: Platform::file_mode(&metadata),
-                            size: metadata.len(),
-                            modified_secs,
-                            modified_nanos,
-                        })
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-                    Err(error) => return Err(error.to_string()),
-                };
-                let matches = match (expected, observed) {
-                    (Some(expected), Some(observed)) => {
-                        expected.kind == observed.kind
-                            && expected.mode == observed.mode
-                            && expected.size == observed.size
-                            && expected.modified_secs == observed.modified_secs
-                            && expected.modified_nanos == observed.modified_nanos
-                    }
-                    (None, None) => true,
-                    _ => false,
-                };
-                if !matches {
-                    return Err(format!("Vault local file changed during sync: {relative}"));
-                }
-            }
-            Ok(())
+            VaultFingerprintVerifier(&root).verify(&expected)
         });
         commands
             .entity(session)

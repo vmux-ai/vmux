@@ -3,12 +3,12 @@ use super::{
     ActiveSimulatorView, SimulatorDevice, SimulatorInputSet, SimulatorSoftwareKeyboardRequest,
 };
 use crate::platform::{Host, SimulatorPlatform};
+use crate::storage::simctl::KeyboardHelperProcess;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, Task};
 use std::collections::VecDeque;
 use std::io::Write;
-use std::process::Command;
 use vmux_ecs::{JobWake, TaskPoll};
 
 pub(super) struct CoreSimulatorPlugin;
@@ -53,25 +53,11 @@ impl CoreSimulatorKeyboardHelper {
     }
 
     fn request(&self) -> Result<(), String> {
-        let executable =
-            std::env::current_exe().map_err(|error| format!("could not locate Vmux: {error}"))?;
-        let output = Command::new(executable)
-            .arg("--vmux-core-simulator-keyboard")
-            .arg(&self.udid)
-            .arg(if self.enabled { "enabled" } else { "disabled" })
-            .output()
-            .map_err(|error| format!("could not start CoreSimulator keyboard helper: {error}"))?;
-        if output.status.success() {
-            return Ok(());
+        KeyboardHelperProcess {
+            udid: &self.udid,
+            enabled: self.enabled,
         }
-        let error = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        if error.is_empty() {
-            return Err(format!(
-                "CoreSimulator keyboard helper exited with {}",
-                output.status
-            ));
-        }
-        Err(error)
+        .run()
     }
 
     fn from_args() -> Option<Result<Self, String>> {

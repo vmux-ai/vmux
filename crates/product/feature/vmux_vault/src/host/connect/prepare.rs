@@ -8,7 +8,7 @@ use super::super::process::{
     VaultWake,
 };
 use crate::state::VaultChooseCloudFolderRequest;
-use crate::storage::VaultRepositoryPath;
+use crate::storage::{BareFolderInit, VaultRepositoryPath};
 
 use super::super::{VaultOperationRequest, key::AcceptedStorage};
 use super::{
@@ -284,20 +284,11 @@ fn submit_folder_init_bare(
         let folder = mode.folder.clone();
         let remote_arg = remote.0.to_string_lossy().into_owned();
         let task = GitProcessTask(tasks.spawn(wake, move || {
-            std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
-            let mut command = std::process::Command::new("git");
-            vmux_job::process::GitEnv::scrub(&mut command);
-            let output = command
-                .env("GIT_TERMINAL_PROMPT", "0")
-                .args([
-                    "-c",
-                    "protocol.ext.allow=never",
-                    "-c",
-                    "protocol.fd.allow=never",
-                ])
-                .args(["init", "--bare", "--", &remote_arg])
-                .output()
-                .map_err(|error| format!("failed to run git: {error}"))?;
+            let output = BareFolderInit {
+                folder: &folder,
+                remote_arg: &remote_arg,
+            }
+            .run()?;
             Ok(ProcessOutcome::from_output(output))
         }));
         commands.entity(entity).insert(task);
