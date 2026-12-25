@@ -493,9 +493,14 @@ mod tests {
             .unwrap()
             .unwrap();
         });
-        let emit = vmux_api::page::UiStateEmit::from_state(&SnapshotState { value: 7 }).unwrap();
+        let frame = vmux_api::UiStateFrame::<
+            SnapshotState,
+            <SnapshotState as vmux_api::UiState>::Update,
+        >::Snapshot(SnapshotState { value: 7 });
+        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&frame).unwrap();
 
-        host.send(&emit.id, &emit.bytes).unwrap();
+        host.send(<SnapshotState as vmux_api::BinEvent>::id(), &bytes)
+            .unwrap();
 
         assert_eq!(
             *seen.borrow(),

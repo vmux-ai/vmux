@@ -10,7 +10,7 @@ use bevy_ecs::system::{Commands, Query};
 use vmux_api::session::SessionId;
 use vmux_ecs::{CreatedAt, Cwd, Order};
 use vmux_session::host::{ChatRuntime, Conversation, LiveTurn, Log, LogSession};
-use vmux_ui::nav::{DeclareTab, GoBack, NavigationSnapshot, PopToRoot, PushRoute};
+use vmux_widget::nav::{DeclareTab, GoBack, NavigationSnapshot, PopToRoot, PushRoute};
 
 use super::{
     CloseTeam, LeaveScreen, LeaveSession, MobileRoute, OpenSession, OpenTeam, RestartSession,

@@ -91,6 +91,8 @@ pub use tree::{
     TreeToggleExpandRequest,
 };
 
+pub mod nav;
+
 mod accordion;
 mod checkbox_group;
 mod combobox;

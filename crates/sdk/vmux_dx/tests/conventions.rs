@@ -33,6 +33,8 @@ mod dx_isolation;
 mod entity_relationships;
 #[path = "conventions/env_var.rs"]
 mod env_var;
+#[path = "conventions/feature_sibling_deps.rs"]
+mod feature_sibling_deps;
 #[path = "conventions/feature_ui_gating.rs"]
 mod feature_ui_gating;
 #[path = "conventions/file_size.rs"]

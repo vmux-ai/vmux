@@ -1,6 +1,6 @@
 use bevy_app::App;
 use bevy_ecs::prelude::*;
-use vmux_ui::widgets::{
+use vmux_widget::{
     FormBlurFieldRequest, FormChangeFieldRequest, FormCompleteSubmitRequest, FormFieldDirty,
     FormFieldEntry, FormFieldTouched, FormKey, FormPlugin, FormRegisterFieldRequest,
     FormResetRequest, FormSetErrorRequest, FormState, FormStatus, FormSubmitRequest, FormSubmitted,

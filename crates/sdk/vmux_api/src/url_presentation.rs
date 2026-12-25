@@ -387,8 +387,9 @@ mod tests {
 
     #[test]
     fn embedded_file_paths_and_branches_display_readably_and_round_trip_after_edits() {
-        let file =
-            url::Url::parse("file:///tmp/a%20project/%E6%97%A5%E6%9C%AC%E8%AA%9E%252F").unwrap();
+        let base = std::env::temp_dir();
+        let path = base.join("a project").join("日本語%2F");
+        let file = url::Url::from_file_path(&path).unwrap();
         let mut canonical = url::Url::parse("vmux://git/").unwrap();
         canonical.path_segments_mut().unwrap().clear().extend([
             "branch-changes",
@@ -398,7 +399,10 @@ mod tests {
         let presentation = UrlPresentation::new(canonical.as_str());
         assert_eq!(
             presentation.text(),
-            "vmux://git/branch-changes/file:///tmp/a project/日本語%2F/feature/topic"
+            format!(
+                "vmux://git/branch-changes/file://{}/feature/topic",
+                path.display()
+            )
         );
         assert_eq!(presentation.edit(presentation.text()), canonical.as_str());
         let edited =
@@ -425,7 +429,7 @@ mod tests {
                 .unwrap();
         assert_eq!(
             url::Url::parse(&file).unwrap().to_file_path().unwrap(),
-            Path::new("/tmp/another project/日本語%2F")
+            base.join("another project").join("日本語%2F")
         );
     }
 
