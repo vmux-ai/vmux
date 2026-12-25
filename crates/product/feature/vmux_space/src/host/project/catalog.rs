@@ -6,10 +6,10 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::space::{ProjectRemoveRequest, ProjectRenameRequest};
 use vmux_ecs::event::space::{ProjectActivateRequest, ProjectPickerRequest};
+use vmux_ecs::layout::window::WindowScope;
 use vmux_ecs::profile::Projects;
 use vmux_ecs::{OperationBundle, OperationState, OperationTarget};
 use vmux_feature::settings::SettingsSaveRequest;
-use vmux_layout::window::WindowScope;
 use vmux_project::{
     ProjectChanged, ProjectId, ProjectRoute, ProjectSaved, Registrations, RemoveProjectRequest,
     SaveProjectRequest, StoreSet,

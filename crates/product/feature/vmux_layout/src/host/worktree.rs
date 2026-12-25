@@ -21,10 +21,11 @@ pub struct WorktreePlugin;
 
 impl Plugin for WorktreePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            CheckoutRecoveryPlugin,
-            reconcile::ReconcilePlugin,
-            observation::ObservationPlugin,
-        ));
+        app.register_required_components::<crate::tab::Tab, CheckoutObservation>()
+            .add_plugins((
+                CheckoutRecoveryPlugin,
+                reconcile::ReconcilePlugin,
+                observation::ObservationPlugin,
+            ));
     }
 }

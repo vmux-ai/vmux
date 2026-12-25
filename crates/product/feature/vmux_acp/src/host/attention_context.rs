@@ -1,6 +1,6 @@
 use bevy_ecs::prelude::*;
 use bevy_window::prelude::*;
-use vmux_layout::stack::{FocusedStack, Stack};
+use vmux_ecs::layout::stack::{FocusedStack, Stack};
 
 #[derive(bevy_ecs::system::SystemParam)]
 pub(super) struct AttentionContext<'w, 's> {

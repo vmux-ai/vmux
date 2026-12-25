@@ -23,6 +23,8 @@ pub use shortcut::{
     Binding, ChordLookup, ChordMatch, KeyCombo, KeyContext, Keymap, KeymapTable, KeymapView,
     Modifiers, ResolvedKey, Shortcut, Source, When,
 };
+#[cfg(not(target_os = "ios"))]
+pub use tab_gather::TabGather;
 pub use vmux_macro::command;
 
 #[doc(hidden)]
@@ -40,3 +42,5 @@ mod message_plugin;
 mod projector;
 mod runtime;
 mod shortcut;
+#[cfg(not(target_os = "ios"))]
+mod tab_gather;

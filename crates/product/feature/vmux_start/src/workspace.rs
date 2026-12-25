@@ -8,9 +8,9 @@ use vmux_api::command_bar::{
     CommandBarUiState, CommandBarWorkspaceSelection, StartGoToBranch, StartSelectWorkspace,
 };
 use vmux_ecs::launcher::{HostsLauncher, WorkspaceSelectionError, WorkspaceSelectionState};
+use vmux_ecs::layout::tab::{Tab, TabWorkspace};
 use vmux_ecs::{Cwd, PageMetadata, UiIpcEventPlugin, UiStateWrite};
 use vmux_feature::command::CommandBarWorkDirectory;
-use vmux_layout::tab::{Tab, TabWorkspace};
 #[cfg(test)]
 use vmux_worktree::CheckoutPlugin;
 use vmux_worktree::{CancelCheckout, CheckoutWorkDirectory, ManagedWorktreeRoot};
@@ -114,7 +114,7 @@ fn pin(
     directories: Query<&Cwd>,
     work_directories: Query<&CommandBarWorkDirectory>,
     tabs: Query<(&Tab, Option<&TabWorkspace>)>,
-    layout: vmux_layout::stack::LayoutFocus,
+    layout: vmux_ecs::layout::stack::LayoutFocus,
     mut commands: Commands,
 ) {
     for (webview, metadata) in &pages {

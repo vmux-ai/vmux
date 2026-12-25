@@ -4,6 +4,7 @@ use crate::settings::{
     FocusRingSettings, LayoutSettings, PaneSettings, SideSheetSettings, WindowSettings,
 };
 use crate::window::Main as MainNode;
+use crate::window::WindowHost;
 use bevy::ecs::system::RunSystemOnce;
 use bevy::reflect::{FromReflect, TypeRegistry, serde::TypedReflectDeserializer};
 use bevy::window::{PrimaryWindow, Window};
@@ -11,6 +12,7 @@ use bevy_cef::prelude::HostWindow;
 use serde::de::DeserializeSeed;
 use vmux_ecs::{PageOpenRequest, UiEvent};
 use vmux_feature::command::{CommandInvocation, CommandRuntimePlugin};
+use vmux_flex::prelude::{Display, Node};
 
 #[test]
 fn tab_mcp_definition_dispatches_to_the_typed_request() {
@@ -675,8 +677,14 @@ fn tab_create_event_targets_its_origin_window_space() {
         .add_message::<TabLayoutSpawnRequest>();
     let first_window = app.world_mut().spawn_empty().id();
     let second_window = app.world_mut().spawn_empty().id();
-    let first_root = app.world_mut().spawn(HostWindow(first_window)).id();
-    let second_root = app.world_mut().spawn(HostWindow(second_window)).id();
+    let first_root = app
+        .world_mut()
+        .spawn((HostWindow(first_window), WindowHost(first_window)))
+        .id();
+    let second_root = app
+        .world_mut()
+        .spawn((HostWindow(second_window), WindowHost(second_window)))
+        .id();
     let first_space = app
         .world_mut()
         .spawn((

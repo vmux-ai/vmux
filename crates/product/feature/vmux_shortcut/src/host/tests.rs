@@ -1,17 +1,18 @@
 use super::*;
 use crate::ShortcutProbePress;
-use bevy_cef::prelude::{Browsers, HostWindow};
+use bevy_cef::prelude::Browsers;
 use bevy_input::keyboard::KeyCode;
 use bevy_window::Window;
 use vmux_api::input::KeyModifiers;
 use vmux_api::{BinEvent, UiEventPermissions, UiState as UiStateContract, UiStateFrame};
 use vmux_ecs::UnixMillis;
 use vmux_ecs::input::NativeKeyCapture;
+use vmux_ecs::layout::stack::ActiveStack;
+use vmux_ecs::layout::window::WindowHost;
+use vmux_ecs::page::HostedPage;
 use vmux_ecs::{PageMetadata, PageNavigation, PageOpenId};
 use vmux_feature::command::{Binding, Source, When};
 use vmux_feature::manifest::FeatureManifest;
-use vmux_layout::active_pane::ActiveStack;
-use vmux_layout::hosted_page::HostedPagePlugin;
 
 #[derive(Resource, Default)]
 struct PublishedStates(Vec<(Entity, ShortcutUiState)>);
@@ -529,24 +530,33 @@ fn page_open_spawns_shortcuts_view() {
         vmux_ecs::page::PagePlugin,
         vmux_feature::RegistryPlugin,
     ))
-    .add_plugins(HostedPagePlugin)
     .add_plugins(ShortcutPlugin);
-    let navigation = PageOpenId::new();
-    let stack = app.world_mut().spawn(PageNavigation::new(navigation)).id();
-    app.world_mut().spawn(PageOpenTask {
-        id: navigation,
-        stack,
-        url: ShortcutPlugin::url().to_string(),
-        request_id: None,
-    });
 
+    let hosted = app
+        .world_mut()
+        .query::<&HostedPage>()
+        .iter(app.world())
+        .find(|page| page.url == ShortcutPlugin::url())
+        .expect("shortcuts hosted page registered");
+    assert_eq!(hosted.title, "Keyboard Shortcuts");
+
+    let stack = app.world_mut().spawn_empty().id();
+    app.world_mut().spawn((
+        vmux_ecs::page::HostsPage,
+        PageMetadata {
+            url: ShortcutPlugin::url().to_string(),
+            title: "Keyboard Shortcuts".to_string(),
+            ..Default::default()
+        },
+        ChildOf(stack),
+    ));
     app.update();
 
     let title = app
         .world_mut()
         .query_filtered::<&PageMetadata, With<Shortcuts>>()
         .single(app.world())
-        .expect("shortcuts webview spawned")
+        .expect("shortcuts webview tagged")
         .title
         .clone();
     assert_eq!(title, "Keyboard Shortcuts");
@@ -563,7 +573,6 @@ fn old_cheatsheet_urls_open_the_shortcuts_page() {
         vmux_ecs::page::PagePlugin,
         vmux_feature::RegistryPlugin,
     ))
-    .add_plugins(HostedPagePlugin)
     .add_plugins(ShortcutPlugin);
     let navigation = PageOpenId::new();
     let stack = app.world_mut().spawn(PageNavigation::new(navigation)).id();
@@ -586,8 +595,12 @@ fn old_cheatsheet_urls_open_the_shortcuts_page() {
 
     app.update();
 
-    let metadata = app.world().get::<PageMetadata>(stack).unwrap();
-    assert_eq!(metadata.url, ShortcutPlugin::url());
+    let task = app
+        .world_mut()
+        .query::<&PageOpenTask>()
+        .single(app.world())
+        .expect("normalized PageOpenTask");
+    assert_eq!(task.url, ShortcutPlugin::url());
 }
 
 #[test]
@@ -609,7 +622,7 @@ fn focused_live_shortcuts_view_automatically_owns_capture() {
             ..Default::default()
         })
         .id();
-    let root = app.world_mut().spawn(HostWindow(window)).id();
+    let root = app.world_mut().spawn(WindowHost(window)).id();
     let stack = app.world_mut().spawn(ChildOf(root)).id();
     let page = app.world_mut().spawn((Shortcuts, ChildOf(stack))).id();
     app.world_mut().spawn(
@@ -704,7 +717,7 @@ fn tab_capture_release_persists_until_focus_leaves_and_returns() {
             ..Default::default()
         })
         .id();
-    let root = app.world_mut().spawn(HostWindow(window)).id();
+    let root = app.world_mut().spawn(WindowHost(window)).id();
     let stack = app.world_mut().spawn(ChildOf(root)).id();
     let page = app.world_mut().spawn((Shortcuts, ChildOf(stack))).id();
     app.world_mut().spawn(

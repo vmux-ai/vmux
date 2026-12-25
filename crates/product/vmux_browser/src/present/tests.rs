@@ -242,6 +242,7 @@ fn layout_shell_osr_renders_above_player_page_osr() {
         .spawn((
             VmuxWindow,
             HostWindow(window),
+            vmux_layout::window::WindowHost(window),
             ComputedNode {
                 size: Vec2::new(1200.0, 800.0),
                 ..default()
@@ -329,6 +330,7 @@ fn pending_tab_reveal_keeps_the_previous_osr_surface_presented() {
         .spawn((
             VmuxWindow,
             HostWindow(window),
+            vmux_layout::window::WindowHost(window),
             ComputedNode {
                 size: Vec2::new(1200.0, 800.0),
                 ..default()

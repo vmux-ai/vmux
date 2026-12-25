@@ -5,8 +5,8 @@ use bevy_ecs::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, AgentRequestId, ClientMessage, ServiceMessage};
 use vmux_ecs::Cwd;
 use vmux_ecs::agent::AgentRequestGate;
+use vmux_ecs::layout::tab::Tab;
 use vmux_ecs::service::{ServiceConnected, ServiceInbound, ServiceRequest};
-use vmux_layout::tab::Tab;
 use vmux_session::Session;
 use vmux_worktree::{CheckoutTargetRevision, PreparedCheckout, ReleaseCheckout, RetainCheckout};
 

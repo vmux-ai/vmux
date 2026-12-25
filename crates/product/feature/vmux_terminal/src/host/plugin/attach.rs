@@ -1,9 +1,9 @@
 use bevy::prelude::*;
+use vmux_ecs::layout::pane::{Pane, PlaceStackRequest, PlacementStarting, StackPlaced};
+use vmux_ecs::layout::stack::Stack;
 use vmux_ecs::{
     EntityTarget, LastActivatedAt, LayoutSet, PageMetadata, ProcessPresentationRequest,
 };
-use vmux_layout::placement::{PlaceStackRequest, PlacementStarting, StackPlaced};
-use vmux_layout::stack::Stack;
 use vmux_session::Session;
 
 use super::TerminalPlugin;
@@ -98,7 +98,7 @@ fn presentation_placed(
     pending: Query<&PendingPresentationPlacement>,
     sources: Query<&EntityTarget<Session>, With<Stack>>,
     sessions: Query<(), With<Session>>,
-    panes: Query<(), With<vmux_layout::Pane>>,
+    panes: Query<(), With<Pane>>,
     children: Query<&Children>,
     parents: Query<&ChildOf>,
     mut commands: Commands,
@@ -152,10 +152,150 @@ fn validate_presentation(
 }
 
 #[cfg(test)]
+pub(crate) mod test_placement {
+    use bevy::prelude::*;
+    use vmux_api::open_target::PaneDirection;
+    use vmux_ecs::OperationState;
+    use vmux_ecs::layout::pane::{
+        PaneBundle, PaneSplit, PaneSplitDirection, PlaceStackRequest, PlacementCommitSet,
+        PlacementStarting, SpawnCounter, SpawnSeq, StackPlaced,
+    };
+    use vmux_ecs::layout::stack::Stack;
+
+    pub(crate) struct TestPlacementPlugin;
+
+    impl Plugin for TestPlacementPlugin {
+        fn build(&self, app: &mut App) {
+            app.add_observer(admit)
+                .add_systems(Startup, ensure_counter)
+                .configure_sets(
+                    Update,
+                    PlacementCommitSet.in_set(vmux_ecs::LayoutSet::PlacementCommit),
+                )
+                .configure_sets(
+                    PostUpdate,
+                    PlacementCommitSet.in_set(vmux_ecs::LayoutSet::PlacementCommit),
+                )
+                .add_systems(Update, (start, commit).chain().in_set(PlacementCommitSet))
+                .add_systems(
+                    PostUpdate,
+                    (start, commit).chain().in_set(PlacementCommitSet),
+                );
+        }
+    }
+
+    fn ensure_counter(counters: Query<(), With<SpawnCounter>>, mut commands: Commands) {
+        if counters.is_empty() {
+            commands.spawn((Name::new("Pane spawn counter"), SpawnCounter::default()));
+        }
+    }
+
+    #[derive(Component, Clone)]
+    struct PendingPlacement {
+        stack: Entity,
+        anchor: Entity,
+        direction: Option<PaneDirection>,
+        focus: bool,
+    }
+
+    fn admit(request: On<PlaceStackRequest>, mut commands: Commands) {
+        let request = request.event();
+        commands.entity(request.operation).insert(PendingPlacement {
+            stack: request.stack,
+            anchor: request.anchor,
+            direction: request.direction,
+            focus: request.focus,
+        });
+    }
+
+    fn start(pending: Query<Entity, With<PendingPlacement>>, mut commands: Commands) {
+        for operation in &pending {
+            commands.trigger(PlacementStarting { operation });
+        }
+    }
+
+    fn commit(
+        pending: Query<(Entity, &PendingPlacement, Option<&OperationState>)>,
+        splits: Query<&Children, With<PaneSplit>>,
+        stacks: Query<(Entity, &ChildOf), With<Stack>>,
+        seqs: Query<&SpawnSeq>,
+        mut counters: Query<&mut SpawnCounter>,
+        mut commands: Commands,
+    ) {
+        let mut split_target = std::collections::HashMap::<Entity, Entity>::new();
+        let mut next_seq = seqs.iter().map(|s| s.0).max().unwrap_or(0);
+        for (operation, intent, state) in &pending {
+            commands.entity(operation).remove::<PendingPlacement>();
+            if matches!(
+                state,
+                Some(OperationState::Canceled | OperationState::Failed)
+            ) {
+                commands.trigger(StackPlaced {
+                    operation,
+                    stack: intent.stack,
+                    result: Err("canceled".into()),
+                });
+                continue;
+            }
+            let target_pane = if let Some(&existing) = split_target.get(&intent.anchor) {
+                existing
+            } else if let Ok(children) = splits.get(intent.anchor) {
+                children.last().copied().unwrap_or(intent.anchor)
+            } else {
+                let direction = intent
+                    .direction
+                    .map(PaneSplitDirection::from)
+                    .unwrap_or(PaneSplitDirection::Row);
+                commands
+                    .entity(intent.anchor)
+                    .insert(PaneSplit { direction });
+                let existing_pane = commands
+                    .spawn((PaneBundle::default(), ChildOf(intent.anchor)))
+                    .id();
+                for (stack, parent) in &stacks {
+                    if parent.parent() == intent.anchor {
+                        commands.entity(stack).insert(ChildOf(existing_pane));
+                    }
+                }
+                next_seq += 1;
+                if let Ok(mut counter) = counters.single_mut() {
+                    counter.0 = counter.0.max(next_seq);
+                    next_seq = counter.0;
+                }
+                let new_pane = commands
+                    .spawn((
+                        PaneBundle::default(),
+                        SpawnSeq(next_seq),
+                        ChildOf(intent.anchor),
+                    ))
+                    .id();
+                split_target.insert(intent.anchor, new_pane);
+                new_pane
+            };
+            let activation = if intent.focus {
+                vmux_ecs::LastActivatedAt::now()
+            } else {
+                vmux_ecs::LastActivatedAt(0)
+            };
+            commands
+                .entity(intent.stack)
+                .insert((ChildOf(target_pane), activation));
+            commands.trigger(StackPlaced {
+                operation,
+                stack: intent.stack,
+                result: Ok(target_pane),
+            });
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
+    use super::test_placement::TestPlacementPlugin;
     use super::*;
     use vmux_api::protocol::ProcessId;
-    use vmux_layout::tab::Tab;
+    use vmux_ecs::layout::pane::{PaneBundle, PaneSplit};
+    use vmux_ecs::layout::tab::Tab;
 
     use super::super::tests::process_id;
     use crate::Terminal;
@@ -163,15 +303,11 @@ mod tests {
     #[test]
     fn process_presentation_does_not_take_focus_from_owner() {
         let mut app = App::new();
-        app.add_plugins((
-            MinimalPlugins,
-            vmux_layout::placement::PlacementPlugin,
-            PresentationPlugin,
-        ));
+        app.add_plugins((MinimalPlugins, TestPlacementPlugin, PresentationPlugin));
         let tab = app.world_mut().spawn(Tab::bundle()).id();
         let pane = app
             .world_mut()
-            .spawn((vmux_layout::pane::PaneBundle::default(), ChildOf(tab)))
+            .spawn((PaneBundle::default(), ChildOf(tab)))
             .id();
         let session = app.world_mut().spawn(Session).id();
         let owner = app
@@ -217,16 +353,12 @@ mod tests {
     #[test]
     fn process_presentation_batches_splits_for_one_session() {
         let mut app = App::new();
-        app.add_plugins((
-            MinimalPlugins,
-            vmux_layout::placement::PlacementPlugin,
-            PresentationPlugin,
-        ));
+        app.add_plugins((MinimalPlugins, TestPlacementPlugin, PresentationPlugin));
         app.world_mut().spawn(TerminalPlugin::manifest());
         let tab = app.world_mut().spawn(Tab::bundle()).id();
         let pane = app
             .world_mut()
-            .spawn((vmux_layout::pane::PaneBundle::default(), ChildOf(tab)))
+            .spawn((PaneBundle::default(), ChildOf(tab)))
             .id();
         let session = app.world_mut().spawn(Session).id();
         let owner = app
@@ -253,17 +385,13 @@ mod tests {
         });
         app.update();
 
-        assert!(
-            app.world()
-                .get::<vmux_layout::pane::PaneSplit>(pane)
-                .is_some()
-        );
+        assert!(app.world().get::<PaneSplit>(pane).is_some());
         let children = app.world().get::<Children>(pane).unwrap();
         assert_eq!(children.len(), 2);
         assert!(
             children
                 .iter()
-                .all(|child| app.world().get::<vmux_layout::pane::Pane>(child).is_some())
+                .all(|child| app.world().get::<Pane>(child).is_some())
         );
         let world = app.world_mut();
         let mut terminals = world.query_filtered::<(&ProcessId, &ChildOf), With<Terminal>>();
@@ -291,16 +419,12 @@ mod tests {
     #[test]
     fn process_presentation_refuses_a_retired_session_without_splitting() {
         let mut app = App::new();
-        app.add_plugins((
-            MinimalPlugins,
-            vmux_layout::placement::PlacementPlugin,
-            PresentationPlugin,
-        ));
+        app.add_plugins((MinimalPlugins, TestPlacementPlugin, PresentationPlugin));
         app.world_mut().spawn(TerminalPlugin::manifest());
         let tab = app.world_mut().spawn(Tab::bundle()).id();
         let pane = app
             .world_mut()
-            .spawn((vmux_layout::pane::PaneBundle::default(), ChildOf(tab)))
+            .spawn((PaneBundle::default(), ChildOf(tab)))
             .id();
         let session = app.world_mut().spawn(Session).id();
         app.world_mut().spawn((
@@ -316,11 +440,7 @@ mod tests {
             process_id: ProcessId::new(),
         });
         app.update();
-        assert!(
-            app.world()
-                .get::<vmux_layout::pane::PaneSplit>(pane)
-                .is_none()
-        );
+        assert!(app.world().get::<PaneSplit>(pane).is_none());
         let world = app.world_mut();
         assert_eq!(
             world

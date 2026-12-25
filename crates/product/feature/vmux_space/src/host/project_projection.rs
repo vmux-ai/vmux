@@ -1,20 +1,22 @@
 use std::path::Path;
 
 use bevy_app::prelude::*;
+use bevy_cef::prelude::Browsers;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use vmux_api::layout::{TabBoundary, TabBoundaryState, WorkspaceBranch};
 use vmux_api::space::{ProjectRow, ProjectRowKind};
-use vmux_ecs::{CascadeRemovePlugin, LayoutProjectionSet, UiStateWrite};
+use vmux_ecs::layout::projection::ProjectProjection;
+use vmux_ecs::layout::stack::FocusedStack;
+use vmux_ecs::layout::surface::LayoutCef;
+use vmux_ecs::layout::tab::{PendingWorkspaceSelection, ProjectDirPath, TabWorktree};
+use vmux_ecs::layout::window::{FocusedWindow, WindowHierarchy};
+use vmux_ecs::layout::{ProjectionReceipt, StateRevision};
+use vmux_ecs::page::PageReady;
+use vmux_ecs::ui::UiIpcReady;
+use vmux_ecs::{CascadeRemovePlugin, LayoutProjectionSet};
 use vmux_git::RepoInfoCache;
 use vmux_git::worktree::RepoInfo;
-use vmux_layout::LayoutCef;
-use vmux_layout::event::{TabBoundary, TabBoundaryState, WorkspaceBranch};
-use vmux_layout::page_context::PendingWorkspaceSelection;
-use vmux_layout::projection::ProjectProjection;
-use vmux_layout::stack::FocusedStack;
-use vmux_layout::state::LayoutUiState;
-use vmux_layout::state_source::{LayoutProjection, ProjectionReceipt, StateRevision};
-use vmux_layout::tab::TabWorktree;
 
 use super::project::{ExpandedProjectDirs, SpaceProjects};
 
@@ -51,6 +53,76 @@ fn mark_dirty(
     let dirty = !changed.is_empty() || removed.read().count() > 0;
     if dirty && let Some(revision) = revision.as_mut() {
         revision.0 = revision.0.wrapping_add(1);
+    }
+}
+
+#[derive(SystemParam)]
+struct ProjectLayoutTarget<'w, 's> {
+    focused: FocusedWindow<'w, 's>,
+    hierarchy: WindowHierarchy<'w, 's>,
+    layouts: Query<'w, 's, (Entity, Ref<'static, PageReady>, Has<UiIpcReady>), With<LayoutCef>>,
+    browsers: Option<NonSend<'w, Browsers>>,
+    revision: Single<'w, 's, &'static StateRevision>,
+    receipts: Query<
+        'w,
+        's,
+        (
+            Ref<'static, LayoutCef>,
+            Option<&'static ProjectionReceipt<TabBoundaryState>>,
+        ),
+    >,
+}
+
+impl ProjectLayoutTarget<'_, '_> {
+    fn focused_layout(&self) -> Option<(Entity, bool)> {
+        let entity = if self.hierarchy.is_empty() {
+            self.layouts.iter().next().map(|(entity, _, _)| entity)
+        } else if let Some(window) = self.focused.entity() {
+            self.layouts.iter().find_map(|(entity, _, _)| {
+                (self.hierarchy.get(entity) == Some(window)).then_some(entity)
+            })
+        } else {
+            None
+        }?;
+        let (_, ready, _) = self.layouts.get(entity).ok()?;
+        Some((entity, ready.is_changed()))
+    }
+
+    fn available(&self, entity: Entity) -> bool {
+        let Ok((_, _, surface_ready)) = self.layouts.get(entity) else {
+            return false;
+        };
+        surface_ready
+            || self
+                .browsers
+                .as_ref()
+                .is_some_and(|browsers| browsers.can_emit_to(&entity))
+    }
+
+    fn target(&self, force: bool) -> Option<(Entity, u64, bool)> {
+        let (entity, ready_changed) = self.focused_layout()?;
+        if !self.available(entity) {
+            return None;
+        }
+        let (owner, receipt) = self.receipts.get(entity).ok()?;
+        let page_ready_changed = ready_changed || owner.is_added();
+        let revision = self.revision.0;
+        if !force
+            && !page_ready_changed
+            && receipt.is_some_and(|receipt| receipt.revision == revision)
+        {
+            return None;
+        }
+        Some((entity, revision, page_ready_changed))
+    }
+
+    fn changed(&self, entity: Entity, page_ready_changed: bool, body: &str) -> bool {
+        let previous = self
+            .receipts
+            .get(entity)
+            .ok()
+            .and_then(|(_, receipt)| receipt);
+        page_ready_changed || previous.is_none_or(|previous| previous.body != body)
     }
 }
 
@@ -161,10 +233,9 @@ impl ProjectRows<'_, '_> {
         let mut next_branch = self.worktrees.get(tab).ok().map(|w| w.branch.as_str());
         if let Ok(pending) = self.pending.get(tab)
             && !pending.branch.is_empty()
-            && boundary.as_ref().is_some_and(|b| {
-                pending.project_dir
-                    == vmux_layout::page_context::ProjectDirPath(&b.project_dir).normalize()
-            })
+            && boundary
+                .as_ref()
+                .is_some_and(|b| pending.project_dir == ProjectDirPath(&b.project_dir).normalize())
         {
             next_branch = Some(pending.branch.as_str());
         }
@@ -180,38 +251,30 @@ impl ProjectRows<'_, '_> {
 }
 
 fn push_projects(
-    mut projection: LayoutProjection<TabBoundaryState>,
+    target: ProjectLayoutTarget,
     mut rows: ProjectRows,
     selections: Query<(Ref<LayoutCef>, &ProjectSelectionReceipt)>,
+    mut commands: Commands,
 ) {
     let selection = rows.selection();
-    let Some((layout, _)) = projection.layout.get() else {
+    let Some((layout, _)) = target.focused_layout() else {
         return;
     };
     let changed = match selections.get(layout) {
         Ok((owner, receipt)) => owner.is_added() || receipt.0 != selection,
         Err(_) => true,
     };
-    let Some(target) = projection.target_for(changed) else {
+    let Some((entity, revision, page_ready_changed)) = target.target(changed) else {
         return;
     };
-    let payload = rows.snapshot(target.entity);
+    let payload = rows.snapshot(entity);
     let body = ron::ser::to_string(&payload).unwrap_or_default();
-    projection
-        .commands
-        .entity(target.entity)
-        .insert(ProjectSelectionReceipt(selection));
-    if !projection.should_emit(target, body) {
-        return;
+    let emit = target.changed(entity, page_ready_changed, &body);
+    commands.entity(entity).insert((
+        ProjectSelectionReceipt(selection),
+        ProjectionReceipt::<TabBoundaryState>::new(revision, body),
+    ));
+    if emit {
+        commands.entity(entity).insert(ProjectProjection(payload));
     }
-    projection
-        .commands
-        .entity(target.entity)
-        .insert(ProjectProjection(payload.clone()));
-    projection
-        .commands
-        .trigger(UiStateWrite::<LayoutUiState>::from_event(
-            target.entity,
-            &payload,
-        ));
 }

@@ -7,6 +7,8 @@ use inspector::{
 use intercept::{CloseArm, ShortcutCapture, ShortcutInterceptPlugin};
 use std::collections::{BTreeMap, HashMap};
 use vmux_ecs::input::NativeKeyInput;
+use vmux_ecs::layout::space::{Space, SpaceHierarchy};
+use vmux_ecs::layout::stack::CloseStackRequest;
 use vmux_ecs::page::HostedUiPlugin;
 use vmux_ecs::{
     CollectionView, PageOpenSet, PageOpenTask, UiEvent, UiIpcEventPlugin, UiPageReady, UiState,
@@ -18,8 +20,6 @@ use vmux_feature::command::{
 };
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_i18n::Locale;
-use vmux_layout::space::{Space, SpaceHierarchy};
-use vmux_layout::stack::CloseStackRequest;
 
 use crate::{
     ShortcutBinding, ShortcutCollectionViewRequest, ShortcutEntry, ShortcutGroup,

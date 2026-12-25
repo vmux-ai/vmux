@@ -5,6 +5,7 @@ use bevy::ecs::entity::EntityHashSet;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_ecs::Active;
+pub use vmux_ecs::layout::tab::{Layer, LayerOps, Retiring};
 
 use crate::page_context::PendingWorkspaceSelection;
 use crate::tab::{Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable};
@@ -129,32 +130,6 @@ impl TransitionCommit<'_, '_> {
         }
     }
 }
-
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Layer {
-    Current,
-    Incoming,
-    Retained,
-    #[default]
-    Hidden,
-}
-
-#[derive(Clone, Copy)]
-pub struct LayerOps(pub Layer);
-
-impl LayerOps {
-    pub fn visible(self) -> bool {
-        self.0 != Layer::Hidden
-    }
-
-    pub fn interactive(self) -> bool {
-        self.0 == Layer::Current
-    }
-}
-
-#[derive(Component)]
-#[component(storage = "SparseSet")]
-pub struct Retiring;
 
 #[derive(Component)]
 #[component(storage = "SparseSet")]

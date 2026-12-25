@@ -1,9 +1,8 @@
 use crate::pane::LeafPane;
 use crate::stack::ComputeFocusSet;
 use bevy::ecs::system::Commands;
-use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use std::ops::Deref;
+pub use vmux_ecs::layout::stack::{ActivatePane, ActiveStack, FocusedStack, ProfileId};
 
 pub struct ActivePanePlugin;
 
@@ -18,112 +17,6 @@ impl Plugin for ActivePanePlugin {
                     .after(ComputeFocusSet),
             );
     }
-}
-
-#[derive(Component, Clone, PartialEq, Eq, Hash, Debug)]
-pub struct ProfileId {
-    pub agent: Option<String>,
-}
-
-impl ProfileId {
-    pub fn local() -> Self {
-        Self { agent: None }
-    }
-
-    pub fn agent(id: impl Into<String>) -> Self {
-        Self {
-            agent: Some(id.into()),
-        }
-    }
-}
-
-#[derive(Component, Clone, Copy, Default, PartialEq, Eq, Debug)]
-pub struct ActiveStack {
-    pub tab: Option<Entity>,
-    pub pane: Option<Entity>,
-    pub stack: Option<Entity>,
-}
-
-impl ActiveStack {
-    pub fn local_bundle(self) -> impl Bundle {
-        (Name::new("Local active pane"), ProfileId::local(), self)
-    }
-}
-
-const EMPTY_ACTIVE_STACK: ActiveStack = ActiveStack {
-    tab: None,
-    pane: None,
-    stack: None,
-};
-
-#[derive(SystemParam)]
-pub struct FocusedStack<'w, 's> {
-    profiles: Query<'w, 's, (&'static ProfileId, Ref<'static, ActiveStack>)>,
-    stacks: Query<
-        'w,
-        's,
-        (),
-        (
-            With<crate::stack::Stack>,
-            Without<crate::presentation::Retiring>,
-        ),
-    >,
-}
-
-impl FocusedStack<'_, '_> {
-    pub fn as_ref(&self) -> Option<&ActiveStack> {
-        self.profiles
-            .iter()
-            .find_map(|(profile, active)| profile.agent.is_none().then_some(active.into_inner()))
-    }
-
-    pub fn as_deref(&self) -> Option<&ActiveStack> {
-        self.as_ref()
-    }
-
-    pub fn is_changed(&self) -> bool {
-        self.profiles
-            .iter()
-            .find_map(|(profile, active)| profile.agent.is_none().then_some(active.is_changed()))
-            .unwrap_or(false)
-    }
-
-    pub fn live_stack(&self) -> Option<Entity> {
-        self.as_ref()
-            .and_then(|active| active.stack)
-            .filter(|stack| self.stacks.contains(*stack))
-    }
-
-    pub fn get(&self, profile: &ProfileId) -> Option<ActiveStack> {
-        self.profiles
-            .iter()
-            .find_map(|(candidate, active)| (candidate == profile).then_some(*active))
-    }
-
-    pub fn local(&self) -> ActiveStack {
-        self.get(&ProfileId::local()).unwrap_or_default()
-    }
-
-    pub fn agent_in_pane(&self, pane: Entity) -> Option<(&str, ActiveStack)> {
-        self.profiles.iter().find_map(|(profile, active)| {
-            let id = profile.agent.as_deref()?;
-            (active.pane == Some(pane)).then_some((id, *active))
-        })
-    }
-}
-
-impl Deref for FocusedStack<'_, '_> {
-    type Target = ActiveStack;
-
-    fn deref(&self) -> &Self::Target {
-        self.as_ref().unwrap_or(&EMPTY_ACTIVE_STACK)
-    }
-}
-
-#[derive(Message, Clone)]
-pub struct ActivatePane {
-    pub profile: ProfileId,
-    pub active: ActiveStack,
 }
 
 fn spawn_local(mut commands: Commands) {

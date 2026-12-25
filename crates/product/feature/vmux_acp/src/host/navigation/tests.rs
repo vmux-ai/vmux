@@ -105,7 +105,7 @@ fn agent_swap_retains_the_previous_surface_until_attachment_handoff() {
         .id();
     let previous = app
         .world_mut()
-        .spawn((vmux_layout::Browser, ChildOf(stack)))
+        .spawn((vmux_ecs::layout::surface::Browser, ChildOf(stack)))
         .id();
     app.world_mut().write_message(SwapStackSession {
         stack,
@@ -507,14 +507,17 @@ impl SetupRouting {
             vmux_session::DomainPlugin,
             vmux_ecs::UiStatePlugin::<ChatUiState>::default(),
             vmux_ecs::UiStatePlugin::<SessionDetailUiState>::default(),
-            vmux_layout::warm_page::PrewarmPagesPlugin,
             super::NavigationPlugin,
             super::super::attach::AttachPlugin,
         ))
         .insert_resource(AgentSettings::default())
         .add_message::<SwapStackSession>()
         .add_message::<vmux_ecs::PageOpenRequest>();
-        let pool_count: usize = pools.iter().map(|pool| pool.pool_size).sum();
+        let setup_url = pools
+            .iter()
+            .find(|pool| pool.url == Route::Setup.url())
+            .expect("setup prewarm pool")
+            .url;
         for pool in pools {
             app.world_mut().spawn(pool);
         }
@@ -522,27 +525,24 @@ impl SetupRouting {
         let shell = app
             .world_mut()
             .spawn((
-                vmux_layout::window::VmuxWindow,
-                bevy_cef::prelude::HostWindow(host),
+                vmux_ecs::layout::window::VmuxWindow,
+                vmux_ecs::layout::window::WindowHost(host),
             ))
             .id();
         app.world_mut().spawn((
-            vmux_layout::cef::LayoutCef,
+            vmux_ecs::layout::surface::LayoutCef,
             vmux_ecs::page::PageReady {},
             ChildOf(shell),
         ));
         let stack = app.world_mut().spawn(ChildOf(shell)).id();
-        for _ in 0..pool_count {
-            app.update();
-        }
         let spare = app
             .world_mut()
-            .query_filtered::<(Entity, &PageMetadata), With<vmux_layout::warm_page::WarmPageSpare>>(
-            )
-            .iter(app.world())
-            .find(|(_, metadata)| metadata.url == Route::Setup.url())
-            .unwrap()
-            .0;
+            .spawn((
+                vmux_ecs::layout::surface::HostedPageBundle::new(setup_url, "Sessions"),
+                vmux_ecs::layout::surface::WarmPageSpare { url: setup_url },
+                ChildOf(shell),
+            ))
+            .id();
         if ready {
             app.world_mut()
                 .entity_mut(spare)

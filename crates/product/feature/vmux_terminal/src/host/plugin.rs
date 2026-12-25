@@ -26,7 +26,7 @@ use command_bar::TerminalCommandBarPlugin;
 use input::{CopyModeKeyInput, TerminalInputPlugin};
 use lifecycle::TerminalServicePlugin;
 
-mod attach;
+pub(crate) mod attach;
 mod bundles;
 mod command_bar;
 mod controls;

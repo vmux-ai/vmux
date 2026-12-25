@@ -3,11 +3,11 @@ use bevy_ecs::relationship::Relationship;
 use vmux_api::protocol::ProcessId;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::event::FILE_PAGE_URL;
+use vmux_ecs::layout::pane::Pane;
+use vmux_ecs::layout::stack::Stack;
+use vmux_ecs::layout::tab::Tab;
 use vmux_ecs::page::{PageManifest, PagePlacement};
 use vmux_git::GitDiffSource;
-use vmux_layout::pane::Pane;
-use vmux_layout::stack::Stack;
-use vmux_layout::tab::Tab;
 
 #[cfg(test)]
 use std::path::Path;

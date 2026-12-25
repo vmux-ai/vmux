@@ -5,10 +5,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bevy_cef::prelude::HostWindow;
 use bevy_window::PrimaryWindow;
 use bevy_world_serialization::serde::WorldDeserializer;
 use serde::de::DeserializeSeed;
+use vmux_ecs::layout::window::WindowHost;
 use vmux_ecs::profile::{Profile, ProfileDirectories};
 use vmux_ecs::store::{
     State, WorkspaceCommitCompleted, WorkspaceCommitRequest, WorkspaceStoredPlugin,
@@ -249,7 +249,7 @@ fn workspace_commit_refuses_required_data_excluded_from_the_actual_capture() {
         .app
         .world_mut()
         .entity_mut(fixture.value)
-        .insert(HostWindow(secondary));
+        .insert(WindowHost(secondary));
     let request = fixture.request();
     fixture.finish(&request);
     assert!(fixture.reply(&request).unwrap().result.is_err());

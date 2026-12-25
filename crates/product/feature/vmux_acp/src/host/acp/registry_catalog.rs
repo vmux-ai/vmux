@@ -162,7 +162,7 @@ fn start(
     >,
     policies: Query<&AcpRegistryPolicy>,
     profiles: Query<(Entity, &ProfileDirectories), With<ActiveProfile>>,
-    focused_space: vmux_layout::space::FocusedSpace,
+    focused_space: vmux_ecs::layout::space::FocusedSpace,
     spaces: vmux_ecs::space::SpaceWorkspaceRead,
     mut commands: Commands,
 ) {

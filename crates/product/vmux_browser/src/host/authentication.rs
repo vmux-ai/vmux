@@ -159,6 +159,7 @@ fn open(world: &mut World, state: &mut SystemState<(MessageReader<Open>, Authent
                     popup,
                     ChildOf(request.owner),
                     HostWindow(request.window),
+                    vmux_layout::window::WindowHost(request.window),
                     vmux_ecs::WindowOverlay,
                     vmux_ecs::FixedWindowOverlay,
                     crate::PopupWebview,

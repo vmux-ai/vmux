@@ -11,11 +11,12 @@ pub use device::{Axe, SimulatorDevice};
 pub(crate) use input::{HidPrimitive, HidRequest};
 use stream::StreamServer;
 pub use tool::SimulatorToolPlugin;
+use vmux_ecs::ComputeFocusSet;
+use vmux_ecs::layout::stack::FocusedStack;
 use vmux_ecs::page::{HostedPage, PageReady};
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{EntityTarget, PageMetadata, PipelinePlugin};
 use vmux_ecs::{UiState, UiStatePlugin, UiStateWrite};
-use vmux_layout::stack::{ComputeFocusSet, FocusedStack};
 use vmux_tool::ToolQueryPlugin;
 
 mod attachment;

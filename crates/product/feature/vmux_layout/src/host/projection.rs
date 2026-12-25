@@ -9,6 +9,10 @@ use vmux_api::bookmark::{
 use vmux_api::space::{ProjectRow, ProjectRowKind};
 use vmux_ecs::PageMetadata;
 use vmux_ecs::bookmark::BookmarkEditProjection;
+pub use vmux_ecs::layout::projection::{
+    ExtensionLayoutProjection, ExtensionPopupProjection, ExtensionPopupSizeProjection,
+    ProjectProjection, SpaceFormProjection, SpacesProjection,
+};
 
 use crate::cef::LayoutCef;
 use crate::event::{
@@ -102,7 +106,13 @@ impl Plugin for LayoutUiProjectionPlugin {
         )
         .add_systems(
             PostUpdate,
-            (publish_bookmark_ui, publish_bookmark_edit, publish_remote)
+            (
+                publish_bookmark_ui,
+                publish_bookmark_edit,
+                publish_remote,
+                publish_space_projections,
+                publish_extension_projections,
+            )
                 .in_set(LayoutUiProjectionSet::Publish),
         );
     }
@@ -112,16 +122,10 @@ impl Plugin for LayoutUiProjectionPlugin {
 pub struct PaneTreeProjection(pub PaneTreeState);
 
 #[derive(Component, Clone, Debug, Default, PartialEq)]
-pub struct ProjectProjection(pub TabBoundaryState);
-
-#[derive(Component, Clone, Debug, Default, PartialEq)]
 pub struct StackProjection(pub StackNavigationState);
 
 #[derive(Component, Clone, Debug, Default, PartialEq)]
 pub struct BookmarkProjection(pub BookmarkStateEvent);
-
-#[derive(Component, Clone, Debug, Default, PartialEq)]
-pub struct SpacesProjection(pub vmux_ecs::event::space::SpacesListEvent);
 
 #[derive(Component, Clone, Default, PartialEq)]
 struct RemoteProjection(vmux_api::remote::UiRemote);
@@ -164,6 +168,61 @@ fn publish_bookmark_edit(
     mut commands: Commands,
 ) {
     for (entity, value) in &values {
+        commands.trigger(vmux_ecs::UiStateWrite::<LayoutUiState>::from_event(
+            entity, &value.0,
+        ));
+    }
+}
+
+fn publish_space_projections(
+    projects: Query<(Entity, &ProjectProjection), (Changed<ProjectProjection>, With<LayoutCef>)>,
+    spaces: Query<(Entity, &SpacesProjection), (Changed<SpacesProjection>, With<LayoutCef>)>,
+    forms: Query<(Entity, &SpaceFormProjection), (Changed<SpaceFormProjection>, With<LayoutCef>)>,
+    mut commands: Commands,
+) {
+    for (entity, value) in &projects {
+        commands.trigger(vmux_ecs::UiStateWrite::<LayoutUiState>::from_event(
+            entity, &value.0,
+        ));
+    }
+    for (entity, value) in &spaces {
+        commands.trigger(vmux_ecs::UiStateWrite::<LayoutUiState>::from_event(
+            entity, &value.0,
+        ));
+    }
+    for (entity, value) in &forms {
+        commands.trigger(vmux_ecs::UiStateWrite::<LayoutUiState>::from_event(
+            entity, &value.0,
+        ));
+    }
+}
+
+fn publish_extension_projections(
+    catalog: Query<
+        (Entity, &ExtensionLayoutProjection),
+        (Changed<ExtensionLayoutProjection>, With<LayoutCef>),
+    >,
+    popup: Query<
+        (Entity, &ExtensionPopupProjection),
+        (Changed<ExtensionPopupProjection>, With<LayoutCef>),
+    >,
+    popup_size: Query<
+        (Entity, &ExtensionPopupSizeProjection),
+        (Changed<ExtensionPopupSizeProjection>, With<LayoutCef>),
+    >,
+    mut commands: Commands,
+) {
+    for (entity, value) in &catalog {
+        commands.trigger(vmux_ecs::UiStateWrite::<LayoutUiState>::from_event(
+            entity, &value.0,
+        ));
+    }
+    for (entity, value) in &popup {
+        commands.trigger(vmux_ecs::UiStateWrite::<LayoutUiState>::from_event(
+            entity, &value.0,
+        ));
+    }
+    for (entity, value) in &popup_size {
         commands.trigger(vmux_ecs::UiStateWrite::<LayoutUiState>::from_event(
             entity, &value.0,
         ));

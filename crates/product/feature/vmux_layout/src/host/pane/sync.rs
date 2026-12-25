@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use moonshine_save::prelude::*;
+pub use vmux_ecs::layout::pane::SynchronizePanes;
 use vmux_ecs::store::WorkspaceStoredPlugin;
 
 use crate::host::command::LayoutRequestSet;
@@ -17,13 +17,6 @@ impl Plugin for SynchronizePanesPlugin {
         .add_systems(Update, toggle.in_set(LayoutRequestSet::Handle));
     }
 }
-
-#[derive(Component, Reflect, Default, Clone, Copy, Debug, PartialEq, Eq)]
-#[component(storage = "SparseSet")]
-#[reflect(Component)]
-#[type_path = "vmux_desktop::layout::pane"]
-#[require(Save)]
-pub struct SynchronizePanes;
 
 #[vmux_feature::command::command("synchronize_panes")]
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]

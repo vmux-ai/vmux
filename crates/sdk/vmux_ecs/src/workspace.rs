@@ -35,3 +35,31 @@ pub struct ProjectContextOpenRequest {
     pub force_new: bool,
     pub open: Option<vmux_api::open_target::OpenTarget>,
 }
+
+#[cfg(all(host, feature = "headless-host"))]
+#[derive(Component, Reflect, Default, Clone, Debug, PartialEq, Eq)]
+#[reflect(Component)]
+#[type_path = "vmux_desktop::layout::tab"]
+#[cfg_attr(feature = "store", require(crate::store::Save))]
+pub struct TabWorkspace {
+    pub project_dir: String,
+}
+
+#[cfg(all(host, feature = "headless-host"))]
+#[derive(Component, Reflect, Default, Clone, Debug, PartialEq, Eq)]
+#[reflect(Component)]
+#[type_path = "vmux_desktop::layout::tab"]
+#[cfg_attr(feature = "store", require(crate::store::Save))]
+pub struct TabWorktree {
+    pub repo_root: String,
+    #[reflect(default)]
+    pub checkout_dir: String,
+    pub branch: String,
+    pub base_ref: String,
+}
+
+#[cfg(all(host, feature = "headless-host"))]
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
+pub struct TabWorktreeUnavailable {
+    pub message: String,
+}

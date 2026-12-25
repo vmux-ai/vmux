@@ -15,7 +15,12 @@ fn layout_animation_starts_at_input_time_after_an_idle_gap() {
     let window = app.world_mut().spawn(Window::default()).id();
     let root = app
         .world_mut()
-        .spawn((HostWindow(window), VmuxWindow, Node::default()))
+        .spawn((
+            HostWindow(window),
+            crate::window::WindowHost(window),
+            VmuxWindow,
+            Node::default(),
+        ))
         .id();
     let header = app
         .world_mut()
@@ -88,7 +93,12 @@ fn visible_fullscreen_layout_clears_top_left_padding() {
         .id();
     let root = app
         .world_mut()
-        .spawn((VmuxWindow, HostWindow(window), Node::default()))
+        .spawn((
+            VmuxWindow,
+            HostWindow(window),
+            crate::window::WindowHost(window),
+            Node::default(),
+        ))
         .id();
 
     app.update();
@@ -131,7 +141,12 @@ fn visible_maximized_layout_clears_top_left_padding() {
     });
     let root = app
         .world_mut()
-        .spawn((VmuxWindow, HostWindow(window), Node::default()))
+        .spawn((
+            VmuxWindow,
+            HostWindow(window),
+            crate::window::WindowHost(window),
+            Node::default(),
+        ))
         .id();
 
     app.update();
@@ -166,7 +181,12 @@ fn hidden_layout_uses_top_left_padding() {
         .id();
     let root = app
         .world_mut()
-        .spawn((VmuxWindow, HostWindow(window), Node::default()))
+        .spawn((
+            VmuxWindow,
+            HostWindow(window),
+            crate::window::WindowHost(window),
+            Node::default(),
+        ))
         .id();
 
     app.update();
@@ -199,6 +219,7 @@ fn toggle_changes_only_the_focused_window() {
         .world_mut()
         .spawn((
             HostWindow(first_window),
+            crate::window::WindowHost(first_window),
             VmuxWindow,
             Node {
                 column_gap: Val::Px(8.0),
@@ -206,7 +227,13 @@ fn toggle_changes_only_the_focused_window() {
             },
         ))
         .id();
-    let second_root = app.world_mut().spawn(HostWindow(second_window)).id();
+    let second_root = app
+        .world_mut()
+        .spawn((
+            HostWindow(second_window),
+            crate::window::WindowHost(second_window),
+        ))
+        .id();
     let first_header = app
         .world_mut()
         .spawn((Header, Open, Node::default(), ChildOf(first_root)))

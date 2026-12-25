@@ -124,9 +124,9 @@ impl AccountBinding<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_ecs::page_open::{PageOpenId, PageOpenTask};
-    use vmux_ecs::{PageMetadata, PageNavigation};
-    use vmux_layout::stack::Stack;
+    use vmux_ecs::PageMetadata;
+    use vmux_ecs::layout::stack::Stack;
+    use vmux_ecs::page::HostedPage;
 
     #[test]
     fn team_page_open_titles_webview_profiles() {
@@ -137,27 +137,33 @@ mod tests {
             vmux_ecs::UiIpcPlugin,
             vmux_ecs::page::PagePlugin,
         ))
-        .add_plugins(vmux_layout::hosted_page::HostedPagePlugin)
         .add_plugins(HostedUiPlugin::<Team>::new(TeamPlugin::manifest()));
 
-        let navigation = PageOpenId::new();
-        let stack = app
+        let hosted = app
             .world_mut()
-            .spawn((Stack::default(), PageNavigation::new(navigation)))
-            .id();
-        app.world_mut().spawn(PageOpenTask {
-            id: navigation,
-            stack,
-            url: TeamPlugin::url().to_string(),
-            request_id: None,
-        });
+            .query::<&HostedPage>()
+            .iter(app.world())
+            .find(|page| page.url == TeamPlugin::url())
+            .expect("team hosted page registered");
+        assert_eq!(hosted.title, "Team");
+
+        let stack = app.world_mut().spawn(Stack::default()).id();
+        app.world_mut().spawn((
+            vmux_ecs::page::HostsPage,
+            PageMetadata {
+                url: TeamPlugin::url().to_string(),
+                title: "Team".to_string(),
+                ..Default::default()
+            },
+            ChildOf(stack),
+        ));
         app.update();
 
         let title = app
             .world_mut()
             .query_filtered::<&PageMetadata, With<Team>>()
             .single(app.world())
-            .expect("team webview spawned")
+            .expect("team webview tagged")
             .title
             .clone();
         assert_eq!(title, "Team");

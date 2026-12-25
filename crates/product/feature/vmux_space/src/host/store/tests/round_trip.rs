@@ -3,20 +3,19 @@ use bevy_math::{IVec2, Vec2};
 use bevy_window::Window;
 use std::io::Cursor;
 
-use bevy_cef::prelude::HostWindow;
 use bevy_ecs::system::RunSystemOnce;
 use bevy_reflect::TypePath;
 use bevy_window::PrimaryWindow;
 use vmux_api::{BuiltinIcon, PageIcon};
+use vmux_ecs::layout::pane::{Pane, PaneId};
+use vmux_ecs::layout::space::{SideSheetSectionsExpanded, SpaceId};
+use vmux_ecs::layout::window::WindowGeometry;
+use vmux_ecs::layout::window::WindowHost;
 use vmux_ecs::store::WorkspaceStoredPlugin;
 use vmux_ecs::{
     ArchivedPage, ArchivedPagePosition, ArchivedTabPage, CreatedAt, LastVisitedAt, PaneStep,
     SplitAxis, TransitionType, Url, Visit, VisitCount, VisitedUrl,
 };
-use vmux_layout::pane::{Pane, PaneId};
-use vmux_layout::side_sheet::SideSheetSectionsExpanded;
-use vmux_layout::space::SpaceId;
-use vmux_layout::window::WindowGeometry;
 use vmux_test::{TestCorePlugins, TestTempDir};
 
 use super::super::schema::WorkspaceStoreSource;
@@ -321,8 +320,8 @@ fn secondary_window_views_are_excluded_from_store() {
         .spawn((Window::default(), PrimaryWindow, Save))
         .id();
     let secondary_window = app.world_mut().spawn((Window::default(), Save)).id();
-    let primary_root = app.world_mut().spawn(HostWindow(primary_window)).id();
-    let secondary_root = app.world_mut().spawn(HostWindow(secondary_window)).id();
+    let primary_root = app.world_mut().spawn(WindowHost(primary_window)).id();
+    let secondary_root = app.world_mut().spawn(WindowHost(secondary_window)).id();
     let primary_space = app
         .world_mut()
         .spawn((Save, Space, ChildOf(primary_root)))

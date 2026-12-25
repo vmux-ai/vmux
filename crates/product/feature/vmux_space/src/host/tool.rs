@@ -1,6 +1,4 @@
 use bevy_app::prelude::*;
-#[cfg(test)]
-use bevy_cef::prelude::HostWindow;
 use bevy_ecs::prelude::*;
 #[cfg(test)]
 use bevy_window::Window;
@@ -8,11 +6,13 @@ use serde::Deserialize;
 use vmux_api::BinEvent;
 use vmux_api::protocol::{AgentPayload, AgentQueryResult, AgentRequest, AgentSpace, ClientMessage};
 use vmux_api::target::TargetSpec;
+use vmux_ecs::layout::space::{Space, SpaceId};
+#[cfg(test)]
+use vmux_ecs::layout::window::WindowHost;
+use vmux_ecs::layout::window::{FocusedWindow, WindowHierarchy};
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_ecs::{Active, Order, ProcessAnchor, ToolCallSet, ToolQuerySet};
 use vmux_feature::manifest::FeaturePlugin;
-use vmux_layout::space::{Space, SpaceId};
-use vmux_layout::window::{FocusedWindow, WindowHierarchy};
 use vmux_tool::{
     AddedTool, ToolCommand, ToolInputPlugin, ToolQuery, ToolQueryHandled, ToolQueryRequest,
 };
@@ -391,8 +391,8 @@ mod tests {
             .add_systems(Update, answer_queries);
         let first_window = app.world_mut().spawn(Window::default()).id();
         let second_window = app.world_mut().spawn((Window::default(), Active)).id();
-        let first_root = app.world_mut().spawn(HostWindow(first_window)).id();
-        let second_root = app.world_mut().spawn(HostWindow(second_window)).id();
+        let first_root = app.world_mut().spawn(WindowHost(first_window)).id();
+        let second_root = app.world_mut().spawn(WindowHost(second_window)).id();
         app.world_mut().spawn((
             Space,
             SpaceId("shared".to_string()),

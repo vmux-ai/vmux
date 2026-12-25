@@ -1,9 +1,15 @@
 use bevy::prelude::*;
+use bevy_cef::prelude::{
+    ResolvedWebviewUri, WebviewOpaqueWindowedBackground, WebviewSize, WebviewSource,
+    WebviewWindowed, WebviewWindowedNativeFocus,
+};
+use vmux_api::PageIcon;
 use vmux_api::extension::{ExtRow, ExtensionPopupEvent, ExtensionPopupSizeEvent};
-use vmux_ecs::UiStateWrite;
+use vmux_ecs::PageMetadata;
+use vmux_ecs::layout::projection::{ExtensionPopupProjection, ExtensionPopupSizeProjection};
+use vmux_ecs::layout::surface::Browser;
 use vmux_ecs::overlay::WindowOverlay;
-use vmux_flex::prelude::Visibility;
-use vmux_layout::{BrowserBundle, state::LayoutUiState};
+use vmux_flex::prelude::{Node, PositionType, Val, Visibility};
 
 use super::super::super::model::{ExtensionPopup, ExtensionWindowId};
 use super::PopupHost;
@@ -20,10 +26,8 @@ impl PopupHost<'_, '_> {
         let Ok((_, host)) = self.layouts.get(owner) else {
             return false;
         };
-        let mut bundle = BrowserBundle::with_title(url, &entry.name);
-        bundle.visibility = Visibility::Hidden;
         let mut entity = self.commands.spawn((
-            bundle,
+            PopupBrowserBundle::from((url, entry.name.as_str())),
             Name::new(format!("Extension popup: {}", entry.name)),
             WindowOverlay,
             vmux_ecs::FixedWindowOverlay,
@@ -38,14 +42,12 @@ impl PopupHost<'_, '_> {
             entity.insert(bevy_cef::prelude::HostWindow(host.0));
         }
         self.commands
-            .trigger(UiStateWrite::<LayoutUiState>::from_event(
-                owner,
-                &ExtensionPopupSizeEvent {
-                    id: entry.id.clone(),
-                    width: 360.0,
-                    height: 600.0,
-                },
-            ));
+            .entity(owner)
+            .insert(ExtensionPopupSizeProjection(ExtensionPopupSizeEvent {
+                id: entry.id.clone(),
+                width: 360.0,
+                height: 600.0,
+            }));
         true
     }
 
@@ -71,10 +73,53 @@ impl PopupHost<'_, '_> {
         }
         if !targets.is_empty() {
             self.commands
-                .trigger(UiStateWrite::<LayoutUiState>::from_event(
-                    owner,
-                    &ExtensionPopupEvent::default(),
-                ));
+                .entity(owner)
+                .insert(ExtensionPopupProjection(ExtensionPopupEvent::default()));
+        }
+    }
+}
+
+#[derive(Bundle)]
+struct PopupBrowserBundle {
+    browser: Browser,
+    windowed: WebviewWindowed,
+    native_focus: WebviewWindowedNativeFocus,
+    opaque: WebviewOpaqueWindowedBackground,
+    metadata: PageMetadata,
+    source: WebviewSource,
+    resolved: ResolvedWebviewUri,
+    size: WebviewSize,
+    transform: Transform,
+    node: Node,
+    visibility: Visibility,
+}
+
+impl From<(&str, &str)> for PopupBrowserBundle {
+    fn from((url, title): (&str, &str)) -> Self {
+        Self {
+            browser: Browser,
+            windowed: WebviewWindowed,
+            native_focus: WebviewWindowedNativeFocus,
+            opaque: WebviewOpaqueWindowedBackground,
+            metadata: PageMetadata {
+                title: title.to_string(),
+                url: url.to_string(),
+                icon: PageIcon::None,
+                bg_color: None,
+            },
+            source: WebviewSource::new(url),
+            resolved: ResolvedWebviewUri(url.to_string()),
+            size: WebviewSize(Vec2::new(1280.0, 720.0)),
+            transform: Transform::default(),
+            node: Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(0.0),
+                right: Val::Px(0.0),
+                top: Val::Px(0.0),
+                bottom: Val::Px(0.0),
+                ..default()
+            },
+            visibility: Visibility::Hidden,
         }
     }
 }

@@ -84,6 +84,7 @@ impl TabSpawner<'_, '_> {
                     direction: PaneSplitDirection::Row,
                 },
                 HostWindow(primary_window),
+                super::WindowHost(primary_window),
                 Transform::default(),
                 Node {
                     flex_grow: 1.0,

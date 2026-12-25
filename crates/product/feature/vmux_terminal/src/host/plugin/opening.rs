@@ -2,6 +2,11 @@ use std::path::PathBuf;
 
 use bevy::prelude::*;
 use vmux_api::protocol::ProcessId;
+use vmux_ecs::StackCommandSet;
+use vmux_ecs::layout::TerminalLayoutSpawnRequest;
+use vmux_ecs::layout::space::{FocusedSpace, SpaceHierarchy};
+use vmux_ecs::layout::stack::Stack;
+use vmux_ecs::layout::tab::TabHierarchy;
 use vmux_ecs::service::ServicePersistent;
 use vmux_ecs::space::{BOOTSTRAP_SPACE_ID, SpaceWorkspaceRead, WorkspaceCwd};
 use vmux_ecs::store::PageRestore;
@@ -9,10 +14,6 @@ use vmux_ecs::{
     KeyboardOwner, PageMetadata, PageOpenError, PageOpenHandled, PageOpenSet, PageOpenTask,
 };
 use vmux_flex::Visibility;
-use vmux_layout::TerminalLayoutSpawnRequest;
-use vmux_layout::space::{FocusedSpace, SpaceHierarchy};
-use vmux_layout::stack::Stack;
-use vmux_layout::tab::TabHierarchy;
 
 use crate::settings::TerminalSettings;
 
@@ -34,7 +35,7 @@ impl Plugin for TerminalOpeningPlugin {
         )
         .add_systems(
             Update,
-            spawn_layout_requested_content.after(vmux_layout::stack::StackCommandSet),
+            spawn_layout_requested_content.after(StackCommandSet),
         );
     }
 }
@@ -170,7 +171,7 @@ fn handle_page_open(
     directories: PageOpenDirectory,
     time: Res<Time>,
     mut commands: Commands,
-    mut renderers: vmux_layout::warm_page::RendererPool,
+    mut renderers: vmux_ecs::layout::surface::RendererPool,
 ) {
     for (entity, task, restoring_task) in &tasks {
         if !navigations
@@ -223,10 +224,10 @@ fn handle_page_open(
         for surface in &previous {
             commands
                 .entity(*surface)
-                .try_insert(vmux_layout::hosted_page::SurfaceBlocked);
+                .try_insert(vmux_ecs::layout::surface::SurfaceBlocked);
         }
         let handoff =
-            vmux_layout::hosted_page::SurfaceHandoff::new(previous, task.id, 0, time.elapsed());
+            vmux_ecs::layout::surface::SurfaceHandoff::new(previous, task.id, 0, time.elapsed());
         let terminal = match renderers.take(TerminalPlugin::url(), entity) {
             Some(terminal) => terminal,
             None => commands.spawn_empty().id(),

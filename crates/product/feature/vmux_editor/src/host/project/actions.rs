@@ -39,10 +39,10 @@ impl Plugin for ActionsPlugin {
 fn open_context(
     request: On<vmux_ecs::workspace::ProjectContextOpenRequest>,
     mut source: ProjectSources,
-    active: vmux_layout::stack::ActiveTabParam,
-    workspace: vmux_layout::page_context::Context,
-    space: vmux_layout::space::FocusedSpace,
-    mut opens: MessageWriter<vmux_layout::stack::OpenRequest>,
+    active: vmux_ecs::layout::stack::ActiveTabParam,
+    workspace: vmux_ecs::layout::tab::Context,
+    space: vmux_ecs::layout::space::FocusedSpace,
+    mut opens: MessageWriter<vmux_ecs::OpenRequest>,
     mut tabs_open: MessageWriter<vmux_ecs::NewTabRequest>,
 ) {
     let mut directory = space.startup_dir().map(PathBuf::from);
@@ -76,12 +76,12 @@ fn open_context(
         });
         return;
     }
-    opens.write(vmux_layout::stack::OpenRequest {
+    opens.write(vmux_ecs::OpenRequest {
         url: Some(url),
         policy: if request.force_new {
-            vmux_layout::stack::OpenPolicy::NewStack
+            vmux_ecs::OpenPolicy::NewStack
         } else {
-            vmux_layout::stack::OpenPolicy::FocusReusable
+            vmux_ecs::OpenPolicy::FocusReusable
         },
     });
 }
@@ -339,9 +339,9 @@ fn delete(
 
 fn collection_view(
     trigger: On<UiEvent<ProjectCollectionViewRequest>>,
-    hierarchy: vmux_layout::space::SpaceHierarchy,
+    hierarchy: vmux_ecs::layout::space::SpaceHierarchy,
     mut views: ParamSet<(
-        Query<&mut vmux_ecs::CollectionView, With<vmux_layout::space::Space>>,
+        Query<&mut vmux_ecs::CollectionView, With<vmux_ecs::layout::space::Space>>,
         Details,
     )>,
     pages: Query<(

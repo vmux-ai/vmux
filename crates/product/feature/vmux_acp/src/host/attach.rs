@@ -2,6 +2,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_api::protocol::ProcessId;
+use vmux_ecs::layout::tab::{Tab, TabWorkspace};
 use vmux_ecs::{
     EntityTarget, PageMetadata, PageNavigation, PendingPrompt, PendingPromptAttachments,
     ProcessAnchor,
@@ -9,7 +10,6 @@ use vmux_ecs::{
 #[cfg(test)]
 use vmux_flex::Visibility;
 use vmux_i18n::{TranslationValue, translate_with};
-use vmux_layout::tab::{Tab, TabWorkspace};
 use vmux_session::{AgentConversationTitle, PromptQueue, QueuedPrompts, SessionId, TitlePending};
 
 use super::attach_view::AttachView;
@@ -454,7 +454,7 @@ mod tests {
         let stack = app.world_mut().spawn(PageNavigation::new(navigation)).id();
         let previous = app
             .world_mut()
-            .spawn((vmux_layout::Browser, ChildOf(stack)))
+            .spawn((vmux_ecs::layout::surface::Browser, ChildOf(stack)))
             .id();
         app.world_mut().spawn((
             AcpAgentAttachment::new(
@@ -475,7 +475,7 @@ mod tests {
         assert!(app.world().get_entity(previous).is_ok());
         assert!(
             app.world()
-                .get::<vmux_layout::hosted_page::SurfaceBlocked>(previous)
+                .get::<vmux_ecs::layout::surface::SurfaceBlocked>(previous)
                 .is_some()
         );
         let incoming = app
@@ -487,18 +487,18 @@ mod tests {
             .unwrap();
         assert!(
             app.world()
-                .get::<vmux_layout::hosted_page::SurfaceHandoff>(incoming)
+                .get::<vmux_ecs::layout::surface::SurfaceHandoff>(incoming)
                 .is_some()
         );
         let now = app.world().resource::<Time>().elapsed();
         assert!(
             app.world()
-                .get::<vmux_layout::hosted_page::SurfaceHandoff>(incoming)
+                .get::<vmux_ecs::layout::surface::SurfaceHandoff>(incoming)
                 .is_some_and(|handoff| {
                     now + std::time::Duration::from_secs(10)
                         >= handoff
                             .started_at
-                            .saturating_add(vmux_layout::hosted_page::SurfaceHandoff::TIMEOUT)
+                            .saturating_add(vmux_ecs::layout::surface::SurfaceHandoff::TIMEOUT)
                 })
         );
         assert_eq!(

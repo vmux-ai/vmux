@@ -271,7 +271,7 @@ fn refresh(
             With<SessionView>,
             With<PageReady>,
             With<vmux_ecs::KeyboardOwner>,
-            Without<vmux_layout::hosted_page::SurfaceBlocked>,
+            Without<vmux_ecs::layout::surface::SurfaceBlocked>,
         ),
     >,
     connected: Query<Ref<ServiceConnected>>,

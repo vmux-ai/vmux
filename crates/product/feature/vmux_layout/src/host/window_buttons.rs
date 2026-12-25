@@ -109,7 +109,11 @@ mod tests {
         }
 
         fn header(&mut self, window: Entity) -> Entity {
-            let root = self.app.world_mut().spawn(HostWindow(window)).id();
+            let root = self
+                .app
+                .world_mut()
+                .spawn((HostWindow(window), crate::window::WindowHost(window)))
+                .id();
             self.app
                 .world_mut()
                 .spawn((crate::Header, crate::Open, ChildOf(root)))
@@ -215,7 +219,11 @@ mod tests {
         let header = windows.header(first);
         let effects = windows.update();
         windows.acknowledge(&effects);
-        let root = windows.app.world_mut().spawn(HostWindow(second)).id();
+        let root = windows
+            .app
+            .world_mut()
+            .spawn((HostWindow(second), crate::window::WindowHost(second)))
+            .id();
         windows
             .app
             .world_mut()

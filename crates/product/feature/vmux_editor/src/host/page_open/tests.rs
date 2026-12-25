@@ -10,6 +10,40 @@ use crate::host::navigation::NavigationPlugin;
 
 struct PageOpenFixture;
 
+fn commit_ready_handoffs(
+    ready: Query<
+        (
+            Entity,
+            &ChildOf,
+            &vmux_ecs::layout::surface::SurfaceHandoff,
+            Option<&vmux_ecs::PageMetadata>,
+        ),
+        (
+            With<vmux_ecs::page::PageReady>,
+            With<vmux_ecs::layout::surface::SurfacePaintReady>,
+            With<vmux_ecs::layout::surface::SurfacePresentationReady>,
+        ),
+    >,
+    mut commands: Commands,
+) {
+    for (surface, parent, handoff, metadata) in &ready {
+        for previous in &handoff.previous {
+            commands.entity(*previous).try_despawn();
+        }
+        commands.entity(surface).remove::<(
+            vmux_ecs::layout::surface::SurfaceHandoff,
+            vmux_ecs::PageTransition,
+        )>();
+        commands
+            .entity(parent.parent())
+            .remove::<vmux_ecs::layout::surface::Transition>()
+            .insert(vmux_ecs::layout::surface::Current::new(
+                Some(surface),
+                metadata.cloned().unwrap_or_default(),
+            ));
+    }
+}
+
 impl PageOpenFixture {
     fn app() -> App {
         let mut app = App::new();
@@ -23,8 +57,8 @@ impl PageOpenFixture {
             NavigationPlugin,
             TabsPlugin,
             PageOpenPlugin,
-            vmux_layout::hosted_page::HostedPagePlugin,
-        ));
+        ))
+        .add_systems(Update, commit_ready_handoffs);
 
         app
     }
@@ -78,14 +112,14 @@ impl EditorStack {
             .find(|child| {
                 self.app
                     .world()
-                    .get::<vmux_layout::hosted_page::SurfaceHandoff>(*child)
+                    .get::<vmux_ecs::layout::surface::SurfaceHandoff>(*child)
                     .is_some()
             });
         if let Some(incoming) = incoming {
             self.app.world_mut().entity_mut(incoming).insert((
                 vmux_ecs::page::PageReady {},
-                vmux_layout::hosted_page::SurfacePaintReady,
-                vmux_layout::hosted_page::SurfacePresentationReady,
+                vmux_ecs::layout::surface::SurfacePaintReady,
+                vmux_ecs::layout::surface::SurfacePresentationReady,
             ));
             self.app.update();
         }
@@ -247,7 +281,7 @@ fn code_page_opens_the_readme_in_the_owning_spaces_working_directory() {
     let tab = stack
         .app
         .world_mut()
-        .spawn(vmux_layout::tab::Tab {
+        .spawn(vmux_ecs::layout::tab::Tab {
             name: "Workspace".to_string(),
             startup_dir: Some(working.path().to_string_lossy().into_owned()),
         })
@@ -281,15 +315,15 @@ fn code_bookmark_uses_the_spaces_project_instead_of_the_legacy_root_directory() 
         .app
         .world_mut()
         .spawn((
-            vmux_layout::space::Space,
-            vmux_layout::space::EffectiveStartupDir(Some(project.path().to_path_buf())),
+            vmux_ecs::layout::space::Space,
+            vmux_ecs::layout::space::EffectiveStartupDir(Some(project.path().to_path_buf())),
         ))
         .id();
     let tab = stack
         .app
         .world_mut()
         .spawn((
-            vmux_layout::tab::Tab {
+            vmux_ecs::layout::tab::Tab {
                 name: "Project".into(),
                 startup_dir: Some("/".into()),
             },
@@ -318,14 +352,14 @@ fn code_bookmark_opens_the_selected_worktrees_readme() {
         .app
         .world_mut()
         .spawn((
-            vmux_layout::tab::Tab {
+            vmux_ecs::layout::tab::Tab {
                 name: "Project".into(),
                 startup_dir: Some("/".into()),
             },
-            vmux_layout::tab::TabWorkspace {
+            vmux_ecs::layout::tab::TabWorkspace {
                 project_dir: repository.path().to_string_lossy().into_owned(),
             },
-            vmux_layout::tab::TabWorktree {
+            vmux_ecs::layout::tab::TabWorktree {
                 repo_root: repository.path().to_string_lossy().into_owned(),
                 checkout_dir: checkout.path().to_string_lossy().into_owned(),
                 branch: "feature".into(),
@@ -410,7 +444,7 @@ fn opening_editor_retains_the_previous_surface_until_paint() {
     assert!(app.world().get_entity(previous).is_ok());
     assert!(
         app.world()
-            .get::<vmux_layout::hosted_page::SurfaceBlocked>(previous)
+            .get::<vmux_ecs::layout::surface::SurfaceBlocked>(previous)
             .is_some()
     );
     let incoming = app
@@ -423,7 +457,7 @@ fn opening_editor_retains_the_previous_surface_until_paint() {
     assert!(app.world().get::<FileView>(incoming).is_some());
     assert!(
         app.world()
-            .get::<vmux_layout::hosted_page::SurfaceHandoff>(incoming)
+            .get::<vmux_ecs::layout::surface::SurfaceHandoff>(incoming)
             .is_some()
     );
     assert_eq!(

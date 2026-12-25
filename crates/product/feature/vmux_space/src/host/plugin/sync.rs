@@ -4,16 +4,17 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::LastActivatedAt;
+use vmux_ecs::layout::space::{
+    EffectiveStartupDir, Space, SpaceBundle, SpaceId, SpaceProfile as Profile,
+};
+use vmux_ecs::layout::tab::Tab;
+use vmux_ecs::layout::window::Main;
+use vmux_ecs::layout::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
 use vmux_ecs::page::{PageManifest, StartupPage};
 use vmux_ecs::profile::ActiveProfileQuery;
 use vmux_ecs::store::WorkspaceRestore;
 use vmux_ecs::{Active, Order};
 use vmux_feature::settings::{SettingsReloaded, SettingsSaveRequest};
-use vmux_layout::profile::Profile;
-use vmux_layout::space::{EffectiveStartupDir, Space, SpaceBundle, SpaceId};
-use vmux_layout::tab::Tab;
-use vmux_layout::window::Main;
-use vmux_layout::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
 
 use crate::settings::{SpaceConfig, SpaceConfigRead, SpaceOverrides};
 
@@ -425,7 +426,7 @@ fn publish(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vmux_layout::space::SpaceId;
+    use vmux_ecs::layout::space::SpaceId;
 
     #[test]
     fn external_reload_removing_active_space_activates_surviving_space() {

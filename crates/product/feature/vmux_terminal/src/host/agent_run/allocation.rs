@@ -5,10 +5,9 @@ use bevy::prelude::*;
 use vmux_api::open_target::PaneDirection;
 use vmux_api::protocol::{AgentCommandResult, ProcessId};
 use vmux_ecs::agent::{AgentCommandResponse, AgentReply};
+use vmux_ecs::layout::pane::{Pane, PlaceStackRequest, PlacementStarting, StackPlaced};
+use vmux_ecs::layout::stack::Stack;
 use vmux_ecs::{LastActivatedAt, OperationState, PageMetadata, UnixMillis};
-use vmux_layout::pane::Pane;
-use vmux_layout::placement::{PlaceStackRequest, PlacementStarting, StackPlaced};
-use vmux_layout::stack::Stack;
 
 use super::super::plugin::SpawnPlacedTerminal;
 use super::dispatch::{AllocateRun, PendingRunReply, PreparedRun};

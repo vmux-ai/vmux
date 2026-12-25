@@ -5,6 +5,10 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::ApplyDeferred;
 use moonshine_save::prelude::*;
+use vmux_ecs::LayoutStartupSet;
+use vmux_ecs::layout::space::Space;
+use vmux_ecs::layout::stack::Stack;
+use vmux_ecs::layout::{LayoutRestoreCommitted, LayoutRestoreRequest};
 #[cfg(test)]
 use vmux_ecs::profile::ProfilePaths;
 use vmux_ecs::profile::{ActiveProfile, ActiveProfileQuery, SessionEnvironment};
@@ -15,9 +19,6 @@ use vmux_ecs::store::{
 };
 use vmux_ecs::time::BackoffPolicy;
 use vmux_ecs::{EntityTarget, PageMetadata, Uuid};
-use vmux_layout::space::Space;
-use vmux_layout::stack::Stack;
-use vmux_layout::{LayoutRestoreCommitted, LayoutRestoreRequest, LayoutStartupSet};
 
 use hydration::{RestoreFailure, WorkspaceHydrationPlugin};
 use persistence::{ImmediateSave, SaveAdmission, WorkspacePersistencePlugin};

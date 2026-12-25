@@ -10,13 +10,13 @@ use vmux_api::protocol::{
 use vmux_ecs::event::{
     ExplorerSearchFile, ExplorerSearchMatch, FileViewMode, FileViewModeRequest, GlobalSearchRequest,
 };
+use vmux_ecs::layout::pane::OpenBesideRequest;
+use vmux_ecs::layout::stack::ActivatePane;
 use vmux_ecs::service::ServiceMessageSet;
 use vmux_ecs::{
     DomainSet, EntityTarget, LayoutSet, PageOpenRequest, PageOpenTarget, PipelinePlugin,
     ProcessAnchor, ProcessPresentationRequest,
 };
-use vmux_layout::OpenBesideRequest;
-use vmux_layout::active_pane::ActivatePane;
 use vmux_path::FileUrl;
 use vmux_session::{LiveViewPolicy, Session, SessionId};
 use vmux_worktree::{TabDirectoryObservationKind, TabDirectoryObserved};
@@ -260,8 +260,8 @@ fn file_touch(
                 .or(existing.map(|(_, pane)| pane))
             {
                 resolve.activate.write(ActivatePane {
-                    profile: vmux_layout::active_pane::ProfileId::agent(profile_key),
-                    active: vmux_layout::active_pane::ActiveStack {
+                    profile: vmux_ecs::layout::stack::ProfileId::agent(profile_key),
+                    active: vmux_ecs::layout::stack::ActiveStack {
                         tab: None,
                         pane: Some(pane),
                         stack: None,

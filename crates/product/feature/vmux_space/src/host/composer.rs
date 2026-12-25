@@ -11,11 +11,11 @@ use vmux_api::service::ServiceMessageSet;
 use vmux_ecs::IdentityIndexPlugin;
 use vmux_ecs::agent::{AgentRequestInput, CommandOrigin};
 use vmux_ecs::event::ProjectRow;
+use vmux_ecs::layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{Cwd, EntityTarget, IdentityIndex, IdentityIndexSet, KeyboardOwner, ProcessAnchor};
 use vmux_git::worktree::RepoInfo;
 use vmux_git::{GitRuntime, GitTask, RepoInfoCache};
-use vmux_layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_session::event::{
     ChatBranch, ChatBranchesRequest, ChatGoToBranch, ChatSelectWorkspace, ComposerContext,
 };

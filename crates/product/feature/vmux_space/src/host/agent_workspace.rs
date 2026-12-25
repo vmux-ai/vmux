@@ -197,7 +197,7 @@ struct WorkspaceResult(AgentCommandResult);
 struct Actors<'w, 's> {
     terms: Query<'w, 's, (Entity, &'static ProcessId, &'static ChildOf)>,
     parents: Query<'w, 's, &'static ChildOf>,
-    tabs: Query<'w, 's, Entity, With<vmux_layout::tab::Tab>>,
+    tabs: Query<'w, 's, Entity, With<vmux_ecs::layout::tab::Tab>>,
 }
 
 impl Actors<'_, '_> {

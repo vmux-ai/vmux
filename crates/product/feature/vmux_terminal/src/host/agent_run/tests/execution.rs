@@ -9,10 +9,9 @@ use vmux_ecs::AgentPaneDirection;
 use vmux_ecs::agent::{
     AgentCommandResponse, AgentReply, AgentRequestBlocked, AgentRequestInput, CommandOrigin,
 };
+use vmux_ecs::layout::pane::{Pane, PaneSplit, PlaceStackRequest, SpawnCounter};
 use vmux_ecs::profile::ProjectsDirectory;
 use vmux_ecs::space::WorkspaceCwd;
-use vmux_layout::pane::{Pane, PaneSplit, SpawnCounter};
-use vmux_layout::placement::PlaceStackRequest;
 
 use super::super::dispatch::{AllocateRun, PreparedRun, RunTargets};
 use super::super::targeting::{RunTerminalCandidate, RunTerminals};
@@ -129,7 +128,7 @@ fn agent_run_is_handled_by_the_terminal_feature() {
         .insert_resource(test_settings())
         .add_plugins((
             vmux_ecs::agent::AgentRequestDispatchPlugin,
-            vmux_layout::placement::PlacementPlugin,
+            crate::host::plugin::attach::test_placement::TestPlacementPlugin,
             AgentRunPlugin,
         ));
     let process_id = ProcessId::new();
@@ -197,15 +196,15 @@ fn agent_run_resolves_layout_target_without_anchor() {
         .insert_resource(test_settings())
         .add_plugins((
             vmux_ecs::agent::AgentRequestDispatchPlugin,
-            vmux_layout::placement::PlacementPlugin,
+            crate::host::plugin::attach::test_placement::TestPlacementPlugin,
             AgentRunPlugin,
         ));
     app.world_mut().spawn(SpawnCounter::default());
     let space = app
         .world_mut()
         .spawn((
-            vmux_layout::space::Space,
-            vmux_layout::space::SpaceId("work".into()),
+            vmux_ecs::layout::space::Space,
+            vmux_ecs::layout::space::SpaceId("work".into()),
             Name::new("Work"),
             vmux_ecs::Active,
         ))
@@ -213,7 +212,7 @@ fn agent_run_resolves_layout_target_without_anchor() {
     let tab = app
         .world_mut()
         .spawn((
-            vmux_layout::tab::Tab {
+            vmux_ecs::layout::tab::Tab {
                 name: "dev".into(),
                 startup_dir: None,
             },
@@ -224,7 +223,7 @@ fn agent_run_resolves_layout_target_without_anchor() {
     let pane = app.world_mut().spawn((Pane, ChildOf(tab))).id();
     let stack = app
         .world_mut()
-        .spawn((vmux_layout::stack::Stack::default(), ChildOf(pane)))
+        .spawn((vmux_ecs::layout::stack::Stack::default(), ChildOf(pane)))
         .id();
     let process_id = ProcessId::new();
     app.world_mut().spawn((

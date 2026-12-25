@@ -326,8 +326,20 @@ fn reopen_prefers_the_focused_windows_view_of_the_origin_space() {
         .unwrap();
     let secondary_window = app.world_mut().spawn(Window::default()).id();
     app.world_mut().entity_mut(secondary_window).insert(Active);
-    let primary_root = app.world_mut().spawn(HostWindow(primary_window)).id();
-    let secondary_root = app.world_mut().spawn(HostWindow(secondary_window)).id();
+    let primary_root = app
+        .world_mut()
+        .spawn((
+            HostWindow(primary_window),
+            crate::window::WindowHost(primary_window),
+        ))
+        .id();
+    let secondary_root = app
+        .world_mut()
+        .spawn((
+            HostWindow(secondary_window),
+            crate::window::WindowHost(secondary_window),
+        ))
+        .id();
     let primary_space = app
         .world_mut()
         .spawn((Space, SpaceId("shared".to_string()), ChildOf(primary_root)))

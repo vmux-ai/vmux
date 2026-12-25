@@ -4,10 +4,12 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use vmux_api::protocol::ClientMessage;
 use vmux_ecs::agent::AgentContinuationRequest;
+use vmux_ecs::layout::tab::{
+    Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable,
+};
 use vmux_ecs::service::ServiceRequest;
 use vmux_ecs::{Cwd, EntityTarget};
 use vmux_git::worktree::CheckoutInfo;
-use vmux_layout::tab::{Tab, TabDirDecided, TabWorkspace, TabWorktree, TabWorktreeUnavailable};
 use vmux_session::{Session, SessionId};
 use vmux_worktree::{GeneratedTabName, TabWorktreeActivation, TabWorktreeReady};
 

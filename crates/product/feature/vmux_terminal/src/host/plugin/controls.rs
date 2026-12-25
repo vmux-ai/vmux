@@ -4,10 +4,10 @@ use bevy::prelude::*;
 use bevy_cef::prelude::Browsers;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_ecs::event::TerminalUiState;
+use vmux_ecs::layout::stack::{CloseRequest as StackCloseRequest, FocusRequest, FocusedStack};
 use vmux_ecs::service::{ServiceMessageSet, ServiceRequest};
 use vmux_ecs::{DomainSet, KeyboardOwner, PageIdentity, PipelinePlugin, UiStateWrite};
 use vmux_feature::command::{KeyCombo, Keymap, Modifiers};
-use vmux_layout::stack::{CloseRequest as StackCloseRequest, FocusRequest, FocusedStack};
 
 use super::bundles::{OscTitleChanged, ProcessExitedEvent, RestartPty};
 use super::update::ServiceSyncSet;
@@ -167,11 +167,11 @@ fn focus_sibling(
         return;
     }
     for _ in next_requests.read() {
-        stack_focus_requests.write(FocusRequest(vmux_layout::target::SiblingDirection::Next));
+        stack_focus_requests.write(FocusRequest(vmux_ecs::layout::pane::SiblingDirection::Next));
     }
     for _ in previous_requests.read() {
         stack_focus_requests.write(FocusRequest(
-            vmux_layout::target::SiblingDirection::Previous,
+            vmux_ecs::layout::pane::SiblingDirection::Previous,
         ));
     }
 }
@@ -525,7 +525,7 @@ mod tests {
             let pid = ProcessId::new();
             let terminal = app.world_mut().spawn((Terminal, pid, ChildOf(stack))).id();
             app.world_mut().spawn(
-                vmux_layout::active_pane::ActiveStack {
+                vmux_ecs::layout::stack::ActiveStack {
                     tab: None,
                     pane: None,
                     stack: Some(stack),
@@ -566,7 +566,7 @@ mod tests {
             .spawn((Terminal, ProcessExited, ChildOf(stack)))
             .id();
         app.world_mut().spawn(
-            vmux_layout::active_pane::ActiveStack {
+            vmux_ecs::layout::stack::ActiveStack {
                 tab: None,
                 pane: None,
                 stack: Some(stack),

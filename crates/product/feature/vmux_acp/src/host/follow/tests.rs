@@ -5,12 +5,11 @@ use crate::host::test_support::test_settings;
 use vmux_api::protocol::{AgentFileSearch, AgentFileTouched, AgentRequestId, ProcessId};
 use vmux_api::protocol::{AgentPayload, AgentRequest, FileSearchMatch};
 use vmux_ecs::PageMetadata;
+use vmux_ecs::layout::LayoutContractPlugin;
+use vmux_ecs::layout::pane::{Pane, PaneSplit, PaneSplitDirection};
+use vmux_ecs::layout::stack::Stack;
+use vmux_ecs::layout::tab::Tab;
 use vmux_git::GitDiffSource;
-use vmux_layout::LayoutContractPlugin;
-use vmux_layout::pane::Pane;
-use vmux_layout::pane::PaneSplit;
-use vmux_layout::stack::Stack;
-use vmux_layout::tab::Tab;
 
 #[test]
 fn workspace_prerequisites_compose_with_command_dispatch_and_file_follow() {
@@ -166,7 +165,7 @@ fn file_read_replaces_clean_follow_stack_across_nested_split() {
         .spawn((
             Pane,
             PaneSplit {
-                direction: vmux_layout::pane::PaneSplitDirection::Row,
+                direction: PaneSplitDirection::Row,
             },
             ChildOf(tab),
         ))
@@ -183,7 +182,7 @@ fn file_read_replaces_clean_follow_stack_across_nested_split() {
         .spawn((
             Pane,
             PaneSplit {
-                direction: vmux_layout::pane::PaneSplitDirection::Column,
+                direction: PaneSplitDirection::Column,
             },
             ChildOf(root),
         ))
@@ -597,9 +596,12 @@ fn edit_file_touch_rebinds_tab_in_same_frame() {
             vmux_ecs::OperationPlugin,
             vmux_job::JobsPlugin,
         ),
-        vmux_layout::worktree::WorktreePlugin,
         LayoutContractPlugin,
     ))
+    .add_systems(
+        Update,
+        apply_directory_observation.in_set(LayoutSet::TabDirectoryRebind),
+    )
     .add_message::<FileViewModeRequest>()
     .add_message::<GlobalSearchRequest>()
     .add_message::<AgentRequestInput>()
@@ -664,6 +666,23 @@ fn edit_file_touch_rebinds_tab_in_same_frame() {
         app.world().get::<CapturedRunCwd>(tab).unwrap().0.as_deref(),
         Some(observed.path().canonicalize().unwrap().as_path())
     );
+}
+
+fn apply_directory_observation(
+    mut observed: MessageReader<TabDirectoryObserved>,
+    mut tabs: Query<&mut Tab>,
+) {
+    for event in observed.read() {
+        let dir = if event.path.is_dir() {
+            event.path.as_path()
+        } else {
+            event.path.parent().unwrap_or(event.path.as_path())
+        };
+        let canonical = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+        if let Ok(mut tab) = tabs.get_mut(event.tab) {
+            tab.startup_dir = Some(canonical.to_string_lossy().into_owned());
+        }
+    }
 }
 
 #[test]

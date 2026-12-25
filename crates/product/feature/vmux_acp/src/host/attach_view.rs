@@ -36,16 +36,19 @@ impl AttachView<'_, '_> {
             for surface in &previous {
                 self.commands
                     .entity(*surface)
-                    .try_insert(vmux_layout::hosted_page::SurfaceBlocked);
+                    .try_insert(vmux_ecs::layout::surface::SurfaceBlocked);
             }
-            let handoff = vmux_layout::hosted_page::SurfaceHandoff::new(
+            let handoff = vmux_ecs::layout::surface::SurfaceHandoff::new(
                 previous,
                 vmux_ecs::PageNavigationOps(*navigation).id(),
                 0,
                 self.time.elapsed(),
             );
-            let mut bundle =
-                vmux_layout::HostedPageBundle::with_icon(url, session_name, icon.clone());
+            let mut bundle = vmux_ecs::layout::surface::HostedPageBundle::with_icon(
+                url,
+                session_name,
+                icon.clone(),
+            );
             bundle.visibility = Visibility::Hidden;
             self.commands
                 .spawn((
@@ -59,7 +62,11 @@ impl AttachView<'_, '_> {
         } else {
             self.commands
                 .spawn((
-                    vmux_layout::HostedPageBundle::with_icon(url, session_name, icon.clone()),
+                    vmux_ecs::layout::surface::HostedPageBundle::with_icon(
+                        url,
+                        session_name,
+                        icon.clone(),
+                    ),
                     vmux_session::host::SessionView,
                     ChildOf(stack),
                     anchor,

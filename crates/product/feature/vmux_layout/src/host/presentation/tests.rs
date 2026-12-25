@@ -244,7 +244,10 @@ fn finishing_a_layout_transition_commits_its_final_rectangle_without_another_ani
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, PresentationPlugin));
     let window = app.world_mut().spawn(LayoutTransition::finished()).id();
-    let root = app.world_mut().spawn(HostWindow(window)).id();
+    let root = app
+        .world_mut()
+        .spawn((HostWindow(window), crate::window::WindowHost(window)))
+        .id();
     let before = ComputedNode {
         size: Vec2::new(100.0, 80.0),
         center: Vec2::new(50.0, 40.0),

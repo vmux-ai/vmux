@@ -1,8 +1,10 @@
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::query::QueryFilter;
-use bevy_reflect::Reflect;
 use vmux_ecs::types::TypesPlugin;
+
+pub use vmux_ecs::pane::{
+    LeafPane, Pane, PaneId, PaneSize, PaneSplit, PaneSplitDirection, SpawnSeq,
+};
 
 use crate::Hierarchy;
 
@@ -22,55 +24,6 @@ impl Plugin for LayoutPlugin {
         .add_message::<SelectionChanged>()
         .configure_sets(Update, (PaneSet::Select, PaneSet::AfterSelect).chain())
         .add_systems(Update, select.in_set(PaneSet::Select));
-    }
-}
-
-#[derive(Component, Reflect, Default)]
-#[reflect(Component)]
-#[type_path = "vmux_desktop::layout::pane"]
-pub struct Pane;
-
-#[derive(QueryFilter)]
-pub struct LeafPane {
-    _pane: With<Pane>,
-    _not_split: Without<PaneSplit>,
-}
-
-#[derive(Component, Reflect, Default, Clone, Debug, PartialEq, Eq, Hash)]
-#[reflect(Component)]
-#[type_path = "vmux_desktop::layout::pane"]
-pub struct PaneId(pub String);
-
-#[derive(Component, Reflect, Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[reflect(Component)]
-#[type_path = "vmux_desktop::layout::pane"]
-pub struct SpawnSeq(pub u64);
-
-#[derive(Component, Reflect)]
-#[reflect(Component)]
-#[type_path = "vmux_desktop::layout::pane"]
-pub struct PaneSplit {
-    pub direction: PaneSplitDirection,
-}
-
-#[derive(Reflect, Clone, Copy, PartialEq, Eq, Default, Debug)]
-#[type_path = "vmux_desktop::layout::pane"]
-pub enum PaneSplitDirection {
-    #[default]
-    Row,
-    Column,
-}
-
-#[derive(Component, Reflect, Clone, Copy, Debug)]
-#[reflect(Component)]
-#[type_path = "vmux_desktop::layout::pane"]
-pub struct PaneSize {
-    pub flex_grow: f32,
-}
-
-impl Default for PaneSize {
-    fn default() -> Self {
-        Self { flex_grow: 1.0 }
     }
 }
 
@@ -109,18 +62,6 @@ fn select(
             root: request.root,
             pane: request.pane,
         });
-    }
-}
-
-#[cfg(feature = "contracts")]
-impl From<vmux_api::open_target::PaneDirection> for PaneSplitDirection {
-    fn from(direction: vmux_api::open_target::PaneDirection) -> Self {
-        match direction {
-            vmux_api::open_target::PaneDirection::Left
-            | vmux_api::open_target::PaneDirection::Right => Self::Row,
-            vmux_api::open_target::PaneDirection::Top
-            | vmux_api::open_target::PaneDirection::Bottom => Self::Column,
-        }
     }
 }
 

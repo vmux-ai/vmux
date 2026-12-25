@@ -163,9 +163,13 @@ impl Command for ApplyLayoutSplit {
             direction.apply_split(&mut node, crate::event::PANE_GAP_PX);
         }
         if !self.root {
-            world.entity_mut(entity).remove::<HostWindow>();
+            world
+                .entity_mut(entity)
+                .remove::<(HostWindow, crate::window::WindowHost)>();
         } else if let Some(window) = self.window {
-            world.entity_mut(entity).insert(HostWindow(window));
+            world
+                .entity_mut(entity)
+                .insert((HostWindow(window), crate::window::WindowHost(window)));
         }
         let mut ordered = Vec::new();
         let mut zoomed = None;
@@ -228,9 +232,13 @@ impl Command for ApplyLayoutPane {
         };
         world.entity_mut(entity).insert(ChildOf(self.parent));
         if !self.root {
-            world.entity_mut(entity).remove::<HostWindow>();
+            world
+                .entity_mut(entity)
+                .remove::<(HostWindow, crate::window::WindowHost)>();
         } else if let Some(window) = self.window {
-            world.entity_mut(entity).insert(HostWindow(window));
+            world
+                .entity_mut(entity)
+                .insert((HostWindow(window), crate::window::WindowHost(window)));
         }
         let ordered: Vec<Entity> = self
             .stacks

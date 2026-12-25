@@ -18,6 +18,7 @@ use crate::tab::{Tab, TabDirDecided};
 
 use super::git_page::GitPagePlugin;
 use super::*;
+use crate::tab::{TabWorkspace, TabWorktree};
 
 #[derive(Resource, Default)]
 struct ContextWrites(Vec<GitPageContext>);

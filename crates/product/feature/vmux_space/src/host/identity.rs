@@ -1,6 +1,6 @@
 use bevy_ecs::prelude::{Name, Query, With};
 use bevy_ecs::system::SystemParam;
-use vmux_layout::space::{Space, SpaceId};
+use vmux_ecs::layout::space::{Space, SpaceId};
 
 const PLANETS: &[&str] = &[
     "mercury", "venus", "earth", "mars", "jupiter", "saturn", "uranus", "neptune", "ceres",

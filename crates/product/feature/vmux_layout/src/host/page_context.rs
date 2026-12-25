@@ -1,17 +1,14 @@
-use std::env;
 use std::path::PathBuf;
+
 use vmux_ecs::UiIpcEventPlugin;
 
-use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_ecs::event::space::ProjectActivateRequest;
+pub use vmux_ecs::layout::tab::{Context, PendingWorkspaceSelection, ProjectDirPath};
 use vmux_ecs::{Cwd, OperationBundle, OperationState, OperationTarget, OperationTargetRevision};
-use vmux_path::PathIdentity;
 
 use crate::pane::Pane;
-use crate::space::{EffectiveStartupDir, SpaceHierarchy};
 use crate::stack::ComputeFocusSet;
-use crate::tab::{TabHierarchy, TabWorkspace, TabWorktree};
 use crate::window::WindowScope;
 use crate::worktree::{CancelCheckout, CheckoutTargetRevision, ManagedWorktreeRoot};
 
@@ -70,102 +67,6 @@ pub(super) enum ActivationStep {
     Repository,
     Base,
     Finish,
-}
-
-#[derive(SystemParam)]
-pub struct Context<'w, 's> {
-    tabs: TabHierarchy<'w, 's>,
-    hierarchy: SpaceHierarchy<'w, 's>,
-    spaces: Query<'w, 's, &'static EffectiveStartupDir>,
-    workspaces: Query<'w, 's, (Option<&'static TabWorkspace>, Option<&'static TabWorktree>)>,
-}
-
-impl Context<'_, '_> {
-    pub fn tab(&self, entity: Entity) -> Option<Entity> {
-        self.tabs.entity(entity)
-    }
-
-    pub fn directory(&self, entity: Entity) -> Option<PathBuf> {
-        let startup = self
-            .tabs
-            .startup_dir(entity)
-            .filter(|directory| !directory.is_empty());
-        if let Some(directory) = startup.as_ref()
-            && directory != "/"
-        {
-            return Some(PathBuf::from(directory));
-        }
-        if let Some(tab) = self.tabs.entity(entity)
-            && let Ok((workspace, worktree)) = self.workspaces.get(tab)
-        {
-            if let Some(worktree) = worktree
-                && !worktree.checkout_dir.is_empty()
-            {
-                return Some(PathBuf::from(&worktree.checkout_dir));
-            }
-            if let Some(workspace) = workspace
-                && !workspace.project_dir.is_empty()
-            {
-                return Some(PathBuf::from(&workspace.project_dir));
-            }
-        }
-        self.hierarchy
-            .get(entity)
-            .and_then(|space| self.spaces.get(space).ok())
-            .and_then(|directory| directory.0.clone())
-            .or_else(|| startup.map(PathBuf::from))
-            .or_else(|| env::current_dir().ok())
-    }
-
-    pub fn project_directory(&self, entity: Entity) -> Option<PathBuf> {
-        if let Some(tab) = self.tabs.entity(entity)
-            && let Ok((workspace, worktree)) = self.workspaces.get(tab)
-        {
-            if let Some(workspace) = workspace
-                && !workspace.project_dir.is_empty()
-            {
-                return Some(PathBuf::from(&workspace.project_dir));
-            }
-            if let Some(worktree) = worktree
-                && !worktree.repo_root.is_empty()
-            {
-                return Some(PathBuf::from(&worktree.repo_root));
-            }
-        }
-        None
-    }
-}
-
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
-pub struct PendingWorkspaceSelection {
-    pub project_dir: String,
-    pub branch: String,
-    pub revision: u64,
-}
-
-impl PendingWorkspaceSelection {
-    pub fn new(project_dir: String, branch: String, revision: u64) -> Self {
-        Self {
-            project_dir: ProjectDirPath(&project_dir).normalize(),
-            branch: branch.trim().to_string(),
-            revision,
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-pub struct ProjectDirPath<'a>(pub &'a str);
-
-impl ProjectDirPath<'_> {
-    pub fn normalize(self) -> String {
-        let project_dir = self.0.trim();
-        if project_dir.is_empty() {
-            return String::new();
-        }
-        PathBuf::from(PathIdentity::lexical(project_dir))
-            .to_string_lossy()
-            .into_owned()
-    }
 }
 
 fn project_activate(

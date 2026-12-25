@@ -9,6 +9,7 @@ use bevy_ecs::system::RunSystemOnce;
 use vmux_api::chat::ResumeSession;
 use vmux_api::open_target::OpenTarget;
 use vmux_api::protocol::AcpProviderSession;
+use vmux_ecs::layout::TabLayoutSpawnRequest;
 use vmux_ecs::page::PageReady;
 use vmux_ecs::profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
 use vmux_ecs::service::{ServiceConnected, ServiceRequest};
@@ -19,7 +20,6 @@ use vmux_ecs::{
     ArchivedAt, CreatedAt, EntityTarget, PageMetadata, PageOpenRequest, PageOpenTarget,
 };
 use vmux_job::{BlockingRuntime, BlockingTask};
-use vmux_layout::TabLayoutSpawnRequest;
 use vmux_session::history::{
     Read as HistoryRead, Received as HistoryReceived, Versions as HistoryVersions,
 };

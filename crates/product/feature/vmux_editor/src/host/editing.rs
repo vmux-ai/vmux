@@ -112,7 +112,7 @@ fn open_ex(
 
 fn submit_ex(
     trigger: On<UiEvent<ExRequest>>,
-    focus: vmux_layout::stack::FocusedStack,
+    focus: vmux_ecs::layout::stack::FocusedStack,
     mut submitted: MessageWriter<ExLineSubmitted>,
     mut commands: Commands,
 ) {

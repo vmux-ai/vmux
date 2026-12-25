@@ -3,18 +3,18 @@ use std::collections::HashSet;
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use vmux_ecs::layout::space::{
+    EffectiveStartupDir, FocusedSpace, Space, SpaceBundle, SpaceId, SpaceOfflineMode,
+};
+use vmux_ecs::layout::stack::{FocusedStack, Stack};
+use vmux_ecs::layout::tab::Tab;
+use vmux_ecs::layout::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
 use vmux_ecs::page::{PageManifest, StartupPage};
 use vmux_ecs::{
     ActivateRequest, Active, DomainSet, EffectiveStartupUrl, LastActivatedAt, Order, PageMetadata,
     PageOpenRequest, PageOpenTarget, PipelinePlugin, RenameRequest, UiEvent,
 };
 use vmux_feature::settings::SettingsSaveRequest;
-use vmux_layout::space::{
-    EffectiveStartupDir, FocusedSpace, Space, SpaceBundle, SpaceId, SpaceOfflineMode,
-};
-use vmux_layout::stack::{FocusedStack, Stack};
-use vmux_layout::tab::Tab;
-use vmux_layout::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
 
 use crate::settings::{SpaceConfig, SpaceConfigRead};
 

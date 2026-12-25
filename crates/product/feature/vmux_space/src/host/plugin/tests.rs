@@ -1,9 +1,9 @@
 use bevy_cef::prelude::Browsers;
 use bevy_window::Window;
+use vmux_ecs::layout::TabLayoutSpawnRequest;
+use vmux_ecs::layout::space::CurrentSpace;
 use vmux_ecs::profile::{ActiveProfile, Profile as EcsProfile, ProfileDirectories, ProfilePaths};
 use vmux_feature::settings::SettingsSaveRequest;
-use vmux_layout::TabLayoutSpawnRequest;
-use vmux_layout::space::CurrentSpace;
 use vmux_test::{TestCorePlugins, TestTempDir};
 
 use crate::settings::{GlobalStartupUrl, SpaceConfig, SpaceKey, SpaceOverrides, SpaceProject};
@@ -47,9 +47,9 @@ impl IdentityFixture {
         .insert_resource(test_settings());
         app.world_mut().insert_non_send(Browsers::default());
         let window = app.world_mut().spawn((Window::default(), Active)).id();
-        let root = app.world_mut().spawn(HostWindow(window)).id();
+        let root = app.world_mut().spawn(WindowHost(window)).id();
         let main = app.world_mut().spawn((Main, ChildOf(root))).id();
-        let webview = app.world_mut().spawn(HostWindow(window)).id();
+        let webview = app.world_mut().spawn(WindowHost(window)).id();
         Self {
             app,
             window,

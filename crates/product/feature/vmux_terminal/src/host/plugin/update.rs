@@ -4,15 +4,15 @@ use bevy_cef::prelude::Browsers;
 use vmux_api::protocol::{ClientMessage, ProcessId};
 use vmux_ecs::clipboard::Clipboard;
 use vmux_ecs::event::TerminalUiState;
+use vmux_ecs::layout::CloseRequiresConfirmation;
+use vmux_ecs::layout::space::{FocusedSpace, SpaceHierarchy};
+use vmux_ecs::layout::stack::CloseStackRequest;
+use vmux_ecs::layout::tab::TabHierarchy;
 use vmux_ecs::service::{
     ServiceConnected, ServiceMessageSet, ServicePersistent, ServiceRequest, ServiceUnavailable,
 };
 use vmux_ecs::space::{BOOTSTRAP_SPACE_ID, SpaceWorkspaceRead};
 use vmux_ecs::{DomainSet, PipelinePlugin, UiStateWrite};
-use vmux_layout::CloseRequiresConfirmation;
-use vmux_layout::space::{FocusedSpace, SpaceHierarchy};
-use vmux_layout::stack::CloseStackRequest;
-use vmux_layout::tab::TabHierarchy;
 
 use crate::settings::{MAX_HISTORY_LIMIT, TerminalSettings};
 
@@ -519,7 +519,7 @@ mod tests {
     use super::*;
     use bevy::ecs::message::Messages;
     use bevy::ecs::schedule::Schedules;
-    use vmux_layout::TerminalLayoutSpawnRequest;
+    use vmux_ecs::layout::TerminalLayoutSpawnRequest;
 
     use super::super::tests::test_settings;
     use crate::host::input_queue::InputQueuePlugin;
@@ -535,7 +535,7 @@ mod tests {
             vmux_ecs::agent::AgentRequestDispatchPlugin,
             vmux_feature::RegistryPlugin,
             vmux_feature::command::CommandRuntimePlugin,
-            vmux_layout::stack::StackPlugin,
+            vmux_ecs::PipelinePlugin,
         ))
         .add_message::<TerminalLayoutSpawnRequest>()
         .add_plugins(TerminalUpdatePlugin);

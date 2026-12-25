@@ -1,24 +1,21 @@
 use crate::{TabLayoutSpawnContent, TabLayoutSpawnRequest, host::swap::SiblingOrder};
-use bevy::ecs::{
-    query::QueryFilter,
-    relationship::Relationship,
-    system::{Commands, SystemParam},
-};
+use bevy::ecs::{relationship::Relationship, system::Commands};
 use bevy::prelude::*;
 pub use command::{
     ChooseTreeRequest, CloseRequest, CreateRequest, FindWindowRequest, FocusRequest, MoveRequest,
     OpenRequest, RenameTabRequest, TabCommandPlugin, TabFocus,
 };
 use input::TabInputPlugin;
-use moonshine_save::prelude::*;
 use picker::TabPickerPlugin;
 pub use picker::{JumpToNodeRequest, RenameTabPromptRequest};
 use vmux_ecs::launcher::LauncherDismissRequest;
+pub use vmux_ecs::layout::tab::{
+    LiveTab, Tab, TabCustomName, TabDirDecided, TabHierarchy, TabWorkspace, TabWorktree,
+    TabWorktreeUnavailable,
+};
 use vmux_ecs::store::{SchemaPlugin, WorkspaceStore};
 pub use vmux_ecs::workspace::TabCommandSet;
 use vmux_ecs::{LastActivatedAt, Order};
-use vmux_flex::prelude::*;
-pub use vmux_worktree::{TabWorkspace, TabWorktree, TabWorktreeUnavailable};
 
 use super::{command::LayoutRequestSet, target::SiblingDirection};
 
@@ -42,37 +39,38 @@ pub struct TabPlugin;
 
 impl Plugin for TabPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            TabCommandPlugin,
-            TabInputPlugin,
-            TabPickerPlugin,
-            SchemaPlugin::<TabStore>::default(),
-        ))
-        .register_type::<Option<String>>()
-        .add_message::<CloseTabRequest>()
-        .add_message::<vmux_ecs::NewTabRequest>()
-        .add_message::<LauncherDismissRequest>()
-        .configure_sets(
-            Update,
-            (
-                TabHandleSet::Open,
-                TabHandleSet::CreateFromPage,
-                TabHandleSet::Manage,
+        app.register_required_components::<Tab, Transform>()
+            .add_plugins((
+                TabCommandPlugin,
+                TabInputPlugin,
+                TabPickerPlugin,
+                SchemaPlugin::<TabStore>::default(),
+            ))
+            .register_type::<Option<String>>()
+            .add_message::<CloseTabRequest>()
+            .add_message::<vmux_ecs::NewTabRequest>()
+            .add_message::<LauncherDismissRequest>()
+            .configure_sets(
+                Update,
+                (
+                    TabHandleSet::Open,
+                    TabHandleSet::CreateFromPage,
+                    TabHandleSet::Manage,
+                )
+                    .chain()
+                    .in_set(LayoutRequestSet::Handle)
+                    .in_set(TabCommandSet)
+                    .after(vmux_ecs::LayoutSet::EffectiveStartup),
             )
-                .chain()
-                .in_set(LayoutRequestSet::Handle)
-                .in_set(TabCommandSet)
-                .after(vmux_ecs::LayoutSet::EffectiveStartup),
-        )
-        .add_systems(Update, (open, create).chain().in_set(TabHandleSet::Open))
-        .add_systems(
-            Update,
-            (close, focus, shift, rename, new)
-                .chain()
-                .in_set(TabHandleSet::Manage),
-        )
-        .add_systems(PostUpdate, (order, track_last_active))
-        .add_systems(Update, dismiss_launcher);
+            .add_systems(Update, (open, create).chain().in_set(TabHandleSet::Open))
+            .add_systems(
+                Update,
+                (close, focus, shift, rename, new)
+                    .chain()
+                    .in_set(TabHandleSet::Manage),
+            )
+            .add_systems(PostUpdate, (order, track_last_active))
+            .add_systems(Update, dismiss_launcher);
     }
 }
 
@@ -97,41 +95,6 @@ pub struct CloseTabRequest {
     pub tab: Entity,
 }
 
-#[derive(Component, Reflect, Default)]
-#[reflect(Component)]
-#[type_path = "vmux_desktop::layout::tab"]
-#[require(Save, super::presentation::Layer, super::worktree::CheckoutObservation)]
-pub struct Tab {
-    pub name: String,
-    pub startup_dir: Option<String>,
-}
-
-#[derive(QueryFilter)]
-pub struct LiveTab {
-    _tab: With<Tab>,
-    _not_retiring: Without<crate::presentation::Retiring>,
-}
-
-impl Tab {
-    pub fn bundle() -> impl Bundle {
-        (
-            Self::default(),
-            Transform::default(),
-            Visibility::default(),
-            Node {
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                position_type: PositionType::Absolute,
-                left: Val::Px(0.0),
-                right: Val::Px(0.0),
-                top: Val::Px(0.0),
-                bottom: Val::Px(0.0),
-                ..default()
-            },
-        )
-    }
-}
-
 #[derive(Clone, Copy)]
 pub(crate) struct TabSiblings<'a>(pub(crate) &'a [Entity]);
 
@@ -147,55 +110,6 @@ impl TabSiblings<'_> {
             self.0[index - 1]
         };
         (next != active).then_some(next)
-    }
-}
-
-#[derive(Component, Reflect, Default)]
-#[reflect(Component)]
-#[type_path = "vmux_desktop::layout::tab"]
-#[require(Save)]
-pub struct TabDirDecided;
-
-#[derive(Component, Reflect, Default, Clone, Copy, Debug, PartialEq, Eq)]
-#[reflect(Component)]
-#[type_path = "vmux_desktop::layout::tab"]
-#[require(Save)]
-pub struct TabCustomName;
-
-#[derive(SystemParam)]
-pub struct TabHierarchy<'w, 's> {
-    child_of: Query<'w, 's, &'static ChildOf>,
-    children: Query<'w, 's, &'static Children>,
-    tabs: Query<'w, 's, &'static Tab, Without<crate::presentation::Retiring>>,
-}
-
-impl TabHierarchy<'_, '_> {
-    pub fn entity(&self, entity: Entity) -> Option<Entity> {
-        let mut current = entity;
-        loop {
-            if self.tabs.contains(current) {
-                return Some(current);
-            }
-            current = self.child_of.get(current).ok()?.parent();
-        }
-    }
-
-    pub fn startup_dir(&self, entity: Entity) -> Option<String> {
-        let tab = self.entity(entity)?;
-        self.tabs.get(tab).ok()?.startup_dir.clone()
-    }
-
-    pub fn siblings(&self, active: Entity) -> Vec<Entity> {
-        let Ok(child_of) = self.child_of.get(active) else {
-            return vec![active];
-        };
-        let Ok(children) = self.children.get(child_of.get()) else {
-            return vec![active];
-        };
-        children
-            .iter()
-            .filter(|entity| self.tabs.contains(*entity))
-            .collect()
     }
 }
 

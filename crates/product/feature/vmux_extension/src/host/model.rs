@@ -187,12 +187,11 @@ mod tests {
     use bevy::ecs::message::Messages;
     use bevy::window::{PrimaryWindow, WindowPosition};
     use vmux_ecs::LastActivatedAt;
+    use vmux_ecs::layout::pane::Pane;
+    use vmux_ecs::layout::space::Space;
+    use vmux_ecs::layout::stack::{ActiveStack, Stack};
+    use vmux_ecs::layout::tab::Tab;
     use vmux_ecs::{Order, PageMetadata};
-    use vmux_layout::active_pane::ActiveStack;
-    use vmux_layout::pane::Pane;
-    use vmux_layout::space::Space;
-    use vmux_layout::stack::Stack;
-    use vmux_layout::tab::Tab;
 
     fn spawn_page(
         world: &mut World,

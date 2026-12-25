@@ -6,7 +6,7 @@ use vmux_api::target::TargetSpec;
 use vmux_ecs::agent::{
     AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
-use vmux_layout::space::{Space, SpaceId};
+use vmux_ecs::layout::space::{Space, SpaceId};
 
 #[vmux_api::agent]
 pub struct AgentSpaceCreate {

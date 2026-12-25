@@ -5,15 +5,15 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::Relationship;
 use bevy_ecs::system::SystemParam;
+use vmux_ecs::ComputeFocusSet;
 use vmux_ecs::event::{FileTidyRequest, FileTidyState, TidyChoice};
+use vmux_ecs::layout::stack::CloseStackRequest;
 use vmux_ecs::notify::AgentAttention;
 use vmux_ecs::team::Agent;
 use vmux_ecs::{
     FileUiStateWrite, LastActivatedAt, ProcessAnchor, ProcessId, UiEvent, UiIpcEventPlugin,
 };
 use vmux_feature::settings::SettingsSaveRequest;
-use vmux_layout::CloseStackRequest;
-use vmux_layout::stack::ComputeFocusSet;
 #[cfg(test)]
 use vmux_path::FileUrl;
 use vmux_session::RunState;

@@ -264,7 +264,7 @@ fn open_status_picker(
 
 fn pick_status(
     trigger: On<UiEvent<PickRequest>>,
-    focus: vmux_layout::stack::FocusedStack,
+    focus: vmux_ecs::layout::stack::FocusedStack,
     locale: Option<Res<ResolvedLocale>>,
     mut picked: MessageWriter<FileStatusPicked>,
     mut open: MessageWriter<CommandBarOpenRequest>,

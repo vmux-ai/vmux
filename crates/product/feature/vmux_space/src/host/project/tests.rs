@@ -4,13 +4,13 @@ use bevy_ecs::relationship::RelationshipTarget;
 use bevy_ecs::system::RunSystemOnce;
 use vmux_api::avatar::IdenticonSpec;
 use vmux_ecs::event::ProjectTreeToggle;
+use vmux_ecs::layout::pane::Pane;
+use vmux_ecs::layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_ecs::profile::{ProjectsDirectory, ProjectsRoot};
 use vmux_ecs::{Active, Cwd, Ready, Revision};
 use vmux_feature::command::CommandBarProjectRoots;
 use vmux_feature::settings::SettingsSaveRequest;
 use vmux_git::worktree::CheckoutInfo;
-use vmux_layout::pane::Pane;
-use vmux_layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_path::DisplayPath;
 use vmux_project::{
     ArchiveProjectRequest, Project, ProjectChanged, ProjectId, Registered, RemoveProjectRequest,

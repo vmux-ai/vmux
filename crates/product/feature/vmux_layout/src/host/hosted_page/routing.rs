@@ -4,7 +4,9 @@ use std::time::Duration;
 use bevy::ecs::schedule::ApplyDeferred;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use bevy_cef::prelude::BinIpcBlocked;
+use bevy_cef::prelude::{
+    BinIpcBlocked, WebviewOpaqueWindowedBackground, WebviewSize, WebviewWindowed,
+};
 use vmux_api::VmuxRoute;
 use vmux_ecs::page::{
     HostHistory, HostHistoryObserve, HostHistorySet, HostHistoryTraversed, HostedPage, HostsPage,
@@ -32,7 +34,14 @@ pub struct HostedPagePlugin;
 
 impl Plugin for HostedPagePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((PageSlotPlugin, HandoffPlugin))
+        app.register_required_components::<SurfaceBlocked, BinIpcBlocked>()
+            .register_required_components::<Surface, WebviewWindowed>()
+            .register_required_components::<Surface, WebviewOpaqueWindowedBackground>()
+            .register_required_components::<Surface, Transform>()
+            .register_required_components_with::<Surface, WebviewSize>(|| {
+                WebviewSize(Vec2::new(1280.0, 720.0))
+            })
+            .add_plugins((PageSlotPlugin, HandoffPlugin))
             .add_message::<PageOpenRequest>()
             .add_observer(cancel)
             .add_systems(First, retire_surfaces)

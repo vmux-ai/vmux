@@ -221,7 +221,7 @@ mod tests {
         );
         assert!(
             RestoreValidatorOps(WorkspaceRestoreValidator::ownership::<
-                vmux_layout::space::Space,
+                vmux_ecs::layout::space::Space,
             >())
             .validate(&recovered, &vmux_ecs::store::TypeRegistry::default())
             .is_err()
@@ -269,7 +269,7 @@ mod tests {
         assert_eq!(recovered.entities.len(), 2);
         assert!(
             RestoreValidatorOps(WorkspaceRestoreValidator::ownership::<
-                vmux_layout::space::Space,
+                vmux_ecs::layout::space::Space,
             >())
             .validate(&recovered, &vmux_ecs::store::TypeRegistry::default())
             .is_ok()
@@ -325,7 +325,7 @@ mod tests {
         assert_eq!(recovered.entities.len(), 3);
         assert!(
             RestoreValidatorOps(WorkspaceRestoreValidator::ownership::<
-                vmux_layout::space::Space,
+                vmux_ecs::layout::space::Space,
             >())
             .validate(&recovered, &vmux_ecs::store::TypeRegistry::default())
             .is_err()

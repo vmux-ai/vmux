@@ -4,6 +4,7 @@ use bevy::prelude::Changed;
 use bevy::prelude::*;
 use moonshine_save::prelude::*;
 use vmux_ecs::LastActivatedAt;
+pub use vmux_ecs::layout::pane::SpawnCounter;
 use vmux_ecs::store::WorkspaceStoredPlugin;
 
 use super::{Pane, PaneBundle, PaneSplit};
@@ -28,9 +29,6 @@ impl Plugin for IdentityPlugin {
             );
     }
 }
-
-#[derive(Component, Default)]
-pub struct SpawnCounter(pub u64);
 
 fn spawn_spawn_counter(mut commands: Commands) {
     commands.spawn((Name::new("Pane spawn counter"), SpawnCounter::default()));

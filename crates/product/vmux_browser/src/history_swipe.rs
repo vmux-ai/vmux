@@ -249,7 +249,10 @@ mod tests {
             .add_message::<WebviewLoadCompleted>()
             .add_message::<NavigationRequest>();
             let window = app.world_mut().spawn(Window::default()).id();
-            let stack = app.world_mut().spawn(HostWindow(window)).id();
+            let stack = app
+                .world_mut()
+                .spawn((HostWindow(window), vmux_layout::window::WindowHost(window)))
+                .id();
             let owner = app
                 .world_mut()
                 .spawn((

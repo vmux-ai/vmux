@@ -37,6 +37,7 @@ impl ViewportFixture {
                 Browser,
                 WebviewSize(Vec2::new(640.0, 480.0)),
                 HostWindow(window),
+                vmux_layout::window::WindowHost(window),
                 NativeReady(true),
             ))
             .id();
@@ -227,6 +228,12 @@ fn moving_to_another_host_resizes_even_with_identical_geometry() {
         .get_mut::<HostWindow>(fixture.owner)
         .unwrap()
         .0 = window;
+    fixture
+        .app
+        .world_mut()
+        .get_mut::<vmux_layout::window::WindowHost>(fixture.owner)
+        .unwrap()
+        .0 = window;
     assert_eq!(fixture.step().0.len(), 1);
     assert_eq!(fixture.step(), (Vec::new(), false));
 }
@@ -238,7 +245,7 @@ fn focused_window_fallback_rebinds_with_its_host() {
         .app
         .world_mut()
         .entity_mut(fixture.owner)
-        .remove::<HostWindow>();
+        .remove::<(HostWindow, vmux_layout::window::WindowHost)>();
     fixture.step();
     fixture
         .app
@@ -262,6 +269,7 @@ fn window_resize_refreshes_all_current_browser_sizes() {
             Browser,
             WebviewSize(Vec2::new(320.0, 240.0)),
             HostWindow(fixture.window),
+            vmux_layout::window::WindowHost(fixture.window),
             NativeReady(true),
         ))
         .id();

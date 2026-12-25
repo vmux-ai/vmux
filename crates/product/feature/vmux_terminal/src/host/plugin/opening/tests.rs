@@ -1,12 +1,13 @@
 use bevy::ecs::message::Messages;
 use bevy::ecs::relationship::Relationship;
 use bevy::prelude::*;
+use vmux_ecs::layout::TerminalLayoutSpawnRequest;
+use vmux_ecs::layout::stack::Stack;
+use vmux_ecs::layout::surface::Browser;
+use vmux_ecs::layout::tab::Tab;
 use vmux_ecs::space::{BOOTSTRAP_SPACE_ID, SpaceOverrides, SpaceWorkspaces};
 use vmux_ecs::{PageMetadata, PageOpenError, PageOpenHandled, PageOpenId, PageOpenTask};
 use vmux_flex::Visibility;
-use vmux_layout::stack::Stack;
-use vmux_layout::tab::Tab;
-use vmux_layout::{Browser, TerminalLayoutSpawnRequest};
 
 use super::super::tests::test_settings;
 use super::{handle_page_open, spawn_layout_requested_content};
@@ -45,13 +46,13 @@ impl PageOpenFixture {
 
     fn active_space(app: &mut App) {
         app.world_mut().spawn((
-            vmux_layout::space::Space,
-            vmux_layout::space::SpaceId(BOOTSTRAP_SPACE_ID.into()),
+            vmux_ecs::layout::space::Space,
+            vmux_ecs::layout::space::SpaceId(BOOTSTRAP_SPACE_ID.into()),
             Name::new("earth"),
-            vmux_layout::profile::Profile {
+            vmux_ecs::layout::space::SpaceProfile {
                 name: "Personal".into(),
             },
-            vmux_layout::space::CurrentSpace,
+            vmux_ecs::layout::space::CurrentSpace,
         ));
     }
 
@@ -125,7 +126,7 @@ fn terminal_page_open_retains_the_previous_surface_until_commit() {
         .unwrap();
     assert!(
         app.world()
-            .get::<vmux_layout::hosted_page::SurfaceHandoff>(terminal)
+            .get::<vmux_ecs::layout::surface::SurfaceHandoff>(terminal)
             .is_some()
     );
     assert_eq!(

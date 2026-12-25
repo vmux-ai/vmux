@@ -79,7 +79,11 @@ impl ProjectionPages {
 
     fn page(&mut self, title: &str) -> ProjectionPage {
         let window = self.app.world_mut().spawn(Window::default()).id();
-        let root = self.app.world_mut().spawn(HostWindow(window)).id();
+        let root = self
+            .app
+            .world_mut()
+            .spawn((HostWindow(window), vmux_layout::window::WindowHost(window)))
+            .id();
         let layout = self
             .app
             .world_mut()
@@ -515,16 +519,14 @@ fn update_notice_publications_stay_independent_when_window_focus_changes() {
     let second_window = pages.app.world_mut().spawn(Window::default()).id();
     let first = pages.page();
     let second = pages.page();
-    pages
-        .app
-        .world_mut()
-        .entity_mut(first)
-        .insert(HostWindow(first_window));
-    pages
-        .app
-        .world_mut()
-        .entity_mut(second)
-        .insert(HostWindow(second_window));
+    pages.app.world_mut().entity_mut(first).insert((
+        HostWindow(first_window),
+        vmux_layout::window::WindowHost(first_window),
+    ));
+    pages.app.world_mut().entity_mut(second).insert((
+        HostWindow(second_window),
+        vmux_layout::window::WindowHost(second_window),
+    ));
     assert_eq!(
         pages.update(),
         vec![(

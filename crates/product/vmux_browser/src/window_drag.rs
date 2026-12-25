@@ -397,6 +397,7 @@ mod tests {
             app.world_mut().spawn((
                 VmuxWindow,
                 HostWindow(window),
+                vmux_layout::window::WindowHost(window),
                 HeaderNode::at(Vec2::ZERO, Vec2::new(500.0, 40.0), 1.0),
             ));
             let mut reports = ReportedWindowDragRegions::default();
@@ -411,9 +412,16 @@ mod tests {
                     ..default()
                 },
             );
-            app.world_mut().spawn((HostWindow(window), reports));
+            app.world_mut().spawn((
+                HostWindow(window),
+                vmux_layout::window::WindowHost(window),
+                reports,
+            ));
         }
-        let parent = app.world_mut().spawn(HostWindow(first)).id();
+        let parent = app
+            .world_mut()
+            .spawn((HostWindow(first), vmux_layout::window::WindowHost(first)))
+            .id();
         let overlay = app
             .world_mut()
             .spawn((

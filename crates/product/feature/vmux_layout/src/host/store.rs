@@ -3,6 +3,7 @@ use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy_cef::prelude::HostWindow;
+pub use vmux_ecs::layout::{LayoutRestoreCommitted, LayoutRestoreRequest};
 use vmux_ecs::store::{PageRestore, StoreValidatorPlugin, WorkspaceRestoreValidator};
 use vmux_ecs::{CreatedAt, Order, PageMetadata, PageNavigation, PageOpenId, PageOpenTask};
 use vmux_flex::prelude::*;
@@ -18,12 +19,6 @@ use crate::window::Main;
 pub enum LayoutStoreSet {
     Restore,
 }
-
-#[derive(Message, Clone, Copy)]
-pub struct LayoutRestoreRequest;
-
-#[derive(Message, Clone, Copy)]
-pub struct LayoutRestoreCommitted;
 
 #[derive(Resource, Default)]
 struct RestoreState {

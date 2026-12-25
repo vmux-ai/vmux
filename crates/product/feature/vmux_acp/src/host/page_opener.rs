@@ -5,13 +5,14 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_time::prelude::*;
 use vmux_api::protocol::AgentAttachment;
+use vmux_ecs::layout::surface::{RendererPool, SurfaceHandoff};
+use vmux_ecs::layout::tab::{Tab, TabWorkspace};
 use vmux_ecs::space::WorkspaceCwd;
 use vmux_ecs::{
     Cwd, EntityTarget, PageNavigation, PageOpenTask, PendingPrompt, PendingPromptAttachments,
     ProcessAnchor,
 };
 use vmux_i18n::translate;
-use vmux_layout::tab::{Tab, TabWorkspace};
 use vmux_session::host::{SessionView, SetupTarget, SetupView};
 use vmux_session::{AgentId, QueuedPrompts, Route, Session, SessionId};
 
@@ -51,8 +52,8 @@ pub(super) struct PageOpener<'w, 's> {
     child_of: Query<'w, 's, &'static ChildOf>,
     tabs: Query<'w, 's, &'static mut Tab>,
     workspaces: Query<'w, 's, &'static mut TabWorkspace>,
-    handoffs: Query<'w, 's, &'static mut vmux_layout::hosted_page::SurfaceHandoff>,
-    renderer_pool: vmux_layout::warm_page::RendererPool<'w, 's>,
+    handoffs: Query<'w, 's, &'static mut SurfaceHandoff>,
+    renderer_pool: RendererPool<'w, 's>,
     queues: QueuedPrompts<'w, 's>,
     transcripts: vmux_session::Transcripts<'w, 's>,
     pub(super) commands: Commands<'w, 's>,
@@ -388,13 +389,8 @@ impl PageOpener<'_, '_> {
             })
             .unwrap_or_default()
     }
-
-    fn new_handoff(
-        &self,
-        previous: Vec<Entity>,
-        navigation: vmux_ecs::PageOpenId,
-    ) -> vmux_layout::hosted_page::SurfaceHandoff {
-        vmux_layout::hosted_page::SurfaceHandoff::new(previous, navigation, 0, self.time.elapsed())
+    fn new_handoff(&self, previous: Vec<Entity>, nav: vmux_ecs::PageOpenId) -> SurfaceHandoff {
+        SurfaceHandoff::new(previous, nav, 0, self.time.elapsed())
     }
 }
 
@@ -449,9 +445,7 @@ mod tests {
         let now = world.resource::<Time>().elapsed();
         assert!(
             now + std::time::Duration::from_secs(10)
-                >= handoff
-                    .started_at
-                    .saturating_add(vmux_layout::hosted_page::SurfaceHandoff::TIMEOUT)
+                >= handoff.started_at.saturating_add(SurfaceHandoff::TIMEOUT)
         );
     }
 }

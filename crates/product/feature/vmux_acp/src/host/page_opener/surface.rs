@@ -1,4 +1,5 @@
 use bevy_ecs::prelude::*;
+use vmux_ecs::layout::surface::{HostedPageBundle, SurfaceBlocked};
 use vmux_ecs::{PageMetadata, PageOpenTask};
 use vmux_flex::Visibility;
 use vmux_i18n::translate;
@@ -32,9 +33,7 @@ impl PageOpener<'_, '_> {
         let view = transition_webview.unwrap_or_else(|| {
             let previous = self.previous_surfaces(stack, None);
             for surface in &previous {
-                self.commands
-                    .entity(*surface)
-                    .try_insert(vmux_layout::hosted_page::SurfaceBlocked);
+                self.commands.entity(*surface).try_insert(SurfaceBlocked);
             }
             let handoff = self.new_handoff(previous, task.id);
             if let Some(view) = self.renderer_pool.take(url, task_entity) {
@@ -44,11 +43,7 @@ impl PageOpener<'_, '_> {
                 return view;
             }
             self.commands
-                .spawn((
-                    vmux_layout::HostedPageBundle::new(url, title),
-                    handoff,
-                    ChildOf(stack),
-                ))
+                .spawn((HostedPageBundle::new(url, title), handoff, ChildOf(stack)))
                 .insert(Visibility::Hidden)
                 .id()
         });
@@ -74,13 +69,11 @@ impl PageOpener<'_, '_> {
         let view = transition_webview.unwrap_or_else(|| {
             let previous = self.previous_surfaces(task.stack, None);
             for surface in &previous {
-                self.commands
-                    .entity(*surface)
-                    .try_insert(vmux_layout::hosted_page::SurfaceBlocked);
+                self.commands.entity(*surface).try_insert(SurfaceBlocked);
             }
             self.commands
                 .spawn((
-                    vmux_layout::HostedPageBundle::new(&task.url, &title),
+                    HostedPageBundle::new(&task.url, &title),
                     self.new_handoff(previous, task.id),
                     SessionView,
                     ChildOf(task.stack),

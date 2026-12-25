@@ -38,7 +38,7 @@ pub struct RunShellRequest {
 
 fn send(
     mut reader: MessageReader<TerminalSendRequest>,
-    focus: vmux_layout::stack::FocusedStack,
+    focus: vmux_ecs::layout::stack::FocusedStack,
     process_index: Single<&TerminalProcessIndex>,
     terminals: Query<(Entity, &ProcessId, &ChildOf), LiveTerminal>,
     mut terminal_inputs: MessageWriter<QueueTerminalInput>,
@@ -78,8 +78,8 @@ fn send(
 
 fn shell(
     mut reader: MessageReader<RunShellRequest>,
-    focus: vmux_layout::stack::FocusedStack,
-    panes: Query<Entity, vmux_layout::LeafPane>,
+    focus: vmux_ecs::layout::stack::FocusedStack,
+    panes: Query<Entity, vmux_ecs::layout::pane::LeafPane>,
     terminals: Query<(Entity, &ProcessId, &ChildOf), LiveTerminal>,
     mut terminal_inputs: MessageWriter<QueueTerminalInput>,
     mut terminal_stack_spawns: Option<MessageWriter<TerminalStackSpawnRequest>>,
@@ -146,7 +146,7 @@ mod tests {
             .spawn((Terminal, ProcessId::new(), ChildOf(stack)))
             .id();
         app.world_mut().spawn(
-            vmux_layout::active_pane::ActiveStack {
+            vmux_ecs::layout::stack::ActiveStack {
                 tab: None,
                 pane: None,
                 stack: Some(stack),

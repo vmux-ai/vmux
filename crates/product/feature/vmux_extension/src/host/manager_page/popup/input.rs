@@ -4,9 +4,9 @@ use vmux_api::extension::{
     ExtensionPopupBoundsRequest, ExtensionPopupCloseRequest, ExtensionPopupOpenRequest,
     ExtensionPopupSizeEvent,
 };
-use vmux_ecs::{KeyboardOwner, UiEvent, UiStateWrite};
+use vmux_ecs::layout::projection::ExtensionPopupSizeProjection;
+use vmux_ecs::{KeyboardOwner, UiEvent};
 use vmux_flex::prelude::Visibility;
-use vmux_layout::state::LayoutUiState;
 
 use super::super::super::model::ExtensionPopup;
 use super::{DismissRequest, ExtensionPopupBounds, ExtensionPopupSizeRequest, PopupHost};
@@ -88,12 +88,11 @@ fn size(
     let Ok(popup) = popups.get(trigger.event().webview) else {
         return;
     };
-    commands.trigger(UiStateWrite::<LayoutUiState>::from_event(
-        popup.owner,
-        &ExtensionPopupSizeEvent {
+    commands
+        .entity(popup.owner)
+        .insert(ExtensionPopupSizeProjection(ExtensionPopupSizeEvent {
             id: popup.extension_id.clone(),
             width: request.width.clamp(200.0, 360.0),
             height: request.height.max(80.0),
-        },
-    ));
+        }));
 }

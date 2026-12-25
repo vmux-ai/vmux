@@ -3,9 +3,9 @@ use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId, ProcessId};
 use vmux_ecs::AgentPaneDirection;
 use vmux_ecs::PageMetadata;
 use vmux_ecs::agent::{AgentCommandResponse, AgentRequestInput, CommandOrigin};
-use vmux_layout::pane::{PaneBundle, SpawnSeq};
-use vmux_layout::stack::Stack;
-use vmux_layout::tab::Tab;
+use vmux_ecs::layout::pane::{PaneBundle, SpawnSeq};
+use vmux_ecs::layout::stack::Stack;
+use vmux_ecs::layout::tab::Tab;
 
 use super::super::plugin::SpawnPlacedTerminal;
 use super::{AgentRun, AgentRunPlugin, PlacementMode};
@@ -58,7 +58,7 @@ impl PlacementFixture {
         app.add_plugins((
             MinimalPlugins,
             vmux_ecs::agent::AgentRequestDispatchPlugin,
-            vmux_layout::placement::PlacementPlugin,
+            crate::host::plugin::attach::test_placement::TestPlacementPlugin,
             AgentRunPlugin,
         ))
         .insert_resource(settings)

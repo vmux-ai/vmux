@@ -5,12 +5,12 @@ use bevy::window::{PrimaryWindow, WindowPosition};
 use bevy_cef::prelude::HostWindow;
 use std::collections::HashMap;
 use vmux_browser::PopupWebview;
+use vmux_ecs::layout::space::Space;
+use vmux_ecs::layout::stack::{FocusedStack, Stack};
+use vmux_ecs::layout::surface::Loading;
+use vmux_ecs::layout::tab::Tab;
 use vmux_ecs::{LastActivatedAt, Order, PageMetadata, PipelinePlugin, PresentSet};
 use vmux_flex::prelude::Visibility;
-use vmux_layout::Loading;
-use vmux_layout::space::Space;
-use vmux_layout::stack::{FocusedStack, Stack};
-use vmux_layout::tab::Tab;
 
 use super::bridge_page::ExtensionBridgeWebview;
 use super::model::{
@@ -49,7 +49,7 @@ impl Plugin for ExtensionProjectPlugin {
 
 #[derive(SystemParam)]
 pub(super) struct ProjectionData<'w, 's> {
-    pub(super) focused_window: vmux_layout::window::FocusedWindow<'w, 's>,
+    pub(super) focused_window: vmux_ecs::layout::window::FocusedWindow<'w, 's>,
     pub(super) windows: Query<
         'w,
         's,
@@ -366,8 +366,7 @@ mod tests {
     use crate::host::windows::{CloseExtensionWindowRequest, ExtensionWindowsPlugin};
     use crate::protocol::{ApiRequest, ExtensionCallerContext};
     use serde_json::json;
-    use vmux_layout::active_pane::ActiveStack;
-    use vmux_layout::stack::CloseStackRequest;
+    use vmux_ecs::layout::stack::{ActiveStack, CloseStackRequest};
 
     #[test]
     fn a_visible_browser_popup_is_the_autofill_target_and_hiding_it_restores_the_content_tab() {
@@ -449,7 +448,7 @@ mod tests {
         ))
         .add_message::<popup::OpenRequest>()
         .add_message::<popup::CloseRequest>()
-        .add_message::<vmux_layout::stack::OpenRequest>()
+        .add_message::<vmux_ecs::OpenRequest>()
         .add_message::<CloseStackRequest>();
         let window = app
             .world_mut()

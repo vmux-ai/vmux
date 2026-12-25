@@ -94,7 +94,11 @@ fn open_beside(
             {
                 TargetSpec::parse(raw_target)
                     .map_err(|error| error.to_string())
-                    .and_then(|spec| targets.resolve(&spec, request.payload.anchor))
+                    .and_then(|spec| {
+                        targets
+                            .resolve(&spec, request.payload.anchor)
+                            .map_err(String::from)
+                    })
                     .and_then(|resolved| {
                         resolved
                             .pane
@@ -225,7 +229,11 @@ fn select_tab(
         {
             TargetSpec::parse(raw_target)
                 .map_err(|error| error.to_string())
-                .and_then(|spec| targets.resolve_in_active_space(&spec, None))
+                .and_then(|spec| {
+                    targets
+                        .resolve_in_active_space(&spec, None)
+                        .map_err(String::from)
+                })
                 .and_then(|resolved| {
                     resolved
                         .tab_index
