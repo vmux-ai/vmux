@@ -127,10 +127,10 @@ fn enqueue(mut reader: MessageReader<ExternalUrlOpened>, mut commands: Commands)
 }
 
 fn dispatch(
-    windows: Query<(), With<PrimaryWindow>>,
+    _windows: Populated<(), With<PrimaryWindow>>,
     focus: vmux_layout::active_pane::FocusedStack,
     splash: Query<&crate::boot_status::SplashStatus>,
-    pending: Query<(Entity, &PendingDeepLink)>,
+    pending: Populated<(Entity, &PendingDeepLink)>,
     mut show_windows: MessageWriter<ShowAllWindowsRequest>,
     wake: Option<Res<JobWake>>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
@@ -138,7 +138,7 @@ fn dispatch(
 ) {
     let stack_ready = focus.as_ref().and_then(|active| active.stack).is_some();
     let splash_ready = splash.iter().all(|status| status.reveal_ready);
-    if windows.is_empty() || pending.is_empty() || !stack_ready || !splash_ready {
+    if !stack_ready || !splash_ready {
         return;
     }
     for (entity, PendingDeepLink(intent)) in &pending {

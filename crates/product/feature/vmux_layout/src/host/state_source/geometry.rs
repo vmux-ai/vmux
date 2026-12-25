@@ -89,12 +89,10 @@ impl LayoutFixedOffsets {
 }
 
 fn mark_computed(
-    headers: Query<(), (With<Header>, Changed<ComputedNode>)>,
+    _headers: Populated<(), (With<Header>, Changed<ComputedNode>)>,
     mut geometry_revision: Single<&mut LayoutGeometryRevision>,
 ) {
-    if !headers.is_empty() {
-        geometry_revision.0 = geometry_revision.0.wrapping_add(1);
-    }
+    geometry_revision.0 = geometry_revision.0.wrapping_add(1);
 }
 
 fn push(

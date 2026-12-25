@@ -63,13 +63,10 @@ fn request_process_list(
     clock: Option<Res<Clock>>,
     mut runtime: Query<(Entity, &mut ProcessMonitor)>,
     connected: Option<Single<(), With<ServiceConnected>>>,
-    monitors: Query<Ref<KeyboardOwner>, With<ProcessMonitorView>>,
+    monitors: Populated<Ref<KeyboardOwner>, With<ProcessMonitorView>>,
     mut service_requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
-    if monitors.is_empty() {
-        return;
-    }
     let Ok((entity, mut runtime)) = runtime.single_mut() else {
         return;
     };

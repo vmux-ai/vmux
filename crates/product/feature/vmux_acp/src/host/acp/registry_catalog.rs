@@ -80,16 +80,14 @@ struct Received(Option<Vec<u8>>);
 #[component(storage = "SparseSet")]
 struct Restart;
 
-fn restart(requests: Query<Entity, With<Restart>>, mut commands: Commands) {
+fn restart(requests: Populated<Entity, With<Restart>>, mut commands: Commands) {
     for entity in &requests {
         commands.entity(entity).remove::<Restart>();
     }
 }
 
-fn wake(catalogs: Query<Entity, Changed<Catalog>>, wake: Option<Res<vmux_ecs::JobWake>>) {
-    if !catalogs.is_empty()
-        && let Some(wake) = wake
-    {
+fn wake(_catalogs: Populated<Entity, Changed<Catalog>>, wake: Option<Res<vmux_ecs::JobWake>>) {
+    if let Some(wake) = wake {
         wake.0.wake_by_ref();
     }
 }

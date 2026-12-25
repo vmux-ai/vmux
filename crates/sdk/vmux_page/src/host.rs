@@ -3,7 +3,7 @@ use bevy_app::{App, Plugin, PostUpdate, PreUpdate, Update};
 use bevy_ecs::prelude::NonSend;
 use bevy_ecs::prelude::{
     Changed, ChildOf, Commands, Entity, EntityEvent, Has, IntoScheduleConfigs, MessageWriter,
-    NonSendMut, On, Query, Remove, Res, ResMut, With, Without,
+    NonSendMut, On, Populated, Query, Remove, Res, ResMut, With, Without,
 };
 use vmux_api::UiEventPermissions;
 #[cfg(native_host)]
@@ -92,7 +92,7 @@ impl Plugin for PageHostPlugin {
 }
 
 fn ensure_metadata(
-    pages: Query<(Entity, &HostedPage), Without<PageMetadata>>,
+    pages: Populated<(Entity, &HostedPage), Without<PageMetadata>>,
     mut commands: Commands,
 ) {
     for (entity, hosted) in &pages {
@@ -346,7 +346,7 @@ fn sync_bounds(
 
 #[cfg(native_host)]
 fn sync_appearance(
-    mut pages: Query<
+    mut pages: Populated<
         (&PageAppearance, &mut crate::PageSurfaceAppearance),
         (With<HostedPage>, With<UiIpcReady>, Changed<PageAppearance>),
     >,
@@ -365,7 +365,7 @@ fn sync_appearance(
 
 #[cfg(not(native_host))]
 fn sync_appearance(
-    pages: Query<
+    pages: Populated<
         (Entity, &PageAppearance),
         (With<HostedPage>, With<UiIpcReady>, Changed<PageAppearance>),
     >,

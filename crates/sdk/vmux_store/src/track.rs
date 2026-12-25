@@ -148,12 +148,10 @@ type PersistedChanged<T> = Or<(Added<T>, Changed<T>)>;
 type TrackedScope<F> = Or<(F, With<IsResource>)>;
 
 fn detect_change<D: Send + Sync + 'static, F: QueryFilter + 'static, T: Component>(
-    changed: Query<(), (TrackedScope<F>, PersistedChanged<T>)>,
+    _changed: Populated<(), (TrackedScope<F>, PersistedChanged<T>)>,
     mut state: ResMut<TrackState<D>>,
 ) {
-    if !changed.is_empty() {
-        state.dirty = true;
-    }
+    state.dirty = true;
 }
 
 fn detect_removal<D: Send + Sync + 'static, F: QueryFilter + 'static, T: Component>(

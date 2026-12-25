@@ -161,17 +161,14 @@ struct PackageInstallJob {
 }
 
 fn start_install_jobs(
-    pending: Query<(Entity, &PendingPackageInstall)>,
-    catalogs: Query<(), With<CatalogReady>>,
+    pending: Populated<(Entity, &PendingPackageInstall)>,
+    _catalogs: Populated<(), With<CatalogReady>>,
     packages: Query<(Entity, &Package)>,
     install_jobs: Query<&PackageInstallJob>,
     profiles: Query<ActiveProfileQuery>,
     mut retries: MessageWriter<install_runtime::Retry>,
     mut commands: Commands,
 ) {
-    if catalogs.is_empty() {
-        return;
-    }
     let mut names = install_jobs
         .iter()
         .map(|job| job.name.clone())

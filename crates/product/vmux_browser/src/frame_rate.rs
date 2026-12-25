@@ -48,12 +48,9 @@ impl Plugin for FrameRatePlugin {
 }
 
 fn keep_asset_replies_moving(
-    pending: Query<(), With<CefResponseHandle>>,
+    _pending: Populated<(), With<CefResponseHandle>>,
     proxy: Option<Res<EventLoopProxyWrapper>>,
 ) {
-    if pending.is_empty() {
-        return;
-    }
     if let Some(proxy) = proxy {
         let _ = proxy.send_event(WinitUserEvent::WakeUp);
     }

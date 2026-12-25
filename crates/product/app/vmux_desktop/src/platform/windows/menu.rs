@@ -16,12 +16,9 @@ impl Plugin for WindowsMenuPlugin {
 fn attach_menu_bar(
     _main_thread: NonSendMarker,
     primary: Query<Entity, With<PrimaryWindow>>,
-    bars: Query<Entity, (With<MenuBar>, Without<NativeMenuWindow>)>,
+    bars: Populated<Entity, (With<MenuBar>, Without<NativeMenuWindow>)>,
     mut commands: Commands,
 ) {
-    if bars.is_empty() {
-        return;
-    }
     let Ok(window_entity) = primary.single() else {
         return;
     };

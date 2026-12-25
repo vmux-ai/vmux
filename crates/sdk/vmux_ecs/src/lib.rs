@@ -40,6 +40,7 @@ pub use component::{
 #[cfg(feature = "contracts")]
 pub use component::{PendingPromptAttachments, ProcessAnchor, ProcessAnchorError};
 pub use dirty::{Dirty, DirtyPlugin, DirtySet};
+pub use error_handler::ErrorHandlerPlugin;
 pub use external_identity::{
     ExternalIdentity, ExternalIdentityIndex, ExternalIdentityIndexPlugin, ExternalIdentityIndexSet,
 };
@@ -147,6 +148,7 @@ pub mod browser;
 pub mod cli;
 mod component;
 mod dirty;
+mod error_handler;
 #[cfg(feature = "contracts")]
 pub mod event;
 mod external_identity;

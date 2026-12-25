@@ -356,12 +356,10 @@ fn orphan(
 }
 
 fn wake(
-    ready: Query<Entity, Or<(Added<Completed>, Added<RestoreFailed>)>>,
+    _ready: Populated<Entity, Or<(Added<Completed>, Added<RestoreFailed>)>>,
     wake: Option<Res<vmux_ecs::JobWake>>,
 ) {
-    if !ready.is_empty()
-        && let Some(wake) = wake
-    {
+    if let Some(wake) = wake {
         wake.0.wake_by_ref();
     }
 }

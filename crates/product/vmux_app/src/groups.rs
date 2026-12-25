@@ -27,6 +27,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins);
         app.update();
+        assert!(app.is_plugin_added::<vmux_ecs::ErrorHandlerPlugin>());
         assert!(app.is_plugin_added::<vmux_ecs::ScheduleExecutorPlugin>());
         assert!(app.is_plugin_added::<vmux_ecs::PrimitivesPlugin>());
         assert!(app.is_plugin_added::<vmux_ecs::time::TimePlugin>());
@@ -51,6 +52,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(DefaultPlugins.set(DesktopPlugin::headless("Bootstrap Test")));
         app.update();
+        assert!(app.is_plugin_added::<vmux_ecs::ErrorHandlerPlugin>());
         assert!(app.is_plugin_added::<vmux_ecs::ScheduleExecutorPlugin>());
         assert!(app.is_plugin_added::<vmux_ecs::PrimitivesPlugin>());
         assert!(app.is_plugin_added::<vmux_flex::FlexPlugin>());
@@ -74,6 +76,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(ServerPlugins);
         app.update();
+        assert!(app.is_plugin_added::<vmux_ecs::ErrorHandlerPlugin>());
         assert!(app.is_plugin_added::<vmux_ecs::ScheduleExecutorPlugin>());
         assert!(app.is_plugin_added::<vmux_ecs::PrimitivesPlugin>());
         assert!(app.is_plugin_added::<vmux_ecs::ShutdownPlugin>());

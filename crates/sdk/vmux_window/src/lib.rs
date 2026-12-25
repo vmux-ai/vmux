@@ -464,7 +464,7 @@ fn show_all(mut requests: MessageReader<ShowAllWindowsRequest>, mut windows: Que
 fn attach_native_menu(
     _main_thread: bevy_ecs::system::NonSendMarker,
     primary: Query<Entity, With<PrimaryWindow>>,
-    bars: Query<
+    bars: bevy_ecs::prelude::Populated<
         Entity,
         (
             With<vmux_menu::MenuBar>,
@@ -473,9 +473,6 @@ fn attach_native_menu(
     >,
     mut commands: Commands,
 ) {
-    if bars.is_empty() {
-        return;
-    }
     let Ok(window_entity) = primary.single() else {
         return;
     };

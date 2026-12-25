@@ -27,7 +27,7 @@ impl Plugin for BookmarkCliPlugin {
 }
 
 fn pin(
-    invocations: Query<(Entity, &CliInvocation, &AgentBookmarkPin), Added<AgentBookmarkPin>>,
+    invocations: Populated<(Entity, &CliInvocation, &AgentBookmarkPin), Added<AgentBookmarkPin>>,
     mut responder: CliResponder,
 ) {
     for (entity, invocation, command) in &invocations {

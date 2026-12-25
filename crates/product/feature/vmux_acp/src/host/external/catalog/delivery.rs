@@ -38,7 +38,7 @@ fn retire(sources: Query<Entity, With<RetiringCatalog>>, mut commands: Commands)
 }
 
 fn send(
-    operations: Query<
+    operations: Populated<
         (
             Entity,
             &ChildOf,
@@ -52,14 +52,11 @@ fn send(
     >,
     sources: Query<&EntityTarget<CatalogRead>, (With<CatalogSource>, Without<RetiringCatalog>)>,
     witness: CatalogWitness,
-    connected: Query<(), With<ServiceConnected>>,
+    _connected: Populated<(), With<ServiceConnected>>,
     clock: Option<Res<Clock>>,
     mut requests: MessageWriter<ServiceRequest>,
     mut commands: Commands,
 ) {
-    if connected.is_empty() {
-        return;
-    }
     let mut running = 0;
     let mut queued = Vec::new();
     for (entity, _, read, state, started, _, _) in &operations {

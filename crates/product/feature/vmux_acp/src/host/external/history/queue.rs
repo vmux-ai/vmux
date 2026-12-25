@@ -156,7 +156,7 @@ fn initial(
 
 fn failed(
     paths: Option<Single<&SourcePaths>>,
-    sessions: Query<
+    sessions: Populated<
         (
             Entity,
             &ProviderKind,
@@ -180,9 +180,6 @@ fn failed(
     mut commands: Commands,
     mut submit: BlockingSubmit,
 ) {
-    if sessions.is_empty() {
-        return;
-    }
     let resolved_env = env
         .as_deref()
         .cloned()

@@ -23,7 +23,7 @@ impl Plugin for SpaceCliPlugin {
 }
 
 fn route_list(
-    invocations: Query<(Entity, &CliInvocation, &AgentSpaceList), Added<AgentSpaceList>>,
+    invocations: Populated<(Entity, &CliInvocation, &AgentSpaceList), Added<AgentSpaceList>>,
     mut responder: CliResponder,
 ) {
     for (entity, invocation, command) in &invocations {
@@ -51,7 +51,7 @@ fn route_list(
 }
 
 fn route_rename(
-    invocations: Query<(Entity, &CliInvocation, &AgentSpaceRename), Added<AgentSpaceRename>>,
+    invocations: Populated<(Entity, &CliInvocation, &AgentSpaceRename), Added<AgentSpaceRename>>,
     mut responder: CliResponder,
 ) {
     for (entity, invocation, command) in &invocations {
@@ -103,7 +103,7 @@ fn route_rename(
 }
 
 fn route_delete(
-    invocations: Query<(Entity, &CliInvocation, &AgentSpaceDelete), Added<AgentSpaceDelete>>,
+    invocations: Populated<(Entity, &CliInvocation, &AgentSpaceDelete), Added<AgentSpaceDelete>>,
     mut responder: CliResponder,
 ) {
     for (entity, invocation, command) in &invocations {

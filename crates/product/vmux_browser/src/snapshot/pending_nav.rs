@@ -30,7 +30,7 @@ impl Plugin for PendingNavPlugin {
 
 fn drive(
     time: crate::page::PageClock,
-    mut pending: Query<(
+    mut pending: Populated<(
         Entity,
         &mut PendingNavigationSnapshot,
         Option<&Deadline<NavSnapshotDeadline>>,
@@ -49,9 +49,6 @@ fn drive(
     mut service_requests: MessageWriter<vmux_ecs::service::ServiceRequest>,
     mut commands: Commands,
 ) {
-    if pending.is_empty() {
-        return;
-    }
     let now = time.uptime();
     let instant_threshold = std::time::Duration::from_secs(2);
     let timeout_threshold = std::time::Duration::from_secs(10);

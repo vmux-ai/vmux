@@ -124,16 +124,14 @@ fn request(mut requests: MessageReader<RefreshRequest>, mut catalogs: Query<&mut
     }
 }
 
-fn restart(requests: Query<Entity, With<Restart>>, mut commands: Commands) {
+fn restart(requests: Populated<Entity, With<Restart>>, mut commands: Commands) {
     for entity in &requests {
         commands.entity(entity).remove::<Restart>();
     }
 }
 
-fn wake(changes: Query<Entity, Changed<Catalog>>, wake: Option<Res<vmux_ecs::JobWake>>) {
-    if !changes.is_empty()
-        && let Some(wake) = wake
-    {
+fn wake(_changes: Populated<Entity, Changed<Catalog>>, wake: Option<Res<vmux_ecs::JobWake>>) {
+    if let Some(wake) = wake {
         wake.0.wake_by_ref();
     }
 }

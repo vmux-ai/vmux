@@ -62,6 +62,14 @@ impl Plugin for MobilePlugin {
         app.insert_resource(vmux_inspect::MobileInspectOptIn { enabled: false })
             .add_message::<InstallWindowWake>()
             .add_plugins((
+                vmux_ecs::ErrorHandlerPlugin::custom(|error, ctx| {
+                    tracing::warn!(
+                        ecs_kind = ctx.kind(),
+                        ecs_name = %ctx.name(),
+                        error = %error,
+                        "ECS error handled"
+                    );
+                }),
                 vmux_inspect::InspectProbePlugin,
                 vmux_bridge::BridgePlugin,
                 RemoteClientDomainPlugin,

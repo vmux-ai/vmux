@@ -117,7 +117,10 @@ fn publish_service_status(
 }
 
 fn resolve_pending_cwd(
-    mut pending: Query<(Entity, &mut TerminalLaunch), (With<Terminal>, With<PendingServiceCreate>)>,
+    mut pending: Populated<
+        (Entity, &mut TerminalLaunch),
+        (With<Terminal>, With<PendingServiceCreate>),
+    >,
     tabs: TabHierarchy,
     space_hierarchy: SpaceHierarchy,
     spaces: SpaceConfigRead,
@@ -175,7 +178,7 @@ fn recover_on_service_reconnect(
 }
 
 fn send_create_requests(
-    pending_create: Query<
+    pending_create: Populated<
         (
             Entity,
             &ProcessId,

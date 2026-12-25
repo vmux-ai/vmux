@@ -4,8 +4,8 @@ use std::sync::{Arc, Mutex, mpsc};
 
 use bevy_app::prelude::{App, Last, Plugin, Update};
 use bevy_ecs::prelude::{
-    Add, Changed, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, On, Query, Remove,
-    Res,
+    Add, Changed, Commands, Component, Entity, EntityEvent, IntoScheduleConfigs, On, Populated,
+    Query, Remove, Res,
 };
 use vmux_api::address::{AddressOption, PageAddress};
 use vmux_ecs::{
@@ -304,7 +304,7 @@ fn on_cancel(event: On<UiEvent<WorkflowCancelRequest>>, mut sessions: Query<&mut
     }
 }
 
-fn sync_url(mut pages: Query<(&PageMetadata, &mut WorkflowSession), Changed<PageMetadata>>) {
+fn sync_url(mut pages: Populated<(&PageMetadata, &mut WorkflowSession), Changed<PageMetadata>>) {
     for (meta, mut session) in &mut pages {
         if let Some(route) = vmux_api::VmuxRoute::parse(&meta.url)
             && let Some(id) = route.path_segments().next()

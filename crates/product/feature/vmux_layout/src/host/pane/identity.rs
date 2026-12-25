@@ -63,7 +63,7 @@ fn reseed_spawn_counter(seqs: Query<&SpawnSeq>, mut counter: Single<&mut SpawnCo
 }
 
 fn repair_stack_parents(
-    splits: Query<
+    splits: Populated<
         (Entity, &Children),
         (With<PaneSplit>, Or<(Added<PaneSplit>, Changed<Children>)>),
     >,

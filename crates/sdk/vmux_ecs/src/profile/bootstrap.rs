@@ -67,13 +67,10 @@ fn seed_default(existing: Query<Entity, With<ProfileBootstrapSpec>>, mut command
 }
 
 fn read_display_name(
-    completed: Query<Entity, With<ProfileMigrationComplete>>,
-    specs: Query<(Entity, &ProfileBootstrapSpec), Without<ObservedDisplayName>>,
+    _completed: Populated<Entity, With<ProfileMigrationComplete>>,
+    specs: Populated<(Entity, &ProfileBootstrapSpec), Without<ObservedDisplayName>>,
     mut commands: Commands,
 ) {
-    if completed.is_empty() {
-        return;
-    }
     for (entity, spec) in &specs {
         let observed = if spec.test {
             None

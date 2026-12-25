@@ -168,7 +168,7 @@ fn project(
 }
 
 fn publish(
-    views: Query<(Entity, Ref<PageReady>, Ref<SettingsFlagsProjection>), With<Settings>>,
+    views: Populated<(Entity, Ref<PageReady>, Ref<SettingsFlagsProjection>), With<Settings>>,
     mut commands: Commands,
 ) {
     for (entity, ready, projection) in &views {

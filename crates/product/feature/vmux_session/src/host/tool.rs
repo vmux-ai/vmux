@@ -118,7 +118,7 @@ struct CompareSessionsTool {
 
 fn request_user_choice(
     mut commands: Commands,
-    requests: Query<
+    requests: Populated<
         (
             Entity,
             &Name,
@@ -157,7 +157,7 @@ fn request_user_choice(
 
 fn set_title(
     mut commands: Commands,
-    requests: Query<
+    requests: Populated<
         (Entity, &Name, Option<&ProcessAnchor>, &SetSessionTitleTool),
         Added<SetSessionTitleTool>,
     >,

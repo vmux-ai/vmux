@@ -395,7 +395,7 @@ impl Versions<'_, '_> {
 }
 
 fn cancel(
-    reads: Query<(Entity, &ChildOf, &Read), Without<Applied>>,
+    reads: Populated<(Entity, &ChildOf, &Read), Without<Applied>>,
     sessions: Query<
         (
             &SessionId,

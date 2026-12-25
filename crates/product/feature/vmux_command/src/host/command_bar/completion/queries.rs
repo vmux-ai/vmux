@@ -191,13 +191,10 @@ fn answer_index(
         Option<&RootWalkBuiltAt>,
         Has<RootWalkTask>,
     )>,
-    mut pending: Query<(Entity, &mut PendingProjectCompletion)>,
+    mut pending: Populated<(Entity, &mut PendingProjectCompletion)>,
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    if pending.is_empty() {
-        return;
-    }
     let active = sources.active_root();
     let recent = sources.recent_paths();
     let generation = surface.generation();

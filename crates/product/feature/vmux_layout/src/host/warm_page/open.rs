@@ -165,15 +165,12 @@ impl WarmPageOpener<'_, '_> {
 fn open(
     pages: Query<&PrewarmPage>,
     manifests: Query<&PageManifest>,
-    tasks: Query<(Entity, &PageOpenTask), PendingPageOpen>,
+    tasks: Populated<(Entity, &PageOpenTask), PendingPageOpen>,
     navigations: Query<&PageNavigation>,
     histories: Query<(), With<HostHistory>>,
     mut opener: WarmPageOpener,
     time: Res<Time>,
 ) {
-    if tasks.is_empty() {
-        return;
-    }
     let pages = pages.iter().collect::<Vec<_>>();
     let mut handled_stacks = HashSet::new();
 

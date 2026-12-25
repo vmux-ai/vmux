@@ -1,6 +1,7 @@
 use bevy_app::{PluginGroup, PluginGroupBuilder};
 use vmux_ecs::{
-    OperationPlugin, PrimitivesPlugin, ScheduleExecutorPlugin, ShutdownPlugin, UiIpcPlugin,
+    ErrorHandlerPlugin, OperationPlugin, PrimitivesPlugin, ScheduleExecutorPlugin, ShutdownPlugin,
+    UiIpcPlugin,
 };
 use vmux_time::TimePlugin;
 
@@ -11,6 +12,7 @@ pub struct TestCorePlugins;
 impl PluginGroup for TestCorePlugins {
     fn build(self) -> PluginGroupBuilder {
         PluginGroupBuilder::start::<Self>()
+            .add(ErrorHandlerPlugin::panic())
             .add(ScheduleExecutorPlugin::default())
             .add(TimePlugin)
             .add(PrimitivesPlugin)
@@ -23,14 +25,20 @@ impl PluginGroup for TestCorePlugins {
 
 #[cfg(test)]
 mod tests {
-    use bevy_app::{App, PluginGroup};
+    use bevy_app::{App, PluginGroup, Update};
+    use bevy_ecs::error::Result as EcsResult;
     use vmux_ecs::{
-        OperationPlugin, PrimitivesPlugin, ScheduleExecutorPlugin, ShutdownPlugin, UiIpcPlugin,
+        ErrorHandlerPlugin, OperationPlugin, PrimitivesPlugin, ScheduleExecutorPlugin,
+        ShutdownPlugin, UiIpcPlugin,
     };
     use vmux_time::{Clock, TimePlugin};
 
     use super::TestCorePlugins;
     use crate::{TestAppExt, TestPagePlugin};
+
+    fn fail_update() -> EcsResult {
+        Err("test harness failure".into())
+    }
 
     #[test]
     fn test_core_plugins_compose_and_finish_cleanly() {
@@ -42,6 +50,7 @@ mod tests {
             .expect("TestCorePlugins must finish without missing plugin dependencies");
         app.update();
 
+        assert!(app.is_plugin_added::<ErrorHandlerPlugin>());
         assert!(app.is_plugin_added::<ScheduleExecutorPlugin>());
         assert!(app.is_plugin_added::<TimePlugin>());
         assert!(app.is_plugin_added::<PrimitivesPlugin>());
@@ -57,16 +66,28 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(
             TestCorePlugins
+                .set(ErrorHandlerPlugin::warn())
                 .set(ScheduleExecutorPlugin::multi_threaded())
                 .disable::<TestPagePlugin>(),
-        );
+        )
+        .add_systems(Update, fail_update);
         app.try_finish_composition()
             .expect("customized TestCorePlugins must finish cleanly");
         app.update();
 
+        assert!(app.is_plugin_added::<ErrorHandlerPlugin>());
         assert!(app.is_plugin_added::<ScheduleExecutorPlugin>());
         assert!(app.is_plugin_added::<TimePlugin>());
         assert!(app.is_plugin_added::<OperationPlugin>());
         assert!(!app.is_plugin_added::<TestPagePlugin>());
+    }
+
+    #[test]
+    #[should_panic(expected = "test harness failure")]
+    fn test_core_plugins_panics_on_fallible_system_error() {
+        let mut app = App::new();
+        app.add_plugins(TestCorePlugins)
+            .add_systems(Update, fail_update);
+        app.update();
     }
 }
