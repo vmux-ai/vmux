@@ -276,6 +276,16 @@ shortcuts-waiting = بانتظار المفتاح التالي…
 shortcuts-triggered = يشغّل: { $action }
 shortcuts-no-match = لا يوجد اختصار يطابق هذه المفاتيح
 shortcuts-clear = إعادة تعيين
+shortcuts-rebind = إعادة التعيين
+shortcuts-recording = اضغط على الاختصار…
+shortcuts-cancel = إلغاء
+shortcuts-unbind = مسح
+shortcuts-reset = إعادة تعيين
+shortcuts-reset-all = إعادة تعيين الكل
+shortcuts-unbound = غير مرتبط
+shortcuts-default = الافتراضي: { $chord }
+shortcuts-conflict = يتعارض مع { $command }
+shortcuts-conflicts-count = { $count } تعارضات
 
 team-title = الفريق
 simulator-title = المحاكي

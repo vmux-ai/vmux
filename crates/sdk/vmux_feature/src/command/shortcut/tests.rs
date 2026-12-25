@@ -542,3 +542,136 @@ fn chord_lookup_returns_repeatable_metadata_and_recognizes_leader_double() {
         })
     );
 }
+
+#[test]
+fn user_source_outranks_settings_and_defaults() {
+    let mut keymap = Keymap::default();
+    keymap.register(["cmd_default", "cmd_settings", "cmd_user"]);
+    keymap.extend(
+        Source::Default,
+        [KeymapFixture::binding("cmd_default", None)],
+    );
+    keymap.extend(
+        Source::Settings,
+        [KeymapFixture::binding("cmd_settings", None)],
+    );
+    keymap.extend(Source::User, [KeymapFixture::binding("cmd_user", None)]);
+
+    assert_eq!(
+        keymap.direct(&KeymapFixture::combo(KeyCode::KeyX)),
+        Some("cmd_user".to_string())
+    );
+}
+
+#[test]
+fn conflicts_detect_same_scope_and_ignore_cross_scope() {
+    let mut keymap = Keymap::default();
+    keymap.register(["cmd_a", "cmd_b", "cmd_c", "cmd_d"]);
+    let ctrl_k = KeymapFixture::modified(KeyCode::KeyK, KeymapFixture::CTRL);
+    keymap.extend(
+        Source::Default,
+        [
+            Binding {
+                shortcut: Shortcut::Direct(ctrl_k),
+                command: "cmd_a".to_string(),
+                when: None,
+                repeatable: false,
+            },
+            Binding {
+                shortcut: Shortcut::Direct(ctrl_k),
+                command: "cmd_b".to_string(),
+                when: None,
+                repeatable: false,
+            },
+            Binding {
+                shortcut: Shortcut::Direct(ctrl_k),
+                command: "cmd_c".to_string(),
+                when: When::parse("editor"),
+                repeatable: false,
+            },
+            Binding {
+                shortcut: Shortcut::Direct(ctrl_k),
+                command: "cmd_d".to_string(),
+                when: When::parse("terminal"),
+                repeatable: false,
+            },
+        ],
+    );
+
+    let conflicts = keymap.conflicts();
+    assert_eq!(
+        conflicts,
+        vec![
+            KeymapConflict {
+                command_id: "cmd_a".to_string(),
+                conflicting_command_id: "cmd_b".to_string(),
+                chord: "⌃K".to_string(),
+                scope: None,
+            },
+            KeymapConflict {
+                command_id: "cmd_b".to_string(),
+                conflicting_command_id: "cmd_a".to_string(),
+                chord: "⌃K".to_string(),
+                scope: None,
+            },
+        ]
+    );
+}
+
+#[test]
+fn conflicts_detect_normalized_scoped_and_prefix_overlaps() {
+    let mut keymap = Keymap::default();
+    keymap.register(["scoped_a", "scoped_b", "prefix_direct", "prefix_chord"]);
+    let ctrl_k = KeymapFixture::modified(KeyCode::KeyK, KeymapFixture::CTRL);
+    let ctrl_g = KeymapFixture::modified(KeyCode::KeyG, KeymapFixture::CTRL);
+    let key_x = KeymapFixture::combo(KeyCode::KeyX);
+    keymap.extend(
+        Source::Default,
+        [
+            Binding {
+                shortcut: Shortcut::Direct(ctrl_k),
+                command: "scoped_a".to_string(),
+                when: When::parse("editor && !readonly"),
+                repeatable: false,
+            },
+            Binding {
+                shortcut: Shortcut::Direct(ctrl_k),
+                command: "scoped_b".to_string(),
+                when: When::parse("!readonly && editor"),
+                repeatable: false,
+            },
+            Binding {
+                shortcut: Shortcut::Direct(ctrl_g),
+                command: "prefix_direct".to_string(),
+                when: None,
+                repeatable: false,
+            },
+            Binding {
+                shortcut: Shortcut::Chord(ctrl_g, key_x),
+                command: "prefix_chord".to_string(),
+                when: None,
+                repeatable: false,
+            },
+        ],
+    );
+
+    let conflicts = keymap.conflicts();
+    assert!(conflicts.contains(&KeymapConflict {
+        command_id: "scoped_a".to_string(),
+        conflicting_command_id: "scoped_b".to_string(),
+        chord: "⌃K".to_string(),
+        scope: Some("!readonly && editor".to_string()),
+    }));
+    assert!(conflicts.contains(&KeymapConflict {
+        command_id: "prefix_direct".to_string(),
+        conflicting_command_id: "prefix_chord".to_string(),
+        chord: "⌃G".to_string(),
+        scope: None,
+    }));
+    assert!(conflicts.contains(&KeymapConflict {
+        command_id: "prefix_chord".to_string(),
+        conflicting_command_id: "prefix_direct".to_string(),
+        chord: "⌃G, X".to_string(),
+        scope: None,
+    }));
+}

@@ -20,6 +20,7 @@ impl Plugin for ClaimPlugin {
                 (
                     spawn,
                     publish
+                        .after(crate::ShortcutSyncSet)
                         .run_if(any_with_component::<Keymap>)
                         .run_if(any_with_component::<KeyContext>),
                 )

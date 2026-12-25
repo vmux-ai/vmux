@@ -6,6 +6,7 @@ use bevy::input::keyboard::KeyCode;
 use bevy::prelude::*;
 use vmux_api::input::KeyModifiers;
 use vmux_ecs::{Active, WindowFullscreen, WindowFullscreenSet};
+use vmux_feature::command::{KeyCombo, Keymap};
 
 pub(super) struct KeyboardGesturesPlugin;
 
@@ -72,19 +73,39 @@ fn spawn_application_key_bindings(mut commands: Commands) {
 fn sync_application_key_bindings(
     context: Query<&KeyboardContext>,
     fullscreen: Query<&WindowFullscreen, (With<Window>, With<Active>)>,
-    bindings: Query<(Entity, Has<Active>), With<ExitFullscreenKey>>,
+    keymaps: Query<&Keymap>,
+    bindings: Query<
+        (
+            Entity,
+            &NativeKey,
+            Has<Active>,
+            Has<HideWindowsKey>,
+            Has<ExitFullscreenKey>,
+        ),
+        Or<(With<HideWindowsKey>, With<ExitFullscreenKey>)>,
+    >,
     mut commands: Commands,
 ) {
     let page_owns_escape = context
         .single()
         .ok()
         .is_some_and(|context| context.page_owns_escape);
-    let enabled = fullscreen
+    let fullscreen_active = fullscreen
         .single()
         .ok()
-        .is_some_and(|fullscreen| fullscreen.0)
-        && !page_owns_escape;
-    for (entity, active) in &bindings {
+        .is_some_and(|fullscreen| fullscreen.0);
+    for (entity, native_key, active, is_hide, is_exit_fullscreen) in &bindings {
+        let combo = KeyCombo::from(native_key);
+        let overridden = keymaps
+            .iter()
+            .any(|map| map.direct(&combo).is_some() || map.has_chord_prefix(&combo));
+        let enabled = if is_hide {
+            !overridden
+        } else if is_exit_fullscreen {
+            fullscreen_active && !page_owns_escape && !overridden
+        } else {
+            false
+        };
         if active == enabled {
             continue;
         }

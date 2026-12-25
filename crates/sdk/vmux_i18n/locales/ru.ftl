@@ -276,6 +276,16 @@ shortcuts-waiting = Ожидание следующей клавиши…
 shortcuts-triggered = Выполняет: { $action }
 shortcuts-no-match = Нет сочетания для этих клавиш
 shortcuts-clear = Сбросить
+shortcuts-rebind = Переназначить
+shortcuts-recording = Нажмите сочетание…
+shortcuts-cancel = Отмена
+shortcuts-unbind = Очистить
+shortcuts-reset = Сбросить
+shortcuts-reset-all = Сбросить все
+shortcuts-unbound = Не назначено
+shortcuts-default = По умолчанию: { $chord }
+shortcuts-conflict = Конфликт с { $command }
+shortcuts-conflicts-count = Конфликтов: { $count }
 
 team-title = Команда
 simulator-title = Симулятор

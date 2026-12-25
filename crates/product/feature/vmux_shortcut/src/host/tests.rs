@@ -1,5 +1,5 @@
 use super::*;
-use crate::ShortcutProbePress;
+use crate::{ShortcutProbePress, ShortcutProbeStatus, ShortcutStroke};
 use bevy_cef::prelude::Browsers;
 use bevy_input::keyboard::KeyCode;
 use bevy_window::Window;
@@ -11,8 +11,11 @@ use vmux_ecs::layout::stack::ActiveStack;
 use vmux_ecs::layout::window::WindowHost;
 use vmux_ecs::page::HostedPage;
 use vmux_ecs::{PageMetadata, PageNavigation, PageOpenId};
-use vmux_feature::command::{Binding, Source, When};
+use vmux_feature::command::{
+    Binding, CommandDefinition, KeyCombo, Keymap, Modifiers, ResolvedLocale, Shortcut, Source, When,
+};
 use vmux_feature::manifest::FeatureManifest;
+use vmux_i18n::Locale;
 
 #[derive(Resource, Default)]
 struct PublishedStates(Vec<(Entity, ShortcutUiState)>);
@@ -51,7 +54,7 @@ impl LayoutCommandFixture {
             .commands
             .iter()
             .cloned()
-            .map(vmux_feature::command::CommandDefinition::from)
+            .map(CommandDefinition::from)
             .filter(|definition| {
                 panes && matches!(definition.id.as_str(), "close_pane" | "rotate_forward")
                     || tabs && definition.id == "open_in_new_tab"

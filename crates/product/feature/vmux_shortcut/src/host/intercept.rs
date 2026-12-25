@@ -1,4 +1,4 @@
-use crate::ShortcutProbePress;
+use crate::{RebindShortcutRequest, ShortcutProbePress};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
@@ -8,10 +8,10 @@ use vmux_ecs::input::{NativeKeyCapture, NativeKeyInput};
 use vmux_ecs::layout::stack::{CloseStackRequest, FocusedStack};
 use vmux_ecs::layout::window::WindowHierarchy;
 use vmux_ecs::workspace::ComputeFocusSet;
-use vmux_ecs::{DomainSet, JobWake, PipelinePlugin};
+use vmux_ecs::{DomainSet, JobWake, PipelinePlugin, UiEvent};
 
-use super::Shortcuts;
 use super::inspector::{ProbeMatch, ProbePendingAt, ProbeSequence};
+use super::{RebindCapture, Shortcuts};
 
 pub(super) struct ShortcutInterceptPlugin;
 
@@ -117,6 +117,7 @@ fn capture_native_keys(
             &mut ProbeSequence,
             &mut ProbeMatch,
             &mut ProbePendingAt,
+            &mut RebindCapture,
             &ChildOf,
         ),
         With<NativeKeyCapture>,
@@ -125,14 +126,41 @@ fn capture_native_keys(
     wake: Option<Res<JobWake>>,
     mut commands: Commands,
 ) {
-    let Some((target, mut capture, mut close_arm, mut sequence, mut phase, mut pending_at, parent)) =
-        captures.iter_mut().next()
+    let Some((
+        target,
+        mut capture,
+        mut close_arm,
+        mut sequence,
+        mut phase,
+        mut pending_at,
+        mut rebind,
+        parent,
+    )) = captures.iter_mut().next()
     else {
         inputs.clear();
         return;
     };
     for input in inputs.read() {
         if !input.captured || input.repeat {
+            continue;
+        }
+        if let Some(rebind_target) = rebind.0.take() {
+            close_arm.0 = None;
+            let is_escape = input.key == Some(KeyCode::Escape)
+                && !input.modifiers.ctrl
+                && !input.modifiers.shift
+                && !input.modifiers.alt
+                && !input.modifiers.super_key;
+            if !is_escape {
+                commands.trigger(UiEvent {
+                    page: target,
+                    payload: RebindShortcutRequest {
+                        command_id: rebind_target.command_id,
+                        strokes: vec![crate::ShortcutStroke::from(input)],
+                        scope: rebind_target.scope,
+                    },
+                });
+            }
             continue;
         }
         if input.key == Some(KeyCode::Tab)

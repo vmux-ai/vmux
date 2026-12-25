@@ -291,6 +291,16 @@ shortcuts-waiting = Waiting for the next key…
 shortcuts-triggered = Runs: { $action }
 shortcuts-no-match = No shortcut matches those keys
 shortcuts-clear = Reset
+shortcuts-rebind = Rebind
+shortcuts-recording = Press shortcut…
+shortcuts-cancel = Cancel
+shortcuts-unbind = Clear
+shortcuts-reset = Reset
+shortcuts-reset-all = Reset all
+shortcuts-unbound = Unbound
+shortcuts-default = Default: { $chord }
+shortcuts-conflict = Conflicts with { $command }
+shortcuts-conflicts-count = { $count } conflicts
 
 team-title = Team
 simulator-title = Simulator

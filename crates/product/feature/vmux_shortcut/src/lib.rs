@@ -1,7 +1,9 @@
 #[cfg(feature = "host")]
 pub use host::{ShortcutCaptureSet, ShortcutPlugin};
 #[cfg(feature = "host")]
-pub use input::{PendingPrefix, ShortcutInputPlugin};
+pub use input::{PendingPrefix, ShortcutInputPlugin, ShortcutSyncSet};
+#[cfg(feature = "host")]
+pub use overrides::{ShortcutOverrideEntry, ShortcutOverrideRecord, ShortcutOverridesDocument};
 #[cfg(feature = "host")]
 pub use settings::{KeyComboDef, ShortcutBindingConfig, ShortcutDef, ShortcutSettings};
 
@@ -44,6 +46,43 @@ pub struct ShortcutCollectionViewRequest {
     pub view: vmux_ecs::CollectionView,
 }
 
+#[vmux_api::ui_event(Eq)]
+pub struct RebindShortcutRequest {
+    pub command_id: String,
+    pub strokes: Vec<ShortcutStroke>,
+    #[serde(default)]
+    pub scope: Option<String>,
+}
+
+#[vmux_api::ui_event(Eq)]
+pub struct ClearShortcutRequest {
+    pub command_id: String,
+    #[serde(default)]
+    pub scope: Option<String>,
+}
+
+#[vmux_api::ui_event(Eq)]
+pub struct ResetShortcutRequest {
+    pub command_id: String,
+    #[serde(default)]
+    pub scope: Option<String>,
+}
+
+#[vmux_api::ui_event]
+pub struct ResetAllShortcutsRequest;
+
+#[vmux_api::contract(Default, Eq)]
+pub struct ShortcutRebindTarget {
+    pub command_id: String,
+    #[serde(default)]
+    pub scope: Option<String>,
+}
+
+#[vmux_api::ui_event(Eq)]
+pub struct ShortcutRebindTargetRequest {
+    pub target: Option<ShortcutRebindTarget>,
+}
+
 #[vmux_api::contract(Default, Eq)]
 pub enum ShortcutProbeStatus {
     #[default]
@@ -54,6 +93,14 @@ pub enum ShortcutProbeStatus {
     Miss,
 }
 
+#[vmux_api::contract(Default, Eq)]
+pub struct ShortcutConflict {
+    pub command_id: String,
+    pub chord: String,
+    #[serde(default)]
+    pub scope: Option<String>,
+}
+
 #[vmux_api::ui_state(Default)]
 pub struct ShortcutUiState {
     pub groups: Vec<ShortcutGroup>,
@@ -61,6 +108,12 @@ pub struct ShortcutUiState {
     pub probe_status: ShortcutProbeStatus,
     pub shortcut_count: u32,
     pub collection_view: vmux_ecs::CollectionView,
+    #[serde(default)]
+    pub conflicts: Vec<ShortcutConflict>,
+    #[serde(default)]
+    pub customized_count: u32,
+    #[serde(default)]
+    pub recording_target: Option<ShortcutRebindTarget>,
 }
 
 #[vmux_api::contract(Default, Eq)]
@@ -74,6 +127,12 @@ pub struct ShortcutEntry {
     pub id: String,
     pub name: String,
     pub shortcuts: Vec<ShortcutBinding>,
+    #[serde(default)]
+    pub is_customized: bool,
+    #[serde(default)]
+    pub default_chord: Option<String>,
+    #[serde(default)]
+    pub conflicts: Vec<ShortcutConflict>,
 }
 
 #[vmux_api::contract(Default, Eq)]
@@ -103,6 +162,8 @@ mod host;
 #[cfg(feature = "host")]
 mod input;
 #[cfg(feature = "host")]
+mod overrides;
+#[cfg(feature = "host")]
 pub mod settings;
 
 #[cfg(feature = "ui")]
@@ -123,6 +184,12 @@ mod tests {
             }],
             probe_status: ShortcutProbeStatus::Pending,
             shortcut_count: 3,
+            customized_count: 1,
+            conflicts: vec![ShortcutConflict {
+                command_id: "close_pane".to_string(),
+                chord: "⌃K".to_string(),
+                scope: None,
+            }],
             ..Default::default()
         };
 
@@ -130,6 +197,8 @@ mod tests {
         let decoded = rkyv::from_bytes::<ShortcutUiState, rkyv::rancor::Error>(&bytes).unwrap();
 
         assert_eq!(decoded.shortcut_count, 3);
+        assert_eq!(decoded.customized_count, 1);
+        assert_eq!(decoded.conflicts.len(), 1);
         assert_eq!(decoded.probe_sequence[0].code, "KeyK");
         assert_eq!(decoded.probe_status, ShortcutProbeStatus::Pending);
     }

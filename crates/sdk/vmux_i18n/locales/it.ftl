@@ -276,6 +276,16 @@ shortcuts-waiting = In attesa del tasto successivo…
 shortcuts-triggered = Esegue: { $action }
 shortcuts-no-match = Nessuna scorciatoia corrisponde a questi tasti
 shortcuts-clear = Reimposta
+shortcuts-rebind = Riassegna
+shortcuts-recording = Premi una scorciatoia…
+shortcuts-cancel = Annulla
+shortcuts-unbind = Cancella
+shortcuts-reset = Reimposta
+shortcuts-reset-all = Reimposta tutto
+shortcuts-unbound = Non assegnato
+shortcuts-default = Predefinito: { $chord }
+shortcuts-conflict = In conflitto con { $command }
+shortcuts-conflicts-count = { $count } conflitti
 
 team-title = Team
 simulator-title = Simulatore

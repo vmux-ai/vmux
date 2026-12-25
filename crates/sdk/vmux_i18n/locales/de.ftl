@@ -276,6 +276,16 @@ shortcuts-waiting = Warten auf die nächste Taste…
 shortcuts-triggered = Führt aus: { $action }
 shortcuts-no-match = Kein Tastenkürzel passt zu diesen Tasten
 shortcuts-clear = Zurücksetzen
+shortcuts-rebind = Neu belegen
+shortcuts-recording = Tastenkürzel drücken…
+shortcuts-cancel = Abbrechen
+shortcuts-unbind = Löschen
+shortcuts-reset = Zurücksetzen
+shortcuts-reset-all = Alle zurücksetzen
+shortcuts-unbound = Nicht belegt
+shortcuts-default = Standard: { $chord }
+shortcuts-conflict = Konflikt mit { $command }
+shortcuts-conflicts-count = { $count } Konflikte
 
 team-title = Team
 simulator-title = Simulator

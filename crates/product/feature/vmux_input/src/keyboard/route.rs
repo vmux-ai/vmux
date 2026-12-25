@@ -78,7 +78,7 @@ impl Sequences<'_, '_> {
             return result;
         }
         if let Some(command) = map.direct(&combo) {
-            if combo.modifiers.ctrl || combo.modifiers.alt || combo.modifiers.super_key {
+            if NativeDirectCombo::from((&combo, text_entry)).0 {
                 return (true, Some(command));
             }
             return (false, None);
@@ -372,7 +372,7 @@ fn publish_suppression(
             }
             match &binding.shortcut {
                 Shortcut::Direct(combo) => {
-                    if combo.modifiers.ctrl || combo.modifiers.alt || combo.modifiers.super_key {
+                    if NativeDirectCombo::from((combo, text_entry)).0 {
                         keys.insert(NativeKey {
                             key: combo.key,
                             modifiers: KeyModifiers {
@@ -414,6 +414,34 @@ fn publish_suppression(
             keys,
             all_keys: chord.prefix.is_some() || !captures.is_empty(),
         });
+    }
+}
+
+struct NativeDirectCombo(bool);
+
+impl From<(&KeyCombo, bool)> for NativeDirectCombo {
+    fn from((combo, text_entry): (&KeyCombo, bool)) -> Self {
+        if combo.modifiers.ctrl || combo.modifiers.alt || combo.modifiers.super_key {
+            return Self(true);
+        }
+        if matches!(
+            combo.key,
+            KeyCode::F1
+                | KeyCode::F2
+                | KeyCode::F3
+                | KeyCode::F4
+                | KeyCode::F5
+                | KeyCode::F6
+                | KeyCode::F7
+                | KeyCode::F8
+                | KeyCode::F9
+                | KeyCode::F10
+                | KeyCode::F11
+                | KeyCode::F12
+        ) {
+            return Self(true);
+        }
+        Self(combo.key == KeyCode::Escape && !text_entry)
     }
 }
 
