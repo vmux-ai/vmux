@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use super::*;
 use vmux_ecs::UiEvent;
 use vmux_test::{TestCorePlugins, TestTempDir};
@@ -262,8 +264,9 @@ fn clearing_search_cancels_active_search_and_drops_late_results() {
 #[test]
 fn one_file_cannot_crowd_out_the_rest_of_the_results() {
     let mut project = SearchFixture::new();
+    let max_per_file = ContentSearchConfig::default().max_matches_per_file;
     let mut noisy = String::new();
-    for _ in 0..(SearchScanner::MAX_MATCHES_PER_FILE * 2) {
+    for _ in 0..(max_per_file * 2) {
         noisy.push_str("needle\n");
     }
     project
@@ -288,7 +291,7 @@ fn one_file_cannot_crowd_out_the_rest_of_the_results() {
         }
     }
     let noisy = noisy.expect("noisy file");
-    assert_eq!(noisy.matches.len(), SearchScanner::MAX_MATCHES_PER_FILE);
+    assert_eq!(noisy.matches.len(), max_per_file);
     assert!(noisy.capped);
     let quiet = quiet.expect("quiet file");
     assert_eq!(quiet.matches.len(), 1);

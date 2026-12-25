@@ -131,7 +131,7 @@ fn request(
                 if !exists {
                     world.spawn((
                         CompletionRoot(root_owned.clone()),
-                        RootWalkTask::spawn(&root_owned, wake_owned.as_ref()),
+                        RootWalkTask::from((root_owned.as_path(), wake_owned.as_ref())),
                     ));
                 }
             });

@@ -13,6 +13,7 @@ categories = ["development-tools", "filesystem"]
 default = []
 contracts = ["dep:vmux_api", "dep:rkyv", "vmux_ecs/contracts"]
 filesystem = ["dep:bevy_tasks", "dep:ron", "dep:vmux_path"]
+search = ["dep:ignore", "dep:regex", "dep:vmux_path"]
 
 [dependencies]
 bevy_app.workspace = true
@@ -25,6 +26,8 @@ vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
 vmux_api = { version = "=0.0.35", path = "../vmux_api", features = ["bevy"], optional = true }
 rkyv = { workspace = true, optional = true }
 bevy_tasks = { workspace = true, features = ["multi_threaded"], optional = true }
+ignore = { version = "0.4", optional = true }
+regex = { workspace = true, optional = true }
 ron = { workspace = true, optional = true }
 vmux_path = { version = "=0.0.35", path = "../vmux_path", optional = true }
 

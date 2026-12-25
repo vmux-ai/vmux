@@ -5,8 +5,8 @@ use std::time::Instant;
 use vmux_ecs::{JobWake, TaskPoll};
 
 use super::{
-    CompletionIndex, CompletionPhase, CompletionRoot, PendingProjectCompletion, RootWalkBuiltAt,
-    RootWalkResult, RootWalkTask, Sources,
+    CompletionIndex, CompletionPhase, CompletionRoot, PendingProjectCompletion, ROOT_WALK_TTL,
+    RootWalkBuiltAt, RootWalkResult, RootWalkTask, Sources,
 };
 
 pub(super) struct IndexPlugin;
@@ -60,12 +60,11 @@ fn sync_roots(
             continue;
         }
         if !walking
-            && built_at
-                .is_some_and(|built| now.saturating_duration_since(built.0) > RootWalkBuiltAt::TTL)
+            && built_at.is_some_and(|built| now.saturating_duration_since(built.0) > ROOT_WALK_TTL)
         {
             commands
                 .entity(entity)
-                .insert(RootWalkTask::spawn(&root.0, wake.as_deref()));
+                .insert(RootWalkTask::from((root.0.as_path(), wake.as_deref())));
         }
     }
     for root in &wanted {
@@ -77,7 +76,7 @@ fn sync_roots(
         }
         commands.spawn((
             CompletionRoot(root.clone()),
-            RootWalkTask::spawn(root, wake.as_deref()),
+            RootWalkTask::from((root.as_path(), wake.as_deref())),
         ));
     }
 }

@@ -475,12 +475,12 @@ impl KnowledgeLanding<'_> {
         if welcome.is_file() {
             return Some(welcome);
         }
-        ignore::WalkBuilder::new(self.0)
-            .hidden(true)
-            .build()
-            .filter_map(Result::ok)
-            .map(|entry| entry.into_path())
-            .find(|path| path.is_file() && Self::is_note(path))
+        vmux_project::search::FileWalkConfig {
+            include_dirs: false,
+            max_entries: None,
+            ..vmux_project::search::FileWalkConfig::default()
+        }
+        .find_first(self.0, |path, is_dir| !is_dir && Self::is_note(path))
     }
 
     fn is_note(path: &Path) -> bool {
