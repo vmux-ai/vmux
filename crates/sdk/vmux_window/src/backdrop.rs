@@ -1,7 +1,9 @@
 #[cfg(feature = "native")]
-use bevy_app::{App, Plugin, Startup, Update};
+use bevy_app::{App, Plugin, Startup};
 #[cfg(feature = "native")]
-use bevy_ecs::prelude::{Changed, Commands, Entity, Populated, Res};
+use bevy_ecs::prelude::{
+    Commands, Entity, Insert, IntoScheduleConfigs, On, Populated, Query, Res, Without,
+};
 use bevy_ecs::prelude::{Component, Resource};
 #[cfg(feature = "native")]
 use bevy_ecs::system::NonSendMarker;
@@ -72,6 +74,7 @@ pub enum BackdropOutcome {
 }
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[component(immutable)]
 pub struct WindowBackdropConfig {
     pub style: WindowGlassStyle,
     pub appearance: PageAppearance,
@@ -113,8 +116,8 @@ impl Plugin for WindowBackdropPlugin {
         if !app.world().contains_resource::<BackdropEnvConfig>() {
             app.insert_resource(Host::read_backdrop_env());
         }
-        app.add_systems(Startup, detect_appearance)
-            .add_systems(Update, apply);
+        app.add_observer(apply)
+            .add_systems(Startup, (detect_appearance, apply_initial).chain());
     }
 }
 
@@ -127,13 +130,33 @@ fn detect_appearance(env: Res<BackdropEnvConfig>, mut commands: Commands) {
 
 #[cfg(feature = "native")]
 fn apply(
+    trigger: On<Insert<WindowBackdropConfig>>,
     _main_thread: NonSendMarker,
     env: Res<BackdropEnvConfig>,
-    windows: Populated<(Entity, &WindowBackdropConfig), Changed<WindowBackdropConfig>>,
+    windows: Query<&WindowBackdropConfig>,
+    mut commands: Commands,
+) {
+    let entity = trigger.entity;
+    let Ok(config) = windows.get(entity) else {
+        return;
+    };
+    let outcome = Host::apply_window_backdrop(entity, *config, &env);
+    commands
+        .entity(entity)
+        .try_insert(WindowBackdropState(outcome));
+}
+
+#[cfg(feature = "native")]
+fn apply_initial(
+    _main_thread: NonSendMarker,
+    env: Res<BackdropEnvConfig>,
+    windows: Populated<(Entity, &WindowBackdropConfig), Without<WindowBackdropState>>,
     mut commands: Commands,
 ) {
     for (entity, config) in &windows {
         let outcome = Host::apply_window_backdrop(entity, *config, &env);
-        commands.entity(entity).insert(WindowBackdropState(outcome));
+        commands
+            .entity(entity)
+            .try_insert(WindowBackdropState(outcome));
     }
 }

@@ -25,6 +25,7 @@ pub struct SetupPending;
 pub struct SessionDuplicate(pub Entity);
 
 #[derive(Component, Default, Reflect)]
+#[component(immutable)]
 #[reflect(Component)]
 #[require(Save)]
 #[type_path = "vmux_session"]
@@ -181,6 +182,7 @@ pub struct ProviderSessionTombstone;
 pub struct SourceUpdatedAt(pub i64);
 
 #[derive(Component, Default, Reflect)]
+#[component(immutable)]
 #[reflect(Component)]
 #[require(Save)]
 #[type_path = "vmux_session"]
@@ -194,6 +196,7 @@ impl Borrow<str> for ProviderKind {
 }
 
 #[derive(Component, Default, Reflect)]
+#[component(immutable)]
 #[reflect(Component)]
 #[require(Save)]
 #[type_path = "vmux_session"]

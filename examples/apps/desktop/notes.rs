@@ -204,6 +204,7 @@ struct AddNoteRequest {
 struct Note;
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq, Hash, Reflect)]
+#[component(immutable)]
 #[reflect(Component)]
 struct NoteId(String);
 

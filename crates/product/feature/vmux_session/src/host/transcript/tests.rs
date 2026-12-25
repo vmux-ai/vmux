@@ -146,7 +146,9 @@ fn queue_only_updates_publish_without_mutating_the_current_transcript() {
     let state = &app.world().resource::<Published>().0.snapshot;
     assert!(state.agent_name.is_empty());
     assert_eq!(state.conversation_title, "Queue test");
-    app.world_mut().get_mut::<AgentId>(session).unwrap().0 = "other".into();
+    app.world_mut()
+        .entity_mut(session)
+        .insert(AgentId("other".into()));
     app.world_mut()
         .run_system_once(move |mut queues: vmux_session::QueuedPrompts| {
             queues.enqueue(session, "with another agent".into(), Vec::new(), false);

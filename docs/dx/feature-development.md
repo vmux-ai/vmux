@@ -94,6 +94,15 @@ crates/sdk/vmux_ui/src/components/button.stories.ron
 
 Register a story with one `#[story(metadata = "...", component = ...)]` entry in `crates/product/feature/vmux_gallery/src/catalog.rs`, and localize preset display labels under `gallery-preset-<kebab-name>` in every locale.
 
+## Bevy ECS idioms
+
+Follow these patterns when adding systems and components:
+
+- **Fallible systems**: Return `Result` (`bevy_ecs::error::Result`) from systems that perform fallible lookups or conversions instead of swallowing errors; desktop and daemon apps install `vmux_ecs::ErrorHandlerPlugin` to log failures through Bevy's `FallbackErrorHandler`.
+- **Non-empty queries**: Use `Populated<D, F>` instead of `Query<D, F>` + `if query.is_empty() { return; }` so the scheduler skips the system when no matching entities exist.
+- **High-churn markers**: Annotate transient tags and per-frame dirty/pending markers with `#[component(storage = "SparseSet")]` to avoid archetype table churn on frequent insert/remove cycles.
+- **Immutable identity and derived-state sync**: Annotate identity keys, configuration values, and one-shot trigger components with `#[component(immutable)]` and react through `On<Insert<C>>`, `On<Discard<C>>`, and `On<Remove<C>>` observers instead of polling `Changed<C>` / `RemovedComponents<C>` every frame. Keep `ApplyDeferred` in ordering sets where deferred commands from earlier systems must flush before downstream readers.
+
 ## Test your change
 
 Run targeted tests for the crate you edited:

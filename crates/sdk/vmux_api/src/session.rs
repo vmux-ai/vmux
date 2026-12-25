@@ -24,6 +24,7 @@ mod route;
     feature = "bevy",
     derive(bevy_ecs::prelude::Component, bevy_reflect::Reflect)
 )]
+#[cfg_attr(feature = "bevy", component(immutable))]
 #[cfg_attr(feature = "bevy", reflect(Component, Default))]
 #[cfg_attr(feature = "bevy", type_path = "vmux_ecs")]
 #[string_id]

@@ -29,6 +29,7 @@ impl Plugin for DocumentsPlugin {
 }
 
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq, Hash, Reflect)]
+#[component(immutable)]
 #[reflect(Component)]
 pub struct DocumentId(pub String);
 

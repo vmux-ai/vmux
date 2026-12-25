@@ -2,31 +2,37 @@ use std::any::TypeId;
 use std::hash::Hash;
 use std::marker::PhantomData;
 
-use bevy_app::{App, Plugin, PostUpdate, Update};
+use bevy_app::{App, Plugin, PostUpdate, Startup, Update};
+use bevy_ecs::component::Immutable;
 use bevy_ecs::prelude::*;
 
 use crate::identity::IdentityMap;
 
 #[vmux_ecs::phantom_default]
-pub struct ExternalIdentityIndexPlugin<P: Component, I: Component, M: Component>(
-    PhantomData<fn() -> (P, I, M)>,
-);
+pub struct ExternalIdentityIndexPlugin<
+    P: Component<Mutability = Immutable>,
+    I: Component<Mutability = Immutable>,
+    M: Component,
+>(PhantomData<fn() -> (P, I, M)>);
 
-impl<P: Component + Clone + Eq + Hash, I: Component + Clone + Eq + Hash, M: Component> Plugin
-    for ExternalIdentityIndexPlugin<P, I, M>
+impl<
+    P: Component<Mutability = Immutable> + Clone + Eq + Hash,
+    I: Component<Mutability = Immutable> + Clone + Eq + Hash,
+    M: Component,
+> Plugin for ExternalIdentityIndexPlugin<P, I, M>
 {
     fn build(&self, app: &mut App) {
         let set = ExternalIdentityIndexSet::of::<P, I, M>();
         app.init_resource::<ExternalIdentityIndex<P, I, M>>()
-            .init_resource::<ExternalIdentityDirty<P, I, M>>()
-            .add_observer(on_remove_provider::<P, I, M>)
-            .add_observer(on_remove_id::<P, I, M>)
+            .add_observer(on_add_marker::<P, I, M>)
             .add_observer(on_remove_marker::<P, I, M>)
-            .add_systems(Update, (ApplyDeferred, sync::<P, I, M>).chain().in_set(set))
-            .add_systems(
-                PostUpdate,
-                (ApplyDeferred, sync::<P, I, M>).chain().in_set(set),
-            );
+            .add_observer(on_insert_provider::<P, I, M>)
+            .add_observer(on_discard_provider::<P, I, M>)
+            .add_observer(on_insert_id::<P, I, M>)
+            .add_observer(on_discard_id::<P, I, M>)
+            .add_systems(Startup, seed::<P, I, M>)
+            .add_systems(Update, ApplyDeferred.in_set(set))
+            .add_systems(PostUpdate, ApplyDeferred.in_set(set));
     }
 }
 
@@ -46,55 +52,16 @@ pub struct ExternalIdentityIndex<P: Component, I: Component, M: Component> {
     marker: PhantomData<fn() -> M>,
 }
 
-#[derive(Resource)]
-#[vmux_ecs::phantom_default]
-struct ExternalIdentityDirty<P: Component, I: Component, M: Component> {
-    dirty: bool,
-    marker: PhantomData<fn() -> (P, I, M)>,
-}
-
-fn on_remove_provider<P: Component, I: Component, M: Component>(
-    trigger: On<Remove<P>>,
-    tracked: Query<(), (With<I>, With<M>)>,
-    mut dirty: ResMut<ExternalIdentityDirty<P, I, M>>,
+fn seed<
+    P: Component<Mutability = Immutable> + Clone + Eq + Hash,
+    I: Component<Mutability = Immutable> + Clone + Eq + Hash,
+    M: Component,
+>(
+    entities: Populated<(Entity, &P, &I), With<M>>,
+    mut index: ResMut<ExternalIdentityIndex<P, I, M>>,
 ) {
-    if tracked.contains(trigger.entity) {
-        dirty.dirty = true;
-    }
-}
-
-fn on_remove_id<P: Component, I: Component, M: Component>(
-    trigger: On<Remove<I>>,
-    tracked: Query<(), (With<P>, With<M>)>,
-    mut dirty: ResMut<ExternalIdentityDirty<P, I, M>>,
-) {
-    if tracked.contains(trigger.entity) {
-        dirty.dirty = true;
-    }
-}
-
-fn on_remove_marker<P: Component, I: Component, M: Component>(
-    trigger: On<Remove<M>>,
-    tracked: Query<(), (With<P>, With<I>)>,
-    mut dirty: ResMut<ExternalIdentityDirty<P, I, M>>,
-) {
-    if tracked.contains(trigger.entity) {
-        dirty.dirty = true;
-    }
-}
-
-fn sync<P: Component + Clone + Eq + Hash, I: Component + Clone + Eq + Hash, M: Component>(
-    entities: Query<(Entity, &P, &I), With<M>>,
-    changes: Query<(), (With<M>, Or<(Added<M>, Changed<P>, Changed<I>)>)>,
-    mut current: ResMut<ExternalIdentityIndex<P, I, M>>,
-    mut dirty: ResMut<ExternalIdentityDirty<P, I, M>>,
-) {
-    if changes.is_empty() && !std::mem::take(&mut dirty.dirty) {
-        return;
-    }
-    let mut next = ExternalIdentityIndex::default();
     for (entity, provider, id) in &entities {
-        next.identities.include(
+        index.identities.include(
             ExternalIdentity {
                 provider: provider.clone(),
                 id: id.clone(),
@@ -102,7 +69,132 @@ fn sync<P: Component + Clone + Eq + Hash, I: Component + Clone + Eq + Hash, M: C
             entity,
         );
     }
-    *current = next;
+}
+
+fn on_add_marker<
+    P: Component<Mutability = Immutable> + Clone + Eq + Hash,
+    I: Component<Mutability = Immutable> + Clone + Eq + Hash,
+    M: Component,
+>(
+    trigger: On<Add<M>>,
+    tracked: Query<(&P, &I)>,
+    mut index: ResMut<ExternalIdentityIndex<P, I, M>>,
+) {
+    let Ok((provider, id)) = tracked.get(trigger.entity) else {
+        return;
+    };
+    index.identities.include(
+        ExternalIdentity {
+            provider: provider.clone(),
+            id: id.clone(),
+        },
+        trigger.entity,
+    );
+}
+
+fn on_remove_marker<
+    P: Component<Mutability = Immutable> + Clone + Eq + Hash,
+    I: Component<Mutability = Immutable> + Clone + Eq + Hash,
+    M: Component,
+>(
+    trigger: On<Remove<M>>,
+    tracked: Query<(&P, &I)>,
+    mut index: ResMut<ExternalIdentityIndex<P, I, M>>,
+) {
+    let Ok((provider, id)) = tracked.get(trigger.entity) else {
+        return;
+    };
+    index.identities.exclude(
+        &ExternalIdentity {
+            provider: provider.clone(),
+            id: id.clone(),
+        },
+        trigger.entity,
+    );
+}
+
+fn on_insert_provider<
+    P: Component<Mutability = Immutable> + Clone + Eq + Hash,
+    I: Component<Mutability = Immutable> + Clone + Eq + Hash,
+    M: Component,
+>(
+    trigger: On<Insert<P>>,
+    tracked: Query<(&P, &I), With<M>>,
+    mut index: ResMut<ExternalIdentityIndex<P, I, M>>,
+) {
+    let Ok((provider, id)) = tracked.get(trigger.entity) else {
+        return;
+    };
+    index.identities.include(
+        ExternalIdentity {
+            provider: provider.clone(),
+            id: id.clone(),
+        },
+        trigger.entity,
+    );
+}
+
+fn on_discard_provider<
+    P: Component<Mutability = Immutable> + Clone + Eq + Hash,
+    I: Component<Mutability = Immutable> + Clone + Eq + Hash,
+    M: Component,
+>(
+    trigger: On<Discard<P>>,
+    tracked: Query<(&P, &I), With<M>>,
+    mut index: ResMut<ExternalIdentityIndex<P, I, M>>,
+) {
+    let Ok((provider, id)) = tracked.get(trigger.entity) else {
+        return;
+    };
+    index.identities.exclude(
+        &ExternalIdentity {
+            provider: provider.clone(),
+            id: id.clone(),
+        },
+        trigger.entity,
+    );
+}
+
+fn on_insert_id<
+    P: Component<Mutability = Immutable> + Clone + Eq + Hash,
+    I: Component<Mutability = Immutable> + Clone + Eq + Hash,
+    M: Component,
+>(
+    trigger: On<Insert<I>>,
+    tracked: Query<(&P, &I), With<M>>,
+    mut index: ResMut<ExternalIdentityIndex<P, I, M>>,
+) {
+    let Ok((provider, id)) = tracked.get(trigger.entity) else {
+        return;
+    };
+    index.identities.include(
+        ExternalIdentity {
+            provider: provider.clone(),
+            id: id.clone(),
+        },
+        trigger.entity,
+    );
+}
+
+fn on_discard_id<
+    P: Component<Mutability = Immutable> + Clone + Eq + Hash,
+    I: Component<Mutability = Immutable> + Clone + Eq + Hash,
+    M: Component,
+>(
+    trigger: On<Discard<I>>,
+    tracked: Query<(&P, &I), With<M>>,
+    mut index: ResMut<ExternalIdentityIndex<P, I, M>>,
+) {
+    let Ok((provider, id)) = tracked.get(trigger.entity) else {
+        return;
+    };
+    index.identities.exclude(
+        &ExternalIdentity {
+            provider: provider.clone(),
+            id: id.clone(),
+        },
+        trigger.entity,
+    );
 }
 
 #[cfg(test)]
@@ -110,9 +202,11 @@ mod tests {
     use super::*;
 
     #[derive(Component, Clone, Debug, PartialEq, Eq, Hash)]
+    #[component(immutable)]
     struct Provider(&'static str);
 
     #[derive(Component, Clone, Debug, PartialEq, Eq, Hash)]
+    #[component(immutable)]
     struct Key(&'static str);
 
     #[derive(Component)]

@@ -1,28 +1,32 @@
 use std::any::TypeId;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::hash::Hash;
 use std::marker::PhantomData;
 
-use bevy_app::{App, Plugin, PostUpdate, Update};
+use bevy_app::{App, Plugin, PostUpdate, Startup, Update};
+use bevy_ecs::component::Immutable;
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::SystemParam;
 
 #[vmux_ecs::phantom_default]
-pub struct IdentityIndexPlugin<I: Component, M: Component = I>(PhantomData<fn() -> (I, M)>);
+pub struct IdentityIndexPlugin<I: Component<Mutability = Immutable>, M: Component = I>(
+    PhantomData<fn() -> (I, M)>,
+);
 
-impl<I: Component + Clone + Eq + Hash, M: Component> Plugin for IdentityIndexPlugin<I, M> {
+impl<I: Component<Mutability = Immutable> + Clone + Eq + Hash, M: Component> Plugin
+    for IdentityIndexPlugin<I, M>
+{
     fn build(&self, app: &mut App) {
         let set = IdentityIndexSet::of::<I, M>();
         app.init_resource::<IdentityIndex<I, M>>()
-            .init_resource::<IdentityIndexDirty<I, M>>()
-            .add_observer(on_remove_id::<I, M>)
+            .add_observer(on_add_marker::<I, M>)
             .add_observer(on_remove_marker::<I, M>)
-            .add_observer(on_remove_owner::<I, M>)
-            .add_systems(Update, (ApplyDeferred, sync::<I, M>).chain().in_set(set))
-            .add_systems(
-                PostUpdate,
-                (ApplyDeferred, sync::<I, M>).chain().in_set(set),
-            );
+            .add_observer(on_insert_id::<I, M>)
+            .add_observer(on_discard_id::<I, M>)
+            .add_observer(on_insert_owner::<I, M>)
+            .add_observer(on_discard_owner::<I, M>)
+            .add_systems(Startup, seed::<I, M>)
+            .add_systems(Update, ApplyDeferred.in_set(set))
+            .add_systems(PostUpdate, ApplyDeferred.in_set(set));
     }
 }
 
@@ -38,30 +42,40 @@ pub struct IdentityIndex<I: Component, M: Component = I> {
 }
 
 pub struct IdentityMap<I> {
-    entities: HashMap<I, Entity>,
-    duplicates: HashSet<I>,
+    entities: HashMap<I, Vec<Entity>>,
 }
 
 impl<I> Default for IdentityMap<I> {
     fn default() -> Self {
         Self {
             entities: HashMap::new(),
-            duplicates: HashSet::new(),
         }
     }
 }
 
 impl<I: Clone + Eq + Hash> IdentityMap<I> {
     pub fn entity(&self, id: &I) -> Result<Option<Entity>, IdentityLookupError<I>> {
-        if self.duplicates.contains(id) {
-            return Err(IdentityLookupError::Duplicate(id.clone()));
+        match self.entities.get(id).map(Vec::as_slice) {
+            None | Some([]) => Ok(None),
+            Some([entity]) => Ok(Some(*entity)),
+            Some(_) => Err(IdentityLookupError::Duplicate(id.clone())),
         }
-        Ok(self.entities.get(id).copied())
     }
 
     pub(crate) fn include(&mut self, id: I, entity: Entity) {
-        if self.entities.insert(id.clone(), entity).is_some() {
-            self.duplicates.insert(id);
+        let entries = self.entities.entry(id).or_default();
+        if !entries.contains(&entity) {
+            entries.push(entity);
+        }
+    }
+
+    pub(crate) fn exclude(&mut self, id: &I, entity: Entity) {
+        let Some(entries) = self.entities.get_mut(id) else {
+            return;
+        };
+        entries.retain(|current| *current != entity);
+        if entries.is_empty() {
+            self.entities.remove(id);
         }
     }
 }
@@ -79,69 +93,106 @@ impl<I: std::fmt::Debug> std::fmt::Display for IdentityLookupError<I> {
     }
 }
 
-#[derive(Resource)]
-#[vmux_ecs::phantom_default]
-struct IdentityIndexDirty<I: Component, M: Component> {
-    dirty: bool,
-    marker: PhantomData<fn() -> (I, M)>,
-}
-
-fn on_remove_id<I: Component, M: Component>(
-    trigger: On<Remove<I>>,
-    tracked: Query<(), With<M>>,
-    mut dirty: ResMut<IdentityIndexDirty<I, M>>,
+fn seed<I: Component<Mutability = Immutable> + Clone + Eq + Hash, M: Component>(
+    entities: Populated<(Entity, &I, Option<&ChildOf>), With<M>>,
+    mut index: ResMut<IdentityIndex<I, M>>,
 ) {
-    if tracked.contains(trigger.entity) {
-        dirty.dirty = true;
+    for (entity, id, owner) in &entities {
+        index.identities.include(id.clone(), entity);
+        if let Some(owner) = owner {
+            index.scoped.include((owner.parent(), id.clone()), entity);
+        }
     }
 }
 
-fn on_remove_marker<I: Component, M: Component>(
+fn on_add_marker<I: Component<Mutability = Immutable> + Clone + Eq + Hash, M: Component>(
+    trigger: On<Add<M>>,
+    tracked: Query<(&I, Option<&ChildOf>)>,
+    mut index: ResMut<IdentityIndex<I, M>>,
+) {
+    let Ok((id, owner)) = tracked.get(trigger.entity) else {
+        return;
+    };
+    index.identities.include(id.clone(), trigger.entity);
+    if let Some(owner) = owner {
+        index
+            .scoped
+            .include((owner.parent(), id.clone()), trigger.entity);
+    }
+}
+
+fn on_remove_marker<I: Component<Mutability = Immutable> + Clone + Eq + Hash, M: Component>(
     trigger: On<Remove<M>>,
-    tracked: Query<(), With<I>>,
-    mut dirty: ResMut<IdentityIndexDirty<I, M>>,
+    tracked: Query<(&I, Option<&ChildOf>)>,
+    mut index: ResMut<IdentityIndex<I, M>>,
 ) {
-    if tracked.contains(trigger.entity) {
-        dirty.dirty = true;
+    let Ok((id, owner)) = tracked.get(trigger.entity) else {
+        return;
+    };
+    index.identities.exclude(id, trigger.entity);
+    if let Some(owner) = owner {
+        index
+            .scoped
+            .exclude(&(owner.parent(), id.clone()), trigger.entity);
     }
 }
 
-fn on_remove_owner<I: Component, M: Component>(
-    trigger: On<Remove<ChildOf>>,
-    tracked: Query<(), (With<I>, With<M>)>,
-    mut dirty: ResMut<IdentityIndexDirty<I, M>>,
+fn on_insert_id<I: Component<Mutability = Immutable> + Clone + Eq + Hash, M: Component>(
+    trigger: On<Insert<I>>,
+    tracked: Query<(&I, Option<&ChildOf>), With<M>>,
+    mut index: ResMut<IdentityIndex<I, M>>,
 ) {
-    if tracked.contains(trigger.entity) {
-        dirty.dirty = true;
+    let Ok((id, owner)) = tracked.get(trigger.entity) else {
+        return;
+    };
+    index.identities.include(id.clone(), trigger.entity);
+    if let Some(owner) = owner {
+        index
+            .scoped
+            .include((owner.parent(), id.clone()), trigger.entity);
     }
 }
 
-#[derive(SystemParam)]
-pub struct IdentityIndexWriter<'w, 's, I: Component + Clone + Eq + Hash, M: Component = I> {
-    entities: Query<'w, 's, (Entity, &'static I, Option<&'static ChildOf>), With<M>>,
-    changed: Query<'w, 's, (), (With<M>, Or<(Added<M>, Changed<I>, Changed<ChildOf>)>)>,
-    current: ResMut<'w, IdentityIndex<I, M>>,
-    dirty: ResMut<'w, IdentityIndexDirty<I, M>>,
-}
-
-impl<I: Component + Clone + Eq + Hash, M: Component> IdentityIndexWriter<'_, '_, I, M> {
-    pub fn rebuild(&mut self) {
-        if self.changed.is_empty() && !std::mem::take(&mut self.dirty.dirty) {
-            return;
-        }
-        let mut next = IdentityIndex::default();
-        for (entity, id, owner) in &self.entities {
-            if let Some(owner) = owner {
-                next.scoped.include((owner.parent(), id.clone()), entity);
-            }
-            next.identities.include(id.clone(), entity);
-        }
-        *self.current = next;
+fn on_discard_id<I: Component<Mutability = Immutable> + Clone + Eq + Hash, M: Component>(
+    trigger: On<Discard<I>>,
+    tracked: Query<(&I, Option<&ChildOf>), With<M>>,
+    mut index: ResMut<IdentityIndex<I, M>>,
+) {
+    let Ok((id, owner)) = tracked.get(trigger.entity) else {
+        return;
+    };
+    index.identities.exclude(id, trigger.entity);
+    if let Some(owner) = owner {
+        index
+            .scoped
+            .exclude(&(owner.parent(), id.clone()), trigger.entity);
     }
 }
 
-fn sync<I: Component + Clone + Eq + Hash, M: Component>(mut index: IdentityIndexWriter<I, M>) {
-    index.rebuild();
+fn on_insert_owner<I: Component<Mutability = Immutable> + Clone + Eq + Hash, M: Component>(
+    trigger: On<Insert<ChildOf>>,
+    tracked: Query<(&I, &ChildOf), With<M>>,
+    mut index: ResMut<IdentityIndex<I, M>>,
+) {
+    let Ok((id, owner)) = tracked.get(trigger.entity) else {
+        return;
+    };
+    index
+        .scoped
+        .include((owner.parent(), id.clone()), trigger.entity);
+}
+
+fn on_discard_owner<I: Component<Mutability = Immutable> + Clone + Eq + Hash, M: Component>(
+    trigger: On<Discard<ChildOf>>,
+    tracked: Query<(&I, &ChildOf), With<M>>,
+    mut index: ResMut<IdentityIndex<I, M>>,
+) {
+    let Ok((id, owner)) = tracked.get(trigger.entity) else {
+        return;
+    };
+    index
+        .scoped
+        .exclude(&(owner.parent(), id.clone()), trigger.entity);
 }
 
 #[cfg(test)]
@@ -149,6 +200,7 @@ mod tests {
     use super::*;
 
     #[derive(Component, Clone, Debug, PartialEq, Eq, Hash)]
+    #[component(immutable)]
     struct Key(&'static str);
 
     #[derive(Component)]
