@@ -7,12 +7,12 @@ use std::time::Instant;
 
 use polling::{Event, Events, Poller};
 
+use crate::platform::{BridgeListener, BridgeStream};
 use crate::protocol::{BRIDGE_PROTOCOL_VERSION, BridgeServerMessage};
 
 use super::auth::BridgeAuth;
 use super::frame::ConnectionRoute;
 use super::handshake::BridgeHandshake;
-use super::socket::{BridgeListener, BridgeStream};
 use super::{BridgeIdentity, BridgeInboundQueue, BridgeSession, ExtensionBridgeServer};
 
 pub(super) struct BridgeAcceptLoop {

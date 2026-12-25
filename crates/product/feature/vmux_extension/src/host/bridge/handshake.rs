@@ -7,9 +7,9 @@ use tungstenite::handshake::server::{Callback, ErrorResponse, Request, Response}
 use tungstenite::http::StatusCode;
 use tungstenite::{WebSocket, protocol::WebSocketConfig};
 
+use crate::platform::BridgeStream;
 use crate::protocol::{BRIDGE_MAX_FRAME_SIZE, BRIDGE_MAX_MESSAGE_SIZE};
 
-use super::socket::BridgeStream;
 use super::{BridgeIdentity, ExtensionBridgeServer};
 
 pub(super) struct BridgeHandshake<'a>(pub(super) &'a HashMap<String, BridgeIdentity>);

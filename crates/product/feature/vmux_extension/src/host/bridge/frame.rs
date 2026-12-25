@@ -6,13 +6,13 @@ use std::time::{Duration, Instant};
 use polling::{Event, Events, Poller};
 use tungstenite::{Message, WebSocket};
 
+use crate::platform::BridgeStream;
 use crate::protocol::{
     BRIDGE_CONTEXT_ID, BridgeClientMessage, BridgeServerMessage, ExtensionApiError,
     ExtensionContextKind,
 };
 
 use super::auth::BridgeAuth;
-use super::socket::BridgeStream;
 use super::{BridgeInbound, BridgeInboundQueue, ExtensionBridgeServer, QueuedServerMessage};
 
 enum ReadDrain {
