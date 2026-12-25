@@ -8,13 +8,10 @@ use vmux_path::{AtomicFile, BoundedFile, PathIdentity};
 
 use crate::core::{CleanupCompleted, CleanupRequest, Ticket};
 use crate::snapshot::{ExtEntry, Index};
+use crate::storage::LocalFs;
 
-#[cfg(feature = "host")]
-pub(crate) use fs::RegularAtomicWrite;
 use jobs::{Clock, FilesystemJobsPlugin};
 
-#[cfg(feature = "host")]
-mod fs;
 mod jobs;
 mod queue;
 #[cfg(test)]
@@ -109,10 +106,10 @@ impl<'a> FileStore<'a> {
     }
 
     pub fn write_loaded_ids(&self, profile: &str, ids: &[String]) -> Result<(), String> {
-        std::fs::create_dir_all(self.0).map_err(|error| error.to_string())?;
+        LocalFs::create_dir_all(self.0)?;
         let path = self.0.join("loaded").join(format!("{profile}.txt"));
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+            LocalFs::create_dir_all(parent)?;
         }
         AtomicFile::write(path, ids.join("\n").as_bytes()).map_err(|error| error.to_string())
     }
@@ -173,11 +170,10 @@ impl ExtensionMaintenance<'_> {
             if SourceDigest(&destination).hash()? != hash {
                 return Err("extension version already contains different source".into());
             }
-            std::fs::remove_dir_all(source.as_path()).map_err(|error| error.to_string())?;
+            LocalFs::remove_dir_all(source.as_path())?;
         } else {
-            std::fs::create_dir_all(destination.parent().unwrap())
-                .map_err(|error| error.to_string())?;
-            std::fs::rename(source.as_path(), &destination).map_err(|error| error.to_string())?;
+            LocalFs::create_dir_all(destination.parent().unwrap())?;
+            LocalFs::rename(source.as_path(), &destination)?;
         }
         Ok(entry.clone())
     }
@@ -198,7 +194,7 @@ impl ExtensionMaintenance<'_> {
             .join(&request.profile)
             .join(&request.id);
         if runtime.exists() {
-            std::fs::remove_dir_all(&runtime).map_err(|error| error.to_string())?;
+            LocalFs::remove_dir_all(&runtime)?;
         }
         if request.package {
             for path in [
@@ -206,7 +202,7 @@ impl ExtensionMaintenance<'_> {
                 self.0.join("packages").join(&request.id),
             ] {
                 if path.exists() {
-                    std::fs::remove_dir_all(&path).map_err(|error| error.to_string())?;
+                    LocalFs::remove_dir_all(&path)?;
                 }
             }
         }
@@ -241,7 +237,7 @@ impl SourceDigest<'_> {
         current: &Path,
         files: &mut Vec<(String, PathBuf)>,
     ) -> Result<(), String> {
-        for entry in std::fs::read_dir(current).map_err(|error| error.to_string())? {
+        for entry in LocalFs::read_dir(current)? {
             let entry = entry.map_err(|error| error.to_string())?;
             let kind = entry.file_type().map_err(|error| error.to_string())?;
             let path = entry.path();
@@ -283,37 +279,17 @@ impl LegacyPackageMigration<'_> {
             return Err(format!("legacy extension package not found: {id}"));
         }
         let parent = source.parent().ok_or("source directory has no parent")?;
-        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        LocalFs::create_dir_all(parent)?;
         let temporary = parent.join("source.tmp");
         if temporary.exists() {
-            std::fs::remove_dir_all(&temporary).map_err(|error| error.to_string())?;
+            LocalFs::remove_dir_all(&temporary)?;
         }
-        Self::copy_tree(&legacy, &temporary)?;
+        LocalFs::copy_tree(&legacy, &temporary, "legacy package")?;
         LegacyWorkerRestore(&temporary).restore()?;
         Self::validate_manifest_object(&temporary)?;
         SourceDigest(&temporary).hash()?;
-        std::fs::rename(&temporary, &source).map_err(|error| error.to_string())?;
+        LocalFs::rename(&temporary, &source)?;
         Ok(source)
-    }
-
-    fn copy_tree(source: &Path, destination: &Path) -> Result<(), String> {
-        std::fs::create_dir_all(destination).map_err(|error| error.to_string())?;
-        for entry in std::fs::read_dir(source).map_err(|error| error.to_string())? {
-            let entry = entry.map_err(|error| error.to_string())?;
-            let file_type = entry.file_type().map_err(|error| error.to_string())?;
-            let target = destination.join(entry.file_name());
-            if file_type.is_dir() {
-                Self::copy_tree(&entry.path(), &target)?;
-            } else if file_type.is_file() {
-                std::fs::copy(entry.path(), target).map_err(|error| error.to_string())?;
-            } else {
-                return Err(format!(
-                    "unsupported legacy package entry: {}",
-                    entry.path().display()
-                ));
-            }
-        }
-        Ok(())
     }
 
     fn validate_manifest_object(dir: &Path) -> Result<(), String> {
@@ -380,7 +356,7 @@ struct ShimCleaner<'a>(&'a Path);
 
 impl ShimCleaner<'_> {
     fn remove_all(&self) -> Result<(), String> {
-        for entry in std::fs::read_dir(self.0).map_err(|error| error.to_string())? {
+        for entry in LocalFs::read_dir(self.0)? {
             let entry = entry.map_err(|error| error.to_string())?;
             let kind = entry.file_type().map_err(|error| error.to_string())?;
             if kind.is_dir() {
@@ -388,7 +364,7 @@ impl ShimCleaner<'_> {
             } else if kind.is_file()
                 && LegacyWorkerRestore::is_generated_shim_file(&entry.file_name().to_string_lossy())
             {
-                std::fs::remove_file(entry.path()).map_err(|error| error.to_string())?;
+                LocalFs::remove_file(entry.path())?;
             }
         }
         Ok(())

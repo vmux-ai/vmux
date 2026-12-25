@@ -3,8 +3,8 @@ use std::path::{Component, Path};
 use serde_json::Value;
 use vmux_path::{BoundedFile, ScopedPath};
 
-use crate::filesystem::RegularAtomicWrite;
 use crate::protocol::{BRIDGE_CHANNEL, KEEPALIVE_CHANNEL};
+use crate::storage::RegularAtomicWrite;
 
 use super::template::Template;
 

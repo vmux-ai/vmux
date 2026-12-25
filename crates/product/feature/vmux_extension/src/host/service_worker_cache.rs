@@ -2,6 +2,8 @@ use std::path::{Path, PathBuf};
 
 use vmux_path::{AtomicFile, BoundedFile};
 
+use crate::storage::LocalFs;
+
 use super::runtime::PreparedRuntime;
 
 pub(crate) struct ServiceWorkerCache {
@@ -37,8 +39,8 @@ impl ServiceWorkerCache {
             return Ok(());
         }
         self.clear()?;
-        std::fs::create_dir_all(&self.default_dir).map_err(|error| error.to_string())?;
-        let _ = std::fs::remove_file(
+        LocalFs::create_dir_all(&self.default_dir)?;
+        let _ = LocalFs::remove_file(
             self.default_dir
                 .join(ServiceWorkerCache::LEGACY_RUNTIME_MARKER),
         );
@@ -66,11 +68,11 @@ impl ServiceWorkerCache {
             Self::SERVICE_WORKER_DIR,
             uuid::Uuid::new_v4()
         ));
-        std::fs::rename(&service_workers, &stale).map_err(|error| error.to_string())?;
+        LocalFs::rename(&service_workers, &stale)?;
         let _ = std::thread::Builder::new()
             .name("extension-cache-cleanup".into())
             .spawn(move || {
-                let _ = std::fs::remove_dir_all(&stale);
+                let _ = LocalFs::remove_dir_all(&stale);
             });
         Ok(())
     }

@@ -4,6 +4,8 @@ use std::path::Path;
 use sha2::{Digest, Sha256};
 use vmux_path::AtomicFile;
 
+use crate::storage::LocalFs;
+
 pub(crate) struct CrxArchive(Vec<u8>);
 
 impl CrxArchive {
@@ -33,11 +35,11 @@ impl CrxArchive {
             };
             let output = destination.join(name);
             if file.is_dir() {
-                std::fs::create_dir_all(&output).map_err(|error| error.to_string())?;
+                LocalFs::create_dir_all(&output)?;
                 continue;
             }
             if let Some(parent) = output.parent() {
-                std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+                LocalFs::create_dir_all(parent)?;
             }
             let mut bytes = Vec::new();
             let mut limited = file.take(Self::MAX_FILE_BYTES + 1);

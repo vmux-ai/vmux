@@ -3,8 +3,8 @@ use std::path::Path;
 use serde_json::Value;
 use vmux_path::BoundedFile;
 
-use crate::filesystem::RegularAtomicWrite;
 use crate::match_pattern::ExtensionMatchPattern;
+use crate::storage::RegularAtomicWrite;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ExtensionManifest {
