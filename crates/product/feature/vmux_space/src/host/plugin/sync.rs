@@ -8,12 +8,12 @@ use vmux_ecs::page::{PageManifest, StartupPage};
 use vmux_ecs::profile::ActiveProfileQuery;
 use vmux_ecs::store::WorkspaceRestore;
 use vmux_ecs::{Active, Order};
+use vmux_feature::settings::{SettingsReloaded, SettingsSaveRequest};
 use vmux_layout::profile::Profile;
 use vmux_layout::space::{EffectiveStartupDir, Space, SpaceBundle, SpaceId};
 use vmux_layout::tab::Tab;
 use vmux_layout::window::Main;
 use vmux_layout::{TabLayoutSpawnContent, TabLayoutSpawnRequest};
-use vmux_setting::{SettingsReloaded, SettingsSaveRequest};
 
 use crate::settings::{SpaceConfig, SpaceConfigRead, SpaceOverrides};
 

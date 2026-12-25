@@ -100,12 +100,14 @@ impl SpaceProjectRecord {
 #[derive(SystemParam)]
 pub struct SpaceConfigRead<'w> {
     pub config: Option<Res<'w, SpaceConfig>>,
-    pub settings_document: Option<Res<'w, vmux_setting::SettingsDocument>>,
+    pub settings_document: Option<Res<'w, vmux_feature::settings::SettingsDocument>>,
     pub global_url: Option<Res<'w, GlobalStartupUrl>>,
 }
 
 impl SpaceConfigRead<'_> {
-    pub fn global_startup_dir(document: Option<&vmux_setting::SettingsDocument>) -> Option<&str> {
+    pub fn global_startup_dir(
+        document: Option<&vmux_feature::settings::SettingsDocument>,
+    ) -> Option<&str> {
         document
             .and_then(|doc| doc.values.get("terminal"))
             .and_then(|terminal| terminal.get("startup_dir"))
@@ -212,7 +214,7 @@ impl SpaceConfigRead<'_> {
 #[derive(SystemParam)]
 pub struct SpaceConfigWrite<'w> {
     pub config: Option<ResMut<'w, SpaceConfig>>,
-    pub saves: MessageWriter<'w, vmux_setting::SettingsSaveRequest>,
+    pub saves: MessageWriter<'w, vmux_feature::settings::SettingsSaveRequest>,
 }
 
 impl SpaceConfigWrite<'_> {

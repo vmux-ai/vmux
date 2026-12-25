@@ -40,7 +40,7 @@ fn deferred_folds_refuse_edits_reopen_and_server_replacement_after_response_deli
             .app
             .add_plugins(crate::host::viewport::ViewportPlugin)
             .insert_resource(settings)
-            .add_message::<vmux_setting::ColorSchemeChanged>();
+            .add_message::<vmux_ecs::ColorSchemeChanged>();
         match change {
             0 => {}
             1 => {

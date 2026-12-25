@@ -411,7 +411,7 @@ fn effective_startup_dir_re_resolves_when_current_directory_disappears() {
             ..Default::default()
         },
     );
-    let mut document = vmux_setting::SettingsDocument::default();
+    let mut document = vmux_feature::settings::SettingsDocument::default();
     document.values.insert(
         "terminal".to_string(),
         serde_json::json!({

@@ -13,8 +13,8 @@ use tracing::{debug, error, info, warn};
 use vmux_command::ResolvedLocale;
 use vmux_ecs::watch::{FileWatch, FileWatchEvent};
 use vmux_feature::manifest::FeatureManifest;
-pub use vmux_feature::settings::SettingsSaveRequest;
 use vmux_feature::settings::{RawRonFields, SettingsRegistry};
+pub use vmux_feature::settings::{SettingsReloaded, SettingsSaveRequest};
 
 use super::save::{SettingsSavePlugin, SettingsSaveSet};
 use super::{
@@ -26,9 +26,6 @@ use crate::schema::{FieldSpec, SectionSpec};
 mod tests;
 
 const MAX_SETTINGS_BYTES: u64 = 4 * 1024 * 1024;
-
-#[derive(Message, Clone, Copy, Debug, Default)]
-pub struct SettingsReloaded;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct SettingsPersistenceSet;

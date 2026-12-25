@@ -309,7 +309,7 @@ impl ProjectPageQueries<'_, '_> {
         entity: Entity,
         url: &str,
         root: &Path,
-        settings: &vmux_setting::AppearanceSettings,
+        settings: &vmux_ecs::AppearanceState,
         registrations: ProjectRegistrations<'_, '_, '_>,
         commands: &mut Commands,
     ) -> bool {

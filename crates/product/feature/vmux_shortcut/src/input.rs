@@ -9,8 +9,8 @@ use vmux_command::{Binding, ChordLookup, Source, When};
 use vmux_command::{KeyCombo, Keymap, Modifiers, Shortcut};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 use vmux_ecs::{CascadeRemovePlugin, DomainSet, PipelinePlugin};
+use vmux_feature::settings::SettingsSectionPlugin;
 use vmux_input::NativeKeyCapture;
-use vmux_setting::SettingsSectionPlugin;
 
 use crate::settings::{ResolvedKeyCombo, ResolvedShortcut, ShortcutDef, ShortcutSettings};
 

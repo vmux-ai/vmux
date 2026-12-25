@@ -5,8 +5,8 @@ use bevy_ecs::prelude::{
 };
 use bevy_ecs::system::SystemParam;
 use vmux_ecs::EntityTarget;
+use vmux_feature::settings::DefaultShell;
 use vmux_session::{AgentId, RunError, RunState, Session, SessionId};
-use vmux_setting::DefaultShell;
 
 use crate::AgentSettings;
 

@@ -25,8 +25,8 @@ impl ArchiveEditorFixture {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .add_plugins(ArchiveTestHarnessPlugin)
-            .add_message::<vmux_setting::ColorSchemeChanged>()
-            .init_resource::<vmux_setting::AppearanceSettings>()
+            .add_message::<vmux_ecs::ColorSchemeChanged>()
+            .init_resource::<vmux_ecs::AppearanceState>()
             .init_resource::<vmux_setting::MonospaceFont>()
             .insert_resource(settings)
             .insert_non_send(Browsers::default())

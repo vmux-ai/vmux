@@ -14,11 +14,11 @@ use vmux_ecs::{
     Active, DomainSet, EffectiveStartupUrl, LayoutSet, LayoutStartupSet, Order, OrderPlugin,
     PageOpenRequest, PageOpenTarget, PipelinePlugin, RenamePlugin, UiStatePlugin,
 };
+use vmux_feature::settings::SettingsSectionPlugin;
 use vmux_layout::profile::Profile;
 use vmux_layout::space::{EffectiveStartupDir, Space, SpaceBundle, SpaceId, SpaceOfflineMode};
 use vmux_layout::window::{FocusedWindow, Main, WindowHierarchy};
 use vmux_layout::{LayoutContractPlugin, LayoutRestoreRequest};
-use vmux_setting::SettingsSectionPlugin;
 
 use crate::settings::{GlobalStartupUrl, SpaceConfig, SpaceConfigRead, SpaceSettingsPolicyPlugin};
 

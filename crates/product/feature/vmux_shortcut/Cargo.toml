@@ -26,7 +26,6 @@ host = [
     "dep:vmux_input",
     "dep:vmux_layout",
     "dep:vmux_page",
-    "dep:vmux_setting",
 ]
 
 [lib]
@@ -49,7 +48,6 @@ vmux_i18n = { version = "=0.0.35", path = "../../../sdk/vmux_i18n", features = [
 vmux_input = { version = "=0.0.35", path = "../vmux_input", optional = true }
 vmux_layout = { version = "=0.0.35", path = "../vmux_layout", features = ["host"], optional = true }
 vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }
-vmux_setting = { version = "=0.0.35", path = "../vmux_setting", optional = true }
 vmux_ui = { version = "=0.0.35", path = "../../../sdk/vmux_ui", default-features = false, optional = true, features = ["product"] }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
 

@@ -278,7 +278,7 @@ mod tests {
                 vmux_project::ProjectPlugin,
                 super::super::project::ProjectPagePlugin,
             ))
-            .init_resource::<vmux_setting::AppearanceSettings>()
+            .init_resource::<vmux_ecs::AppearanceState>()
             .insert_non_send(bevy_cef::prelude::Browsers::default())
             .add_observer(Self::deliver);
             app.world_mut().spawn(vmux_ecs::profile::ProjectsRoot(

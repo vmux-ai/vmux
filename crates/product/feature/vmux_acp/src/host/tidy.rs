@@ -11,12 +11,12 @@ use vmux_ecs::team::Agent;
 use vmux_ecs::{
     FileUiStateWrite, LastActivatedAt, ProcessAnchor, ProcessId, UiEvent, UiIpcEventPlugin,
 };
+use vmux_feature::settings::SettingsSaveRequest;
 use vmux_layout::CloseStackRequest;
 use vmux_layout::stack::ComputeFocusSet;
 #[cfg(test)]
 use vmux_path::FileUrl;
 use vmux_session::RunState;
-use vmux_setting::SettingsSaveRequest;
 
 use crate::AgentSettings;
 

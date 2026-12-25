@@ -8,12 +8,12 @@ use vmux_api::space::{ProjectRemoveRequest, ProjectRenameRequest};
 use vmux_ecs::event::space::{ProjectActivateRequest, ProjectPickerRequest};
 use vmux_ecs::profile::Projects;
 use vmux_ecs::{OperationBundle, OperationState, OperationTarget};
+use vmux_feature::settings::SettingsSaveRequest;
 use vmux_layout::window::WindowScope;
 use vmux_project::{
     ProjectChanged, ProjectId, ProjectRoute, ProjectSaved, Registrations, RemoveProjectRequest,
     SaveProjectRequest, StoreSet,
 };
-use vmux_setting::SettingsSaveRequest;
 
 use crate::settings::{SpaceConfigWrite, SpaceProject};
 use vmux_ui::i18n::translate;

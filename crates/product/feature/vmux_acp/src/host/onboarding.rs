@@ -1,8 +1,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use vmux_feature::settings::DefaultShell;
 use vmux_session::host::ProvidersChanged;
 use vmux_session::onboarding::AgentOption;
-use vmux_setting::DefaultShell;
 
 use crate::AgentSettings;
 use crate::platform::{AcpPlatform, Host};
@@ -364,7 +364,7 @@ mod tests {
             >::default())
             .add_systems(
                 Startup,
-                DeferredSettings::load.in_set(vmux_setting::SettingsLoadSet),
+                DeferredSettings::load.in_set(vmux_feature::settings::SettingsLoadSet),
             )
             .add_plugins(OnboardingPlugin);
 

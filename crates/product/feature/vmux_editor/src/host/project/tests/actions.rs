@@ -4,7 +4,7 @@ use vmux_ecs::UiEvent;
 use super::*;
 
 #[test]
-fn registered_project_names_take_precedence_over_legacy_settings() {
+fn catalog_shows_registered_project_name_and_ignores_unregistered_directories() {
     let root = vmux_test::TestTempDir::new("vmux-ed-st-project-tests-actions").unwrap();
     let directory = root.path().join("directory-name");
     std::fs::create_dir_all(directory.join(".git")).unwrap();
@@ -17,7 +17,7 @@ fn registered_project_names_take_precedence_over_legacy_settings() {
                 id.to_string(),
                 vmux_project::Record {
                     name: "Saved name".to_string(),
-                    directory: path.clone(),
+                    directory: path,
                     repository: None,
                     revision: 0,
                 },
@@ -27,14 +27,7 @@ fn registered_project_names_take_precedence_over_legacy_settings() {
         root.path(),
     )
     .unwrap();
-    let mut configured = vmux_space::SpaceProject::at(path.to_string_lossy().into_owned());
-    configured.label = Some("Legacy name".to_string());
     let mut page = ProjectPage::at(root.path(), ProjectRoute::ROOT);
-    page.app
-        .world_mut()
-        .resource_mut::<vmux_space::SpaceConfig>()
-        .projects
-        .push(configured);
     page.wait_for_catalog();
     let state = (page
         .app

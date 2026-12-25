@@ -8,12 +8,12 @@ use vmux_command::CommandBarProjectRoots;
 use vmux_ecs::Cwd;
 #[cfg(test)]
 use vmux_ecs::event::ProjectRow;
+use vmux_feature::settings::SettingsSaveRequest;
 use vmux_git::worktree::{CheckoutInfo, LinkedRepoRoot};
 use vmux_git::{GitRuntime, GitTask};
 use vmux_layout::space::{Space, SpaceHierarchy, SpaceId};
 use vmux_layout::tab::{Tab, TabWorkspace, TabWorktree};
 use vmux_project::Registered;
-use vmux_setting::SettingsSaveRequest;
 
 use super::super::plugin::SpaceStartupSyncSet;
 use crate::settings::{SpaceConfig, SpaceConfigWrite, SpaceKey, SpaceProject};
