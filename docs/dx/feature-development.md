@@ -23,7 +23,7 @@ crates/<sdk|product>/vmux_<domain>/
 │   ├── host.rs            # #[cfg(feature = "host")] thin host plugin + phase SystemSets
 │   ├── host/              # vertical host phases/domains (>= 2 children; no src/driver/)
 │   ├── ui.rs              # #[cfg(feature = "ui")] thin UI plugin (UiState projections + UiEvent)
-│   ├── ui/                # dumb Dioxus #[component] views (use_ui_state + send only)
+│   ├── ui/                # Dioxus #[component] UI views (use_ui_state + send only)
 │   ├── platform.rs        # genuine OS/FFI dispatch only (zero cross-platform domain logic)
 │   ├── platform/          # macos.rs, linux.rs, windows.rs, unix.rs, ios.rs, android.rs, fallback.rs
 │   └── ffi/               # raw C/ObjC/Swift/Kotlin ABI shims only (when needed)
@@ -35,7 +35,7 @@ crates/<sdk|product>/vmux_<domain>/
 | --- | --- | --- |
 | `src/lib.rs`, `src/<domain>.rs` | `--no-default-features` (all OSes + mobile + wasm) | Pure Data-Oriented ECS contracts, types, and root `<Domain>Plugin` composition. |
 | `src/host.rs`, `src/host/` | `feature = "host"` | Local I/O, storage, jobs (`IoTask`/`TokioTask`/`JobPlugin`), thin handle resources, and private Bevy systems. |
-| `src/ui.rs`, `src/ui/` | `feature = "ui"` | Dumb Dioxus `#[component]` views rendering `UiState` and emitting typed `UiEvent`. |
+| `src/ui.rs`, `src/ui/` | `feature = "ui"` | Dioxus `#[component]` UI views rendering `UiState` and emitting typed `UiEvent`. |
 | `src/platform.rs`, `src/platform/`, `src/ffi/` | OS `#[cfg]` / FFI only | Thin OS-specific shims and platform plugins (`Macos*Plugin`, `Linux*Plugin`, `Windows*Plugin`); no shadow global state or cross-platform domain services. |
 
 Physical layout guardrails enforced in CI:
