@@ -34,7 +34,7 @@ serde_json = { workspace = true }
 tracing = { version = "0.1", optional = true }
 url = { workspace = true }
 vmux_api = { version = "=0.0.35", path = "../../../sdk/vmux_api", features = ["product"] }
-vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs" }
+vmux_ecs = { version = "=0.0.35", path = "../../../sdk/vmux_ecs", features = ["store"] }
 vmux_feature = { version = "=0.0.35", path = "../../../sdk/vmux_feature", default-features = false, features = ["ecs"] }
 vmux_job = { version = "=0.0.35", path = "../../../sdk/vmux_job" }
 vmux_page = { version = "=0.0.35", path = "../../../sdk/vmux_page", optional = true }

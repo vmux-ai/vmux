@@ -4,14 +4,12 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use vmux_task::{IoTaskPlugin, IoTaskSet};
 
-use types::{
-    ActiveStorePaths, CanonicalStorePath, InFlightStoreIo, LoadedSnapshot, QueueOrder,
-    SavedSnapshot,
-};
+pub(crate) use types::{ActiveStorePaths, CanonicalStorePath, InFlightStoreIo};
 pub use types::{
     FileLoadRequest, FileLoadResult, FileSaveRequest, FileSaveResult, FileStoreCodec,
     FileStoreError, FileStoreSet, StoreScope, StoreTicket, StoreTicketClock,
 };
+use types::{LoadedSnapshot, QueueOrder, SavedSnapshot};
 
 mod queue;
 #[cfg(test)]

@@ -15,6 +15,9 @@ bevy_ecs = { workspace = true }
 bevy_reflect = { workspace = true }
 bevy_world_serialization = { workspace = true }
 moonshine-save = { workspace = true }
+ron = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 vmux_macro = { version = "=0.0.35", path = "../vmux_macro" }
 vmux_path = { version = "=0.0.35", path = "../vmux_path" }
 vmux_task = { version = "=0.0.35", path = "../vmux_task" }

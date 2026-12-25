@@ -4,52 +4,66 @@ use std::path::PathBuf;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{
-    Added, Commands, Component, Entity, IntoScheduleConfigs, Message, MessageReader, MessageWriter,
-    Name, Or, Query, Res, ResMut, Resource, With,
+    Commands, Component, Entity, IntoScheduleConfigs, Message, MessageReader, MessageWriter, Query,
+    Res, ResMut, Resource,
 };
 use serde::{Deserialize, Serialize};
-use vmux_ecs::{IoTask, IoTaskPlugin, IoTaskSet, TaskError};
-use vmux_path::{AtomicFile, BoundedFile, FileCodecError};
+use vmux_ecs::store::{
+    DocumentFlushRequest, DocumentFormat, DocumentLoaded, DocumentReloadRequest, DocumentSaved,
+    DocumentStoreConfig, DocumentStorePlugin, DocumentStoreSet,
+};
 
 const DEFAULT_MIN_WIDTH: u32 = 320;
 const DEFAULT_MIN_HEIGHT: u32 = 240;
 const MAX_STATE_BYTES: u64 = 1024 * 1024;
+
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+struct WindowStateDocument(BTreeMap<String, PersistedWindowGeometry>);
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct WindowStatePlugin;
 
 impl Plugin for WindowStatePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((
-            IoTaskPlugin::<SaveStateOutcome>::default(),
-            IoTaskPlugin::<LoadStateOutcome>::default(),
-        ))
-        .init_resource::<WindowStateStore>()
-        .add_message::<RecordWindowGeometryRequest>()
-        .add_message::<SaveWindowStatesRequest>()
-        .add_message::<LoadWindowStatesRequest>()
-        .add_message::<WindowStatesLoaded>()
-        .add_message::<WindowStatesSaved>()
-        .add_message::<WindowStateIoFailed>()
-        .configure_sets(
-            Update,
-            (
-                WindowStateSet::Finish,
-                WindowStateSet::Record,
-                WindowStateSet::Dispatch,
+        app.add_plugins(DocumentStorePlugin::<WindowStateDocument>::default())
+            .insert_resource(DocumentStoreConfig::<WindowStateDocument> {
+                format: DocumentFormat::Json,
+                pretty: true,
+                trailing_newline: false,
+                max_bytes: MAX_STATE_BYTES,
+                recover_corrupt: false,
+                auto_load: false,
+                auto_save_on_change: false,
+                ..Default::default()
+            })
+            .init_resource::<WindowStateStore>()
+            .add_message::<RecordWindowGeometryRequest>()
+            .add_message::<SaveWindowStatesRequest>()
+            .add_message::<LoadWindowStatesRequest>()
+            .add_message::<WindowStatesLoaded>()
+            .add_message::<WindowStatesSaved>()
+            .add_message::<WindowStateIoFailed>()
+            .configure_sets(
+                Update,
+                (
+                    WindowStateSet::Finish,
+                    WindowStateSet::Record,
+                    WindowStateSet::Dispatch,
+                )
+                    .chain()
+                    .after(DocumentStoreSet::Collect)
+                    .before(DocumentStoreSet::Sync),
             )
-                .chain()
-                .after(IoTaskSet::all()),
-        )
-        .add_systems(
-            Update,
-            (finish_load, finish_save).in_set(WindowStateSet::Finish),
-        )
-        .add_systems(Update, record.in_set(WindowStateSet::Record))
-        .add_systems(
-            Update,
-            (dispatch_load, dispatch_save).in_set(WindowStateSet::Dispatch),
-        );
+            .add_systems(
+                Update,
+                (finish_load, finish_save).in_set(WindowStateSet::Finish),
+            )
+            .add_systems(Update, record.in_set(WindowStateSet::Record))
+            .add_systems(
+                Update,
+                (dispatch_load, dispatch_save).in_set(WindowStateSet::Dispatch),
+            );
     }
 }
 
@@ -207,22 +221,6 @@ pub struct WindowStateIoFailed {
     pub error: String,
 }
 
-#[derive(Component)]
-struct SaveStateTask;
-
-#[derive(Component)]
-struct SaveStateOutcome {
-    count: usize,
-}
-
-#[derive(Component)]
-struct LoadStateTask;
-
-#[derive(Component)]
-struct LoadStateOutcome {
-    entries: BTreeMap<String, PersistedWindowGeometry>,
-}
-
 fn record(
     mut requests: MessageReader<RecordWindowGeometryRequest>,
     mut store: ResMut<WindowStateStore>,
@@ -266,9 +264,10 @@ fn record(
 fn dispatch_save(
     mut requests: MessageReader<SaveWindowStatesRequest>,
     store: Res<WindowStateStore>,
-    in_flight: Query<Entity, With<SaveStateTask>>,
+    mut config: ResMut<DocumentStoreConfig<WindowStateDocument>>,
+    mut document: ResMut<WindowStateDocument>,
+    mut flush: MessageWriter<DocumentFlushRequest<WindowStateDocument>>,
     mut failed: MessageWriter<WindowStateIoFailed>,
-    mut commands: Commands,
 ) {
     if requests.read().count() == 0 {
         return;
@@ -279,59 +278,31 @@ fn dispatch_save(
         });
         return;
     }
-    for entity in &in_flight {
-        commands.entity(entity).despawn();
-    }
-    let path = store.path.clone();
-    let entries = store.entries.clone();
-    let count = entries.len();
-    commands.spawn((
-        Name::new("Window state save"),
-        SaveStateTask,
-        IoTask::<SaveStateOutcome, String>::spawn(async move {
-            AtomicFile::write_encoded(&path, &entries, serde_json::to_vec_pretty).map_err(
-                |error| match error {
-                    FileCodecError::Encode(error) | FileCodecError::Decode(error) => {
-                        format!("serialize window state failed: {error}")
-                    }
-                    FileCodecError::Io(error) => format!("write window state failed: {error}"),
-                },
-            )?;
-            Ok(SaveStateOutcome { count })
-        }),
-    ));
+    config.path = Some(store.path.clone());
+    document.0 = store.entries.clone();
+    flush.write(DocumentFlushRequest::default());
 }
 
 fn finish_save(
-    ready: Query<
-        (
-            Entity,
-            Option<&SaveStateOutcome>,
-            Option<&TaskError<SaveStateOutcome>>,
-        ),
-        (
-            With<SaveStateTask>,
-            Or<(Added<SaveStateOutcome>, Added<TaskError<SaveStateOutcome>>)>,
-        ),
-    >,
+    mut events: MessageReader<DocumentSaved<WindowStateDocument>>,
+    document: Res<WindowStateDocument>,
     mut store: ResMut<WindowStateStore>,
     mut saved: MessageWriter<WindowStatesSaved>,
     mut failed: MessageWriter<WindowStateIoFailed>,
-    mut commands: Commands,
 ) {
-    for (entity, outcome, error) in &ready {
-        commands.entity(entity).despawn();
-        if let Some(error) = error {
-            failed.write(WindowStateIoFailed {
-                error: error.to_string(),
-            });
-            continue;
-        }
-        if let Some(outcome) = outcome {
-            store.dirty = false;
-            saved.write(WindowStatesSaved {
-                count: outcome.count,
-            });
+    for event in events.read() {
+        match &event.result {
+            Ok(()) => {
+                store.dirty = false;
+                saved.write(WindowStatesSaved {
+                    count: document.0.len(),
+                });
+            }
+            Err(error) => {
+                failed.write(WindowStateIoFailed {
+                    error: error.to_string(),
+                });
+            }
         }
     }
 }
@@ -339,9 +310,9 @@ fn finish_save(
 fn dispatch_load(
     mut requests: MessageReader<LoadWindowStatesRequest>,
     store: Res<WindowStateStore>,
-    in_flight: Query<Entity, With<LoadStateTask>>,
+    mut config: ResMut<DocumentStoreConfig<WindowStateDocument>>,
+    mut reload: MessageWriter<DocumentReloadRequest<WindowStateDocument>>,
     mut failed: MessageWriter<WindowStateIoFailed>,
-    mut commands: Commands,
 ) {
     if requests.read().count() == 0 {
         return;
@@ -352,41 +323,13 @@ fn dispatch_load(
         });
         return;
     }
-    for entity in &in_flight {
-        commands.entity(entity).despawn();
-    }
-    let path = store.path.clone();
-    commands.spawn((
-        Name::new("Window state load"),
-        LoadStateTask,
-        IoTask::<LoadStateOutcome, String>::spawn(async move {
-            let entries = BoundedFile::read_optional_decoded_str(&path, MAX_STATE_BYTES, |raw| {
-                serde_json::from_str::<BTreeMap<String, PersistedWindowGeometry>>(raw)
-            })
-            .map_err(|error| match error {
-                FileCodecError::Io(error) => format!("read window state failed: {error}"),
-                FileCodecError::Decode(error) | FileCodecError::Encode(error) => {
-                    format!("parse window state failed: {error}")
-                }
-            })?
-            .unwrap_or_default();
-            Ok(LoadStateOutcome { entries })
-        }),
-    ));
+    config.path = Some(store.path.clone());
+    reload.write(DocumentReloadRequest::default());
 }
 
 fn finish_load(
-    ready: Query<
-        (
-            Entity,
-            Option<&LoadStateOutcome>,
-            Option<&TaskError<LoadStateOutcome>>,
-        ),
-        (
-            With<LoadStateTask>,
-            Or<(Added<LoadStateOutcome>, Added<TaskError<LoadStateOutcome>>)>,
-        ),
-    >,
+    mut events: MessageReader<DocumentLoaded<WindowStateDocument>>,
+    document: Res<WindowStateDocument>,
     mut store: ResMut<WindowStateStore>,
     work_areas: Query<&DisplayWorkArea>,
     keyed_windows: Query<(Entity, &WindowPersistenceKey)>,
@@ -395,19 +338,15 @@ fn finish_load(
     mut commands: Commands,
 ) {
     let work_area = work_areas.iter().next().copied();
-    for (entity, outcome, error) in &ready {
-        commands.entity(entity).despawn();
-        if let Some(error) = error {
+    for event in events.read() {
+        if let Err(error) = &event.result {
             failed.write(WindowStateIoFailed {
                 error: error.to_string(),
             });
             continue;
         }
-        let Some(outcome) = outcome else {
-            continue;
-        };
         let mut validated = BTreeMap::new();
-        for (key, geometry) in &outcome.entries {
+        for (key, geometry) in &document.0 {
             if key.trim().is_empty() {
                 continue;
             }
