@@ -1,8 +1,6 @@
 crates/product/app/vmux_desktop/src/platform/macos/url.rs|4
 crates/product/feature/vmux_acp/src/host/external/state.rs|1
 crates/product/feature/vmux_acp/src/service/broker.rs|3
-crates/product/feature/vmux_editor/src/host/lsp.rs|1
-crates/product/feature/vmux_editor/src/host/lsp/client.rs|3
 crates/product/feature/vmux_extension/src/host/bridge.rs|2
 crates/product/feature/vmux_extension/src/host/bridge/connection.rs|2
 crates/product/feature/vmux_input/src/pointer/inbox.rs|1

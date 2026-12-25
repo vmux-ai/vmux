@@ -4,10 +4,10 @@ use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::Component;
 use serde_json::Value;
 
-use crate::lsp::package_path::{PackageName, PackagePath, Sha256Digest};
-use crate::lsp::target::Asset;
+use crate::package_path::{PackageName, PackagePath, Sha256Digest};
+use crate::target::Asset;
 
-pub(crate) struct CatalogPlugin;
+pub struct CatalogPlugin;
 
 impl Plugin for CatalogPlugin {
     fn build(&self, app: &mut App) {
@@ -27,7 +27,7 @@ pub struct Package {
 }
 
 #[derive(Component)]
-pub(crate) struct CatalogReady;
+pub struct CatalogReady;
 
 pub(crate) struct PackageCatalog<'a>(pub(crate) &'a str);
 

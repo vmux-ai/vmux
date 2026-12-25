@@ -1,5 +1,4 @@
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::lifecycle::HookContext;
@@ -8,44 +7,80 @@ use bevy_ecs::system::SystemParam;
 use bevy_ecs::world::DeferredWorld;
 use diagnostics::Ticket;
 use serde_json::Value;
-use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
-use vmux_ecs::{
-    OperationBundle, OperationCompleted, OperationState, OperationTarget, OperationTargetRevision,
-};
+
+pub use lsp_types;
 
 pub use diagnostics::{
     DiagnosticPath, Diagnostics, DiagnosticsInbox, DiagnosticsSender, ReceivedDiagnostics,
 };
 pub use document::{ChangeDocument, CloseDocument, DocumentApplied, DocumentFailure, OpenDocument};
+#[cfg(feature = "runtime")]
+pub use platform::LspEnvConfig;
+pub use request::{Request, RequestPolicy, Response};
+#[cfg(feature = "runtime")]
+pub use runtime::LspRuntimePlugin;
 pub use server::{
     LaunchServer, RestartServer, ServerCompleted, ServerFailure, StartServer, StopServer, Stopped,
 };
 pub use transport::{Capabilities, PendingReplies, Transport, TransportHandle, WireReply};
+#[cfg(feature = "runtime")]
+pub use vmux_artifact::{activation, activation_io, archive, download, install_io, package_path};
 
+#[cfg(feature = "runtime")]
+pub mod catalog;
+#[cfg(feature = "runtime")]
+mod catalog_archive;
+#[cfg(feature = "runtime")]
+mod catalog_runtime;
+#[cfg(feature = "runtime")]
+pub mod client;
 mod diagnostics;
 mod document;
+pub mod framing;
+#[cfg(feature = "runtime")]
+pub mod install_runtime;
+#[cfg(feature = "runtime")]
+mod inventory;
+#[cfg(feature = "runtime")]
+pub mod lint;
+#[cfg(feature = "runtime")]
+mod platform;
+pub mod purl;
+#[cfg(feature = "runtime")]
+pub mod reader;
+pub mod registry;
+#[cfg(feature = "runtime")]
+mod removal;
+mod request;
+#[cfg(feature = "runtime")]
+mod runtime;
+pub mod semantic;
 mod server;
+#[cfg(feature = "runtime")]
+pub mod server_request;
+#[cfg(feature = "runtime")]
+pub mod store;
+#[cfg(feature = "runtime")]
+pub mod target;
 #[cfg(test)]
 mod tests;
+#[cfg(feature = "runtime")]
+mod tool_runtime;
 mod transport;
-
-struct RequestTimeout;
-
-#[derive(Component)]
-struct RequestExpired;
+pub mod uri;
+pub mod wire;
+pub mod workspace_edit;
 
 pub struct LspPlugin;
 
 impl Plugin for LspPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
-            DeadlinePlugin::<RequestTimeout>::default(),
             server::ServersPlugin,
             document::DocumentsPlugin,
             diagnostics::DiagnosticsPlugin,
+            request::RequestsPlugin,
         ))
-        .init_resource::<RequestPolicy>()
-        .add_observer(on_request_timeout)
         .configure_sets(
             Update,
             (
@@ -55,12 +90,6 @@ impl Plugin for LspPlugin {
                 Set::Requests,
             )
                 .chain(),
-        )
-        .add_systems(
-            Update,
-            (arm_deadlines, cancel, collect)
-                .chain()
-                .in_set(Set::Requests),
         );
     }
 }
@@ -308,182 +337,5 @@ impl Lookup<'_, '_> {
             let wire = transport.request(method, params);
             Request::new(owner, stamp, transport, wire)
         })
-    }
-}
-
-struct RequestCancelGuard {
-    transport: Transport,
-    id: i64,
-    finished: bool,
-}
-
-impl Drop for RequestCancelGuard {
-    fn drop(&mut self) {
-        if !self.finished {
-            self.transport.cancel(self.id);
-            self.finished = true;
-        }
-    }
-}
-
-#[derive(Component)]
-pub struct Request {
-    owner: Entity,
-    stamp: Stamp,
-    cancel: RequestCancelGuard,
-    wire: WireReply,
-}
-
-#[derive(Component)]
-struct RequestOwner(Entity);
-
-#[derive(Resource)]
-pub struct RequestPolicy {
-    pub timeout: Duration,
-}
-
-impl Default for RequestPolicy {
-    fn default() -> Self {
-        Self {
-            timeout: Duration::from_secs(10),
-        }
-    }
-}
-
-impl Request {
-    fn new(owner: Entity, stamp: Stamp, transport: Transport, wire: WireReply) -> Self {
-        let id = wire.id;
-        Self {
-            owner,
-            stamp,
-            cancel: RequestCancelGuard {
-                transport,
-                id,
-                finished: false,
-            },
-            wire,
-        }
-    }
-
-    pub fn bundle(self) -> impl Bundle {
-        (
-            OperationBundle::named("lsp.request"),
-            OperationTarget::new(self.stamp.document),
-            OperationTargetRevision(self.stamp.version as u64),
-            self.stamp,
-            RequestOwner(self.owner),
-            self,
-        )
-    }
-}
-
-#[derive(Component)]
-pub struct Response(pub Value);
-
-fn arm_deadlines(
-    clock: Option<Res<Clock>>,
-    policy: Res<RequestPolicy>,
-    requests: Query<Entity, (Added<Request>, Without<Deadline<RequestTimeout>>)>,
-    mut commands: Commands,
-) {
-    let Some(clock) = clock.as_deref() else {
-        return;
-    };
-    for entity in &requests {
-        commands
-            .entity(entity)
-            .insert(Deadline::<RequestTimeout>::after(clock, policy.timeout));
-    }
-}
-
-fn on_request_timeout(trigger: On<DeadlineReached<RequestTimeout>>, mut commands: Commands) {
-    commands.entity(trigger.entity).try_insert(RequestExpired);
-}
-
-fn cancel(
-    lookup: Lookup,
-    clock: Option<Res<Clock>>,
-    mut requests: Query<(
-        Entity,
-        &mut Request,
-        &OperationState,
-        Has<RequestExpired>,
-        Option<&Deadline<RequestTimeout>>,
-    )>,
-    responses: Query<(Entity, &Stamp, &RequestOwner), With<Response>>,
-    mut commands: Commands,
-) {
-    for (entity, mut request, state, expired_marker, deadline) in &mut requests {
-        let current = lookup.stamp_current(request.owner, &request.stamp);
-        let expired = expired_marker
-            || clock
-                .as_deref()
-                .zip(deadline)
-                .is_some_and(|(clock, deadline)| clock.now() >= deadline.at);
-        let active = matches!(state, OperationState::Pending | OperationState::Running);
-        if current && !expired && active {
-            continue;
-        }
-        if !request.cancel.finished {
-            request.cancel.transport.cancel(request.cancel.id);
-            request.cancel.finished = true;
-        }
-        if active {
-            if current && expired {
-                commands.trigger(OperationCompleted {
-                    entity,
-                    result: Err("language server request timed out".into()),
-                });
-            } else {
-                commands.entity(entity).insert(OperationState::Canceled);
-            }
-        }
-        commands
-            .entity(entity)
-            .remove::<(Request, Deadline<RequestTimeout>, RequestExpired)>();
-    }
-    for (entity, stamp, owner) in &responses {
-        if !lookup.stamp_current(owner.0, stamp) {
-            commands.entity(entity).remove::<Response>();
-        }
-    }
-}
-
-fn collect(mut requests: Query<(Entity, &mut Request)>, mut commands: Commands) {
-    for (entity, mut request) in &mut requests {
-        let response = match request.wire.receiver.try_recv() {
-            Ok(response) => response,
-            Err(crossbeam_channel::TryRecvError::Empty) => continue,
-            Err(crossbeam_channel::TryRecvError::Disconnected) => {
-                if !request.cancel.finished {
-                    request.cancel.transport.cancel(request.cancel.id);
-                    request.cancel.finished = true;
-                }
-                commands.trigger(OperationCompleted {
-                    entity,
-                    result: Err("language server response channel closed".into()),
-                });
-                commands
-                    .entity(entity)
-                    .remove::<(Request, Deadline<RequestTimeout>, RequestExpired)>();
-                continue;
-            }
-        };
-        request.cancel.finished = true;
-        let result = match response.get("error").filter(|error| !error.is_null()) {
-            Some(error) => Err(error
-                .get("message")
-                .and_then(Value::as_str)
-                .unwrap_or("language server rejected the request")
-                .to_string()),
-            None => Ok(()),
-        };
-        if result.is_ok() {
-            commands.entity(entity).insert(Response(response));
-        }
-        commands.trigger(OperationCompleted { entity, result });
-        commands
-            .entity(entity)
-            .remove::<(Request, Deadline<RequestTimeout>, RequestExpired)>();
     }
 }

@@ -57,7 +57,7 @@ fn submit_decode(
                 let digest = Sha256::digest(&bytes);
                 let mut hex = String::with_capacity(64);
                 for byte in digest {
-                    write!(&mut hex, "{byte:02x}").unwrap();
+                    let _ = write!(&mut hex, "{byte:02x}");
                 }
                 if hex != sha256.as_str() {
                     return Err("registry archive checksum mismatch".into());

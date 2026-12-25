@@ -1,56 +1,63 @@
+#[cfg(feature = "runtime")]
+use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 
-use bevy_app::prelude::*;
-use bevy_app::prelude::{App, Plugin};
-use bevy_ecs::prelude::{Added, Commands, Component, Entity, Query, With};
+#[cfg(feature = "runtime")]
+use bevy_app::prelude::{App, Plugin, Startup};
+use bevy_ecs::prelude::Component;
+#[cfg(feature = "runtime")]
+use bevy_ecs::prelude::{Added, Commands, Entity, Query, With};
 use serde::Deserialize;
-#[cfg(test)]
+#[cfg(all(test, feature = "runtime"))]
 use vmux_feature::manifest::FeaturePlugin;
+#[cfg(feature = "runtime")]
 use vmux_feature::manifest::{FeatureManifest, FeatureManifestOwner};
 #[cfg(test)]
 use vmux_path::Executable;
 
-pub(crate) struct RegistryPlugin;
+#[cfg(feature = "runtime")]
+#[vmux_ecs::phantom_default]
+pub struct RegistryPlugin<F>(PhantomData<F>);
 
-impl Plugin for RegistryPlugin {
+#[cfg(feature = "runtime")]
+impl<F: Send + Sync + 'static> Plugin for RegistryPlugin<F> {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, load);
+        app.add_systems(Startup, load::<F>);
     }
 }
 
+#[cfg(feature = "runtime")]
 #[derive(Deserialize)]
-struct EditorPolicies {
+struct FeaturePolicies {
     lsp: LspRegistry,
 }
 
 #[derive(Component, Debug, Clone, Deserialize)]
-pub(crate) struct LspRegistry {
+pub struct LspRegistry {
     servers: Vec<ServerSpec>,
     linters: Vec<LinterSpec>,
 }
 
-fn load(
+#[cfg(feature = "runtime")]
+fn load<F: Send + Sync + 'static>(
     manifests: Query<
         (Entity, &FeatureManifest),
-        (
-            Added<FeatureManifest>,
-            With<FeatureManifestOwner<crate::Feature>>,
-        ),
+        (Added<FeatureManifest>, With<FeatureManifestOwner<F>>),
     >,
     mut commands: Commands,
 ) {
     for (entity, manifest) in &manifests {
         let policies = manifest
             .policies
-            .parse::<EditorPolicies>()
-            .expect("editor feature manifest contains valid policies");
+            .parse::<FeaturePolicies>()
+            .expect("feature manifest contains valid LSP policies");
         if let Some(policies) = policies {
             commands.entity(entity).insert(policies.lsp);
         }
     }
 }
 
-pub(crate) struct ResolvedServer(pub(crate) Option<ServerSpec>);
+pub struct ResolvedServer(pub Option<ServerSpec>);
 
 impl
     From<(
@@ -76,7 +83,7 @@ impl
     }
 }
 
-pub(crate) struct ResolvedPackage<'a>(pub(crate) Option<&'a str>);
+pub struct ResolvedPackage<'a>(pub Option<&'a str>);
 
 impl<'a> From<(&'a LspRegistry, &str)> for ResolvedPackage<'a> {
     fn from((registry, extension): (&'a LspRegistry, &str)) -> Self {
@@ -90,7 +97,7 @@ impl<'a> From<(&'a LspRegistry, &str)> for ResolvedPackage<'a> {
     }
 }
 
-pub(crate) struct ResolvedLinter(pub(crate) Option<LinterSpec>);
+pub struct ResolvedLinter(pub Option<LinterSpec>);
 
 impl From<(&LspRegistry, &str)> for ResolvedLinter {
     fn from((registry, extension): (&LspRegistry, &str)) -> Self {
@@ -112,7 +119,7 @@ impl From<(&LspRegistry, &str)> for ResolvedLinter {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ServerSpec {
     #[serde(default)]
-    pub(crate) extensions: Vec<String>,
+    pub extensions: Vec<String>,
     pub command: String,
     #[serde(default)]
     pub args: Vec<String>,
@@ -120,7 +127,7 @@ pub struct ServerSpec {
     #[serde(default)]
     pub root_markers: Vec<String>,
     #[serde(default)]
-    pub(crate) package: Option<String>,
+    pub package: Option<String>,
 }
 
 impl ServerSpec {
@@ -146,7 +153,7 @@ impl ServerSpec {
             .any(|candidate| candidate == extension)
     }
 
-    pub(crate) fn workspace_root(&self, start: &Path) -> PathBuf {
+    pub fn workspace_root(&self, start: &Path) -> PathBuf {
         let mut directory = Some(start);
         while let Some(path) = directory {
             for marker in &self.root_markers {
@@ -161,52 +168,121 @@ impl ServerSpec {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-pub(crate) enum LintFormat {
+pub enum LintFormat {
     Ruff,
     Eslint,
     Shellcheck,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub(crate) struct LinterSpec {
-    extensions: Vec<String>,
-    pub(crate) command: String,
+pub struct LinterSpec {
+    pub extensions: Vec<String>,
+    pub command: String,
     #[serde(default)]
-    pub(crate) args: Vec<String>,
-    pub(crate) format: LintFormat,
+    pub args: Vec<String>,
+    pub format: LintFormat,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    impl LspRegistry {
+        fn sample() -> Self {
+            serde_json::from_value(serde_json::json!({
+                "servers": [
+                    {
+                        "extensions": ["rs"],
+                        "command": "rust-analyzer",
+                        "args": [],
+                        "language_id": "rust",
+                        "root_markers": ["Cargo.toml", ".git"],
+                        "package": "rust-analyzer"
+                    },
+                    {
+                        "extensions": ["tsx"],
+                        "command": "typescript-language-server",
+                        "args": ["--stdio"],
+                        "language_id": "typescriptreact",
+                        "root_markers": ["package.json"],
+                        "package": "typescript-language-server"
+                    },
+                    {
+                        "extensions": ["go"],
+                        "command": "gopls",
+                        "args": [],
+                        "language_id": "go",
+                        "root_markers": ["go.mod"],
+                        "package": "gopls"
+                    }
+                ],
+                "linters": [
+                    {
+                        "extensions": ["py"],
+                        "command": "ruff",
+                        "args": ["check", "--output-format=json"],
+                        "format": "Ruff"
+                    },
+                    {
+                        "extensions": ["ts"],
+                        "command": "eslint",
+                        "args": ["--format=json"],
+                        "format": "Eslint"
+                    },
+                    {
+                        "extensions": ["sh"],
+                        "command": "shellcheck",
+                        "args": ["--format=json"],
+                        "format": "Shellcheck"
+                    }
+                ]
+            }))
+            .unwrap()
+        }
+    }
+
+    #[cfg(feature = "runtime")]
+    struct OwnerFeature;
+
+    #[cfg(feature = "runtime")]
+    impl OwnerFeature {
+        const SOURCE: &'static str = r#"(
+            policies: Some((
+                lsp: (
+                    servers: [
+                        (
+                            extensions: ["rs"],
+                            command: "rust-analyzer",
+                            args: [],
+                            language_id: "rust",
+                            root_markers: ["Cargo.toml"],
+                            package: Some("rust-analyzer"),
+                        ),
+                    ],
+                    linters: [],
+                ),
+            )),
+        )"#;
+    }
+
+    #[cfg(feature = "runtime")]
     struct ForeignFeature;
 
+    #[cfg(feature = "runtime")]
     impl ForeignFeature {
         const SOURCE: &'static str = "(policies: Some((unrelated: true)))";
     }
 
-    impl LspRegistry {
-        fn sample() -> Self {
-            crate::Feature::MANIFEST
-                .manifest()
-                .policies
-                .parse::<EditorPolicies>()
-                .unwrap()
-                .unwrap()
-                .lsp
-        }
-    }
-
+    #[cfg(feature = "runtime")]
     #[test]
     fn load_ignores_other_feature_policies() {
         let mut app = App::new();
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
-            FeaturePlugin::new(crate::Feature::MANIFEST),
+            FeaturePlugin::<OwnerFeature>::from_source(OwnerFeature::SOURCE),
             FeaturePlugin::<ForeignFeature>::from_source(ForeignFeature::SOURCE),
         ));
-        app.add_plugins(RegistryPlugin);
+        app.add_plugins(RegistryPlugin::<OwnerFeature>::default());
         app.update();
 
         let registries = app
@@ -242,13 +318,6 @@ mod tests {
                 .language_id,
             "typescriptreact"
         );
-        assert_eq!(
-            ResolvedServer::from((&registry, "cpp", &overrides))
-                .0
-                .unwrap()
-                .language_id,
-            "cpp"
-        );
         assert!(
             ResolvedServer::from((&registry, "xyzzy", &overrides))
                 .0
@@ -259,27 +328,15 @@ mod tests {
     #[test]
     fn known_extensions_map_to_preferred_packages() {
         let registry = LspRegistry::sample();
-        for (extension, package) in [
-            ("rs", "rust-analyzer"),
-            ("py", "pyright"),
-            ("tsx", "typescript-language-server"),
-            ("go", "gopls"),
-            ("cpp", "clangd"),
-            ("lua", "lua-language-server"),
-            ("rb", "solargraph"),
-            ("zig", "zls"),
-            ("sh", "bash-language-server"),
-            ("json", "json-lsp"),
-            ("yaml", "yaml-language-server"),
-            ("toml", "taplo"),
-            ("md", "marksman"),
-            ("java", "jdtls"),
-        ] {
-            assert_eq!(
-                ResolvedPackage::from((&registry, extension)).0,
-                Some(package)
-            );
-        }
+        assert_eq!(
+            ResolvedPackage::from((&registry, "rs")).0,
+            Some("rust-analyzer")
+        );
+        assert_eq!(
+            ResolvedPackage::from((&registry, "tsx")).0,
+            Some("typescript-language-server")
+        );
+        assert_eq!(ResolvedPackage::from((&registry, "go")).0, Some("gopls"));
         assert_eq!(ResolvedPackage::from((&registry, "xyzzy")).0, None);
     }
 
@@ -291,7 +348,7 @@ mod tests {
 
     #[test]
     fn workspace_root_finds_marker_ancestor() {
-        let tmp = vmux_test::TestTempDir::new("vmux-ed-src-host-lsp-registry").unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-lsp-registry").unwrap();
         let root = tmp.path();
         std::fs::write(root.join("Cargo.toml"), "").unwrap();
         let nested = root.join("crates").join("a").join("src");
@@ -310,7 +367,7 @@ mod tests {
 
     #[test]
     fn workspace_root_falls_back_to_start() {
-        let tmp = vmux_test::TestTempDir::new("vmux-ed-src-host-lsp-registry").unwrap();
+        let tmp = vmux_test::TestTempDir::new("vmux-lsp-registry").unwrap();
         let start = tmp.path().join("no").join("markers");
         std::fs::create_dir_all(&start).unwrap();
         assert_eq!(

@@ -90,10 +90,7 @@ fn begin(
             Reading,
             OperationState::Running,
             ReadFile {
-                path: request
-                    .store
-                    .package_dir(&request.name)
-                    .join("vmux-receipt.json"),
+                path: request.store.receipt_path(&request.name),
                 limit: 1024 * 1024,
             },
         ));
@@ -167,9 +164,7 @@ fn read(
             for (name, file) in &receipt.bin {
                 commands.spawn((
                     UnlinkFor(entity),
-                    OperationBundle::try_new("lsp.package.unlink")
-                        .unwrap()
-                        .running(),
+                    OperationBundle::named("lsp.package.unlink").running(),
                     OperationRetained,
                     OperationTarget::new(entity),
                     Unlink {

@@ -13,7 +13,7 @@ use vmux_ecs::event::{
     DiagSeverity, FileDiagnostic, FileDiagnostics, FileLspStatus, LspServerState,
 };
 use vmux_ecs::page::PageReady;
-use vmux_lsp::{DocumentBinding, ServerBinding};
+use vmux_lsp::{DocumentBinding, ServerBinding, lsp_types};
 use vmux_path::PathIdentity;
 
 use super::{

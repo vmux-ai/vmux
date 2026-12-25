@@ -15,6 +15,7 @@ const HOST_ONLY_CRATES_FORBIDDING_VMUX_UI: &[&str] = &[
     "vmux_extension",
     "vmux_input",
     "vmux_knowledge",
+    "vmux_lsp",
     "vmux_process",
     "vmux_service",
     "vmux_vm",

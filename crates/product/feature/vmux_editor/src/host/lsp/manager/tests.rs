@@ -8,7 +8,7 @@ use bevy_cef::prelude::Browsers;
 use vmux_ecs::OperationBundle;
 use vmux_ecs::event::FileLine;
 use vmux_ecs::event::StyledSpan;
-use vmux_lsp::{ServerBinding, Transport};
+use vmux_lsp::{ServerBinding, Transport, lsp_types};
 
 use crate::edit::EditMode;
 use crate::edit::highlight_cache::HighlightCache;
@@ -173,7 +173,7 @@ impl RestartFixture {
         .insert_resource(settings)
         .insert_non_send(Browsers::default())
         .add_message::<crate::lsp::manager_page::PackageInstallRequest>();
-        app.add_plugins(registry::RegistryPlugin);
+        app.add_plugins(registry::RegistryPlugin::<crate::Feature>::default());
         let roots = [directory.path().join("one"), directory.path().join("two")];
         let mut views = Vec::new();
         for root in &roots {

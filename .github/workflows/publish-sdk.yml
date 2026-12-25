@@ -70,13 +70,15 @@ jobs:
             vmux_transport
             vmux_ecs
             vmux_hotkey vmux_bridge vmux_tray
-            vmux_acl vmux_power vmux_update vmux_job vmux_shell vmux_crash vmux_notify vmux_query vmux_runner vmux_http vmux_quic vmux_test vmux_flag vmux_autostart vmux_vm vmux_artifact vmux_lsp vmux_i18n vmux_ui vmux_widget
+            vmux_acl vmux_power vmux_update vmux_job vmux_shell vmux_crash vmux_notify vmux_query vmux_runner vmux_http vmux_quic vmux_test vmux_flag vmux_autostart vmux_vm vmux_artifact vmux_i18n vmux_ui vmux_widget
             vmux_page
             vmux_webview
             vmux_window
             vmux_capture
             vmux_process
             vmux_feature
+            vmux_tool
+            vmux_lsp
             vmux_inspect
             vmux_project
             vmux_tui_dom
@@ -87,7 +89,6 @@ jobs:
             vmux_git
             vmux_worktree
             vmux_sdk
-            vmux_tool
             vmux_mcp
           )
           ALL_CRATES=(
@@ -95,10 +96,10 @@ jobs:
             vmux_api vmux_channel vmux_menu vmux_store vmux_profile
             vmux_cef
             vmux_transport vmux_ecs vmux_hotkey vmux_bridge vmux_tray
-            vmux_acl vmux_power vmux_update vmux_job vmux_shell vmux_crash vmux_notify vmux_query vmux_runner vmux_http vmux_quic vmux_test vmux_flag vmux_autostart vmux_vm vmux_artifact vmux_lsp vmux_i18n vmux_ui vmux_widget
+            vmux_acl vmux_power vmux_update vmux_job vmux_shell vmux_crash vmux_notify vmux_query vmux_runner vmux_http vmux_quic vmux_test vmux_flag vmux_autostart vmux_vm vmux_artifact vmux_i18n vmux_ui vmux_widget
             vmux_page vmux_webview vmux_window vmux_capture
-            vmux_process vmux_feature vmux_inspect vmux_project
-            vmux_account vmux_container vmux_tui_dom vmux_demo vmux_dx vmux_package vmux_ci vmux_git vmux_worktree vmux_sdk vmux_history vmux_service vmux_tool
+            vmux_process vmux_feature vmux_tool vmux_lsp vmux_inspect vmux_project
+            vmux_account vmux_container vmux_tui_dom vmux_demo vmux_dx vmux_package vmux_ci vmux_git vmux_worktree vmux_sdk vmux_history vmux_service
             vmux_command vmux_annotation vmux_mcp vmux_input vmux_session vmux_layout
             vmux_gallery vmux_inspector vmux_knowledge vmux_setting vmux_simulator vmux_vault vmux_workflow vmux_tasks
             vmux_shortcut vmux_space vmux_bookmark vmux_editor vmux_start vmux_team

@@ -22,7 +22,7 @@ use super::catalog::Package;
 use super::catalog_runtime::{Catalog, RefreshRequest};
 use super::package_path::PackageName;
 use super::purl::Purl;
-use super::store::Receipt;
+use super::store::{RECEIPT_FILE, Receipt};
 
 pub(super) struct LspInventoryPlugin;
 
@@ -177,9 +177,9 @@ fn directories(
                 ChildOf(entity),
                 EntityTarget::<Observation>::new(entity),
                 OperationRetained,
-                OperationBundle::try_new("lsp.receipt").unwrap().running(),
+                OperationBundle::named("lsp.receipt").running(),
                 ReadFile {
-                    path: entry.path.join("vmux-receipt.json"),
+                    path: entry.path.join(RECEIPT_FILE),
                     limit: 1024 * 1024,
                 },
             ));
@@ -268,9 +268,7 @@ fn candidates(
                     ChildOf(candidate),
                     EntityTarget::<Observation>::new(entity),
                     OperationRetained,
-                    OperationBundle::try_new("lsp.executable")
-                        .unwrap()
-                        .running(),
+                    OperationBundle::named("lsp.executable").running(),
                     FindExecutable {
                         command: command.as_str().to_string(),
                         explicit: Some(paths.0.join("bin").join(command.as_str())),
@@ -287,7 +285,7 @@ fn candidates(
                     ChildOf(candidate),
                     EntityTarget::<Observation>::new(entity),
                     OperationRetained,
-                    OperationBundle::try_new("lsp.toolchain").unwrap().running(),
+                    OperationBundle::named("lsp.toolchain").running(),
                     FindExecutable {
                         command: command.to_string(),
                         explicit: None,

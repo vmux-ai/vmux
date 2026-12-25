@@ -3670,10 +3670,12 @@ dependencies = [
  "bevy_ecs",
  "crossbeam-channel",
  "lsp-types",
+ "serde",
  "serde_json",
  "url",
  "uuid",
  "vmux_ecs",
+ "vmux_path",
 ]
 
 [[package]]

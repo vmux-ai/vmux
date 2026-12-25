@@ -1,4 +1,4 @@
-use crate::lsp::package_path::{PackagePath, Sha256Digest};
+use crate::package_path::{PackagePath, Sha256Digest};
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Asset {

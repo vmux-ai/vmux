@@ -17,6 +17,7 @@ use super::catalog_archive::{
     CatalogArchivePlugin, DecodeArchive, DecodeArchiveOutcome, RegistryBytes,
 };
 use super::package_path::Sha256Digest;
+use super::store::PackageStore;
 
 pub(super) struct CatalogRuntimePlugin;
 
@@ -107,7 +108,7 @@ fn spawn(existing: Query<Entity, With<Catalog>>, mut commands: Commands) {
     commands.spawn((
         Name::new("LSP catalog"),
         Catalog::new(),
-        OperationBundle::try_new("lsp.catalog").unwrap(),
+        OperationBundle::named("lsp.catalog"),
         OperationRetained,
     ));
 }
@@ -149,10 +150,12 @@ fn retire(
     mut commands: Commands,
 ) {
     let profile = profiles.single().ok();
-    let cache = profile
-        .map(|(_, paths)| paths.0.lsp())
-        .unwrap_or_else(|| ProfilePaths::current().lsp())
-        .join("registries/registry.json");
+    let cache = PackageStore::at(
+        profile
+            .map(|(_, paths)| paths.0.lsp())
+            .unwrap_or_else(|| ProfilePaths::current().lsp()),
+    )
+    .catalog_path();
     for (entity, mut catalog, source, mut state, decoding) in &mut catalogs {
         if source.cache == cache && source.profile == profile.map(|(entity, _)| entity) {
             continue;
@@ -199,10 +202,12 @@ fn start(
     mut commands: Commands,
 ) {
     let profile = profiles.single().ok();
-    let cache = profile
-        .map(|(_, paths)| paths.0.lsp())
-        .unwrap_or_else(|| ProfilePaths::current().lsp())
-        .join("registries/registry.json");
+    let cache = PackageStore::at(
+        profile
+            .map(|(_, paths)| paths.0.lsp())
+            .unwrap_or_else(|| ProfilePaths::current().lsp()),
+    )
+    .catalog_path();
     for (entity, mut catalog) in &mut catalogs {
         if !catalog.requested || catalog.loading {
             continue;
@@ -267,7 +272,7 @@ fn cached(
         if let Some(bytes) = bytes
             && std::str::from_utf8(bytes)
                 .ok()
-                .and_then(|text| crate::lsp::catalog::PackageCatalog(text).parse().ok())
+                .and_then(|text| crate::catalog::PackageCatalog(text).parse().ok())
                 .is_some()
         {
             commands
@@ -425,7 +430,7 @@ fn decoded(
         if let Some(bytes) = bytes
             && std::str::from_utf8(bytes)
                 .ok()
-                .and_then(|text| crate::lsp::catalog::PackageCatalog(text).parse().ok())
+                .and_then(|text| crate::catalog::PackageCatalog(text).parse().ok())
                 .is_some()
         {
             commands.entity(entity).insert((
@@ -480,7 +485,7 @@ fn publish(
             let Ok(text) = std::str::from_utf8(bytes) else {
                 continue;
             };
-            let Ok(loaded) = crate::lsp::catalog::PackageCatalog(text).parse() else {
+            let Ok(loaded) = crate::catalog::PackageCatalog(text).parse() else {
                 continue;
             };
             let mut existing = HashMap::new();

@@ -1,13 +1,14 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use vmux_editor::lsp::client::ServerClient;
-use vmux_editor::lsp::registry::ServerSpec;
-use vmux_editor::lsp::{LspDiagnosticsInbox, LspDiagnosticsSender};
+use vmux_lsp::client::ServerClient;
+use vmux_lsp::registry::ServerSpec;
+use vmux_lsp::server_request::ServerInputSender;
+use vmux_lsp::{DiagnosticsInbox, DiagnosticsSender};
 
 struct Mock {
     _client: ServerClient,
-    diagnostics: LspDiagnosticsInbox,
+    diagnostics: DiagnosticsInbox,
 }
 
 impl Mock {
@@ -22,14 +23,9 @@ impl Mock {
             vec![".git".into()],
         );
 
-        let (diagnostics, inbox) = LspDiagnosticsSender::channel();
-        let client = ServerClient::spawn(
-            &spec,
-            dir,
-            diagnostics,
-            vmux_editor::lsp::server_request::ServerInputSender::default(),
-        )
-        .expect("mock server spawns and initializes");
+        let (diagnostics, inbox) = DiagnosticsSender::channel();
+        let client = ServerClient::spawn(&spec, dir, diagnostics, ServerInputSender::default())
+            .expect("mock server spawns and initializes");
 
         let uri = url::Url::from_file_path(&file).unwrap().to_string();
         client.did_open(&uri, "rust", 1, "fn x() {}\n");

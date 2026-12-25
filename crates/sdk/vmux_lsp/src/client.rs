@@ -1,24 +1,22 @@
+use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
-
-use crate::lsp::{LspDiagnosticsSender, PendingMap};
-
-use crate::lsp::framing::LspFrame;
-use crate::lsp::reader::Reader;
-use crate::lsp::registry::ServerSpec;
-use crate::lsp::server_request::ServerInputSender;
-use crate::lsp::store::PackageStore;
-use crate::lsp::uri::{LspFilePath, LspFileUri};
-use crate::platform::{EditorPlatform, Host};
-use std::collections::HashMap;
-use std::io::BufReader;
-use std::process::{Child, Stdio};
+use std::process::Stdio;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
-use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
+
 use vmux_ecs::profile::ProfilePaths;
 
-use std::io::BufRead;
+use crate::framing::LspFrame;
+use crate::platform::{Host, LspEnvConfig, LspPlatform};
+use crate::reader::Reader;
+use crate::registry::ServerSpec;
+use crate::semantic::SemanticLegend;
+use crate::server_request::ServerInputSender;
+use crate::store::PackageStore;
+use crate::uri::{LspFilePath, LspFileUri};
+use crate::{DiagnosticsSender, PendingReplies};
 
 struct StderrDrain(std::process::ChildStderr);
 
@@ -83,7 +81,7 @@ impl From<ClientCapabilitiesSpec> for lsp_types::ClientCapabilities {
                         full: Some(lsp_types::SemanticTokensFullOptions::Bool(true)),
                         range: Some(false),
                     },
-                    token_types: crate::lsp::semantic::SemanticLegend::TOKEN_TYPES
+                    token_types: SemanticLegend::TOKEN_TYPES
                         .iter()
                         .map(|name| lsp_types::SemanticTokenType::new(name))
                         .collect(),
@@ -102,10 +100,13 @@ impl From<ClientCapabilitiesSpec> for lsp_types::ClientCapabilities {
     }
 }
 
+enum MonitorCommand {
+    KillAndWait(crossbeam_channel::Sender<()>),
+}
+
 struct ServerProcessGuard {
-    child: Arc<Mutex<Option<Child>>>,
-    pending: PendingMap,
-    _monitor_stop: crossbeam_channel::Sender<()>,
+    pending: PendingReplies,
+    monitor_cmd: crossbeam_channel::Sender<MonitorCommand>,
 }
 
 impl Drop for ServerProcessGuard {
@@ -114,19 +115,6 @@ impl Drop for ServerProcessGuard {
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .clear();
-        if let Some(mut child) = self
-            .child
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .take()
-        {
-            let _ = child.kill();
-            bevy_tasks::IoTaskPool::get()
-                .spawn(async move {
-                    let _ = child.wait();
-                })
-                .detach();
-        }
     }
 }
 
@@ -134,7 +122,7 @@ pub struct ServerClient {
     identity: uuid::Uuid,
     process: ServerProcessGuard,
     outgoing: crossbeam_channel::Sender<serde_json::Value>,
-    pending: PendingMap,
+    pending: PendingReplies,
     next_id: Arc<AtomicI64>,
     capabilities: Capabilities,
     exited: Arc<AtomicBool>,
@@ -145,7 +133,7 @@ pub struct ServerClient {
 }
 
 impl ServerClient {
-    pub(crate) fn path_from_uri(uri: &str) -> Option<PathBuf> {
+    pub fn path_from_uri(uri: &str) -> Option<PathBuf> {
         LspFilePath::try_from(uri).ok().map(|path| path.0)
     }
 }
@@ -153,7 +141,7 @@ impl ServerClient {
 #[derive(Default)]
 pub struct Capabilities {
     server: lsp_types::ServerCapabilities,
-    semantic: Option<crate::lsp::semantic::SemanticLegend>,
+    semantic: Option<SemanticLegend>,
 }
 
 impl From<&serde_json::Value> for Capabilities {
@@ -164,18 +152,18 @@ impl From<&serde_json::Value> for Capabilities {
             .cloned()
             .and_then(|caps| serde_json::from_value(caps).ok())
             .unwrap_or_default();
-        let semantic = crate::lsp::semantic::SemanticLegend::from_capabilities(&server);
+        let semantic = SemanticLegend::from_capabilities(&server);
         Self { server, semantic }
     }
 }
 
 impl Capabilities {
-    pub fn semantic_legend(&self) -> Option<&crate::lsp::semantic::SemanticLegend> {
+    pub fn semantic_legend(&self) -> Option<&SemanticLegend> {
         self.semantic.as_ref()
     }
 
     pub fn allows(&self, method: &str) -> bool {
-        vmux_lsp::Capabilities::new(&self.server).provides(method)
+        crate::Capabilities::new(&self.server).provides(method)
     }
 }
 
@@ -185,12 +173,11 @@ impl ServerCommand<'_> {
     fn launch(
         &self,
         root: &std::path::Path,
-        diagnostics: LspDiagnosticsSender,
+        diagnostics: DiagnosticsSender,
         inputs: ServerInputSender,
         wake: Option<std::task::Waker>,
-        env: &crate::platform::EditorEnvConfig,
+        env: &LspEnvConfig,
     ) -> std::io::Result<ServerClient> {
-        bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new);
         let path = PackageStore::at(ProfilePaths::current().lsp()).server_path_env();
         let mut command = Host::prepare_lsp_command(&self.0.command, &self.0.args, &path, env);
         vmux_process::LoginShellEnvironment::apply_isolation(&mut command);
@@ -208,7 +195,7 @@ impl ServerCommand<'_> {
                 "language server stdio is unavailable",
             ));
         };
-        let pending: PendingMap = Arc::new(Mutex::new(HashMap::new()));
+        let pending = PendingReplies::default();
         let (outgoing, out_rx) = crossbeam_channel::unbounded::<serde_json::Value>();
         let exited = Arc::new(AtomicBool::new(false));
         let identity = uuid::Uuid::new_v4();
@@ -236,38 +223,20 @@ impl ServerCommand<'_> {
         });
         let cmd_name = self.0.command.clone();
         let stderr_thread = std::thread::spawn(move || StderrDrain(stderr).run(cmd_name));
-        let child = Arc::new(Mutex::new(Some(child)));
-        let (monitor_stop, stop_rx) = crossbeam_channel::bounded::<()>(0);
-        let (mon_child, mon_exited, mon_pending) = (child.clone(), exited.clone(), pending.clone());
-        let monitor = std::thread::spawn(move || {
-            while stop_rx.recv_timeout(Duration::from_millis(250))
-                == Err(crossbeam_channel::RecvTimeoutError::Timeout)
-                && !mon_exited.load(Ordering::Acquire)
-            {
-                let done = mon_child
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .as_mut()
-                    .is_none_or(|c| c.try_wait().ok().flatten().is_some());
-                if done {
-                    mon_exited.store(true, Ordering::Release);
-                    mon_pending
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .clear();
-                    if let Some(wake) = &wake {
-                        wake.wake_by_ref();
-                    }
-                    break;
-                }
-            }
-        });
+        let (monitor_cmd, cmd_rx) = crossbeam_channel::bounded::<MonitorCommand>(1);
+        let monitor = ProcessMonitor {
+            child,
+            cmd_rx,
+            exited: exited.clone(),
+            pending: pending.clone(),
+            wake,
+        }
+        .spawn();
         let mut client = ServerClient {
             identity,
             process: ServerProcessGuard {
-                child,
                 pending: pending.clone(),
-                _monitor_stop: monitor_stop,
+                monitor_cmd,
             },
             outgoing,
             pending,
@@ -281,6 +250,64 @@ impl ServerCommand<'_> {
         };
         client.capabilities = RpcChannel(&client).initialize(root)?;
         Ok(client)
+    }
+}
+
+struct ProcessMonitor {
+    child: std::process::Child,
+    cmd_rx: crossbeam_channel::Receiver<MonitorCommand>,
+    exited: Arc<AtomicBool>,
+    pending: PendingReplies,
+    wake: Option<std::task::Waker>,
+}
+
+impl ProcessMonitor {
+    fn spawn(mut self) -> JoinHandle<()> {
+        std::thread::spawn(move || {
+            loop {
+                match self.cmd_rx.recv_timeout(Duration::from_millis(250)) {
+                    Ok(MonitorCommand::KillAndWait(ack)) => {
+                        let _ = self.child.kill();
+                        let _ = self.child.wait();
+                        self.exited.store(true, Ordering::Release);
+                        self.pending
+                            .lock()
+                            .unwrap_or_else(|error| error.into_inner())
+                            .clear();
+                        let _ = ack.send(());
+                        break;
+                    }
+                    Err(crossbeam_channel::RecvTimeoutError::Disconnected) => {
+                        let _ = self.child.kill();
+                        let _ = self.child.wait();
+                        self.exited.store(true, Ordering::Release);
+                        self.pending
+                            .lock()
+                            .unwrap_or_else(|error| error.into_inner())
+                            .clear();
+                        break;
+                    }
+                    Err(crossbeam_channel::RecvTimeoutError::Timeout) => {
+                        if self.exited.load(Ordering::Acquire) {
+                            let _ = self.child.kill();
+                            let _ = self.child.wait();
+                            break;
+                        }
+                        if self.child.try_wait().ok().flatten().is_some() {
+                            self.exited.store(true, Ordering::Release);
+                            self.pending
+                                .lock()
+                                .unwrap_or_else(|error| error.into_inner())
+                                .clear();
+                            if let Some(wake) = &self.wake {
+                                wake.wake_by_ref();
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+        })
     }
 }
 
@@ -382,20 +409,20 @@ impl ServerClient {
     pub fn spawn(
         spec: &ServerSpec,
         root: &std::path::Path,
-        diagnostics: LspDiagnosticsSender,
+        diagnostics: DiagnosticsSender,
         inputs: ServerInputSender,
     ) -> std::io::Result<Self> {
-        let env = Host::read_env_config();
+        let env = LspEnvConfig::default();
         ServerCommand(spec).launch(root, diagnostics, inputs, None, &env)
     }
 
     pub fn spawn_with_wake(
         spec: &ServerSpec,
         root: &std::path::Path,
-        diagnostics: LspDiagnosticsSender,
+        diagnostics: DiagnosticsSender,
         inputs: ServerInputSender,
         wake: Option<std::task::Waker>,
-        env: &crate::platform::EditorEnvConfig,
+        env: &LspEnvConfig,
     ) -> std::io::Result<Self> {
         ServerCommand(spec).launch(root, diagnostics, inputs, wake, env)
     }
@@ -404,7 +431,7 @@ impl ServerClient {
         self.capabilities.allows(method)
     }
 
-    pub fn semantic_legend(&self) -> Option<&crate::lsp::semantic::SemanticLegend> {
+    pub fn semantic_legend(&self) -> Option<&SemanticLegend> {
         self.capabilities.semantic_legend()
     }
 
@@ -455,21 +482,20 @@ impl ServerClient {
         let rpc = RpcChannel(self);
         let _ = rpc.request("shutdown", serde_json::Value::Null, Duration::from_secs(2));
         rpc.notify("exit", serde_json::json!({}));
-        if let Some(child) = self
+        let (ack_tx, ack_rx) = crossbeam_channel::bounded(1);
+        if self
             .process
-            .child
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .as_mut()
+            .monitor_cmd
+            .send(MonitorCommand::KillAndWait(ack_tx))
+            .is_ok()
         {
-            let _ = child.kill();
-            let _ = child.wait();
+            let _ = ack_rx.recv_timeout(Duration::from_secs(2));
         }
         self.exited.store(true, Ordering::Release);
     }
 }
 
-impl From<ServerClient> for vmux_lsp::Transport {
+impl From<ServerClient> for crate::Transport {
     fn from(client: ServerClient) -> Self {
         let identity = client.identity;
         let outgoing = client.outgoing.clone();
@@ -477,7 +503,7 @@ impl From<ServerClient> for vmux_lsp::Transport {
         let next_id = client.next_id.clone();
         let capabilities = client.capabilities.server.clone();
         let exited = client.exited.clone();
-        let handle = vmux_lsp::TransportHandle::new(
+        let handle = crate::TransportHandle::new(
             outgoing,
             pending,
             next_id,

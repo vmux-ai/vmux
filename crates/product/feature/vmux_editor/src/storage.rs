@@ -1,7 +1,6 @@
 use std::fs::{self, Metadata, OpenOptions, ReadDir};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use crate::platform::{EditorPlatform, Host};
 
@@ -52,10 +51,5 @@ impl LocalFs {
             )));
         }
         Ok(bytes)
-    }
-
-    pub(crate) fn command(program: impl AsRef<Path>) -> Command {
-        let target = Self(program.as_ref().to_path_buf());
-        Command::new(&target.0)
     }
 }

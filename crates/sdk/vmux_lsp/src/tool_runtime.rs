@@ -11,6 +11,7 @@ use vmux_tool::{ToolProviderId, ToolStore};
 use super::catalog::Package;
 use super::catalog_runtime::{Catalog, Source as CatalogSource};
 use super::removal;
+use super::store::PackageStore;
 
 mod lifecycle;
 mod routing;
@@ -78,7 +79,7 @@ impl Context<'_, '_> {
         if !catalog.ready
             || catalog.loading
             || source.profile != Some(profile)
-            || source.cache != packages.join("registries/registry.json")
+            || source.cache != PackageStore::at(&packages).catalog_path()
         {
             return None;
         }
@@ -116,7 +117,7 @@ impl Context<'_, '_> {
                 || catalog.revision != revision
                 || !catalog.ready
                 || source.profile != Some(selection.profile)
-                || source.cache != selection.packages.join("registries/registry.json")
+                || source.cache != PackageStore::at(&selection.packages).catalog_path()
             {
                 return false;
             }

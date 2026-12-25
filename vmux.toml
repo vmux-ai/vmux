@@ -428,12 +428,6 @@ tier = "sdk"
 in_sdk_closure = true
 
 [[publish.crates]]
-name = "vmux_lsp"
-dir = "crates/sdk/vmux_lsp"
-tier = "sdk"
-in_sdk_closure = true
-
-[[publish.crates]]
 name = "vmux_i18n"
 dir = "crates/sdk/vmux_i18n"
 tier = "sdk"
@@ -486,6 +480,18 @@ in_sdk_closure = true
 [[publish.crates]]
 name = "vmux_feature"
 dir = "crates/sdk/vmux_feature"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_tool"
+dir = "crates/sdk/vmux_tool"
+tier = "sdk"
+in_sdk_closure = true
+
+[[publish.crates]]
+name = "vmux_lsp"
+dir = "crates/sdk/vmux_lsp"
 tier = "sdk"
 in_sdk_closure = true
 
@@ -572,12 +578,6 @@ name = "vmux_service"
 dir = "crates/product/feature/vmux_service"
 tier = "product"
 in_sdk_closure = false
-
-[[publish.crates]]
-name = "vmux_tool"
-dir = "crates/sdk/vmux_tool"
-tier = "sdk"
-in_sdk_closure = true
 
 [[publish.crates]]
 name = "vmux_command"

@@ -1,7 +1,7 @@
 use super::*;
-use lsp_types::{HoverContents, MarkedString};
 use vmux_ecs::OperationState;
 use vmux_ecs::event::DiagSeverity;
+use vmux_lsp::lsp_types::{self, HoverContents, MarkedString};
 
 #[test]
 fn replacing_a_transport_clears_only_its_retained_diagnostics() {

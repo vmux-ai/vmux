@@ -1,7 +1,6 @@
 use std::fs::{Metadata, OpenOptions};
 use std::path::Path;
-use std::process::{Command, Output};
-use std::time::Duration;
+use std::process::Command;
 
 use super::EditorPlatform;
 use super::unix::Host as UnixHost;
@@ -22,14 +21,6 @@ impl EditorPlatform for Host {
         target_meta: &Metadata,
     ) -> bool {
         UnixHost::same_file_entry(source, target, source_meta, target_meta)
-    }
-
-    fn run_linter_command(
-        command: Command,
-        timeout: Duration,
-        max_output_bytes: usize,
-    ) -> Option<Output> {
-        UnixHost::run_linter_command(command, timeout, max_output_bytes)
     }
 
     fn open_external_command(path: &Path) -> Command {

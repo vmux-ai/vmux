@@ -1,6 +1,6 @@
 [package]
 name = "vmux_lsp"
-description = "Renderer-independent Bevy ECS language server ownership and request lifecycles"
+description = "Renderer-independent Bevy ECS language server ownership, protocol, and runtime"
 version.workspace = true
 edition.workspace = true
 license = "MIT OR Apache-2.0"
@@ -9,17 +9,46 @@ repository.workspace = true
 readme = "README.md"
 keywords = ["bevy", "ecs", "lsp", "editor"]
 categories = ["development-tools", "text-editors"]
+
+[features]
+default = []
+runtime = [
+    "vmux_ecs/headless-host",
+    "dep:sha2",
+    "dep:tracing",
+    "dep:vmux_artifact",
+    "dep:vmux_feature",
+    "dep:vmux_job",
+    "dep:vmux_process",
+    "dep:vmux_tool",
+    "dep:zip",
+]
+
 [dependencies]
 bevy_app.workspace = true
 bevy_ecs.workspace = true
 crossbeam-channel.workspace = true
 lsp-types = "0.97"
+serde.workspace = true
 serde_json.workspace = true
-uuid.workspace = true
+sha2 = { version = "0.10", optional = true }
+tracing = { version = "0.1", optional = true }
 url.workspace = true
+uuid.workspace = true
+vmux_artifact = { version = "=0.0.35", path = "../vmux_artifact", features = ["jobs"], optional = true }
 vmux_ecs = { version = "=0.0.35", path = "../vmux_ecs" }
+vmux_feature = { version = "=0.0.35", path = "../vmux_feature", default-features = false, features = ["ecs"], optional = true }
+vmux_job = { version = "=0.0.35", path = "../vmux_job", optional = true }
+vmux_path = { version = "=0.0.35", path = "../vmux_path" }
+vmux_process = { version = "=0.0.35", path = "../vmux_process", optional = true }
+vmux_tool = { version = "=0.0.35", path = "../vmux_tool", optional = true }
+zip = { version = "2", default-features = false, features = ["deflate"], optional = true }
 
 [dev-dependencies]
+bevy_tasks.workspace = true
+bevy_time.workspace = true
+flate2 = "1"
+vmux_artifact = { version = "=0.0.35", path = "../vmux_artifact", features = ["test-loopback"] }
 vmux_test = { version = "=0.0.35", path = "../vmux_test" }
 
 [lints]

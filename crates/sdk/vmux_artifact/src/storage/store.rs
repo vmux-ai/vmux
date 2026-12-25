@@ -10,7 +10,7 @@ use crate::package_path::{PackageName, PackagePath};
 use crate::platform::{ArtifactPlatform, Host};
 
 const REGISTRY_FILE: &str = "registry.json";
-const RECEIPT_FILE: &str = "vmux-receipt.json";
+pub const RECEIPT_FILE: &str = "vmux-receipt.json";
 
 static LINK_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -89,30 +89,11 @@ impl PackageStore {
         file: &PackagePath,
         link_name: &PackageName,
     ) -> io::Result<()> {
-        let bin = self.bin_dir();
-        std::fs::create_dir_all(&bin)?;
-        let link = bin.join(link_name.as_str());
-        let target = self.package_dir(name).join(file.as_path());
-        if !target.is_file() {
-            return Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("package binary does not exist: {}", target.display()),
-            ));
+        BinLinker {
+            bin: &self.bin_dir(),
+            target: &self.package_dir(name).join(file.as_path()),
         }
-        let seq = LINK_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-        let temporary = bin.join(format!(
-            ".{}.{}.{}.tmp",
-            link_name.as_str(),
-            std::process::id(),
-            seq
-        ));
-        let _ = std::fs::remove_file(&temporary);
-        Host::stage_bin_link(&target, &temporary)?;
-        if let Err(error) = Host::replace_staged_bin(&temporary, &link) {
-            let _ = std::fs::remove_file(&temporary);
-            return Err(error);
-        }
-        Ok(())
+        .link(link_name)
     }
 
     pub fn bin_path(&self, name: &PackageName) -> Option<PathBuf> {
@@ -153,8 +134,40 @@ impl PackageStore {
         Resolution::Missing
     }
 
-    fn receipt_path(&self, name: &PackageName) -> PathBuf {
+    pub fn receipt_path(&self, name: &PackageName) -> PathBuf {
         self.package_dir(name).join(RECEIPT_FILE)
+    }
+}
+
+struct BinLinker<'a> {
+    bin: &'a Path,
+    target: &'a Path,
+}
+
+impl BinLinker<'_> {
+    fn link(&self, link_name: &PackageName) -> io::Result<()> {
+        std::fs::create_dir_all(self.bin)?;
+        let link = self.bin.join(link_name.as_str());
+        if !self.target.is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("package binary does not exist: {}", self.target.display()),
+            ));
+        }
+        let seq = LINK_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let temporary = self.bin.join(format!(
+            ".{}.{}.{}.tmp",
+            link_name.as_str(),
+            std::process::id(),
+            seq
+        ));
+        let _ = std::fs::remove_file(&temporary);
+        Host::stage_bin_link(self.target, &temporary)?;
+        if let Err(error) = Host::replace_staged_bin(&temporary, &link) {
+            let _ = std::fs::remove_file(&temporary);
+            return Err(error);
+        }
+        Ok(())
     }
 }
 

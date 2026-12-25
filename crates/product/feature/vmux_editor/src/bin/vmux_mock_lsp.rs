@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 use std::fs::OpenOptions;
 use std::io::{self, BufReader, Write};
 use vmux_ecs::event::DiagSeverity;
-use vmux_editor::lsp::framing::LspFrame;
+use vmux_lsp::framing::LspFrame;
 
 struct MockLsp {
     probe_uri: String,

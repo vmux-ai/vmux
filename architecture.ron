@@ -88,6 +88,7 @@
                 "vmux_extension",
                 "vmux_input",
                 "vmux_knowledge",
+                "vmux_lsp",
                 "vmux_process",
                 "vmux_service",
                 "vmux_vm",

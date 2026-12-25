@@ -22,10 +22,10 @@ mod staging;
 #[cfg(test)]
 mod tests;
 
-pub(super) struct InstallPlugin;
+pub struct InstallPlugin;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) struct InstallSet;
+pub struct InstallSet;
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum InstallStage {
@@ -68,24 +68,24 @@ impl Plugin for InstallPlugin {
 }
 
 #[derive(Component)]
-pub(super) struct Request {
+pub struct Request {
     pub package: Entity,
     pub store: PackageStore,
 }
 
 #[derive(Component)]
-pub(super) struct Completed(pub Result<Receipt, String>);
+pub struct Completed(pub Result<Receipt, String>);
 
 #[derive(Component)]
-pub(super) struct Released;
+pub struct Released;
 
 #[derive(Message)]
-pub(super) struct Retry {
+pub struct Retry {
     pub entity: Entity,
 }
 
 #[derive(Component)]
-pub(super) struct Progress(pub LspInstallProgress);
+pub struct Progress(pub LspInstallProgress);
 
 impl Progress {
     fn for_source(
