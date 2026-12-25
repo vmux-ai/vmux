@@ -97,7 +97,7 @@ fn signal_counter_detects_use_signal_and_signal_new_in_production_code_only() {
 }
 
 #[test]
-fn vmux_ui_hooks_stay_dumb_and_do_not_add_client_query_orchestration() {
+fn vmux_ui_hooks_do_not_add_client_query_orchestration() {
     let root = Workspace::current().0;
     let hooks_dir = root.join("crates/sdk/vmux_ui/src/hooks");
     let forbidden = [
@@ -120,7 +120,7 @@ fn vmux_ui_hooks_stay_dumb_and_do_not_add_client_query_orchestration() {
     });
     assert!(
         offenders.is_empty(),
-        "vmux_ui hooks must stay a dumb UI client; own query subscriptions, fetching, and lifecycle in Bevy ECS (`vmux_query::QuerySubscription<Q>`):\n{}",
+        "vmux_ui hooks must not orchestrate client queries; own query subscriptions, fetching, and lifecycle in Bevy ECS (`vmux_query::QuerySubscription<Q>`):\n{}",
         offenders.join("\n")
     );
 }
