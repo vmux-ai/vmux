@@ -49,8 +49,7 @@ use super::state::{
     ScanRequested, ScanTask, SourceKind, SourceWatch,
 };
 use super::watch_state::{
-    ConversationTarget, ConversationWatch, ProviderConversationChanged, SourceChange,
-    SourceWatchEvents,
+    ConversationTarget, ConversationWatch, ProviderConversationChanged, SourceChange, SourceChanges,
 };
 use super::*;
 use crate::AcpSessionId;

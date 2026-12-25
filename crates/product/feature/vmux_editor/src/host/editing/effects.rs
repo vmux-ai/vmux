@@ -97,7 +97,6 @@ fn save(
     trigger: On<SaveRequest>,
     mut views: Query<Edit>,
     preview: PreviewAccess,
-    mut self_writes: NonSendMut<SelfWrites>,
     browsers: crate::host::delivery::Surface,
     mut commands: Commands,
 ) {
@@ -138,11 +137,7 @@ fn save(
     };
     match vmux_path::AtomicFile::write(&path, &bytes) {
         Ok(()) => {
-            self_writes.0.insert_by(
-                std::path::PathBuf::from(vmux_path::PathIdentity::resolve(&path)),
-                std::time::Instant::now(),
-                Some(entity),
-            );
+            commands.trigger(vmux_ecs::watch::SuppressWatchPath::new(&path).with_author(entity));
             let encoding_changed = edit.core.buffer.encoding != encoding;
             edit.core.buffer.encoding = encoding;
             let was_dirty = edit.core.revision.dirty;

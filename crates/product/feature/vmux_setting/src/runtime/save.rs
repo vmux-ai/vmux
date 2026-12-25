@@ -3,6 +3,7 @@ use bevy_ecs::message::MessageReader;
 use bevy_ecs::prelude::*;
 use tracing::warn;
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
+use vmux_ecs::watch::SuppressWatchPath;
 use vmux_feature::settings::SettingsRegistry;
 
 use super::persistence::{
@@ -158,6 +159,9 @@ fn flush_on_exit(world: &mut World) {
             {
                 *last_hash = LastSelfWriteHash::from(bytes);
             }
+            if world.contains_resource::<Messages<SuppressWatchPath>>() {
+                world.write_message(SuppressWatchPath::new(&path.0).with_content_bytes(bytes));
+            }
         }
         Err(error) => warn!("settings: failed to persist {}: {error}", path.0.display()),
     }
@@ -166,6 +170,7 @@ fn flush_on_exit(world: &mut World) {
 fn persist(
     mut reader: MessageReader<SettingsWriteRequest>,
     path: Option<Single<&SettingsFileLocation>>,
+    mut suppressions: Option<MessageWriter<SuppressWatchPath>>,
 ) -> Vec<Result<LastSelfWriteHash, String>> {
     let mut outcomes = Vec::new();
     for request in reader.read() {
@@ -175,7 +180,12 @@ fn persist(
         };
         let bytes = request.ron_bytes.as_bytes();
         let outcome = vmux_path::AtomicFile::write(&path.0, bytes)
-            .map(|()| LastSelfWriteHash::from(bytes))
+            .map(|()| {
+                if let Some(suppressions) = suppressions.as_mut() {
+                    suppressions.write(SuppressWatchPath::new(&path.0).with_content_bytes(bytes));
+                }
+                LastSelfWriteHash::from(bytes)
+            })
             .map_err(|error| format!("settings: failed to persist {}: {error}", path.0.display()));
         outcomes.push(outcome);
     }

@@ -1,14 +1,14 @@
 use std::path::PathBuf;
 
-use bevy_app::{App, Plugin, PreUpdate, Update};
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use sha2::{Digest, Sha256};
 use tracing::warn;
-use vmux_ecs::channel::ChannelSet;
 use vmux_ecs::watch::{
-    FileWatch, FileWatchEvent, FileWatchEventKind, FileWatchPlugin, FileWatchSet,
+    FileWatch, FileWatchBatch, FileWatchPlugin, FileWatchSet, SuppressWatchPath, WatchContentHash,
+    WatchTargetFile,
 };
-use vmux_path::{AtomicFile, BoundedFile, PathIdentity};
+use vmux_path::{AtomicFile, BoundedFile};
 
 use crate::FlagSet;
 use crate::model::{
@@ -68,13 +68,18 @@ impl Plugin for FlagOverrideSyncPlugin {
                     .after(FlagSet::Register)
                     .before(FlagSet::Evaluate),
             )
-            .add_systems(PreUpdate, detect_watch_events.after(ChannelSet::Drain))
             .add_systems(
                 Update,
                 (reconcile_watch, ApplyDeferred)
                     .chain()
                     .in_set(FlagOverrideSyncSet::Reconcile)
                     .before(FileWatchSet::Reconcile),
+            )
+            .add_systems(
+                Update,
+                detect_watch_events
+                    .after(FileWatchSet::Receive)
+                    .before(FlagOverrideSyncSet::Reload),
             )
             .add_systems(Update, reload_from_disk.in_set(FlagOverrideSyncSet::Reload))
             .add_systems(
@@ -108,49 +113,12 @@ fn bind_profile_override_store(
 }
 
 fn detect_watch_events(
-    mut events: MessageReader<FileWatchEvent>,
-    store: Res<FlagOverrideStore>,
+    mut batches: MessageReader<FileWatchBatch>,
+    watches: Query<(), With<FlagOverrideWatch>>,
     mut state: ResMut<FlagOverrideSyncState>,
 ) {
-    let Some(path) = store.path.as_deref() else {
-        for _ in events.read() {}
-        return;
-    };
-    let target = PathBuf::from(PathIdentity::resolve(path));
-    let parent = path
-        .parent()
-        .map(|dir| PathBuf::from(PathIdentity::resolve(dir)));
-    for event in events.read() {
-        if event.error.is_some() {
-            continue;
-        }
-        let matched = if event.need_rescan {
-            event.paths.is_empty()
-                || event.paths.iter().any(|candidate| {
-                    let resolved = PathIdentity::resolve(candidate);
-                    target.starts_with(resolved.as_path())
-                        || resolved.as_path().starts_with(&target)
-                        || parent.as_deref().is_some_and(|dir| {
-                            dir.starts_with(resolved.as_path())
-                                || resolved.as_path().starts_with(dir)
-                        })
-                })
-        } else {
-            matches!(
-                event.kind,
-                FileWatchEventKind::Created
-                    | FileWatchEventKind::Modified
-                    | FileWatchEventKind::Renamed
-                    | FileWatchEventKind::Removed
-            ) && event.paths.iter().any(|candidate| {
-                let resolved = PathIdentity::resolve(candidate);
-                resolved.as_path() == target
-                    || parent
-                        .as_deref()
-                        .is_some_and(|dir| resolved.as_path() == dir)
-            })
-        };
-        if matched {
+    for batch in batches.read() {
+        if watches.contains(batch.watcher) {
             state.reload_pending = true;
         }
     }
@@ -202,6 +170,7 @@ fn reconcile_watch(
         commands.spawn((
             FlagOverrideWatch,
             FileWatch::non_recursive(parent.to_path_buf()),
+            WatchTargetFile::new(path),
         ));
     }
 
@@ -338,6 +307,7 @@ fn persist_local_overrides(
     local: Res<FlagLocalOverrides>,
     mut dirty: ResMut<LocalOverrideDirty>,
     mut state: ResMut<FlagOverrideSyncState>,
+    mut suppressions: MessageWriter<SuppressWatchPath>,
     mut failed: MessageWriter<FlagOverrideFailed>,
     mut commands: Commands,
 ) {
@@ -349,15 +319,18 @@ fn persist_local_overrides(
         return;
     };
     let mut digest = [0u8; 32];
+    let mut content_hash = WatchContentHash::default();
     let outcome = AtomicFile::write_encoded_private(path, &*local, |overrides| {
         let encoded = String::try_from(overrides)?;
         digest = Sha256::digest(encoded.as_bytes()).into();
+        content_hash = WatchContentHash::from(encoded.as_bytes());
         Ok::<String, FlagError>(encoded)
     });
     match outcome {
         Ok(()) => {
             state.last_hash = Some(digest);
             state.write_revision = state.write_revision.saturating_add(1);
+            suppressions.write(SuppressWatchPath::new(path).with_content_hash(content_hash));
         }
         Err(error) => {
             let failure = FlagOverrideFailed {

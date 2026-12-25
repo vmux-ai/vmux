@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use bevy_app::{App, Plugin, PreStartup, Update};
@@ -13,25 +13,27 @@ use crate::watch::{
     WatchReset, Watching,
 };
 
+pub(crate) use pipeline::{WatchCoalesceState, WatchCoalesceWake};
+
+mod normalize;
+mod pipeline;
+
 pub(crate) struct WatchRuntimePlugin;
 
 impl Plugin for WatchRuntimePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(AsyncChannelPlugin::message::<FileWatchEvent>())
-            .init_resource::<WatchedPaths>()
-            .add_message::<FileWatchReconciled>()
-            .configure_sets(
-                Update,
-                (FileWatchSet::Receive, FileWatchSet::Reconcile).chain(),
-            )
-            .add_systems(PreStartup, start)
-            .add_systems(
-                Update,
-                (
-                    invalidate.in_set(FileWatchSet::Receive),
-                    reconcile.in_set(FileWatchSet::Reconcile),
-                ),
-            );
+        app.add_plugins((
+            AsyncChannelPlugin::message::<FileWatchEvent>(),
+            pipeline::WatchPipelinePlugin,
+        ))
+        .init_resource::<WatchedPaths>()
+        .add_message::<FileWatchReconciled>()
+        .configure_sets(
+            Update,
+            (FileWatchSet::Receive, FileWatchSet::Reconcile).chain(),
+        )
+        .add_systems(PreStartup, start)
+        .add_systems(Update, reconcile.in_set(FileWatchSet::Reconcile));
     }
 }
 
@@ -115,50 +117,6 @@ fn start(world: &mut World) {
             world.insert_non_send(WatchHandle(watcher));
         }
         Err(error) => tracing::warn!("file watcher init failed: {error}"),
-    }
-}
-
-fn invalidate(
-    mut events: MessageReader<FileWatchEvent>,
-    watches: Query<(Entity, &FileWatch), With<Watching>>,
-    mut reconciled: MessageWriter<FileWatchReconciled>,
-    mut commands: Commands,
-) {
-    let mut removed = HashSet::new();
-    let mut rescan_all = false;
-    let mut rescan_paths = HashSet::new();
-    for event in events.read() {
-        if event.directory_removed {
-            for path in &event.paths {
-                removed.insert(PathBuf::from(PathIdentity::resolve(path)));
-            }
-        }
-        if event.need_rescan {
-            if event.paths.is_empty() {
-                rescan_all = true;
-            } else {
-                for path in &event.paths {
-                    rescan_paths.insert(PathBuf::from(PathIdentity::resolve(path)));
-                }
-            }
-        }
-    }
-    if removed.is_empty() && !rescan_all && rescan_paths.is_empty() {
-        return;
-    }
-    let mut emitted_rescan = HashSet::new();
-    for (entity, watch) in &watches {
-        let resolved = PathBuf::from(PathIdentity::resolve(&watch.path));
-        if removed.iter().any(|path| resolved.starts_with(path)) {
-            commands.entity(entity).insert(WatchReset);
-        }
-        let needs_reconcile = rescan_all
-            || rescan_paths
-                .iter()
-                .any(|path| resolved.starts_with(path) || path.starts_with(&resolved));
-        if needs_reconcile && emitted_rescan.insert(resolved.clone()) {
-            reconciled.write(FileWatchReconciled { path: resolved });
-        }
     }
 }
 

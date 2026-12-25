@@ -1,11 +1,11 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use vmux_ecs::channel::ChannelSender;
 use vmux_ecs::page::{Activity, PageReady};
-use vmux_ecs::watch::{FileWatchEvent, FileWatchEventKind};
+use vmux_ecs::watch::{FileWatchBatch, FileWatchEventKind};
 use vmux_ecs::{EntityTarget, JobWake};
 use vmux_session::host::{SessionManagerView, SessionView, SessionViews};
 use vmux_session::provider::Entries as ProviderEntries;
@@ -18,10 +18,10 @@ use super::catalog::CatalogControl;
 use super::codex;
 use super::state::{
     ActivationDirty, ConversationFile, ConversationWatchPaths, NativeSources, Runtime, SourceKind,
+    SourceWatch,
 };
 use super::watch_state::{
-    ConversationTarget, ConversationWatch, ProviderConversationChanged, SourceChange,
-    SourceChanges, SourceWatchEvents,
+    ConversationTarget, ConversationWatch, ProviderConversationChanged, SourceChange, SourceChanges,
 };
 use super::{ConversationSource, ExternalPhase, SourcePaths};
 use crate::host::acp::environment::{AcpEnvConfig, ProcessAcpEnv};
@@ -97,12 +97,15 @@ impl RuntimeActivation<'_, '_> {
             return;
         };
         let wake = self.wake.as_deref().map(|wake: &JobWake| wake.0.clone());
-        let events = SourceWatchEvents::start(wake);
-        let mut conversation_watch = ConversationWatch::start(events.sender.clone());
+        let (sender, receiver) = match wake {
+            Some(waker) => ChannelSender::unbounded_with_waker(waker),
+            None => ChannelSender::unbounded(),
+        };
+        let mut conversation_watch = ConversationWatch::start(sender);
         conversation_watch.set_paths(conversation_paths);
         let runtime = Runtime {
-            change_sender: events.sender,
-            changes: Mutex::new(events.receiver),
+            conversation_rx: receiver,
+            pending_changes: SourceChanges::default(),
             watched: HashMap::new(),
             watches_dirty: true,
             sources: sources.clone(),
@@ -263,45 +266,46 @@ fn mark_removal_activation_dirty(
 }
 
 fn forward_events(
-    mut events: MessageReader<FileWatchEvent>,
+    mut batches: MessageReader<FileWatchBatch>,
+    watches: Query<(), With<SourceWatch>>,
     mut runtime: Query<(&mut Runtime, &SourcePaths)>,
 ) {
     let Ok((mut runtime, paths)) = runtime.single_mut() else {
-        events.clear();
+        batches.clear();
         return;
     };
-    for event in events.read() {
-        if event.error.is_some()
-            || !matches!(
-                event.kind,
+    for batch in batches.read() {
+        if !watches.contains(batch.watcher) {
+            continue;
+        }
+        if batch.need_rescan {
+            runtime.watches_dirty = true;
+            for source in runtime.sources.clone() {
+                runtime.pending_changes.insert(SourceChange::Scan(source));
+            }
+        }
+        for (path, kind) in &batch.changes {
+            if !matches!(
+                kind,
                 FileWatchEventKind::Created
                     | FileWatchEventKind::Modified
                     | FileWatchEventKind::Renamed
                     | FileWatchEventKind::Removed
-            )
-        {
-            continue;
-        }
-        let changes: Vec<_> = event
-            .paths
-            .iter()
-            .filter_map(|path| SourceChange::try_from((paths, event.kind, path.as_path())).ok())
-            .collect();
-        if changes.is_empty() {
-            continue;
-        }
-        if event.directory_removed
-            || matches!(
-                event.kind,
+            ) {
+                continue;
+            }
+            let Ok(source_change) = SourceChange::try_from((paths, *kind, path.as_path())) else {
+                continue;
+            };
+            if matches!(
+                kind,
                 FileWatchEventKind::Created
                     | FileWatchEventKind::Removed
                     | FileWatchEventKind::Renamed
-            )
-        {
-            runtime.watches_dirty = true;
-        }
-        for change in changes {
-            let _ = runtime.change_sender.send(change);
+            ) {
+                runtime.watches_dirty = true;
+            }
+            runtime.pending_changes.insert(source_change);
         }
     }
 }
@@ -317,14 +321,9 @@ fn watch(
     mut conversations: MessageWriter<ProviderConversationChanged>,
 ) {
     let (_, mut runtime) = runtime.into_inner();
-    let mut changes = SourceChanges::default();
-    {
-        let Ok(receiver) = runtime.changes.lock() else {
-            return;
-        };
-        while let Ok(received) = receiver.try_recv() {
-            changes.extend(received);
-        }
+    let mut changes = std::mem::take(&mut runtime.pending_changes);
+    while let Some(received) = runtime.conversation_rx.try_recv() {
+        changes.insert(received);
     }
     if changes.is_empty() {
         return;

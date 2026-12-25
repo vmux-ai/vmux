@@ -1,7 +1,7 @@
 use super::super::save::{SettingsSavePlugin, SettingsSaveWake};
 use super::*;
 use bevy_ecs::message::Messages;
-use vmux_ecs::watch::FileWatchEventKind;
+use vmux_ecs::watch::{FileWatchEvent, FileWatchEventKind, FileWatchPlugin, SuppressWatchPath};
 use vmux_feature::settings::SettingsSectionPlugin;
 use vmux_test::TestTempDir;
 
@@ -107,13 +107,18 @@ fn reload_settings_reacts_only_to_matching_watch_events() {
     let other = TestTempDir::new("vmux-setting-other").unwrap();
 
     let mut app = save_test_app();
-    app.add_message::<FileWatchEvent>()
+    app.add_plugins(FileWatchPlugin)
         .insert_resource(ResolvedLocale(vmux_ui::i18n::Locale::requested(None)))
-        .add_systems(Update, reload_settings_on_change);
+        .add_systems(
+            Update,
+            reload_settings_on_change.after(FileWatchSet::Receive),
+        );
     let runtime = app
         .world_mut()
         .spawn((
             SettingsFileLocation(config.clone()),
+            FileWatch::non_recursive(dir.path()),
+            WatchTargetFile::new(&config),
             LastSelfWriteHash::default(),
         ))
         .id();
@@ -140,6 +145,18 @@ fn reload_settings_reacts_only_to_matching_watch_events() {
 
     let self_written = r#"(appearance: (mode: light))"#;
     std::fs::write(&config, self_written).unwrap();
+    app.world_mut()
+        .write_message(SuppressWatchPath::new(&config).with_content_bytes(self_written.as_bytes()));
+    app.world_mut().write_message(FileWatchEvent::changed(
+        vec![config.clone()],
+        FileWatchEventKind::Modified,
+    ));
+    app.update();
+    assert_eq!(
+        app.world().resource::<AppearanceSettings>().mode,
+        crate::ColorScheme::Dark
+    );
+
     *app.world_mut()
         .get_mut::<LastSelfWriteHash>(runtime)
         .unwrap() = LastSelfWriteHash::from(self_written.as_bytes());
@@ -164,11 +181,16 @@ fn reload_settings_loads_locale_overrides_from_config_locales_dir() {
         .unwrap();
 
     let mut app = save_test_app();
-    app.add_message::<FileWatchEvent>()
+    app.add_plugins(FileWatchPlugin)
         .insert_resource(ResolvedLocale(vmux_ui::i18n::Locale::from("en-US")))
-        .add_systems(Update, reload_settings_on_change);
+        .add_systems(
+            Update,
+            reload_settings_on_change.after(FileWatchSet::Receive),
+        );
     app.world_mut().spawn((
         SettingsFileLocation(config.clone()),
+        FileWatch::non_recursive(dir.path()),
+        WatchTargetFile::new(&config),
         LastSelfWriteHash::default(),
     ));
 

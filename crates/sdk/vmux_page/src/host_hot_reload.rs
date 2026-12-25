@@ -1,5 +1,5 @@
+use std::collections::HashSet;
 use std::io::Read;
-use std::path::Path;
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{
@@ -8,7 +8,7 @@ use bevy_ecs::prelude::{
 };
 use bevy_ecs::schedule::ApplyDeferred;
 use tracing::warn;
-use vmux_ecs::watch::{FileWatch, FileWatchEvent, FileWatchPlugin, FileWatchSet};
+use vmux_ecs::watch::{FileWatch, FileWatchBatch, FileWatchPlugin, FileWatchSet, WatchTargetFile};
 use vmux_ecs::{FilePath, UiIpcReady};
 
 use crate::host::{HostedPage, PageScriptRequest};
@@ -52,34 +52,18 @@ impl<S: Into<String>> From<S> for HotReloadStylesheet {
     }
 }
 
-fn swap_script(stylesheet_id: &str, css: &str) -> Result<String, serde_json::Error> {
-    let id_json = serde_json::to_string(stylesheet_id)?;
-    let css_json = serde_json::to_string(css)?;
-    let (prefix, suffix) = SWAP_TEMPLATE
-        .split_once("(__VMUX_HOT_RELOAD_ID__, __VMUX_HOT_RELOAD_CSS__)")
-        .expect("hot_reload.js placeholder");
-    Ok(format!("{prefix}({id_json}, {css_json}){suffix}"))
-}
+struct StylesheetSwapScript(String);
 
-struct StylesheetFileIo<'a>(&'a FilePath);
+impl TryFrom<(&str, &str)> for StylesheetSwapScript {
+    type Error = serde_json::Error;
 
-impl<'a> StylesheetFileIo<'a> {
-    fn watch_directory(self) -> Option<&'a Path> {
-        self.0
-            .as_ref()
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-    }
-
-    fn matches(self, candidate: &Path) -> bool {
-        let target = self.0.as_ref();
-        if candidate == target {
-            return true;
-        }
-        matches!(
-            (target.canonicalize(), candidate.canonicalize()),
-            (Ok(left), Ok(right)) if left == right
-        )
+    fn try_from((stylesheet_id, css): (&str, &str)) -> Result<Self, Self::Error> {
+        let id_json = serde_json::to_string(stylesheet_id)?;
+        let css_json = serde_json::to_string(css)?;
+        let (prefix, suffix) = SWAP_TEMPLATE
+            .split_once("(__VMUX_HOT_RELOAD_ID__, __VMUX_HOT_RELOAD_CSS__)")
+            .expect("hot_reload.js placeholder");
+        Ok(Self(format!("{prefix}({id_json}, {css_json}){suffix}")))
     }
 }
 
@@ -99,36 +83,44 @@ fn attach_watchers(
     mut commands: Commands,
 ) {
     for (entity, path) in &pending {
-        let Some(directory) = StylesheetFileIo(path).watch_directory() else {
+        let Some(directory) = path
+            .as_ref()
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+        else {
             continue;
         };
-        commands.spawn((FileWatch::non_recursive(directory), ChildOf(entity)));
+        commands.spawn((
+            FileWatch::non_recursive(directory),
+            WatchTargetFile::new(path.as_ref()),
+            ChildOf(entity),
+        ));
         commands.entity(entity).try_insert(AttachedWatch);
     }
 }
 
 fn apply_changes(
-    mut events: MessageReader<FileWatchEvent>,
+    mut batches: MessageReader<FileWatchBatch>,
+    watchers: Query<&ChildOf, With<FileWatch>>,
     ready_pages: Query<(), (With<HostedPage>, With<UiIpcReady>)>,
     mut sheets: Query<(&ChildOf, &FilePath, &mut HotReloadStylesheet)>,
     mut commands: Commands,
 ) {
-    let mut changed_paths = Vec::new();
-    for event in events.read() {
-        changed_paths.extend(event.paths.iter().cloned());
+    let mut dirty_sheets = HashSet::new();
+    for batch in batches.read() {
+        if let Ok(parent) = watchers.get(batch.watcher) {
+            dirty_sheets.insert(parent.parent());
+        }
     }
-    if changed_paths.is_empty() {
+    if dirty_sheets.is_empty() {
         return;
     }
-    for (parent, path, mut sheet) in &mut sheets {
+    for sheet_entity in dirty_sheets {
+        let Ok((parent, path, mut sheet)) = sheets.get_mut(sheet_entity) else {
+            continue;
+        };
         let page = parent.parent();
         if !ready_pages.contains(page) {
-            continue;
-        }
-        if !changed_paths
-            .iter()
-            .any(|candidate| StylesheetFileIo(path).matches(candidate))
-        {
             continue;
         }
         let target_path = path.as_ref();
@@ -176,7 +168,9 @@ fn apply_changes(
                 continue;
             }
         };
-        let Ok(script) = swap_script(&sheet.stylesheet_id, &css) else {
+        let Ok(StylesheetSwapScript(script)) =
+            StylesheetSwapScript::try_from((sheet.stylesheet_id.as_str(), css.as_str()))
+        else {
             continue;
         };
         sheet.reload_count = sheet.reload_count.saturating_add(1);
@@ -257,7 +251,9 @@ mod tests {
 
     #[test]
     fn swap_script_does_not_substitute_placeholder_inside_stylesheet_id() {
-        let script = swap_script("__VMUX_HOT_RELOAD_CSS__", "body{color:red}").unwrap();
+        let script = StylesheetSwapScript::try_from(("__VMUX_HOT_RELOAD_CSS__", "body{color:red}"))
+            .unwrap()
+            .0;
         assert!(script.contains("(\"__VMUX_HOT_RELOAD_CSS__\", \"body{color:red}\")"));
         assert_eq!(script.matches("body{color:red}").count(), 1);
     }

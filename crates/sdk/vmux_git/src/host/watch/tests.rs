@@ -1,10 +1,12 @@
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::task::{Wake, Waker};
 use std::time::Duration;
 
 use vmux_ecs::channel::ChannelWake;
-use vmux_ecs::watch::{FileWatch, FileWatchEvent, FileWatchSet, WatchError, Watching};
+use vmux_ecs::time::Clock;
+use vmux_ecs::watch::{
+    FileWatch, FileWatchEvent, FileWatchEventKind, FileWatchSet, WatchError, Watching,
+};
 
 use super::pipeline::TargetRegistration;
 use super::targets::{GitWatchKind, GitWatchRelevanceBatch};
@@ -37,6 +39,8 @@ fn record_paths(
 
 #[test]
 fn late_job_wake_updates_watch_worker_and_repo_info_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = PathBuf::from(PathIdentity::resolve(dir.path()));
     let (wake_tx, wake_rx) = mpsc::channel();
     let mut app = App::new();
     app.add_plugins(WatchPlugin);
@@ -54,15 +58,27 @@ fn late_job_wake_updates_watch_worker_and_repo_info_cache() {
     assert!(cache_has_wake);
     assert!(app.world().non_send::<GitWatch>().wake.is_some());
 
-    app.world()
-        .non_send::<GitWatch>()
-        .tx
-        .as_ref()
-        .expect("watch sender")
-        .send(vec![PathBuf::from("/tmp/example/file.rs")]);
+    let target = GitWatchTarget {
+        path: root.clone(),
+        recursive: true,
+        kind: GitWatchKind::Worktree,
+    };
+    assert!(
+        app.world_mut()
+            .non_send_mut::<GitWatch>()
+            .acquire_targets(std::slice::from_ref(&target))
+    );
+    app.update();
+    while wake_rx.try_recv().is_ok() {}
+
+    app.world_mut().write_message(FileWatchEvent::changed(
+        vec![root.join("file.rs")],
+        FileWatchEventKind::Modified,
+    ));
+    app.update();
     assert!(
         wake_rx.recv_timeout(Duration::from_secs(5)).is_ok(),
-        "late-inserted JobWake must wake on debounced watch batch"
+        "late-inserted JobWake must wake on coalesced watch batch"
     );
 }
 
@@ -383,14 +399,64 @@ fn incomplete_subscription_retries_after_capacity_is_released() {
 
 #[test]
 fn event_burst_collapses_to_one_overflow_refresh() {
-    let mut batch = GitWatchBatch::default();
-    batch.extend(
-        (0..=RepoInfoCache::WATCH_EVENT_LIMIT)
-            .map(|index| PathBuf::from(format!("/tmp/vmux-git-event-{index}"))),
+    let repo = test_repo::init();
+    let info = super::super::worktree::RepoInfo::read(repo.path()).unwrap();
+    let root = PathBuf::from(PathIdentity::resolve(repo.path()));
+    let clock = Clock::fake_at(Instant::now(), 1_700_000_000_000);
+    let mut app = App::new();
+    app.insert_resource(clock.clone()).add_plugins(WatchPlugin);
+    app.update();
+
+    let owner = app.world_mut().spawn_empty().id();
+    {
+        let mut cache = app
+            .world_mut()
+            .query::<&mut RepoInfoCache>()
+            .single_mut(app.world_mut())
+            .unwrap();
+        let entry_path = cache.store.index.entry_path(&root);
+        let _ = cache.store.observe(owner, &root);
+        if let Some(entry) = cache.store.entries.get_mut(&entry_path) {
+            entry.loaded = true;
+            entry.dirty = false;
+            entry.branches_dirty = false;
+        }
+        cache.store.dirty.clear();
+        cache.store.maintenance_dirty = false;
+    }
+    assert!(
+        app.world_mut()
+            .non_send_mut::<GitWatch>()
+            .subscribe_repo_info(&root, Some(&info))
+    );
+    app.update();
+
+    let paths: Vec<PathBuf> = (0..=RepoInfoCache::WATCH_EVENT_LIMIT)
+        .map(|index| root.join(format!("burst-{index}.rs")))
+        .collect();
+    app.world_mut()
+        .write_message(FileWatchEvent::changed(paths, FileWatchEventKind::Modified));
+    app.update();
+    let entry_path = PathBuf::from(PathIdentity::resolve(repo.path()));
+    assert!(
+        !app.world_mut()
+            .query::<&RepoInfoCache>()
+            .single(app.world())
+            .unwrap()
+            .store
+            .pending_tasks
+            .contains_key(&entry_path)
     );
 
-    assert!(batch.overflow);
-    assert!(batch.paths.is_empty());
+    clock.advance(RepoInfoCache::WATCH_DEBOUNCE);
+    app.update();
+
+    let cache = app
+        .world_mut()
+        .query::<&RepoInfoCache>()
+        .single(app.world())
+        .unwrap();
+    assert!(cache.store.pending_tasks.contains_key(&entry_path));
 }
 
 #[test]
@@ -431,22 +497,6 @@ fn relevance_batch_ignores_ignored_worktree_paths() {
 
     assert!(!ignored_batch.read().entities.contains_key(&entity));
     assert!(source_batch.read().entities.contains_key(&entity));
-}
-
-#[test]
-fn bounded_watch_sender_marks_overflow_when_full() {
-    let (sender, receiver) = mpsc::sync_channel(1);
-    let overflow = Arc::new(AtomicBool::new(false));
-    let watch_sender = GitWatchSender {
-        sender,
-        overflow: Arc::clone(&overflow),
-    };
-
-    watch_sender.send(vec![PathBuf::from("/tmp/first")]);
-    watch_sender.send(vec![PathBuf::from("/tmp/second")]);
-
-    assert_eq!(receiver.recv().unwrap(), vec![PathBuf::from("/tmp/first")]);
-    assert!(overflow.load(Ordering::Acquire));
 }
 
 #[test]

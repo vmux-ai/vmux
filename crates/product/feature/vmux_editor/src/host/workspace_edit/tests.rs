@@ -72,7 +72,6 @@ impl ApplyEdit {
             WorkspaceEditPlugin,
         ));
         app.world_mut().insert_resource(ClipboardHandle(false));
-        app.world_mut().insert_non_send(SelfWrites::default());
         app.world_mut().insert_non_send(Browsers::default());
 
         let mut views = Vec::new();
