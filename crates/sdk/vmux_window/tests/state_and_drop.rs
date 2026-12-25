@@ -4,7 +4,7 @@ use std::time::Duration;
 use bevy_app::App;
 use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::{Entity, MessageWriter, On, ResMut, Resource};
-use vmux_test::{TestAppExt, TestTempDir};
+use vmux_test::{TestDriver, TestTempDir};
 use vmux_window::file_drop::{
     FileDragCancelled, FileDragDropped, FileDragHovered, FileDragOutCompleted,
     FileDragOutDispatched, FileDropPosition, PendingFileDragOut, StartFileDragOutRequest,
@@ -18,11 +18,12 @@ use vmux_window::persistence::{
 };
 
 fn wait_for<M: bevy_ecs::message::Message>(app: &mut App) -> Vec<M> {
-    app.drive_until(Duration::from_secs(5), |world| {
-        !world.resource::<Messages<M>>().is_empty()
-    })
-    .unwrap();
-    app.drain_messages::<M>()
+    TestDriver(app)
+        .drive_until(Duration::from_secs(5), |world| {
+            !world.resource::<Messages<M>>().is_empty()
+        })
+        .unwrap();
+    TestDriver(app).drain_messages::<M>()
 }
 
 #[test]
@@ -223,7 +224,7 @@ fn save_and_reload_round_trip_across_fresh_app() {
     );
     assert!(!writer_app.world().resource::<WindowStateStore>().dirty);
     assert!(
-        writer_app
+        TestDriver(&mut writer_app)
             .drain_messages::<WindowStateIoFailed>()
             .is_empty()
     );
@@ -272,7 +273,11 @@ fn load_handles_missing_corrupt_json_and_zero_sized_entries() {
         wait_for::<WindowStatesLoaded>(&mut app),
         vec![WindowStatesLoaded { count: 0 }]
     );
-    assert!(app.drain_messages::<WindowStateIoFailed>().is_empty());
+    assert!(
+        TestDriver(&mut app)
+            .drain_messages::<WindowStateIoFailed>()
+            .is_empty()
+    );
 
     let corrupt_path = dir.write_file("corrupt.json", "{ invalid json").unwrap();
     app.world_mut().resource_mut::<WindowStateStore>().path = corrupt_path;
@@ -429,7 +434,7 @@ fn file_drag_out_validates_paths_dispatches_and_completes_via_observer_hook() {
     });
     app.update();
 
-    let rejected = app.drain_messages::<FileDragOutCompleted>();
+    let rejected = TestDriver(&mut app).drain_messages::<FileDragOutCompleted>();
     assert_eq!(rejected.len(), 2);
     assert!(
         rejected
@@ -446,7 +451,7 @@ fn file_drag_out_validates_paths_dispatches_and_completes_via_observer_hook() {
     });
     app.update();
 
-    let completed = app.drain_messages::<FileDragOutCompleted>();
+    let completed = TestDriver(&mut app).drain_messages::<FileDragOutCompleted>();
     assert_eq!(
         completed,
         vec![FileDragOutCompleted {
@@ -481,7 +486,7 @@ fn file_drag_out_tracks_pending_state_and_rejects_concurrent_drag_on_same_window
             paths: paths.clone()
         })
     );
-    let dispatched = app.drain_messages::<FileDragOutDispatched>();
+    let dispatched = TestDriver(&mut app).drain_messages::<FileDragOutDispatched>();
     assert_eq!(
         dispatched,
         vec![FileDragOutDispatched {
@@ -493,7 +498,7 @@ fn file_drag_out_tracks_pending_state_and_rejects_concurrent_drag_on_same_window
     app.world_mut()
         .write_message(StartFileDragOutRequest { window, paths });
     app.update();
-    let busy = app.drain_messages::<FileDragOutCompleted>();
+    let busy = TestDriver(&mut app).drain_messages::<FileDragOutCompleted>();
     assert_eq!(busy.len(), 1);
     assert!(!busy[0].accepted);
     assert!(busy[0].error.is_some());

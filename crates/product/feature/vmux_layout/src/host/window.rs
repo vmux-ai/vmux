@@ -18,7 +18,7 @@ use shell::WindowShellPlugin;
 pub(super) use spawn::TabSpawner;
 pub(crate) use spawn::{LayoutSpawnPlugin, TabLayoutSpawnSet};
 use vmux_ecs::Active;
-use vmux_ecs::store::StoreAppExt;
+use vmux_ecs::store::WorkspaceStoredPlugin;
 #[cfg(test)]
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_flex::prelude::*;
@@ -56,7 +56,7 @@ impl Plugin for WindowLayoutPlugin {
             Update,
             vmux_ecs::CommandSet::ReadRequests.after(WindowFocusSet),
         )
-        .register_stored::<WindowGeometry>()
+        .add_plugins(WorkspaceStoredPlugin::<WindowGeometry>::default())
         .register_type::<Option<IVec2>>()
         .register_type::<Option<Vec2>>()
         .add_systems(

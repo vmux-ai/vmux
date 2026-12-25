@@ -12,7 +12,7 @@ use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
 };
 #[cfg(test)]
-use vmux_test::TestAppExt;
+use vmux_test::TestDriver;
 
 use super::settlement::{Acknowledge, PendingAcknowledge, PendingSaveConflict, SaveConflict};
 use super::store::{SyncDb, SyncTx};
@@ -455,10 +455,11 @@ pub(super) fn run_seal_for_test(request: Seal) -> Result<Pending, String> {
             request,
         ))
         .id();
-    app.drive_until(Duration::from_secs(5), |world| {
-        world.get::<SealOutcome>(entity).is_some()
-    })
-    .expect("seal timed out");
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(5), |world| {
+            world.get::<SealOutcome>(entity).is_some()
+        })
+        .expect("seal timed out");
     app.world_mut()
         .get_mut::<SealOutcome>(entity)
         .unwrap()

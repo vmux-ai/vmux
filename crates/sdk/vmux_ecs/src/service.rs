@@ -1,6 +1,8 @@
 #![cfg(host)]
 
-use bevy_app::{App, Update};
+use std::marker::PhantomData;
+
+use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::{
     Component, IntoScheduleConfigs, Message, MessageReader, MessageWriter, Resource,
 };
@@ -42,29 +44,36 @@ pub struct ServiceRequest(pub ClientMessage);
 #[derive(Clone, Message)]
 pub struct ServiceInbound(pub ServiceMessage);
 
-pub trait ServiceMessageAppExt {
-    fn add_service_message<M>(&mut self) -> &mut Self
-    where
-        M: ServiceMessageVariant;
-}
+#[derive(Resource)]
+struct ServiceMessageInstalled<M>(PhantomData<fn() -> M>);
 
-impl ServiceMessageAppExt for App {
-    fn add_service_message<M>(&mut self) -> &mut Self
-    where
-        M: ServiceMessageVariant,
-    {
-        self.add_message::<ServiceInbound>()
-            .add_message::<M>()
-            .configure_sets(
-                Update,
-                (
-                    ServiceMessageIngressSet,
-                    ServiceMessageDecodeSet,
-                    ServiceMessageSet,
+#[crate::phantom_default]
+pub struct ServiceMessagePlugin<M>(PhantomData<fn() -> M>);
+
+impl<M: ServiceMessageVariant> Plugin for ServiceMessagePlugin<M> {
+    fn is_unique(&self) -> bool {
+        false
+    }
+
+    fn build(&self, app: &mut App) {
+        if !app
+            .world()
+            .contains_resource::<ServiceMessageInstalled<M>>()
+        {
+            app.insert_resource(ServiceMessageInstalled::<M>(PhantomData))
+                .add_message::<ServiceInbound>()
+                .add_message::<M>()
+                .configure_sets(
+                    Update,
+                    (
+                        ServiceMessageIngressSet,
+                        ServiceMessageDecodeSet,
+                        ServiceMessageSet,
+                    )
+                        .chain(),
                 )
-                    .chain(),
-            )
-            .add_systems(Update, route_message::<M>.in_set(ServiceMessageDecodeSet))
+                .add_systems(Update, route_message::<M>.in_set(ServiceMessageDecodeSet));
+        }
     }
 }
 

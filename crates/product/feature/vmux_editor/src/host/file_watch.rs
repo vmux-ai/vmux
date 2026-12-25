@@ -79,7 +79,7 @@ mod tests {
 
     use bevy_cef::prelude::Browsers;
     use vmux_ecs::watch::{FileWatchEvent, FileWatchEventKind, FileWatchReconciled, Watching};
-    use vmux_test::{TestAppExt, TestJobWake, TestTempDir};
+    use vmux_test::{TestDriver, TestJobWake, TestTempDir};
 
     use super::super::file_lifecycle::{FileLifecyclePlugin, FileLoadTask};
     use super::*;
@@ -302,8 +302,7 @@ mod tests {
         );
         std::fs::create_dir(&parent).unwrap();
         std::fs::write(&path, "created\n").unwrap();
-        fixture
-            .app
+        TestDriver(&mut fixture.app)
             .drive_until(Duration::from_secs(5), |world| {
                 crate::host::editor::Edit::read(world, view).is_some()
             })

@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryFilter;
 use bevy_reflect::Reflect;
-use vmux_ecs::types::AppExt;
+use vmux_ecs::types::TypesPlugin;
 
 use crate::Hierarchy;
 
@@ -16,8 +16,8 @@ impl Plugin for LayoutPlugin {
             crate::SidePanelPlugin,
             crate::WorkspacePlugin,
             crate::ExternalSurfacePlugin,
+            TypesPlugin::<Self>::default(),
         ))
-        .register_types::<Self>()
         .add_message::<SelectRequest>()
         .add_message::<SelectionChanged>()
         .configure_sets(Update, (PaneSet::Select, PaneSet::AfterSelect).chain())

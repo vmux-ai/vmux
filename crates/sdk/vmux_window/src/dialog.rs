@@ -485,7 +485,7 @@ mod tests {
 
     use bevy_tasks::{TaskPoolBuilder, futures_lite::future};
     use vmux_ecs::OperationBundle;
-    use vmux_test::{TestAppExt, TestCorePlugins, TestJobWake};
+    use vmux_test::{TestCorePlugins, TestDriver, TestJobWake};
 
     use super::*;
 
@@ -522,8 +522,11 @@ mod tests {
 
         app.update();
 
-        assert_eq!(app.operation_state(active), Some(OperationState::Running));
-        app.assert_operation_canceled(duplicate);
+        assert_eq!(
+            TestDriver(&mut app).operation_state(active),
+            Some(OperationState::Running)
+        );
+        TestDriver(&mut app).assert_operation(duplicate, OperationState::Canceled);
         assert!(app.world().get::<FolderPickRequest>(duplicate).is_none());
     }
 
@@ -600,12 +603,13 @@ mod tests {
             .id();
 
         wake_rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        app.drive_until(Duration::from_secs(2), |world| {
-            world.get::<OperationState>(folder_op) == Some(&OperationState::Succeeded)
-                && world.get::<OperationState>(file_op) == Some(&OperationState::Succeeded)
-                && world.get::<OperationState>(msg_op) == Some(&OperationState::Failed)
-        })
-        .unwrap();
+        TestDriver(&mut app)
+            .drive_until(Duration::from_secs(2), |world| {
+                world.get::<OperationState>(folder_op) == Some(&OperationState::Succeeded)
+                    && world.get::<OperationState>(file_op) == Some(&OperationState::Succeeded)
+                    && world.get::<OperationState>(msg_op) == Some(&OperationState::Failed)
+            })
+            .unwrap();
 
         assert_eq!(
             app.world().get::<FolderPickResult>(folder_op),
@@ -635,6 +639,6 @@ mod tests {
         app.update();
 
         assert!(app.world().get::<FolderPickResult>(canceled).is_none());
-        app.assert_operation_canceled(canceled);
+        TestDriver(&mut app).assert_operation(canceled, OperationState::Canceled);
     }
 }

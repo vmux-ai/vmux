@@ -4,7 +4,7 @@ use bevy::prelude::Changed;
 use bevy::prelude::*;
 use moonshine_save::prelude::*;
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::store::StoreAppExt;
+use vmux_ecs::store::WorkspaceStoredPlugin;
 
 use super::{Pane, PaneBundle, PaneSplit};
 use crate::stack::Stack;
@@ -15,7 +15,7 @@ impl Plugin for IdentityPlugin {
     fn build(&self, app: &mut App) {
         app.register_required_components::<PaneId, Save>()
             .register_required_components::<SpawnSeq, Save>()
-            .register_stored::<PaneId>()
+            .add_plugins(WorkspaceStoredPlugin::<PaneId>::default())
             .register_type::<SpawnSeq>()
             .add_systems(Update, repair_stack_parents)
             .add_systems(Update, stamp_spawn_seq)

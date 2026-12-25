@@ -352,7 +352,7 @@ fn created(
 mod tests {
     use std::time::Duration;
 
-    use vmux_test::{TestAppExt, TestTempDir};
+    use vmux_test::{TestDriver, TestTempDir};
 
     use super::*;
 
@@ -378,7 +378,7 @@ mod tests {
 
         fn settle(&mut self) -> Result<String, String> {
             let scope = self.scope;
-            self.app
+            TestDriver(&mut self.app)
                 .drive_until(Duration::from_secs(5), |world| {
                     world.get::<Context>(scope).is_some() || world.get::<Failure>(scope).is_some()
                 })

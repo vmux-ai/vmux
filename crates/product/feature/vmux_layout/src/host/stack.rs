@@ -5,7 +5,7 @@ use bevy::window::{ClosingWindow, PrimaryWindow};
 use moonshine_save::prelude::*;
 use vmux_ecs::LastActivatedAt;
 use vmux_ecs::page::{PageManifest, PageManifestMetadata, PagePlacement};
-use vmux_ecs::store::StoreAppExt;
+use vmux_ecs::store::WorkspaceStoredPlugin;
 pub use vmux_ecs::workspace::{ComputeFocusSet, StackCommandSet};
 use vmux_ecs::{PageMetadata, PageOpenRequest, PageOpenTarget};
 #[cfg(test)]
@@ -43,7 +43,7 @@ impl Plugin for StackPlugin {
         .add_message::<OpenRequest>()
         .add_message::<OpenCommandRequest>()
         .add_message::<PageOpenRequest>()
-        .register_stored::<Stack>()
+        .add_plugins(WorkspaceStoredPlugin::<Stack>::default())
         .configure_sets(
             Update,
             (OpenPhase, ClosePhase, FocusPhase, ShiftPhase)

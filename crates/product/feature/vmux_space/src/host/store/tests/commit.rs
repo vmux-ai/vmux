@@ -10,10 +10,12 @@ use bevy_window::PrimaryWindow;
 use bevy_world_serialization::serde::WorldDeserializer;
 use serde::de::DeserializeSeed;
 use vmux_ecs::profile::{Profile, ProfileDirectories};
-use vmux_ecs::store::{State, StoreAppExt, WorkspaceCommitCompleted, WorkspaceCommitRequest};
+use vmux_ecs::store::{
+    State, WorkspaceCommitCompleted, WorkspaceCommitRequest, WorkspaceStoredPlugin,
+};
 use vmux_ecs::time::Clock;
 use vmux_ecs::{OperationBundle, OperationState};
-use vmux_test::{TestAppExt, TestTempDir};
+use vmux_test::{TestDriver, TestTempDir};
 
 use super::super::persistence::{OrphanWrite, WriteCompleted};
 use super::super::*;
@@ -78,14 +80,14 @@ impl CommitFixture {
         let profile = Profile::named("workspace-commit-fixture");
         let paths = ProfilePaths::at(profile.clone(), directory.path().to_path_buf());
         let mut app = App::new();
-        let clock = app.init_test_harness(1_700_000_000_000);
+        let clock = TestDriver(&mut app).init_harness(1_700_000_000_000);
         app.add_plugins((
             (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
             AssetPlugin::default(),
+            WorkspaceStoredPlugin::<Space>::default(),
+            WorkspaceStoredPlugin::<CommitValue>::default(),
+            WorkspaceStoredPlugin::<CommitGateValue>::default(),
         ))
-        .register_stored::<Space>()
-        .register_stored::<CommitValue>()
-        .register_stored::<CommitGateValue>()
         .init_resource::<CommitReplies>()
         .add_systems(Last, CommitReplies::record)
         .add_plugins(WorkspaceStorePlugin);

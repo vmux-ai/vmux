@@ -6,7 +6,7 @@ use vmux_ecs::event::InstallPhase;
 use vmux_ecs::profile::{ActiveProfile, Profile, ProfileDirectories, ProfilePaths};
 use vmux_ecs::service::ServiceConnected;
 use vmux_session::{AgentId, RunState, Session, SessionId};
-use vmux_test::{TestAppExt, TestTempDir};
+use vmux_test::{TestDriver, TestTempDir};
 
 #[test]
 fn catalog_command_rejects_package_runners() {
@@ -324,13 +324,17 @@ fn deliver_injects_resolved_profile_and_project_mcp_servers_into_spawn_request()
         ))
         .id();
 
-    app.drive_until(std::time::Duration::from_secs(5), |world| {
-        world
-            .get_resource::<Messages<ServiceRequest>>()
-            .is_some_and(|messages| !messages.is_empty())
-    })
-    .expect("ACP deliver did not emit SpawnAcpAgent after MCP resolution");
-    let request = app.drain_messages::<ServiceRequest>().pop().unwrap();
+    TestDriver(&mut app)
+        .drive_until(std::time::Duration::from_secs(5), |world| {
+            world
+                .get_resource::<Messages<ServiceRequest>>()
+                .is_some_and(|messages| !messages.is_empty())
+        })
+        .expect("ACP deliver did not emit SpawnAcpAgent after MCP resolution");
+    let request = TestDriver(&mut app)
+        .drain_messages::<ServiceRequest>()
+        .pop()
+        .unwrap();
     let vmux_api::protocol::ClientMessage::SpawnAcpAgentWithMcp(spawn) = request.0 else {
         panic!("expected SpawnAcpAgentWithMcp");
     };

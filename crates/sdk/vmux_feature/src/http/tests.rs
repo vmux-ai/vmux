@@ -7,7 +7,7 @@ use crate::manifest::FeatureDeclaration;
 use crate::runtime::Lease;
 use crate::snapshot::Document;
 use crate::{Current, Definition, Tick};
-use vmux_test::{MockHttpRequests, MockHttpServer, TestAppExt, TestJobWake};
+use vmux_test::{MockHttpRequests, MockHttpServer, TestDriver, TestJobWake};
 
 struct FixtureFeature;
 
@@ -111,7 +111,7 @@ impl Fixture {
             .unwrap()
             .next_at = 0;
         let provider = self.provider;
-        self.app
+        TestDriver(&mut self.app)
             .drive_until(Duration::from_secs(5), |world| {
                 let state = world.get::<PollState>(provider).unwrap();
                 state.pending.is_none() && state.next_at > 0

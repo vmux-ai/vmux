@@ -4,7 +4,7 @@ use vmux_api::UiStatePatch;
 use vmux_api::command_bar::{CommandBarUiState, PathCompleteRequest};
 use vmux_ecs::UiStateWrite;
 use vmux_ecs::search::{Ready, Request, SearchPlugin, State};
-use vmux_test::{TestAppExt, TestJobWake, TestTempDir};
+use vmux_test::{TestDriver, TestJobWake, TestTempDir};
 
 fn completion_app(roots: CommandBarProjectRoots) -> (App, Entity) {
     let mut app = App::new();
@@ -127,10 +127,11 @@ fn path_query_lists_directories_then_visible_files_then_hidden_files() {
             query: format!("{}/", root.path().display()),
         },
     });
-    app.drive_until(Duration::from_secs(2), |world| {
-        find_response(world, surface, 1, 0).is_some()
-    })
-    .unwrap();
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(2), |world| {
+            find_response(world, surface, 1, 0).is_some()
+        })
+        .unwrap();
     let names: Vec<String> = find_response(app.world(), surface, 1, 0)
         .unwrap()
         .completions
@@ -486,10 +487,11 @@ fn canonical_root_entities_walk_and_answer_waiting_surfaces() {
             query: "marker".to_string(),
         },
     });
-    app.drive_until(Duration::from_secs(2), |world| {
-        find_response(world, surface, 7, 2).is_some()
-    })
-    .unwrap();
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(2), |world| {
+            find_response(world, surface, 7, 2).is_some()
+        })
+        .unwrap();
     let mut names: Vec<String> = find_response(app.world(), surface, 7, 2)
         .unwrap()
         .completions
@@ -558,10 +560,11 @@ fn search_debounce_starts_filesystem_path_completion_and_wakes_loop() {
     assert!(app.world().get::<PathCompletionRequest>(surface).is_none());
     assert!(wakes.try_recv().is_ok());
 
-    app.drive_until(Duration::from_secs(2), |world| {
-        find_response(world, surface, 1, 0).is_some()
-    })
-    .unwrap();
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(2), |world| {
+            find_response(world, surface, 1, 0).is_some()
+        })
+        .unwrap();
     let names: Vec<String> = find_response(app.world(), surface, 1, 0)
         .unwrap()
         .completions

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use vmux_api::mcp::{
     McpServerOperation, McpServerSelectionRequest, McpServerStatus, McpServersUiState,
 };
-use vmux_ecs::store::StoreAppExt;
+use vmux_ecs::store::WorkspaceStoredPlugin;
 use vmux_ecs::{
     IngressSet, PageOpenRequest, PageOpenTarget, PipelinePlugin, PresentSet, UiState, UiStateWrite,
 };
@@ -20,8 +20,8 @@ pub(super) struct SessionConnectorsPlugin;
 impl bevy_app::Plugin for SessionConnectorsPlugin {
     fn build(&self, app: &mut App) {
         app.register_required_components::<crate::Session, Connectors>()
-            .register_stored::<Connectors>()
             .add_plugins((
+                WorkspaceStoredPlugin::<Connectors>::default(),
                 PipelinePlugin,
                 vmux_ecs::UiIpcEventPlugin::<(McpServerSelectionRequest,)>::default(),
             ))
@@ -341,7 +341,7 @@ mod tests {
         other.publish(&mut app, McpServerStatus::Available, None);
         chat.publish(&mut app, McpServerStatus::Available, None);
         chat.select(&mut app);
-        let pages = vmux_test::TestAppExt::drain_messages::<PageOpenRequest>(&mut app);
+        let pages = vmux_test::TestDriver(&mut app).drain_messages::<PageOpenRequest>();
         assert_eq!(pages.len(), 1);
         assert_eq!(pages[0].url, "vmux://tools/connectors/github/setup");
         chat.publish(

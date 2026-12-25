@@ -2,7 +2,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_reflect::Reflect;
 use vmux_ecs::Active;
-use vmux_ecs::types::AppExt;
+use vmux_ecs::types::TypesPlugin;
 
 #[vmux_ecs::types(
     WorkspaceTab,
@@ -15,7 +15,7 @@ pub struct WorkspacePlugin;
 
 impl Plugin for WorkspacePlugin {
     fn build(&self, app: &mut App) {
-        app.register_types::<Self>()
+        app.add_plugins(TypesPlugin::<Self>::default())
             .add_message::<SelectWorkspaceTab>()
             .add_message::<SelectWorkspaceStack>()
             .add_message::<TogglePaneZoom>()

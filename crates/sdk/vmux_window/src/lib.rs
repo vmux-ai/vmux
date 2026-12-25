@@ -493,7 +493,7 @@ mod tests {
     use dioxus::prelude::*;
     use vmux_ecs::UiIpcReady;
     use vmux_page::PageBounds;
-    use vmux_test::{TestAppExt, TestCorePlugins};
+    use vmux_test::{TestCorePlugins, TestDriver};
 
     #[component]
     fn DemoView() -> Element {
@@ -536,7 +536,7 @@ mod tests {
 
         app.world_mut()
             .write_message(OpenWindowRequest::new("Secondary").with_page(&DEMO_PAGE));
-        app.update_n(2);
+        TestDriver(&mut app).update_n(2);
 
         let world = app.world_mut();
         assert_eq!(world.query::<&Window>().iter(world).count(), 2);

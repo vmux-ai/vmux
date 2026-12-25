@@ -3,7 +3,7 @@ use std::collections::{HashMap, HashSet};
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use serde::Deserialize;
-use vmux_ecs::store::StoreAppExt;
+use vmux_ecs::store::WorkspaceStoredPlugin;
 use vmux_ecs::{
     ExternalIdentityIndex, ExternalIdentityIndexPlugin, ExternalIdentityIndexSet, Order,
 };
@@ -28,8 +28,10 @@ impl Plugin for StagePlugin {
                     .before(crate::mutation::ReceiveSet),
             )
             .init_resource::<Configuration>()
-            .register_stored::<Stage>()
-            .register_stored::<StageChangedAt>()
+            .add_plugins((
+                WorkspaceStoredPlugin::<Stage>::default(),
+                WorkspaceStoredPlugin::<StageChangedAt>::default(),
+            ))
             .register_type::<StageId>()
             .register_type::<StageDefinition>()
             .add_message::<StageChangeRequest>()

@@ -9,7 +9,7 @@ use std::time::Duration;
 use vmux_api::command_bar::{CommandBarUiState, StartProjectBranches};
 use vmux_ecs::{OperationState, PageMetadata, UiEvent};
 use vmux_git::GitTask;
-use vmux_test::{TestAppExt, TestTempDir};
+use vmux_test::{TestDriver, TestTempDir};
 
 struct Repository {
     _root: TestTempDir,
@@ -146,7 +146,7 @@ impl BranchPages {
     }
 
     fn wait(&mut self, owner: Entity, request_id: u64) -> StartProjectBranches {
-        self.0
+        TestDriver(&mut self.0)
             .drive_until(Duration::from_secs(5), |world| {
                 world
                     .resource::<Received>()
@@ -462,12 +462,11 @@ fn the_last_closed_owner_retains_native_work_until_drain() {
         .single(pages.0.world())
         .unwrap();
     pages.0.world_mut().despawn(page);
-    pages.0.update_n(2);
+    TestDriver(&mut pages.0).update_n(2);
     assert!(pages.0.world().get_entity(read).is_ok());
     assert!(pages.0.world().get_entity(operation).is_ok());
     drop(blocked);
-    pages
-        .0
+    TestDriver(&mut pages.0)
         .drive_until(Duration::from_secs(5), |world| {
             world.get_entity(read).is_err()
         })
@@ -520,8 +519,7 @@ fn a_replaced_page_does_not_receive_an_old_branch_response() {
         .url = "vmux://knowledge/".into();
     pages.0.update();
     drop(blocked);
-    pages
-        .0
+    TestDriver(&mut pages.0)
         .drive_until(Duration::from_secs(5), |world| {
             !world
                 .iter_entities()

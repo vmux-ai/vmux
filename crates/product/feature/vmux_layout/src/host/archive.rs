@@ -1,7 +1,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::store::StoreAppExt;
+use vmux_ecs::store::WorkspaceStoredPlugin;
 use vmux_ecs::terminal::TerminalLaunch;
 use vmux_ecs::{
     ArchivedPage, ArchivedPagePosition, ArchivedTabPage, CreatedAt, PageArchiveRequest,
@@ -39,31 +39,33 @@ impl Plugin for ArchivePlugin {
     fn build(&self, app: &mut App) {
         #[cfg(test)]
         app.add_plugins(FeaturePlugin::new(crate::Feature::MANIFEST));
-        app.register_stored::<ArchivedPage>()
-            .register_stored::<ArchivedPagePosition>()
-            .register_stored::<ArchivedTabPage>()
-            .register_type::<PaneStep>()
-            .register_type::<SplitAxis>()
-            .register_type::<Vec<PaneStep>>()
-            .add_plugins((
-                topology::TopologyPlugin,
-                restore::RestorePlugin,
-                page_capture::PageCapturePlugin,
-                tab_close::TabClosePlugin,
-                reopen::ReopenPlugin,
-            ))
-            .add_message::<PageArchiveRequest>()
-            .add_message::<CloseStackRequest>()
-            .add_message::<CloseTabRequest>()
-            .add_message::<TabLayoutSpawnRequest>()
-            .add_message::<PageOpenRequest>()
-            .init_resource::<LayoutSettings>()
-            .add_systems(
-                Update,
-                maintain
-                    .after(topology::TopologySet)
-                    .before(restore::RestoreAdmissionSet),
-            );
+        app.add_plugins((
+            WorkspaceStoredPlugin::<ArchivedPage>::default(),
+            WorkspaceStoredPlugin::<ArchivedPagePosition>::default(),
+            WorkspaceStoredPlugin::<ArchivedTabPage>::default(),
+        ))
+        .register_type::<PaneStep>()
+        .register_type::<SplitAxis>()
+        .register_type::<Vec<PaneStep>>()
+        .add_plugins((
+            topology::TopologyPlugin,
+            restore::RestorePlugin,
+            page_capture::PageCapturePlugin,
+            tab_close::TabClosePlugin,
+            reopen::ReopenPlugin,
+        ))
+        .add_message::<PageArchiveRequest>()
+        .add_message::<CloseStackRequest>()
+        .add_message::<CloseTabRequest>()
+        .add_message::<TabLayoutSpawnRequest>()
+        .add_message::<PageOpenRequest>()
+        .init_resource::<LayoutSettings>()
+        .add_systems(
+            Update,
+            maintain
+                .after(topology::TopologySet)
+                .before(restore::RestoreAdmissionSet),
+        );
     }
 }
 

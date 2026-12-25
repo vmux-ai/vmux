@@ -105,7 +105,7 @@ mod tests {
     use std::time::Duration;
     use vmux_feature::flag::{Configuration, Context, Source};
     use vmux_feature::{Generation, Receive, Tick};
-    use vmux_test::{TestAppExt, TestTempDir};
+    use vmux_test::{TestDriver, TestTempDir};
 
     struct Fixture {
         app: App,
@@ -182,7 +182,7 @@ mod tests {
         }
 
         fn wait_available(&mut self) {
-            self.app
+            TestDriver(&mut self.app)
                 .drive_until(Duration::from_secs(5), |world| {
                     world.iter_entities().any(|entity| {
                         entity.contains::<Live>()
@@ -249,8 +249,7 @@ mod tests {
             let mut fixture = Fixture::new(Some(&path));
             fixture.wait_available();
             fixture.receive(1, false);
-            fixture
-                .app
+            TestDriver(&mut fixture.app)
                 .drive_until(Duration::from_secs(5), |world| {
                     let messages =
                         world.resource::<Messages<vmux_feature::cache::RetentionAccepted>>();
@@ -263,8 +262,7 @@ mod tests {
         }
         let mut restored = Fixture::new(Some(&path));
         restored.app.world_mut().write_message(Tick(1200));
-        restored
-            .app
+        TestDriver(&mut restored.app)
             .drive_until(Duration::from_secs(5), |world| {
                 world.iter_entities().any(|entity| {
                     entity.contains::<Live>()

@@ -57,8 +57,7 @@ fn authenticated_link_keeps_local_identity_and_requires_durable_explicit_profile
     });
     let account_entity = restored.account().0;
     let root = restored.root;
-    restored
-        .app
+    TestDriver(&mut restored.app)
         .drive_until(Duration::from_secs(5), |world| {
             !crate::BindingState::from(world.get::<Binding>(account_entity).unwrap()).linked
                 && world.get::<Disconnecting>(root).is_none()

@@ -6,7 +6,7 @@ use bevy::{
     prelude::*,
 };
 use moonshine_save::prelude::*;
-use vmux_ecs::store::StoreAppExt;
+use vmux_ecs::store::WorkspaceStoredPlugin;
 use vmux_ecs::time::DeadlinePlugin;
 use vmux_flex::prelude::*;
 
@@ -27,8 +27,8 @@ impl Plugin for PaneZoomPlugin {
             DeadlinePlugin::<PaneZoomAnimation>::default(),
             command::ZoomCommandPlugin,
             animate::ZoomAnimatePlugin,
+            WorkspaceStoredPlugin::<Zoomed>::default(),
         ))
-        .register_stored::<Zoomed>()
         .register_type::<Vec<Entity>>()
         .add_message::<FocusRequest>()
         .add_message::<OpenRequest>()

@@ -399,7 +399,7 @@ mod tests {
 
     use bevy_ecs::system::RunSystemOnce;
     use vmux_api::session::{AssistantBlock, Message};
-    use vmux_test::{TestAppExt, TestTempDir};
+    use vmux_test::{TestDriver, TestTempDir};
 
     use super::*;
 
@@ -459,7 +459,7 @@ mod tests {
                     sid: sid.into(),
                     acp_session_id: acp_session_id.into(),
                 });
-            self.app
+            TestDriver(&mut self.app)
                 .drive_until(Duration::from_secs(5), |world| {
                     world
                         .try_query_filtered::<Entity, With<SaveHandoff>>()
@@ -481,7 +481,7 @@ mod tests {
                     AcpSessionId(acp_session_id.into()),
                 ))
                 .id();
-            self.app
+            TestDriver(&mut self.app)
                 .drive_until(Duration::from_secs(5), |world| {
                     world
                         .try_query_filtered::<Entity, With<LoadHandoff>>()

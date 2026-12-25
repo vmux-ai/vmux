@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use vmux_api::protocol::{AgentCommandResult, AgentRequestId};
 use vmux_ecs::agent::{
-    AgentCommandResponse, AgentReply, AgentRequestAppExt, AgentRequestMessage,
+    AgentCommandResponse, AgentReply, AgentRequestMessage, AgentRequestRoutePlugin,
     AgentRequestRouteSet, CommandOrigin,
 };
 use vmux_ecs::browser::{
@@ -48,63 +48,67 @@ pub(crate) struct AgentBrowserPlugin;
 
 impl Plugin for AgentBrowserPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((BrowserOpenPlugin, QueriesPlugin, DevToolsQueriesPlugin))
-            .add_agent_request::<AgentBrowserNavigate>()
-            .add_agent_request::<AgentBrowserGoBack>()
-            .add_agent_request::<AgentBrowserGoForward>()
-            .add_agent_request::<AgentBrowserHistorySearch>()
-            .add_agent_request::<AgentOpenInNewStack>()
-            .add_plugins((
-                ToolQueryPlugin::<AgentBrowserSnapshot>::default(),
-                ToolQueryPlugin::<AgentBrowserReadPage>::default(),
-                ToolQueryPlugin::<AgentBrowserScroll>::default(),
-                ToolQueryPlugin::<AgentBrowserClick>::default(),
-                ToolQueryPlugin::<AgentBrowserFill>::default(),
-                ToolQueryPlugin::<AgentBrowserPressKey>::default(),
-                ToolQueryPlugin::<AgentBrowserHover>::default(),
-                ToolQueryPlugin::<AgentBrowserSelect>::default(),
-                ToolQueryPlugin::<AgentBrowserWaitFor>::default(),
-                ToolQueryPlugin::<AgentBrowserConsoleMessages>::default(),
-                ToolQueryPlugin::<AgentBrowserNetworkRequests>::default(),
-                ToolQueryPlugin::<AgentBrowserEvaluate>::default(),
-                ToolQueryPlugin::<AgentWorkingDirectory>::default(),
-            ))
-            .add_message::<ServiceRequest>()
-            .add_message::<BrowserSnapshotRequest>()
-            .add_message::<crate::page_read::PageReadRequest>()
-            .add_message::<BrowserSnapshotResponse>()
-            .add_message::<BrowserScrollRequest>()
-            .add_message::<BrowserScrollResponse>()
-            .add_message::<BrowserClickRequest>()
-            .add_message::<BrowserFillRequest>()
-            .add_message::<BrowserPressKeyRequest>()
-            .add_message::<BrowserHoverRequest>()
-            .add_message::<BrowserSelectRequest>()
-            .add_message::<BrowserInteractResponse>()
-            .add_message::<BrowserWaitForRequest>()
-            .add_message::<BrowserWaitForResponse>()
-            .add_message::<BrowserConsoleMessagesRequest>()
-            .add_message::<BrowserConsoleMessagesResponse>()
-            .add_message::<BrowserNetworkRequestsRequest>()
-            .add_message::<BrowserNetworkRequestsResponse>()
-            .add_message::<BrowserEvaluateRequest>()
-            .add_message::<BrowserEvaluateResponse>()
-            .add_message::<BrowserNavigationSnapshotResponse>()
-            .add_message::<ActivatePane>()
-            .add_systems(Update, open_history)
-            .add_systems(
-                Update,
-                ((
-                    navigate,
-                    go_back,
-                    go_forward,
-                    search_history,
-                    open_in_new_stack,
-                )
-                    .after(AgentRequestRouteSet)
-                    .before(crate::BrowserSystemSet::Navigate),)
-                    .chain(),
-            );
+        app.add_plugins((
+            BrowserOpenPlugin,
+            QueriesPlugin,
+            DevToolsQueriesPlugin,
+            AgentRequestRoutePlugin::<AgentBrowserNavigate>::default(),
+            AgentRequestRoutePlugin::<AgentBrowserGoBack>::default(),
+            AgentRequestRoutePlugin::<AgentBrowserGoForward>::default(),
+            AgentRequestRoutePlugin::<AgentBrowserHistorySearch>::default(),
+            AgentRequestRoutePlugin::<AgentOpenInNewStack>::default(),
+        ))
+        .add_plugins((
+            ToolQueryPlugin::<AgentBrowserSnapshot>::default(),
+            ToolQueryPlugin::<AgentBrowserReadPage>::default(),
+            ToolQueryPlugin::<AgentBrowserScroll>::default(),
+            ToolQueryPlugin::<AgentBrowserClick>::default(),
+            ToolQueryPlugin::<AgentBrowserFill>::default(),
+            ToolQueryPlugin::<AgentBrowserPressKey>::default(),
+            ToolQueryPlugin::<AgentBrowserHover>::default(),
+            ToolQueryPlugin::<AgentBrowserSelect>::default(),
+            ToolQueryPlugin::<AgentBrowserWaitFor>::default(),
+            ToolQueryPlugin::<AgentBrowserConsoleMessages>::default(),
+            ToolQueryPlugin::<AgentBrowserNetworkRequests>::default(),
+            ToolQueryPlugin::<AgentBrowserEvaluate>::default(),
+            ToolQueryPlugin::<AgentWorkingDirectory>::default(),
+        ))
+        .add_message::<ServiceRequest>()
+        .add_message::<BrowserSnapshotRequest>()
+        .add_message::<crate::page_read::PageReadRequest>()
+        .add_message::<BrowserSnapshotResponse>()
+        .add_message::<BrowserScrollRequest>()
+        .add_message::<BrowserScrollResponse>()
+        .add_message::<BrowserClickRequest>()
+        .add_message::<BrowserFillRequest>()
+        .add_message::<BrowserPressKeyRequest>()
+        .add_message::<BrowserHoverRequest>()
+        .add_message::<BrowserSelectRequest>()
+        .add_message::<BrowserInteractResponse>()
+        .add_message::<BrowserWaitForRequest>()
+        .add_message::<BrowserWaitForResponse>()
+        .add_message::<BrowserConsoleMessagesRequest>()
+        .add_message::<BrowserConsoleMessagesResponse>()
+        .add_message::<BrowserNetworkRequestsRequest>()
+        .add_message::<BrowserNetworkRequestsResponse>()
+        .add_message::<BrowserEvaluateRequest>()
+        .add_message::<BrowserEvaluateResponse>()
+        .add_message::<BrowserNavigationSnapshotResponse>()
+        .add_message::<ActivatePane>()
+        .add_systems(Update, open_history)
+        .add_systems(
+            Update,
+            ((
+                navigate,
+                go_back,
+                go_forward,
+                search_history,
+                open_in_new_stack,
+            )
+                .after(AgentRequestRouteSet)
+                .before(crate::BrowserSystemSet::Navigate),)
+                .chain(),
+        );
     }
 }
 

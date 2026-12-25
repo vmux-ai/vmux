@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use bevy_reflect::PartialReflect;
 use bevy_world_serialization::{DynamicEntity, DynamicWorld};
 use vmux_api::session::Message;
-use vmux_ecs::store::{StoreAppExt, WorkspaceRestoreValidator};
+use vmux_ecs::store::{WorkspaceRestoreValidator, WorkspaceStoredPlugin};
 use vmux_ecs::{CreatedAt, PrimitivesPlugin};
 use vmux_layout::pane::PaneId;
 use vmux_layout::space::SpaceId;
@@ -45,10 +45,10 @@ impl WorkspaceRestoreFixture {
             AssetPlugin::default(),
             PrimitivesPlugin,
             WorkspaceStorePlugin,
-        ))
-        .register_stored::<SpaceId>()
-        .register_stored::<PaneId>()
-        .register_stored::<SessionId>();
+            WorkspaceStoredPlugin::<SpaceId>::default(),
+            WorkspaceStoredPlugin::<PaneId>::default(),
+            WorkspaceStoredPlugin::<SessionId>::default(),
+        ));
         app.world_mut()
             .spawn(WorkspaceRestoreValidator::unique::<SpaceId>("Space ID"));
         app.world_mut()
@@ -354,8 +354,8 @@ fn incompatible_store_is_backed_up_before_starting_a_new_workspace() {
         (bevy_app::TaskPoolPlugin::default(), bevy_time::TimePlugin),
         PrimitivesPlugin,
         WorkspaceStorePlugin,
+        WorkspaceStoredPlugin::<Space>::default(),
     ))
-    .register_stored::<Space>()
     .insert_resource(test_settings());
     app.update();
 

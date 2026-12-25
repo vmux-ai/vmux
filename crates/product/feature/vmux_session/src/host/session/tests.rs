@@ -8,7 +8,7 @@ use vmux_api::protocol::{AgentPayload, AgentRequest, AgentRequestId};
 use vmux_ecs::PendingPromptAttachments;
 use vmux_ecs::agent::{AgentRequestDispatchPlugin, AgentRequestInput, CommandOrigin};
 use vmux_feature::RegistryPlugin;
-use vmux_test::{TestAppExt, TestCorePlugins};
+use vmux_test::{TestCorePlugins, TestDriver};
 
 struct StartFixture(App);
 
@@ -71,14 +71,16 @@ fn accepted_starts_keep_independent_prompts_targets_and_one_completion() {
         id: first_id.clone(),
     });
     fixture.0.world_mut().flush();
-    let requests = fixture.0.drain_messages::<PageOpenRequest>();
+    let requests = TestDriver(&mut fixture.0).drain_messages::<PageOpenRequest>();
     assert_eq!(requests.len(), 2);
     assert!(
         matches!(&requests[0].target, PageOpenTarget::Stack(target) if *target == second_stack)
     );
     assert!(matches!(&requests[1].target, PageOpenTarget::Stack(target) if *target == first_stack));
-    fixture.0.assert_operation_succeeded(first_operation);
-    fixture.0.assert_operation_succeeded(second_operation);
+    TestDriver(&mut fixture.0)
+        .assert_operation(first_operation, vmux_ecs::OperationState::Succeeded);
+    TestDriver(&mut fixture.0)
+        .assert_operation(second_operation, vmux_ecs::OperationState::Succeeded);
     let prompts = fixture
         .0
         .world_mut()

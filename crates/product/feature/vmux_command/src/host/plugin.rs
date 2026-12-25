@@ -4,7 +4,7 @@ use bevy_tasks::{IoTaskPool, Task};
 use vmux_api::input::KeyStroke;
 use vmux_api::protocol::AgentCommandResult;
 use vmux_ecs::agent::{
-    AgentCommandResponse, AgentRequestAppExt, AgentRequestMessage, AgentRequestRouteSet,
+    AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
     CommandOrigin,
 };
 
@@ -27,8 +27,11 @@ impl Plugin for CommandPlugin {
             vmux_runner::WinitWakePlugin,
         ))
         .init_resource::<Settle>()
-        .add_agent_request::<AgentInvokeCommand>()
-        .add_plugins((UiStatePlugin, crate::CommandToolPlugin))
+        .add_plugins((
+            AgentRequestRoutePlugin::<AgentInvokeCommand>::default(),
+            UiStatePlugin,
+            crate::CommandToolPlugin,
+        ))
         .add_observer(resolve)
         .add_systems(
             Update,
@@ -219,7 +222,7 @@ mod tests {
     use bevy_ecs::message::Messages;
     use bevy_input::keyboard::KeyCode;
     use vmux_api::input::KeyModifiers;
-    use vmux_test::{TestAppExt, TestJobWake};
+    use vmux_test::{TestDriver, TestJobWake};
 
     use super::*;
     use crate::host::shortcut::{Binding, Modifiers, Shortcut, Source, When};
@@ -256,7 +259,7 @@ mod tests {
             total_wakes < 20,
             "settlement requested {total_wakes} unpaced updates"
         );
-        app.update_n(10);
+        TestDriver(&mut app).update_n(10);
         std::thread::sleep(Duration::from_millis(20));
         assert!(wakes.try_recv().is_err());
     }

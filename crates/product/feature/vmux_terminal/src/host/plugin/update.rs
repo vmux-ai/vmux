@@ -524,7 +524,7 @@ mod tests {
 
     use super::super::tests::test_settings;
     use crate::host::input_queue::InputQueuePlugin;
-    use vmux_test::TestAppExt;
+    use vmux_test::TestDriver;
 
     #[test]
     fn terminal_update_schedule_has_no_before_after_cycle() {
@@ -670,7 +670,11 @@ mod tests {
         app.world_mut()
             .write_message(ProcessExitedEvent { process_id: pid });
         app.update();
-        assert!(app.drain_messages::<CloseStackRequest>().is_empty());
+        assert!(
+            TestDriver(&mut app)
+                .drain_messages::<CloseStackRequest>()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -693,7 +697,11 @@ mod tests {
 
         assert!(app.world().get::<ProcessExited>(entity).is_some());
         assert!(app.world().get::<RetainOnProcessExit>(entity).is_some());
-        assert!(app.drain_messages::<CloseStackRequest>().is_empty());
+        assert!(
+            TestDriver(&mut app)
+                .drain_messages::<CloseStackRequest>()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -734,7 +742,7 @@ mod tests {
         let new_id = *app.world().get::<ProcessId>(entity).unwrap();
         assert_ne!(new_id, stale_id);
 
-        let requests = app.drain_messages::<ServiceRequest>();
+        let requests = TestDriver(&mut app).drain_messages::<ServiceRequest>();
         assert_eq!(requests.len(), 1);
         match &requests[0].0 {
             ClientMessage::CreateProcess {

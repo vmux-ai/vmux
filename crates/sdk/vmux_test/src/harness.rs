@@ -9,7 +9,7 @@ use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
 use vmux_api::{UiEvent as UiEventContract, UiState as UiStateContract, UiStateFrame};
 
-use crate::{RecordedUiState, TestAppExt, TestHarnessError, UiStateRecorderPlugin};
+use crate::{RecordedUiState, TestDriver, TestHarnessError, TestPageHandle, UiStateRecorderPlugin};
 
 pub struct TestApp {
     pub app: App,
@@ -18,7 +18,7 @@ pub struct TestApp {
 impl TestApp {
     pub fn new(start_unix_millis: i64) -> Self {
         let mut app = App::new();
-        app.init_test_harness(start_unix_millis);
+        TestDriver(&mut app).init_harness(start_unix_millis);
         Self { app }
     }
 
@@ -42,7 +42,7 @@ impl TestApp {
         url: &'static str,
         permissions: &'static [&'static str],
     ) -> Entity {
-        self.app.spawn_test_page(url, permissions)
+        TestPageHandle::spawn(&mut self.app, url, permissions).0
     }
 
     pub fn update(&mut self) {
@@ -50,11 +50,11 @@ impl TestApp {
     }
 
     pub fn update_n(&mut self, frames: usize) {
-        self.app.update_n(frames);
+        TestDriver(&mut self.app).update_n(frames);
     }
 
     pub fn advance(&mut self, duration: Duration) {
-        self.app.advance(duration);
+        TestDriver(&mut self.app).advance(duration);
     }
 
     pub fn tick_until(
@@ -62,7 +62,7 @@ impl TestApp {
         max_ticks: usize,
         predicate: impl FnMut(&World) -> bool,
     ) -> Result<usize, TestHarnessError> {
-        self.app.tick_until(max_ticks, predicate)
+        TestDriver(&mut self.app).tick_until(max_ticks, predicate)
     }
 
     pub fn update_until(
@@ -70,15 +70,20 @@ impl TestApp {
         max_frames: usize,
         predicate: impl FnMut(&World) -> bool,
     ) -> Result<usize, TestHarnessError> {
-        self.app.update_until(max_frames, predicate)
+        TestDriver(&mut self.app).tick_until(max_frames, predicate)
     }
 
     pub fn assert_resource<R: Resource>(&self) -> &R {
-        self.app.assert_resource::<R>()
+        self.app.world().get_resource::<R>().unwrap_or_else(|| {
+            panic!(
+                "expected resource `{}` to exist in test world",
+                std::any::type_name::<R>()
+            )
+        })
     }
 
     pub fn drain_messages<M: Message>(&mut self) -> Vec<M> {
-        self.app.drain_messages::<M>()
+        TestDriver(&mut self.app).drain_messages::<M>()
     }
 
     pub fn send_ui_event<E>(&mut self, page: Entity, event: &E)
@@ -88,7 +93,7 @@ impl TestApp {
                 HighSerializer<AlignedVec, ArenaHandle<'a>, rkyv::rancor::Error>,
             >,
     {
-        self.app.send_test_ui_event(page, event);
+        TestPageHandle(page).send_event(&mut self.app, event);
         self.app.update();
     }
 
@@ -99,7 +104,7 @@ impl TestApp {
         <UiStateFrame<S, S::Update> as rkyv::Archive>::Archived: rkyv::Deserialize<UiStateFrame<S, S::Update>, HighDeserializer<rkyv::rancor::Error>>
             + for<'a> CheckBytes<HighValidator<'a, rkyv::rancor::Error>>,
     {
-        self.app.last_ui_state::<S>(page)
+        TestPageHandle(page).last_state::<S>(&mut self.app)
     }
 
     pub fn recorded_ui_state<S: UiStateContract>(&self, page: Entity) -> Option<&S::Update> {

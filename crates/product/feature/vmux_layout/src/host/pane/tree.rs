@@ -5,7 +5,7 @@ use bevy::prelude::Changed;
 use bevy::prelude::*;
 use moonshine_save::prelude::*;
 use vmux_ecs::LastActivatedAt;
-use vmux_ecs::store::StoreAppExt;
+use vmux_ecs::store::WorkspaceStoredPlugin;
 use vmux_flex::prelude::*;
 
 use super::identity::SpawnSeq;
@@ -22,8 +22,10 @@ impl Plugin for TreePlugin {
     fn build(&self, app: &mut App) {
         app.register_required_components::<Pane, Save>()
             .register_required_components::<PaneSplit, Save>()
-            .register_stored::<Pane>()
-            .register_stored::<PaneSplit>()
+            .add_plugins((
+                WorkspaceStoredPlugin::<Pane>::default(),
+                WorkspaceStoredPlugin::<PaneSplit>::default(),
+            ))
             .register_type::<PaneSplitDirection>()
             .add_systems(PostUpdate, sync_direction);
     }

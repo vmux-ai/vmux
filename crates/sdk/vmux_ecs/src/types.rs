@@ -1,4 +1,6 @@
-use bevy_app::App;
+use std::marker::PhantomData;
+
+use bevy_app::{App, Plugin};
 use bevy_ecs::reflect::AppTypeRegistry;
 pub use bevy_reflect::TypeRegistry;
 
@@ -6,21 +8,19 @@ pub trait Schema: Send + Sync + 'static {
     fn register(registry: &mut TypeRegistry);
 }
 
-pub trait AppExt {
-    fn register_types<S: Schema>(&mut self) -> &mut Self;
-}
+#[crate::phantom_default]
+pub struct TypesPlugin<S: Schema>(PhantomData<fn() -> S>);
 
-impl AppExt for App {
-    fn register_types<S: Schema>(&mut self) -> &mut Self {
-        if !self.is_plugin_added::<crate::PrimitivesPlugin>() {
-            self.add_plugins(crate::PrimitivesPlugin);
-        }
-        self.init_resource::<AppTypeRegistry>();
-        {
-            let mut registry = self.world().resource::<AppTypeRegistry>().write();
-            S::register(&mut registry);
-        }
-        self
+impl<S: Schema> Plugin for TypesPlugin<S> {
+    fn is_unique(&self) -> bool {
+        false
+    }
+
+    fn build(&self, app: &mut App) {
+        app.add_plugins(crate::PrimitivesPlugin)
+            .init_resource::<AppTypeRegistry>();
+        let mut registry = app.world().resource::<AppTypeRegistry>().write();
+        S::register(&mut registry);
     }
 }
 
@@ -56,8 +56,10 @@ mod tests {
     #[test]
     fn declared_component_types_support_dynamic_insertion_after_repeated_registration() {
         let mut app = App::new();
-        app.register_types::<Declaration>()
-            .register_types::<Declaration>();
+        app.add_plugins((
+            TypesPlugin::<Declaration>::default(),
+            TypesPlugin::<Declaration>::default(),
+        ));
         let registry = app.world().resource::<AppTypeRegistry>().clone();
         let registry = registry.read();
         let entity = app.world_mut().spawn_empty().id();
@@ -87,7 +89,7 @@ mod tests {
     #[test]
     fn reflection_only_registration_is_transient_and_keeps_explicit_store_metadata() {
         let mut app = App::new();
-        app.register_types::<Declaration>();
+        app.add_plugins(TypesPlugin::<Declaration>::default());
         let entity = app.world_mut().spawn(Amount(7)).id();
         assert!(app.world().get::<Save>(entity).is_none());
         {
@@ -100,8 +102,10 @@ mod tests {
                     .is_none()
             );
         }
-        app.add_plugins(SchemaPlugin::<Durable>::default());
-        app.register_types::<Declaration>();
+        app.add_plugins((
+            SchemaPlugin::<Durable>::default(),
+            TypesPlugin::<Declaration>::default(),
+        ));
         let registry = app.world().resource::<AppTypeRegistry>().read();
         assert!(
             registry

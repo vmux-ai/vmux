@@ -3,7 +3,7 @@ use bevy_ecs::system::RunSystemOnce;
 use vmux_api::protocol::AcpSessionConfigValue;
 use vmux_ecs::Cwd;
 use vmux_ecs::ProcessId;
-use vmux_test::{TestAppExt, TestTempDir};
+use vmux_test::{TestDriver, TestTempDir};
 
 use super::*;
 
@@ -100,7 +100,7 @@ impl DispatchFixture {
     }
 
     fn requests(&mut self) -> Vec<ServiceRequest> {
-        self.app.drain_messages::<ServiceRequest>()
+        TestDriver(&mut self.app).drain_messages::<ServiceRequest>()
     }
 }
 

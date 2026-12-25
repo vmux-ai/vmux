@@ -25,7 +25,7 @@ use vmux_inspect::{
     InspectProbePlugin, InspectWatchers, PostMortemArchive, SnapshotRecord, TraceSession,
 };
 use vmux_job::JobsPlugin;
-use vmux_test::{TestAppExt, TestCorePlugins, TestTempDir};
+use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
 use vmux_tool::ToolQueryRequest;
 
 use crate::{
@@ -150,12 +150,12 @@ fn open_source_and_agent_actions_emit_expected_requests() {
     });
     app.update();
 
-    let opens = app.drain_messages::<PageOpenRequest>();
+    let opens = TestDriver(&mut app).drain_messages::<PageOpenRequest>();
     assert_eq!(opens.len(), 1);
     assert!(opens[0].url.starts_with("file://"));
     assert!(opens[0].url.ends_with("#L12"));
 
-    let tabs = app.drain_messages::<NewTabRequest>();
+    let tabs = TestDriver(&mut app).drain_messages::<NewTabRequest>();
     assert_eq!(tabs.len(), 1);
     assert_eq!(tabs[0].url, "vmux://sessions/");
     assert!(
@@ -211,7 +211,7 @@ fn snapshot_capture_and_tool_queries_work_through_shared_contracts() {
     });
     app.update();
 
-    let responses = app.drain_messages::<ServiceRequest>();
+    let responses = TestDriver(&mut app).drain_messages::<ServiceRequest>();
     assert!(responses.iter().any(|req| matches!(
         &req.0,
         ClientMessage::AgentQueryResult(result)
@@ -234,7 +234,7 @@ fn modify_plugin_handoff_packages_vmx222_guardrails_and_host_mutation_works() {
         },
     });
     app.update();
-    let tabs = app.drain_messages::<NewTabRequest>();
+    let tabs = TestDriver(&mut app).drain_messages::<NewTabRequest>();
     assert_eq!(tabs.len(), 1);
     let prompt = tabs[0].pending_prompt.as_deref().unwrap_or_default();
     assert!(prompt.contains("VMX-222"));
@@ -364,12 +364,13 @@ fn offline_snapshot_clears_stale_state_projects_details_and_blocks_local_writes(
             path: path.to_string_lossy().into_owned(),
         },
     });
-    app.drive_until(Duration::from_secs(5), |world| {
-        world
-            .get::<InspectorSession>(page)
-            .is_some_and(|session| session.active_runtime == "offline-1:cli-42")
-    })
-    .expect("offline snapshot should load");
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(5), |world| {
+            world
+                .get::<InspectorSession>(page)
+                .is_some_and(|session| session.active_runtime == "offline-1:cli-42")
+        })
+        .expect("offline snapshot should load");
     app.update();
 
     let session = app.world().get::<InspectorSession>(page).unwrap();
@@ -530,15 +531,16 @@ fn external_socket_runtime_queries_run_off_thread_and_block_mutations() {
         .resource_mut::<super::socket_bridge::SocketDiscoveryConfig>()
         .sockets_dir = Some(dir.path().to_path_buf());
     let page = app.world_mut().spawn(InspectorSession::default()).id();
-    app.drive_until(Duration::from_secs(5), |world| {
-        world.iter_entities().any(|entity| {
-            entity.contains::<super::socket_bridge::OnlineSocket>()
-                && entity
-                    .get::<super::socket_bridge::RuntimeTarget>()
-                    .is_some_and(|target| target.0.id == "cli-live")
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(5), |world| {
+            world.iter_entities().any(|entity| {
+                entity.contains::<super::socket_bridge::OnlineSocket>()
+                    && entity
+                        .get::<super::socket_bridge::RuntimeTarget>()
+                        .is_some_and(|target| target.0.id == "cli-live")
+            })
         })
-    })
-    .expect("async socket discovery job did not complete");
+        .expect("async socket discovery job did not complete");
 
     app.world_mut().trigger(UiEvent {
         page,
@@ -551,12 +553,13 @@ fn external_socket_runtime_queries_run_off_thread_and_block_mutations() {
         payload: crate::InspectorSelectEntityRequest { entity: Some(88) },
     });
 
-    app.drive_until(Duration::from_secs(5), |world| {
-        world.get::<InspectorSession>(page).is_some_and(|session| {
-            session.world.summary.entity_count == 12 && session.entity_detail.is_some()
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(5), |world| {
+            world.get::<InspectorSession>(page).is_some_and(|session| {
+                session.world.summary.entity_count == 12 && session.entity_detail.is_some()
+            })
         })
-    })
-    .expect("async socket query job did not complete");
+        .expect("async socket query job did not complete");
 
     let session = app.world().get::<InspectorSession>(page).unwrap();
     assert_eq!(session.graph.runtime_id, "cli-live");
@@ -636,7 +639,7 @@ fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_dist
         }))
         .unwrap(),
     });
-    app.update_n(2);
+    TestDriver(&mut app).update_n(2);
 
     let capture_ids = &app.world().resource::<SeenCaptureIds>().0;
     assert_eq!(capture_ids.len(), 2);
@@ -660,7 +663,7 @@ fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_dist
         },
     });
     app.world_mut().flush();
-    let diff_corr = app
+    let diff_corr = TestDriver(&mut app)
         .drain_messages::<vmux_inspect::InspectDiffPrepareRequest>()
         .pop()
         .unwrap()
@@ -677,12 +680,13 @@ fn diff_jobs_despawn_and_respect_runtime_generation_and_correlation_ids_are_dist
         .unwrap()
         .runtime_generation += 1;
 
-    app.drive_until(Duration::from_secs(5), |world| {
-        world
-            .iter_entities()
-            .all(|entity| !entity.contains::<vmux_ecs::Operation>())
-    })
-    .expect("diff job leaked");
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(5), |world| {
+            world
+                .iter_entities()
+                .all(|entity| !entity.contains::<vmux_ecs::Operation>())
+        })
+        .expect("diff job leaked");
 
     assert!(
         app.world()
@@ -798,7 +802,7 @@ fn stale_diff_generation_does_not_overwrite_newer_diff_and_prepare_error_clears_
         },
     });
     app.world_mut().flush();
-    let corrs: Vec<u64> = app
+    let corrs: Vec<u64> = TestDriver(&mut app)
         .drain_messages::<vmux_inspect::InspectDiffPrepareRequest>()
         .into_iter()
         .map(|req| req.correlation_id)

@@ -7,9 +7,10 @@ use bevy_ecs::prelude::{
 };
 use vmux_api::protocol::{AgentCommandResult, AgentRequest, AgentRequestId};
 
+pub use message::AgentRequestMessagePlugin;
 pub use routing::{
-    AgentRequestAppExt, AgentRequestApplySet, AgentRequestBlocked, AgentRequestMessage,
-    AgentRequestPrerequisiteSet, AgentRequestRoutePlugin, AgentRequestRouteSet,
+    AgentRequestApplySet, AgentRequestBlocked, AgentRequestMessage, AgentRequestPrerequisiteSet,
+    AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
 pub use types::{
     AgentCommandResponse, AgentContinuationRequest, AgentDisabledSkillRoot,
@@ -17,6 +18,7 @@ pub use types::{
     StackSessionHandoff, SwapStackSession,
 };
 
+mod message;
 mod routing;
 mod types;
 

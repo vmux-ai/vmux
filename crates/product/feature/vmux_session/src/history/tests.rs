@@ -6,7 +6,7 @@ use bevy_app::TaskPoolPlugin;
 use bevy_asset::AssetPlugin;
 use moonshine_save::prelude::Save;
 use moonshine_save::prelude::{LoadWorld, SaveWorld, TriggerLoad, TriggerSave};
-use vmux_ecs::store::StoreAppExt;
+use vmux_ecs::store::WorkspaceStoredPlugin;
 
 struct Fixture {
     app: App,
@@ -146,10 +146,10 @@ impl Fixture {
                 TaskPoolPlugin::default(),
                 AssetPlugin::default(),
                 vmux_ecs::PrimitivesPlugin,
+                WorkspaceStoredPlugin::<Session>::default(),
+                WorkspaceStoredPlugin::<SessionId>::default(),
+                WorkspaceStoredPlugin::<CreatedAt>::default(),
             ))
-            .register_stored::<Session>()
-            .register_stored::<SessionId>()
-            .register_stored::<CreatedAt>()
             .add_observer(moonshine_save::save::save_on_default_event);
         let registry = self
             .app
@@ -174,10 +174,10 @@ impl Fixture {
                 AssetPlugin::default(),
                 vmux_ecs::PrimitivesPlugin,
                 HistoryPlugin,
+                WorkspaceStoredPlugin::<Session>::default(),
+                WorkspaceStoredPlugin::<SessionId>::default(),
+                WorkspaceStoredPlugin::<CreatedAt>::default(),
             ))
-            .register_stored::<Session>()
-            .register_stored::<SessionId>()
-            .register_stored::<CreatedAt>()
             .add_observer(moonshine_save::load::load_on_default_event);
         restored.update();
         restored

@@ -6,7 +6,7 @@ use bevy_ecs::prelude::*;
 use serde_json::json;
 use vmux_api::protocol::AgentCommandResult;
 use vmux_ecs::agent::{
-    AgentCommandResponse, AgentRequestAppExt, AgentRequestMessage, AgentRequestRouteSet,
+    AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
 use vmux_ecs::{PageOpenId, PageOpenTarget};
 use vmux_session::{AgentId, Route};
@@ -25,10 +25,12 @@ pub(crate) struct CompareSessionsPlugin;
 
 impl Plugin for CompareSessionsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(UiIpcEventPlugin::<(SessionsCompare,)>::default())
-            .add_agent_request::<AgentCompareSessions>()
-            .add_observer(on_ui)
-            .add_systems(Update, on_agent.after(AgentRequestRouteSet));
+        app.add_plugins((
+            UiIpcEventPlugin::<(SessionsCompare,)>::default(),
+            AgentRequestRoutePlugin::<AgentCompareSessions>::default(),
+        ))
+        .add_observer(on_ui)
+        .add_systems(Update, on_agent.after(AgentRequestRouteSet));
     }
 }
 

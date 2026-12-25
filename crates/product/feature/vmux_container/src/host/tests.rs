@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use vmux_api::{BinEvent, UiEventPermissions};
 use vmux_ecs::page::PageReady;
 use vmux_ecs::{KeyboardOwner, PageMetadata, Revision, UiEvent, UiStateWrite};
-use vmux_test::{TestAppExt, TestCorePlugins, TestTempDir};
+use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
 use vmux_vm::{EngineClient, Phase, Settings, Status};
 
 use crate::ContainerPlugin;
@@ -129,10 +129,11 @@ fn typed_configuration_persists_and_projects_the_accepted_operation() {
             memory_mib: 2048,
         },
     });
-    app.drive_until(Duration::from_secs(3), |world| {
-        world.get::<ConfigurationRevision>(engine).unwrap().0 != 0
-    })
-    .expect("configuration did not complete");
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(3), |world| {
+            world.get::<ConfigurationRevision>(engine).unwrap().0 != 0
+        })
+        .expect("configuration did not complete");
     let persisted = Settings::load(&settings.directory.join("settings.ron")).unwrap();
     assert_eq!(persisted.cpus, 2);
     assert_eq!(persisted.memory_mib, 2048);

@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use moonshine_save::prelude::*;
-use vmux_ecs::store::StoreAppExt;
+use vmux_ecs::store::WorkspaceStoredPlugin;
 
 use crate::host::command::LayoutRequestSet;
 use crate::stack::ActiveTabParam;
@@ -12,7 +12,7 @@ impl Plugin for SynchronizePanesPlugin {
         app.add_plugins(vmux_command::CommandMessagePlugin {
             registrations: &[ToggleSynchronizePanesRequest::COMMAND_MESSAGE],
         })
-        .register_stored::<SynchronizePanes>()
+        .add_plugins(WorkspaceStoredPlugin::<SynchronizePanes>::default())
         .add_message::<ToggleSynchronizePanesRequest>()
         .add_systems(Update, toggle.in_set(LayoutRequestSet::Handle));
     }

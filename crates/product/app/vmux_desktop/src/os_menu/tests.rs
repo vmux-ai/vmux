@@ -9,7 +9,7 @@ use vmux_command::CommandPlugin;
 use vmux_command::ResolvedLocale;
 use vmux_layout::tab::TabClosed;
 use vmux_menu::{Entry, EventSender, MenuPlugin, NativeMenuPlugin, Submenu};
-use vmux_test::{TestAppExt, TestJobWake, TestTempDir};
+use vmux_test::{TestDriver, TestJobWake, TestTempDir};
 
 fn os_menu_app() -> App {
     let mut app = App::new();
@@ -160,7 +160,7 @@ fn startup_menu_bar_routes_command_events_and_wakes_job_wake() {
     assert_eq!(wakes.try_iter().count(), 1);
 
     app.world_mut().run_schedule(Update);
-    let invocations = app.drain_messages::<CommandInvocation>();
+    let invocations = TestDriver(&mut app).drain_messages::<CommandInvocation>();
     assert_eq!(
         invocations,
         vec![CommandInvocation::new(Entity::PLACEHOLDER, "terminal_next")]

@@ -8,7 +8,7 @@ use base64::Engine;
 use bevy::tasks::{IoTaskPool, TaskPool};
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
-use vmux_test::{TestAppExt, TestCorePlugins, TestTempDir};
+use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
 
 use super::package::{DownloadedInstall, InstallOutput, PackageInstaller, StagingDirectory};
 use super::*;
@@ -201,10 +201,11 @@ fn unpack_refuses_download_from_a_replaced_install_context() {
             },
         ))
         .id();
-    app.drive_until(Duration::from_secs(5), |world| {
-        world.get::<UnpackOutcome>(entity).is_some()
-    })
-    .expect("unpack timed out");
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(5), |world| {
+            world.get::<UnpackOutcome>(entity).is_some()
+        })
+        .expect("unpack timed out");
     assert!(app.world().get::<UnpackOutcome>(entity).unwrap().0.is_err());
     assert!(!staged.join("unpacked").exists());
     assert_eq!(std::fs::read(crx_path).unwrap(), fixture_bytes);
@@ -282,26 +283,34 @@ fn requester_completion_waits_for_materialization_and_the_core_metadata_commit()
         ))
         .id();
     app.update();
-    let materialize = app
+    let materialize = TestDriver(&mut app)
         .drain_messages::<MaterializeRequest>()
         .into_iter()
         .next()
         .unwrap();
     assert_eq!(materialize.operation, operation);
-    assert!(app.drain_messages::<ExtensionInstallCompleted>().is_empty());
+    assert!(
+        TestDriver(&mut app)
+            .drain_messages::<ExtensionInstallCompleted>()
+            .is_empty()
+    );
     app.world_mut().write_message(MaterializeCompleted {
         ticket: ticket.clone(),
         operation,
         result: Ok(entry),
     });
-    app.update_n(2);
-    let write = app
+    TestDriver(&mut app).update_n(2);
+    let write = TestDriver(&mut app)
         .drain_messages::<crate::WriteTaskRequest>()
         .into_iter()
         .next()
         .unwrap();
     assert_eq!(write.operation, operation);
-    assert!(app.drain_messages::<ExtensionInstallCompleted>().is_empty());
+    assert!(
+        TestDriver(&mut app)
+            .drain_messages::<ExtensionInstallCompleted>()
+            .is_empty()
+    );
     app.world_mut().write_message(crate::WriteCompleted {
         ticket: ticket.clone(),
         operation,
@@ -309,7 +318,7 @@ fn requester_completion_waits_for_materialization_and_the_core_metadata_commit()
         result: Ok(()),
     });
     app.update();
-    let completed = app
+    let completed = TestDriver(&mut app)
         .drain_messages::<ExtensionInstallCompleted>()
         .into_iter()
         .next()
@@ -317,7 +326,7 @@ fn requester_completion_waits_for_materialization_and_the_core_metadata_commit()
     assert_eq!(completed.requester, requester);
     assert_eq!(completed.id, id);
     assert!(completed.success);
-    app.assert_operation_succeeded(operation);
+    TestDriver(&mut app).assert_operation(operation, vmux_ecs::OperationState::Succeeded);
     assert!(
         app.world()
             .get::<ExtensionInstallRequest>(operation)
@@ -360,7 +369,7 @@ fn requester_completion_waits_for_materialization_and_the_core_metadata_commit()
         ))
         .id();
     app.update();
-    let worker = app
+    let worker = TestDriver(&mut app)
         .drain_messages::<MaterializeRequest>()
         .into_iter()
         .next()

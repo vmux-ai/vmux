@@ -9,7 +9,7 @@ use vmux_ecs::page::{PageActivated, PageReady};
 use vmux_ecs::{OperationError, PageMetadata, UiStateWrite};
 use vmux_git::state::{GitPageContext, GitUiState};
 use vmux_git::worktree::CheckoutInfo;
-use vmux_test::{TestAppExt, TestCorePlugins, TestTempDir};
+use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
 
 use crate::cef::Browser;
 use crate::page_slot::Current;
@@ -75,7 +75,7 @@ impl WorkspaceProbe {
 
     fn settle(&mut self) {
         let tab = self.tab;
-        self.app
+        TestDriver(&mut self.app)
             .drive_until(Duration::from_secs(5), |world| {
                 world.get::<PendingWorkspaceSelection>(tab).is_none()
             })

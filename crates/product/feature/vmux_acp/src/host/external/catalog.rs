@@ -9,7 +9,7 @@ use bevy_ecs::system::SystemParam;
 use vmux_api::protocol::AcpProviderSession;
 use vmux_ecs::page::{Activity, PageReady};
 use vmux_ecs::profile::ActiveProfileQuery;
-use vmux_ecs::service::{ServiceConnected, ServiceMessageAppExt, ServiceRequest};
+use vmux_ecs::service::{ServiceConnected, ServiceMessagePlugin, ServiceRequest};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 use vmux_ecs::{EntityTarget, SessionSet};
 use vmux_session::host::{SessionManagerView, SessionView};
@@ -44,7 +44,7 @@ impl bevy_app::prelude::Plugin for CatalogPlugin {
         .add_message::<AcpPackageChanged>()
         .add_message::<ToolInventoryChanged>()
         .add_message::<ServiceRequest>()
-        .add_service_message::<AcpCatalogReceived>()
+        .add_plugins(ServiceMessagePlugin::<AcpCatalogReceived>::default())
         .configure_sets(
             Update,
             (

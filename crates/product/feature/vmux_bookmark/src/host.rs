@@ -2,7 +2,7 @@ use bevy::prelude::*;
 pub use vmux_api::bookmark::{
     BookmarkAddRequest as AddRequest, BookmarkRemoveRequest as RemoveRequest,
 };
-use vmux_ecs::agent::AgentRequestAppExt;
+use vmux_ecs::agent::AgentRequestMessagePlugin;
 pub use vmux_ecs::bookmark::BookmarkRequestSet;
 
 pub use request::{
@@ -42,17 +42,19 @@ pub struct BookmarkPlugin;
 
 impl Plugin for BookmarkPlugin {
     fn build(&self, app: &mut App) {
-        app.add_agent_message::<AddRequest>()
-            .add_agent_message::<CreateFolderRequest>()
-            .add_agent_message::<PinRequest>()
-            .add_agent_message::<PinUrlRequest>()
-            .add_agent_message::<RemoveRequest>()
-            .add_agent_message::<UnpinRequest>()
-            .add_plugins((
-                BookmarkRuntimePlugin,
-                crate::store::BookmarkStorePlugin,
-                BookmarkToolPlugin,
-                menu::BookmarkMenuPlugin,
-            ));
+        app.add_plugins((
+            AgentRequestMessagePlugin::<AddRequest>::default(),
+            AgentRequestMessagePlugin::<CreateFolderRequest>::default(),
+            AgentRequestMessagePlugin::<PinRequest>::default(),
+            AgentRequestMessagePlugin::<PinUrlRequest>::default(),
+            AgentRequestMessagePlugin::<RemoveRequest>::default(),
+            AgentRequestMessagePlugin::<UnpinRequest>::default(),
+        ))
+        .add_plugins((
+            BookmarkRuntimePlugin,
+            crate::store::BookmarkStorePlugin,
+            BookmarkToolPlugin,
+            menu::BookmarkMenuPlugin,
+        ));
     }
 }

@@ -8,7 +8,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_tasks::{IoTaskPool, TaskPool};
 use vmux_ecs::{OperationBundle, OperationRetained, OperationTarget};
-use vmux_test::{TestAppExt, TestTempDir};
+use vmux_test::{TestDriver, TestTempDir};
 
 use crate::host::connect::{ConnectActive, ConnectPendingClaim, ConnectRemoteMode};
 use crate::host::key::{KeyCanceled, KeyPermissions, KeyPort, LockVault, VaultKey};
@@ -168,8 +168,7 @@ fn recovery_key_unlocks_knowledge_and_tools_on_a_new_device() {
     );
     let port = first.app.world().get::<KeyPort>(op).unwrap().clone();
     let handle = std::thread::spawn(move || recovery.create(generated, &port));
-    first
-        .app
+    TestDriver(&mut first.app)
         .drive_until(Duration::from_secs(5), |_| handle.is_finished())
         .unwrap();
     handle.join().unwrap().unwrap();
@@ -329,10 +328,11 @@ fn concurrent_local_edit_is_preserved_without_overwrite() {
             ReconcileSpawning,
         ))
         .id();
-    app.drive_until(Duration::from_secs(5), |world| {
-        world.get::<ReconcileDone>(session).is_some()
-    })
-    .unwrap();
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(5), |world| {
+            world.get::<ReconcileDone>(session).is_some()
+        })
+        .unwrap();
     let result = app.world().get::<ReconcileDone>(session).unwrap().0.clone();
     assert!(result.unwrap_err().contains("changed during sync"));
     assert_eq!(
@@ -394,8 +394,7 @@ fn stale_origin_compensation_leaves_replacement_origin_intact() {
         ConnectPendingClaim,
     ));
     let mut replaced = false;
-    harness
-        .app
+    TestDriver(&mut harness.app)
         .drive_until(Duration::from_secs(10), |world| {
             if !replaced
                 && VaultHarness::git(&repo, &["remote", "get-url", "origin"])

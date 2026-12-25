@@ -22,7 +22,7 @@ use super::super::{
 use super::{NativeSpawns, PlacementFixture, test_settings};
 use crate::launch::TerminalLaunch;
 use crate::{Terminal, TerminalContractPlugin, TerminalReinputRequest, TerminalStackSpawnRequest};
-use vmux_test::{TestAppExt, TestTempDir};
+use vmux_test::{TestDriver, TestTempDir};
 
 #[test]
 fn same_frame_agent_input_uses_one_placed_stack_and_one_native_spawn() {
@@ -47,7 +47,7 @@ fn same_frame_agent_input_uses_one_placed_stack_and_one_native_spawn() {
         vmux_path::PathIdentity::resolve(request.cwd.as_deref().unwrap()),
         vmux_path::PathIdentity::resolve(fixture.directory.path())
     );
-    let replies = fixture.app.drain_messages::<AgentCommandResponse>();
+    let replies = TestDriver(&mut fixture.app).drain_messages::<AgentCommandResponse>();
     assert_eq!(replies.len(), 2);
     assert!(replies.iter().any(|reply| reply.request_id == first));
     assert!(replies.iter().any(|reply| reply.request_id == second));
@@ -70,7 +70,7 @@ fn a_retired_agent_owner_refuses_placement_before_native_admission() {
     fixture.app.update();
     assert!(fixture.app.world().resource::<NativeSpawns>().0.is_empty());
     assert!(fixture.app.world().get::<PaneSplit>(fixture.pane).is_none());
-    let replies = fixture.app.drain_messages::<AgentCommandResponse>();
+    let replies = TestDriver(&mut fixture.app).drain_messages::<AgentCommandResponse>();
     assert_eq!(replies.len(), 1);
     assert!(matches!(replies[0].result, AgentCommandResult::Error(_)));
 }
@@ -112,7 +112,7 @@ fn a_prepared_run_with_a_retired_owner_replies_and_retires() {
     assert!(fixture.app.world().get_entity(operation).is_err());
     assert!(fixture.app.world().resource::<NativeSpawns>().0.is_empty());
     assert!(fixture.app.world().get::<PaneSplit>(fixture.pane).is_none());
-    let replies = fixture.app.drain_messages::<AgentCommandResponse>();
+    let replies = TestDriver(&mut fixture.app).drain_messages::<AgentCommandResponse>();
     assert_eq!(replies.len(), 1);
     assert_eq!(replies[0].request_id, request_id);
     assert!(matches!(replies[0].result, AgentCommandResult::Error(_)));
@@ -259,7 +259,7 @@ fn agent_run_resolves_layout_target_without_anchor() {
     });
     app.update();
 
-    let reinputs = app.drain_messages::<TerminalReinputRequest>();
+    let reinputs = TestDriver(&mut app).drain_messages::<TerminalReinputRequest>();
     assert_eq!(reinputs.len(), 1);
     assert_eq!(reinputs[0].process_id, process_id);
 }
@@ -596,7 +596,7 @@ fn run_placement_policy_rejects_override_by_default() {
         .unwrap(),
     });
     fixture.app.update();
-    let replies = fixture.app.drain_messages::<AgentCommandResponse>();
+    let replies = TestDriver(&mut fixture.app).drain_messages::<AgentCommandResponse>();
     assert_eq!(replies.len(), 1);
     assert_eq!(replies[0].request_id, request_id);
     assert_eq!(

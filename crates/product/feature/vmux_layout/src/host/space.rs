@@ -3,32 +3,34 @@ use bevy::prelude::*;
 #[cfg(test)]
 use bevy::window::Window;
 use moonshine_save::prelude::*;
-use vmux_ecs::store::StoreAppExt;
+use vmux_ecs::store::WorkspaceStoredPlugin;
 use vmux_ecs::{Active, EffectiveStartupUrl};
 use vmux_flex::prelude::*;
 
 impl Plugin for SpaceLayoutPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(crate::active::ActivePlugin)
-            .register_stored::<Space>()
-            .register_stored::<SpaceId>()
-            .configure_sets(
-                Update,
-                (
-                    CurrentSpaceSet.in_set(vmux_ecs::LayoutSet::CurrentSpace),
-                    EffectiveStartupSet.in_set(vmux_ecs::LayoutSet::EffectiveStartup),
-                ),
-            )
-            .add_systems(
-                Update,
-                sync_current
-                    .in_set(CurrentSpaceSet)
-                    .after(crate::active::ActiveSystemSet::Space),
-            )
-            .add_systems(
-                PostUpdate,
-                sync_container_visibility.before(LayoutSystems::Layout),
-            );
+        app.add_plugins((
+            crate::active::ActivePlugin,
+            WorkspaceStoredPlugin::<Space>::default(),
+            WorkspaceStoredPlugin::<SpaceId>::default(),
+        ))
+        .configure_sets(
+            Update,
+            (
+                CurrentSpaceSet.in_set(vmux_ecs::LayoutSet::CurrentSpace),
+                EffectiveStartupSet.in_set(vmux_ecs::LayoutSet::EffectiveStartup),
+            ),
+        )
+        .add_systems(
+            Update,
+            sync_current
+                .in_set(CurrentSpaceSet)
+                .after(crate::active::ActiveSystemSet::Space),
+        )
+        .add_systems(
+            PostUpdate,
+            sync_container_visibility.before(LayoutSystems::Layout),
+        );
     }
 }
 

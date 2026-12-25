@@ -192,7 +192,9 @@ pub use vmux_store::{
     StoreWriteResult,
 };
 #[cfg(feature = "test-harness")]
-pub use vmux_test::{RecordedUiState, TestApp, TestAppExt, TestPagePlugin, UiStateRecorderPlugin};
+pub use vmux_test::{
+    RecordedUiState, TestApp, TestDriver, TestPageHandle, TestPagePlugin, UiStateRecorderPlugin,
+};
 #[cfg(feature = "tray")]
 pub use vmux_tray::{
     CreateTrayRequest, InjectTrayIconClick, InjectTrayMenuClick, RemoveTrayRequest, TrayBackend,

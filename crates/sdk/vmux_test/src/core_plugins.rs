@@ -34,7 +34,7 @@ mod tests {
     use vmux_time::{Clock, TimePlugin};
 
     use super::TestCorePlugins;
-    use crate::{TestAppExt, TestPagePlugin};
+    use crate::{TestDriver, TestPagePlugin};
 
     fn fail_update() -> EcsResult {
         Err("test harness failure".into())
@@ -46,7 +46,8 @@ mod tests {
         let clock = Clock::fake(42_000);
         app.insert_resource(clock.clone());
         app.add_plugins(TestCorePlugins);
-        app.try_finish_composition()
+        TestDriver(&mut app)
+            .try_finish_composition()
             .expect("TestCorePlugins must finish without missing plugin dependencies");
         app.update();
 
@@ -58,7 +59,12 @@ mod tests {
         assert!(app.is_plugin_added::<ShutdownPlugin>());
         assert!(app.is_plugin_added::<UiIpcPlugin>());
         assert!(app.is_plugin_added::<TestPagePlugin>());
-        assert_eq!(app.assert_resource::<Clock>().unix_millis(), 42_000);
+        assert_eq!(
+            TestDriver(&mut app)
+                .assert_resource::<Clock>()
+                .unix_millis(),
+            42_000
+        );
     }
 
     #[test]
@@ -71,7 +77,8 @@ mod tests {
                 .disable::<TestPagePlugin>(),
         )
         .add_systems(Update, fail_update);
-        app.try_finish_composition()
+        TestDriver(&mut app)
+            .try_finish_composition()
             .expect("customized TestCorePlugins must finish cleanly");
         app.update();
 

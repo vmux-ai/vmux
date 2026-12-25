@@ -171,7 +171,7 @@ fn init_sql_from_url(
 mod tests {
     use std::time::Duration;
 
-    use vmux_test::{TestAppExt, TestCorePlugins, TestTempDir};
+    use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
 
     use super::*;
     use crate::host::explorer::ExplorerPlugin;
@@ -204,12 +204,13 @@ mod tests {
                 },
             ))
             .id();
-        app.drive_until(Duration::from_secs(2), |world| {
-            world
-                .get::<SqlExplorerState>(page)
-                .is_some_and(|s| !s.columns.is_empty())
-        })
-        .unwrap();
+        TestDriver(&mut app)
+            .drive_until(Duration::from_secs(2), |world| {
+                world
+                    .get::<SqlExplorerState>(page)
+                    .is_some_and(|s| !s.columns.is_empty())
+            })
+            .unwrap();
         assert!(app.world().get::<SqlExplorerState>(non_hosted).is_none());
         let state = app.world().get::<SqlExplorerState>(page).unwrap();
         assert_eq!(state.columns, vec!["ok"]);
@@ -256,12 +257,13 @@ mod tests {
                 },
             ))
             .id();
-        app.drive_until(Duration::from_secs(2), |world| {
-            world
-                .get::<SqlExplorerState>(read_page)
-                .is_some_and(|s| !s.columns.is_empty())
-        })
-        .unwrap();
+        TestDriver(&mut app)
+            .drive_until(Duration::from_secs(2), |world| {
+                world
+                    .get::<SqlExplorerState>(read_page)
+                    .is_some_and(|s| !s.columns.is_empty())
+            })
+            .unwrap();
         let read_state = app.world().get::<SqlExplorerState>(read_page).unwrap();
         assert_eq!(read_state.columns, vec!["name", "ms"]);
         assert_eq!(read_state.rows, vec![vec!["pulse-api", "18"]]);

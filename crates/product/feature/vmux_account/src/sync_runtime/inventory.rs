@@ -12,7 +12,7 @@ use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
 };
 #[cfg(test)]
-use vmux_test::TestAppExt;
+use vmux_test::TestDriver;
 
 use super::store::SyncDb;
 use super::{
@@ -496,10 +496,11 @@ pub(super) fn run_load_for_test(request: Load) -> Result<Loaded, String> {
             PendingLoad,
         ))
         .id();
-    app.drive_until(Duration::from_secs(5), |world| {
-        world.get::<LoadOutcome>(entity).is_some()
-    })
-    .expect("load timed out");
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(5), |world| {
+            world.get::<LoadOutcome>(entity).is_some()
+        })
+        .expect("load timed out");
     app.world_mut()
         .get_mut::<LoadOutcome>(entity)
         .unwrap()

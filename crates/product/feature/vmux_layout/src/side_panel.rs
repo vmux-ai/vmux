@@ -3,14 +3,14 @@ use bevy_app::PostUpdate;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_reflect::Reflect;
-use vmux_ecs::types::AppExt;
+use vmux_ecs::types::TypesPlugin;
 
 #[vmux_ecs::types(SidePanel, SidePanelEdge, SidePanelMode, SidePanelOpen, SidePanelSize)]
 pub struct SidePanelPlugin;
 
 impl Plugin for SidePanelPlugin {
     fn build(&self, app: &mut App) {
-        app.register_types::<Self>()
+        app.add_plugins(TypesPlugin::<Self>::default())
             .add_message::<ToggleSidePanel>()
             .add_message::<SetSidePanelOpen>()
             .add_message::<ResizeSidePanel>()

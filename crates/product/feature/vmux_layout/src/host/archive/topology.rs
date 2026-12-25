@@ -1,6 +1,6 @@
 use bevy::prelude::*;
 use moonshine_save::prelude::Save;
-use vmux_ecs::store::StoreAppExt;
+use vmux_ecs::store::WorkspaceStoredPlugin;
 use vmux_ecs::{ArchivedPage, ArchivedPagePosition, ArchivedTabPage, CreatedAt, Order, SplitAxis};
 
 pub(super) use metadata::{InvalidTopology, Materialized, Origin, TabDirectory, TabGroup};
@@ -19,25 +19,27 @@ pub(super) struct TopologySet;
 
 impl Plugin for TopologyPlugin {
     fn build(&self, app: &mut App) {
-        app.register_stored::<Root>()
-            .register_stored::<TabGroup>()
-            .register_stored::<Origin>()
-            .register_stored::<TabDirectory>()
-            .register_stored::<Id>()
-            .register_stored::<Split>()
-            .register_stored::<Leaf>()
-            .register_stored::<Slot>()
-            .register_stored::<Weight>()
-            .register_stored::<Materialized>()
-            .register_stored::<InvalidTopology>()
-            .add_systems(
-                Update,
-                materialize
-                    .in_set(TopologySet)
-                    .after(super::CaptureEarlySet)
-                    .after(super::CaptureLateSet)
-                    .before(super::restore::RestoreAdmissionSet),
-            );
+        app.add_plugins((
+            WorkspaceStoredPlugin::<Root>::default(),
+            WorkspaceStoredPlugin::<TabGroup>::default(),
+            WorkspaceStoredPlugin::<Origin>::default(),
+            WorkspaceStoredPlugin::<TabDirectory>::default(),
+            WorkspaceStoredPlugin::<Id>::default(),
+            WorkspaceStoredPlugin::<Split>::default(),
+            WorkspaceStoredPlugin::<Leaf>::default(),
+            WorkspaceStoredPlugin::<Slot>::default(),
+            WorkspaceStoredPlugin::<Weight>::default(),
+            WorkspaceStoredPlugin::<Materialized>::default(),
+            WorkspaceStoredPlugin::<InvalidTopology>::default(),
+        ))
+        .add_systems(
+            Update,
+            materialize
+                .in_set(TopologySet)
+                .after(super::CaptureEarlySet)
+                .after(super::CaptureLateSet)
+                .before(super::restore::RestoreAdmissionSet),
+        );
     }
 }
 

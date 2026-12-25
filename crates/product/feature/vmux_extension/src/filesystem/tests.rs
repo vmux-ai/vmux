@@ -5,7 +5,7 @@ use bevy_app::App;
 use bevy_ecs::system::SystemState;
 use vmux_api::extension::{ExtPinRequest, ExtUninstallRequest};
 use vmux_ecs::{OperationBundle, OperationState};
-use vmux_test::{TestAppExt, TestCorePlugins, TestJobWake, TestTempDir};
+use vmux_test::{TestCorePlugins, TestDriver, TestJobWake, TestTempDir};
 
 use crate::core::{
     InstallRequest, LoadCompleted, LoadRequest, Root, Scope, WriteCompleted, WriteTaskRequest,
@@ -50,7 +50,7 @@ impl ManualStore {
     }
 
     fn write(&mut self) -> WriteTaskRequest {
-        self.app
+        TestDriver(&mut self.app)
             .drain_messages::<WriteTaskRequest>()
             .into_iter()
             .next()
@@ -243,7 +243,7 @@ fn read_priority_and_directory_serialization_survive_distinct_job_types() {
     let directory = TestTempDir::new("vmux-ext-fs-prio").unwrap();
     let mut host = Host::new(directory.path());
     host.load();
-    let _ = host.app.drain_messages::<LoadCompleted>();
+    let _ = TestDriver(&mut host.app).drain_messages::<LoadCompleted>();
     let mut catalog = SystemState::<Catalog>::new(host.app.world_mut());
     let ticket = catalog
         .get(host.app.world())
@@ -271,7 +271,7 @@ fn read_priority_and_directory_serialization_survive_distinct_job_types() {
         snapshot: next.clone(),
     });
     host.app.world_mut().write_message(LoadRequest(ticket));
-    host.app.update_n(2);
+    TestDriver(&mut host.app).update_n(2);
     release.send(()).unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut reads = Vec::new();
@@ -283,8 +283,8 @@ fn read_priority_and_directory_serialization_survive_distinct_job_types() {
         );
         host.wake.recv_timeout(Duration::from_secs(2)).unwrap();
         host.app.update();
-        reads.extend(host.app.drain_messages::<LoadCompleted>());
-        writes.extend(host.app.drain_messages::<WriteCompleted>());
+        reads.extend(TestDriver(&mut host.app).drain_messages::<LoadCompleted>());
+        writes.extend(TestDriver(&mut host.app).drain_messages::<WriteCompleted>());
     }
     assert_eq!(reads.len(), 1);
     assert!(reads.pop().unwrap().result.unwrap().entries.is_empty());
@@ -348,7 +348,7 @@ fn materialization_retains_source_ownership_until_io_completion() {
     request._lifetime = Some(temporary);
     host.app.world_mut().write_message(request);
     host.app.update();
-    let _ = host.app.drain_messages::<MaterializeRequest>();
+    let _ = TestDriver(&mut host.app).drain_messages::<MaterializeRequest>();
     host.app.update();
     assert!(temporary_path.is_dir());
     assert_eq!(
@@ -364,8 +364,7 @@ fn materialization_retains_source_ownership_until_io_completion() {
         );
         host.wake.recv_timeout(Duration::from_secs(2)).unwrap();
         host.app.update();
-        if let Some(completion) = host
-            .app
+        if let Some(completion) = TestDriver(&mut host.app)
             .drain_messages::<MaterializeCompleted>()
             .into_iter()
             .next()
@@ -618,8 +617,12 @@ fn failed_compensation_stays_suspended_and_reseed_retries_after_io_recovers() {
     let failure = FileStore(directory.path()).write(&repair.snapshot);
     assert!(failure.is_err());
     host.finish(&repair, failure);
-    host.app.update_n(3);
-    assert!(host.app.drain_messages::<WriteTaskRequest>().is_empty());
+    TestDriver(&mut host.app).update_n(3);
+    assert!(
+        TestDriver(&mut host.app)
+            .drain_messages::<WriteTaskRequest>()
+            .is_empty()
+    );
     assert!(
         host.app
             .world()

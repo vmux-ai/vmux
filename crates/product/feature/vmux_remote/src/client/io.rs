@@ -217,7 +217,7 @@ mod tests {
 
     use bevy_app::{App, PreUpdate};
     use bevy_ecs::schedule::IntoScheduleConfigs;
-    use vmux_test::{TestAppExt, TestJobWake};
+    use vmux_test::{TestDriver, TestJobWake};
     use vmux_transport::{ClientCredential, DeviceId};
 
     use super::*;
@@ -247,10 +247,11 @@ mod tests {
             .world_mut()
             .spawn(OpenConnectionJob { credentials })
             .id();
-        app.drive_until(Duration::from_secs(5), |world| {
-            world.get::<OpenConnectionReceipt>(open_entity).is_some()
-        })
-        .expect("open connection timed out");
+        TestDriver(&mut app)
+            .drive_until(Duration::from_secs(5), |world| {
+                world.get::<OpenConnectionReceipt>(open_entity).is_some()
+            })
+            .expect("open connection timed out");
         let handle = app
             .world()
             .get::<OpenConnectionReceipt>(open_entity)
@@ -261,10 +262,11 @@ mod tests {
 
         let _ = wakes.try_iter().count();
         let sessions_entity = app.world_mut().spawn(ReadSessionsJob { handle }).id();
-        app.drive_until(Duration::from_secs(5), |world| {
-            world.get::<ReadSessionsReceipt>(sessions_entity).is_some()
-        })
-        .expect("sessions request timed out");
+        TestDriver(&mut app)
+            .drive_until(Duration::from_secs(5), |world| {
+                world.get::<ReadSessionsReceipt>(sessions_entity).is_some()
+            })
+            .expect("sessions request timed out");
         let outcome = app
             .world()
             .get::<ReadSessionsReceipt>(sessions_entity)

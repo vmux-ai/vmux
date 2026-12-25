@@ -348,7 +348,7 @@ fn submit_bounded_command(
 mod tests {
     use super::*;
     use vmux_ecs::OperationBundle;
-    use vmux_test::{TestAppExt, TestTempDir};
+    use vmux_test::{TestDriver, TestTempDir};
 
     fn run_bounded_command(cmd: PendingBoundedCommand) -> Result<(Vec<u8>, Vec<u8>, bool), String> {
         let mut app = App::new();
@@ -361,10 +361,11 @@ mod tests {
             .world_mut()
             .spawn((OperationBundle::named("test-bounded-command"), cmd))
             .id();
-        app.drive_until(Duration::from_secs(10), |world| {
-            world.get::<BoundedCommandOutcome>(entity).is_some()
-        })
-        .expect("bounded command timed out");
+        TestDriver(&mut app)
+            .drive_until(Duration::from_secs(10), |world| {
+                world.get::<BoundedCommandOutcome>(entity).is_some()
+            })
+            .expect("bounded command timed out");
         app.world()
             .get::<BoundedCommandOutcome>(entity)
             .unwrap()

@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use vmux_api::protocol::AgentCommandResult;
 use vmux_api::target::TargetSpec;
 use vmux_ecs::agent::{
-    AgentCommandResponse, AgentRequestAppExt, AgentRequestMessage, AgentRequestRouteSet,
+    AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
 use vmux_ecs::{KeyboardOwner, LastActivatedAt, PageMetadata};
 use vmux_layout::pane::{Pane, PaneSplit};
@@ -47,17 +47,19 @@ pub(super) struct AgentTerminalPlugin;
 
 impl Plugin for AgentTerminalPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(super::agent_run::AgentRunPlugin)
-            .add_agent_request::<AgentNewTerminalTab>()
-            .add_agent_request::<AgentRunShell>()
-            .add_agent_request::<AgentTerminalSend>()
-            .add_message::<ProcessStackSpawnRequest>()
-            .add_systems(
-                Update,
-                (open_tab, run_shell, send_to, respond_process_stack_spawn)
-                    .chain()
-                    .after(AgentRequestRouteSet),
-            );
+        app.add_plugins((
+            super::agent_run::AgentRunPlugin,
+            AgentRequestRoutePlugin::<AgentNewTerminalTab>::default(),
+            AgentRequestRoutePlugin::<AgentRunShell>::default(),
+            AgentRequestRoutePlugin::<AgentTerminalSend>::default(),
+        ))
+        .add_message::<ProcessStackSpawnRequest>()
+        .add_systems(
+            Update,
+            (open_tab, run_shell, send_to, respond_process_stack_spawn)
+                .chain()
+                .after(AgentRequestRouteSet),
+        );
     }
 }
 

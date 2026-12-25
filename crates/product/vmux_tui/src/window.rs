@@ -7,7 +7,7 @@ use bevy::window::{WindowCloseRequested, WindowPosition, WindowResolution};
 use vmux_api::protocol::AgentCommandResult;
 use vmux_ecs::TuiWindow;
 use vmux_ecs::agent::{
-    AgentCommandResponse, AgentRequestAppExt, AgentRequestMessage, AgentRequestRouteSet,
+    AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin};
 
@@ -31,8 +31,8 @@ impl Plugin for TuiWindowPlugin {
         app.init_resource::<TuiGlyphAtlas>()
             .init_non_send::<TuiWindowSessions>()
             .add_message::<OpenTuiWindowRequest>()
-            .add_agent_request::<AgentTuiWindowOpen>()
             .add_plugins((
+                AgentRequestRoutePlugin::<AgentTuiWindowOpen>::default(),
                 DeadlinePlugin::<TuiWindowTick>::default(),
                 TuiWindowInputPlugin,
             ))

@@ -23,7 +23,7 @@ use vmux_setting::event::{
 };
 use vmux_setting::state::{FlagRowSnapshot, FlagRowSource, FlagRowValue, SettingsFlagsUiState};
 use vmux_setting::{SettingToolPlugin, Settings, SettingsFlagsPlugin, SettingsPlugin};
-use vmux_test::{TestAppExt, TestCorePlugins};
+use vmux_test::{TestCorePlugins, TestDriver, TestPageHandle};
 use vmux_tool::{ToolInvocation, ToolQuery, ToolQueryRequest, ToolRegistryPlugin};
 use vmux_ui::transport::{BytesListener, HostBinding, PageHost};
 
@@ -88,7 +88,12 @@ fn flags_app() -> (App, Entity) {
         FlagPlugin,
         SettingsFlagsPlugin,
     ));
-    let page = app.spawn_test_page("vmux://settings/", &[SettingsFlagsUiState::PERMISSION]);
+    let page = TestPageHandle::spawn(
+        &mut app,
+        "vmux://settings/",
+        &[SettingsFlagsUiState::PERMISSION],
+    )
+    .0;
     app.world_mut()
         .entity_mut(page)
         .insert((Settings, PageReady));
@@ -143,7 +148,7 @@ fn invoke_mcp_tool(
         query: agent_request,
     });
     app.update();
-    let reply = app
+    let reply = TestDriver(app)
         .drain_messages::<ServiceRequest>()
         .into_iter()
         .find_map(|ServiceRequest(msg)| match msg {
@@ -190,7 +195,9 @@ fn settings_flags_panel_toggles_and_resets_live() {
     );
     app.update();
 
-    let initial = app.last_ui_state::<SettingsFlagsUiState>(page).unwrap();
+    let initial = TestPageHandle(page)
+        .last_state::<SettingsFlagsUiState>(&mut app)
+        .unwrap();
     assert_eq!(initial.total_count, 3);
     assert_eq!(initial.rows.len(), 3);
     assert_eq!(initial.rows[0].key, "labs.alpha");
@@ -230,7 +237,7 @@ fn settings_flags_panel_toggles_and_resets_live() {
     });
     app.update();
 
-    let changes = app.drain_messages::<FlagChanged>();
+    let changes = TestDriver(&mut app).drain_messages::<FlagChanged>();
     assert_eq!(changes.len(), 3);
     assert!(changes.iter().any(|change| {
         change.key.0 == "labs.alpha"
@@ -239,7 +246,9 @@ fn settings_flags_panel_toggles_and_resets_live() {
             && change.source == FlagSource::Local
     }));
 
-    let overridden = app.last_ui_state::<SettingsFlagsUiState>(page).unwrap();
+    let overridden = TestPageHandle(page)
+        .last_state::<SettingsFlagsUiState>(&mut app)
+        .unwrap();
     let alpha = overridden
         .rows
         .iter()
@@ -275,7 +284,9 @@ fn settings_flags_panel_toggles_and_resets_live() {
         },
     });
     app.update();
-    let filtered = app.last_ui_state::<SettingsFlagsUiState>(page).unwrap();
+    let filtered = TestPageHandle(page)
+        .last_state::<SettingsFlagsUiState>(&mut app)
+        .unwrap();
     assert_eq!(filtered.total_count, 3);
     assert_eq!(filtered.rows.len(), 1);
     assert_eq!(filtered.rows[0].key, "labs.channel");
@@ -294,7 +305,9 @@ fn settings_flags_panel_toggles_and_resets_live() {
     });
     app.update();
 
-    let reset_state = app.last_ui_state::<SettingsFlagsUiState>(page).unwrap();
+    let reset_state = TestPageHandle(page)
+        .last_state::<SettingsFlagsUiState>(&mut app)
+        .unwrap();
     let alpha_after = reset_state
         .rows
         .iter()
@@ -327,7 +340,9 @@ fn env_override_locks_ui_and_beats_local_override() {
     );
     app.update();
 
-    let snapshot = app.last_ui_state::<SettingsFlagsUiState>(page).unwrap();
+    let snapshot = TestPageHandle(page)
+        .last_state::<SettingsFlagsUiState>(&mut app)
+        .unwrap();
     assert_eq!(snapshot.rows.len(), 1);
     let row = &snapshot.rows[0];
     assert_eq!(row.key, "labs.env_locked");
@@ -452,7 +467,9 @@ fn mcp_flags_tools_list_and_override_reactively() {
         .unwrap();
     assert!(flag_enabled);
 
-    let ui_after_set = app.last_ui_state::<SettingsFlagsUiState>(page).unwrap();
+    let ui_after_set = TestPageHandle(page)
+        .last_state::<SettingsFlagsUiState>(&mut app)
+        .unwrap();
     let ui_child = ui_after_set
         .rows
         .iter()
@@ -505,7 +522,9 @@ fn mcp_flags_tools_list_and_override_reactively() {
     assert_eq!(reset_row.value, FlagRowValue::Bool(false));
     assert_eq!(reset_row.source, FlagRowSource::Default);
 
-    let ui_after_reset = app.last_ui_state::<SettingsFlagsUiState>(page).unwrap();
+    let ui_after_reset = TestPageHandle(page)
+        .last_state::<SettingsFlagsUiState>(&mut app)
+        .unwrap();
     let ui_child_reset = ui_after_reset
         .rows
         .iter()

@@ -3,7 +3,7 @@ use bevy::ecs::system::Commands;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy_cef::prelude::HostWindow;
-use vmux_ecs::store::{PageRestore, StoreAppExt, WorkspaceRestoreValidator};
+use vmux_ecs::store::{PageRestore, StoreValidatorPlugin, WorkspaceRestoreValidator};
 use vmux_ecs::{CreatedAt, Order, PageMetadata, PageNavigation, PageOpenId, PageOpenTask};
 use vmux_flex::prelude::*;
 
@@ -34,10 +34,10 @@ pub(crate) struct LayoutStorePlugin;
 
 impl Plugin for LayoutStorePlugin {
     fn build(&self, app: &mut App) {
-        app.register_store_validator::<EmptyPageUrlCheck>(
+        app.add_plugins(StoreValidatorPlugin::<EmptyPageUrlCheck>::new(
             "empty page metadata",
             EmptyPageUrlCheck::rejects,
-        )
+        ))
         .add_systems(PreStartup, register)
         .add_message::<LayoutRestoreRequest>()
         .add_message::<LayoutRestoreCommitted>()

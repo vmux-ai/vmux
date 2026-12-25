@@ -3,12 +3,12 @@ use crate::platform::{Host, LayoutPlatform};
 #[cfg(test)]
 use crate::settings::LayoutSettings;
 use bevy::prelude::*;
-use vmux_ecs::store::StoreAppExt;
+use vmux_ecs::store::WorkspaceStoredPlugin;
 use vmux_flex::prelude::*;
 
 impl Plugin for SideSheetLayoutPlugin {
     fn build(&self, app: &mut App) {
-        app.register_stored::<SideSheetSectionsExpanded>()
+        app.add_plugins(WorkspaceStoredPlugin::<SideSheetSectionsExpanded>::default())
             .register_type::<SideSheetPaneExpanded>()
             .add_observer(on_open_added)
             .add_observer(on_open_removed);

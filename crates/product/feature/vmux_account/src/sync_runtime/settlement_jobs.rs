@@ -11,7 +11,7 @@ use vmux_ecs::record::Record;
 use vmux_ecs::{Operation, OperationState, WakeOnAddPlugin};
 use vmux_job::{BlockingSubmit, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane};
 #[cfg(test)]
-use vmux_test::TestAppExt;
+use vmux_test::TestDriver;
 
 use super::TaskOwner;
 use super::store::{SyncDb, SyncTx};
@@ -214,10 +214,11 @@ pub(super) fn run_acknowledge_for_test(request: Acknowledge) -> Result<Checkpoin
             PendingAcknowledge,
         ))
         .id();
-    app.drive_until(Duration::from_secs(5), |world| {
-        world.get::<AcknowledgeOutcome>(entity).is_some()
-    })
-    .expect("acknowledge timed out");
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(5), |world| {
+            world.get::<AcknowledgeOutcome>(entity).is_some()
+        })
+        .expect("acknowledge timed out");
     app.world_mut()
         .get_mut::<AcknowledgeOutcome>(entity)
         .unwrap()
@@ -243,10 +244,11 @@ pub(super) fn run_save_conflict_for_test(request: SaveConflict) -> Result<(), St
             PendingSaveConflict,
         ))
         .id();
-    app.drive_until(Duration::from_secs(5), |world| {
-        world.get::<SaveConflictOutcome>(entity).is_some()
-    })
-    .expect("save conflict timed out");
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(5), |world| {
+            world.get::<SaveConflictOutcome>(entity).is_some()
+        })
+        .expect("save conflict timed out");
     app.world_mut()
         .get_mut::<SaveConflictOutcome>(entity)
         .unwrap()

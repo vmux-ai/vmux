@@ -6,7 +6,7 @@ use vmux_ecs::EntityTarget;
 use vmux_job::{BlockingSubmit, BlockingTaskRunning, Lane};
 use vmux_session::provider::{ArchiveRead, ArchiveWrite};
 use vmux_session::{ArchiveState, ProviderKind, ProviderSessionId};
-use vmux_test::{TestAppExt, TestTempDir};
+use vmux_test::{TestDriver, TestTempDir};
 
 use super::refresh::ArchiveRefreshOutcome;
 use super::write::{ArchiveRetryDeadline, ArchiveWriteOutcome, WriteAttempt, WriteInFlight};
@@ -91,7 +91,11 @@ fn busy_sqlite_retries_through_ecs_and_completes_once_after_unlock() {
         1
     );
     app.update();
-    assert!(app.drain_messages::<ProviderArchiveCompleted>().is_empty());
+    assert!(
+        TestDriver(&mut app)
+            .drain_messages::<ProviderArchiveCompleted>()
+            .is_empty()
+    );
 }
 
 #[test]
@@ -141,7 +145,9 @@ fn source_despawn_retains_running_native_write_until_drain_and_reports_once() {
         .world()
         .get::<BlockingTaskRunning<ArchiveWriteOutcome>>(operation)
         .is_some();
-    let early = app.drain_messages::<ProviderArchiveCompleted>().len();
+    let early = TestDriver(&mut app)
+        .drain_messages::<ProviderArchiveCompleted>()
+        .len();
     release.send(()).unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);
     let mut completions = Vec::new();
@@ -172,7 +178,11 @@ fn source_despawn_retains_running_native_write_until_drain_and_reports_once() {
             .is_none()
     );
     app.update();
-    assert!(app.drain_messages::<ProviderArchiveCompleted>().is_empty());
+    assert!(
+        TestDriver(&mut app)
+            .drain_messages::<ProviderArchiveCompleted>()
+            .is_empty()
+    );
 }
 
 #[test]
@@ -215,13 +225,14 @@ fn source_despawn_retains_native_archive_read_until_receipt_drain() {
         .get::<BlockingTaskRunning<ArchiveRefreshOutcome>>(operation)
         .is_some();
     release.send(()).unwrap();
-    app.drive_until(Duration::from_secs(2), |world| {
-        world
-            .get::<BlockingTaskRunning<ArchiveRefreshOutcome>>(operation)
-            .is_none()
-            && world.get::<ArchiveRefreshOutcome>(operation).is_none()
-    })
-    .expect("native archive read did not drain");
+    TestDriver(&mut app)
+        .drive_until(Duration::from_secs(2), |world| {
+            world
+                .get::<BlockingTaskRunning<ArchiveRefreshOutcome>>(operation)
+                .is_none()
+                && world.get::<ArchiveRefreshOutcome>(operation).is_none()
+        })
+        .expect("native archive read did not drain");
     app.update();
     assert!(held);
     assert!(

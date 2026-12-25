@@ -361,7 +361,7 @@ mod tests {
     use super::*;
     use std::io::{Read, Write};
     use std::time::Duration;
-    use vmux_test::{TestAppExt, TestTempDir};
+    use vmux_test::{TestDriver, TestTempDir};
 
     #[test]
     fn stop_supersedes_start_without_accepting_its_old_completion() {
@@ -414,19 +414,21 @@ mod tests {
             .start_owned(Path::new("unused"), &owner)
             .unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::Interrupted);
-        app.drive_until(Duration::from_secs(2), |world| {
-            world.get::<ControlTask<Started>>(old).is_none()
-        })
-        .unwrap();
+        TestDriver(&mut app)
+            .drive_until(Duration::from_secs(2), |world| {
+                world.get::<ControlTask<Started>>(old).is_none()
+            })
+            .unwrap();
         assert_eq!(
             app.world().get::<Busy>(target).unwrap().operation,
             replacement
         );
         drop(lease);
-        app.drive_until(Duration::from_secs(2), |world| {
-            world.get::<Busy>(target).is_none()
-        })
-        .unwrap();
+        TestDriver(&mut app)
+            .drive_until(Duration::from_secs(2), |world| {
+                world.get::<Busy>(target).is_none()
+            })
+            .unwrap();
     }
 
     #[test]

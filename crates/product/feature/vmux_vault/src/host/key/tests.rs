@@ -3,7 +3,7 @@ use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
 use vmux_ecs::{Cwd, OperationBundle, OperationRetained};
-use vmux_test::{TestAppExt, TestTempDir};
+use vmux_test::{TestDriver, TestTempDir};
 
 use crate::storage::keys::{KeyWriteReceipt, NativeKeyFixture};
 
@@ -202,7 +202,7 @@ impl Scenario {
     }
 
     fn ecs_result(&mut self, request: Entity) -> Result<Zeroizing<Vec<u8>>, String> {
-        self.app
+        TestDriver(&mut self.app)
             .drive_until(Duration::from_secs(5), |world| {
                 world.get::<KeyOutcome>(request).is_some()
             })
@@ -219,7 +219,7 @@ impl Scenario {
 
     fn result<T>(&mut self, receiver: &mpsc::Receiver<T>) -> T {
         let mut received = None;
-        self.app
+        TestDriver(&mut self.app)
             .drive_until(Duration::from_secs(5), |_| match receiver.try_recv() {
                 Ok(result) => {
                     received = Some(result);
@@ -233,7 +233,7 @@ impl Scenario {
     }
 
     fn entered(&mut self, counter: &AtomicUsize) {
-        self.app
+        TestDriver(&mut self.app)
             .drive_until(Duration::from_secs(5), |_| {
                 counter.load(Ordering::SeqCst) > 0
             })
@@ -273,7 +273,7 @@ fn concurrent_accepted_loads_share_one_native_read() {
         replies.push(scenario.request(port, |p| KeyPortIo(&p).load("vault")));
     }
     scenario.entered(&reads);
-    scenario.app.update_n(3);
+    TestDriver(&mut scenario.app).update_n(3);
     release.send(()).unwrap();
     for reply in replies {
         assert_eq!(*scenario.result(&reply).unwrap(), vec![7; 32]);
@@ -341,8 +341,7 @@ fn retired_namespace_drains_native_context_before_release() {
     assert!(scenario.result(&reply).is_err());
     assert!(weak.upgrade().is_some());
     release.send(()).unwrap();
-    scenario
-        .app
+    TestDriver(&mut scenario.app)
         .drive_until(Duration::from_secs(5), |_| weak.upgrade().is_none())
         .expect("native context remained after drain");
     assert!(
@@ -419,7 +418,7 @@ fn namespace_replacement_serializes_the_physical_key_path_until_drain() {
     let port = scenario.caller();
     let replacement = scenario.request(port, |p| KeyPortIo(&p).load("vault"));
     assert!(scenario.result(&first).is_err());
-    scenario.app.update_n(3);
+    TestDriver(&mut scenario.app).update_n(3);
     assert_eq!(reads.load(Ordering::SeqCst), 1);
     release.send(()).unwrap();
     assert_eq!(*scenario.result(&replacement).unwrap(), vec![7; 32]);
@@ -460,8 +459,7 @@ fn locking_during_native_read_discards_the_late_key() {
     scenario.app.world_mut().write_message(LockVault(owner));
     assert!(scenario.result(&reply).is_err());
     release.send(()).unwrap();
-    scenario
-        .app
+    TestDriver(&mut scenario.app)
         .drive_until(Duration::from_secs(5), |world| {
             world.get::<KeyLoading>(owner).is_none()
         })
@@ -546,7 +544,7 @@ fn fresh_load_after_lock_waits_for_stale_read_drain_and_succeeds() {
     assert!(scenario.result(&old_reply).is_err());
     let fresh_port = scenario.caller();
     let fresh_reply = scenario.request(fresh_port, |p| KeyPortIo(&p).load("vault"));
-    scenario.app.update_n(3);
+    TestDriver(&mut scenario.app).update_n(3);
     assert_eq!(reads.load(Ordering::SeqCst), 1);
     release.send(()).unwrap();
     assert_eq!(*scenario.result(&fresh_reply).unwrap(), vec![7; 32]);
@@ -580,7 +578,7 @@ fn canceled_creator_with_load_only_waiter_refuses_native_write() {
         .unwrap()
         .store = false;
     let load_reply = scenario.request(reader, |p| KeyPortIo(&p).load("vault"));
-    scenario.app.update_n(3);
+    TestDriver(&mut scenario.app).update_n(3);
     scenario
         .app
         .world()

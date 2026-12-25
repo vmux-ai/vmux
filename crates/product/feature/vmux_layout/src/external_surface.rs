@@ -3,7 +3,7 @@ use bevy_app::PostUpdate;
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_reflect::Reflect;
-use vmux_ecs::types::AppExt;
+use vmux_ecs::types::TypesPlugin;
 
 use crate::{PaneSet, PaneSplitDirection, SelectRequest, SelectionChanged, WorkspaceSet};
 
@@ -25,7 +25,7 @@ pub struct ExternalSurfacePlugin;
 
 impl Plugin for ExternalSurfacePlugin {
     fn build(&self, app: &mut App) {
-        app.register_types::<Self>()
+        app.add_plugins(TypesPlugin::<Self>::default())
             .add_message::<SelectRequest>()
             .add_message::<SelectionChanged>()
             .add_message::<MapExternalSurface>()

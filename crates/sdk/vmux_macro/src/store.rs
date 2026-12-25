@@ -79,8 +79,7 @@ impl Declaration {
         let tracking = if self.args.track {
             quote! {
                 fn track(app: &mut #crate_path::App) {
-                    use #crate_path::StoreAppExt;
-                    #(app.track_domain::<#domain, #filter, #types>();)*
+                    #(app.add_plugins(#crate_path::TrackDomainPlugin::<#domain, #filter, #types>::default());)*
                 }
             }
         } else {
@@ -270,8 +269,8 @@ mod tests {
         )
         .unwrap();
         let expanded = standalone.expand().to_string();
-        assert!(expanded.contains("track_domain :: < Self , :: vmux_ecs :: store :: With < :: vmux_ecs :: store :: Save > , Name >"));
-        assert!(expanded.contains("track_domain :: < Self , :: vmux_ecs :: store :: With < :: vmux_ecs :: store :: Save > , Title >"));
+        assert!(expanded.contains("TrackDomainPlugin :: < Self , :: vmux_ecs :: store :: With < :: vmux_ecs :: store :: Save > , Name > :: default ()"));
+        assert!(expanded.contains("TrackDomainPlugin :: < Self , :: vmux_ecs :: store :: With < :: vmux_ecs :: store :: Save > , Title > :: default ()"));
 
         let direct = Declaration::parse(
             quote!(track; Name, Title),
@@ -284,7 +283,7 @@ mod tests {
         let expanded = direct.expand().to_string();
         assert!(expanded.contains("impl :: vmux_store :: Schema for DirectNotesStore"));
         assert!(expanded.contains(
-            "track_domain :: < Self , :: vmux_store :: With < :: vmux_store :: Save > , Name >"
+            "TrackDomainPlugin :: < Self , :: vmux_store :: With < :: vmux_store :: Save > , Name > :: default ()"
         ));
 
         let filtered = Declaration::parse(
@@ -296,8 +295,13 @@ mod tests {
         )
         .unwrap();
         let expanded = filtered.expand().to_string();
-        assert!(expanded.contains("track_domain :: < Self , BookmarkFilter , Pin >"));
-        assert!(expanded.contains("track_domain :: < Self , BookmarkFilter , Name >"));
+        assert!(
+            expanded.contains("TrackDomainPlugin :: < Self , BookmarkFilter , Pin > :: default ()")
+        );
+        assert!(
+            expanded
+                .contains("TrackDomainPlugin :: < Self , BookmarkFilter , Name > :: default ()")
+        );
     }
 
     #[test]

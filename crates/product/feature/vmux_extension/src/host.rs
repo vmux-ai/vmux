@@ -10,7 +10,7 @@ pub(crate) use load::{
     CatalogPermissionsMigration, PreparedExtensions, PreparedRuntimeLoader, PreparedRuntimeSnapshot,
 };
 use vmux_ecs::agent::{
-    AgentCommandResponse, AgentRequestAppExt, AgentRequestMessage, AgentRequestRouteSet,
+    AgentCommandResponse, AgentRequestMessage, AgentRequestRoutePlugin, AgentRequestRouteSet,
 };
 use vmux_ecs::store::{AutoSave, AutoSavePolicy, StorePath};
 use vmux_ecs::time::BackoffPolicy;
@@ -138,7 +138,7 @@ impl Plugin for ExtensionPlugin {
             crate::ProfileId(profile.clone()),
         ));
         app.world_mut().spawn((Name::new("Extensions"), prepared));
-        app.add_agent_request::<AgentBrowserInstallExtension>()
+        app.add_plugins(AgentRequestRoutePlugin::<AgentBrowserInstallExtension>::default())
             .add_plugins((
                 FilesystemPlugin,
                 crate::catalog::ExtensionCatalogPlugin,

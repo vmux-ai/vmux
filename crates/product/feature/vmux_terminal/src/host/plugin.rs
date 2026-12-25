@@ -3,7 +3,7 @@ use bevy::prelude::*;
 use vmux_api::protocol::CopyModeKey;
 use vmux_ecs::event::TerminalUiState;
 use vmux_ecs::service::ServiceRequest;
-use vmux_ecs::store::StoreAppExt;
+use vmux_ecs::store::WorkspaceStoredPlugin;
 use vmux_ecs::terminal::TerminalSpawnRequest;
 
 pub(crate) use bundles::ShellOutputSeen;
@@ -76,11 +76,13 @@ impl Plugin for TerminalPlugin {
                 ],
             },
         ))
-        .add_plugins(crate::contract::TerminalContractPlugin)
-        .add_plugins(TerminalCommandBarPlugin)
-        .register_stored::<TerminalLaunch>()
-        .register_stored::<SavedTerminalProcess>()
-        .add_plugins(PresentationPlugin)
+        .add_plugins((
+            crate::contract::TerminalContractPlugin,
+            TerminalCommandBarPlugin,
+            WorkspaceStoredPlugin::<TerminalLaunch>::default(),
+            WorkspaceStoredPlugin::<SavedTerminalProcess>::default(),
+            PresentationPlugin,
+        ))
         .add_message::<TerminalStackSpawnRequest>()
         .add_message::<TerminalSpawnRequest>()
         .add_plugins((

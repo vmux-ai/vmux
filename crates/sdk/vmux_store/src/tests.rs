@@ -160,10 +160,12 @@ impl DirtyCount {
 #[test]
 fn shared_component_registration_does_not_duplicate_dirty_notifications() {
     let mut app = App::new();
-    app.register_domain::<SharedDomain, Saved>()
-        .register_domain::<SharedDomain, Saved>()
-        .init_resource::<DirtyCount>()
-        .add_observer(DirtyCount::record);
+    app.add_plugins((
+        RegisterDomainPlugin::<SharedDomain, Saved>::default(),
+        RegisterDomainPlugin::<SharedDomain, Saved>::default(),
+    ))
+    .init_resource::<DirtyCount>()
+    .add_observer(DirtyCount::record);
     app.world_mut().spawn((Save, Saved));
     app.update();
     assert_eq!(app.world().resource::<DirtyCount>().0, 1);
@@ -188,7 +190,7 @@ fn tracked_schemas_preserve_domain_membership_and_deduplicate_change_tracking() 
     let entity = app.world_mut().spawn((Save, Saved)).id();
     app.update();
     assert_eq!(app.world().resource::<DirtyCount>().0, 1);
-    app.register_domain::<SharedDomain, Saved>();
+    app.add_plugins(RegisterDomainPlugin::<SharedDomain, Saved>::default());
     app.world_mut().entity_mut(entity).insert(Saved);
     app.update();
     assert_eq!(app.world().resource::<DirtyCount>().0, 2);
@@ -200,10 +202,12 @@ fn tracked_schemas_preserve_domain_membership_and_deduplicate_change_tracking() 
 #[test]
 fn runtime_component_updates_do_not_request_domain_saves() {
     let mut app = App::new();
-    app.register_domain::<SharedDomain, Saved>()
-        .track_domain::<SharedDomain, With<Save>, Save>()
-        .init_resource::<DirtyCount>()
-        .add_observer(DirtyCount::record);
+    app.add_plugins((
+        RegisterDomainPlugin::<SharedDomain, Saved>::default(),
+        TrackDomainPlugin::<SharedDomain, With<Save>, Save>::default(),
+    ))
+    .init_resource::<DirtyCount>()
+    .add_observer(DirtyCount::record);
     let entity = app.world_mut().spawn(Saved).id();
     app.update();
     assert_eq!(app.world().resource::<DirtyCount>().0, 0);
@@ -234,7 +238,7 @@ type FeatureStored = StoreDomain<FeatureStore>;
 #[test]
 fn feature_registration_builds_the_component_allowlist() {
     let mut app = App::new();
-    app.register_domain::<SharedDomain, Saved>()
+    app.add_plugins(RegisterDomainPlugin::<SharedDomain, Saved>::default())
         .register_type::<Transient>();
     let registry = app.world().resource::<AppTypeRegistry>().read();
     let filter = SharedStored::filter(&registry);
@@ -246,8 +250,10 @@ fn feature_registration_builds_the_component_allowlist() {
 #[test]
 fn store_schemas_build_independent_allowlists() {
     let mut app = App::new();
-    app.add_plugins(SchemaPlugin::<FeatureStore>::default())
-        .register_domain::<SharedDomain, Transient>();
+    app.add_plugins((
+        SchemaPlugin::<FeatureStore>::default(),
+        RegisterDomainPlugin::<SharedDomain, Transient>::default(),
+    ));
     let registry = app.world().resource::<AppTypeRegistry>().read();
     let feature = FeatureStored::filter(&registry);
     let shared = SharedStored::filter(&registry);

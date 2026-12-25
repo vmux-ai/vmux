@@ -10,7 +10,7 @@ use vmux_ecs::host_spawn::HostSpawnRoute;
 #[cfg(host)]
 use vmux_ecs::page::PrewarmPage;
 #[cfg(host)]
-use vmux_ecs::store::{StoreAppExt, WorkspaceRestoreValidator};
+use vmux_ecs::store::{StoreValidatorPlugin, WorkspaceRestoreValidator};
 #[cfg(host)]
 use vmux_feature::manifest::FeaturePlugin;
 
@@ -103,13 +103,16 @@ impl Plugin for SessionClientPlugin {
         ));
         #[cfg(host)]
         if Host::supports_local_host() {
-            app.add_plugins((crate::SessionHostPlugin, crate::model::MetadataClientPlugin))
-                .register_store_validator::<SessionUrlStoreCheck>(
+            app.add_plugins((
+                crate::SessionHostPlugin,
+                crate::model::MetadataClientPlugin,
+                StoreValidatorPlugin::<SessionUrlStoreCheck>::new(
                     "Session URL",
                     crate::Route::rejects_persisted_store,
-                )
-                .add_systems(PreStartup, (spawn_store_validator, prewarm))
-                .add_systems(Startup, register_route);
+                ),
+            ))
+            .add_systems(PreStartup, (spawn_store_validator, prewarm))
+            .add_systems(Startup, register_route);
             #[cfg(feature = "preferences")]
             app.add_plugins(crate::preferences::PreferencesPlugin);
         }

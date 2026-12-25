@@ -1,7 +1,9 @@
 use crate::{TabLayoutSpawnContent, TabLayoutSpawnRequest, host::swap::SiblingOrder};
-use bevy::ecs::query::QueryFilter;
-use bevy::ecs::relationship::Relationship;
-use bevy::ecs::system::{Commands, SystemParam};
+use bevy::ecs::{
+    query::QueryFilter,
+    relationship::Relationship,
+    system::{Commands, SystemParam},
+};
 use bevy::prelude::*;
 pub use command::{
     ChooseTreeRequest, CloseRequest, CreateRequest, FindWindowRequest, FocusRequest, MoveRequest,
@@ -11,11 +13,10 @@ use input::TabInputPlugin;
 use moonshine_save::prelude::*;
 use picker::TabPickerPlugin;
 pub use picker::{JumpToNodeRequest, RenameTabPromptRequest};
-use vmux_ecs::LastActivatedAt;
-use vmux_ecs::Order;
 use vmux_ecs::launcher::LauncherDismissRequest;
-use vmux_ecs::store::StoreAppExt;
+use vmux_ecs::store::{SchemaPlugin, WorkspaceStore};
 pub use vmux_ecs::workspace::TabCommandSet;
+use vmux_ecs::{LastActivatedAt, Order};
 use vmux_flex::prelude::*;
 
 use super::{command::LayoutRequestSet, target::SiblingDirection};
@@ -33,41 +34,44 @@ pub(super) enum TabHandleSet {
     Manage,
 }
 
+#[vmux_ecs::store(domain = WorkspaceStore, track; Tab, TabCustomName, TabWorkspace, TabWorktree, TabDirDecided)]
+struct TabStore;
+
 pub struct TabPlugin;
 
 impl Plugin for TabPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((TabCommandPlugin, TabInputPlugin, TabPickerPlugin))
-            .register_stored::<Tab>()
-            .register_stored::<TabCustomName>()
-            .register_type::<Option<String>>()
-            .register_stored::<TabWorkspace>()
-            .register_stored::<TabWorktree>()
-            .register_stored::<TabDirDecided>()
-            .add_message::<CloseTabRequest>()
-            .add_message::<vmux_ecs::NewTabRequest>()
-            .add_message::<LauncherDismissRequest>()
-            .configure_sets(
-                Update,
-                (
-                    TabHandleSet::Open,
-                    TabHandleSet::CreateFromPage,
-                    TabHandleSet::Manage,
-                )
-                    .chain()
-                    .in_set(LayoutRequestSet::Handle)
-                    .in_set(TabCommandSet)
-                    .after(vmux_ecs::LayoutSet::EffectiveStartup),
+        app.add_plugins((
+            TabCommandPlugin,
+            TabInputPlugin,
+            TabPickerPlugin,
+            SchemaPlugin::<TabStore>::default(),
+        ))
+        .register_type::<Option<String>>()
+        .add_message::<CloseTabRequest>()
+        .add_message::<vmux_ecs::NewTabRequest>()
+        .add_message::<LauncherDismissRequest>()
+        .configure_sets(
+            Update,
+            (
+                TabHandleSet::Open,
+                TabHandleSet::CreateFromPage,
+                TabHandleSet::Manage,
             )
-            .add_systems(Update, (open, create).chain().in_set(TabHandleSet::Open))
-            .add_systems(
-                Update,
-                (close, focus, shift, rename, new)
-                    .chain()
-                    .in_set(TabHandleSet::Manage),
-            )
-            .add_systems(PostUpdate, (order, track_last_active))
-            .add_systems(Update, dismiss_launcher);
+                .chain()
+                .in_set(LayoutRequestSet::Handle)
+                .in_set(TabCommandSet)
+                .after(vmux_ecs::LayoutSet::EffectiveStartup),
+        )
+        .add_systems(Update, (open, create).chain().in_set(TabHandleSet::Open))
+        .add_systems(
+            Update,
+            (close, focus, shift, rename, new)
+                .chain()
+                .in_set(TabHandleSet::Manage),
+        )
+        .add_systems(PostUpdate, (order, track_last_active))
+        .add_systems(Update, dismiss_launcher);
     }
 }
 
@@ -236,10 +240,9 @@ fn open(
     mut layout_requests: MessageWriter<TabLayoutSpawnRequest>,
 ) {
     for request in requests.read() {
-        let Some(window) = focused_window.entity() else {
-            continue;
-        };
-        let Some((space, startup_dir)) = focused_space.get() else {
+        let (Some(window), Some((space, startup_dir))) =
+            (focused_window.entity(), focused_space.get())
+        else {
             continue;
         };
         let requested = request
@@ -483,10 +486,9 @@ fn new(
     mut layout_requests: MessageWriter<TabLayoutSpawnRequest>,
 ) {
     for request in requests.read() {
-        let Some(window) = focused_window.entity() else {
-            continue;
-        };
-        let Some((space, startup_dir)) = focused_space.get() else {
+        let (Some(window), Some((space, startup_dir))) =
+            (focused_window.entity(), focused_space.get())
+        else {
             continue;
         };
         let name = format!("Tab {}", tabs.iter().count() + 1);
@@ -518,15 +520,12 @@ fn order(
             if !tab_q.contains(child) {
                 continue;
             }
-            match order_q.get_mut(child) {
-                Ok(mut order) => {
-                    if order.0 != idx {
-                        order.0 = idx;
-                    }
+            if let Ok(mut order) = order_q.get_mut(child) {
+                if order.0 != idx {
+                    order.0 = idx;
                 }
-                Err(_) => {
-                    commands.entity(child).insert(Order(idx));
-                }
+            } else {
+                commands.entity(child).insert(Order(idx));
             }
             idx += 1;
         }

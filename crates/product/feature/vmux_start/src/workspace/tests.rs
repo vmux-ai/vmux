@@ -4,7 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 use vmux_ecs::{OperationBundle, OperationTarget, OperationTargetRevision, UiEvent};
 use vmux_layout::worktree::{PreparedCheckout, SelectBranchCheckout};
-use vmux_test::{TestAppExt, TestCorePlugins, TestTempDir};
+use vmux_test::{TestCorePlugins, TestDriver, TestTempDir};
 
 #[derive(Resource, Default)]
 struct Published(CommandBarWorkspaceSelection);
@@ -117,7 +117,7 @@ impl Composers {
     }
 
     fn settle(&mut self, page: Entity) {
-        self.app
+        TestDriver(&mut self.app)
             .drive_until(Duration::from_secs(5), |world| {
                 world.get::<Selection>(page).is_none()
             })
@@ -125,7 +125,7 @@ impl Composers {
     }
 
     fn drain_git_init(&mut self, message: &str) {
-        self.app
+        TestDriver(&mut self.app)
             .drive_until(Duration::from_secs(5), |world| {
                 !world
                     .iter_entities()
@@ -308,8 +308,7 @@ fn a_pending_worktree_lease_suspends_the_launcher_io_task_until_ready() {
             managed_root: root.clone(),
             branch: "held".into(),
         });
-    composers
-        .app
+    TestDriver(&mut composers.app)
         .drive_until(Duration::from_secs(5), |world| {
             world.get::<PreparedCheckout>(held).is_some()
         })

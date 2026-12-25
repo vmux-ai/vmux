@@ -11,7 +11,7 @@ use vmux_autostart::{
     DesktopFileName, DisableAutostartRequest, EnableAutostartRequest, LaunchAgentFileName,
     LaunchAgentPlist, QueryAutostartRequest, SecondInstanceArgsReceived, WindowsRunEntry,
 };
-use vmux_test::{TestAppExt, TestTempDir};
+use vmux_test::{TestDriver, TestTempDir};
 
 #[derive(Resource, Default)]
 struct RecordedSecondInstances(Vec<SecondInstanceArgsReceived>);
@@ -57,7 +57,7 @@ fn memory_backend_handles_query_enable_disable_and_error_flows() {
         }
     );
     assert_eq!(
-        app.drain_messages::<AutostartChanged>(),
+        TestDriver(&mut app).drain_messages::<AutostartChanged>(),
         vec![AutostartChanged {
             state: AutostartState::Disabled,
             error: None,
@@ -74,7 +74,7 @@ fn memory_backend_handles_query_enable_disable_and_error_flows() {
         }
     );
     assert_eq!(
-        app.drain_messages::<AutostartChanged>(),
+        TestDriver(&mut app).drain_messages::<AutostartChanged>(),
         vec![AutostartChanged {
             state: AutostartState::Enabled,
             error: None,
@@ -94,7 +94,7 @@ fn memory_backend_handles_query_enable_disable_and_error_flows() {
         }
     );
     assert_eq!(
-        app.drain_messages::<AutostartChanged>(),
+        TestDriver(&mut app).drain_messages::<AutostartChanged>(),
         vec![AutostartChanged {
             state: AutostartState::Enabled,
             error: Some(AutostartError::Backend("approval denied".to_string())),
@@ -114,7 +114,7 @@ fn memory_backend_handles_query_enable_disable_and_error_flows() {
         }
     );
     assert_eq!(
-        app.drain_messages::<AutostartChanged>(),
+        TestDriver(&mut app).drain_messages::<AutostartChanged>(),
         vec![AutostartChanged {
             state: AutostartState::Disabled,
             error: None,
@@ -142,7 +142,7 @@ fn memory_backend_preserves_requires_approval_state_on_query() {
         AutostartState::RequiresApproval
     );
     assert_eq!(
-        app.drain_messages::<AutostartChanged>(),
+        TestDriver(&mut app).drain_messages::<AutostartChanged>(),
         vec![AutostartChanged {
             state: AutostartState::RequiresApproval,
             error: None,
@@ -170,7 +170,12 @@ fn directory_backend_writes_queries_and_removes_entry_in_tempdir() {
         app.world().resource::<AutostartStatus>().state,
         AutostartState::Disabled
     );
-    assert_eq!(app.drain_messages::<AutostartChanged>().len(), 1);
+    assert_eq!(
+        TestDriver(&mut app)
+            .drain_messages::<AutostartChanged>()
+            .len(),
+        1
+    );
 
     app.world_mut().write_message(EnableAutostartRequest);
     app.update();
