@@ -1,10 +1,7 @@
 use std::fs::{Metadata, OpenOptions};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
-use std::process::{Command, Output};
-use std::time::Duration;
-
-use vmux_job::process::{BoundedOutput, BoundedProcess};
+use std::process::Command;
 
 use super::EditorPlatform;
 use crate::host::edit::command::{EditCommand, Motion};
@@ -24,16 +21,6 @@ impl EditorPlatform for Host {
         target_meta: &Metadata,
     ) -> bool {
         source_meta.dev() == target_meta.dev() && source_meta.ino() == target_meta.ino()
-    }
-
-    fn run_linter_command(
-        command: Command,
-        timeout: Duration,
-        max_output_bytes: usize,
-    ) -> Option<Output> {
-        BoundedProcess::run_output(command, timeout, max_output_bytes)
-            .ok()
-            .map(BoundedOutput::into_std_output)
     }
 
     fn open_external_command(path: &Path) -> Command {

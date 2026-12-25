@@ -55,6 +55,8 @@ mod inventory_registries;
 mod job_trait;
 #[path = "conventions/layout_boundaries.rs"]
 mod layout_boundaries;
+#[path = "conventions/lsp_boundaries.rs"]
+mod lsp_boundaries;
 #[path = "conventions/module_layout.rs"]
 mod module_layout;
 #[path = "conventions/non_driver_impl.rs"]

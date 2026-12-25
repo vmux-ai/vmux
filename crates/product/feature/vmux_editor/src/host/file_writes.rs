@@ -3,6 +3,8 @@ use std::time::{Duration, Instant};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+#[cfg(test)]
+use vmux_lsp::lsp_types;
 
 use super::file_lifecycle::FileChangesSet;
 use super::fold_preferences::FileId;
@@ -155,7 +157,7 @@ mod tests {
         .insert_non_send(Browsers::default())
         .insert_resource(ClipboardHandle(false))
         .add_message::<crate::lsp::manager_page::PackageInstallRequest>();
-        app.add_plugins(crate::lsp::registry::RegistryPlugin);
+        app.add_plugins(crate::lsp::registry::RegistryPlugin::<crate::Feature>::default());
         app.update();
 
         let sender = app

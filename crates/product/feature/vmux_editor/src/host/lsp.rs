@@ -1,42 +1,20 @@
-use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
 
 use bevy_app::prelude::*;
-use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{Commands, Component};
 use vmux_feature::manifest::FeaturePlugin;
 use vmux_tool::ToolProviderBinding;
 
-pub use vmux_artifact::{activation, activation_io, archive, download, install_io, package_path};
 pub use vmux_lsp::{
     DiagnosticsInbox as LspDiagnosticsInbox, DiagnosticsSender as LspDiagnosticsSender,
-    ReceivedDiagnostics as PathDiagnostics,
+    Document as OpenDoc, LspRuntimePlugin, ReceivedDiagnostics as PathDiagnostics, ServerKey,
+    catalog, client, framing, install_runtime, lint, purl, reader, registry, server_request, store,
+    target, uri, wire, workspace_edit,
 };
-pub use vmux_lsp::{Document as OpenDoc, ServerKey};
 
-pub mod catalog;
-mod catalog_archive;
-mod catalog_runtime;
-pub mod client;
-pub mod framing;
-mod install_runtime;
-mod inventory;
-pub mod lint;
 pub mod manager;
 pub mod manager_page;
-pub mod purl;
-pub mod reader;
-pub mod registry;
-mod removal;
 pub mod semantic;
-pub mod server_request;
-pub mod store;
-pub mod target;
-mod tool_runtime;
-pub mod uri;
-pub mod wire;
-pub mod workspace_edit;
 
 pub struct LspPlugin;
 
@@ -44,19 +22,12 @@ impl Plugin for LspPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             FeaturePlugin::new(crate::Feature::MANIFEST),
-            vmux_artifact::http::ArtifactHttpPlugin,
-        ));
-        app.add_plugins((
-            registry::RegistryPlugin,
-            install_runtime::InstallPlugin,
-            catalog::CatalogPlugin,
-            inventory::LspInventoryPlugin,
-            tool_runtime::LspToolPlugin,
-            server_request::ServerRequestPlugin,
+            registry::RegistryPlugin::<crate::Feature>::default(),
+            LspRuntimePlugin,
             manager::ManagerPlugin,
+            manager_page::ManagerPlugin,
         ))
         .add_systems(Startup, spawn_tool_provider);
-        app.add_plugins(manager_page::ManagerPlugin);
     }
 
     fn finish(&self, app: &mut App) {
@@ -87,4 +58,78 @@ pub(crate) struct LintDiagnosticsInbox(
     pub(crate) crossbeam_channel::Receiver<(PathBuf, Vec<vmux_ecs::event::FileDiagnostic>)>,
 );
 
-pub type PendingMap = Arc<Mutex<HashMap<i64, crossbeam_channel::Sender<serde_json::Value>>>>;
+#[cfg(test)]
+mod tests {
+    use serde::Deserialize;
+    use vmux_lsp::registry::{
+        LintFormat, LspRegistry, ResolvedLinter, ResolvedPackage, ResolvedServer,
+    };
+
+    #[derive(Deserialize)]
+    struct EditorPolicies {
+        lsp: LspRegistry,
+    }
+
+    fn editor_registry() -> LspRegistry {
+        crate::Feature::MANIFEST
+            .manifest()
+            .policies
+            .parse::<EditorPolicies>()
+            .unwrap()
+            .unwrap()
+            .lsp
+    }
+
+    #[test]
+    fn editor_manifest_maps_known_languages_packages_and_linters() {
+        let registry = editor_registry();
+        let overrides = Default::default();
+        assert_eq!(
+            ResolvedServer::from((&registry, "rs", &overrides))
+                .0
+                .unwrap()
+                .command,
+            "rust-analyzer"
+        );
+        assert_eq!(
+            ResolvedServer::from((&registry, "cpp", &overrides))
+                .0
+                .unwrap()
+                .language_id,
+            "cpp"
+        );
+        for (extension, package) in [
+            ("rs", "rust-analyzer"),
+            ("py", "pyright"),
+            ("tsx", "typescript-language-server"),
+            ("go", "gopls"),
+            ("cpp", "clangd"),
+            ("lua", "lua-language-server"),
+            ("rb", "solargraph"),
+            ("zig", "zls"),
+            ("sh", "bash-language-server"),
+            ("json", "json-lsp"),
+            ("yaml", "yaml-language-server"),
+            ("toml", "taplo"),
+            ("md", "marksman"),
+            ("java", "jdtls"),
+        ] {
+            assert_eq!(
+                ResolvedPackage::from((&registry, extension)).0,
+                Some(package)
+            );
+        }
+        assert_eq!(
+            ResolvedLinter::from((&registry, "py")).0.unwrap().command,
+            "ruff"
+        );
+        assert_eq!(
+            ResolvedLinter::from((&registry, "ts")).0.unwrap().format,
+            LintFormat::Eslint
+        );
+        assert_eq!(
+            ResolvedLinter::from((&registry, "sh")).0.unwrap().command,
+            "shellcheck"
+        );
+    }
+}

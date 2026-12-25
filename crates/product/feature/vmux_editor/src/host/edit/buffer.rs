@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use ropey::Rope;
 use unicode_segmentation::UnicodeSegmentation;
 use vmux_ecs::event::{FileEncoding, FileLineEnding};
+use vmux_lsp::lsp_types;
 
 use crate::host::shape::BufferShape;
 

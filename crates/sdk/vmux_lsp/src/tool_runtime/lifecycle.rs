@@ -14,8 +14,8 @@ use vmux_tool::{
 use super::{
     Accepted, Configuration, ConfigurationFor, Context, Done, Preparation, Removal, Selection,
 };
-use crate::host::lsp::install_runtime as package;
-use crate::host::lsp::removal;
+use crate::install_runtime as package;
+use crate::removal;
 
 pub(super) struct LifecyclePlugin;
 

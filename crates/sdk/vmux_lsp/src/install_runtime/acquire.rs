@@ -1,5 +1,5 @@
 use super::Preparing;
-use crate::host::lsp::store::Receipt;
+use crate::store::Receipt;
 use std::collections::BTreeMap;
 use vmux_ecs::{OperationBundle, OperationRetained, OperationTarget};
 
@@ -15,9 +15,9 @@ use super::{
     Downloading, ExecutableFor, Executing, Extracting, Files, InstallStage, Outcome, Progress,
     SelectedAsset, Source, Toolchain, Venv,
 };
-use crate::host::lsp::archive::ArchiveKind;
-use crate::host::lsp::install_io::{DownloadOutcome, Extract, ExtractOutcome, MakeExecutable};
-use crate::host::lsp::package_path::PackagePath;
+use crate::archive::ArchiveKind;
+use crate::install_io::{DownloadOutcome, Extract, ExtractOutcome, MakeExecutable};
+use crate::package_path::PackagePath;
 
 pub(super) struct AcquirePlugin;
 
@@ -33,7 +33,7 @@ impl Plugin for AcquirePlugin {
 }
 
 struct ToolchainPlan<'a> {
-    purl: &'a crate::host::lsp::purl::Purl,
+    purl: &'a crate::purl::Purl,
     package: &'a std::path::Path,
     venv: bool,
 }
@@ -198,9 +198,10 @@ fn executed(
                 output.0.status,
                 String::from_utf8_lossy(&output.0.stderr)
             )),
-            (Some(ExecuteOutcome(Ok(None))), _) => {
-                Some(format!("requires {}", source.purl.toolchain().unwrap()))
-            }
+            (Some(ExecuteOutcome(Ok(None))), _) => Some(format!(
+                "requires {}",
+                source.purl.toolchain().unwrap_or("toolchain")
+            )),
             (Some(ExecuteOutcome(Err(error))), _) => Some(error.clone()),
             (None, Some(failed)) => Some(failed.error.to_string()),
             (None, None) => continue,
@@ -400,9 +401,7 @@ fn executable(
         for file in links.values() {
             commands.spawn((
                 ExecutableFor(entity),
-                OperationBundle::try_new("lsp.package.executable")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("lsp.package.executable").running(),
                 OperationRetained,
                 OperationTarget::new(entity),
                 MakeExecutable {
@@ -426,7 +425,7 @@ fn executable(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::host::lsp::purl::Purl;
+    use crate::purl::Purl;
     use std::path::Path;
 
     #[test]

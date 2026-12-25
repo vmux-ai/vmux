@@ -5,16 +5,16 @@ use std::task::Waker;
 
 use serde_json::Value;
 
-use crate::lsp::client::ServerClient;
-use crate::lsp::framing::LspFrame;
-use crate::lsp::server_request::{ApplyEditInput, ReplyHandle, ServerInputSender, ServerLogInput};
-use crate::lsp::uri::LspFileUri;
-use crate::lsp::wire::{ErrorCode, Incoming, RequestId};
-use crate::lsp::{LspDiagnosticsSender, PathDiagnostics, PendingMap};
+use crate::client::ServerClient;
+use crate::framing::LspFrame;
+use crate::server_request::{ApplyEditInput, ReplyHandle, ServerInputSender, ServerLogInput};
+use crate::uri::LspFileUri;
+use crate::wire::{ErrorCode, Incoming, RequestId};
+use crate::{DiagnosticsSender, PendingReplies, ReceivedDiagnostics};
 
 pub struct Reader {
-    pending: PendingMap,
-    diagnostics: LspDiagnosticsSender,
+    pending: PendingReplies,
+    diagnostics: DiagnosticsSender,
     outgoing: crossbeam_channel::Sender<Value>,
     inputs: ServerInputSender,
     root_uri: String,
@@ -25,8 +25,8 @@ pub struct Reader {
 
 impl Reader {
     pub fn new(
-        pending: PendingMap,
-        diagnostics: LspDiagnosticsSender,
+        pending: PendingReplies,
+        diagnostics: DiagnosticsSender,
         outgoing: crossbeam_channel::Sender<Value>,
         inputs: ServerInputSender,
         root: &std::path::Path,
@@ -69,12 +69,13 @@ impl Reader {
     }
 
     fn dispatch(&self, msg: Value) {
+        let responder = ServerResponder(self);
         match Incoming::parse(msg) {
-            Incoming::Response { id, body } => self.resolve(id, body),
-            Incoming::Request { id, method, params } => self.answer(id, &method, params),
+            Incoming::Response { id, body } => responder.resolve(id, body),
+            Incoming::Request { id, method, params } => responder.answer(id, &method, params),
             Incoming::Notification { method, params } => match method.as_str() {
-                "textDocument/publishDiagnostics" => self.publish_diagnostics(params),
-                "window/showMessage" | "window/logMessage" => self.log(params),
+                "textDocument/publishDiagnostics" => responder.publish_diagnostics(params),
+                "window/showMessage" | "window/logMessage" => responder.log(params),
                 _ => {}
             },
             Incoming::Invalid => {}
@@ -83,10 +84,15 @@ impl Reader {
             wake.wake_by_ref();
         }
     }
+}
 
+struct ServerResponder<'a>(&'a Reader);
+
+impl ServerResponder<'_> {
     fn resolve(&self, id: RequestId, body: Value) {
         if let Ok(key) = i64::try_from(&id)
             && let Some(tx) = self
+                .0
                 .pending
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
@@ -105,11 +111,12 @@ impl Reader {
             | "workspace/codeLens/refresh"
             | "workspace/inlayHint/refresh"
             | "workspace/diagnostic/refresh" => {
-                let _ = self.outgoing.send(id.ok(Value::Null));
+                let _ = self.0.outgoing.send(id.ok(Value::Null));
             }
             "workspace/workspaceFolders" => {
-                let folders = serde_json::json!([{ "uri": self.root_uri, "name": self.root_name }]);
-                let _ = self.outgoing.send(id.ok(folders));
+                let folders =
+                    serde_json::json!([{ "uri": self.0.root_uri, "name": self.0.root_name }]);
+                let _ = self.0.outgoing.send(id.ok(folders));
             }
             "workspace/configuration" => {
                 let sections = params
@@ -117,12 +124,13 @@ impl Reader {
                     .and_then(|v| v.as_array())
                     .map_or(0, |items| items.len());
                 let _ = self
+                    .0
                     .outgoing
                     .send(id.ok(Value::Array(vec![Value::Null; sections])));
             }
             "workspace/applyEdit" => self.forward_apply_edit(id, params),
             _ => {
-                let _ = self.outgoing.send(id.err(ErrorCode::MethodNotFound));
+                let _ = self.0.outgoing.send(id.err(ErrorCode::MethodNotFound));
             }
         }
     }
@@ -130,18 +138,18 @@ impl Reader {
     fn forward_apply_edit(&self, id: RequestId, params: Value) {
         let Ok(params) = serde_json::from_value::<lsp_types::ApplyWorkspaceEditParams>(params)
         else {
-            let _ = self.outgoing.send(id.err(ErrorCode::InvalidParams));
+            let _ = self.0.outgoing.send(id.err(ErrorCode::InvalidParams));
             return;
         };
-        let reply = ReplyHandle::new(id, self.outgoing.clone());
+        let reply = ReplyHandle::new(id, self.0.outgoing.clone());
         let input = ApplyEditInput {
             reply: reply.clone(),
-            root: self.root.clone(),
+            root: self.0.root.clone(),
             params,
-            server: self.inputs.server,
-            transport: self.inputs.transport,
+            server: self.0.inputs.server,
+            transport: self.0.inputs.transport,
         };
-        if self.inputs.apply_edits.send(input).is_err() {
+        if self.0.inputs.apply_edits.send(input).is_err() {
             reply.err(ErrorCode::RequestCancelled);
         }
     }
@@ -154,7 +162,7 @@ impl Reader {
         let Some(path) = ServerClient::path_from_uri(parsed.uri.as_str()) else {
             return;
         };
-        self.diagnostics.send(PathDiagnostics {
+        self.0.diagnostics.send(ReceivedDiagnostics {
             path,
             diagnostics: parsed.diagnostics,
             version: parsed.version,
@@ -167,7 +175,7 @@ impl Reader {
         let Ok(parsed) = serde_json::from_value::<lsp_types::LogMessageParams>(params) else {
             return;
         };
-        let _ = self.inputs.logs.send(ServerLogInput {
+        let _ = self.0.inputs.logs.send(ServerLogInput {
             level: parsed.typ,
             text: parsed.message,
         });
@@ -184,7 +192,7 @@ mod tests {
 
     struct Harness {
         reader: Reader,
-        diagnostics: crate::lsp::LspDiagnosticsInbox,
+        diagnostics: crate::DiagnosticsInbox,
         sent: crossbeam_channel::Receiver<Value>,
         apply_edits: vmux_ecs::channel::AsyncChannel<ApplyEditInput>,
         logs: vmux_ecs::channel::AsyncChannel<ServerLogInput>,
@@ -196,9 +204,9 @@ mod tests {
             let (apply_edit_tx, apply_edits) =
                 vmux_ecs::channel::ChannelSender::<ApplyEditInput>::unbounded();
             let (log_tx, logs) = vmux_ecs::channel::ChannelSender::<ServerLogInput>::unbounded();
-            let (diagnostics, inbox) = LspDiagnosticsSender::channel();
+            let (diagnostics, inbox) = DiagnosticsSender::channel();
             let reader = Reader::new(
-                PendingMap::default(),
+                PendingReplies::default(),
                 diagnostics,
                 outgoing,
                 ServerInputSender {

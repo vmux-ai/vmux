@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bevy_app::prelude::*;
 use bevy_app::prelude::{App, Plugin};
@@ -11,7 +11,7 @@ use serde_json::Value;
 use vmux_ecs::channel::{ChannelReceived, ChannelSender};
 use vmux_ecs::time::{Clock, Deadline, DeadlinePlugin, DeadlineReached};
 
-use crate::lsp::wire::{ErrorCode, RequestId};
+use crate::wire::{ErrorCode, RequestId};
 
 struct ServerRequestTimeout;
 
@@ -61,12 +61,12 @@ pub enum ServerRequestSet {
 #[vmux_ecs::channels]
 #[derive(Component, Clone)]
 pub struct ServerInputSender {
-    pub(crate) apply_edits: ChannelSender<ApplyEditInput>,
-    pub(crate) logs: ChannelSender<ServerLogInput>,
+    pub apply_edits: ChannelSender<ApplyEditInput>,
+    pub logs: ChannelSender<ServerLogInput>,
     #[channel(default)]
-    pub(crate) server: Option<Entity>,
+    pub server: Option<Entity>,
     #[channel(default)]
-    pub(crate) transport: Option<uuid::Uuid>,
+    pub transport: Option<uuid::Uuid>,
 }
 
 impl Default for ServerInputSender {
@@ -112,7 +112,6 @@ impl ReplyHandle {
 pub struct ServerRequestPending {
     reply: ReplyHandle,
     frames: u32,
-    since: Instant,
     server: Option<Entity>,
     transport: Option<uuid::Uuid>,
 }
@@ -125,7 +124,6 @@ impl ServerRequestPending {
         Self {
             reply,
             frames: 0,
-            since: Instant::now(),
             server,
             transport,
         }
@@ -188,19 +186,26 @@ fn on_server_log(mut received: On<ChannelReceived<ServerLogInput>>) {
 
 fn answer_server_requests(
     mut replies: MessageReader<ServerReply>,
-    mut pending: Query<(Entity, &mut ServerRequestPending, Has<ServerRequestExpired>)>,
+    mut pending: Query<(
+        Entity,
+        &mut ServerRequestPending,
+        Has<ServerRequestExpired>,
+        Option<&Deadline<ServerRequestTimeout>>,
+    )>,
+    clock: Option<Res<Clock>>,
     mut commands: Commands,
-    manager: crate::lsp::manager::LspManager,
+    lookup: crate::Lookup,
 ) {
     let mut answered = std::collections::HashSet::new();
     for reply in replies.read() {
-        let Ok((entity, request, _)) = pending.get(reply.request) else {
+        let Ok((entity, request, _, _)) = pending.get(reply.request) else {
             continue;
         };
-        if request
-            .server
-            .is_some_and(|server| !manager.transport_current(server, request.transport))
-        {
+        if request.server.is_some_and(|server| {
+            !request
+                .transport
+                .is_some_and(|identity| lookup.transport_current(server, identity))
+        }) {
             request.reply.err(ErrorCode::RequestCancelled);
         } else {
             request.reply.ok(reply.result.clone());
@@ -208,18 +213,23 @@ fn answer_server_requests(
         commands.entity(entity).despawn();
         answered.insert(entity);
     }
-    for (entity, mut request, expired) in &mut pending {
+    for (entity, mut request, expired_marker, deadline) in &mut pending {
         if answered.contains(&entity) {
             continue;
         }
-        let current = request
-            .server
-            .is_none_or(|server| manager.transport_current(server, request.transport));
+        let current = request.server.is_none_or(|server| {
+            request
+                .transport
+                .is_some_and(|identity| lookup.transport_current(server, identity))
+        });
+        let expired = expired_marker
+            || clock
+                .as_deref()
+                .zip(deadline)
+                .is_some_and(|(clock, deadline)| clock.now() >= deadline.at);
         if current && !expired {
             request.frames += 1;
-            if request.frames <= ServerRequestPending::MAX_FRAMES
-                && request.since.elapsed() <= ServerRequestPending::MAX_WAIT
-            {
+            if request.frames <= ServerRequestPending::MAX_FRAMES {
                 continue;
             }
         }

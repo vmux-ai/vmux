@@ -5,12 +5,13 @@ use std::path::{Path, PathBuf};
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use lsp_types::GotoDefinitionResponse::*;
-use lsp_types::{
-    DocumentChanges, OneOf, OptionalVersionedTextDocumentIdentifier, TextDocumentEdit,
-};
 use vmux_ecs::event::{CompletionItem, FileCodeActions};
 use vmux_ecs::{FileUiStateWrite, OperationState};
+use vmux_lsp::lsp_types;
+use vmux_lsp::lsp_types::GotoDefinitionResponse::*;
+use vmux_lsp::lsp_types::{
+    DocumentChanges, OneOf, OptionalVersionedTextDocumentIdentifier, TextDocumentEdit,
+};
 use vmux_path::PathIdentity;
 
 use super::{

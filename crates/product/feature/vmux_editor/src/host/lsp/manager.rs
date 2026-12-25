@@ -11,7 +11,8 @@ use vmux_job::{
     BlockingSubmit, BlockingTaskFailed, BlockingTaskPlugin, BlockingTaskRunning, JobSet, Lane,
 };
 use vmux_lsp::{
-    DocumentBinding, DocumentPath, LaunchServer, Root as WorkspaceRoot, Server, ServerCompleted,
+    DocumentBinding, DocumentPath, LaunchServer, LspEnvConfig, Root as WorkspaceRoot, Server,
+    ServerCompleted, lsp_types,
 };
 
 use crate::host::editor::{EditReadOnly, FileView};
@@ -19,7 +20,7 @@ use crate::lsp::client::ServerClient;
 use crate::lsp::registry::ServerSpec;
 use crate::lsp::server_request::ServerInputSender;
 use crate::lsp::{LintDiagnosticsSender, LspDiagnosticsSender, OpenDoc, ServerKey};
-use crate::platform::{EditorEnvConfig, EditorPlatform, Host};
+use crate::platform::{EditorPlatform, Host};
 
 pub use lines::LspFolds;
 pub(crate) use lines::LspLine;
@@ -56,7 +57,7 @@ struct DiagnosticsSet;
 
 impl Plugin for ManagerPlugin {
     fn build(&self, app: &mut App) {
-        if !app.world().contains_resource::<EditorEnvConfig>() {
+        if !app.world().contains_resource::<LspEnvConfig>() {
             app.insert_resource(Host::read_env_config());
         }
         app.add_plugins((
@@ -257,7 +258,7 @@ fn submit_server_starts(
             Without<BlockingTaskRunning<ServerStartOutcome>>,
         ),
     >,
-    env_config: Res<EditorEnvConfig>,
+    env_config: Res<LspEnvConfig>,
     mut submit: BlockingSubmit,
     mut commands: Commands,
 ) {

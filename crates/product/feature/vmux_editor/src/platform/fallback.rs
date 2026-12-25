@@ -1,7 +1,6 @@
 use std::fs::{Metadata, OpenOptions};
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
-use std::time::Duration;
+use std::process::Command;
 
 use super::EditorPlatform;
 use crate::host::edit::command::{EditCommand, Motion};
@@ -19,14 +18,6 @@ impl EditorPlatform for Host {
         _target_meta: &Metadata,
     ) -> bool {
         source.canonicalize().ok() == target.canonicalize().ok()
-    }
-
-    fn run_linter_command(
-        mut command: Command,
-        _timeout: Duration,
-        _max_output_bytes: usize,
-    ) -> Option<Output> {
-        command.stdin(Stdio::null()).output().ok()
     }
 
     fn open_external_command(path: &Path) -> Command {

@@ -1,5 +1,5 @@
 use super::{Creating, ExecutableFor, Files};
-use crate::host::lsp::install_io::{
+use crate::install_io::{
     Link, LinkOutcome, MakeExecutableOutcome, WriteReceipt, WriteReceiptOutcome,
 };
 use vmux_artifact::temporary::{
@@ -18,8 +18,8 @@ use super::{
     InstallStage, Lease, LinkFor, Linking, Outcome, Progress, Released, Request, Retry, Source,
     Writing,
 };
-use crate::host::lsp::activation::{self, Request as Activation};
-use crate::host::lsp::store::Receipt;
+use crate::activation::{self, Request as Activation};
+use crate::store::Receipt;
 
 pub(super) struct FinalizePlugin;
 
@@ -148,9 +148,7 @@ fn receipted(
             (Some(WriteReceiptOutcome(Ok(()))), _) => {
                 let activation = commands
                     .spawn((
-                        OperationBundle::try_new("lsp.package.activation")
-                            .unwrap()
-                            .running(),
+                        OperationBundle::named("lsp.package.activation").running(),
                         OperationRetained,
                         Activation {
                             owner: entity,
@@ -217,9 +215,7 @@ fn activated(
         for (name, file) in &receipt.bin {
             commands.spawn((
                 LinkFor(entity),
-                OperationBundle::try_new("lsp.package.link")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("lsp.package.link").running(),
                 OperationRetained,
                 OperationTarget::new(entity),
                 Link {
@@ -369,7 +365,12 @@ fn drain(
             commands
                 .entity(entity)
                 .remove::<(Creating, TemporaryTransfer)>();
-            if let Some(staging) = transfer.0.lock().unwrap().take() {
+            if let Some(staging) = transfer
+                .0
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .take()
+            {
                 commands.entity(entity).insert(staging);
                 continue;
             }
@@ -396,9 +397,7 @@ fn drain(
             }
             commands.spawn((
                 CleanupFor(entity),
-                OperationBundle::try_new("lsp.package.cleanup")
-                    .unwrap()
-                    .running(),
+                OperationBundle::named("lsp.package.cleanup").running(),
                 OperationRetained,
                 staging.clone(),
                 CloseTemporary {

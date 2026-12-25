@@ -3,6 +3,7 @@ use bevy_app::prelude::*;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::*;
 use bevy_ecs::prelude::{Commands, Entity, MessageReader, On, Query, With};
+use vmux_lsp::lsp_types;
 
 use super::edit::buffer::LspEditedText;
 use super::editor::FileView;

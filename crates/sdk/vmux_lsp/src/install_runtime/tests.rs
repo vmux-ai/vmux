@@ -1,6 +1,6 @@
 use super::*;
-use crate::host::lsp::catalog::Package;
-use crate::host::lsp::target::PlatformTarget;
+use crate::catalog::Package;
+use crate::target::PlatformTarget;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{Add, Commands, Entity, On, Query, Res, Resource, With};
 use sha2::{Digest, Sha256};

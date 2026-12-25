@@ -3,32 +3,37 @@ use std::path::Path;
 use serde_json::Value;
 use vmux_ecs::event::{DiagSeverity, FileDiagnostic};
 
-use crate::lsp::registry::{LintFormat, LinterSpec};
-use crate::platform::{EditorPlatform, Host};
-use crate::storage::LocalFs;
+use crate::platform::{Host, LspPlatform};
+use crate::registry::{LintFormat, LinterSpec};
 
-impl LintFormat {
-    fn diag(
-        line: u32,
-        col: u32,
-        end_col: u32,
-        sev: DiagSeverity,
-        msg: String,
-        src: &str,
-    ) -> FileDiagnostic {
-        let start = col.saturating_sub(1);
-        FileDiagnostic {
-            line: line.saturating_sub(1),
+struct LintDiag {
+    line: u32,
+    col: u32,
+    end_col: u32,
+    severity: DiagSeverity,
+    message: String,
+    source: &'static str,
+}
+
+impl From<LintDiag> for FileDiagnostic {
+    fn from(diag: LintDiag) -> Self {
+        let start = diag.col.saturating_sub(1);
+        Self {
+            line: diag.line.saturating_sub(1),
             start_col: start,
-            end_col: end_col.saturating_sub(1).max(start),
-            severity: sev,
-            message: msg,
-            source: Some(src.into()),
+            end_col: diag.end_col.saturating_sub(1).max(start),
+            severity: diag.severity,
+            message: diag.message,
+            source: Some(diag.source.into()),
         }
     }
+}
 
-    fn parse_ruff(stdout: &str) -> Vec<FileDiagnostic> {
-        let Ok(arr) = serde_json::from_str::<Vec<Value>>(stdout) else {
+struct RuffOutput<'a>(&'a str);
+
+impl From<RuffOutput<'_>> for Vec<FileDiagnostic> {
+    fn from(stdout: RuffOutput<'_>) -> Self {
+        let Ok(arr) = serde_json::from_str::<Vec<Value>>(stdout.0) else {
             return vec![];
         };
         arr.iter()
@@ -49,20 +54,24 @@ impl LintFormat {
                 } else {
                     format!("{code}: {msg}")
                 };
-                Some(Self::diag(
-                    row,
+                Some(FileDiagnostic::from(LintDiag {
+                    line: row,
                     col,
                     end_col,
-                    DiagSeverity::Warning,
+                    severity: DiagSeverity::Warning,
                     message,
-                    "ruff",
-                ))
+                    source: "ruff",
+                }))
             })
             .collect()
     }
+}
 
-    fn parse_eslint(stdout: &str) -> Vec<FileDiagnostic> {
-        let Ok(files) = serde_json::from_str::<Vec<Value>>(stdout) else {
+struct EslintOutput<'a>(&'a str);
+
+impl From<EslintOutput<'_>> for Vec<FileDiagnostic> {
+    fn from(stdout: EslintOutput<'_>) -> Self {
+        let Ok(files) = serde_json::from_str::<Vec<Value>>(stdout.0) else {
             return vec![];
         };
         let mut out = Vec::new();
@@ -78,7 +87,7 @@ impl LintFormat {
                     .and_then(|x| x.as_u64())
                     .map(|c| c as u32)
                     .unwrap_or(col + 1);
-                let sev = match m.get("severity").and_then(|x| x.as_u64()).unwrap_or(1) {
+                let severity = match m.get("severity").and_then(|x| x.as_u64()).unwrap_or(1) {
                     2 => DiagSeverity::Error,
                     _ => DiagSeverity::Warning,
                 };
@@ -89,14 +98,25 @@ impl LintFormat {
                 } else {
                     format!("{msg} ({rule})")
                 };
-                out.push(Self::diag(line, col, end_col, sev, message, "eslint"));
+                out.push(FileDiagnostic::from(LintDiag {
+                    line,
+                    col,
+                    end_col,
+                    severity,
+                    message,
+                    source: "eslint",
+                }));
             }
         }
         out
     }
+}
 
-    fn parse_shellcheck(stdout: &str) -> Vec<FileDiagnostic> {
-        let Ok(arr) = serde_json::from_str::<Vec<Value>>(stdout) else {
+struct ShellcheckOutput<'a>(&'a str);
+
+impl From<ShellcheckOutput<'_>> for Vec<FileDiagnostic> {
+    fn from(stdout: ShellcheckOutput<'_>) -> Self {
+        let Ok(arr) = serde_json::from_str::<Vec<Value>>(stdout.0) else {
             return vec![];
         };
         arr.iter()
@@ -108,7 +128,7 @@ impl LintFormat {
                     .and_then(|x| x.as_u64())
                     .map(|c| c as u32)
                     .unwrap_or(col + 1);
-                let sev = match v.get("level").and_then(|x| x.as_str()).unwrap_or("warning") {
+                let severity = match v.get("level").and_then(|x| x.as_str()).unwrap_or("warning") {
                     "error" => DiagSeverity::Error,
                     "info" => DiagSeverity::Info,
                     "style" => DiagSeverity::Hint,
@@ -119,16 +139,25 @@ impl LintFormat {
                 let message = code
                     .map(|c| format!("SC{c}: {msg}"))
                     .unwrap_or_else(|| msg.to_string());
-                Some(Self::diag(line, col, end_col, sev, message, "shellcheck"))
+                Some(FileDiagnostic::from(LintDiag {
+                    line,
+                    col,
+                    end_col,
+                    severity,
+                    message,
+                    source: "shellcheck",
+                }))
             })
             .collect()
     }
+}
 
+impl LintFormat {
     fn diagnostics(self, stdout: &str) -> Vec<FileDiagnostic> {
         match self {
-            Self::Ruff => Self::parse_ruff(stdout),
-            Self::Eslint => Self::parse_eslint(stdout),
-            Self::Shellcheck => Self::parse_shellcheck(stdout),
+            Self::Ruff => Vec::from(RuffOutput(stdout)),
+            Self::Eslint => Vec::from(EslintOutput(stdout)),
+            Self::Shellcheck => Vec::from(ShellcheckOutput(stdout)),
         }
     }
 }
@@ -143,7 +172,7 @@ impl LinterSpec {
         program: &Path,
         path_env: &std::ffi::OsStr,
     ) -> Vec<FileDiagnostic> {
-        let mut command = LocalFs::command(program);
+        let mut command = Host::command(program);
         vmux_process::LoginShellEnvironment::apply_isolation(&mut command);
         command
             .args(&self.args)
@@ -182,7 +211,7 @@ mod tests {
     #[test]
     fn ruff_json_parses() {
         let s = r#"[{"code":"F401","message":"unused import","location":{"row":3,"column":8},"end_location":{"row":3,"column":14}}]"#;
-        let d = LintFormat::parse_ruff(s);
+        let d = Vec::from(RuffOutput(s));
         assert_eq!(d.len(), 1);
         assert_eq!(d[0].line, 2);
         assert_eq!(d[0].start_col, 7);
@@ -195,7 +224,7 @@ mod tests {
     #[test]
     fn eslint_json_parses_severity() {
         let s = r#"[{"filePath":"a.ts","messages":[{"ruleId":"no-unused","severity":2,"message":"x is unused","line":1,"column":5,"endColumn":6}]}]"#;
-        let d = LintFormat::parse_eslint(s);
+        let d = Vec::from(EslintOutput(s));
         assert_eq!(d.len(), 1);
         assert_eq!(d[0].severity, DiagSeverity::Error);
         assert_eq!(d[0].line, 0);
@@ -206,7 +235,7 @@ mod tests {
     #[test]
     fn shellcheck_json_parses() {
         let s = r#"[{"file":"-","line":2,"column":1,"endColumn":5,"level":"warning","code":2086,"message":"Double quote"}]"#;
-        let d = LintFormat::parse_shellcheck(s);
+        let d = Vec::from(ShellcheckOutput(s));
         assert_eq!(d.len(), 1);
         assert_eq!(d[0].line, 1);
         assert!(d[0].message.starts_with("SC2086:"));
@@ -215,16 +244,16 @@ mod tests {
 
     #[test]
     fn empty_or_garbage_is_no_diagnostics() {
-        assert!(LintFormat::parse_ruff("").is_empty());
-        assert!(LintFormat::parse_eslint("not json").is_empty());
-        assert!(LintFormat::parse_shellcheck("[]").is_empty());
+        assert!(Vec::from(RuffOutput("")).is_empty());
+        assert!(Vec::from(EslintOutput("not json")).is_empty());
+        assert!(Vec::from(ShellcheckOutput("[]")).is_empty());
     }
 
     #[test]
     #[cfg(unix)]
     fn managed_linter_runs_via_store_resolution_and_path_env() {
         let tmp = vmux_test::TestTempDir::new("vmux-ed-src-host-lsp-lint").unwrap();
-        let store = crate::lsp::store::PackageStore::at(tmp.path());
+        let store = crate::store::PackageStore::at(tmp.path());
         std::fs::create_dir_all(store.bin_dir()).unwrap();
         let helper = store.bin_dir().join("vmux-fake-ruff-helper");
         std::fs::write(
@@ -246,7 +275,7 @@ mod tests {
             "format": "Ruff",
         }))
         .unwrap();
-        let crate::lsp::store::Resolution::Managed(program) = store.resolve_command(&spec.command)
+        let crate::store::Resolution::Managed(program) = store.resolve_command(&spec.command)
         else {
             panic!("expected managed linter binary");
         };

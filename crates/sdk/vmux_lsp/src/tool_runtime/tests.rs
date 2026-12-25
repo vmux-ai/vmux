@@ -1,8 +1,8 @@
 use super::super::install_runtime as package;
 use super::super::store::Receipt;
 use super::*;
-use crate::host::lsp::package_path::PackageName;
-use crate::host::lsp::store::PackageStore;
+use crate::package_path::PackageName;
+use crate::store::PackageStore;
 use bevy_app::prelude::{App, Plugin};
 use bevy_ecs::prelude::{Add, Commands, Entity, Name, On, Query, Res, ResMut, Resource, With};
 #[cfg(unix)]

@@ -1,5 +1,5 @@
 use super::ConfigurationFor;
-use crate::host::lsp::store::PackageStore;
+use crate::store::PackageStore;
 use std::marker::PhantomData;
 
 use bevy_app::prelude::*;
@@ -17,9 +17,9 @@ use vmux_tool::{
 };
 
 use super::{Accepted, Configuration, Context, Done, Preparation, Removal, Selection};
-use crate::host::lsp::install_runtime as package;
-use crate::host::lsp::package_path::PackageName;
-use crate::host::lsp::removal;
+use crate::install_runtime as package;
+use crate::package_path::PackageName;
+use crate::removal;
 
 pub(super) struct RoutingPlugin;
 
@@ -114,7 +114,7 @@ fn install<R: Clone + Send + Sync + 'static>(
         let native = commands
             .spawn((
                 Name::new(format!("Prepare LSP tool {id}")),
-                OperationBundle::try_new("lsp.tool.prepare").unwrap(),
+                OperationBundle::named("lsp.tool.prepare"),
                 OperationRetained,
                 OperationTarget::new(entity),
                 package::ConfigurationPending,
@@ -215,7 +215,7 @@ fn uninstall(
         let native = commands
             .spawn((
                 Name::new(format!("Remove LSP tool {}", name.as_str())),
-                OperationBundle::try_new("lsp.tool.remove").unwrap(),
+                OperationBundle::named("lsp.tool.remove"),
                 OperationRetained,
                 OperationTarget::new(entity),
                 package::ConfigurationPending,

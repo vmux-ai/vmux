@@ -1,6 +1,6 @@
 use super::{Activating, CleanupFailed, CleanupFor, Downloading, Released, RetriedCleanup};
-use crate::lsp::activation;
-use crate::lsp::install_io::{Download, Prepare, PrepareOutcome};
+use crate::activation;
+use crate::install_io::{Download, Prepare, PrepareOutcome};
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use std::collections::HashSet;
@@ -16,10 +16,10 @@ use super::{
     Creating, InstallStage, Lease, Outcome, Preparing, Progress, ReleaseMetadata, ReleaseUrl,
     Request, Resolving, SelectedAsset, Source, Toolchain,
 };
-use crate::host::lsp::catalog::Package;
-use crate::host::lsp::package_path::PackagePath;
-use crate::host::lsp::purl::Purl;
-use crate::host::lsp::target::PlatformTarget;
+use crate::catalog::Package;
+use crate::package_path::PackagePath;
+use crate::purl::Purl;
+use crate::target::PlatformTarget;
 
 pub(super) struct StagingPlugin;
 
@@ -235,7 +235,12 @@ fn created(
             CreateTemporaryOutcome,
             BlockingTaskFailed<CreateTemporaryOutcome>,
         )>();
-        if let Some(staging) = transfer.0.lock().unwrap().take() {
+        if let Some(staging) = transfer
+            .0
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .take()
+        {
             if *state == OperationState::Running {
                 commands.entity(entity).insert((
                     Preparing,

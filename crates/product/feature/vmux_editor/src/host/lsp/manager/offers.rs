@@ -4,12 +4,12 @@ use vmux_ecs::UiEvent;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
-use lsp_types::{HoverContents, MarkedString};
 use vmux_ecs::FileUiStateWrite;
 use vmux_ecs::event::{
     FileCodeActionDismissRequest, FileCodeActionMoveRequest, FileCodeActionPick, FileCodeActions,
     HoverBlock,
 };
+use vmux_lsp::lsp_types::{self, HoverContents, MarkedString};
 
 use super::{
     CodeActionSelection, GuardedOffer, LspManager, LspPendingRequest, LspRequestOperation,
